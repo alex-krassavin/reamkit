@@ -112,6 +112,46 @@ describe('the letters of a VML WordArt (§14.1.2.22)', () => {
     }
   });
 
+  it('stand where the paragraph sends its line, with something after them in it', () => {
+    // fdo77727.docx: a page break; fdo74110.docx: a line break.
+    const left = (jc: string, rest: string): number =>
+      Math.round(
+        inkOf(
+          pdfOf(
+            p(
+              `<w:pPr>${jc}</w:pPr>` +
+                art('HEAD', 'width:200pt;height:40pt') +
+                `<w:r>${rest}</w:r>`,
+            ),
+          ),
+        ).x0,
+      );
+    for (const rest of ['', '<w:br/>', '<w:t>and words</w:t>']) {
+      expect([rest, left('', rest)]).toEqual([rest, 72]);
+      expect([rest, left('<w:jc w:val="center"/>', rest)]).toEqual([rest, 206]);
+      expect([rest, left('<w:jc w:val="right"/>', rest)]).toEqual([rest, 340]);
+    }
+  });
+
+  it('open the page their paragraph opens, and stand on it with its words', () => {
+    const body =
+      p(words('before')) +
+      p(
+        '<w:pPr><w:pageBreakBefore/></w:pPr>' +
+          art('HEAD', 'width:200pt;height:40pt') +
+          words('after'),
+      );
+    const flow = Ream.parse(buildDocxFromBody(body)).flow;
+    const pages = (docx: FlowDoc): Array<number> =>
+      layoutStyledDocument(docx.body, {
+        ...flowRenderOptions(docx),
+        registry: FontRegistry.fromBytes(FONTS),
+        layoutProfile: 'word',
+      }).pages.map((page) => page.commands.filter((c) => c.type === 'line').length);
+    expect(pages(flow)).toEqual([1, 2]);
+    expect(pages(Ream.parse(writeDocx(flow).bytes).flow)).toEqual([1, 2]);
+  });
+
   it('leave the insets of a text box where the path is not trimmed', () => {
     const style = 'width:200pt;height:80pt';
     expect(sizeOf(p(art('HEAD', style, 'stroked="f"', '', '')))).toEqual([186, 73]);

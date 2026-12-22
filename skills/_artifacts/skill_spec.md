@@ -1415,6 +1415,19 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A drawing lifted out of its line keeps the paragraph's side and page — 2026-12-22, reamkit 1.39.0 (v1 after the wash)
+
+- **Change:** a shape or a chart in a line that holds something else too stands above that line,
+  as before, but now where the paragraph sends the line, centred or right, and on the page the
+  paragraph opens (`w:pageBreakBefore`). It stood at the left margin (fdo77727.docx,
+  fdo74110.docx), and at the foot of the page before (wart14 6).
+- **Written .docx:** the drawing goes back into its line, and the paragraph states the break.
+- **Not done:** the side and the break are taken from the paragraph itself, not from its style,
+  and a page break run ahead of the drawing in the same line leaves it on the page before.
+- **Counted:** 2 of 1156 corpus files change (fdo77727.docx, fdo74110.docx), the same under each profile,
+  both nearer to LibreOffice's pages. The page break changes none.
+- **Checks:** `tests/vml-word-art.test.ts`; Word's print of wart14.
+
 ### A picture's brightness and contrast — 2026-12-22, reamkit 1.39.0 (v1 after the WordArt)
 
 - **Change:** a picture's `@gain` and `@blacklevel`, and DrawingML's `a:lum`, change each colour

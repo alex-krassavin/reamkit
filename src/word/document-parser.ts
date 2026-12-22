@@ -722,7 +722,7 @@ export function parseBodyElements(
         pendingPageBreak = false;
         // The floats first: each places itself against the paragraph it hangs
         // off, and one emitted after it would hang off whatever follows.
-        out.push(...anchored, { kind: 'paragraph', paragraph });
+        out.push(...openingThePage(anchored, paragraph));
         mark(anchored.length + 1);
         pendingBookmarks = undefined;
       }
@@ -1523,14 +1523,63 @@ function symbolChar(font: string | undefined, char: string | undefined): string 
 // §17.3.3.29 — the character a `w:softHyphen` reads as, and one typed in `w:t` is.
 const SOFT_HYPHEN = '\u00AD';
 
-// What a shape or a chart lifted out of a line keeps of a paragraph: the space
-// around the paragraph is the paragraph's, and stands once.
-const IN_LINE: ParagraphProperties = {
-  spacingBefore: pt(0),
-  spacingAfter: pt(0),
-  spacingLine: pt(12),
-  spacingLineRule: 'auto',
-};
+/**
+ * What a shape or a chart lifted out of a line keeps of its paragraph. The space
+ * around the paragraph is the paragraph's, and stands once. The side its line
+ * goes to is the drawing's too: fdo77727.docx centres a WordArt that a page break
+ * follows in its line, and it stood at the left margin.
+ *
+ * @param paragraph The paragraph's own properties.
+ * @returns The properties of the block the drawing becomes.
+ */
+function inLineProperties(paragraph: ParagraphProperties | undefined): ParagraphProperties {
+  const side = paragraph?.alignment;
+  return {
+    spacingBefore: pt(0),
+    spacingAfter: pt(0),
+    spacingLine: pt(12),
+    spacingLineRule: 'auto',
+    ...(side === 'center' || (side === 'right' && paragraph?.bidi !== true)
+      ? { alignment: side }
+      : {}),
+  };
+}
+
+/**
+ * A paragraph's drawings and the paragraph. One lifted out of its line stands
+ * above it, so the page the paragraph opens is opened by the drawing: left
+ * behind, it was drawn at the foot of the page before (wart14 6).
+ *
+ * @param drawings  The paragraph's drawings, floats and lifted ones, in order.
+ * @param paragraph The paragraph as read.
+ * @returns The blocks, in order.
+ */
+function openingThePage(
+  drawings: ReadonlyArray<BodyElement>,
+  paragraph: Paragraph,
+): ReadonlyArray<BodyElement> {
+  const own: BodyElement = { kind: 'paragraph', paragraph };
+  if (paragraph.properties.pageBreakBefore !== true) return [...drawings, own];
+  const opens = <T extends { readonly paragraphProperties: ParagraphProperties }>(block: T): T => ({
+    ...block,
+    paragraphProperties: { ...block.paragraphProperties, pageBreakBefore: true },
+  });
+  const first = drawings.findIndex(
+    (d) => (d.kind === 'shape' && !d.shape.float) || (d.kind === 'chart' && !d.chart.float),
+  );
+  if (first < 0) return [...drawings, own];
+  return [
+    ...drawings.map((d, i) => {
+      if (i !== first) return d;
+      if (d.kind === 'shape') return { ...d, shape: opens(d.shape) };
+      return d.kind === 'chart' ? { ...d, chart: opens(d.chart) } : d;
+    }),
+    {
+      kind: 'paragraph',
+      paragraph: { ...paragraph, properties: { ...paragraph.properties, pageBreakBefore: false } },
+    },
+  ];
+}
 
 function parseRun(
   r: PoNode,
@@ -1821,7 +1870,7 @@ function parseRun(
         // there. A SmartArt diagram is block-sized in exactly the same way:
         // strict.docx writes its diagram beside "And this is a smart-art:" and
         // we printed the sentence alone.
-        const lifted = blocksOf(content, IN_LINE);
+        const lifted = blocksOf(content, inLineProperties(ctx.paragraph));
         if (liftedDrawing && cuts) cut(false);
         anchored.push(...lifted);
         liftedDrawing = lifted.length > 0;
@@ -1877,7 +1926,7 @@ function parseRun(
         // §14.1.2 — a drawn VML shape in a run of text: a block of its own,
         // the way an anchored drawing is. drawinglayer-pic-pos.docx frames its
         // title in one beside the paragraph's text.
-        const lifted = blocksOf(content, IN_LINE);
+        const lifted = blocksOf(content, inLineProperties(ctx.paragraph));
         if (liftedDrawing && cuts) cut(false);
         anchored.push(...lifted);
         liftedDrawing = lifted.length > 0;

@@ -1824,6 +1824,12 @@ function liftedOutOfParagraph(el: BodyElement): boolean {
   return own !== undefined && Object.values(own).every((v) => v === undefined);
 }
 
+/** The paragraph a shape or a chart states for itself. */
+function drawingProperties(el: BodyElement): ParagraphProperties | undefined {
+  if (el.kind === 'shape') return el.shape.paragraphProperties;
+  return el.kind === 'chart' ? el.chart.paragraphProperties : undefined;
+}
+
 /** A shape or a chart that takes room in the text's flow: in a line, or by itself. */
 function standsInLine(el: BodyElement): boolean {
   return (
@@ -1838,6 +1844,8 @@ interface HungRuns {
   readonly ahead: ReadonlyArray<string>;
   /** Those that stood in its lines, in order, one for each `liftedDrawing` run. */
   readonly inLine: ReadonlyArray<string>;
+  /** One of those opens a page, as the paragraph did it was lifted from. */
+  readonly opensPage: boolean;
 }
 
 /** The runs of the drawings a paragraph takes back. */
@@ -1851,12 +1859,15 @@ function hungRuns(
   if (drawings === undefined) return undefined;
   const ahead: Array<string> = [];
   const inLine: Array<string> = [];
+  let opensPage = false;
   for (const i of drawings) {
     const el = blocks[i]!;
-    if (standsInLine(el)) inLine.push(drawingRun(el, losses, state, scope) ?? '');
-    else ahead.push(floatingDrawingRun(el, losses, state, scope) ?? '');
+    if (standsInLine(el)) {
+      inLine.push(drawingRun(el, losses, state, scope) ?? '');
+      opensPage ||= drawingProperties(el)?.pageBreakBefore === true;
+    } else ahead.push(floatingDrawingRun(el, losses, state, scope) ?? '');
   }
-  return { ahead, inLine };
+  return { ahead, inLine, opensPage };
 }
 
 /** §17.3.2.41 — the properties of the run a drawing goes in, where that run is hidden. */
@@ -1930,7 +1941,14 @@ function emitBlock(
   hung?: HungRuns,
 ): void {
   if (el.kind === 'paragraph') {
-    out.push(paragraphXml(el.paragraph, state, scope, closingSectPr, hung));
+    const paragraph =
+      hung?.opensPage === true
+        ? {
+            ...el.paragraph,
+            properties: { ...el.paragraph.properties, pageBreakBefore: true },
+          }
+        : el.paragraph;
+    out.push(paragraphXml(paragraph, state, scope, closingSectPr, hung));
     return;
   }
   if (el.kind === 'table') {
