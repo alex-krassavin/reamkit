@@ -1415,6 +1415,20 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A two-tone picture in Apple's viewers — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
+
+- **Change:** a picture in two tones (`a:duotone`, §20.1.8.23) or in greys (`a:grayscl`) is a mask
+  of its own light, drawn in a transparency group. That group blended in `DeviceGray`, and Apple's
+  PDF engine, which Preview and Safari use, paints no picture in such a group: the photo came out
+  as a flat box of the dark tone, black for a grey one. The group now blends in `DeviceRGB`.
+- **Compared:** the four corpus decks with one, greysscale-graphic.pptx, tdf112209.pptx,
+  tdf123684.pptx and themes.pptx, drawn by Quartz, MuPDF and poppler. The last two draw each page
+  as before, to the pixel; Quartz now shows the pictures.
+- **A gradient's mask** is a shading in a grey group, which Quartz does draw; it is as it was.
+- **Known in Quartz only:** it weighs strong colours its own way, so a red of FF0000 is grey 130
+  there and 77 elsewhere (greys agree), and a clip can leave a faint line at its edge.
+- **Checks:** a case of `tests/pptx-slide.test.ts` that fails without the change.
+
 ### PDF/A-1 without transparency — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
 
 - **Why:** a file that says it is PDF/A-1 may hold no opacity below 1 and no soft mask (ISO 19005-1

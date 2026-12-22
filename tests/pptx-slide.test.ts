@@ -2517,6 +2517,9 @@ describe('pptx background — a reference and a picture (E-PPTX PX5b)', () => {
     // dark one (ISO 32000-1 §11.6.5.2), which is the two-tone map itself.
     expect(bytes).toContain('/Luminosity');
     expect(bytes).toContain('/SMask');
+    // In a group that blends in grey, Apple's PDF engine leaves the picture out.
+    const mask = /\/Subtype \/Form [^]{0,200}?\/Group <<([^>]*)>>/.exec(bytes)?.[1];
+    expect(mask).toBe('/S /Transparency /CS /DeviceRGB');
   });
 
   it('stretches a background picture into the fill rect, not across the slide', () => {

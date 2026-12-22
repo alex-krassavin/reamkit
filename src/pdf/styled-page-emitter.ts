@@ -270,8 +270,8 @@ function assembleStyledPdf(
     ].join('|');
     const known = duotoneStates.get(key);
     if (known !== undefined) return known;
-    // The mask form draws the picture alone, in a group whose blending space is
-    // grey — its luminosity IS the picture's.
+    // The mask form draws the picture alone, and its luminosity is the picture's.
+    // The group blends in RGB: Apple's PDF engine paints no picture in a grey one.
     const imageRef = imageRefByName.get(item.imageResourceName);
     if (!imageRef) return undefined;
     const form = doc.add(
@@ -281,7 +281,7 @@ function assembleStyledPdf(
           Subtype: name('Form'),
           BBox: [0, 0, item.width, item.height],
           Matrix: [1, 0, 0, 1, item.x, pageHeight - item.y - item.height],
-          Group: dict({ S: name('Transparency'), CS: name('DeviceGray') }),
+          Group: dict({ S: name('Transparency'), CS: name('DeviceRGB') }),
           Resources: dict({ XObject: dict({ [item.imageResourceName]: ref(imageRef.id) }) }),
         },
         encoder.encode(
