@@ -929,8 +929,11 @@ describe('line chart', () => {
     const styled = (n: number) => `<c:style val="${n}"/>`;
     const C14 =
       '<mc:AlternateContent><mc:Choice Requires="c14"><c14:style val="118"/></mc:Choice><mc:Fallback><c:style val="18"/></mc:Fallback></mc:AlternateContent>';
+    const NO_MARKS = '<c:majorTickMark val="none"/><c:minorTickMark val="none"/>';
     const VAL_AX =
-      '<c:axId val="2"/><c:majorGridlines><c:spPr><a:ln><a:prstDash val="dash"/></a:ln></c:spPr></c:majorGridlines><c:spPr><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr><c:crossAx val="1"/></c:valAx>';
+      '<c:axId val="2"/><c:majorGridlines><c:spPr><a:ln><a:prstDash val="dash"/></a:ln></c:spPr></c:majorGridlines>' +
+      NO_MARKS +
+      '<c:spPr><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr><c:crossAx val="1"/></c:valAx>';
 
     it.each([
       ['', 0.75, 2.25],
@@ -966,7 +969,8 @@ describe('line chart', () => {
     ])('rules automatic axes and gridlines where %s', (_, style, office2007, axis, frame) => {
       const xml = new TextDecoder()
         .decode(book(ser(0, [3, 5, 4]), style))
-        .replace('<c:axId val="2"/><c:crossAx val="1"/></c:valAx>', VAL_AX);
+        .replace('<c:axId val="2"/><c:crossAx val="1"/></c:valAx>', VAL_AX)
+        .replace('<c:crossAx val="2"/>', `${NO_MARKS}<c:crossAx val="2"/>`);
       const chart = parseChart(enc.encode(xml), defaultColorResolver, undefined, undefined, {
         themeLineWidths: [0.5, 1, 1.5],
         office2007,

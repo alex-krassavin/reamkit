@@ -53,7 +53,11 @@ import {
 import { bytesInclude, packageHasPart } from '@/core/bytes';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { langOfCharset } from '@/core/fonts/scripts';
-import { parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
+import {
+  OLD_THEME_RULE_GREY,
+  parseChart,
+  withChartColorStyle,
+} from '@/core/drawingml/chart-parser';
 import { OFFICE_2023_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
   parseTheme,
@@ -214,7 +218,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     ...(bookLang !== undefined ? { eastAsianLang: bookLang } : {}),
     office2007,
     ...(themeVersion !== undefined && themeVersion <= OFFICE_2010_THEME_VERSION
-      ? { autoRuleGrey: '868686' }
+      ? { autoRuleGrey: OLD_THEME_RULE_GREY }
       : {}),
   };
   const themeFillStyles = buildThemeFillStyles(pkg, workbookRels);

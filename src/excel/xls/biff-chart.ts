@@ -10,6 +10,7 @@
 
 import type {
   Chart,
+  ChartAxisMarks,
   ChartDataPoint,
   ChartDateAxis,
   ChartLineStyle,
@@ -17,6 +18,7 @@ import type {
   ChartSeries,
   ChartTextStyle,
   ChartTextStyles,
+  ChartTickMark,
   ChartTimeUnit,
   ChartType,
 } from '@/core/document-model';
@@ -27,6 +29,7 @@ import type { ChartCell, ChartCellColumn } from '@/core/drawingml/chart-caches';
 import {
   AUTO_BAR_OUTLINE,
   autoFillColor,
+  autoMinorGrid,
   autoRule,
   autoSeriesLine,
   explosionOf,
@@ -150,9 +153,10 @@ const REC_AXISLINE = 0x1021;
 // category axis (a scatter's lying one).
 const AXIS_VALUE = 1;
 const AXIS_CATEGORY = 0;
-// MS-XLS AxisLine's id: the axis itself, and its major gridlines.
+// MS-XLS AxisLine's id: the axis itself, its major gridlines and its minor ones.
 const LINE_AXIS = 0;
 const LINE_MAJOR_GRIDLINES = 1;
+const LINE_MINOR_GRIDLINES = 2;
 const REC_NUMBER = 0x0203;
 const REC_BEGIN = 0x1033;
 const REC_END = 0x1034;
@@ -830,8 +834,11 @@ interface BiffAxis {
     readonly min?: number;
     readonly max?: number;
     readonly majorUnit?: number;
+    readonly minorUnit?: number;
     readonly crossedAt?: 'max' | number;
   };
+  /** Its tick marks and minor gridlines. */
+  readonly marks?: ChartAxisMarks;
   /** §2.4.143 — the format of its labels; absent, their source's own. */
   readonly ifmt?: number;
   /** §2.4.327 Tick's tlt: where its labels stand. */
@@ -873,11 +880,27 @@ function axisOf(
   const format = dataOf(REC_IFMTRECORD);
   const tick = dataOf(REC_TICK);
   const labels = LABELS_AT[tick?.[2] ?? -1];
+  const minorGrid = rule(LINE_MINOR_GRIDLINES);
+  // §2.4.39 CatSerRange's catMark, every how manieth category is marked.
+  const markSkip = range && range.length >= 8 ? u16(range, 4) : 1;
+  // A deleted axis is its gridlines alone.
+  const deleted = isDeletedAxisLine(own?.line);
+  const major = deleted ? undefined : MARKS_AT[tick?.[0] ?? 0];
+  const minor = deleted ? undefined : MARKS_AT[tick?.[1] ?? 0];
+  const marks: ChartAxisMarks = {
+    ...(major ? { major } : {}),
+    ...(minor ? { minor } : {}),
+    ...(values?.minorUnit !== undefined ? { minorUnit: values.minorUnit } : {}),
+    ...(minorGrid
+      ? { minorGridLine: lineOf(minorGrid, autoMinorGrid(host.theme), host, LINE_MINOR_GRIDLINES) }
+      : {}),
+    ...(markSkip > 1 ? { markSkip } : {}),
+  };
   const labelAngleDeg = labelAngleOf(tick);
   const labelStep = labelStepOf(range, dataOf(REC_CATLAB));
   return {
     line: lineOf(own ?? { streams }, auto, host, LINE_AXIS),
-    deleted: isDeletedAxisLine(own?.line),
+    deleted,
     grid: grid ? lineOf(grid, auto, host, LINE_MAJOR_GRIDLINES) : { none: true },
     ...(range && range.length >= 8
       ? {
@@ -891,6 +914,7 @@ function axisOf(
     ...(values ? { values } : {}),
     ...(format ? { ifmt: u16(format, 0) } : {}),
     ...(labels ? { labels } : {}),
+    ...(Object.keys(marks).length > 0 ? { marks } : {}),
     ...(labelAngleDeg !== undefined ? { labelAngleDeg } : {}),
     ...(labelStep !== undefined ? { labelStep } : {}),
   };
@@ -933,6 +957,9 @@ const LABELS_AT: Readonly<Record<number, 'none' | 'low' | 'high'>> = {
   2: 'high',
 };
 
+/** §2.4.327 Tick's tktMajor and tktMinor: which side of the axis the marks stand on. */
+const MARKS_AT: Readonly<Record<number, ChartTickMark>> = { 1: 'in', 2: 'out', 3: 'cross' };
+
 // §2.4.341 — five doubles (the ends, the steps, the crossing), then the flags of
 // those left automatic. A logarithmic axis (bit 5) states them as powers; we
 // draw it linear, over its data.
@@ -948,11 +975,13 @@ function valueAxisRange(data: Uint8Array | undefined): BiffAxis['values'] {
   const min = stated(0x01, 0);
   const max = stated(0x02, 8);
   const majorUnit = stated(0x04, 16);
+  const minorUnit = stated(0x08, 24);
   const crossedAt = (flags & 0x80) !== 0 ? 'max' : stated(0x10, 32);
   return {
     ...(min !== undefined ? { min } : {}),
     ...(max !== undefined ? { max } : {}),
     ...(majorUnit !== undefined && majorUnit > 0 ? { majorUnit } : {}),
+    ...(minorUnit !== undefined && minorUnit > 0 ? { minorUnit } : {}),
     ...(crossedAt !== undefined ? { crossedAt } : {}),
   };
 }
@@ -984,7 +1013,11 @@ function axesOf(
     ...(xEnds?.majorUnit !== undefined ? { xAxisMajorUnit: xEnds.majorUnit } : {}),
     ...(format ? { numberFormat: format } : {}),
     ...(type === 'scatter' && xFormat ? { xNumberFormat: xFormat } : {}),
+    ...(xEnds?.crossedAt !== undefined ? { valAxisCrosses: xEnds.crossedAt } : {}),
     ...(cat?.labels ? { catTickLabelPos: cat.labels } : {}),
+    ...(val?.labels ? { valTickLabelPos: val.labels } : {}),
+    ...(cat?.marks ? { catAxisMarks: cat.marks } : {}),
+    ...(val?.marks ? { valAxisMarks: val.marks } : {}),
     ...(cat && type !== 'scatter' && cat.labelAngleDeg !== undefined
       ? { catLabelAngleDeg: cat.labelAngleDeg }
       : {}),
@@ -1016,6 +1049,7 @@ function secondaryAxisOf(
   const { min, max, majorUnit } = val.values ?? {};
   return {
     secondaryValAxisLine: val.line,
+    ...(val.marks ? { secondaryValAxisMarks: val.marks } : {}),
     ...(val.deleted ? { secondaryValAxisDeleted: true } : {}),
     ...(title ? { secondaryValAxisTitle: title } : {}),
     ...(min !== undefined ? { secondaryValAxisMin: min } : {}),

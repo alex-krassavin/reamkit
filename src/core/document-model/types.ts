@@ -2388,6 +2388,26 @@ export interface ChartMarker {
   readonly line?: ChartLineStyle;
 }
 
+/** ST_TickMark (§21.2.3.48) — the side of its axis a tick mark stands on, `none` left out. */
+export type ChartTickMark = 'in' | 'out' | 'cross';
+
+/** What an axis draws at its major and minor units beside its line and labels. */
+export interface ChartAxisMarks {
+  /**
+   * §21.2.2.101 `c:majorTickMark` — which side of the axis its marks stand on:
+   * that of its labels (`out`), the other (`in`) or both. Absent, it has none.
+   */
+  readonly major?: ChartTickMark;
+  /** §21.2.2.110 `c:minorTickMark` — the same at the minor units. */
+  readonly minor?: ChartTickMark;
+  /** §21.2.2.112 `c:minorUnit` — absent, a fifth of the major one. */
+  readonly minorUnit?: number;
+  /** §21.2.2.109 `c:minorGridlines` — absent, the axis rules none. */
+  readonly minorGridLine?: ChartLineStyle;
+  /** `c:tickMarkSkip` — how many categories stand between two marks; absent, one. */
+  readonly markSkip?: number;
+}
+
 /**
  * §21.2.2.196 `c:spPr/a:ln` on an axis or its gridlines — the rule the author
  * gave it. `none` is `<a:ln><a:noFill/>`, which means the axis draws no line at
@@ -2625,6 +2645,8 @@ export interface Chart {
    * with values below zero.
    */
   readonly catTickLabelPos?: 'low' | 'high' | 'none';
+  /** The same of the value axis' labels: at the first or the last category, or nowhere. */
+  readonly valTickLabelPos?: 'low' | 'high' | 'none';
   /**
    * §21.2.2.216 `c:catAx/c:txPr/a:bodyPr@rot`, `@vert` — how far the category
    * labels are turned, in degrees counter-clockwise, −90…90. Absent ⇒ as their
@@ -2670,12 +2692,18 @@ export interface Chart {
    * plotted with the rest. Absent, they are left out.
    */
   readonly plotsHiddenCells?: boolean;
-  /** §21.2.2.196 — the category axis's own rule. */
+  /** §21.2.2.196 — the category axis's own rule, wherever it lies; a scatter's x axis's. */
   readonly catAxisLine?: ChartLineStyle;
   /** §21.2.2.196 — the value axis's own rule. */
   readonly valAxisLine?: ChartLineStyle;
   /** §21.2.2.196 — the secondary value axis's own rule. */
   readonly secondaryValAxisLine?: ChartLineStyle;
+  /** The marks and minor gridlines of the category axis (a scatter's x axis). */
+  readonly catAxisMarks?: ChartAxisMarks;
+  /** The same of the value axis. */
+  readonly valAxisMarks?: ChartAxisMarks;
+  /** The same of the secondary value axis. */
+  readonly secondaryValAxisMarks?: ChartAxisMarks;
   /**
    * §21.2.2.100 `c:majorGridlines` of the value axis (a scatter's upright one)
    * — its own rule (§21.2.2.197 `c:spPr/a:ln`). An axis without the element

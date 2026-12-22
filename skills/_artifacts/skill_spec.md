@@ -1413,6 +1413,54 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Tick marks and minor gridlines — 2026-12-22, reamkit 1.38.0 (v1 after the date axes)
+
+- **Change:** `c:majorTickMark`, `c:minorTickMark`, `c:minorUnit`,
+  `c:minorGridlines` and `c:tickMarkSkip`, and an `.xls`'s Tick, CatSerRange,
+  ValueRange and AxisLine, are read, drawn and written back. None was read, and
+  every axis was a bare line. With them:
+  - `c:tickLblPos` of a value axis, and of both of a scatter's, is kept;
+  - a scatter's axes cross at zero or where the file states, as its marks stand
+    on them there; they stood at the plot's edges;
+  - an axis' own line goes by its role, not by where it lies: a chart of lying
+    bars ruled its categories in the value axis' line and the other way about.
+- **Measured** in Excel for Mac (our probes x9s, x9t, x9u and x9i, 325 x 195 pt
+  a chart, each `.xls` beside its `.xlsx`):
+  - a major mark is 0.3175 of the labels' size long (6 to 24 pt), a minor one
+    three quarters of that; `out` is the labels' side;
+  - both are in the axis' own colour, width and dash, and gone with its line;
+  - they stand on the axis where it crosses, wherever its labels are;
+  - an axis that names no marks has both, across it, the schema's default;
+  - a minor unit left automatic is a fifth of the major one; between categories,
+    and between months where each is named, the minor mark is halfway.
+    `c:tickMarkSkip` counts categories;
+  - marks are never thinned: 700 categories have 701 (47813.xlsx's strip);
+  - automatic minor gridlines are BCBCBC, or B7B7B7 with a theme of Office 2010
+    or older, and none lies under a major one.
+  Of the 36 charts of x9s, x9t and x9u, all but three have every one of Excel's
+  marks within 0.6 pt: two are in 3-D, and one's plot, over names turned to 45°,
+  is 3.4 pt wider than Excel's. Five with labels of 12 pt or more
+  have marks Excel does not, their value axis being cut finer than Excel's.
+- **Not measured:**
+  - Word and PowerPoint, which are taken to do as Excel does;
+  - an axis in dates that names one unit in several: minor marks at each unit;
+  - a value axis' labels at `low` and `high`; the marks of categories on several
+    levels; the end of the plot where `c:tickMarkSkip` does not divide the
+    categories, which is marked here.
+- **Skills:** none says how a chart's axis is drawn. No change.
+- **Checks:**
+  - `tests/chart-tick-marks.test.ts`, 19 cases, all of which fail on 9e64fd0,
+    and one of `tests/xls-chart-format.test.ts`. Seven cases of
+    `tests/chart.test.ts` now state that their axes have no marks.
+  - The corpus' 82 files with a chart, written and validated against the ISO
+    29500-4 schema: 123 parts, all valid. None opened in Excel.
+  - Corpus (some 380 files): 26 look different, all by their marks, most of
+    them written by programs that leave the elements out. 64450.xlsx states its
+    minor gridlines in a colour of no opacity: a chart's line in one is none.
+- **Open:** a scatter's reversed axes are not modelled; a secondary axis'
+  `c:tickLblPos` is not read; the front plane of a 3-D chart, and so its marks,
+  stands up to 8 pt from Excel's.
+
 ### Date axes, and categories that stand on the ticks — 2026-12-22, reamkit 1.38.0 (v1 after the sections in the next column)
 
 - **Change:** a chart's dates stood one slot apart, however far apart they
@@ -1451,8 +1499,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
     all by `midCat`: tdf82824.docx, StructuredRefs-lots-with-lookups.xlsx,
     WithTwoCharts.xlsx and WithThreeCharts.xlsx. No page shows a date axis with
     uneven dates; that is seen in dat1 alone.
-- **Open:** a stock chart is not drawn (chartex.docx's is on a date axis), nor
-  are tick marks; minor time units are read by nothing and not written.
+- **Open:** a stock chart is not drawn (chartex.docx's is on a date axis);
+  minor time units are read by nothing and not written.
 
 ### A chart whose one category cell is empty draws all its points — 2026-12-22
 

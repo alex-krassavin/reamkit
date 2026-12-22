@@ -9,6 +9,7 @@ import { XMLParser } from 'fast-xml-parser';
 
 import type {
   Chart,
+  ChartAxisMarks,
   ChartDataLabels,
   ChartDataPoint,
   ChartLabelPosition,
@@ -17,6 +18,7 @@ import type {
   ChartMarkerSymbol,
   ChartSeries,
   ChartSurface,
+  ChartTickMark,
   ChartTimeUnit,
   ChartType,
   ShapeDash,
@@ -368,9 +370,14 @@ export function parseChart(
     if (!ax) return undefined;
     return isDeletedAxis(ax) ? { none: true } : ruled(lineStyleOf(ax, resolveColor));
   };
-  const catAxisLine = ruleOf(bottomAxNode);
-  const valAxisLine = ruleOf(leftAxNode);
+  const catAxisLine = ruleOf(catRoleAx);
+  const valAxisLine = ruleOf(valRoleAx);
   const secondaryValAxisLine = ruleOf(secondaryValAx);
+  const marksOf = (ax: PoNode | undefined): ChartAxisMarks | undefined =>
+    axisMarksOf(ax, resolveColor, autoRules?.minorGrid);
+  const catAxisMarks = marksOf(catRoleAx);
+  const valAxisMarks = marksOf(valRoleAx);
+  const secondaryValAxisMarks = marksOf(secondaryValAx);
   // §21.2.2.100 — an axis rules the plot only where it has major gridlines:
   // tdf147586.pptx's has none and we ruled it anyway. They are the VALUE
   // axis's, which a horizontal bar chart lays along its foot — read off the
@@ -412,13 +419,10 @@ export function parseChart(
   const catAxisReversed = !isScatter && axisOrientation(catRoleAx) === 'maxMin';
   // §21.2.2.33/§21.2.2.34/§21.2.2.207 — where the category axis crosses the
   // value axis, and where its labels stand.
-  const catAxisCrosses = isScatter ? undefined : axisCrossing(catRoleAx);
-  const valAxisCrosses = axisCrossing(valAxNode);
-  const tickLblPos = isScatter
-    ? undefined
-    : poVal(poChildren(catRoleAx).find((c) => poIs(c, 'c:tickLblPos')));
-  const catTickLabelPos =
-    tickLblPos === 'low' || tickLblPos === 'high' || tickLblPos === 'none' ? tickLblPos : undefined;
+  const catAxisCrosses = axisCrossing(catRoleAx);
+  const valAxisCrosses = axisCrossing(valRoleAx);
+  const catTickLabelPos = tickLabelPosOf(catRoleAx);
+  const valTickLabelPos = tickLabelPosOf(valRoleAx);
   const catLabelAngleDeg = isScatter ? undefined : labelAngleOf(catRoleAx);
   const catLabelStep = isScatter ? undefined : labelStepOf(catRoleAx);
   // §21.2.2.198 — the chart-space frame sits beside <c:chart>, not inside it.
@@ -548,6 +552,7 @@ export function parseChart(
     ...(catAxisCrosses !== undefined ? { catAxisCrosses } : {}),
     ...(valAxisCrosses !== undefined ? { valAxisCrosses } : {}),
     ...(catTickLabelPos ? { catTickLabelPos } : {}),
+    ...(valTickLabelPos ? { valTickLabelPos } : {}),
     ...(catLabelAngleDeg !== undefined ? { catLabelAngleDeg } : {}),
     ...(catLabelStep !== undefined ? { catLabelStep } : {}),
     ...(valAxisTitle ? { valAxisTitle } : {}),
@@ -557,6 +562,9 @@ export function parseChart(
     ...(catAxisLine ? { catAxisLine } : {}),
     ...(valAxisLine ? { valAxisLine } : {}),
     ...(secondaryValAxisLine ? { secondaryValAxisLine } : {}),
+    ...(catAxisMarks ? { catAxisMarks } : {}),
+    ...(valAxisMarks ? { valAxisMarks } : {}),
+    ...(secondaryValAxisMarks ? { secondaryValAxisMarks } : {}),
     ...(gridLine ? { gridLine } : {}),
     ...(xGridLine ? { xGridLine } : {}),
     ...(catGridLine && !catGridLine.none ? { catGridLine } : {}),
@@ -593,6 +601,7 @@ export function parseChart(
 /** The rules Office draws where a chart states none: its axes' and gridlines', and its frame's. */
 interface AutomaticRules {
   readonly axis: ChartLineStyle;
+  readonly minorGrid: ChartLineStyle;
   readonly frame: ChartLineStyle;
 }
 
@@ -603,7 +612,8 @@ interface AutomaticRules {
  * Office 2007 wrote and where the chart carries Office 2010's `c14:style`.
  * With neither, the axes and gridlines are black and only the frame is grey.
  * The grey is 898989, and 868686 in a workbook made with Excel 2010's default
- * theme or an older one, whoever saved it last.
+ * theme or an older one, whoever saved it last. Minor gridlines are a lighter
+ * grey, BCBCBC or B7B7B7, wherever they are automatic.
  */
 function automaticRules(
   tree: ReadonlyArray<PoNode>,
@@ -613,7 +623,8 @@ function automaticRules(
   const hasC14Style = styleNodes(tree).some((c) => poIs(c, 'c14:style'));
   const grey = { colorHex: host.autoRuleGrey ?? AUTO_RULE_GREY, widthPt };
   const axis = hasC14Style || host.office2007 ? grey : { colorHex: '000000', widthPt };
-  return { axis, frame: grey };
+  const minorHex = grey.colorHex === OLD_THEME_RULE_GREY ? 'B7B7B7' : 'BCBCBC';
+  return { axis, minorGrid: { colorHex: minorHex, widthPt }, frame: grey };
 }
 
 /**
@@ -1091,6 +1102,55 @@ function axisCrossing(ax: PoNode | undefined): 'min' | 'max' | number | undefine
   return crosses === 'min' || crosses === 'max' ? crosses : undefined;
 }
 
+/** §21.2.2.207 `c:tickLblPos` — where an axis' labels stand, but for `nextTo`. */
+function tickLabelPosOf(ax: PoNode | undefined): 'low' | 'high' | 'none' | undefined {
+  const at = ax ? poVal(poChildren(ax).find((c) => poIs(c, 'c:tickLblPos'))) : undefined;
+  return at === 'low' || at === 'high' || at === 'none' ? at : undefined;
+}
+
+/**
+ * What an axis draws at its units. An axis that names no marks has them across
+ * it, major and minor both, the schema's default and what Excel for Mac prints
+ * (our probe x9i).
+ *
+ * @param ax           The axis.
+ * @param resolveColor Maps a DrawingML colour reference to 6-hex.
+ * @param minorRule    The rule its minor gridlines take where they state none.
+ */
+function axisMarksOf(
+  ax: PoNode | undefined,
+  resolveColor: ColorResolver,
+  minorRule: ChartLineStyle | undefined,
+): ChartAxisMarks | undefined {
+  if (!ax) return undefined;
+  const kids = poChildren(ax);
+  const valOf = (tag: string): string | undefined => poVal(kids.find((c) => poIs(c, tag)));
+  const side = (tag: string): ChartTickMark | undefined => {
+    const v = valOf(tag) ?? 'cross';
+    return v === 'in' || v === 'out' || v === 'cross' ? v : undefined;
+  };
+  const above = (least: number, tag: string): number | undefined => {
+    const v = Number(valOf(tag));
+    return Number.isFinite(v) && v > least ? v : undefined;
+  };
+  // A deleted axis is its gridlines alone.
+  const shown = !isDeletedAxis(ax);
+  const major = shown ? side('c:majorTickMark') : undefined;
+  const minor = shown ? side('c:minorTickMark') : undefined;
+  const minorUnit = above(0, 'c:minorUnit');
+  const markSkip = above(1, 'c:tickMarkSkip');
+  const grid = kids.find((c) => poIs(c, 'c:minorGridlines'));
+  const line = grid && { ...minorRule, ...lineStyleOf(grid, resolveColor) };
+  const marks: ChartAxisMarks = {
+    ...(major ? { major } : {}),
+    ...(minor ? { minor } : {}),
+    ...(minorUnit !== undefined ? { minorUnit } : {}),
+    ...(line && !line.none ? { minorGridLine: line } : {}),
+    ...(markSkip !== undefined ? { markSkip: Math.round(markSkip) } : {}),
+  };
+  return Object.keys(marks).length > 0 ? marks : undefined;
+}
+
 function axisOrientation(ax: PoNode | undefined): string | undefined {
   const scaling = ax ? poChildren(ax).find((c) => poIs(c, 'c:scaling')) : undefined;
   return scaling ? poVal(poChildren(scaling).find((c) => poIs(c, 'c:orientation'))) : undefined;
@@ -1183,6 +1243,10 @@ function lineOfShape(
   if (!ln) return undefined;
   if (poChildren(ln).some((c) => poIs(c, 'a:noFill'))) return { none: true };
   const solid = poChildren(ln).find((c) => poIs(c, 'a:solidFill'));
+  // A line in a colour of no opacity is one nobody sees: 64450.xlsx states its
+  // minor gridlines so.
+  const clear = (c: PoNode): boolean => poIs(c, 'a:alpha') && parseFloat(poVal(c) ?? '') === 0;
+  if (solid && poChildren(solid).some((c) => poChildren(c).some(clear))) return { none: true };
   const colorHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
   // §20.1.2.1 `w` is in EMU; 12 700 to the point.
   const emu = Number(poAttr(ln, 'w'));
@@ -1823,6 +1887,8 @@ export interface ChartHost {
 }
 
 const AUTO_RULE_GREY = '898989';
+/** The same in a workbook made with Excel 2010's default theme or an older one. */
+export const OLD_THEME_RULE_GREY = '868686';
 
 /**
  * What a document or a deck says of the rules its charts leave automatic: the

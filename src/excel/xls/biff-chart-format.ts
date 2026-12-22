@@ -91,6 +91,8 @@ export const AUTO_RULE: ChartLineStyle = { colorHex: '000000', widthPt: 0.25 };
 export const AUTO_OUTLINE: ChartLineStyle = { colorHex: '000000', widthPt: 1 };
 /** The grey an Excel that has themes rules what is left automatic in. */
 const THEMED_RULE_GREY = '898989';
+/** …and the lighter one of its minor gridlines. */
+const THEMED_MINOR_GRID_GREY = 'BCBCBC';
 
 /** What a line is painted as where its record leaves it automatic. */
 export interface AutoLine {
@@ -106,6 +108,12 @@ export function autoRule(theme: BiffTheme): AutoLine {
     old: AUTO_RULE,
     themed: { colorHex: THEMED_RULE_GREY, widthPt: theme.lineWidths[0] ?? 0.75 },
   };
+}
+
+/** The automatic line of an axis' minor gridlines. */
+export function autoMinorGrid(theme: BiffTheme): AutoLine {
+  const { old, themed } = autoRule(theme);
+  return { old, themed: { ...themed, colorHex: THEMED_MINOR_GRID_GREY } };
 }
 
 /** The automatic line of a line, radar or scatter series, `iss` its place in the plot order. */

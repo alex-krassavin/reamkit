@@ -169,6 +169,46 @@ describe('the formats of an .xls chart', () => {
     expect(names(range(1))).toEqual([undefined, undefined]);
   });
 
+  it('marks its axes as Tick, CatSerRange, ValueRange and AxisLine state', () => {
+    const tick = (major: number, minor: number): Rec =>
+      rec(0x101e, Uint8Array.of(major, minor, 3, 1, ...new Array<number>(26).fill(0)));
+    const range = rec(0x1020, Uint8Array.of(...u16(1, 1, 2, 1)));
+    /** The minor unit of 4, stated or left automatic. */
+    const values = (flags: number): Rec => {
+      const data = new Uint8Array(42);
+      new DataView(data.buffer).setFloat64(24, 4, true);
+      data[40] = flags;
+      return rec(0x101f, data);
+    };
+    const minorRule = axisLine(2, lineFormat({ icv: 10 }));
+    const chart = chartOf({
+      axes: [
+        ...axis(0, [range, tick(2, 0)]),
+        ...axis(1, [values(0x17), tick(3, 1), ...axisLine(0, AUTO_LINE), ...minorRule]),
+      ],
+    });
+    expect(chart.catAxisMarks).toEqual({ major: 'out', markSkip: 2 });
+    expect(chart.valAxisMarks).toMatchObject({
+      major: 'cross',
+      minor: 'in',
+      minorUnit: 4,
+      minorGridLine: { colorHex: 'FF0000' },
+    });
+    // Automatic: no unit of its own, no marks, and the lighter grey.
+    const plain = chartOf({
+      axes: axis(1, [
+        values(0x1f),
+        tick(0, 0),
+        ...axisLine(2, lineFormat({ icv: 8 })),
+        stream(2, 'be4a01a8'),
+      ]),
+    });
+    expect(plain.catAxisMarks).toBeUndefined();
+    expect(plain.valAxisMarks).toEqual({
+      minorGridLine: expect.objectContaining({ colorHex: 'BCBCBC' }),
+    });
+  });
+
   it('scales its categories by date as AxcExt states (§2.4.9)', () => {
     const values = { r0: 0, r1: 2, c0: 0, c1: 0 };
     const categories = chartRecords({ values, categories: { ...values, c0: 1, c1: 1 } })[4]!;

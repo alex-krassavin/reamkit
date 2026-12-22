@@ -816,8 +816,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   crosses (`crosses`, `crossesAt`) with its labels where `tickLblPos` puts them, a
   reversed one keeps its values at its start, and the labels of a crowded one are
   turned before any is left out; an axis in dates (`c:dateAx`) spaces its points by
-  date, in the base unit the file states; no step cuts the value axis into more than 500 intervals, and its
-  labels are General in nine characters, as Excel writes them; categories on several
+  date, in the base unit the file states; tick marks and minor gridlines are drawn as
+  stated; no step cuts the value axis into more than 500 intervals, and its labels are
+  General in nine characters, as Excel writes them; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system
   colours (`sysClr`) are read and transformed.
 - **3-D charts in three dimensions.** A 3-D bar or column chart stands as boxes in a

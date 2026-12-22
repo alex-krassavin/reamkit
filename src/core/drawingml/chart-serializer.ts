@@ -11,6 +11,7 @@
 
 import type {
   Chart,
+  ChartAxisMarks,
   ChartDataLabels,
   ChartDateAxis,
   ChartLabelPosition,
@@ -27,6 +28,7 @@ import { categoryLevels } from '@/core/drawingml/chart-caches';
 import {
   AXIS_RULE,
   GRID_RULE,
+  MINOR_GRID_RULE,
   drawnMarker,
   joinsPoints,
   markedAt,
@@ -477,6 +479,8 @@ interface AxisXml {
   readonly linked?: boolean;
   readonly labels?: 'low' | 'high' | 'none' | undefined;
   readonly line?: ChartLineStyle | undefined;
+  /** Its tick marks and minor gridlines; `undefined`, none. */
+  readonly marks?: ChartAxisMarks | undefined;
   readonly text?: ChartTextStyle | undefined;
   /** How far its labels are turned, counter-clockwise; `undefined`, as they fit. */
   readonly angleDeg?: number | undefined;
@@ -496,6 +500,8 @@ function axisXml(ax: AxisXml): string {
   // A number axis its ends of which are the wrong way round is none.
   const kept = ends.min !== undefined && ends.max !== undefined && ends.min >= ends.max ? {} : ends;
   const { min, max } = kept as typeof ends;
+  const { marks } = ax;
+  const minorGrid = marks?.minorGridLine;
   return (
     `<${ax.tag}><c:axId val="${ax.id}"/>` +
     `<c:scaling><c:orientation val="${ax.reversed ? 'maxMin' : 'minMax'}"/>` +
@@ -506,10 +512,14 @@ function axisXml(ax: AxisXml): string {
     (ax.grid && !ax.grid.none
       ? `<c:majorGridlines>${shapeXml(undefined, { ...GRID_RULE, ...ax.grid }, false)}</c:majorGridlines>`
       : '') +
+    (minorGrid && !minorGrid.none
+      ? `<c:minorGridlines>${shapeXml(undefined, { ...MINOR_GRID_RULE, ...minorGrid }, false)}</c:minorGridlines>`
+      : '') +
     titleXml(ax.title, ax.titleText, upright) +
     `<c:numFmt formatCode="${esc(ax.numberFormat ?? ax.dates?.numberFormat ?? 'General')}" sourceLinked="${ax.linked && !ax.numberFormat ? 1 : 0}"/>` +
     // An axis that says nothing of its ticks has them cross it.
-    '<c:majorTickMark val="none"/><c:minorTickMark val="none"/>' +
+    `<c:majorTickMark val="${marks?.major ?? 'none'}"/>` +
+    `<c:minorTickMark val="${marks?.minor ?? 'none'}"/>` +
     `<c:tickLblPos val="${ax.labels ?? 'nextTo'}"/>` +
     // Office rules in black an axis, or a gridline, that says nothing of its line.
     shapeXml(undefined, ax.deleted ? undefined : { ...AXIS_RULE, ...ax.line }, false) +
@@ -528,9 +538,15 @@ function axisXml(ax: AxisXml): string {
       : ax.tag === 'c:catAx'
         ? `<c:auto val="${ax.isText ? 0 : 1}"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>` +
           (ax.every !== undefined ? `<c:tickLblSkip val="${whole(ax.every, 1, 65_535)}"/>` : '') +
+          (marks?.markSkip !== undefined
+            ? `<c:tickMarkSkip val="${whole(marks.markSkip, 1, 65_535)}"/>`
+            : '') +
           '<c:noMultiLvlLbl val="0"/>'
         : `<c:crossBetween val="${ax.between ?? 'between'}"/>` +
-          (ax.step !== undefined && ax.step > 0 ? `<c:majorUnit val="${ax.step}"/>` : '')) +
+          (ax.step !== undefined && ax.step > 0 ? `<c:majorUnit val="${ax.step}"/>` : '') +
+          (marks?.minorUnit !== undefined && marks.minorUnit > 0
+            ? `<c:minorUnit val="${marks.minorUnit}"/>`
+            : '')) +
     `</${ax.tag}>`
   );
 }
@@ -542,9 +558,6 @@ function axesXml(chart: Chart, secondary: boolean): string {
   const lying = chart.type === 'bar' && chart.barDir === 'bar';
   const catAt = lying ? 'l' : 'b';
   const valAt = lying ? 'b' : 'l';
-  // The lines are the axes' by where they stand, not by what runs along them.
-  const lineAt = (at: 'b' | 'l'): ChartLineStyle | undefined =>
-    at === 'b' ? chart.catAxisLine : chart.valAxisLine;
   const between = scatter ? 'midCat' : (chart.crossBetween ?? 'between');
   const cat = axisXml({
     tag: scatter ? 'c:valAx' : chart.dateAxis ? 'c:dateAx' : 'c:catAx',
@@ -557,7 +570,9 @@ function axesXml(chart: Chart, secondary: boolean): string {
     title: chart.catAxisTitle,
     titleText: text?.catAxisTitle,
     labels: chart.catTickLabelPos,
-    line: lineAt(catAt),
+    line: chart.catAxisLine,
+    marks: chart.catAxisMarks,
+    crossing: chart.catAxisCrosses,
     text: text?.catAxis,
     ...(scatter
       ? {
@@ -565,7 +580,6 @@ function axesXml(chart: Chart, secondary: boolean): string {
           max: chart.xAxisMax,
           step: chart.xAxisMajorUnit,
           numberFormat: chart.xNumberFormat,
-          crossing: chart.valAxisCrosses,
           between,
         }
       : {
@@ -577,7 +591,6 @@ function axesXml(chart: Chart, secondary: boolean): string {
           dates: chart.dateAxis,
           min: chart.dateAxis?.min,
           max: chart.dateAxis?.max,
-          crossing: chart.catAxisCrosses,
         }),
   });
   const val = axisXml({
@@ -593,9 +606,11 @@ function axesXml(chart: Chart, secondary: boolean): string {
     title: chart.valAxisTitle,
     titleText: text?.valAxisTitle,
     numberFormat: chart.numberFormat,
-    line: lineAt(valAt),
+    labels: chart.valTickLabelPos,
+    line: chart.valAxisLine,
+    marks: chart.valAxisMarks,
     text: text?.valAxis,
-    crossing: scatter ? undefined : chart.valAxisCrosses,
+    crossing: chart.valAxisCrosses,
     between,
   });
   if (!secondary) return cat + val;
@@ -615,6 +630,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
       titleText: text?.secondaryValAxisTitle,
       numberFormat: chart.secondaryNumberFormat,
       line: chart.secondaryValAxisLine,
+      marks: chart.secondaryValAxisMarks,
       text: text?.secondaryValAxis,
       crossing: 'max',
       between,
