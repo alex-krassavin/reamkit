@@ -1415,6 +1415,24 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A date that follows the day a .ppt is opened — 2026-12-23, reamkit 1.39.0 (v1 after 80dae6b)
+
+- **Change:** such a date (`DateTimeMCAtom`, `RTFDateTimeMCAtom`, a deck with `fHasTodayDate`)
+  was left empty and nothing said so. It is now a `dropped` loss (feature "text"), one a deck,
+  from `Ream.parse`, `convertWithReport`, `createConverter` and in a strict conversion.
+- **`now` tells it.** The option that sheets have for `TODAY()` gives the day; no option is new.
+  The wall clock is never read. `ReadOptions.now` and `ReadResult.dated` carry it to the reader.
+- **Formats:** the index of §2.9.50 and the deck's `formatId` (§2.4.15.2) are taken as `a:fld`'s
+  `datetime1` to `datetime13` (§21.1.2.2.4), in the form of the examples there: "October 12,
+  2007", "4:28 PM". That index 0 is `datetime1` and so on is our reading: neither document says it.
+- **US English only.** Other languages have formats and an order of their own, which the
+  document does not give. There, in a deck that states no language, and for the date an
+  `RTFDateTimeMCAtom` states as a picture, the field stays empty and is reported, `now` or not.
+- **A box with nothing but such a date** is kept, with its ground, where it was dropped whole.
+- **Counted:** no corpus .ppt has such a date, so none changes.
+- **Checks:** four cases of `tests/ppt-fields.test.ts`, all failing without the change.
+- **Not confirmed in PowerPoint**, neither the formats nor their order.
+
 ### A paragraph mark a tracked change deleted — 2026-12-23, reamkit 1.39.0 (v1 after 330ab7c)
 
 - **Change:** the paragraph runs into the next one, in a .docx (`w:pPr/w:rPr/w:del`, §17.13.5.15,
@@ -1569,8 +1587,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **The number** counts from the deck's `firstSlideNumber` (§2.4.2). All 12 corpus decks have 1.
 - **The date** (`GenericDateMCAtom`) is the words the deck states (`fHasUserDate`, §2.4.15.2), and
   the footer likewise. The day the file is opened (`fHasTodayDate`, `DateTimeMCAtom`,
-  `RTFDateTimeMCAtom`) is not in the file: such a field is left empty, as the date box was left
-  out before. `Ream.convert` has a `now`, which only sheets use; a .ppt does not take it yet.
+  `RTFDateTimeMCAtom`) is not in the file: see the entry of 23 December for it.
   A slide has no header, so that field is empty too.
 - **The master's number, date and footer boxes** keep the words round their field ("Page *").
   Where the deck keeps them off the title slide (`fOmitTitlePlace`, §2.4.2), no slide with the
@@ -1580,8 +1597,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
   each, slide 29 of 37625.ppt and slide 8 of 42474-2.ppt were looked at beside LibreOffice's.
 - **Checks:** `tests/ppt-fields.test.ts`; eight of its nine cases fail without the change.
 - **Not confirmed in PowerPoint:** no print of a .ppt from it has been looked at.
-- **Not done:** `now` for a .ppt, which needs the date formats by language of §2.9.50. No corpus
-  deck has such a date on a slide.
 
 ### A Word text box: what it shows of its text, and how large it is — 2026-12-22, reamkit 1.39.0 (v1 after where a table stands)
 
@@ -1726,8 +1741,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
   twice, in DrawingML and in VML: 90° with
   `flipH` is `rotation:-90;flip:x` in rot90-fliph.docx, 270° with `flipV` is `rotation:90;flip:y`
   in rot270-flipv.docx, and 90° with both flips stays 90 in fdo74605.docx. [MS-ODRAW] §2.3.18.5
-  says only that a positive value is clockwise. That a .ppt counts as VML does is borne out by
-  LibreOffice's pages of 23884 alone, and no corpus .doc has such a shape.
+  says only that a positive value is clockwise. Of a .doc one case is printed from Word (probe
+  wmk15d.doc page 9, written by LibreOffice): WordArt with rotation 30 and `fFlipH` alone stands
+  30° counter-clockwise. No corpus .doc has such a shape. That a .ppt counts as VML does is borne
+  out by LibreOffice's pages of 23884 alone.
 - **Change, the bends:** an elbow or curved connector (types 34 to 36, 38 to 40) bends where the
   shape says: `adjustValue`, `adjust2Value`, `adjust3Value` (§2.3.6.10 to §2.3.6.12), in VML
   `adj` (§14.1.2.19), in 21600ths of its box. All bent in the middle: the square waves of 23884
@@ -1745,8 +1762,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   of `tests/doc-reader.test.ts` and one of `tests/ppt-reader.test.ts` held the old turn of a
   mirrored shape; they hold the new one. The shading of a mirrored and turned bar in the second
   runs the same way on the slide as before.
-- **Not confirmed in Office:** the turn of a .ppt's and a .doc's shapes, the bends, and the flat
-  lines: nothing was printed for this change.
+- **Not confirmed in Office:** the turn of a .ppt's shapes, and of a .doc's but for the case
+  above: a vertical flip, both flips, other angles, and shapes that are not WordArt. Nor the
+  bends and the flat lines.
 - **Not done:** the words of a turned shape mirrored top to bottom are not turned over in a .ppt;
   a picture inside a .doc's group and a floating picture of a .doc ignore their turn; a .ppt
   group's own turn is not checked.

@@ -37,8 +37,9 @@ export interface ConvertOptions extends ConvertDocxOptions {
   readonly strict?: boolean;
   /**
    * E-SHEET W9 — reference date for conditional-format `timePeriod` rules and
-   * TODAY()/NOW() in `expression` rules (spreadsheet input). An explicit input,
-   * never the wall clock; omitted ⇒ those clock-relative rules no-op.
+   * TODAY()/NOW() in `expression` rules (spreadsheet input), and for a date of a
+   * .ppt that follows the day it is opened. An explicit input, never the wall
+   * clock; omitted ⇒ those rules no-op and that date is left empty and reported.
    */
   readonly now?: Date;
   /**
@@ -75,7 +76,7 @@ function readToFlow(
   options: ProjectSheetOptions = {},
   placesNothing = false,
 ): ReadResult<FlowDoc> {
-  const read = reader.read(bytes);
+  const read = reader.read(bytes, options.now ? { now: options.now } : {});
   // A medium that places nothing reads a source kept as a page for marks it
   // drops anyway as the document it is without them (see ReadResult.flowing).
   const { doc, losses } = (placesNothing ? read.flowing?.() : undefined) ?? read;

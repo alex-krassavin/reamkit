@@ -130,7 +130,9 @@ export interface ReamConvertOptions extends Omit<
    * `TODAY()`/`NOW()` in `expression` rules (E-SHEET W9). Supplying it re-projects
    * a spreadsheet source so those clock-relative rules resolve against this date —
    * an explicit input, never the wall clock. Omitted, they no-op and the output is
-   * unchanged.
+   * unchanged. It is also the day told by a date of a .ppt that follows the day the
+   * presentation is opened, in US English text; omitted, that date is left empty and
+   * reported.
    */
   readonly now?: Date;
   /**
@@ -204,6 +206,8 @@ export class Ream {
    * @param readLosses The reader's own losses, without what a workbook's pages
    *                   leave out: each target that projects the workbook anew
    *                   tells its own.
+   * @param dated    The source read again with a day for its "today", where it
+   *                 has one (see {@link ReadResult.dated}).
    */
   private constructor(
     readonly flow: FlowDoc,
@@ -213,6 +217,7 @@ export class Ream {
     private readonly readerId: string,
     private readonly flowing?: () => ReadResult<FlowDoc>,
     private readonly readLosses: ReadonlyArray<Loss> = losses,
+    private readonly dated?: (now: Date) => ReadResult<FlowDoc>,
   ) {}
 
   /** The flowing reading, once Markdown has asked for it. */
@@ -251,7 +256,7 @@ export class Ream {
         `Unrecognized document format (readers: ${readers.map((r) => r.id).join(', ')})`,
       );
     }
-    const { doc, losses, flowing } = reader.read(source, {
+    const { doc, losses, flowing, dated } = reader.read(source, {
       password: options.password,
       ...(options.filters ? { filters: options.filters } : {}),
     });
@@ -267,7 +272,21 @@ export class Ream {
     // …and tells what of the workbook its pages leave out.
     const projected: Array<Loss> = [];
     const flow = toFlowDoc(doc, { losses: projected });
-    return new Ream(flow, sheet, [...losses, ...projected], bytes, reader.id, reflow, losses);
+    return new Ream(
+      flow,
+      sheet,
+      [...losses, ...projected],
+      bytes,
+      reader.id,
+      reflow,
+      losses,
+      dated
+        ? (now) => {
+            const read = dated(now);
+            return { doc: toFlowDoc(read.doc), losses: read.losses };
+          }
+        : undefined,
+    );
   }
 
   /** The source format id (`'docx'`, `'xlsx'`, …). */
@@ -304,6 +323,14 @@ export class Ream {
     to: ReamTarget,
     options: ReamConvertOptions = {},
   ): Promise<ConvertResult> {
+    // A date the source leaves to the day it is opened takes the caller's day.
+    if (options.now && this.dated) {
+      const { doc, losses: read } = this.dated(options.now);
+      return new Ream(doc, undefined, read, this.source, this.readerId).convertWithReport(
+        to,
+        options,
+      );
+    }
     const losses: Array<Loss> = [...this.readLosses];
     // What `flow` below leaves out of a workbook. A target that projects it
     // otherwise tells its own instead: a note the paper shows, a window hides.

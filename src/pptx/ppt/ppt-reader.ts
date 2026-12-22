@@ -29,7 +29,7 @@ import type {
   ShapeFill,
   UnderlineStyle,
 } from '@/core/document-model';
-import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
+import type { DocumentReader, ReadOptions, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Pt } from '@/core/ir/units';
 import type { Loss } from '@/core/ir';
@@ -101,6 +101,13 @@ const PPT_TEXT_LOSS: Loss = {
     "legacy .ppt: each slide's text (with run formatting — bold/italic/underline/size/colour — and paragraph alignment/indent), embedded images, per-shape placement and decorative autoshapes (preset or exact freeform geometry with literal, scheme- or system-resolved fill/line colours) are read into one page per slide (re-save as .pptx for full fidelity)",
 };
 
+const PPT_DATE_LOSS: Loss = {
+  severity: 'dropped',
+  feature: FEATURES.text,
+  detail:
+    'a date that follows the day the presentation is opened is left empty: the file does not state it, and `now` tells it in US English only',
+};
+
 const PPT_ENCRYPTED_LOSS: Loss = {
   severity: 'dropped',
   feature: FEATURES.text,
@@ -111,15 +118,17 @@ const PPT_ENCRYPTED_LOSS: Loss = {
  * Read a legacy `.ppt` (PowerPoint 97–2003 OLE2/CFB) into the same
  * {@link FlowDoc} the OOXML pptx reader produces: one page per slide at the deck
  * size, with each slide's text (run + paragraph formatting), embedded images,
- * per-shape placement and decorative autoshapes. Always reports a single
+ * per-shape placement and decorative autoshapes. Always reports a
  * {@link Loss} — degraded (the format is read best-effort; re-save as `.pptx` for
- * full fidelity), or dropped when the file is encrypted/obfuscated.
+ * full fidelity), or dropped when the file is encrypted/obfuscated — and another
+ * for a date that follows the day the deck is opened, where it is left empty.
  *
- * @param bytes The raw `.ppt` (CFB) bytes.
- * @returns The {@link FlowDoc} plus the one-element loss report.
+ * @param bytes   The raw `.ppt` (CFB) bytes.
+ * @param options Its `now` is the day such a date tells.
+ * @returns The {@link FlowDoc} plus the loss report.
  */
-export function readPpt(bytes: Uint8Array): ReadResult<FlowDoc> {
-  const content = extractPptContent(bytes);
+export function readPpt(bytes: Uint8Array, options: ReadOptions = {}): ReadResult<FlowDoc> {
+  const content = extractPptContent(bytes, options.now);
   const width = pt(content.slideWidthPt ?? DEFAULT_SLIDE_W);
   const height = pt(content.slideHeightPt ?? DEFAULT_SLIDE_H);
   const resources = new ResourceStore();
@@ -145,7 +154,17 @@ export function readPpt(bytes: Uint8Array): ReadResult<FlowDoc> {
     styles: EMPTY_STYLE_SHEET,
     resources,
   };
-  return { doc, losses: [content.encrypted ? PPT_ENCRYPTED_LOSS : PPT_TEXT_LOSS] };
+  const lacksDate = content.slides.some((slide) =>
+    slide.shapes.some((shape) => shape.paragraphs?.some((p) => p.lacksDate)),
+  );
+  return {
+    doc,
+    losses: [
+      content.encrypted ? PPT_ENCRYPTED_LOSS : PPT_TEXT_LOSS,
+      ...(lacksDate ? [PPT_DATE_LOSS] : []),
+    ],
+    ...(lacksDate && !options.now ? { dated: (now) => readPpt(bytes, { now }) } : {}),
+  };
 }
 
 // One page per slide. A shape carrying an anchor is positioned (a floating
@@ -704,5 +723,5 @@ export const pptReader: DocumentReader<FlowDoc> = {
   produces: 'flow',
   supports: new Set([FEATURES.text]),
   sniff: looksLikePpt,
-  read: (bytes) => readPpt(bytes),
+  read: readPpt,
 };

@@ -870,8 +870,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   **hangs** on the margins the paragraph or its master states — the body indent, the
   first-line indent and the space set around each paragraph. A **slide number, a date or
   a footer** in any text shows the slide's number, counted from the one the deck starts at,
-  and the words the deck states; the day the file is opened is not in the file and is left
-  empty. The master's own three boxes for them show where the deck says so, and not on a
+  and the words the deck states. A date that follows the day the deck is opened is told from
+  the `now` you pass (never the system clock), where its text is US English; otherwise it is
+  left empty and reported. The master's own three boxes for them show where the deck says so, and not on a
   title slide when it says that.
 
   The slide is drawn on **the background it states** — a solid colour, a shade, or a

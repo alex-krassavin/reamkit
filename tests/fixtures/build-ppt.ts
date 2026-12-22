@@ -196,8 +196,17 @@ export interface PptBoxInput {
     readonly h: number;
   };
   readonly text?: string; // a client text box (UTF-16), paragraphs split by '\r'
-  /** The field atoms after the text: a record type, and the character it stands for. */
-  readonly fields?: ReadonlyArray<{ readonly type: number; readonly at: number }>;
+  /**
+   * The field atoms after the text: a record type, the character it stands for,
+   * and the number of a date's format.
+   */
+  readonly fields?: ReadonlyArray<{
+    readonly type: number;
+    readonly at: number;
+    readonly format?: number;
+  }>;
+  /** A TextSpecialInfoAtom after the box's text, as for a slide's inline text. */
+  readonly langRuns?: PptSlideInput['langRuns'];
   // A StyleTextPropAtom after the box's text, as for a slide's inline text:
   // lengths sum to the text's, the builder adds the phantom terminator.
   readonly charRuns?: ReadonlyArray<PptStyleRun>;
@@ -322,6 +331,7 @@ export interface BuildPptOptions {
   // which parts are shown, plus the date and footer strings.
   readonly headersFooters?: {
     readonly mask: number;
+    readonly dateFormat?: number;
     readonly userDate?: string;
     readonly footer?: string;
   };
@@ -610,7 +620,7 @@ export function buildPpt(
             RT_HEADERS_FOOTERS_ATOM,
             0,
             false,
-            new Uint8Array([0, 0, hf.mask & 0xff, hf.mask >> 8]),
+            new Uint8Array([hf.dateFormat ?? 0, 0, hf.mask & 0xff, hf.mask >> 8]),
           ),
           ...(hf.userDate !== undefined
             ? [rec(RT_CSTRING, 0, false, encodeUtf16(hf.userDate))]
@@ -971,7 +981,10 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
         concat([
           chars,
           ...(style ? [style] : []),
-          ...(box.fields ?? []).map((f) => fieldAtom(f.type, f.at)),
+          ...(box.langRuns
+            ? [rec(RT_TEXT_SPECIAL_INFO_ATOM, 0, false, buildSpecialInfo(box.langRuns))]
+            : []),
+          ...(box.fields ?? []).map((f) => fieldAtom(f.type, f.at, f.format)),
           ...(ruler ? [ruler] : []),
         ]),
       ),
@@ -1158,9 +1171,10 @@ function slideAtom(masterIdRef: number, flags = SLIDE_FLAG_MASTER_SCHEME, layout
 
 // A metacharacter atom (§2.9.47 to §2.9.52): its character's place, then for a
 // DateTimeMCAtom the format's number and for an RTFDateTimeMCAtom 64 characters.
-function fieldAtom(type: number, at: number): Uint8Array {
+function fieldAtom(type: number, at: number, format = 0): Uint8Array {
   const body = new Uint8Array(type === 0x0ff7 ? 8 : type === 0x1015 ? 132 : 4);
   new DataView(body.buffer).setInt32(0, at, true);
+  if (type === 0x0ff7) body[4] = format;
   return rec(type, 0, false, body);
 }
 

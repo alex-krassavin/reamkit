@@ -33,6 +33,7 @@ import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { hanFaceOfLang } from '@/core/fonts/scripts';
+import { applyNumberFormat, excelSerialFromUtcParts } from '@/core/number-format';
 import { lcidTag } from '@/word/doc/lcid';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
@@ -93,17 +94,43 @@ const FBT_SPGR_CONTAINER = 0xf003; // a group: its own shape first, then its chi
 const FBT_SPGR = 0xf009; // the group's coordinate space, which its children live in
 const FBT_CHILD_ANCHOR = 0xf00f; // a grouped shape's rectangle, in that space
 const RT_PLACEHOLDER_ATOM = 0x0bc3; // PlaceholderAtom — this shape is a placeholder
+const RT_DATE_TIME_MC_ATOM = 0x0ff7;
 // The atoms that make one character of the text before them a field ([MS-PPT]
 // §2.9.47 to §2.9.52), and what it shows.
-const FIELD_ATOMS: ReadonlyMap<number, PptField> = new Map([
+const FIELD_ATOMS: ReadonlyMap<number, PptField['shows']> = new Map([
   [0x0fd8, 'slideNumber'], // SlideNumberMCAtom
-  [0x0ff7, 'today'], // DateTimeMCAtom
+  [RT_DATE_TIME_MC_ATOM, 'today'], // DateTimeMCAtom
   [0x0ff8, 'date'], // GenericDateMCAtom
   [0x0ff9, 'header'], // HeaderMCAtom
   [0x0ffa, 'footer'], // FooterMCAtom
-  [0x1015, 'today'], // RTFDateTimeMCAtom
+  [0x1015, 'today'], // RTFDateTimeMCAtom, whose picture of the date is not read
 ]);
-type PptField = 'slideNumber' | 'today' | 'date' | 'header' | 'footer';
+interface PptField {
+  readonly shows: 'slideNumber' | 'today' | 'date' | 'header' | 'footer';
+  /** The number of the format a day's date is told in (see {@link US_DATES}). */
+  readonly format?: number;
+  /** The language of its text. */
+  readonly lang?: string;
+}
+// §2.9.50 numbers the formats of a date that follows the day the deck is opened,
+// and §2.4.15.2 the deck's own. In US English they are the `datetime1` to
+// `datetime13` of a:fld (§21.1.2.2.4), whose examples these write out. Other
+// languages have an order of their own there, and forms the document does not say.
+const US_DATES: ReadonlyArray<string> = [
+  'm/d/yyyy',
+  'dddd, mmmm d, yyyy',
+  'd mmmm yyyy',
+  'mmmm d, yyyy',
+  'd-mmm-yy',
+  'mmmm yy',
+  'mmm-yy',
+  'm/d/yyyy h:mm AM/PM',
+  'm/d/yyyy h:mm:ss AM/PM',
+  'hh:mm',
+  'hh:mm:ss',
+  'h:mm AM/PM',
+  'h:mm:ss AM/PM',
+];
 const RT_HEADERS_FOOTERS = 0x0fd9; // SlideHeadersFootersContainer (§2.4.15.1)
 const RT_HEADERS_FOOTERS_ATOM = 0x0fda; // HeadersFootersAtom — which parts are shown
 const RT_CSTRING = 0x0fba; // CString — one of the strings that container holds
@@ -113,6 +140,7 @@ const HF_INSTANCE_PER_SLIDE = 0x000;
 const HF_INSTANCE_SLIDES = 0x003;
 // §2.4.15.2 HeadersFootersAtom — its flags.
 const HF_HAS_DATE = 0x0001;
+const HF_HAS_TODAY_DATE = 0x0002;
 const HF_HAS_USER_DATE = 0x0004;
 const HF_HAS_SLIDE_NUMBER = 0x0008;
 const HF_HAS_FOOTER = 0x0020;
@@ -245,6 +273,8 @@ export interface PptParagraph {
   readonly mark?: PptRun;
   /** It holds a field — a slide number, a date, a footer — already in words. */
   readonly hasField?: true;
+  /** It holds a date that follows the day the deck is opened, left empty. */
+  readonly lacksDate?: true;
   /** The raw PowerPoint TextAlignmentEnum (mapped to a document-model alignment by the reader). */
   readonly align?: number;
   /** The 0-based outline/indent level. */
@@ -524,9 +554,10 @@ function* records(d: Uint8Array): Generator<PptRecord> {
  * `encrypted: true`.
  *
  * @param bytes The raw `.ppt` (CFB) bytes.
+ * @param now   The day a date of the deck means by "today" (see `dayText`).
  * @returns The slides, deck size and encryption flag (empty when not a readable `.ppt`).
  */
-export function extractPptContent(bytes: Uint8Array): PptContent {
+export function extractPptContent(bytes: Uint8Array, now?: Date): PptContent {
   const empty: PptContent = { slides: [], encrypted: false };
   if (!isCfb(bytes)) return empty;
   let cfb;
@@ -571,7 +602,7 @@ export function extractPptContent(bytes: Uint8Array): PptContent {
 
   // If the slide list resolved no content (an unresolvable persist directory, say),
   // fall back to scanning the stream for slide containers directly.
-  const slides = readSlideList(stream, docRec.data, persist, img);
+  const slides = readSlideList(stream, docRec.data, persist, img, now);
   const hasContent = slides.some(slideHasContent);
   const size = readSlideSize(docRec.data);
   return {
@@ -592,7 +623,7 @@ function slideHasContent(s: PptSlide): boolean {
   );
 }
 function shapeHasText(sh: PptShape): boolean {
-  return sh.paragraphs?.some((p) => paragraphText(p).length > 0) ?? false;
+  return sh.paragraphs?.some(holdsText) ?? false;
 }
 
 // A slide's drawing: the positioned text boxes and pictures, its background, and
@@ -610,8 +641,8 @@ function slideShapes(
   const content = collectShapes(slideData, img, env, outline, defaults, boxDefaults);
   if (!content.shapes.some(shapeHasText)) {
     const inline = collectParagraphs(slideData, 0, defaults, env);
-    const text = inline.some((p) => paragraphText(p).length > 0) ? inline : outline.flat();
-    if (text.some((p) => paragraphText(p).length > 0)) content.shapes.push({ paragraphs: text });
+    const text = inline.some(holdsText) ? inline : outline.flat();
+    if (text.some(holdsText)) content.shapes.push({ paragraphs: text });
   }
   return content;
 }
@@ -674,6 +705,7 @@ function readSlideList(
   docData: Uint8Array,
   persist: Map<number, number>,
   img: ImageContext,
+  now: Date | undefined,
 ): Array<PptSlide> {
   const fonts = parseFontCollection(docData);
   const languages = deckLanguages(docData);
@@ -720,7 +752,13 @@ function readSlideList(
     const number = numbering.first + slides.length;
     const own = isSlide ? headersFooters(slideRec.data, HF_INSTANCE_PER_SLIDE) : undefined;
     const stated = own ?? deckFurniture;
-    const fieldText: SlideFurniture = { mask: 0, ...stated, number };
+    const fieldText: SlideFurniture = {
+      mask: 0,
+      ...stated,
+      number,
+      ...(now ? { now } : {}),
+      ...(languages?.lang !== undefined ? { lang: languages.lang } : {}),
+    };
     const env: TextEnv = {
       fieldText,
       ...(scheme ? { scheme } : {}),
@@ -744,7 +782,7 @@ function readSlideList(
     const flat = texts.flat();
     const content: DrawingContent = isSlide
       ? slideShapes(slideRec.data, img, texts, env, defaults, boxDefaults)
-      : { shapes: flat.some((p) => paragraphText(p).length > 0) ? [{ paragraphs: flat }] : [] };
+      : { shapes: flat.some(holdsText) ? [{ paragraphs: flat }] : [] };
     // §2.4.24 fMasterBackground: the slide shows the one its MASTER states, and
     // the background shape it keeps of its own is a stale copy — 23884's slides
     // hold a white one under a master that paints them all blue.
@@ -882,27 +920,57 @@ function fieldsFollowing(recs: ReadonlyArray<PptRecord>, i: number): TextFields 
     ) {
       break;
     }
-    const field = FIELD_ATOMS.get(type);
-    if (field !== undefined && data.length >= 4) fields.set(i32(data, 0), field);
+    const shows = FIELD_ATOMS.get(type);
+    if (shows === undefined || data.length < 4) continue;
+    const format = type === RT_DATE_TIME_MC_ATOM ? data[4] : undefined;
+    fields.set(i32(data, 0), { shows, ...(format !== undefined ? { format } : {}) });
   }
   return fields.size > 0 ? fields : undefined;
 }
 
-// What a field shows on a slide. PowerPoint keeps a "*" in its place, no result.
-// The day the file is opened is not in the file, so such a date is left empty,
-// as `furnitureText` leaves out its box; a slide has no header (§2.9.48).
-function fieldResult(field: PptField, shown: SlideFurniture): string {
-  switch (field) {
+// What a field shows on a slide, or `undefined` for a date that is not known.
+// PowerPoint keeps a "*" in its place, no result; a slide has no header (§2.9.48).
+function fieldResult(field: PptField, shown: SlideFurniture): string | undefined {
+  switch (field.shows) {
     case 'slideNumber':
       return String(shown.number);
     case 'date':
-      return (shown.mask & HF_HAS_USER_DATE) !== 0 ? (shown.userDate ?? '') : '';
+      return slideDate(shown, field.lang);
     case 'footer':
       return shown.footer ?? '';
     case 'today':
+      return dayText(shown, field.format, field.lang);
     case 'header':
       return '';
   }
+}
+
+/** §2.4.15.2 — the date a deck shows on its slides: its own words, or the day's. */
+function slideDate(shown: SlideFurniture, lang?: string): string | undefined {
+  if ((shown.mask & HF_HAS_USER_DATE) !== 0) return shown.userDate ?? '';
+  return (shown.mask & HF_HAS_TODAY_DATE) !== 0 ? dayText(shown, shown.dateFormat, lang) : '';
+}
+
+/**
+ * The day the deck is opened, as its text tells it. That day is not in the file:
+ * it is the caller's `now` or nothing, or the same deck would come out different
+ * every time. Nor is it told in a language whose formats are not known.
+ */
+function dayText(
+  { now, lang: deckLang }: SlideFurniture,
+  format: number | undefined,
+  lang: string | undefined = deckLang,
+): string | undefined {
+  const code = format === undefined ? undefined : US_DATES[format];
+  if (now === undefined || code === undefined || lang !== 'en-US') return undefined;
+  const midnight = excelSerialFromUtcParts(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    false,
+  );
+  const seconds = now.getUTCHours() * 3600 + now.getUTCMinutes() * 60 + now.getUTCSeconds();
+  return applyNumberFormat(String(midnight + seconds / 86400), 164, new Map([[164, code]]));
 }
 
 // A text atom (+ its optional StyleTextPropAtom and TextSpecialInfoAtom, and the
@@ -921,7 +989,30 @@ function styledParagraphs(
     specialData !== undefined || env?.languages !== undefined
       ? eastAsianLangs(specialData, text.length + 1, env?.languages)
       : undefined;
-  return buildStyledParagraphs(text, styleData, defaults, env, langs, fields);
+  const told =
+    fields &&
+    new Map(
+      [...fields].map(([at, field]) => {
+        const lang = languageAt(specialData, at) ?? env?.languages?.lang;
+        return [at, { ...field, ...(lang !== undefined ? { lang } : {}) }];
+      }),
+    );
+  return buildStyledParagraphs(text, styleData, defaults, env, langs, told);
+}
+
+/** The language a text's TextSpecialInfoAtom states for the character at `at`. */
+function languageAt(d: Uint8Array | undefined, at: number): string | undefined {
+  let o = 0;
+  let end = 0;
+  while (d !== undefined && o + 8 <= d.length) {
+    const count = u32(d, o);
+    const si = readTextLanguages(d, o + 4);
+    o = si.end;
+    end += count;
+    if (at < end) return si.lang;
+    if (count === 0) break;
+  }
+  return undefined;
 }
 
 // MS-PPT TextSpecialInfoAtom: runs of TextSIRun, each a character count and a
@@ -1328,8 +1419,7 @@ function collectShapeContainers(
           }
         : undefined;
       const textParas =
-        (gtext ??
-        (paragraphs?.some((p) => paragraphText(p).length > 0) === true ? paragraphs : undefined))
+        (gtext ?? (paragraphs?.some(holdsText) === true ? paragraphs : undefined))
           ? gtext
             ? [gtext]
             : paragraphs
@@ -1811,6 +1901,11 @@ function masterPlaceholderAnchors(
 interface SlideFurniture {
   readonly mask: number;
   readonly userDate?: string;
+  /** The number of the format the day's date is told in. */
+  readonly dateFormat?: number;
+  /** The day the caller calls today, and the deck's language it is told in. */
+  readonly now?: Date;
+  readonly lang?: string;
   readonly footer?: string;
   readonly number: number;
 }
@@ -1819,9 +1914,7 @@ interface SlideFurniture {
  * §2.4.15.1/§2.4.15.2 — the string one furniture placeholder shows, or `undefined`
  * when this deck does not show that one at all.
  *
- * A date box is only drawn when the deck states the date ITSELF: `fHasTodayDate`
- * asks for the day the file is opened, and a converter that answered it would
- * put a different date in the file every time it ran.
+ * The date is empty where it is the day's and that is not known (see `dayText`).
  */
 function furnitureText(id: number | undefined, hf: SlideFurniture): string | undefined {
   if (id === PLACEHOLDER_FOOTER) {
@@ -1831,8 +1924,9 @@ function furnitureText(id: number | undefined, hf: SlideFurniture): string | und
     return (hf.mask & HF_HAS_SLIDE_NUMBER) !== 0 ? String(hf.number) : undefined;
   }
   if (id === PLACEHOLDER_DATE) {
-    const shown = (hf.mask & HF_HAS_DATE) !== 0 && (hf.mask & HF_HAS_USER_DATE) !== 0;
-    return shown ? (hf.userDate ?? '') || undefined : undefined;
+    if ((hf.mask & HF_HAS_DATE) === 0) return undefined;
+    const date = slideDate(hf);
+    return date === undefined ? '' : date || undefined;
   }
   return undefined;
 }
@@ -1865,6 +1959,7 @@ function furnitureParagraphs(
     // boxes state a size and an alignment and stop there, so left to the
     // default they came out black on a deck whose every other word is navy.
     runs: [{ ...colour, ...(first ?? {}), text }],
+    ...(text === '' ? { lacksDate: true } : {}),
   };
   return [paragraph];
 }
@@ -1889,10 +1984,12 @@ function headersFooters(
   for (const rec of records(data)) {
     if (rec.type !== RT_HEADERS_FOOTERS || rec.instance !== instance) continue;
     let mask = 0;
+    let dateFormat: number | undefined;
     let userDate: string | undefined;
     let footer: string | undefined;
     for (const child of records(rec.data)) {
       if (child.type === RT_HEADERS_FOOTERS_ATOM && child.data.length >= 4) {
+        dateFormat = u16(child.data, 0);
         mask = child.data[2]! | (child.data[3]! << 8);
       } else if (child.type === RT_CSTRING) {
         // §2.4.15 — the instance says which string this is: 0 the date the deck
@@ -1904,6 +2001,7 @@ function headersFooters(
     }
     return {
       mask,
+      ...(dateFormat !== undefined ? { dateFormat } : {}),
       ...(userDate !== undefined ? { userDate } : {}),
       ...(footer !== undefined ? { footer } : {}),
     };
@@ -2084,7 +2182,7 @@ function clientTextboxParagraphs(
   env?: TextEnv,
 ): Array<PptParagraph> {
   const own = collectParagraphs(d, 0, ruledDefaults(d, defaults), env);
-  if (own.some((p) => paragraphText(p).length > 0)) return own;
+  if (own.some(holdsText)) return own;
   const ref = findChild(d, (r) => r.type === RT_OUTLINE_TEXT_REF_ATOM);
   if (!ref || ref.length < 4) return own;
   return [...(outline[u32(ref, 0)] ?? [])];
@@ -2617,6 +2715,12 @@ export function paragraphText(p: PptParagraph): string {
   return p.runs.map((r) => r.text).join('');
 }
 
+// Whether a paragraph has words, or would have but for a date that is not known:
+// a box with nothing else in it stays, so that the date can be missed.
+function holdsText(p: PptParagraph): boolean {
+  return p.lacksDate === true || paragraphText(p).length > 0;
+}
+
 // A decoded text run (+ its StyleTextPropAtom) → paragraphs of formatted runs. The
 // text is split at the CR (0x0D) paragraph mark; the StyleTextPropAtom's character
 // runs colour each slice. Without a style atom, each paragraph is a single plain
@@ -2653,6 +2757,7 @@ function buildStyledParagraphs(
   let curProps: CharRun | undefined;
   let paraStart = 0;
   let hasField = false;
+  let lacksDate = false;
 
   const pushRun = (): void => {
     if (cur.length > 0) runs.push(toRun(cur, curProps));
@@ -2719,6 +2824,7 @@ function buildStyledParagraphs(
       runs: lvl ? runs.map((r) => inherit(r, lvl)) : runs,
       mark: lvl && !trailing ? inherit(mark, lvl) : mark,
       ...(hasField ? { hasField } : {}),
+      ...(lacksDate ? { lacksDate } : {}),
       ...(align !== undefined ? { align } : {}),
       ...(rtl !== undefined ? { rtl } : {}),
       ...(meta?.level !== undefined ? { level: meta.level } : {}),
@@ -2735,6 +2841,7 @@ function buildStyledParagraphs(
     });
     runs = [];
     hasField = false;
+    lacksDate = false;
     paraStart = end + 1;
   };
 
@@ -2749,8 +2856,10 @@ function buildStyledParagraphs(
     if (cur.length === 0) curProps = props;
     const field = env?.fieldText && fields?.get(i);
     if (field) {
-      cur += fieldResult(field, env.fieldText);
+      const shown = fieldResult(field, env.fieldText);
+      cur += shown ?? '';
       hasField = true;
+      if (shown === undefined) lacksDate = true;
     } else if (c === 0x0b || c === 0x0a || c === 0x09) cur += ' ';
     else if (c !== 0xfeff && c >= 0x20) cur += text[i];
   }

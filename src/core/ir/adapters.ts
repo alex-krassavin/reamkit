@@ -9,6 +9,12 @@ import type { LossReport } from '@/core/ir/loss';
 
 /** Reader-call options. Open-ended; per-reader limits live in the readers. */
 export interface ReadOptions {
+  /**
+   * The day a source means by "today", where it states no date of its own: a
+   * date in a .ppt that follows the day it is opened. Never the wall clock; left
+   * out, so is the date, and the reader reports it.
+   */
+  readonly now?: Date;
   /** Reserved for reader-specific knobs (limits live in the readers). */
   readonly [key: string]: unknown;
 }
@@ -28,6 +34,11 @@ export interface ReadResult<TDoc> {
    * that medium, so the source is read twice only when it asks.
    */
   readonly flowing?: () => ReadResult<TDoc>;
+  /**
+   * The same source read again with a day for its "today" (see
+   * {@link ReadOptions.now}). Present only where the source has such a date.
+   */
+  readonly dated?: (now: Date) => ReadResult<TDoc>;
 }
 
 /**
