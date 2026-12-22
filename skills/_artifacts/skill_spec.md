@@ -1415,7 +1415,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
-### Text along an arch, a circle or a button — 2026-12-23, reamkit 1.39.0 (v1 after 816e4fd)
+### The blanks of a `w:t` without `xml:space` — 2026-12-23, reamkit 1.39.0 (v1 after 60c7753)
+
+- **Change:** a Word document's text is read with the blanks Word reads. Unless its `w:t` says
+  `xml:space="preserve"`, the blanks, tabs and line ends at its two ends are dropped, and one
+  inside it is a blank. With `preserve` they are kept, a tab as a tab and a line end or a
+  carriage return as one blank. All of them were kept, and a line end broke the line.
+- **Measured** in Word for Mac: the 57 cases of probe wst15 and seven of wcr15. LibreOffice reads
+  all 57 alike. A space that is none of XML's own (U+00A0, U+2003) is always kept;
+  `xml:space="default"` is as good as none.
+- **INFERRED:** the attribute counts on an element around the text as well, which is XML's own
+  rule. tdf124670.docx has it on the root alone, and its words are run together otherwise.
+- **Not followed:** LibreOffice breaks the line at a carriage return.
+- **Not asked of Word:** the texts of an equation (`m:t`) and of a field's code
+  (`w:instrText`), which are read as before.
+- **For whoever writes a .docx:** a run of `<w:t>one </w:t>` loses its blank in Word.
+- **Counted:** seven of 1156 corpus files state such text and five change: Bug60341.docx,
+  bug59058.docx, tdf108806.docx, tdf87533_bidi.docx and xml_space.docx, each now with the blanks
+  and the lines of LibreOffice's page.
+- **Checks:** `tests/word-text-blanks.test.ts`. Seventeen older tests stated such texts and say
+  `preserve` now.
+
+### Text along an arch, a circle or a button — 2026-12-23, reamkit 1.39.0 (v1 after 60c7753)
 
 - **Change:** WordArt of the presets `textArchUp`, `textArchDown`, `textCircle` and `textButton`
   stands along its path in PDF and SVG, in a .docx and on a slide, and so do the VML text paths

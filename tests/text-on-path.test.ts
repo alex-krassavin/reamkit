@@ -350,7 +350,7 @@ describe('WordArt on a path on a slide', () => {
       fonts: FONTS,
     });
     const words = [
-      ...Buffer.from(pdf as Uint8Array)
+      ...Buffer.from(pdf)
         .toString('latin1')
         .matchAll(/\/ActualText <([0-9A-F]+)>>> BDC([\s\S]*?)EMC/gu),
     ];

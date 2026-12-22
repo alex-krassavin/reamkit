@@ -377,13 +377,13 @@ describe('Word comment native /Text annotations (E-COMMENTS CM2b, opt-in)', () =
 function reviewedDocx(): Uint8Array {
   const body =
     `<w:p>` +
-    `<w:r><w:t>Review </w:t></w:r>` +
+    `<w:r><w:t xml:space="preserve">Review </w:t></w:r>` +
     `<w:commentRangeStart w:id="0"/>` +
     `<w:r><w:t>the introduction</w:t></w:r>` +
     `<w:commentRangeEnd w:id="0"/>` +
     `<w:r><w:commentReference w:id="0"/></w:r>` +
     `<w:r><w:commentReference w:id="1"/></w:r>` +
-    `<w:r><w:t> and </w:t></w:r>` +
+    `<w:r><w:t xml:space="preserve"> and </w:t></w:r>` +
     `<w:commentRangeStart w:id="2"/>` +
     `<w:r><w:t>the conclusion</w:t></w:r>` +
     `<w:commentRangeEnd w:id="2"/>` +
@@ -395,7 +395,7 @@ function reviewedDocx(): Uint8Array {
     `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>${body}</w:body></w:document>`;
   const comment = (id: string, author: string, initials: string, paraId: string, text: string) =>
     `<w:comment w:id="${id}" w:author="${author}" w:initials="${initials}" w:date="2026-02-0${id}T09:00:00Z">` +
-    `<w:p w14:paraId="${paraId}"><w:r><w:t>${text}</w:t></w:r></w:p></w:comment>`;
+    `<w:p w14:paraId="${paraId}"><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p></w:comment>`;
   const comments =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
     `<w:comments xmlns:w="${W_NS}" xmlns:w14="${W14_NS}">` +

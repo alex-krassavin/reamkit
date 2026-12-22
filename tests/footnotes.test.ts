@@ -44,13 +44,13 @@ const decode = (b: Uint8Array) => new TextDecoder().decode(b);
 const FOOTNOTES =
   '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
   '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>' +
-  '<w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t> second note</w:t></w:r></w:p></w:footnote>' +
-  '<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t> first note</w:t></w:r></w:p></w:footnote>';
+  '<w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> second note</w:t></w:r></w:p></w:footnote>' +
+  '<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> first note</w:t></w:r></w:p></w:footnote>';
 
 const BODY =
   '<w:p><w:r><w:t>alpha</w:t></w:r>' +
   '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="1"/></w:r>' +
-  '<w:r><w:t> beta</w:t></w:r>' +
+  '<w:r><w:t xml:space="preserve"> beta</w:t></w:r>' +
   '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="2"/></w:r>' +
   '</w:p>';
 
@@ -85,7 +85,7 @@ describe('footnotes / endnotes (§17.11)', () => {
 
   it('HTML: endnotes render in their own section', async () => {
     const endnotes =
-      '<w:endnote w:id="5"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t> the endnote</w:t></w:r></w:p></w:endnote>';
+      '<w:endnote w:id="5"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t xml:space="preserve"> the endnote</w:t></w:r></w:p></w:endnote>';
     const body = '<w:p><w:r><w:t>text</w:t></w:r><w:r><w:endnoteReference w:id="5"/></w:r></w:p>';
     const html = decode(
       await Ream.parse(buildDocxFromBody(body, { endnotesXml: endnotes })).convert('html'),
@@ -120,7 +120,7 @@ describe('footnotes / endnotes (§17.11)', () => {
     // §17.11.6 — endnotes.docx ends with one in both references, and we ran
     // the note straight on from the last paragraph.
     const endnotes =
-      '<w:endnote w:id="5"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t> the endnote</w:t></w:r></w:p></w:endnote>';
+      '<w:endnote w:id="5"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t xml:space="preserve"> the endnote</w:t></w:r></w:p></w:endnote>';
     const body = '<w:p><w:r><w:t>text</w:t></w:r><w:r><w:endnoteReference w:id="5"/></w:r></w:p>';
     const laid = layoutOf(buildDocxFromBody(body, { endnotesXml: endnotes }));
     const page = laid.pages[0]!;
@@ -142,7 +142,7 @@ describe('footnotes / endnotes (§17.11)', () => {
     const refPara =
       '<w:p><w:r><w:t>ref here</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>';
     const notes =
-      '<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t> tall note line one</w:t></w:r></w:p>' +
+      '<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> tall note line one</w:t></w:r></w:p>' +
       '<w:p><w:r><w:t>tall note line two</w:t></w:r></w:p></w:footnote>';
     const laid = layoutOf(buildDocxFromBody(filler + refPara, { footnotesXml: notes }), {
       pageHeight: 260,
@@ -160,7 +160,7 @@ describe('footnotes / endnotes (§17.11)', () => {
 
   it('layout: endnotes flow after the body', () => {
     const endnotes =
-      '<w:endnote w:id="3"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t> closing remark</w:t></w:r></w:p></w:endnote>';
+      '<w:endnote w:id="3"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t xml:space="preserve"> closing remark</w:t></w:r></w:p></w:endnote>';
     const body =
       '<w:p><w:r><w:t>main text</w:t></w:r><w:r><w:endnoteReference w:id="3"/></w:r></w:p>';
     const laid = layoutOf(buildDocxFromBody(body, { endnotesXml: endnotes }));
@@ -177,7 +177,7 @@ describe('footnotes / endnotes (§17.11)', () => {
     const numPr = (num: number): string =>
       `<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${num}"/></w:numPr></w:pPr>`;
     const item = (num: number, text: string, after = ''): string =>
-      `<w:p>${numPr(num)}<w:r><w:t>${text}</w:t></w:r>${after}</w:p>`;
+      `<w:p>${numPr(num)}<w:r><w:t xml:space="preserve">${text}</w:t></w:r>${after}</w:p>`;
     const ref = (kind: 'footnote' | 'endnote', id: number): string =>
       `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`;
     const note = (kind: 'footnote' | 'endnote', id: number, items: string): string =>

@@ -303,8 +303,8 @@ describe('Headers and footers in rendered PDF', () => {
     // page 1), DEFAULT-MARK must render once (on page 2).
     const longText = 'X '.repeat(2000);
     const body = `
-      <w:p><w:r><w:t>${longText}</w:t></w:r></w:p>
-      <w:p><w:r><w:t>${longText}</w:t></w:r></w:p>
+      <w:p><w:r><w:t xml:space="preserve">${longText}</w:t></w:r></w:p>
+      <w:p><w:r><w:t xml:space="preserve">${longText}</w:t></w:r></w:p>
       <w:sectPr>
         <w:headerReference r:id="rId10" w:type="default"/>
         <w:headerReference r:id="rId12" w:type="first"/>
@@ -393,8 +393,8 @@ describe('Headers and footers in rendered PDF', () => {
     // Two long paragraphs → ~2 pages. EVEN-MARK on page 2, ODD-MARK on page 1.
     const longText = 'X '.repeat(2000);
     const body = `
-      <w:p><w:r><w:t>${longText}</w:t></w:r></w:p>
-      <w:p><w:r><w:t>${longText}</w:t></w:r></w:p>
+      <w:p><w:r><w:t xml:space="preserve">${longText}</w:t></w:r></w:p>
+      <w:p><w:r><w:t xml:space="preserve">${longText}</w:t></w:r></w:p>
       <w:sectPr>
         <w:headerReference r:id="rId10" w:type="default"/>
         <w:headerReference r:id="rId14" w:type="even"/>
@@ -424,8 +424,8 @@ describe('Headers and footers in rendered PDF', () => {
     // is that page.
     const long = 'X '.repeat(2000);
     const body = `
-      <w:p><w:r><w:t>${long}</w:t></w:r></w:p>
-      <w:p><w:r><w:t>${long}</w:t></w:r></w:p>
+      <w:p><w:r><w:t xml:space="preserve">${long}</w:t></w:r></w:p>
+      <w:p><w:r><w:t xml:space="preserve">${long}</w:t></w:r></w:p>
       <w:sectPr>
         <w:headerReference r:id="rId10" w:type="default"/>
         <w:titlePg/>

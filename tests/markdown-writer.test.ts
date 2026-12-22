@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { buildPptx } from './fixtures/build-pptx';
 import { buildXlsx } from './fixtures/build-xlsx';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
@@ -70,7 +71,7 @@ describe('markdown writer (FlowDoc adapter)', () => {
     // Emitted per run these would read `**one****two**` — legal, unreadable.
     const out = md(
       p(
-        '<w:r><w:rPr><w:b/></w:rPr><w:t>one </w:t></w:r>' +
+        '<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">one </w:t></w:r>' +
           '<w:r><w:rPr><w:b/></w:rPr><w:t>two</w:t></w:r>',
       ),
     );
@@ -87,8 +88,15 @@ describe('markdown writer (FlowDoc adapter)', () => {
     expect(md(p(t('trailing  ')))).toBe('trailing\n');
   });
 
-  it('strips them before a carriage return too, where CommonMark also ends a line', () => {
-    expect(md(p(t('a \t')) + p(t('b &#13;c')))).toBe('a\n\nb\rc\n');
+  it('strips them before a carriage return too, where CommonMark also ends a line', async () => {
+    // A slide's text: Word makes a blank of one, and so does the reader.
+    const slide =
+      '<p:sp><p:nvSpPr><p:cNvPr id="2" name="W"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4000000" cy="1000000"/></a:xfrm></p:spPr>' +
+      '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>a \t</a:t></a:r></a:p>' +
+      '<a:p><a:r><a:t>b &#13;c</a:t></a:r></a:p></p:txBody></p:sp>';
+    const out = decode(await Ream.parse(buildPptx([slide])).convert('md'));
+    expect(out).toContain('a\n\nb\rc\n');
+    expect(md(p(t('b &#13;c')))).toBe('b  c\n');
   });
 
   it('escapes markdown metacharacters in text', () => {
@@ -270,7 +278,8 @@ describe('markdown writer — emphasis that has to flank', () => {
 });
 
 describe('markdown writer — emphasis across a space', () => {
-  const b = (text: string) => `<w:r><w:rPr><w:b/></w:rPr><w:t>${text}</w:t></w:r>`;
+  const b = (text: string) =>
+    `<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
 
   it('lets a space join the emphasis around it, whatever its own', () => {
     // A PDF from TeX sets no space between two words at all, the reader writes
@@ -286,7 +295,8 @@ describe('markdown writer — emphasis across a space', () => {
   it('keeps the spans apart where what they differ in shows on a space', () => {
     // A line under a space is drawn under it: an unlined space between two
     // underlined words is a gap in the line, and stays one.
-    const u = (text: string) => `<w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>${text}</w:t></w:r>`;
+    const u = (text: string) =>
+      `<w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
     expect(md(p(u('a') + t(' ') + u('b')))).toBe('<u>a</u> <u>b</u>\n');
   });
 

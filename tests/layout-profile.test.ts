@@ -20,7 +20,9 @@ const FONTS = {
 // One long paragraph wraps into many single-spaced lines on the page, so the
 // gap between consecutive baselines IS the line height — no inter-paragraph
 // spacing in the way. (E-PARITY FP2.)
-const docx = buildDocxFromBody(`<w:p><w:r><w:t>${'word '.repeat(200)}</w:t></w:r></w:p>`);
+const docx = buildDocxFromBody(
+  `<w:p><w:r><w:t xml:space="preserve">${'word '.repeat(200)}</w:t></w:r></w:p>`,
+);
 
 // `flat`: the layout as a document that asks for no line model gets it.
 function lineCmds(profile?: LayoutProfile, flat = false): ReadonlyArray<TextLineItem> {
@@ -114,7 +116,7 @@ const varied = Array.from({ length: 160 }, (_, i) => 'x'.repeat(2 + ((i * 7) % 1
 // break different widths.
 const SZ_11 = '<w:rPr><w:sz w:val="22"/></w:rPr>';
 const variedDocx = buildDocxFromBody(
-  `<w:p><w:r>${SZ_11}<w:t>${varied}</w:t></w:r></w:p>` +
+  `<w:p><w:r>${SZ_11}<w:t xml:space="preserve">${varied}</w:t></w:r></w:p>` +
     `<w:sectPr><w:pgSz w:w="3200" w:h="20000"/>` +
     `<w:pgMar w:top="720" w:right="360" w:bottom="720" w:left="360"/></w:sectPr>`,
 );
@@ -171,7 +173,9 @@ describe('layoutProfile — greedy line breaking (E-PARITY FP3)', () => {
 const kernRich = Array.from({ length: 40 }, () => 'WAVE AVATAR Tomato Yawn Active Vote Wax').join(
   ' ',
 );
-const kernDocx = buildDocxFromBody(`<w:p><w:r>${SZ_11}<w:t>${kernRich}</w:t></w:r></w:p>`);
+const kernDocx = buildDocxFromBody(
+  `<w:p><w:r>${SZ_11}<w:t xml:space="preserve">${kernRich}</w:t></w:r></w:p>`,
+);
 
 // Total width of the word (non-space) tokens — independent of where lines break
 // (each word is measured once), so it isolates the kerning difference.

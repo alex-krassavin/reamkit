@@ -189,7 +189,7 @@ const vml = (style: string): string =>
 const SMALL = '<w:pPr><w:spacing w:before="0" w:after="0" w:line="80" w:lineRule="exact"/></w:pPr>';
 const page = (drawing: string, mode = 15): Uint8Array =>
   buildDocxFromBody(
-    `<w:p>${SMALL}${drawing}<w:r><w:rPr><w:sz w:val="8"/></w:rPr><w:t>${'i '.repeat(14000)}</w:t></w:r></w:p>${SECT}`,
+    `<w:p>${SMALL}${drawing}<w:r><w:rPr><w:sz w:val="8"/></w:rPr><w:t xml:space="preserve">${'i '.repeat(14000)}</w:t></w:r></w:p>${SECT}`,
     {
       settingsXml: `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(mode)}"/></w:compat>`,
     },

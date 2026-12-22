@@ -18,9 +18,9 @@ const pdfText = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
 describe('PDF link annotations (ISO 32000 §12.5.6.5)', () => {
   it('emits a /Link annotation with a /URI action for an external hyperlink', async () => {
     const docx = buildDocxFromBody(
-      '<w:p><w:r><w:t>before </w:t></w:r>' +
+      '<w:p><w:r><w:t xml:space="preserve">before </w:t></w:r>' +
         '<w:hyperlink r:id="rId30"><w:r><w:t>visit reamkit</w:t></w:r></w:hyperlink>' +
-        '<w:r><w:t> after</w:t></w:r></w:p>',
+        '<w:r><w:t xml:space="preserve"> after</w:t></w:r></w:p>',
       { hyperlinks: { rId30: 'https://reamkit.dev' } },
     );
     const pdf = pdfText(await Ream.parse(docx).convert('pdf', { fonts: FONTS }));
@@ -33,7 +33,7 @@ describe('PDF link annotations (ISO 32000 §12.5.6.5)', () => {
   it('one rect per line: a wrapping link produces an annotation per line', async () => {
     const words = Array.from({ length: 12 }, (_, i) => `linkword${i}`).join(' ');
     const docx = buildDocxFromBody(
-      `<w:p><w:hyperlink r:id="rId30"><w:r><w:t>${words}</w:t></w:r></w:hyperlink></w:p>`,
+      `<w:p><w:hyperlink r:id="rId30"><w:r><w:t xml:space="preserve">${words}</w:t></w:r></w:hyperlink></w:p>`,
       { hyperlinks: { rId30: 'https://reamkit.dev/long' } },
     );
     // A narrow page forces the link text across several lines.

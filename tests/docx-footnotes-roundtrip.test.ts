@@ -12,7 +12,7 @@ import { OpcPackage } from '@/core/opc';
 const BODY =
   '<w:p><w:r><w:t>Body text</w:t></w:r>' +
   '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="1"/></w:r>' +
-  '<w:r><w:t> continues.</w:t></w:r></w:p>';
+  '<w:r><w:t xml:space="preserve"> continues.</w:t></w:r></w:p>';
 
 const FOOTNOTES =
   '<w:footnote w:id="1"><w:p><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>' +

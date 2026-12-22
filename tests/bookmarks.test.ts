@@ -19,9 +19,9 @@ const latin1 = (b: Uint8Array) => new TextDecoder('latin1').decode(b);
 
 // "See chapter 2" links to a bookmark wrapping a heading on page 2.
 const BODY =
-  '<w:p><w:r><w:t>See </w:t></w:r>' +
+  '<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r>' +
   '<w:hyperlink w:anchor="_Toc42"><w:r><w:t>chapter two</w:t></w:r></w:hyperlink>' +
-  '<w:r><w:t> for details.</w:t></w:r></w:p>' +
+  '<w:r><w:t xml:space="preserve"> for details.</w:t></w:r></w:p>' +
   '<w:bookmarkStart w:id="0" w:name="orphan"/><w:bookmarkEnd w:id="0"/>' +
   '<w:p><w:pPr><w:pageBreakBefore/></w:pPr>' +
   '<w:bookmarkStart w:id="1" w:name="_Toc42"/>' +

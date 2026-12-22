@@ -20,9 +20,9 @@ const LINK = 'https://example.com/page';
 
 const linkDocx = (): Uint8Array =>
   buildDocxFromBody(
-    `<w:p><w:r><w:t>Visit </w:t></w:r>` +
+    `<w:p><w:r><w:t xml:space="preserve">Visit </w:t></w:r>` +
       `<w:hyperlink r:id="rId50"><w:r><w:t>our website</w:t></w:r></w:hyperlink>` +
-      `<w:r><w:t> today.</w:t></w:r></w:p>`,
+      `<w:r><w:t xml:space="preserve"> today.</w:t></w:r></w:p>`,
     { hyperlinks: { rId50: LINK } },
   );
 

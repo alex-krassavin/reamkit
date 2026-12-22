@@ -100,7 +100,7 @@ const runsOf = (bodyXml: string, stylesXml?: string): ReadonlyArray<RunPropertie
 };
 
 const run = (rPr: string, text = 'Hi'): string =>
-  `<w:r><w:rPr>${rPr}</w:rPr><w:t>${text}</w:t></w:r>`;
+  `<w:r><w:rPr>${rPr}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
 
 describe('a .docx run set at a share of its width (§17.3.2.43)', () => {
   it('is read from `w:w`, in whole percent with or without the sign', () => {

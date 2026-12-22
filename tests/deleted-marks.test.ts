@@ -122,7 +122,7 @@ const GONE: OneRow = { cells: [[p('[a]-')], [p('[b]-')]], gone: true };
 
 describe('a paragraph mark a tracked change deleted', () => {
   const DEL = `<w:rPr><w:del ${CHANGE}/></w:rPr>`;
-  const live = (s: string): string => `<w:r><w:t>${s}</w:t></w:r>`;
+  const live = (s: string): string => `<w:r><w:t xml:space="preserve">${s}</w:t></w:r>`;
 
   it.each<[string, ReadonlyArray<Block>, ReadonlyArray<string>]>([
     [

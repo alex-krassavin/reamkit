@@ -56,7 +56,7 @@ describe('PDF/UA-1 (ISO 14289-1)', () => {
       await Ream.parse(
         buildDocxFromBody(body, {
           footnotesXml:
-            '<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t> note</w:t></w:r></w:p></w:footnote>',
+            '<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> note</w:t></w:r></w:p></w:footnote>',
         }),
       ).convert('pdf', { fonts: FONTS, pdfUA: true }),
     );

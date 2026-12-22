@@ -103,6 +103,48 @@ const parser = new XMLParser({
   maxNestedTags: 1000,
 });
 
+/** A part that holds text, parsed, with the blanks of its `w:t`s settled. */
+function parseTextPart(xml: Uint8Array): Array<PoNode> {
+  const tree = parser.parse(resolveInternalEntities(decoder.decode(xml))) as Array<PoNode>;
+  settleBlanks(tree, false);
+  return tree;
+}
+
+/**
+ * §17.3.3.31 `w:t` with XML 1.0 §2.10 `xml:space`: what Word makes of the blanks,
+ * tabs and line ends in a text. Unless the text or an element around it says
+ * `preserve`, those at its two ends are dropped and each inside it is a blank;
+ * with it a tab is a tab, and a line end still a blank. A space that is none of
+ * XML's own (U+00A0, U+2003) stays. LibreOffice reads all 57 cases of our probe
+ * wst15 as Word for Mac does. That an element around the text may say it is XML's
+ * own rule, not asked of Word: tdf124670.docx says it on the root, and its words
+ * have no blanks between them otherwise.
+ */
+function settleBlanks(nodes: ReadonlyArray<PoNode>, preserved: boolean): void {
+  for (const node of nodes) {
+    const own = poAttr(node, 'xml:space');
+    const keeps = own === undefined ? preserved : own === 'preserve';
+    if (!poIs(node, 'w:t')) {
+      settleBlanks(poChildren(node), keeps);
+      continue;
+    }
+    const read = poText(node);
+    const text = keeps ? read : trimBlanks(read).replaceAll('\t', ' ');
+    const settled = text.replaceAll('\r\n', ' ').replaceAll(/[\r\n]/gu, ' ');
+    if (settled !== read) node['w:t'] = [{ '#text': settled }];
+  }
+}
+
+/** `text` without the XML white space at its ends. */
+function trimBlanks(text: string): string {
+  const blank = (i: number): boolean => ' \t\r\n'.includes(text.charAt(i));
+  let from = 0;
+  let to = text.length;
+  while (from < to && blank(from)) from++;
+  while (to > from && blank(to - 1)) to--;
+  return text.slice(from, to);
+}
+
 const RUN_CONTAINER_TAGS = new Set([
   'w:hyperlink',
   'w:sdt',
@@ -225,9 +267,7 @@ export function parseDocument(
   // outcome: ExternalEntityInText.docx names http://poi.apache.org/ and the
   // whole document went unread over it. The subset is resolved and stripped
   // here, and a reference to something we will not fetch simply drops.
-  const xml = resolveInternalEntities(decoder.decode(documentXml));
-  const tree = parser.parse(xml) as Array<PoNode>;
-  const children = documentBodyChildren(tree);
+  const children = documentBodyChildren(parseTextPart(documentXml));
   if (children.length === 0) return [];
   return parseBodyElements(children, ctx, blocks);
 }
@@ -658,8 +698,7 @@ export function parseHeaderFooter(
   xml: Uint8Array,
   ctx: ParseContext = DEFAULT_PARSE_CONTEXT,
 ): Array<BodyElement> {
-  const tree = parser.parse(resolveInternalEntities(decoder.decode(xml))) as Array<PoNode>;
-  const root = tree.find((n) => poIs(n, 'w:hdr') || poIs(n, 'w:ftr'));
+  const root = parseTextPart(xml).find((n) => poIs(n, 'w:hdr') || poIs(n, 'w:ftr'));
   if (!root) return [];
   return parseBodyElements(poChildren(root), ctx);
 }
@@ -1993,9 +2032,7 @@ export function parseNotes(
   noteTag: 'w:footnote' | 'w:endnote',
   ctx: ParseContext = DEFAULT_PARSE_CONTEXT,
 ): Map<string, Array<BodyElement>> {
-  const xml = resolveInternalEntities(decoder.decode(notesXml));
-  const tree = parser.parse(xml) as Array<PoNode>;
-  const root = poFindByPath(tree, [rootTag]);
+  const root = poFindByPath(parseTextPart(notesXml), [rootTag]);
   const out = new Map<string, Array<BodyElement>>();
   if (!root) return out;
   for (const note of poChildren(root)) {
@@ -2042,10 +2079,7 @@ export function parseNoteSeparators(
   const out = new Map<NoteSeparatorKind, Array<BodyElement>>();
   const root =
     notesXml && specialIds && specialIds.length > 0
-      ? poFindByPath(
-          parser.parse(resolveInternalEntities(decoder.decode(notesXml))) as Array<PoNode>,
-          [rootTag],
-        )
+      ? poFindByPath(parseTextPart(notesXml), [rootTag])
       : undefined;
   for (const note of root ? poChildren(root) : []) {
     if (!poIs(note, noteTag)) continue;
@@ -2072,9 +2106,7 @@ function parseCommentsRaw(
   commentsXml: Uint8Array,
   ctx: ParseContext,
 ): { comments: Map<string, Comment>; paraIds: Map<string, string> } {
-  const xml = resolveInternalEntities(decoder.decode(commentsXml));
-  const tree = parser.parse(xml) as Array<PoNode>;
-  const root = poFindByPath(tree, ['w:comments']);
+  const root = poFindByPath(parseTextPart(commentsXml), ['w:comments']);
   const comments = new Map<string, Comment>();
   const paraIds = new Map<string, string>();
   if (!root) return { comments, paraIds };

@@ -26,13 +26,13 @@ const THREE_PAGES =
 // "Page <PAGE> of <NUMPAGES>" — PAGE as a complex field (fldChar/instrText),
 // NUMPAGES as a simple field, both with a stale cached result of "1".
 const FOOTER =
-  '<w:p><w:r><w:t>Page </w:t></w:r>' +
+  '<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r>' +
   '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
   '<w:r><w:instrText> PAGE \\* MERGEFORMAT </w:instrText></w:r>' +
   '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
   '<w:r><w:t>1</w:t></w:r>' +
   '<w:r><w:fldChar w:fldCharType="end"/></w:r>' +
-  '<w:r><w:t> of </w:t></w:r>' +
+  '<w:r><w:t xml:space="preserve"> of </w:t></w:r>' +
   '<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>';
 
 function pageText(commands: ReadonlyArray<{ type: string }>): string {

@@ -60,7 +60,7 @@ function richDocx(): Uint8Array {
     '<w:lvl w:ilvl="1"><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2."/></w:lvl>' +
     '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
   const li = (l: number, t: string) =>
-    `<w:p><w:pPr><w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>${t}</w:t></w:r></w:p>`;
+    `<w:p><w:pPr><w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
   const pic =
     '<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
     '<wp:extent cx="914400" cy="914400"/><wp:docPr id="1" name="Pic" descr="A red square"/>' +
@@ -78,9 +78,9 @@ function richDocx(): Uint8Array {
   const body =
     '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Heading</w:t></w:r></w:p>' +
     '<w:p><w:r><w:t>The file flows efficiently through the office.</w:t></w:r></w:p>' +
-    '<w:p><w:r><w:t>See </w:t></w:r><w:hyperlink r:id="rId30"><w:r><w:t>the project site</w:t></w:r></w:hyperlink><w:r><w:t> for details.</w:t></w:r>' +
+    '<w:p><w:r><w:t xml:space="preserve">See </w:t></w:r><w:hyperlink r:id="rId30"><w:r><w:t>the project site</w:t></w:r></w:hyperlink><w:r><w:t xml:space="preserve"> for details.</w:t></w:r>' +
     '<w:r><w:footnoteReference w:id="1"/></w:r>' +
-    '<w:r><w:t> Jump to </w:t></w:r>' +
+    '<w:r><w:t xml:space="preserve"> Jump to </w:t></w:r>' +
     '<w:hyperlink w:anchor="summary"><w:r><w:t>the summary</w:t></w:r></w:hyperlink></w:p>' +
     '<w:p><w:bookmarkStart w:id="7" w:name="summary"/><w:r><w:t>Summary paragraph.</w:t></w:r><w:bookmarkEnd w:id="7"/></w:p>' +
     tbl +
@@ -91,7 +91,7 @@ function richDocx(): Uint8Array {
     numberingXml,
     hyperlinks: { rId30: 'https://reamkit.dev' },
     footnotesXml:
-      '<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t> A footnote, flowing efficiently.</w:t></w:r></w:p></w:footnote>',
+      '<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> A footnote, flowing efficiently.</w:t></w:r></w:p></w:footnote>',
     images: {
       rId20: {
         contentType: 'image/png' as const,

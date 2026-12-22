@@ -147,7 +147,7 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
       '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
     const li = (ilvl: number, t: string) =>
       `<w:p><w:pPr><w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="1"/></w:numPr></w:pPr>` +
-      `<w:r><w:t>${t}</w:t></w:r></w:p>`;
+      `<w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
     const body = li(0, 'first') + li(0, 'second') + li(1, 'nested');
     const { doc: flow } = readDocx(buildDocxFromBody(body, { numberingXml }));
     const { bytes } = writeDocx(flow);
@@ -178,7 +178,7 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
       '<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>';
     const li = (numId: number, t: string) =>
       `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr>` +
-      `<w:r><w:t>${t}</w:t></w:r></w:p>`;
+      `<w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
     const { doc: flow } = readDocx(
       buildDocxFromBody(li(1, 'spaced') + li(2, 'tight'), { numberingXml }),
     );
@@ -197,9 +197,9 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
 
   it('round-trips an external hyperlink: w:hyperlink r:id + external rel', () => {
     const body =
-      '<w:p><w:r><w:t>see </w:t></w:r>' +
+      '<w:p><w:r><w:t xml:space="preserve">see </w:t></w:r>' +
       '<w:hyperlink r:id="rId50"><w:r><w:t>the site</w:t></w:r></w:hyperlink>' +
-      '<w:r><w:t> now</w:t></w:r></w:p>';
+      '<w:r><w:t xml:space="preserve"> now</w:t></w:r></w:p>';
     const { doc: flow } = readDocx(
       buildDocxFromBody(body, { hyperlinks: { rId50: 'https://reamkit.dev' } }),
     );
@@ -613,7 +613,7 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
       '<w:t>Title</w:t></w:r></w:p>' +
       '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' +
       '<w:r><w:t>item one</w:t></w:r></w:p>' +
-      '<w:p><w:bookmarkStart w:id="1" w:name="mark"/><w:r><w:t>See </w:t></w:r>' +
+      '<w:p><w:bookmarkStart w:id="1" w:name="mark"/><w:r><w:t xml:space="preserve">See </w:t></w:r>' +
       '<w:hyperlink r:id="rId30"><w:r><w:t>link</w:t></w:r></w:hyperlink>' +
       '<w:bookmarkEnd w:id="1"/></w:p>' +
       '<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>' +
@@ -821,7 +821,7 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     // tracked change deleted) must keep its anchor — the writer gives the link a
     // single empty run instead of dropping it.
     const body =
-      '<w:p><w:r><w:t>see </w:t></w:r>' +
+      '<w:p><w:r><w:t xml:space="preserve">see </w:t></w:r>' +
       '<w:hyperlink w:anchor="_Toc1"><w:r><w:t></w:t></w:r></w:hyperlink></w:p>';
     const { doc: flow } = readDocx(buildDocxFromBody(body));
     const { doc: again } = readDocx(writeDocx(flow).bytes);
@@ -1039,7 +1039,9 @@ describe('a drawing that states where it goes is placed there (§20.4.2.3)', () 
   });
 
   const opensPage = (text: string) => {
-    const { doc } = readDocx(buildDocxFromBody(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`));
+    const { doc } = readDocx(
+      buildDocxFromBody(`<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`),
+    );
     const next = doc.body[0];
     if (next?.kind !== 'paragraph') throw new Error('expected a paragraph');
     return {
@@ -1882,7 +1884,7 @@ describe('what a Word document states is on its copy', () => {
   const part = (bytes: Uint8Array, name: string): string =>
     decode(OpcPackage.open(bytes).getPart(`word/${name}`)!);
   const p = (text: string, pPr = '', rPr = ''): string =>
-    `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:rPr>${rPr}</w:rPr><w:t>${text}</w:t></w:r></w:p>`;
+    `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:rPr>${rPr}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
   const DEFAULTS =
     '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/>' +
     '<w:lang w:val="pl-PL" w:eastAsia="ja-JP" w:bidi="he-IL"/></w:rPr></w:rPrDefault>' +
@@ -2689,7 +2691,7 @@ describe('what a drawing states is on its copy', () => {
       '<wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm>' +
       '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp>' +
       '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
-    const text = (s: string): string => `<w:r><w:t>${s}</w:t></w:r>`;
+    const text = (s: string): string => `<w:r><w:t xml:space="preserve">${s}</w:t></w:r>`;
     // One in the line, and one that is a paragraph by itself.
     const { doc: flow } = readDocx(
       buildDocxFromBody(

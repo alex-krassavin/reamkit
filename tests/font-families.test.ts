@@ -280,8 +280,8 @@ describe('a face the font set does not carry (E-FONT F3)', () => {
     // The stroke is the glyphs' own weight, not a line round them: a red bold
     // word was ringed in black, the pen's colour since the page began.
     const body =
-      '<w:p><w:r><w:rPr><w:b/><w:color w:val="FF0000"/></w:rPr><w:t>red </w:t></w:r>' +
-      '<w:r><w:rPr><w:color w:val="0000FF"/></w:rPr><w:t>blue </w:t></w:r>' +
+      '<w:p><w:r><w:rPr><w:b/><w:color w:val="FF0000"/></w:rPr><w:t xml:space="preserve">red </w:t></w:r>' +
+      '<w:r><w:rPr><w:color w:val="0000FF"/></w:rPr><w:t xml:space="preserve">blue </w:t></w:r>' +
       '<w:r><w:rPr><w:b/><w:color w:val="0000FF"/></w:rPr><w:t>bold</w:t></w:r></w:p>';
     const regular = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf'));
     const pdf = await Ream.parse(buildDocxFromBody(body)).convert('pdf', { fonts: { regular } });
