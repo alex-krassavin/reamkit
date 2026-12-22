@@ -25,6 +25,7 @@ import type { OpcPackage } from '@/core/opc';
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import type { PoNode } from '@/core/po-helpers';
+import { AUTO_SYMBOLS, SERIES_LINE_PT, autoMarkerPt } from '@/core/drawingml/chart-geometry';
 import { chartTextStyles } from '@/core/drawingml/chart-text';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import {
@@ -110,6 +111,8 @@ export function pointsPerSeries(seriesCount: number): number {
  * @param resolveImage Maps a blip's relationship id to its image resource.
  * @param textDefaults The host's defaults for chart text; given, the chart's
  *                     text is resolved role by role ({@link Chart.text}).
+ * @param themeLineWidths The theme's `a:lnStyleLst` widths in points, which
+ *                     a rule stating none of its own is drawn at.
  * @returns The parsed chart, or `null` when there is no `c:chart` / `c:plotArea`.
  */
 export function parseChart(
@@ -117,6 +120,7 @@ export function parseChart(
   resolveColor: ColorResolver,
   resolveImage?: (relId: string) => ResourceId | undefined,
   textDefaults?: ChartTextDefaults,
+  themeLineWidths?: ReadonlyArray<number>,
 ): Chart | null {
   const tree = parser.parse(decoder.decode(chartXml)) as Array<PoNode>;
   const chart = poFindByPath(tree, ['c:chartSpace', 'c:chart']);
@@ -145,6 +149,9 @@ export function parseChart(
   const most = pointsPerSeries(
     groups.reduce((n, g) => n + poChildren(g).filter((c) => poIs(c, 'c:ser')).length, 0),
   );
+  const autoLinePt = themeLineWidths?.[0];
+  const autoSeriesLinePt =
+    autoLinePt !== undefined ? autoLinePt * seriesLineFactor(chartStyle(tree)) : undefined;
   const serNodes: Array<PoNode> = [];
   const series: Array<ChartSeries> = [];
   let secondaryValAxId: string | undefined;
@@ -162,7 +169,7 @@ export function parseChart(
     for (const s of poChildren(g).filter((c) => poIs(c, 'c:ser'))) {
       serNodes.push(s);
       series.push({
-        ...parseSeries(s, resolveColor, most),
+        ...parseSeries(s, resolveColor, most, series.length, autoSeriesLinePt),
         ...(groupType === type ? {} : { type: groupType }),
         ...(secondary ? { secondaryAxis: true as const } : {}),
         ...(unmarked ? { marker: { symbol: 'none' as const } } : {}),
@@ -525,7 +532,41 @@ export function parseChart(
     ...(plotFillHex ? { plotFillHex } : {}),
     ...(plotLine && plotLine.none !== true ? { plotLine } : {}),
     ...(numberFormat ? { numberFormat } : {}),
+    ...(autoLinePt !== undefined ? { autoLinePt } : {}),
+    ...(autoSeriesLinePt !== undefined ? { autoSeriesLinePt } : {}),
   };
+}
+
+/**
+ * The chart's style, 1 to 48 (`c:style`; Office 2010 on writes its own first,
+ * `c14:style` 101 to 148, and the old one for those who cannot read it).
+ * Absent, 2, the schema's default.
+ */
+function chartStyle(tree: ReadonlyArray<PoNode>): number {
+  const space = poFindByPath(tree, ['c:chartSpace']);
+  const children = space ? poChildren(space) : [];
+  const own = poVal(children.find((c) => poIs(c, 'c:style')));
+  if (own !== undefined) return Number(own);
+  for (const alternate of children.filter((c) => poIs(c, 'mc:AlternateContent'))) {
+    for (const branch of poChildren(alternate)) {
+      const c14 = poVal(poChildren(branch).find((c) => poIs(c, 'c14:style')));
+      if (c14 !== undefined) return Number(c14) - 100;
+      const old = poVal(poChildren(branch).find((c) => poIs(c, 'c:style')));
+      if (old !== undefined) return Number(old);
+    }
+  }
+  return 2;
+}
+
+/**
+ * How many times the theme's first line style a series' automatic line is
+ * wide, by the chart's style: 3 for 1 to 8, 7 for 25 to 32, 5 for the rest, as
+ * Excel for Mac prints them over an Office 2007 theme's 0.75 pt and an Office
+ * 2013 theme's 0.5 (probe x9j, both ends of each family of eight).
+ */
+function seriesLineFactor(style: number): number {
+  if (style > 8 && style <= 48) return style > 24 && style <= 32 ? 7 : 5;
+  return 3;
 }
 
 /** `{ [role]: node }` when there is a node — the shape `ChartTextNodes` takes. */
@@ -536,7 +577,13 @@ function withNode<TRole extends string>(
   return (node ? { [role]: node } : {}) as { [P in TRole]?: PoNode };
 }
 
-function parseSeries(ser: PoNode, resolveColor: ColorResolver, most: number): ChartSeries {
+function parseSeries(
+  ser: PoNode,
+  resolveColor: ColorResolver,
+  most: number,
+  index: number,
+  autoSeriesLinePt: number | undefined,
+): ChartSeries {
   // Category charts carry values in c:val; scatter carries them in c:yVal with
   // the independent variable in c:xVal.
   const valNode =
@@ -563,8 +610,8 @@ function parseSeries(ser: PoNode, resolveColor: ColorResolver, most: number): Ch
       return percent !== undefined && idx !== undefined ? [{ idx, percent }] : [];
     });
   const pointLabelPlacements = labelPlacements(ser);
-  const marker = seriesMarker(ser, resolveColor);
   const line = lineStyleOf(ser, resolveColor);
+  const marker = seriesMarker(ser, resolveColor, index, line?.widthPt ?? autoSeriesLinePt);
   // Keep the references so the reader can resolve them when nothing is cached.
   const valuesRef = valNode ? refFormula(valNode) : undefined;
   const nameRef = refFormula(poChildren(ser).find((c) => poIs(c, 'c:tx')));
@@ -599,14 +646,27 @@ const MARKER_SYMBOLS = new Set<string>([
 ]);
 
 /**
- * §21.2.2.106 `c:marker` — the series' own point symbol. `auto` (and the
- * picture marker we cannot draw) read as absent, leaving the reader's default.
+ * §21.2.2.106 `c:marker` — the series' own point symbol. One that names none
+ * (or `auto`, or a picture we cannot draw) and says nothing else reads as
+ * absent, leaving the reader's default; one that says how large or how painted
+ * its markers are keeps that, on the symbol Excel gives the series in turn.
+ *
+ * @param ser          The series.
+ * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
+ * @param index        The series' place in the chart.
+ * @param linePt       The width of its line, which an automatic size follows.
+ * @returns The marker, or `undefined` for the reader's default.
  */
-function seriesMarker(ser: PoNode, resolveColor: ColorResolver): ChartMarker | undefined {
+function seriesMarker(
+  ser: PoNode,
+  resolveColor: ColorResolver,
+  index: number,
+  linePt = SERIES_LINE_PT,
+): ChartMarker | undefined {
   const node = poChildren(ser).find((c) => poIs(c, 'c:marker'));
   if (!node) return undefined;
   const symbol = poVal(poChildren(node).find((c) => poIs(c, 'c:symbol')));
-  if (!symbol || !MARKER_SYMBOLS.has(symbol)) return undefined;
+  const named = symbol !== undefined && MARKER_SYMBOLS.has(symbol);
   // §21.2.2.153 — `c:size` is already in points (2–72).
   const sizePt = poIntAttr(
     poChildren(node).find((c) => poIs(c, 'c:size')),
@@ -616,9 +676,11 @@ function seriesMarker(ser: PoNode, resolveColor: ColorResolver): ChartMarker | u
   const solid = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:solidFill')) : undefined;
   const fillHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
   const line = lineStyleOf(node, resolveColor);
+  const sized = sizePt !== undefined && sizePt > 0;
+  if (!named && !sized && !fillHex && !line) return undefined;
   return {
-    symbol: symbol as ChartMarkerSymbol,
-    ...(sizePt !== undefined && sizePt > 0 ? { sizePt } : {}),
+    symbol: named ? (symbol as ChartMarkerSymbol) : AUTO_SYMBOLS[index % AUTO_SYMBOLS.length]!,
+    ...(sized ? { sizePt } : named ? {} : { sizePt: autoMarkerPt(linePt) }),
     ...(fillHex ? { fillHex } : {}),
     ...(line ? { line } : {}),
   };

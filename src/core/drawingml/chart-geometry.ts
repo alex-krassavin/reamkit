@@ -36,6 +36,8 @@ export interface ChartPolyline {
   readonly points: ReadonlyArray<readonly [number, number]>;
   readonly strokeHex: string;
   readonly widthPt: number;
+  /** §20.1.10.49 — the line's preset dash, when it names one. */
+  readonly strokeDash?: ShapeDash;
 }
 /**
  * A closed polygon: area-chart bands, the faces of 3-D bars, a 3-D chart's
@@ -494,6 +496,8 @@ interface CartesianFrame {
   /** §21.2.2.145 — the plot rectangle's own fill/rule, drawn under both. */
   readonly plotBackground?: ChartRect;
   readonly labels: Array<ChartLabel>;
+  /** The points' markers, the legend keys' among them. */
+  readonly sink: MarkerSink;
   /**
    * §21.2.2.15 — a 3-D chart's box: the offset from its front plane, which
    * `x0`…`plotH` are, to its back wall.
@@ -606,22 +610,28 @@ function buildLegendBlock(
   // and nothing on the page says which colour is which. Excel labels them
   // Series1, Series2… and so do we. chart_hyperlink.xlsx is two unnamed series
   // under a <c:legend legendPos="b">, and we drew no legend for it.
-  const legendEntries: Array<LegendEntry> = chart.series.map((s, i) => ({
-    name: legendSeriesName(s, i),
-    colorHex:
-      (s.line?.none ? s.marker?.fillHex : undefined) ?? seriesColor(s, i, chart.seriesColorCycle),
-    // The key stands for what the series LOOKS like: a series whose own line
-    // draws nothing is a scatter of markers, so its key is a swatch and not a
-    // rule (SimpleScatterChart.xlsx).
-    ...(s.line?.none
-      ? { marker: 'box' as const }
-      : isLineLike(s)
-        ? { marker: 'line' as const }
+  const legendEntries: Array<LegendEntry> = chart.series.map((s, i) => {
+    const colorHex = seriesColor(s, i, chart.seriesColorCycle);
+    const type = s.type ?? chart.type;
+    const name = legendSeriesName(s, i);
+    if (type !== 'line' && type !== 'scatter') return { name, colorHex };
+    // The key stands for what the series LOOKS like: its line at its own width
+    // and dash, its marker in the middle, or the marker alone where the line
+    // draws nothing (SimpleScatterChart.xlsx) — as Excel's PDF of our probe
+    // x9h draws them.
+    const marks = type === 'line' ? chart.lineMarkers : scatterMarks(chart);
+    return {
+      name,
+      colorHex,
+      ...(joinsPoints(chart, s) ? { line: seriesStroke(chart, s) } : { line: 'none' as const }),
+      ...(marks
+        ? {
+            mark: (sink: MarkerSink, x: number, y: number, mostPt: number): void =>
+              pushMarker(sink, chart, s, i, x, y, colorHex, mostPt),
+          }
         : {}),
-  }));
-  // A line chart's key is a LINE, not a filled box — that is what the series
-  // looks like on the plot, and what both references draw.
-  const marker: LegendMarker = chart.type === 'line' || chart.type === 'scatter' ? 'line' : 'box';
+    };
+  });
   return layoutLegend(
     legendEntries,
     chart.hasLegend,
@@ -630,7 +640,6 @@ function buildLegendBlock(
     hPt,
     measure,
     faceOf(chart, 'legend'),
-    marker,
   );
 }
 
@@ -1346,7 +1355,8 @@ function buildFrame(
       : { y: zeroOffset, ...(valAtEnd ? { x: plotW } : {}) },
     { upright },
   );
-  legend.emit(rects, labels);
+  const sink: MarkerSink = { marks: [], wedges: [] };
+  legend.emit({ rects, labels, polylines, ...sink });
 
   return {
     x0,
@@ -1364,6 +1374,7 @@ function buildFrame(
     gridlines,
     ...(plotBackground ? { plotBackground } : {}),
     labels,
+    sink,
     ...(depth ? { depth, walls } : {}),
   };
 }
@@ -1770,7 +1781,7 @@ export function buildBarScene(
         : label,
     );
   }
-  const sink: MarkerSink = { marks: [], wedges: [] };
+  const { sink } = f;
   pushComboLines(chart, f, lineIdx, sink);
   return {
     rects: f.rects,
@@ -1876,6 +1887,41 @@ function plottedValues(chart: Chart, series: ChartSeries): Array<number> {
   return series.values.filter((_, c) => !blank.has(c));
 }
 
+/** A line whose width neither its series nor its chart's theme gives: Office 2013's, 1.5 pt. */
+export const SERIES_LINE_PT = 1.5;
+
+/** How a series' own line is stroked (§21.2.2.198 `c:spPr/a:ln`): its width and its dash. */
+function seriesStroke(
+  chart: Chart,
+  series: ChartSeries,
+): Pick<ChartPolyline, 'widthPt' | 'strokeDash'> {
+  const dash = series.line?.dash;
+  return {
+    widthPt: series.line?.widthPt ?? chart.autoSeriesLinePt ?? SERIES_LINE_PT,
+    ...(dash && dash !== 'solid' ? { strokeDash: dash } : {}),
+  };
+}
+
+/** §21.2.2.161 `c:scatterStyle` — whether a scatter chart marks its points. */
+function scatterMarks(chart: Chart): boolean {
+  if (chart.type !== 'scatter') return false;
+  const style = chart.scatterStyle ?? 'marker';
+  return style === 'marker' || style === 'lineMarker' || style === 'smoothMarker';
+}
+
+/**
+ * Whether a line joins a series' points: a line chart's always, a scatter's
+ * where its style says so — unless the series' own `a:ln` is `<a:noFill/>`,
+ * how Excel writes a scatter of markers alone while the group keeps
+ * `lineMarker`.
+ */
+function joinsPoints(chart: Chart, series: ChartSeries): boolean {
+  if (series.line?.none) return false;
+  if (chart.type !== 'scatter') return true;
+  const style = chart.scatterStyle ?? 'marker';
+  return style === 'line' || style === 'lineMarker' || style.startsWith('smooth');
+}
+
 /** Whether a series plots as a line rather than as a bar of its own cluster. */
 function isLineLike(series: ChartSeries): boolean {
   return series.type === 'line' || series.type === 'scatter';
@@ -1903,11 +1949,13 @@ function pushComboLines(
         f.y0 + at(series.values[c] ?? 0),
       ]);
       if (chart.lineMarkers && series.type === 'line') {
-        for (const [px, py] of pts) pushMarker(sink, series, s, px, py, color);
+        for (const [px, py] of pts) pushMarker(sink, chart, series, s, px, py, color);
       }
       if (series.line?.none) continue;
-      if (pts.length >= 2) f.polylines.push({ points: pts, strokeHex: color, widthPt: 1.5 });
-      else if (pts.length === 1 && runs.length === 1) {
+      if (pts.length >= 2) {
+        f.polylines.push({ points: pts, strokeHex: color, ...seriesStroke(chart, series) });
+      }
+      if (pts.length === 1 && runs.length === 1) {
         const [px, py] = pts[0]!;
         f.rects.push({ x: px - 1.5, y: py - 1.5, w: 3, h: 3, fillHex: color });
       }
@@ -2138,9 +2186,7 @@ export function buildScatterScene(
   // only its points left chartTitle_withTitleFormula.xlsx as four dots where
   // both references draw the line through them. A smooth style is drawn
   // straight — the curve is a fit we do not compute.
-  const style = chart.scatterStyle ?? 'marker';
-  const joins = style === 'line' || style === 'lineMarker' || style.startsWith('smooth');
-  const marks = style === 'marker' || style === 'lineMarker' || style === 'smoothMarker';
+  const marks = scatterMarks(chart);
   const sink: MarkerSink = { marks: [], wedges: [] };
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
@@ -2150,16 +2196,13 @@ export function buildScatterScene(
       const px = xAt(series.xValues?.[i] ?? i);
       const py = yAt(series.values[i] ?? 0);
       pts.push([px, py]);
-      if (marks) pushMarker(sink, series, s, px, py, color);
+      if (marks) pushMarker(sink, chart, series, s, px, py, color);
     }
-    // …unless the series itself says its line draws nothing. That is how Excel
-    // writes "scatter with markers only" — the group keeps `lineMarker` and the
-    // series' own `a:ln` is `<a:noFill/>`.
-    if (joins && !series.line?.none && pts.length >= 2) {
-      polylines.push({ points: pts, strokeHex: color, widthPt: series.line?.widthPt ?? 1.5 });
+    if (joinsPoints(chart, series) && pts.length >= 2) {
+      polylines.push({ points: pts, strokeHex: color, ...seriesStroke(chart, series) });
     }
   }
-  legend.emit(rects, labels);
+  legend.emit({ rects, labels, polylines, ...sink });
   return { rects, polylines, gridlines, ...sink, labels };
 }
 
@@ -2176,8 +2219,19 @@ const intervalsThatFit = (extentPt: number, horizontal: boolean): number =>
     Math.max(2, Math.floor((extentPt * 0.75) / (CHART_LABEL_PT * (horizontal ? 3.5 : 1.4)))),
   );
 
-/** Side (points) of the square stamped for a series that names no symbol. */
-const DEFAULT_MARKER_PT = 4;
+/** §21.2.2.153 — the size of a marker that names a symbol and no `c:size`. */
+const MARKER_PT = 5;
+
+/**
+ * The size Excel gives a marker the series leaves automatic, by its line's
+ * width — what it saves as MarkerFormat's `miSize` ([MS-XLS] §2.4.160): 5 pt
+ * on a line of 1 pt, 6 on 1.5, 7 on 2.25, 9 on 3, 10 on 3.75, 13 on 5.25
+ * (probes x9i and x9j).
+ *
+ * @param linePt The width of the series' line, in points.
+ * @returns The marker's size, in points.
+ */
+export const autoMarkerPt = (linePt: number): number => Math.floor(2 * linePt + 3);
 
 /** Where a scene's markers go: discs as wedges, the other symbols as polygons. */
 interface MarkerSink {
@@ -2185,8 +2239,8 @@ interface MarkerSink {
   readonly wedges: Array<ChartWedge>;
 }
 
-// The symbols Excel gives the series that name none, in their order (probe x9g).
-const AUTO_SYMBOLS: ReadonlyArray<ChartMarkerSymbol> = [
+/** The symbols Excel gives the series that name none, in their order (probe x9g). */
+export const AUTO_SYMBOLS: ReadonlyArray<ChartMarkerSymbol> = [
   'diamond',
   'square',
   'triangle',
@@ -2198,7 +2252,7 @@ const AUTO_SYMBOLS: ReadonlyArray<ChartMarkerSymbol> = [
   'dash',
 ];
 
-/** An automatic marker outline's width — Excel's 0.75 pt. */
+/** The outline's width of a marker that states none, where the chart has no theme's. */
 const MARKER_LINE_PT = 0.75;
 
 /**
@@ -2210,27 +2264,33 @@ const MARKER_LINE_PT = 0.75;
  * `none` draws nothing even where the group marks its points.
  *
  * @param sink   Collects the marker's shapes.
+ * @param chart  The chart, for the widths its theme gives.
  * @param series The series the point belongs to.
  * @param index  The series' place in the chart, for its automatic symbol.
  * @param x      Point centre, scene x.
  * @param y      Point centre, scene y.
  * @param color  The series colour, for a marker with no fill or line of its own.
+ * @param mostPt The most it may measure, in a legend's key.
  */
 function pushMarker(
   sink: MarkerSink,
+  chart: Chart,
   series: ChartSeries,
   index: number,
   x: number,
   y: number,
   color: string,
+  mostPt = Infinity,
 ): void {
   const { marker } = series;
   const symbol = marker?.symbol ?? AUTO_SYMBOLS[index % AUTO_SYMBOLS.length]!;
   if (symbol === 'none') return;
-  const size = marker?.sizePt ?? DEFAULT_MARKER_PT;
+  const own =
+    marker?.sizePt ?? (marker ? MARKER_PT : autoMarkerPt(seriesStroke(chart, series).widthPt));
+  const size = Math.min(own, mostPt);
   const r = size / 2;
   const fillHex = marker?.fillHex ?? color;
-  const widthPt = marker?.line?.widthPt ?? MARKER_LINE_PT;
+  const widthPt = marker?.line?.widthPt ?? chart.autoLinePt ?? MARKER_LINE_PT;
   const strokeHex = marker?.line?.none ? undefined : (marker?.line?.colorHex ?? color);
   const stroke = strokeHex ? { strokeHex, widthPt } : {};
   const box = (left: number, right: number, half: number): ChartPolygon['points'] => [
@@ -2331,7 +2391,10 @@ export function buildLineScene(
   // The data's own extent: whether the axis reaches down to zero is the
   // scale's to decide, by Excel's rule (niceScale) — chartex.docx's 1.8…5
   // line chart runs 0…6, as both references draw it, and 93…97 from 91.
-  const allVals = chart.series.flatMap((s) => plottedValues(chart, s));
+  const onPrimary = chart.series.filter((s) => !s.secondaryAxis);
+  const allVals = (onPrimary.length > 0 ? onPrimary : chart.series).flatMap((s) =>
+    plottedValues(chart, s),
+  );
   const range = extentOf(allVals) ?? [0, 1];
   // …and the axis's own number format applies here exactly as it does to a bar
   // chart's: 123233_charts.xlsx labels every one of its four charts in currency
@@ -2343,18 +2406,19 @@ export function buildLineScene(
   });
   // §21.2.2.106 — the group's `c:marker` switch says whether its series stamp
   // their points. WithChart.xlsx turns it on and we drew two bare lines.
-  const sink: MarkerSink = { marks: [], wedges: [] };
+  const { sink } = f;
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
+    const at = (series.secondaryAxis ? f.valueOffset2 : undefined) ?? f.valueOffset;
     const runs = lineRuns(chart, series, f.nCats);
     for (const run of runs) {
       const pts: Array<readonly [number, number]> = [];
       for (const c of run) {
         const x = f.x0 + c * f.slot + f.slot / 2;
-        const y = f.y0 + f.valueOffset(series.values[c] ?? 0);
+        const y = f.y0 + at(series.values[c] ?? 0);
         pts.push([x, y]);
-        if (chart.lineMarkers) pushMarker(sink, series, s, x, y, color);
+        if (chart.lineMarkers) pushMarker(sink, chart, series, s, x, y, color);
         if (chart.showValues)
           f.labels.push(
             centeredLabel(
@@ -2368,7 +2432,7 @@ export function buildLineScene(
       // …joined, unless the series' own `a:ln` is `<a:noFill/>`.
       if (series.line?.none) continue;
       if (pts.length >= 2) {
-        f.polylines.push({ points: pts, strokeHex: color, widthPt: 1.5 });
+        f.polylines.push({ points: pts, strokeHex: color, ...seriesStroke(chart, series) });
       } else if (pts.length === 1 && runs.length === 1) {
         // A single data point: a small marker so it is visible.
         const [px, py] = pts[0]!;
@@ -2741,7 +2805,7 @@ export function buildPieScene(
   }
 
   pushChartTitle(labels, title, wPt, hPt, chart);
-  legend.emit(rects, labels);
+  legend.emit({ rects, labels, polylines, marks: [], wedges });
   return { rects, polylines, wedges, labels, ...(polygons.length > 0 ? { polygons } : {}) };
 }
 
@@ -2962,16 +3026,27 @@ function atPoint<T extends { readonly idx: number }>(
 interface LegendEntry {
   readonly name: string;
   readonly colorHex: string;
-  /** Per-entry key shape — a combo's line series keeps its line (§21.2.2.145). */
-  readonly marker?: LegendMarker;
+  /** A line series' key: its line's stroke, or no line at all; absent, a filled box. */
+  readonly line?: Pick<ChartPolyline, 'widthPt' | 'strokeDash'> | 'none';
+  /** Stamps the series' marker at the key's centre, no larger than `mostPt`. */
+  readonly mark?: (sink: MarkerSink, x: number, y: number, mostPt: number) => void;
 }
-type LegendMarker = 'box' | 'line';
+
+/** Where a legend draws: its keys' shapes and its names. */
+interface LegendInk extends MarkerSink {
+  readonly rects: Array<ChartRect>;
+  readonly polylines: Array<ChartPolyline>;
+  readonly labels: Array<ChartLabel>;
+}
 
 interface LegendLayout {
   readonly rightWidth: number;
   readonly bottomHeight: number;
-  emit: (rects: Array<ChartRect>, labels: Array<ChartLabel>) => void;
+  emit: (ink: LegendInk) => void;
 }
+
+/** The most of its name's type size a key's marker measures (probe x9j: 6 pt at 10). */
+const KEY_MARKER_SHARE = 0.6;
 
 // Generic legend over (name, colour) entries — series for bar/line, categories
 // (slices) for pie. Reserves a right column or a bottom row.
@@ -2983,7 +3058,6 @@ function layoutLegend(
   hPt: number,
   measure: MeasureText,
   face: TextFace,
-  marker: LegendMarker = 'box',
 ): LegendLayout {
   if (!hasLegend || entries.length === 0) {
     return { rightWidth: 0, bottomHeight: 0, emit: () => {} };
@@ -2996,10 +3070,21 @@ function layoutLegend(
   // stroke it stands for.
   const keyW = sw * 2.2;
   const keyH = sw * 0.55;
-  const key = (x: number, y: number, e: LegendEntry): ChartRect =>
-    (e.marker ?? marker) === 'line'
-      ? { x, y: y + sw / 2 - 0.75, w: keyW, h: 1.5, fillHex: e.colorHex }
-      : { x, y: y + (sw - keyH) / 2, w: keyW, h: keyH, fillHex: e.colorHex };
+  const key = (ink: LegendInk, x: number, y: number, e: LegendEntry): void => {
+    if (!e.line) {
+      ink.rects.push({ x, y: y + (sw - keyH) / 2, w: keyW, h: keyH, fillHex: e.colorHex });
+      return;
+    }
+    const mid = y + sw / 2;
+    if (e.line !== 'none') {
+      const points: ChartPolyline['points'] = [
+        [x, mid],
+        [x + keyW, mid],
+      ];
+      ink.polylines.push({ points, strokeHex: e.colorHex, ...e.line });
+    }
+    e.mark?.(ink, x + keyW / 2, mid, sw * KEY_MARKER_SHARE);
+  };
   const entryW = (e: LegendEntry): number => keyW + 3 + widthIn(measure, e.name, face) + gap * 2;
 
   if (pos === 'r' || pos === 'l') {
@@ -3007,12 +3092,12 @@ function layoutLegend(
     return {
       rightWidth: pos === 'r' ? colW : 0,
       bottomHeight: 0,
-      emit: (rects, labels) => {
+      emit: (ink) => {
         const lx = pos === 'r' ? wPt - colW + gap : gap;
         let ly = hPt / 2 + (entries.length * (sw + 4)) / 2 - sw;
         for (const e of entries) {
-          rects.push(key(lx, ly, e));
-          labels.push({
+          key(ink, lx, ly, e);
+          ink.labels.push({
             text: e.name,
             x: lx + keyW + 3,
             y: ly + 1,
@@ -3028,12 +3113,12 @@ function layoutLegend(
   return {
     rightWidth: 0,
     bottomHeight: sw + 6,
-    emit: (rects, labels) => {
+    emit: (ink) => {
       let lx = (wPt - totalW) / 2 + gap;
       const ly = 2;
       for (const e of entries) {
-        rects.push(key(lx, ly, e));
-        labels.push({
+        key(ink, lx, ly, e);
+        ink.labels.push({
           text: e.name,
           x: lx + keyW + 3,
           y: ly + 1,

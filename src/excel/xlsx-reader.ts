@@ -204,6 +204,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const resolveColor = makeColorResolver(palette);
   // §20.1.4.2.19 `<a:lnRef idx>` indexes the theme's line styles for its width.
   const themeLineWidths = buildThemeLineWidths(pkg, workbookRels);
+  const chartLineWidths = themeLineWidths.length > 0 ? themeLineWidths : OFFICE_2023_LINE_WIDTHS;
   const themeFillStyles = buildThemeFillStyles(pkg, workbookRels);
   const themeEffectStyles = buildThemeEffectStyles(pkg, workbookRels);
   // §21.2.2.216 — the text a chart leaves unsaid, as Excel sets it (chart-text):
@@ -284,7 +285,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
           if (!chartData.has(ref.chartPartPath)) {
             const chartXml = pkg.getPart(ref.chartPartPath);
             const parsed = chartXml
-              ? parseChart(chartXml, resolveColor, undefined, chartText)
+              ? parseChart(chartXml, resolveColor, undefined, chartText, chartLineWidths)
               : null;
             if (!parsed) continue;
             chartData.set(
@@ -1107,6 +1108,14 @@ function buildThemeFonts(
   }
   return undefined;
 }
+
+/**
+ * The line styles of the theme a workbook without one is shown in, Office
+ * 2023's, whose colours it takes too ({@link OFFICE_2023_THEME_PALETTE}): Excel
+ * for Mac draws a chart's automatic rules in one 1 pt wide and its series' lines
+ * 3 (probe x9h).
+ */
+const OFFICE_2023_LINE_WIDTHS: ReadonlyArray<number> = [1, 1.5, 2];
 
 function buildThemeLineWidths(
   pkg: OpcPackage,

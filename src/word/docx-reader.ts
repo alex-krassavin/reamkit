@@ -271,7 +271,12 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   ) as Array<Section>;
 
   const headersFooters = loadHeadersFootersForSections(pkg, sections, ctx, resources, main.path);
-  const charts = loadCharts(pkg, resolveColor, chartOwningParts(pkg, sections, main.path));
+  const charts = loadCharts(
+    pkg,
+    resolveColor,
+    chartOwningParts(pkg, sections, main.path),
+    themeLineWidths,
+  );
   // The document's own embedded fonts (de-obfuscated). A run whose w:ascii
   // matches one renders with the real font instead of a substitute.
   const embeddedFonts = loadEmbeddedFonts(pkg);
@@ -640,6 +645,7 @@ function loadCharts(
   pkg: OpcPackage,
   resolveColor: ColorResolver,
   parts: ReadonlyArray<string>,
+  themeLineWidths: ReadonlyArray<number> | undefined,
 ): ReadonlyMap<string, Chart> {
   const out = new Map<string, Chart>();
   for (const part of parts) {
@@ -647,7 +653,7 @@ function loadCharts(
       if (!isOoxmlRel(rel.type, 'chart')) continue;
       const resolved = pkg.resolveRelatedPart(part, rel);
       if (!resolved || out.has(resolved.path)) continue;
-      const chart = parseChart(resolved.data, resolveColor);
+      const chart = parseChart(resolved.data, resolveColor, undefined, undefined, themeLineWidths);
       if (chart)
         out.set(resolved.path, withChartColorStyle(chart, pkg, resolved.path, resolveColor));
     }

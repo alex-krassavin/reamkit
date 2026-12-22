@@ -261,7 +261,14 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
         ...(styles.themeFills ? { themeFills: styles.themeFills } : {}),
         ...(styles.themeLineWidths ? { themeLineWidths: styles.themeLineWidths } : {}),
         resolveImage: makeSlideImageResolver(pkg, part.path, resources),
-        resolveChart: makeSlideChartResolver(pkg, part.path, charts, styles.colors, resources),
+        resolveChart: makeSlideChartResolver(
+          pkg,
+          part.path,
+          charts,
+          styles.colors,
+          resources,
+          styles.themeLineWidths,
+        ),
         resolveHyperlink: makeHyperlinkResolver(pkg, part.path),
         resolveDiagram: makeSlideDiagramResolver(pkg, part.path),
         resolveOlePreview: makeOlePreviewResolver(pkg, part.path, resources),
@@ -563,6 +570,7 @@ function makeSlideChartResolver(
   charts: Map<string, Chart>,
   colors: ColorResolver,
   resources: ResourceStore,
+  themeLineWidths: ReadonlyArray<number> | undefined,
 ): (relId: string) => string | undefined {
   const cache = new Map<string, string | undefined>();
   return (relId) => {
@@ -572,7 +580,13 @@ function makeSlideChartResolver(
     // A picture the chart paints itself with is named through the CHART part's
     // own relationships, not the slide's (chart-texture-bg.pptx).
     const chart = resolved
-      ? parseChart(resolved.data, colors, makeSlideImageResolver(pkg, resolved.path, resources))
+      ? parseChart(
+          resolved.data,
+          colors,
+          makeSlideImageResolver(pkg, resolved.path, resources),
+          undefined,
+          themeLineWidths,
+        )
       : null;
     let key: string | undefined;
     if (chart && resolved) {
@@ -841,7 +855,14 @@ function partShapes(
     ...(deps.background ? { backgroundFill: deps.background } : {}),
     slideSize: deps.slideSize,
     resolveImage: makeSlideImageResolver(pkg, path, deps.resources),
-    resolveChart: makeSlideChartResolver(pkg, path, deps.charts, deps.colors, deps.resources),
+    resolveChart: makeSlideChartResolver(
+      pkg,
+      path,
+      deps.charts,
+      deps.colors,
+      deps.resources,
+      deps.themeLineWidths,
+    ),
     resolveHyperlink: makeHyperlinkResolver(pkg, path),
     resolveDiagram: makeSlideDiagramResolver(pkg, path),
     onLoss: deps.onLoss,

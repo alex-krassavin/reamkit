@@ -2618,6 +2618,17 @@ export interface Chart {
    * overrides the built-in Office accent cycle when present.
    */
   readonly seriesColorCycle?: ReadonlyArray<string>;
+  /**
+   * The width of a rule the chart leaves automatic — a marker's outline: the
+   * first of the theme's line styles (`a:lnStyleLst`). Absent, 0.75 pt.
+   */
+  readonly autoLinePt?: number;
+  /**
+   * The width of a line or scatter series that states none: {@link
+   * Chart.autoLinePt} times what the chart's style (`c:style`) says. Absent,
+   * 1.5 pt, an Office 2013 theme's.
+   */
+  readonly autoSeriesLinePt?: number;
 }
 
 /** A block-level chart reference (`c:chart`): its size and relationship id. */

@@ -14,6 +14,7 @@ import { MOST_CHART_POINTS, parseChart, pointsPerSeries } from '@/core/drawingml
 import { OpcPackage } from '@/core/opc';
 import { parseDocument } from '@/word';
 import { readDocx } from '@/word/docx-reader';
+import { writeHtml } from '@/html/html-writer';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FONTS = {
@@ -838,13 +839,117 @@ describe('line chart', () => {
           measure,
         )!;
       const marked = scene('1');
-      expect(marked.wedges.map((w) => [w.r, w.fillHex])).toEqual(Array(3).fill([4, 'FF0000']));
+      const plotted = marked.wedges.filter((w) => w.r === 4);
+      expect(plotted.map((w) => w.fillHex)).toEqual(Array(3).fill('FF0000'));
       expect(marked.polylines.filter((p) => p.widthPt === 1.5)).toEqual([]);
-      // The legend's key is the marker's colour too: there is no line to key.
-      expect(marked.rects.some((r) => r.fillHex === 'FF0000')).toBe(true);
+      // The legend's key is the marker alone: there is no line to key.
+      const [key, ...more] = marked.wedges.filter((w) => w.r !== 4);
+      expect(more).toEqual([]);
+      expect(key).toMatchObject({ fillHex: 'FF0000' });
+      expect(key!.r).toBeCloseTo(2.7, 5);
       expect(scene('0').wedges).toEqual([]);
     },
   );
+
+  // Excel for Mac's own prints and .xls saves of probes x9h, x9i and x9j.
+  describe('automatic and stated strokes', () => {
+    const measure = (t: string, sz: number) => t.length * sz * 0.5;
+    const ser = (i: number, vals: ReadonlyArray<number>, inner = ''): string =>
+      `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${inner}<c:val><c:numRef><c:numCache><c:ptCount val="${vals.length}"/>` +
+      vals.map((v, k) => `<c:pt idx="${k}"><c:v>${v}</c:v></c:pt>`).join('') +
+      '</c:numCache></c:numRef></c:val></c:ser>';
+    const book = (sers: string, style = '', extra = ''): Uint8Array =>
+      enc.encode(
+        `<c:chartSpace ${C_NS} xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart">${style}` +
+          `<c:chart><c:plotArea><c:lineChart><c:grouping val="standard"/>${sers}<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>${extra}` +
+          `<c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx>` +
+          `</c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>`,
+      );
+    const read = (xml: Uint8Array, widths?: ReadonlyArray<number>) =>
+      parseChart(xml, defaultColorResolver, undefined, undefined, widths)!;
+    const styled = (n: number) => `<c:style val="${n}"/>`;
+
+    it.each([
+      ['', 0.75, 2.25],
+      [styled(1), 0.75, 2.25],
+      [styled(8), 0.75, 2.25],
+      [styled(9), 0.75, 3.75],
+      [styled(24), 0.75, 3.75],
+      [styled(25), 0.75, 5.25],
+      [styled(32), 0.75, 5.25],
+      [styled(33), 0.75, 3.75],
+      [styled(48), 0.75, 3.75],
+      [styled(2), 0.5, 1.5],
+      [styled(26), 0.5, 3.5],
+      [
+        '<mc:AlternateContent><mc:Choice Requires="c14"><c14:style val="118"/></mc:Choice><mc:Fallback><c:style val="18"/></mc:Fallback></mc:AlternateContent>',
+        0.5,
+        2.5,
+      ],
+    ])('draws a line with no width of its own as the style %s says', (style, first, wide) => {
+      const chart = read(book(ser(0, [3, 5, 4]), style), [first, 2, 3]);
+      expect([chart.autoLinePt, chart.autoSeriesLinePt]).toEqual([first, wide]);
+      const scene = buildChartScene(chart, 400, 300, measure)!;
+      // The plotted line and its key in the legend.
+      expect(scene.polylines.filter((p) => p.widthPt === wide)).toHaveLength(2);
+    });
+
+    it('sizes an automatic marker by its line and one with a symbol at 5 pt', () => {
+      const line = (w: number) => `<c:spPr><a:ln w="${w}"/></c:spPr>`;
+      const chart = read(
+        book(
+          ser(0, [3, 5]) +
+            ser(1, [4, 2], line(12700)) +
+            ser(2, [1, 2], '<c:marker><c:symbol val="square"/></c:marker>') +
+            ser(3, [2, 6], '<c:marker><c:symbol val="auto"/><c:size val="8"/></c:marker>'),
+        ),
+        [0.75, 2, 3],
+      );
+      const marks = buildChartScene(chart, 400, 300, measure)!.marks!;
+      const wide = (m: (typeof marks)[number]) =>
+        Math.max(...m.points.map(([x]) => x)) - Math.min(...m.points.map(([x]) => x));
+      // Two points of each series, after the four keys: 7 pt on 2.25, 5 on 1,
+      // 5 for a named symbol, 8 where the series says so.
+      expect(marks.slice(-10, -6).map((m) => Math.round(wide(m)))).toEqual([7, 7, 5, 5]);
+      expect(marks.slice(-6, -4).map((m) => Math.round(wide(m)))).toEqual([5, 5]);
+      expect(marks.slice(-4).map((m) => Math.round(wide(m)))).toEqual([8, 8, 8, 8]);
+      expect(marks.every((m) => m.widthPt === 0.75)).toBe(true);
+    });
+
+    it('strokes a series in its own width and dash, and its legend key alike', () => {
+      const own =
+        '<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill><a:prstDash val="sysDash"/></a:ln></c:spPr>';
+      const chart = read(book(ser(0, [3, 5, 4], own)));
+      const blue = buildChartScene(chart, 400, 300, measure)!.polylines.filter(
+        (p) => p.strokeDash !== undefined,
+      );
+      expect(blue.map((p) => [p.points.length, p.widthPt, p.strokeDash])).toEqual([
+        [2, 2.25, 'sysDash'],
+        [3, 2.25, 'sysDash'],
+      ]);
+      const docx = buildDocxFromBody(chartDrawing('rId8'), {
+        charts: { rId8: new TextDecoder().decode(book(ser(0, [3, 5, 4], own))) },
+      });
+      // Three widths on, one off.
+      expect(asLatin1(convertDocxToPdfSync(docx, { fonts: FONTS }))).toContain('[6.75 2.25] 0 d');
+      expect(new TextDecoder().decode(writeHtml(readDocx(docx).doc).bytes)).toContain(
+        'stroke-dasharray="6.75 2.25"',
+      );
+    });
+
+    it('plots a line on the secondary axis against that axis', () => {
+      const second =
+        `<c:lineChart><c:grouping val="standard"/>${ser(1, [0.2, 0.8])}<c:axId val="3"/><c:axId val="4"/></c:lineChart>` +
+        '<c:catAx><c:axId val="3"/><c:delete val="1"/><c:crossAx val="4"/></c:catAx><c:valAx><c:axId val="4"/><c:crossAx val="3"/><c:crosses val="max"/></c:valAx>';
+      const chart = read(book(ser(0, [30, 90]), '', second));
+      const lines = buildChartScene(chart, 400, 300, measure)!.polylines.filter(
+        (p) => p.widthPt === 1.5 && p.points[0]![1] !== p.points[1]![1],
+      );
+      expect(lines).toHaveLength(2);
+      // 0.8 of an axis of its own to 0.9, not a hair over the foot of 0 to 100.
+      expect(lines[1]!.points[1]![1]).toBeGreaterThan(200);
+    });
+  });
 });
 
 const PIE_CHART = `<c:chartSpace ${C_NS}><c:chart>

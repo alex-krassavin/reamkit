@@ -51,6 +51,7 @@ import type {
   SectionColumns,
   SectionProperties,
   ShapeBlock,
+  ShapeDash,
   ShapeFill,
   ShapeShadow,
   ShapeTextBody,
@@ -7662,16 +7663,16 @@ function circlePath(cx: number, cy: number, r: number): VectorPath {
     .build();
 }
 
-// A rect's own outline, as the stroke a prim carries: the chart model states a
-// colour, a width and a preset dash, and buildStroke turns the dash into the
-// pattern the emitter draws.
-function strokeOfRect(r: ChartRect): { stroke?: StrokeStyle } {
-  if (!r.strokeHex) return {};
-  const stroke = buildStroke({
-    colorHex: r.strokeHex,
-    width: pt(r.strokeWidthPt ?? 1),
-    ...(r.strokeDash ? { dash: r.strokeDash } : {}),
-  });
+// A rect's outline or a line, as the stroke a prim carries: the chart model
+// states a colour, a width and a preset dash, and buildStroke turns the dash
+// into the pattern the emitter draws.
+function chartStroke(
+  colorHex: string | undefined,
+  widthPt: number | undefined,
+  dash: ShapeDash | undefined,
+): { stroke?: StrokeStyle } {
+  if (!colorHex) return {};
+  const stroke = buildStroke({ colorHex, width: pt(widthPt ?? 1), ...(dash ? { dash } : {}) });
   return stroke ? { stroke } : {};
 }
 
@@ -7679,14 +7680,14 @@ function rectPrim(r: ChartRect): ChartShapePrim {
   return {
     paths: [rectAtPath(r.x, r.y, r.w, r.h)],
     ...(r.fillHex ? { fillColorHex: r.fillHex } : {}),
-    ...strokeOfRect(r),
+    ...chartStroke(r.strokeHex, r.strokeWidthPt, r.strokeDash),
   };
 }
 
 function polylinePrim(p: ChartPolyline): ChartShapePrim {
   const b = new PathBuilder();
   p.points.forEach(([x, y], i) => (i === 0 ? b.moveTo(x, y) : b.lineTo(x, y)));
-  return { paths: [b.build()], stroke: { colorHex: p.strokeHex, widthPt: p.widthPt } };
+  return { paths: [b.build()], ...chartStroke(p.strokeHex, p.widthPt, p.strokeDash) };
 }
 
 function polygonPrim(p: ChartPolygon): ChartShapePrim {

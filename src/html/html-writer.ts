@@ -31,6 +31,7 @@ import type {
   ParagraphProperties,
   Run,
   ShapeBlock,
+  ShapeDash,
   Table,
   TableCell,
 } from '@/core/document-model';
@@ -66,7 +67,7 @@ import {
 import { PathBuilder, flipTransform, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
 import { sanitizeHref } from '@/core/links';
-import { FEATURES } from '@/core/ir';
+import { FEATURES, pt } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
 import { NoteCount, noteFormatsOf, noteNumberingsOf, substituteNoteNumber } from '@/core/numbering';
 import { resolveFamilyStyle } from '@/core/fonts/remote-fonts';
@@ -653,11 +654,19 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   out.push(svg.join(''));
 }
 
+/** A chart rule's stroke, its preset dash as the pattern the PDF draws. */
+function chartStrokeAttrs(
+  colorHex: string | undefined,
+  widthPt: number | undefined,
+  dash: ShapeDash | undefined,
+): string {
+  if (!colorHex) return '';
+  return strokeAttrs(buildStroke({ colorHex, width: pt(widthPt ?? 1), ...(dash ? { dash } : {}) }));
+}
+
 function rectSvg(r: ChartRect): string {
   const fill = r.fillHex ? `#${r.fillHex}` : 'none';
-  const stroke = r.strokeHex
-    ? ` stroke="#${r.strokeHex}" stroke-width="${fmt(r.strokeWidthPt ?? 1)}"`
-    : '';
+  const stroke = chartStrokeAttrs(r.strokeHex, r.strokeWidthPt, r.strokeDash);
   return `<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="${fill}"${stroke}/>`;
 }
 
@@ -665,7 +674,8 @@ const pointsAttr = (points: ReadonlyArray<readonly [number, number]>): string =>
   points.map(([x, y]) => `${fmt(x)},${fmt(y)}`).join(' ');
 
 function polylineSvg(p: ChartPolyline): string {
-  return `<polyline points="${pointsAttr(p.points)}" fill="none" stroke="#${p.strokeHex}" stroke-width="${fmt(p.widthPt)}"/>`;
+  const stroke = chartStrokeAttrs(p.strokeHex, p.widthPt, p.strokeDash);
+  return `<polyline points="${pointsAttr(p.points)}" fill="none"${stroke}/>`;
 }
 
 function polygonSvg(p: ChartPolygon): string {
