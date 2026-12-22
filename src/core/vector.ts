@@ -51,6 +51,8 @@ export interface StrokeStyle {
   readonly join?: 'miter' | 'round' | 'bevel'; // §8.4.3.4 → 0|1|2 j
   /** Dash pattern in points (§8.4.3.6). Empty/omitted = solid line. */
   readonly dash?: ReadonlyArray<number>;
+  /** How opaque the line is, `0..1`, apart from the fill's; absent is opaque. */
+  readonly alpha?: number;
 }
 
 /**

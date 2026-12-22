@@ -320,6 +320,7 @@ function assembleStyledPdf(
       const s = item.shape.shadow;
       if (s) wantAlpha(shadowBlurLayers(s).alpha);
       wantAlpha(item.shape.fillAlpha);
+      wantAlpha(item.shape.stroke?.alpha);
     }
     for (const img of plan.images) {
       wantAlpha(washVeil(img.wash)?.alpha);
@@ -337,6 +338,7 @@ function assembleStyledPdf(
         const s = item.shape.shadow;
         if (s) wantAlpha(shadowBlurLayers(s).alpha);
         wantAlpha(item.shape.fillAlpha);
+        wantAlpha(item.shape.stroke?.alpha);
       }
       if (item.type === 'line') wantTextAlpha(item);
     }
@@ -2359,6 +2361,9 @@ function emitPageContent(
           (fillAlpha !== undefined && fillAlpha < 1
             ? alphaStateNames?.get(Math.round(fillAlpha * 1000) / 1000)
             : undefined),
+        item.shape.stroke?.alpha !== undefined
+          ? alphaStateNames?.get(Math.round(item.shape.stroke.alpha * 1000) / 1000)
+          : undefined,
       )) {
         out.push(op);
       }
@@ -2593,6 +2598,9 @@ function emitPageContent(
       gradientNames?.get(sh.shape),
       alphaState,
       fillAlphaState,
+      shape.stroke?.alpha !== undefined
+        ? alphaStateNames?.get(Math.round(shape.stroke.alpha * 1000) / 1000)
+        : undefined,
     )) {
       out.push(op);
     }

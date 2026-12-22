@@ -597,6 +597,7 @@ const svgOpen = (w: number, h: number, label: string | undefined): string => {
 const strokeAttrs = (stroke: StrokeStyle | undefined): string => {
   if (!stroke) return '';
   let out = ` stroke="#${stroke.colorHex}" stroke-width="${fmt(stroke.widthPt)}"`;
+  if (stroke.alpha !== undefined) out += ` stroke-opacity="${fmt(stroke.alpha)}"`;
   if (stroke.dash && stroke.dash.length > 0) {
     out += ` stroke-dasharray="${stroke.dash.map(fmt).join(' ')}"`;
   }
@@ -757,6 +758,11 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
     : shape.fill.kind === 'solid' && shape.fill.colorHex
       ? `#${shape.fill.colorHex}`
       : 'none';
+  // §20.1.2.3.1 — a see-through fill lets the page behind it show, and a line
+  // has an opacity of its own.
+  const opacity = (alpha: number | undefined): string =>
+    alpha !== undefined && alpha < 1 ? ` fill-opacity="${fmt(alpha)}"` : '';
+  const fillAlpha = shape.fill.kind === 'solid' ? opacity(shape.fill.alpha) : '';
   const strokeStyle = buildStroke(shape.line);
   const stroke = strokeAttrs(strokeStyle);
   const t = shape.transform;
@@ -791,7 +797,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
       const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
       svg.push(
         `<path d="${svgPathData(path.segments, fmt)}" fill="#${pathFillColor(solid, path.fillMode)}"` +
-          `${rule}${transform}/>`,
+          `${fillAlpha}${rule}${transform}/>`,
       );
     }
     if (stroke) {
@@ -803,7 +809,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
     for (const path of paths) {
       const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
       svg.push(
-        `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${rule}${stroke}${transform}/>`,
+        `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${fillAlpha}${rule}${stroke}${transform}/>`,
       );
     }
   }
@@ -814,7 +820,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   if (strokeStyle) {
     for (const end of lineEndPaths(paths, shape.line, strokeStyle.widthPt)) {
       svg.push(
-        `<path d="${svgPathData(end.segments, fmt)}" fill="#${strokeStyle.colorHex}"${transform}/>`,
+        `<path d="${svgPathData(end.segments, fmt)}" fill="#${strokeStyle.colorHex}"${opacity(strokeStyle.alpha)}${transform}/>`,
       );
     }
   }

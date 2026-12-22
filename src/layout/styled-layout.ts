@@ -9942,6 +9942,7 @@ function emitShapeParts(
       shape: {
         paths: sh.markerPaths,
         fillColorHex: sh.stroke.colorHex,
+        ...(sh.stroke.alpha !== undefined ? { fillAlpha: sh.stroke.alpha } : {}),
         transform: flipTransform(
           buildShapeTransform(
             x,

@@ -95,6 +95,51 @@ describe('emitVectorShape', () => {
     expect(ops).toContain('2 j'); // bevel join
   });
 
+  it("draws the outline of a see-through fill outside of the fill's state", () => {
+    // 42474-2.ppt draws a black line round a fill at 50%, and the line was grey.
+    const box = rectPath().build();
+    const shape: VectorShape = {
+      paths: [box],
+      fillColorHex: 'FF0000',
+      stroke: { colorHex: '000000', widthPt: 1 },
+      transform: [1, 0, 0, 1, 0, 0],
+    };
+    // What each painting operator is drawn under: the states of the q's still open.
+    const states = (ops: ReadonlyArray<string>): Array<string> => {
+      const open: Array<string> = [];
+      const seen: Array<string> = [];
+      let own = '';
+      for (const op of ops) {
+        if (op === 'q') {
+          open.push(own);
+        } else if (op === 'Q') own = open.pop()!;
+        else if (op.endsWith(' gs')) own = op;
+        else if (/^[fSB]\*?$/.test(op)) seen.push(`${op} ${own}`.trim());
+      }
+      return seen;
+    };
+    expect(states(emitVectorShape(shape, undefined, undefined, 'Half'))).toEqual([
+      'f /Half gs',
+      'S',
+    ]);
+    // A gradient's state is a soft mask, which stands where the transform of its
+    // moment puts it: the page's own, not the shape's.
+    const ops = emitVectorShape(shape, undefined, undefined, 'Half');
+    expect(ops.indexOf('/Half gs')).toBeLessThan(ops.indexOf('1 0 0 1 0 0 cm'));
+    // …a shape whose paths are filled one by one, too.
+    const shaded = { ...shape, paths: [box, { ...box, fillMode: 'darken' as const }] };
+    expect(states(emitVectorShape(shaded, undefined, undefined, 'Half'))).toEqual([
+      'f /Half gs',
+      'f /Half gs',
+      'S',
+    ]);
+    // An outline alone does not fade with a fill that is not there.
+    const { fillColorHex: _none, ...line } = shape;
+    expect(states(emitVectorShape(line, undefined, undefined, 'Half'))).toEqual(['S']);
+    // A solid one is painted in one go, as before.
+    expect(states(emitVectorShape(shape))).toEqual(['B']);
+  });
+
   it('no fill and no stroke ends the path with n (no-op paint)', () => {
     const shape: VectorShape = {
       paths: [rectPath().build()],

@@ -32,7 +32,7 @@ import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
-import { buildStroke } from '@/core/drawingml/shape-render';
+import { buildStroke, overWhite } from '@/core/drawingml/shape-render';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { emuToPt, pt } from '@/core/ir';
 import { chartFrame } from '@/core/document-model/chart-frame';
@@ -3323,7 +3323,10 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
 function pictureOutline(line: ShapeLine | undefined): PictureOutline | undefined {
   const stroke = buildStroke(line);
   if (!stroke || stroke.widthPt <= 0) return undefined;
-  return { colorHex: stroke.colorHex, widthPt: pt(stroke.widthPt) };
+  // The rule has no opacity: a see-through one is the colour it comes to on white.
+  const colorHex =
+    stroke.alpha !== undefined ? overWhite(stroke.colorHex, stroke.alpha) : stroke.colorHex;
+  return { colorHex, widthPt: pt(stroke.widthPt) };
 }
 
 const LINE_END_TYPES = new Set(['triangle', 'stealth', 'diamond', 'oval', 'arrow']);

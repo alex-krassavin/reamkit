@@ -394,6 +394,7 @@ function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): 
   const s = shape.stroke;
   const stroke = s
     ? ` stroke="#${s.colorHex}" stroke-width="${fmt(s.widthPt)}"` +
+      (s.alpha !== undefined ? ` stroke-opacity="${fmt(s.alpha)}"` : '') +
       (s.cap !== undefined ? ` stroke-linecap="${s.cap}"` : '') +
       (s.join !== undefined ? ` stroke-linejoin="${s.join}"` : '') +
       (s.dash && s.dash.length > 0 ? ` stroke-dasharray="${s.dash.map(fmt).join(' ')}"` : '')

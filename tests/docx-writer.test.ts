@@ -8,7 +8,6 @@ import { Ream } from '@/core/converter/ream';
 import { ResourceStore, pt } from '@/core/ir';
 import { OpcPackage } from '@/core/opc';
 import { EMPTY_STYLE_SHEET } from '@/core/style-cascade';
-import { buildStroke } from '@/core/drawingml/shape-render';
 import { writeDocx } from '@/word/docx-writer';
 import { readDocx } from '@/word/docx-reader';
 import { FLOAT_CARRIER, shapeBlock } from '@/pdf-reader/flow-build';
@@ -432,14 +431,6 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     if (nested?.kind !== 'table') throw new Error('expected nested table');
     const innerCell = nested.table.rows[0]!.cells[0]!.content[0]!;
     expect(innerCell.kind === 'paragraph' && innerCell.paragraph.runs[0]!.text).toBe('inner');
-  });
-
-  it('draws a line part-way through as the colour it comes to over white', () => {
-    // A stroke has no opacity in the PDF this renders, and the line is kept as
-    // its own colour and opacity now: drawn at full strength, black at 45%
-    // would print black.
-    expect(buildStroke({ colorHex: '000000', alpha: 0.45 })?.colorHex).toBe('8C8C8C');
-    expect(buildStroke({ colorHex: '000000' })?.colorHex).toBe('000000');
   });
 
   it('writes back how a picture is drawn: crop, turn, flip and opacity', () => {

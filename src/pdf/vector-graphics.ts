@@ -10,20 +10,6 @@ export type { PathSegment, StrokeStyle, VectorPath, VectorShape } from '@/core/v
 export { PathBuilder } from '@/core/vector';
 
 /**
- * Emit a {@link VectorShape} as PDF content-stream operators (ISO 32000 §8.5),
- * wrapped in a `q`/`Q` save-restore with the shape's transform as the CTM. The
- * subpaths are painted with a single operator, so the winding rule is decided
- * once (even-odd if any subpath asks).
- *
- * @param shape       The shape to draw.
- * @param patternName When set, the fill is this named shading pattern from the
- *   page's `/Pattern` resources (a gradient, EP16b) rather than a solid colour;
- *   only used if the shape actually carries a `fillGradient`.
- * @param alphaStateName When set, the shape's shadow is drawn first, under this
- *   named `/ExtGState` (its constant alpha) from the page's resources.
- * @returns The content-stream operator lines.
- */
-/**
  * §20.1.8.40 `blurRad` — how a blurred shadow is drawn: as `count` copies of
  * the silhouette, each at `alpha` transparency, growing through the blur's
  * width. Shared with the emitter that registers the /ExtGState for it, so the
@@ -72,11 +58,41 @@ function shadowBbox(
     : undefined;
 }
 
+/** The operators that set a stroke's pen: its width, ends, corners, dashes and colour. */
+function penOf(stroke: StrokeStyle): Array<string> {
+  const [r, g, b] = hexToRgb01(stroke.colorHex);
+  return [
+    `${num(stroke.widthPt)} w`,
+    ...(stroke.cap !== undefined ? [`${capCode(stroke.cap)} J`] : []),
+    ...(stroke.join !== undefined ? [`${joinCode(stroke.join)} j`] : []),
+    ...(stroke.dash && stroke.dash.length > 0 ? [`[${stroke.dash.map(num).join(' ')}] 0 d`] : []),
+    `${num(r)} ${num(g)} ${num(b)} RG`,
+  ];
+}
+
+/**
+ * Emit a {@link VectorShape} as PDF content-stream operators (ISO 32000 §8.5),
+ * wrapped in a `q`/`Q` save-restore with the shape's transform as the CTM. The
+ * subpaths are painted together, so the winding rule is decided once (even-odd
+ * if any subpath asks).
+ *
+ * @param shape       The shape to draw.
+ * @param patternName When set, the fill is this named shading pattern from the
+ *   page's `/Pattern` resources (a gradient, EP16b) rather than a solid colour;
+ *   only used if the shape actually carries a `fillGradient`.
+ * @param alphaStateName When set, the shape's shadow is drawn first, under this
+ *   named `/ExtGState` (its constant alpha) from the page's resources.
+ * @param fillAlphaStateName When set, the fill is drawn under this named
+ *   `/ExtGState`, and the outline outside of it.
+ * @param strokeAlphaStateName When set, the outline is drawn under this one.
+ * @returns The content-stream operator lines.
+ */
 export function emitVectorShape(
   shape: VectorShape,
   patternName?: string,
   alphaStateName?: string,
   fillAlphaStateName?: string,
+  strokeAlphaStateName?: string,
 ): Array<string> {
   const out: Array<string> = [];
   const [a, b, c, d, e, f] = shape.transform;
@@ -131,20 +147,26 @@ export function emitVectorShape(
   // §20.1.2.3.1 — a fill the document made TRANSPARENT is drawn transparent,
   // not composited over the paper: what stands behind the shape shows through
   // it, which is the whole point of the fill saying so.
-  if (fillAlphaStateName !== undefined) out.push(`/${fillAlphaStateName} gs`);
-  out.push(`${num(a)} ${num(b)} ${num(c)} ${num(d)} ${num(e)} ${num(f)} cm`);
-
+  // The state is the fill's alone. The outline has an opacity of its own, so it
+  // is drawn outside of it: 42474-2.ppt draws a black line round a fill at 50%.
+  // It is set before the shape's transform: a see-through gradient's is a soft
+  // mask, which stands where the transform of that moment puts it.
   const stroke = shape.stroke;
-  if (stroke) {
-    out.push(`${num(stroke.widthPt)} w`);
-    if (stroke.cap !== undefined) out.push(`${capCode(stroke.cap)} J`);
-    if (stroke.join !== undefined) out.push(`${joinCode(stroke.join)} j`);
-    if (stroke.dash && stroke.dash.length > 0) {
-      out.push(`[${stroke.dash.map(num).join(' ')}] 0 d`);
-    }
-    const [r, g, bl] = hexToRgb01(stroke.colorHex);
-    out.push(`${num(r)} ${num(g)} ${num(bl)} RG`);
-  }
+  const matrix = `${num(a)} ${num(b)} ${num(c)} ${num(d)} ${num(e)} ${num(f)} cm`;
+  const filledApart =
+    stroke !== undefined &&
+    (fillAlphaStateName !== undefined || strokeAlphaStateName !== undefined);
+  if (filledApart) out.push('q');
+  if (fillAlphaStateName !== undefined) out.push(`/${fillAlphaStateName} gs`);
+  out.push(matrix);
+  // Ends the fill where the outline is drawn apart from it, and sets the pen.
+  const endFill = (): void => {
+    if (!filledApart) return;
+    out.push('Q');
+    if (strokeAlphaStateName !== undefined) out.push(`/${strokeAlphaStateName} gs`);
+    out.push(matrix, ...penOf(stroke));
+  };
+  if (stroke && !filledApart) out.push(...penOf(stroke));
   // A gradient (EP16b) is a shading pattern set as the non-stroking colour;
   // otherwise a solid colour. Either way the path is painted with the same fill
   // operator below.
@@ -166,6 +188,7 @@ export function emitVectorShape(
       for (const seg of path.segments) out.push(emitSegment(seg));
       out.push(path.fillRule === 'evenodd' ? 'f*' : 'f');
     }
+    endFill();
     if (stroke) {
       for (const path of shape.paths) for (const seg of path.segments) out.push(emitSegment(seg));
       out.push('S');
@@ -175,12 +198,16 @@ export function emitVectorShape(
   }
   // A single painting operator covers every subpath constructed since the last
   // paint, so the winding rule is decided once: evenodd if any subpath asks.
-  let evenodd = false;
-  for (const path of shape.paths) {
-    if (path.fillRule === 'evenodd') evenodd = true;
-    for (const seg of path.segments) out.push(emitSegment(seg));
+  const evenodd = shape.paths.some((path) => path.fillRule === 'evenodd');
+  const outline = shape.paths.flatMap((path) => path.segments.map(emitSegment));
+  const filled = usePattern || shape.fillColorHex !== undefined;
+  if (filledApart) {
+    if (filled) out.push(...outline, paintOp(true, false, evenodd));
+    endFill();
+    out.push(...outline, 'S');
+  } else {
+    out.push(...outline, paintOp(filled, stroke !== undefined, evenodd));
   }
-  out.push(paintOp(usePattern || shape.fillColorHex !== undefined, stroke !== undefined, evenodd));
   out.push('Q');
   return out;
 }

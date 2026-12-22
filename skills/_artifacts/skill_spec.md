@@ -1415,6 +1415,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The opacity of a shape's fill and of its line — 2026-12-23, reamkit 1.39.0 (v1 after 80dae6b)
+
+- **Change:** each is drawn at its own (`a:alpha`, §20.1.2.3.1). In a PDF the fill's faded the
+  outline too: 42474-2.ppt slide 4 and alterman_security.pptx slide 10 had grey lines for black.
+- **A line's own** was mixed into its colour over white, which is wrong on any other ground:
+  themes.pptx slides 4 to 6 draw white lines at 20% over green, and they came out solid.
+  `StrokeStyle.alpha` now carries it to the PDF, the SVG and the HTML, and to the arrowheads. A
+  picture's frame, which has no opacity, keeps the mixed colour.
+- **HTML** drew a see-through fill solid; it states `fill-opacity` as the SVG does.
+- **In a PDF** the fill's state is set before the shape's transform: a see-through gradient's is a
+  soft mask, which stands where the transform of that moment puts it.
+- **Counted:** of 247 corpus files with a see-through colour 43 change, one to three pages each;
+  a page of each was looked at beside LibreOffice's. tdf149588_transparentSolidFill.pptx's lines
+  at 0% are gone, as there.
+- **Checks:** `tests/shape-opacity.test.ts` and a case of `tests/vector-graphics.test.ts`, all
+  failing without the change.
+- **Not done:** a line's gradient (`a:ln` with `a:gradFill`) is not read, nor its opacity;
+  backgrounds.pptx slide 2 has a black line for a light one. A PDF/A-1 file with a see-through
+  shape holds a transparency state, which that part does not allow; so it was before.
+- **Not confirmed in Office:** nothing was printed for this change.
+
 ### A date that follows the day a .ppt is opened — 2026-12-23, reamkit 1.39.0 (v1 after 80dae6b)
 
 - **Change:** such a date (`DateTimeMCAtom`, `RTFDateTimeMCAtom`, a deck with `fHasTodayDate`)
