@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "7e3f24befb2b80483d2ee974d6135b1543eab4a375d82c264f26cbd8318e40df",
+      "fingerprint": "e6bc02322a5a39ad8e01f430f26d020bae9961777f562065ef315f4a60194ae6",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "7e6b19a8ac27cbad376993adc7f956ac25c7a2988bdf1c1f5adb9507d26d5c57",
+        "skills/_artifacts/skill_spec.md": "309753202baea0371fb0986cc37661b9c502eec57a4c5583744db0f0f7b44fff",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "e662403488e1f82a8398630b34668db43e097b1e9fe9e1c0dc1821479adf281f",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "324b60bba24e703127548c221ffb487e9ccecae4",
+      "head": "8b49ff042c1a1f038181a3719b1046e51d9204e2",
       "outcome": "updated",
-      "reason": "Metafile player: frame, fonts, spacing, pen and stretch; scope guide's metafile entry and the spec entry; no skill's guidance changes",
+      "reason": "Reader of .docx keeps every picture of a paragraph and the words beside one in a run; no skill's guidance changes",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 324b60bba24e703127548c221ffb487e9ccecae4"
+        "Changed: skills/_artifacts/skill_spec.md at 8b49ff042c1a1f038181a3719b1046e51d9204e2"
       ]
     }
   }

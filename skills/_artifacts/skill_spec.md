@@ -1415,6 +1415,24 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Several pictures in one paragraph, and words beside one in a run — 2026-12-22, reamkit 1.39.0 (v1 after 20e98b0)
+
+- **Change:** a paragraph of a .docx that holds nothing but several pictures, one of them an
+  old-style one (`w:pict`, `w:object`), keeps them all, each in the line or hung off the
+  paragraph as it says. It was read as its first alone: tdf119200.docx showed one of the
+  seven formulas of its line, and nothing said so.
+- **Also:** a picture is a run of its own. A `w:r` that holds words and a picture, or two
+  pictures, gave the last picture and lost the rest, in the output and without a word. No
+  corpus file has such a run; the schema allows it.
+- **Not touched:** WordArt (`v:textpath`) beside a picture is still left out. It is read
+  without its place, and Word's own text watermark is such a one (fdo78659.docx).
+- **Counted:** 2 of 1133 corpus files change, both looked at beside LibreOffice's pages:
+  tdf119200.docx has its seven formulas and activex_option_button_group.docx its second button.
+- **Checks:** `tests/pictures-in-a-line.test.ts`; four of its five cases fail without the
+  change, the fifth holds what a lone picture was read as before.
+- **Found on the way, not done:** a picture in the line does not follow its run's
+  `w:position`. Equation Editor lowers its formulas with it to stand on the line's baseline.
+
 ### What a metafile is the picture of, and its words — 2026-12-22, reamkit 1.39.0 (v1 after 8de60da)
 
 - **Change:** six faults of one player (`src/core/metafile`), in every format that holds an

@@ -775,7 +775,8 @@ interface LoneDrawingScan {
    * keeping only the first dropped the other six on the floor.
    */
   drawings: Array<PoNode>;
-  vml?: PoNode;
+  /** And every legacy VML picture or WordArt, in order. */
+  vml: Array<PoNode>;
   /** The runs those stand in. */
   runs: Array<PoNode>;
   hasOther: boolean;
@@ -800,11 +801,10 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
           // is ignored, so a paragraph that pairs a picture run with a control
           // run still collapses on the picture.
           if (
-            !acc.vml &&
             (poFindDescendant(rc, 'v:imagedata') ?? poFindDescendant(rc, 'v:textpath')) !==
-              undefined
+            undefined
           ) {
-            acc.vml = rc;
+            acc.vml.push(rc);
             acc.runs.push(child);
           }
         } else if (poIs(rc, 'w:t') && poText(rc).length > 0) {
@@ -843,10 +843,18 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
 }
 
 function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<BodyElement> | null {
-  const scan: LoneDrawingScan = { hasOther: false, drawings: [], runs: [] };
+  const scan: LoneDrawingScan = { hasOther: false, drawings: [], vml: [], runs: [] };
   scanForLoneDrawing(p, scan);
   const { drawings, vml } = scan;
-  if (scan.hasOther || (drawings.length === 0 && !vml)) return null;
+  if (scan.hasOther || (drawings.length === 0 && vml.length === 0)) return null;
+  // Several pictures, one of them VML: they share the paragraph's line, or hang
+  // off it each in its place, and the paragraph's own runs carry both.
+  // Collapsed to the first, tdf119200.docx kept one of the seven formulas of
+  // its line. WordArt is not counted: it is read without its place (see
+  // `parseVmlWordArt`), and a watermark beside a header's picture would push
+  // the page down (fdo78659.docx).
+  const legacy = vml.filter((v) => poFindDescendant(v, 'v:imagedata') !== undefined).length;
+  if (legacy > 0 && legacy + drawings.length > 1) return null;
   // §20.4.2.3 — an ANCHORED drawing leaves the flow; the paragraph it hangs
   // off does not. Its mark still stands on a line of its own, so a paragraph
   // that holds nothing else is an EMPTY line with a drawing beside it — which
@@ -854,7 +862,8 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   // number in the footer that way and the band, measured as nothing, sat a
   // line lower than the footer margin puts it. An INLINE drawing still
   // collapses: it IS the line, and the writer re-emits it as one.
-  if (!vml && drawings.every((d) => poChildren(d).some((c) => poIs(c, 'wp:anchor')))) return null;
+  if (vml.length === 0 && drawings.every((d) => poChildren(d).some((c) => poIs(c, 'wp:anchor'))))
+    return null;
 
   // Inject parseBodyElements (bound to this context) so a shape's text box is
   // parsed without a module cycle. A modern <w:drawing> takes precedence over a
@@ -877,7 +886,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   if (scan.runs.some((r) => isHiddenRun(runPropertiesOf(r, ctx), runCtx))) return null;
 
   if (drawings.length === 0) {
-    const content = parseVmlPicture(vml!, parseBody);
+    const content = parseVmlPicture(vml[0]!, parseBody);
     if (!content) return null;
     // A dangling VML <v:imagedata r:id> (referenced media absent from the
     // package) carries nothing to render; skip it so the paragraph stays empty
@@ -1813,6 +1822,9 @@ function parseRun(
         liftedDrawing = lifted.length > 0;
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
+        // A run of its own: a run that carries a picture draws nothing else,
+        // so the words beside it in one `w:r`, or a second picture, were lost.
+        if (cuts) cut(false);
         inlineImage = {
           ...(resource ? { resource } : {}),
           ...(content.outline ? { outline: content.outline } : {}),
@@ -1826,6 +1838,7 @@ function parseRun(
           ...(content.flipV ? { flipV: true } : {}),
           ...(content.effectExtent ? { effectExtent: content.effectExtent } : {}),
         };
+        if (cuts) cut(false);
       }
     } else if (poIs(child, 'w:pict') || poIs(child, 'w:object')) {
       // §14 legacy VML picture (and OLE-object image previews). Modern
@@ -1844,6 +1857,7 @@ function parseRun(
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
         if (resource) {
+          if (cuts) cut(false);
           inlineImage = {
             resource,
             ...(content.outline ? { outline: content.outline } : {}),
@@ -1852,6 +1866,7 @@ function parseRun(
             width: content.width,
             height: content.height,
           };
+          if (cuts) cut(false);
         }
       } else if (content && anchored) {
         // §14.1.2 — a drawn VML shape in a run of text: a block of its own,
