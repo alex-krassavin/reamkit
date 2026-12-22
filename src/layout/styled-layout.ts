@@ -153,6 +153,7 @@ import {
 import {
   companionOf,
   companionScale,
+  hasMetricTwin,
   resolveFamilyStyle,
   scriptFaceWidthScale,
   scriptWidthScale,
@@ -286,7 +287,8 @@ import {
 import { StructTreeBuilder } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnOntoSheet } from '@/layout/turned-section';
 import { BAND_PAGE_INSET_PT, floatTopYUpIn, floatXIn } from '@/layout/float-position';
-import { undrawnLoss } from '@/layout/undrawn';
+import { cutAwayLoss, undrawnLoss } from '@/layout/undrawn';
+import { cutToBox } from '@/layout/box-cut';
 import { tableContentWidths, wordColumnWidths } from '@/layout/word-table-columns';
 
 /**
@@ -484,7 +486,7 @@ const NO_WORD_BREAKING: WordBreaking = {
  * the line before cutting it.
  *
  * PowerPoint cuts a shape's words the same way (i8s), but a shape keeps Ream's
- * rule for now, as a Word text box does (see `wordBreakingOf`): a diagram's
+ * rule for now, as a Word drawing's does (see `wordBreakingOf`): a diagram's
  * text is not shrunk as PowerPoint shrinks it, and cut instead it came apart a
  * letter a line — customGeo.pptx's "Topi / c" and "Languag / e".
  */
@@ -506,26 +508,27 @@ export const WORD_SPACE_SHRINK = 0.25;
 /**
  * The Word breaking rules a paragraph is laid out by (see {@link WordBreaking}).
  *
- * A shape's text keeps Ream's floor under a cut word. Word cuts there as well
- * (a 30pt text box sets "Communityyy" as «Comm / unityy / y»), but the box we
- * set it in is not always the line Word sets it on: a VML frame's
- * `layout-flow` is not read, so "Vertical Text" stands across a 57pt frame
- * Word sets it along; a locked canvas is drawn smaller without its text; a
- * diagram's boxes laid out from its layout part are not shrunk to fit as
- * Word's are. Cut to those boxes, the words of tbrl-frame-vml.docx,
- * fdo76249.docx and fdo79822.docx came apart a letter or two a line.
+ * A text box's words are cut as the page's are: a box of 30pt sets
+ * "Communityyy" as «Comm / unityy / y», one with room for 9pt a letter a line
+ * (our probe tct 5). Text the drawing engine sets keeps Ream's floor under a
+ * cut word. Word cuts there as well (probe lcv), but a diagram's boxes laid out
+ * from its layout part are not shrunk to fit as Word's are, and cut to them
+ * fdo79822.docx's words came apart a letter or two a line.
  *
  * @param options The layout options.
- * @param inShape Whether the paragraph is a shape's text.
+ * @param inShape What the paragraph is the text of, when it is a shape's.
  * @returns The rules.
  */
-function wordBreakingOf(options: StyledRenderOptions, inShape: boolean): WordBreaking {
+function wordBreakingOf(
+  options: StyledRenderOptions,
+  inShape: 'text box' | 'drawing' | undefined,
+): WordBreaking {
   if (options.typesetBy === 'powerpoint' && (options.layoutProfile ?? 'ream') === 'ream') {
     return inShape ? NO_WORD_BREAKING : POWERPOINT_BREAKING;
   }
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
   return {
-    cutAnyWord: !inShape,
+    cutAnyWord: inShape !== 'drawing',
     shrinkJustified: (options.compatibilityMode ?? 0) >= 15,
     softHyphenByDirection: true,
   };
@@ -1413,6 +1416,13 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly textChain?: { readonly id: string; readonly seq: number };
   /** What the box cuts its lines at (ShapeTextBody.overflowClip). */
   readonly textClip?: { readonly vertical: boolean; readonly horizontal: boolean };
+  /**
+   * A Word text box shows nothing of its text past its insets above and below
+   * and past the edges of its text rectangle at the sides: how far in from the
+   * box's edges those stand, and where a picture wider than the text ends (see
+   * cutToBox).
+   */
+  readonly textCut?: BoxSides & { readonly pictureRightPt: number };
   readonly insetLeftPt: number;
   readonly insetRightPt: number;
   readonly insetTopPt: number;
@@ -1429,6 +1439,11 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly vertical?: 'vert' | 'vert270';
   /** §20.1.10.55 — the words stay level however far the box is turned. */
   readonly upright?: boolean;
+  /**
+   * {@link vertical} text of an {@link upright} box runs down the page, or up
+   * it, in the text rectangle as the box is turned: a VML box's (tch 1–12).
+   */
+  readonly verticalTurnsUpright?: true;
   /**
    * §20.1.7.6 — the words turn as Word turns them in a flipped box: half a
    * turn more where it is flipped top to bottom, none for a flip side to
@@ -4029,6 +4044,8 @@ function layoutOnce(
   if (options.losses) {
     const undrawn = undrawnLoss(pages);
     if (undrawn) options.losses.push(undrawn);
+    const cutAway = cutAwayLoss(pages);
+    if (cutAway) options.losses.push(cutAway);
   }
 
   return {
@@ -7012,9 +7029,8 @@ function layoutBodyElement(
             fontResources,
             contentWidth,
             maxHeight,
-            box,
           )
-        : layoutImageBlock(el.image, imageResources, contentWidth, maxHeight, box, options),
+        : layoutImageBlock(el.image, imageResources, contentWidth, maxHeight, options),
       el.image,
       options,
     );
@@ -7113,17 +7129,14 @@ function layoutImageBlock(
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
   contentWidth: number,
   maxHeight?: number,
-  box?: RelativeBox,
   // The options the paragraph under the picture resolves against, for what its
   // line spacing adds (see pictureLineExtra); absent for a picture out of the flow.
   options?: StyledRenderOptions,
 ): ImageBlockLaidOut {
-  let widthPt: number = relativeWidth(image.relativeSize, contentWidth, box) ?? image.width;
-  let heightPt: number =
-    relativeHeight(image.relativeSize, maxHeight, box) ??
-    (image.relativeSize?.widthPct && image.width > 0
-      ? image.height * (widthPt / image.width)
-      : image.height);
+  // [MS-ODRAWXML] `wp14:sizeRelH/V` — Word for Mac sets no picture by a share of
+  // the page, and neither does LibreOffice (our probe tcv 1–4).
+  let widthPt: number = image.width;
+  let heightPt: number = image.height;
   // A picture is set at the size it states, in the flow or out of it, even
   // where that is wider than the column: Word for Mac and LibreOffice set a
   // 600×200pt inline picture in a 468pt column 200pt tall, its right side in
@@ -7263,6 +7276,60 @@ function endInEllipsis(line: Line): Line {
   return { ...line, tokens, contentWidthPt: width() };
 }
 
+/** A width no line of a text box reaches, small enough to subtract from without loss. */
+const UNWRAPPED_PT = 1e6;
+
+/**
+ * §20.1.10.84 `wrap="none"`, VML's `mso-wrap-style:none` — a box whose text does
+ * not wrap, at the size its text gives it.
+ *
+ * Word for Mac draws one as wide as its longest line and the insets, smaller or
+ * larger than the width it states, with that line's indents, in DrawingML, VML
+ * and a group alike; a share of the page's width counts for nothing. A line
+ * longer than the column, or the cell, the drawing is anchored in is broken at
+ * that. Text that stands gives the box its height instead, up to the page's.
+ * The insets of a preset's text rectangle are those at the size it states, and
+ * its text is broken anew in the rectangle of the box that makes. A box with no
+ * words is as wide as its paragraph mark, which we take for half its size (our
+ * probes wrn, wrl and wrc, modes 14 and 15 alike).
+ *
+ * LibreOffice keeps the width, and its words run on past the box, from its left
+ * whatever their alignment; only a box that also fits its text is widened to
+ * them, never made narrower (its PDFs of the same).
+ *
+ * @param shape The shape as it is stated.
+ * @param text  Its text.
+ * @param size  How long its longest line is, no longer than there is room for,
+ *              the insets at its two ends together, whether that is down the
+ *              box, how wide the box is, and whether LibreOffice's way is asked.
+ * @returns The shape at its size, its text to be wrapped in it.
+ */
+function unwrappedShape(
+  shape: ShapeBlock,
+  text: ShapeTextBody,
+  size: {
+    readonly along: number;
+    readonly insetsPt: number;
+    readonly sideways: boolean;
+    readonly boxPt: number;
+    readonly byLibreOffice: boolean;
+  },
+): ShapeBlock {
+  // A hair more, for the sum to leave the line the room it was measured at.
+  const needed = size.along + size.insetsPt + 1e-6;
+  const wrapped = { ...text, noWrap: false };
+  if (size.byLibreOffice) {
+    if (needed <= size.boxPt) return { ...shape, text: wrapped };
+    if (text.autoFit === true) return { ...shape, width: pt(needed), text: wrapped };
+    const stated = text.insetRight ?? DEFAULT_INSET_LR_PT;
+    return { ...shape, text: { ...wrapped, insetRight: pt(stated - (needed - size.boxPt)) } };
+  }
+  if (size.sideways) return { ...shape, height: pt(needed), text: wrapped };
+  const { relativeSize, ...rest } = shape;
+  const { widthPct: _share, ...down } = relativeSize ?? {};
+  return { ...rest, relativeSize: down, width: pt(needed), text: wrapped };
+}
+
 function layoutShapeBlock(
   shape: ShapeBlock,
   documentOptions: StyledRenderOptions,
@@ -7281,13 +7348,18 @@ function layoutShapeBlock(
     documentOptions.typesetBy === 'excel' && documentOptions.excelShapeText !== true
       ? { ...documentOptions, excelShapeText: true }
       : documentOptions;
-  let widthPt: number = relativeWidth(shape.relativeSize, contentWidth, box) ?? shape.width;
-  let heightPt: number =
-    relativeHeight(shape.relativeSize, maxHeight, box) ??
-    (shape.relativeSize?.widthPct && shape.width > 0
-      ? // Only the width is stated: the shape keeps its proportions.
-        shape.height * (widthPt / shape.width)
-      : shape.height);
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  // LibreOffice keeps the size a VML box states beside a share of the page.
+  const relativeSize = byLibreOffice && shape.vml === true ? undefined : shape.relativeSize;
+  // Each side is stated on its own, and a share of one leaves the other as it is.
+  // Word takes no share of the width for a box whose text stands, DrawingML or
+  // VML, smaller or larger than the width beside it, and LibreOffice does (our
+  // probes tct, tcu and tcv).
+  let widthPt: number =
+    (shape.text?.vertical === undefined || byLibreOffice
+      ? relativeWidth(relativeSize, contentWidth, box)
+      : undefined) ?? shape.width;
+  let heightPt: number = relativeHeight(relativeSize, maxHeight, box) ?? shape.height;
   // Clamp width to the content area like images, scaling height to keep aspect.
   // §20.4.2.3 — a FLOATING drawing is not in the text column and may hang past
   // it into the margins, which is what both references draw:
@@ -7385,16 +7457,34 @@ function layoutShapeBlock(
           bottom: t.flipV === true ? presetRect.top : presetRect.bottom,
         }
       : presetRect;
-  // LibreOffice does not set WordArt in from its box where Word, for one that
-  // does not trim its letters, keeps a text box's insets (wars 2 and 3).
-  const byLibreOffice = options.layoutProfile === 'libreoffice';
-  const artFillsBox = byLibreOffice && shape.vml === true && text?.warp !== undefined;
-  const sideInset = artFillsBox ? 0 : DEFAULT_INSET_LR_PT;
-  const endInset = artFillsBox ? 0 : DEFAULT_INSET_TB_PT;
-  const insetLeftPt = (text?.insetLeft ?? sideInset) + outlineIn + (textRect?.left ?? 0);
-  const insetRightPt = (text?.insetRight ?? sideInset) + outlineIn + (textRect?.right ?? 0);
-  const insetTopPt = (text?.insetTop ?? endInset) + outlineIn + (textRect?.top ?? 0);
-  const insetBottomPt = (text?.insetBottom ?? endInset) + outlineIn + (textRect?.bottom ?? 0);
+  const statedInsets: BoxSides = {
+    leftPt: text?.insetLeft ?? DEFAULT_INSET_LR_PT,
+    topPt: text?.insetTop ?? DEFAULT_INSET_TB_PT,
+    rightPt: text?.insetRight ?? DEFAULT_INSET_LR_PT,
+    bottomPt: text?.insetBottom ?? DEFAULT_INSET_TB_PT,
+  };
+  // Neither does it set WordArt in from its box where Word, for one that does
+  // not trim its letters, keeps a text box's insets (wars 2 and 3).
+  //
+  // LibreOffice counts the top inset of standing text from where its lines
+  // begin across the box, and the left and right ones from the box's top and
+  // its foot, in VML and DrawingML alike (lvi 1–3); in Word each keeps its side
+  // (our probes tbz 23 and 24, tch 13–18).
+  const insets =
+    byLibreOffice && shape.vml === true && text?.warp
+      ? { leftPt: 0, topPt: 0, rightPt: 0, bottomPt: 0 }
+      : byLibreOffice && text?.vertical
+        ? {
+            leftPt: text.vertical === 'vert' ? statedInsets.bottomPt : statedInsets.topPt,
+            topPt: statedInsets.leftPt,
+            rightPt: text.vertical === 'vert' ? statedInsets.topPt : statedInsets.bottomPt,
+            bottomPt: statedInsets.rightPt,
+          }
+        : statedInsets;
+  const insetLeftPt = insets.leftPt + outlineIn + (textRect?.left ?? 0);
+  const insetRightPt = insets.rightPt + outlineIn + (textRect?.right ?? 0);
+  const insetTopPt = insets.topPt + outlineIn + (textRect?.top ?? 0);
+  const insetBottomPt = insets.bottomPt + outlineIn + (textRect?.bottom ?? 0);
   const textLines: Array<Line> = [];
   const textCharts = new Map<number, ChartBlockLaidOut>();
   const textShapes = new Map<number, ShapeBlockLaidOut>();
@@ -7418,10 +7508,11 @@ function layoutShapeBlock(
   const upright = text?.upright;
   // §20.1.10.55 — upright words in a box turned toward an odd quarter stand in
   // the text rectangle turned that quarter, so they wrap to the box's height
-  // (see emitShapeText).
+  // (see emitShapeText). A VML box's turned text does too: it runs down the
+  // page there, or up it, as in a level box (tch 1–12).
   const crosswise =
     upright === true &&
-    !vertical &&
+    (!vertical || shape.vml === true) &&
     text.warp === undefined &&
     quarterTurns(t?.rotation60k ?? 0) % 2 === 1;
   // §20.1.9.10 — WordArt is one bent line per paragraph, stretched to the box:
@@ -7433,16 +7524,28 @@ function layoutShapeBlock(
   // stretches the lines (copies of our probes wart, wars and wmk); VML's states
   // no size of its own there. LibreOffice sets it on one line.
   const warp = text?.warp;
+  const sideways = (vertical !== undefined) !== crosswise;
+  // A box whose text does not wrap is laid out twice in a document: here on one
+  // line, for its length, and then at the size that gives it (unwrappedShape).
+  // LibreOffice wraps VML's all the same, and text that stands.
+  const unwrapped =
+    text?.noWrap === true &&
+    options.typesetBy === 'word' &&
+    text.insetFromEdge !== true &&
+    text.chain === undefined &&
+    !(byLibreOffice && (shape.vml === true || sideways || warp !== undefined));
   const unbroken =
-    text?.noWrap === true ||
+    (text?.noWrap === true && options.typesetBy !== 'word') ||
     (warp !== undefined && (options.typesetBy !== 'word' || shape.vml === true || byLibreOffice));
   if (text && text.content.length > 0) {
     // …and neither does a box told not to (§20.1.2.1.1 `@wrap="none"`).
-    const innerWidth = unbroken
-      ? Number.MAX_SAFE_INTEGER
-      : vertical || crosswise
-        ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
-        : Math.max(1, widthPt - insetLeftPt - insetRightPt);
+    const innerWidth = unwrapped
+      ? UNWRAPPED_PT
+      : unbroken
+        ? Number.MAX_SAFE_INTEGER
+        : sideways
+          ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
+          : Math.max(1, widthPt - insetLeftPt - insetRightPt);
     const spacing = new SpacingStack(collapsesSpacing(options));
     // The box's paragraphs laid out first, for the box a bordered one makes to
     // see the paragraph after it: Word sets a text box's as the body's (fn-bdr2
@@ -7458,7 +7561,7 @@ function layoutShapeBlock(
             innerWidth,
             undefined,
             false,
-            true,
+            text.insetFromEdge === true ? 'drawing' : 'text box',
           )
         : undefined,
     );
@@ -7620,9 +7723,17 @@ function layoutShapeBlock(
       // where both references space them out.
       // §17.3.1.24 — a bordered paragraph's box takes its rules' room above
       // its first line and under its last, past its spacing; over the box's
-      // first line too, where its spacing before goes (xE).
+      // first line too (xE).
       const opened = spacing.open(blk.spacingBeforePt);
-      const before = (textLines.length > 0 ? opened : 0) + (box?.topPt ?? 0);
+      // Word keeps the space before a box's first paragraph too, at every
+      // anchor, down the side of vertical text and in the height a box is
+      // fitted to (tcj 1–14), and so does LibreOffice.
+      // An automatic one is none there (tcj 15).
+      const keepsFirst =
+        options.typesetBy === 'word' &&
+        text.warp === undefined &&
+        blk.resolved.spacingBeforeAuto === undefined;
+      const before = (textLines.length > 0 || keepsFirst ? opened : 0) + (box?.topPt ?? 0);
       if (before > 0) {
         const last = textLines.length - 1;
         if (last < 0) textLeadPt += before;
@@ -7649,12 +7760,48 @@ function layoutShapeBlock(
     }
   }
 
+  if (text && unwrapped) {
+    const across = sideways ? insetTopPt + insetBottomPt : insetLeftPt + insetRightPt;
+    const longest = Math.max(
+      0,
+      ...textLines.map((l) =>
+        l.contentWidthPt > 0
+          ? l.contentWidthPt + UNWRAPPED_PT - l.availableWidthPt
+          : l.maxFontSizePt / 2,
+      ),
+    );
+    const room = sideways ? (maxHeight ?? Number.POSITIVE_INFINITY) : contentWidth;
+    return layoutShapeBlock(
+      unwrappedShape(shape, text, {
+        along: Math.min(longest, room),
+        insetsPt: across,
+        sideways,
+        boxPt: widthPt,
+        byLibreOffice,
+      }),
+      options,
+      fontResources,
+      imageResources,
+      contentWidth,
+      maxHeight,
+      box,
+      fitPass + 1,
+    );
+  }
+
   // §20.1.10.28 `a:spAutoFit` — the shape follows its text: the box it states
   // is a starting size, and the height is whatever the text needs. Ignored,
   // autofit.docx drew its one-line box as tall as the box beside it. The
   // geometry is built after, so the outline follows the height it settles on.
-  if (text?.autoFit && !vertical && !crosswise && textLines.length > 0) {
-    heightPt = textHeightPt + insetTopPt + insetBottomPt;
+  if (text?.autoFit && shape.vml === true && vertical && !crosswise && textLines.length > 0) {
+    // Lines that stack across the box set its width: one of 100 pt goes to 27.8
+    // around a line and to 53.1 around three (tch 19–22). LibreOffice leaves it.
+    if (!byLibreOffice) widthPt = textHeightPt + insetLeftPt + insetRightPt;
+  } else if (text?.autoFit && !vertical && !crosswise && textLines.length > 0) {
+    const grown = textHeightPt + insetTopPt + insetBottomPt;
+    // §14.1.2.22 `mso-fit-shape-to-text` — Word shrinks a VML box to its text
+    // too, and LibreOffice only grows one (our probes tbx 17 and 18).
+    heightPt = byLibreOffice && shape.vml === true ? Math.max(heightPt, grown) : grown;
     // §20.1.9.22 — in a preset with a text rectangle Word for Mac grows the box
     // by the rectangle's insets at the height it states, and then sets the
     // text in the rectangle of the box it grew: a diamond stated 216 pt tall
@@ -7734,6 +7881,35 @@ function layoutShapeBlock(
       reach = foot + (textLineGaps.get(i) ?? 0);
     }
   }
+  // Word cuts what a text box has no room for: at its insets above and below, at
+  // its sides at the edges of its text rectangle, and a picture wider than the
+  // text at the right inset (at the box's edge in LibreOffice). Of six lines in
+  // a box 40 pt tall it shows two and the upper half of the third, whatever the
+  // anchor, in VML and DrawingML, in a group, in an ellipse, vertical or turned
+  // (our probes tbx and tby, modes 14 and 15 alike). Text the drawing engine
+  // sets runs on past its box, WordArt has no lines to cut, and a text frame has
+  // a cut of its own (clipTextFrameItems). In a font that no face is had for,
+  // the stand-in's wider letters may take a line more than the box was drawn
+  // for: that text is left whole, as Word may well show it.
+  const textCut =
+    options.typesetBy === 'word' &&
+    text &&
+    setInItsOwnFaces(text, options) &&
+    text.insetFromEdge !== true &&
+    warp === undefined &&
+    shape.float?.textFrame !== true &&
+    !shape.float?.dropCap
+      ? {
+          leftPt: textRect?.left ?? 0,
+          topPt: textRect?.top ?? 0,
+          // Unwrapped text runs on past the box in LibreOffice (unwrappedShape).
+          rightPt: byLibreOffice
+            ? Math.min(textRect?.right ?? 0, insetRightPt)
+            : (textRect?.right ?? 0),
+          bottomPt: textRect?.bottom ?? 0,
+          pictureRightPt: byLibreOffice ? (textRect?.right ?? 0) : insetRightPt,
+        }
+      : undefined;
   // §20.1.9.10 — how far the block's ink reaches past its outer baselines. The
   // warp stretches what is DRAWN onto the box, so the line box is the wrong
   // measure: "Can Up" is capitals only and would come out a third too small if
@@ -7827,14 +8003,17 @@ function layoutShapeBlock(
       : {}),
     ...(text?.chain ? { textChain: text.chain } : {}),
     ...(textClip ? { textClip } : {}),
+    ...(textCut ? { textCut } : {}),
     insetLeftPt,
     insetRightPt,
     insetTopPt,
     insetBottomPt,
     ...(outlineIn > 0 ? { outlineInPt: outlineIn } : {}),
-    anchor: text?.anchor ?? 't',
+    // §14.1.2.19 — LibreOffice reads no `v-text-anchor` (our probes tbx 26, 27).
+    anchor: byLibreOffice && shape.vml === true ? 't' : (text?.anchor ?? 't'),
     ...(text?.anchorCtr === true ? { anchorCtr: true as const } : {}),
     ...(upright ? { upright } : {}),
+    ...(upright && vertical && shape.vml === true ? { verticalTurnsUpright: true } : {}),
     ...(options.typesetBy === 'word' ? { flipVTurnsText: true } : {}),
     ...(vertical ? { vertical } : {}),
     ...(shape.altText ? { altText: shape.altText } : {}),
@@ -7862,9 +8041,8 @@ function layoutMetafileBlock(
   fontResources: ReadonlyMap<string, FontResource>,
   contentWidth: number,
   maxHeight?: number,
-  box?: RelativeBox,
 ): ChartBlockLaidOut {
-  const placed = layoutImageBlock(image, undefined, contentWidth, maxHeight, box);
+  const placed = layoutImageBlock(image, undefined, contentWidth, maxHeight);
   const widthPt = placed.widthPt;
   const heightPt = placed.heightPt;
   const drawing = metafileDrawing(
@@ -8912,11 +9090,24 @@ function emitShapeText(
   // 7.2 pt down, and eight to a line at 0°, 30° and 44° (po xA–xH); Excel sets
   // them across the anchor at every turn (xr2).
   const quarter =
-    sh.upright === true && !sh.vertical && !sh.textWarp ? quarterTurns(sh.rotation60k) : 0;
+    sh.upright === true && (!sh.vertical || sh.verticalTurnsUpright === true) && !sh.textWarp
+      ? quarterTurns(sh.rotation60k)
+      : 0;
   if (quarter !== 0) {
-    const [l, t, r, b] = [sh.insetLeftPt, sh.insetTopPt, sh.insetRightPt, sh.insetBottomPt];
-    const [left, top, right, bottom] =
-      quarter === 1 ? [b, l, t, r] : quarter === 2 ? [r, b, l, t] : [t, r, b, l];
+    const {
+      leftPt: left,
+      topPt: top,
+      rightPt: right,
+      bottomPt: bottom,
+    } = turnedSides(
+      {
+        leftPt: sh.insetLeftPt,
+        topPt: sh.insetTopPt,
+        rightPt: sh.insetRightPt,
+        bottomPt: sh.insetBottomPt,
+      },
+      quarter,
+    );
     const odd = quarter !== 2;
     const w = odd ? sh.heightPt : sh.widthPt;
     const h = odd ? sh.widthPt : sh.heightPt;
@@ -8929,6 +9120,9 @@ function emitShapeText(
         insetTopPt: top,
         insetRightPt: right,
         insetBottomPt: bottom,
+        ...(sh.textCut
+          ? { textCut: { ...turnedSides(sh.textCut, quarter), pictureRightPt: right } }
+          : {}),
         rotation60k: 0,
       },
       x + (sh.widthPt - w) / 2,
@@ -8960,6 +9154,95 @@ function emitShapeText(
   const turnDeg = level ? 0 : -(turn >= 360 ? turn - 360 : turn);
   const centreX = x + sh.widthPt / 2;
   const centreY = bottomYUp + sh.heightPt / 2;
+  const from = sink.length;
+  setShapeText(sh, x, bottomYUp, sink, pageHeight, figId, { turnDeg, centreX, centreY });
+  const cut = sh.textCut;
+  if (!cut) return;
+  // Vertical lines stack across the box, so it is its left and right insets
+  // that end the stack.
+  const sideways = sh.vertical !== undefined;
+  const whole = turnDeg === 0 ? { out: Math.floor, in: Math.ceil } : undefined;
+  const top = pageHeight - bottomYUp - sh.heightPt;
+  // The rules of a bordered paragraph stand out past the box, and Word's cut
+  // goes out by as much: 94–411 for a box at 108–396 with rules at 101.52 and
+  // 402.48, insets or none (fn-bdr2 xA, xC, xF; the box's own edges in xB,
+  // which has a top rule alone).
+  const rulesOut = (side: 'left' | 'right'): number => {
+    let out = 0;
+    for (const i of sh.textLineBoxes?.keys() ?? []) {
+      const rule = ruledSides(sh.textLines[i]?.resolved.borders)[side];
+      if (rule) out = Math.max(out, boxRuleOut(rule) + borderWeight(rule));
+    }
+    return out;
+  };
+  const edges = {
+    x0: x + (sideways ? sh.insetLeftPt : cut.leftPt - rulesOut('left')),
+    y0: top + (sideways ? cut.topPt : sh.insetTopPt),
+    x1: x + sh.widthPt - (sideways ? sh.insetRightPt : cut.rightPt - rulesOut('right')),
+    y1: top + sh.heightPt - (sideways ? cut.bottomPt : sh.insetBottomPt),
+  };
+  // Word's cut is in whole points, the first at or past the edge.
+  cutToBox(
+    sink,
+    from,
+    {
+      x0: whole ? whole.out(edges.x0 + 1e-6) : edges.x0,
+      y0: whole ? whole.out(edges.y0 + 1e-6) : edges.y0,
+      x1: whole ? whole.in(edges.x1 - 1e-6) : edges.x1,
+      y1: whole ? whole.in(edges.y1 - 1e-6) : edges.y1,
+      pictureX1: x + sh.widthPt - cut.pictureRightPt,
+      turnDeg,
+      centreX,
+      centreY: pageHeight - centreY,
+    },
+    (line) => {
+      const h = computeLineHeight(line, line.resolved);
+      const below = lineBaselineOffset(line, line.resolved);
+      const size = line.maxFontSizePt;
+      // A line of an exact height may be lower than its letters.
+      return { above: Math.max(h - below, 0.9 * size), below: Math.max(below, 0.2 * size) };
+    },
+  );
+}
+
+/** How far in from a box's four sides something stands. */
+interface BoxSides {
+  readonly leftPt: number;
+  readonly topPt: number;
+  readonly rightPt: number;
+  readonly bottomPt: number;
+}
+
+/** What stood on each side of a box, moved on to the next side round, a quarter at a time. */
+function turnedSides(sides: BoxSides, quarter: number): BoxSides {
+  const { leftPt: l, topPt: t, rightPt: r, bottomPt: b } = sides;
+  const [leftPt, topPt, rightPt, bottomPt] =
+    quarter === 1
+      ? ([b, l, t, r] as const)
+      : quarter === 2
+        ? ([r, b, l, t] as const)
+        : ([t, r, b, l] as const);
+  return { leftPt, topPt, rightPt, bottomPt };
+}
+
+/**
+ * Sets a box's lines where {@link emitShapeText} has found that they stand:
+ * level, vertical or bent, in the box as it is turned.
+ */
+function setShapeText(
+  sh: ShapeBlockLaidOut,
+  x: number,
+  bottomYUp: number,
+  sink: Array<PageItem>,
+  pageHeight: number,
+  figId: number | undefined,
+  turn: { readonly turnDeg: number; readonly centreX: number; readonly centreY: number },
+): void {
+  const { turnDeg, centreX, centreY } = turn;
+  // Text its box has no room for begins at its top, whatever its anchor, where
+  // the box cuts it (our probes tbx 2, 3 and 28, tby 22).
+  const overflows = (room: number, height: number): boolean =>
+    sh.textCut !== undefined && height > room + 0.01;
   // §20.1.10.83 — vertical text runs along the box's height and its lines
   // stack across its width. A quarter turn puts each line's local +x on
   // the page's +y (`vert270`, bottom-to-top) or -y (`vert`). A box that TURNS
@@ -8968,14 +9251,21 @@ function emitShapeText(
   if (sh.vertical) {
     const up = sh.vertical === 'vert270';
     const innerHeight = Math.max(1, sh.heightPt - sh.insetTopPt - sh.insetBottomPt);
-    // Where the stack of lines begins across the width, by the same
-    // anchor rule the horizontal case uses along the height.
+    // Where the stack of lines begins across the width, by the same anchor
+    // rule the horizontal case uses along the height: from the left inset for
+    // `vert270` and from the right one for `vert`, or in the middle of the room
+    // between the two (tch 13–18, insets of 2 and 14 pt).
+    const [near, far] = up ? [sh.insetLeftPt, sh.insetRightPt] : [sh.insetRightPt, sh.insetLeftPt];
+    const room = sh.widthPt - near - far;
+    const anchor = overflows(room, sh.textHeightPt) ? 't' : sh.anchor;
     let across =
-      sh.anchor === 'b'
-        ? sh.widthPt - sh.insetRightPt - sh.textHeightPt
-        : sh.anchor === 'ctr'
-          ? (sh.widthPt - sh.textHeightPt) / 2
-          : sh.insetLeftPt;
+      near +
+      (anchor === 'b'
+        ? room - sh.textHeightPt
+        : anchor === 'ctr'
+          ? (room - sh.textHeightPt) / 2
+          : 0) +
+      (sh.textLeadPt ?? 0);
     for (const line of sh.textLines) {
       const h = computeLineHeight(line, line.resolved);
       const lineOffset = turnedLineStart(line, innerHeight);
@@ -9038,9 +9328,12 @@ function emitShapeText(
   const boundsLeft = sh.insetLeftPt + (innerWidth - alignWidth) / 2;
   let textY: number;
   const anchoredHeight = sh.textHeightPt - (sh.textTrailPt ?? 0);
-  if (sh.anchor === 'b') {
+  const anchor = overflows(sh.heightPt - sh.insetTopPt - sh.insetBottomPt, anchoredHeight)
+    ? 't'
+    : sh.anchor;
+  if (anchor === 'b') {
     textY = bottomYUp + sh.insetBottomPt + anchoredHeight;
-  } else if (sh.anchor === 'ctr') {
+  } else if (anchor === 'ctr') {
     // §20.1.10.59 — centred between the insets, not in the whole box: Word
     // for Mac centres three lines in a box inset 0 at the top and 72 pt at
     // the foot 36 pt above its middle, and a triangle's lines in the half
@@ -10878,6 +11171,36 @@ function hasOwnFace(options: StyledRenderOptions, family: string): boolean {
 }
 
 /**
+ * Whether a box's words are set in the fonts they name: a face of the
+ * document's own or the caller's, or a metric twin, whose lines break and stand
+ * as the font's own do.
+ *
+ * @param text    The box's text.
+ * @param options The render options (the loaded faces).
+ */
+function setInItsOwnFaces(text: ShapeTextBody, options: StyledRenderOptions): boolean {
+  const measured = (name: string | undefined): boolean =>
+    name === undefined ||
+    name.trim() === '' ||
+    hasMetricTwin(name) ||
+    options.embeddedFonts?.has(name.trim().toLowerCase()) === true;
+  const all = (content: ReadonlyArray<BodyElement>): boolean =>
+    content.every((el) => {
+      if (el.kind === 'table') {
+        return el.table.rows.every((row) => row.cells.every((c) => all(c.content)));
+      }
+      if (el.kind !== 'paragraph') return true;
+      return el.paragraph.runs.every(
+        (run) =>
+          run.text.trim() === '' ||
+          (measured(run.properties.fontFamily?.ascii) &&
+            measured(run.properties.fontFamily?.hAnsi)),
+      );
+    });
+  return text.inStandInFace !== true && all(text.content);
+}
+
+/**
  * §17.3.2.26 — the faces a run's other slots name, where one is on hand and is
  * not the face its ascii slot names.
  *
@@ -12269,8 +12592,8 @@ function layoutParagraphBlock(
   // or a note it breaks nothing, and Word sets the words on either side of it
   // on one line: "Latin", a break and "Second" in a cell read "LatinSecond".
   pageFlow = false,
-  // Whether the paragraph is a shape's text (see `wordBreakingOf`).
-  inShape = false,
+  // What the paragraph is the text of, when it is a shape's (see `wordBreakingOf`).
+  inShape?: 'text box' | 'drawing',
 ): ParagraphBlock {
   const cascaded = resolveParagraphProperties(paragraph.properties, options.styles);
   // §17.6.5 / §17.3.1.32 — the section's grid, carried onto the paragraph so

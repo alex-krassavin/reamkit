@@ -18,6 +18,7 @@ import type {
   LaidOutDocument,
   LaidOutPage,
   PageItem,
+  ShapeItem,
 } from '@/layout/page-doc';
 import type { PathSegment, VectorShape } from '@/core/vector';
 import type { PlacedImage, SvgLineCtx } from '@/svg/svg-text';
@@ -137,9 +138,7 @@ function emitLayer(out: Array<string>, commands: ReadonlyArray<PageItem>, ctx: S
 
   for (const b of plan.borders) out.push(borderSvg(b));
 
-  for (const sh of plan.shapes) {
-    emitShape(out, sh.shape, ctx.ids);
-  }
+  for (const sh of plan.shapes) emitShapeItem(out, sh, ctx);
 
   // A picture paints as one thing, in its own order: a metafile buries a label
   // under a panel it draws afterwards, and the passes above would lift it out.
@@ -301,7 +300,7 @@ function emitPlaced(
  */
 function emitPageItem(out: Array<string>, item: PageItem, ctx: SvgLineCtx): void {
   if (item.type === 'shape') {
-    emitShape(out, item.shape, ctx.ids);
+    emitShapeItem(out, item, ctx);
     return;
   }
   if (item.type === 'line') {
@@ -320,6 +319,22 @@ function emitPageItem(out: Array<string>, item: PageItem, ctx: SvgLineCtx): void
   }
   // A rule inside a picture — a text box's own table (issue #136).
   out.push(borderSvg(item));
+}
+
+/** A vector shape, behind the cut of the text box it stands in where that has one. */
+function emitShapeItem(out: Array<string>, item: ShapeItem, ctx: SvgLineCtx): void {
+  const w = item.clip;
+  if (!w) {
+    emitShape(out, item.shape, ctx.ids);
+    return;
+  }
+  const id = `cut${String(ctx.ids.n++)}`;
+  out.push(
+    `<clipPath id="${id}"><rect x="${fmt(w.x)}" y="${fmt(w.y)}" width="${fmt(w.width)}" height="${fmt(w.height)}"/></clipPath>`,
+    `<g clip-path="url(#${id})">`,
+  );
+  emitShape(out, item.shape, ctx.ids);
+  out.push('</g>');
 }
 
 /**

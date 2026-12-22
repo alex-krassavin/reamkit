@@ -523,7 +523,16 @@ yourself, or `{ images: 'drop' }` to omit them.
   picture is stretched. In the flow, floating, in
   a header, inside a cell, or inline in a line of text.
 - **Text boxes chained** with `wps:linkedTxbx`: what overruns one box continues
-  in the next of its chain.
+  in the next of its chain. Any other box **cuts text it has no room for**, as Word
+  does, between its top and bottom insets and at its sides. The words stay in the
+  PDF behind the cut, and in Markdown, HTML and .docx they stand whole; lines that
+  can no longer be read are reported as a loss. Text in a font that Ream has
+  neither a face nor a metric twin for is left whole, since the letters that stand
+  in may take more room than the font's own. A box that does not wrap its text is as
+  wide as its longest line. A box sized as a share of the page or its margins takes
+  that size, and a locked canvas is drawn as one picture, its words at the scale of
+  its shapes and apart from the document's styles. A legacy VML box keeps its
+  insets, its anchor, its vertical text and the size it is fitted to.
 - Tracked changes (`w:ins` / `w:del`).
 - Reads both **Transitional and Strict** (ISO 29500) packages; block-level
   content controls (`w:sdt`) flow through.

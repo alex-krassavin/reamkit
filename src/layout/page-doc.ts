@@ -636,6 +636,11 @@ export interface PageItemBase {
    */
   readonly pictureId?: number;
   /**
+   * The text box the item belongs to is too small for it, and its cut hides
+   * the item, or words of it, from the reader (see cutToBox).
+   */
+  readonly cutAway?: boolean;
+  /**
    * Tagged PDF: explicitly mark this item as a pagination artifact (running
    * header/footer, §14.8.2.2.2). Distinguishes header/footer text from
    * not-yet-tagged body content so it is typed `/Artifact /Pagination`, never a P.
@@ -658,7 +663,12 @@ export interface TextLineItem extends PageItemBase {
   readonly originX: Pt;
   /** Distance from the page TOP down to the text baseline. */
   readonly baselineY: Pt;
-  readonly clip?: { readonly x: Pt; readonly y: Pt; readonly width: Pt; readonly height: Pt };
+  /**
+   * The part of the page the line shows in, when it is cut off: a rectangle, and
+   * how far that is turned about its own centre, counter-clockwise, where the
+   * text box it belongs to stands askew.
+   */
+  readonly clip?: PageWindow & { readonly turnDeg?: number };
   /**
    * Counter-clockwise rotation about `(originX, baselineY)`, in degrees. A
    * value-axis title reads bottom-to-top in every reader (§21.2.2.216
@@ -797,6 +807,8 @@ export interface ImageItem extends PageItemBase {
 export interface ShapeItem extends PageItemBase {
   readonly type: 'shape';
   readonly shape: VectorShape;
+  /** The part of the page the shape shows in, when the text box it stands in cuts it off. */
+  readonly clip?: PageWindow;
 }
 
 /** A positioned item on a laid-out page: a text line, border, fill, image, or vector shape. */
@@ -1032,14 +1044,13 @@ export function pageLayers(
   return out;
 }
 
-/** The box a rectangle lies in, turned about its own middle or not, top-left frame. */
-function clipBounds(clip: {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly turnDeg?: number;
-}): { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } {
+/** The box a line's clip lies in, turned or not, top-left frame. */
+export function clipBounds(clip: NonNullable<TextLineItem['clip']>): {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+} {
   const rad = ((clip.turnDeg ?? 0) * Math.PI) / 180;
   const cos = Math.abs(Math.cos(rad));
   const sin = Math.abs(Math.sin(rad));
@@ -1086,14 +1097,7 @@ export function pageItemBounds(item: PageItem): {
       return { x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r };
     }
     case 'line': {
-      if (item.clip) {
-        return {
-          x0: item.clip.x,
-          y0: item.clip.y,
-          x1: item.clip.x + item.clip.width,
-          y1: item.clip.y + item.clip.height,
-        };
-      }
+      if (item.clip) return clipBounds(item.clip);
       if (item.warp) {
         const { boxX: x, boxY: y, boxWidth: width, boxHeight: height, turn } = item.warp;
         return clipBounds({ x, y, width, height, ...(turn ? { turnDeg: turn.deg } : {}) });

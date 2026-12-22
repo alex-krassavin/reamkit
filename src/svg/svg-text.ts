@@ -160,7 +160,11 @@ export function emitSvgLine(out: Array<string>, item: TextLineItem, ctx: SvgLine
     const id = `clip${String(ctx.ids.n++)}`;
     out.push(
       `<clipPath id="${id}"><rect x="${fmt(clip.x)}" y="${fmt(clip.y)}" ` +
-        `width="${fmt(clip.width)}" height="${fmt(clip.height)}"/></clipPath>`,
+        `width="${fmt(clip.width)}" height="${fmt(clip.height)}"` +
+        (clip.turnDeg !== undefined
+          ? ` transform="rotate(${fmt(-clip.turnDeg)} ${fmt(clip.x + clip.width / 2)} ${fmt(clip.y + clip.height / 2)})"`
+          : '') +
+        `/></clipPath>`,
       `<g clip-path="url(#${id})">`,
     );
   }

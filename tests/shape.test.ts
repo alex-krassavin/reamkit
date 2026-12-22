@@ -941,9 +941,10 @@ describe('a floating drawing and the text column', () => {
       '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
       '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>';
     const text = asLatin1(convertDocxToPdfSync(buildDocxFromBody(relative), { fonts: FONTS }));
-    // Half of the 468pt column, and the height follows to keep the shape square.
+    // Half of the 468pt column, and the height as it is stated: Word for Mac and
+    // LibreOffice set each side on its own (our probes tct 5 and tcv 5).
     expect(text).toMatch(/234 0 l/u);
-    expect(text).toMatch(/234 117 l/u);
+    expect(text).toMatch(/234 36 l/u);
   });
 
   it('keeps the width it states, past the column', () => {

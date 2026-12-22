@@ -1415,6 +1415,83 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A Word text box: what it shows of its text, and how large it is — 2026-12-22, reamkit 1.39.0 (v1 after where a table stands)
+
+- **Change, measured in Word for Mac** (22.12, our probes tbx, tby, tbz, tch, tci,
+  tcj, tct, tcu, tcv, rrs, lcv, wrn, wrl and wrc, modes 14 and 15 alike; LibreOffice's PDFs of
+  the same):
+  - **Text with no room is cut**: down between the top and bottom insets, across at
+    the box's sides or its preset's text rectangle, outward to whole points; in
+    vertical text and in a turned box likewise. Tall text begins at the top
+    whatever the anchor. A picture wider than the text ends at the right inset.
+  - **The words stay in the PDF behind the clip**, as Word's own PDF keeps them, so
+    a search and a reader's text layer still have them. `.md`, `.html` and `.docx`
+    hold the whole text. A line that cannot be read, its letters' feet or the
+    middle of a word past the cut, is a `dropped` loss, one a page (feature "text
+    box", with the first line quoted), so a strict conversion stops. Lines that
+    lose their tails are not counted.
+  - **In a font no face is had for the text is not cut.** Only a metric twin
+    (Calibri, Cambria, Arial, Times New Roman, Courier New) or the document's or
+    caller's own face is as wide and as tall as the font; another stand-in may
+    take a line more than Word does, and that line must not vanish. A choice, not
+    Word's rule.
+  - **The first paragraph's space before** is kept, at any anchor and in a box that
+    grows; an automatic one is none.
+  - **A word wider than the box is broken by letters**, as on the page. It was only
+    with six letters on either side. Text the drawing engine sets keeps that floor.
+  - **A box that does not wrap its text** (`wrap="none"`, VML
+    `mso-wrap-style:none`) is as wide as its longest line with the indents and the
+    insets, narrower or wider than it states, and is placed and turned by that
+    width; its height stays. A line is broken where the column or the cell it is
+    anchored in ends, and vertical text, whose height goes by the text, where the
+    page's text does. It takes no share of the page. Such a box holds the page
+    number of many a footer, centred: it stood at the left of the stated width
+    (tdf131594.docx).
+  - **A share of the page** (`wp14:sizeRelH/V`, `mso-width-percent`): each side is
+    taken on its own, and the other stays as stated, where it was scaled along. No
+    picture takes one. A box of vertical text takes none of its width.
+  - **A locked canvas** (§20.3) is one picture: its words, insets, indents and rules
+    shrink with it. fdo76249.docx's logo reads "Proyecto ATHENA" at 11 pt beside
+    its statue, where 66 pt letters ran across the page. Its text takes nothing of
+    the document's styles: ten canvases print alike to the pixel under a Normal of
+    bold red italic, set right, with space around it and double lines (lcv14s). The
+    labels of fdo78658.docx stood over the middle of their boxes by the space after
+    its paragraphs. A text box of Word's is cut and narrowed where a canvas's is not,
+    so a .docx copy, which has text boxes for it, leaves out `wrap="none"` and the
+    insets that give the text no place.
+- **VML boxes**: `inset` side by side with its defaults, `v-text-anchor`,
+  `mso-fit-shape-to-text` shrinking and growing, the last of a property stated
+  twice, and vertical text: `layout-flow:vertical` runs down from the right, with
+  `mso-layout-flow-alt:bottom-to-top` up from the left. Its insets are the box's
+  physical sides, its anchor goes across the width, and a fit sets the width. In a
+  box turned the way its text runs the copy says neither `vert` nor `upright`,
+  which is the same line to DrawingML.
+- **`'libreoffice'`** takes no share of a VML box's size, reads no
+  `v-text-anchor` and no VML wrap style, keeps a box's width and lets text that does
+  not wrap run on past it, widening the box only where it is fitted to its text, only
+  grows a VML box, turns a vertical text's insets with it,
+  and shares the width of a DrawingML box of vertical text.
+- **Skills:** `convert-documents`' strict conversion has one more reason to stop; the
+  loss says what it is. `scope.md` says what is cut and what is left whole.
+- **Checks:** `tests/text-box-cut.test.ts`, 17 cases, `tests/text-box-unwrapped.test.ts`,
+  8, `tests/vml-text-box.test.ts`, 11, and `tests/word-drawing-scale.test.ts`, 6. Word's
+  PDFs: nothing off in tbx, tch, tci, tcj, tct, tcu, tcv, rrs, wrn, wrl and wrc, but
+  for a box of one space. Of the copies of the 145 files that change with this commit
+  or the one before it, laid out against their originals, none stands off by more
+  than half a point.
+- **Corpus:** of 1156 files 78 change under `'word'` (21 nearer to LibreOffice's pages, 5
+  further), 79 under `'ream'`, 73 under `'libreoffice'` (25 nearer, 4 further). Text
+  is newly cut, and `strict` refuses the file, in date_field_in_shape.docx,
+  fdo74605.docx and groupshape-child-rotation.docx, and under `'libreoffice'` in
+  groupshape-sdt.docx, whose box is off the page.
+- **Open:** a box that does not wrap keeps its stated width in a chain of boxes. Word
+  fits a canvas's shapes, and the words that spill out of them, to the frame; Ream fits the canvas's stated space. A canvas scaled unevenly
+  stretches its letters in Word. LibreOffice keeps a canvas's letters at their
+  size, cuts nothing in a VML group and turns no box of vertical text;
+  `'libreoffice'` follows Word there. `layout-flow:vertical` with
+  `mso-layout-flow-alt:top-to-bottom` is set as vertical and Word sets it level
+  (tbz 20). A VML share of the size is 0.6 to 1.4 pt too much.
+
 ### Where a Word table stands and how wide it is — 2026-12-22, reamkit 1.39.0 (v1 after the drawings lifted out of their lines)
 
 - **Change, measured in Word for Mac** (22.12, our probes nst, nsb, nsc, nsd,

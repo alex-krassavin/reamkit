@@ -2478,7 +2478,7 @@ function wspXml(
     '<wps:cNvSpPr/>' +
     spPr +
     txbx +
-    bodyPrXml(shape.text) +
+    bodyPrXml(boxTextOf(shape)) +
     '</wps:wsp>'
   );
 }
@@ -2842,12 +2842,43 @@ function txbxXml(
   return `<wps:txbx${id}><w:txbxContent>${inner.join('')}</w:txbxContent></wps:txbx>`;
 }
 
+// A shape's text as a `wps:bodyPr` says it, where that says a thing otherwise
+// than the document the shape was read from.
+function boxTextOf(shape: ShapeBlock): ShapeTextBody | undefined {
+  const { text } = shape;
+  if (text === undefined) return undefined;
+  // VML's text runs up or down the PAGE however its box is turned. In a box
+  // turned the same way, DrawingML's level text does.
+  const turned = (((shape.transform?.rotation60k ?? 0) / 60000) % 360) + 360;
+  const along = text.vertical === undefined ? undefined : text.vertical === 'vert270' ? 270 : 90;
+  if (shape.vml === true && turned % 360 === along && shape.transform?.flipV !== true) {
+    const { vertical: _vertical, upright: _upright, ...level } = text;
+    return level;
+  }
+  if (text.insetFromEdge !== true || text.autoFit === true) return text;
+  // Text the drawing engine sets is not cut at its insets, and Word cuts a text
+  // box's: the copy keeps only as much of them as gives the text its place.
+  const top = text.insetTop ?? DEFAULT_INSET_TB_PT;
+  const bottom = text.insetBottom ?? DEFAULT_INSET_TB_PT;
+  const both = text.anchor === 'ctr' ? Math.min(top, bottom) : undefined;
+  return {
+    ...text,
+    insetTop: pt(both !== undefined ? top - both : text.anchor === 'b' ? 0 : top),
+    insetBottom: pt(both !== undefined ? bottom - both : text.anchor === 'b' ? bottom : 0),
+  };
+}
+
+// §21.1.2.1.1 `@tIns`/`@bIns` — what they are where the text states none.
+const DEFAULT_INSET_TB_PT = 3.6;
+
 function bodyPrXml(text: ShapeTextBody | undefined): string {
   if (!text) return '<wps:bodyPr/>';
   const ins = (v: number | undefined, name: string): string =>
     v !== undefined ? ` ${name}="${Math.round(v * EMU_PER_PT)}"` : '';
   const anchor = text.anchor ? ` anchor="${text.anchor}"` : '';
-  const wrap = text.noWrap === true ? ' wrap="none"' : '';
+  // Word makes a box that does not wrap as wide as its longest line. A locked
+  // canvas's text leaves its box as wide as it states, and so must its copy.
+  const wrap = text.noWrap === true && text.insetFromEdge !== true ? ' wrap="none"' : '';
   // §20.1.10.83 — the reader keeps 'vert270' and reads every other stacked
   // mode as 'vert'; §20.1.10.55 upright text; §20.1.10.28 a box that grows to
   // its text, which went back a box of its stated height.

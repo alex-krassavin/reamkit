@@ -1978,7 +1978,10 @@ export interface ImageBlock {
   /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
   readonly flipH?: boolean;
   readonly flipV?: boolean;
-  /** `wp14:sizeRelH/V` — a size stated as a share of the page or margins. */
+  /**
+   * `wp14:sizeRelH/V` — a size stated as a share of the page or margins. Kept for
+   * the writer: neither Word nor LibreOffice sets a picture by it.
+   */
   readonly relativeSize?: RelativeSize;
   /** §20.4.2.6 `wp:effectExtent` — space reserved around the picture (see {@link InlineImage}). */
   readonly effectExtent?: InlineImage['effectExtent'];
@@ -2238,6 +2241,11 @@ export interface ShapeTextBody {
    */
   readonly insetFromEdge?: boolean;
   /**
+   * Set by the layout, never by a reader: the text names a font no face is had
+   * for, and is set in another whose letters may be wider.
+   */
+  readonly inStandInFace?: true;
+  /**
    * §20.1.9.10 `a:prstTxWarp`, §14.1.2.22 `v:textpath` — WordArt: the preset
    * curve the text is bent through (`textPlain` only stretches it), and the
    * `a:avLst` `adj` guide when the file states one. The
@@ -2327,7 +2335,11 @@ export interface ShapeBlock {
   /** `wp14:sizeRelH/V` — a size stated as a share of the page or margins. */
   readonly relativeSize?: RelativeSize;
   readonly text?: ShapeTextBody;
-  /** §14.1 — the shape was written in VML, whose WordArt states no size of its own. */
+  /**
+   * §14.1 — the box was written in VML. LibreOffice reads less of one than Word
+   * does: it keeps the size stated beside a share of the page, sets the text at
+   * the top whatever its anchor, and only ever grows a box to its text.
+   */
   readonly vml?: true;
   /** §20.1.8.40 — the shape's drop shadow, direct or from its style reference. */
   readonly shadow?: ShapeShadow;

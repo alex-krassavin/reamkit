@@ -794,6 +794,22 @@ export function knowsFamily(name: string | undefined): boolean {
   return name !== undefined && name !== '' && familyOfWords(readName(name).words) !== undefined;
 }
 
+/** The twins themselves, by their own names. */
+const TWIN_NAMES: ReadonlySet<string> = new Set(Object.values(EXACT));
+
+/**
+ * Whether text named in a family is measured as in the face itself: a metric
+ * twin stands in for it, or the name is the twin's own.
+ *
+ * @param name The referenced family or face name.
+ * @returns `false` for a name whose stand-in's letters are of other widths.
+ */
+export function hasMetricTwin(name: string): boolean {
+  const { words, narrow } = readName(name);
+  const whole = words.join(' ');
+  return !narrow && (Object.hasOwn(EXACT, whole) || TWIN_NAMES.has(whole));
+}
+
 /** A name's family words, with the face words that ended it taken off and read. */
 function readName(name: string): {
   words: Array<string>;

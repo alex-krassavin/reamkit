@@ -1599,11 +1599,7 @@ function emitPageContent(
       inBT = false;
     }
     out.push('q');
-    if (clip) {
-      out.push(
-        `${formatNumber(clip.x)} ${formatNumber(H - clip.y - clip.height)} ${formatNumber(clip.width)} ${formatNumber(clip.height)} re W n`,
-      );
-    }
+    if (clip) out.push(clipOp(clip, H));
     const before = { faux: lastFauxWidth, hollow: lastHollow, tz: lastTz, tc: lastTc };
     forgetFontAndColour();
     out.push('BT');
@@ -2344,6 +2340,7 @@ function emitPageContent(
   // metafile's is: one run at a point.
   const emitInOrder = (item: PageItem): void => {
     if (item.type === 'shape') {
+      if (item.clip) out.push('q', clipOp(item.clip, H));
       const t = item.shape.transform;
       const fillAlpha = item.shape.fillAlpha;
       // §20.1.8.40 — a shadow is drawn at the transparency its colour asks for,
@@ -2365,6 +2362,7 @@ function emitPageContent(
       )) {
         out.push(op);
       }
+      if (item.clip) out.push('Q');
       return;
     }
     if (item.type === 'image') {
@@ -2589,6 +2587,7 @@ function emitPageContent(
       (fillAlpha !== undefined && fillAlpha < 1
         ? alphaStateNames?.get(Math.round(fillAlpha * 1000) / 1000)
         : undefined);
+    if (sh.clip) out.push('q', clipOp(sh.clip, H));
     for (const op of emitVectorShape(
       shape,
       gradientNames?.get(sh.shape),
@@ -2597,6 +2596,7 @@ function emitPageContent(
     )) {
       out.push(op);
     }
+    if (sh.clip) out.push('Q');
   });
 
   // A PICTURE paints in its OWN order: a metafile writes a label, lays a panel
@@ -2626,6 +2626,28 @@ function textAlphas(item: TextLineItem): Array<number> {
       ? [Math.max(0, t.resolvedRun.textAlpha)]
       : [],
   );
+}
+
+/**
+ * The path that makes a line's or a shape's cut the clipping one (ISO 32000-1
+ * §8.5.4): a rectangle, or its four corners where it stands askew.
+ *
+ * @param clip The cut, top-left frame.
+ * @param H    The page's height, for the flip.
+ * @returns The path and its operators.
+ */
+function clipOp(clip: NonNullable<TextLineItem['clip']>, H: number): string {
+  if (clip.turnDeg === undefined) {
+    return `${formatNumber(clip.x)} ${formatNumber(H - clip.y - clip.height)} ${formatNumber(clip.width)} ${formatNumber(clip.height)} re W n`;
+  }
+  const rad = (clip.turnDeg * Math.PI) / 180;
+  const cx = clip.x + clip.width / 2;
+  const cy = H - clip.y - clip.height / 2;
+  const corner = (dx: number, dy: number): string =>
+    `${formatNumber(cx + dx * Math.cos(rad) - dy * Math.sin(rad))} ` +
+    formatNumber(cy + dx * Math.sin(rad) + dy * Math.cos(rad));
+  const [w, h] = [clip.width / 2, clip.height / 2];
+  return `${corner(-w, -h)} m ${corner(w, -h)} l ${corner(w, h)} l ${corner(-w, h)} l h W n`;
 }
 
 /**

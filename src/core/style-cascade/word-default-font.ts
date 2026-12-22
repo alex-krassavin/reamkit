@@ -586,6 +586,23 @@ function makeFiller(
     return rows === table.rows ? table : { ...table, rows };
   }
 
+  // Whether words of a box name a font Word would set in another.
+  function namesLackingFont(content: ReadonlyArray<BodyElement>): boolean {
+    return content.some((el) => {
+      if (el.kind === 'table') {
+        return el.table.rows.some((row) => row.cells.some((c) => namesLackingFont(c.content)));
+      }
+      if (el.kind !== 'paragraph') return false;
+      return el.paragraph.runs.some((r) => {
+        const { ascii, hAnsi } = r.properties.fontFamily ?? {};
+        return (
+          r.text.trim() !== '' &&
+          [ascii, hAnsi].some((name) => named(name) && substitute?.(name) !== undefined)
+        );
+      });
+    });
+  }
+
   function visitShape(shape: ShapeBlock): ShapeBlock {
     const text = shape.text;
     const content = text ? body(text.content) : undefined;
@@ -595,7 +612,14 @@ function makeFiller(
           return next === child.shape ? child : { ...child, shape: next };
         })
       : undefined;
-    const newText = text && content && content !== text.content ? { ...text, content } : undefined;
+    const newText =
+      text && content && content !== text.content
+        ? {
+            ...text,
+            content,
+            ...(namesLackingFont(text.content) ? { inStandInFace: true as const } : {}),
+          }
+        : undefined;
     const newChildren = children !== shape.children ? children : undefined;
     if (!newText && !newChildren) return shape;
     return {
