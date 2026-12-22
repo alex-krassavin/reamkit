@@ -1415,6 +1415,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Kerning on a slide — 2026-12-23, reamkit 1.39.0 (v1 after 0a17375)
+
+- **Change:** a run on a slide is kerned from the size its `kern` names (§21.1.2.3.9, hundredths of a point;
+  stated on the run or inherited), and not at all where nothing names one or names 0. Every slide was kerned,
+  whatever the deck said, by the pairs of a face's plain GPOS lookups only: Calibri's stand-in keeps its own
+  behind Extension lookups (LookupType 9) and was never kerned. A `.ppt` has no such property and is unkerned.
+  A blank carries the pairs it makes with the letters beside it (Arial and Times have some, Calibri none).
+- **LibreOffice** does not follow the attribute and kerns every slide; `layoutProfile: 'libreoffice'` does as it
+  does. An SVG draws the letters where the page has them. In HTML the browser sets the text: a deck's page
+  states `font-kerning: none`, and `normal` on the runs that ask for it.
+- **Measured in PowerPoint for Mac** (line widths to a hundredth of a point): the 46 lines of probes i10a and
+  i10b, whose decks state no `kern`, are unkerned; the five of i8d to i8g, whose decks state no styles and so
+  have PowerPoint's own with `kern="1200"`, are kerned by Calibri's pairs, unrounded; a title whose style
+  states no `kern` is unkerned, though PowerPoint's own title style has it (i8e).
+- **Measured in PowerPoint for Windows**, by the boxes it fitted to their words (`wrap="none"`): with `kern`
+  stated, three are narrower than their unkerned words (5864.pptx's "SIX-YEAR GRADUATION RATES", layouts.pptx's
+  "Default Text", tdf150770.pptx's "Intro"). In the 12 binary decks, all 32 with a pair in them are as wide
+  as their unkerned words.
+- **The stand-ins** kern as the faces they stand for: Carlito has 611 of Calibri's 612 ASCII pairs, Arimo and
+  Tinos all of Arial's and Times New Roman's. Caladea was not compared with Cambria.
+- **Skills, docs:** `scope.md`.
+- **Checks:** `tests/slide-kerning.test.ts` (new, eleven tests). Of 496 corpus decks 167 change; of the lines
+  broken anew LibreOffice breaks 21 elsewhere where it was 67. The moved words stand nearer to its on 197
+  pages and further on 75, 59 of them in `.ppt` files and in decks whose title and body styles state no `kern`,
+  which LibreOffice kerns all the same. No Word file (1133) and no workbook (654) changes.
+- **Assumed:** `kern="0"` turns kerning off (PowerPoint writes it beside its other "none" values); the size the
+  threshold is held against is the drawn one, after autofit and for raised text; a blank's pairs count.
+- **Open:** text outside slides is kerned as before: by the plain pairs, never by a face's Extension ones.
+  Whether Excel kerns a cell is not known. Right-to-left lines take no pairs with a blank.
+
 ### The blanks of a `w:t` without `xml:space` — 2026-12-23, reamkit 1.39.0 (v1 after 60c7753)
 
 - **Change:** a Word document's text is read with the blanks Word reads. Unless its `w:t` says

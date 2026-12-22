@@ -60,6 +60,18 @@ const runCascadeCache = new WeakMap<
 >();
 
 /**
+ * Whether a run asks for its pairs to be kerned: it is as large as the size it,
+ * or a style under it, is kerned from (§21.1.2.3.9 `a:rPr@kern`, §17.3.2.19
+ * `w:kern`). A size of 0 is taken as none, though no program was asked.
+ *
+ * @param run The run's resolved properties.
+ */
+export function asksForKerning(run: ResolvedRunProperties): boolean {
+  const from = run.kerningMinPt ?? 0;
+  return from > 0 && run.fontSizePt >= from;
+}
+
+/**
  * Resolve a run's effective properties (ECMA-376 §17.7.2): document defaults →
  * paragraph-style run layer → run-style layer → direct run properties.
  * Memoized by the identity of `(sheet, runDirect, paragraphDirect)`.

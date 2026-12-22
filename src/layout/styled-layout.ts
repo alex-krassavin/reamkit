@@ -251,6 +251,7 @@ import {
 import {
   DEFAULT_RESOLVED_PARAGRAPH,
   DEFAULT_RESOLVED_RUN,
+  asksForKerning,
   documentWithoutHiddenText,
   hiddenTextRules,
   isWordNoteMark,
@@ -12027,6 +12028,7 @@ function facedUnits(
  * @param primary       The run's own face.
  * @param faces         The face each character is drawn with ({@link runFaces}).
  * @param text          The run's text.
+ * @param cut           The run's cut of a face (see {@link slideKerning}).
  * @returns A map from code point to face, or `undefined` when the run's own
  *          face draws all of it.
  */
@@ -12035,6 +12037,7 @@ function facesForRun(
   primary: KeyedFace,
   faces: (cp: number) => KeyedFace,
   text: string,
+  cut: (font: FontResource) => FontResource,
 ): ReadonlyMap<number, RunFace> | undefined {
   let out: Map<number, RunFace> | undefined;
   for (const ch of text) {
@@ -12048,7 +12051,7 @@ function facesForRun(
     const font = fontResources.get(face.fontKey);
     if (!font) continue;
     (out ??= new Map<number, RunFace>()).set(cp, {
-      font,
+      font: cut(font),
       ...(face.synthetic ? { synthetic: face.synthetic } : {}),
       ...(face.wordFace !== undefined ? { wordFace: face.wordFace } : {}),
     });
@@ -12063,6 +12066,7 @@ function facesForRun(
  * @param fontResources The faces the document embeds, by key.
  * @param faces         The faces of the run ({@link runFaces}).
  * @param text          The run's text.
+ * @param cut           The run's cut of a face (see {@link slideKerning}).
  * @returns A map from sequence to face, or `undefined` when the text holds no
  *          sequence a face draws whole.
  */
@@ -12070,6 +12074,7 @@ function sequenceFacesForRun(
   fontResources: ReadonlyMap<string, FontResource>,
   faces: RunFaces,
   text: string,
+  cut: (font: FontResource) => FontResource,
 ): ReadonlyMap<string, RunFace> | undefined {
   if (!faces.sequence) return undefined;
   let out: Map<string, RunFace> | undefined;
@@ -12079,12 +12084,49 @@ function sequenceFacesForRun(
     const font = face ? fontResources.get(face.fontKey) : undefined;
     if (!face || !font) continue;
     (out ??= new Map<string, RunFace>()).set(unit, {
-      font,
+      font: cut(font),
       ...(face.synthetic ? { synthetic: face.synthetic } : {}),
       ...(face.wordFace !== undefined ? { wordFace: face.wordFace } : {}),
     });
   }
   return out;
+}
+
+/**
+ * Whether a document's text is set as a slide's is: a .pptx deck's
+ * (`typesetBy: 'powerpoint'`) or a .ppt's (`markersStand: false`).
+ */
+function setsSlides(options: StyledRenderOptions): boolean {
+  return options.typesetBy === 'powerpoint' || options.markersStand === false;
+}
+
+/**
+ * §21.1.2.3.9 `kern` — the cut of a face a slide's run is set in: kerned from
+ * the size it names up, plain below it and where neither it nor its styles name
+ * one, or name 0.
+ *
+ * Measured in PowerPoint for Mac, whose line widths tell the two apart to a
+ * hundredth of a point: 46 lines of decks that state no `kern` (probes i10a and
+ * i10b) are as wide as the plain advances, and the five of decks that state no
+ * styles, and so are written in PowerPoint's own with `kern="1200"` (i8d to
+ * i8g), as wide as every pair of Calibri's makes them. PowerPoint for Windows
+ * wrote boxes narrower than their unkerned words where `kern` is stated
+ * (layouts.pptx's "Default Text"). The standard has the attribute the other way
+ * round, "omitted, kerning occurs for all font sizes". A .ppt has no such
+ * property, and its boxes are as wide as their unkerned words. LibreOffice does
+ * not follow the attribute: it kerns every slide, and so does its profile.
+ *
+ * @param options  The render options.
+ * @param resolved The run's resolved properties.
+ * @returns What picks the cut of a face; the face itself off a slide.
+ */
+function slideKerning(
+  options: StyledRenderOptions,
+  resolved: ResolvedRunProperties,
+): (font: FontResource) => FontResource {
+  if (!setsSlides(options)) return (font) => font;
+  const kerned = options.layoutProfile === 'libreoffice' || asksForKerning(resolved);
+  return (font) => (kerned ? font.onSlides?.kerned : font.onSlides?.plain) ?? font;
 }
 
 // Tolerant lookup for placeholder fonts (inline-image / math outer run) whose
@@ -12485,7 +12527,7 @@ function collectFontResources(
     if (widened.has(variant)) continue;
     counter++;
     const resourceName = `F${counter}`;
-    out.set(variant, {
+    const own: FontResource = {
       resourceName,
       parsed: info.parsed,
       measure: createFontMeasure(info.parsed, kern, info.parsed, bidiMarks),
@@ -12495,7 +12537,18 @@ function collectFontResources(
       ...(isBoxFace.has(info.parsed) ? { boxes: true as const } : {}),
       ...missingAsText,
       ...marks,
+    };
+    const onSlide = (kerned: 'lookups' | false): FontResource => ({
+      ...own,
+      measure: createFontMeasure(info.parsed, kerned, info.parsed, bidiMarks),
+      ...(kerned ? { kernsBlanks: true as const } : {}),
     });
+    out.set(
+      variant,
+      setsSlides(options)
+        ? { ...own, onSlides: { kerned: onSlide('lookups'), plain: onSlide(false) } }
+        : own,
+    );
   }
   for (const [variant, key] of widened) {
     const parsed = used.get(variant)!.parsed;
@@ -12770,9 +12823,7 @@ function mathFaceOf(options: StyledRenderOptions): ((parsed: ParsedTtf) => boole
 function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions): LineLeading {
   const model = leadingOf(options);
   if (model === 'flat') {
-    return options.typesetBy === 'powerpoint' || options.markersStand === false
-      ? POWERPOINT_LEADING
-      : FLAT_LEADING;
+    return setsSlides(options) ? POWERPOINT_LEADING : FLAT_LEADING;
   }
   const m = markLine(pp, options, model);
   const mathFace = mathFaceOf(options);
@@ -12882,9 +12933,7 @@ function layoutParagraphBlock(
   // of with_japanese.pptx has the lines after its breaks. What a cell's
   // trailing break leaves is Excel's business.
   const markLine =
-    options.typesetBy === 'word' ||
-    options.typesetBy === 'powerpoint' ||
-    options.markersStand === false
+    options.typesetBy === 'word' || setsSlides(options)
       ? (width: number): Line => emptyLine(paragraph, options, resolved, Math.max(width, 0))
       : undefined;
   const breaking = wordBreakingOf(options, inShape);
@@ -13817,7 +13866,8 @@ function tokenizeParagraph(
     // it; the PDF layout did neither, so a footnote marker and a cell's
     // "Salary⁽²⁾" came out full size, on the line (45540_classic_Header.xlsx).
     const script = SCRIPT_OFFSET[resolvedRun.verticalAlign] ?? 0;
-    const own = lookupFont(fontResources, fontKey);
+    const cut = slideKerning(options, resolvedRun);
+    const own = cut(lookupFont(fontResources, fontKey));
     const family = resolvedRun.fontFamily.ascii;
     const placed =
       script === 0
@@ -13871,8 +13921,8 @@ function tokenizeParagraph(
         ...(run.softHyphens ? { softHyphens: drawnOffsets(faces, run.text, run.softHyphens) } : {}),
       };
     })();
-    const faceFor = facesForRun(fontResources, primary, faces, drawn.text);
-    const faceForSequence = sequenceFacesForRun(fontResources, faces, drawn.text);
+    const faceFor = facesForRun(fontResources, primary, faces, drawn.text, cut);
+    const faceForSequence = sequenceFacesForRun(fontResources, faces, drawn.text, cut);
     const charColorsHex = charColours(options, paragraph, faces, resolvedRun, run, drawn.text);
     // LibreOffice's PDF names a symbol font's code drawn as what it reads as
     // by the code itself, typed or a `w:sym`, in Wingdings, Symbol and
@@ -14166,7 +14216,9 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
           ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
           ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
-          widthPt: measureRunText(plan, text, piece.face),
+          widthPt:
+            measureRunText(plan, text, piece.face) +
+            (t.isSpace ? blankPairsPt(plan, start, text, piece.face) : 0),
           bidiLevel: 0,
         };
         tokens.push(token);
@@ -14406,6 +14458,31 @@ function measureRunText(plan: RunPlan, text: string, face?: RunFace, rtl = false
   return extra === undefined || extra === 0
     ? base
     : base + extra * drawn.font.measure.spacingSlots(text);
+}
+
+/**
+ * What the pairs a blank makes with the letters on either side of it add to
+ * its width, in a kerned run of a slide. The words around a blank are tokens of
+ * their own, and Arial has pairs with it: "To A" is 0.09 em narrower than its
+ * three pieces.
+ *
+ * @param plan The run being tokenized.
+ * @param at   Where the blank starts in the run's text.
+ * @param text The blank.
+ * @param face The face it is set in.
+ * @returns The adjustment in points, 0 or less for most faces.
+ */
+function blankPairsPt(plan: RunPlan, at: number, text: string, face: RunFace): number {
+  const { font } = face;
+  if (text === '' || font.kernsBlanks !== true) return 0;
+  const beside = (from: number): string => {
+    const ch = plan.run.text.charAt(from);
+    return ch !== '' && /\S/.test(ch) && faceOf(plan, ch.charCodeAt(0)).font === font ? ch : '';
+  };
+  const [before, after] = [beside(at - 1), beside(at + text.length)];
+  if (before === '' && after === '') return 0;
+  const width = (s: string): number => measureRunText(plan, s, face);
+  return width(before + text + after) - width(before) - width(text) - width(after);
 }
 
 // BiDi-aware tokenization — splits each run on whitespace boundaries AND on

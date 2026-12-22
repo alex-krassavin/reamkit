@@ -72,6 +72,14 @@ export interface FontResource {
    * each is drawn as the face has it.
    */
   readonly bidiMarks?: 'word' | 'libreoffice';
+  /**
+   * On a slide, the face as a run is set in it that is kerned, and as one that
+   * is not: the same program under the same `resourceName`, each with a
+   * `measure` of its own (see `slideKerning`).
+   */
+  readonly onSlides?: { readonly kerned: FontResource; readonly plain: FontResource };
+  /** Set on the kerned of the two: a blank carries the pairs it makes. */
+  readonly kernsBlanks?: true;
 }
 
 /**

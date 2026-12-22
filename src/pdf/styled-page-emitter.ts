@@ -189,10 +189,11 @@ function assembleStyledPdf(
   // Create the font/image PDF objects first — the same object order the
   // pre-split renderer produced (fonts, then images, then pages).
   const embeddedFonts = embedFontResources(doc, laid, pdfaProfile, options.pdfUA === true);
-  const ownCodes = new Map<FontResource, OwnCodes>();
+  const ownCodes = new Map<string, OwnCodes>();
   for (const [variant, res] of laid.fontResources) {
     const font = embeddedFonts.get(variant);
-    if (font) ownCodes.set(res, { mirrored: font.mirrorCids, missing: font.missingCid });
+    if (font)
+      ownCodes.set(res.resourceName, { mirrored: font.mirrorCids, missing: font.missingCid });
   }
   const embeddedImages = embedImageResources(doc, laid);
 
@@ -914,7 +915,9 @@ function embedFontResources(
   for (const [variant, res] of laid.fontResources) {
     // A resource nothing draws from carries no glyphs and needs no program.
     if (res.gids.size === 0) continue;
-    const usedGids = apart.has(res) ? new Set([...res.gids, ...apart.get(res)!]) : res.gids;
+    const usedGids = apart.has(res.resourceName)
+      ? new Set([...res.gids, ...apart.get(res.resourceName)!])
+      : res.gids;
     out.set(
       variant,
       embedTtfFont(doc, res.parsed, {
@@ -925,7 +928,7 @@ function embedFontResources(
         // A face of boxes is Word's drawing of a missing glyph: blank in
         // Word's PDFs, though Arimo's and SymbolMT's glyph is a box.
         ...(res.boxes === true ? { blankNotdef: true } : {}),
-        ...(mirrored.has(res) ? { mirrored: mirrored.get(res)! } : {}),
+        ...(mirrored.has(res.resourceName) ? { mirrored: mirrored.get(res.resourceName)! } : {}),
         // ISO 14289-1 §7.21.8 — and PDF/UA has PDF/A-2's rule.
         ...((pdfaProfile || pdfUA) && usedGids.has(0) ? { nameMissing: true } : {}),
       }),
@@ -940,13 +943,13 @@ function embedFontResources(
  * apart later: a word cut to fit its line, and a warped line, whose letters are
  * set one by one. Left out of the subset, the letter drew nothing.
  */
-function glyphsDrawnApart(laid: LaidOutDocument): Map<FontResource, Set<number>> {
-  const out = new Map<FontResource, Set<number>>();
+function glyphsDrawnApart(laid: LaidOutDocument): Map<string, Set<number>> {
+  const out = new Map<string, Set<number>>();
   const reserve = (font: FontResource, gids: ReadonlyArray<number>): void => {
     for (const gid of gids) {
       if (font.gids.has(gid)) continue;
-      let set = out.get(font);
-      if (!set) out.set(font, (set = new Set()));
+      let set = out.get(font.resourceName);
+      if (!set) out.set(font.resourceName, (set = new Set()));
       set.add(gid);
     }
   };
@@ -976,8 +979,8 @@ function glyphsDrawnApart(laid: LaidOutDocument): Map<FontResource, Set<number>>
  * mirror, in a token set right to left — which the font object needs codes
  * for before a page is drawn (see `embedTtfFont`'s `mirrored`).
  */
-function mirroredByFace(laid: LaidOutDocument): Map<FontResource, Set<number>> {
-  const out = new Map<FontResource, Set<number>>();
+function mirroredByFace(laid: LaidOutDocument): Map<string, Set<number>> {
+  const out = new Map<string, Set<number>>();
   for (const page of laid.pages) {
     for (const c of page.commands) {
       if (c.type !== 'line') continue;
@@ -986,8 +989,8 @@ function mirroredByFace(laid: LaidOutDocument): Map<FontResource, Set<number>> {
         for (const ch of tok.text) {
           const cp = ch.codePointAt(0)!;
           if (mirroredCharacter(cp) === undefined) continue;
-          let set = out.get(tok.font);
-          if (!set) out.set(tok.font, (set = new Set()));
+          let set = out.get(tok.font.resourceName);
+          if (!set) out.set(tok.font.resourceName, (set = new Set()));
           set.add(cp);
         }
       }
@@ -1272,7 +1275,7 @@ function emitPageContent(
   textAlphaNames?: ReadonlyMap<number, string>,
   duotoneStateFor?: (item: ImageItem, pageHeight: number) => string | undefined,
   gradientMaskNames?: ReadonlyMap<VectorShape, string>,
-  ownCodes?: ReadonlyMap<FontResource, OwnCodes>,
+  ownCodes?: ReadonlyMap<string, OwnCodes>,
   screens?: DotScreens,
 ): { content: Uint8Array; links: Array<LinkRegion> } {
   const commands = page.commands;
@@ -1331,7 +1334,7 @@ function emitPageContent(
   };
   /** What shows a font's text, the missing glyph under the code it has in this file. */
   const shown = (font: FontResource, ops: string): string => {
-    const missing = ownCodes?.get(font)?.missing;
+    const missing = ownCodes?.get(font.resourceName)?.missing;
     if (missing === undefined || !ops.includes('0000')) return ops;
     return ops.replace(/<([0-9A-F]+)>/g, (_, hex: string) => {
       const codes = hex.match(/.{4}/g) ?? [];
@@ -1941,7 +1944,7 @@ function emitPageContent(
       // they are written.
       const reversed = reverseByCodePoint(tok.text);
       if (!tok.font.measure.clustered(reversed)) {
-        const mirrored = ownCodes?.get(tok.font)?.mirrored;
+        const mirrored = ownCodes?.get(tok.font.resourceName)?.mirrored;
         return shown(tok.font, tok.font.measure.showTextRtl(tok.text, mirrored));
       }
       return showTextOf(tok, reversed, tok.charColorsHex?.slice().reverse());

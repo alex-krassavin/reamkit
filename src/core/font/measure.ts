@@ -5,12 +5,15 @@
 // the hex encoding is writer-agnostic glyph addressing.
 
 import type { IndicRun } from '@/core/font/indic-shaper';
+import type { KerningMap } from '@/core/font/opentype-layout';
+import type { PairKerning } from '@/core/font/pair-kerning';
 import type { ParsedTtf } from '@/core/font/ttf-parser';
 import { mirroredCharacter } from '@/core/bidi/char-types';
 import { hasIndic, shapeIndic } from '@/core/font/indic-shaper';
 import { hasCombiningMark, shapeMarks } from '@/core/font/mark-shaper';
 import { hasEmojiSequence, shapeEmoji } from '@/core/font/emoji-sequences';
 import { shapeText } from '@/core/font/opentype-layout';
+import { kerningScript, pairKerning } from '@/core/font/pair-kerning';
 import { formatControlGlyphs } from '@/core/font/ttf-subset';
 
 /**
@@ -444,7 +447,9 @@ function withoutBidiMarks(
  *                       layout profile turns it off (Word leaves font kerning
  *                       off by default, and Ream's `Tj` output is un-kerned
  *                       anyway). Glyph identity is kern-independent, so only
- *                       the widths change.
+ *                       the widths change. `'lookups'` kerns by every lookup
+ *                       of the face's `kern` feature (see `pairKerning`),
+ *                       where `true` takes the pairs of its plain ones.
  * @param drawn          The face whose program the text is drawn from, and
  *                       whose widths the PDF declares for it: `parsed` itself,
  *                       or the face `parsed` widens (Word's own bold), whose
@@ -459,12 +464,17 @@ function withoutBidiMarks(
  */
 export function createFontMeasure(
   parsed: ParsedTtf,
-  kern = true,
+  kern: boolean | 'lookups' = true,
   drawn: ParsedTtf = parsed,
   bidiMarks: BidiMarkGlyphs = 'drawn',
 ): FontMeasure {
   const scale = 1000 / parsed.unitsPerEm;
-  const kerning = kern ? parsed.kerning : EMPTY_KERNING;
+  const kerningOf = (text: string): KerningMap | PairKerning =>
+    kern === 'lookups'
+      ? pairKerning(parsed, kerningScript(text))
+      : kern
+        ? parsed.kerning
+        : EMPTY_KERNING;
   const widths: Array<number> = new Array(parsed.numGlyphs);
   for (let i = 0; i < parsed.numGlyphs; i++) {
     widths[i] = Math.round((drawn.advanceWidths[i] ?? 0) * scale);
@@ -498,7 +508,7 @@ export function createFontMeasure(
       let run = indicRuns.get(text);
       if (run === undefined) {
         if (indicRuns.size >= SHAPED_CACHE) indicRuns.clear();
-        run = shapeIndic(parsed, text, kern) ?? null;
+        run = shapeIndic(parsed, text, kern !== false) ?? null;
         indicRuns.set(text, run);
       }
       if (run) return { gids: run.gids, advances: run.advances, indic: run };
@@ -509,7 +519,7 @@ export function createFontMeasure(
       let run = indicRuns.get(text);
       if (run === undefined) {
         if (indicRuns.size >= SHAPED_CACHE) indicRuns.clear();
-        run = shapeEmoji(parsed, text, kern) ?? null;
+        run = shapeEmoji(parsed, text, kern !== false) ?? null;
         indicRuns.set(text, run);
       }
       if (run) return { gids: run.gids, advances: run.advances, indic: run, logical: true };
@@ -519,7 +529,7 @@ export function createFontMeasure(
       let run = indicRuns.get(text);
       if (run === undefined) {
         if (indicRuns.size >= SHAPED_CACHE) indicRuns.clear();
-        run = shapeMarks(parsed, text, kern) ?? null;
+        run = shapeMarks(parsed, text, kern !== false) ?? null;
         indicRuns.set(text, run);
       }
       if (run) return { gids: run.gids, advances: run.advances, indic: run };
@@ -529,7 +539,7 @@ export function createFontMeasure(
       parsed.glyphForCodepoint,
       parsed.advanceWidths,
       parsed.ligatures,
-      kerning,
+      kerningOf(text),
       parsed.joiningForms,
     );
   };

@@ -13,6 +13,7 @@
 // intentionally skipped — we always read the default lang sys.
 
 import type { ArabicForm } from '@/core/font/arabic-joining';
+import type { PairKerning } from '@/core/font/pair-kerning';
 import {
   arabicJoiningType,
   assignArabicForms,
@@ -522,7 +523,7 @@ export interface ShapedRun {
  * @param glyphForCodepoint Codepoint → glyph id (from the font's cmap).
  * @param advanceWidths     Per-glyph advance widths (font units).
  * @param ligatures         GSUB ligature map.
- * @param kerning           GPOS pair-kerning map.
+ * @param kerning           GPOS pair kerning: a map of pairs, or the answer for each.
  * @param joiningForms      Arabic init/medi/fina maps (default: none).
  * @returns The shaped run (gids + advances).
  */
@@ -531,7 +532,7 @@ export function shapeText(
   glyphForCodepoint: (cp: number) => number,
   advanceWidths: ReadonlyArray<number>,
   ligatures: LigatureMap,
-  kerning: KerningMap,
+  kerning: KerningMap | PairKerning,
   joiningForms: ArabicJoiningForms = EMPTY_JOINING_FORMS,
 ): ShapedRun {
   // Step 1: map characters to GIDs. A default-ignorable character the face
@@ -638,7 +639,10 @@ export function shapeText(
     advances[j] = advanceWidths[gid] ?? 0;
   }
   for (let j = 1; j < ligated.length; j++) {
-    const adj = kerning.get(`${ligated[j - 1]},${ligated[j]}`);
+    const adj =
+      typeof kerning === 'function'
+        ? kerning(ligated[j - 1]!, ligated[j]!)
+        : kerning.get(`${ligated[j - 1]},${ligated[j]}`);
     if (adj !== undefined && adj !== 0) advances[j - 1]! += adj;
   }
 

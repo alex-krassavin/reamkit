@@ -1,0 +1,209 @@
+/**
+ * §21.1.2.3.9 `kern` on a slide: a run is kerned from the size it, or a style
+ * under it, names, and not at all where none is named. Every pair of the face
+ * counts, wherever its GPOS keeps it, one with a blank included.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { buildDocxFromBody } from './fixtures/build-docx';
+import { buildPpt } from './fixtures/build-ppt';
+import { buildPptx } from './fixtures/build-pptx';
+import type { BuiltFace } from '@/core/font';
+import type { LayoutProfile } from '@/layout/styled-layout';
+import type { TextLineItem } from '@/layout/page-doc';
+import { FontRegistry, buildTrueType, createFontMeasure, parseTtf } from '@/core/font';
+import { kerningScript, pairKerning } from '@/core/font/pair-kerning';
+import { Ream } from '@/core/converter/ream';
+import { flowRenderOptions } from '@/core/converter/project';
+import { PdfFile } from '@/pdf-reader/document';
+import { extractPageText } from '@/pdf-reader/text';
+import { layoutStyledDocument } from '@/layout/styled-layout';
+
+const BAR: BuiltFace['glyphs'][number]['outline'] = [
+  { op: 'move', x: 0.1, y: 0 },
+  { op: 'line', x: 0.5, y: 0 },
+  { op: 'line', x: 0.5, y: 0.7 },
+  { op: 'close' },
+];
+
+/** A and V 600 wide, 100 nearer each other side by side; a blank 40 nearer an A. */
+const PLAIN = buildTrueType({
+  family: 'Pairs',
+  bold: false,
+  italic: false,
+  postScriptName: 'Pairs',
+  glyphs: [
+    { codePoints: [0x20], outline: [], advance: 250 },
+    { codePoints: [0x41], outline: BAR, advance: 600 },
+    { codePoints: [0x56], outline: BAR, advance: 600 },
+  ],
+  kerning: [
+    { left: 0x41, right: 0x56, value: -100 },
+    { left: 0x56, right: 0x41, value: -100 },
+    { left: 0x56, right: 0x20, value: -30 },
+    { left: 0x20, right: 0x41, value: -40 },
+  ],
+  ascent: 800,
+  descent: -200,
+  fsType: 0,
+});
+
+/** The same face, its pairs behind an Extension lookup (GPOS LookupType 9), as Carlito's are. */
+function behindExtension(font: Uint8Array): Uint8Array {
+  const info = parseTtf(font).tables.get('GPOS')!;
+  const gpos = font.slice(info.offset, info.offset + info.length);
+  // The builder's lookup stands at 54 and its pair subtable right behind it.
+  const extended = new Uint8Array([
+    ...gpos.slice(0, 54),
+    ...[0, 9, 0, 0, 0, 1, 0, 8], // Lookup: type 9, no flag, one subtable, 8 on
+    ...[0, 1, 0, 2, 0, 0, 0, 8], // Extension: format 1, of type 2, 8 on
+    ...gpos.slice(62),
+  ]);
+  const at = (font.length + 3) & ~3;
+  const out = new Uint8Array(at + extended.length);
+  out.set(font);
+  out.set(extended, at);
+  const view = new DataView(out.buffer);
+  for (let record = 12; ; record += 16) {
+    if (String.fromCharCode(...out.slice(record, record + 4)) !== 'GPOS') continue;
+    view.setUint32(record + 8, at);
+    view.setUint32(record + 12, extended.length);
+    return out;
+  }
+}
+const EXTENDED = behindExtension(PLAIN);
+
+const box = (rPr: string, words: string): string =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
+  `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="7315200" cy="914400"/></a:xfrm>` +
+  `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+  `<p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en" ${rPr}/><a:t>${words}</a:t></a:r></a:p>` +
+  `</p:txBody></p:sp>`;
+const style = (attributes: string): string => `<a:lvl1pPr><a:defRPr ${attributes}/></a:lvl1pPr>`;
+
+/** How wide a document's first line comes out, its blanks included. */
+function lineWidth(
+  document: Uint8Array,
+  face = PLAIN,
+  profile: { readonly layoutProfile?: LayoutProfile } = {},
+): number {
+  const { flow } = Ream.parse(document);
+  const laid = layoutStyledDocument(flow.body, {
+    registry: FontRegistry.fromBytes({ regular: face }),
+    ...flowRenderOptions(flow),
+    ...profile,
+  });
+  const line = laid.pages
+    .flatMap((p) => p.commands)
+    .find(
+      (c): c is TextLineItem =>
+        c.type === 'line' && c.line.tokens.some((t) => t.kind === 'text' && /[AV]/.test(t.text)),
+    )!.line;
+  return line.tokens.reduce((sum, t) => sum + t.widthPt, 0);
+}
+const deck = (rPr: string, words: string, defaultTextStyle = style('sz="2000"')): Uint8Array =>
+  buildPptx([box(rPr, words)], { layoutMaster: {}, defaultTextStyle });
+
+describe('kerning on a slide', () => {
+  it('is what the run or a style under it asks for, and none where none does', () => {
+    expect(lineWidth(deck('', 'AVA'))).toBeCloseTo(36, 6);
+    expect(lineWidth(deck('kern="1200"', 'AVA'))).toBeCloseTo(32, 6);
+    const kerned = style('sz="2000" kern="1200"');
+    expect(lineWidth(deck('', 'AVA', kerned))).toBeCloseTo(32, 6);
+    expect(lineWidth(deck('kern="0"', 'AVA', kerned))).toBeCloseTo(36, 6);
+  });
+
+  it('begins at the size named', () => {
+    expect(lineWidth(deck('sz="1200" kern="1200"', 'AVA'))).toBeCloseTo(19.2, 6);
+    expect(lineWidth(deck('sz="1100" kern="1200"', 'AVA'))).toBeCloseTo(19.8, 6);
+  });
+
+  it('is on by PowerPoint’s own styles, which a deck without any is written in', () => {
+    const bare = buildPptx([box('sz="2000"', 'AVA')], { layoutMaster: {} });
+    expect(lineWidth(bare)).toBeCloseTo(32, 6);
+  });
+
+  it('takes the pairs a face keeps behind an Extension lookup', () => {
+    expect(parseTtf(EXTENDED).kerning.size).toBe(0);
+    expect(lineWidth(deck('kern="1200"', 'AVA'), EXTENDED)).toBeCloseTo(32, 6);
+    expect(lineWidth(deck('', 'AVA'), EXTENDED)).toBeCloseTo(36, 6);
+  });
+
+  it('takes the pairs a blank makes with the letters beside it', () => {
+    // V, blank, A: 600 + 250 + 600 less 30 and 40.
+    expect(lineWidth(deck('kern="1200"', 'V A'))).toBeCloseTo(27.6, 6);
+    expect(lineWidth(deck('', 'V A'))).toBeCloseTo(29, 6);
+  });
+
+  it('is unknown to a .ppt', () => {
+    const anchor = { x: 0, y: 0, w: 3000, h: 600 };
+    const slide = buildPpt([
+      { boxes: [{ anchor, text: 'AVA', charRuns: [{ length: 4, sizePt: 20 }] }] },
+    ]);
+    expect(lineWidth(slide)).toBeCloseTo(36, 6);
+  });
+
+  it('is on whatever the deck says where LibreOffice’s layout is asked for', () => {
+    const libreoffice = { layoutProfile: 'libreoffice' } as const;
+    expect(lineWidth(deck('', 'AVA'), EXTENDED, libreoffice)).toBeCloseTo(32, 6);
+    expect(lineWidth(deck('kern="0"', 'V A'), PLAIN, libreoffice)).toBeCloseTo(27.6, 6);
+  });
+
+  it('stands in the SVG as it was measured', async () => {
+    const svgOf = async (rPr: string): Promise<string> =>
+      new TextDecoder().decode(
+        await Ream.parse(deck(rPr, 'AVA')).convert('svg', { fonts: { regular: PLAIN } }),
+      );
+    const places = (svg: string): Array<string> =>
+      [...svg.matchAll(/<use href="#[^"]+"(?: x="([\d.]+)")?/g)].map((m) => m[1] ?? '0');
+    expect(places(await svgOf(''))).toEqual(['0', '0.6', '1.2']);
+    expect(places(await svgOf('kern="1200"'))).toEqual(['0', '0.5', '1']);
+  });
+
+  it('is what the HTML asks the browser for', async () => {
+    const htmlOf = async (document: Uint8Array): Promise<string> =>
+      new TextDecoder().decode(await Ream.parse(document).convert('html'));
+    const plain = await htmlOf(deck('sz="1100" kern="1200"', 'AVA'));
+    expect(plain).toContain('article{font-kerning:none}');
+    expect(plain).not.toContain('font-kerning:normal');
+    expect(await htmlOf(deck('kern="1200"', 'AVA'))).toMatch(/;font-kerning:normal">AVA</);
+    const letter = buildDocxFromBody('<w:p><w:r><w:t>AVA</w:t></w:r></w:p>');
+    expect(await htmlOf(letter)).not.toContain('font-kerning');
+  });
+
+  it('draws both kinds of run from one face in the file', async () => {
+    const pdf = await Ream.parse(
+      buildPptx([box('sz="2000" kern="1200"', 'AVAV') + box('sz="2000"', 'VAVA')], {
+        layoutMaster: {},
+        defaultTextStyle: style('sz="2000"'),
+      }),
+    ).convert('pdf', { fonts: { regular: PLAIN } });
+    const file = PdfFile.parse(pdf);
+    const words = extractPageText(file, file.pages()[0]!)
+      .map((r) => r.text)
+      .join('')
+      .replace(/\s/g, '');
+    expect(words).toBe('AVAVVAVA');
+    expect(
+      Buffer.from(pdf)
+        .toString('latin1')
+        .match(/\/FontFile2/g),
+    ).toHaveLength(1);
+  });
+});
+
+describe('the pairs of a face', () => {
+  it('are asked for by the script of the text', () => {
+    expect(['Total', 'Тотал', 'Τοτάλ', '1984'].map(kerningScript)).toEqual([
+      'latn',
+      'cyrl',
+      'grek',
+      'latn',
+    ]);
+    const parsed = parseTtf(EXTENDED);
+    const [a, v] = [0x41, 0x56].map((cp) => parsed.glyphForCodepoint(cp)) as [number, number];
+    const pair = pairKerning(parsed, 'latn');
+    expect([pair(a, v), pair(v, a), pair(a, a)]).toEqual([-100, -100, 0]);
+    expect(pairKerning(parsed, 'latn')).toBe(pair);
+  });
+});

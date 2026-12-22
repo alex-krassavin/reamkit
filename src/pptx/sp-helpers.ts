@@ -109,6 +109,8 @@ export function rPrToRunProps(
   // writer already; only this reader stood between a deck's tracking and the
   // page.
   const spc = poIntAttr(rPr, 'spc');
+  // …and `kern` the size it is kerned from, in hundredths too; 0 is not at all.
+  const kern = poIntAttr(rPr, 'kern');
   const u = poAttr(rPr, 'u');
   const colorHex = solidFillColor(rPr, colors);
   const latin = poChildren(rPr).find((c) => poIs(c, 'a:latin'));
@@ -169,6 +171,7 @@ export function rPrToRunProps(
       : {}),
     ...(sz !== undefined ? { fontSizePt: pt(sz / 100) } : {}),
     ...(spc !== undefined ? { letterSpacingPt: pt(spc / 100) } : {}),
+    ...(kern !== undefined && kern >= 0 ? { kerningMinPt: pt(kern / 100) } : {}),
     ...(script !== undefined ? textScript(script) : {}),
     ...(colorHex ? { colorHex } : {}),
     ...(highlightColorHex ? { highlightColorHex } : {}),

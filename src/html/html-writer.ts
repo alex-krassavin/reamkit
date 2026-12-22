@@ -74,6 +74,7 @@ import { NoteCount, noteFormatsOf, noteNumberingsOf, substituteNoteNumber } from
 import { resolveFamilyStyle } from '@/core/fonts/remote-fonts';
 import {
   EMPTY_STYLE_SHEET,
+  asksForKerning,
   documentWithoutHiddenText,
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
@@ -128,7 +129,11 @@ export function writeHtml(source: FlowDoc): WriteResult {
   const losses: Array<Loss> = [];
   const out: Array<string> = [];
   const notes = collectNoteNumbers(flow);
+  // §21.1.2.3.9 — a deck's text is kerned where the deck asks for it, and a
+  // browser kerns whatever it sets.
+  const slides = flow.typesetBy === 'powerpoint' || flow.markersStand === false;
   const ctx: EmitCtx = {
+    ...(slides ? { slides } : {}),
     resources: flow.resources,
     losses,
     notes,
@@ -147,7 +152,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
   // The rules a number format's blanks and fills need (CELL_PIECES_CSS), only
   // where a cell has them: every other page stays as it was.
   const pieces = usesCellPieces(flow.body);
-  out.push(`<style>${BASE_CSS}${pieces ? CELL_PIECES_CSS : ''}</style>`);
+  out.push(`<style>${BASE_CSS}${pieces ? CELL_PIECES_CSS : ''}${slides ? SLIDES_CSS : ''}</style>`);
   out.push('</head>');
   out.push('<body>');
   // A document-shaped column: the first section's content width, like the
@@ -231,6 +236,9 @@ const BASE_CSS = [
   '.comments .resolved>.comment-meta::after{content:" \\2713";color:#3a7d3a}',
 ].join('');
 
+/** A deck's text is not kerned but where a run asks for it (`asksForKerning`). */
+const SLIDES_CSS = 'article{font-kerning:none}';
+
 /**
  * §18.8.31 — what a spreadsheet number format lays out besides text, for the
  * screen (Run.blankWidthOf, Run.fillChar, CellProperties.showHashes).
@@ -309,6 +317,8 @@ interface EmitCtx {
   // Inside a worksheet's surface (Section.sheet): a float is placed where it
   // is anchored, from the surface's top-left corner, instead of in line.
   readonly surface?: boolean;
+  /** The text is a deck's, kerned only where a run asks for it (SLIDES_CSS). */
+  readonly slides?: true;
 }
 
 /**
@@ -982,7 +992,10 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
   if (run.text.length === 0) return '';
 
   const resolved = resolveRunProperties(run.properties, p.properties, EMPTY_STYLE_SHEET);
-  const style = runCss(resolved);
+  const style = [
+    runCss(resolved),
+    ...(ctx.slides && asksForKerning(resolved) ? ['font-kerning:normal'] : []),
+  ].join(';');
   const dir = resolved.rtl ? ' dir="rtl"' : '';
   let html = `<span${dir}${style ? ` style="${escapeAttr(style)}"` : ''}>${textHtml(run.text)}</span>`;
   if (resolved.verticalAlign === 'superscript') html = `<sup>${html}</sup>`;
