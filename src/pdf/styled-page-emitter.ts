@@ -290,6 +290,7 @@ function assembleStyledPdf(
   // which in PDF is a constant alpha in an /ExtGState (ISO 32000-1 §11.6.4.4).
   // One state per distinct alpha, shared by every shadow that wants it.
   const alphaStateNames = new Map<number, string>();
+  const textAlphaNames = new Map<number, string>();
   const wantAlpha = (alpha: number | undefined): void => {
     if (alpha === undefined || alpha >= 1) return;
     const key = Math.round(alpha * 1000) / 1000;
@@ -297,6 +298,18 @@ function assembleStyledPdf(
     const nm = `GSa${alphaStateNames.size}`;
     alphaStateNames.set(key, nm);
     extGStateEntries[nm] = dict({ ca: key, CA: key });
+  };
+  // Letters that let the page through do so in their fill alone: the line round
+  // them has an opacity of its own. Solid ones beside them need a state too.
+  const wantTextAlpha = (item: TextLineItem): void => {
+    for (const alpha of textAlphas(item)) {
+      for (const key of [Math.round(alpha * 1000) / 1000, 1]) {
+        if (textAlphaNames.has(key)) continue;
+        const nm = `GSt${textAlphaNames.size}`;
+        textAlphaNames.set(key, nm);
+        extGStateEntries[nm] = dict({ ca: key });
+      }
+    }
   };
   for (const page of renderedPages) {
     const plan = paintPlan(page.commands);
@@ -322,10 +335,12 @@ function assembleStyledPdf(
         if (s) wantAlpha(shadowBlurLayers(s).alpha);
         wantAlpha(item.shape.fillAlpha);
       }
+      if (item.type === 'line') wantTextAlpha(item);
     }
     // …and the shadow an inline PICTURE casts, which rides its token rather
     // than a shape of its own (imgshadow.docx).
     for (const line of plan.lines) {
+      wantTextAlpha(line);
       for (const tok of line.line.tokens) {
         if (tok.kind === 'image' && tok.shadow) wantAlpha(shadowBlurLayers(tok.shadow).alpha);
         if (tok.kind === 'image') wantAlpha(washVeil(tok.wash)?.alpha);
@@ -376,6 +391,7 @@ function assembleStyledPdf(
       pageTagging,
       gradientNames,
       alphaStateNames,
+      textAlphaNames,
       wantDuotone,
       gradientMaskNames,
       mirrorCids,
@@ -1169,6 +1185,7 @@ function emitPageContent(
   tagging?: PageTagging,
   gradientNames?: ReadonlyMap<VectorShape, string>,
   alphaStateNames?: ReadonlyMap<number, string>,
+  textAlphaNames?: ReadonlyMap<number, string>,
   duotoneStateFor?: (item: ImageItem, pageHeight: number) => string | undefined,
   gradientMaskNames?: ReadonlyMap<VectorShape, string>,
   mirrorCids?: ReadonlyMap<FontResource, ReadonlyMap<number, number>>,
@@ -1196,6 +1213,8 @@ function emitPageContent(
   // font because a `Q` restores text state too: every place that forgets
   // `lastFont` must forget these with it.
   let lastFauxWidth = 0;
+  let lastHollow = false;
+  let lastTextAlpha = 1;
   // The stroking colour the text last set, undefined where a `Q` may have
   // undone it; and whether the stroke goes with the fill (a faked bold).
   let lastStroke: string | undefined;
@@ -1215,9 +1234,10 @@ function emitPageContent(
   // Glyphs set apart from any run — a metafile's words, an equation's — are
   // drawn filled and at their own width, whatever the run before them left.
   const plainGlyphs = (): void => {
-    if (lastFauxWidth !== 0) {
+    if (lastFauxWidth !== 0 || lastHollow) {
       out.push('0 Tr');
       lastFauxWidth = 0;
+      lastHollow = false;
     }
     if (lastTz !== 100) {
       out.push('100 Tz');
@@ -1296,9 +1316,22 @@ function emitPageContent(
         : tok.synthetic?.bold === true
           ? tok.fontSizePt * 0.03
           : 0;
-    if (fauxWidth !== lastFauxWidth) {
-      out.push(fauxWidth > 0 ? `2 Tr ${formatNumber(fauxWidth)} w` : '0 Tr');
+    // Letters with no fill of their own are drawn by their outline alone (mode
+    // 1), or not at all (mode 3).
+    const alpha = tok.resolvedRun.textAlpha ?? 1;
+    const hollow = alpha <= 0;
+    if (fauxWidth !== lastFauxWidth || hollow !== lastHollow) {
+      const mode = hollow ? (outline ? 1 : 3) : fauxWidth > 0 ? 2 : 0;
+      out.push(
+        fauxWidth > 0 ? `${String(mode)} Tr ${formatNumber(fauxWidth)} w` : `${String(mode)} Tr`,
+      );
       lastFauxWidth = fauxWidth;
+      lastHollow = hollow;
+    }
+    if (!hollow && alpha !== lastTextAlpha) {
+      const name = textAlphaNames?.get(Math.round(alpha * 1000) / 1000);
+      if (name !== undefined) out.push(`/${name} gs`);
+      lastTextAlpha = alpha;
     }
     // The stroking colour. A stated outline sets its own; a faked bold strokes
     // in the fill's, since its line is the glyphs' weight and not a line round
@@ -1543,7 +1576,8 @@ function emitPageContent(
     }
   };
 
-  // A clipped line starts from what the caches already hold, and after it they
+  // A clipped line, or one whose letters let the page through (a watermark's),
+  // is a graphics state of its own. It starts from what the caches already hold, and after it they
   // hold again what they held before it (forgetFontAndColour). Taken for the
   // default at both, a regular line clipped after a faked bold one wrote no
   // `0 Tr` and was stroked as though bold, the `2 Tr` before the `q` still
@@ -1552,8 +1586,8 @@ function emitPageContent(
   // shared `inBT` state; produces operator-for-operator the same output as
   // before tagging existed, so the non-tagged path stays byte-identical.
   const emitClipped = (cmd: TextLineItem, body: (c: TextLineItem) => void) => {
-    const clip = cmd.clip;
-    if (!clip) {
+    const { clip } = cmd;
+    if (!clip && textAlphas(cmd).length === 0) {
       body(cmd);
       return;
     }
@@ -1562,10 +1596,12 @@ function emitPageContent(
       inBT = false;
     }
     out.push('q');
-    out.push(
-      `${formatNumber(clip.x)} ${formatNumber(H - clip.y - clip.height)} ${formatNumber(clip.width)} ${formatNumber(clip.height)} re W n`,
-    );
-    const before = { faux: lastFauxWidth, tz: lastTz, tc: lastTc };
+    if (clip) {
+      out.push(
+        `${formatNumber(clip.x)} ${formatNumber(H - clip.y - clip.height)} ${formatNumber(clip.width)} ${formatNumber(clip.height)} re W n`,
+      );
+    }
+    const before = { faux: lastFauxWidth, hollow: lastHollow, tz: lastTz, tc: lastTc };
     forgetFontAndColour();
     out.push('BT');
     inBT = true;
@@ -1578,6 +1614,8 @@ function emitPageContent(
     out.push('Q');
     forgetFontAndColour();
     lastFauxWidth = before.faux;
+    lastHollow = before.hollow;
+    lastTextAlpha = 1;
     lastTz = before.tz;
     lastTc = before.tc;
   };
@@ -1604,7 +1642,7 @@ function emitPageContent(
     );
     // Inside the turn the text state is what it was, and after it, again
     // (see emitClipped).
-    const before = { faux: lastFauxWidth, tz: lastTz, tc: lastTc };
+    const before = { faux: lastFauxWidth, hollow: lastHollow, tz: lastTz, tc: lastTc };
     forgetFontAndColour();
     const from = links.length;
     const { rotationDeg: _turned, ...flat } = cmd;
@@ -1619,6 +1657,8 @@ function emitPageContent(
     out.push('Q');
     forgetFontAndColour();
     lastFauxWidth = before.faux;
+    lastHollow = before.hollow;
+    lastTextAlpha = 1;
     lastTz = before.tz;
     lastTc = before.tc;
     for (let k = from; k < links.length; k++) {
@@ -2574,6 +2614,15 @@ function emitPageContent(
   emitLinesPass();
 
   return { content: encoder.encode(out.join('\n')), links };
+}
+
+/** The opacities of a line's letters that let something through, or are not filled at all. */
+function textAlphas(item: TextLineItem): Array<number> {
+  return item.line.tokens.flatMap((t) =>
+    t.kind === 'text' && t.resolvedRun.textAlpha !== undefined && t.resolvedRun.textAlpha < 1
+      ? [Math.max(0, t.resolvedRun.textAlpha)]
+      : [],
+  );
 }
 
 /**

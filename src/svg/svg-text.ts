@@ -342,7 +342,7 @@ function emitTextToken(
   // baseline lifted by the run's rise.
   const group =
     `<g transform="matrix(${fmt(size * scale)} 0 ${fmt(slant * size)} ${fmt(-size)} ` +
-    `${fmt(x)} ${fmt(baseline - rise)})" fill="#${tok.resolvedRun.colorHex}"${stroke}>` +
+    `${fmt(x)} ${fmt(baseline - rise)})"${fillOf(tok)}${stroke}>` +
     `${uses.join('')}</g>`;
   const href = tok.href !== undefined ? sanitizeHref(tok.href) : undefined;
   out.push(href !== undefined ? `<a href="${escapeXml(href)}">${group}</a>` : group);
@@ -570,6 +570,13 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
       continue;
     }
     const size = tok.fontSizePt;
+    // The line round the letters is as wide as it is stated, however far they
+    // are stretched (ISO 32000-1 §9.3.6 has it in the page's units).
+    const { textOutline } = tok.resolvedRun;
+    const outlined = textOutline
+      ? ` stroke="#${textOutline.colorHex}" stroke-width="${fmt(textOutline.widthPt)}"`
+      : '';
+    const steady = textOutline ? ' vector-effect="non-scaling-stroke"' : '';
     // The warp's matrix maps the glyph's text space (y up) into the page's
     // top-left frame; the em is the size.
     const group = (
@@ -578,7 +585,7 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
       hex = tok.resolvedRun.colorHex,
     ) =>
       `<g transform="matrix(${fmt(m[0] * size)} ${fmt(m[1] * size)} ${fmt(m[2] * size)} ` +
-      `${fmt(m[3] * size)} ${fmt(m[4])} ${fmt(m[5])})" fill="#${hex}">` +
+      `${fmt(m[3] * size)} ${fmt(m[4])} ${fmt(m[5])})"${fillOf(tok, hex)}${outlined}>` +
       `${uses}</g>`;
     // The scripts of India go onto the curve as the shaper set them, glyph by
     // glyph in its order, a mark lifted off the baseline in its own matrix.
@@ -597,7 +604,7 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
       for (const g of glyphs) {
         const id = ctx.glyphs.use(tok.font, g.gid);
         const hex = sources ? colours?.[sources[g.index]!] : undefined;
-        if (id) out.push(group(g.matrix, `<use href="#${id}"/>`, hex));
+        if (id) out.push(group(g.matrix, `<use href="#${id}"${steady}/>`, hex));
       }
       cursor += tok.widthPt;
       continue;
@@ -617,13 +624,20 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
       let pen = 0;
       for (let g = 0; g < run.gids.length; g++) {
         const id = ctx.glyphs.use(tok.font, run.gids[g]!);
-        if (id) uses.push(`<use href="#${id}"${pen !== 0 ? ` x="${fmtEm(pen)}"` : ''}/>`);
+        if (id) uses.push(`<use href="#${id}"${pen !== 0 ? ` x="${fmtEm(pen)}"` : ''}${steady}/>`);
         pen += (run.advances[g] ?? 0) / upem;
       }
       if (uses.length === 0) continue;
       out.push(group(m, uses.join('')));
     }
   }
+}
+
+/** How a token's letters are filled: in a colour, one the page shows through, or not at all. */
+function fillOf(tok: TextToken, hex = tok.resolvedRun.colorHex): string {
+  const alpha = tok.resolvedRun.textAlpha ?? 1;
+  if (alpha <= 0) return ' fill="none"';
+  return ` fill="#${hex}"${alpha < 1 ? ` fill-opacity="${String(Math.round(alpha * 1000) / 1000)}"` : ''}`;
 }
 
 function escapeXml(s: string): string {

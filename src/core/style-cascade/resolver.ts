@@ -519,6 +519,9 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...((override.textOutline ?? base.textOutline) !== undefined
       ? { textOutline: override.textOutline ?? base.textOutline }
       : {}),
+    ...((override.textAlpha ?? base.textAlpha) !== undefined
+      ? { textAlpha: override.textAlpha ?? base.textAlpha }
+      : {}),
     ...((override.letterSpacingPt ?? base.letterSpacingPt) !== undefined
       ? { letterSpacingPt: override.letterSpacingPt ?? base.letterSpacingPt }
       : {}),

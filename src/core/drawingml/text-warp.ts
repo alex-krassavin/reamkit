@@ -30,8 +30,8 @@ export interface WarpEdges {
   readonly bottom: number;
 }
 
-/** A warp: the pair of edges at any `u`, plus whether it bends at all. */
-type Envelope = (u: number, adj: number) => WarpEdges;
+/** A warp: the pair of edges at any `u`, in the band of the stack that is asked for. */
+type Envelope = (u: number, adj: number, band: number) => WarpEdges;
 
 /** Distance from the box's centre line, `0` at the middle and `1` at either edge. */
 const fromCentre = (u: number): number => Math.abs(2 * u - 1);
@@ -44,7 +44,15 @@ const band = (top: number, drop: number): WarpEdges => ({ top, bottom: top + (1 
  * name. `adj` arrives as the `a:avLst` adjustment in hundred-thousandths, or
  * the preset's own default when the file states none.
  */
-const ENVELOPES = new Map<string, { readonly defaultAdj: number; readonly at: Envelope }>([
+const ENVELOPES = new Map<
+  string,
+  {
+    readonly defaultAdj: number;
+    readonly at: Envelope;
+    /** How many bands one over the other the preset's text stands in, where it is not one. */
+    readonly bands?: number;
+  }
+>([
   // The text simply fills the box: no bend, but still the WordArt stretch.
   ['textPlain', { defaultAdj: 0, at: () => ({ top: 0, bottom: 1 }) }],
   // Square in the middle, chamfered over the outer third at each end.
@@ -132,16 +140,33 @@ const ENVELOPES = new Map<string, { readonly defaultAdj: number; readonly at: En
     'textDeflateBottom',
     { defaultAdj: 47000, at: (u, adj) => ({ top: 0, bottom: 1 - adj * (1 - fromCentre(u) ** 2) }) },
   ],
-  // The two stacked-band warps. A body of one line only ever reaches the first
-  // band; the rest of the stack is the second and third line's, which the
-  // layout does not yet split out.
+  // The two stacks of bands, with a gap between each and the next. The gap's
+  // middle is the adjustment in the centre of the box, and a set height at its
+  // sides; Word for Mac draws them so to half a point (our probe wag).
   [
     'textDeflateInflate',
-    { defaultAdj: 19800, at: (u, adj) => ({ top: 0, bottom: 0.268 + adj * fromCentre(u) ** 2 }) },
+    {
+      defaultAdj: 35000,
+      bands: 2,
+      at: (u, adj, nth) => {
+        const gap = 0.5 - (0.5 - adj) * (1 - fromCentre(u) ** 2);
+        return nth === 0 ? { top: 0, bottom: gap - 0.05 } : { top: gap + 0.05, bottom: 1 };
+      },
+    },
   ],
   [
     'textDeflateInflateDeflate',
-    { defaultAdj: 4600, at: (u, adj) => ({ top: 0, bottom: 0.258 + adj * fromCentre(u) ** 2 }) },
+    {
+      defaultAdj: 25000,
+      bands: 3,
+      at: (u, adj, nth) => {
+        const gap = 0.33 - (0.33 - adj) * (1 - fromCentre(u) ** 2);
+        if (nth === 0) return { top: 0, bottom: gap - 0.03 };
+        return nth === 1
+          ? { top: gap + 0.03, bottom: 1 - gap - 0.03 }
+          : { top: 1 - gap + 0.03, bottom: 1 };
+      },
+    },
   ],
   // Fades: the band closes towards one side of the box, or towards both ends.
   [
@@ -245,6 +270,10 @@ export interface WarpFrame {
   readonly srcWidth: number;
   readonly srcTop: number;
   readonly srcHeight: number;
+  /** Which band of a stack the line stands in, from the top; see {@link textWarpBands}. */
+  readonly band?: number;
+  /** How far the shape is turned, in degrees clockwise, and the point it turns about. */
+  readonly turn?: { readonly deg: number; readonly x: number; readonly y: number };
 }
 
 /**
@@ -271,8 +300,22 @@ export function warpGlyphMatrix(
   const u = (glyphX + advance / 2 - frame.srcX) / frame.srcWidth;
   const v = (baselineY - frame.srcTop) / frame.srcHeight;
   const ring = RINGS.get(frame.preset);
-  if (ring) return ringMatrix(frame, ring, u, v, glyphX);
-  return envelopeMatrix(frame, u, v, glyphX, advance);
+  const m = ring
+    ? ringMatrix(frame, ring, u, v, glyphX)
+    : envelopeMatrix(frame, u, v, glyphX, advance);
+  if (!m || !frame.turn) return m;
+  const { deg, x, y } = frame.turn;
+  const cos = Math.cos((deg * Math.PI) / 180);
+  const sin = Math.sin((deg * Math.PI) / 180);
+  const [a, b, c, d, e, f] = m;
+  return [
+    cos * a - sin * b,
+    sin * a + cos * b,
+    cos * c - sin * d,
+    sin * c + cos * d,
+    x + cos * (e - x) - sin * (f - y),
+    y + sin * (e - x) + cos * (f - y),
+  ];
 }
 
 /** One glyph of a shaped run, set on a warp's curve: its id and its {@link warpGlyphMatrix}. */
@@ -345,7 +388,7 @@ function envelopeMatrix(
   glyphX: number,
   advance: number,
 ): readonly [number, number, number, number, number, number] | undefined {
-  const edges = textWarpEdges(frame.preset, u, frame.adjust);
+  const edges = textWarpEdges(frame.preset, u, frame.adjust, frame.band);
   if (!edges) return undefined;
   const height = edges.bottom - edges.top;
   if (!(height > 0)) return undefined;
@@ -359,7 +402,7 @@ function envelopeMatrix(
   const lo = Math.max(0, u - step);
   const hi = Math.min(1, u + step);
   const at = (q: number): number | undefined => {
-    const e = textWarpEdges(frame.preset, q, frame.adjust);
+    const e = textWarpEdges(frame.preset, q, frame.adjust, frame.band);
     return e ? e.top + v * (e.bottom - e.top) : undefined;
   };
   const before = at(lo);
@@ -439,14 +482,39 @@ function ringMatrix(
  * @param preset The `a:prstTxWarp @prst` value.
  * @param u      Position across the box, `0` at its left edge and `1` at its right.
  * @param adj    The `a:avLst` `adj` guide in hundred-thousandths, when the file states one.
+ * @param nth    The band of a stack, from the top; the first where it is not said.
  * @returns The top and bottom edges, `0`…`1` down the box, or `undefined` for a
  *          preset this file does not bend (an unknown name, or `textNoShape`).
  */
-export function textWarpEdges(preset: string, u: number, adj?: number): WarpEdges | undefined {
+export function textWarpEdges(
+  preset: string,
+  u: number,
+  adj?: number,
+  nth = 0,
+): WarpEdges | undefined {
   const env = ENVELOPES.get(preset);
   if (!env) return undefined;
   const a = (adj ?? env.defaultAdj) / 100000;
-  return env.at(Math.min(1, Math.max(0, u)), a);
+  return env.at(Math.min(1, Math.max(0, u)), a, nth);
+}
+
+/**
+ * The band of a warp's stack each line of a text stands in. The lines are dealt
+ * out in order and evenly, and those left over go one each to the first bands:
+ * Word for Mac sets three lines in two bands as two and one, and four in three
+ * as two, one and one (our probe wag).
+ *
+ * @param preset The `a:prstTxWarp @prst` value.
+ * @param lines  How many lines the text has.
+ * @returns The band of each line, from the top; all `0` for a warp of one band.
+ */
+export function textWarpBands(preset: string, lines: number): ReadonlyArray<number> {
+  const bands = ENVELOPES.get(preset)?.bands ?? 1;
+  const even = Math.floor(lines / bands);
+  const over = lines % bands;
+  return Array.from({ length: bands }, (_, nth) =>
+    Array.from({ length: even + (nth < over ? 1 : 0) }, () => nth),
+  ).flat();
 }
 
 /**

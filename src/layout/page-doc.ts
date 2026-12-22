@@ -693,6 +693,10 @@ export interface TextLineWarp {
   /** The un-warped block's ink top and total ink height. */
   readonly srcTop: Pt;
   readonly srcHeight: Pt;
+  /** Which band of a stack the line stands in, from the top. */
+  readonly band?: number;
+  /** How far the shape is turned, in degrees clockwise, and the point it turns about. */
+  readonly turn?: { readonly deg: number; readonly x: number; readonly y: number };
 }
 
 /** One edge of a table-cell frame; `(x, y)` is the cell box's top-left corner. */
@@ -1028,6 +1032,24 @@ export function pageLayers(
   return out;
 }
 
+/** The box a rectangle lies in, turned about its own middle or not, top-left frame. */
+function clipBounds(clip: {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly turnDeg?: number;
+}): { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } {
+  const rad = ((clip.turnDeg ?? 0) * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const halfW = (clip.width * cos + clip.height * sin) / 2;
+  const halfH = (clip.width * sin + clip.height * cos) / 2;
+  const cx = clip.x + clip.width / 2;
+  const cy = clip.y + clip.height / 2;
+  return { x0: cx - halfW, y0: cy - halfH, x1: cx + halfW, y1: cy + halfH };
+}
+
 /**
  * The part of the page an item can paint, top-left frame — generous where it
  * cannot be exact (a turned line, a turned picture), so that what falls
@@ -1072,9 +1094,13 @@ export function pageItemBounds(item: PageItem): {
           y1: item.clip.y + item.clip.height,
         };
       }
+      if (item.warp) {
+        const { boxX: x, boxY: y, boxWidth: width, boxHeight: height, turn } = item.warp;
+        return clipBounds({ x, y, width, height, ...(turn ? { turnDeg: turn.deg } : {}) });
+      }
       const size = item.line.maxFontSizePt;
       const width = item.line.contentWidthPt;
-      if (item.rotationDeg || item.warp) {
+      if (item.rotationDeg) {
         const r = width + size;
         return {
           x0: item.originX - r,

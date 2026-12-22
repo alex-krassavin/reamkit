@@ -1021,7 +1021,14 @@ function runCss(r: ResolvedRunProperties): string {
     const style = underlined ? decorationStyle(r.underline) : undefined;
     if (style) css.push(`text-decoration-style:${style}`);
   }
-  if (r.colorHex !== '000000') css.push(`color:#${r.colorHex}`);
+  // Letters the page shows through, or that have an outline and no fill.
+  const alpha = Math.round(Math.max(0, r.textAlpha ?? 1) * 255);
+  if (alpha < 255) {
+    css.push(`color:#${r.colorHex}${alpha.toString(16).padStart(2, '0')}`);
+  } else if (r.colorHex !== '000000') css.push(`color:#${r.colorHex}`);
+  if (r.textOutline) {
+    css.push(`-webkit-text-stroke:${fmt(r.textOutline.widthPt)}pt #${r.textOutline.colorHex}`);
+  }
   // §17.3.2.32 / §17.3.2.15 — the run's own background, its shading or its
   // highlight, which the page draws and this did not.
   const behind = runBackgroundHex(r);

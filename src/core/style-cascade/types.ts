@@ -121,6 +121,8 @@ export interface ResolvedRunProperties {
   readonly ligatures?: Ligatures;
   /** §21.1.2.3.9 — a line drawn round the glyphs themselves. */
   readonly textOutline?: TextOutline;
+  /** How opaque the letters' own fill is, `0..1`: 0 leaves their outline alone. */
+  readonly textAlpha?: number;
 }
 
 /**

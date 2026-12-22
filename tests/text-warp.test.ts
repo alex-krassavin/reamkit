@@ -18,7 +18,12 @@ import { FontRegistry, createFontMeasure, parseTtf } from '@/core/font';
 import { shapeIndic } from '@/core/font/indic-shaper';
 import { flowRenderOptions } from '@/core/converter/project';
 import { layoutStyledDocument } from '@/layout/styled-layout';
-import { isTextWarp, textWarpEdges, warpGlyphMatrix } from '@/core/drawingml/text-warp';
+import {
+  isTextWarp,
+  textWarpBands,
+  textWarpEdges,
+  warpGlyphMatrix,
+} from '@/core/drawingml/text-warp';
 
 /** Both edges at `u`, as a `[top, bottom]` pair rounded to three places. */
 function at(preset: string, u: number, adj?: number): [number, number] {
@@ -85,6 +90,28 @@ describe('preset text warps', () => {
       expect(top).toBeCloseTo(0, 2);
       expect(bottom).toBeCloseTo(1, 2);
     }
+  });
+
+  it('stacks two bands or three, a gap between each and the next', () => {
+    // Word for Mac's prints of our probe wag, in shares of a box 160 pt high.
+    const at = (preset: string, nth: number): Array<number> =>
+      [0, 0.5].flatMap((u) => {
+        const e = textWarpEdges(preset, u, undefined, nth)!;
+        return [e.top, e.bottom].map((v) => Math.round(v * 100) / 100);
+      });
+    expect(at('textDeflateInflate', 0)).toEqual([0, 0.45, 0, 0.3]);
+    expect(at('textDeflateInflate', 1)).toEqual([0.55, 1, 0.4, 1]);
+    expect(at('textDeflateInflateDeflate', 0)).toEqual([0, 0.3, 0, 0.22]);
+    expect(at('textDeflateInflateDeflate', 1)).toEqual([0.36, 0.64, 0.28, 0.72]);
+    expect(at('textDeflateInflateDeflate', 2)).toEqual([0.7, 1, 0.78, 1]);
+  });
+
+  it('deals the lines out over the bands, those left over to the first', () => {
+    expect(textWarpBands('textPlain', 3)).toEqual([0, 0, 0]);
+    expect(textWarpBands('textDeflateInflate', 1)).toEqual([0]);
+    expect(textWarpBands('textDeflateInflate', 3)).toEqual([0, 0, 1]);
+    expect(textWarpBands('textDeflateInflateDeflate', 2)).toEqual([0, 1]);
+    expect(textWarpBands('textDeflateInflateDeflate', 4)).toEqual([0, 0, 1, 2]);
   });
 
   it('rides a wave through one sine period and a double wave through two', () => {

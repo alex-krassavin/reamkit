@@ -34,9 +34,13 @@ export interface FontMeasure {
    * font's line box — "HHH" reaches a cap height and no further, and only a
    * string carrying a descender reaches under the baseline at all. WordArt
    * stretches the ink it draws to fill its shape (§20.1.9.10), so it is the
-   * ink and not the line box that has to be measured.
+   * ink and not the line box that has to be measured. `left` and `right` are
+   * how far inside the text's own width its first and last marks stand.
    */
-  readonly textInkPt: (text: string, fontSize: number) => { above: number; below: number };
+  readonly textInkPt: (
+    text: string,
+    fontSize: number,
+  ) => { above: number; below: number; left: number; right: number };
   /** Encode `text` as a hex string of 4-digit glyph ids (Identity-H addressing). */
   readonly encodeTextAsCidHex: (text: string) => string;
   /**
@@ -836,7 +840,9 @@ export function createFontMeasure(
   // xMin/yMin/xMax/yMax, all int16 (ISO/IEC 14496-22 §5.3.3). An empty record
   // is a blank glyph — a space — and contributes no ink at all.
   const glyf = parsed.tables.get('glyf');
-  const glyphInk = (gid: number): { yMin: number; yMax: number } | undefined => {
+  const glyphInk = (
+    gid: number,
+  ): { xMin: number; yMin: number; xMax: number; yMax: number } | undefined => {
     if (!glyf || gid < 0 || gid >= parsed.numGlyphs) return undefined;
     const start = parsed.glyphOffsets[gid] ?? 0;
     const end = parsed.glyphOffsets[gid + 1] ?? 0;
@@ -846,15 +852,25 @@ export function createFontMeasure(
       const v = ((parsed.raw[at + o] ?? 0) << 8) | (parsed.raw[at + o + 1] ?? 0);
       return v >= 0x8000 ? v - 0x10000 : v;
     };
-    return { yMin: i16(4), yMax: i16(8) };
+    return { xMin: i16(2), yMin: i16(4), xMax: i16(6), yMax: i16(8) };
   };
-  const textInkPt = (text: string, fontSize: number): { above: number; below: number } => {
+  const textInkPt = (
+    text: string,
+    fontSize: number,
+  ): { above: number; below: number; left: number; right: number } => {
     const shaped = shape(text);
     let yMax = -Infinity;
     let yMin = Infinity;
+    let xMax = -Infinity;
+    let xMin = Infinity;
+    let pen = 0;
     shaped.gids.forEach((gid, i) => {
       const ink = glyphInk(gid);
+      const x = pen + (shaped.indic?.xOffsets[i] ?? 0);
+      pen += shaped.advances[i] ?? 0;
       if (!ink) return;
+      if (x + ink.xMax > xMax) xMax = x + ink.xMax;
+      if (x + ink.xMin < xMin) xMin = x + ink.xMin;
       // A mark set above or below by its anchor reaches as far as it was moved.
       const dy = shaped.indic?.yOffsets[i] ?? 0;
       if (ink.yMax + dy > yMax) yMax = ink.yMax + dy;
@@ -867,7 +883,12 @@ export function createFontMeasure(
       yMin = 0;
     }
     const k = fontSize / parsed.unitsPerEm;
-    return { above: yMax * k, below: -yMin * k };
+    return {
+      above: yMax * k,
+      below: -yMin * k,
+      left: Number.isFinite(xMin) ? xMin * k : 0,
+      right: Number.isFinite(xMax) ? (pen - xMax) * k : 0,
+    };
   };
 
   return {

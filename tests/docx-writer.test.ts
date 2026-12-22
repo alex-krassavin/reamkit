@@ -2644,7 +2644,7 @@ describe('what a drawing states is on its copy', () => {
           shape({ children: [member(round), member(rect)] }),
           shape({ text: { content: said('first'), chain: { id: '3', seq: 0 } } }),
           shape({ text: { content: [], chain: { id: '3', seq: 1 } } }),
-          shape({ text: { content: said('ART'), fitToBox: true } }),
+          shape({ text: { content: said('ART'), warp: { preset: 'textPlain' } } }),
         ),
       ),
     );
@@ -2656,7 +2656,7 @@ describe('what a drawing states is on its copy', () => {
       { id: '3', seq: 1 },
       undefined,
     ]);
-    expect(copy[3]!.text!.fitToBox).toBe(true);
+    expect(copy[3]!.text!.warp).toEqual({ preset: 'textPlain' });
   });
 
   it('bends its text through the curve it names, and lets it run past the box', () => {

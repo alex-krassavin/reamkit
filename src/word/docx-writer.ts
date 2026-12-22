@@ -2806,12 +2806,11 @@ function bodyPrXml(text: ShapeTextBody | undefined): string {
     (clip?.vertical === true || clip?.ellipsis === true
       ? ` vertOverflow="${clip.ellipsis === true ? 'ellipsis' : 'clip'}"`
       : '') + (clip?.horizontal === true ? ' horzOverflow="clip"' : '');
-  // §20.1.9.19 — WordArt: the curve its text is bent through, or, for VML's
-  // that fills its box, the one that only stretches it.
+  // §20.1.9.19 — WordArt: the curve its text is bent through.
   const { warp } = text;
   const adjust =
     warp?.adjust !== undefined ? `<a:gd name="adj" fmla="val ${String(warp.adjust)}"/>` : '';
-  const preset = warp?.preset ?? (text.fitToBox === true ? 'textPlain' : undefined);
+  const preset = warp?.preset;
   const inner =
     (preset !== undefined
       ? `<a:prstTxWarp prst="${escapeAttr(preset)}"><a:avLst>${adjust}</a:avLst></a:prstTxWarp>`
@@ -3588,6 +3587,17 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
       `<w14:textOutline w14:w="${String(Math.round(widthPt * EMU_PER_PT))}" w14:cap="flat" w14:cmpd="sng" w14:algn="ctr">` +
         `<w14:solidFill><w14:srgbClr w14:val="${colorHex}"/></w14:solidFill>` +
         '<w14:prstDash w14:val="solid"/><w14:round/></w14:textOutline>',
+    );
+  }
+  // [MS-DOCX] `w14:textFill` — letters that let the page through, or are not
+  // filled at all. `w14:alpha` says how much shows through, not how much covers.
+  if (r.textAlpha !== undefined && r.textAlpha < 1) {
+    const through = String(Math.round((1 - r.textAlpha) * 100000));
+    out.push(
+      r.textAlpha <= 0
+        ? '<w14:textFill><w14:noFill/></w14:textFill>'
+        : `<w14:textFill><w14:solidFill><w14:srgbClr w14:val="${r.colorHex}">` +
+            `<w14:alpha w14:val="${through}"/></w14:srgbClr></w14:solidFill></w14:textFill>`,
     );
   }
   // [MS-DOCX] `w14:ligatures` — Word 2010's own, after every element of the

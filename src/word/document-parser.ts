@@ -40,7 +40,13 @@ import { mathParaSide, parseMathRuns } from '@/word/omml-parser';
 import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
-import { expandMcChildren, parseDrawing, parseVmlPicture, vmlFill } from '@/word/drawing-parser';
+import {
+  expandMcChildren,
+  isPlacedVml,
+  parseDrawing,
+  parseVmlPicture,
+  vmlFill,
+} from '@/word/drawing-parser';
 import {
   diagramTransform,
   noDiagramOverrideLoss,
@@ -847,14 +853,11 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   scanForLoneDrawing(p, scan);
   const { drawings, vml } = scan;
   if (scan.hasOther || (drawings.length === 0 && vml.length === 0)) return null;
-  // Several pictures, one of them VML: they share the paragraph's line, or hang
+  // Several drawings, one of them VML: they share the paragraph's line, or hang
   // off it each in its place, and the paragraph's own runs carry both.
   // Collapsed to the first, tdf119200.docx kept one of the seven formulas of
-  // its line. WordArt is not counted: it is read without its place (see
-  // `parseVmlWordArt`), and a watermark beside a header's picture would push
-  // the page down (fdo78659.docx).
-  const legacy = vml.filter((v) => poFindDescendant(v, 'v:imagedata') !== undefined).length;
-  if (legacy > 0 && legacy + drawings.length > 1) return null;
+  // its line, and fdo78659.docx its header's picture without its watermark.
+  if (vml.length > 0 && vml.length + drawings.length > 1) return null;
   // §20.4.2.3 — an ANCHORED drawing leaves the flow; the paragraph it hangs
   // off does not. Its mark still stands on a line of its own, so a paragraph
   // that holds nothing else is an EMPTY line with a drawing beside it — which
@@ -864,6 +867,8 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   // collapses: it IS the line, and the writer re-emits it as one.
   if (vml.length === 0 && drawings.every((d) => poChildren(d).some((c) => poIs(c, 'wp:anchor'))))
     return null;
+  // §14.1.2.19 — the same of a VML drawing that states its place.
+  if (vml.some(isPlacedVml)) return null;
 
   // Inject parseBodyElements (bound to this context) so a shape's text box is
   // parsed without a module cycle. A modern <w:drawing> takes precedence over a

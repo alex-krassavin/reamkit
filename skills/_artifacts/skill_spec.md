@@ -1415,6 +1415,50 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### WordArt of the old kind, and text watermarks — 2026-12-22, reamkit 1.39.0 (v1 after 1ef08e0)
+
+- **Change:** a VML text path (`v:textpath`), which is what Word's Design > Watermark writes, is
+  a drawing. It stands where its shape says, behind the text or in front, turned and mirrored,
+  takes no room, and its letters fill the shape. It was read as words of the line it is
+  anchored in, in black at the font's size: tdf114308.docx's DRAFT stood over the page's first
+  line, and fdo78659.docx's was missing, as it is beside a picture.
+- **The letters** (measured in Word for Mac, probes wart14, wars14, wmk15 and wag15):
+  - With `trim="t"` the ink fills the box, across and down. Without it the box is less a text
+    box's insets, 7.2 pt at the sides and 3.6 above and below; `fitpath` changes nothing.
+    LibreOffice has no such insets.
+  - Several lines have one scale, each centred. An empty line takes no room.
+  - What the shape does not state is a white fill and a black line of 0.75 pt. A gradient runs
+    through the letters in Word; here they have its mean colour. A picture fill with a type
+    prints black; one without a type counts for nothing.
+  - `visibility:hidden` draws nothing. `flip:x` or `flip:y` alone turns the shape the other way.
+  - Only a `v:shape` is WordArt: a `v:rect` with a text path is a box with its own words
+    (wrp15; drawinglayer-pic-pos.docx).
+- **In documents without VML too:**
+  - `textPlain` WordArt of a .docx is stretched both ways inside its insets. A line too long for
+    its box is broken first, at the size it states.
+  - `textDeflateInflate` and `textDeflateInflateDeflate` deal their lines out to two and three
+    bands, the tallest band's scale for all.
+  - WordArt in a turned shape is turned with it, on a slide as well.
+- **Written .docx:** the watermark goes out as DrawingML WordArt, with its place, turn, fill,
+  opacity (`w14:textFill`) and outline (`w14:textOutline`). Word prints the copies as it prints
+  the originals (wmkd15, wartd14, warsd14).
+- **INFERRED:** the curve of an old shape type (`o:spt` 137 to 143 and 152 to 175) is that of the DrawingML
+  preset of its name. Word for Mac draws no letters for these: it prints the shape's bare path.
+- **Not done:**
+  - `textArchUp`, `textArchDown`, `textCircle`, `textButton` and their `Pour` forms, which are
+    the old types 144 to 151, are set straight.
+  - A type's `adj` is not read, nor are `w14:textFill` and `w14:textOutline`.
+  - A .doc's WordArt is still reported as a loss.
+  - WordArt in a line of words stands above them, as every shape in a line does.
+- **Counted:** 25 of 1156 corpus files change, the same under each profile. 15 look different,
+  each looked at beside LibreOffice's page; no file is refused by `strict` that was not before.
+  LibreOffice sets untrimmed letters 9 to 12 % taller. Of the 8 decks with bent text none
+  changes to the eye.
+- **Checks:** `tests/vml-word-art.test.ts`, `tests/text-warp.test.ts`.
+- **Found on the way, not done:** a drawing in front of the text does not cover it in a Word
+  document, only on a sheet. Word hides the words under a filled box (wrp15 3, 4). A picture
+  that fills a VML shape is not drawn.
+
 ### Lines, arrows and outlines of a .ppt — 2026-12-22, reamkit 1.39.0 (v1 after f0b5585)
 
 - **Change, what was missing:** an upright or a level line outside a group (its anchor has no

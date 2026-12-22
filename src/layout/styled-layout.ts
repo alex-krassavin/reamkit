@@ -272,6 +272,7 @@ import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-stri
 import { TYPED_FOR } from '@/core/document-model/math-text';
 import { layoutMathPieces, mathGlyphs, shiftItems, variantStyle } from '@/layout/math-layout';
 import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
+import { textWarpBands } from '@/core/drawingml/text-warp';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
@@ -1365,6 +1366,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
     readonly adjust?: number;
     readonly inkAbovePt: number;
     readonly inkBelowPt: number;
+    /** How far in from the block's left and right edges its ink stands, where the warp counts from there. */
+    readonly inkSides?: { readonly left: number; readonly right: number };
   };
   /**
    * A chart inside the text box, by the index of the (token-less) line that
@@ -7382,12 +7385,16 @@ function layoutShapeBlock(
           bottom: t.flipV === true ? presetRect.top : presetRect.bottom,
         }
       : presetRect;
-  const insetLeftPt = (text?.insetLeft ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.left ?? 0);
-  const insetRightPt =
-    (text?.insetRight ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.right ?? 0);
-  const insetTopPt = (text?.insetTop ?? DEFAULT_INSET_TB_PT) + outlineIn + (textRect?.top ?? 0);
-  const insetBottomPt =
-    (text?.insetBottom ?? DEFAULT_INSET_TB_PT) + outlineIn + (textRect?.bottom ?? 0);
+  // LibreOffice does not set WordArt in from its box where Word, for one that
+  // does not trim its letters, keeps a text box's insets (wars 2 and 3).
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const artFillsBox = byLibreOffice && shape.vml === true && text?.warp !== undefined;
+  const sideInset = artFillsBox ? 0 : DEFAULT_INSET_LR_PT;
+  const endInset = artFillsBox ? 0 : DEFAULT_INSET_TB_PT;
+  const insetLeftPt = (text?.insetLeft ?? sideInset) + outlineIn + (textRect?.left ?? 0);
+  const insetRightPt = (text?.insetRight ?? sideInset) + outlineIn + (textRect?.right ?? 0);
+  const insetTopPt = (text?.insetTop ?? endInset) + outlineIn + (textRect?.top ?? 0);
+  const insetBottomPt = (text?.insetBottom ?? endInset) + outlineIn + (textRect?.bottom ?? 0);
   const textLines: Array<Line> = [];
   const textCharts = new Map<number, ChartBlockLaidOut>();
   const textShapes = new Map<number, ShapeBlockLaidOut>();
@@ -7421,15 +7428,21 @@ function layoutShapeBlock(
   // it never wraps, whatever the box's width, and it is not shrunk to fit
   // either. Broken at the box's width first, tdf114848's "Text Wave 1" came out
   // as three stacked lines that the warp then bent as a block.
+  //
+  // Word does break one at the size it states, a word by its letters, and then
+  // stretches the lines (copies of our probes wart, wars and wmk); VML's states
+  // no size of its own there. LibreOffice sets it on one line.
   const warp = text?.warp;
+  const unbroken =
+    text?.noWrap === true ||
+    (warp !== undefined && (options.typesetBy !== 'word' || shape.vml === true || byLibreOffice));
   if (text && text.content.length > 0) {
     // …and neither does a box told not to (§20.1.2.1.1 `@wrap="none"`).
-    const innerWidth =
-      warp || text.noWrap === true || text.fitToBox === true
-        ? Number.MAX_SAFE_INTEGER
-        : vertical || crosswise
-          ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
-          : Math.max(1, widthPt - insetLeftPt - insetRightPt);
+    const innerWidth = unbroken
+      ? Number.MAX_SAFE_INTEGER
+      : vertical || crosswise
+        ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
+        : Math.max(1, widthPt - insetLeftPt - insetRightPt);
     const spacing = new SpacingStack(collapsesSpacing(options));
     // The box's paragraphs laid out first, for the box a bordered one makes to
     // see the paragraph after it: Word sets a text box's as the body's (fn-bdr2
@@ -7663,7 +7676,6 @@ function layoutShapeBlock(
   // the factor is never above 1 the passes settle downwards.
   if (
     text?.shrinkToFit === true &&
-    text.fitToBox !== true &&
     warp === undefined &&
     textLines.length > 0 &&
     fitPass < MAX_FIT_PASSES
@@ -7674,32 +7686,6 @@ function layoutShapeBlock(
     const widest = textLines.reduce((a, l) => Math.max(a, l.contentWidthPt), 0);
     const k = Math.min(1, innerW / Math.max(1, widest), innerH / Math.max(1, textHeightPt));
     if (Number.isFinite(k) && k > 0.05 && k < 0.98) {
-      return layoutShapeBlock(
-        { ...shape, text: scaleTextBody(text, k) },
-        options,
-        fontResources,
-        imageResources,
-        contentWidth,
-        maxHeight,
-        box,
-        fitPass + 1,
-      );
-    }
-  }
-  // §14.1.2.22 `@fitshape` — the other way round: the TEXT follows the shape.
-  // Legacy WordArt states a size the parser guessed without metrics; now that
-  // the lines are measured, the size that FILLS the box is known, so the body
-  // is laid out once more at it.
-  if (text?.fitToBox === true && textLines.length > 0 && fitPass < MAX_FIT_PASSES) {
-    const innerW = Math.max(1, widthPt - insetLeftPt - insetRightPt);
-    const innerH = Math.max(1, heightPt - insetTopPt - insetBottomPt);
-    // WordArt does not wrap: each source line is one line, however wide, and
-    // is laid out as one. Broken at the box's width first, a line with a space
-    // in it was measured without the space, came out too wide for ever, and
-    // was drawn on two lines.
-    const widest = textLines.reduce((w, l) => Math.max(w, l.contentWidthPt), 1);
-    const k = Math.min(innerW / widest, innerH / Math.max(1, textHeightPt));
-    if (Number.isFinite(k) && k > 0.05 && k < 20 && Math.abs(k - 1) > 0.02) {
       return layoutShapeBlock(
         { ...shape, text: scaleTextBody(text, k) },
         options,
@@ -7750,6 +7736,9 @@ function layoutShapeBlock(
       ? {
           above: lineInk(textLines[0]!).above,
           below: lineInk(textLines[textLines.length - 1]!).below,
+          // Word and LibreOffice stretch the letters from side to side too, up
+          // to the box's edges and not to their own bearings (wart 1, wars 1–3).
+          ...(options.typesetBy === 'word' ? { sides: blockInkSides(textLines) } : {}),
         }
       : undefined;
   const paths = buildShapePaths(shape.geometry, widthPt, heightPt);
@@ -7815,6 +7804,7 @@ function layoutShapeBlock(
             ...(warp.adjust !== undefined ? { adjust: warp.adjust } : {}),
             inkAbovePt: warpInk.above,
             inkBelowPt: warpInk.below,
+            ...(warpInk.sides ? { inkSides: warpInk.sides } : {}),
           },
         }
       : {}),
@@ -9016,7 +9006,7 @@ function emitShapeText(
   // decide, not the anchor's. The lines are placed in the block's own frame
   // and the emitter maps that frame through the curve.
   if (sh.textWarp) {
-    emitWarpedText(sh, sh.textWarp, x, bottomYUp, sink, pageHeight, figId);
+    emitWarpedText(sh, sh.textWarp, x, bottomYUp, sink, pageHeight, figId, turnDeg);
     return;
   }
   const shapeTop = bottomYUp + sh.heightPt;
@@ -9272,6 +9262,7 @@ function spinAboutCentre(
  * @param sink       Where the line items are pushed.
  * @param pageHeight The page's height, for the y-up ⇄ top-left conversion.
  * @param figId      The tagged-PDF Figure this text belongs to, when it has one.
+ * @param turnDeg    How far the box is turned, counter-clockwise.
  */
 function emitWarpedText(
   sh: ShapeBlockLaidOut,
@@ -9281,6 +9272,7 @@ function emitWarpedText(
   sink: Array<PageItem>,
   pageHeight: number,
   figId: number | undefined,
+  turnDeg: number,
 ): void {
   const boxX = x + sh.insetLeftPt;
   const boxY = pageHeight - (bottomYUp + sh.heightPt) + sh.insetTopPt;
@@ -9288,7 +9280,9 @@ function emitWarpedText(
   const boxHeight = Math.max(1, sh.heightPt - sh.insetTopPt - sh.insetBottomPt);
   // The block is as wide as its widest line; a shorter one sits inside it by
   // its own alignment, so a centred second line stays centred once bent.
-  const srcWidth = Math.max(1, ...sh.textLines.map((l) => l.contentWidthPt));
+  const blockWidth = Math.max(1, ...sh.textLines.map((l) => l.contentWidthPt));
+  const inkLeft = warp.inkSides?.left ?? 0;
+  const srcWidth = Math.max(1, blockWidth - inkLeft - (warp.inkSides?.right ?? 0));
   // Walk the lines down the block, then shift the whole stack so its ink — not
   // its first line box — begins at the box's top edge.
   const baselines: Array<number> = [];
@@ -9298,11 +9292,17 @@ function emitWarpedText(
     baselines.push(top + h - lineBaselineOffset(line, line.resolved));
     top += h + (sh.textLineGaps?.get(i) ?? 0);
   });
-  const first = baselines[0] ?? 0;
-  const last = baselines[baselines.length - 1] ?? 0;
+  // Each band of a stack holds a block of its own. All are drawn at the scale
+  // of the tallest, and a shorter one stands in the middle of its band.
+  const bands = textWarpBands(warp.preset, baselines.length);
+  const reach = (nth: number): number =>
+    (baselines[bands.lastIndexOf(nth)] ?? 0) - (baselines[bands.indexOf(nth)] ?? 0);
+  const tallest = Math.max(0, ...bands.map(reach));
   const srcTop = boxY;
-  const srcHeight = Math.max(1, last - first + warp.inkAbovePt + warp.inkBelowPt);
-  const shift = srcTop + warp.inkAbovePt - first;
+  const srcHeight = Math.max(1, tallest + warp.inkAbovePt + warp.inkBelowPt);
+  const shifts = bands.map(
+    (nth) => srcTop + warp.inkAbovePt - baselines[bands.indexOf(nth)]! + (tallest - reach(nth)) / 2,
+  );
   sh.textLines.forEach((line, i) => {
     // A warped line holds words and nothing else: a chart, a nested drawing or
     // a table inside a WordArt body has no glyphs for the curve to bend, and
@@ -9312,8 +9312,8 @@ function emitWarpedText(
     sink.push({
       type: 'line',
       line,
-      originX: pt(boxX + alignmentOffset(lineAlignment(line), line.contentWidthPt, srcWidth)),
-      baselineY: pt(baselines[i]! + shift),
+      originX: pt(boxX + alignmentOffset(lineAlignment(line), line.contentWidthPt, blockWidth)),
+      baselineY: pt(baselines[i]! + shifts[i]!),
       warp: {
         preset: warp.preset,
         ...(warp.adjust !== undefined ? { adjust: warp.adjust } : {}),
@@ -9321,10 +9321,20 @@ function emitWarpedText(
         boxY: pt(boxY),
         boxWidth: pt(boxWidth),
         boxHeight: pt(boxHeight),
-        srcX: pt(boxX),
+        srcX: pt(boxX + inkLeft),
         srcWidth: pt(srcWidth),
         srcTop: pt(srcTop),
         srcHeight: pt(srcHeight),
+        ...(bands[i]! > 0 ? { band: bands[i]! } : {}),
+        ...(turnDeg !== 0
+          ? {
+              turn: {
+                deg: -turnDeg,
+                x: x + sh.widthPt / 2,
+                y: pageHeight - bottomYUp - sh.heightPt / 2,
+              },
+            }
+          : {}),
       },
       ...(figId !== undefined ? { structId: figId } : {}),
     });
@@ -16514,6 +16524,33 @@ function lineAlignment(line: Line): ResolvedParagraphProperties['alignment'] {
   const { alignment, bidi } = line.resolved;
   if (bidi !== true || (alignment !== 'both' && alignment !== 'distribute')) return alignment;
   return computeJustifyExtra(line) === 0 ? 'right' : alignment;
+}
+
+/**
+ * How far in from the edges of a block of centred lines its ink stands: the
+ * least that any line's first mark is in from the left, and its last from the
+ * right, of the block's widest line.
+ *
+ * @param lines The block's lines.
+ * @returns Points in from the block's left edge and from its right.
+ */
+function blockInkSides(lines: ReadonlyArray<Line>): { left: number; right: number } {
+  const width = Math.max(...lines.map((l) => l.contentWidthPt));
+  let left = Infinity;
+  let right = Infinity;
+  for (const line of lines) {
+    const at = alignmentOffset(lineAlignment(line), line.contentWidthPt, width);
+    let pen = at;
+    for (const tok of line.tokens) {
+      if (tok.kind === 'text' && !tok.isSpace) {
+        const ink = tok.font.measure.textInkPt(tok.text, tok.fontSizePt);
+        left = Math.min(left, pen + ink.left);
+        right = Math.min(right, width - (pen + tok.widthPt - ink.right));
+      }
+      pen += tok.widthPt;
+    }
+  }
+  return Number.isFinite(left) && Number.isFinite(right) ? { left, right } : { left: 0, right: 0 };
 }
 
 /**

@@ -493,6 +493,15 @@ yourself, or `{ images: 'drop' }` to omit them.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
   the sheet's parity.
+- **WordArt and text watermarks** — of the old kind (VML `v:textpath`, which
+  Word's own Design > Watermark still writes) and of DrawingML
+  (`a:prstTxWarp`): the letters stretched until they fill the shape, one line or
+  several at one scale, in the shape's place, behind the text or in front, turned
+  and mirrored, in every type of header, with the fill, the opacity and the
+  outline the shape states. An old one's gradient is drawn in its mean colour,
+  and a picture its letters are filled with in black, as Word prints them. An old
+  shape type is bent as the DrawingML preset of its name. The arches, circles and
+  buttons (`textArchUp` and its like, `o:spt` 144 to 151) are set straight.
 - **Metafiles** — EMF (MS-EMF) and WMF (MS-WMF), the format Word writes for
   anything it draws itself: an embedded workbook's preview, a legacy clipart,
   an ActiveX control's face, an equation. The records are played through their

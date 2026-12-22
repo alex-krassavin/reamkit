@@ -302,6 +302,12 @@ export interface RunProperties {
    * that strokes as well as fills.
    */
   readonly textOutline?: TextOutline;
+  /**
+   * §14.1.2.5 `v:fill @opacity`, [MS-DOCX] `w14:textFill` — how opaque the
+   * letters' own fill is, `0..1`: half for a Word watermark, and 0 for letters
+   * drawn by their {@link textOutline} alone. Absent, they are solid.
+   */
+  readonly textAlpha?: number;
 }
 
 /** A line drawn round a run's glyphs: its colour and how wide the pen is. */
@@ -2224,13 +2230,9 @@ export interface ShapeTextBody {
    */
   readonly insetFromEdge?: boolean;
   /**
-   * §14.1.2.22 `v:textpath @fitshape` — the TEXT follows the shape: legacy
-   * WordArt is set at whatever size fills the box it was drawn in.
-   */
-  readonly fitToBox?: boolean;
-  /**
-   * §20.1.9.10 `a:prstTxWarp` — DrawingML WordArt: the preset curve the text is
-   * bent through, and the `a:avLst` `adj` guide when the file states one. The
+   * §20.1.9.10 `a:prstTxWarp`, §14.1.2.22 `v:textpath` — WordArt: the preset
+   * curve the text is bent through (`textPlain` only stretches it), and the
+   * `a:avLst` `adj` guide when the file states one. The
    * warped text does not wrap and is stretched to fill the shape's box, so the
    * size its runs state stops deciding how large it is drawn. `textNoShape` is
    * not carried: it is the enumeration's "no warp" member, and a body under it
@@ -2317,6 +2319,8 @@ export interface ShapeBlock {
   /** `wp14:sizeRelH/V` — a size stated as a share of the page or margins. */
   readonly relativeSize?: RelativeSize;
   readonly text?: ShapeTextBody;
+  /** §14.1 — the shape was written in VML, whose WordArt states no size of its own. */
+  readonly vml?: true;
   /** §20.1.8.40 — the shape's drop shadow, direct or from its style reference. */
   readonly shadow?: ShapeShadow;
   readonly paragraphProperties: ParagraphProperties;

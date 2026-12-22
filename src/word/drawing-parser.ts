@@ -14,6 +14,7 @@ import type {
   LineEnd,
   PictureOutline,
   RelativeSize,
+  RunProperties,
   ShapeDash,
   ShapeFill,
   ShapeGeometry,
@@ -27,14 +28,14 @@ import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
 import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
-import { blendHex, patternCoverage } from '@/core/drawingml/flat-fill';
+import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
 import { buildStroke } from '@/core/drawingml/shape-render';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { emuToPt, pt } from '@/core/ir';
 import { chartFrame } from '@/core/document-model/chart-frame';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
-import { textWarp } from '@/core/drawingml/text-warp';
+import { isTextWarp, textWarp } from '@/core/drawingml/text-warp';
 import {
   poAttr,
   poAttrLocal,
@@ -96,6 +97,8 @@ export interface ShapeData {
   readonly relativeSize?: RelativeSize;
   /** The shape's text body (a `wps:txbx`), when it carries one. */
   readonly text?: ShapeTextBody;
+  /** §14.1 — it was written in VML. */
+  readonly vml?: true;
 }
 
 /**
@@ -677,7 +680,7 @@ export function parseVmlPicture(node: PoNode, parseBody?: ParseBody): DrawingCon
   const drawn = poChildren(node).find((c) => VML_SHAPE_TAGS.has(poTag(c) ?? ''));
   if (isHiddenVmlStyle(poAttr(drawn, 'style'))) return null;
   const imagedata = grouped ? undefined : poFindDescendant(node, 'v:imagedata');
-  if (!imagedata) return parseVmlWordArt(node) ?? parseVmlShape(node, parseBody);
+  if (!imagedata) return parseVmlShape(node, parseBody);
   // @r:id binds the embedded picture. An external @o:href/@r:href link we do
   // not embed, and an empty placeholder frame (a <v:shape> with no imagedata),
   // both leave this undefined and are skipped.
@@ -732,6 +735,18 @@ export function parseVmlPicture(node: PoNode, parseBody?: ParseBody): DrawingCon
     ...(float ? { float } : {}),
     ...(altText ? { altText } : {}),
   };
+}
+
+/**
+ * §14.1.2.19 `position:absolute` — whether a `w:pict` / `w:object` holds a
+ * drawing that states its place, and so takes no line of its paragraph.
+ *
+ * @param node The `w:pict` / `w:object` node.
+ * @returns Whether its shape is placed.
+ */
+export function isPlacedVml(node: PoNode): boolean {
+  const shape = poChildren(node).find((c) => VML_SHAPE_TAGS.has(poTag(c) ?? ''));
+  return shape !== undefined && vmlFloat(poAttr(shape, 'style') ?? '', undefined) !== undefined;
 }
 
 /**
@@ -861,8 +876,6 @@ function vmlShapeData(
   const fill = vmlFill(shape, shapeType);
   const line = vmlLine(shape, shapeType);
   const text = parseBody ? vmlTextBox(shape, parseBody) : undefined;
-  // Nothing to draw and nothing to say: a spacer, not a shape.
-  if (fill.kind === 'none' && !line && !text) return null;
   // §14.1.2.19 `style="rotation:N"` — VML turns a shape in whole degrees,
   // clockwise, the way `a:xfrm @rot` does in sixtieths of a thousandth.
   // fdo70838.docx stacks four rectangles at 75°, 105°, 255° and 285°, and
@@ -875,7 +888,15 @@ function vmlShapeData(
   const flip = vmlStyleValue(shape, 'flip')?.toLowerCase() ?? '';
   const flipH = flip.includes('x');
   const flipV = flip.includes('y');
-  const spun = rotationDeg !== undefined && rotationDeg % 360 !== 0 ? rotationDeg : undefined;
+  // Mirrored about one axis, it is turned the other way: VML turns the shape
+  // and then mirrors it, where `a:xfrm` mirrors it first. Word prints it so
+  // (probes wash15 and wmk15), and so does LibreOffice.
+  const spun =
+    rotationDeg !== undefined && rotationDeg % 360 !== 0
+      ? flipH !== flipV
+        ? -rotationDeg
+        : rotationDeg
+      : undefined;
   const transform =
     spun !== undefined || flipH || flipV
       ? {
@@ -888,7 +909,7 @@ function vmlShapeData(
   // words are what it draws, not the box they were written in. FDO78590.docx
   // puts two inside its landscape group and we filled two black rectangles
   // over the picture.
-  const wordArt = vmlWordArtBody(shape, width, height);
+  const wordArt = vmlWordArtBody(shape, fill, line, width, height);
   if (wordArt) {
     return {
       width,
@@ -896,9 +917,12 @@ function vmlShapeData(
       geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
       fill: { kind: 'none' },
       text: wordArt,
+      vml: true,
       ...(transform ? { transform } : {}),
     };
   }
+  // Nothing to draw and nothing to say: a spacer, not a shape.
+  if (fill.kind === 'none' && !line && !text) return null;
   // §14.1.4 — the shape may state its OUTLINE outright, as a `@path` of plain
   // coordinates in its `@coordsize` space. FDO78590.docx draws a whole
   // landscape as 97 such shapes, and every one of them came out as the black
@@ -1151,15 +1175,30 @@ function vmlPair(raw: string | undefined): { x: number; y: number } | undefined 
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
 }
 
-/** A unitless `@style` number (a child inside a group is in coord units). */
-/** §14.1.2.19 — a CSS-like `@style` property's raw value ("flip:xy" → "xy"). */
-function vmlStyleValue(shape: PoNode, prop: string): string | undefined {
-  const style = poAttr(shape, 'style');
-  if (style === undefined) return undefined;
-  const m = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'iu').exec(style);
-  return m?.[1]?.trim();
+/**
+ * §14.1.2.19 — a CSS-like `@style` property's raw value ("flip:xy" → "xy"). Of
+ * two of a name the last holds, as in CSS: Word for Mac and LibreOffice place a
+ * shape of `margin-top:0;…;margin-top:90pt` 90 pt down (our probe tby 14).
+ *
+ * @param style The `@style`.
+ * @param prop  The property's name, in lower case.
+ * @returns Its value, or `undefined` when the style does not state it.
+ */
+function styleValue(style: string | undefined, prop: string): string | undefined {
+  let value: string | undefined;
+  for (const part of (style ?? '').split(';')) {
+    const colon = part.indexOf(':');
+    if (colon > 0 && part.slice(0, colon).trim().toLowerCase() === prop) {
+      value = part.slice(colon + 1).trim();
+    }
+  }
+  return value === '' ? undefined : value;
 }
 
+const vmlStyleValue = (shape: PoNode, prop: string): string | undefined =>
+  styleValue(poAttr(shape, 'style'), prop);
+
+/** A unitless `@style` number (a child inside a group is in coord units). */
 function vmlStyleNumber(shape: PoNode, prop: string): number | undefined {
   const style = poAttr(shape, 'style');
   if (style === undefined) return undefined;
@@ -1531,26 +1570,81 @@ const VML_ARROW_SIZES: ReadonlyMap<string, 'sm' | 'med' | 'lg'> = new Map([
   ['long', 'lg'],
 ]);
 
-// §14.1.2.22 — the WordArt body a shape's `v:textpath` describes: the string
-// it carries, set at the size that fills the box (the layout does the fitting,
-// which is where the font metrics are). Undefined when the shape has no
-// textpath string of its own.
-function vmlWordArtBody(shape: PoNode, width: Pt, height: Pt): ShapeTextBody | undefined {
+/**
+ * §14.1.2.22 `v:textpath` — the words a piece of WordArt draws. The string is in
+ * an attribute and not in the document's body, and its letters are stretched
+ * across and down until they fill the box: Word for Mac draws "HEAD" 200 pt wide
+ * and 40 high in a box of as much (our probe wart 1). Where `@trim` is not set, a
+ * watermark's way, they fill what a text box's insets leave of it (wart 4 and 5,
+ * wars 2 and 3); `@fitpath` changes nothing. A line with nothing in it takes no
+ * room (wag 18 to 20).
+ *
+ * Only a `v:shape` is WordArt: of a `v:rect` with a text path Word shows the box
+ * and the words of its `v:textbox`, as LibreOffice does (wag 21 and 22).
+ *
+ * @param shape The VML shape.
+ * @param fill  Its fill, which is the letters' own: white where it names none.
+ *              Word runs a gradient through them, and we take its mean; letters
+ *              filled with a picture it prints black (wag 13 to 17).
+ * @param line  Its outline, which goes round each letter: black and 0.75 pt wide
+ *              where the shape states none (wars 13 to 15).
+ * @param width  The shape's width, for a size of the right order: the stretch
+ *               decides how large the letters are drawn, but Word breaks a line
+ *               of DrawingML's WordArt that is too long at the size it states,
+ *               and only then stretches it (the copies of wart and wars).
+ * @param height Its height, likewise.
+ * @returns The text, or `undefined` when the shape holds no string.
+ */
+function vmlWordArtBody(
+  shape: PoNode,
+  fill: ShapeFill,
+  line: ShapeLine | undefined,
+  width: Pt,
+  height: Pt,
+): ShapeTextBody | undefined {
+  if (!poIs(shape, 'v:shape')) return undefined;
   const textpath = poChildren(shape).find((c) => poIs(c, 'v:textpath'));
   const string = textpath ? poAttr(textpath, 'string') : undefined;
-  if (string === undefined || string === '') return undefined;
-  const fill = poAttr(shape, 'fillcolor');
-  const colorHex =
-    fill && /^#?[0-9A-Fa-f]{6}$/u.test(fill) ? fill.replace('#', '').toUpperCase() : undefined;
-  const lines = string.split(/\r\n|[\r\n]/u);
-  const fontSizePt = pt(Math.max(1, height / lines.length));
+  const lines = (string ?? '').split(/\r\n|[\r\n]/u).filter((l) => l !== '');
+  if (textpath === undefined || lines.length === 0) return undefined;
+  const style = poAttr(textpath, 'style') ?? '';
+  const family = styleValue(style, 'font-family')?.replace(/^["']|["']$/gu, '');
+  const weight = styleValue(style, 'font-weight')?.toLowerCase();
+  const fillEl = poChildren(shape).find((c) => poIs(c, 'v:fill'));
+  const fillType = poAttr(fillEl, 'type');
+  const byPicture =
+    (fillType === 'frame' || fillType === 'tile') && poAttr(fillEl, 'r:id') !== undefined;
+  const colorHex = byPicture
+    ? '000000'
+    : fill.gradient
+      ? meanOfStops(fill.gradient.stops.map((s) => ({ at: s.offset, colorHex: s.colorHex })))
+      : (fill.colorHex ?? vmlColor(poAttr(shape, 'fillcolor')));
+  const alpha = fill.kind === 'none' ? 0 : fill.alpha;
+  // No letter of a text face is wider than 1.2 em by much, bold or not, and a
+  // text box's default insets are 14.4 pt across.
+  const longest = Math.max(1, ...lines.map((l) => [...l].length));
+  const size = Math.min(height / lines.length, (width - 14.4) / (longest * 1.2));
+  const properties: RunProperties = {
+    fontSizePt: pt(Math.max(1, Math.floor(size * 2) / 2)),
+    ...(family
+      ? { fontFamily: { ascii: family, hAnsi: family, cs: family, eastAsia: family } }
+      : {}),
+    ...(weight === 'bold' || weight === '700' ? { bold: true } : {}),
+    ...(styleValue(style, 'font-style')?.toLowerCase() === 'italic' ? { italic: true } : {}),
+    ...(colorHex ? { colorHex } : {}),
+    ...(alpha !== undefined ? { textAlpha: alpha } : {}),
+    ...(line?.colorHex !== undefined
+      ? { textOutline: { colorHex: line.colorHex, widthPt: line.width ?? pt(0.75) } }
+      : {}),
+  };
+  const trim = poAttr(textpath, 'trim');
+  const trimmed = trim === 't' || trim === 'true';
+  const none = { insetLeft: pt(0), insetRight: pt(0), insetTop: pt(0), insetBottom: pt(0) };
   return {
     content: lines.map((line) => ({
       kind: 'paragraph' as const,
       paragraph: {
-        // WordArt is glyphs in a box: no paragraph spacing above or below, and
-        // single line spacing, or the fit measures the box against a line
-        // taller than the letters it holds.
+        // The lines stand one under the other, with no space of a paragraph's.
         properties: {
           alignment: 'center' as const,
           spacingBefore: pt(0),
@@ -1558,19 +1652,59 @@ function vmlWordArtBody(shape: PoNode, width: Pt, height: Pt): ShapeTextBody | u
           spacingLine: pt(12),
           spacingLineRule: 'auto' as const,
         },
-        runs: [
-          { text: line, properties: { fontSizePt, bold: true, ...(colorHex ? { colorHex } : {}) } },
-        ],
+        runs: [{ text: line, properties }],
       },
     })),
-    anchor: 'ctr' as const,
-    fitToBox: true,
-    insetLeft: pt(0),
-    insetRight: pt(0),
-    insetTop: pt(0),
-    insetBottom: pt(0),
+    warp: { preset: vmlTextPathWarp(shape) },
+    ...(trimmed ? none : {}),
   };
 }
+
+/**
+ * The curve a VML text path bends its words through, by the shape type it names:
+ * `o:spt` 136 to 175 are DrawingML's text warps under other numbers. One that
+ * Ream has no curve for is set flat, stretched to its box.
+ */
+function vmlTextPathWarp(shape: PoNode): string {
+  const spt = /_t(\d+)$/u.exec(poAttr(shape, 'type') ?? '')?.[1];
+  const preset = spt !== undefined ? VML_SPT_WARPS[spt] : undefined;
+  return preset !== undefined && isTextWarp(preset) ? preset : 'textPlain';
+}
+
+const VML_SPT_WARPS: Readonly<Record<string, string>> = {
+  '136': 'textPlain',
+  '137': 'textStop',
+  '138': 'textTriangle',
+  '139': 'textTriangleInverted',
+  '140': 'textChevron',
+  '141': 'textChevronInverted',
+  '142': 'textRingInside',
+  '143': 'textRingOutside',
+  '152': 'textCurveUp',
+  '153': 'textCurveDown',
+  '154': 'textCascadeUp',
+  '155': 'textCascadeDown',
+  '156': 'textWave1',
+  '157': 'textWave2',
+  '158': 'textDoubleWave1',
+  '159': 'textWave4',
+  '160': 'textInflate',
+  '161': 'textDeflate',
+  '162': 'textInflateBottom',
+  '163': 'textDeflateBottom',
+  '164': 'textInflateTop',
+  '165': 'textDeflateTop',
+  '166': 'textDeflateInflate',
+  '167': 'textDeflateInflateDeflate',
+  '168': 'textFadeRight',
+  '169': 'textFadeLeft',
+  '170': 'textFadeUp',
+  '171': 'textFadeDown',
+  '172': 'textSlantUp',
+  '173': 'textSlantDown',
+  '174': 'textCanUp',
+  '175': 'textCanDown',
+};
 
 // §14.1.2.20 `v:textbox` — the shape's own words, in a `w:txbxContent`.
 function vmlTextBox(shape: PoNode, parseBody: ParseBody): ShapeTextBody | undefined {
@@ -1693,81 +1827,6 @@ function vmlFloat(
       ...(vAlign ? { align: vAlign } : {}),
       offsetPt: pt(y),
     },
-  };
-}
-
-/**
- * §14.1.2.22 `v:textpath` — legacy WordArt: text bent along a preset path, whose
- * STRING lives in an attribute rather than in the document body. The path is a
- * `v:shapetype` of formulas we do not evaluate, so the words are set flat in
- * the shape's box — which is the whole of what the page says. Read nowhere,
- * WordArt.docx printed an empty page.
- *
- * @param node The `w:pict` / `w:object` node.
- * @returns The shape, or `null` when there is no textpath or no usable size.
- */
-function parseVmlWordArt(node: PoNode): DrawingContent | null {
-  // The `v:shapetype` template beside the shape carries a `v:textpath` of its
-  // own, with no string on it — the words live on the SHAPE's.
-  const shape = poFindDescendant(node, 'v:shape');
-  const textpath = shape ? poFindDescendant(shape, 'v:textpath') : undefined;
-  const string = textpath ? poAttr(textpath, 'string') : undefined;
-  if (string === undefined || string === '') return null;
-  const width = vmlStyleLength(shape, 'width');
-  const height = vmlStyleLength(shape, 'height');
-  if (width === undefined || height === undefined) return null;
-  const fill = poAttr(shape, 'fillcolor');
-  const colorHex =
-    fill && /^#?[0-9A-Fa-f]{6}$/u.test(fill) ? fill.replace('#', '').toUpperCase() : undefined;
-  // §14.1.2.22 `@fitshape` — WordArt is set at whatever size FILLS its box.
-  // The parser has no font metrics, so it states a size in the right order of
-  // magnitude and marks the body `fitToBox`; the layout, which has the metrics,
-  // scales it to the box it measured. Left to the parser's own guess,
-  // fdo78300.docx's title came out at half the size both references draw.
-  const lines = string.split(/\r\n|[\r\n]/u);
-  const fontSizePt = pt(Math.max(1, height / lines.length));
-  return {
-    kind: 'shape',
-    data: {
-      width,
-      height,
-      geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
-      fill: { kind: 'none' },
-      text: {
-        content: lines.map((line) => ({
-          kind: 'paragraph' as const,
-          paragraph: {
-            // WordArt is glyphs in a box: no paragraph spacing above or below,
-            // and single line spacing, or the fit measures the box against a
-            // line taller than the letters it holds.
-            properties: {
-              alignment: 'center' as const,
-              spacingBefore: pt(0),
-              spacingAfter: pt(0),
-              spacingLine: pt(12),
-              spacingLineRule: 'auto' as const,
-            },
-            runs: [
-              {
-                text: line,
-                properties: {
-                  fontSizePt,
-                  bold: true,
-                  ...(colorHex ? { colorHex } : {}),
-                },
-              },
-            ],
-          },
-        })),
-        anchor: 'ctr' as const,
-        fitToBox: true,
-        insetLeft: pt(0),
-        insetRight: pt(0),
-        insetTop: pt(0),
-        insetBottom: pt(0),
-      },
-    },
-    ...(poAttr(shape, 'alt')?.trim() ? { altText: poAttr(shape, 'alt')!.trim() } : {}),
   };
 }
 
@@ -2535,18 +2594,14 @@ function parseTextBox(wsp: PoNode, parseBody: ParseBody): ShapeTextBody | undefi
 
   // §20.1.10.28 — the shape follows its text rather than the stated box.
   const autoFit = bodyPr !== undefined && poChildren(bodyPr).some((c) => poIs(c, 'a:spAutoFit'));
-  // §20.1.9.19 — WordArt that is bent through no curve, only stretched over its
-  // box: what VML's `v:textpath @fitshape` is.
-  const bent = bodyPr ? poChildren(bodyPr).find((c) => poIs(c, 'a:prstTxWarp')) : undefined;
-  const fitToBox = bent !== undefined && poAttr(bent, 'prst') === 'textPlain';
-  // …and through one of its curves.
-  const warp = bodyPr && !fitToBox ? textWarp(bodyPr) : undefined;
+  // §20.1.9.19 — WordArt: the curve it is bent through, `textPlain` being none
+  // but the stretch over its box (wars 10 and 11).
+  const warp = bodyPr ? textWarp(bodyPr) : undefined;
   // §21.1.2.1.1 `@wrap` — a line as long as its text, however narrow the box.
   const noWrap = bodyPr !== undefined && poAttr(bodyPr, 'wrap') === 'none';
 
   return {
     content,
-    ...(fitToBox ? { fitToBox: true } : {}),
     ...(warp ? { warp } : {}),
     ...(noWrap ? { noWrap: true } : {}),
     ...(chain ? { chain } : {}),
