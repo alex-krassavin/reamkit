@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { FamilyKey } from '@/core/fonts';
+import type { NumberingFormat } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { TextLineItem, TextToken } from '@/layout/page-doc';
 import { reorderVisual } from '@/core/bidi';
@@ -437,6 +438,33 @@ describe('a number set by the script its level writes, as Word sets it', () => {
         r.properties.fontSizePt,
       ]),
     ).toEqual([['3.ค.', true, false, 20]]);
+  });
+
+  it('sets a number of the other Thai formats and the Hindi ones as a thaiLetters level’s', () => {
+    // opn (22.12), under a mark not marked: whole by the complex-script
+    // properties in a left-to-right paragraph, and in a right-to-left one its
+    // "3" in the ascii face under he-IL.
+    const he = '<w:lang w:bidi="he-IL"/>';
+    const formats: Array<[NumberingFormat, string]> = [
+      ['thaiNumbers', '๓'],
+      ['thaiCounting', 'สาม'],
+      ['hindiVowels', 'ग'],
+      ['hindiConsonants', 'इ'],
+      ['hindiNumbers', '३'],
+      ['hindiCounting', 'तीन'],
+    ];
+    for (const [format, letters] of formats) {
+      const el = flowAsTypeset(multi({ format, ilvl: 1, text: '%1.%2.' }), 'word').body[0];
+      const runs = el?.kind === 'paragraph' ? el.paragraph.runs.filter((r) => r.listMarker) : [];
+      expect(
+        runs.map((r) => [r.text, r.properties.complexScript, r.properties.fontSizePt]),
+        format,
+      ).toEqual([[`3.${letters}.`, true, 20]]);
+      expect(
+        digitFaces(multi({ format, ilvl: 1, text: '%1.%2.', bidi: true, mark: he }))[0],
+        format,
+      ).toEqual(['3', 'cousine']);
+    }
   });
 
   it('is set so the same read again, and not under Ream’s profile', () => {

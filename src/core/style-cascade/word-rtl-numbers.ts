@@ -21,10 +21,10 @@ const SPLITTABLE: ReadonlySet<string> = new Set([
 /**
  * Whether Word sets a run's European digits apart: by its complex-script
  * language (see `wordSetsDigitsApart`), but a list's number by the script its
- * level writes, whatever the language: an Arabic or Thai level's apart, a
- * Hebrew level's not. Word draws the "3" of an `arabicAlpha` level's "3.س."
+ * level writes, whatever the language: an Arabic, Thai or Hindi level's apart,
+ * a Hebrew level's not. Word draws the "3" of an `arabicAlpha` level's "3.س."
  * in Courier New under he-IL, and of a `hebrew1` level's "3.ג." in Arial
- * under no language (our probes lvq1 and lvq2, 21.12).
+ * under no language (our probes lvq1 and lvq2, 21.12, and opn, 22.12).
  */
 function digitsApart(run: Run): boolean {
   const letters = run.listMarkerLetters;

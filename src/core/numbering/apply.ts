@@ -203,9 +203,10 @@ export function applyNumbering(
 
 /**
  * §17.18.59 — the levels whose format writes a right-to-left script's letters,
- * or Thai's, and the script (see `Run.listMarkerLetters`). Measured on Word for
- * Mac: `arabicAlpha`, `arabicAbjad`, `hebrew1`, `hebrew2` and `thaiLetters`
- * (our probes lvq1 and lvq2, 21.12).
+ * or Thai's or Devanagari's letters, digits or words, and the script (see
+ * `Run.listMarkerLetters`). Measured on Word for Mac: `arabicAlpha`,
+ * `arabicAbjad`, `hebrew1`, `hebrew2` and `thaiLetters` (our probes lvq1 and
+ * lvq2, 21.12), the other Thai formats and the Hindi ones (opn, 22.12).
  */
 const LETTERS_OF_FORMAT: ReadonlyMap<string, NonNullable<Run['listMarkerLetters']>> = new Map([
   ['arabicAlpha', 'arabic'],
@@ -213,6 +214,12 @@ const LETTERS_OF_FORMAT: ReadonlyMap<string, NonNullable<Run['listMarkerLetters'
   ['hebrew1', 'hebrew'],
   ['hebrew2', 'hebrew'],
   ['thaiLetters', 'thai'],
+  ['thaiNumbers', 'thai'],
+  ['thaiCounting', 'thai'],
+  ['hindiVowels', 'devanagari'],
+  ['hindiConsonants', 'devanagari'],
+  ['hindiNumbers', 'devanagari'],
+  ['hindiCounting', 'devanagari'],
 ]);
 
 /**

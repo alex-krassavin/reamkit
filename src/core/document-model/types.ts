@@ -823,16 +823,17 @@ export interface Run {
   /**
    * §17.18.59 — the script whose letters a numbered level's `w:numFmt` writes,
    * on its `listMarker` run: Arabic's (`arabicAlpha`, `arabicAbjad`),
-   * Hebrew's (`hebrew1`, `hebrew2`) or Thai's (`thaiLetters`). Word sets the
-   * whole number by it, whatever letters its text shows: "3." and "3.س." of an
+   * Hebrew's (`hebrew1`, `hebrew2`), Thai's (`thaiLetters`, `thaiNumbers`,
+   * `thaiCounting`) or Devanagari's (the `hindi…` ones). Word sets the whole
+   * number by it, whatever letters its text shows: "3." and "3.س." of an
    * Arabic level put their digits in the ascii face under he-IL, where "3.س.45"
    * of a decimal level puts them in the complex-script one, and a left-to-right
    * paragraph sets the digits and signs of an Arabic or Hebrew level's number
-   * regular at the Latin size, and a Thai level's number whole by its
-   * complex-script properties (our probes lv1, lvq1 and lvq2, 21.12; see
-   * `withWordListMarkers`).
+   * regular at the Latin size, and a Thai or Hindi level's number whole by
+   * its complex-script properties (our probes lv1, lvq1 and lvq2, 21.12, and
+   * opn, 22.12; see `withWordListMarkers`).
    */
-  readonly listMarkerLetters?: 'arabic' | 'hebrew' | 'thai';
+  readonly listMarkerLetters?: 'arabic' | 'hebrew' | 'thai' | 'devanagari';
   /**
    * The run's text is already what a symbol face draws, read out of the face's
    * own encoding: a `w:sym` (§17.3.3.30), or text Word sets in a symbol font it

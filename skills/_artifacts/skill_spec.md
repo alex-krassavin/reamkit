@@ -1256,6 +1256,31 @@ the 500-line limit.
   them did so is not known: a hinted style or hinted defaults alone, in
   mhint1's build, did not.
 
+### A Thai or Hindi level's number set as a `thaiLetters` one's — 2026-12-22, reamkit 1.38.0 (v1 after the solidus by language)
+
+- **Change:** Word for Mac sets the number of a level written in
+  `thaiNumbers`, `thaiCounting`, `hindiNumbers`, `hindiVowels`,
+  `hindiConsonants` or `hindiCounting` as it sets a `thaiLetters` one: in a
+  left-to-right paragraph whole by its complex-script properties, "3.๓."
+  regular at 20 where a decimal level's "3.3." is bold italic at 7, and in a
+  right-to-left one its European digits in the ascii face under any
+  language, he-IL too (our probe opn, 32 rows, 22.12). Ream left them to the
+  language and the Latin properties. `LETTERS_OF_FORMAT` names them, the
+  Hindi ones `'devanagari'` in `Run.listMarkerLetters`, which is set as
+  `'thai'` is.
+- **Skills:** none. `supply-fonts` says a number is set by the script its
+  level writes, for every format.
+- **Checks:**
+  - `tests/word-list-markers.test.ts`, one case more, failing on 3500d58:
+    the six formats in a left-to-right paragraph and in a right-to-left one
+    under he-IL.
+  - opn's 32 rows under `'word'`: the order, sizes and digits' faces are
+    Word's.
+  - The corpus, 1156 Word documents under `'word'`: no page changes.
+- **Open:** Word draws the number's signs in Angsana New (Thai) and Mangal
+  (Hindi), its stand-ins for a complex-script face without the script; Ream
+  draws them in that face's own stand-in.
+
 ### A solidus splits a number under some languages only, as Word reads it — 2026-12-22, reamkit 1.38.0 (v1 after the runs behind a note's mark)
 
 - **Change:** Word for Mac splits a number at a solidus in a `w:rtl` run
@@ -2106,7 +2131,8 @@ the 500-line limit.
     before and after: no page changes; none numbers with these formats in
     a right-to-left paragraph or under a mark marked `w:rtl`.
 - **Open:** measured on these five formats; `thaiNumbers`, `thaiCounting`
-  and the Hindi ones are left to the language. Word draws a Thai level's
+  and the Hindi ones are left to the language (closed 2026-12-22, a Thai or
+  Hindi level's number, above). Word draws a Thai level's
   digits and signs in Angsana New, which it puts in the place of a
   complex-script face that has no Thai; Ream draws them in that face's own
   stand-in.

@@ -70,9 +70,9 @@ type PieceKind = 'rtl' | 'complex' | 'number' | 'beside' | 'latinBullet' | 'bull
  * "3.س." a "3." and a "." so, under any mark, where "3.س.45" of a decimal
  * level is bold italic at 20 under a mark marked `w:rtl`, its "س" alone set
  * apart; in a right-to-left paragraph a Latin "x" of it is regular at 7. A
- * Thai level's number in a left-to-right paragraph is a run marked complex
- * script whole: "3.ค." in the complex-script face, regular at 20 (our probes
- * lvq1 and lvq2, 21.12). Its digits' face in a right-to-left paragraph is
+ * Thai or Hindi level's number in a left-to-right paragraph is a run marked
+ * complex script whole: "3.ค." in the complex-script face, regular at 20 (our
+ * probes lvq1 and lvq2, 21.12, and opn, 22.12). Its digits' face in a right-to-left paragraph is
  * `withWordRtlNumbers`'.
  *
  * A run's properties are read as resolved: the reader's. Set once, a marker is
@@ -128,13 +128,14 @@ function markerPieces(run: Run, bidi: boolean): Array<Run> | undefined {
     code !== undefined &&
     [...code].some((c) => isSymbolCode(c.codePointAt(0)!) || LATIN_LETTER.test(c));
   // The script its level writes: an Arabic or a Hebrew level's number sets
-  // what is no letter of that script apart, a Thai one's is complex whole.
+  // what is no letter of that script apart, a Thai or Hindi one's is complex
+  // whole.
   const letters = run.listMarkerLetters;
   const apart: PieceKind = letters === 'arabic' || letters === 'hebrew' ? 'beside' : 'number';
   const kinds: Array<PieceKind> = chars.map((c): PieceKind => {
     if (code !== undefined) return latinBullet ? 'latinBullet' : bidi ? 'rtl' : 'bullet';
     if (bidi) return LATIN_LETTER.test(c) ? apart : 'rtl';
-    if (letters === 'thai') return 'complex';
+    if (letters === 'thai' || letters === 'devanagari') return 'complex';
     return isRtlLetter(c) ? 'rtl' : apart;
   });
   // A joiner or non-joiner goes with the letter before it.
