@@ -76,14 +76,22 @@ interface Parts {
   readonly chart?: ReadonlyArray<Rec>;
   readonly axes?: ReadonlyArray<Rec>;
   readonly varied?: boolean;
+  /** The AI of each series' values, A1:A3 unless given. */
+  readonly values?: Rec;
+  /** The chart type record's own bytes. */
+  readonly typeData?: ReadonlyArray<number>;
   /** Records after the first axis group's. */
   readonly after?: ReadonlyArray<Rec>;
 }
 const TYPES = { bar: 0x1017, line: 0x1018, pie: 0x1019, area: 0x101a, scatter: 0x101b };
-/** A chart substream shaped as Excel writes one, each series over A1:A3. */
+/**
+ * A chart substream shaped as Excel writes one, each series over A1:A3, which
+ * holds 7, 8 and 9; B1:B3 holds 1, 4 and 6.
+ */
 const chartOf = (parts: Parts): Chart => {
   const { kind = 'bar', series = [[]], chart = [], axes = [], varied, after = [] } = parts;
-  const values = chartRecords({ values: { r0: 0, r1: 2, c0: 0, c1: 0 } })[3]!;
+  const typeData = Uint8Array.from(parts.typeData ?? new Array<number>(6).fill(0));
+  const { values = chartRecords({ values: { r0: 0, r1: 2, c0: 0, c1: 0 } })[3]! } = parts;
   const chartFormat = Uint8Array.of(...new Array<number>(16).fill(0), varied ? 1 : 0, 0, 0, 0);
   const records = [
     ...block(rec(0x1002, new Uint8Array(16)), [
@@ -91,14 +99,14 @@ const chartOf = (parts: Parts): Chart => {
       ...series.flatMap((formats) => block(rec(0x1003, new Uint8Array(12)), [values, ...formats])),
       ...block(rec(0x1041, new Uint8Array(18)), [
         ...axes,
-        ...block(rec(0x1014, chartFormat), [rec(TYPES[kind], new Uint8Array(6))]),
+        ...block(rec(0x1014, chartFormat), [rec(TYPES[kind], typeData)]),
       ]),
       ...after,
     ]),
   ].map((r) => ({ type: r[0]! | (r[1]! << 8), data: r.subarray(4) }));
-  const cells = [7, 8, 9].map((v, row) => ({
-    row,
-    column: 0,
+  const cells = [7, 8, 9, 1, 4, 6].map((v, i) => ({
+    row: i % 3,
+    column: Math.floor(i / 3),
     type: 'n' as const,
     rawValue: String(v),
   }));
@@ -151,6 +159,20 @@ describe('the formats of an .xls chart', () => {
     expect(ruled()).toEqual(stated);
     expect(ruled(stream(0, 'be4a01a8'))).toEqual(stated);
     expect(ruled(stream(1, 'be4a01a9'))).toEqual(stated);
+  });
+
+  it('rules a bar as its stream states, where the automatic outline is none', () => {
+    // x9l's twelfth chart: blue dashes about bars a modern file leaves unruled.
+    const ln =
+      '<a:ln w="19050"><a:solidFill><a:srgbClr val="0070C0"/></a:solidFill><a:prstDash val="sysDash"/></a:ln>';
+    const ruled = formatted(
+      'bar',
+      AUTO_LINE,
+      AUTO_AREA,
+      rec(0x1066, new Uint8Array(8)),
+      stream(0, '00000000', ln),
+    );
+    expect(ruled.line).toEqual({ colorHex: '0070C0', widthPt: 1.5, dash: 'sysDash' });
   });
 
   it('takes the exact line a ShapePropsStream restates', () => {
@@ -287,6 +309,147 @@ describe('the formats of an .xls chart', () => {
   });
 });
 
+describe('the groups and axes of an .xls chart', () => {
+  const f64 = (n: number): Array<number> => [...new Uint8Array(new Float64Array([n]).buffer)];
+  const valueRange = (ends: ReadonlyArray<number>, flags: number): Rec =>
+    rec(0x101f, Uint8Array.of(...ends.flatMap((n) => f64(n)), ...u16(flags)));
+  const catRange = (flags: number): Rec => rec(0x1020, Uint8Array.of(...u16(1, 1, 1, flags)));
+  const ifmt = (id: number): Rec => rec(0x104e, Uint8Array.of(...u16(id)));
+  const title = (what: number, text: string): Array<Rec> =>
+    block(rec(0x1025, new Uint8Array(32)), [
+      rec(0x100d, Uint8Array.of(0, 0, text.length, 0, ...Buffer.from(text, 'latin1'))),
+      rec(0x1027, Uint8Array.of(...u16(what, 0, 0))),
+    ]);
+  const inGroup = (id: number): Rec => rec(0x1045, Uint8Array.of(...u16(id)));
+  const group = (id: number, type: number, data: ReadonlyArray<number>): Array<Rec> =>
+    block(rec(0x1014, Uint8Array.of(...new Array<number>(18).fill(0), ...u16(id))), [
+      rec(type, Uint8Array.from(data)),
+    ]);
+  const axisParent = (iax: number, ...body: ReadonlyArray<Rec>): Array<Rec> =>
+    block(rec(0x1041, Uint8Array.of(...u16(iax), ...new Array<number>(16).fill(0))), body);
+
+  it('plots a series of the second axis group against an axis of its own', () => {
+    // 12843-1.xls: shares of 65 to 85 % by 2.5 beside counts in the millions.
+    const chart = chartOf({
+      kind: 'line',
+      series: [[inGroup(1)], [inGroup(0)]],
+      axes: [
+        ...axis(1, [valueRange([2e6, 9e6, 1e6, 0, 0], 0x0118), ifmt(3)]),
+        ...title(2, 'Lines'),
+      ],
+      after: axisParent(
+        1,
+        ...axis(1, [valueRange([0.65, 0.85, 0.025, 0.01, 0], 0x0118), ifmt(10)]),
+        ...title(2, 'Share'),
+        ...group(1, TYPES.line, [0, 0]),
+      ),
+    });
+    expect(chart).toMatchObject({
+      type: 'line',
+      valAxisMin: 2e6,
+      valAxisMax: 9e6,
+      valAxisMajorUnit: 1e6,
+      numberFormat: '#,##0',
+      valAxisTitle: 'Lines',
+      secondaryValAxisMin: 0.65,
+      secondaryValAxisMax: 0.85,
+      secondaryValAxisMajorUnit: 0.025,
+      secondaryNumberFormat: '0.00%',
+      secondaryValAxisTitle: 'Share',
+    });
+    // The first group's series first, however the file orders them.
+    expect(chart.series.map((s) => s.secondaryAxis)).toEqual([undefined, true]);
+  });
+
+  it('draws a combo’s lines over its bars, whichever stands first', () => {
+    const chart = chartOf({
+      kind: 'line',
+      series: [[inGroup(0)], [inGroup(1)]],
+      axes: group(1, TYPES.bar, [0, 0, 100, 0, 0, 0]),
+    });
+    expect(chart).toMatchObject({ type: 'bar', lineMarkers: true });
+    expect(chart.series.map((s) => s.type)).toEqual([undefined, 'line']);
+  });
+
+  it('leaves out the trendlines and error bars, which are series too', () => {
+    const chart = chartOf({
+      series: [[], [rec(0x104b, new Uint8Array(28))], [rec(0x105b, new Uint8Array(14))]],
+    });
+    expect(chart.series).toHaveLength(1);
+  });
+
+  it('takes the ends, the step and the crossing an axis fixes, and no automatic one', () => {
+    const scaled = (flags: number) =>
+      chartOf({ axes: axis(1, [valueRange([10, 90, 20, 5, 30], flags)]) });
+    expect(scaled(0x0100)).toMatchObject({
+      valAxisMin: 10,
+      valAxisMax: 90,
+      valAxisMajorUnit: 20,
+      catAxisCrosses: 30,
+    });
+    for (const flags of [0x011f, 0x0120]) {
+      expect(scaled(flags)).not.toHaveProperty('valAxisMin');
+      expect(scaled(flags)).not.toHaveProperty('valAxisMajorUnit');
+      expect(scaled(flags)).not.toHaveProperty('catAxisCrosses');
+    }
+    expect(scaled(0x0190).catAxisCrosses).toBe('max');
+    const categories = (flags: number, tlt: number) =>
+      chartOf({
+        axes: axis(0, [catRange(flags), rec(0x101e, Uint8Array.of(2, 0, tlt, 1))]),
+      });
+    expect(categories(0x07, 1)).toMatchObject({
+      valAxisCrosses: 'max',
+      catAxisReversed: true,
+      catTickLabelPos: 'low',
+    });
+    expect(categories(0x01, 3)).not.toHaveProperty('catTickLabelPos');
+  });
+
+  it('labels an axis that states no format in its values’ own', () => {
+    const linked = chartRecords({ values: { r0: 0, r1: 2, c0: 0, c1: 0 } })[3]!.slice();
+    linked[8] = 9;
+    const series = [[...dataFormat([AUTO_LINE])]];
+    expect(chartOf({ series, axes: axis(1, [ifmt(0)]) })).not.toHaveProperty('numberFormat');
+    expect(chartOf({ series, values: linked, axes: axis(1, []) }).numberFormat).toBe('0%');
+  });
+
+  it('stacks, spaces and turns a group as its type record says', () => {
+    // −100 and 50, stacked to 100 %, lying: as Excel writes x9l's third chart.
+    expect(chartOf({ typeData: [0x9c, 0xff, 50, 0, 0x07, 0] })).toMatchObject({
+      barDir: 'bar',
+      grouping: 'percentStacked',
+      overlapPercent: 100,
+      gapPercent: 50,
+    });
+    expect(chartOf({ kind: 'area', typeData: [1, 0] }).grouping).toBe('stacked');
+    expect(chartOf({ kind: 'pie', typeData: [30, 0, 60, 0, 0, 0] })).toMatchObject({
+      firstSliceAngle: 30,
+      doughnut: true,
+    });
+  });
+
+  it('titles the chart and its axes', () => {
+    const chart = chartOf({
+      chart: title(1, 'Lines in use'),
+      axes: [...title(2, 'Count'), ...title(3, 'Month')],
+    });
+    expect(chart).toMatchObject({
+      title: 'Lines in use',
+      valAxisTitle: 'Count',
+      catAxisTitle: 'Month',
+    });
+  });
+
+  it('plots a scatter’s points at the x’s its categories range holds', () => {
+    const xs = chartRecords({
+      values: { r0: 0, r1: 2, c0: 0, c1: 0 },
+      categories: { r0: 0, r1: 2, c0: 1, c1: 1 },
+    })[4]!;
+    const chart = chartOf({ kind: 'scatter', series: [[xs]] });
+    expect(chart.series[0]).toMatchObject({ values: [7, 8, 9], xValues: [1, 4, 6] });
+  });
+});
+
 describe('one point’s own formats in an .xls chart', () => {
   it('reads the line, the marker and the explosion a point’s DataFormat states', () => {
     // x9l's smooth line: its third point's stretch green, its marker a red disc.
@@ -371,8 +534,8 @@ describe('the outlines a chart draws', () => {
     const points = [{ idx: 2, line: { colorHex: '00B050', widthPt: 3 } }];
     const drawn = (type: Chart['type'], line: NonNullable<Chart['series'][number]['line']>) => {
       const base = chart(type, line);
-      const series = base.series.map((s) => ({ ...s, pointLines: points }));
-      return sceneOf({ ...base, hasLegend: false, series });
+      const pointed = base.series.map((s) => ({ ...s, pointLines: points }));
+      return sceneOf({ ...base, hasLegend: false, series: pointed });
     };
     const joined = drawn('line', rule).polylines.filter((l) => l.widthPt > 1);
     expect(joined.map((l) => [l.strokeHex, l.widthPt, l.points.length])).toEqual([

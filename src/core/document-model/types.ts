@@ -2609,6 +2609,15 @@ export interface Chart {
    */
   readonly valAxisMajorUnit?: number;
   /**
+   * The same of the secondary value axis: the ends and the step the author
+   * fixed, its number format, and whether they deleted it (§21.2.2.40).
+   */
+  readonly secondaryValAxisMin?: number;
+  readonly secondaryValAxisMax?: number;
+  readonly secondaryValAxisMajorUnit?: number;
+  readonly secondaryNumberFormat?: string;
+  readonly secondaryValAxisDeleted?: boolean;
+  /**
    * §21.2.2.226 — a scatter's lying value axis, the x's: the ends and step the
    * author fixed and its number format, as {@link Chart.valAxisMin},
    * {@link Chart.valAxisMax}, {@link Chart.valAxisMajorUnit} and

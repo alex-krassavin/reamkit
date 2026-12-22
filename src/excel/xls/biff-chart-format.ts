@@ -151,7 +151,8 @@ export function lineOf(
   if (stream) {
     const line =
       stream.length > 0 ? parseShapeProperties(stream, host.theme.resolveColor).line : undefined;
-    return line?.none ? line : { ...auto.themed, ...line };
+    // What it states over the automatic line — which, a bar's, is none at all.
+    return line?.none || (line?.colorHex && auto.themed.none) ? line : { ...auto.themed, ...line };
   }
   if (isAuto) return auto.old;
   const dash = DASH_OF_LNS[lns];

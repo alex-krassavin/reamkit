@@ -824,6 +824,40 @@ describe('line chart', () => {
     `<c:pt idx="2"><c:v>5</c:v></c:pt><c:pt idx="3"><c:v>5</c:v></c:pt><c:pt idx="4"><c:v>5</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>` +
     `<c:axId val="1"/><c:axId val="2"/></c:barChart>`;
 
+  it('reads the ends, the step and the format of a secondary value axis', () => {
+    const axis = (id: number, cross: number, body: string): string =>
+      `<c:valAx><c:axId val="${id}"/>${body}<c:crossAx val="${cross}"/></c:valAx>`;
+    const ser =
+      '<c:ser><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>';
+    const group = (tag: string, a: number, b: number): string =>
+      `<c:${tag}>${ser}<c:axId val="${a}"/><c:axId val="${b}"/></c:${tag}>`;
+    const parsed = (deleted: number) =>
+      parseChart(
+        enc.encode(
+          `<c:chartSpace xmlns:c="c"><c:chart><c:plotArea>${group('barChart', 1, 2)}${group('lineChart', 3, 4)}` +
+            axis(
+              4,
+              3,
+              `<c:scaling><c:max val="0.85"/><c:min val="0.65"/></c:scaling><c:delete val="${deleted}"/><c:numFmt formatCode="0.0%" sourceLinked="0"/><c:majorUnit val="0.05"/>`,
+            ) +
+            axis(2, 1, '<c:scaling><c:max val="9"/></c:scaling>') +
+            `</c:plotArea></c:chart></c:chartSpace>`,
+        ),
+        defaultColorResolver,
+      );
+    expect(parsed(0)).toMatchObject({
+      secondaryValAxisMin: 0.65,
+      secondaryValAxisMax: 0.85,
+      secondaryValAxisMajorUnit: 0.05,
+      secondaryNumberFormat: '0.0%',
+      // …and the primary's own, whichever axis the file writes first.
+      valAxisMax: 9,
+    });
+    expect(parsed(0)).not.toHaveProperty('valAxisMin');
+    expect(parsed(0)).not.toHaveProperty('numberFormat');
+    expect(parsed(1)?.secondaryValAxisDeleted).toBe(true);
+  });
+
   it('reads one point’s own line and marker (c:dPt)', () => {
     const xml = `<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:lineChart><c:ser>
       <c:idx val="0"/><c:marker><c:symbol val="none"/></c:marker>

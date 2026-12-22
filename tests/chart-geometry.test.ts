@@ -664,6 +664,69 @@ describe('buildBarScene', () => {
     expect(keyOf(combo).w).toBeCloseTo(size * 2.2, 6);
   });
 
+  it('gives the legend room on the side it stands on', () => {
+    const at = (legendPos: 'b' | 'l' | 'r' | 't') => {
+      const scene = buildBarScene({ ...barChart('col'), legendPos }, W, H, measure);
+      const bars = scene.rects.filter((r) => r.h > 10 && r.w > 10);
+      const name = scene.labels.find((l) => l.text === 'S1')!;
+      return {
+        name,
+        left: Math.min(...bars.map((r) => r.x)),
+        right: Math.max(...bars.map((r) => r.x + r.w)),
+        top: Math.max(...bars.map((r) => r.y + r.h)),
+        title: scene.labels.find((l) => l.text === 'T')!,
+      };
+    };
+    expect(at('l').name.x).toBeLessThan(at('l').left);
+    expect(at('l').left).toBeGreaterThan(at('b').left);
+    expect(at('r').name.x).toBeGreaterThan(at('r').right);
+    // Between the title and the plot, as Excel prints x9l's twelfth chart.
+    expect(at('t').name.y).toBeGreaterThan(at('t').top);
+    expect(at('t').name.y).toBeLessThan(at('t').title.y);
+  });
+
+  it('lists a stack’s series top down beside it, and in order elsewhere', () => {
+    // As Excel for Mac prints probe x9l's second, third and seventh charts.
+    const names = (over: Partial<Chart>): Array<string> => {
+      const { labels } = buildBarScene({ ...barChart('col'), ...over }, W, H, measure);
+      return labels
+        .filter((l) => l.text === 'S1' || l.text === 'S2')
+        .sort((a, b) => b.y - a.y || a.x - b.x)
+        .map((l) => l.text);
+    };
+    expect(names({ legendPos: 'r', grouping: 'stacked' })).toEqual(['S2', 'S1']);
+    expect(names({ legendPos: 'r' })).toEqual(['S1', 'S2']);
+    expect(names({ legendPos: 'b', grouping: 'stacked' })).toEqual(['S1', 'S2']);
+    expect(names({ legendPos: 'r', grouping: 'stacked', barDir: 'bar' })).toEqual(['S1', 'S2']);
+  });
+
+  it('runs a secondary axis as its author fixed it, its title clear of the legend', () => {
+    const base = barChart('col');
+    const [bars, line] = base.series;
+    const combo: Chart = {
+      ...base,
+      legendPos: 'r',
+      series: [bars!, { ...line!, values: [0.7, 0.72, 0.8], type: 'line', secondaryAxis: true }],
+      secondaryValAxisTitle: 'Share',
+      secondaryValAxisMin: 0.65,
+      secondaryValAxisMax: 0.85,
+      secondaryValAxisMajorUnit: 0.05,
+      secondaryNumberFormat: '0%',
+    };
+    const { labels } = buildBarScene(combo, W, H, measure);
+    expect(labels.filter((l) => l.text.endsWith('%')).map((l) => l.text)).toEqual([
+      '65%',
+      '70%',
+      '75%',
+      '80%',
+      '85%',
+    ]);
+    const title = labels.find((l) => l.text === 'Share')!;
+    expect(title.x).toBeLessThan(labels.find((l) => l.text === 'S1')!.x);
+    const deleted = buildBarScene({ ...combo, secondaryValAxisDeleted: true }, W, H, measure);
+    expect(deleted.labels.some((l) => l.text.endsWith('%'))).toBe(false);
+  });
+
   it('lays out a horizontal bar chart within bounds too', () => {
     const scene = buildBarScene(barChart('bar'), W, H, measure);
     expect(scene.rects).toHaveLength(8);
@@ -884,6 +947,13 @@ describe('chart polish (#57)', () => {
 });
 
 describe('buildAreaScene', () => {
+  it('draws each area over the ones before it', () => {
+    // Excel for Mac prints x9r's last series in front; WithThreeCharts.xlsx's
+    // second lay hidden behind its first.
+    const scene = buildAreaScene({ ...barChart('col'), type: 'area' }, W, H, measure);
+    expect(scene.polygons!.map((p) => p.fillHex)).toEqual(['4472C4', 'ED7D31']);
+  });
+
   it('emits one filled band per series, in bounds', () => {
     const scene = buildAreaScene({ ...barChart('col'), type: 'area' }, W, H, measure);
     expect(scene.polygons).toHaveLength(2);

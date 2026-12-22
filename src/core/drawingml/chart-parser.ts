@@ -204,9 +204,7 @@ export function parseChart(
       )
     : undefined;
   // §21.2.2.40 `c:delete` — an axis the author hid is not drawn.
-  const secondaryDeleted =
-    secondaryValAx !== undefined &&
-    poChildren(secondaryValAx).some((c) => poIs(c, 'c:delete') && poAttr(c, 'val') === '1');
+  const secondaryDeleted = isDeletedAxis(secondaryValAx);
   const secondaryTitleNode =
     secondaryValAx && !secondaryDeleted
       ? poChildren(secondaryValAx).find((c) => poIs(c, 'c:title'))
@@ -353,9 +351,7 @@ export function parseChart(
   };
   const catAxisLine = ruleOf(bottomAxNode);
   const valAxisLine = ruleOf(leftAxNode);
-  const secondaryValAxisLine = secondaryValAx
-    ? ruled(lineStyleOf(secondaryValAx, resolveColor))
-    : undefined;
+  const secondaryValAxisLine = ruleOf(secondaryValAx);
   // §21.2.2.100 — an axis rules the plot only where it has major gridlines:
   // tdf147586.pptx's has none and we ruled it anyway. They are the VALUE
   // axis's, which a horizontal bar chart lays along its foot — read off the
@@ -376,13 +372,13 @@ export function parseChart(
       : undefined;
   const catAxisTitle = isScatter ? axisTitleOf(bottomAxNode) : axisTitle(plotArea, 'c:catAx');
   const valAxisTitle = isScatter ? axisTitleOf(leftAxNode) : axisTitle(plotArea, 'c:valAx');
-  const valAxisMin = isScatter
-    ? axisScalingOf(leftAxNode, 'c:min')
-    : axisScaling(plotArea, 'c:min');
-  const valAxisMax = isScatter
-    ? axisScalingOf(leftAxNode, 'c:max')
-    : axisScaling(plotArea, 'c:max');
-  const valAxisMajorUnit = isScatter ? majorUnitOfAxis(leftAxNode) : majorUnitOf(plotArea);
+  const valAxisMin = axisScalingOf(valRoleAx, 'c:min');
+  const valAxisMax = axisScalingOf(valRoleAx, 'c:max');
+  const valAxisMajorUnit = majorUnitOfAxis(valRoleAx);
+  const secondaryValAxisMin = axisScalingOf(secondaryValAx, 'c:min');
+  const secondaryValAxisMax = axisScalingOf(secondaryValAx, 'c:max');
+  const secondaryValAxisMajorUnit = majorUnitOfAxis(secondaryValAx);
+  const secondaryNumberFormat = formatCodeOf(secondaryValAx);
   const xAxisMin = isScatter ? axisScalingOf(bottomAxNode, 'c:min') : undefined;
   const xAxisMax = isScatter ? axisScalingOf(bottomAxNode, 'c:max') : undefined;
   const xAxisMajorUnit = isScatter ? majorUnitOfAxis(bottomAxNode) : undefined;
@@ -424,7 +420,7 @@ export function parseChart(
     : (autoRules?.frame.colorHex ?? 'D9D9D9');
   const frameLineWidthPt =
     frameStyle?.widthPt ?? (spaceSpPr ? undefined : autoRules?.frame.widthPt);
-  const numberFormat = isScatter ? formatCodeOf(leftAxNode) : valueFormatCode(plotArea);
+  const numberFormat = formatCodeOf(valRoleAx);
 
   const legend = poChildren(chart).find((c) => poIs(c, 'c:legend'));
   const legendPos = legend
@@ -530,6 +526,11 @@ export function parseChart(
     ...(valAxisMin !== undefined ? { valAxisMin } : {}),
     ...(valAxisMax !== undefined ? { valAxisMax } : {}),
     ...(valAxisMajorUnit !== undefined ? { valAxisMajorUnit } : {}),
+    ...(secondaryValAxisMin !== undefined ? { secondaryValAxisMin } : {}),
+    ...(secondaryValAxisMax !== undefined ? { secondaryValAxisMax } : {}),
+    ...(secondaryValAxisMajorUnit !== undefined ? { secondaryValAxisMajorUnit } : {}),
+    ...(secondaryNumberFormat ? { secondaryNumberFormat } : {}),
+    ...(secondaryDeleted ? { secondaryValAxisDeleted: true } : {}),
     ...(xAxisMin !== undefined ? { xAxisMin } : {}),
     ...(xAxisMax !== undefined ? { xAxisMax } : {}),
     ...(xAxisMajorUnit !== undefined ? { xAxisMajorUnit } : {}),
@@ -1000,21 +1001,10 @@ function axisOrientation(ax: PoNode | undefined): string | undefined {
 }
 
 /** §21.2.2.103 `c:valAx/c:majorUnit` — a positive step, or undefined for "auto". */
-function majorUnitOf(plotArea: PoNode): number | undefined {
-  return majorUnitOfAxis(poChildren(plotArea).find((c) => poIs(c, 'c:valAx')));
-}
-
 function majorUnitOfAxis(ax: PoNode | undefined): number | undefined {
   const node = ax ? poChildren(ax).find((c) => poIs(c, 'c:majorUnit')) : undefined;
   const v = node ? Number(poAttr(node, 'val')) : Number.NaN;
   return Number.isFinite(v) && v > 0 ? v : undefined;
-}
-
-function axisScaling(plotArea: PoNode, tag: 'c:min' | 'c:max'): number | undefined {
-  return axisScalingOf(
-    poChildren(plotArea).find((c) => poIs(c, 'c:valAx')),
-    tag,
-  );
 }
 
 function axisScalingOf(ax: PoNode | undefined, tag: 'c:min' | 'c:max'): number | undefined {
@@ -1145,10 +1135,6 @@ export function parseShapeProperties(
     ...(poChildren(spPr).some((c) => poIs(c, 'a:noFill')) ? { noFill: true } : {}),
     ...(line ? { line } : {}),
   };
-}
-
-function valueFormatCode(plotArea: PoNode): string | undefined {
-  return formatCodeOf(poChildren(plotArea).find((c) => poIs(c, 'c:valAx')));
 }
 
 function formatCodeOf(ax: PoNode | undefined): string | undefined {

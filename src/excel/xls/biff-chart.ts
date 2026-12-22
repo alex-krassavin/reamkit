@@ -30,6 +30,7 @@ import {
   lineOf,
   markerOf,
 } from '@/excel/xls/biff-chart-format';
+import { numberFormatCode } from '@/core/number-format';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 
@@ -68,8 +69,24 @@ interface SeriesFormats {
   readonly points: ReadonlyMap<number, FormatRecords>;
 }
 
+/** One of a chart's groups: the series of one type over one pair of axes. */
+interface ChartGroup {
+  readonly kids: ReadonlyArray<ChartNode>;
+  readonly type: ChartType;
+  /** The record that names its type: Bar, Line, Pie, … */
+  readonly typeRecord?: ChartNode;
+  /** Whether {@link VARIED} is set of it. */
+  readonly varied: boolean;
+  /** Whether it plots against the second axis group. */
+  readonly secondary: boolean;
+  /** What a series' SerToCrt names it by. */
+  readonly id: number;
+}
+
 /** What a chart substream is read against. */
 export interface BiffChartHost extends Partial<FormatHost> {
+  /** The workbook's number format codes by id, its own ones. */
+  readonly numFmts?: ReadonlyMap<number, string>;
   /**
    * A 3-D reference's sheet: its ExternSheet index to that sheet's cells, or
    * `undefined` where it names none read, when the host's cells stand.
@@ -86,6 +103,9 @@ const TYPE_OF_RECORD: Readonly<Record<number, ChartType>> = {
   0x101b: 'scatter',
 };
 const REC_BAR = 0x1017;
+const REC_LINE = 0x1018;
+const REC_PIE = 0x1019;
+const REC_AREA = 0x101a;
 const REC_CHART = 0x1002;
 const REC_SERIES = 0x1003;
 const REC_AI = 0x1051;
@@ -113,7 +133,19 @@ const REC_PLOTAREA = 0x1035;
 const REC_DATAFORMAT = 0x1006;
 const REC_CRTLAYOUT12 = 0x089d;
 const REC_CATSERRANGE = 0x1020;
+const REC_VALUERANGE = 0x101f;
+const REC_IFMTRECORD = 0x104e;
+const REC_TICK = 0x101e;
+const REC_TEXT = 0x1025;
+const REC_OBJECTLINK = 0x1027;
+const REC_SERTOCRT = 0x1045;
+const REC_SERAUXTREND = 0x104b;
+const REC_SERAUXERRBAR = 0x105b;
 const REC_SHTPROPS = 0x1044;
+// MS-XLS §2.4.182 ObjectLink's wLinkObj: what a Text is the title of.
+const TITLE_OF_CHART = 1;
+const TITLE_OF_VALUES = 2;
+const TITLE_OF_CATEGORIES = 3;
 // MS-XLS DataFormat's xi: the whole series, not one of its points.
 const WHOLE_SERIES = 0xffff;
 // MS-XLS §2.4.48 ChartFormat's fVaried: each point its own automatic colour.
@@ -161,32 +193,32 @@ export function parseBiffChart(
   );
   if (seriesNodes.length === 0) return undefined;
 
-  const axisGroup = chart.find((n) => n.type === REC_AXISPARENT)?.kids ?? chart;
-  const groupNode = axisGroup.find((n) => n.type === REC_CHARTFORMAT);
-  const group = groupNode?.kids ?? axisGroup;
-  const typeNode = group.find((n) => n.type in TYPE_OF_RECORD);
-  const type = typeNode ? TYPE_OF_RECORD[typeNode.type]! : 'unknown';
+  const parents = chart.filter((n) => n.type === REC_AXISPARENT);
+  const primary = parents.find((n) => u16(n.data, 0) === 0)?.kids ?? parents[0]?.kids ?? chart;
+  const secondary = parents.find((n) => u16(n.data, 0) === 1)?.kids;
+  const groups = [...chartGroups(primary, false), ...chartGroups(secondary ?? [], true)];
+  const onPrimary = groups.filter((g) => !g.secondary);
+  // Bars carry a combo's lines, whichever group is written first.
+  const main = onPrimary.find((g) => g.type === 'bar') ?? onPrimary[0] ?? groups[0];
+  const type = main?.type ?? 'unknown';
   const mdBlank = chart.find((n) => n.type === REC_SHTPROPS)?.data[2];
   const dispBlanksAs = mdBlank === undefined ? undefined : BLANKS_AS[mdBlank];
 
   // The data cache's values block: per series (a Number's col), its points (rw).
   const cached = dataCache(top === chart ? top : [...chart, ...top]);
   const source = new CellSource(cells, sharedStrings, sheetCells);
-  const formatOf = seriesFormats(seriesNodes, group);
-  const varied =
-    groupNode !== undefined &&
-    (u16(groupNode.data, 16) & VARIED) !== 0 &&
-    (type === 'pie' || (type === 'bar' && seriesNodes.length === 1));
+  const formatOf = seriesFormats(seriesNodes);
+  const plotted = plottedSeries(seriesNodes, groups, formatOf);
 
   let categories: ReadonlyArray<string> = [];
   const series: Array<ChartSeries> = [];
-  for (const [i, node] of seriesNodes.entries()) {
-    const refs = seriesRefs(node);
+  for (const { index, group } of plotted) {
+    const refs = seriesRefs(seriesNodes[index]!);
     const { values: valueRange, categories: categoryRange, nameRef } = refs;
     const fromCells = valueRange && !refs.literal ? rangeCells(valueRange) : undefined;
     const values = fromCells
       ? fromCells.map(([r, c]) => source.number(valueRange!, r, c))
-      : Array.from(cached.get(i) ?? [], (n: number | undefined) => n ?? 0);
+      : Array.from(cached.get(index) ?? [], (n: number | undefined) => n ?? 0);
     const blanks =
       dispBlanksAs && fromCells
         ? fromCells.flatMap(([r, c], k) => (source.isEmpty(valueRange!, r, c) ? [k] : []))
@@ -194,48 +226,141 @@ export function parseBiffChart(
     if (categoryRange && categories.length === 0) {
       categories = rangeCells(categoryRange).map(([r, c]) => source.text(categoryRange, r, c));
     }
+    const xValues =
+      group?.type === 'scatter' && categoryRange
+        ? rangeCells(categoryRange).map(([r, c]) => source.number(categoryRange, r, c))
+        : undefined;
     const name =
       refs.nameText ?? (nameRef ? source.text(nameRef, nameRef.r0, nameRef.c0) : undefined);
+    const groupType = group?.type ?? type;
+    const alone = plotted.filter((s) => s.group === group).length === 1;
+    const varied =
+      group?.varied === true && (groupType === 'pie' || (groupType === 'bar' && alone));
     series.push({
       values,
+      ...(xValues ? { xValues } : {}),
+      ...(groupType === type ? {} : { type: groupType }),
+      ...(group?.secondary ? { secondaryAxis: true } : {}),
       ...(blanks.length > 0 ? { blanks } : {}),
       ...(name ? { name } : {}),
-      ...paintOf(formatOf(i), type, varied ? values.length : 0, formats),
+      ...paintOf(formatOf(index, group), groupType, varied ? values.length : 0, formats),
     });
   }
   if (series.every((s) => s.values.length === 0)) return undefined;
 
-  const legendNode = [
-    ...group,
-    ...chart
-      .filter((n) => n.type === REC_AXISPARENT)
-      .flatMap((parent) => parent.kids.flatMap((n) => n.kids)),
-  ].find((n) => n.type === REC_LEGEND);
+  const legendNode = groups.flatMap((g) => g.kids).find((n) => n.type === REC_LEGEND);
   // A data table (Dat, [MS-XLS] §2.4.73) names the series under the plot, beside
   // their keys. We draw no such table, so a legend there names them instead:
   // 12843-1.xls's charts have the table and no legend.
   const tableKeys = chart.some(
     (n) => n.type === REC_DAT && (u16(n.data, 0) & DAT_SHOWS_KEYS) !== 0,
   );
-  const legendPos = legendNode ? legendSide(legendNode) : undefined;
+  const title = titleOf(chart, TITLE_OF_CHART);
+  // Where an axis states no format its labels take the first values' own.
+  const formatCode = (id: number | undefined): string | undefined =>
+    id === undefined ? undefined : numberFormatCode(id, host.numFmts ?? new Map());
+  const sourceFormat = (secondaryAxis: boolean): string | undefined => {
+    const first = plotted.find((s) => (s.group?.secondary ?? false) === secondaryAxis);
+    const ai = first && seriesNodes[first.index]!.find((n) => n.type === REC_AI && n.data[0] === 1);
+    return formatCode(ai ? u16(ai.data, 4) : undefined);
+  };
+  const linked = { primary: sourceFormat(false), secondary: sourceFormat(true), formatCode };
   return {
     type,
+    ...(title ? { title } : {}),
     categories,
     series,
     // A chart has a legend only where it writes a Legend record: so Excel for
     // Mac writes the BIFF8 it saves from our probes x8f (none) and x8n.
     hasLegend: legendNode !== undefined || tableKeys,
-    ...(type === 'line' ? { lineMarkers: true } : {}),
+    ...(groups.some((g) => g.type === 'line') ? { lineMarkers: true } : {}),
     ...(type === 'scatter' ? { scatterStyle: 'lineMarker' } : {}),
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
-    ...(legendPos ? { legendPos } : {}),
+    ...(legendNode ? { legendPos: legendSide(legendNode) } : {}),
     ...frameOf(chart, formats),
-    ...plotAreaOf(axisGroup, formats),
-    ...axesOf(axisGroup, type, formats),
-    ...(typeNode?.type === REC_BAR
-      ? { barDir: (u16(typeNode.data, 4) & 0x01) !== 0 ? 'bar' : 'col' }
+    ...plotAreaOf(primary, formats),
+    ...axesOf(primary, type, formats, linked),
+    ...(secondary && series.some((s) => s.secondaryAxis)
+      ? secondaryAxisOf(secondary, formats, linked)
       : {}),
+    ...arrangementOf(main?.typeRecord),
   };
+}
+
+/** The chart groups of one axis group; a stream with no ChartFormat is one group itself. */
+function chartGroups(
+  axisGroup: ReadonlyArray<ChartNode>,
+  secondary: boolean,
+): ReadonlyArray<ChartGroup> {
+  const nodes = axisGroup.filter((n) => n.type === REC_CHARTFORMAT);
+  const groupOf = (kids: ReadonlyArray<ChartNode>, format?: ChartNode): ChartGroup => {
+    const typeRecord = kids.find((n) => n.type in TYPE_OF_RECORD);
+    return {
+      kids,
+      type: typeRecord ? TYPE_OF_RECORD[typeRecord.type]! : 'unknown',
+      ...(typeRecord ? { typeRecord } : {}),
+      varied: format !== undefined && (u16(format.data, 16) & VARIED) !== 0,
+      secondary,
+      id: format ? u16(format.data, 18) : 0,
+    };
+  };
+  if (nodes.length > 0) return nodes.map((n) => groupOf(n.kids, n));
+  return axisGroup.length > 0 ? [groupOf(axisGroup)] : [];
+}
+
+/**
+ * The series that plot, in the order they do: each group's together, by their
+ * place in the plot order (DataFormat's iss). A trendline and error bars are
+ * series too, told by the record that ties them to the one they stand on; we
+ * draw neither.
+ */
+function plottedSeries(
+  seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
+  groups: ReadonlyArray<ChartGroup>,
+  formatOf: (index: number) => SeriesFormats,
+): ReadonlyArray<{ readonly index: number; readonly group: ChartGroup | undefined }> {
+  return seriesNodes
+    .flatMap((node, index) => {
+      if (node.some((n) => n.type === REC_SERAUXTREND || n.type === REC_SERAUXERRBAR)) return [];
+      const link = node.find((n) => n.type === REC_SERTOCRT);
+      const at = link ? groups.findIndex((g) => g.id === u16(link.data, 0)) : 0;
+      const place = Math.max(at, 0);
+      return [{ index, group: groups[place], place, iss: formatOf(index).iss }];
+    })
+    .sort((a, b) => a.place - b.place || a.iss - b.iss || a.index - b.index);
+}
+
+/** How a group's bars, lines or areas stand together, and a pie's turn and hole. */
+function arrangementOf(typeRecord: ChartNode | undefined): Partial<Chart> {
+  if (!typeRecord) return {};
+  const { type, data } = typeRecord;
+  const stackedBy = (flags: number): Pick<Chart, 'grouping'> =>
+    (flags & 1) === 0 ? {} : { grouping: (flags & 2) !== 0 ? 'percentStacked' : 'stacked' };
+  if (type === REC_BAR) {
+    const grbit = u16(data, 4);
+    const overlap = (u16(data, 0) << 16) >> 16;
+    return {
+      barDir: (grbit & 1) !== 0 ? 'bar' : 'col',
+      ...stackedBy(grbit >> 1),
+      gapPercent: u16(data, 2),
+      ...(overlap !== 0 ? { overlapPercent: -overlap } : {}),
+    };
+  }
+  if (type === REC_LINE || type === REC_AREA) return stackedBy(u16(data, 0));
+  if (type !== REC_PIE) return {};
+  const angle = u16(data, 0);
+  return {
+    ...(angle > 0 ? { firstSliceAngle: angle } : {}),
+    ...(u16(data, 2) > 0 ? { doughnut: true } : {}),
+  };
+}
+
+/** The text of the Text record tied to `what`: a title of the chart or of an axis. */
+function titleOf(nodes: ReadonlyArray<ChartNode>, what: number): string | undefined {
+  const isTitle = (n: ChartNode): boolean =>
+    n.type === REC_TEXT && n.kids.some((k) => k.type === REC_OBJECTLINK && u16(k.data, 0) === what);
+  const text = nodes.find(isTitle)?.kids.find((k) => k.type === REC_SERIESTEXT);
+  return (text && parseSeriesText(text.data)) || undefined;
 }
 
 /** The records as a tree: each Begin opens the block of the record before it. */
@@ -349,13 +474,11 @@ class CellSource {
 /**
  * Each series' formats by its index: a DataFormat names the series (yi) and the
  * point (xi) it formats wherever it stands, and one in the chart group formats
- * the series that have none of their own.
+ * its series that have none of their own.
  */
 function seriesFormats(
   seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
-  group: ReadonlyArray<ChartNode>,
-): (index: number) => SeriesFormats {
-  const byDefault = formatRecords(group.find((n) => n.type === REC_DATAFORMAT)?.kids ?? []);
+): (index: number, group?: ChartGroup) => SeriesFormats {
   const wholes = new Map<number, ChartNode>();
   const points = new Map<number, Map<number, ReadonlyArray<ChartNode>>>();
   for (const node of seriesNodes.flat()) {
@@ -370,7 +493,8 @@ function seriesFormats(
     own.set(xi, node.kids);
     points.set(yi, own);
   }
-  return (index) => {
+  return (index, group) => {
+    const byDefault = formatRecords(group?.kids.find((n) => n.type === REC_DATAFORMAT)?.kids ?? []);
     const node = wholes.get(index);
     const whole = { ...byDefault, ...formatRecords(node?.kids ?? []) };
     return {
@@ -500,8 +624,30 @@ interface BiffAxis {
   readonly deleted: boolean;
   /** Its major gridlines, `none` where it writes no AxisLine for them. */
   readonly grid: ChartLineStyle;
-  /** §2.4.39 CatSerRange's fBetween: the value axis crosses between its tick marks, or on them. */
-  readonly crossBetween?: 'between' | 'midCat';
+  /** §2.4.39 CatSerRange: how the value axis crosses it, and whether it runs backwards. */
+  readonly categories?: {
+    readonly crossBetween: 'between' | 'midCat';
+    readonly crossedAtMax: boolean;
+    readonly reversed: boolean;
+  };
+  /** §2.4.341 ValueRange: what its author fixed, and where the other axis crosses it. */
+  readonly values?: {
+    readonly min?: number;
+    readonly max?: number;
+    readonly majorUnit?: number;
+    readonly crossedAt?: 'max' | number;
+  };
+  /** §2.4.143 — the format of its labels; absent, their source's own. */
+  readonly ifmt?: number;
+  /** §2.4.327 Tick's tlt: where its labels stand. */
+  readonly labels?: 'none' | 'low' | 'high';
+}
+
+/** The number formats an axis' labels take. */
+interface AxisFormats {
+  readonly primary: string | undefined;
+  readonly secondary: string | undefined;
+  readonly formatCode: (id: number | undefined) => string | undefined;
 }
 
 function axisOf(
@@ -521,14 +667,58 @@ function axisOf(
   const auto = autoRule(host.theme);
   const own = rule(LINE_AXIS);
   const grid = rule(LINE_MAJOR_GRIDLINES);
-  const range = node.kids.find((n) => n.type === REC_CATSERRANGE)?.data;
+  const dataOf = (type: number): Uint8Array | undefined =>
+    node.kids.find((n) => n.type === type)?.data;
+  const range = dataOf(REC_CATSERRANGE);
+  const values = valueAxisRange(dataOf(REC_VALUERANGE));
+  const format = dataOf(REC_IFMTRECORD);
+  const labels = LABELS_AT[dataOf(REC_TICK)?.[2] ?? -1];
   return {
     line: lineOf(own ?? { streams }, auto, host, LINE_AXIS),
     deleted: isDeletedAxisLine(own?.line),
     grid: grid ? lineOf(grid, auto, host, LINE_MAJOR_GRIDLINES) : { none: true },
     ...(range && range.length >= 8
-      ? { crossBetween: (u16(range, 6) & 0x0001) !== 0 ? 'between' : 'midCat' }
+      ? {
+          categories: {
+            crossBetween: (u16(range, 6) & 0x0001) !== 0 ? 'between' : 'midCat',
+            crossedAtMax: (u16(range, 6) & 0x0002) !== 0,
+            reversed: (u16(range, 6) & 0x0004) !== 0,
+          },
+        }
       : {}),
+    ...(values ? { values } : {}),
+    ...(format ? { ifmt: u16(format, 0) } : {}),
+    ...(labels ? { labels } : {}),
+  };
+}
+
+const LABELS_AT: Readonly<Record<number, 'none' | 'low' | 'high'>> = {
+  0: 'none',
+  1: 'low',
+  2: 'high',
+};
+
+// §2.4.341 — five doubles (the ends, the steps, the crossing), then the flags of
+// those left automatic. A logarithmic axis (bit 5) states them as powers; we
+// draw it linear, over its data.
+function valueAxisRange(data: Uint8Array | undefined): BiffAxis['values'] {
+  if (!data || data.length < 42) return undefined;
+  const flags = u16(data, 40);
+  if ((flags & 0x20) !== 0) return undefined;
+  const view = new DataView(data.buffer, data.byteOffset, data.length);
+  const stated = (bit: number, at: number): number | undefined => {
+    const n = view.getFloat64(at, true);
+    return (flags & bit) === 0 && Number.isFinite(n) ? n : undefined;
+  };
+  const min = stated(0x01, 0);
+  const max = stated(0x02, 8);
+  const majorUnit = stated(0x04, 16);
+  const crossedAt = (flags & 0x80) !== 0 ? 'max' : stated(0x10, 32);
+  return {
+    ...(min !== undefined ? { min } : {}),
+    ...(max !== undefined ? { max } : {}),
+    ...(majorUnit !== undefined && majorUnit > 0 ? { majorUnit } : {}),
+    ...(crossedAt !== undefined ? { crossedAt } : {}),
   };
 }
 
@@ -536,26 +726,86 @@ function axesOf(
   axisGroup: ReadonlyArray<ChartNode>,
   type: ChartType,
   host: FormatHost,
+  formats: AxisFormats,
 ): Partial<Chart> {
   if (type === 'pie') return {};
   const cat = axisOf(axisGroup, AXIS_CATEGORY, host);
   const val = axisOf(axisGroup, AXIS_VALUE, host);
+  const catAxisTitle = titleOf(axisGroup, TITLE_OF_CATEGORIES);
+  const valAxisTitle = titleOf(axisGroup, TITLE_OF_VALUES);
+  const format = val?.ifmt === undefined ? formats.primary : formats.formatCode(val.ifmt);
+  const xFormat = formats.formatCode(cat?.ifmt);
+  const ends = val?.values;
+  const xEnds = type === 'scatter' ? cat?.values : undefined;
   return {
+    ...(catAxisTitle ? { catAxisTitle } : {}),
+    ...(valAxisTitle ? { valAxisTitle } : {}),
+    ...(ends?.min !== undefined ? { valAxisMin: ends.min } : {}),
+    ...(ends?.max !== undefined ? { valAxisMax: ends.max } : {}),
+    ...(ends?.majorUnit !== undefined ? { valAxisMajorUnit: ends.majorUnit } : {}),
+    ...(ends?.crossedAt !== undefined ? { catAxisCrosses: ends.crossedAt } : {}),
+    ...(xEnds?.min !== undefined ? { xAxisMin: xEnds.min } : {}),
+    ...(xEnds?.max !== undefined ? { xAxisMax: xEnds.max } : {}),
+    ...(xEnds?.majorUnit !== undefined ? { xAxisMajorUnit: xEnds.majorUnit } : {}),
+    ...(format ? { numberFormat: format } : {}),
+    ...(type === 'scatter' && xFormat ? { xNumberFormat: xFormat } : {}),
+    ...(cat?.labels ? { catTickLabelPos: cat.labels } : {}),
+    ...(cat?.categories?.reversed ? { catAxisReversed: true } : {}),
+    ...(cat?.categories?.crossedAtMax ? { valAxisCrosses: 'max' } : {}),
     ...(cat ? { catAxisLine: cat.line } : {}),
     ...(cat?.deleted ? { catAxisDeleted: true } : {}),
     ...(cat && type === 'scatter' ? { xGridLine: cat.grid } : {}),
     ...(cat && type !== 'scatter' && !cat.grid.none
-      ? { catGridLine: cat.grid, ...(cat.crossBetween ? { crossBetween: cat.crossBetween } : {}) }
+      ? {
+          catGridLine: cat.grid,
+          ...(cat.categories ? { crossBetween: cat.categories.crossBetween } : {}),
+        }
       : {}),
     ...(val ? { valAxisLine: val.line, gridLine: val.grid } : {}),
     ...(val?.deleted ? { valAxisDeleted: true } : {}),
   };
 }
 
-function legendSide(legend: ChartNode): 'b' | 'r' | 't' | 'l' | undefined {
-  // §2.4.66 — inside the legend's own block (LD), the side it docks to.
+/** The value axis of the second axis group, drawn opposite the first's. */
+function secondaryAxisOf(
+  axisGroup: ReadonlyArray<ChartNode>,
+  host: FormatHost,
+  formats: AxisFormats,
+): Partial<Chart> {
+  const val = axisOf(axisGroup, AXIS_VALUE, host);
+  if (!val) return {};
+  const title = titleOf(axisGroup, TITLE_OF_VALUES);
+  const format = val.ifmt === undefined ? formats.secondary : formats.formatCode(val.ifmt);
+  const { min, max, majorUnit } = val.values ?? {};
+  return {
+    secondaryValAxisLine: val.line,
+    ...(val.deleted ? { secondaryValAxisDeleted: true } : {}),
+    ...(title ? { secondaryValAxisTitle: title } : {}),
+    ...(min !== undefined ? { secondaryValAxisMin: min } : {}),
+    ...(max !== undefined ? { secondaryValAxisMax: max } : {}),
+    ...(majorUnit !== undefined ? { secondaryValAxisMajorUnit: majorUnit } : {}),
+    ...(format ? { secondaryNumberFormat: format } : {}),
+  };
+}
+
+/**
+ * The side a legend stands on: the one its CrtLayout12 docks it to (§2.4.66),
+ * or, in a file from before Excel 2007, the edge of the chart its rectangle
+ * stands nearest (§2.4.152: in 4000ths of the chart).
+ */
+function legendSide(legend: ChartNode): 'b' | 'r' | 't' | 'l' {
   const layout = legend.kids.find((n) => n.type === REC_CRTLAYOUT12 && n.data.length >= 18);
-  return layout ? LEGEND_SIDES[(u16(layout.data, 16) >> 1) & 0x0f] : undefined;
+  const docked = layout && LEGEND_SIDES[(u16(layout.data, 16) >> 1) & 0x0f];
+  if (docked) return docked;
+  const [x, y, w, h] = [0, 4, 8, 12].map((at) => u16(legend.data, at)) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  const room = { r: 4000 - x - w, b: 4000 - y - h, l: x, t: y };
+  const sides = ['r', 'b', 'l', 't'] as const;
+  return sides.reduce((near, side) => (room[side] < room[near] ? side : near));
 }
 
 // The (row, col) cells of a range, in vector order (row-major) — a single-column

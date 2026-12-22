@@ -360,6 +360,18 @@ const ticks = (s: Scale): Array<number> => {
   return out;
 };
 
+/** The ends and step an author fixed on a value axis, each absent where not. */
+type AxisEnds = Pick<Chart, 'valAxisMin' | 'valAxisMax' | 'valAxisMajorUnit'>;
+
+/** The secondary value axis's, as {@link axisScale} reads a primary one's. */
+const secondaryEnds = (chart: Chart): AxisEnds => ({
+  ...(chart.secondaryValAxisMin !== undefined ? { valAxisMin: chart.secondaryValAxisMin } : {}),
+  ...(chart.secondaryValAxisMax !== undefined ? { valAxisMax: chart.secondaryValAxisMax } : {}),
+  ...(chart.secondaryValAxisMajorUnit !== undefined
+    ? { valAxisMajorUnit: chart.secondaryValAxisMajorUnit }
+    : {}),
+});
+
 /**
  * The value axis's {@link Scale}: the ends the author fixed where they fixed
  * them (§21.2.2.157 `c:scaling/c:min|c:max`), the data's, padded as
@@ -377,7 +389,7 @@ const ticks = (s: Scale): Array<number> => {
  * (−10…25 by 0.01 runs −11.781…26.796 by 0.077). A step of 0.00001 asked for
  * three million labels and ran out of stack.
  *
- * @param chart      The chart (for its fixed ends and step).
+ * @param chart      The chart, or the axis's own fixed ends and step.
  * @param dataMin    The smallest value to cover.
  * @param dataMax    The largest value to cover.
  * @param extentPt   The axis's length — how many ticks fit is a question
@@ -388,7 +400,7 @@ const ticks = (s: Scale): Array<number> => {
  * @returns The axis min/max and tick step.
  */
 function axisScale(
-  chart: Chart,
+  chart: AxisEnds,
   dataMin: number,
   dataMax: number,
   extentPt: number,
@@ -632,14 +644,23 @@ function buildLegendBlock(
         : {}),
     };
   });
+  // Beside a stack its series are listed as they stand, the last on top: so
+  // Excel prints our probe x9l's stacked columns and areas, and lists x9l's
+  // clustered ones in order.
+  const pos = chart.legendPos ?? 'b';
+  const upright =
+    chart.type === 'area' || (chart.type === 'bar' && (chart.barDir ?? 'col') === 'col');
+  const stacked = chart.grouping === 'stacked' || chart.grouping === 'percentStacked';
+  const isStack = upright && stacked && chart.series.every((s) => s.type === undefined);
   return layoutLegend(
-    legendEntries,
+    isStack && (pos === 'r' || pos === 'l') ? legendEntries.reverse() : legendEntries,
     chart.hasLegend,
-    chart.legendPos ?? 'b',
+    pos,
     wPt,
     hPt,
     measure,
     faceOf(chart, 'legend'),
+    titleHeight(titleLines(chart, wPt, measure), chart),
   );
 }
 
@@ -965,8 +986,7 @@ function buildFrame(
     ? {
         min: dataMin,
         max: dataMax,
-        step: niceScale(dataMin, dataMax, intervalsThatFit(horizontal ? wPt : hPt, horizontal))
-          .step,
+        step: stepFor(dataMin, dataMax, intervalsThatFit(horizontal ? wPt : hPt, horizontal)),
       }
     : axisScale(
         chart,
@@ -979,11 +999,12 @@ function buildFrame(
   const fmtVal = opts.formatValue ?? formatTick;
   const tickVals = ticks(scale);
   const vals2 = onSecondary.flatMap((s) => s.values.slice(0, nCats));
-  // The author's own min/max pin the PRIMARY axis (§21.2.2.157 reads one axis);
-  // the secondary takes the nice range of its own data.
   const range2 = extentOf(vals2);
-  const scale2 = range2 ? niceScale(range2[0], range2[1], intervalsThatFit(hPt, false)) : undefined;
-  const tickVals2 = scale2 ? ticks(scale2) : [];
+  const scale2 = range2
+    ? axisScale(secondaryEnds(chart), range2[0], range2[1], hPt, false)
+    : undefined;
+  const fmtVal2 = formatterOf(chart.secondaryNumberFormat) ?? formatTick;
+  const tickVals2 = scale2 && !chart.secondaryValAxisDeleted ? ticks(scale2) : [];
 
   // §21.2.2.33/§21.2.2.207 — where the category axis crosses the value axis
   // (at zero, unless the file says its minimum, its maximum or a value), and
@@ -1042,15 +1063,16 @@ function buildFrame(
   // §21.2.2.40 — a deleted value axis labels nothing, and keeps no room to.
   const valLabelled = chart.valAxisDeleted !== true && !(fromBelow && horizontal);
   const title = titleLines(chart, wPt, measure);
+  const legend = buildLegendBlock(chart, wPt, hPt, measure);
   const top =
     4 +
     titleHeight(title, chart) +
+    legend.topHeight +
     (!horizontal && labelsAt === 'end' ? catBand : 0) +
     (horizontal && valAtEnd && valLabelled ? catBand : 0);
-  const legend = buildLegendBlock(chart, wPt, hPt, measure);
   const tick2W =
-    scale2 && !horizontal
-      ? Math.max(0, ...tickVals2.map((v) => widthIn(measure, formatTick(v), val2Face))) +
+    scale2 && !horizontal && !chart.secondaryValAxisDeleted
+      ? Math.max(0, ...tickVals2.map((v) => widthIn(measure, fmtVal2(v), val2Face))) +
         4 +
         (chart.secondaryValAxisTitle ? faceOf(chart, 'secondaryValAxisTitle').sizePt * 1.5 : 0)
       : 0;
@@ -1088,6 +1110,7 @@ function buildFrame(
   const boxX0 =
     own?.x0 ??
     4 +
+      legend.leftWidth +
       (leftTitle ? leftTitleFace.sizePt * 1.5 : 0) +
       (horizontal
         ? labelsAt === 'start'
@@ -1151,7 +1174,7 @@ function buildFrame(
   if (leftTitle) {
     labels.push({
       text: leftTitle,
-      x: 4 + leftTitleFace.sizePt * 0.9,
+      x: 4 + legend.leftWidth + leftTitleFace.sizePt * 0.9,
       y: y0 + plotH / 2,
       ...leftTitleFace,
       align: 'center',
@@ -1252,7 +1275,7 @@ function buildFrame(
   if (scale2 && valueOffset2) {
     for (const v of tickVals2) {
       labels.push({
-        text: formatTick(v),
+        text: fmtVal2(v),
         x: x0 + plotW + 3,
         y: y0 + valueOffset2(v) - val2Face.sizePt / 3,
         ...val2Face,
@@ -1272,7 +1295,7 @@ function buildFrame(
     if (chart.secondaryValAxisTitle) {
       labels.push({
         text: chart.secondaryValAxisTitle,
-        x: wPt - 4,
+        x: wPt - 4 - legend.rightWidth,
         y: y0 + plotH / 2,
         ...faceOf(chart, 'secondaryValAxisTitle'),
         align: 'center',
@@ -1480,14 +1503,7 @@ function formatterOf(code: string | undefined): ((v: number) => string) | undefi
 function chartValueFormatter(chart: Chart): ((v: number) => string) | undefined {
   const hit = formatterCache.get(chart);
   if (hit !== undefined) return hit ?? undefined;
-  const code = chart.numberFormat;
-  const made =
-    code === undefined
-      ? null
-      : (
-          (formats) => (v: number) =>
-            applyNumberFormat(String(v), CHART_FORMAT_ID, formats)
-        )(new Map([[CHART_FORMAT_ID, code]]));
+  const made = formatterOf(chart.numberFormat) ?? null;
   formatterCache.set(chart, made);
   return made ?? undefined;
 }
@@ -2045,9 +2061,10 @@ export function buildAreaScene(
       for (let c = 0; c < nCats; c++) cum[c] = top[c]!;
     }
   } else {
-    // standard: filled to baseline, back-to-front so series 0 stays on top
+    // Each filled to the baseline, over the ones before it: Excel for Mac prints
+    // our probe x9r with its last series in front.
     const base = new Array<number>(nCats).fill(0);
-    for (let s = chart.series.length - 1; s >= 0; s--) {
+    for (let s = 0; s < chart.series.length; s++) {
       const series = chart.series[s]!;
       const top = Array.from({ length: nCats }, (_, c) => series.values[c] ?? 0);
       polygons.push(
@@ -2125,8 +2142,8 @@ export function buildScatterScene(
   const fmtY = formatterOf(chart.numberFormat) ?? formatTick;
 
   const title = titleLines(chart, wPt, measure);
-  const top = 4 + titleHeight(title, chart);
   const legend = buildLegendBlock(chart, wPt, hPt, measure);
+  const top = 4 + titleHeight(title, chart) + legend.topHeight;
   const xFace = faceOf(chart, 'catAxis');
   const yFace = faceOf(chart, 'valAxis');
   // The axis titles, as a frame chart sets them: the upright axis's reading
@@ -2140,7 +2157,9 @@ export function buildScatterScene(
       ? 0
       : Math.max(0, ...yTicks.map((v) => widthIn(measure, fmtY(v), yFace))) + 4;
   const own = innerPlot(chart, wPt, hPt);
-  const x0 = own?.x0 ?? 4 + (chart.valAxisTitle ? yTitleFace.sizePt * 1.5 : 0) + tickLabelW;
+  const x0 =
+    own?.x0 ??
+    4 + legend.leftWidth + (chart.valAxisTitle ? yTitleFace.sizePt * 1.5 : 0) + tickLabelW;
   const y0 =
     own?.y0 ??
     4 +
@@ -2156,7 +2175,7 @@ export function buildScatterScene(
   if (chart.valAxisTitle) {
     labels.push({
       text: chart.valAxisTitle,
-      x: 4 + yTitleFace.sizePt * 0.9,
+      x: 4 + legend.leftWidth + yTitleFace.sizePt * 0.9,
       y: y0 + plotH / 2,
       ...yTitleFace,
       align: 'center',
@@ -2591,7 +2610,6 @@ export function buildPieScene(
   if (!series || total <= 0) return { rects, polylines: [], wedges, labels };
 
   const title = titleLines(chart, wPt, measure);
-  const top = 4 + titleHeight(title, chart);
   // Pie legend lists categories (each in its slice colour). A pie written
   // without `<c:cat>` has none, and its legend came out empty — the same case
   // the category axis already answers with the point indices, which is what
@@ -2609,14 +2627,18 @@ export function buildPieScene(
     hPt,
     measure,
     faceOf(chart, 'legend'),
+    titleHeight(title, chart),
   );
+  const top = 4 + titleHeight(title, chart) + legend.topHeight;
 
   // §21.2.2.104 — the box the plot was sized to, where the author sized it,
   // and the room left by the title and the legend where they did not.
   const plotBox = chart.plotBox;
-  const availW = plotBox ? plotBox.w * wPt : Math.max(1, wPt - 8 - legend.rightWidth);
+  const availW = plotBox
+    ? plotBox.w * wPt
+    : Math.max(1, wPt - 8 - legend.leftWidth - legend.rightWidth);
   const availH = plotBox ? plotBox.h * hPt : Math.max(1, hPt - top - 4 - legend.bottomHeight);
-  const cx = plotBox ? (plotBox.x + plotBox.w / 2) * wPt : 4 + availW / 2;
+  const cx = plotBox ? (plotBox.x + plotBox.w / 2) * wPt : 4 + legend.leftWidth + availW / 2;
   const cy = plotBox
     ? hPt - (plotBox.y + plotBox.h / 2) * hPt
     : 4 + legend.bottomHeight + availH / 2;
@@ -3158,8 +3180,11 @@ interface LegendInk extends MarkerSink {
   readonly labels: Array<ChartLabel>;
 }
 
+/** The room a legend takes on the side it stands on, none on the others. */
 interface LegendLayout {
   readonly rightWidth: number;
+  readonly leftWidth: number;
+  readonly topHeight: number;
   readonly bottomHeight: number;
   emit: (ink: LegendInk) => void;
 }
@@ -3176,7 +3201,8 @@ const KEY_RISE = 0.028;
 const KEY_RULE_MOST = 0.4;
 
 // Generic legend over (name, colour) entries — series for bar/line, categories
-// (slices) for pie. Reserves a right column or a bottom row.
+// (slices) for pie. Reserves a column at the right or the left, or a row at the
+// foot or, under a title `titleBand` high, at the top.
 function layoutLegend(
   entries: ReadonlyArray<LegendEntry>,
   hasLegend: boolean,
@@ -3185,10 +3211,10 @@ function layoutLegend(
   hPt: number,
   measure: MeasureText,
   face: TextFace,
+  titleBand = 0,
 ): LegendLayout {
-  if (!hasLegend || entries.length === 0) {
-    return { rightWidth: 0, bottomHeight: 0, emit: () => {} };
-  }
+  const nowhere = { rightWidth: 0, leftWidth: 0, topHeight: 0, bottomHeight: 0 };
+  if (!hasLegend || entries.length === 0) return { ...nowhere, emit: () => {} };
   const sw = face.sizePt; // key height reference
   const gap = 4;
   // Beside a line's key every key is as wide as the line's: 57362.xlsx, bars and
@@ -3227,8 +3253,8 @@ function layoutLegend(
   if (pos === 'r' || pos === 'l') {
     const colW = entries.reduce((w, e) => Math.max(w, entryW(e)), 0);
     return {
-      rightWidth: pos === 'r' ? colW : 0,
-      bottomHeight: 0,
+      ...nowhere,
+      ...(pos === 'r' ? { rightWidth: colW } : { leftWidth: colW }),
       emit: (ink) => {
         const lx = pos === 'r' ? wPt - colW + gap : gap;
         let ly = hPt / 2 + (entries.length * (sw + 4)) / 2 - sw;
@@ -3247,12 +3273,13 @@ function layoutLegend(
     };
   }
   const totalW = entries.reduce((acc, e) => acc + entryW(e), 0);
+  const row = sw + 6;
   return {
-    rightWidth: 0,
-    bottomHeight: sw + 6,
+    ...nowhere,
+    ...(pos === 't' ? { topHeight: row } : { bottomHeight: row }),
     emit: (ink) => {
       let lx = (wPt - totalW) / 2 + gap;
-      const ly = 2;
+      const ly = pos === 't' ? hPt - 4 - titleBand - row + 2 : 2;
       for (const e of entries) {
         key(ink, lx, ly, e);
         ink.labels.push({

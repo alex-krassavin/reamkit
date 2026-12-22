@@ -233,7 +233,13 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
     const xti = xtis[ixti];
     return xti && selfBooks.has(xti.book) ? cellsByTab.get(xti.tab) : undefined;
   };
-  const chartHost: BiffChartHost = { color: cfColor, theme: parseBiffTheme(globals), sheetCells };
+  const baseStyles = parseBiffStyles(globals);
+  const chartHost: BiffChartHost = {
+    color: cfColor,
+    theme: parseBiffTheme(globals),
+    numFmts: baseStyles.numFmts,
+    sheetCells,
+  };
   const placed: Array<{ readonly tab: number; readonly sheet: Sheet }> = [];
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_WORKSHEET) continue; // macro sheets and modules never print
@@ -275,7 +281,6 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
   const sheets = placed.map((p) => p.sheet);
   if (sheets.length === 0) throw new Error('.xls has no worksheets');
 
-  const baseStyles = parseBiffStyles(globals);
   return {
     kind: 'sheet',
     sheets,

@@ -226,7 +226,18 @@ describe('a chart’s series, legend and gridlines as it writes them', () => {
       chartOf([...values, ...chartWith(legendAt(side))])?.legendPos;
     expect(pos(3)).toBe('r');
     expect([pos(0), pos(2), pos(4)]).toEqual(['b', 't', 'l']);
-    expect(pos(undefined)).toBeUndefined();
+    // No side named: the edge its rectangle, in 4000ths of the chart, stands nearest.
+    const legend = (x: number, y: number, w: number, h: number) =>
+      rec(
+        0x1015,
+        Uint8Array.of(...[x, y, w, h].flatMap((v) => [v & 0xff, v >> 8, 0, 0]), 7, 1, 0x12, 0),
+      );
+    const at = (...box: readonly [number, number, number, number]) =>
+      chartOf([...values, ...chartWith([legend(...box)])])?.legendPos;
+    expect(at(3459, 1672, 491, 1055)).toBe('r');
+    expect(at(1522, 3562, 931, 338)).toBe('b');
+    expect(at(25, 1612, 327, 697)).toBe('l');
+    expect(at(1673, 40, 616, 338)).toBe('t');
   });
 
   // A FRAME's or a series' AreaFormat: rgbFore, rgbBack, fls, flags (fAuto in

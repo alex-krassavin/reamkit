@@ -52,6 +52,23 @@ const BUILTIN_DATE_FORMATS: ReadonlyMap<number, string> = new Map([
 ]);
 
 /**
+ * The code a number-format id stands for: the workbook's own, or a built-in's
+ * (§18.8.30).
+ *
+ * @param numFmtId      The number-format id.
+ * @param customFormats Custom format codes by id.
+ * @returns The code, or `undefined` for General and an id that names none.
+ */
+export function numberFormatCode(
+  numFmtId: number,
+  customFormats: ReadonlyMap<number, string>,
+): string | undefined {
+  const code =
+    customFormats.get(numFmtId) ?? BUILTIN.get(numFmtId) ?? BUILTIN_DATE_FORMATS.get(numFmtId);
+  return code?.trim().toLowerCase() === 'general' ? undefined : code;
+}
+
+/**
  * Render a cell's raw stored value through its number format (§18.8.30 built-ins
  * and §18.8.31 custom codes). Handles `General`, text (`@`), the built-in date /
  * time formats, custom date codes, and the numeric placeholder grammar (`0` `#`
