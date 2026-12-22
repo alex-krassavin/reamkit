@@ -391,9 +391,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   continuous section goes on under the one before it, whose columns it evens
   out; up to compatibility mode 14 it starts a new page where that page holds a
   footnote, as in Word. The page they share has the header, footer and margins
-  of the section it began in. A `nextColumn` section with the columns of the
-  one before it begins in the next column up to mode 14, and on a new page in
-  mode 15 or where the columns differ.
+  of the section it began in. A `nextColumn` section with as many columns as
+  the one before it, two or more, on the same paper, begins in the next
+  column in every mode, and any other on a new page; under
+  `layoutProfile: 'libreoffice'` each begins on a new page.
 - **Hidden text** (§17.3.2.41 `w:vanish`, stated or by a style) is left out of
   the PDF, its text layer, SVG, HTML and Markdown: runs, whole paragraphs with
   their spacing and numbers, and table rows that say they are hidden
