@@ -104,6 +104,46 @@ function numberSetIn(
   throw new Error('no line number');
 }
 
+// MS-OI29500 2.1.215: `w:start` is how many numbers are passed over.
+describe('which lines are numbered', () => {
+  const printed = (attrs: string): Array<string> => {
+    const lines = '<w:p><w:r><w:t>text</w:t></w:r></w:p>'.repeat(7);
+    const docx = buildDocxFromBody(
+      `${lines}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:lnNumType${attrs}/></w:sectPr>`,
+    );
+    const flow = Ream.parse(docx).flow;
+    const laid = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes({ regular: font('Arimo-Regular') }),
+      registriesByFamily: REGISTRIES,
+      ...flowRenderOptions(flow),
+    });
+    let line = 0;
+    const out: Array<string> = [];
+    for (const c of laid.pages[0]!.commands) {
+      if (c.type !== 'line') continue;
+      const t = c.line.tokens[0];
+      if (t?.kind !== 'text') continue;
+      if (t.text === 'text') line++;
+      else out.push(`${t.text}@${String(line)}`);
+    }
+    return out;
+  };
+
+  it('are those whose number the count divides, from one past the start', () => {
+    const at = (attrs: string): string => printed(attrs).join(' ').replace(/@\d+/gu, '');
+    expect(at(' w:countBy="1"')).toBe('1 2 3 4 5 6 7');
+    expect(at(' w:countBy="1" w:start="3"')).toBe('4 5 6 7 8 9 10');
+    // fdo66543.docx in LibreOffice: 3 beside the second line, 6 beside the fifth.
+    expect(at(' w:countBy="3" w:start="1"')).toBe('3 6');
+    expect(at(' w:countBy="5" w:start="3"')).toBe('5 10');
+  });
+
+  it('are none where the count is by 0 or not stated (tdf131594.docx)', () => {
+    expect(printed(' w:countBy="0" w:distance="360"')).toEqual([]);
+    expect(printed(' w:distance="360"')).toEqual([]);
+  });
+});
+
 describe("line numbers under 'word'", () => {
   it('are set in the default paragraph style, not in the line they number', () => {
     const sheet = styles(

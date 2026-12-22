@@ -200,8 +200,11 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     resolveColor,
     isHiddenRun,
     ...(themeFonts ? { themeFonts } : {}),
+    ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeStyles ? { themeStyles } : {}),
     resolveImage: makeImageResolver(pkg, resources, part),
     resolveHyperlink: makeHyperlinkResolver(pkg, part),
+    resolveChartPart: makeChartResolver(pkg, part),
   });
   const footnotesData = pkg.getPart(FOOTNOTES_PART);
   const rawFootnotes = footnotesData
@@ -817,8 +820,8 @@ function loadHeadersFootersForSections(
   return out;
 }
 
-// The parts whose relationships may point at a chart: the body plus every
-// header/footer the sections actually use.
+// The parts whose relationships may point at a chart: the body, every
+// header/footer the sections actually use, the notes and the comments.
 function chartOwningParts(
   pkg: OpcPackage,
   sections: ReadonlyArray<Section>,
@@ -836,7 +839,8 @@ function chartOwningParts(
     const resolved = pkg.resolveRelatedPart(mainPart, rel);
     if (resolved) parts.push(resolved.path);
   }
-  return parts;
+  // And a note may hold one: tdf115557.docx has its only chart in a footnote.
+  return [...parts, FOOTNOTES_PART, ENDNOTES_PART, COMMENTS_PART];
 }
 
 // Best-effort document language for the tagged-PDF catalog /Lang. The default

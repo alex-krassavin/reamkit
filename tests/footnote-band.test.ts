@@ -126,6 +126,21 @@ describe('the footnote band (§17.11) as Word sets it', () => {
     expect(rule?.width).toBeCloseTo(144, 1);
   });
 
+  it('a table in a note takes its room in the band, as a line of text does', () => {
+    const rows = 3;
+    const row =
+      '<w:tr><w:trPr><w:trHeight w:val="800" w:hRule="exact"/></w:trPr><w:tc><w:p/></w:tc></w:tr>';
+    const tbl = `<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>${row.repeat(rows)}</w:tbl>`;
+    const body = p(t('Ref') + ref(1));
+    const plain = note(1, ['The note.']);
+    const [bare] = rulesOf(layoutOf(body, separators() + plain), 0);
+    const [ruled] = rulesOf(
+      layoutOf(body, separators() + plain.replace('</w:footnote>', `${tbl}</w:footnote>`)),
+      0,
+    );
+    expect(bare!.y - ruled!.y).toBeCloseTo(rows * 40, 0);
+  });
+
   it("an empty separator paragraph draws no rule; the separator run's size sets the rule's weight", () => {
     const body = p(t('Ref') + ref(1));
     const empty = layoutOf(body, separators(p('', LINE20)) + note(1, ['The note.']));

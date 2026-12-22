@@ -837,6 +837,23 @@ describe('VML WordArt', () => {
     expect(Number(size![1])).toBeCloseTo(57.75, 0);
   });
 
+  it('sets each of its lines on one line, spaces and hyphens and all', () => {
+    // Broken at the box's width while its size was sought, "The Space Race"
+    // was drawn on two lines, and "WORD-ART" at some widths.
+    const heights = (string: string, width: number): number => {
+      const text = pict(
+        `${SHAPETYPE}<v:shape id="s" style="width:${String(width)}pt;height:134.8pt">` +
+          `<v:textpath string="${string}"/></v:shape>`,
+      );
+      return new Set([...text.matchAll(/1 0 0 1 [\d.]+ ([\d.]+) Tm/gu)].map((m) => m[1])).size;
+    };
+    for (const width of [180.7, 184, 221.1, 286.45, 400]) {
+      expect([width, heights('WORD-ART', width)]).toEqual([width, 1]);
+      expect([width, heights('The Space Race', width)]).toEqual([width, 1]);
+    }
+    expect(heights('two&#10;lines', 400)).toBe(2);
+  });
+
   it('ignores a shape that names no string or no size', () => {
     expect(pict(`${SHAPETYPE}<v:shape id="s" style="width:100pt;height:50pt"/>`)).not.toContain(
       ' Tj',

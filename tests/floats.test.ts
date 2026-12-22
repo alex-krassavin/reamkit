@@ -311,6 +311,11 @@ describe('the text beside a float (§20.4.2.3 distL/distR)', () => {
     const shape = doc.body.find((el) => el.kind === 'shape');
     const dist = shape?.kind === 'shape' ? shape.shape.float?.wrapDist : undefined;
     expect(dist).toEqual({ topPt: 0, bottomPt: 0, leftPt: 9, rightPt: 9 });
+    // §14.3.2 — and its text on both sides, where @side names none.
+    expect(shape?.kind === 'shape' && shape.shape.float?.wrapSide).toBe('bothSides');
+    const left = readDocx(buildDocxFromBody(vml.replace('type="square"', '$& side="left"') + TEXT));
+    const one = left.doc.body.find((el) => el.kind === 'shape');
+    expect(one?.kind === 'shape' && one.shape.float?.wrapSide).toBe('left');
   });
 });
 

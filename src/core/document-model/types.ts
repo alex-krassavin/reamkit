@@ -946,6 +946,12 @@ export interface Run {
   readonly fillChar?: string;
   /** When set, the run renders this image inline in the line; `text` is ignored. */
   readonly inlineImage?: InlineImage;
+  /**
+   * A shape, a chart or a diagram stood in the line here. Lines hold pictures
+   * and nothing else, so it is a block just ahead of the paragraph, the first
+   * such run's the first of them; a writer puts it back in the line.
+   */
+  readonly liftedDrawing?: true;
   /** When set, the run is an inline OfficeMath object; `text` is ignored. */
   readonly math?: MathNode;
   /**
@@ -3050,9 +3056,9 @@ export interface SectionProperties {
   readonly endnoteNumberRestart?: NoteNumberRestart;
   /** §17.6.8 `w:lnNumType` — line numbers printed in the margin beside the text. */
   readonly lineNumbering?: {
-    /** Print every `countBy`-th line (default 1). */
+    /** The numbers printed are those `countBy` divides. */
     readonly countBy: number;
-    /** The number the count starts at (default 1). */
+    /** The number of the first line counted: one more than `w:start` says. */
     readonly start: number;
     /** How far the number stands off the text (`w:distance`); absent ⇒ Word's quarter inch. */
     readonly distancePt?: Pt;

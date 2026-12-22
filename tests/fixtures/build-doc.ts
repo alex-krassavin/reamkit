@@ -87,6 +87,9 @@ export interface DocParaFormat {
   readonly indentFirstTwips?: number; // signed (negative = hanging)
   readonly spaceBeforeTwips?: number;
   readonly spaceAfterTwips?: number;
+  readonly spaceBeforeAuto?: boolean; // sprmPFDyaBeforeAuto
+  readonly spaceAfterAuto?: boolean; // sprmPFDyaAfterAuto
+  readonly contextualSpacing?: boolean; // sprmPFContextualSpacing
   // sprmPDyaLine — an LSPD: 240ths of a line with `multiple`, else twips (at
   // least, or exactly when negative).
   readonly lineSpacing?: { readonly dyaLine: number; readonly multiple?: boolean };
@@ -1167,6 +1170,9 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
   if (run.indentFirstTwips !== undefined) sprm(0x8411, ...i16(run.indentFirstTwips)); // sprmPDxaLeft1
   if (run.spaceBeforeTwips !== undefined) sprm(0xa413, ...i16(run.spaceBeforeTwips)); // sprmPDyaBefore
   if (run.spaceAfterTwips !== undefined) sprm(0xa414, ...i16(run.spaceAfterTwips)); // sprmPDyaAfter
+  if (run.spaceBeforeAuto !== undefined) sprm(0x245b, run.spaceBeforeAuto ? 1 : 0);
+  if (run.spaceAfterAuto !== undefined) sprm(0x245c, run.spaceAfterAuto ? 1 : 0);
+  if (run.contextualSpacing !== undefined) sprm(0x246d, run.contextualSpacing ? 1 : 0);
   if (run.lineSpacing) {
     const { dyaLine, multiple } = run.lineSpacing;
     sprm(0x6412, ...i16(dyaLine), ...i16(multiple ? 1 : 0)); // sprmPDyaLine

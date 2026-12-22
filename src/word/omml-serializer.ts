@@ -12,96 +12,118 @@ import type { MathNode } from '@/core/document-model';
  * (WT3).
  *
  * @param node The math tree (typically a `row` node).
+ * @param rPr  The `w:rPr` its runs and (§22.1.2.23 `m:ctrlPr`) its signs are set
+ *             with, or nothing.
  * @returns The serialized OMML markup.
  */
-export function omathXml(node: MathNode): string {
-  return ser(node);
+export function omathXml(node: MathNode, rPr = ''): string {
+  return ser(node, rPr);
 }
 
-function ser(node: MathNode): string {
+/** An element's properties, closed by those of its signs; nothing where it has neither. */
+function prXml(tag: string, own: string, rPr: string): string {
+  const inner = own + (rPr !== '' ? `<m:ctrlPr>${rPr}</m:ctrlPr>` : '');
+  return inner !== '' ? `<m:${tag}>${inner}</m:${tag}>` : '';
+}
+
+function ser(node: MathNode, rPr: string): string {
   switch (node.type) {
     case 'row':
-      return node.children.map(ser).join('');
+      return node.children.map((c) => ser(c, rPr)).join('');
     case 'run':
-      return `<m:r>${runPr(node)}<m:t xml:space="preserve">${esc(node.text)}</m:t></m:r>`;
+      return `<m:r>${runPr(node)}${rPr}<m:t xml:space="preserve">${esc(node.text)}</m:t></m:r>`;
     case 'fraction':
       return (
         '<m:f>' +
-        (node.barless ? '<m:fPr><m:type m:val="noBar"/></m:fPr>' : '') +
-        `<m:num>${ser(node.num)}</m:num><m:den>${ser(node.den)}</m:den></m:f>`
+        prXml('fPr', node.barless ? '<m:type m:val="noBar"/>' : '', rPr) +
+        `<m:num>${ser(node.num, rPr)}</m:num><m:den>${ser(node.den, rPr)}</m:den></m:f>`
       );
     case 'script':
-      return scriptXml(node);
+      return scriptXml(node, rPr);
     case 'radical':
       return (
         '<m:rad>' +
-        (node.degree ? '' : '<m:radPr><m:degHide m:val="1"/></m:radPr>') +
-        (node.degree ? `<m:deg>${ser(node.degree)}</m:deg>` : '<m:deg/>') +
-        `<m:e>${ser(node.radicand)}</m:e></m:rad>`
+        prXml('radPr', node.degree ? '' : '<m:degHide m:val="1"/>', rPr) +
+        (node.degree ? `<m:deg>${ser(node.degree, rPr)}</m:deg>` : '<m:deg/>') +
+        `<m:e>${ser(node.radicand, rPr)}</m:e></m:rad>`
       );
     case 'nary':
       return (
-        '<m:nary><m:naryPr>' +
-        `<m:chr m:val="${attr(node.op)}"/>` +
-        (node.limLoc ? `<m:limLoc m:val="${node.limLoc}"/>` : '') +
-        (node.sub ? '' : '<m:subHide m:val="1"/>') +
-        (node.sup ? '' : '<m:supHide m:val="1"/>') +
-        '</m:naryPr>' +
-        `<m:sub>${node.sub ? ser(node.sub) : ''}</m:sub>` +
-        `<m:sup>${node.sup ? ser(node.sup) : ''}</m:sup>` +
-        `<m:e>${ser(node.body)}</m:e></m:nary>`
+        '<m:nary>' +
+        prXml(
+          'naryPr',
+          `<m:chr m:val="${attr(node.op)}"/>` +
+            (node.limLoc ? `<m:limLoc m:val="${node.limLoc}"/>` : '') +
+            (node.sub ? '' : '<m:subHide m:val="1"/>') +
+            (node.sup ? '' : '<m:supHide m:val="1"/>'),
+          rPr,
+        ) +
+        `<m:sub>${node.sub ? ser(node.sub, rPr) : ''}</m:sub>` +
+        `<m:sup>${node.sup ? ser(node.sup, rPr) : ''}</m:sup>` +
+        `<m:e>${ser(node.body, rPr)}</m:e></m:nary>`
       );
     case 'func':
-      return `<m:func><m:fName>${ser(node.name)}</m:fName><m:e>${ser(node.body)}</m:e></m:func>`;
+      return `<m:func>${prXml('funcPr', '', rPr)}<m:fName>${ser(node.name, rPr)}</m:fName><m:e>${ser(node.body, rPr)}</m:e></m:func>`;
     case 'limit':
       return (
         `<m:lim${node.pos === 'upp' ? 'Upp' : 'Low'}>` +
-        `<m:e>${ser(node.base)}</m:e><m:lim>${ser(node.lim)}</m:lim>` +
+        prXml(node.pos === 'upp' ? 'limUppPr' : 'limLowPr', '', rPr) +
+        `<m:e>${ser(node.base, rPr)}</m:e><m:lim>${ser(node.lim, rPr)}</m:lim>` +
         `</m:lim${node.pos === 'upp' ? 'Upp' : 'Low'}>`
       );
     case 'delimiter':
       return (
-        '<m:d><m:dPr>' +
-        `<m:begChr m:val="${attr(node.begChr)}"/>` +
-        (node.sepChr !== undefined ? `<m:sepChr m:val="${attr(node.sepChr)}"/>` : '') +
-        `<m:endChr m:val="${attr(node.endChr)}"/></m:dPr>` +
-        node.children.map((c) => `<m:e>${ser(c)}</m:e>`).join('') +
+        '<m:d>' +
+        prXml(
+          'dPr',
+          `<m:begChr m:val="${attr(node.begChr)}"/>` +
+            (node.sepChr !== undefined ? `<m:sepChr m:val="${attr(node.sepChr)}"/>` : '') +
+            `<m:endChr m:val="${attr(node.endChr)}"/>`,
+          rPr,
+        ) +
+        node.children.map((c) => `<m:e>${ser(c, rPr)}</m:e>`).join('') +
         '</m:d>'
       );
     case 'matrix':
       return (
         '<m:m>' +
+        prXml('mPr', '', rPr) +
         node.rows
-          .map((row) => `<m:mr>${row.map((c) => `<m:e>${ser(c)}</m:e>`).join('')}</m:mr>`)
+          .map((row) => `<m:mr>${row.map((c) => `<m:e>${ser(c, rPr)}</m:e>`).join('')}</m:mr>`)
           .join('') +
         '</m:m>'
       );
     case 'accent':
-      return `<m:acc><m:accPr><m:chr m:val="${attr(node.char)}"/></m:accPr><m:e>${ser(node.base)}</m:e></m:acc>`;
+      return `<m:acc>${prXml('accPr', `<m:chr m:val="${attr(node.char)}"/>`, rPr)}<m:e>${ser(node.base, rPr)}</m:e></m:acc>`;
     case 'bar':
-      return `<m:bar><m:barPr><m:pos m:val="${node.pos}"/></m:barPr><m:e>${ser(node.base)}</m:e></m:bar>`;
+      return `<m:bar>${prXml('barPr', `<m:pos m:val="${node.pos}"/>`, rPr)}<m:e>${ser(node.base, rPr)}</m:e></m:bar>`;
     case 'groupChr':
       return (
-        '<m:groupChr><m:groupChrPr>' +
-        `<m:chr m:val="${attr(node.char)}"/><m:pos m:val="${node.pos}"/></m:groupChrPr>` +
-        `<m:e>${ser(node.base)}</m:e></m:groupChr>`
+        '<m:groupChr>' +
+        prXml(
+          'groupChrPr',
+          `<m:chr m:val="${attr(node.char)}"/><m:pos m:val="${node.pos}"/>`,
+          rPr,
+        ) +
+        `<m:e>${ser(node.base, rPr)}</m:e></m:groupChr>`
       );
     case 'eqArr':
-      return `<m:eqArr>${node.rows.map((r) => `<m:e>${ser(r)}</m:e>`).join('')}</m:eqArr>`;
+      return `<m:eqArr>${prXml('eqArrPr', '', rPr)}${node.rows.map((r) => `<m:e>${ser(r, rPr)}</m:e>`).join('')}</m:eqArr>`;
   }
 }
 
 // m:sSup / m:sSub / m:sSubSup / m:sPre — the run-script element matching the
 // present sub/sup (m:sPre always carries both, empty when absent).
-function scriptXml(node: Extract<MathNode, { type: 'script' }>): string {
-  const base = `<m:e>${ser(node.base)}</m:e>`;
-  const sub = `<m:sub>${node.sub ? ser(node.sub) : ''}</m:sub>`;
-  const sup = `<m:sup>${node.sup ? ser(node.sup) : ''}</m:sup>`;
-  if (node.pre) return `<m:sPre>${base}${sub}${sup}</m:sPre>`;
-  if (node.sub && node.sup) return `<m:sSubSup>${base}${sub}${sup}</m:sSubSup>`;
-  if (node.sub) return `<m:sSub>${base}${sub}</m:sSub>`;
-  if (node.sup) return `<m:sSup>${base}${sup}</m:sSup>`;
-  return ser(node.base); // a script with neither degrades to the base
+function scriptXml(node: Extract<MathNode, { type: 'script' }>, rPr: string): string {
+  const base = `<m:e>${ser(node.base, rPr)}</m:e>`;
+  const sub = `<m:sub>${node.sub ? ser(node.sub, rPr) : ''}</m:sub>`;
+  const sup = `<m:sup>${node.sup ? ser(node.sup, rPr) : ''}</m:sup>`;
+  if (node.pre) return `<m:sPre>${prXml('sPrePr', '', rPr)}${base}${sub}${sup}</m:sPre>`;
+  if (node.sub && node.sup)
+    return `<m:sSubSup>${prXml('sSubSupPr', '', rPr)}${base}${sub}${sup}</m:sSubSup>`;
+  if (node.sub) return `<m:sSub>${prXml('sSubPr', '', rPr)}${base}${sub}</m:sSub>`;
+  if (node.sup) return `<m:sSup>${prXml('sSupPr', '', rPr)}${base}${sup}</m:sSup>`;
+  return ser(node.base, rPr); // a script with neither degrades to the base
 }
 
 // m:rPr/m:sty — p (upright/nor) | b | i | bi; absent lets letters auto-italicise.

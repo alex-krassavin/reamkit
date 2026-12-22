@@ -167,7 +167,7 @@ const TEMPLATE_RUN_FONTS = {
 };
 
 /** The face of the minor font of Word's own theme, for a package with none. */
-const WORD_THEME_MINOR_FACE = 'Aptos';
+export const WORD_THEME_MINOR_FACE = 'Aptos';
 
 /**
  * Word's template defaults for the halves of `w:docDefaults` a package leaves

@@ -52,6 +52,8 @@ import type {
   ShapeFill,
   ShapeLine,
   ShapeTextBody,
+  Style,
+  StyleSheet,
   TabStop,
   Table,
   TableCell,
@@ -101,6 +103,7 @@ import {
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 import { lcidTag } from '@/word/doc/lcid';
+import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
 import { stBorderRule } from '@/word/st-border';
 
 const ZERO_WIDTH_SPACE = '​';
@@ -618,7 +621,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     body: resolveBodyStyles(body, EMPTY_STYLE_SHEET),
     sections,
     section,
-    styles: EMPTY_STYLE_SHEET,
+    styles: namedStyles(content.styleNames, content.normalChars),
     ...(numbering ? { numbering } : {}),
     resources,
     ...(headersFooters.size > 0 ? { headersFooters } : {}),
@@ -1183,6 +1186,7 @@ function mapParagraph(
   const mark = p.mark ? toRunProperties(p.mark) : undefined;
   const paraProps = (): ParagraphProperties => ({
     ...toParaProperties(p.props),
+    ...(p.istd !== undefined ? { styleId: styleIdOf(p.istd) } : {}),
     ...(mark ? { runProperties: mark } : {}),
   });
   const holds = (r: DocRun): boolean =>
@@ -1663,6 +1667,41 @@ function lineSpacingOf(
   return { spacingLine: pt(lspd.dyaLine / 20), spacingLineRule: 'atLeast' };
 }
 
+// §17.3.1.1/§17.3.1.3, as `sprmPFDyaBeforeAuto` and `sprmPFDyaAfterAuto` say
+// it: HTML's space, or 0, the length stated after all.
+const autoSpace = (on: boolean): Pt | false => on && pt(HTML_AUTO_SPACING_PT);
+
+/** The id a .doc's paragraph style goes by, which the file does not give it. */
+const styleIdOf = (istd: number): string => `s${istd}`;
+
+/**
+ * A .doc's paragraph styles by name alone: what each gives its paragraphs is
+ * read into them (see doc-text), and that two are of one style is what
+ * `w:contextualSpacing` goes by.
+ *
+ * @param names The names, by istd; 0 is Normal, the default.
+ */
+function namedStyles(
+  names: ReadonlyMap<number, string> | undefined,
+  normal: DocCharProps | undefined,
+): StyleSheet {
+  if (!names) return EMPTY_STYLE_SHEET;
+  const styles = new Map(
+    [...names].map(([istd, name]): [string, Style] => [
+      styleIdOf(istd),
+      {
+        id: styleIdOf(istd),
+        type: 'paragraph',
+        isDefault: istd === 0,
+        name,
+        runProperties: istd === 0 && normal ? toRunProperties(normal) : {},
+        paragraphProperties: {},
+      },
+    ]),
+  );
+  return { ...EMPTY_STYLE_SHEET, styles };
+}
+
 function toParaProperties(p: DocParaProps): ParagraphProperties {
   const alignment = p.jc !== undefined ? alignmentFromJc(p.jc) : undefined;
   const borders = toParaBorders(p);
@@ -1675,6 +1714,9 @@ function toParaProperties(p: DocParaProps): ParagraphProperties {
     ...(p.indentFirstTwips !== undefined ? { indentFirstLine: pt(p.indentFirstTwips / 20) } : {}),
     ...(p.spaceBeforeTwips !== undefined ? { spacingBefore: pt(p.spaceBeforeTwips / 20) } : {}),
     ...(p.spaceAfterTwips !== undefined ? { spacingAfter: pt(p.spaceAfterTwips / 20) } : {}),
+    ...(p.spaceBeforeAuto !== undefined ? { spacingBeforeAuto: autoSpace(p.spaceBeforeAuto) } : {}),
+    ...(p.spaceAfterAuto !== undefined ? { spacingAfterAuto: autoSpace(p.spaceAfterAuto) } : {}),
+    ...(p.contextualSpacing !== undefined ? { contextualSpacing: p.contextualSpacing } : {}),
     ...(p.lineSpacing ? lineSpacingOf(p.lineSpacing) : {}),
     ...(p.widowControl !== undefined ? { widowControl: p.widowControl } : {}),
     ...(p.keepNext !== undefined ? { keepNext: p.keepNext } : {}),

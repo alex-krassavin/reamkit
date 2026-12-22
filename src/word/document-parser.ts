@@ -493,14 +493,19 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
       titlePg = val === undefined || val === '' || (val !== '0' && val !== 'false');
     } else if (poIs(child, 'w:lnNumType')) {
       // §17.6.8 — line numbers in the margin. fdo66543.docx counts by three and
-      // we printed none of them.
-      const countBy = poIntAttr(child, 'countBy') ?? 1;
-      const start = poIntAttr(child, 'start') ?? 1;
+      // we printed none of them. A count by 0 prints none (tdf131594.docx, in
+      // Word and LibreOffice), nor one left out, 0 being what a .doc's section
+      // has where it states nothing (inferred for Word). `w:start` is how many
+      // numbers are passed over, not the first (MS-OI29500 2.1.215):
+      // fdo66543.docx, with 1, has 3 beside its second line.
+      const countBy = poIntAttr(child, 'countBy') ?? 0;
+      const start = poIntAttr(child, 'start') ?? 0;
       const distance = poIntAttr(child, 'distance');
       const restartRaw = poAttr(child, 'restart');
+      if (countBy <= 0) continue;
       lineNumbering = {
-        countBy: countBy > 0 ? countBy : 1,
-        start,
+        countBy,
+        start: start + 1,
         ...(distance !== undefined ? { distancePt: twipsToPt(distance) } : {}),
         restart:
           restartRaw === 'newSection' || restartRaw === 'continuous' ? restartRaw : 'newPage',
@@ -1421,16 +1426,25 @@ function collectRuns(
   }
 }
 
-/** An `m:oMath` as a run, hidden (§17.3.2.41) where every run in it is. */
+/**
+ * An `m:oMath` as a run: hidden (§17.3.2.41) where every run in it is, and in
+ * the size its runs state (§22.1.2.87 lets each carry a `w:rPr`) where they all
+ * state one.
+ */
 function mathRun(oMath: PoNode): Run {
-  const runs = poDescendants(oMath, 'm:r');
-  const hidden =
-    runs.length > 0 &&
-    runs.every((r) => {
-      const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
-      return rPr !== undefined && parseRunProperties(poElementToFlat(rPr)).hidden === true;
-    });
-  return { text: '', properties: hidden ? { hidden: true } : {}, math: parseOMath(oMath) };
+  const stated = poDescendants(oMath, 'm:r').map((r) => {
+    const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
+    return rPr ? parseRunProperties(poElementToFlat(rPr)) : {};
+  });
+  const first = stated[0];
+  const hidden = first !== undefined && stated.every((r) => r.hidden === true);
+  const size = first?.fontSizePt;
+  const sized = size !== undefined && stated.every((r) => r.fontSizePt === size);
+  return {
+    text: '',
+    properties: { ...(hidden ? { hidden: true } : {}), ...(sized ? { fontSizePt: size } : {}) },
+    math: parseOMath(oMath),
+  };
 }
 
 /** Every element of a tag under a node, however deep, in document order. */
@@ -1525,6 +1539,15 @@ function symbolChar(font: string | undefined, char: string | undefined): string 
 // §17.3.3.29 — the character a `w:softHyphen` reads as, and one typed in `w:t` is.
 const SOFT_HYPHEN = '\u00AD';
 
+// What a shape or a chart lifted out of a line keeps of a paragraph: the space
+// around the paragraph is the paragraph's, and stands once.
+const IN_LINE: ParagraphProperties = {
+  spacingBefore: pt(0),
+  spacingAfter: pt(0),
+  spacingLine: pt(12),
+  spacingLineRule: 'auto',
+};
+
 function parseRun(
   r: PoNode,
   ctx: ParseContext,
@@ -1541,8 +1564,11 @@ function parseRun(
   const properties = runPropertiesOf(r, ctx);
   const children = expandMcChildren(poChildren(r));
   // The blocks of a drawing that leaves the run, hidden where the run is.
-  const blocksOf = (content: DrawingContent): ReadonlyArray<BodyElement> => {
-    const blocks = blocksForDrawing(content, {}, ctx) ?? [];
+  const blocksOf = (
+    content: DrawingContent,
+    own: ParagraphProperties = {},
+  ): ReadonlyArray<BodyElement> => {
+    const blocks = blocksForDrawing(content, own, ctx) ?? [];
     return blocks.length > 0 && isHiddenRun(properties, ctx) ? blocks.map(hiddenBlock) : blocks;
   };
   // §17.3.3.1 — a page or column break happens WHERE IT STANDS in the run: what
@@ -1558,6 +1584,7 @@ function parseRun(
   let pageBreak = false;
   let columnBreak = false;
   let inlineImage: InlineImage | undefined;
+  let liftedDrawing = false;
   let fldChar: 'begin' | 'separate' | 'end' | undefined;
   let instrText: string | undefined;
   let checkBox: FormCheckBox | undefined;
@@ -1584,6 +1611,7 @@ function parseRun(
     const holds =
       text !== '' ||
       inlineImage !== undefined ||
+      liftedDrawing ||
       pageBreak ||
       columnBreak ||
       footnoteRef !== undefined ||
@@ -1607,6 +1635,7 @@ function parseRun(
                 },
               },
         ...(inlineImage ? { inlineImage } : {}),
+        ...(liftedDrawing ? { liftedDrawing: true } : {}),
         ...(pageBreak ? { pageBreak: true } : {}),
         ...(columnBreak ? { columnBreak: true } : {}),
         ...(footnoteRef !== undefined ? { footnoteRef } : {}),
@@ -1625,6 +1654,7 @@ function parseRun(
     pageBreak = false;
     columnBreak = false;
     inlineImage = undefined;
+    liftedDrawing = false;
     footnoteRef = undefined;
     endnoteRef = undefined;
     customMark = false;
@@ -1801,7 +1831,10 @@ function parseRun(
         // there. A SmartArt diagram is block-sized in exactly the same way:
         // strict.docx writes its diagram beside "And this is a smart-art:" and
         // we printed the sentence alone.
-        anchored.push(...blocksOf(content));
+        const lifted = blocksOf(content, IN_LINE);
+        if (liftedDrawing && cuts) cut(false);
+        anchored.push(...lifted);
+        liftedDrawing = lifted.length > 0;
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
         inlineImage = {
@@ -1848,7 +1881,10 @@ function parseRun(
         // §14.1.2 — a drawn VML shape in a run of text: a block of its own,
         // the way an anchored drawing is. drawinglayer-pic-pos.docx frames its
         // title in one beside the paragraph's text.
-        anchored.push(...blocksOf(content));
+        const lifted = blocksOf(content, IN_LINE);
+        if (liftedDrawing && cuts) cut(false);
+        anchored.push(...lifted);
+        liftedDrawing = lifted.length > 0;
       }
     }
   }

@@ -2934,6 +2934,19 @@ interface NoteCut {
 }
 
 /**
+ * The room a table, a picture or a chart takes in a note: its own height, and
+ * none where it floats beside the text.
+ */
+function noteRoomOf(
+  b: Exclude<LaidOutBlock, { readonly kind: 'paragraph' }>,
+  spacing: SpacingStack,
+): number {
+  if (isOutOfFlowFloat(b.float)) return 0;
+  spacing.close(0);
+  return b.heightPt;
+}
+
+/**
  * Every place `blocks` may be cut, top to bottom, the last the whole note.
  *
  * @param blocks   The note's blocks.
@@ -2948,9 +2961,8 @@ function noteCutsOf(
   const spacing = new SpacingStack(collapse);
   let top = 0;
   for (const [i, b] of blocks.entries()) {
-    // As the note's height counts them: a block other than a paragraph takes
-    // no room in the band.
     if (b.kind !== 'paragraph') {
+      top += noteRoomOf(b, spacing);
       cuts.push({ heightPt: top, whole: i + 1, lines: 0 });
       continue;
     }
@@ -3561,7 +3573,7 @@ function layoutOnce(
               boxBorderedParagraphs(noteBlocks);
               const spacing = new SpacingStack(collapsesSpacing(sectionCtx.options ?? options));
               const heightPt = noteBlocks.reduce((sum, b) => {
-                if (b.kind !== 'paragraph') return sum;
+                if (b.kind !== 'paragraph') return sum + noteRoomOf(b, spacing);
                 const before = spacing.open(b.spacingBeforePt);
                 spacing.close(b.spacingAfterPt);
                 return sum + before + b.heightPt + b.spacingAfterPt;
@@ -7177,7 +7189,7 @@ function layoutShapeBlock(
   if (text && text.content.length > 0) {
     // …and neither does a box told not to (§20.1.2.1.1 `@wrap="none"`).
     const innerWidth =
-      warp || text.noWrap === true
+      warp || text.noWrap === true || text.fitToBox === true
         ? Number.MAX_SAFE_INTEGER
         : vertical || crosswise
           ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
@@ -7412,27 +7424,12 @@ function layoutShapeBlock(
   if (text?.fitToBox === true && textLines.length > 0 && fitPass < MAX_FIT_PASSES) {
     const innerW = Math.max(1, widthPt - insetLeftPt - insetRightPt);
     const innerH = Math.max(1, heightPt - insetTopPt - insetBottomPt);
-    // WordArt does not wrap: each source line is one line, however wide. So
-    // the size is measured against what a paragraph would be UNBROKEN — the
-    // sum of the widths the breaker gave it — and against as many lines as
-    // there are paragraphs. Measured against the broken lines instead, the
-    // scale oscillates: WordArt.docx settles at "WORD- / ART" where both
-    // references keep it whole.
-    let widest = 0;
-    let running = 0;
-    let paragraphs = 0;
-    for (const l of textLines) {
-      running += l.contentWidthPt;
-      if (l.isLastInParagraph) {
-        widest = Math.max(widest, running);
-        running = 0;
-        paragraphs++;
-      }
-    }
-    widest = Math.max(1, widest, running);
-    const perLine = textHeightPt / Math.max(1, textLines.length);
-    const naturalHeight = Math.max(1, perLine * Math.max(1, paragraphs || textLines.length));
-    const k = Math.min(innerW / widest, innerH / naturalHeight);
+    // WordArt does not wrap: each source line is one line, however wide, and
+    // is laid out as one. Broken at the box's width first, a line with a space
+    // in it was measured without the space, came out too wide for ever, and
+    // was drawn on two lines.
+    const widest = textLines.reduce((w, l) => Math.max(w, l.contentWidthPt), 1);
+    const k = Math.min(innerW / widest, innerH / Math.max(1, textHeightPt));
     if (Number.isFinite(k) && k > 0.05 && k < 20 && Math.abs(k - 1) > 0.02) {
       return layoutShapeBlock(
         { ...shape, text: scaleTextBody(text, k) },
@@ -18114,7 +18111,7 @@ class PageAssembler {
     if (!ln) return;
     this.lineNumber++;
     const n = ln.start + this.lineNumber - 1;
-    if ((n - ln.start + 1) % ln.countBy !== 0) return;
+    if (n % ln.countBy !== 0) return;
     // The number is set in the line's own first font, so a line of nothing but
     // a picture carries none.
     const token = line.tokens.find((t): t is TextToken => t.kind === 'text');

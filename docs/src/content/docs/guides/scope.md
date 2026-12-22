@@ -226,10 +226,19 @@ the document grid and the paragraphs that stand off it (§17.6.5, §17.3.1.32), 
 tab to the middle or the far edge of the column (§17.3.3.15 `w:ptab`), a list
 level's own tab stops and run properties, a symbol by its font and code
 (§17.3.3.30 `w:sym`), a form checkbox as its field and the document's language.
-Not written back yet, and not reported as losses: a floating table's position,
-page borders, line numbering, a gutter, the rule between columns, the cells a
-row skips at its start (`w:gridBefore`), picture bullets, a page's background and
-an equation's own size.
+So do a floating table's position (§17.4.57 `w:tblpPr`) and the cells a row skips
+at its start (`w:gridBefore`), page borders, line numbering, the gutter, the rule
+between columns, the page's background, picture bullets, an equation's own size,
+the fonts, size and languages of the document's defaults, the font and size of
+its default paragraph style, what its font table says of each font and the
+document's title, author and dates; and of a drawing its place, its share of the
+page, the picture, gradient or shadow it is painted with, the ends of its line,
+the box its text goes on in, the curve its WordArt is bent through, and its place
+in a line of text. What Word has nothing for is reported as a loss: a spreadsheet cell's
+data bar, icon and sparkline, letters stacked in a cell, and a picture fill
+repeated at a stated size; so are a font the document embeds, named and not
+embedded, and a picture whose bytes are missing. Not written, and nothing you
+would see: the names of a table's style and of its look.
 A picture keeps how it is drawn into its frame — its crop
 (§20.1.8.55 `a:srcRect`), its turn and mirror (§20.1.7.6 `a:xfrm`) and its
 opacity (`a:alphaModFix`) — so a cropped picture read from Word and saved again
@@ -485,7 +494,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   paragraphs, while the CHPX and PAPX runs (located through the `PlcfBteChpx` /
   `PlcfBtePapx` bin tables and decoded from their sprms) carry **bold / italic /
   underline / font size / font / colour / highlight / shading** onto each run and **alignment / indentation /
-  spacing before and after / line spacing (a multiple of a line, at least or exactly a height) /
+  spacing before and after, automatic and contextual too / line spacing (a multiple of a line, at least or exactly a height) /
   keeps / tab stops** onto each paragraph, over what their **styles** give them (the
   STSH: paragraph and character styles along their bases, down to the default
   fonts the document names; the fonts by name from the `SttbfFfn`, slot by slot).

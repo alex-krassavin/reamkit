@@ -1827,19 +1827,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
     paragraph does state written on it (66 documents). A source that has
     `w:rPrDefault` and no size in it gets an empty one: with none, Word sets
     12pt, not 10 (39 documents; our probe dn).
-- **Read and still not written**, by documents of the corpus:
-  - Paragraphs and runs: a theme font the document leaves empty (105: which East
-    Asian face then stands in); an automatic space that comes to 0 pt (16: the
-    copy states the 0; such a space is no longer 0, see above); the colour of an underline that is not drawn (3); a list
-    number's ligatures (2); an equation's size, which the reader does not read
-    off the equation either; the document's language where the source has no
-    `w:docDefaults` to state it in (3).
-  - Not paragraph or run properties: a floating table's position (40), page
-    borders (17), the page's background (16), line numbering (6), `w:gridBefore`
-    (5), the gutter (4), picture bullets (4), the rule between columns (3); a
-    theme part, so a run in the template's font comes back in Aptos.
-  - The writer reports none of these as a loss.
-- **Found and left:** the `.doc` reader does not read `sprmPFContextualSpacing`.
+- **Read and not written then:** the next entry writes them, or reports them as
+  losses. The `.doc` reader's `sprmPFContextualSpacing` is read there too.
 - **Skills:** none. No skill lists what a `.docx` copy keeps.
 - **Checks:**
   - `tests/docx-writer.test.ts`, 8 cases more; `tests/contextual-spacing.test.ts`,
@@ -1850,11 +1839,91 @@ the leaning italic (cs1). The builder that repeats a row by language is
     tdf104061_tableSectionColumns.docx (2 to 5, `w:gridBefore`).
   - LibreOffice, the 222 documents whose copy was off, original beside copy: 140
     copies differ, where 180 did; 7 in pages, where 10 did. One is further off,
-    math-rad.docx by 1 pt: its line takes its height from the defaults, for
-    want of the equation's own size.
+    math-rad.docx by 1 pt: LibreOffice sets a formula's line by the font and
+    size of its paragraph's style, and the copy's Normal had none (fixed in the
+    next entry).
   - All 1113 copies are well formed, with every `w:pPr`, `w:rPr`, `w:tcPr`,
     `w:tblPr` and `w:sectPr` in the schema's order.
   - Not opened in Word: Word takes no file until its alert is cleared.
+
+### The rest of a converted `.docx`, and its losses — 2026-12-22, reamkit 1.38.0 (v1 after a chart's marked axes)
+
+- **Change:** `convert('docx')` writes the rest of what the readers keep, and
+  reports what it cannot. `loss.ts` promises that nothing is dropped silently;
+  a dozen things were.
+  - **Tables:** a floating table's place (40 documents, `w:tblpPr`),
+    `w:gridBefore` (5), strokes from corner to corner, and an indent of 0 where the table or a style it names states it, but not where
+    only the default table style does. A table with no row is not written.
+  - **Sections:** page borders (17), line numbers (6), the gutter (4), the rule
+    between columns (3). `w:pgMar` has all seven attributes the schema requires:
+    a gutter of none is `0`, a header or footer with no place stated stands at
+    720, where the layout puts it.
+  - **The document:** its background (16), picture bullets (4), the defaults'
+    faces and size, Normal's own, the font table, the theme part where the source
+    has one, and `docProps/core.xml` (title, subject, author, keywords, dates).
+  - **Runs:** the colour of an underline that is not drawn, ligatures, a text's
+    outline (`w14:textOutline`), an equation's own size.
+  - **Drawings:** each keeps its anchor or its place in the line, its share of
+    the page, picture or gradient fill, shadow, line ends, WordArt curve and
+    linked text boxes; charts float.
+- **Losses.** What Word has nothing for, or the writer cannot write, is
+  `'degraded'` or `'dropped'` with a line saying so: a data bar, a conditional
+  icon, a sparkline, letters stacked in a cell, a picture fill repeated at a
+  stated size, an embedded font named and not embedded, a picture whose bytes
+  are missing. What changes nothing to be seen is listed in `scope.md` alone:
+  the names of a table's style and of its look. **For the changelog:** under
+  `strict` 14 corpus documents now throw that did not: tcPr-vert-roundtrip.pptx;
+  Sparklines, cond_format_theme_color2, cond_format_theme_color3,
+  condformat_theme_color, databar, tdf105272, tdf162948,
+  ConditionalFormattingSamples, NewStyleConditionalFormattings and
+  simple-monthly-budget `.xlsx`; saut_page.docx;
+  23884_defense_FINAL_OOimport_edit.ppt and 37625.ppt. tdf115557.docx no longer
+  does.
+- **The empty theme face** (105 documents with `w:eastAsiaTheme` naming a font
+  the theme leaves empty) needs nothing: none has East Asian text in such a run.
+- **The readers, found by reading the copies back:**
+  - Line numbers: `w:start` is how many lines are passed over before the first
+    number (MS-OI29500 2.1.215), so the first line is `start + 1`; a `w:countBy`
+    of 0, or none, numbers nothing; and a number stands beside each line whose
+    number the interval divides, not every so many from the first. Two documents
+    change, fdo66543.docx and tdf131594.docx, both to LibreOffice's.
+  - A chart in a note or a comment is read; a picture's `a:lum`; the curves
+    `a:prstTxWarp` names in Word; which side of a VML shape its text wraps
+    (n592908-frame.docx 105 pt off, now 1.3; n757890.docx 173, now 5.7);
+    `w:tblpYSpec`; a drawing in a line keeps its paragraph's space.
+  - A `.doc`'s contextual spacing (`sprmPFContextualSpacing`) and automatic
+    spacing (`sprmPFDyaBeforeAuto`, `sprmPFDyaAfterAuto`), with its paragraphs'
+    styles by name, which the first goes by. LibreOffice's own `.doc`, eight
+    cases, and the 33 gaps of two files of automatic spacing: Ream stands each
+    where it does. No corpus `.doc` states any of the three.
+- **LibreOffice takes some sizes from the paragraph's style**, which a copy
+  does not name: a formula's line, a note's number, the paragraph after a style
+  separator. Stating the source's Normal on the copy's puts most of them right,
+  math-rad.docx among them; a note's own style still has none (fdo77725,
+  fdo68787, fdo78886 and tdf123262, 0.5 to 2 pt further off than before).
+- **Known:** tdf104061_tableSectionColumns.docx has three tables one right after
+  another, and LibreOffice sets the copy's first in 12 pt where it states 10,
+  though not once the other two are cut off: 3 pages where the original has 2.
+- **Found and left:** `w:br w:clear` (§17.3.3.1), a break that goes on below what
+  the text stands beside, is neither read nor written (FDO76248.docx,
+  clearing-break.docx, drawing.docx: in LibreOffice the text after
+  FDO76248's floating table stands under the original's and beside the copy's);
+  a `.doc`'s line numbers (`sprmSNLnnMod`), `w:doNotUseHTMLParagraphAutoSpacing`
+  and `w14:textOutline` are not read.
+- **Not measured:** Word. Its alert is not cleared, and no copy has been opened
+  in it: floating tables, page borders, line numbers at a `w:start`, and
+  `w14:textOutline` first.
+- **Skills:** none. No skill lists what a `.docx` copy keeps.
+- **Checks:**
+  - `tests/docx-writer.test.ts`, `line-numbers`, `floats`, `doc-reader`,
+    `shape`, `docx-shape-group` and `footnote-band`.
+  - 1113 corpus `.docx` laid out under `'word'` beside their copies: @N@ differ, none in
+    pages (122 before): fdo78658.docx and header-border.docx by under 1 pt, and
+    the SmartArt of fdo79822.docx and fdo87488.docx, whose text is not shrunk
+    to its shape.
+  - LibreOffice, original beside copy, 1108 documents: 288 are more than 0.3 pt
+    off, where 380 were.
+  - All copies well formed and in the schema's order.
 
 ### Drawings wrapped top and bottom at their anchor — 2026-12-22, reamkit 1.38.0 (v1 after a `.doc`'s pictures in their lines)
 

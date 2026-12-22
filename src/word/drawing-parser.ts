@@ -33,6 +33,7 @@ import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawi
 import { emuToPt, pt } from '@/core/ir';
 import { chartFrame } from '@/core/document-model/chart-frame';
 import { mergeRunPartial } from '@/core/style-cascade';
+import { textWarp } from '@/core/drawingml/text-warp';
 import {
   poAttr,
   poAttrLocal,
@@ -612,6 +613,7 @@ export function parseDrawing(
     // §20.1.8.40 — and the shadow on that same `pic:spPr`, which is how Word
     // writes the drop shadow of a pasted screenshot (imgshadow.docx).
     const shadow = spPr ? parseShadow(spPr, resolveColor) : undefined;
+    const wash = lumWash(blip);
     return {
       kind: 'image',
       imageId: rId,
@@ -619,6 +621,7 @@ export function parseDrawing(
       height: emuToPt(extentCy),
       ...(outline ? { outline } : {}),
       ...(shadow ? { shadow } : {}),
+      ...(wash ? { wash } : {}),
       ...(crop ? { crop } : {}),
       ...(rot ? { rotation60k: rot } : {}),
       ...(on('flipH') ? { flipH: true } : {}),
@@ -1379,6 +1382,23 @@ function vmlWash(imagedata: PoNode): { gain: number; black: number } | undefined
   return Math.abs(g - 1) < 0.01 && Math.abs(b) < 0.01 ? undefined : { gain: g, black: b };
 }
 
+/**
+ * §20.1.8.42 `a:lum` — a picture's brightness and contrast, as the wash VML
+ * states: Word writes its washout as `bright` 70 % and `contrast` -70 % here,
+ * and there as a gain of 0.3 and a black level of 0.35.
+ */
+function lumWash(blip: PoNode | undefined): { gain: number; black: number } | undefined {
+  const lum = poChildren(blip).find((c) => poIs(c, 'a:lum'));
+  if (!lum) return undefined;
+  const pct = (name: string): number =>
+    Math.max(-1, Math.min(1, (poPercentAttr(lum, name, 1000) ?? 0) / 100000));
+  const contrast = Math.min(0.99, pct('contrast'));
+  const black = pct('bright') / 2;
+  return contrast === 0 && black === 0
+    ? undefined
+    : { gain: contrast > 0 ? 1 / (1 - contrast) : 1 + contrast, black };
+}
+
 // A VML fraction: "0.5", "50%", or the 1/65536ths Word writes ("19661f").
 function vmlFraction(raw: string | undefined): number | undefined {
   if (raw === undefined || raw.trim() === '') return undefined;
@@ -1547,14 +1567,18 @@ function vmlTextBox(shape: PoNode, parseBody: ParseBody): ShapeTextBody | undefi
  * @param zIndex The shape's z-index, when it has one.
  * @returns The anchor, or `undefined` for an inline shape.
  */
-// §14.3.2 — the wrap a `w10:wrap` names, or none when the shape states none.
-function vmlWrap(shape: PoNode | undefined): FloatAnchor['wrap'] {
+// §14.3.2 — the wrap a `w10:wrap` names, or none when the shape states none; and
+// the sides its text may stand on, both where `@side` names none.
+function vmlWrap(shape: PoNode | undefined): Pick<FloatAnchor, 'wrap' | 'wrapSide'> {
   const w = shape ? poChildren(shape).find((c) => poIsLocal(c, 'wrap')) : undefined;
-  if (!w) return 'none';
+  if (!w) return { wrap: 'none' };
   const type = poAttr(w, 'type');
-  if (type === 'topAndBottom') return 'topAndBottom';
-  if (type === 'none') return 'none';
-  return 'square';
+  if (type === 'topAndBottom' || type === 'none') return { wrap: type };
+  const side = poAttr(w, 'side');
+  return {
+    wrap: 'square',
+    wrapSide: side === 'left' || side === 'right' || side === 'largest' ? side : 'bothSides',
+  };
 }
 
 function vmlFloat(
@@ -1603,7 +1627,7 @@ function vmlFloat(
     // not see it. Wrapped square regardless, tdf108973_backgroundTextbox.docx's
     // box squeezed the sentence it is meant to sit behind into a column two
     // words wide, over two pages.
-    wrap: vmlWrap(shape),
+    ...vmlWrap(shape),
     // §14.1.2.19 `mso-wrap-distance-*` — the stand-off the text keeps from a
     // shape it wraps round. A style that states none is 9pt either side and
     // none above or below, as Word reads it: its own wrap format for such a
@@ -2478,9 +2502,20 @@ function parseTextBox(wsp: PoNode, parseBody: ParseBody): ShapeTextBody | undefi
 
   // §20.1.10.28 — the shape follows its text rather than the stated box.
   const autoFit = bodyPr !== undefined && poChildren(bodyPr).some((c) => poIs(c, 'a:spAutoFit'));
+  // §20.1.9.19 — WordArt that is bent through no curve, only stretched over its
+  // box: what VML's `v:textpath @fitshape` is.
+  const bent = bodyPr ? poChildren(bodyPr).find((c) => poIs(c, 'a:prstTxWarp')) : undefined;
+  const fitToBox = bent !== undefined && poAttr(bent, 'prst') === 'textPlain';
+  // …and through one of its curves.
+  const warp = bodyPr && !fitToBox ? textWarp(bodyPr) : undefined;
+  // §21.1.2.1.1 `@wrap` — a line as long as its text, however narrow the box.
+  const noWrap = bodyPr !== undefined && poAttr(bodyPr, 'wrap') === 'none';
 
   return {
     content,
+    ...(fitToBox ? { fitToBox: true } : {}),
+    ...(warp ? { warp } : {}),
+    ...(noWrap ? { noWrap: true } : {}),
     ...(chain ? { chain } : {}),
     ...(vertical ? { vertical } : {}),
     ...(upright ? { upright } : {}),

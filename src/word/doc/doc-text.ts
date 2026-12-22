@@ -177,6 +177,10 @@ const SPRM_P_DXA_LEFT_2000 = 0x845e;
 const SPRM_P_DXA_LEFT1_2000 = 0x8460;
 const SPRM_P_DYA_BEFORE = 0xa413; // space before (twips)
 const SPRM_P_DYA_AFTER = 0xa414; // space after (twips)
+// The space before and the space after are the reader's own, HTML's (w:beforeAutospacing).
+const SPRM_P_F_DYA_BEFORE_AUTO = 0x245b;
+const SPRM_P_F_DYA_AFTER_AUTO = 0x245c;
+const SPRM_P_F_CONTEXTUAL_SPACING = 0x246d; // no space between two of one style (w:contextualSpacing)
 const SPRM_P_DYA_LINE = 0x6412; // line spacing (LSPD)
 const SPRM_P_F_IN_TABLE = 0x2416; // paragraph is in a table
 const SPRM_P_F_TTP = 0x2417; // table terminating paragraph (end of row)
@@ -683,6 +687,12 @@ export interface DocParaProps {
   readonly indentFirstTwips?: number;
   readonly spaceBeforeTwips?: number;
   readonly spaceAfterTwips?: number;
+  /** The space before is HTML's, whatever length is stated — `sprmPFDyaBeforeAuto`. */
+  readonly spaceBeforeAuto?: boolean;
+  /** The space after is HTML's, whatever length is stated — `sprmPFDyaAfterAuto`. */
+  readonly spaceAfterAuto?: boolean;
+  /** No space stands between it and one of its own style — `sprmPFContextualSpacing`. */
+  readonly contextualSpacing?: boolean;
   /**
    * `sprmPDyaLine` — the LSPD (§2.9.150): with `multiple`, `dyaLine` is the
    * spacing in 240ths of a line (240 single, 360 one and a half); without it,
@@ -838,6 +848,8 @@ export interface DocRun {
 export interface DocParagraph {
   readonly runs: ReadonlyArray<DocRun>;
   readonly props: DocParaProps;
+  /** Its paragraph style, an index into the style sheet, where the file has one. */
+  readonly istd?: number;
   /**
    * The paragraph was ended by a cell mark (0x07) rather than a CR — i.e. it
    * closes a table cell. With `props.rowEnd` it also closes the row.
@@ -1040,6 +1052,10 @@ export interface DocContent {
   /** What the footnotes and the endnotes open with, where the file states it. */
   readonly footnoteSeparators?: DocNoteSeparators;
   readonly endnoteSeparators?: DocNoteSeparators;
+  /** The names of the file's paragraph styles, by {@link DocParagraph.istd}. */
+  readonly styleNames?: ReadonlyMap<number, string>;
+  /** What Normal, the paragraph style at istd 0, says of its text. */
+  readonly normalChars?: DocCharProps;
   /** `Dop.fFacingPages` — even pages show the even header and footer. */
   readonly facingPages?: boolean;
   /** Copts `fFtnLayoutLikeWW8` — footnotes are laid out as Word 97 did. */
@@ -1108,6 +1124,8 @@ interface BteRun<TProps> {
  */
 interface DocStyles {
   readonly paragraph: (istd: number) => {
+    /** The style itself: 0, Normal, for an index that names no paragraph style. */
+    readonly istd: number;
     readonly para: DocParaProps;
     readonly chars: DocCharProps;
     /**
@@ -1122,6 +1140,8 @@ interface DocStyles {
   readonly character: (istd: number, base: DocCharProps) => DocCharProps;
   /** What a style says of the code page of its runs' bytes (a Word 6 file's). */
   readonly codeHints: (istd: number) => CodeHints;
+  /** The paragraph styles' names, by istd. */
+  readonly names: ReadonlyMap<number, string>;
 }
 
 // The font (ftc), charset (sprmCChs) and language a grpprl gives its runs:
@@ -1532,6 +1552,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     ...(endnoteStories.length > 0 ? { endnotes: endnoteStories } : {}),
     ...(footnoteSeparators ? { footnoteSeparators } : {}),
     ...(endnoteSeparators ? { endnoteSeparators } : {}),
+    ...(styles ? { styleNames: styles.names, normalChars: styles.paragraph(0).chars } : {}),
     ...(facingPages ? { facingPages } : {}),
     ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8 } : {}),
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
@@ -1848,6 +1869,8 @@ interface Std {
   readonly sti: number;
   readonly stk: number;
   readonly base: number;
+  /** Its primary name: the file writes its other names after it, a comma before each. */
+  readonly name?: string;
   readonly papx?: Uint8Array;
   readonly chpx?: Uint8Array;
 }
@@ -1921,7 +1944,7 @@ function parseStyles(
   }
 
   type ParagraphStyle = ReturnType<DocStyles['paragraph']>;
-  const none: ParagraphStyle = { para: {}, chars: defaults };
+  const none: ParagraphStyle = { istd: 0, para: {}, chars: defaults };
   const memo = new Map<number, ParagraphStyle>();
   const paragraph = (istd: number, depth = 0): ParagraphStyle => {
     const hit = memo.get(istd);
@@ -1952,6 +1975,7 @@ function parseStyles(
       // "heading 1" that states body text (9) is body text.
       const fixed = std.sti >= STI_HEADING_1 && std.sti <= STI_HEADING_9 ? std.sti - 1 : undefined;
       out = {
+        istd,
         para: fixed !== undefined ? { ...para, outlineLevel: fixed } : para,
         chars: std.chpx
           ? { ...base.chars, ...decodeChpxGrpprl(std.chpx, base.chars, fonts) }
@@ -1988,6 +2012,11 @@ function parseStyles(
     paragraph: (istd) => paragraph(istd),
     character: (istd, base) => character(istd, base),
     codeHints: (istd) => codeHints(istd),
+    names: new Map(
+      stds.flatMap((std, istd) =>
+        std?.stk === STK_PARAGRAPH && std.name ? [[istd, std.name] as const] : [],
+      ),
+    ),
   };
 }
 
@@ -2003,10 +2032,19 @@ function parseStd(std: Uint8Array, cbStdBase: number, word6 = false): Std | unde
   let q = cbStdBase;
   if (q + 2 > std.length) return { sti, stk, base };
   // The name and its terminator.
+  const cch = word6 ? std[q]! : u16(std, q);
+  let names = '';
   if (word6) {
-    q += 1 + std[q]! + 1;
+    names = String.fromCharCode(...std.subarray(q + 1, q + 1 + cch));
+    q += 1 + cch + 1;
     q += q & 1;
-  } else q += 2 + u16(std, q) * 2 + 2;
+  } else {
+    for (let at = q + 2; at < q + 2 + cch * 2 && at + 2 <= std.length; at += 2) {
+      names += String.fromCharCode(u16(std, at));
+    }
+    q += 2 + cch * 2 + 2;
+  }
+  const name = names.split(',')[0]!;
   const upx: Array<Uint8Array> = [];
   for (let k = 0; k < cupx && q + 2 <= std.length; k++) {
     const cb = u16(std, q);
@@ -2019,7 +2057,7 @@ function parseStd(std: Uint8Array, cbStdBase: number, word6 = false): Std | unde
   if (stk === STK_PARAGRAPH) {
     const papx = upx[0] && upx[0].length >= 2 ? grpprl(upx[0].subarray(2)) : undefined; // past its istd
     const chpx = upx[1] ? grpprl(upx[1]) : undefined;
-    return { sti, stk, base, ...(papx ? { papx } : {}), ...(chpx ? { chpx } : {}) };
+    return { sti, stk, base, name, ...(papx ? { papx } : {}), ...(chpx ? { chpx } : {}) };
   }
   if (stk === STK_CHARACTER) {
     return { sti, stk, base, ...(upx[0] ? { chpx: grpprl(upx[0]) } : {}) };
@@ -2981,6 +3019,9 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let indentFirstTwips: number | undefined;
   let spaceBeforeTwips: number | undefined;
   let spaceAfterTwips: number | undefined;
+  let spaceBeforeAuto: boolean | undefined;
+  let spaceAfterAuto: boolean | undefined;
+  let contextualSpacing: boolean | undefined;
   let lineSpacing: { dyaLine: number; multiple: boolean } | undefined;
   let inTable: boolean | undefined;
   let rowEnd: boolean | undefined;
@@ -3077,6 +3118,15 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         break;
       case SPRM_P_DYA_AFTER:
         spaceAfterTwips = u16(d, s.op);
+        break;
+      case SPRM_P_F_DYA_BEFORE_AUTO:
+        spaceBeforeAuto = d[s.op] !== 0;
+        break;
+      case SPRM_P_F_DYA_AFTER_AUTO:
+        spaceAfterAuto = d[s.op] !== 0;
+        break;
+      case SPRM_P_F_CONTEXTUAL_SPACING:
+        contextualSpacing = d[s.op] !== 0;
         break;
       case SPRM_P_DYA_LINE:
         lineSpacing = { dyaLine: i16(d, s.op), multiple: i16(d, s.op + 2) === 1 };
@@ -3258,6 +3308,9 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(indentRightTwips !== undefined ? { indentRightTwips } : {}),
     ...(indentFirstTwips !== undefined ? { indentFirstTwips } : {}),
     ...(spaceBeforeTwips !== undefined ? { spaceBeforeTwips } : {}),
+    ...(spaceBeforeAuto !== undefined ? { spaceBeforeAuto } : {}),
+    ...(spaceAfterAuto !== undefined ? { spaceAfterAuto } : {}),
+    ...(contextualSpacing !== undefined ? { contextualSpacing } : {}),
     ...(spaceAfterTwips !== undefined ? { spaceAfterTwips } : {}),
     ...(lineSpacing ? { lineSpacing } : {}),
     ...(inTable ? { inTable } : {}),
@@ -4262,6 +4315,7 @@ function buildParagraphs(
     paragraphs.push({
       runs: settled,
       props,
+      ...(style ? { istd: style.istd } : {}),
       ...(cellMark ? { cellMark: true } : {}),
       ...(sectionEnd !== undefined ? { sectionEnd } : {}),
       mark,

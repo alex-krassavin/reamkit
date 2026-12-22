@@ -1382,6 +1382,60 @@ describe('doc reader: styles', () => {
     expect(runsOf(doc)).toEqual([[['Title', 16, true, false]], [['Body', 12, false, false]]]);
   });
 
+  it('knows two paragraphs of one style, for the space their style drops between them', () => {
+    // sprmPFContextualSpacing, and the automatic spaces of sprmPFDyaBeforeAuto
+    // and sprmPFDyaAfterAuto; a .docx says the same.
+    const TIGHT = {
+      ...HEADING,
+      istd: 2,
+      chars: {},
+      para: { contextualSpacing: true, spaceBeforeTwips: 80 },
+    };
+    const file = buildDoc([{ text: 'a\rb\rc\rd\re\r', compressed: false }], {
+      styles: [NORMAL, HEADING, TIGHT, { ...TIGHT, istd: 3, base: 2, para: {} }],
+      paraRuns: [
+        { length: 2, istd: 2 },
+        { length: 2, istd: 2 },
+        { length: 2, istd: 3 },
+        { length: 2, istd: 2, contextualSpacing: false },
+        { length: 2, spaceBeforeAuto: true, spaceAfterAuto: false },
+      ],
+    });
+    const { doc } = readDoc(file);
+    const copy = readDocx(writeDocx(doc).bytes).doc;
+    for (const flow of [doc, copy]) {
+      const props = paragraphs(flow).map((el) => el.paragraph.properties);
+      expect(props.map((p) => p.contextualSpacing)).toEqual([true, true, true, false, false]);
+      const ids = props.map((p) => p.styleId);
+      expect(ids[1]).toBe(ids[0]);
+      expect(ids[3]).toBe(ids[0]);
+      expect(new Set(ids).size).toBe(3);
+      expect(props.map((p) => p.spacingBeforeAuto)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        14,
+      ]);
+      expect(props[4]!.spacingAfter).toBe(12);
+    }
+    expect([...copy.styles.styles.values()].map((s) => s.name)).toEqual(
+      expect.arrayContaining(['S2', 'S3']),
+    );
+    const laid = layoutStyledDocument(doc.body, {
+      registry: FontRegistry.fromBytes({
+        regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+      }),
+      ...flowRenderOptions(doc),
+    });
+    const ys = laid.pages[0]!.commands.flatMap((c) => (c.type === 'line' ? [c.baselineY] : []));
+    const gaps = ys.slice(1).map((y, i) => y - ys[i]!);
+    // None between a and b alone; the 12 after b and c, and e's 14 over d's 12.
+    expect(gaps[1]! - gaps[0]!).toBeCloseTo(12, 3);
+    expect(gaps[2]! - gaps[1]!).toBeCloseTo(0, 3);
+    expect(gaps[3]! - gaps[2]!).toBeCloseTo(2, 3);
+  });
+
   it('lays a character style over the paragraph style, and the run formatting over both', () => {
     // Word: "Body " 12 pt, "emph" 10 pt italic, "bold" 12 pt bold.
     const doc = readDoc(

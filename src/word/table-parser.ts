@@ -43,6 +43,10 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const WIDTH_TYPES = new Set<'auto' | 'dxa' | 'pct' | 'nil'>(['auto', 'dxa', 'pct', 'nil']);
 const HEIGHT_RULES = new Set<'auto' | 'atLeast' | 'exact'>(['auto', 'atLeast', 'exact']);
 
+// §17.18.106 ST_XAlign and §17.18.107 ST_YAlign.
+const X_ALIGNMENTS = ['left', 'center', 'right', 'inside', 'outside'] as const;
+const Y_ALIGNMENTS = ['top', 'center', 'bottom', 'inside', 'outside'] as const;
+
 // §17.4.58 `w:tblpPr` → the anchor a drawing would state. `w:horzAnchor` and
 // `w:vertAnchor` name the frame; `w:tblpX`/`w:tblpY` an offset in twips, and
 // `w:tblpXSpec`/`w:tblpYSpec` an alignment instead. The four `…FromText`
@@ -53,14 +57,10 @@ function parseTablePosition(tblpPr: PoNode): FloatAnchor {
   const hRel = horz === 'page' ? 'page' : horz === 'margin' ? 'margin' : 'column';
   const vRel = vert === 'page' ? 'page' : vert === 'margin' ? 'margin' : 'paragraph';
   const xSpec = poAttr(tblpPr, 'tblpXSpec');
-  const align =
-    xSpec === 'center'
-      ? 'center'
-      : xSpec === 'right'
-        ? 'right'
-        : xSpec === 'left'
-          ? 'left'
-          : undefined;
+  const align = X_ALIGNMENTS.find((a) => a === xSpec);
+  // `inline` is no alignment.
+  const ySpec = poAttr(tblpPr, 'tblpYSpec');
+  const alignV = Y_ALIGNMENTS.find((a) => a === ySpec);
   const x = poIntAttr(tblpPr, 'tblpX');
   const y = poIntAttr(tblpPr, 'tblpY');
   const dist = (name: string): Pt => twipsToPt(poIntAttr(tblpPr, name) ?? 0);
@@ -68,7 +68,7 @@ function parseTablePosition(tblpPr: PoNode): FloatAnchor {
     // A floating table always has text beside it — `w:tblpPr` IS the wrap.
     wrap: 'square',
     posH: { relativeFrom: hRel, ...(align ? { align } : { offsetPt: twipsToPt(x ?? 0) }) },
-    posV: { relativeFrom: vRel, offsetPt: twipsToPt(y ?? 0) },
+    posV: { relativeFrom: vRel, ...(alignV ? { align: alignV } : { offsetPt: twipsToPt(y ?? 0) }) },
     wrapDist: {
       topPt: dist('topFromText'),
       bottomPt: dist('bottomFromText'),
@@ -517,12 +517,17 @@ export function parseBorders(
   const left = edge(poFirstChild(node, 'w:left') ?? poFirstChild(node, 'w:start'));
   const insideH = edge(poFirstChild(node, 'w:insideH'));
   const insideV = edge(poFirstChild(node, 'w:insideV'));
+  // §17.4.73 / §17.4.79 — a cell's strokes from corner to corner.
+  const diagonalDown = edge(poFirstChild(node, 'w:tl2br'));
+  const diagonalUp = edge(poFirstChild(node, 'w:tr2bl'));
   if (top) out.top = top;
   if (right) out.right = right;
   if (bottom) out.bottom = bottom;
   if (left) out.left = left;
   if (insideH) out.insideH = insideH;
   if (insideV) out.insideV = insideV;
+  if (diagonalDown) out.diagonalDown = diagonalDown;
+  if (diagonalUp) out.diagonalUp = diagonalUp;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
