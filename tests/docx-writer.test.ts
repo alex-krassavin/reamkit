@@ -1661,7 +1661,8 @@ describe('a document written for another program to read', () => {
     const { doc } = readDocx(
       buildDocxFromBody(
         '<w:p><w:r><w:rPr><w:sz w:val="15"/></w:rPr><w:t xml:space="preserve">Page </w:t></w:r>' +
-          '<w:fldSimple w:instr=" PAGE "><w:r><w:rPr><w:sz w:val="15"/></w:rPr><w:t>1</w:t></w:r></w:fldSimple></w:p>',
+          '<w:fldSimple w:instr=" PAGE \\* MERGEFORMAT "><w:r><w:rPr><w:sz w:val="15"/></w:rPr>' +
+          '<w:t>1</w:t></w:r></w:fldSimple></w:p>',
       ),
     );
     const bytes = writeDocx(doc).bytes;
@@ -1669,7 +1670,7 @@ describe('a document written for another program to read', () => {
     expect(xml).not.toContain('w:fldSimple');
     for (const piece of [
       '<w:fldChar w:fldCharType="begin"/>',
-      '<w:instrText xml:space="preserve"> PAGE </w:instrText>',
+      '<w:instrText xml:space="preserve"> PAGE \\* MERGEFORMAT </w:instrText>',
       '<w:fldChar w:fldCharType="separate"/>',
       '<w:fldChar w:fldCharType="end"/>',
     ]) {

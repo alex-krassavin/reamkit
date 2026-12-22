@@ -1157,6 +1157,7 @@ function mapParagraph(
       ...(r.pageBreak ? { pageBreak: true } : {}),
       ...(r.columnBreak ? { columnBreak: true } : {}),
       ...(r.field ? { field: r.field } : {}),
+      ...(r.fieldSwitches !== undefined ? { fieldSwitches: r.fieldSwitches } : {}),
       ...(r.footnoteRef !== undefined ? { footnoteRef: r.footnoteRef } : {}),
       ...(r.endnoteRef !== undefined ? { endnoteRef: r.endnoteRef } : {}),
       ...(r.customMark ? { customMark: true } : {}),

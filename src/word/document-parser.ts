@@ -33,9 +33,11 @@ import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { DrawingContent, ParseDrawingText, ThemeStyles } from '@/word/drawing-parser';
+import type { PageFieldCode } from '@/core/numbering/page-fields';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
 import { parseOMath } from '@/word/omml-parser';
+import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
 import { expandMcChildren, parseDrawing, parseVmlPicture, vmlFill } from '@/word/drawing-parser';
@@ -1112,6 +1114,8 @@ interface CollectedRun {
   readonly instrText?: string;
   /** §17.16.5.20 — a FORMCHECKBOX field's state and size, carried on its `begin`. */
   readonly checkBox?: FormCheckBox;
+  /** §17.16.18 `w:fldLock` — the field its `begin` opens is locked. */
+  readonly fieldLocked?: true;
 }
 
 /** §17.16.32 `w:checkBox` — whether a form checkbox is ticked, and its stated size. */
@@ -1128,14 +1132,6 @@ function macroButtonText(instr: string): string | undefined {
   const m = /^\s*MACROBUTTON\s+\S+\s(.*)$/su.exec(instr);
   const shown = m?.[1]?.trimEnd();
   return shown !== undefined && shown !== '' ? shown : undefined;
-}
-
-// §17.16.5.35 PAGE / §17.16.5.33 NUMPAGES: the instruction's first keyword;
-// switches (\* MERGEFORMAT …) are ignored. Anything else stays a cached
-// result (REF, TOC, DATE, … render their stored text exactly as before).
-function parseFieldInstr(instr: string | undefined): 'PAGE' | 'NUMPAGES' | undefined {
-  const kw = fieldKeyword(instr);
-  return kw === 'PAGE' ? 'PAGE' : kw === 'NUMPAGES' ? 'NUMPAGES' : undefined;
 }
 
 function fieldKeyword(instr: string | undefined): string | undefined {
@@ -1162,26 +1158,32 @@ const SILENT_FIELDS = new Set([
   'PRIVATE', // §17.16.5.48 — data another format left behind
 ]);
 
-// Fold a recognized field's cached-result runs into ONE field run: the cached
-// text concatenated (the per-page substitution replaces it wholesale), the
-// first result run's formatting, any hyperlink carried along.
+// Fold a page field's stored-result runs into ONE field run: the stored text
+// concatenated (the layout replaces it wholesale), any hyperlink carried along.
+// Its formatting is the code's, as Word sets the number it works out, unless
+// the code asks to keep the result's (`\* MERGEFORMAT`) or the field is locked
+// and prints that very result.
 function synthesizeFieldRun(
   result: ReadonlyArray<Run>,
-  field: 'PAGE' | 'NUMPAGES',
+  code: PageFieldCode,
+  codeProperties: Run['properties'],
+  locked: boolean,
   href?: string,
 ): Run {
-  const first = result[0];
+  const stored = result[0]?.properties;
   const linked = href ?? result.find((r) => r.href !== undefined)?.href;
   return {
     text: result.map((r) => r.text).join(''),
-    properties: first?.properties ?? {},
-    field,
+    properties: code.keepsResultFormat || locked ? (stored ?? codeProperties) : codeProperties,
+    field: code.field,
+    ...(code.switches !== undefined ? { fieldSwitches: code.switches } : {}),
+    ...(locked ? { fieldLocked: true as const } : {}),
     ...(linked !== undefined ? { href: linked } : {}),
   };
 }
 
 // §17.16.18 complex fields: begin → instrText* → separate → cached result →
-// end, spread across sibling runs. Recognized PAGE/NUMPAGES collapse to one
+// end, spread across sibling runs. A page field (`PageField`) collapses to one
 // field run; everything else keeps its cached result exactly as before (the
 // zero-glyph marker runs were never rendered, so dropping them is inert).
 function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
@@ -1193,6 +1195,9 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
     depth: number;
     checkBox?: FormCheckBox;
     properties?: Run['properties'];
+    // The run the field's name begins in, and whether the field is locked.
+    codeProperties?: Run['properties'];
+    locked?: boolean;
   } | null = null;
   for (const c of collected) {
     if (c.fldChar === 'begin') {
@@ -1212,6 +1217,7 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
           depth: 0,
           ...(c.checkBox !== undefined ? { checkBox: c.checkBox } : {}),
           properties: c.run.properties,
+          ...(c.fieldLocked === true ? { locked: true } : {}),
         };
       }
       continue;
@@ -1229,12 +1235,14 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
         st.depth--;
         continue;
       }
-      const field = parseFieldInstr(st.instr);
+      const field = pageFieldCode(st.instr);
       const silent = SILENT_FIELDS.has(fieldKeyword(st.instr) ?? '');
       if (silent) {
         // The field shows nothing; its cached result is bookkeeping.
-      } else if (field) out.push(synthesizeFieldRun(st.result, field));
-      else if (st.result.length > 0) out.push(...st.result);
+      } else if (field) {
+        const own = st.codeProperties ?? st.properties ?? {};
+        out.push(synthesizeFieldRun(st.result, field, own, st.locked === true));
+      } else if (st.result.length > 0) out.push(...st.result);
       else {
         // §17.16.5.44 MACROBUTTON — the words a reader SEES are in the
         // instruction, after the macro's name, and the field caches no result
@@ -1263,7 +1271,12 @@ function applyFieldFsm(collected: ReadonlyArray<CollectedRun>): Array<Run> {
       continue;
     }
     if (st.phase === 'instr') {
-      if (c.instrText !== undefined) st.instr += c.instrText;
+      if (c.instrText !== undefined) {
+        if (st.instr.trim() === '' && c.instrText.trim() !== '') {
+          st.codeProperties = c.run.properties;
+        }
+        st.instr += c.instrText;
+      }
       continue;
     }
     st.result.push(c.run);
@@ -1324,6 +1337,7 @@ function collectRuns(
           ...(parsed.fldChar ? { fldChar: parsed.fldChar } : {}),
           ...(parsed.instrText !== undefined ? { instrText: parsed.instrText } : {}),
           ...(parsed.checkBox !== undefined ? { checkBox: parsed.checkBox } : {}),
+          ...(parsed.fieldLocked === true ? { fieldLocked: true } : {}),
         });
       }
       continue;
@@ -1345,13 +1359,14 @@ function collectRuns(
     const tag = elementTag(child);
     if (tag === 'w:fldSimple') {
       // §17.16.19 — the instruction is an attribute, the children are the
-      // cached result. PAGE/NUMPAGES collapse to one field run; anything else
+      // cached result. A page field collapses to one field run; anything else
       // keeps its cached runs (the old unwrap behavior).
-      const field = parseFieldInstr(poAttr(child, 'instr'));
+      const field = pageFieldCode(poAttr(child, 'instr'));
       if (field) {
         const inner: Array<CollectedRun> = [];
         collectRuns(child, inner, ctx, href, anchor, anchored, sdtRunProps);
-        out.push({ run: synthesizeFieldRun(applyFieldFsm(inner), field, href) });
+        const locked = onAttr(poAttr(child, 'fldLock'));
+        out.push({ run: synthesizeFieldRun(applyFieldFsm(inner), field, {}, locked, href) });
         continue;
       }
       collectRuns(child, out, ctx, href, anchor, anchored, sdtRunProps);
@@ -1462,6 +1477,7 @@ function parseRun(
   fldChar?: 'begin' | 'separate' | 'end';
   instrText?: string;
   checkBox?: FormCheckBox;
+  fieldLocked?: true;
 } {
   const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
   const properties = parseRunProperties(rPr ? poElementToFlat(rPr) : undefined, ctx.themeFonts);
@@ -1482,6 +1498,7 @@ function parseRun(
   let fldChar: 'begin' | 'separate' | 'end' | undefined;
   let instrText: string | undefined;
   let checkBox: FormCheckBox | undefined;
+  let fieldLocked = false;
   let footnoteRef: string | undefined;
   let endnoteRef: string | undefined;
   let customMark = false;
@@ -1566,6 +1583,7 @@ function parseRun(
       // §17.16.32 `w:ffData/w:checkBox` — a form checkbox's state rides on the
       // field's OPENING character, not on its (absent) result.
       if (t === 'begin') checkBox = fieldCheckBoxState(child);
+      if (t === 'begin') fieldLocked = onAttr(poAttr(child, 'fldLock'));
       continue;
     }
     if (poIs(child, 'w:instrText')) {
@@ -1777,6 +1795,7 @@ function parseRun(
     ...(fldChar ? { fldChar } : {}),
     ...(instrText !== undefined ? { instrText } : {}),
     ...(checkBox !== undefined ? { checkBox } : {}),
+    ...(fieldLocked ? { fieldLocked } : {}),
   };
 }
 

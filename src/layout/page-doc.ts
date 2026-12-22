@@ -113,6 +113,11 @@ export interface TextToken {
    */
   readonly noteMark?: true;
   /**
+   * The token belongs to a run whose place is wanted (see `Run.placeId`): the
+   * page it is laid on is read off the pages when they are done.
+   */
+  readonly placeId?: number;
+  /**
    * §17.16.22 — internal link target: a bookmark name in this document (not a
    * URL; resolves to a GoTo destination, never through the scheme list).
    */
@@ -1006,4 +1011,8 @@ export interface LaidOutPage {
   readonly commands: Array<PageItem>;
   readonly width: Pt;
   readonly height: Pt;
+  /** §17.6.12 — the page's number, as its section counts. */
+  readonly pageNumber?: number;
+  /** The first and the last section with text on the page, by index. */
+  readonly sections?: readonly [number, number];
 }

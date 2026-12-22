@@ -22,8 +22,11 @@
 // §2.9.260 (StdfBase), §2.6.1 (sprm), §2.6.2 (paragraph sprms). Every offset is
 // bounds-checked; a structurally odd file yields no text rather than throwing.
 
+import type { PageField } from '@/core/document-model/types';
+import type { PageFieldCode } from '@/core/numbering/page-fields';
 import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
+import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isWmf } from '@/core/metafile/wmf';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { openCfb } from '@/core/ole/cfb';
@@ -290,7 +293,7 @@ const FIELD_END = 0x15; // the field ends
 const NON_BREAKING_HYPHEN = 0x1e;
 const OPTIONAL_HYPHEN = 0x1f;
 const SOFT_HYPHEN_CODE = 0xad; // U+00AD typed in the text
-const MAX_FIELD_INSTR = 64; // how much of a field's code is read for its keyword
+const MAX_FIELD_INSTR = 64; // how much of a field's code is read for its keyword and switches
 
 const MAX_TEXT = 1 << 24; // 16M-char guard against a crafted piece table
 
@@ -773,10 +776,12 @@ export interface DocRun {
   /** The run is a manual column break (0x0E), alone in a run whose text is `\n`. */
   readonly columnBreak?: boolean;
   /**
-   * The run is the result of a PAGE or NUMPAGES field, whose `text` is the
-   * number Word cached when it last saved.
+   * The run is the result of a page field (see `Run.field`), whose `text` is
+   * the number Word cached when it last saved.
    */
-  readonly field?: 'PAGE' | 'NUMPAGES';
+  readonly field?: PageField;
+  /** What follows the field's name in its code (see `Run.fieldSwitches`). */
+  readonly fieldSwitches?: string;
   /**
    * The run refers to a footnote or an endnote, by its id (its 1-based place
    * in [MS-DOC] PlcffndRef / PlcfendRef). An automatically numbered one has
@@ -3984,11 +3989,14 @@ function buildParagraphs(
   let fieldDepth = 0;
   let codeDepth = 0;
   let instr = '';
-  // The PAGE or NUMPAGES field whose result is being read: how deep it is, and
+  // Where the first letter of that code stands: a page field prints its number
+  // in the formatting of it (see `pageFieldCode`).
+  let codeFc: number | undefined;
+  // The page field whose result is being read: its code, how deep it is, and
   // the paragraph and run its result starts at.
   let page:
     | {
-        field: 'PAGE' | 'NUMPAGES';
+        code: PageFieldCode;
         depth: number;
         paragraph: number;
         at: number;
@@ -4134,7 +4142,10 @@ function buildParagraphs(
       // Field delimiters: enter the code, reach the separator (the result
       // follows), or end the field. The markers themselves are dropped.
       if (code === FIELD_BEGIN) {
-        if (codeDepth === 0) instr = '';
+        if (codeDepth === 0) {
+          instr = '';
+          codeFc = undefined;
+        }
         fieldDepth++;
         codeDepth++;
         continue;
@@ -4142,20 +4153,20 @@ function buildParagraphs(
       if (code === FIELD_SEPARATOR) {
         const ended = codeDepth > 0;
         if (ended) codeDepth--;
-        // A PAGE or NUMPAGES field prints the number of the page it is set on
-        // and the count of pages, which the layout knows and Word's cache does
+        // A page field prints the number of the page it is set on or a count
+        // of pages, which the layout knows and Word's cache does
         // not: kept as the cached result, 53446.doc's footer read "Page 9" on
         // all twelve pages. Its result becomes one run that says which field it
         // is, the way the docx reader gives it.
         if (ended && codeDepth === 0 && isShapeField(instr)) {
           shapeField = { depth: fieldDepth, drawn: false };
         }
-        const field = ended && codeDepth === 0 && !page ? pageField(instr) : undefined;
+        const field = ended && codeDepth === 0 && !page ? pageFieldCode(instr) : undefined;
         if (field) {
           flushRun();
-          const sep = lookupRun(chpx, fc);
+          const sep = lookupRun(chpx, codeFc ?? fc);
           page = {
-            field,
+            code: field,
             depth: fieldDepth,
             paragraph: paragraphs.length,
             at: runs.length,
@@ -4170,9 +4181,19 @@ function buildParagraphs(
           if (page.paragraph === paragraphs.length) {
             flushRun();
             const result = runs.splice(page.at);
-            const from = chpxOf.splice(page.at)[0] ?? page.sep;
+            const stored = chpxOf.splice(page.at)[0];
+            const { field, switches, keepsResultFormat } = page.code;
+            const from = keepsResultFormat ? (stored ?? page.sep) : page.sep;
             const text = result.map((r) => r.text).join('');
-            push({ text, props: from?.props ?? {}, field: page.field }, from);
+            push(
+              {
+                text,
+                props: from?.props ?? {},
+                field,
+                ...(switches !== undefined ? { fieldSwitches: switches } : {}),
+              },
+              from,
+            );
           }
           page = undefined;
         }
@@ -4184,7 +4205,10 @@ function buildParagraphs(
       if (codeDepth > 0) {
         // Inside a field's code — suppress everything, and read the start of
         // the code of a field opened in view.
-        if (codeDepth === 1 && instr.length < MAX_FIELD_INSTR) instr += String.fromCharCode(code);
+        if (codeDepth === 1 && instr.length < MAX_FIELD_INSTR) {
+          instr += String.fromCharCode(code);
+          if (codeFc === undefined && code > 0x20) codeFc = fc;
+        }
         continue;
       }
       // A note's reference is a run of its own, as a .docx one is: an
@@ -4342,14 +4366,6 @@ function plainText(run: DocRun): boolean {
     run.symbolsRead !== true &&
     run.literalSoftHyphen !== true
   );
-}
-
-// The page field a field's code names: its first word, in any case, whatever
-// switches follow (" PAGE ", "NUMPAGES \* MERGEFORMAT"). Any other field keeps
-// its cached result.
-function pageField(code: string): 'PAGE' | 'NUMPAGES' | undefined {
-  const keyword = /^\s*([A-Za-z]+)/.exec(code)?.[1]?.toUpperCase();
-  return keyword === 'PAGE' || keyword === 'NUMPAGES' ? keyword : undefined;
 }
 
 function isShapeField(code: string): boolean {

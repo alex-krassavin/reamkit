@@ -321,7 +321,8 @@ describe('a right-to-left run’s European numbers, as Word sets them', () => {
   it('draws a note’s mark and a page number in the ascii face', () => {
     // nf1, nf2: a footnote's "12" in Courier New under ar-SA and he-IL alike,
     // in the text and in the note; a page's "56" in Courier New under ar-SA,
-    // in Arial (here the cs face, Times New Roman) under he-IL.
+    // in Arial (here the cs face, Times New Roman) under he-IL. The fields
+    // store 7 and stand on page 1.
     const rpr = (lang: string, extra = '') =>
       `<w:rPr>${FONTS}${extra}<w:rtl/><w:lang w:val="en-US" w:bidi="${lang}"/></w:rPr>`;
     const t = (text: string, lang: string) =>
@@ -350,8 +351,8 @@ describe('a right-to-left run’s European numbers, as Word sets them', () => {
       faces(flow, profile).filter(([text]) => /^[0-9]+$/u.test(text));
     expect(digits('word')).toEqual([
       ['1', 'cousine'],
-      ['7', 'cousine'],
-      ['7', 'tinos'],
+      ['1', 'cousine'],
+      ['1', 'tinos'],
       ['1', 'cousine'],
     ]);
     expect(digits('ream').map(([, face]) => face)).toEqual(['tinos', 'tinos', 'tinos', 'tinos']);

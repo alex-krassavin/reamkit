@@ -116,6 +116,7 @@ import type { Sheet } from '@/layout/turned-section';
 import type { FloatFrame } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels, NoteNumberings } from '@/core/numbering';
+import type { PageFieldPlace } from '@/core/numbering/page-fields';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import type { BidiSegment } from '@/core/bidi';
@@ -219,6 +220,12 @@ import {
   greedyBreakLines,
   splitCjkSegment,
 } from '@/core/line-breaker';
+import {
+  hasPageField,
+  mapRuns,
+  pageFieldNumerals,
+  pageFieldText,
+} from '@/core/numbering/page-fields';
 import {
   NoteCount,
   WORD_NOTE_FORMATS,
@@ -3109,17 +3116,194 @@ function lineNumberFace(
 }
 
 /**
+ * How many times a document whose text holds page fields is laid out at most.
+ * One is enough where each field's stored result is right, and two where the
+ * numbers worked out leave the pages as they were; a number a digit longer can
+ * move a line, and with it another field, on to the next page.
+ */
+const PAGE_FIELD_PASSES = 4;
+
+/** A page field of the text, or of a note: its run and what says where it stands. */
+interface PlacedField {
+  readonly run: Run;
+  readonly paragraph: Paragraph;
+  /** The section it stands in, or a note's reference does, by index. */
+  readonly section: number;
+  /** Whose place is its own: its run's, or its note's reference's. */
+  readonly placeId: number;
+}
+
+/**
  * Layout phase (the FlowDoc→PageDoc transform of ir-design §7): body →
- * positioned pages (PageItems), font/image resources, logical structure. Drives
- * the whole pass — numbering and note numbering, per-section geometry, per-block
- * layout, the footnote/endnote/comment tails, then pagination — and returns the
- * {@link LaidOutPdfDocument} (the PageDoc plus its PDF companion).
+ * positioned pages (PageItems), font/image resources, logical structure (see
+ * {@link layoutOnce}), the page fields of the text printing the numbers of the
+ * pages they come to stand on.
+ *
+ * Those are known only when the pages are made: the document is laid out with
+ * the results its fields store, and again with the numbers they turned out to
+ * print where any is another, until none is, {@link PAGE_FIELD_PASSES} times at
+ * most. A document with no such field is laid out once.
  *
  * @param documentBody    The document body the section model partitions.
  * @param documentOptions The resolved fonts, styles, section model, and PDF-output toggles.
  * @returns The positioned pages plus the PDF-only {@link PdfLayoutAux} companion.
  */
 export function layoutStyledDocument(
+  documentBody: ReadonlyArray<BodyElement>,
+  documentOptions: StyledRenderOptions,
+): LaidOutPdfDocument {
+  const sections = resolveSectionList(documentBody, documentOptions);
+  const { fields, body, footnotes, endnotes } = placedPageFields(
+    documentBody,
+    sections,
+    documentOptions,
+  );
+  if (fields.length === 0) return layoutOnce(documentBody, documentOptions);
+  // A field that stores no result still has a place, which text of its own finds.
+  let texts = fields.map(({ run }) => (run.text === '' ? '1' : run.text));
+  for (let pass = 1; ; pass++) {
+    const printed = texts;
+    let at = 0;
+    const withTexts = (content: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> =>
+      mapRuns(content, (run) =>
+        printsPageField(run, documentOptions) && run.fieldLocked !== true
+          ? { ...run, text: printed[at++]! }
+          : run,
+      );
+    const notesWithTexts = (
+      notes: ReadonlyMap<string, ReadonlyArray<BodyElement>>,
+    ): ReadonlyMap<string, ReadonlyArray<BodyElement>> =>
+      new Map([...notes].map(([id, content]) => [id, withTexts(content)]));
+    const losses: Array<Loss> = [];
+    // In the order the fields were read in: the body, footnotes, endnotes.
+    const laid = layoutOnce(withTexts(body), {
+      ...documentOptions,
+      ...(footnotes ? { footnotes: notesWithTexts(footnotes) } : {}),
+      ...(endnotes ? { endnotes: notesWithTexts(endnotes) } : {}),
+      ...(documentOptions.losses ? { losses } : {}),
+    });
+    const pageOf = pagesOfPlaces(laid.pages);
+    texts = fields.map(({ run, paragraph, section, placeId }, i) => {
+      const page = pageOf.get(placeId);
+      return page === undefined
+        ? printed[i]!
+        : printedPageField(
+            run,
+            paragraph,
+            placeOnPage(laid.pages, page, section, sections),
+            documentOptions,
+          );
+    });
+    if (pass === PAGE_FIELD_PASSES || texts.every((text, i) => text === printed[i])) {
+      documentOptions.losses?.push(...losses);
+      return laid;
+    }
+  }
+}
+
+/**
+ * The page fields of a document's text and notes, in reading order, each with
+ * what says where it stands: a field of the text its own run, a note's the
+ * reference to the note, for the fields of an endnote print the page of its
+ * reference and not the one the note is printed on (our probe pg1, 22.12).
+ * Locked ones print what they store, and are left out.
+ *
+ * @param documentBody The document's body.
+ * @param sections     Its sections.
+ * @param options      The layout's options, with the notes.
+ * @returns The fields, and the body and notes whose runs ask for their places.
+ */
+function placedPageFields(
+  documentBody: ReadonlyArray<BodyElement>,
+  sections: ReadonlyArray<Section>,
+  options: StyledRenderOptions,
+): {
+  readonly fields: ReadonlyArray<PlacedField>;
+  readonly body: ReadonlyArray<BodyElement>;
+  readonly footnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
+  readonly endnotes?: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
+} {
+  const fields: Array<PlacedField> = [];
+  const { footnotes, endnotes } = options;
+  const holding = (
+    notes: ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined,
+  ): ReadonlySet<string> =>
+    new Set([...(notes ?? [])].flatMap(([id, content]) => (hasPageField(content) ? [id] : [])));
+  const held = { footnote: holding(footnotes), endnote: holding(endnotes) };
+  if (held.footnote.size === 0 && held.endnote.size === 0 && !hasPageField(documentBody)) {
+    return { fields, body: documentBody };
+  }
+  const references = new Map<string, { readonly placeId: number; readonly section: number }>();
+  let places = 0;
+  let section = 0;
+  const body = documentBody.map((el, idx) => {
+    while (section < sections.length - 1 && idx >= sections[section]!.endIndex) section++;
+    return mapRuns([el], (run, paragraph) => {
+      if (printsPageField(run, options) && run.fieldLocked !== true) {
+        const placeId = places++;
+        fields.push({ run, paragraph, section, placeId });
+        return { ...run, placeId };
+      }
+      const note =
+        run.footnoteRef !== undefined && held.footnote.has(run.footnoteRef)
+          ? `footnote ${run.footnoteRef}`
+          : run.endnoteRef !== undefined && held.endnote.has(run.endnoteRef)
+            ? `endnote ${run.endnoteRef}`
+            : undefined;
+      if (note === undefined || references.has(note)) return run;
+      const placeId = places++;
+      references.set(note, { placeId, section });
+      return { ...run, placeId };
+    })[0]!;
+  });
+  for (const [kind, notes] of [
+    ['footnote', footnotes],
+    ['endnote', endnotes],
+  ] as const) {
+    for (const [id, content] of notes ?? []) {
+      // A note no text refers to is printed nowhere: its fields have no place.
+      const reference = references.get(`${kind} ${id}`) ?? { placeId: -1, section: 0 };
+      mapRuns(content, (run, paragraph) => {
+        if (printsPageField(run, options) && run.fieldLocked !== true) {
+          fields.push({ run, paragraph, ...reference });
+        }
+        return run;
+      });
+    }
+  }
+  return { fields, body, ...(footnotes ? { footnotes } : {}), ...(endnotes ? { endnotes } : {}) };
+}
+
+/**
+ * The page each wanted place (see `Run.placeId`) was laid on, by its index: the
+ * first of them for a table's heading row, whose every repeat prints the number
+ * its first one does, as in Word (our probe pg4, 22.12).
+ */
+function pagesOfPlaces(pages: ReadonlyArray<LaidOutPage>): ReadonlyMap<number, number> {
+  const out = new Map<number, number>();
+  pages.forEach((page, idx) => {
+    for (const item of page.commands) {
+      if (item.type !== 'line') continue;
+      for (const token of item.line.tokens) {
+        if (token.kind !== 'text' || token.placeId === undefined) continue;
+        if (!out.has(token.placeId)) out.set(token.placeId, idx);
+      }
+    }
+  });
+  return out;
+}
+
+/**
+ * One layout of a document as it stands, its page fields' texts included.
+ * Drives the whole pass — numbering and note numbering, per-section geometry,
+ * per-block layout, the footnote/endnote/comment tails, then pagination — and
+ * returns the {@link LaidOutPdfDocument} (the PageDoc plus its PDF companion).
+ *
+ * @param documentBody    The document body the section model partitions.
+ * @param documentOptions The resolved fonts, styles, section model, and PDF-output toggles.
+ * @returns The positioned pages plus the PDF-only {@link PdfLayoutAux} companion.
+ */
+function layoutOnce(
   documentBody: ReadonlyArray<BodyElement>,
   documentOptions: StyledRenderOptions,
 ): LaidOutPdfDocument {
@@ -3160,8 +3344,8 @@ export function layoutStyledDocument(
   );
 
   // Pre-compute per-section render context (geometry + header/footer bands).
-  const sectionCtxs: Array<SectionRenderCtx> = sectionList.map((s) =>
-    buildSectionContext(s, options, numberedHeadersFooters, fontResources, imageResources),
+  const sectionCtxs: Array<SectionRenderCtx> = sectionList.map((s, i) =>
+    buildSectionContext(s, i, options, numberedHeadersFooters, fontResources, imageResources),
   );
 
   // Layout each body block within its owning section's content width.
@@ -3591,6 +3775,8 @@ function resolvePageDimensions(
  * layout and pagination.
  */
 export interface SectionRenderCtx {
+  /** Which of the document's sections it is, the first being 0. */
+  readonly index: number;
   readonly endIndex: number;
   readonly properties: SectionProperties;
   readonly pageWidth: number;
@@ -3682,6 +3868,7 @@ function resolveSectionList(
 
 function buildSectionContext(
   section: Section,
+  index: number,
   options: StyledRenderOptions,
   headersFooters: ReadonlyMap<string, ReadonlyArray<BodyElement>>,
   fontResources: ReadonlyMap<string, FontResource>,
@@ -3796,6 +3983,7 @@ function buildSectionContext(
     const across = sheet.height - sheet.marginTop - sheet.marginBottom;
     const turnedColumns = buildColumnGeometry(section.properties.columns, across);
     return {
+      index,
       endIndex: section.endIndex,
       properties: section.properties,
       pageWidth: sheet.height,
@@ -3817,6 +4005,7 @@ function buildSectionContext(
     };
   }
   return {
+    index,
     endIndex: section.endIndex,
     properties: section.properties,
     pageWidth: dims.pageWidth,
@@ -3895,11 +4084,7 @@ interface HfBandEntry {
   readonly commands: Array<PageItem>;
   /** The band as `page` shows it. Absent ⇒ `commands`, the same on every page. */
   readonly drawFor?: (page: BandPage) => Array<PageItem>;
-  readonly renderDynamic?: (
-    pageText: string,
-    totalPages: number,
-    page?: BandPage,
-  ) => Array<PageItem>;
+  readonly renderDynamic?: (place: PageFieldPlace, page?: BandPage) => Array<PageItem>;
   /** Laid-out height of the band, so the body can be kept clear of it. */
   readonly heightPt?: number;
 }
@@ -4030,14 +4215,14 @@ function layoutBandSet(
         ),
       );
     };
-    if (contentHasPageFields(content)) {
+    if (hasPageField(content)) {
       // Measure once with placeholder values so the height is known before the
       // first page is composed; the per-page render replaces the commands.
       return {
         commands: [],
-        heightPt: blocksHeight(layout(substitutePageFields(content, '1', 1)), collapse),
-        renderDynamic: (pageText, totalPages, page = firstPage) =>
-          draw(layout(substitutePageFields(content, pageText, totalPages)), page),
+        heightPt: blocksHeight(layout(bandAt(content, FIRST_PLACE, options)), collapse),
+        renderDynamic: (place, page = firstPage) =>
+          draw(layout(bandAt(content, place, options)), page),
       };
     }
     const blocks = layout(content);
@@ -4290,53 +4475,58 @@ function blocksHeight(blocks: ReadonlyArray<LaidOutBlock>, collapse = false): nu
   }, 0);
 }
 
-// A band is dynamic when any of its paragraphs carries a PAGE/NUMPAGES field
-// run (bands render paragraphs only).
-function contentHasPageFields(content: ReadonlyArray<BodyElement>): boolean {
-  for (const el of content) {
-    if (el.kind === 'paragraph' && el.paragraph.runs.some((r) => r.field !== undefined)) {
-      return true;
-    }
-  }
-  return false;
+/** A document's first page and only one: where a band is measured before the pages are made. */
+const FIRST_PLACE: PageFieldPlace = {
+  pageNumber: 1,
+  totalPages: 1,
+  section: 1,
+  sectionPages: 1,
+};
+
+/**
+ * Whether the layout works a page field out: LibreOffice knows the page's
+ * number and the count of pages, and prints a SECTION's and a SECTIONPAGES'
+ * stored result (our probe pg1).
+ */
+function printsPageField(run: Run, options: StyledRenderOptions): boolean {
+  return (
+    run.field !== undefined &&
+    (options.layoutProfile !== 'libreoffice' || run.field === 'PAGE' || run.field === 'NUMPAGES')
+  );
+}
+
+/** The text a page field prints at a place, in its run's language. */
+function printedPageField(
+  run: Run,
+  paragraph: Paragraph,
+  place: PageFieldPlace,
+  options: StyledRenderOptions,
+): string {
+  // Only an ordinal and a spelled number are written in a language.
+  const lang =
+    run.fieldSwitches === undefined
+      ? undefined
+      : (resolveRunProperties(run.properties, paragraph.properties, options.styles).lang ??
+        options.language);
+  return pageFieldText(run, place, lang);
 }
 
 /**
- * §17.6.12 — a page's number as its section prints it: in the numerals
- * `w:pgNumType w:fmt` names (§17.18.59), decimal where it names none. A format
- * that has no numeral for the number — a roman zero — prints it in digits.
- *
- * @param pageNumber The page's number in its section's count.
- * @param format     The section's page-number format.
- * @returns The text a PAGE field shows on that page.
+ * A header's or footer's content as a page shows it: its page fields, in its
+ * tables and text boxes too, printing what they do there. A locked one
+ * (`w:fldLock`) prints it as well: Word keeps a field's stored result in the
+ * body alone.
  */
-function pageNumberText(pageNumber: number, format: NumberingFormat | undefined): string {
-  const text = format === undefined ? '' : formatCounter(format, pageNumber);
-  return text !== '' ? text : String(pageNumber);
-}
-
-// Clone the band content with field runs' cached text replaced by the real
-// numbers for this page.
-function substitutePageFields(
+function bandAt(
   content: ReadonlyArray<BodyElement>,
-  pageText: string,
-  totalPages: number,
+  place: PageFieldPlace,
+  options: StyledRenderOptions,
 ): ReadonlyArray<BodyElement> {
-  return content.map((el) => {
-    if (el.kind !== 'paragraph') return el;
-    if (!el.paragraph.runs.some((r) => r.field !== undefined)) return el;
-    return {
-      kind: 'paragraph',
-      paragraph: {
-        ...el.paragraph,
-        runs: el.paragraph.runs.map((r) =>
-          r.field === undefined
-            ? r
-            : { ...r, text: r.field === 'PAGE' ? pageText : String(totalPages) },
-        ),
-      },
-    };
-  });
+  return mapRuns(content, (run, paragraph) =>
+    printsPageField(run, options)
+      ? { ...run, text: printedPageField(run, paragraph, place, options) }
+      : run,
+  );
 }
 
 function pickBand(set: HeaderFooterSet, band: HfBand): HfBandEntry {
@@ -6460,6 +6650,7 @@ function endInEllipsis(line: Line): Line {
   const {
     charColorsHex,
     footnoteRef: _note,
+    placeId: _place,
     noteMark: _mark,
     anchor: _anchor,
     listMarker: _marker,
@@ -10779,8 +10970,12 @@ function collectFontResources(
           // A PAGE/NUMPAGES field renders substituted digits per page — make
           // sure every digit is in the subset, not just the cached result.
           if (run.field !== undefined) {
+            const lang = run.properties.lang ?? options.language;
             addRun(
-              { text: `${run.text}0123456789${numerals}`, properties: run.properties },
+              {
+                text: `${run.text}0123456789${numerals}${pageFieldNumerals(run, lang)}`,
+                properties: run.properties,
+              },
               el.paragraph,
             );
             continue;
@@ -12497,6 +12692,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(t.tab ? { tab: true as const } : {}),
           ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
           ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
+          ...(plan.run.placeId !== undefined ? { placeId: plan.run.placeId } : {}),
           ...((plan.run.footnoteRef !== undefined || plan.run.endnoteRef !== undefined) &&
           plan.run.customMark !== true
             ? { noteMark: true as const }
@@ -12849,6 +13045,7 @@ function tokenizePlansBidi(
         ...(tab ? { tab: true as const } : {}),
         ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
         ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
+        ...(plan.run.placeId !== undefined ? { placeId: plan.run.placeId } : {}),
         ...((plan.run.footnoteRef !== undefined || plan.run.endnoteRef !== undefined) &&
         plan.run.customMark !== true
           ? { noteMark: true as const }
@@ -17444,6 +17641,18 @@ class PageAssembler {
   };
 
   /**
+   * The number the page in hand opened with, where a continuous section that
+   * starts its own count has begun on it since: the page keeps that number, for
+   * the text of both sections and the header, and the next page is the one
+   * after the section's start. Word numbers a page 1 on which such a section
+   * starts at 20, and the next 21 (our probe pg4, 22.12).
+   */
+  openedAs: number | undefined;
+
+  /** The first section with text on the page in hand, by index. */
+  firstSection = 0;
+
+  /**
    * §17.6.12 — a section that names its own first page number restarts the
    * count there; one that names none carries on from the section before.
    *
@@ -17451,7 +17660,10 @@ class PageAssembler {
    */
   restartPageNumbers = (next: SectionRenderCtx): void => {
     const start = next.properties.pageNumberStart;
-    if (start !== undefined) this.pageNumber = start;
+    if (start !== undefined) {
+      if (this.pageHasContent()) this.openedAs ??= this.pageNumber;
+      this.pageNumber = start;
+    }
     // §17.6.8 — a section that restarts its line count does so here too.
     if ((next.properties.lineNumbering?.restart ?? 'newPage') !== 'continuous') {
       this.lineNumber = 0;
@@ -17467,6 +17679,7 @@ class PageAssembler {
   startBandSection = (next: SectionRenderCtx, band: ReadonlyArray<LaidOutBlock>): void => {
     this.secIdx++;
     this.ctx = next;
+    if (!this.pageHasContent()) this.firstSection = next.index;
     this.restartPageNumbers(next);
     this.colIdx = 0;
     this.colStartLen = this.current.length;
@@ -18639,12 +18852,10 @@ class PageAssembler {
    */
   readonly dynBands: Array<{
     pageIdx: number;
-    /** §17.6.12 — the page's number as its section prints it. */
-    pageText: string;
     /** The page the band's anchored drawings are placed against. */
     page: BandPage;
     position: 'header' | 'footer';
-    render: (pageText: string, totalPages: number, page?: BandPage) => Array<PageItem>;
+    render: (place: PageFieldPlace, page?: BandPage) => Array<PageItem>;
   }> = [];
 
   /**
@@ -18684,12 +18895,9 @@ class PageAssembler {
       evenPage: this.globalPageIdx % 2 === 1,
       margins: sheet ? { top: sheet.marginTop, bottom: sheet.marginBottom } : this.pageMargins(),
     };
-    // §17.6.12 — printed in the numerals the section numbers its pages in.
-    const pageText = pageNumberText(this.pageNumber, this.ctx.properties.pageNumberFormat);
     if (header.renderDynamic) {
       this.dynBands.push({
         pageIdx: this.pages.length,
-        pageText,
         page: bandPage,
         position: 'header',
         render: header.renderDynamic,
@@ -18698,7 +18906,6 @@ class PageAssembler {
     if (footer.renderDynamic) {
       this.dynBands.push({
         pageIdx: this.pages.length,
-        pageText,
         page: bandPage,
         position: 'footer',
         render: footer.renderDynamic,
@@ -18724,7 +18931,11 @@ class PageAssembler {
       ],
       width: pt(sheet?.width ?? this.ctx.pageWidth),
       height: pt(sheet?.height ?? this.ctx.pageHeight),
+      pageNumber: this.openedAs ?? this.pageNumber,
+      sections: [this.firstSection, this.ctx.index],
     });
+    this.openedAs = undefined;
+    this.firstSection = this.ctx.index;
     if (this.noteFit) {
       const page = this.pages.length - 1;
       this.noteFit.bands.set(page, this.noteReserve);
@@ -19475,6 +19686,7 @@ function paginateSections(
       }
       asm.secIdx++;
       asm.ctx = sectionCtxs[asm.secIdx]!;
+      asm.firstSection = asm.ctx.index;
       asm.restartPageNumbers(asm.ctx);
       asm.pageInSection = 0;
       asm.cursorY = asm.pageTopY();
@@ -20599,17 +20811,46 @@ function paginateSections(
   // page so those bands render, instead of falling back to a blank page.
   if (asm.pages.length === 0) asm.flushPage(true);
 
-  // Every page exists now, so PAGE and NUMPAGES both have values: render the
+  // Every page exists now, so the page fields all have values: render the
   // dynamic bands and splice them where the static band would have sat
-  // (header before the body content, footer after).
+  // (header before the body content, footer after). A band's fields stand in
+  // the first section on the page: Word prints the header of a page a section
+  // ends on in that section's numerals (our probe pg4, 22.12).
   for (const d of asm.dynBands) {
-    const cmds = d.render(d.pageText, asm.pages.length, d.page);
+    const [section] = asm.pages[d.pageIdx]!.sections!;
+    const cmds = d.render(placeOnPage(asm.pages, d.pageIdx, section, sectionCtxs), d.page);
     const page = asm.pages[d.pageIdx]!;
     if (d.position === 'header') page.commands.unshift(...cmds);
     else page.commands.push(...cmds);
   }
   for (const page of asm.pages) coalesceVerticalFills(page.commands);
   return asm.pages;
+}
+
+/**
+ * What the page fields of a section's text print on a page.
+ *
+ * @param pages    The document's pages.
+ * @param page     Which of them the text is on.
+ * @param section  The text's section, by index.
+ * @param sections The document's sections.
+ * @returns The place.
+ */
+function placeOnPage(
+  pages: ReadonlyArray<LaidOutPage>,
+  page: number,
+  section: number,
+  sections: ReadonlyArray<{ readonly properties: SectionProperties }>,
+): PageFieldPlace {
+  const on = (p: LaidOutPage): boolean =>
+    p.sections !== undefined && p.sections[0] <= section && section <= p.sections[1];
+  return {
+    pageNumber: pages[page]!.pageNumber ?? page + 1,
+    pageNumberFormat: sections[section]?.properties.pageNumberFormat,
+    totalPages: pages.length,
+    section: section + 1,
+    sectionPages: Math.max(1, pages.filter(on).length),
+  };
 }
 
 // Join a column of same-coloured cell fills into one rectangle.

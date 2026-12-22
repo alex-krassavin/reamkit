@@ -2377,9 +2377,11 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
   // its two numbers half as large again as the words around them.
   if (run.field !== undefined && run.text !== '') {
     const piece = (inner: string): string => `<w:r>${rPr}${inner}</w:r>`;
+    const code = run.field + (run.fieldSwitches !== undefined ? ` ${run.fieldSwitches}` : '');
+    const lock = run.fieldLocked === true ? ' w:fldLock="1"' : '';
     return (
-      piece('<w:fldChar w:fldCharType="begin"/>') +
-      piece(`<w:instrText xml:space="preserve"> ${run.field} </w:instrText>`) +
+      piece(`<w:fldChar w:fldCharType="begin"${lock}/>`) +
+      piece(`<w:instrText xml:space="preserve"> ${escapeXml(code)} </w:instrText>`) +
       piece('<w:fldChar w:fldCharType="separate"/>') +
       piece(`<w:t xml:space="preserve">${escapeXml(run.text)}</w:t>`) +
       piece('<w:fldChar w:fldCharType="end"/>') +

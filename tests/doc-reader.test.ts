@@ -1161,10 +1161,10 @@ describe('doc reader: sections', () => {
   });
 
   it('keeps the cached result of every other field in a band', () => {
-    // SECTIONPAGES, a date, and a PAGE inside another field's code: what Word
-    // cached is all the reader has of them.
+    // A page's reference, a date, and a PAGE inside another field's code: what
+    // Word cached is all the reader has of them.
     const footer =
-      `${F13} SECTIONPAGES ${F14}5${F15}/${F13} DATE ${F14}1.2.99${F15}/` +
+      `${F13} PAGEREF _Toc1 ${F14}5${F15}/${F13} DATE ${F14}1.2.99${F15}/` +
       `${F13} IF ${F13} PAGE ${F14}1${F15} = 1 "a" "b" ${F14}a${F15}`;
     const doc = readDoc(
       buildDoc([{ text: `one${PB}two\r`, compressed: false }], {
@@ -1180,19 +1180,42 @@ describe('doc reader: sections', () => {
     expect(band?.kind === 'paragraph' && band.paragraph.runs.some((r) => r.field)).toBe(false);
   });
 
-  it('marks a PAGE field in the body, in the formatting of its cached result', () => {
-    // The body keeps the cached number, as it does from a docx.
+  it('marks a PAGE field in the body, in the formatting Word prints it in', () => {
+    // The code's, of the first letter of its name, as from a docx (our probe
+    // pg3), or the cached result's where the code asks to keep it.
+    const read = (code: string, boldAt: number): unknown => {
+      const text = `Page ${F13} ${code} ${F14}7${F15}\r`;
+      const doc = readDoc(
+        buildDoc([{ text, compressed: false }], {
+          formatRuns: [
+            { length: boldAt },
+            { length: 1, bold: true },
+            { length: text.length - boldAt - 1 },
+          ],
+        }),
+      ).doc;
+      return firstParagraphRuns(doc).map((r) => [
+        r.text,
+        r.field,
+        r.fieldSwitches,
+        r.properties.bold === true,
+      ]);
+    };
+    const page = ['Page ', undefined, undefined, false];
+    const merge = 'page \\* MERGEFORMAT';
+    expect(read('page', 13)).toEqual([page, ['7', 'PAGE', undefined, false]]);
+    expect(read('page', 7)).toEqual([page, ['7', 'PAGE', undefined, true]]);
+    expect(read(merge, 9 + merge.length)).toEqual([page, ['7', 'PAGE', '\\* MERGEFORMAT', true]]);
+  });
+
+  it('counts the pages of a section in its SECTIONPAGES field', () => {
+    const footer = `${F13} SECTIONPAGES ${F14}5${F15}/${F13} SECTION ${F14}9${F15}`;
     const doc = readDoc(
-      buildDoc([{ text: `Page ${F13} page ${F14}7${F15}\r`, compressed: false }], {
-        formatRuns: [{ length: 13 }, { length: 1, bold: true }, { length: 2 }],
+      buildDoc([{ text: `one${PB}two\r`, compressed: false }], {
+        headerFooter: { defaultFooter: footer },
       }),
     ).doc;
-    expect(
-      firstParagraphRuns(doc).map((r) => [r.text, r.field, r.properties.bold === true]),
-    ).toEqual([
-      ['Page ', undefined, false],
-      ['7', 'PAGE', true],
-    ]);
+    expect(pageTexts(doc).map((lines) => lines[lines.length - 1])).toEqual(['2/1', '2/1']);
   });
 
   it('keeps an inch on every side where the SEP states no margin, as Word does', () => {

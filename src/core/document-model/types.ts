@@ -704,6 +704,13 @@ export interface MathEqArray {
 export type NoteSeparatorKind = 'separator' | 'continuationSeparator';
 
 /**
+ * §17.16.5.35 PAGE, §17.16.5.33 NUMPAGES, §17.16.5.56 SECTIONPAGES and
+ * §17.16.5.55 SECTION — the fields that print a number of the pages: the
+ * page's, how many there are, how many the section has, and the section's.
+ */
+export type PageField = 'PAGE' | 'NUMPAGES' | 'SECTIONPAGES' | 'SECTION';
+
+/**
  * ECMA-376 Part 1 §17.3.2 — a run: a span of `text` (or an inline image / math
  * object) sharing one set of {@link RunProperties}, plus the reference markers
  * (hyperlink, note, comment, page-number field) the layout acts on.
@@ -720,11 +727,29 @@ export interface Run {
    */
   readonly href?: string;
   /**
-   * §17.16.5.35 PAGE / §17.16.5.33 NUMPAGES — the run is a page-number field;
-   * `text` holds the source's cached result. Header/footer rendering
-   * substitutes the real number per page; body rendering keeps the cache.
+   * §17.16.5 — the run is a field that prints a number of the pages (see
+   * {@link PageField}); `text` holds the source's stored result. The layout
+   * prints the number of the page the field stands on, or the count, in its
+   * place, in a header and a footer, the body, a table, a text box and a note.
    */
-  readonly field?: 'PAGE' | 'NUMPAGES';
+  readonly field?: PageField;
+  /**
+   * What follows the name in the field's code, as written: the numerals it asks
+   * for (`\* roman`, `\# 000`) and `\* MERGEFORMAT`.
+   */
+  readonly fieldSwitches?: string;
+  /**
+   * §17.16.19 `w:fldLock` — the field keeps its stored result, `text`: Word
+   * prints it so in the body, its tables, text boxes and notes, and works the
+   * field out all the same in a header or a footer.
+   */
+  readonly fieldLocked?: true;
+  /**
+   * The run's place is wanted: set by the layout on a page field of the body
+   * and on the reference of a note that holds one, and carried by the run's
+   * tokens, so that the page it was laid on can be read off the pages.
+   */
+  readonly placeId?: number;
   /**
    * §17.16.22 `w:hyperlink @w:anchor` — internal link target: a bookmark name
    * in this document (never a URL — bypasses the scheme allowlist).

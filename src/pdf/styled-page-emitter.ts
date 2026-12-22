@@ -819,6 +819,7 @@ function formatPdfDate(d: Date): string {
 
 function defaultPageCtx(): SectionRenderCtx {
   return {
+    index: 0,
     endIndex: 0,
     properties: { headers: [], footers: [] },
     pageWidth: A4_WIDTH,

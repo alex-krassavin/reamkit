@@ -1287,7 +1287,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - lang2, 28 kinds of list number, 140 rows: all as Word's.
   - The notes' marks and page numbers of nf1 to nf4 under fa-IR, en-US and no
     language: 216 lines, all as Word's but nf1 row 4, the page field's
-    format, under each.
+    format, under each (as Word's since: the entry on page fields).
   - The soft hyphen (shy13: he-IL, ar-SA, fa-IR, none): Word breaks alike
     under all four, and Ream too. Ream's Hebrew lines are 0.8 % wider, so the
     sweeps of shy9 to shy11 change part about 4 pt sooner than Word's.
@@ -1305,22 +1305,74 @@ the leaning italic (cs1). The builder that repeats a row by language is
     glyphs, Arial Italic having none; Ream draws the letters.
   - Pashto, Sindhi, Punjabi and Kashmiri italics are not measured; they lean.
 
+### Page fields wherever they stand — 2026-12-22, reamkit 1.38.0 (v1 after the italic by language)
+
+- **Change:** `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `SECTION` print the real
+  numbers in the text, a table, a text box, a footnote and an endnote, and in a
+  header's or footer's table and text box, where Ream printed the result the
+  file stores: "1" for Word's "56". Measured in Word for Mac with every field
+  storing "77" (our probes pg1 to pg4 and opf, 22.12):
+  - A field prints the number of the page it stands on, line by line in a
+    paragraph and a row over two pages; every repeat of a heading row prints
+    what the first does; a note's field prints the page and section of the
+    note's reference, for an endnote too, printed pages later.
+  - A `PAGE` is in the numerals of its own section, the header's in those of
+    the first section on the page. A continuous section that starts its count
+    at 20 leaves the page it begins on its number, and the next page is 21.
+  - A section's pages are those it has text on, shared ones included.
+  - The switches `\* Arabic`, `roman`, `ROMAN`, `alphabetic`, `Ordinal`,
+    `CardText`, `OrdText`, `ArabicDash`, `Upper`, `FirstCap` and `\# 000` are
+    followed, in a header as in the text.
+  - The number is set as the first letter of the field's name in the code is, a
+    `w:fldSimple`'s as its paragraph, and as the stored result only with
+    `\* MERGEFORMAT`; header and text agree.
+  - `w:fldLock` keeps the stored result in the text, not in a header.
+  - Under `'libreoffice'` `SECTIONPAGES` and `SECTION` stay stored, as
+    LibreOffice prints them.
+- **How the numbers settle:** they are known only when the pages are made, so a
+  document with such a field is laid out with the stored results, and again
+  with the numbers worked out wherever one is another, four times at most. One
+  whose stored results are right is laid out once, as is one with no such field
+  outside its headers and footers.
+- **`PAGEREF` stays stored:** 97 of the 150 stored in 23 corpus documents that
+  have a bookmark for them are the page Ream lays it on, all of them in 15
+  files; the other 53 are in four files, 39 of them in FDO77715.docx. Word's PDF of the probes had each brought up to date in the text and
+  not in the notes, with `REF` and `SEQ` beside it, so that shows what its
+  export does and not what the document prints as it opens.
+- **Skills:** none. No skill says what a field prints.
+- **Checks:**
+  - `tests/page-fields-in-text.test.ts`, 13 cases; of the 12 that run on
+    625931f 11 fail there. Four older ones that held the stored result or its
+    formatting are restated.
+  - pg1 but for `PAGEREF`, and pg3: every field as Word's, in text and size;
+    nf1's fourth row, a `w:fldSimple` among `w:rtl` runs, too.
+  - The 1156 corpus Word documents: seven change under `'word'`, none in its
+    page count, and the same seven of the 113 with a page field or in `.doc` under
+    `'ream'` and `'libreoffice'`. 60329.docx's footer said "Page 1 of 3" on each
+    of its four pages, and 2129393649.docx's second page "3 of 3"; three more
+    follow a switch, a first section or a section's start; two draw the same
+    pages and embed other glyphs. Nothing but the numbers moves on any page.
+  - In the 1102 packages: `PAGE` outside headers and footers in three
+    documents, `SECTION` and `SECTIONPAGES` in one of them, `NUMPAGES` in none;
+    in a header's or footer's table `PAGE` in 11 and `NUMPAGES` in three, in
+    its text box `PAGE` in five.
+- **Open:**
+  - The switches `Lower` and `Caps`, any other `\#` picture, and a page field
+    inside another's code (`IF`, `=`), whose stored result is printed.
+  - Spelled numbers are measured in English; a field's opens without a list's
+    capital, "twelve", in every language.
+  - A `.doc`'s lock is not read, and its fields' formatting is by the rule
+    measured in a `.docx`.
+  - LibreOffice counts pages in the page's numerals ("vi" of six), Ream in
+    digits.
+  - Word starts a continuous section on a new page after a footnote (pg2);
+    Ream does not.
+
 ### What stays open of the right-to-left work, and why — 2026-12-22, reamkit 1.38.0 (v1 after the Thai and Hindi numbers)
 
-- **Change:** none to what Ream draws. Two items measured in Word, and the
-  rest of the list with the reason each is left:
-  - **A page field's format (measured, not built).** Word sets a `PAGE` or
-    `NUMPAGES` result it updates by the field, not by the stored result's
-    run: a `w:fldSimple`'s in the paragraph style's properties (not the
-    document's defaults, nor the mark's), a complex field's in those of its
-    begin mark and code (alike in the probe), and only with `\* MERGEFORMAT` in the stored
-    result's (our probe opf, 10 rows in the text; a header or footer is not
-    measured). Ream keeps the stored result's run. None of the 123 page
-    fields of the 1102 `.docx` checked differs in the two: Word writes the
-    result so itself.
-  - **A page field in the text (seen in opf).** Ream numbers page fields in
-    headers and footers and prints the stored result of one in the text,
-    "1" where Word updates it to "56". Not part of this work.
+- **Change:** none to what Ream draws. An item measured in Word, and the rest
+  of the list with the reason each is left. A page field's format and a page
+  field in the text, listed here first, are built since (the entry above):
   - **FORMCHECKBOX with `w:position` (measured, not built).** The box's side
     and its advance grow by a raise and shrink by a lowering: at 12 pt the
     cell is 13.80, at a raise of 3, 6, 12 and 24 pt 16.80, 19.80, 25.80 and

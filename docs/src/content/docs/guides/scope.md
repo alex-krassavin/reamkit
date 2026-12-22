@@ -360,9 +360,13 @@ yourself, or `{ images: 'drop' }` to omit them.
   address is written as the 7-bit ASCII URI §12.6.4.7 asks for: an IDNA host and
   percent-encoded UTF-8. Its description reads as written, in any script and in
   right-to-left order.
-- **Fields** — `PAGE` / `NUMPAGES` render real page numbers in headers and
-  footers, in the numerals the section names (§17.6.12 `w:pgNumType w:fmt` —
-  front matter in roman, a body that starts again at 1).
+- **Fields** — `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `SECTION` print the real
+  numbers wherever they stand: a header or footer, the text, a table, a text box
+  or a note. A page's number is in the numerals its section names (§17.6.12
+  `w:pgNumType w:fmt` — front matter in roman, a body that starts again at 1) or
+  in those a switch asks for (`\* roman`, `\* Ordinal`, `\# 000`). A locked field
+  (`w:fldLock`) keeps its stored result in the text. Any other field, `PAGEREF`
+  among them, prints the result stored for it.
 - **Laid out the way Word sets it** — each rule measured in Word for Mac. A line
   stands as tall as Word sets its faces: the face's hhea line, or its typo line
   where it asks for that, the tallest ascent and the deepest descent on the line
@@ -478,7 +482,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   insets, a chain of linked boxes running one into the next), with **groups**
   laying their members out in the group's own coordinates. **Fields** resolve to their cached
   result — the field code (`REF`, `DATE`, …) is dropped and the stored result text
-  kept — but for `PAGE` and `NUMPAGES` in a header or footer, which count the
+  kept — but for `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `SECTION`, which count the
   pages, restarting and in the numerals each section asks for. Each section's
   **headers and footers** are lifted from the `PlcfHdd` stories — a first page's
   own, even pages' own, and "same as previous" taken from the section before.
