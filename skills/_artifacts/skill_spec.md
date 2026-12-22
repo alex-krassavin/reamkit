@@ -1415,6 +1415,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A shape's own text area, on slides, on sheets and in a .ppt — 2026-12-23, reamkit 1.39.0 (v1 after 012823d)
+
+- **Change:** the words of a preset shape are set in its text rectangle (§20.1.9.22, `presetTextRect`), not
+  across its whole box: inside an ellipse, below a triangle's apex, between a chevron's notch and its point.
+  Word documents had it. `homePlate` and `chevron` are new cases of it and reach Word too, where they are not
+  printed yet. A `.ppt`'s autoshape has it as insets, by the preset that draws its type; one with an outline
+  of its own, the binary trapezoid's among them, keeps its box.
+- **From PowerPoint for Mac** (probe i10b, 10 pt text, each line's place): roundRect, rtTriangle and the
+  same flipped both ways, rightArrow, hexagon, chevron and homePlate start their lines where Ream does. A
+  triangle flipped top to bottom has its rectangle mirrored and the words turned half round *in it*, so a
+  turn of the words' own goes about the rectangle's middle, where Word's goes about the box's.
+- **From Excel for Mac** (probes grp3 and grp4): the same rectangle, turned and flipped. A line wider than the
+  area keeps its alignment: centred it runs out on both sides, aligned right it ends at the area's right,
+  whether the box wraps or not. PowerPoint's thumbnail of tdf113198.pptx has its label so over an ellipse.
+- **Skills:** none; no option changes. **Docs:** scope.md.
+- **Checks:** `tests/shape-text-area.test.ts` (the places are PowerPoint's; 14 of 18 fail on the old code). Of
+  496 corpus decks 47 change, 19 of them by the place of a word: on 26 pages the moved words stand nearer to
+  LibreOffice 26.8's, on four further. Of the lines broken anew LibreOffice breaks 19 elsewhere, 65 before.
+  5864.pptx's covered labels on slide 33 are uncovered, and its words stand within 0.3 pt of LibreOffice's.
+  Of 654 workbooks five change, one by the place of its words; none of 1133 Word files does.
+- **Open:** standing text wider than its box, assumed to run out so too; PowerPoint for a `.ppt`; the
+  presets Ream has no rectangle for; the text a 3-D camera turns (`a:scene3d` in `a:bodyPr`, tdf128206.pptx).
+
 ### Bold, italic and underline from a .ppt's master — 2026-12-23, reamkit 1.39.0 (v1 after 042773c)
 
 - **Change:** a run of a `.ppt` that states no weight, slant or underline takes its master's for its text

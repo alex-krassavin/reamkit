@@ -1447,6 +1447,16 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly anchorCtr?: true;
   /** §21.1.2.1.1 `@rot` — a turn of the words alone, on top of the box's. */
   readonly textRotation60k?: number;
+  /**
+   * How far the middle of the preset's text rectangle stands from the box's, to
+   * the right and down, where the words turn about it (PowerPoint, Excel).
+   */
+  readonly textRectOffset?: { readonly xPt: number; readonly yPt: number };
+  /**
+   * A centred line wider than the text's room runs out of it on both sides, and
+   * a right-aligned one on the left (PowerPoint, Excel).
+   */
+  readonly linesOverrun?: true;
   /** §20.1.10.83 — text set along the box's long axis. */
   readonly vertical?: 'vert' | 'vert270';
   /** §20.1.10.55 — the words stay level however far the box is turned. */
@@ -7483,10 +7493,11 @@ function layoutShapeBlock(
     options.typesetBy === 'word' && stroke && text?.insetFromEdge !== true ? stroke.widthPt / 2 : 0;
   // §20.1.9.22 — and from the preset's text rectangle, not its box: Word sets
   // an ellipse's text in the rectangle inscribed in it (see presetTextRect).
+  // PowerPoint and Excel for Mac do the same (our probes i10a and i10b, grp3).
   // A box that grows to its text takes its rectangle at the height it states
   // to find how far to grow (see the autofit below).
   const presetRect =
-    options.typesetBy === 'word' &&
+    options.typesetBy !== undefined &&
     text &&
     text.insetFromEdge !== true &&
     shape.geometry.kind === 'preset'
@@ -7501,15 +7512,18 @@ function layoutShapeBlock(
   // Mac sets a right triangle's text at its right where it is flipped side to
   // side, and at its top where it is flipped top to bottom, before it turns
   // the words (fn-pt sA–sI; see emitShapeText).
-  const textRect =
-    presetRect && (t?.flipH === true || t?.flipV === true)
-      ? {
-          left: t.flipH === true ? presetRect.right : presetRect.left,
-          right: t.flipH === true ? presetRect.left : presetRect.right,
-          top: t.flipV === true ? presetRect.bottom : presetRect.top,
-          bottom: t.flipV === true ? presetRect.top : presetRect.bottom,
-        }
-      : presetRect;
+  const textRect = presetRect && {
+    left: t?.flipH === true ? presetRect.right : presetRect.left,
+    right: t?.flipH === true ? presetRect.left : presetRect.right,
+    top: t?.flipV === true ? presetRect.bottom : presetRect.top,
+    bottom: t?.flipV === true ? presetRect.top : presetRect.bottom,
+  };
+  // Word turns them about the box's centre. PowerPoint and Excel for Mac turn
+  // them where they stand, about the rectangle's (i10b, D5; grp3, cases 13–15).
+  const textRectOffset =
+    textRect && options.typesetBy !== 'word'
+      ? { xPt: (textRect.left - textRect.right) / 2, yPt: (textRect.top - textRect.bottom) / 2 }
+      : undefined;
   const statedInsets: BoxSides = {
     leftPt: text?.insetLeft ?? DEFAULT_INSET_LR_PT,
     topPt: text?.insetTop ?? DEFAULT_INSET_TB_PT,
@@ -8055,6 +8069,8 @@ function layoutShapeBlock(
       ? { textTrailPt: trailingAfterPt }
       : {}),
     ...(text?.chain ? { textChain: text.chain } : {}),
+    ...(textRectOffset ? { textRectOffset } : {}),
+    ...(options.typesetBy !== 'word' ? { linesOverrun: true } : {}),
     ...(textClip ? { textClip } : {}),
     ...(textCut ? { textCut } : {}),
     insetLeftPt,
@@ -9206,13 +9222,22 @@ function emitShapeText(
   // so, on its side). PowerPoint for Mac does the same with a right triangle
   // flipped each way (our probe i10b, D4 and D5), and Excel for Mac with every
   // box of our probe grp3, turned, flipped and in groups that are.
-  const boxTurn = sh.upright ? 0 : (sh.rotation60k || 0) / 60000 + (sh.flipV ? 180 : 0);
-  const turn = (((boxTurn + (sh.textRotation60k ?? 0) / 60000) % 360) + 360) % 360;
+  const boxTurn = sh.upright ? 0 : (sh.rotation60k || 0) / 60000;
+  const wordTurn = (sh.flipV && !sh.upright ? 180 : 0) + (sh.textRotation60k ?? 0) / 60000;
+  const turn = (((boxTurn + wordTurn) % 360) + 360) % 360;
   const turnDeg = turn === 0 ? 0 : -turn;
+  // The words' own turn is about the middle of their rectangle, which turned
+  // with the box about its centre is a shift of them first.
+  const off = sh.textRectOffset;
+  const wordRad = (wordTurn * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(wordRad), Math.sin(wordRad)];
+  const shiftX = off ? off.xPt * (cos - 1) + off.yPt * sin : 0;
+  const shiftY = off ? off.yPt * (cos - 1) - off.xPt * sin : 0;
   const centreX = x + sh.widthPt / 2;
   const centreY = bottomYUp + sh.heightPt / 2;
   const from = sink.length;
-  setShapeText(sh, x, bottomYUp, sink, pageHeight, figId, { turnDeg, centreX, centreY });
+  const placed = { turnDeg, centreX, centreY };
+  setShapeText(sh, x + shiftX, bottomYUp - shiftY, sink, pageHeight, figId, placed);
   const cut = sh.textCut;
   if (!cut) return;
   // Vertical lines stack across the box, so it is its left and right insets
@@ -9327,7 +9352,7 @@ function setShapeText(
       (sh.textLeadPt ?? 0);
     for (const line of sh.textLines) {
       const h = computeLineHeight(line, line.resolved);
-      const lineOffset = turnedLineStart(line, innerHeight);
+      const lineOffset = turnedLineStart(line, innerHeight, sh.linesOverrun);
       // The baseline sits `descent` in from the line's far edge, which a
       // quarter turn puts across the box rather than down it. Either turn
       // faces the glyphs' heads toward the side the stack begins on, the left
@@ -9420,15 +9445,17 @@ function setShapeText(
     // 18 pt at its right indent, where we ended it 54 pt past it). What the
     // line holds instead of words — a chart, a drawing, a table — is set as
     // the body sets such a block, across the whole box.
-    const lineOffset = alignmentOffset(
+    // On a slide or a sheet a line wider than that room keeps its alignment:
+    // PowerPoint's thumbnail of tdf113198.pptx centres its label over an
+    // ellipse half as wide, and Excel for Mac prints ours so (probe grp4).
+    const offsetOf = sh.linesOverrun ? overrunOffset : alignmentOffset;
+    const lineOffset = offsetOf(
       lineAlignment(line),
       line.contentWidthPt,
       paragraphMaxWidth(line.resolved, alignWidth, line.firstLine),
     );
     const blockOffset =
-      boundsLeft -
-      sh.insetLeftPt +
-      alignmentOffset(lineAlignment(line), line.contentWidthPt, alignWidth);
+      boundsLeft - sh.insetLeftPt + offsetOf(lineAlignment(line), line.contentWidthPt, alignWidth);
     if (line.firstLine || paragraphTop === undefined) {
       const box = sh.textLineBoxes?.get(i);
       partFirst = line.firstLine;
@@ -14642,10 +14669,10 @@ function lineMultiple(p: ResolvedParagraphProperties): number {
   return lineTwips > 0 ? lineTwips / 240 : 1;
 }
 
-function turnedLineStart(line: Line, length: number): number {
+function turnedLineStart(line: Line, length: number, overruns = false): number {
   return (
     lineLeftPt(line.resolved, line.firstLine) +
-    alignmentOffset(
+    (overruns ? overrunOffset : alignmentOffset)(
       lineAlignment(line),
       line.contentWidthPt,
       paragraphMaxWidth(line.resolved, length, line.firstLine),

@@ -831,6 +831,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   positioned from their `a:xfrm`, turned and mirrored by its `@rot`/`@flip`. The words
   turn with their box, half a turn more in one flipped top to bottom, and by the
   turn of their own it gives them (`a:bodyPr rot`); mirrored words there are none.
+  They are set in the text area of the shape's own preset — inside an ellipse, in the
+  lower half of a triangle, along an arrow's shaft — as on a sheet, in a `.ppt` and in Word;
+  a line too wide for it runs out on both sides when centred.
 - Text boxes (`p:sp`) — runs (size, bold/italic/underline stated either way,
   colour, latin font, `cap`), paragraph alignment, the body vertical anchor,
   bullets and per-level indents. Raised and lowered text (`baseline`) stands as far

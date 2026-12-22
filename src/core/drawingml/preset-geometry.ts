@@ -114,7 +114,9 @@ export interface TextRectInsets {
  * each at its default guides (fn-pt pA–pP, rA–rD) and five at others (rE–rI:
  * hexagon past half its reach, where its rectangle takes the other branch),
  * and the heptagon, decagon and dodecagon (po oA–oC), the folded corner and
- * the smiley face (oK, oL).
+ * the smiley face (oK, oL). PowerPoint for Mac sets a slide's there (i10a, and
+ * i10b, the chevron and the home plate too), and Excel for Mac a sheet's (an
+ * arrow and a home plate, turned and flipped: grp3).
  * Presets that set their text in their whole box, and those not yet measured,
  * have none.
  *
@@ -276,6 +278,19 @@ export function presetTextRect(
         right: preset === 'leftArrow' ? 0 : head,
         bottom: y1,
       };
+    }
+    case 'homePlate':
+    case 'chevron': {
+      // x1 = ss·a/100000, a pinned to 0…100000·w/ss. The plate's rect goes half
+      // way along its point, l, t, (w − x1 + r)/2, b; the chevron's lies
+      // between its notch and its point, x1, t, w − x1, b, where the two leave
+      // any room.
+      const ss = Math.min(w, h);
+      if (!(ss > 0)) return null;
+      const x1 = ss * clamp(frac(adjust, 'adj', 50000), 0, w / ss);
+      if (preset === 'homePlate') return { left: 0, top: 0, right: x1 / 2, bottom: 0 };
+      const notch = w - 2 * x1 > 0 ? x1 : 0;
+      return { left: notch, top: 0, right: notch, bottom: 0 };
     }
     case 'upArrow':
     case 'downArrow': {

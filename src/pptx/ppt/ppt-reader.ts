@@ -30,6 +30,7 @@ import type {
   ShapeTransform,
   UnderlineStyle,
 } from '@/core/document-model';
+import type { TextRectInsets } from '@/core/drawingml/preset-geometry';
 import type { DocumentReader, ReadOptions, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Pt } from '@/core/ir/units';
@@ -47,6 +48,8 @@ import type {
 
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { isTurned } from '@/core/drawingml/group-turn';
+import { presetTextRect } from '@/core/drawingml/preset-geometry';
+import { DEFAULT_INSET_LR_PT, DEFAULT_INSET_TB_PT } from '@/core/drawingml/shape-render';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
 import { inPaintOrder } from '@/pptx/paint-order';
@@ -212,6 +215,7 @@ function buildBody(
               shape.noWrap === true,
               turnOf({ rotationDeg: shape.rotationDeg ?? 0 }),
               shape.textAnchor,
+              shape.autoShape,
             ),
           );
         }
@@ -400,8 +404,18 @@ function positionedTextShape(
   noWrap = false,
   transform: ShapeTransform = {},
   textAnchor?: number,
+  autoShape?: PptAutoShape,
 ): BodyElement {
   const own = turnedBox(rect, transform);
+  const within = centred ? null : textRectOf(autoShape, own);
+  // The insets the shape states count from its text rectangle; a side it
+  // leaves unstated keeps the default.
+  const inset = (stated: number | undefined, usual: number, rectPt = 0): Pt | undefined =>
+    rectPt > 0 ? pt((stated ?? usual) + rectPt) : stated === undefined ? undefined : pt(stated);
+  const insetLeft = inset(insets?.left, DEFAULT_INSET_LR_PT, within?.left);
+  const insetTop = inset(insets?.top, DEFAULT_INSET_TB_PT, within?.top);
+  const insetRight = inset(insets?.right, DEFAULT_INSET_LR_PT, within?.right);
+  const insetBottom = inset(insets?.bottom, DEFAULT_INSET_TB_PT, within?.bottom);
   const shape: ShapeBlock = {
     float: floatAt(own),
     width: pt(own.w),
@@ -422,16 +436,32 @@ function positionedTextShape(
       ...(!centred && textAnchor !== undefined && textAnchorCentred(textAnchor)
         ? { anchorCtr: true }
         : {}),
-      // The insets the shape states; a side it leaves unstated keeps the default.
-      ...(insets?.left !== undefined ? { insetLeft: pt(insets.left) } : {}),
-      ...(insets?.top !== undefined ? { insetTop: pt(insets.top) } : {}),
-      ...(insets?.right !== undefined ? { insetRight: pt(insets.right) } : {}),
-      ...(insets?.bottom !== undefined ? { insetBottom: pt(insets.bottom) } : {}),
+      ...(insetLeft !== undefined ? { insetLeft } : {}),
+      ...(insetTop !== undefined ? { insetTop } : {}),
+      ...(insetRight !== undefined ? { insetRight } : {}),
+      ...(insetBottom !== undefined ? { insetBottom } : {}),
       ...(noWrap ? { noWrap: true } : {}),
     },
     paragraphProperties: {},
   };
   return { kind: 'shape', shape };
+}
+
+// The part of an autoshape its words are set in, as insets from its box: the
+// text rectangle of the preset that draws its type, where PowerPoint sets a
+// .pptx's (presetTextRect). A flip mirrors the rectangle; the words stay level.
+function textRectOf(auto: PptAutoShape | undefined, box: PptRect): TextRectInsets | null {
+  const preset = auto && !auto.geometry ? presetOfShapeType(auto.shapeType) : undefined;
+  if (!auto || preset === undefined) return null;
+  const r = presetTextRect(preset, box.w, box.h, auto.adjust ?? new Map());
+  return (
+    r && {
+      left: auto.flipH ? r.right : r.left,
+      right: auto.flipH ? r.left : r.right,
+      top: auto.flipV ? r.bottom : r.top,
+      bottom: auto.flipV ? r.top : r.bottom,
+    }
+  );
 }
 
 // A positioned picture: a floating ImageBlock filling the shape rectangle.
