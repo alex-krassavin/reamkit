@@ -17,6 +17,7 @@ import type {
   ChartMarkerSymbol,
   ChartSeries,
   ChartSurface,
+  ChartTimeUnit,
   ChartType,
   ShapeDash,
 } from '@/core/document-model';
@@ -33,6 +34,7 @@ import {
   formatterOf,
 } from '@/core/drawingml/chart-geometry';
 import { withCellCaches } from '@/core/drawingml/chart-caches';
+import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { chartTextStyles } from '@/core/drawingml/chart-text';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
@@ -387,7 +389,7 @@ export function parseChart(
     !isScatter && valRoleAx
       ? poVal(poChildren(valRoleAx).find((c) => poIs(c, 'c:crossBetween')))
       : undefined;
-  const catAxisTitle = isScatter ? axisTitleOf(bottomAxNode) : axisTitle(plotArea, 'c:catAx');
+  const catAxisTitle = axisTitleOf(catRoleAx);
   const valAxisTitle = isScatter ? axisTitleOf(leftAxNode) : axisTitle(plotArea, 'c:valAx');
   const valAxisMin = axisScalingOf(valRoleAx, 'c:min');
   const valAxisMax = axisScalingOf(valRoleAx, 'c:max');
@@ -407,14 +409,14 @@ export function parseChart(
     : undefined;
   // §21.2.2.134 — the category axis may run the other way, which is how a
   // ranked bar chart puts its first row at the top.
-  const catAxisReversed = axisOrientation(catAxNode) === 'maxMin';
+  const catAxisReversed = !isScatter && axisOrientation(catRoleAx) === 'maxMin';
   // §21.2.2.33/§21.2.2.34/§21.2.2.207 — where the category axis crosses the
   // value axis, and where its labels stand.
-  const catAxisCrosses = axisCrossing(catAxNode);
+  const catAxisCrosses = isScatter ? undefined : axisCrossing(catRoleAx);
   const valAxisCrosses = axisCrossing(valAxNode);
-  const tickLblPos = catAxNode
-    ? poVal(poChildren(catAxNode).find((c) => poIs(c, 'c:tickLblPos')))
-    : undefined;
+  const tickLblPos = isScatter
+    ? undefined
+    : poVal(poChildren(catRoleAx).find((c) => poIs(c, 'c:tickLblPos')));
   const catTickLabelPos =
     tickLblPos === 'low' || tickLblPos === 'high' || tickLblPos === 'none' ? tickLblPos : undefined;
   const catLabelAngleDeg = isScatter ? undefined : labelAngleOf(catRoleAx);
@@ -450,6 +452,10 @@ export function parseChart(
   );
 
   const catNumberFormat = isScatter ? undefined : ownFormatOf(catRoleAx);
+  const dated =
+    (type === 'bar' || type === 'line' || type === 'area') && !categoryGroups?.length
+      ? dateAxisOf(serNodes, catRoleAx, categories.length, tree)
+      : undefined;
 
   const legend = poChildren(chart).find((c) => poIs(c, 'c:legend'));
   const legendPos = legend
@@ -555,6 +561,7 @@ export function parseChart(
     ...(xGridLine ? { xGridLine } : {}),
     ...(catGridLine && !catGridLine.none ? { catGridLine } : {}),
     ...(crossBetween === 'between' || crossBetween === 'midCat' ? { crossBetween } : {}),
+    ...dated,
     ...(catAxisDeleted ? { catAxisDeleted: true } : {}),
     ...(valAxisDeleted ? { valAxisDeleted: true } : {}),
     ...(valAxisMin !== undefined ? { valAxisMin } : {}),
@@ -1571,9 +1578,7 @@ function categoryLabels(
   const linked = own === undefined;
   const source = poChildren(cache).find((c) => poIs(c, 'c:formatCode'));
   const shared = own ?? (source && poText(source));
-  const space = tree.find((c) => poIs(c, 'c:chartSpace'));
-  const epoch = space && poChildren(space).find((c) => poIs(c, 'c:date1904'));
-  const date1904 = epoch !== undefined && !['0', 'false'].includes(poAttr(epoch, 'val') ?? '1');
+  const date1904 = countsFrom1904(tree);
   const codes = new Map<number, string>();
   if (linked) {
     for (const pt of poChildren(cache)) {
@@ -1586,6 +1591,89 @@ function categoryLabels(
     if (label === '' || !code?.trim() || code.trim().toLowerCase() === 'general') return label;
     return formatterOf(code, date1904)?.(label) ?? label;
   });
+}
+
+/** §21.2.2.38 `c:date1904` — whether a chart's dates count from 1904. */
+function countsFrom1904(tree: ReadonlyArray<PoNode>): boolean {
+  const space = tree.find((c) => poIs(c, 'c:chartSpace'));
+  const epoch = space && poChildren(space).find((c) => poIs(c, 'c:date1904'));
+  return epoch !== undefined && !['0', 'false'].includes(poAttr(epoch, 'val') ?? '1');
+}
+
+const timeUnitOf = (ax: PoNode, tag: string): ChartTimeUnit | undefined => {
+  const unit = poVal(poChildren(ax).find((c) => poIs(c, tag)));
+  return unit === 'days' || unit === 'months' || unit === 'years' ? unit : undefined;
+};
+
+/**
+ * §21.2.2.39 `c:dateAx` — the dates a category axis is scaled by. An axis that
+ * finds out for itself what it is (§21.2.2.6 `c:auto`) is one of dates where its
+ * categories are, whichever element it is written as; told not to, it is what it
+ * is written as. That is the standard's word: which of them Office draws so is
+ * not measured. Where a point has a value and no date the axis is taken for one
+ * of texts, on which the point has a place.
+ *
+ * @param series The chart's `c:ser` nodes, the first with categories of which has them.
+ * @param axis   The category axis.
+ * @param count  How many categories it has.
+ * @param tree   The chart part.
+ * @returns The dates, or that its author says the categories are text; nothing
+ *          for any other axis.
+ */
+function dateAxisOf(
+  series: ReadonlyArray<PoNode>,
+  axis: PoNode | undefined,
+  count: number,
+  tree: ReadonlyArray<PoNode>,
+): Pick<Chart, 'dateAxis' | 'catAxisIsText'> {
+  if (!axis) return {};
+  const auto = poChildren(axis).find((c) => poIs(c, 'c:auto'));
+  const automatic = auto !== undefined && !['0', 'false'].includes(poAttr(auto, 'val') ?? '1');
+  const written = poIs(axis, 'c:dateAx');
+  const cat = series
+    .map((ser) => poChildren(ser).find((c) => poIs(c, 'c:cat')))
+    .find((c) => c !== undefined);
+  const cache = cat && pointSource(cat);
+  if (!cache || !(poIs(cache, 'c:numCache') || poIs(cache, 'c:numLit'))) return {};
+  const source = poChildren(cache).find((c) => poIs(c, 'c:formatCode'));
+  const cells = source && poText(source);
+  const own = ownFormatOf(axis);
+  if (!written && !automatic) return auto && printsDate(cells) ? { catAxisIsText: true } : {};
+  if (automatic && !printsDate(cells) && !(written && printsDate(own))) return {};
+  const serials = new Array<number | undefined>(count).fill(undefined);
+  for (const { idx, v } of readPts(cat)) {
+    if (!isPointIndex(idx) || idx >= count || v.trim() === '' || v.startsWith('#')) continue;
+    if (!Number.isFinite(Number(v))) return {};
+    serials[idx] = Number(v);
+  }
+  const undated = series.some((ser) => {
+    const values = poChildren(ser).find((c) => poIs(c, 'c:val'));
+    return values && readPts(values).some((p) => p.v.trim() !== '' && !isSerial(serials[p.idx]));
+  });
+  if (undated || !serials.some(isSerial)) return {};
+  const numberFormat = own ?? cells;
+  const baseUnit = timeUnitOf(axis, 'c:baseTimeUnit');
+  const every = majorUnitOfAxis(axis);
+  const min = axisScalingOf(axis, 'c:min');
+  const max = axisScalingOf(axis, 'c:max');
+  return {
+    dateAxis: {
+      serials,
+      ...(countsFrom1904(tree) ? { date1904: true } : {}),
+      ...(numberFormat ? { numberFormat } : {}),
+      ...(baseUnit ? { baseUnit } : {}),
+      ...(every !== undefined
+        ? {
+            majorUnit: {
+              count: every,
+              unit: timeUnitOf(axis, 'c:majorTimeUnit') ?? baseUnit ?? 'days',
+            },
+          }
+        : {}),
+      ...(min !== undefined ? { min } : {}),
+      ...(max !== undefined ? { max } : {}),
+    },
+  };
 }
 
 /**

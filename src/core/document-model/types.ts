@@ -2482,6 +2482,36 @@ export interface ChartDataLabels {
   readonly showLeaderLines?: boolean;
 }
 
+/** §21.2.3.49 ST_TimeUnit — what a date axis counts in. */
+export type ChartTimeUnit = 'days' | 'months' | 'years';
+
+/**
+ * §21.2.2.39 `c:dateAx` — a category axis in dates, where each category stands
+ * at its own date and as far from the next as the calendar has it, not one slot
+ * after another.
+ */
+export interface ChartDateAxis {
+  /** The date of each category as a serial; `undefined` where it has none, and no value either. */
+  readonly serials: ReadonlyArray<number | undefined>;
+  /** §21.2.2.38 `c:date1904` — whether the serials count from 1904. */
+  readonly date1904?: boolean;
+  /** The number format its labels print their dates in. */
+  readonly numberFormat?: string;
+  /**
+   * §21.2.2.18 `c:baseTimeUnit` — the unit a slot of the axis is: dates within
+   * one share its place. Absent ⇒ the application's own choice.
+   */
+  readonly baseUnit?: ChartTimeUnit;
+  /**
+   * §21.2.2.103 `c:majorUnit` and §21.2.2.102 `c:majorTimeUnit` — how far apart
+   * its labels stand. Absent ⇒ as many as there is room for.
+   */
+  readonly majorUnit?: { readonly count: number; readonly unit: ChartTimeUnit };
+  /** §21.2.2.157 `c:scaling/c:min|c:max` — its ends as the author fixed them, as serials. */
+  readonly min?: number;
+  readonly max?: number;
+}
+
 /** A parsed chart (§21.2): its type, title, categories, series and rendering options. */
 export interface Chart {
   readonly type: ChartType;
@@ -2663,10 +2693,18 @@ export interface Chart {
   /**
    * §21.2.2.34 `c:valAx/c:crossBetween` — whether the value axis crosses the
    * category axis between categories or at them, and so whether the category
-   * axis's ticks and gridlines fall between the categories or on them. Read
-   * for the gridlines only: a line chart's points stand mid-slot either way.
+   * axis's ticks and gridlines fall between the categories or on them; and
+   * where its points stand: each at the middle of a slot of its own or, with the
+   * axis at the categories, from one end of the plot to the other.
    */
   readonly crossBetween?: 'between' | 'midCat';
+  /** §21.2.2.39 `c:dateAx` — the category axis as one in dates. */
+  readonly dateAxis?: ChartDateAxis;
+  /**
+   * §21.2.2.6 `c:auto` 0 on a category axis — its author's word that the
+   * categories are text though they be dates. Absent, dates make it a date axis.
+   */
+  readonly catAxisIsText?: boolean;
   /**
    * §21.2.2.40 `c:delete` — the author deleted the category axis (a scatter's
    * x axis): neither its rule nor its labels are drawn, nor room kept for them.

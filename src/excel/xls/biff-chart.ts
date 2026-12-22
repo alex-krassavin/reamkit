@@ -11,11 +11,13 @@
 import type {
   Chart,
   ChartDataPoint,
+  ChartDateAxis,
   ChartLineStyle,
   ChartMarker,
   ChartSeries,
   ChartTextStyle,
   ChartTextStyles,
+  ChartTimeUnit,
   ChartType,
 } from '@/core/document-model';
 import type { ChartArea, ChartSheet } from '@/excel/chart-cells';
@@ -38,6 +40,7 @@ import { categoryLevels, nameOfCells } from '@/core/drawingml/chart-caches';
 import { hanFaceOfName, langOfCharset } from '@/core/fonts/scripts';
 import { numberFormatCode } from '@/core/number-format';
 import { ChartCells, referenceTo } from '@/excel/chart-cells';
+import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { formatterOf } from '@/core/drawingml/chart-geometry';
 import { pointsPerSeries } from '@/core/drawingml/chart-parser';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
@@ -159,6 +162,7 @@ const REC_DATAFORMAT = 0x1006;
 const REC_CRTLAYOUT12 = 0x089d;
 const REC_CATSERRANGE = 0x1020;
 const REC_CATLAB = 0x0856;
+const REC_AXCEXT = 0x1062;
 const REC_VALUERANGE = 0x101f;
 const REC_IFMTRECORD = 0x104e;
 const REC_TICK = 0x101e;
@@ -295,6 +299,8 @@ export function parseBiffChart(
   let categoryGroups: Chart['categoryGroups'];
   let categoriesRef: string | undefined;
   let catNumberFormat: string | undefined;
+  let dateCells: ChartCellColumn = [];
+  const datedPoints: Array<ChartCellColumn> = [];
   const series: Array<ChartSeries> = [];
   for (const { index, group } of plotted) {
     const refs = seriesRefs(seriesNodes[index]!);
@@ -320,7 +326,9 @@ export function parseBiffChart(
       categoryGroups = outer.map((level) =>
         level.flatMap((cell, start) => (cell ? [{ start, label: labelOf(cell) }] : [])),
       );
+      if (outer.length === 0) dateCells = inner;
     }
+    if (points) datedPoints.push(points);
     // One text among a scatter's x values, and Excel counts its points instead.
     const xs = group?.type === 'scatter' ? labelCells?.flat() : undefined;
     const counted = xs?.some((cell) => cell?.kind === 'text') ?? false;
@@ -405,11 +413,68 @@ export function parseBiffChart(
     ...frameOf(chart, formats),
     ...plotAreaOf(primary, formats),
     ...axesOf(primary, type, formats, linked),
+    ...(type === 'bar' || type === 'line' || type === 'area'
+      ? dateAxisOf(
+          primary.find((n) => n.type === REC_AXIS && u16(n.data, 0) === AXIS_CATEGORY),
+          dateCells,
+          datedPoints,
+          catNumberFormat,
+          host.date1904 ?? false,
+        )
+      : {}),
     ...(secondary && series.some((s) => s.secondaryAxis)
       ? secondaryAxisOf(secondary, formats, linked)
       : {}),
     ...arrangementOf(main?.typeRecord),
   };
+}
+
+const TIME_UNITS: Readonly<Record<number, ChartTimeUnit>> = { 0: 'days', 1: 'months', 2: 'years' };
+
+/**
+ * §2.4.9 AxcExt — the dates a category axis is scaled by: where it is an axis of
+ * dates (`fDateAxis`), or is to become one with cells of dates (`fAutoDate`), as
+ * an .xlsx's (see its reader). No file of ours has such an axis, so none is
+ * compared with Excel's.
+ */
+function dateAxisOf(
+  axis: ChartNode | undefined,
+  cells: ChartCellColumn,
+  points: ReadonlyArray<ChartCellColumn>,
+  own: string | undefined,
+  date1904: boolean,
+): Pick<Chart, 'dateAxis' | 'catAxisIsText'> {
+  const data = axis?.kids.find((n) => n.type === REC_AXCEXT)?.data;
+  if (!data || data.length < 18) return {};
+  const held = cells.filter((cell) => cell !== undefined);
+  if (held.length === 0 || held.some((cell) => cell.kind !== 'number')) return {};
+  const flags = u16(data, 16);
+  const automatic = (flags & 0x80) !== 0;
+  const printed = printsDate(held[0]!.formatCode);
+  if ((flags & 0x10) === 0 && !automatic) return printed ? { catAxisIsText: true } : {};
+  if (automatic && !printed) return {};
+  const serials = cells.map((cell) => cell?.value);
+  if (points.some((column) => column.some((p, i) => p !== undefined && !isSerial(serials[i])))) {
+    return {};
+  }
+  const stated = (bit: number, at: number): number | undefined =>
+    (flags & bit) === 0 ? u16(data, at) : undefined;
+  const baseUnit = TIME_UNITS[stated(0x20, 12) ?? -1];
+  const major = stated(0x04, 4);
+  const majorIn = TIME_UNITS[u16(data, 6)];
+  // The ends are counted in the base unit; from when, months and years are, it
+  // does not say.
+  const [min, max] = baseUnit === 'days' ? [stated(0x01, 0), stated(0x02, 2)] : [];
+  const dateAxis: ChartDateAxis = {
+    serials,
+    ...(date1904 ? { date1904 } : {}),
+    numberFormat: own ?? held[0]!.formatCode,
+    ...(baseUnit ? { baseUnit } : {}),
+    ...(major && majorIn ? { majorUnit: { count: major, unit: majorIn } } : {}),
+    ...(min !== undefined ? { min } : {}),
+    ...(max !== undefined ? { max } : {}),
+  };
+  return { dateAxis };
 }
 
 /** The chart groups of one axis group; a stream with no ChartFormat is one group itself. */
@@ -931,12 +996,8 @@ function axesOf(
     ...(cat ? { catAxisLine: cat.line } : {}),
     ...(cat?.deleted ? { catAxisDeleted: true } : {}),
     ...(cat && type === 'scatter' ? { xGridLine: cat.grid } : {}),
-    ...(cat && type !== 'scatter' && !cat.grid.none
-      ? {
-          catGridLine: cat.grid,
-          ...(cat.categories ? { crossBetween: cat.categories.crossBetween } : {}),
-        }
-      : {}),
+    ...(cat && type !== 'scatter' && !cat.grid.none ? { catGridLine: cat.grid } : {}),
+    ...(cat?.categories && type !== 'scatter' ? { crossBetween: cat.categories.crossBetween } : {}),
     ...(val ? { valAxisLine: val.line, gridLine: val.grid } : {}),
     ...(val?.deleted ? { valAxisDeleted: true } : {}),
   };

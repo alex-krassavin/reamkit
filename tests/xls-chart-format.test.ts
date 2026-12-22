@@ -82,6 +82,8 @@ interface Parts {
   readonly typeData?: ReadonlyArray<number>;
   /** Records after the first axis group's. */
   readonly after?: ReadonlyArray<Rec>;
+  /** The number format of its cells. */
+  readonly cellFormat?: string;
 }
 const TYPES = { bar: 0x1017, line: 0x1018, pie: 0x1019, area: 0x101a, scatter: 0x101b };
 /**
@@ -110,7 +112,9 @@ const chartOf = (parts: Parts): Chart => {
     type: 'n' as const,
     rawValue: String(v),
   }));
-  return parseBiffChart(records, { cells }, [])!;
+  return parseBiffChart(records, { cells }, [], {
+    ...(parts.cellFormat ? { cellFormat: () => parts.cellFormat } : {}),
+  })!;
 };
 const dataFormat = (
   body: ReadonlyArray<Rec>,
@@ -163,6 +167,38 @@ describe('the formats of an .xls chart', () => {
     expect(names(range(3), catLab(true))).toEqual([undefined, undefined]);
     expect(names(range(3))).toEqual([undefined, 3]);
     expect(names(range(1))).toEqual([undefined, undefined]);
+  });
+
+  it('scales its categories by date as AxcExt states (§2.4.9)', () => {
+    const values = { r0: 0, r1: 2, c0: 0, c1: 0 };
+    const categories = chartRecords({ values, categories: { ...values, c0: 1, c1: 1 } })[4]!;
+    // catMin, catMax, catMajor, duMajor, catMinor, duMinor, duBase, catCrossDate, flags.
+    const dates = (flags: number, cellFormat?: string, numbers = [2, 9, 3, 1, 1, 0, 0, 0]) => {
+      const axcExt = rec(0x1062, Uint8Array.of(...u16(...numbers, flags)));
+      const { dateAxis, catAxisIsText } = chartOf({
+        kind: 'line',
+        series: [[categories]],
+        axes: axis(0, [axcExt]),
+        ...(cellFormat ? { cellFormat } : {}),
+      });
+      return catAxisIsText ? 'text' : dateAxis;
+    };
+    const [AUTO, DATE, FIND] = [0x0f, 0x10, 0x80];
+    const held = { serials: [1, 4, 6], numberFormat: 'm/d/yy' };
+    expect(dates(DATE, 'm/d/yy')).toEqual({
+      ...held,
+      baseUnit: 'days',
+      majorUnit: { count: 3, unit: 'months' },
+      min: 2,
+      max: 9,
+    });
+    expect(dates(AUTO | 0x20 | DATE | FIND, 'm/d/yy')).toEqual(held);
+    // One that finds out for itself goes by its cells; one of dates does not.
+    expect(dates(AUTO | 0x20 | FIND, 'm/d/yy')).toEqual(held);
+    expect(dates(AUTO | 0x20 | FIND)).toBeUndefined();
+    expect(dates(AUTO | 0x20 | DATE)).toMatchObject({ serials: [1, 4, 6] });
+    expect(dates(AUTO | 0x20, 'm/d/yy')).toBe('text');
+    expect(dates(AUTO | 0x20)).toBeUndefined();
   });
 
   it('tells a deleted axis from one that only hides its line', () => {

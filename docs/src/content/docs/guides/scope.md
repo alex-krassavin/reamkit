@@ -802,8 +802,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 - Charts — bar/column, line, pie/doughnut, area, scatter, stacked. A value axis Excel
   is left to scale takes Excel's ends and step; the category axis lies where it
   crosses (`crosses`, `crossesAt`) with its labels where `tickLblPos` puts them, a
-  reversed one keeps its values at its start, and a crowded one is thinned by the
-  labels it draws; no step cuts the value axis into more than 500 intervals, and its
+  reversed one keeps its values at its start, and the labels of a crowded one are
+  turned before any is left out; an axis in dates (`c:dateAx`) spaces its points by
+  date, in the base unit the file states; no step cuts the value axis into more than 500 intervals, and its
   labels are General in nine characters, as Excel writes them; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system
   colours (`sysClr`) are read and transformed.

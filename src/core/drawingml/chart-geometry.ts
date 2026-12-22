@@ -15,7 +15,7 @@ import type {
   ShapeDash,
 } from '@/core/document-model';
 
-import type { FittedNames } from '@/core/drawingml/chart-axis-labels';
+import type { FittedNames, NameStep } from '@/core/drawingml/chart-axis-labels';
 import {
   LABEL_MARGIN_PT,
   PLOT_MARGIN_PT,
@@ -29,6 +29,7 @@ import {
   sideMargin,
   wrapAtSpaces,
 } from '@/core/drawingml/chart-axis-labels';
+import { dateScale } from '@/core/drawingml/chart-date-axis';
 import { applyNumberFormat, generalRenderings, generalToWidth } from '@/core/number-format';
 
 /**
@@ -518,6 +519,10 @@ interface CartesianFrame {
   readonly plotH: number;
   readonly nCats: number;
   readonly slot: number; // category slot size along the category axis
+  /** Its categories that have a place on the axis, in the order they stand in. */
+  readonly inOrder: ReadonlyArray<number>;
+  /** How far along the category axis the middle of a category's slot is from the plot's start. */
+  readonly alongOf: (category: number) => number;
   readonly horizontal: boolean;
   readonly zeroOffset: number; // value-0 distance from the value-axis min end
   valueOffset: (v: number) => number; // value → distance along the value axis
@@ -996,6 +1001,7 @@ function buildFrame(
   const labels: Array<ChartLabel> = [];
 
   const nCats = catCount(chart);
+  const places = categoryPlaces(chart, nCats, opts.depth !== undefined);
   // §21.2.2.9 — a series on the secondary axis is measured against ITS axis, so
   // it is no part of the primary's range and the primary is no part of its.
   const onSecondary = chart.series.filter((s) => s.secondaryAxis);
@@ -1064,14 +1070,17 @@ function buildFrame(
   // leaves the bars standing on nothing.
   // Categories are numbered only where the chart has none: one past the last of
   // them is blank (our probe x9x, three labels under five columns).
-  const catText = (c: number): string =>
-    chart.categories.length > 0 ? (chart.categories[c] ?? '') : String(c + 1);
+  // An axis of dates labels its days, months or years, not its categories.
+  const catText =
+    places.nameAt ??
+    ((c: number): string =>
+      chart.categories.length > 0 ? (chart.categories[c] ?? '') : String(c + 1));
   const catFace = faceOf(chart, 'catAxis');
   const valFace = faceOf(chart, 'valAxis');
   const val2Face = faceOf(chart, 'secondaryValAxis');
   let widestCat = 0;
-  for (let c = 0; c < nCats; c++)
-    widestCat = Math.max(widestCat, widthIn(measure, catText(c), catFace));
+  for (const place of places.steps?.[0]?.at ?? places.inOrder)
+    widestCat = Math.max(widestCat, widthIn(measure, catText(place), catFace));
   // §21.2.2.115 — the outer levels of a category axis labelled on several,
   // each a row of its own under the categories' labels (a column chart's).
   const groupLevels = horizontal ? [] : (chart.categoryGroups ?? []);
@@ -1147,10 +1156,12 @@ function buildFrame(
   const catsAbove = labelsAt === 'end';
   const fitNames = (width: number): FittedNames =>
     fitAxisNames({
-      texts: Array.from({ length: nCats }, (_, c) => catText(c)),
+      text: catText,
+      count: places.count,
+      steps: places.steps,
       sizePt: catFace.sizePt,
       width: (t) => widthIn(measure, t, catFace),
-      slot: width / nCats,
+      slot: width * places.slot,
       angleDeg: chart.catLabelAngleDeg,
       step: chart.catLabelStep,
       fromEnd: chart.catAxisReversed === true,
@@ -1161,25 +1172,37 @@ function buildFrame(
     });
   const frontW = (width: number): number =>
     opts.depth
-      ? width - Math.abs(boxDepth(opts.depth, width, hPt - topBand - footBand, nCats, false).dx)
+      ? width -
+        Math.abs(boxDepth(opts.depth, width, hPt - topBand - footBand, places.count, false).dx)
       : width;
   let names: FittedNames | undefined;
   let [nameX0, nameX1] = [left, right];
+  // Where the first and the last category stand on the plot's edges, a side
+  // without the values' labels keeps room for half of the name there too: 13.6pt
+  // for a "d" (our probe x9u).
+  const overEdge = (side: 0 | 1): number => {
+    const bare = side === 0 ? valAtEnd || !valLabelled : tick2W === 0 && !(valAtEnd && valLabelled);
+    if (!bare || !places.edges || names?.angleDeg !== 0) return 0;
+    const lines = names.shown.find((s) => s.index === places.edges![side])?.lines ?? [];
+    return lines.reduce((m, l) => Math.max(m, widthIn(measure, l, catFace)), 0) / 2;
+  };
   if (!horizontal && labelsAt !== 'none') {
     names = fitNames(own?.plotW ?? frontW(Math.max(1, right - left)));
     for (let pass = 0; pass < 3 && !own; pass++) {
-      const [from, to] = roomForNames(
+      const [clearFrom, clearTo] = roomForNames(
         names,
         (t) => widthIn(measure, t, catFace),
         catFace.sizePt,
         catsAbove,
-        nCats,
+        places.shareOf,
         [nameX0, nameX1],
         [
           sideMargin(leftBand, 0, LABEL_MARGIN_PT),
           wPt - sideMargin(legend.rightWidth, 0, LABEL_MARGIN_PT),
         ],
       );
+      const from = Math.max(clearFrom, left + overEdge(0));
+      const to = Math.min(clearTo, right - overEdge(1));
       if (from <= nameX0 + 0.01 && to >= nameX1 - 0.01) break;
       [nameX0, nameX1] = [Math.max(nameX0, from), Math.min(nameX1, to)];
       names = fitNames(frontW(Math.max(1, nameX1 - nameX0)));
@@ -1209,7 +1232,7 @@ function buildFrame(
   // §21.2.2.15 — a 3-D chart's plot is a box reaching back from its front
   // plane, and the front plane is what its axes measure: the box's depth is
   // taken off it, across and up as the view turns and tilts it.
-  const depth = opts.depth ? boxDepth(opts.depth, boxW, boxH, nCats, horizontal) : undefined;
+  const depth = opts.depth ? boxDepth(opts.depth, boxW, boxH, places.count, horizontal) : undefined;
   const x0 = boxX0 + Math.max(0, -(depth?.dx ?? 0));
   const y0 = boxY0 + Math.max(0, -(depth?.dy ?? 0));
   const plotW = Math.max(1, boxW - Math.abs(depth?.dx ?? 0));
@@ -1311,15 +1334,17 @@ function buildFrame(
   // each boundary between categories, from the plot's first edge to its last,
   // as Excel prints x8n (down each side of its three columns); or, where the
   // value axis crosses at the categories (§21.2.2.34 midCat), through each of
-  // them, as LibreOffice rules StructuredRefs-lots-with-lookups's line. Not
-  // round a 3-D box.
+  // them, as LibreOffice rules StructuredRefs-lots-with-lookups's line; an axis
+  // of dates at the dates it labels. Not round a 3-D box.
   const catGrid = depth ? undefined : chart.catGridLine;
-  if (catGrid && !catGrid.none && nCats > 0) {
+  if (catGrid && !catGrid.none) {
     const rule = gridStroke(catGrid);
-    const catSlot = (horizontal ? plotH : plotW) / nCats;
-    const onCategories = chart.crossBetween === 'midCat';
-    for (let c = 0; c < nCats + (onCategories ? 0 : 1); c++) {
-      const at = (horizontal ? y0 : x0) + (c + (onCategories ? 0.5 : 0)) * catSlot;
+    const catSpan = horizontal ? plotH : plotW;
+    const ruled = places.steps
+      ? (names?.shown.map((s) => s.index) ?? stepWithRoom(places, catFace.sizePt, catSpan).at)
+      : places.inOrder;
+    for (const share of places.ticksAt(ruled)) {
+      const at = (horizontal ? y0 : x0) + share * catSpan;
       gridlines.push({
         points: horizontal
           ? [
@@ -1382,7 +1407,8 @@ function buildFrame(
     }
   }
 
-  const slot = (horizontal ? plotH : plotW) / nCats;
+  const catLength = horizontal ? plotH : plotW;
+  const slot = catLength * places.slot;
   // Where the labels stand across the axis: beside the plot's start, on the
   // crossing, or beside its end.
   const across =
@@ -1391,17 +1417,14 @@ function buildFrame(
     // Names up the side of lying bars: every Nth where there is no room for all,
     // from where the axis starts — its far end when it runs backwards, so the
     // first category is labelled whichever way it reads.
-    const step =
-      chart.catLabelStep ?? Math.max(1, Math.ceil((catFace.sizePt * 1.4) / Math.max(slot, 0.01)));
-    for (let i = 0; i < nCats; i += step) {
-      const c = chart.catAxisReversed === true ? nCats - 1 - i : i;
+    for (const c of stepWithRoom(places, catFace.sizePt, catLength, chart.catLabelStep).at) {
       const cat = catText(c);
       if (!cat) continue;
       const gap = sideGap(catFace.sizePt);
       labels.push({
         text: cat,
         x: x0 + across + (labelsAt === 'end' ? gap : -gap) + upright.dx,
-        y: y0 + c * slot + slot / 2 - catFace.sizePt / 3 + upright.dy,
+        y: y0 + places.shareOf(c) * catLength - catFace.sizePt / 3 + upright.dy,
         ...catFace,
         align: labelsAt === 'end' ? 'left' : 'right',
       });
@@ -1412,7 +1435,7 @@ function buildFrame(
       const anchor = placeName(names!, catFace.sizePt, catsAbove, { at, of: lines.length });
       labels.push({
         text,
-        x: x0 + (index + 0.5) * slot + anchor.x,
+        x: x0 + places.shareOf(index) * catLength + anchor.x,
         y: y0 + across + anchor.y,
         ...catFace,
         align: anchor.align,
@@ -1430,7 +1453,7 @@ function buildFrame(
         if (end <= group.start) return;
         labels.push({
           text: group.label,
-          x: x0 + ((group.start + end) / 2) * slot,
+          x: x0 + places.shareOf((group.start + end - 1) / 2) * catLength,
           y: rowY,
           ...catFace,
           align: 'center',
@@ -1438,8 +1461,8 @@ function buildFrame(
         if (i > 0) {
           polylines.push({
             points: [
-              [x0 + group.start * slot, y0 + across],
-              [x0 + group.start * slot, rowY - catFace.sizePt * 0.4],
+              [x0 + places.shareOf(group.start - 0.5) * catLength, y0 + across],
+              [x0 + places.shareOf(group.start - 0.5) * catLength, rowY - catFace.sizePt * 0.4],
             ],
             strokeHex: GRID_COLOR,
             widthPt: 0.75,
@@ -1471,6 +1494,8 @@ function buildFrame(
     plotH,
     nCats,
     slot,
+    inOrder: places.inOrder,
+    alongOf: (c) => (places.placeOf(c) ?? 0) * catLength,
     horizontal,
     zeroOffset,
     valueOffset,
@@ -1483,6 +1508,116 @@ function buildFrame(
     sink,
     ...(depth ? { depth, walls } : {}),
   };
+}
+
+/** The place of each category along its axis, in shares of the plot. */
+interface CategoryPlaces {
+  /** How many places the axis has: a category's each, or a day, month or year's. */
+  readonly count: number;
+  /** One place's width. */
+  readonly slot: number;
+  /** The middle of a place, counted from the axis' start. */
+  readonly shareOf: (place: number) => number;
+  /** …and of the place a category stands at; `undefined` off the axis. */
+  readonly placeOf: (category: number) => number | undefined;
+  /** The categories that have one, in the order they stand in. */
+  readonly inOrder: ReadonlyArray<number>;
+  /** Where the axis is ticked for the places named: at them, or at each one's start and the last's end. */
+  readonly ticksAt: (places: ReadonlyArray<number>) => ReadonlyArray<number>;
+  /** What a place of an axis of dates is called, and the steps its names may stand apart. */
+  readonly nameAt?: (place: number) => string;
+  readonly steps?: ReadonlyArray<NameStep>;
+  /** Whether its names count from the far end. */
+  readonly fromEnd: boolean;
+  /** The places on the plot's two edges, where the axis is crossed at its categories. */
+  readonly edges?: readonly [number, number];
+}
+
+/**
+ * Where the categories of a chart stand along their axis.
+ *
+ * Each has a slot of its own and stands in the middle of it; or, where the value
+ * axis crosses at the categories (§21.2.2.34 `midCat`), they run from one end of
+ * the plot to the other, the first and the last on its edges and their bars cut
+ * in two there, and one alone at the start: Excel for Mac's probe x9u. An axis of
+ * dates has a slot for each day, month or year from its first to its last, and a
+ * category stands in its own.
+ *
+ * @param chart The chart, its categories turned round where its axis is.
+ * @param nCats How many categories it has.
+ * @param boxed Whether it is drawn in a 3-D box, whose axis crosses between them.
+ */
+function categoryPlaces(chart: Chart, nCats: number, boxed: boolean): CategoryPlaces {
+  const dates = chart.dateAxis && dateScale(chart.dateAxis);
+  const count = dates?.count ?? nCats;
+  const onEdges = chart.crossBetween === 'midCat' && !boxed;
+  const slot = 1 / (onEdges ? Math.max(1, count - 1) : count);
+  // Turned round, the categories are already in the order they are drawn in;
+  // dates are not, nor does one alone show which way it runs.
+  const back = chart.catAxisReversed === true && (dates !== undefined || (onEdges && count === 1));
+  const shareOf = (place: number): number => {
+    const share = (place + (onEdges ? 0 : 0.5)) * slot;
+    return back ? 1 - share : share;
+  };
+  const every = Array.from({ length: nCats }, (_, c) => c);
+  const format = formatterOf(chart.dateAxis?.numberFormat, chart.dateAxis?.date1904);
+  const called = new Map<number, string>();
+  return {
+    count,
+    slot,
+    shareOf,
+    placeOf: dates
+      ? (c) => {
+          const place = dates.placeOf(c);
+          return place === undefined ? undefined : shareOf(place);
+        }
+      : shareOf,
+    inOrder: dates ? dates.inOrder : every,
+    ticksAt: (places) =>
+      onEdges
+        ? places.map(shareOf)
+        : [...places.map((p) => shareOf(p - 0.5)), shareOf(count - 0.5)],
+    ...(dates
+      ? {
+          nameAt: (place) => {
+            const known = called.get(place);
+            if (known !== undefined) return known;
+            const serial = dates.serialAt(place);
+            const name = format?.(serial) ?? String(serial);
+            called.set(place, name);
+            return name;
+          },
+          steps: dates.steps,
+        }
+      : {}),
+    fromEnd: chart.catAxisReversed === true && !dates,
+    ...(onEdges ? { edges: back ? [count - 1, 0] : [0, count - 1] } : {}),
+  };
+}
+
+/**
+ * The names an axis has room for one above another, up the side of lying bars or
+ * where none are drawn: every so manieth, as many as fit.
+ *
+ * @param places   The axis' places.
+ * @param sizePt   The names' size.
+ * @param lengthPt The axis' length.
+ * @param stated   The step their author gave them.
+ */
+function stepWithRoom(
+  places: CategoryPlaces,
+  sizePt: number,
+  lengthPt: number,
+  stated?: number,
+): NameStep {
+  const { count, steps } = places;
+  const slot = Math.max(places.slot * lengthPt, 0.01);
+  const dated = steps?.find((s) => s.apart * slot >= sizePt * 1.4) ?? steps?.at(-1);
+  if (dated) return dated;
+  const apart = stated ?? Math.max(1, Math.ceil((sizePt * 1.4) / slot));
+  const at: Array<number> = [];
+  for (let i = 0; i < count; i += apart) at.push(places.fromEnd ? count - 1 - i : i);
+  return { at, apart };
 }
 
 const pctLabel = (v: number): string => `${Math.round(v * 100)}%`;
@@ -1753,20 +1888,20 @@ export function buildBarScene(
         }
       : {}),
   });
-  const barW = f.slot * barShare;
+  // A day's bar on an axis of years would be too thin to see.
+  const barW = Math.max(f.slot * barShare, chart.dateAxis ? LEAST_BAR_PT : 0);
   // In 3-D the bars are gathered and drawn back to front once all are placed.
   const boxes: Array<BarBox> = [];
   const put = (rect: ChartRect, lift: readonly [number, number] = [0, 0]): void => {
     if (f.depth) boxes.push({ rect, lift });
-    else f.rects.push(rect);
+    else f.rects.push(cutToPlot(rect, f));
   };
   const values: Array<{ label: ChartLabel; lift: readonly [number, number] }> = [];
   const plots = chart.series.map((series) => pointPlots(chart, series));
 
   if (stacked) {
-    const groupPad = (f.slot - barW) / 2;
-    for (let c = 0; c < f.nCats; c++) {
-      const along = (horizontal ? f.y0 : f.x0) + c * f.slot + groupPad;
+    for (const c of f.inOrder) {
+      const along = (horizontal ? f.y0 : f.x0) + f.alongOf(c) - barW / 2;
       const denom = percent
         ? barIdx.reduce((a, i) => a + Math.abs(chart.series[i]!.values[c] ?? 0), 0) || 1
         : 1;
@@ -1813,9 +1948,9 @@ export function buildBarScene(
     }
   } else {
     const pitch = barW * (1 - overlap);
-    const groupPad = (f.slot - barW - (nSer - 1) * pitch) / 2;
-    for (let c = 0; c < f.nCats; c++) {
-      const slotStart = (horizontal ? f.y0 : f.x0) + c * f.slot + groupPad;
+    const clusterW = barW + (nSer - 1) * pitch;
+    for (const c of f.inOrder) {
+      const slotStart = (horizontal ? f.y0 : f.x0) + f.alongOf(c) - clusterW / 2;
       for (let b = 0; b < barIdx.length; b++) {
         const s = barIdx[b]!;
         if (plots[s]!(c) !== 'value') continue;
@@ -1920,6 +2055,25 @@ export function buildBarScene(
   };
 }
 
+/** The least width of a bar on an axis of dates, in points: ours, not measured in Office. */
+const LEAST_BAR_PT = 0.5;
+
+/** A bar as much of it as is within the plot's ends, where its category stands on one. */
+function cutToPlot(r: ChartRect, f: CartesianFrame): ChartRect {
+  const cut = (at: number, size: number, from: number, length: number): [number, number] => {
+    const start = Math.max(at, from);
+    return [start, Math.max(0, Math.min(at + size, from + length) - start)];
+  };
+  if (f.horizontal) {
+    if (r.y >= f.y0 - 1e-6 && r.y + r.h <= f.y0 + f.plotH + 1e-6) return r;
+    const [y, h] = cut(r.y, r.h, f.y0, f.plotH);
+    return { ...r, y, h };
+  }
+  if (r.x >= f.x0 - 1e-6 && r.x + r.w <= f.x0 + f.plotW + 1e-6) return r;
+  const [x, w] = cut(r.x, r.w, f.x0, f.plotW);
+  return { ...r, x, w };
+}
+
 /** A 3-D bar, its front as a flat chart would draw it. */
 interface BarBox {
   readonly rect: ChartRect;
@@ -2002,11 +2156,15 @@ function pointPlots(chart: Chart, series: ChartSeries): (c: number) => 'value' |
   };
 }
 
-/** A line's runs of plotted points, by category. */
-function lineRuns(chart: Chart, series: ChartSeries, nCats: number): Array<Array<number>> {
+/** A line's runs of plotted points, by category, in the order the categories stand in. */
+function lineRuns(
+  chart: Chart,
+  series: ChartSeries,
+  inOrder: ReadonlyArray<number>,
+): Array<Array<number>> {
   const plots = pointPlots(chart, series);
   const runs: Array<Array<number>> = [[]];
-  for (let c = 0; c < nCats; c++) {
+  for (const c of inOrder) {
     const how = plots(c);
     if (how === 'value') runs.at(-1)!.push(c);
     else if (how === 'gap' && runs.at(-1)!.length > 0) runs.push([]);
@@ -2075,10 +2233,10 @@ function pushComboLines(
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
     const at = (series.secondaryAxis ? f.valueOffset2 : undefined) ?? f.valueOffset;
-    const runs = lineRuns(chart, series, f.nCats);
+    const runs = lineRuns(chart, series, f.inOrder);
     for (const run of runs) {
       const pts = run.map((c): readonly [number, number] => [
-        f.x0 + c * f.slot + f.slot / 2,
+        f.x0 + f.alongOf(c),
         f.y0 + at(series.values[c] ?? 0),
       ]);
       if (chart.lineMarkers && series.type === 'line') {
@@ -2143,7 +2301,7 @@ function areaRuns(
   if (chart.dispBlanksAs !== 'gap') return [every];
   const { notAvailable = [], ...rest } = series;
   const blanks = [...(series.blanks ?? []), ...notAvailable];
-  return lineRuns(chart, { ...rest, blanks }, every.length);
+  return lineRuns(chart, { ...rest, blanks }, every);
 }
 
 /**
@@ -2168,9 +2326,9 @@ export function buildAreaScene(
   const percent = g === 'percentStacked';
   const nCats = catCount(chart);
   const f = buildFrame(chart, wPt, hPt, measure, false, groupingFrameOpts(chart, nCats));
-  const xAt = (c: number): number => f.x0 + c * f.slot + f.slot / 2;
+  const xAt = (c: number): number => f.x0 + f.alongOf(c);
   const polygons: Array<ChartPolygon> = [];
-  const every = Array.from({ length: nCats }, (_, c) => c);
+  const every = f.inOrder;
 
   if (stacked) {
     const cum = new Array<number>(nCats).fill(0);
@@ -2202,7 +2360,7 @@ export function buildAreaScene(
     const base = new Array<number>(nCats).fill(0);
     for (let s = 0; s < chart.series.length; s++) {
       const series = chart.series[s]!;
-      const top = every.map((c) => series.values[c] ?? 0);
+      const top = base.map((_, c) => series.values[c] ?? 0);
       const color = seriesColor(series, s, chart.seriesColorCycle);
       for (const run of areaRuns(chart, series, every)) {
         polygons.push(...areaBand(run, top, base, f, xAt, color, series.line));
@@ -2383,7 +2541,7 @@ export function buildScatterScene(
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
-    for (const run of lineRuns(chart, series, series.values.length)) {
+    for (const run of lineRuns(chart, series, [...series.values.keys()])) {
       const pts = run.map((i): readonly [number, number] => [
         xAt(xOf(series, i)),
         yAt(series.values[i] ?? 0),
@@ -2707,11 +2865,11 @@ export function buildLineScene(
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
     const at = (series.secondaryAxis ? f.valueOffset2 : undefined) ?? f.valueOffset;
-    const runs = lineRuns(chart, series, f.nCats);
+    const runs = lineRuns(chart, series, f.inOrder);
     for (const run of runs) {
       const pts: Array<readonly [number, number]> = [];
       for (const c of run) {
-        const x = f.x0 + c * f.slot + f.slot / 2;
+        const x = f.x0 + f.alongOf(c);
         const y = f.y0 + at(series.values[c] ?? 0);
         pts.push([x, y]);
         if (chart.lineMarkers) pushMarker(sink, chart, markedAt(series, c), s, x, y, color);
@@ -3528,6 +3686,14 @@ function withReversedCategories(chart: Chart): Chart {
     categories: Array.from({ length: n }, (_, i) =>
       chart.categories.length > 0 ? (chart.categories[flip(i)] ?? '') : String(flip(i) + 1),
     ),
+    ...(chart.dateAxis
+      ? {
+          dateAxis: {
+            ...chart.dateAxis,
+            serials: Array.from({ length: n }, (_, i) => chart.dateAxis!.serials[flip(i)]),
+          },
+        }
+      : {}),
     series: chart.series.map((s) => ({
       ...s,
       values: Array.from({ length: n }, (_, i) => s.values[flip(i)] ?? 0),

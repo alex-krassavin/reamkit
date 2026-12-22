@@ -1413,6 +1413,62 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Date axes, and categories that stand on the ticks — 2026-12-22, reamkit 1.38.0 (v1 after the sections in the next column)
+
+- **Change:** a chart's dates stood one slot apart, however far apart they
+  were, and `c:crossBetween` `midCat` moved nothing. An axis in dates
+  (§21.2.2.39 `c:dateAx`, an `.xls`'s AxcExt, [MS-XLS] 2.4.9) is now laid out
+  by its base unit (§21.2.2.18), one slot for each day, month or year from the
+  first to the last, and named as far apart as `c:majorUnit` and
+  `c:majorTimeUnit` say. Ream writes it back as a `c:dateAx`.
+- **Measured** in Excel for Mac (our probe x9u): under `midCat` category c of n
+  stands at c / max(1, n - 1) of the axis, columns too, whose outer halves are
+  cut off at the plot's edges.
+- **Not measured.** Word and Excel were not free, and our probe dat1 (52
+  charts) has not been opened in either. Until it has, these are ours, from the
+  standard's text and what files state:
+  - the base unit where the file states none: the largest that keeps every
+    date in a unit of its own. It gives tdf165503.xlsx's months and
+    tdf82824.docx's days, which Office wrote; x9u does not settle it;
+  - how far apart the names stand, and how they are turned, where the file
+    states no step; which day a month or a year is named by (its first);
+  - a `c:catAx` with `c:auto` 1 over cells in a date format is an axis in
+    dates; `c:auto` 0 on a `c:catAx`, or none, is text;
+  - points in one unit share its slot, and a line joins points by date;
+  - a value that has no date makes the axis text (tdf165503.xlsx, unchanged);
+  - a column is never thinner than 0.5pt;
+  - an `.xls`'s date axis (no corpus file has one), gridlines at the named
+    dates, and `midCat` for bars that lie.
+- **Skills:** none says how a chart's axis is laid out. No change.
+- **Checks:**
+  - `tests/chart-date-axis.test.ts`, 25 cases, of a module the old code lacks.
+    `tests/xls-chart-format.test.ts` and `tests/chart.test.ts`: one each fails
+    on 710fd77.
+  - Every chart of the corpus' 82 files and of dat1, written and validated
+    against the ISO 29500-4 schema: 227 parts, 95 with a `c:dateAx`, all valid.
+    None opened in Excel.
+  - Corpus (some 380 files, 143 of them charts and workbooks): four look different,
+    all by `midCat`: tdf82824.docx, StructuredRefs-lots-with-lookups.xlsx,
+    WithTwoCharts.xlsx and WithThreeCharts.xlsx. No page shows a date axis with
+    uneven dates; that is seen in dat1 alone.
+- **Open:** a stock chart is not drawn (chartex.docx's is on a date axis), nor
+  are tick marks; minor time units are read by nothing and not written.
+
+### A chart whose one category cell is empty draws all its points — 2026-12-22
+
+- **Decision:** deliberately unlike Excel. Where a chart's categories are one
+  empty cell, Ream draws every value the file holds. chart4 of clone_sheet.xlsx
+  is one: a line of 17 values. Excel for Mac draws one slot with the first
+  value, and piles the labels of the rest in the plot's corner: our probe x9aa,
+  chart 2, four columns over one empty cell. Hiding 16 values the file holds
+  would be worse for a reader than differing from Excel, so this is not a bug
+  to fix.
+- **Evidence:** the same probe's chart 1 (four empty cells) and chart 3 (one
+  cell, "one") show all four columns in Excel, as in Ream. chart4's own shape,
+  a line with an empty cached category, has not been opened in Excel.
+- **Checks:** `tests/chart-cells.test.ts`, "draws every value over one empty
+  category".
+
 ### Sections in the next column, and a `.doc`'s columns — 2026-12-22, reamkit 1.38.0 (v1 after the hidden text)
 
 - **Change:**

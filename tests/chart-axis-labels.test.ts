@@ -23,7 +23,16 @@ import { parseChart } from '@/core/drawingml/chart-parser';
 
 const width = (t: string, sizePt = 10): number => t.length * sizePt * 0.5;
 const fit = (texts: ReadonlyArray<string>, slot: number, more: Partial<AxisNames> = {}) =>
-  fitAxisNames({ texts, sizePt: 10, width, slot, fromEnd: false, roomPt: 200, ...more });
+  fitAxisNames({
+    text: (i) => texts[i]!,
+    count: texts.length,
+    sizePt: 10,
+    width,
+    slot,
+    fromEnd: false,
+    roomPt: 200,
+    ...more,
+  });
 const numbers = (n: number): Array<string> => Array.from({ length: n }, (_, i) => String(i + 1));
 
 describe('the names along an axis', () => {

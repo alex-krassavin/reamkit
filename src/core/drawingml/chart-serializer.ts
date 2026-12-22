@@ -12,6 +12,7 @@
 import type {
   Chart,
   ChartDataLabels,
+  ChartDateAxis,
   ChartLabelPosition,
   ChartLineStyle,
   ChartMarker,
@@ -34,6 +35,7 @@ import {
   seriesStroke,
   sliceColor,
 } from '@/core/drawingml/chart-geometry';
+import { printsDate } from '@/core/drawingml/chart-date-axis';
 import { pointsPerSeries } from '@/core/drawingml/chart-parser';
 
 const C_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
@@ -105,7 +107,7 @@ export function chartSpaceXml(chart: Chart, cells?: ChartCellSource): string {
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<c:chartSpace xmlns:c="${C_NS}" xmlns:a="${A_NS}" xmlns:r="${R_NS}">` +
-    (cells?.date1904 ? '<c:date1904 val="1"/>' : '') +
+    (cells?.date1904 || chart.dateAxis?.date1904 ? '<c:date1904 val="1"/>' : '') +
     '<c:roundedCorners val="0"/>' +
     '<c:chart>' +
     titleXml(chart.title, chart.text?.title) +
@@ -333,6 +335,16 @@ function categoriesXml(
         label === undefined ? '' : `<c:pt idx="${i}"><c:v>${esc(label)}</c:v></c:pt>`,
       )
       .join('');
+  if (!columns && chart.dateAxis) {
+    const { serials } = chart.dateAxis;
+    const dates = serials
+      .map((n, i) => (n === undefined ? '' : `<c:pt idx="${i}"><c:v>${n}</c:v></c:pt>`))
+      .join('');
+    return (
+      `<c:cat><c:numLit><c:formatCode>${esc(dateFormatOf(chart.dateAxis))}</c:formatCode>` +
+      `<c:ptCount val="${serials.length}"/>${dates}</c:numLit></c:cat>`
+    );
+  }
   if (!columns) {
     return chart.categories.length > 0
       ? `<c:cat><c:strLit><c:ptCount val="${chart.categories.length}"/>` +
@@ -439,9 +451,15 @@ function ownLabelsXml(chart: Chart, type: ChartType, s: ChartSeries): string {
 
 // ── the axes ───────────────────────────────────────────────────────────────
 
+/** The format dates are written in: one that says they are dates, which an axis that finds out for itself goes by. */
+const dateFormatOf = (axis: ChartDateAxis): string =>
+  axis.numberFormat !== undefined && printsDate(axis.numberFormat)
+    ? axis.numberFormat
+    : 'yyyy\\-mm\\-dd';
+
 /** What one axis says of itself; the rest is the same of them all. */
 interface AxisXml {
-  readonly tag: 'c:catAx' | 'c:valAx';
+  readonly tag: 'c:catAx' | 'c:dateAx' | 'c:valAx';
   readonly id: number;
   readonly crosses: number;
   readonly at: 'b' | 'l' | 'r' | 't';
@@ -464,6 +482,10 @@ interface AxisXml {
   readonly angleDeg?: number | undefined;
   /** Every how manieth category is labelled; `undefined`, as they fit. */
   readonly every?: number | undefined;
+  /** Whether categories that are dates are to be drawn as texts. */
+  readonly isText?: boolean | undefined;
+  /** What an axis of dates counts in. */
+  readonly dates?: ChartDateAxis | undefined;
   readonly crossing?: 'min' | 'max' | number | undefined;
   readonly between?: 'between' | 'midCat';
 }
@@ -485,7 +507,7 @@ function axisXml(ax: AxisXml): string {
       ? `<c:majorGridlines>${shapeXml(undefined, { ...GRID_RULE, ...ax.grid }, false)}</c:majorGridlines>`
       : '') +
     titleXml(ax.title, ax.titleText, upright) +
-    `<c:numFmt formatCode="${esc(ax.numberFormat ?? 'General')}" sourceLinked="${ax.linked && !ax.numberFormat ? 1 : 0}"/>` +
+    `<c:numFmt formatCode="${esc(ax.numberFormat ?? ax.dates?.numberFormat ?? 'General')}" sourceLinked="${ax.linked && !ax.numberFormat ? 1 : 0}"/>` +
     // An axis that says nothing of its ticks has them cross it.
     '<c:majorTickMark val="none"/><c:minorTickMark val="none"/>' +
     `<c:tickLblPos val="${ax.labels ?? 'nextTo'}"/>` +
@@ -496,12 +518,19 @@ function axisXml(ax: AxisXml): string {
     (typeof ax.crossing === 'number'
       ? `<c:crossesAt val="${ax.crossing}"/>`
       : `<c:crosses val="${ax.crossing ?? 'autoZero'}"/>`) +
-    (ax.tag === 'c:catAx'
-      ? '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>' +
-        (ax.every !== undefined ? `<c:tickLblSkip val="${whole(ax.every, 1, 65_535)}"/>` : '') +
-        '<c:noMultiLvlLbl val="0"/>'
-      : `<c:crossBetween val="${ax.between ?? 'between'}"/>` +
-        (ax.step !== undefined && ax.step > 0 ? `<c:majorUnit val="${ax.step}"/>` : '')) +
+    (ax.tag === 'c:dateAx'
+      ? '<c:auto val="1"/><c:lblOffset val="100"/>' +
+        (ax.dates?.baseUnit ? `<c:baseTimeUnit val="${ax.dates.baseUnit}"/>` : '') +
+        (ax.dates?.majorUnit && ax.dates.majorUnit.count > 0
+          ? `<c:majorUnit val="${ax.dates.majorUnit.count}"/>` +
+            `<c:majorTimeUnit val="${ax.dates.majorUnit.unit}"/>`
+          : '')
+      : ax.tag === 'c:catAx'
+        ? `<c:auto val="${ax.isText ? 0 : 1}"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>` +
+          (ax.every !== undefined ? `<c:tickLblSkip val="${whole(ax.every, 1, 65_535)}"/>` : '') +
+          '<c:noMultiLvlLbl val="0"/>'
+        : `<c:crossBetween val="${ax.between ?? 'between'}"/>` +
+          (ax.step !== undefined && ax.step > 0 ? `<c:majorUnit val="${ax.step}"/>` : '')) +
     `</${ax.tag}>`
   );
 }
@@ -518,7 +547,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
     at === 'b' ? chart.catAxisLine : chart.valAxisLine;
   const between = scatter ? 'midCat' : (chart.crossBetween ?? 'between');
   const cat = axisXml({
-    tag: scatter ? 'c:valAx' : 'c:catAx',
+    tag: scatter ? 'c:valAx' : chart.dateAxis ? 'c:dateAx' : 'c:catAx',
     id: PRIMARY.cat,
     crosses: PRIMARY.val,
     at: catAt,
@@ -544,6 +573,10 @@ function axesXml(chart: Chart, secondary: boolean): string {
           linked: true,
           angleDeg: chart.catLabelAngleDeg,
           every: chart.catLabelStep,
+          isText: chart.catAxisIsText,
+          dates: chart.dateAxis,
+          min: chart.dateAxis?.min,
+          max: chart.dateAxis?.max,
           crossing: chart.catAxisCrosses,
         }),
   });
@@ -587,12 +620,16 @@ function axesXml(chart: Chart, secondary: boolean): string {
       between,
     }) +
     axisXml({
-      tag: scatter ? 'c:valAx' : 'c:catAx',
+      tag: scatter ? 'c:valAx' : chart.dateAxis ? 'c:dateAx' : 'c:catAx',
       id: SECONDARY.cat,
       crosses: SECONDARY.val,
       at: catAt,
       reversed: chart.catAxisReversed,
       deleted: true,
+      isText: chart.catAxisIsText,
+      dates: chart.dateAxis,
+      min: chart.dateAxis?.min,
+      max: chart.dateAxis?.max,
       ...(scatter ? { between } : {}),
     })
   );

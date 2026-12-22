@@ -339,8 +339,8 @@ describe('parseChart', () => {
     );
     expect(read(unruled).catGridLine).toBeUndefined();
     // Where the value axis crosses at the categories (§21.2.2.34 midCat), the
-    // ticks and so the rules stand on them: one through each, mid-slot, where
-    // a line's points stand (StructuredRefs-lots-with-lookups.xlsx).
+    // ticks and so the rules stand on them: one through each, the first and the
+    // last down the plot's sides, where a line's points stand (our probe x9u).
     const onCats = gridded.replace(
       '<c:valAx><c:axId val="222"/>',
       '<c:valAx><c:axId val="222"/><c:crossBetween val="midCat"/>',
@@ -348,7 +348,11 @@ describe('parseChart', () => {
     expect(read(onCats).crossBetween).toBe('midCat');
     const mid = ruled(onCats).filter((g) => g.strokeHex === '00B050');
     expect(mid).toHaveLength(nCats);
-    mid.forEach((g, i) => expect(g.points[0]![0]).toBeCloseTo(xs[0]! + (i + 0.5) * step, 6));
+    const at = mid.map((g) => g.points[0]![0]);
+    expect(at[0]).toBeCloseTo(xs[0]!, 6);
+    at.forEach((x, i) =>
+      expect(x).toBeCloseTo(at[0]! + (i * (at.at(-1)! - at[0]!)) / (nCats - 1), 6),
+    );
   });
 
   it('draws nothing of an axis its author deleted, and keeps no room for it (§21.2.2.40)', () => {

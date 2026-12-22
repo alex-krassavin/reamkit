@@ -259,6 +259,15 @@ describe('which cells an .xlsx chart names', () => {
     expect(scene).toMatchObject({ labels: [], polylines: [], rects: [] });
   });
 
+  // Deliberately unlike Excel for Mac, which draws the first alone (x9aa's chart 2,
+  // clone_sheet.xlsx's chart4): the file holds the others. See the skill spec.
+  it('draws every value over one empty category', () => {
+    const cells = [10, 20, 30, 40].map((v, i) => n(`A${i + 1}`, v));
+    const one = { val: 'Data!$A$1:$A$4', cat: 'Data!$B$1', catCache: [''] };
+    const scene = buildChartScene(chartIn(bookOf(cells, one)), 300, 200, measure);
+    expect(new Set(scene?.rects.map((r) => r.x)).size).toBe(4);
+  });
+
   it('reads two columns of categories as two levels, and joins the cells of a name', () => {
     const rows = [
       s('A1', 'North') + s('B1', 'a') + n('C1', 1),

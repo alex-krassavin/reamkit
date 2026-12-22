@@ -58,13 +58,28 @@ export const baselineOffset = (sizePt: number, above: boolean): number =>
  */
 export const sideGap = (sizePt: number): number => SIDE_GAP * sizePt;
 
+/** The places along an axis that are named when it names every so manieth of them. */
+export interface NameStep {
+  /** The places, counted from the axis' start. */
+  readonly at: ReadonlyArray<number>;
+  /** The least there is between two of them, in places. */
+  readonly apart: number;
+}
+
 /** The names along an axis, and what they are to be fitted to. */
 export interface AxisNames {
-  /** One name per category, `''` for one without. */
-  readonly texts: ReadonlyArray<string>;
+  /** The name of a place on the axis, `''` for one without. */
+  readonly text: (place: number) => string;
+  /** How many places it has: its categories, or the days of its dates. */
+  readonly count: number;
+  /**
+   * The steps its names may stand apart, the closest first, where not any number
+   * will do: a date axis' months and years. Absent, every place, every second…
+   */
+  readonly steps?: ReadonlyArray<NameStep> | undefined;
   readonly sizePt: number;
   readonly width: (text: string) => number;
-  /** The width of one category. */
+  /** The width of one place. */
   readonly slot: number;
   /** §21.2.2.216 `c:txPr/a:bodyPr@rot` — the angle their author gave them, counter-clockwise. */
   readonly angleDeg?: number | undefined;
@@ -80,7 +95,7 @@ export interface AxisNames {
 export interface FittedNames {
   /** Counter-clockwise, −90…90. */
   readonly angleDeg: number;
-  /** The names that are drawn, by category, each on one line or on several. */
+  /** The names that are drawn, by place, each on one line or on several. */
   readonly shown: ReadonlyArray<{ readonly index: number; readonly lines: ReadonlyArray<string> }>;
   /** How far from the axis they reach. */
   readonly depthPt: number;
@@ -96,7 +111,9 @@ export interface FittedNames {
  * them, and thirty names at 45°, every second. Between the two, names of several
  * words are broken at their spaces where each word fits; that, the space kept
  * between neighbours, and cutting a turned name that would leave the plot too
- * little, are not measured.
+ * little, are not measured. Nor is how Office steps an axis of dates: its steps
+ * are gone through by the same rule, and one that leaves its names room to lie
+ * has them lie.
  *
  * @param names The names and their categories.
  * @returns What to draw.
@@ -104,39 +121,46 @@ export interface FittedNames {
 export function fitAxisNames(names: AxisNames): FittedNames {
   const { sizePt, slot, width, roomPt } = names;
   const line = LINE * sizePt;
-  const lines = names.texts.map((t) => t.split(/\r?\n/u));
-  let widest = 0;
-  for (const own of lines) for (const l of own) widest = Math.max(widest, width(l));
+  const linesOf = (place: number): Array<string> => names.text(place).split(/\r?\n/u);
 
-  const every = (step: number): Array<number> => {
-    const n = names.texts.length;
-    const out: Array<number> = [];
-    for (let i = 0; i < n; i += step) out.push(names.fromEnd ? n - 1 - i : i);
-    return out.filter((i) => names.texts[i]!.trim() !== '');
+  const every = (step: number): NameStep => {
+    const at: Array<number> = [];
+    for (let i = 0; i < names.count; i += step) at.push(names.fromEnd ? names.count - 1 - i : i);
+    return { at, apart: step };
   };
-  const stepFor = (pitch: number): number =>
-    names.step ?? Math.max(1, Math.ceil(pitch / Math.max(slot, 0.01)));
+  const steps = names.steps && names.steps.length > 0 ? names.steps : undefined;
+  const closest = steps?.[0] ?? every(names.step ?? 1);
+  const stepFor = (pitch: number): NameStep =>
+    steps
+      ? (steps.find((s) => s.apart * slot >= pitch) ?? steps.at(-1)!)
+      : every(names.step ?? Math.max(1, Math.ceil(pitch / Math.max(slot, 0.01))));
+  const named = (step: NameStep): Array<number> =>
+    step.at.filter((place) => names.text(place).trim() !== '');
+  let widest = 0;
+  for (const place of (steps?.[0] ?? every(1)).at) {
+    for (const l of linesOf(place)) widest = Math.max(widest, width(l));
+  }
 
-  const lying = (step: number, room: number): FittedNames | undefined => {
-    const shown = every(step).map((index) => ({
+  const lying = (step: NameStep, room: number): FittedNames | undefined => {
+    const shown = named(step).map((index) => ({
       index,
-      lines: lines[index]!.flatMap((l) => (width(l) <= room ? [l] : wrapAtSpaces(l, room, width))),
+      lines: linesOf(index).flatMap((l) => (width(l) <= room ? [l] : wrapAtSpaces(l, room, width))),
     }));
+    const broken = shown.some((s) => s.lines.length > linesOf(s.index).length);
     const most = shown.reduce((m, s) => Math.max(m, s.lines.length), 1);
     const depthPt = GAP * sizePt + most * line;
-    const broken = shown.some((s) => s.lines.length > lines[s.index]!.length);
     if (broken && depthPt > roomPt) return undefined;
     return shown.every((s) => s.lines.every((l) => width(l) <= room))
       ? { angleDeg: 0, shown, depthPt }
       : undefined;
   };
-  const turned = (angleDeg: number, step: number): FittedNames => {
+  const turned = (angleDeg: number, step: NameStep): FittedNames => {
     const { cos, sin } = turn(angleDeg);
     // What is left of the room when a name of no width stands in it.
     const longest = (roomPt - GAP * sizePt - line * cos) / Math.max(Math.abs(sin), 0.01);
     let reach = 0;
-    const shown = every(step).map((index) => {
-      const text = cutTo(lines[index]!.join(' '), Math.max(longest, 3 * sizePt), width);
+    const shown = named(step).map((index) => {
+      const text = cutTo(linesOf(index).join(' '), Math.max(longest, 3 * sizePt), width);
       reach = Math.max(reach, width(text));
       return { index, lines: [text] };
     });
@@ -158,21 +182,22 @@ export function fitAxisNames(names: AxisNames): FittedNames {
     return turned(stated, stepFor(pitch));
   }
   // One name alone has no neighbour to keep clear of.
-  const alone = names.texts.length <= (names.step ?? 1);
-  const straight = lying(
-    names.step ?? 1,
-    (names.step ?? 1) * slot - (alone ? 0 : BETWEEN * sizePt),
-  );
+  const roomAt = (step: NameStep): number =>
+    step.apart * slot - (step.at.length <= 1 ? 0 : BETWEEN * sizePt);
+  const straight = lying(closest, roomAt(closest));
   if (straight) return straight;
   if (stated !== undefined) {
     // Told to lie, they do, and as many as there is room for.
     const step = stepFor(widest + BETWEEN * sizePt);
-    return lying(step, Math.max(widest, step * slot)) ?? { angleDeg: 0, shown: [], depthPt: 0 };
+    return (
+      lying(step, Math.max(widest, step.apart * slot)) ?? { angleDeg: 0, shown: [], depthPt: 0 }
+    );
   }
   const at45 = stepFor(PITCH_AT_45 * sizePt);
   const at90 = stepFor(line);
-  const crowded = names.step !== undefined && PITCH_AT_45 * sizePt > names.step * slot;
-  return at45 > at90 || crowded ? turned(90, at90) : turned(45, at45);
+  const crowded = PITCH_AT_45 * sizePt > at45.apart * slot + 1e-6;
+  const [angle, step] = at45.apart > at90.apart || crowded ? [90, at90] : [45, at45];
+  return (steps && lying(step, roomAt(step))) ?? turned(angle, step);
 }
 
 /** One line of a name where it is to be drawn: its anchor, on the baseline. */
@@ -243,7 +268,7 @@ export function nameReach(
  * @param width  The measurer.
  * @param sizePt Their size.
  * @param above  Whether they stand over the axis rather than under it.
- * @param count  How many categories there are.
+ * @param share  How far along the plot a place stands, 0 to 1.
  * @param plot   Where the plot begins and ends.
  * @param edges  How far to each side the names may reach.
  * @returns Where the plot begins and ends, never leaving it less than a third
@@ -254,18 +279,19 @@ export function roomForNames(
   width: (text: string) => number,
   sizePt: number,
   above: boolean,
-  count: number,
+  share: (place: number) => number,
   plot: readonly [number, number],
   edges: readonly [number, number],
 ): readonly [number, number] {
   let [from, to] = plot;
   const across = edges[1] - edges[0];
   for (const { index, lines } of names.shown) {
-    const at = (index + 0.5) / count;
+    const at = share(index);
     const widest = lines.reduce((m, l) => Math.max(m, width(l)), 0);
     const reach = nameReach(names.angleDeg, sizePt, widest, above);
-    from = Math.max(from, (edges[0] + reach.left - plot[1] * at) / (1 - at));
-    to = Math.min(to, (edges[1] - reach.right - plot[0] * (1 - at)) / at);
+    // One at an end of the plot does not move with the other.
+    if (at < 1) from = Math.max(from, (edges[0] + reach.left - plot[1] * at) / (1 - at));
+    if (at > 0) to = Math.min(to, (edges[1] - reach.right - plot[0] * (1 - at)) / at);
   }
   return [Math.min(from, edges[0] + across / 3), Math.max(to, edges[1] - across / 3)];
 }
