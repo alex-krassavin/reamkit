@@ -50,7 +50,6 @@ import type {
   SectionProperties,
   ShapeBlock,
   ShapeFill,
-  ShapeLine,
   ShapeTextBody,
   Style,
   StyleSheet,
@@ -63,7 +62,6 @@ import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, Pt } from '@/core/ir';
 import type {
-  DocArrow,
   DocBorder,
   DocCellEdge,
   DocCharProps,
@@ -83,7 +81,6 @@ import type {
   DocRun,
   DocSection,
   DocShape,
-  DocShapeLine,
   DocTab,
   DocTableBorders,
   DocTc,
@@ -98,6 +95,7 @@ import {
   presetOfShapeType,
   shadeAngleInShape,
   shadeStops,
+  shapeLineOf,
   textAnchorOf,
 } from '@/core/ole/office-art';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
@@ -1381,7 +1379,11 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
                 },
           }
         : s.fillHex !== undefined && area
-          ? { kind: 'solid', colorHex: s.fillHex }
+          ? {
+              kind: 'solid',
+              colorHex: s.fillHex,
+              ...(s.fillAlpha !== undefined ? { alpha: s.fillAlpha } : {}),
+            }
           : { kind: 'none' };
   const text = s.text;
   const body: ShapeTextBody | undefined = text
@@ -1430,61 +1432,10 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
       ? { kind: 'custom', custom: customGeometryOf(s.path) }
       : { kind: 'preset', preset: presetOfShapeType(s.shapeType) ?? 'rect', adjust: new Map() },
     fill,
-    ...(s.line && !s.children ? { line: toShapeLine(s.line) } : {}),
+    ...(s.line && !s.children ? { line: shapeLineOf(s.line) } : {}),
     ...(transform ? { transform } : {}),
     ...(body ? { text: body } : {}),
     paragraphProperties: {},
-  };
-}
-
-// MSOLINEDASHING → the dashes: the system dashes (1–4, sized to the line) and
-// the GEL ones (5–10). The system dash-dot and the two dash-dot-dots are
-// drawn as their pattern in line widths, the same as DrawingML's
-// `sysDashDot`, `sysDashDotDot` and `lgDashDotDot`.
-const DASHES: ReadonlyArray<Pick<ShapeLine, 'dash' | 'customDash'>> = [
-  {},
-  { dash: 'sysDash' },
-  { dash: 'sysDot' },
-  { customDash: [3, 1, 1, 1] },
-  { customDash: [3, 1, 1, 1, 1, 1] },
-  { dash: 'dot' },
-  { dash: 'dash' },
-  { dash: 'lgDash' },
-  { dash: 'dashDot' },
-  { dash: 'lgDashDot' },
-  { customDash: [8, 3, 1, 3, 1, 3] },
-];
-// MSOLINEEND 1–5 → the arrowhead; MSOLINEENDWIDTH / MSOLINEENDLENGTH 0–2.
-const ARROWHEADS: ReadonlyArray<NonNullable<ShapeLine['headEnd']>['type'] | undefined> = [
-  undefined,
-  'triangle',
-  'stealth',
-  'diamond',
-  'oval',
-  'arrow',
-];
-const ARROW_SIZES = ['sm', 'med', 'lg'] as const;
-
-function toShapeLine(l: DocShapeLine): ShapeLine {
-  const end = (a: DocArrow | undefined): ShapeLine['headEnd'] => {
-    const type = a ? ARROWHEADS[a.type] : undefined;
-    return type && a
-      ? {
-          type,
-          width: ARROW_SIZES[a.width] ?? 'med',
-          length: ARROW_SIZES[a.length] ?? 'med',
-        }
-      : undefined;
-  };
-  const headEnd = end(l.startArrow);
-  const tailEnd = end(l.endArrow);
-  return {
-    width: pt(l.widthEmu / EMU_PER_PT),
-    colorHex: l.colorHex,
-    fill: 'solid',
-    ...(DASHES[l.dashing] ?? {}),
-    ...(headEnd ? { headEnd } : {}),
-    ...(tailEnd ? { tailEnd } : {}),
   };
 }
 

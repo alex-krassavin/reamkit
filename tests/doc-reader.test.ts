@@ -1764,6 +1764,30 @@ describe('doc reader: text boxes and autoshapes', () => {
     expect(losses.some((l) => l.severity === 'dropped')).toBe(false);
   });
 
+  it('leaves a brace unfilled, and reads how opaque a fill is and how a line ends', () => {
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}${DRAWN}\r`, compressed: false }], {
+        shapes: [
+          { cp: 0, rectTwips: [0, 0, 300, 1440], type: 87, props: [[0x01c0, 0x0000ff]] },
+          {
+            cp: 1,
+            rectTwips: [0, 1440, 1440, 2880],
+            type: 1,
+            props: [
+              [0x0182, 0x4000],
+              [0x01d7, 1],
+            ],
+          },
+        ],
+      }),
+    );
+    const [brace, pane] = shapesOf(doc);
+    expect(brace?.fill).toEqual({ kind: 'none' });
+    expect(brace?.line?.colorHex).toBe('FF0000');
+    expect(pane?.fill).toEqual({ kind: 'solid', colorHex: 'FFFFFF', alpha: 0.25 });
+    expect(pane?.line?.cap).toBe('square');
+  });
+
   it('draws an autoshape in its own fill and outline: dashes, arrowheads, a shaded fill, none at all', () => {
     const { doc } = readDoc(
       buildDoc([{ text: `${DRAWN}${DRAWN}${DRAWN}${DRAWN}\r`, compressed: false }], {

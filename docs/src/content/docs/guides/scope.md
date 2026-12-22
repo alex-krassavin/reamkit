@@ -849,7 +849,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   preset of its **shape type** — arrows, braces, connectors, flowchart symbols,
   callouts — **turned and mirrored** as its anchor and flags say, a shade still
   running across the slide the way the file states it; the binary trapezoid
-  stands on its short side, as PowerPoint draws it. A freeform carries its **exact custom
+  stands on its short side, as PowerPoint draws it. **Lines, arrows and outlines** have
+  the colour, the width, the dashes, the caps and the arrowheads the shape states, and
+  a shape that says nothing of its fill or its line has the format's own: white, and a
+  black line of three quarters of a point. What a slide holds is painted in the order
+  the file has it in. A freeform carries its **exact custom
   geometry** (the `pVertices` / `pSegmentInfo` arrays), and a piece of **WordArt** is
   drawn as the word it is rather than as the rectangle its shape type would give.
   A picture shows the part of itself the shape **crops** to, and drops the colour

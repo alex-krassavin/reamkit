@@ -1415,6 +1415,47 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Lines, arrows and outlines of a .ppt — 2026-12-22, reamkit 1.39.0 (v1 after f0b5585)
+
+- **Change, what was missing:** an upright or a level line outside a group (its anchor has no
+  width or no height, and was refused), the lines of a group that has no width, and every
+  line, arrow, outline and white or black part whose colour the file leaves out. In
+  42474-2.ppt all arrows of a wiring diagram were missing, and three of four on the next slide.
+- **Change, how they look:** the width, dashes, cap and arrowheads the shape states
+  ([MS-ODRAW] §2.3.8.14, §2.3.8.17, §2.3.8.20 to §2.3.8.27). A .ppt had each line thin and
+  plain; a .doc had all but the cap. Both formats read them by the same code now,
+  `readOfficeArtLine` of `office-art.ts`, and `fillOpacity` (§2.3.7.3) too.
+- **What a shape leaves out is the format's:** a white fill (§2.3.7.2) and a black line
+  (§2.3.8.1) 9525 EMU wide (§2.3.8.14), both drawn. It is not the drawing group's:
+  `drawingPrimaryOptions` (§2.2.12) reads as if it were ("the default properties for all
+  drawing objects"), but the nine decks that name PowerPoint as their program show the
+  reverse. Of the 1603 line colours their shapes state, placeholders apart, none is black and
+  of 430 widths none is 9525, as those are left out; the group's own line colour is stated
+  1366 times. Placeholders do state black, 46 times in 41246-1.ppt: they would else have the
+  master's. Read by the group, all thin lines of 23884_defense_FINAL_OOimport_edit.ppt, whose
+  program is not named, were 2.25 pt wide.
+- **A placeholder** that names a master's shape (`hspMaster`, §2.3.2.1) takes from it what it
+  leaves out. That is not read: such a fill or line stays undrawn, as it was.
+- **Unfilled by their type:** lines, arcs, connectors (as Word's own VML shape types have it,
+  `filled="f"`), and brackets and braces, which is LibreOffice's reading and not confirmed in
+  PowerPoint or Word.
+- **Order:** a slide's drawing is painted in the file's order, whatever kind each part is, as a
+  .pptx's is. Pictures came after everything else and hid the arrows into them.
+- **WordArt** keeps to a colour it states: its outline is not drawn, so white by default would
+  be lost on a white slide.
+- **Counted:** 8 of 12 .ppt change, two of them with no visible difference; every changed page
+  looked at, nearly all beside LibreOffice's. None of 12 .doc changes.
+- **Checks:** `tests/ppt-lines.test.ts`; nine of its eleven cases fail without the change, the
+  other two hold what stays undrawn. One case in `tests/doc-reader.test.ts`. Two cases of
+  `tests/ppt-reader.test.ts` held that a shape without a colour is not drawn, and a third that
+  one with no property is not; they hold the format's colours now.
+- **Not confirmed in PowerPoint:** no print of a .ppt from it has been looked at.
+- **Found on the way, not done:** a turned shape mirrored on one axis turns the wrong way, in
+  .ppt, .doc and VML; a see-through fill fades its outline in PDF; heads of thick lines are
+  larger than LibreOffice's and an open arrow is drawn filled; braces are drawn with straight
+  corners; flowchart and other presets we do not know are rectangles; a patterned line
+  (`lineType`) is drawn solid; the two pie charts of 37625.ppt slide 16 are missing.
+
 ### Symbol characters and raised text of a slide — 2026-12-22, reamkit 1.39.0 (v1 after 2b073cf)
 
 - **Change, symbols:** a character U+F020 to U+F0FF of a run is read through the symbol font

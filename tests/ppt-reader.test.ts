@@ -533,18 +533,13 @@ describe('ppt reader autoshapes (PPT-5)', () => {
     expect(doc.body.find((el) => el.kind === 'shape')!.shape.geometry.preset).toBe('ellipse');
   });
 
-  it('skips an autoshape with no literal fill or line colour', () => {
+  it('draws an autoshape that states no property at all in the colours of the format', () => {
     const doc = readPpt(
-      buildPpt([
-        {
-          boxes: [
-            { anchor: { x: 0, y: 0, w: 100, h: 50 }, shapeType: 1 }, // no colour → skipped
-            { anchor: { x: 0, y: 60, w: 100, h: 50 }, shapeType: 1, fillColorHex: 'FF0000' },
-          ],
-        },
-      ]),
+      buildPpt([{ boxes: [{ anchor: { x: 0, y: 0, w: 100, h: 50 }, shapeType: 1 }] }]),
     ).doc;
-    expect(doc.body.filter((el) => el.kind === 'shape')).toHaveLength(1);
+    const shape = doc.body.find((el) => el.kind === 'shape')?.shape;
+    expect(shape?.fill).toEqual({ kind: 'solid', colorHex: 'FFFFFF' });
+    expect(shape?.line?.colorHex).toBe('000000');
   });
 
   it('converts a .ppt with an autoshape to PDF', async () => {
@@ -622,7 +617,9 @@ describe('ppt reader scheme colours (PPT-6)', () => {
         { boxes: [{ anchor: { x: 0, y: 0, w: 100, h: 50 }, shapeType: 1, fillSchemeIndex: 4 }] },
       ]),
     ).doc;
-    expect(doc.body.filter((el) => el.kind === 'shape')).toHaveLength(0);
+    // Its outline, of which it says nothing, is the format's black one.
+    expect(doc.body.find((el) => el.kind === 'shape')?.shape.fill).toEqual({ kind: 'none' });
+    expect(doc.body.find((el) => el.kind === 'shape')?.shape.line?.colorHex).toBe('000000');
   });
 
   it('converts a .ppt with a scheme-coloured shape to PDF', async () => {
@@ -835,8 +832,9 @@ describe('ppt reader system colours (PPT-8)', () => {
         { boxes: [{ anchor: { x: 0, y: 0, w: 80, h: 40 }, shapeType: 1, fillSysColor: 0xf0 }] },
       ]),
     ).doc;
-    // No resolvable colour ⇒ no autoshape is emitted (a shape needs a fill or line).
-    expect(doc.body.filter((el) => el.kind === 'shape')).toHaveLength(0);
+    // No resolvable colour ⇒ no fill, and the outline it says nothing of.
+    expect(doc.body.find((el) => el.kind === 'shape')?.shape.fill).toEqual({ kind: 'none' });
+    expect(doc.body.find((el) => el.kind === 'shape')?.shape.line?.colorHex).toBe('000000');
   });
 });
 

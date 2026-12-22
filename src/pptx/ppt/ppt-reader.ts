@@ -27,7 +27,6 @@ import type {
   RunProperties,
   ShapeBlock,
   ShapeFill,
-  ShapeLine,
   UnderlineStyle,
 } from '@/core/document-model';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
@@ -48,6 +47,7 @@ import type {
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
+import { inPaintOrder } from '@/pptx/paint-order';
 import { textScript } from '@/pptx/sp-helpers';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
@@ -57,6 +57,7 @@ import {
   presetOfShapeType,
   shadeAngleInShape,
   shadeStops,
+  shapeLineOf,
   textAnchorCentred,
   textAnchorOf,
 } from '@/core/ole/office-art';
@@ -203,7 +204,7 @@ function buildBody(
       }
     }
     // In-flow text reads before in-flow pictures (a slide's outline then its media).
-    pushSlide(body, [...inFlowParas, ...inFlowImages], floats, slideIndex > 0);
+    pushSlide(body, [...inFlowParas, ...inFlowImages], inPaintOrder(floats), slideIndex > 0);
   });
   if (body.length === 0) body.push(anchorParagraph(false));
   return body;
@@ -491,13 +492,12 @@ function positionedAutoShape(
                 },
           }
         : auto.fillColorHex
-          ? { kind: 'solid', colorHex: auto.fillColorHex }
+          ? {
+              kind: 'solid',
+              colorHex: auto.fillColorHex,
+              ...(auto.fillAlpha !== undefined ? { alpha: auto.fillAlpha } : {}),
+            }
           : { kind: 'none' };
-  const stroke: ShapeLine | undefined = auto.lineColorHex
-    ? { colorHex: auto.lineColorHex, fill: 'solid' }
-    : line
-      ? { fill: 'solid' }
-      : undefined;
   const shape: ShapeBlock = {
     float: floatAt(rect),
     width: pt(rect.w),
@@ -506,7 +506,7 @@ function positionedAutoShape(
       ? { kind: 'custom', custom: customGeometryOf(auto.geometry) }
       : { kind: 'preset', preset: presetOfShapeType(auto.shapeType) ?? 'rect', adjust: new Map() },
     fill,
-    ...(stroke ? { line: stroke } : {}),
+    ...(auto.line ? { line: shapeLineOf(auto.line) } : {}),
     ...(rotation60k !== 0 || auto.flipH || auto.flipV
       ? {
           transform: {

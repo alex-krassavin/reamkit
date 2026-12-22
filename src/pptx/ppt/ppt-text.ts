@@ -27,7 +27,7 @@
 // failure — structural doubt yields missing content, never wrong content —
 // mirroring the `.doc`/`.xls` readers.
 
-import type { OfficeArtGeometry, OfficeArtPathCmd } from '@/core/ole/office-art';
+import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
@@ -37,9 +37,13 @@ import { lcidTag } from '@/word/doc/lcid';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
+  isFilledByDefault,
+  isLineShapeType,
   optComplex,
   optProperty,
+  readFillAlpha,
   readFreeformGeometry,
+  readOfficeArtLine,
   shapeTypeGeometry,
   signedLong,
 } from '@/core/ole/office-art';
@@ -142,11 +146,15 @@ const PROP_FILL_WIDTH = 0x0189;
 const PROP_FILL_HEIGHT = 0x018a;
 const EMU_PER_POINT = 12700;
 const PROP_LINE_COLOR = 0x01c0; // OPT lineColor (PPT-5)
-// §2.3.7.43 / §2.3.8.44 — the boolean sets that say whether the colours above are
+// §2.3.7.43 / §2.3.8.38 — the boolean sets that say whether the colours above are
 // USED. Each holds sixteen flags in its low half and, in its high half, a bit per
 // flag saying the shape states it.
 const PROP_FILL_BOOLS = 0x01bf;
 const PROP_LINE_BOOLS = 0x01ff;
+const DEFAULT_FILL_HEX = 'FFFFFF';
+const DEFAULT_LINE_HEX = '000000';
+// §2.3.2.1 hspMaster: the master's shape a placeholder takes what it leaves out from.
+const PROP_MASTER_SHAPE = 0x0301;
 const FILL_F_FILLED = 0x0010;
 const LINE_F_LINE = 0x0008;
 // The colour scheme is the slideSchemeColorSchemeAtom — recInstance 1 (recInstance
@@ -304,8 +312,10 @@ export interface PptAutoShape {
   readonly shapeType: number;
   /** The resolved fill colour as 6-hex RGB, when present. */
   readonly fillColorHex?: string;
-  /** The resolved line colour as 6-hex RGB, when present. */
-  readonly lineColorHex?: string;
+  /** §2.3.7.3 `fillOpacity` — how opaque the fill is, `0..1`; absent, it is opaque. */
+  readonly fillAlpha?: number;
+  /** The outline, when the shape has one. */
+  readonly line?: OfficeArtLine;
   /**
    * MS-ODRAW §2.3.7.1 — the two-colour sweep a `fillType` of 4..8 asks for.
    * `fillColor` is one end and `fillBackColor` the other; `fillAngle` is where
@@ -1102,7 +1112,8 @@ function collectShapeContainers(
       let fspFlags = 0;
       let fillColorHex: string | undefined;
       let backColorHex: string | undefined;
-      let lineColorHex: string | undefined;
+      let fillAlpha: number | undefined;
+      let line: OfficeArtLine | undefined;
       let gradient: PptAutoShape['gradient'];
       let geometry: PptCustomGeometry | undefined;
       let fillType: number | undefined;
@@ -1119,7 +1130,7 @@ function collectShapeContainers(
       let textInsetsPt: PptShape['textInsetsPt'];
       let noWrap = false;
       let textAnchor: number | undefined;
-      for (const child of records(r.data)) {
+      for (const child of shapeRecords(r.data)) {
         if (child.type === FBT_FSP) {
           shapeType = child.instance;
           fspFlags = child.data.length >= 8 ? u32(child.data, 4) : 0;
@@ -1143,12 +1154,13 @@ function collectShapeContainers(
           // A shape states a fill colour whether or not it is filled, and a line
           // colour whether or not it is drawn — 37625's chart states a red fill
           // on the outline every reader leaves hollow. The boolean set decides.
-          fillColorHex = stated(child.data, child.instance, PROP_FILL_BOOLS, FILL_F_FILLED)
-            ? optColor(child.data, child.instance, PROP_FILL_COLOR, scheme)
+          const props = shapeProperties(child.data, child.instance, scheme);
+          const background = (fspFlags & FSP_FLAG_BACKGROUND) !== 0;
+          fillColorHex = props.on(PROP_FILL_BOOLS, FILL_F_FILLED, isFilledByDefault(shapeType))
+            ? props.color(PROP_FILL_COLOR, background ? undefined : DEFAULT_FILL_HEX)
             : undefined;
-          lineColorHex = stated(child.data, child.instance, PROP_LINE_BOOLS, LINE_F_LINE)
-            ? optColor(child.data, child.instance, PROP_LINE_COLOR, scheme)
-            : undefined;
+          fillAlpha = readFillAlpha(props.get);
+          line = shapeLine(props, shapeType);
           gradient = parseFillGradient(child.data, child.instance, fillColorHex, scheme);
           geometry =
             readFreeformGeometry(child.data, child.instance) ??
@@ -1159,7 +1171,13 @@ function collectShapeContainers(
           // background a pattern's clear bits show through to. White by default.
           backColorHex = optColor(child.data, child.instance, PROP_FILL_BACK_COLOR, scheme);
           tileSizePt = parseTileSize(child.data, child.instance);
-          gtext = parseWordArt(child.data, child.instance, fillColorHex);
+          // …and WordArt in the colour it states alone: its outline is not drawn, and
+          // white words without one are lost on a white slide.
+          gtext = parseWordArt(
+            child.data,
+            child.instance,
+            props.get(PROP_FILL_COLOR) !== undefined ? fillColorHex : undefined,
+          );
           // A blip property may name a store entry OR carry the picture itself
           // as its complex data. 119877 has no Pictures stream at all: every
           // one of its table cells holds its own 73 KB blip inline.
@@ -1237,11 +1255,12 @@ function collectShapeContainers(
         rectPt &&
         (shapeType > 0 || geometry) &&
         decorative &&
-        (fillColorHex || lineColorHex || fillImage)
+        (fillColorHex || line || fillImage)
           ? {
               shapeType,
               ...(fillColorHex ? { fillColorHex } : {}),
-              ...(lineColorHex ? { lineColorHex } : {}),
+              ...(fillAlpha !== undefined ? { fillAlpha } : {}),
+              ...(line ? { line } : {}),
               ...(gradient ? { gradient } : {}),
               ...(fillImage ? { image: fillImage } : {}),
               ...(fillImage && tiled ? { imageTiled: true } : {}),
@@ -1926,7 +1945,7 @@ function groupFrame(spgrData: Uint8Array, parent?: GroupFrame): GroupFrame | und
       rect = childRect(child.data, parent);
     }
   }
-  if (!box || !rect || box.w <= 0 || box.h <= 0) return undefined;
+  if (!box || !rect || box.w < 0 || box.h < 0) return undefined;
   return { rect, ...box };
 }
 
@@ -1934,10 +1953,13 @@ function groupFrame(spgrData: Uint8Array, parent?: GroupFrame): GroupFrame | und
 // rectangle they work out to.
 function childRect(d: Uint8Array, g: GroupFrame): PptRect | undefined {
   if (d.length < 16) return undefined;
-  const x1 = g.rect.x + ((i32(d, 0) - g.x) / g.w) * g.rect.w;
-  const y1 = g.rect.y + ((i32(d, 4) - g.y) / g.h) * g.rect.h;
-  const x2 = g.rect.x + ((i32(d, 8) - g.x) / g.w) * g.rect.w;
-  const y2 = g.rect.y + ((i32(d, 12) - g.y) / g.h) * g.rect.h;
+  // A group of upright lines, one above the other, has no width of its own.
+  const across = g.w > 0 ? g.rect.w / g.w : 0;
+  const down = g.h > 0 ? g.rect.h / g.h : 0;
+  const x1 = g.rect.x + (i32(d, 0) - g.x) * across;
+  const y1 = g.rect.y + (i32(d, 4) - g.y) * down;
+  const x2 = g.rect.x + (i32(d, 8) - g.x) * across;
+  const y2 = g.rect.y + (i32(d, 12) - g.y) * down;
   const w = x2 - x1;
   const h = y2 - y1;
   // A RULE has no area: a vertical one is zero wide and a horizontal one zero
@@ -2181,20 +2203,73 @@ function parseAnchor(data: Uint8Array): PptRect | undefined {
   const w = (right - left) / 8;
   const h = (bottom - top) / 8;
   // Bound to a plausible on-slide rectangle; a misread can't fling content off-page.
-  if (!(w > 0 && h > 0) || w > 5000 || h > 5000 || Math.abs(x) > 5000 || Math.abs(y) > 5000) {
-    return undefined;
-  }
+  // An upright line has no width and a level one no height.
+  if (w < 0 || h < 0 || (w === 0 && h === 0)) return undefined;
+  if (w > 5000 || h > 5000 || Math.abs(x) > 5000 || Math.abs(y) > 5000) return undefined;
   return { x, y, w, h };
 }
 
-// Whether a boolean property's flag is on. Absent, or stated as absent by the
-// usage bit in the high half, the flag's DEFAULT holds — and both `fFilled` and
-// `fLine` default to true, which is why a shape that says nothing is drawn.
-function stated(d: Uint8Array, count: number, propId: number, flag: number): boolean {
-  const bools = optProperty(d, count, propId);
-  if (bools === undefined) return true;
-  const used = (bools & (flag << 16)) !== 0;
-  return used ? (bools & flag) !== 0 : true;
+// A shape's records. One with no property table states nothing, which is not the same
+// as being nothing: 42474-2.ppt has such an ellipse. It is given an empty table.
+function* shapeRecords(d: Uint8Array): Generator<PptRecord> {
+  let table = false;
+  for (const child of records(d)) {
+    table ||= child.type === FBT_OPT;
+    yield child;
+  }
+  if (!table) yield { type: FBT_OPT, instance: 0, isContainer: false, data: new Uint8Array(0) };
+}
+
+// A shape's properties. What it leaves out has the FORMAT's default: a white fill
+// and a black line three quarters of a point wide, both of them drawn. The drawing
+// group states defaults of its own (§2.2.12 drawingPrimaryOptions), and they are not
+// these: they are what a shape drawn next will be given, and it then states them.
+// The corpus' nine decks by PowerPoint say so: of the 1603 line colours their shapes
+// state, placeholders apart, none is black and of 430 widths none is 9525, for those
+// are left out, while the deck's own line colour is stated 1366 times.
+interface ShapeProperties {
+  readonly get: (id: number) => number | undefined;
+  /**
+   * Whether a boolean property's flag is on. Absent, or stated as absent by the usage
+   * bit in the high half, it is on, but where the shape's type leaves it off.
+   */
+  readonly on: (id: number, flag: number, byType?: boolean) => boolean;
+  /**
+   * A colour as 6-hex RGB, `byFormat` where the shape states none. A placeholder has
+   * what it leaves out from the master's shape it names, which is not read here.
+   */
+  readonly color: (id: number, byFormat: string | undefined) => string | undefined;
+}
+
+function shapeProperties(
+  d: Uint8Array,
+  count: number,
+  scheme: SchemeColors | undefined,
+): ShapeProperties {
+  const get = (id: number): number | undefined => optProperty(d, count, id);
+  const inherits = get(PROP_MASTER_SHAPE) !== undefined;
+  return {
+    get,
+    on: (id, flag, byType = true) => {
+      const flags = get(id) ?? 0;
+      return (flags & (flag << 16)) !== 0 ? (flags & flag) !== 0 : byType;
+    },
+    color: (id, byFormat) => {
+      const stated = get(id);
+      if (stated === undefined) return inherits ? undefined : byFormat;
+      return colorOf(stated, scheme);
+    },
+  };
+}
+
+// The outline a shape is drawn with. A colour we cannot resolve leaves an area
+// without one, never in a wrong one; a line is all outline, and is drawn black.
+function shapeLine(props: ShapeProperties, shapeType: number): OfficeArtLine | undefined {
+  if (!props.on(PROP_LINE_BOOLS, LINE_F_LINE)) return undefined;
+  const colorHex =
+    props.color(PROP_LINE_COLOR, DEFAULT_LINE_HEX) ??
+    (isLineShapeType(shapeType) ? DEFAULT_LINE_HEX : undefined);
+  return colorHex !== undefined ? readOfficeArtLine(props.get, colorHex) : undefined;
 }
 
 /**
@@ -2295,7 +2370,11 @@ function optColor(
   wantId: number,
   scheme: SchemeColors | undefined,
 ): string | undefined {
-  const v = optProperty(d, count, wantId);
+  return colorOf(optProperty(d, count, wantId), scheme);
+}
+
+// An OfficeArtCOLORREF's value → 6-hex RGB, by the rules above.
+function colorOf(v: number | undefined, scheme: SchemeColors | undefined): string | undefined {
   if (v === undefined) return undefined;
   const flags = v >>> 24;
   if (flags === 0) return `${hex2(v & 0xff)}${hex2((v >> 8) & 0xff)}${hex2((v >> 16) & 0xff)}`;

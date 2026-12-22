@@ -24,7 +24,7 @@
 
 import type { NoteSeparatorKind, PageField } from '@/core/document-model/types';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
-import type { OfficeArtGeometry } from '@/core/ole/office-art';
+import type { OfficeArtGeometry, OfficeArtLine } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import { pageFieldCode } from '@/core/numbering/page-fields';
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
@@ -33,9 +33,12 @@ import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/sy
 import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
+  isFilledByDefault,
   isKnownShapeType,
   isQuarterTurned,
+  readFillAlpha,
   readFreeformGeometry,
+  readOfficeArtLine,
   shapeTypeGeometry,
 } from '@/core/ole/office-art';
 import { shadingFillHex } from '@/word/shading';
@@ -492,6 +495,8 @@ export interface DocShape {
   readonly path?: OfficeArtGeometry;
   /** The fill colour as 6-hex; absent when the shape is not filled. */
   readonly fillHex?: string;
+  /** How opaque that colour is, `0..1`; absent, it is opaque. */
+  readonly fillAlpha?: number;
   /** The picture the shape is filled with, or is (a picture in a group). */
   readonly picture?: Uint8Array;
   /** The picture fill repeats at its own size (a texture) rather than stretching. */
@@ -509,7 +514,7 @@ export interface DocShape {
     readonly focusPct?: number;
   };
   /** The outline; absent when the shape has none. */
-  readonly line?: DocShapeLine;
+  readonly line?: OfficeArtLine;
   /** FSP fFlipH — mirrored left to right. */
   readonly flipH?: boolean;
   /** FSP fFlipV — mirrored top to bottom. */
@@ -526,25 +531,6 @@ export interface DocShape {
   }>;
   /** Where the shape floats: set on the shape an anchor names, not on a group's members. */
   readonly float?: DocFloat;
-}
-
-/** A shape's outline: its colour, width, dashes and arrowheads. */
-export interface DocShapeLine {
-  readonly colorHex: string;
-  readonly widthEmu: number;
-  /** MSOLINEDASHING — 0 solid. */
-  readonly dashing: number;
-  /** The arrowhead at the line's first point. */
-  readonly startArrow?: DocArrow;
-  /** The arrowhead at the line's last point. */
-  readonly endArrow?: DocArrow;
-}
-
-/** An arrowhead: its MSOLINEEND (1 to 5) and its width and length, 0 to 2 (narrow to wide). */
-export interface DocArrow {
-  readonly type: number;
-  readonly width: number;
-  readonly length: number;
 }
 
 /** A text box's words, how far in from the box's edges they are set, and how. */
@@ -3648,18 +3634,9 @@ const FILL_USE_FILLED = 0x00100000; // fUsefFilled: fFilled is stated
 const FILL_TEXTURE = 2; // msofillTexture: a picture tiled at its own size
 const FILL_PICTURE = 3; // msofillPicture: a picture stretched over the shape
 const OPT_LINE_COLOR = 0x01c0;
-const OPT_LINE_WIDTH = 0x01cb; // EMUs
-const OPT_LINE_DASHING = 0x01ce; // MSOLINEDASHING
-const OPT_LINE_START_ARROW = 0x01d0; // MSOLINEEND at the line's first point …
-const OPT_LINE_END_ARROW = 0x01d1; // … and at its last
-const OPT_LINE_START_WIDTH = 0x01d2; // MSOLINEENDWIDTH / MSOLINEENDLENGTH: 0–2
-const OPT_LINE_START_LENGTH = 0x01d3;
-const OPT_LINE_END_WIDTH = 0x01d4;
-const OPT_LINE_END_LENGTH = 0x01d5;
 const OPT_LINE_BOOLS = 0x01ff;
 const LINE_LINE = 0x0008; // fLine
 const LINE_USE_LINE = 0x00080000; // fUsefLine: fLine is stated
-const DEFAULT_LINE_EMU = 9525; // three quarters of a point
 const TEXT_INSET_SIDE_EMU = 91440; // a tenth of an inch, a text box's default side inset
 const TEXT_INSET_EDGE_EMU = 45720; // and a twentieth above and below
 const WRAP_SIDE_EMU = 114300; // an eighth of an inch, the default beside a picture
@@ -4076,7 +4053,10 @@ function docShape(
   const known = isKnownShapeType(s.type);
   if (!path && !known && txid === undefined) return undefined;
   const fillBools = props.get(OPT_FILL_BOOLS) ?? 0;
-  const filled = (fillBools & FILL_USE_FILLED) === 0 || (fillBools & FILL_FILLED) !== 0;
+  const filled =
+    (fillBools & FILL_USE_FILLED) === 0
+      ? isFilledByDefault(s.type)
+      : (fillBools & FILL_FILLED) !== 0;
   const lineBools = props.get(OPT_LINE_BOOLS) ?? 0;
   const lined = (lineBools & LINE_USE_LINE) === 0 || (lineBools & LINE_LINE) !== 0;
   const fillPib = props.get(OPT_FILL_BLIP);
@@ -4088,6 +4068,7 @@ function docShape(
   // §2.3.7.1 — a shaded fill is two colours and a direction: fillBackColor
   // white unless it says otherwise, the angle downwards unless it is stated.
   const fromHex = artColor(props.get(OPT_FILL_COLOR), 'FFFFFF');
+  const fillAlpha = readFillAlpha((id) => props.get(id));
   const angle = props.get(OPT_FILL_ANGLE);
   const focus = props.get(OPT_FILL_FOCUS);
   const focusPct = focus === undefined ? 0 : ((focus | 0) << 16) >> 16;
@@ -4101,31 +4082,21 @@ function docShape(
           ...(focusPct !== 0 ? { focusPct } : {}),
         }
       : undefined;
-  const arrow = (type: number, width: number, length: number): DocArrow | undefined => {
-    const t = props.get(type);
-    return t !== undefined && t > 0
-      ? { type: t, width: props.get(width) ?? 1, length: props.get(length) ?? 1 }
-      : undefined;
-  };
-  const startArrow = arrow(OPT_LINE_START_ARROW, OPT_LINE_START_WIDTH, OPT_LINE_START_LENGTH);
-  const endArrow = arrow(OPT_LINE_END_ARROW, OPT_LINE_END_WIDTH, OPT_LINE_END_LENGTH);
   return {
     ...placed,
     ...(path ? { path } : {}),
     ...(filled ? { fillHex: fromHex } : {}),
+    ...(filled && fillAlpha !== undefined ? { fillAlpha } : {}),
     ...(gradient ? { gradient } : {}),
     ...(fillPicture
       ? { picture: fillPicture, ...(fillType === FILL_TEXTURE ? { tiled: true } : {}) }
       : {}),
     ...(lined
       ? {
-          line: {
-            colorHex: artColor(props.get(OPT_LINE_COLOR), '000000'),
-            widthEmu: props.get(OPT_LINE_WIDTH) ?? DEFAULT_LINE_EMU,
-            dashing: props.get(OPT_LINE_DASHING) ?? 0,
-            ...(startArrow ? { startArrow } : {}),
-            ...(endArrow ? { endArrow } : {}),
-          },
+          line: readOfficeArtLine(
+            (id) => props.get(id),
+            artColor(props.get(OPT_LINE_COLOR), '000000'),
+          ),
         }
       : {}),
     ...(text ? { text } : {}),
