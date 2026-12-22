@@ -93,24 +93,36 @@ const FBT_SPGR_CONTAINER = 0xf003; // a group: its own shape first, then its chi
 const FBT_SPGR = 0xf009; // the group's coordinate space, which its children live in
 const FBT_CHILD_ANCHOR = 0xf00f; // a grouped shape's rectangle, in that space
 const RT_PLACEHOLDER_ATOM = 0x0bc3; // PlaceholderAtom — this shape is a placeholder
-const RT_HEADERS_FOOTERS = 0x0fd9; // HeadersFootersContainer (§2.4.15)
+// The atoms that make one character of the text before them a field ([MS-PPT]
+// §2.9.47 to §2.9.52), and what it shows.
+const FIELD_ATOMS: ReadonlyMap<number, PptField> = new Map([
+  [0x0fd8, 'slideNumber'], // SlideNumberMCAtom
+  [0x0ff7, 'today'], // DateTimeMCAtom
+  [0x0ff8, 'date'], // GenericDateMCAtom
+  [0x0ff9, 'header'], // HeaderMCAtom
+  [0x0ffa, 'footer'], // FooterMCAtom
+  [0x1015, 'today'], // RTFDateTimeMCAtom
+]);
+type PptField = 'slideNumber' | 'today' | 'date' | 'header' | 'footer';
+const RT_HEADERS_FOOTERS = 0x0fd9; // SlideHeadersFootersContainer (§2.4.15.1)
 const RT_HEADERS_FOOTERS_ATOM = 0x0fda; // HeadersFootersAtom — which parts are shown
 const RT_CSTRING = 0x0fba; // CString — one of the strings that container holds
-// §2.4.15 `rh.recInstance`: 0x000 on a slide's own container, 0x003 on the
+// §2.4.15.1 `rh.recInstance`: 0x000 on a slide's own container (§2.5.16), 0x003 on the
 // deck-wide one for slides, 0x004 for notes pages.
 const HF_INSTANCE_PER_SLIDE = 0x000;
 const HF_INSTANCE_SLIDES = 0x003;
-// §2.4.16 HeadersFootersAtom.formatAndFlags.
+// §2.4.15.2 HeadersFootersAtom — its flags.
 const HF_HAS_DATE = 0x0001;
 const HF_HAS_USER_DATE = 0x0004;
 const HF_HAS_SLIDE_NUMBER = 0x0008;
 const HF_HAS_FOOTER = 0x0020;
-// §2.13.24 PlaceholderEnum — the three a master keeps for the slide's furniture.
+// §2.13.21 PlaceholderEnum — the three a master keeps for the slide's furniture.
 const PLACEHOLDER_DATE = 7;
 const PLACEHOLDER_SLIDE_NUMBER = 8;
 const PLACEHOLDER_FOOTER = 9;
 // §2.12.2 SlideSchemeColorSchemeAtom — slot 1 is "text and lines".
 const SCHEME_TEXT_AND_LINES = 1;
+const SL_TITLE_SLIDE = 0x0000_0000; // §2.13.25 SlideLayoutType
 const PROP_PIB = 0x0104; // OPT property (low 14 bits): 1-based index into the FBSE store
 // §2.3.23 — how much of each edge of the SOURCE picture is cut away before it
 // is fitted to the shape, as a 16.16 signed fraction of the source. A negative
@@ -231,6 +243,8 @@ export interface PptParagraph {
    * where it states none. An empty paragraph's line is as tall as its mark.
    */
   readonly mark?: PptRun;
+  /** It holds a field — a slide number, a date, a footer — already in words. */
+  readonly hasField?: true;
   /** The raw PowerPoint TextAlignmentEnum (mapped to a document-model alignment by the reader). */
   readonly align?: number;
   /** The 0-based outline/indent level. */
@@ -676,6 +690,7 @@ function readSlideList(
   let outline: Array<{
     textType: number;
     rec: PptRecord;
+    fields: TextFields | undefined;
     style: Uint8Array | undefined;
     special: Uint8Array | undefined;
   }> = [];
@@ -689,6 +704,7 @@ function readSlideList(
   };
 
   const deckFurniture = headersFooters(docData, HF_INSTANCE_SLIDES);
+  const numbering = readSlideNumbering(docData);
 
   const flush = (): void => {
     if (pendingRef === undefined) return;
@@ -696,7 +712,14 @@ function readSlideList(
     const slideRec = slideOff !== undefined ? recordAt(stream, slideOff) : undefined;
     const isSlide = slideRec !== undefined && slideRec.type === RT_SLIDE;
     const scheme = isSlide ? resolveScheme(slideRec.data, masters) : undefined;
+    // §2.4.15 — the date, number and footer the slide shows. A slide may state
+    // its own; otherwise it takes the deck's, which is the usual case.
+    const number = numbering.first + slides.length;
+    const own = isSlide ? headersFooters(slideRec.data, HF_INSTANCE_PER_SLIDE) : undefined;
+    const stated = own ?? deckFurniture;
+    const fieldText: SlideFurniture = { mask: 0, ...stated, number };
     const env: TextEnv = {
+      fieldText,
       ...(scheme ? { scheme } : {}),
       ...(fonts.length > 0 ? { fonts } : {}),
       ...(languages ? { languages } : {}),
@@ -704,7 +727,7 @@ function readSlideList(
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
     const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
     const texts = outline.map((e) =>
-      styledParagraphs(e.rec, e.style, levelStyles(defaults, e.textType), env, e.special),
+      styledParagraphs(e.rec, e.style, levelStyles(defaults, e.textType), env, e.special, e.fields),
     );
     const flat = texts.flat();
     const content: DrawingContent = isSlide
@@ -716,19 +739,10 @@ function readSlideList(
     const background = isSlide
       ? (masterBackground(slideRec.data, masters, img) ?? content.background)
       : undefined;
-    // §2.4.15 — the date, number and footer the slide shows. A slide may state
-    // its own; otherwise it takes the deck's, which is the usual case.
-    const own = isSlide ? headersFooters(slideRec.data, HF_INSTANCE_PER_SLIDE) : undefined;
-    const furniture: SlideFurniture | undefined =
-      (own ?? deckFurniture)
-        ? {
-            ...((own ?? deckFurniture) as Omit<SlideFurniture, 'number'>),
-            number: slides.length + 1,
-          }
-        : undefined;
     // The master's decoration goes under everything the slide draws itself.
+    const boxesShown = stated !== undefined && !(numbering.notOnTitle && isTitleSlide(slideRec));
     const decoration = isSlide
-      ? masterShapes(slideRec.data, masters, img, furniture, defaults)
+      ? masterShapes(slideRec.data, masters, img, fieldText, boxesShown, defaults)
       : [];
     // A placeholder that states no anchorText stands its lines where its
     // master's placeholder of the same kind does.
@@ -766,6 +780,7 @@ function readSlideList(
         rec,
         style: findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
         special: findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+        fields: fieldsFollowing(recs, i),
       });
     }
   }
@@ -798,6 +813,7 @@ function collectParagraphs(
           levelStyles(defaults, textType),
           env,
           findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+          fieldsFollowing(recs, i),
         ),
       );
     } else if (rec.isContainer) {
@@ -836,14 +852,54 @@ function findFollowing(
   return undefined;
 }
 
-// A text atom (+ its optional StyleTextPropAtom and TextSpecialInfoAtom) →
-// formatted paragraphs.
+/** Which characters of a text are fields, by their place in it. */
+type TextFields = ReadonlyMap<number, PptField>;
+
+// The fields of the text atom at index `i`: the atoms that follow it before the
+// next text begins, each naming the place of its character (§2.2.30 TextPosition).
+function fieldsFollowing(recs: ReadonlyArray<PptRecord>, i: number): TextFields | undefined {
+  const fields = new Map<number, PptField>();
+  for (let j = i + 1; j < recs.length; j++) {
+    const { type, data } = recs[j]!;
+    if (
+      type === RT_TEXT_CHARS_ATOM ||
+      type === RT_TEXT_BYTES_ATOM ||
+      type === RT_TEXT_HEADER_ATOM
+    ) {
+      break;
+    }
+    const field = FIELD_ATOMS.get(type);
+    if (field !== undefined && data.length >= 4) fields.set(i32(data, 0), field);
+  }
+  return fields.size > 0 ? fields : undefined;
+}
+
+// What a field shows on a slide. PowerPoint keeps a "*" in its place, no result.
+// The day the file is opened is not in the file, so such a date is left empty,
+// as `furnitureText` leaves out its box; a slide has no header (§2.9.48).
+function fieldResult(field: PptField, shown: SlideFurniture): string {
+  switch (field) {
+    case 'slideNumber':
+      return String(shown.number);
+    case 'date':
+      return (shown.mask & HF_HAS_USER_DATE) !== 0 ? (shown.userDate ?? '') : '';
+    case 'footer':
+      return shown.footer ?? '';
+    case 'today':
+    case 'header':
+      return '';
+  }
+}
+
+// A text atom (+ its optional StyleTextPropAtom and TextSpecialInfoAtom, and the
+// fields in it) → formatted paragraphs.
 function styledParagraphs(
   textRec: PptRecord,
   styleData: Uint8Array | undefined,
   defaults?: (level: number) => LevelStyle | undefined,
   env?: TextEnv,
   specialData?: Uint8Array,
+  fields?: TextFields,
 ): Array<PptParagraph> {
   const text =
     textRec.type === RT_TEXT_CHARS_ATOM ? decodeUtf16(textRec.data) : decodeCp1252(textRec.data);
@@ -851,7 +907,7 @@ function styledParagraphs(
     specialData !== undefined || env?.languages !== undefined
       ? eastAsianLangs(specialData, text.length + 1, env?.languages)
       : undefined;
-  return buildStyledParagraphs(text, styleData, defaults, env, langs);
+  return buildStyledParagraphs(text, styleData, defaults, env, langs, fields);
 }
 
 // MS-PPT TextSpecialInfoAtom: runs of TextSIRun, each a character count and a
@@ -949,7 +1005,8 @@ function collectSlides(
   for (const rec of records(d)) {
     if (rec.type === RT_SLIDE) {
       const scheme = resolveScheme(rec.data);
-      const content = slideShapes(rec.data, img, [], scheme ? { scheme } : {});
+      const fieldText = { mask: 0, number: out.length + 1 };
+      const content = slideShapes(rec.data, img, [], { fieldText, ...(scheme ? { scheme } : {}) });
       out.push({
         shapes: content.shapes,
         ...(content.background ? { background: content.background } : {}),
@@ -1006,6 +1063,20 @@ function readSlideSize(
   // page; the reader defaults to a standard 10"×7.5" deck otherwise.
   if (w < 216 || w > 4320 || h < 216 || h > 4320) return undefined;
   return { slideWidthPt: w, slideHeightPt: h };
+}
+
+// §2.4.2 DocumentAtom — the number the first slide has, and whether the date, the
+// number and the footer stay off the title slide.
+function readSlideNumbering(docData: Uint8Array): { first: number; notOnTitle: boolean } {
+  const atom = findChild(docData, (r) => r.type === RT_DOCUMENT_ATOM);
+  if (!atom || atom.length < 38) return { first: 1, notOnTitle: false };
+  return { first: u16(atom, 32), notOnTitle: atom[37] !== 0 };
+}
+
+// §2.5.10 SlideAtom — whether a slide has the title slide's layout (§2.13.25).
+function isTitleSlide(slide: PptRecord | undefined): boolean {
+  const atom = slide && findChild(slide.data, (r) => r.type === RT_SLIDE_ATOM);
+  return atom !== undefined && atom.length >= 4 && u32(atom, 0) === SL_TITLE_SLIDE;
 }
 
 // === Shapes: placement + pictures (PPT-3..4) =================================
@@ -1637,7 +1708,8 @@ function masterShapes(
   slideData: Uint8Array,
   ctx: MasterContext,
   img: ImageContext,
-  furniture?: SlideFurniture,
+  fieldText: SlideFurniture,
+  boxesShown: boolean,
   defaults?: MasterDefaults,
 ): Array<PptShape> {
   if (!slideFlag(slideData, SLIDE_FLAG_MASTER_OBJECTS)) return [];
@@ -1651,7 +1723,7 @@ function masterShapes(
   const shapes = collectShapes(
     master.data,
     img,
-    scheme ? { scheme } : {},
+    { fieldText, ...(scheme ? { scheme } : {}) },
     [],
     defaults,
   ).shapes.filter((s) => s.rectPt !== undefined);
@@ -1662,10 +1734,10 @@ function masterShapes(
     // …except the three that hold the slide's furniture. Their text is not in
     // the shape at all: the box is the master's and the words are the deck's
     // (§2.4.15), which is why reading one without the other draws nothing.
-    const text = furniture ? furnitureText(s.placeholderId, furniture) : undefined;
+    const text = boxesShown ? furnitureText(s.placeholderId, fieldText) : undefined;
     return text === undefined
       ? []
-      : [{ ...s, paragraphs: [furnitureParagraph(s, text, scheme?.[SCHEME_TEXT_AND_LINES])] }];
+      : [{ ...s, paragraphs: furnitureParagraphs(s, text, scheme?.[SCHEME_TEXT_AND_LINES]) }];
   });
 }
 
@@ -1730,7 +1802,7 @@ interface SlideFurniture {
 }
 
 /**
- * §2.4.15/§2.4.16 — the string one furniture placeholder shows, or `undefined`
+ * §2.4.15.1/§2.4.15.2 — the string one furniture placeholder shows, or `undefined`
  * when this deck does not show that one at all.
  *
  * A date box is only drawn when the deck states the date ITSELF: `fHasTodayDate`
@@ -1754,31 +1826,37 @@ function furnitureText(id: number | undefined, hf: SlideFurniture): string | und
 /**
  * The furniture's words, in the formatting the master's own box carries.
  *
- * A `.ppt` master keeps no prompt text in these boxes, so there is usually no
- * run to copy from and the paragraph takes the master's defaults; where one IS
- * there, its size, colour and alignment are what PowerPoint draws the footer in.
+ * The box holds a field, alone or among words ("Page *"), and then its own text is
+ * what stands there. Where it holds none, the words take the formatting of what it
+ * does hold, or the master's defaults.
  */
-function furnitureParagraph(
+function furnitureParagraphs(
   shape: PptShape,
   text: string,
   textColorHex: string | undefined,
-): PptParagraph {
+): Array<PptParagraph> {
+  const colour = textColorHex !== undefined ? { colorHex: textColorHex } : {};
+  if (shape.paragraphs?.some((p) => p.hasField)) {
+    return shape.paragraphs.map((p) => ({
+      ...p,
+      runs: p.runs.map((r) => ({ ...colour, ...r })),
+    }));
+  }
   const model = shape.paragraphs?.find((p) => p.runs.length > 0);
   const first = model?.runs[0];
-  return {
+  const paragraph: PptParagraph = {
     ...(model ? { ...model } : {}),
     // §2.12.2 — slot 1 of a colour scheme IS "text and lines", and it is what
     // text that states no colour of its own is drawn in. The master's furniture
     // boxes state a size and an alignment and stop there, so left to the
     // default they came out black on a deck whose every other word is navy.
-    runs: [
-      { ...(textColorHex !== undefined ? { colorHex: textColorHex } : {}), ...(first ?? {}), text },
-    ],
+    runs: [{ ...colour, ...(first ?? {}), text }],
   };
+  return [paragraph];
 }
 
 /**
- * §2.4.15 `HeadersFootersContainer` — the strings a deck shows on every slide,
+ * §2.4.15.1 `SlideHeadersFootersContainer` — the strings a deck shows on every slide,
  * and which of them it shows.
  *
  * They live nowhere near the boxes that draw them: the geometry is a
@@ -2402,6 +2480,8 @@ function colorOf(v: number | undefined, scheme: SchemeColors | undefined): strin
 interface TextEnv {
   readonly scheme?: SchemeColors;
   readonly fonts?: ReadonlyArray<string>;
+  /** What the fields of a slide show: its number, the deck's date and footer. */
+  readonly fieldText?: SlideFurniture;
   /** The deck's languages, for text that states none (see `deckLanguages`). */
   readonly languages?: TextLanguages;
 }
@@ -2533,6 +2613,7 @@ function buildStyledParagraphs(
   defaults?: (level: number) => LevelStyle | undefined,
   env?: TextEnv,
   langs?: ReadonlyArray<string | undefined>,
+  fields?: TextFields,
 ): Array<PptParagraph> {
   const style = styleData ? parseStyleTextProp(styleData, text.length, env) : undefined;
   const styled = style ? expandCharProps(style.charRuns, text.length + 1) : undefined;
@@ -2557,6 +2638,7 @@ function buildStyledParagraphs(
   let cur = '';
   let curProps: CharRun | undefined;
   let paraStart = 0;
+  let hasField = false;
 
   const pushRun = (): void => {
     if (cur.length > 0) runs.push(toRun(cur, curProps));
@@ -2622,6 +2704,7 @@ function buildStyledParagraphs(
     paras.push({
       runs: lvl ? runs.map((r) => inherit(r, lvl)) : runs,
       mark: lvl && !trailing ? inherit(mark, lvl) : mark,
+      ...(hasField ? { hasField } : {}),
       ...(align !== undefined ? { align } : {}),
       ...(rtl !== undefined ? { rtl } : {}),
       ...(meta?.level !== undefined ? { level: meta.level } : {}),
@@ -2637,6 +2720,7 @@ function buildStyledParagraphs(
       ...(spaceAfterPt !== undefined ? { spaceAfterPt } : {}),
     });
     runs = [];
+    hasField = false;
     paraStart = end + 1;
   };
 
@@ -2649,7 +2733,11 @@ function buildStyledParagraphs(
     const props = charProps?.[i];
     if (cur.length > 0 && !sameProps(props, curProps)) pushRun();
     if (cur.length === 0) curProps = props;
-    if (c === 0x0b || c === 0x0a || c === 0x09) cur += ' ';
+    const field = env?.fieldText && fields?.get(i);
+    if (field) {
+      cur += fieldResult(field, env.fieldText);
+      hasField = true;
+    } else if (c === 0x0b || c === 0x0a || c === 0x09) cur += ' ';
     else if (c !== 0xfeff && c >= 0x20) cur += text[i];
   }
   // A CR that ends the text leaves an empty paragraph after it, as PowerPoint

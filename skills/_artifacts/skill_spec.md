@@ -1415,6 +1415,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Slide numbers, dates and footers of a .ppt — 2026-12-22, reamkit 1.39.0 (v1 after 47b69d3)
+
+- **Change:** a field in the text of a slide or a master shows what it stands for. The file keeps
+  a "*" in its place and an atom after the text that names the place and the kind ([MS-PPT]
+  §2.9.47 to §2.9.52); the "*" was printed. 23884_defense_FINAL_OOimport_edit.ppt had one at the
+  foot of all 30 slides, 2cade576206d5bf9a89479446973deeda5a9b549.ppt "Page *" on all 11.
+- **The number** counts from the deck's `firstSlideNumber` (§2.4.2). All 12 corpus decks have 1.
+- **The date** (`GenericDateMCAtom`) is the words the deck states (`fHasUserDate`, §2.4.15.2), and
+  the footer likewise. The day the file is opened (`fHasTodayDate`, `DateTimeMCAtom`,
+  `RTFDateTimeMCAtom`) is not in the file: such a field is left empty, as the date box was left
+  out before. `Ream.convert` has a `now`, which only sheets use; a .ppt does not take it yet.
+  A slide has no header, so that field is empty too.
+- **The master's number, date and footer boxes** keep the words round their field ("Page *").
+  Where the deck keeps them off the title slide (`fOmitTitlePlace`, §2.4.2), no slide with the
+  title slide's layout (§2.13.25) has them, the last one of 37625.ppt too, as in LibreOffice.
+- **A "*" with no atom** is the file's own: 42474-2.ppt slide 8 has it as a multiplication sign.
+- **Counted:** 3 of 12 .ppt change. All 41 slides of the first two show their own number; two of
+  each, slide 29 of 37625.ppt and slide 8 of 42474-2.ppt were looked at beside LibreOffice's.
+- **Checks:** `tests/ppt-fields.test.ts`; eight of its nine cases fail without the change.
+- **Not confirmed in PowerPoint:** no print of a .ppt from it has been looked at.
+- **Not done:** `now` for a .ppt, which needs the date formats by language of §2.9.50. No corpus
+  deck has such a date on a slide.
+
 ### A Word text box: what it shows of its text, and how large it is — 2026-12-22, reamkit 1.39.0 (v1 after where a table stands)
 
 - **Change, measured in Word for Mac** (22.12, our probes tbx, tby, tbz, tch, tci,

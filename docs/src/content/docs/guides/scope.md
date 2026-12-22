@@ -857,9 +857,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   into the deck's font collection, so a deck set in Times is measured in Times. A
   bullet is a character, translated out of the symbol face that states it, and it
   **hangs** on the margins the paragraph or its master states — the body indent, the
-  first-line indent and the space set around each paragraph. The three furniture
-  placeholders — **date, footer and slide number** — take their text from the deck's
-  own header/footer record rather than from the shape, which holds none of it.
+  first-line indent and the space set around each paragraph. A **slide number, a date or
+  a footer** in any text shows the slide's number, counted from the one the deck starts at,
+  and the words the deck states; the day the file is opened is not in the file and is left
+  empty. The master's own three boxes for them show where the deck says so, and not on a
+  title slide when it says that.
 
   The slide is drawn on **the background it states** — a solid colour, a shade, or a
   picture — or on its master's, when its flags say to follow it, and under **the
