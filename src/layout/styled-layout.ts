@@ -246,6 +246,8 @@ import {
 import {
   DEFAULT_RESOLVED_PARAGRAPH,
   DEFAULT_RESOLVED_RUN,
+  documentWithoutHiddenText,
+  hiddenTextRules,
   isWordNoteMark,
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
@@ -1883,7 +1885,8 @@ function assignNoteNumbers(
   // numbers fn2.docx's footnotes 1, *, 2, 3 (see NoteCount).
   const referenceRun = (run: Run, kind: 'footnote' | 'endnote', id: string): Run => {
     const label = count.take(kind, id, run.customMark === true, section);
-    return run.customMark ? run : numberRun(run, label);
+    // A hidden reference is counted, and prints nothing (see `withoutHiddenText`).
+    return run.customMark || run.properties.hidden === true ? run : numberRun(run, label);
   };
   // A comment marker reads `[n]` (bracketed) to read distinctly from a footnote
   // number, and — when the comment's entry is rendered — becomes a clickable
@@ -3189,6 +3192,20 @@ interface PlacedField {
  * @returns The positioned pages plus the PDF-only {@link PdfLayoutAux} companion.
  */
 export function layoutStyledDocument(
+  documentBody: ReadonlyArray<BodyElement>,
+  documentOptions: StyledRenderOptions,
+): LaidOutPdfDocument {
+  // §17.3.2.41 — hidden text goes before anything is measured or numbered.
+  const { body, parts } = documentWithoutHiddenText(
+    documentBody,
+    documentOptions,
+    hiddenTextRules(documentOptions),
+  );
+  return layoutShownDocument(body, parts);
+}
+
+/** {@link layoutStyledDocument} of a document with nothing hidden left in it. */
+function layoutShownDocument(
   documentBody: ReadonlyArray<BodyElement>,
   documentOptions: StyledRenderOptions,
 ): LaidOutPdfDocument {
@@ -17462,7 +17479,11 @@ function outlineSeedsOf(
     }));
   }
   const level = outlineLevelOf(resolved);
-  if (level === undefined) return [];
+  if (level === undefined) {
+    // A heading run in with the text after it (Word's style separator).
+    const heading = paragraph.runInHeading;
+    return heading !== undefined && heading.title !== '' ? [heading] : [];
+  }
   const title = outlineTitleOf(paragraph.runs);
   return title !== '' ? [{ title, level }] : [];
 }

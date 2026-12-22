@@ -37,6 +37,12 @@ export interface ResolvedRunProperties {
   readonly caps: boolean;
   /** §17.3.2.33 `w:smallCaps` — displayed in capitals, the lower case smaller. */
   readonly smallCaps: boolean;
+  /** §17.3.2.41 `w:vanish` — hidden text; absent when it shows. */
+  readonly hidden?: boolean;
+  /** §17.3.2.44 `w:webHidden` — hidden on a web page; absent when it is not. */
+  readonly webHidden?: boolean;
+  /** §17.3.2.36 `w:specVanish` — see `RunProperties.specVanish`; absent when unstated. */
+  readonly specVanish?: boolean;
   readonly fontSizePt: Pt;
   /** §17.3.2.38 — `fontSizePt` is the root default, which no layer of the cascade stated. */
   readonly fontSizeDefault?: boolean;

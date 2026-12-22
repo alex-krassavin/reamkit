@@ -63,6 +63,9 @@ export interface DocFormatRun {
   readonly strike?: boolean | number; // sprmCFStrike, a toggle as bold is
   readonly caps?: boolean | number; // sprmCFCaps
   readonly smallCaps?: boolean | number; // sprmCFSmallCaps
+  readonly vanish?: boolean | number; // sprmCFVanish — hidden text
+  readonly webHidden?: boolean; // sprmCFWebHidden
+  readonly specVanish?: boolean; // sprmCFSpecVanish — a style separator's mark
   readonly iss?: number; // sprmCIss — 0 baseline, 1 superscript, 2 subscript
   readonly hpsPos?: number; // sprmCHpsPos — the text raised, in signed half-points
   readonly dxaSpaceTwips?: number; // sprmCDxaSpace — signed twips after each character
@@ -1083,6 +1086,9 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
   if (run.italic !== undefined) sprm(0x0836, toggle(run.italic)); // sprmCFItalic
   if (run.strike !== undefined) sprm(0x0837, toggle(run.strike)); // sprmCFStrike
   if (run.smallCaps !== undefined) sprm(0x083a, toggle(run.smallCaps)); // sprmCFSmallCaps
+  if (run.vanish !== undefined) sprm(0x083c, toggle(run.vanish)); // sprmCFVanish
+  if (run.webHidden !== undefined) sprm(0x0811, toggle(run.webHidden)); // sprmCFWebHidden
+  if (run.specVanish !== undefined) sprm(0x0818, toggle(run.specVanish)); // sprmCFSpecVanish
   if (run.caps !== undefined) sprm(0x083b, toggle(run.caps)); // sprmCFCaps
   if (run.iss !== undefined) sprm(0x2a48, run.iss & 0xff); // sprmCIss
   if (run.hpsPos !== undefined) sprm(0x4845, run.hpsPos & 0xff, (run.hpsPos >> 8) & 0xff); // sprmCHpsPos

@@ -22,18 +22,18 @@
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "6666fba6ac144fe0f0e35788bf49e7ca34e2e19381db6421a77685ee0b1586ea",
+      "fingerprint": "d114d70080da90fd9410f13bcfef3e36bd1dc3dde1c3f5b93c4ae245bc8f9525",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
+        "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
-        "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2"
+        "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484"
       },
-      "head": "92bffed41f209e4a5699b7bc485e332cb5206ed6",
+      "head": "b7475b70f562d3e6730380f59177143648837fcb",
       "outcome": "updated",
-      "reason": "Merge of main (release 1.38.0) back into v1: every skill's metadata.library_version and the library version in domain_map.yaml and skill_tree.yaml go to 1.38.0, and skill_spec.md gains the release log; v1's own entries since the release cut (symbols a face lacks on the line of the face Word draws them in, Zapf Dingbats' pictures as Cambria's text, with their supply-fonts sentences) were reviewed and recorded when they landed. The merge changes no guidance.",
+      "reason": "Hidden text (w:vanish, sprmCFVanish) is left out of Markdown now; the skill says so under \"Know what was left out\", that it is no reported loss, and that a .docx keeps it.",
       "evidence": [
-        "Changed: skills/documents-to-markdown/SKILL.md at 92bffed41f209e4a5699b7bc485e332cb5206ed6"
+        "Changed: skills/documents-to-markdown/SKILL.md at b7475b70f562d3e6730380f59177143648837fcb"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
@@ -55,11 +55,11 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "76632345854e9b36187db68a2b62044998d9aa9320c6e5d15c18aff7fc3cb3d4",
+      "fingerprint": "982b5688f3bad247a2f9ebeb0eee032ba00a49745e77cc94e42624b4facc2499",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "8466796b12d787b10c4c565aae891ff4a929f459218d554e43c8c25cc01206f5",
+        "src/core/converter/project.ts": "06498cec8fb2a438f7fe6ea790c5d7d41e6e394bb0585ac7d449b536a35326bf",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
@@ -69,28 +69,28 @@
         "src/core/style-cascade/word-default-font.ts": "5245aaf9f142f1a0f4483e53d9f7c69e70b2d3f985d89df9bac9a6c92c97adf8",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "ae4aa4caa023b791b1f33dfd35044e628751513d",
-      "outcome": "updated",
-      "reason": "Table rows under repeated heading rows and page breaks stated in cells: layout only; no skill says how a table breaks. Recorded in skill_spec.md and the scope guide.",
+      "head": "b7475b70f562d3e6730380f59177143648837fcb",
+      "outcome": "no-change",
+      "reason": "project.ts drops hidden text before the faces a document needs are collected, so no face is asked for its sake; nothing the skill tells the reader to do changes.",
       "evidence": [
-        "Changed: src/core/converter/project.ts at ae4aa4caa023b791b1f33dfd35044e628751513d"
+        "Reviewed: src/core/converter/project.ts at b7475b70f562d3e6730380f59177143648837fcb, tests/hidden-text.test.ts passes"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "2e810269c72d3d924f98db76665cdadae997bc042585770d321fe9157f990691",
+      "fingerprint": "be59380b559363eccbab773ed026e1d5b215bf12dc55bb63a87d5d334aebd8a8",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "9f74843760705d6053f5797f8cb6986e78b56605d01a22b50e8bb12aeb312885",
+        "skills/_artifacts/skill_spec.md": "9e3f0912e83784d4ea02845fbaa860cf915370e86a1dae944c83e62fab4de5e6",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
         "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
-        "skills/documents-to-markdown/SKILL.md": "0aef41b9b71f3d62a087246e8b62559eef4a7ea3d01eccf2c5c21099d7523030",
+        "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
         "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
         "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
-        "src/core/converter/project.ts": "8466796b12d787b10c4c565aae891ff4a929f459218d554e43c8c25cc01206f5",
+        "src/core/converter/project.ts": "06498cec8fb2a438f7fe6ea790c5d7d41e6e394bb0585ac7d449b536a35326bf",
         "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -103,16 +103,16 @@
         "src/core/style-cascade/word-default-font.ts": "5245aaf9f142f1a0f4483e53d9f7c69e70b2d3f985d89df9bac9a6c92c97adf8",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6",
-        "src/markdown/markdown-writer.ts": "c7a6ec001857e98a4e0f18fdc1738aaec0d775aed1c328de5038b30f3b46a4d2",
+        "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b54cbbab0018a54f7e6873ac11687a2504074fb7",
+      "head": "b7475b70f562d3e6730380f59177143648837fcb",
       "outcome": "updated",
-      "reason": "Pages that continuous sections share: whose header, footer, margins and number they have. No skill says so. Recorded in skill_spec.md and the scope guide.",
+      "reason": "Hidden text entry added to skill_spec.md and the scope guide; removed from the open list of the continuous sections.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at b54cbbab0018a54f7e6873ac11687a2504074fb7"
+        "Changed: skills/_artifacts/skill_spec.md at b7475b70f562d3e6730380f59177143648837fcb"
       ]
     }
   }

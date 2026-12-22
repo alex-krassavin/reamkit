@@ -91,6 +91,12 @@ export function applyNumbering(
     const markerProps: RunProperties = {
       ...mergeRunPartial(p.properties.runProperties ?? {}, level?.runProperties ?? {}),
       fontHint: level?.runProperties.fontHint ?? 'default',
+      // §17.3.2.41 — and so is whether it is hidden: Word prints the number of
+      // a paragraph whose mark is hidden, and leaves out one whose level says
+      // `w:vanish` (Word for Mac's PDF of our probe vb, 22.12).
+      hidden: level?.runProperties.hidden === true,
+      webHidden: level?.runProperties.webHidden === true,
+      specVanish: false,
     };
     // §17.18.59 — Word spells an ordinal or a number in words in the language
     // of the PARAGRAPH MARK: the document default, the paragraph style, the

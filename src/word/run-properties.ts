@@ -157,6 +157,22 @@ export function parseRunProperties(rPr: unknown, themeFonts?: ThemeFonts): RunPr
     if (v !== undefined) out.smallCaps = v;
   }
 
+  // §17.3.2.41 / §17.3.2.44 / §17.3.2.36 — hidden text, text hidden on a web
+  // page, and the mark of a style separator. Read nowhere, the text an author
+  // had hidden was printed (see `withoutHiddenText`).
+  if ('w:vanish' in el) {
+    const v = parseToggle(el['w:vanish']);
+    if (v !== undefined) out.hidden = v;
+  }
+  if ('w:webHidden' in el) {
+    const v = parseToggle(el['w:webHidden']);
+    if (v !== undefined) out.webHidden = v;
+  }
+  if ('w:specVanish' in el) {
+    const v = parseToggle(el['w:specVanish']);
+    if (v !== undefined) out.specVanish = v;
+  }
+
   if ('w:u' in el) {
     const v = getVal(el['w:u']);
     const style = v !== undefined ? UNDERLINE_STYLES.get(v) : undefined;

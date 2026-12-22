@@ -1303,6 +1303,11 @@ function hungRuns(
   return drawings.map((i) => floatingDrawingRun(blocks[i]!, losses, state, scope) ?? '').join('');
 }
 
+/** §17.3.2.41 — the properties of the run a drawing goes in, where that run is hidden. */
+function hiddenRPr(drawing: { readonly hidden?: true }): string {
+  return drawing.hidden === true ? '<w:rPr><w:vanish/></w:rPr>' : '';
+}
+
 /**
  * The run holding one block's drawing, when that block states where on the page
  * it goes — `undefined` for everything that flows, which the ordinary block
@@ -1333,10 +1338,10 @@ function floatingDrawingRun(
       });
       return '';
     }
-    return `<w:r>${drawing}</w:r>`;
+    return `<w:r>${hiddenRPr(el.image)}${drawing}</w:r>`;
   }
   if (el.kind === 'shape' && el.shape.float) {
-    return `<w:r>${shapeDrawingXml(el.shape, losses, state, scope)}</w:r>`;
+    return `<w:r>${hiddenRPr(el.shape)}${shapeDrawingXml(el.shape, losses, state, scope)}</w:r>`;
   }
   return undefined;
 }
@@ -1386,7 +1391,7 @@ function emitBlock(
       // its pPr (like a text paragraph) rather than a separate carrier — which
       // would otherwise re-read as an extra empty paragraph.
       out.push(
-        `<w:p>${pPrWithSect(el.image.paragraphProperties, state, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
+        `<w:p>${pPrWithSect(el.image.paragraphProperties, state, closingSectPr)}<w:r>${hiddenRPr(el.image)}${drawing}</w:r></w:p>`,
       );
     } else {
       losses.push({
@@ -1403,7 +1408,7 @@ function emitBlock(
     // back to a ShapeBlock); a closing section break rides its pPr, no carrier.
     const drawing = shapeDrawingXml(el.shape, losses, state, scope);
     out.push(
-      `<w:p>${pPrWithSect(el.shape.paragraphProperties, state, closingSectPr)}<w:r>${drawing}</w:r></w:p>`,
+      `<w:p>${pPrWithSect(el.shape.paragraphProperties, state, closingSectPr)}<w:r>${hiddenRPr(el.shape)}${drawing}</w:r></w:p>`,
     );
     return;
   }
@@ -1411,7 +1416,7 @@ function emitBlock(
   const chartDrawing = chartBlockXml(el.chart, state, scope, losses);
   if (chartDrawing) {
     out.push(
-      `<w:p>${pPrWithSect(el.chart.paragraphProperties, state, closingSectPr)}<w:r>${chartDrawing}</w:r></w:p>`,
+      `<w:p>${pPrWithSect(el.chart.paragraphProperties, state, closingSectPr)}<w:r>${hiddenRPr(el.chart)}${chartDrawing}</w:r></w:p>`,
     );
   } else if (closingSectPr) {
     out.push(`<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`);
@@ -2085,6 +2090,8 @@ function rowXml(row: TableRow, losses: Array<Loss>, state: WriteState, scope: Pa
   }
   if (row.properties.isHeader) trPr.push('<w:tblHeader/>');
   if (row.properties.cantSplit) trPr.push('<w:cantSplit/>');
+  // §17.4.20 — the row's mark hidden, without which Word prints the empty row.
+  if (row.properties.hidden) trPr.push('<w:hidden/>');
   const trPrXml = trPr.length > 0 ? `<w:trPr>${trPr.join('')}</w:trPr>` : '';
   const cells = row.cells.map((cell) => cellXml(cell, losses, state, scope)).join('');
   return `<w:tr>${trPrXml}${cells}</w:tr>`;
@@ -2326,7 +2333,13 @@ function runXml(run: Run, state: WriteState, scope: PartScope): string {
   // §22 — a math run is an <m:oMath> (the m: namespace declared here), not a
   // w:r; its run properties do not apply (WT3).
   if (run.math !== undefined) {
-    return `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${omathXml(run.math)}</m:oMath>`;
+    // Hidden (§17.3.2.41), each run of it says so, after its math properties.
+    const math = omathXml(run.math);
+    const inner =
+      run.properties.hidden === true
+        ? math.replace(/<m:r>(?:<m:rPr>.*?<\/m:rPr>)?/gu, '$&<w:rPr><w:vanish/></w:rPr>')
+        : math;
+    return `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${inner}</m:oMath>`;
   }
   const rPr = rPrXml(run.properties as ResolvedRunProperties, state);
   if (run.inlineImage !== undefined) {
@@ -2455,6 +2468,9 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   if (states('caps')) out.push(toggle('w:caps', r.caps));
   if (states('smallCaps')) out.push(toggle('w:smallCaps', r.smallCaps));
   if (states('strike')) out.push(toggle('w:strike', r.strike));
+  // §17.3.2.41/§17.3.2.44 — hidden text stays in the file, and stays hidden.
+  if (states('hidden')) out.push(toggle('w:vanish', r.hidden === true));
+  if (states('webHidden')) out.push(toggle('w:webHidden', r.webHidden === true));
   // §17.3.2.6 — a stated 000000 is not the automatic colour, which Word sets
   // white over a dark background; equal to the default's hex, it was left out
   // and read back as automatic.
@@ -2517,6 +2533,8 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
     ...(r.bidiLang !== undefined ? [`w:bidi="${escapeAttr(r.bidiLang)}"`] : []),
   ];
   if (lang.length > 0) out.push(`<w:lang ${lang.join(' ')}/>`);
+  // §17.3.2.36 — the style separator's mark, after the language.
+  if (r.specVanish === true) out.push('<w:specVanish/>');
   // [MS-DOCX] `w14:ligatures` — Word 2010's own, after every element of the
   // base schema (see `rootNamespaces` for the namespace it is declared in).
   if (r.ligatures !== undefined && states('ligatures')) {
@@ -2935,6 +2953,8 @@ function rawRunPrXml(r: RunProperties): string {
   if (r.bold !== undefined) out.push(toggle('w:b', r.bold));
   if (r.italic !== undefined) out.push(toggle('w:i', r.italic));
   if (r.strike !== undefined) out.push(toggle('w:strike', r.strike));
+  if (r.hidden !== undefined) out.push(toggle('w:vanish', r.hidden));
+  if (r.webHidden !== undefined) out.push(toggle('w:webHidden', r.webHidden));
   if (r.colorHex !== undefined) out.push(`<w:color w:val="${r.colorHex}"/>`);
   if (r.raisePt !== undefined) {
     out.push(`<w:position w:val="${String(Math.round(r.raisePt * 2))}"/>`);

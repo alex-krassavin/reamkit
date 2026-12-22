@@ -361,6 +361,13 @@ yourself, or `{ images: 'drop' }` to omit them.
   out; up to compatibility mode 14 it starts a new page where that page holds a
   footnote, as in Word. The page they share has the header, footer and margins
   of the section it began in.
+- **Hidden text** (§17.3.2.41 `w:vanish`, stated or by a style) is left out of
+  the PDF, its text layer, SVG, HTML and Markdown: runs, whole paragraphs with
+  their spacing and numbers, and table rows that say they are hidden
+  (§17.4.20). As in Word, a list still counts a hidden item, a note whose
+  reference is hidden is still printed, and a paragraph whose mark alone is
+  hidden runs on into the next. Converted to `.docx`, a document keeps its
+  hidden text, still hidden.
 - **Hyperlinks** — external (clickable PDF annotations + HTML `<a>`, scheme-allowlisted)
   and internal: bookmarks become named destinations / `#`-anchors. A PDF link's
   address is written as the 7-bit ASCII URI §12.6.4.7 asks for: an IDNA host and

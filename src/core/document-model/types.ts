@@ -119,6 +119,26 @@ export interface RunProperties {
    * were lower case set smaller.
    */
   readonly smallCaps?: boolean;
+  /**
+   * §17.3.2.41 `w:vanish` — hidden text: the run is kept and printed nowhere,
+   * and takes no room. On a paragraph's mark, the paragraph runs on into the
+   * next one (see `withoutHiddenText`, which leaves both out of what is
+   * printed). A toggle: a hidden character style in a hidden paragraph style
+   * shows its text.
+   */
+  readonly hidden?: boolean;
+  /**
+   * §17.3.2.44 `w:webHidden` — hidden where the document is shown as a web
+   * page and printed all the same: the page numbers of Word's tables of
+   * contents.
+   */
+  readonly webHidden?: boolean;
+  /**
+   * §17.3.2.36 `w:specVanish` — on a paragraph's mark that is `hidden`, Word's
+   * style separator: the paragraph is a heading run in with the text after it.
+   * It hides nothing on its own.
+   */
+  readonly specVanish?: boolean;
   readonly fontSizePt?: Pt;
   /**
    * §17.3.2.38 — on a resolved run: no layer of the cascade stated a size, and
@@ -962,6 +982,13 @@ export interface Paragraph {
    * otherwise each list the chapters once.
    */
   readonly outlineEntries?: ReadonlyArray<OutlineEntry>;
+  /**
+   * The heading this paragraph opens with, run in with its text: a heading
+   * whose mark is hidden (Word's style separator), joined with the paragraph
+   * after it (see `withoutHiddenText`). The outline lists it under these words
+   * alone, at its level.
+   */
+  readonly runInHeading?: { readonly title: string; readonly level: number };
 }
 
 /**
@@ -1566,7 +1593,7 @@ export interface CellProperties {
    */
   readonly noWrap?: boolean;
   /**
-   * §17.4.20 `w:hideMark` — the cell's end-of-cell mark is not counted when the
+   * §17.4.21 `w:hideMark` — the cell's end-of-cell mark is not counted when the
    * row's height is measured, so an EMPTY cell that says so adds nothing at all.
    */
   readonly hideMark?: boolean;
@@ -1631,6 +1658,12 @@ export interface RowProperties {
   readonly heightRule?: 'auto' | 'atLeast' | 'exact';
   readonly cantSplit?: boolean;
   readonly isHeader?: boolean;
+  /**
+   * §17.4.20 `w:hidden` — the row's own mark is hidden, so that a row whose
+   * text and marks are all hidden is left out whole (see `withoutHiddenText`);
+   * one that states it over text that shows is printed as any other.
+   */
+  readonly hidden?: boolean;
   /**
    * §17.4.14 `w:gridBefore` — how many grid columns the row leaves empty
    * before its first cell, which is how a row starts part-way across a table.
@@ -1798,6 +1831,8 @@ export interface ImageCrop {
 export interface ImageBlock {
   /** §20.4.2.3 — present when the drawing is anchored (floating). */
   readonly float?: FloatAnchor;
+  /** §17.3.2.41 — the run that holds the drawing is hidden (see `RunProperties.hidden`). */
+  readonly hidden?: true;
   readonly resource?: ResourceId;
   /** The picture's own frame, when it has one (see {@link PictureOutline}). */
   readonly outline?: PictureOutline;
@@ -2178,6 +2213,8 @@ export interface ShapeGroupChild {
 export interface ShapeBlock {
   /** §20.4.2.3 — present when the drawing is anchored (floating). */
   readonly float?: FloatAnchor;
+  /** §17.3.2.41 — the run that holds the drawing is hidden (see `RunProperties.hidden`). */
+  readonly hidden?: true;
   readonly width: Pt; // wp:extent cx (fallback a:ext cx)
   readonly height: Pt; // wp:extent cy
   /** §20.5.2.17 — the shapes a group holds, drawn inside its own box. */
@@ -2718,6 +2755,8 @@ export interface Chart {
 export interface ChartBlock {
   /** §20.4.2.3 — present when the drawing is anchored (floating). */
   readonly float?: FloatAnchor;
+  /** §17.3.2.41 — the run that holds the drawing is hidden (see `RunProperties.hidden`). */
+  readonly hidden?: true;
   readonly chartRelId: string; // c:chart @r:id (resolve against the document's rels)
   readonly width: Pt;
   readonly height: Pt;

@@ -192,6 +192,14 @@ export interface ParseContext {
    * the caller gives none.
    */
   readonly autoSpacingPt?: number;
+  /**
+   * §17.3.2.41 — whether a run is hidden text, its own `w:vanish` and its and
+   * its paragraph's styles' taken together: asked of a run that holds a
+   * drawing, which leaves the run as a block of its own. Absent ⇒ its own alone.
+   */
+  readonly isHiddenRun?: (run: RunProperties, paragraph: ParagraphProperties) => boolean;
+  /** The properties of the paragraph whose runs are read, for {@link isHiddenRun}. */
+  readonly paragraph?: ParagraphProperties;
 }
 
 /** The default {@link ParseContext} — just the default colour resolver. */
@@ -768,6 +776,8 @@ interface LoneDrawingScan {
    */
   drawings: Array<PoNode>;
   vml?: PoNode;
+  /** The runs those stand in. */
+  runs: Array<PoNode>;
   hasOther: boolean;
 }
 
@@ -782,6 +792,7 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
       for (const rc of expandMcChildren(poChildren(child))) {
         if (poIs(rc, 'w:drawing')) {
           acc.drawings.push(rc);
+          acc.runs.push(child);
         } else if (poIs(rc, 'w:pict') || poIs(rc, 'w:object')) {
           // Only a VML node that actually bears something to draw is a
           // candidate — a picture (`v:imagedata`) or §14.1.2.22 WordArt
@@ -794,6 +805,7 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
               undefined
           ) {
             acc.vml = rc;
+            acc.runs.push(child);
           }
         } else if (poIs(rc, 'w:t') && poText(rc).length > 0) {
           acc.hasOther = true;
@@ -831,7 +843,7 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
 }
 
 function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<BodyElement> | null {
-  const scan: LoneDrawingScan = { hasOther: false, drawings: [] };
+  const scan: LoneDrawingScan = { hasOther: false, drawings: [], runs: [] };
   scanForLoneDrawing(p, scan);
   const { drawings, vml } = scan;
   if (scan.hasOther || (drawings.length === 0 && !vml)) return null;
@@ -857,6 +869,12 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   const paragraphProperties = pPrNode
     ? parseParagraphProperties(poElementToFlat(pPrNode), ctx.autoSpacingPt, ctx.themeFonts)
     : {};
+  // §17.3.2.41 — a hidden drawing leaves its paragraph behind, a line as tall
+  // as its mark, where the mark shows; and where the mark is hidden, the
+  // paragraph runs on into the next, drawing and all.
+  const runCtx: ParseContext = { ...ctx, paragraph: paragraphProperties };
+  if (isHiddenRun(paragraphProperties.runProperties ?? {}, runCtx)) return null;
+  if (scan.runs.some((r) => isHiddenRun(runPropertiesOf(r, ctx), runCtx))) return null;
 
   if (drawings.length === 0) {
     const content = parseVmlPicture(vml!, parseBody);
@@ -1068,7 +1086,15 @@ function parseParagraph(
     properties = { ...properties, tabs: [...(properties.tabs ?? []), ...pTabs] };
   }
   const collected: Array<CollectedRun> = [];
-  collectRuns(p, collected, ctx, undefined, undefined, anchored, sdtRunProps);
+  collectRuns(
+    p,
+    collected,
+    { ...ctx, paragraph: properties },
+    undefined,
+    undefined,
+    anchored,
+    sdtRunProps,
+  );
   return {
     properties,
     runs: applyFieldFsm(collected),
@@ -1345,13 +1371,13 @@ function collectRuns(
     // OfficeMath: an inline equation (m:oMath) or a display paragraph
     // (m:oMathPara, holding one or more m:oMath) → math runs.
     if (poIs(child, 'm:oMath')) {
-      out.push({ run: { text: '', properties: {}, math: parseOMath(child) } });
+      out.push({ run: mathRun(child) });
       continue;
     }
     if (poIs(child, 'm:oMathPara')) {
       for (const om of poChildren(child)) {
         if (poIs(om, 'm:oMath')) {
-          out.push({ run: { text: '', properties: {}, math: parseOMath(om) } });
+          out.push({ run: mathRun(om) });
         }
       }
       continue;
@@ -1401,6 +1427,48 @@ function collectRuns(
         tag === 'w:sdt' ? (sdtRunProperties(child, ctx.themeFonts) ?? sdtRunProps) : sdtRunProps;
       collectRuns(child, out, ctx, childHref, childAnchor, anchored, childProps);
     }
+  }
+}
+
+/** An `m:oMath` as a run, hidden (§17.3.2.41) where every run in it is. */
+function mathRun(oMath: PoNode): Run {
+  const runs = poDescendants(oMath, 'm:r');
+  const hidden =
+    runs.length > 0 &&
+    runs.every((r) => {
+      const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
+      return rPr !== undefined && parseRunProperties(poElementToFlat(rPr)).hidden === true;
+    });
+  return { text: '', properties: hidden ? { hidden: true } : {}, math: parseOMath(oMath) };
+}
+
+/** Every element of a tag under a node, however deep, in document order. */
+function poDescendants(node: PoNode, tag: string): Array<PoNode> {
+  return poChildren(node).flatMap((c) => [...(poIs(c, tag) ? [c] : []), ...poDescendants(c, tag)]);
+}
+
+/** A `w:r`'s own properties. */
+function runPropertiesOf(r: PoNode, ctx: ParseContext): RunProperties {
+  const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
+  return parseRunProperties(rPr ? poElementToFlat(rPr) : undefined, ctx.themeFonts);
+}
+
+/** Whether a run read in `ctx` is hidden text (see `ParseContext.isHiddenRun`). */
+function isHiddenRun(run: RunProperties, ctx: ParseContext): boolean {
+  return ctx.isHiddenRun?.(run, ctx.paragraph ?? {}) ?? run.hidden === true;
+}
+
+/** A drawing as a block whose run is hidden (§17.3.2.41): the block, marked so. */
+function hiddenBlock(el: BodyElement): BodyElement {
+  switch (el.kind) {
+    case 'image':
+      return { ...el, image: { ...el.image, hidden: true } };
+    case 'shape':
+      return { ...el, shape: { ...el.shape, hidden: true } };
+    case 'chart':
+      return { ...el, chart: { ...el.chart, hidden: true } };
+    default:
+      return el;
   }
 }
 
@@ -1479,9 +1547,13 @@ function parseRun(
   checkBox?: FormCheckBox;
   fieldLocked?: true;
 } {
-  const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
-  const properties = parseRunProperties(rPr ? poElementToFlat(rPr) : undefined, ctx.themeFonts);
+  const properties = runPropertiesOf(r, ctx);
   const children = expandMcChildren(poChildren(r));
+  // The blocks of a drawing that leaves the run, hidden where the run is.
+  const blocksOf = (content: DrawingContent): ReadonlyArray<BodyElement> => {
+    const blocks = blocksForDrawing(content, {}, ctx) ?? [];
+    return blocks.length > 0 && isHiddenRun(properties, ctx) ? blocks.map(hiddenBlock) : blocks;
+  };
   // §17.3.3.1 — a page or column break happens WHERE IT STANDS in the run: what
   // comes before it ends its line there, what comes after starts the next page
   // or column. Read as a flag on the whole run, "Latin", a page break and
@@ -1723,7 +1795,7 @@ function parseRun(
       // put its picture between the "A" and the "B" where every other reader
       // sets "AB" beside it.
       if (content?.float && anchored) {
-        anchored.push(...(blocksForDrawing(content, {}, ctx) ?? []));
+        anchored.push(...blocksOf(content));
       } else if (
         (content?.kind === 'chart' || content?.kind === 'shape' || content?.kind === 'diagram') &&
         anchored
@@ -1738,7 +1810,7 @@ function parseRun(
         // there. A SmartArt diagram is block-sized in exactly the same way:
         // strict.docx writes its diagram beside "And this is a smart-art:" and
         // we printed the sentence alone.
-        anchored.push(...(blocksForDrawing(content, {}, ctx) ?? []));
+        anchored.push(...blocksOf(content));
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
         inlineImage = {
@@ -1768,7 +1840,7 @@ function parseRun(
         // §14.1.2 — a POSITIONED VML drawing hangs off the paragraph, picture
         // or shape alike: drawinglayer-pic-pos.docx sets its photo two inches
         // down the page and we drew it in the line.
-        anchored.push(...(blocksForDrawing(content, {}, ctx) ?? []));
+        anchored.push(...blocksOf(content));
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
         if (resource) {
@@ -1785,7 +1857,7 @@ function parseRun(
         // §14.1.2 — a drawn VML shape in a run of text: a block of its own,
         // the way an anchored drawing is. drawinglayer-pic-pos.docx frames its
         // title in one beside the paragraph's text.
-        anchored.push(...(blocksForDrawing(content, {}, ctx) ?? []));
+        anchored.push(...blocksOf(content));
       }
     }
   }

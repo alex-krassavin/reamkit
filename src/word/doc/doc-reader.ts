@@ -979,6 +979,8 @@ function buildRawRow(
     ...(gridBefore > 0 ? { gridBefore } : {}),
     ...(ttp?.props.rowHeader ? { isHeader: true } : {}),
     ...(ttp?.props.rowCantSplit ? { cantSplit: true } : {}),
+    // The TTP is the row's own mark, which a .docx's §17.4.20 `w:hidden` hides.
+    ...(ttp?.mark?.hidden ? { hidden: true } : {}),
     ...(h ? { height: twipsToPt(Math.abs(h)), heightRule: h < 0 ? 'exact' : 'atLeast' } : {}),
   };
   return { cells, properties };
@@ -1208,8 +1210,8 @@ function mapParagraph(
       // writer states on a list item's mark.
       const marker = markers?.marker(p.props.listIlfo!, ilvl, mark?.lang);
       if (marker !== undefined) {
-        const markerProps = p.markerProps ?? p.mark;
-        const props = markerProps ? toRunProperties(markerProps) : {};
+        const markerProps = p.markerProps ?? { ...p.mark, hidden: false, webHidden: false };
+        const props = toRunProperties(markerProps);
         runs.unshift(
           {
             text: marker.text + (marker.follow === 'tab' ? '\t' : ''),
@@ -1250,13 +1252,22 @@ function mapParagraph(
   // text, in its paragraph's properties: alone in it, it is that paragraph.
   const floats: Array<BodyElement> = [];
   for (const r of p.runs) {
-    if (r.picture?.float) floats.push(imageBlock(r.picture, resources, {}));
-    else if (r.picture) out.push(imageBlock(r.picture, resources, paraProps()));
-    else if (r.shape?.float)
-      floats.push({ kind: 'shape', shape: shapeBlock(r.shape, resources, markers) });
-    else if (r.shape) {
+    const hidden = r.props.hidden ? { hidden: true as const } : {};
+    // A hidden one alone in its paragraph leaves that paragraph's line, and
+    // beside its text nothing (see `withoutHiddenText`).
+    const own = (): ParagraphProperties =>
+      r.props.hidden && out.length > 0
+        ? { ...paraProps(), runProperties: { ...mark, hidden: true } }
+        : paraProps();
+    if (r.picture) {
+      const { image } = imageBlock(r.picture, resources, r.picture.float ? {} : own());
+      (r.picture.float ? floats : out).push({ kind: 'image', image: { ...image, ...hidden } });
+    } else if (r.shape) {
       const shape = shapeBlock(r.shape, resources, markers);
-      out.push({ kind: 'shape', shape: { ...shape, paragraphProperties: paraProps() } });
+      if (r.shape.float) floats.push({ kind: 'shape', shape: { ...shape, ...hidden } });
+      else {
+        out.push({ kind: 'shape', shape: { ...shape, paragraphProperties: own(), ...hidden } });
+      }
     }
   }
   // Preserve the (empty) line: in its paragraph's spacing and indents, and in
@@ -1271,7 +1282,7 @@ function imageBlock(
   pic: DocPicture,
   resources: ResourceStore,
   paragraphProperties: ParagraphProperties,
-): BodyElement {
+): Extract<BodyElement, { kind: 'image' }> {
   const image: ImageBlock = {
     resource: resources.put(pic.bytes),
     width: twipsToPt(pic.widthTwips),
@@ -1573,6 +1584,9 @@ function toRunProperties(p: DocCharProps): RunProperties {
     ...(p.strike ? { strike: true } : {}),
     ...(p.caps ? { caps: true } : {}),
     ...(p.smallCaps ? { smallCaps: true } : {}),
+    ...(p.hidden ? { hidden: true } : {}),
+    ...(p.webHidden ? { webHidden: true } : {}),
+    ...(p.specVanish ? { specVanish: true } : {}),
     ...(p.vertAlign && p.vertAlign !== 'baseline' ? { verticalAlign: p.vertAlign } : {}),
     ...(p.raiseHalfPts ? { raisePt: pt(p.raiseHalfPts / 2) } : {}),
     ...(p.spacingTwips ? { letterSpacingPt: pt(p.spacingTwips / 20) } : {}),

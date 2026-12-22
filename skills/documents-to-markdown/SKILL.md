@@ -109,6 +109,10 @@ Pass the report to whoever needs to know (for example "the document's charts
 were not included"); do not use `strict: true` here, which throws on the first
 of these ordinary omissions.
 
+Text that a Word document hides (the Hidden font effect) is not in the Markdown,
+as it is not on the printed page, and is not reported as a loss. Converting to
+`docx` keeps it, still hidden.
+
 ### Detect a document with no text
 
 A scanned PDF without a text layer, or a deck of pictures, converts without an

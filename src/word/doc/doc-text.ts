@@ -114,6 +114,9 @@ const SPRM_C_FITALIC = 0x0836;
 const SPRM_C_FSTRIKE = 0x0837; // struck through, a toggle
 const SPRM_C_FSMALL_CAPS = 0x083a; // small capitals, a toggle
 const SPRM_C_FCAPS = 0x083b; // capitals, a toggle
+const SPRM_C_FVANISH = 0x083c; // hidden text, a toggle (w:vanish)
+const SPRM_C_FWEB_HIDDEN = 0x0811; // hidden on a web page (w:webHidden)
+const SPRM_C_FSPEC_VANISH = 0x0818; // a style separator's paragraph mark (w:specVanish)
 const SPRM_C_ISS = 0x2a48; // 0 on the baseline, 1 superscript, 2 subscript
 const SPRM_C_HPS_POS = 0x4845; // the text raised, in signed half-points (w:position)
 const SPRM_C_DXA_SPACE = 0x8840; // space added after each character (signed twips)
@@ -375,6 +378,12 @@ export interface DocCharProps {
   readonly caps?: boolean;
   /** `sprmCFSmallCaps` — its lower-case letters shown as small capitals. */
   readonly smallCaps?: boolean;
+  /** `sprmCFVanish` — hidden text (`w:vanish`). */
+  readonly hidden?: boolean;
+  /** `sprmCFWebHidden` — hidden where the document is shown as a web page. */
+  readonly webHidden?: boolean;
+  /** `sprmCFSpecVanish` — a hidden paragraph mark that is a style separator's. */
+  readonly specVanish?: boolean;
   /** `sprmCIss` — set above or below the baseline (`w:vertAlign`). */
   readonly vertAlign?: 'baseline' | 'superscript' | 'subscript';
   /** `sprmCHpsPos` — raised (lowered where negative), in half-points (`w:position`). */
@@ -2625,6 +2634,9 @@ function decodeChpxGrpprl(
   let strike: boolean | undefined;
   let caps: boolean | undefined;
   let smallCaps: boolean | undefined;
+  let hidden: boolean | undefined;
+  let webHidden: boolean | undefined;
+  let specVanish: boolean | undefined;
   let vertAlign: DocCharProps['vertAlign'];
   let raiseHalfPts: number | undefined;
   let spacingTwips: number | undefined;
@@ -2675,6 +2687,15 @@ function decodeChpxGrpprl(
         break;
       case SPRM_C_FSMALL_CAPS:
         smallCaps = toggleBool(d[s.op]!, style.smallCaps);
+        break;
+      case SPRM_C_FVANISH:
+        hidden = toggleBool(d[s.op]!, style.hidden);
+        break;
+      case SPRM_C_FWEB_HIDDEN:
+        webHidden = toggleBool(d[s.op]!, style.webHidden);
+        break;
+      case SPRM_C_FSPEC_VANISH:
+        specVanish = toggleBool(d[s.op]!, style.specVanish);
         break;
       case SPRM_C_ISS:
         // §2.6.1 — "MUST be one of" 0, 1 and 2, so any other says nothing.
@@ -2788,6 +2809,9 @@ function decodeChpxGrpprl(
     ...(strike !== undefined ? { strike } : {}),
     ...(caps !== undefined ? { caps } : {}),
     ...(smallCaps !== undefined ? { smallCaps } : {}),
+    ...(hidden !== undefined ? { hidden } : {}),
+    ...(webHidden !== undefined ? { webHidden } : {}),
+    ...(specVanish !== undefined ? { specVanish } : {}),
     ...(vertAlign !== undefined ? { vertAlign } : {}),
     ...(raiseHalfPts !== undefined ? { raiseHalfPts } : {}),
     ...(spacingTwips !== undefined ? { spacingTwips } : {}),
@@ -4039,7 +4063,12 @@ function buildParagraphs(
     // Each run read over the style, and runs of text that come out alike as one.
     const settled: Array<DocRun> = [];
     runs.forEach((run, i) => {
-      const props = !run.picture && !run.shape ? runProps(chpxOf[i], chars) : run.props;
+      const own = runProps(chpxOf[i], chars);
+      // A drawing takes nothing of its character's but whether it is hidden.
+      const props =
+        !run.picture && !run.shape
+          ? own
+          : { ...run.props, ...(own.hidden === true ? { hidden: true } : {}) };
       // A symbol character stands in the text as `(`: it is the character its
       // font draws at its code, as a docx `w:sym` is (see `symbolFontChar`),
       // and a run of its own, in that font where it is an ordinary one, or
@@ -4106,6 +4135,11 @@ function buildParagraphs(
         ? {
             markerProps: {
               ...mark,
+              // Whether the number is hidden is its level's to say, not the
+              // mark's (as of a .docx's, see `applyNumbering`).
+              hidden: false,
+              webHidden: false,
+              specVanish: false,
               ...decodeChpxGrpprl(lvl.grpprlChpx, mark, fonts),
             },
           }
@@ -4248,7 +4282,7 @@ function buildParagraphs(
           props.fSpec && props.picOffset !== undefined ? picture(props.picOffset) : undefined;
         if (pic) {
           flushRun();
-          push({ text: '', props: {}, picture: pic }, undefined);
+          push({ text: '', props: {}, picture: pic }, lookupRun(chpx, fc));
         }
         continue; // the 0x01 placeholder itself is not text
       }
@@ -4261,7 +4295,10 @@ function buildParagraphs(
         const drawn = floats.get(piece.cpStart + k);
         if (drawn) {
           flushRun();
-          push({ text: '', props: {}, ...(shapeField ? inLine(drawn) : drawn) }, undefined);
+          push(
+            { text: '', props: {}, ...(shapeField ? inLine(drawn) : drawn) },
+            lookupRun(chpx, fc),
+          );
           if (shapeField) shapeField.drawn = true;
         }
         continue;
@@ -4407,6 +4444,9 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     a.strike === b.strike &&
     a.caps === b.caps &&
     a.smallCaps === b.smallCaps &&
+    (a.hidden ?? false) === (b.hidden ?? false) &&
+    (a.webHidden ?? false) === (b.webHidden ?? false) &&
+    (a.specVanish ?? false) === (b.specVanish ?? false) &&
     a.vertAlign === b.vertAlign &&
     // sprmCHpsPos 0 raises nothing: as no raise, it parts no runs.
     (a.raiseHalfPts ?? 0) === (b.raiseHalfPts ?? 0) &&

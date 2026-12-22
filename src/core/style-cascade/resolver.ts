@@ -154,7 +154,12 @@ function computeRunProperties(
   }
   if (runDirect.styleId) {
     const chain = resolveStyleChain(runDirect.styleId, sheet);
+    const under = acc.hidden === true;
     acc = mergeRun(acc, chain.rPr);
+    // §17.7.3 — a toggle a paragraph's style and a run's both state is off:
+    // text in a hidden character style shows in a paragraph of a hidden
+    // paragraph style (Word for Mac, our probe vb, 22.12).
+    if (under && chain.rPr.hidden === true) acc = mergeRun(acc, { hidden: false });
   }
   return withComplexScriptForm(withoutEmptyFontSlots(mergeRun(acc, runDirect)));
 }
@@ -421,6 +426,9 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     strike: override.strike ?? base.strike,
     caps: override.caps ?? base.caps,
     smallCaps: override.smallCaps ?? base.smallCaps,
+    ...((override.hidden ?? base.hidden) === true ? { hidden: true } : {}),
+    ...((override.webHidden ?? base.webHidden) === true ? { webHidden: true } : {}),
+    ...((override.specVanish ?? base.specVanish) === true ? { specVanish: true } : {}),
     fontSizePt: override.fontSizePt ?? base.fontSizePt,
     ...(sizeDefault === true ? { fontSizeDefault: true } : {}),
     colorHex: override.colorHex ?? base.colorHex,

@@ -12,6 +12,8 @@ import { familyNamesInFlow } from '@/core/fonts/families';
 import { wordBoxFaces, wordFontSubstitute } from '@/core/fonts/word-substitute';
 import {
   EMPTY_STYLE_SHEET,
+  documentWithoutHiddenText,
+  hiddenTextRules,
   withSymbolCodesRead,
   withSymbolCodesReadInComments,
   withSymbolCodesReadOfEach,
@@ -105,20 +107,28 @@ export function withExactFaces(
  * the face Word substitutes for it (§17.8.3, see `wordSubstituteFont`), as the
  * layout itself sets them. Under any other profile a Word document's symbol
  * font codes are read through its table (see `withSymbolCodesRead`); any other
- * source is returned as it is.
+ * source is returned as it is. Hidden text is left out under each (§17.3.2.41,
+ * see `withoutHiddenText`), so no face is asked for its sake.
  *
- * @param flow    The parsed document.
+ * @param source  The parsed document.
  * @param profile The caller's `layoutProfile`.
  * @param own     The families a font provider answered with a face of their
  *                own, by name in lower case ({@link wordSubstitutedNames}).
  * @returns The document with those slots named, or `flow` itself.
  */
 export function flowAsTypeset(
-  flow: FlowDoc,
+  source: FlowDoc,
   profile: StyledRenderOptions['layoutProfile'],
   own?: { has: (name: string) => boolean },
 ): FlowDoc {
-  if (flow.typesetBy !== 'word') return flow;
+  if (source.typesetBy !== 'word') return source;
+  const { compatibilityMode } = source;
+  const shown = documentWithoutHiddenText(
+    source.body,
+    source,
+    hiddenTextRules({ layoutProfile: profile, compatibilityMode }),
+  );
+  const flow = shown.body === source.body ? shown.parts : { ...shown.parts, body: shown.body };
   if (profile !== 'word') return withSymbolCodesOfFlow(flow, profile === 'libreoffice');
   const substitute = wordFontSubstitute(
     flow.fontTable,

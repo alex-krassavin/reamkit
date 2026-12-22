@@ -73,6 +73,7 @@ import { NoteCount, noteFormatsOf, noteNumberingsOf, substituteNoteNumber } from
 import { resolveFamilyStyle } from '@/core/fonts/remote-fonts';
 import {
   EMPTY_STYLE_SHEET,
+  documentWithoutHiddenText,
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
   resolveParagraphProperties,
@@ -119,7 +120,10 @@ function withAutoTextColors(flow: FlowDoc): FlowDoc {
  * @returns The encoded HTML bytes plus the recorded {@link Loss} list.
  */
 export function writeHtml(source: FlowDoc): WriteResult {
-  const flow = withAutoTextColors(source);
+  // §17.3.2.41 — hidden text is left out, and with it what Word hides on a web
+  // page alone (§17.3.2.44): a table of contents' page numbers.
+  const shown = documentWithoutHiddenText(source.body, source, { flowed: true });
+  const flow = withAutoTextColors({ ...shown.parts, body: shown.body });
   const losses: Array<Loss> = [];
   const out: Array<string> = [];
   const notes = collectNoteNumbers(flow);

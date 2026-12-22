@@ -36,6 +36,7 @@ import {
   resolveBodyStyles,
   resolveHeadersFootersStyles,
   resolveLineNumberRun,
+  resolveRunProperties,
   resolveTableStyles,
 } from '@/core/style-cascade';
 
@@ -154,8 +155,14 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // SA3: a SmartArt with no drawing override). Headers/footers and notes don't
   // resolve diagrams, so the sink rides only on the main-body context.
   const losses: Array<Loss> = [];
+  const stylesData = pkg.getPart(STYLES_PART);
+  const styles = stylesData ? parseStyles(stylesData, themeFonts) : stylesWithoutPart(themeFonts);
+  // §17.3.2.41 — hidden text may be so by a style, the run's or its paragraph's.
+  const isHiddenRun: ParseContext['isHiddenRun'] = (run, paragraph) =>
+    resolveRunProperties(run, paragraph, styles).hidden === true;
   const ctx: ParseContext = {
     resolveColor,
+    isHiddenRun,
     autoSpacingPt: HTML_AUTO_SPACING_PT,
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
     ...(themeStyles ? { themeStyles } : {}),
@@ -181,9 +188,6 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     endIndex: bodyIndexForBlock(blocks, s.endIndex),
   }));
 
-  const stylesData = pkg.getPart(STYLES_PART);
-  const styles = stylesData ? parseStyles(stylesData, themeFonts) : stylesWithoutPart(themeFonts);
-
   const numberingData = pkg.getPart(NUMBERING_PART);
   // §17.9.21 — a picture bullet's image is a relationship of the NUMBERING part.
   const numbering = numberingData
@@ -194,6 +198,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // images/links), then run through the same FlowDoc transforms as the body.
   const noteCtx = (part: string): ParseContext => ({
     resolveColor,
+    isHiddenRun,
     ...(themeFonts ? { themeFonts } : {}),
     resolveImage: makeImageResolver(pkg, resources, part),
     resolveHyperlink: makeHyperlinkResolver(pkg, part),
@@ -793,6 +798,7 @@ function loadHeadersFootersForSections(
     if (!resolved) continue;
     const hfCtx: ParseContext = {
       resolveColor: ctx.resolveColor,
+      ...(ctx.isHiddenRun ? { isHiddenRun: ctx.isHiddenRun } : {}),
       resolveImage: makeImageResolver(pkg, store, resolved.path),
       resolveHyperlink: makeHyperlinkResolver(pkg, resolved.path),
       resolveChartPart: makeChartResolver(pkg, resolved.path),

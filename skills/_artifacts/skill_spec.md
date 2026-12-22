@@ -1413,6 +1413,62 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Hidden text — 2026-12-22, reamkit 1.38.0 (v1 after the shared pages)
+
+- **Change:** hidden text (§17.3.2.41 `w:vanish`, a `.doc`'s sprmCFVanish) was
+  printed. It is read, stated by a run, a mark or a style, and left out of the
+  PDF and its text, SVG, HTML and Markdown. A `.docx` that Ream writes keeps
+  it, hidden as it was: it is the author's, and Word shows it on request.
+  Measured in Word for Mac in modes 14 and 15 alike unless stated (our probes
+  va to vd, 91 cases in each):
+  - **Runs** draw nothing and take no room, with their tabs, breaks, page
+    breaks, pictures, fields and `w:sym`.
+  - **A paragraph hidden with its mark** goes whole, with its spacing, page
+    break, borders and shading, but counts in its list. Under a mark that shows
+    its text leaves an empty line.
+  - **A hidden mark under shown text** runs the paragraph on into the next. In
+    mode 15 the two are set as the last, with the first's space before; up to
+    mode 14 each line as its own paragraph. The number is the first's, in mode
+    15 only where the last has one too. No mark is hidden before a table or at
+    the end of a cell.
+  - **Rows** go where they state `w:hidden` (§17.4.20) and all their text and
+    marks are hidden; either alone leaves the row.
+  - **Styles** hide too. A paragraph's and a character's that both do cancel
+    out, and `w:vanish w:val="0"` shows. A list number goes by its level.
+  - **A note** whose reference is hidden is counted and still printed, in Word;
+    LibreOffice counts it and prints none.
+  - **`w:webHidden`** alone is printed, and left out of HTML and Markdown.
+    `w:specVanish` alone does nothing.
+- **Not measured in Word**, built from the rules above and LibreOffice: how a
+  style separator (`w:vanish` with `w:specVanish`) numbers and breaks, the mark
+  of a section's break, equations, rows that are hidden and empty, a lone
+  picture under a hidden mark, and a `.doc`'s rows, hidden by their own mark.
+- **Skills:** documents-to-markdown says that hidden text is left out, and how
+  to keep it. No other says what becomes of it.
+- **Checks:**
+  - `tests/hidden-text.test.ts`, 29 cases.
+  - Word, 182 cases: 174 as its own. See "Open" for the eight.
+  - LibreOffice, 133 cases: 117 as its own, but for offsets there before.
+  - The hidden words of the ten probe documents are in no PDF's text, but for
+    the notes Word prints and the numbers and equations LibreOffice does.
+  - Corpus (1156 Word documents): 10 change under each profile, 11 in all, and
+    nothing in the others. cell-grid-span.docx goes from two pages to one, and
+    53379.doc from 30 to 28 under `'libreoffice'`, both LibreOffice's counts.
+    53379.doc loses the red notes to its author, bug59058.docx its form
+    markers, and tdf131728.docx has its headings run in as LibreOffice has.
+- **Open:**
+  - Up to mode 14 a joined paragraph's first line has its own alignment, and
+    the first paragraph its own border and shading; Ream gives it the last's.
+  - A note whose last mark is hidden runs on into the next note in Word. Ream
+    keeps them apart.
+  - LibreOffice, where Ream does otherwise under its profile: a mark only its
+    style hides does not join (tdf154370.docx); a drawing that shows goes with
+    a paragraph that has no other text shown (tdf119800.docx), which would lose
+    it; `w:webHidden` hides outside a table of contents; `w:specVanish` on text
+    joins; the numbers in a separator's heading are counted apart.
+  - A `.doc`'s picture in line stands after its paragraph's text, hidden mark
+    or not.
+
 ### Pages that sections share — 2026-12-22, reamkit 1.38.0 (v1 after the continuous sections)
 
 - **Change:** a page that a continuous section shares with the one before it
@@ -1506,7 +1562,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - A column break alone in a section's last paragraph up to mode 14, a line
     break alone in the break's paragraph, and two notes' places under
     `w:footnoteLayoutLikeWW8` (csw14 c3 and c21), stand a line or a page off.
-  - Hidden text (`w:vanish`) is printed.
 
 ### What stays open of the right-to-left work, and why — 2026-12-22, reamkit 1.38.0 (v1 after the Thai and Hindi numbers)
 

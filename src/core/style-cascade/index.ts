@@ -21,6 +21,14 @@ export {
   resolveAutoTextColorsOfEach,
 } from '@/core/style-cascade/auto-text-color';
 export {
+  documentWithoutHiddenText,
+  hiddenTextRules,
+  withoutHiddenText,
+  withoutHiddenTextInComments,
+  withoutHiddenTextOfEach,
+} from '@/core/style-cascade/hidden-text';
+export type { HiddenTextParts, HiddenTextRules, ShownBody } from '@/core/style-cascade/hidden-text';
+export {
   WORD_DEFAULT_FONT,
   WORD_DEFAULT_FONT_SIZE_PT,
   withWordDefaultFont,
