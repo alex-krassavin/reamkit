@@ -115,7 +115,7 @@ describe('parseBiffChart unit (XLS-6)', () => {
       { row: 0, column: 0, type: 'n' as const, rawValue: '7' },
       { row: 1, column: 0, type: 'n' as const, rawValue: '8' },
     ];
-    const chart = parseBiffChart(recs, cells, []);
+    const chart = parseBiffChart(recs, { cells }, []);
     expect(chart?.series[0]?.values).toEqual([7, 8]);
     expect(chart?.series[0]?.name).toBe('X');
   });

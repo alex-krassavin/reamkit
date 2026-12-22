@@ -25,6 +25,11 @@ export interface WorksheetCell {
    * readers that predate the feature, and points here for the real one.
    */
   readonly valueMetadataIndex?: number;
+  /**
+   * A formula (`<f>`) the file states no value of: Excel works it out as it opens
+   * the workbook, and until then no one knows what the cell holds.
+   */
+  readonly uncalculated?: true;
 }
 
 /** §18.3.1.13 `<col>` — a width (in character units) for the column span `min..max`. */

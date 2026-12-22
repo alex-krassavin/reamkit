@@ -8,13 +8,14 @@
 import type {
   Chart,
   ChartLineStyle,
+  ChartMarker,
   ChartMarkerSymbol,
   ChartSeries,
   ChartTextStyles,
   ShapeDash,
 } from '@/core/document-model';
 
-import { applyNumberFormat, generalRenderings } from '@/core/number-format';
+import { applyNumberFormat, generalRenderings, generalToWidth } from '@/core/number-format';
 
 /**
  * An axis-aligned rectangle in the scene's local y-up frame: bars, scatter
@@ -147,6 +148,9 @@ export const CHART_LABEL_PT = 9;
 export const CHART_TITLE_PT = 13;
 const AXIS_COLOR = '595959';
 const GRID_COLOR = 'D9D9D9';
+/** The rule of an axis that states none, and of its gridlines. */
+export const AXIS_RULE = { colorHex: AXIS_COLOR, widthPt: 1 } as const;
+export const GRID_RULE = { colorHex: GRID_COLOR, widthPt: 0.75 } as const;
 const LABEL_COLOR = '595959';
 const TITLE_COLOR = '404040';
 
@@ -743,12 +747,12 @@ function pushGridTicks(
  */
 function axisStroke(style: ChartLineStyle | undefined): Omit<ChartPolyline, 'points'> | null {
   if (style?.none) return null;
-  return ruleStroke({ colorHex: AXIS_COLOR, widthPt: 1, ...style });
+  return ruleStroke({ ...AXIS_RULE, ...style });
 }
 
 /** A gridline's rule, light and 0.75 pt wide where it states none. */
 function gridStroke(style: ChartLineStyle | undefined): Omit<ChartPolyline, 'points'> {
-  return ruleStroke({ colorHex: GRID_COLOR, widthPt: 0.75, ...style });
+  return ruleStroke({ ...GRID_RULE, ...style });
 }
 
 function ruleStroke(
@@ -837,7 +841,7 @@ function boxDepth(
 }
 
 /** The light grey Excel rules a 3-D chart's floor in where it states none. */
-const FLOOR_RULE: ChartLineStyle = { colorHex: GRID_COLOR, widthPt: 0.75 };
+const FLOOR_RULE: ChartLineStyle = GRID_RULE;
 
 /**
  * §21.2.2.69/§21.2.2.11/§21.2.2.191 — a 3-D box's floor, back wall and side
@@ -983,7 +987,7 @@ function buildFrame(
   const onSecondary = chart.series.filter((s) => s.secondaryAxis);
   const primary =
     onSecondary.length > 0 ? chart.series.filter((s) => !s.secondaryAxis) : chart.series;
-  const allVals = primary.flatMap((s) => s.values.slice(0, nCats));
+  const allVals = primary.flatMap((s) => plottedValues(chart, s));
   // The data's own extent: whether the axis reaches down to zero is the
   // scale's decision (niceScale), not the data's.
   const [dataMin, dataMax] = opts.dataRange ?? extentOf(allVals) ?? [0, 1];
@@ -1003,7 +1007,7 @@ function buildFrame(
       );
   const fmtVal = opts.formatValue ?? formatTick;
   const tickVals = ticks(scale);
-  const vals2 = onSecondary.flatMap((s) => s.values.slice(0, nCats));
+  const vals2 = onSecondary.flatMap((s) => plottedValues(chart, s));
   const range2 = extentOf(vals2);
   const scale2 = range2
     ? axisScale(secondaryEnds(chart), range2[0], range2[1], hPt, false)
@@ -1044,7 +1048,10 @@ function buildFrame(
   // No <c:cat> means the categories are the point indices, which is what
   // Excel and Calc both label the axis with — an unlabelled category axis
   // leaves the bars standing on nothing.
-  const catText = (c: number): string => chart.categories[c] ?? String(c + 1);
+  // Categories are numbered only where the chart has none: one past the last of
+  // them is blank (our probe x9x, three labels under five columns).
+  const catText = (c: number): string =>
+    chart.categories.length > 0 ? (chart.categories[c] ?? '') : String(c + 1);
   const catFace = faceOf(chart, 'catAxis');
   const valFace = faceOf(chart, 'valAxis');
   const val2Face = faceOf(chart, 'secondaryValAxis');
@@ -1419,14 +1426,27 @@ function buildFrame(
 
 const pctLabel = (v: number): string => `${Math.round(v * 100)}%`;
 
-// A datum's printed value (c:dLbls/showVal): integers as-is, else ≤2 decimals.
-// A data label carries the axis's number format too — the figure on the bar and
-// the figure on the axis are the same quantity, and Excel prints both as
-// currency. Without it a budget chart labelled its bars 3750 beside a $3,750
-// axis.
-const fmtDataLabel = (chart: Chart, v: number): string =>
-  chartValueFormatter(chart)?.(v) ??
-  (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100));
+/** The characters Excel gives a number in General, its sign apart: as many as a cell. */
+const GENERAL_LABEL_CHARS = 11;
+
+/**
+ * A point's value as its data label prints it (c:dLbls/showVal): in the labels'
+ * own number format, else in the format of the cell it came from, never in the
+ * axis'. Excel for Mac labels our probe x9y's General cells 1250 and 3750.5 beside
+ * a $4,000 axis, and its currency cells $1,250 beside a plain one. A chart that
+ * was not read from a file knows of no cells, and its labels follow its axis.
+ */
+function fmtDataLabel(chart: Chart, series: ChartSeries, c: number, v: number): string {
+  const code =
+    chart.dataLabels?.numberFormat ??
+    atPoint(series.pointNumberFormats, c)?.formatCode ??
+    series.numberFormat ??
+    (series.secondaryAxis ? chart.secondaryNumberFormat : chart.numberFormat);
+  if (code !== undefined && code.trim().toLowerCase() !== 'general') {
+    return formatterOf(code)?.(v) ?? String(v);
+  }
+  return generalToWidth(String(v), (t) => t.replace('-', '').length <= GENERAL_LABEL_CHARS);
+}
 
 /**
  * How many category slots a chart has: its labels, or its longest series —
@@ -1568,11 +1588,13 @@ function sliceLabel(
 ): string | undefined {
   const dl = chart.dataLabels;
   if (!dl) return undefined;
-  const own = formatterOf(dl.numberFormat);
+  // A share of General format is a whole percentage.
+  const general = dl.numberFormat?.trim().toLowerCase() === 'general';
+  const own = general ? undefined : formatterOf(dl.numberFormat);
   const parts: Array<string> = [];
   if (dl.showSerName) parts.push(series.name ?? legendSeriesName(series, 0));
   if (dl.showCatName) parts.push(chart.categories[i] ?? String(i + 1));
-  if (dl.showVal) parts.push(own ? own(v) : fmtDataLabel(chart, v));
+  if (dl.showVal) parts.push(fmtDataLabel(chart, series, i, v));
   if (dl.showPercent) {
     parts.push(own && !dl.showVal ? own(v / total) : `${String(percent)}%`);
   }
@@ -1678,6 +1700,7 @@ export function buildBarScene(
     else f.rects.push(rect);
   };
   const values: Array<{ label: ChartLabel; lift: readonly [number, number] }> = [];
+  const plots = chart.series.map((series) => pointPlots(chart, series));
 
   if (stacked) {
     const groupPad = (f.slot - barW) / 2;
@@ -1689,6 +1712,7 @@ export function buildBarScene(
       let cumPos = 0;
       let cumNeg = 0;
       for (const s of barIdx) {
+        if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
         const v = (series.values[c] ?? 0) / denom; // fraction when percent, else raw
         const base = v >= 0 ? cumPos : cumNeg;
@@ -1708,13 +1732,13 @@ export function buildBarScene(
           values.push({
             label: horizontal
               ? centeredLabel(
-                  fmtDataLabel(chart, raw),
+                  fmtDataLabel(chart, series, c, raw),
                   f.x0 + lo + span / 2,
                   f.depth ? along + barW / 2 - face.sizePt * 0.35 : along + barW * 0.3,
                   face,
                 )
               : centeredLabel(
-                  fmtDataLabel(chart, raw),
+                  fmtDataLabel(chart, series, c, raw),
                   along + barW / 2,
                   f.y0 + lo + span / 2 - 3,
                   face,
@@ -1733,6 +1757,7 @@ export function buildBarScene(
       const slotStart = (horizontal ? f.y0 : f.x0) + c * f.slot + groupPad;
       for (let b = 0; b < barIdx.length; b++) {
         const s = barIdx[b]!;
+        if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
         const len = f.valueOffset(series.values[c] ?? 0) - f.zeroOffset; // signed from zero line
         const color = pointColor(series, c) ?? seriesColor(series, s, chart.seriesColorCycle);
@@ -1747,7 +1772,7 @@ export function buildBarScene(
         }
         if (chart.showValues) {
           const raw = series.values[c] ?? 0;
-          const txt = fmtDataLabel(chart, raw);
+          const txt = fmtDataLabel(chart, series, c, raw);
           const face = faceOf(chart, 'dataLabels');
           if (horizontal) {
             const end = f.x0 + f.zeroOffset + len;
@@ -1898,39 +1923,47 @@ export function legendSeriesName(series: ChartSeries, index: number): string {
 }
 
 /**
- * §21.2.2.42 — a line's runs of plotted points, by category. One run of every
- * point where the chart plots a point with no value as 0 (`zero`, the
- * default); where it says `gap` the line breaks at each such point, and where
- * `span` it runs on past them. A category past the series' last value has none
- * either: 12843-1.xls's lines end at their seventh month of twelve.
+ * How each point of a series plots: `value`, as the number it holds; `gap`, not
+ * at all, a line breaking there; `past`, not at all, a line running straight on.
+ * §21.2.2.42 — a point with no value is 0 unless the chart says `gap` or `span`;
+ * one that is `#N/A` is passed by whatever it says; and past a series' last value
+ * there is nothing: 12843-1.xls's lines end at their seventh month of twelve, and
+ * our probe x9y's shorter series with its second point, under `zero` too.
  */
+function pointPlots(chart: Chart, series: ChartSeries): (c: number) => 'value' | 'gap' | 'past' {
+  const blank = new Set(chart.dispBlanksAs ? series.blanks : []);
+  const notAvailable = new Set(series.notAvailable);
+  return (c) => {
+    if (c >= series.values.length) return 'gap';
+    if (notAvailable.has(c)) return 'past';
+    if (blank.has(c)) return chart.dispBlanksAs === 'span' ? 'past' : 'gap';
+    return 'value';
+  };
+}
+
+/** A line's runs of plotted points, by category. */
 function lineRuns(chart: Chart, series: ChartSeries, nCats: number): Array<Array<number>> {
-  const all = Array.from({ length: nCats }, (_, c) => c);
-  if (!chart.dispBlanksAs) return [all];
-  const blank = new Set(series.blanks);
+  const plots = pointPlots(chart, series);
   const runs: Array<Array<number>> = [[]];
-  for (const c of all) {
-    if (blank.has(c) || c >= series.values.length) {
-      if (chart.dispBlanksAs === 'gap' && runs.at(-1)!.length > 0) runs.push([]);
-      continue;
-    }
-    runs.at(-1)!.push(c);
+  for (let c = 0; c < nCats; c++) {
+    const how = plots(c);
+    if (how === 'value') runs.at(-1)!.push(c);
+    else if (how === 'gap' && runs.at(-1)!.length > 0) runs.push([]);
   }
   return runs.filter((r) => r.length > 0);
 }
 
-/** The values a line chart's scale spans: its points that plot. */
+/** The values a chart's scale spans: its points that plot. */
 function plottedValues(chart: Chart, series: ChartSeries): Array<number> {
-  if (!chart.dispBlanksAs) return [...series.values];
-  const blank = new Set(series.blanks);
-  return series.values.filter((_, c) => !blank.has(c));
+  const plots = pointPlots(chart, series);
+  return series.values.filter((_, c) => plots(c) === 'value');
 }
 
 /** A line whose width neither its series nor its chart's theme gives: Office 2013's, 1.5 pt. */
 export const SERIES_LINE_PT = 1.5;
 
 /** How a series' own line is stroked (§21.2.2.198 `c:spPr/a:ln`): its width and its dash. */
-function seriesStroke(
+export function seriesStroke(
   chart: Chart,
   series: ChartSeries,
 ): Pick<ChartPolyline, 'widthPt' | 'strokeDash'> {
@@ -1942,7 +1975,7 @@ function seriesStroke(
 }
 
 /** §21.2.2.161 `c:scatterStyle` — whether a scatter chart marks its points. */
-function scatterMarks(chart: Chart): boolean {
+export function scatterMarks(chart: Chart): boolean {
   if (chart.type !== 'scatter') return false;
   const style = chart.scatterStyle ?? 'marker';
   return style === 'marker' || style === 'lineMarker' || style === 'smoothMarker';
@@ -1954,7 +1987,7 @@ function scatterMarks(chart: Chart): boolean {
  * how Excel writes a scatter of markers alone while the group keeps
  * `lineMarker`.
  */
-function joinsPoints(chart: Chart, series: ChartSeries): boolean {
+export function joinsPoints(chart: Chart, series: ChartSeries): boolean {
   if (series.line?.none) return false;
   if (chart.type !== 'scatter') return true;
   const style = chart.scatterStyle ?? 'marker';
@@ -2010,25 +2043,46 @@ function centeredLabel(text: string, x: number, y: number, face: TextFace): Char
 
 // ─── area chart (standard, stacked, percentStacked) ─────────────────────────
 function areaBand(
+  run: ReadonlyArray<number>,
   top: ReadonlyArray<number>,
   base: ReadonlyArray<number>,
   f: CartesianFrame,
   xAt: (c: number) => number,
   fillHex: string,
   line: ChartLineStyle | undefined,
-): ChartPolygon {
+): ReadonlyArray<ChartPolygon> {
   const pts: Array<readonly [number, number]> = [];
-  for (let c = 0; c < f.nCats; c++) pts.push([xAt(c), f.y0 + f.valueOffset(top[c] ?? 0)]);
-  for (let c = f.nCats - 1; c >= 0; c--) pts.push([xAt(c), f.y0 + f.valueOffset(base[c] ?? 0)]);
+  for (const c of run) pts.push([xAt(c), f.y0 + f.valueOffset(top[c] ?? 0)]);
+  for (const c of [...run].reverse()) pts.push([xAt(c), f.y0 + f.valueOffset(base[c] ?? 0)]);
   // §21.2.2.198 — the outline the series states, all the way round; without one
   // a rule of the fill's own colour closes the seam between two bands.
   const ruled = line?.none ? undefined : line?.colorHex;
-  return {
+  // One value between two gaps, or alone, has no width to fill: Word prints
+  // nothing there (our probe wc2a).
+  if (run.length < 2 && !ruled) return [];
+  const band = {
     points: ruled ? [...pts, pts[0]!] : pts,
     fillHex,
     strokeHex: ruled ?? fillHex,
     widthPt: ruled ? (line?.widthPt ?? 0.75) : 1,
   };
+  return [band];
+}
+
+/**
+ * The stretches a series' area is filled over: cut short on either side of a
+ * point without a value where the chart leaves gaps, a `#N/A` among them, and
+ * down to 0 there where it says `zero` or `span` (our probes x9w and x9x).
+ */
+function areaRuns(
+  chart: Chart,
+  series: ChartSeries,
+  every: ReadonlyArray<number>,
+): ReadonlyArray<ReadonlyArray<number>> {
+  if (chart.dispBlanksAs !== 'gap') return [every];
+  const { notAvailable = [], ...rest } = series;
+  const blanks = [...(series.blanks ?? []), ...notAvailable];
+  return lineRuns(chart, { ...rest, blanks }, every.length);
 }
 
 /**
@@ -2055,6 +2109,7 @@ export function buildAreaScene(
   const f = buildFrame(chart, wPt, hPt, measure, false, groupingFrameOpts(chart, nCats));
   const xAt = (c: number): number => f.x0 + c * f.slot + f.slot / 2;
   const polygons: Array<ChartPolygon> = [];
+  const every = Array.from({ length: nCats }, (_, c) => c);
 
   if (stacked) {
     const cum = new Array<number>(nCats).fill(0);
@@ -2068,7 +2123,15 @@ export function buildAreaScene(
         return b + (series.values[c] ?? 0) / denom;
       });
       polygons.push(
-        areaBand(top, base, f, xAt, seriesColor(series, s, chart.seriesColorCycle), series.line),
+        ...areaBand(
+          every,
+          top,
+          base,
+          f,
+          xAt,
+          seriesColor(series, s, chart.seriesColorCycle),
+          series.line,
+        ),
       );
       for (let c = 0; c < nCats; c++) cum[c] = top[c]!;
     }
@@ -2078,10 +2141,11 @@ export function buildAreaScene(
     const base = new Array<number>(nCats).fill(0);
     for (let s = 0; s < chart.series.length; s++) {
       const series = chart.series[s]!;
-      const top = Array.from({ length: nCats }, (_, c) => series.values[c] ?? 0);
-      polygons.push(
-        areaBand(top, base, f, xAt, seriesColor(series, s, chart.seriesColorCycle), series.line),
-      );
+      const top = every.map((c) => series.values[c] ?? 0);
+      const color = seriesColor(series, s, chart.seriesColorCycle);
+      for (const run of areaRuns(chart, series, every)) {
+        polygons.push(...areaBand(run, top, base, f, xAt, color, series.line));
+      }
     }
   }
   return {
@@ -2120,9 +2184,13 @@ export function buildScatterScene(
 
   const xs: Array<number> = [];
   const ys: Array<number> = [];
+  // A series of no x values stands its points at 1, 2, 3 (our probe x9y).
+  const xOf = (s: ChartSeries, i: number): number => s.xValues?.[i] ?? i + 1;
   for (const s of chart.series) {
+    const plots = pointPlots(chart, s);
     for (let i = 0; i < s.values.length; i++) {
-      xs.push(s.xValues?.[i] ?? i);
+      if (plots(i) !== 'value') continue;
+      xs.push(xOf(s, i));
       ys.push(s.values[i] ?? 0);
     }
   }
@@ -2248,15 +2316,19 @@ export function buildScatterScene(
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
-    const pts: Array<readonly [number, number]> = [];
-    for (let i = 0; i < series.values.length; i++) {
-      const px = xAt(series.xValues?.[i] ?? i);
-      const py = yAt(series.values[i] ?? 0);
-      pts.push([px, py]);
-      if (marks) pushMarker(sink, chart, markedAt(series, i), s, px, py, color);
-    }
-    if (joinsPoints(chart, series) && pts.length >= 2) {
-      polylines.push(...joinedPoints(chart, series, pts, [...pts.keys()], color));
+    for (const run of lineRuns(chart, series, series.values.length)) {
+      const pts = run.map((i): readonly [number, number] => [
+        xAt(xOf(series, i)),
+        yAt(series.values[i] ?? 0),
+      ]);
+      if (marks) {
+        pts.forEach(([px, py], k) => {
+          pushMarker(sink, chart, markedAt(series, run[k]!), s, px, py, color);
+        });
+      }
+      if (joinsPoints(chart, series) && pts.length >= 2) {
+        polylines.push(...joinedPoints(chart, series, pts, run, color));
+      }
     }
   }
   legend.emit({ rects, labels, polylines, ...sink });
@@ -2309,33 +2381,19 @@ export const AUTO_SYMBOLS: ReadonlyArray<ChartMarkerSymbol> = [
   'dash',
 ];
 
+/** The symbols that are strokes, with nothing to fill. */
+const OPEN_SYMBOLS: ReadonlySet<ChartMarkerSymbol> = new Set(['x', 'star', 'plus']);
+
 /** The outline's width of a marker that states none, where the chart has no theme's. */
 const MARKER_LINE_PT = 0.75;
 
-/**
- * Stamp one data point's marker (§21.2.2.107) as Excel for Mac draws our probe
- * x9g's nine symbols: a disc, square, diamond or triangle filling a box of the
- * marker's size, its outline centred on the edge; an x, star or plus stroked
- * across that box, over a square where the marker states a fill; a dash the
- * box's width and a fifth of its height, and a dot the dash's right half.
- * `none` draws nothing even where the group marks its points.
- *
- * @param sink   Collects the marker's shapes.
- * @param chart  The chart, for the widths its theme gives.
- * @param series The series the point belongs to.
- * @param index  The series' place in the chart, for its automatic symbol.
- * @param x      Point centre, scene x.
- * @param y      Point centre, scene y.
- * @param color  The series colour, for a marker with no fill or line of its own.
- * @param mostPt The most it may measure, in a legend's key.
- */
 /** A series' rule, or the one of its points' that has its own. */
 function lineAt(series: ChartSeries, idx?: number): ChartLineStyle | undefined {
   return (idx === undefined ? undefined : atPoint(series.pointLines, idx)?.line) ?? series.line;
 }
 
 /** The series as the point at `idx` is marked: with that point's own marker, if it has one. */
-function markedAt(series: ChartSeries, idx: number): ChartSeries {
+export function markedAt(series: ChartSeries, idx: number): ChartSeries {
   const own = atPoint(series.pointMarkers, idx)?.marker;
   return own ? { ...series, marker: { ...series.marker, ...own } } : series;
 }
@@ -2390,6 +2448,59 @@ function onCircle(cx: number, cy: number, r: number, rad: number): readonly [num
   return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
 }
 
+/**
+ * A series' marker with what it leaves to its chart worked out, as it is drawn:
+ * its symbol by the series' turn, its size by its line's width, its colours the
+ * series' own.
+ *
+ * @param chart  The chart, for the widths its theme gives.
+ * @param series The series, or the series as one of its points is marked.
+ * @param index  The series' place in the chart.
+ * @param color  The series' colour.
+ * @returns The marker; `none` where the series, or its group, marks no points.
+ */
+export function drawnMarker(
+  chart: Chart,
+  series: ChartSeries,
+  index: number,
+  color: string,
+): ChartMarker {
+  const { marker } = series;
+  const symbol = marker?.symbol ?? AUTO_SYMBOLS[index % AUTO_SYMBOLS.length]!;
+  if (symbol === 'none') return { symbol };
+  // An x, a star and a plus are strokes: they are filled behind only where the marker says so.
+  const fillHex = marker?.fillHex ?? (OPEN_SYMBOLS.has(symbol) ? undefined : color);
+  return {
+    symbol,
+    sizePt:
+      marker?.sizePt ?? (marker ? MARKER_PT : autoMarkerPt(seriesStroke(chart, series).widthPt)),
+    ...(marker?.noFill || !fillHex ? { noFill: true } : { fillHex }),
+    line: marker?.line?.none
+      ? { none: true }
+      : {
+          colorHex: marker?.line?.colorHex ?? color,
+          widthPt: marker?.line?.widthPt ?? chart.autoLinePt ?? MARKER_LINE_PT,
+        },
+  };
+}
+
+/**
+ * Stamp one data point's marker (§21.2.2.107) as Excel for Mac draws our probe
+ * x9g's nine symbols: a disc, square, diamond or triangle filling a box of the
+ * marker's size, its outline centred on the edge; an x, star or plus stroked
+ * across that box, over a square where the marker states a fill; a dash the
+ * box's width and a fifth of its height, and a dot the dash's right half.
+ * `none` draws nothing even where the group marks its points.
+ *
+ * @param sink   Collects the marker's shapes.
+ * @param chart  The chart, for the widths its theme gives.
+ * @param series The series the point belongs to.
+ * @param index  The series' place in the chart, for its automatic symbol.
+ * @param x      Point centre, scene x.
+ * @param y      Point centre, scene y.
+ * @param color  The series colour, for a marker with no fill or line of its own.
+ * @param mostPt The most it may measure, in a legend's key.
+ */
 function pushMarker(
   sink: MarkerSink,
   chart: Chart,
@@ -2400,16 +2511,11 @@ function pushMarker(
   color: string,
   mostPt = Infinity,
 ): void {
-  const { marker } = series;
-  const symbol = marker?.symbol ?? AUTO_SYMBOLS[index % AUTO_SYMBOLS.length]!;
+  const { symbol, sizePt = 0, fillHex, line } = drawnMarker(chart, series, index, color);
   if (symbol === 'none') return;
-  const own =
-    marker?.sizePt ?? (marker ? MARKER_PT : autoMarkerPt(seriesStroke(chart, series).widthPt));
-  const size = Math.min(own, mostPt);
+  const size = Math.min(sizePt, mostPt);
   const r = size / 2;
-  const fillHex = marker?.noFill ? undefined : (marker?.fillHex ?? color);
-  const widthPt = marker?.line?.widthPt ?? chart.autoLinePt ?? MARKER_LINE_PT;
-  const strokeHex = marker?.line?.none ? undefined : (marker?.line?.colorHex ?? color);
+  const { colorHex: strokeHex, widthPt = 0 } = line ?? {};
   const stroke = strokeHex ? { strokeHex, widthPt } : {};
   const box = (left: number, right: number, half: number): ChartPolygon['points'] => [
     [x + left, y - half],
@@ -2422,7 +2528,7 @@ function pushMarker(
     else if (strokeHex) sink.marks.push({ points: [...points, points[0]!], ...stroke });
   };
   const strokes = (...lines: ReadonlyArray<ChartPolygon['points']>): void => {
-    if (marker?.fillHex) sink.marks.push({ points: box(-r, r, r), fillHex: marker.fillHex });
+    if (fillHex) sink.marks.push({ points: box(-r, r, r), fillHex });
     if (strokeHex) for (const points of lines) sink.marks.push({ points, strokeHex, widthPt });
   };
   const rising: ChartPolygon['points'] = [
@@ -2545,7 +2651,7 @@ export function buildLineScene(
         if (chart.showValues)
           f.labels.push(
             centeredLabel(
-              fmtDataLabel(chart, series.values[c] ?? 0),
+              fmtDataLabel(chart, series, c, series.values[c] ?? 0),
               x,
               y + 3,
               faceOf(chart, 'dataLabels'),
@@ -2574,9 +2680,21 @@ export function buildLineScene(
 }
 
 // ─── pie chart ──────────────────────────────────────────────────────────────
-// A pie's slices cycle the same colours a bar chart's SERIES do — the chart's
-// own cycle when it has one, which is the workbook theme's accents.
-const sliceColor = (series: ChartSeries, i: number, cycle?: ReadonlyArray<string>): string => {
+/**
+ * A slice's colour: its own, or its turn's. A pie's slices cycle the same
+ * colours a bar chart's SERIES do — the chart's own cycle when it has one, which
+ * is the workbook theme's accents.
+ *
+ * @param series The pie's series.
+ * @param i      The slice's index.
+ * @param cycle  The chart's colour cycle.
+ * @returns An RRGGBB hex string.
+ */
+export const sliceColor = (
+  series: ChartSeries,
+  i: number,
+  cycle?: ReadonlyArray<string>,
+): string => {
   const palette = cycle && cycle.length > 0 ? cycle : SERIES_COLORS;
   return pointColor(series, i) ?? palette[i % palette.length]!;
 };
@@ -2617,7 +2735,9 @@ export function buildPieScene(
   const labels: Array<ChartLabel> = [];
 
   const series = chart.series[0];
-  const values = series ? series.values.map((v) => Math.max(0, v)) : [];
+  // A slice is as large as its number, whatever the sign: Excel for Mac gives our
+  // probe x9x's -20 a fifth of the pie, and labels it so.
+  const values = series ? series.values.map(Math.abs) : [];
   const total = values.reduce((a, b) => a + b, 0);
   if (!series || total <= 0) return { rects, polylines: [], wedges, labels };
 
@@ -3052,7 +3172,8 @@ function pieLabelBoxes(
     // ChartSeries.pointLabels — and the one we compute says what the chart's
     // switches ask for (sliceLabel), or nothing at all.
     const custom = atPoint(series.pointLabels, i)?.text;
-    const text = custom ?? sliceLabel(chart, series, i, v, total, percents[i] ?? 0);
+    const sign = (series.values[i] ?? 0) < 0 ? -1 : 1;
+    const text = custom ?? sliceLabel(chart, series, i, sign * v, total, sign * (percents[i] ?? 0));
     if (text === undefined || text.length === 0) continue;
     const placement = atPoint(series.pointLabelPlacements, i);
     const position = placement?.position ?? chart.dataLabels?.position ?? 'bestFit';
@@ -3307,6 +3428,8 @@ function layoutLegend(
   };
 }
 
+const EMPTY_SCENE: ChartScene = { rects: [], polylines: [], wedges: [], labels: [] };
+
 /**
  * Lay out any supported {@link Chart} into a {@link ChartScene}, dispatching by
  * `chart.type` to the per-type builders.
@@ -3324,8 +3447,13 @@ export function buildChartScene(
   hPt: number,
   measure: MeasureText,
 ): ChartScene | null {
+  if (chart.type === 'unknown') return null;
+  // With no value to plot, every cell of them hidden or the cells out of reach,
+  // Excel for Mac prints the frame alone (our probe x9x): no axis, no category.
   const plotted = chart.catAxisReversed ? withReversedCategories(chart) : chart;
-  const scene = buildTypedScene(plotted, wPt, hPt, measure);
+  const scene = chart.series.some((s) => s.values.length > 0)
+    ? buildTypedScene(plotted, wPt, hPt, measure)
+    : EMPTY_SCENE;
   return scene && withFrame(scene, chart, wPt, hPt);
 }
 
@@ -3354,6 +3482,19 @@ function withReversedCategories(chart: Chart): Chart {
     series: chart.series.map((s) => ({
       ...s,
       values: Array.from({ length: n }, (_, i) => s.values[flip(i)] ?? 0),
+      ...(s.blanks ? { blanks: s.blanks.map(flip) } : {}),
+      // A series shorter than the rest has nothing past its end, now its start.
+      ...(s.notAvailable || s.values.length < n
+        ? {
+            notAvailable: [
+              ...(s.notAvailable ?? []),
+              ...Array.from({ length: n - s.values.length }, (_, k) => s.values.length + k),
+            ].map(flip),
+          }
+        : {}),
+      ...(s.pointNumberFormats
+        ? { pointNumberFormats: s.pointNumberFormats.map((p) => ({ ...p, idx: flip(p.idx) })) }
+        : {}),
       ...(s.pointColors
         ? { pointColors: s.pointColors.map((p) => ({ ...p, idx: flip(p.idx) })) }
         : {}),

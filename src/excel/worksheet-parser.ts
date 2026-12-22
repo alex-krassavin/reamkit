@@ -1368,6 +1368,9 @@ function parseCell(c: unknown, fallbackRow: number, fallbackCol: number): Worksh
     ...base,
     rawValue,
     ...(Number.isFinite(styleIndex) ? { styleIndex: styleIndex as number } : {}),
+    ...(type === 'n' && rawValue === '' && obj['f'] !== undefined
+      ? { uncalculated: true as const }
+      : {}),
   };
 }
 

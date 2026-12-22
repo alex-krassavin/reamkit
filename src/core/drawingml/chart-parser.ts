@@ -23,6 +23,7 @@ import type {
 import type { ResourceId } from '@/core/ir';
 import type { OpcPackage } from '@/core/opc';
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
+import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import type { PoNode } from '@/core/po-helpers';
 import {
@@ -31,6 +32,7 @@ import {
   autoMarkerPt,
   formatterOf,
 } from '@/core/drawingml/chart-geometry';
+import { withCellCaches } from '@/core/drawingml/chart-caches';
 import { chartTextStyles, eastAsianStyles } from '@/core/drawingml/chart-text';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import {
@@ -43,6 +45,7 @@ import {
   poPercentAttr,
   poTag,
   poText,
+  poToggle,
   poVal,
 } from '@/core/po-helpers';
 
@@ -127,7 +130,8 @@ export function parseChart(
   textDefaults?: ChartTextDefaults,
   host: ChartHost = {},
 ): Chart | null {
-  const tree = parser.parse(decoder.decode(chartXml)) as Array<PoNode>;
+  const part = parser.parse(decoder.decode(chartXml)) as Array<PoNode>;
+  const tree = host.cells ? withCellCaches(part, host.cells, pointsPerSeries) : part;
   const chart = poFindByPath(tree, ['c:chartSpace', 'c:chart']);
   if (!chart) return null;
   const plotArea = poChildren(chart).find((c) => poIs(c, 'c:plotArea'));
@@ -193,13 +197,20 @@ export function parseChart(
     }
   }
   // §21.2.2.42 — where the chart breaks or spans its lines at the points the
-  // caches leave out, each series keeps which those are.
+  // caches leave out, each series keeps which those are, and which are #N/A.
   const dispBlanksAs = blanksAsOf(chart);
-  if (dispBlanksAs) {
-    for (const [i, s] of series.entries()) {
-      const blanks = missingPoints(serNodes[i]!, s.values.length);
-      if (blanks.length > 0) series[i] = { ...s, blanks };
-    }
+  const plotsHiddenCells = ['0', 'false'].includes(
+    poVal(poChildren(chart).find((c) => poIs(c, 'c:plotVisOnly'))) ?? '1',
+  );
+  const naAsBlank = poToggle(poFindDescendant(chart, 'c16r3:dispNaAsBlank')) === true;
+  for (const [i, s] of series.entries()) {
+    const { blanks, notAvailable } = missingPoints(serNodes[i]!, s.values.length);
+    const blank = naAsBlank ? [...blanks, ...notAvailable].sort((a, b) => a - b) : blanks;
+    series[i] = {
+      ...s,
+      ...(dispBlanksAs && blank.length > 0 ? { blanks: blank } : {}),
+      ...(!naAsBlank && notAvailable.length > 0 ? { notAvailable } : {}),
+    };
   }
   const secondaryValAx = secondaryValAxId
     ? poChildren(plotArea).find(
@@ -383,11 +394,16 @@ export function parseChart(
   const secondaryValAxisMin = axisScalingOf(secondaryValAx, 'c:min');
   const secondaryValAxisMax = axisScalingOf(secondaryValAx, 'c:max');
   const secondaryValAxisMajorUnit = majorUnitOfAxis(secondaryValAx);
-  const secondaryNumberFormat = formatCodeOf(secondaryValAx);
+  const secondaryNumberFormat = formatCodeOf(
+    secondaryValAx,
+    series.find((s) => s.secondaryAxis)?.numberFormat,
+  );
   const xAxisMin = isScatter ? axisScalingOf(bottomAxNode, 'c:min') : undefined;
   const xAxisMax = isScatter ? axisScalingOf(bottomAxNode, 'c:max') : undefined;
   const xAxisMajorUnit = isScatter ? majorUnitOfAxis(bottomAxNode) : undefined;
-  const xNumberFormat = isScatter ? formatCodeOf(bottomAxNode) : undefined;
+  const xNumberFormat = isScatter
+    ? formatCodeOf(bottomAxNode, cachedFormats(xValuesOf(serNodes[0]), 0).numberFormat)
+    : undefined;
   // §21.2.2.134 — the category axis may run the other way, which is how a
   // ranked bar chart puts its first row at the top.
   const catAxisReversed = axisOrientation(catAxNode) === 'maxMin';
@@ -425,7 +441,12 @@ export function parseChart(
     : (autoRules?.frame.colorHex ?? 'D9D9D9');
   const frameLineWidthPt =
     frameStyle?.widthPt ?? (spaceSpPr ? undefined : autoRules?.frame.widthPt);
-  const numberFormat = formatCodeOf(valRoleAx);
+  const numberFormat = formatCodeOf(
+    valRoleAx,
+    (series.find((s) => !s.secondaryAxis) ?? series[0])?.numberFormat,
+  );
+
+  const catNumberFormat = isScatter ? undefined : ownFormatOf(catRoleAx);
 
   const legend = poChildren(chart).find((c) => poIs(c, 'c:legend'));
   const legendPos = legend
@@ -498,6 +519,7 @@ export function parseChart(
     ...(categoryGroups && categoryGroups.length > 0 ? { categoryGroups } : {}),
     series,
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
+    ...(plotsHiddenCells ? { plotsHiddenCells: true } : {}),
     hasLegend: legend !== undefined,
     ...(isLegendPos(legendPos) ? { legendPos } : {}),
     ...(barDir === 'col' || barDir === 'bar' ? { barDir } : {}),
@@ -550,6 +572,7 @@ export function parseChart(
     ...(plotFillHex ? { plotFillHex } : {}),
     ...(plotLine && plotLine.none !== true ? { plotLine } : {}),
     ...(numberFormat ? { numberFormat } : {}),
+    ...(catNumberFormat ? { catNumberFormat } : {}),
     ...(autoLinePt !== undefined ? { autoLinePt } : {}),
     ...(autoSeriesLinePt !== undefined ? { autoSeriesLinePt } : {}),
   };
@@ -636,8 +659,8 @@ function parseSeries(
   const valNode =
     poChildren(ser).find((c) => poIs(c, 'c:val')) ?? poChildren(ser).find((c) => poIs(c, 'c:yVal'));
   const values = valNode ? denseNumbers(valNode, most) : [];
-  const xValNode = poChildren(ser).find((c) => poIs(c, 'c:xVal'));
-  const xValues = xValNode ? denseNumbers(xValNode, most) : undefined;
+  const xValNode = xValuesOf(ser);
+  const xValues = xValNode ? scatterXs(xValNode, values.length, most) : undefined;
   const name = seriesName(ser);
   const colorHex = fillColorOf(
     poChildren(ser).find((c) => poIs(c, 'c:spPr')),
@@ -669,13 +692,16 @@ function parseSeries(
     }));
   const pointLines = points.flatMap((p) => (p.line ? [{ idx: p.idx, line: p.line }] : []));
   const pointMarkers = points.flatMap((p) => (p.marker ? [{ idx: p.idx, marker: p.marker }] : []));
-  // Keep the references so the reader can resolve them when nothing is cached.
+  // The references are kept for the writer, which names the same cells.
   const valuesRef = valNode ? refFormula(valNode) : undefined;
+  const xValuesRef = refFormula(xValNode);
   const nameRef = refFormula(poChildren(ser).find((c) => poIs(c, 'c:tx')));
   return {
     values,
+    ...(valNode ? cachedFormats(valNode, values.length) : {}),
     ...(valuesRef ? { valuesRef } : {}),
     ...(nameRef ? { nameRef } : {}),
+    ...(xValuesRef ? { xValuesRef } : {}),
     ...(xValues && xValues.length > 0 ? { xValues } : {}),
     ...(name ? { name } : {}),
     ...(colorHex ? { colorHex } : {}),
@@ -752,7 +778,9 @@ function seriesName(ser: PoNode): string | undefined {
   if (!tx) return undefined;
   const direct = poChildren(tx).find((c) => poIs(c, 'c:v'));
   if (direct) return poText(direct) || undefined;
-  return readPts(tx)[0]?.v || undefined;
+  // A name of several cells is their texts a space apart (our probe x9y).
+  const texts = readPts(tx).map((p) => p.v);
+  return texts.filter((t) => t !== '').join(' ') || undefined;
 }
 
 /**
@@ -1145,11 +1173,48 @@ export function parseShapeProperties(
   };
 }
 
-function formatCodeOf(ax: PoNode | undefined): string | undefined {
-  const numFmt = ax ? poChildren(ax).find((c) => poIs(c, 'c:numFmt')) : undefined;
-  const code = numFmt ? poAttr(numFmt, 'formatCode') : undefined;
-  if (code === undefined || code.trim().length === 0) return undefined;
-  return code.trim().toLowerCase() === 'general' ? undefined : code;
+/**
+ * @param ax     The axis.
+ * @param source The format of the values it measures, which an axis linked to
+ *               its source writes in — as one with no `c:numFmt` is: Excel for
+ *               Mac runs our probe x9y's axis over currency cells in dollars.
+ * @returns The code, or undefined for General.
+ */
+function formatCodeOf(ax: PoNode | undefined, source?: string): string | undefined {
+  if (!ax) return undefined;
+  const numFmt = poChildren(ax).find((c) => poIs(c, 'c:numFmt'));
+  const code = ownFormatOf(ax) ?? source ?? (numFmt && poAttr(numFmt, 'formatCode'));
+  return code === undefined || isGeneral(code) ? undefined : code;
+}
+
+/** The format an axis states over its cells' own: one linked to its source, or with none, has none. */
+function ownFormatOf(ax: PoNode | undefined): string | undefined {
+  const numFmt = poChildren(ax).find((c) => poIs(c, 'c:numFmt'));
+  if (!numFmt || ['1', 'true'].includes(poAttr(numFmt, 'sourceLinked') ?? '')) return undefined;
+  return poAttr(numFmt, 'formatCode');
+}
+
+const isGeneral = (code: string): boolean => /^(?:general)?$/i.test(code.trim());
+
+/**
+ * The formats of the cells a series' numbers came from, as its cache keeps them
+ * (`c:formatCode`, and a `c:pt`'s own): what its data labels are written in
+ * where they state none.
+ */
+function cachedFormats(
+  container: PoNode | undefined,
+  length: number,
+): Pick<ChartSeries, 'numberFormat' | 'pointNumberFormats'> {
+  const cache = container ? pointSource(container) : undefined;
+  const code = cache ? poChildren(cache).find((c) => poIs(c, 'c:formatCode')) : undefined;
+  if (!cache || !code) return {};
+  const numberFormat = poText(code) || 'General';
+  const own = poChildren(cache).flatMap((pt) => {
+    const formatCode = poIs(pt, 'c:pt') ? poAttr(pt, 'formatCode') : undefined;
+    const idx = poIntAttr(pt, 'idx') ?? 0;
+    return formatCode && idx < length ? [{ idx, formatCode }] : [];
+  });
+  return { numberFormat, ...(own.length > 0 ? { pointNumberFormats: own } : {}) };
 }
 
 // A c:dLbls with <c:showVal val="1"/> — group-level or on any series.
@@ -1202,7 +1267,7 @@ function dataLabelsOf(
       ...flag('c:showLeaderLines'),
       ...(position ? { position } : {}),
       ...(separatorNode ? { separator: poText(separatorNode) } : {}),
-      ...(code && code.trim() !== '' && code.trim().toLowerCase() !== 'general' && linked !== '1'
+      ...(code && code.trim() !== '' && linked !== '1' && linked !== 'true'
         ? { numberFormat: code }
         : {}),
     };
@@ -1363,15 +1428,54 @@ function blanksAsOf(chart: PoNode): 'gap' | 'span' | undefined {
   return v === 'gap' || v === 'span' ? v : undefined;
 }
 
-/** The points below `length` a series' value cache holds no number for. */
-function missingPoints(ser: PoNode, length: number): Array<number> {
-  const valNode =
+/**
+ * The points below `length` that have no value, or a scatter's no x: those its
+ * caches leave out, and those that are `#N/A`. Any other error plots as 0, as
+ * Excel for Mac prints our probe x9v's `#DIV/0!`.
+ */
+function missingPoints(
+  ser: PoNode,
+  length: number,
+): { readonly blanks: Array<number>; readonly notAvailable: Array<number> } {
+  const xs = xValuesOf(ser);
+  const values =
     poChildren(ser).find((c) => poIs(c, 'c:val')) ?? poChildren(ser).find((c) => poIs(c, 'c:yVal'));
-  const held = new Set<number>();
-  for (const p of valNode ? readPts(valNode) : []) {
-    if (p.v.trim() !== '' && Number.isFinite(Number(p.v))) held.add(p.idx);
+  const blanks = new Set<number>();
+  const notAvailable = new Set<number>();
+  for (const container of [values, xs && !holdsText(xs) ? xs : undefined]) {
+    if (!container || !pointSource(container)) continue;
+    const held = new Map(readPts(container).map((p) => [p.idx, p.v.trim()]));
+    for (let i = 0; i < length; i++) {
+      const v = held.get(i) ?? '';
+      if (v === '#N/A') notAvailable.add(i);
+      else if (v === '' || !(Number.isFinite(Number(v)) || v.startsWith('#'))) blanks.add(i);
+    }
   }
-  return Array.from({ length }, (_, i) => i).filter((i) => !held.has(i));
+  const sorted = (points: Iterable<number>): Array<number> => [...points].sort((a, b) => a - b);
+  return {
+    blanks: sorted([...blanks].filter((i) => !notAvailable.has(i))),
+    notAvailable: sorted(notAvailable),
+  };
+}
+
+const xValuesOf = (ser: PoNode | undefined): PoNode | undefined =>
+  poChildren(ser).find((c) => poIs(c, 'c:xVal'));
+
+/** Whether a container's points are text (`c:strCache`, `c:strLit`). */
+function holdsText(container: PoNode): boolean {
+  const source = pointSource(container);
+  return source !== undefined && (poIs(source, 'c:strCache') || poIs(source, 'c:strLit'));
+}
+
+/**
+ * A scatter series' x values. Where any of them is text Excel counts the points
+ * instead, 1, 2, 3 (our probe x9w, one word among four numbers), and caches the
+ * cells as text: read as numbers, every point stood at 0.
+ */
+function scatterXs(xVal: PoNode, points: number, most: number): Array<number> | undefined {
+  return holdsText(xVal)
+    ? Array.from({ length: points }, (_, i) => i + 1)
+    : denseNumbers(xVal, most);
 }
 
 /** A cache's texts by point index, gaps empty, at most `most` of them. */
@@ -1410,18 +1514,18 @@ function categoryLabels(
   const cache = pointSource(cat);
   if (!cache || !(poIs(cache, 'c:numCache') || poIs(cache, 'c:numLit'))) return labels;
   const axis = poChildren(plotArea).find((c) => poIs(c, 'c:catAx') || poIs(c, 'c:dateAx'));
-  const numFmt = axis && poChildren(axis).find((c) => poIs(c, 'c:numFmt'));
-  const linked = !numFmt || ['1', 'true'].includes(poAttr(numFmt, 'sourceLinked') ?? '');
+  const own = ownFormatOf(axis);
+  const linked = own === undefined;
   const source = poChildren(cache).find((c) => poIs(c, 'c:formatCode'));
-  const shared = linked ? source && poText(source) : poAttr(numFmt, 'formatCode');
+  const shared = own ?? (source && poText(source));
   const space = tree.find((c) => poIs(c, 'c:chartSpace'));
   const epoch = space && poChildren(space).find((c) => poIs(c, 'c:date1904'));
   const date1904 = epoch !== undefined && !['0', 'false'].includes(poAttr(epoch, 'val') ?? '1');
   const codes = new Map<number, string>();
   if (linked) {
     for (const pt of poChildren(cache)) {
-      const own = poIs(pt, 'c:pt') ? poAttr(pt, 'formatCode') : undefined;
-      if (own !== undefined) codes.set(poIntAttr(pt, 'idx') ?? 0, own);
+      const code = poIs(pt, 'c:pt') ? poAttr(pt, 'formatCode') : undefined;
+      if (code !== undefined) codes.set(poIntAttr(pt, 'idx') ?? 0, code);
     }
   }
   return labels.map((label, i) => {
@@ -1573,6 +1677,8 @@ export interface ChartHost {
   readonly autoRuleGrey?: string;
   /** The language of the file's East Asian text, where the chart names none. */
   readonly eastAsianLang?: string;
+  /** The workbook whose cells the chart plots, read in place of its caches. */
+  readonly cells?: ChartCellSource;
 }
 
 const AUTO_RULE_GREY = '898989';

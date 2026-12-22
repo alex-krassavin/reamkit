@@ -110,7 +110,7 @@ const chartOf = (parts: Parts): Chart => {
     type: 'n' as const,
     rawValue: String(v),
   }));
-  return parseBiffChart(records, cells, [])!;
+  return parseBiffChart(records, { cells }, [])!;
 };
 const dataFormat = (
   body: ReadonlyArray<Rec>,

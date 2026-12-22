@@ -14,6 +14,7 @@
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { Sheet, SheetChartRef, SheetDoc } from '@/core/ir/sheet';
 import type { Loss } from '@/core/ir';
+import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { OpcPart, OpcPartRelationships, Relationship } from '@/core/opc';
 import type {
   CfRule,
@@ -38,8 +39,9 @@ import type {
 } from '@/core/spreadsheet-model';
 
 import { FEATURES } from '@/core/ir';
-import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
+import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { buildOpcPackage } from '@/core/opc';
+import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 
 const encoder = new TextEncoder();
 const EMU_PER_PT = 12700; // §20.1.2.1
@@ -96,6 +98,12 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
   let tableCounter = 0;
   let drawingCounter = 0;
   let chartCounter = 0;
+  const cells = chartCellSource(
+    sheet.sheets,
+    sheet.definedNames,
+    workbookPrinter(sheet.sharedStrings, sheet.styles, sheet.date1904),
+    sheet.date1904,
+  );
 
   sheet.sheets.forEach((s, i) => {
     const idx = i + 1;
@@ -128,6 +136,7 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
       nextDrawing: () => ++drawingCounter,
       nextChart: () => ++chartCounter,
       losses,
+      cells,
     });
 
     if (wsRels.length > 0) worksheetRels.push({ sourcePart: wsPath, relationships: wsRels });
@@ -200,6 +209,8 @@ interface ChartEmitCtx {
   readonly nextDrawing: () => number;
   readonly nextChart: () => number;
   readonly losses: Array<Loss>;
+  /** The workbook's cells, which its charts name. */
+  readonly cells: ChartCellSource;
 }
 
 // Emit a sheet's chart frames: one drawingN.xml (the spreadsheetDrawing) plus a
@@ -228,10 +239,17 @@ function emitSheetCharts(
       });
       return;
     }
+    for (const { severity, detail } of chartSpaceLosses(chart, ctx.cells)) {
+      ctx.losses.push({
+        severity,
+        feature: FEATURES.charts,
+        detail: `sheet "${s.name}": ${detail}`,
+      });
+    }
     const cid = ctx.nextChart();
     ctx.drawingParts.push({
       path: `xl/charts/chart${cid}.xml`,
-      data: encoder.encode(chartSpaceXml(chart)),
+      data: encoder.encode(chartSpaceXml(chart, ctx.cells)),
       contentType: CT_CHART,
     });
     const cRel = `rIdChart${ci + 1}`;
@@ -253,16 +271,21 @@ function emitSheetCharts(
   return dRid;
 }
 
-// A one-cell anchor placing one chart frame; the size comes from the parsed
-// SheetChartRef (the original two-cell anchor was already resolved to points).
-// Frames are stacked vertically so they do not overlap on re-open.
+// One chart frame where it stands on the sheet, in points from its corner, as
+// the anchor it was read from was resolved to. One that says no place is
+// anchored to the first column, below those before it.
 function chartAnchorXml(ref: SheetChartRef, chartRelId: string, index: number): string {
   const cx = Math.round(ref.widthPt * EMU_PER_PT);
   const cy = Math.round(ref.heightPt * EMU_PER_PT);
+  const placed = ref.xPt !== undefined && ref.yPt !== undefined;
+  const anchor = placed ? 'xdr:absoluteAnchor' : 'xdr:oneCellAnchor';
+  const emu = (pt: number): number => Math.max(0, Math.round(pt * EMU_PER_PT));
   return (
-    '<xdr:oneCellAnchor>' +
-    `<xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff>` +
-    `<xdr:row>${index * 16}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+    `<${anchor}>` +
+    (placed
+      ? `<xdr:pos x="${emu(ref.xPt)}" y="${emu(ref.yPt)}"/>`
+      : `<xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff>` +
+        `<xdr:row>${index * 16}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`) +
     `<xdr:ext cx="${cx}" cy="${cy}"/>` +
     '<xdr:graphicFrame macro="">' +
     `<xdr:nvGraphicFramePr><xdr:cNvPr id="${index + 2}" name="Chart ${index + 1}"/>` +
@@ -270,8 +293,8 @@ function chartAnchorXml(ref: SheetChartRef, chartRelId: string, index: number): 
     `<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></xdr:xfrm>` +
     `<a:graphic><a:graphicData uri="${C_NS}"><c:chart xmlns:c="${C_NS}" xmlns:r="${R_NS}" r:id="${chartRelId}"/></a:graphicData></a:graphic>` +
     '</xdr:graphicFrame>' +
-    '<xdr:clientData/>' +
-    '</xdr:oneCellAnchor>'
+    `<xdr:clientData${ref.screenOnly ? ' fPrintsWithSheet="0"' : ''}/>` +
+    `</${anchor}>`
   );
 }
 

@@ -50,8 +50,8 @@ import type {
 import type { EscherAnchor, EscherShape } from '@/excel/xls/escher';
 
 import type { BiffChartHost } from '@/excel/xls/biff-chart';
+import type { ChartSheet } from '@/excel/chart-cells';
 import { ResourceStore, pt } from '@/core/ir';
-import { formatterOf } from '@/core/drawingml/chart-geometry';
 import { resolveCellText } from '@/excel/print-model';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
@@ -63,6 +63,7 @@ import {
   parseSheetShapes,
   shapeBefore,
 } from '@/excel/xls/escher';
+import { numberFormatCode } from '@/core/number-format';
 import { openCfb } from '@/core/ole/cfb';
 
 // Record type numbers (MS-XLS §2.3).
@@ -227,13 +228,15 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
   const dxfs: Array<Dxf> = [];
   const cfColor = buildBiffPalette(globals);
 
-  // Each sheet read so far, its cells by its tab (its place among the
-  // BoundSheet8 records): a chart's 3-D reference reads the sheet its XTI
-  // names where that XTI links this workbook.
-  const cellsByTab = new Map<number, ReadonlyArray<WorksheetCell>>();
-  const sheetCells = (ixti: number): ReadonlyArray<WorksheetCell> | undefined => {
+  // Every worksheet by its tab (its place among the BoundSheet8 records), read
+  // before any of their drawings: a chart's 3-D reference reads the sheet its XTI
+  // names where that XTI links this workbook, and a chart on the first sheet of
+  // our probe x9v plots the second, which read in turn gave it the first's cells.
+  const read = new Map<number, ReadSheet>();
+  const sheetOf = (ixti: number): ChartSheet | null | undefined => {
     const xti = xtis[ixti];
-    return xti && selfBooks.has(xti.book) ? cellsByTab.get(xti.tab) : undefined;
+    if (!xti) return undefined;
+    return (selfBooks.has(xti.book) ? read.get(xti.tab)?.grid : undefined) ?? null;
   };
   const baseStyles = parseBiffStyles(globals);
   const chartHost: BiffChartHost = {
@@ -241,28 +244,33 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
     theme: parseBiffTheme(globals),
     numFmts: baseStyles.numFmts,
     fonts: baseStyles.fonts,
-    cellText: (cell, code) =>
-      formatterOf(code, date1904)?.(cell.rawValue) ??
-      resolveCellText(cell, sharedStrings, baseStyles, date1904),
-    sheetCells,
+    cellText: (cell) => resolveCellText(cell, sharedStrings, baseStyles, date1904),
+    cellFormat: (cell) =>
+      numberFormatCode(baseStyles.cellXfs[cell.styleIndex ?? 0]?.numFmtId ?? 0, baseStyles.numFmts),
+    sheetOf,
+    sheetName: (grid) => {
+      for (const [tab, sheet] of read) if (sheet.grid === grid) return boundSheets[tab]?.name;
+      return undefined;
+    },
+    date1904,
   };
   const placed: Array<{ readonly tab: number; readonly sheet: Sheet }> = [];
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_WORKSHEET) continue; // macro sheets and modules never print
     if (bs.offset + 4 > wb.length) continue;
-    const { grid, images, charts, shapes, shapeOrder, hyperlinks, comments } = readSheet(
-      wb,
-      view,
-      bs.offset,
+    read.set(tab, readSheet(wb, view, bs.offset, dxfs, cfColor));
+  }
+  for (const [tab, sheet] of read) {
+    const bs = boundSheets[tab]!;
+    const { grid, hyperlinks, comments } = sheet;
+    const { images, charts, shapes, shapeOrder } = readDrawings(
+      sheet,
       blips,
       resources,
       sharedStrings,
       chartData,
-      dxfs,
-      cfColor,
       chartHost,
     );
-    cellsByTab.set(tab, grid.cells);
     placed.push({
       tab,
       sheet: {
@@ -440,7 +448,7 @@ function readChartSheet(
   chartHost: BiffChartHost,
 ): Sheet | undefined {
   const records = readSubstream(wb, view, bs.offset);
-  const chart = parseBiffChart(records, [], sharedStrings, chartHost);
+  const chart = parseBiffChart(records, { cells: [] }, sharedStrings, chartHost);
   if (!chart) return undefined;
   const chartPartPath = `xls-chart-${chartData.size}`;
   chartData.set(chartPartPath, chart);
@@ -485,29 +493,25 @@ function parseBoundSheet(data: Uint8Array): {
   return { name, offset, type, hidden };
 }
 
-// A worksheet substream → its grid + any embedded pictures. Only value-bearing
-// records are read; the column/row count come from the actual cells. Pictures
-// come from the sheet's MSODrawing (Escher) referencing the workbook BLIP store.
+/** A worksheet as {@link readSheet} leaves it: its drawings still in its records. */
+interface ReadSheet {
+  /** The sheet's own records, and the chart substreams nested in it. */
+  readonly records: ReadonlyArray<BiffRecord>;
+  readonly nested: ReturnType<typeof splitNested>['nested'];
+  readonly grid: ParsedWorksheet;
+  readonly hyperlinks: Array<SheetHyperlink>;
+  readonly comments: Array<SheetComment>;
+}
+
+// A worksheet substream → its grid. Only value-bearing records are read; the
+// column/row count come from the actual cells.
 function readSheet(
   wb: Uint8Array,
   view: DataView,
   start: number,
-  blips: ReadonlyArray<Uint8Array | undefined>,
-  resources: ResourceStore,
-  sharedStrings: ReadonlyArray<string>,
-  chartData: Map<string, Chart>,
   dxfs: Array<Dxf>,
   cfColor: (icv: number) => string | undefined,
-  chartHost: BiffChartHost,
-): {
-  grid: ParsedWorksheet;
-  images: Array<SheetImageRef>;
-  charts: Array<SheetChartRef>;
-  shapes: Array<ShapeBlock>;
-  shapeOrder: Array<number>;
-  hyperlinks: Array<SheetHyperlink>;
-  comments: Array<SheetComment>;
-} {
+): ReadSheet {
   // The sheet's own records, without the chart substreams nested in it: a
   // chart's records describe the chart, and read as the sheet's its SETUP set
   // our probe x8f's sheet at 18 % on tabloid paper and its cached values
@@ -678,6 +682,24 @@ function readSheet(
     ...(showGrid ? {} : { showGridLines: false }),
     ...(rightToLeft ? { rightToLeft: true } : {}),
   };
+  return { records, nested, grid, hyperlinks, comments: parseComments(records) };
+}
+
+// A sheet's drawings: its pictures, its charts and its shapes, from its
+// MSODrawing (Escher), which references the workbook's BLIP store.
+function readDrawings(
+  { records, nested, grid }: ReadSheet,
+  blips: ReadonlyArray<Uint8Array | undefined>,
+  resources: ResourceStore,
+  sharedStrings: ReadonlyArray<string>,
+  chartData: Map<string, Chart>,
+  chartHost: BiffChartHost,
+): {
+  images: Array<SheetImageRef>;
+  charts: Array<SheetChartRef>;
+  shapes: Array<ShapeBlock>;
+  shapeOrder: Array<number>;
+} {
   const drawing = gatherDrawing(records, REC.MSODRAWING);
   // Drawings are placed on the sheet's OWN grid: a cell anchor means nothing
   // without the column widths and row heights it counts.
@@ -691,7 +713,7 @@ function readSheet(
   const chartHosts = new Set<number>();
   for (const { records: sub, at: chartAt } of nested) {
     if (readU16(sub[0]!.data, 2) !== 0x0020) continue;
-    const chart = parseBiffChart(sub, cells, sharedStrings, chartHost);
+    const chart = parseBiffChart(sub, grid, sharedStrings, chartHost);
     if (chart) {
       const path = `xls-chart-${chartData.size}`;
       chartData.set(path, chart);
@@ -725,15 +747,7 @@ function readSheet(
   // xlsx, where we painted every picture under every shape.
   const shapeOrder = kept.map((i) => escherShapes[i]!.order);
 
-  return {
-    grid,
-    images,
-    charts,
-    shapes,
-    shapeOrder,
-    hyperlinks,
-    comments: parseComments(records),
-  };
+  return { images, charts, shapes, shapeOrder };
 }
 
 // HLink flags (the hlink object's hlinkFlags, [MS-OSHARED] §2.3.7.1).

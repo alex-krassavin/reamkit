@@ -51,8 +51,9 @@ import {
   parseXlsxStyles,
 } from '@/excel';
 import { bytesInclude, packageHasPart } from '@/core/bytes';
+import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { langOfCharset } from '@/core/fonts/scripts';
-import { parseChart, pointsPerSeries, withChartColorStyle } from '@/core/drawingml/chart-parser';
+import { parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
 import { OFFICE_2023_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
   parseTheme,
@@ -234,7 +235,6 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
             ? 'Calibri'
             : 'Aptos Narrow',
       };
-
   const sheetsOut: Array<Sheet> = [];
   // Embedded files (`<oleObject progId="Package">` and friends) that no page can
   // show: counted here and reported once, rather than dropped in silence.
@@ -293,17 +293,6 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
           colUnit,
         );
         for (const ref of chartRefs) {
-          if (!chartData.has(ref.chartPartPath)) {
-            const chartXml = pkg.getPart(ref.chartPartPath);
-            const parsed = chartXml
-              ? parseChart(chartXml, resolveColor, undefined, chartText, chartHost)
-              : null;
-            if (!parsed) continue;
-            chartData.set(
-              ref.chartPartPath,
-              withChartColorStyle(parsed, pkg, ref.chartPartPath, resolveColor),
-            );
-          }
           charts.push({
             chartPartPath: ref.chartPartPath,
             widthPt: ref.widthPt,
@@ -655,14 +644,32 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     }
   }
 
-  // §21.2.2.59/.215 — a chart written without caches reads its numbers, its
-  // categories and its series names from the workbook itself. 123233_charts
-  // .xlsx does exactly that, and taken as cache-only its four charts drew as
-  // empty axes with a legend of "Series 1"… Resolved once here, where every
-  // sheet is finally in hand: a chart on sheet 1 routinely points at sheet 4.
-  for (const [path, chart] of chartData) {
-    const resolved = withWorkbookData(chart, sheetsOut, styles, sharedStrings, date1904);
-    if (resolved !== chart) chartData.set(path, resolved);
+  // The charts are read last, where every sheet is in hand: Excel plots the cells
+  // a chart names, not the copy its part keeps (probe x9aa), and a chart on
+  // sheet 1 routinely names sheet 4. 123233_charts.xlsx keeps no copy at all, and
+  // taken at its word its four charts drew as empty axes with a legend of
+  // "Series 1"…
+  const cells = chartCellSource(
+    sheetsOut,
+    definedNames,
+    workbookPrinter(sharedStrings, styles, date1904),
+    date1904,
+  );
+  const unread = new Set<string>();
+  for (const path of new Set(
+    sheetsOut.flatMap((sheet) => (sheet.charts ?? []).map((c) => c.chartPartPath)),
+  )) {
+    const xml = pkg.getPart(path);
+    const parsed = xml
+      ? parseChart(xml, resolveColor, undefined, chartText, { ...chartHost, cells })
+      : null;
+    if (parsed) chartData.set(path, withChartColorStyle(parsed, pkg, path, resolveColor));
+    else unread.add(path);
+  }
+  // A frame whose part is no chart we read stands for nothing.
+  for (const [i, { charts, ...sheet }] of unread.size > 0 ? sheetsOut.entries() : []) {
+    const read = (charts ?? []).filter((c) => !unread.has(c.chartPartPath));
+    sheetsOut[i] = { ...sheet, ...(read.length > 0 ? { charts: read } : {}) };
   }
 
   const coreData = pkg.getPart(CORE_PROPS_PART);
@@ -711,111 +718,6 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
  * @param richValueText `vm` index → text, from {@link parseRichValueText}.
  * @returns The worksheet, unchanged when nothing resolved (byte-identical path).
  */
-
-/**
- * A chart with its uncached references resolved against the workbook.
- *
- * Only what is missing is filled in: a series that cached its values keeps
- * them, and a reference naming a sheet this workbook does not have resolves to
- * nothing rather than to zeros.
- *
- * A reference reads no more cells than the series' share of the chart's points
- * ({@link pointsPerSeries}), and finds each in an index of its sheet. The range
- * is the file's to name and unbounded — `B2:B99999999999` — and every cell of
- * it was searched for through the whole sheet.
- *
- * @param chart         The parsed chart.
- * @param sheets        Every sheet in the workbook, by tab order.
- * @param styles        The style table (for a referenced cell's number format).
- * @param sharedStrings The shared-string table.
- * @param date1904      The workbook's date system.
- * @returns The chart, unchanged when nothing needed resolving.
- */
-function withWorkbookData(
-  chart: Chart,
-  sheets: ReadonlyArray<Sheet>,
-  styles: XlsxStyles,
-  sharedStrings: ReadonlyArray<string>,
-  date1904: boolean,
-): Chart {
-  const most = pointsPerSeries(chart.series.length);
-  const indexes = new Map<ParsedWorksheet, Map<string, WorksheetCell>>();
-  const cellAt = (
-    grid: ParsedWorksheet,
-    row: number,
-    column: number,
-  ): WorksheetCell | undefined => {
-    let index = indexes.get(grid);
-    if (!index) {
-      index = new Map();
-      // The first of two cells at one address, as a search would find it.
-      for (const cell of grid.cells) {
-        const key = `${String(cell.row)}:${String(cell.column)}`;
-        if (!index.has(key)) index.set(key, cell);
-      }
-      indexes.set(grid, index);
-    }
-    return index.get(`${String(row)}:${String(column)}`);
-  };
-  const cellsOf = (ref: string | undefined): Array<string> | undefined => {
-    if (ref === undefined) return undefined;
-    const area = resolveChartRef(ref, sheets);
-    if (!area) return undefined;
-    const out: Array<string> = [];
-    for (let row = area.startRow; row <= area.endRow && out.length < most; row++) {
-      for (let col = area.startColumn; col <= area.endColumn && out.length < most; col++) {
-        const cell = cellAt(area.grid, row, col);
-        out.push(cell ? resolveCellText(cell, sharedStrings, styles, date1904) : '');
-      }
-    }
-    return out;
-  };
-
-  let changed = false;
-  const series = chart.series.map((s) => {
-    if (s.values.length > 0 && s.name !== undefined) return s;
-    const values =
-      s.values.length > 0 ? s.values : cellsOf(s.valuesRef)?.map((t) => Number(t) || 0);
-    const name = s.name ?? cellsOf(s.nameRef)?.find((t) => t.length > 0);
-    if (!values && name === undefined) return s;
-    changed = true;
-    return {
-      ...s,
-      ...(values ? { values } : {}),
-      ...(name !== undefined ? { name } : {}),
-    };
-  });
-  const categories = chart.categories.length > 0 ? chart.categories : cellsOf(chart.categoriesRef);
-  if (categories && categories.length > 0 && chart.categories.length === 0) changed = true;
-  if (!changed) return chart;
-  return {
-    ...chart,
-    series,
-    ...(categories && categories.length > 0 ? { categories } : {}),
-  };
-}
-
-/** `Sheet!A1:B2` → the sheet's grid and the 0-based rectangle it names. */
-function resolveChartRef(
-  ref: string,
-  sheets: ReadonlyArray<Sheet>,
-):
-  | {
-      grid: ParsedWorksheet;
-      startRow: number;
-      endRow: number;
-      startColumn: number;
-      endColumn: number;
-    }
-  | undefined {
-  const bang = ref.lastIndexOf('!');
-  if (bang < 0) return undefined;
-  const name = ref.slice(0, bang).replace(/^'|'$/g, '').replace(/''/g, "'");
-  const sheet = sheets.find((s) => s.name === name);
-  if (!sheet) return undefined;
-  const area = parseAreaRef(ref.slice(bang + 1).replace(/\$/g, ''));
-  return area ? { grid: sheet.grid, ...area } : undefined;
-}
 
 function withRichValues(
   worksheet: ParsedWorksheet,

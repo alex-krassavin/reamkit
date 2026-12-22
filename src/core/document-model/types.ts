@@ -2234,10 +2234,27 @@ export interface ChartSeries {
   readonly values: ReadonlyArray<number>; // c:val/c:yVal numCache (idx-ordered, gaps → 0)
   /**
    * The points of {@link ChartSeries.values} that have no value — a cell left
-   * empty, a point the cache leaves out — held there as 0. Read only where the
-   * chart's {@link Chart.dispBlanksAs} says how such points plot.
+   * empty, a point the cache leaves out, a scatter's point with no x — held
+   * there as 0. Read only where the chart's {@link Chart.dispBlanksAs} says how
+   * such points plot.
    */
   readonly blanks?: ReadonlyArray<number>;
+  /**
+   * The points whose cell is `#N/A`, held in {@link ChartSeries.values} as 0.
+   * Nothing is plotted there and a line runs straight past, whatever
+   * {@link Chart.dispBlanksAs} says of an empty cell.
+   */
+  readonly notAvailable?: ReadonlyArray<number>;
+  /**
+   * §21.2.2.121 — the number format of the cells the values came from, as their
+   * cache keeps it (`c:formatCode`), and the format of each point that has
+   * another: what data labels that state none are written in.
+   */
+  readonly numberFormat?: string;
+  readonly pointNumberFormats?: ReadonlyArray<{
+    readonly idx: number;
+    readonly formatCode: string;
+  }>;
   readonly xValues?: ReadonlyArray<number>; // c:xVal numCache (scatter — paired with values)
   readonly colorHex?: string; // c:spPr solidFill
   readonly pointColors?: ReadonlyArray<ChartDataPoint>; // c:dPt overrides (pie slices)
@@ -2277,13 +2294,15 @@ export interface ChartSeries {
     readonly edge?: boolean;
   }>;
   /**
-   * §21.2.2.59 `c:val/c:numRef/c:f` and §21.2.2.215 `c:tx/c:strRef/c:f` — where
-   * the series reads its numbers and its name FROM, when the chart part carries
-   * no cache of them. A chart written without caches is not a chart without
-   * data: the reader resolves these against the workbook.
+   * §21.2.2.59 `c:val/c:numRef/c:f` and §21.2.2.215 `c:tx/c:strRef/c:f` — the
+   * cells the series reads its numbers and its name from. A workbook's reader
+   * plots what they hold, whatever the chart keeps of them, and its writer
+   * names them again.
    */
   readonly valuesRef?: string;
   readonly nameRef?: string;
+  /** `c:xVal/c:numRef/c:f` — where a scatter's series reads its x values from. */
+  readonly xValuesRef?: string;
   /**
    * §21.2.2.106 `c:marker` — the symbol this series stamps on each of its
    * points. Absent ⇒ the reader's own default.
@@ -2437,7 +2456,7 @@ export interface Chart {
    */
   readonly text?: ChartTextStyles;
   readonly categories: ReadonlyArray<string>; // c:cat (shared across series)
-  /** §21.2.2.24 `c:cat/…/c:f` — where the categories live, when uncached. */
+  /** §21.2.2.24 `c:cat/…/c:f` — the cells the categories are read from. */
   readonly categoriesRef?: string;
   /**
    * §21.2.2.115 `c:multiLvlStrCache` — the outer levels of a category axis
@@ -2568,6 +2587,11 @@ export interface Chart {
    * sheets say gap, and every line of them fell to 0 past its last month.
    */
   readonly dispBlanksAs?: 'gap' | 'span';
+  /**
+   * §21.2.2.146 `c:plotVisOnly` 0 — the cells of hidden rows and columns are
+   * plotted with the rest. Absent, they are left out.
+   */
+  readonly plotsHiddenCells?: boolean;
   /** §21.2.2.196 — the category axis's own rule. */
   readonly catAxisLine?: ChartLineStyle;
   /** §21.2.2.196 — the value axis's own rule. */
@@ -2659,10 +2683,19 @@ export interface Chart {
   readonly plotLine?: ChartLineStyle;
   /**
    * §21.2.2.121 `c:valAx/c:numFmt@formatCode` — the number format the value
-   * axis's tick labels and the data labels are drawn in, in the same code
-   * grammar cells use (§18.8.31). Absent ⇒ a plain numeric render.
+   * axis's tick labels are drawn in, in the same code grammar cells use
+   * (§18.8.31): its own, or its first series' cells' where it is linked to
+   * them. Absent ⇒ a plain numeric render. Data labels do not follow it: they
+   * have a format of their own ({@link ChartDataLabels.numberFormat}) or their
+   * cells' ({@link ChartSeries.numberFormat}).
    */
   readonly numberFormat?: string;
+  /**
+   * §21.2.2.121 `c:catAx/c:numFmt@formatCode` — the format a category axis
+   * writes numbers and dates in over their cells' own. {@link Chart.categories}
+   * are written in it already.
+   */
+  readonly catNumberFormat?: string;
   /**
    * MS-ODRAWXML `chartColorStyle` (`colorsN.xml`): the cycle of series colours;
    * overrides the built-in Office accent cycle when present.

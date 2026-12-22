@@ -1,7 +1,7 @@
 // BIFF chart reader (XLS-6) — a `.xls` embedded chart is a nested BOF…EOF
 // substream of chart records. A BIFF chart references worksheet ranges through
-// its AI records, and we read those values straight from the cells — the same
-// cached-grid approach the formula engine uses. A series whose AI says its data
+// its AI records, and we read those values straight from the cells, as an .xlsx
+// chart's that caches none (chart-cells). A series whose AI says its data
 // is literal (an xlsx c:numLit saved as BIFF8) has no range: its values stand
 // in the chart's own data cache, the SIIndex blocks of Number records after the
 // series. We pull the chart type, each series' values, the shared categories,
@@ -18,8 +18,10 @@ import type {
   ChartTextStyles,
   ChartType,
 } from '@/core/document-model';
+import type { ChartArea, ChartSheet } from '@/excel/chart-cells';
 import type { AutoLine, FormatHost, FormatRecords } from '@/excel/xls/biff-chart-format';
 import type { WorksheetCell, XlsxFont } from '@/core/spreadsheet-model';
+import type { ChartCell, ChartCellColumn } from '@/core/drawingml/chart-caches';
 import {
   AUTO_BAR_OUTLINE,
   autoFillColor,
@@ -32,8 +34,12 @@ import {
   lineOf,
   markerOf,
 } from '@/excel/xls/biff-chart-format';
+import { categoryLevels, nameOfCells } from '@/core/drawingml/chart-caches';
 import { hanFaceOfName, langOfCharset } from '@/core/fonts/scripts';
 import { numberFormatCode } from '@/core/number-format';
+import { ChartCells, referenceTo } from '@/excel/chart-cells';
+import { formatterOf } from '@/core/drawingml/chart-geometry';
+import { pointsPerSeries } from '@/core/drawingml/chart-parser';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 
@@ -56,14 +62,17 @@ interface Range {
   readonly ixti?: number;
 }
 
+/** The ranges a formula names, one after another: a union's are several. */
+type Ranges = ReadonlyArray<Range>;
+
 interface SeriesRefs {
-  readonly values?: Range;
+  readonly values?: Ranges;
   /** The values AI's rt says they are literal: they stand in the data cache. */
   readonly literal: boolean;
-  readonly categories?: Range;
+  readonly categories?: Ranges;
   /** The number format its categories AI states over their cells' own. */
   readonly categoryFormat?: number;
-  readonly nameRef?: Range;
+  readonly nameRef?: Ranges;
   readonly nameText?: string;
 }
 
@@ -94,16 +103,20 @@ export interface BiffChartHost extends Partial<FormatHost> {
   readonly numFmts?: ReadonlyMap<number, string>;
   /** The workbook's fonts, as its Font records are numbered. */
   readonly fonts?: ReadonlyArray<XlsxFont>;
+  /** A cell that holds no text as its sheet prints it. Absent, the stored value stands. */
+  readonly cellText?: (cell: WorksheetCell) => string;
+  /** The code of the number format a cell prints in, or `undefined` for General. */
+  readonly cellFormat?: (cell: WorksheetCell) => string | undefined;
   /**
-   * A cell that holds no text as a sheet prints it: in the format `code`, else
-   * in its own. Absent, the stored value stands.
+   * A 3-D reference's sheet by its ExternSheet index: `null` where it is none of
+   * this workbook's, when what the chart caches stands for its cells, and
+   * `undefined` where the index names nothing, when the host's cells do.
    */
-  readonly cellText?: (cell: WorksheetCell, code?: string) => string;
-  /**
-   * A 3-D reference's sheet: its ExternSheet index to that sheet's cells, or
-   * `undefined` where it names none read, when the host's cells stand.
-   */
-  readonly sheetCells?: (ixti: number) => ReadonlyArray<WorksheetCell> | undefined;
+  readonly sheetOf?: (ixti: number) => ChartSheet | null | undefined;
+  /** The name of one of the workbook's sheets. */
+  readonly sheetName?: (sheet: ChartSheet) => string | undefined;
+  /** Whether the workbook's dates count from 1904. */
+  readonly date1904?: boolean;
 }
 
 // Chart-type group records (MS-XLS §2.4.*).
@@ -174,10 +187,10 @@ const LEGEND_SIDES: ReadonlyArray<'b' | 'r' | 't' | 'l'> = ['b', 'r', 't', 'r', 
 const AI_RT_LITERAL = 1;
 // MS-XLS §2.4.29 BRAI's fUnlinkedIfmt: its ifmt stands over the cells' formats.
 const AI_UNLINKED_FORMAT = 1;
+// ShtProps' fPlotVisOnly: the cells of hidden rows and columns are not plotted.
+const PLOTS_VISIBLE_ONLY = 2;
 // MS-XLS SIIndex's numIndex: the cache block that holds the series' values.
 const SI_VALUES = 1;
-
-const COLS = 16384;
 
 /**
  * Parse a BIFF chart substream (XLS-6) into a {@link Chart}. The series values
@@ -186,18 +199,17 @@ const COLS = 16384;
  * data cache.
  *
  * @param records       The chart substream's records (between its BOF…EOF).
- * @param cells         The host sheet's cells (the value source for AI ranges).
+ * @param sheet         The host sheet's cells (the value source for AI ranges).
  * @param sharedStrings The workbook shared strings (for category / name text).
  * @param host          The workbook's palette, theme and other sheets.
  * @returns The chart, or `undefined` when there are no series to plot.
  */
 export function parseBiffChart(
   records: ReadonlyArray<Rec>,
-  cells: ReadonlyArray<WorksheetCell>,
+  sheet: ChartSheet,
   sharedStrings: ReadonlyArray<string>,
   host: BiffChartHost = {},
 ): Chart | undefined {
-  const { sheetCells = () => undefined } = host;
   const formats: FormatHost = {
     color: host.color ?? buildBiffPalette([]),
     theme: host.theme ?? parseBiffTheme([]),
@@ -217,12 +229,56 @@ export function parseBiffChart(
   // Bars carry a combo's lines, whichever group is written first.
   const main = onPrimary.find((g) => g.type === 'bar') ?? onPrimary[0] ?? groups[0];
   const type = main?.type ?? 'unknown';
-  const mdBlank = chart.find((n) => n.type === REC_SHTPROPS)?.data[2];
+  const shtProps = chart.find((n) => n.type === REC_SHTPROPS)?.data;
+  const mdBlank = shtProps?.[2];
   const dispBlanksAs = mdBlank === undefined ? undefined : BLANKS_AS[mdBlank];
 
   // The data cache's values block: per series (a Number's col), its points (rw).
   const cached = dataCache(top === chart ? top : [...chart, ...top]);
-  const source = new CellSource(cells, sharedStrings, sheetCells, host.cellText);
+  const source = new ChartCells(
+    {
+      text: (cell) => {
+        if (cell.type === 's') return sharedStrings[Number(cell.rawValue)] ?? '';
+        if (cell.type === 'inlineStr') return cell.inlineText ?? '';
+        return host.cellText?.(cell) ?? cell.rawValue;
+      },
+      formatCode: (cell) => host.cellFormat?.(cell) ?? 'General',
+    },
+    host.date1904 ?? false,
+  );
+  const visibleOnly = shtProps === undefined || (u16(shtProps, 0) & PLOTS_VISIBLE_ONLY) !== 0;
+  const most = pointsPerSeries(seriesNodes.length);
+  // The cells of a formula's ranges by column: of the sheet its 3-D reference
+  // names, as a chart sheet's every range does (12843-1.xls's seventeen read the
+  // sheets beside them), and of the host sheet otherwise.
+  const areasOf = (ranges: Ranges | undefined): ReadonlyArray<ChartArea> | undefined => {
+    if (!ranges) return undefined;
+    const areas: Array<ChartArea> = [];
+    for (const { r0, r1, c0, c1, ixti } of ranges) {
+      const named = ixti === undefined ? undefined : host.sheetOf?.(ixti);
+      if (named === null) return undefined;
+      areas.push({
+        sheet: named ?? sheet,
+        startRow: r0,
+        endRow: r1,
+        startColumn: c0,
+        endColumn: c1,
+      });
+    }
+    return areas;
+  };
+  const cellsOf = (
+    ranges: Ranges | undefined,
+    visible = visibleOnly,
+  ): ReadonlyArray<ChartCellColumn> | undefined => {
+    const areas = areasOf(ranges);
+    return areas && source.columnsOf(areas, visible, most);
+  };
+  // The cells again, by name, for a writer to put in the part it makes.
+  const referenceOf = (ranges: Ranges | undefined): string | undefined => {
+    const areas = areasOf(ranges);
+    return areas && host.sheetName && referenceTo(areas, host.sheetName);
+  };
   const formatOf = seriesFormats(seriesNodes);
   const plotted = plottedSeries(seriesNodes, groups, formatOf);
 
@@ -235,46 +291,71 @@ export function parseBiffChart(
     .find((n) => n.type === REC_AXIS && u16(n.data, 0) === AXIS_CATEGORY)
     ?.kids.find((n) => n.type === REC_IFMTRECORD);
   let categories: ReadonlyArray<string> = [];
+  let categoryGroups: Chart['categoryGroups'];
+  let categoriesRef: string | undefined;
+  let catNumberFormat: string | undefined;
   const series: Array<ChartSeries> = [];
   for (const { index, group } of plotted) {
     const refs = seriesRefs(seriesNodes[index]!);
-    const { values: valueRange, categories: categoryRange, nameRef } = refs;
-    const fromCells = valueRange && !refs.literal ? rangeCells(valueRange) : undefined;
-    const values = fromCells
-      ? fromCells.map(([r, c]) => source.number(valueRange!, r, c))
+    const valueCells = refs.literal ? undefined : cellsOf(refs.values);
+    const points = valueCells?.flat();
+    const values = points
+      ? points.map((cell) => cell?.value ?? 0)
       : Array.from(cached.get(index) ?? [], (n: number | undefined) => n ?? 0);
-    const blanks =
-      dispBlanksAs && fromCells
-        ? fromCells.flatMap(([r, c], k) => (source.isEmpty(valueRange!, r, c) ? [k] : []))
-        : [];
-    if (categoryRange && categories.length === 0) {
+    const labelCells = cellsOf(refs.categories);
+    if (labelCells && categories.length === 0) {
       const stated = axisFormat ? u16(axisFormat.data, 0) : refs.categoryFormat;
-      const code = stated === undefined ? undefined : (formatCode(stated) ?? 'General');
-      categories = rangeCells(categoryRange).map(([r, c]) =>
-        source.text(categoryRange, r, c, code),
+      const written =
+        stated === undefined
+          ? undefined
+          : formatterOf(formatCode(stated) ?? 'General', host.date1904);
+      const labelOf = (cell: ChartCell | undefined): string =>
+        cell?.kind === 'number' && written ? written(cell.value) : (cell?.text ?? '');
+      categoriesRef = referenceOf(refs.categories);
+      if (stated !== undefined) catNumberFormat = formatCode(stated) ?? 'General';
+      const { inner, outer } = categoryLevels(labelCells, valueCells);
+      // Categories whose every cell is hidden are blank, not numbered.
+      categories = inner.length > 0 ? inner.map(labelOf) : [''];
+      categoryGroups = outer.map((level) =>
+        level.flatMap((cell, start) => (cell ? [{ start, label: labelOf(cell) }] : [])),
       );
     }
-    const xValues =
-      group?.type === 'scatter' && categoryRange
-        ? rangeCells(categoryRange).map(([r, c]) => source.number(categoryRange, r, c))
-        : undefined;
-    const name =
-      refs.nameText ?? (nameRef ? source.text(nameRef, nameRef.r0, nameRef.c0) : undefined);
+    // One text among a scatter's x values, and Excel counts its points instead.
+    const xs = group?.type === 'scatter' ? labelCells?.flat() : undefined;
+    const counted = xs?.some((cell) => cell?.kind === 'text') ?? false;
+    const xValues = xs && values.map((_, i) => (counted ? i + 1 : (xs[i]?.value ?? 0)));
+    const pointsWhere = (is: (cell: ChartCell | undefined) => boolean): ReadonlyArray<number> =>
+      points
+        ? values.flatMap((_, i) => (is(points[i]) || (xs && !counted && is(xs[i])) ? [i] : []))
+        : [];
+    const notAvailable = pointsWhere((cell) => cell?.kind === 'notAvailable');
+    const passed = new Set(notAvailable);
+    const blanks = dispBlanksAs
+      ? pointsWhere((cell) => cell === undefined).filter((i) => !passed.has(i))
+      : [];
+    const name = refs.nameText ?? (nameOfCells(cellsOf(refs.nameRef, false) ?? []) || undefined);
     const groupType = group?.type ?? type;
+    const valuesRef = refs.literal ? undefined : referenceOf(refs.values);
+    const nameRef = refs.nameText === undefined ? referenceOf(refs.nameRef) : undefined;
+    const xValuesRef = groupType === 'scatter' ? referenceOf(refs.categories) : undefined;
     const alone = plotted.filter((s) => s.group === group).length === 1;
     const varied =
       group?.varied === true && (groupType === 'pie' || (groupType === 'bar' && alone));
     series.push({
       values,
+      ...(valuesRef ? { valuesRef } : {}),
+      ...(nameRef ? { nameRef } : {}),
+      ...(xValuesRef ? { xValuesRef } : {}),
       ...(xValues ? { xValues } : {}),
       ...(groupType === type ? {} : { type: groupType }),
       ...(group?.secondary ? { secondaryAxis: true } : {}),
       ...(blanks.length > 0 ? { blanks } : {}),
+      ...(notAvailable.length > 0 ? { notAvailable } : {}),
       ...(name ? { name } : {}),
       ...paintOf(formatOf(index, group), groupType, varied ? values.length : 0, formats),
     });
   }
-  if (series.every((s) => s.values.length === 0)) return undefined;
+  if (series.length === 0) return undefined;
 
   const legendNode = groups.flatMap((g) => g.kids).find((n) => n.type === REC_LEGEND);
   // A data table (Dat, [MS-XLS] §2.4.73) names the series under the plot, beside
@@ -284,10 +365,22 @@ export function parseBiffChart(
     (n) => n.type === REC_DAT && (u16(n.data, 0) & DAT_SHOWS_KEYS) !== 0,
   );
   const title = titleOf(chart, TITLE_OF_CHART);
-  // Where an axis states no format its labels take the first values' own.
+  // Where an axis states no format its labels take the first value cell's: the
+  // format its BRAI repeats is a number of Excel's own, 370 for the 0% of our
+  // probe x9y, and stands only where it is unlinked or there is no cell.
   const sourceFormat = (secondaryAxis: boolean): string | undefined => {
     const first = plotted.find((s) => (s.group?.secondary ?? false) === secondaryAxis);
-    const ai = first && seriesNodes[first.index]!.find((n) => n.type === REC_AI && n.data[0] === 1);
+    if (!first) return undefined;
+    const nodes = seriesNodes[first.index]!;
+    const ai = nodes.find((n) => n.type === REC_AI && n.data[0] === 1);
+    const unlinked = ai !== undefined && (u16(ai.data, 2) & AI_UNLINKED_FORMAT) !== 0;
+    const cell =
+      unlinked || !host.cellFormat
+        ? undefined
+        : cellsOf(seriesRefs(nodes).values)
+            ?.flat()
+            .find((c) => c !== undefined);
+    if (cell) return cell.formatCode === 'General' ? undefined : cell.formatCode;
     return formatCode(ai ? u16(ai.data, 4) : undefined);
   };
   const linked = { primary: sourceFormat(false), secondary: sourceFormat(true), formatCode };
@@ -296,6 +389,9 @@ export function parseBiffChart(
     ...(title ? { title } : {}),
     ...textOf(chart, primary, secondary, legendNode, host.fonts ?? []),
     categories,
+    ...(categoriesRef && type !== 'scatter' ? { categoriesRef } : {}),
+    ...(catNumberFormat && type !== 'scatter' ? { catNumberFormat } : {}),
+    ...(categoryGroups && categoryGroups.length > 0 ? { categoryGroups } : {}),
     series,
     // A chart has a legend only where it writes a Legend record: so Excel for
     // Mac writes the BIFF8 it saves from our probes x8f (none) and x8n.
@@ -303,6 +399,7 @@ export function parseBiffChart(
     ...(groups.some((g) => g.type === 'line') ? { lineMarkers: true } : {}),
     ...(type === 'scatter' ? { scatterStyle: 'lineMarker' } : {}),
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
+    ...(visibleOnly ? {} : { plotsHiddenCells: true }),
     ...(legendNode ? { legendPos: legendSide(legendNode) } : {}),
     ...frameOf(chart, formats),
     ...plotAreaOf(primary, formats),
@@ -471,8 +568,8 @@ function seriesPartsAfter(nodes: ReadonlyArray<ChartNode>, at: number): Readonly
 function seriesRefs(parts: ReadonlyArray<ChartNode>): SeriesRefs {
   const link = (id: number): Uint8Array | undefined =>
     parts.find((n) => n.type === REC_AI && (n.data[0] ?? 0) === id)?.data;
-  const rangeOf = (ai: Uint8Array | undefined): Range | undefined =>
-    ai ? parseAreaPtg(ai.subarray(8, 8 + u16(ai, 6))) : undefined;
+  const rangeOf = (ai: Uint8Array | undefined): Ranges | undefined =>
+    ai ? parseRanges(ai.subarray(8, 8 + u16(ai, 6))) : undefined;
   const text = parts.find((n) => n.type === REC_SERIESTEXT);
   const nameRef = rangeOf(link(0));
   const values = rangeOf(link(1));
@@ -501,63 +598,6 @@ function dataCache(nodes: ReadonlyArray<ChartNode>): ReadonlyMap<number, Array<n
     cached.set(u16(data, 2), points);
   }
   return cached;
-}
-
-/**
- * The cells a range reads: of the sheet its 3-D reference names, as a chart
- * sheet's every range does (12843-1.xls's seventeen read the sheets beside
- * them), and of the host sheet otherwise.
- */
-class CellSource {
-  readonly #keyed = new Map<ReadonlyArray<WorksheetCell>, Map<number, WorksheetCell>>();
-  readonly #cells: ReadonlyArray<WorksheetCell>;
-  readonly #strings: ReadonlyArray<string>;
-  readonly #sheetCells: (ixti: number) => ReadonlyArray<WorksheetCell> | undefined;
-  readonly #printed: (cell: WorksheetCell, code?: string) => string;
-
-  constructor(
-    cells: ReadonlyArray<WorksheetCell>,
-    strings: ReadonlyArray<string>,
-    sheetCells: (ixti: number) => ReadonlyArray<WorksheetCell> | undefined,
-    printed: (cell: WorksheetCell, code?: string) => string = (cell) => cell.rawValue,
-  ) {
-    this.#cells = cells;
-    this.#strings = strings;
-    this.#sheetCells = sheetCells;
-    this.#printed = printed;
-  }
-
-  number(range: Range, r: number, c: number): number {
-    const cell = this.#at(range, r, c);
-    if (cell?.type !== 'n') return 0;
-    const n = Number(cell.rawValue);
-    return Number.isFinite(n) ? n : 0;
-  }
-
-  /** An empty cell: no value at all, where text or an error still plots as 0. */
-  isEmpty(range: Range, r: number, c: number): boolean {
-    return this.#at(range, r, c) === undefined;
-  }
-
-  /** A cell's text; a number's in the format `code`, else in the cell's own. */
-  text(range: Range, r: number, c: number, code?: string): string {
-    const cell = this.#at(range, r, c);
-    if (!cell) return '';
-    if (cell.type === 's') return this.#strings[Number(cell.rawValue)] ?? '';
-    if (cell.type === 'inlineStr') return cell.inlineText ?? '';
-    return this.#printed(cell, cell.type === 'n' ? code : undefined);
-  }
-
-  #at(range: Range, r: number, c: number): WorksheetCell | undefined {
-    const own = range.ixti === undefined ? undefined : this.#sheetCells(range.ixti);
-    const source = own ?? this.#cells;
-    let byKey = this.#keyed.get(source);
-    if (!byKey) {
-      byKey = new Map(source.map((cell) => [cell.row * COLS + cell.column, cell]));
-      this.#keyed.set(source, byKey);
-    }
-    return byKey.get(r * COLS + c);
-  }
 }
 
 /**
@@ -899,40 +939,49 @@ function legendSide(legend: ChartNode): 'b' | 'r' | 't' | 'l' {
 
 // The (row, col) cells of a range, in vector order (row-major) — a single-column
 // or single-row range yields its values in order.
-function rangeCells(range: Range): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  for (let r = range.r0; r <= range.r1; r++) {
-    for (let c = range.c0; c <= range.c1; c++) out.push([r, c]);
-  }
-  return out;
-}
+const PTG_UNION = 0x10;
+const PTG_PAREN = 0x15;
+// Above 0x1F a ptg's low five bits say what it is, the two over them its class.
+const PTG_REF = 0x04;
+const PTG_AREA = 0x05;
+const PTG_MEM_AREA = 0x06;
+const PTG_MEM_FUNC = 0x09;
+const PTG_REF_3D = 0x1a;
+const PTG_AREA_3D = 0x1b;
 
-// Parse an AI formula's ptg into a single range: a PtgArea (0x05) or PtgRef
-// (0x04), or their 3-D forms PtgArea3d (0x1B) and PtgRef3d (0x1A), which lead
-// with the ixti of the sheet they read. A series name is a PtgRef3d to one cell
-// (12843-1.xls's are). Anything else (a name, a multi-token formula) is
-// unsupported → undefined.
-function parseAreaPtg(rgce: Uint8Array): Range | undefined {
-  if (rgce.length < 1) return undefined;
-  const base = rgce[0]! & 0x1f;
-  const threeD = base === 0x1b || base === 0x1a;
-  const area = base === 0x1b || base === 0x05;
-  if (!threeD && !area && base !== 0x04) return undefined;
-  const off = threeD ? 3 : 1;
-  if (off + (area ? 8 : 4) > rgce.length) return undefined;
-  const sheet = threeD ? { ixti: u16(rgce, 1) } : {};
-  if (!area) {
-    const r = u16(rgce, off);
-    const c = u16(rgce, off + 2) & 0x3fff;
-    return { r0: r, r1: r, c0: c, c1: c, ...sheet };
+// Parse an AI formula into the ranges it names: a PtgArea or PtgRef, or their
+// 3-D forms, which lead with the ixti of the sheet they read — a series name is
+// a PtgRef3d to one cell (12843-1.xls's are) — or a union of several, which
+// Excel writes behind a PtgMemFunc and closes with a PtgUnion for each comma.
+// Anything else (a defined name, a formula to work out) is unsupported →
+// undefined.
+function parseRanges(rgce: Uint8Array): Ranges | undefined {
+  const out: Array<Range> = [];
+  for (let at = 0; at < rgce.length; ) {
+    const ptg = rgce[at]!;
+    const what = ptg & 0x1f;
+    if (ptg === PTG_UNION || ptg === PTG_PAREN) at += 1;
+    else if (what === PTG_MEM_FUNC) at += 3;
+    else if (what === PTG_MEM_AREA) at += 7;
+    else {
+      const threeD = what === PTG_AREA_3D || what === PTG_REF_3D;
+      const area = what === PTG_AREA_3D || what === PTG_AREA;
+      if (!threeD && !area && what !== PTG_REF) return undefined;
+      const off = at + (threeD ? 3 : 1);
+      const end = off + (area ? 8 : 4);
+      if (end > rgce.length) return undefined;
+      const column = (o: number): number => u16(rgce, o) & 0x3fff;
+      out.push({
+        r0: u16(rgce, off),
+        r1: u16(rgce, area ? off + 2 : off),
+        c0: column(area ? off + 4 : off + 2),
+        c1: column(area ? off + 6 : off + 2),
+        ...(threeD ? { ixti: u16(rgce, at + 1) } : {}),
+      });
+      at = end;
+    }
   }
-  return {
-    r0: u16(rgce, off),
-    r1: u16(rgce, off + 2),
-    c0: u16(rgce, off + 4) & 0x3fff,
-    c1: u16(rgce, off + 6) & 0x3fff,
-    ...sheet,
-  };
+  return out.length > 0 ? out : undefined;
 }
 
 // §2.4.290 SeriesText — an unused u16, then a ShortXLUnicodeString (cch, flags,

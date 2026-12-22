@@ -74,7 +74,7 @@ import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
 import type { OpcPart, Relationship } from '@/core/opc';
 
 import { FEATURES } from '@/core/ir';
-import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
+import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { CUSTOM_FORMATS } from '@/word/numbering-parser';
@@ -1432,6 +1432,7 @@ function chartBlockXml(
     losses.push({ severity: 'dropped', feature: FEATURES.charts, detail: 'chart data missing' });
     return '';
   }
+  for (const loss of chartSpaceLosses(data)) losses.push({ ...loss, feature: FEATURES.charts });
   const cid = ++state.chartSeq;
   state.chartParts.push({
     path: `word/charts/chart${cid}.xml`,
