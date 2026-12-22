@@ -1415,6 +1415,46 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A paragraph mark a tracked change deleted — 2026-12-23, reamkit 1.39.0 (v1 after 330ab7c)
+
+- **Change:** the paragraph runs into the next one, in a .docx (`w:pPr/w:rPr/w:del`, §17.13.5.15,
+  or `w:moveFrom`, §17.13.5.21) and in a .doc (`sprmCFRMarkDel` on the mark). Each reader ended it there, so a
+  paragraph deleted whole left an empty one, a deleted list item was still counted, and a section
+  whose break was deleted was still a section. The .docx rules are in `src/word/deleted-marks.ts`;
+  the .doc's `buildParagraphs` keeps the same.
+- **Measured in Word** (Word for Mac, our probes delm14, delm15, delq15, dels15, delt15 and delh15, each
+  printed untouched as "final" and saved with every change accepted; compatibility modes 14 and 15
+  agree in all 42 cases of the first):
+  - Everything is the LAST paragraph's, the one whose mark is left: alignment, spacing, indents,
+    style, list, frame, `w:pageBreakBefore`, though it be empty and the first a heading. The
+    letters of the first take its style. Any number of them join so.
+  - A content control does not keep two paragraphs apart, nor does a table deleted whole: two
+    items of a list on either side of one are one item. Body text before such a table takes the
+    bold, the capitals and the centring of the heading after it, an empty one too (delh15).
+  - Before a table, and at the end of a cell, a note, a header or a text box, there is nothing to
+    join: text that is left stays a paragraph of its own, one with none is gone. A cell keeps the
+    one paragraph it has, and a document its last.
+  - A section's break goes with its mark, before a table too, and the text has the next section's
+    page. If that one names any header or footer, its own hold, and what it does not name is the
+    section's before both; if it names none, it takes all those of the section that is gone, but
+    not its `w:titlePg`.
+- **Where Word's two prints differ** the untouched one is followed: "accept all" pulls the text
+  before a table into its first cell, and takes a cell away whose last mark was deleted. A row
+  whose every mark is deleted but not the row itself is left out, as "accept all" has it; the
+  untouched file prints an empty row there.
+- **Compared:** the 1133 Word files of the corpus, 9 change, errors 20 before and after, each looked
+  at beside LibreOffice's page. n830205.docx is one page and not four, delins.docx and 58067.docx
+  lose the empty lines of what was deleted, tdf115212.docx, tdf123460.docx, tdf104797.docx,
+  tdf107969.docx and tdf125894.docx (whose text leaves its frame) join as Word does. In 53446.doc a
+  paragraph before a table that was deleted takes the look of the empty heading after it. No word
+  that is not deleted is lost, but for n830205.docx's footer, which belongs to a deleted section
+  while the last one names a header of its own.
+- **Checks:** `tests/deleted-marks.test.ts`, 29 cases, most of them built as a .docx and as a .doc;
+  21 fail without the change.
+- **Not measured:** a .doc in Word. Its rules are the .docx's; LibreOffice's .doc of delm15 states
+  a part of the marks, and those cases come out as Word prints the .docx.
+- **Not done:** a deleted mark at the end of a table's cell inside another cell, in a .doc.
+
 ### Text a tracked change deleted, in a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 3f5f1bb)
 
 - **Change:** it is left out: a run with `sprmCFRMarkDel` (0x0800, [MS-DOC] §2.6.1; sprm 65 in a
@@ -1427,9 +1467,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Rows:** a table row goes with its own mark (the TTP's), or with every mark in it, and a table
   with its last row. 53446.doc's deleted table carries the change on every mark, the TTPs' too;
   LibreOffice leaves its empty grid.
-- **As the .docx reader does** with `w:del`, in both: nothing is reported, and a paragraph whose
-  mark was deleted still ends where it did, so one deleted whole leaves an empty paragraph, with
-  its number in a list. Word joins it to the next: open for both readers.
+- **As the .docx reader does** with `w:del`: nothing is reported. A deleted paragraph mark has an
+  entry of its own, above.
 - **Compared:** 1 of the 12 corpus .doc files changes. 53446.doc's words against LibreOffice's,
   the whole document: one paragraph more in ours, "This proposal contemplates…", which carries no
   deletion in the file, before the deleted table; "(1st)" and "(20th)" are one word in ours; the

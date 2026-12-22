@@ -53,6 +53,7 @@ import {
   parseDiagramNodes,
   parseTxBody,
 } from '@/pptx/slide-parser';
+import { joinedAtDeletedMarks } from '@/word/deleted-marks';
 import { parseParagraphProperties } from '@/word/paragraph-properties';
 import {
   poAttr,
@@ -385,7 +386,7 @@ export function parseSections(documentXml: Uint8Array): Array<Section> {
   let trailing: SectionProperties | undefined;
 
   const walk = (nodes: ReadonlyArray<PoNode>): void => {
-    for (const child of nodes) {
+    for (const child of joinedAtDeletedMarks(nodes)) {
       if (poIs(child, 'w:sectPr')) {
         // §17.6.17 — the body carries ONE sectPr, and it describes the section
         // holding everything after the last break, wherever the element itself
@@ -698,7 +699,7 @@ export function parseBodyElements(
   // paragraphs with body-level page breaks and nothing else, so read as
   // unknown chrome its four pages came out as one.
   let pendingPageBreak = false;
-  for (const child of children) {
+  for (const child of joinedAtDeletedMarks(children)) {
     if (poIs(child, 'w:br')) {
       if (poAttr(child, 'type') === 'page') pendingPageBreak = true;
       continue;

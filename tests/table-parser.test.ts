@@ -221,7 +221,7 @@ describe('parseTable + body ordering', () => {
   });
 });
 
-// §17.13.5.15 — a row taken away by a tracked change, under the reader's
+// §17.13.5.12 — a row taken away by a tracked change, under the reader's
 // accept-all reading of revisions (the one that already drops `w:del` runs).
 describe('a deleted table row', () => {
   const row = (cells: string) => `<w:tr>${cells}</w:tr>`;

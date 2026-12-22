@@ -540,7 +540,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   insets, its anchor, its vertical text and the size it is fitted to.
 - Tracked changes (`w:ins` / `w:del`), read as accepted: what was inserted is text
   like any other, what was deleted is left out, a table row too, and nothing is
-  reported. A paragraph whose mark was deleted still ends where it did.
+  reported. A paragraph whose mark was deleted runs into the next one, whose
+  properties the two have, as Word joins them: a list counts no item that is gone,
+  and a section whose break was deleted is part of the next.
 - Reads both **Transitional and Strict** (ISO 29500) packages; block-level
   content controls (`w:sdt`) flow through.
 - **Legacy `.doc`** (Word 97–2003, and Word 6.0/95) — the binary `WordDocument` stream inside the
@@ -596,9 +598,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   where the level puts them (its indents over the style's, the paragraph's own
   over both); a markdown list nests by their levels.
   **Tracked changes** are read as accepted, as in a `.docx`: deleted text
-  (`sprmCFRMarkDel`) and deleted table rows are left out. So an old `.doc`
-  renders to PDF/SVG/HTML and re-writes to `.docx`. Its WordArt and its text and
-  picture watermarks are drawn as a `.docx`'s are. Comments, a shape's adjust
+  (`sprmCFRMarkDel`), deleted paragraph marks and deleted table rows are left out.
+  So an old `.doc` renders to PDF/SVG/HTML and re-writes to `.docx`. Its WordArt
+  and its text and picture watermarks are drawn as a `.docx`'s are. Comments, a shape's adjust
   handles, shadow and 3-D, a path built from shape formulas and Mac PICT pictures
   are not read (re-save as `.docx` for full fidelity) — the
   drawn objects left out are counted in the loss report; an

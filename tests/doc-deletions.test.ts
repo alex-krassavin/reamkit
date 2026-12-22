@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 
 import { buildDoc, buildPicf } from './fixtures/build-doc';
 import { buildDoc6 } from './fixtures/build-doc6';
-import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildTinyPng } from './fixtures/build-png';
 import type { DocFormatRun } from './fixtures/build-doc';
 import type { BodyElement } from '@/core/document-model';
@@ -89,21 +88,6 @@ describe('the text a tracked change deleted in a .doc', () => {
         : new TextDecoder().decode(bytes).replace(/<[^>]*>/gu, '');
     expect(text).toContain('Firm 30,000 MMBtu/d');
     expect(text).not.toContain('13,444');
-  });
-
-  it('keeps its paragraph where the mark is deleted, as the .docx reader does', () => {
-    const change = 'w:id="1" w:author="a" w:date="2026-01-01T00:00:00Z"';
-    const mark = `<w:pPr><w:rPr><w:del ${change}/></w:rPr></w:pPr>`;
-    const live = (t: string): string => `<w:r><w:t>${t}</w:t></w:r>`;
-    const gone = (t: string): string =>
-      `<w:del ${change}><w:r><w:delText>${t}</w:delText></w:r></w:del>`;
-    const docx = buildDocxFromBody(
-      `<w:p>${mark}${live('one')}${gone(' X')}</w:p><w:p>${live('two')}</w:p>` +
-        `<w:p>${mark}${gone('gone')}</w:p><w:p>${live('three')}</w:p>`,
-    );
-    const doc = read('one[- X\r-]two\r[-gone\r-]three\r');
-    expect(textOf(doc.body)).toEqual(['one', 'two', '', 'three']);
-    expect(textOf(doc.body)).toEqual(textOf(readDocx(docx).doc.body));
   });
 
   it('takes a table row with its own mark, or with every mark in it', () => {

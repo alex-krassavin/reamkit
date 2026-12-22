@@ -1541,6 +1541,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     fonts,
     floats,
     listTables,
+    sectionsGone(ends, main),
   );
   const { facingPages, dxaTab, footnoteLayoutLikeWW8 } = readDop(
     table,
@@ -1737,6 +1738,7 @@ function extractWord6Content(wd: Uint8Array): DocContent {
     fonts,
     new Map(),
     undefined,
+    sectionsGone(ends, main),
   );
   return {
     paragraphs: main,
@@ -2521,6 +2523,15 @@ function shdHex(fore: string, back: string, ipat: number): string {
   return shadingFillHex(IPAT_SHD.get(ipat) ?? 'clear', fore, back) ?? 'none';
 }
 
+// The sections whose break is not in the text: a tracked change deleted it.
+function sectionsGone(
+  ends: ReadonlyMap<number, number>,
+  main: ReadonlyArray<DocParagraph>,
+): ReadonlySet<number> {
+  const kept = new Set(main.map((p) => p.sectionEnd));
+  return new Set([...ends.values()].filter((section) => !kept.has(section)));
+}
+
 // [MS-DOC] Plcfhdd — the header/footer stories live in the same piece-table
 // stream, after the main text and footnotes; Plcfhdd is a plex of CPs (relative
 // to that start) dividing it into stories. The first 6 are doc-wide separators;
@@ -2542,6 +2553,7 @@ function extractHeaderFooters(
   fonts: ReadonlyArray<string>,
   floats: ReadonlyMap<number, DocAnchored>,
   listTables: DocListTables | undefined,
+  gone: ReadonlySet<number>, // the sections whose break a tracked change deleted
 ): ReadonlyArray<DocHeaderFooters> | undefined {
   if (!hdd) return undefined;
   const n = hdd.cps.length; // CP entries
@@ -2589,15 +2601,22 @@ function extractHeaderFooters(
   ] as const;
   const out: Array<DocHeaderFooters> = [];
   let prev: DocHeaderFooters = {};
+  // The last section's that is one of the document's yet.
+  let prevKept: DocHeaderFooters = {};
   for (let sec = 0; sec < sectionCount; sec++) {
     const hf: { -readonly [K in keyof DocHeaderFooters]: DocHeaderFooters[K] } = {};
+    const stories = SLOTS.map((_, k) => story(6 + sec * 6 + k));
+    // After a section whose break was deleted, one with any story of its own is
+    // the same as the section before both, and one with none has all of its.
+    const from = stories.every((got) => got === 'inherit') ? prev : prevKept;
     SLOTS.forEach((slot, k) => {
-      const got = story(6 + sec * 6 + k);
-      const paras = got === 'inherit' ? prev[slot] : got;
+      const got = stories[k];
+      const paras = got === 'inherit' ? from[slot] : got;
       if (paras) hf[slot] = paras;
     });
     out.push(hf);
     prev = hf;
+    if (!gone.has(sec)) prevKept = hf;
   }
   return out.some((hf) => Object.keys(hf).length > 0) ? out : undefined;
 }
@@ -4446,6 +4465,73 @@ function buildParagraphs(
     chpxOf = [];
   };
 
+  // The FC of a CP of this story, and the code of the character there.
+  let nearPiece: Piece | undefined;
+  const at = (cp: number): { fc: number; code: number } | undefined => {
+    if (cp >= end) return undefined;
+    if (!nearPiece || cp < nearPiece.cpStart || cp >= nearPiece.cpEnd) {
+      nearPiece = pieces.find((p) => cp >= p.cpStart && cp < p.cpEnd);
+    }
+    if (!nearPiece) return undefined;
+    const k = cp - nearPiece.cpStart;
+    const fc = nearPiece.fc + k * (nearPiece.compressed ? 1 : 2);
+    if (nearPiece.units) return { fc, code: nearPiece.units[k] ?? -1 };
+    return { fc, code: nearPiece.compressed ? byteCode(wd, fc) : unitCode(wd, fc) };
+  };
+  // The CP past the rows a tracked change deleted from a CP on (see `tableRows`
+  // of the reader, which leaves them out), and whether a paragraph in a table
+  // stands there; undefined at the story's end.
+  const pastDeletedRows = (from: number): { cp: number; inTable: boolean } | undefined => {
+    let cp = from;
+    let marks = 0;
+    let live = 0;
+    for (let i = from; ; i++) {
+      const char = at(i);
+      const props = char && lookupRun(papx, char.fc)?.props;
+      if (!char || props?.inTable !== true) {
+        if (live > 0) return { cp, inTable: true }; // a row with no TTP
+        return char ? { cp: i, inTable: false } : undefined;
+      }
+      if (char.code !== CR && char.code !== CELL_MARK) continue;
+      const gone = deletedAt(char.fc);
+      if (!props.rowEnd) {
+        marks++;
+        if (!gone) live++;
+      } else if (gone || (marks > 0 && live === 0)) {
+        cp = i + 1;
+        marks = 0;
+        live = 0;
+      } else return { cp, inTable: true };
+    }
+  };
+  // A paragraph's end that a tracked change deleted ends none: the text runs on
+  // into the next paragraph, whose properties are the joined one's, past a table
+  // that was deleted whole. (Word's rules, measured on a .docx: they are those of
+  // `joinedAtDeletedMarks`.) Before a table, after one, or at the story's end
+  // there is nothing to join: what text is left stays a paragraph, and an empty
+  // one is gone but where one is needed. `skipTo` is where the text goes on.
+  let skipTo = 0;
+  const isJoined = (fc: number, cp: number, cellMark: boolean): boolean => {
+    const empty = cur.length === 0 && runs.length === 0;
+    const prev = paragraphs[paragraphs.length - 1];
+    if (cellMark) {
+      // The mark at a cell's end stays: the paragraph before it is the last.
+      if (!empty || !prev?.props.inTable || prev.cellMark || prev.props.rowEnd) return false;
+      paragraphs[paragraphs.length - 1] = { ...prev, cellMark: true };
+      return true;
+    }
+    if (lookupRun(papx, fc)?.props.inTable) {
+      const after = at(cp + 1);
+      return after !== undefined && lookupRun(papx, after.fc)?.props.inTable === true;
+    }
+    const next = pastDeletedRows(cp + 1);
+    if (next?.inTable === false) {
+      skipTo = next.cp;
+      return true;
+    }
+    return empty && (next !== undefined || (prev !== undefined && !prev.props.inTable));
+  };
+
   for (const piece of pieces) {
     if (piece.cpStart >= end) break;
     if (piece.cpEnd <= cpStart) continue; // the piece is entirely before the window
@@ -4453,6 +4539,7 @@ function buildParagraphs(
     const kStart = Math.max(0, cpStart - piece.cpStart);
     const kEnd = Math.min(piece.cpEnd - piece.cpStart, end - piece.cpStart);
     for (let k = kStart; k < kEnd; k++) {
+      if (piece.cpStart + k < skipTo) continue;
       const fc = piece.fc + k * step;
       lastFc = fc;
       const code = piece.units
@@ -4466,8 +4553,7 @@ function buildParagraphs(
       // table set "13,444", deleted, before the "30,000" that replaced it, and
       // printed "13,44430,000". It is the text and all that stands in it, a
       // picture, a note's reference, a field. A field's marks go together, by
-      // its first: one left open would hide what follows. A mark that ends a
-      // paragraph ends it all the same, as a .docx's does.
+      // its first: one left open would hide what follows.
       let gone = deletedAt(fc);
       if (code === FIELD_BEGIN) fieldGone.push(gone);
       else if (code === FIELD_SEPARATOR) gone = fieldGone.at(-1) ?? false;
@@ -4478,7 +4564,9 @@ function buildParagraphs(
       // after text or alone in a paragraph, and never at a page break.
       const sectionEnd = code === PAGE_BREAK ? sectionEnds.get(piece.cpStart + k + 1) : undefined;
       if (code === CR || code === CELL_MARK || sectionEnd !== undefined) {
-        endParagraph(fc, code === CELL_MARK, sectionEnd);
+        if (!gone || !isJoined(fc, piece.cpStart + k, code === CELL_MARK)) {
+          endParagraph(fc, code === CELL_MARK, gone ? undefined : sectionEnd);
+        }
         continue;
       }
       if (gone) continue;

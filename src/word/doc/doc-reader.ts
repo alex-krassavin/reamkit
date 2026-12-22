@@ -614,8 +614,10 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     });
   }
   // The notes print in the numerals the last section names, as a .docx's do;
-  // a document of one section has it as its only `section`.
-  const section = sectionProperties(docSections[0], 0);
+  // a document of one section has it as its only `section`. Where a tracked
+  // change deleted every break, that is the last one's, as in a .docx.
+  const only = sectionEnds.length === 0 ? Math.max(docSections.length - 1, 0) : 0;
+  const section = sectionProperties(docSections[only], only);
   const lastSection = sections[sections.length - 1]?.properties ?? section;
   const footnotes = noteBodies(content.footnotes, content.listTables, resources);
   const endnotes = noteBodies(content.endnotes, content.listTables, resources);

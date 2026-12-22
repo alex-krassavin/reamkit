@@ -34,6 +34,7 @@ import {
   poToggle,
   poVal,
 } from '@/core/po-helpers';
+import { childrenThroughSdt, isDeletedRow } from '@/word/deleted-marks';
 import { shadingFillHex } from '@/word/shading';
 import { stBorderRule } from '@/word/st-border';
 import { cellMarginTwips, readTableMeasure } from '@/word/table-width';
@@ -98,7 +99,7 @@ export function parseTable(tbl: PoNode, ctx: ParseContext = DEFAULT_PARSE_CONTEX
   // resolve the markers into CellMerge roles — the model carries the resolved
   // semantics, not the OOXML encoding.
   const draftRows: Array<{ properties: RowProperties; cells: Array<DraftCell> }> = [];
-  for (const tr of poChildrenThroughSdt(tbl, 'w:tr')) {
+  for (const tr of childrenThroughSdt(tbl, 'w:tr')) {
     if (isDeletedRow(tr)) continue;
     draftRows.push(parseTableRow(tr, ctx));
   }
@@ -127,14 +128,10 @@ export function parseTable(tbl: PoNode, ctx: ParseContext = DEFAULT_PARSE_CONTEX
 // §17.5.2 — a content control may wrap the ROWS of a table or the CELLS of a
 // row: `w:sdt` is chrome, and its `w:sdtContent` holds the real thing. Read as
 // a plain child list the wrapper hid them, and cell-sdt-redline.docx's one-cell
-// table came out with no cells at all.
-function poChildrenThroughSdt(node: PoNode | undefined, tag: string): Array<PoNode> {
-  return childrenThroughSdt(node, tag).map((c) => c.node);
-}
-
-// …and the run properties the wrapper lends what it holds (§17.5.2.28), for
-// the callers that carry them further down.
-function childrenThroughSdt(
+// table came out with no cells at all. `childrenThroughSdt` with the run
+// properties the wrapper lends what it holds (§17.5.2.28), for the callers that
+// carry them further down.
+function childrenWithSdtRuns(
   node: PoNode | undefined,
   tag: string,
   themeFonts?: ThemeFonts,
@@ -319,46 +316,13 @@ function parseTableGrid(tblGrid: PoNode | undefined): Array<Pt> {
   return cols;
 }
 
-/**
- * §17.13.5.15 — whether a row was deleted, under the reader's accept-all
- * reading of tracked changes (the same one that drops `w:del` runs).
- *
- * Two spellings. `w:trPr/w:del` says it outright. The other is how a producer
- * writes a row whose CONTENT was taken away: every paragraph mark in it carries
- * `w:del` or `w:moveFrom`, which deletes the mark, and a row whose every mark
- * is gone is a row that is gone. TC-table-DnD-move.docx moves a table that way,
- * and accepting only the runs left a ghost of empty bordered rows behind where
- * Word and LibreOffice leave nothing.
- *
- * @param tr The `w:tr` element.
- * @returns Whether to drop the row.
- */
-function isDeletedRow(tr: PoNode): boolean {
-  const trPr = poFirstChild(tr, 'w:trPr');
-  if (trPr && (poFirstChild(trPr, 'w:del') ?? poFirstChild(trPr, 'w:moveFrom'))) return true;
-  const cells = poChildrenThroughSdt(tr, 'w:tc');
-  if (cells.length === 0) return false;
-  let marks = 0;
-  for (const tc of cells) {
-    for (const p of poChildrenWith(tc, 'w:p')) {
-      const rPr = poFirstChild(poFirstChild(p, 'w:pPr'), 'w:rPr');
-      if (!rPr || !(poFirstChild(rPr, 'w:del') ?? poFirstChild(rPr, 'w:moveFrom'))) return false;
-      marks++;
-    }
-    // A cell holding a nested table (or nothing at all) has no mark to delete,
-    // so the row cannot be read as gone from its marks.
-    if (poChildrenWith(tc, 'w:tbl').length > 0) return false;
-  }
-  return marks > 0;
-}
-
 function parseTableRow(
   tr: PoNode,
   ctx: ParseContext,
 ): { properties: RowProperties; cells: Array<DraftCell> } {
   const properties = parseRowProperties(poFirstChild(tr, 'w:trPr'));
   const cells: Array<DraftCell> = [];
-  for (const { node, sdtRunProps } of childrenThroughSdt(tr, 'w:tc', ctx.themeFonts)) {
+  for (const { node, sdtRunProps } of childrenWithSdtRuns(tr, 'w:tc', ctx.themeFonts)) {
     cells.push(parseTableCell(node, ctx, sdtRunProps));
   }
   return { properties, cells };
