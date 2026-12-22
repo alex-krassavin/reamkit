@@ -148,7 +148,8 @@ export interface PptSlideInput {
   readonly outline?: string;
   // Several outline texts, each with its TextHeaderAtom text type — what a shape's
   // OutlineTextRefAtom indexes into.
-  readonly outlineTexts?: ReadonlyArray<{ readonly textType: number; readonly text: string }>;
+  // One of no text is its header alone, as PowerPoint writes an empty placeholder's.
+  readonly outlineTexts?: ReadonlyArray<{ readonly textType: number; readonly text?: string }>;
   // Wrap the inline text in a PPDrawing container, to exercise recursive descent.
   readonly nested?: boolean;
   // A StyleTextPropAtom for the inline text: character runs and/or paragraph runs.
@@ -568,7 +569,9 @@ export function buildPpt(
       const header = new Uint8Array(4);
       new DataView(header.buffer).setUint32(0, entry.textType, true);
       slwtParts.push(rec(RT_TEXT_HEADER_ATOM, 0, false, header));
-      slwtParts.push(rec(RT_TEXT_CHARS_ATOM, 0, false, encodeUtf16(entry.text)));
+      if (entry.text !== undefined) {
+        slwtParts.push(rec(RT_TEXT_CHARS_ATOM, 0, false, encodeUtf16(entry.text)));
+      }
     }
   });
   const slwt = rec(RT_SLIDE_LIST_WITH_TEXT, 0, true, concat(slwtParts));

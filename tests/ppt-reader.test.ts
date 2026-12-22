@@ -867,6 +867,26 @@ describe('ppt outline text (PPT-10)', () => {
     expect(slide.shapes.map((s) => s.rectPt?.y)).toEqual([40, 160]);
   });
 
+  it('counts a text that is empty, and so has a header alone', () => {
+    // 2cade576's first slide has an empty title: its list of five lines stood
+    // where the title should, and the shape that asked for it had no words.
+    const [slide] = extractPptContent(
+      buildPpt([
+        {
+          outlineTexts: [{ textType: 0 }, { textType: 1, text: 'The body' }],
+          boxes: [
+            { anchor: { x: 60, y: 40, w: 500, h: 80 }, outlineRef: 0 },
+            { anchor: { x: 60, y: 160, w: 500, h: 300 }, outlineRef: 1 },
+          ],
+        },
+      ]),
+    ).slides;
+    const [body, ...others] = slide!.shapes.filter((s) => s.paragraphs?.some(paragraphText));
+    expect(body?.paragraphs?.map(paragraphText)).toEqual(['The body']);
+    expect(body?.rectPt?.y).toBe(160);
+    expect(others).toEqual([]);
+  });
+
   it('renders both as positioned shapes on one page', () => {
     const doc = readPpt(deck()).doc;
     const boxes = doc.body.filter((el) => el.kind === 'shape');

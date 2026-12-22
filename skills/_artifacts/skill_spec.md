@@ -1415,6 +1415,17 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The words of a slide with an empty placeholder, .ppt — 2026-12-23, reamkit 1.39.0 (v1 after 47b69d3)
+
+- **Change:** a placeholder's words are found where an empty one stands before it. A shape names
+  its words by the place of their header in the slide's list ([MS-PPT] §2.9.78 and §2.9.41), and
+  an empty text has a header alone; we counted the texts. Slide 1 of
+  2cade576206d5bf9a89479446973deeda5a9b549.ppt has an empty title and lost its list of five lines.
+- **Counted:** 1 of 12 .ppt changes, as LibreOffice has it.
+- **Checks:** a case of `tests/ppt-reader.test.ts`, which fails without the change. LibreOffice's
+  pages of 11 decks (it has none of the twelfth) were searched for words ours lack: what is left
+  are words of a metafile, two charts and WordArt, and other line ends.
+
 ### Slide numbers, dates and footers of a .ppt — 2026-12-22, reamkit 1.39.0 (v1 after 47b69d3)
 
 - **Change:** a field in the text of a slide or a master shows what it stands for. The file keeps

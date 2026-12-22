@@ -684,15 +684,18 @@ function readSlideList(
   if (!slwt) return [];
 
   const slides: Array<PptSlide> = [];
-  // One entry per text atom, in list order: an OutlineTextRefAtom on a shape
-  // indexes into this, so the entries must stay separate and keep their places.
-  // Each keeps its TextHeaderAtom type, which decides the master style it takes.
+  // One entry per TextHeaderAtom, in list order: an OutlineTextRefAtom on a shape
+  // names one of them (§2.9.78), so the entries must stay separate and keep their
+  // places, that of an empty text too, whose header no text follows. The type the
+  // header states decides the master style its text takes.
   let outline: Array<{
     textType: number;
-    rec: PptRecord;
-    fields: TextFields | undefined;
-    style: Uint8Array | undefined;
-    special: Uint8Array | undefined;
+    text?: {
+      rec: PptRecord;
+      fields: TextFields | undefined;
+      style: Uint8Array | undefined;
+      special: Uint8Array | undefined;
+    };
   }> = [];
   let pendingRef: number | undefined;
   const masters: MasterContext = {
@@ -726,8 +729,17 @@ function readSlideList(
     };
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
     const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
-    const texts = outline.map((e) =>
-      styledParagraphs(e.rec, e.style, levelStyles(defaults, e.textType), env, e.special, e.fields),
+    const texts = outline.map(({ text, textType }) =>
+      text
+        ? styledParagraphs(
+            text.rec,
+            text.style,
+            levelStyles(defaults, textType),
+            env,
+            text.special,
+            text.fields,
+          )
+        : [],
     );
     const flat = texts.flat();
     const content: DrawingContent = isSlide
@@ -766,21 +778,23 @@ function readSlideList(
   };
 
   const recs = [...records(slwt)];
-  let textType = TEXT_TYPE_OTHER;
   for (let i = 0; i < recs.length; i++) {
     const rec = recs[i]!;
     if (rec.type === RT_SLIDE_PERSIST_ATOM) {
       flush(); // close the previous slide before starting the next
       pendingRef = rec.data.length >= 4 ? u32(rec.data, 0) : undefined;
     } else if (rec.type === RT_TEXT_HEADER_ATOM) {
-      textType = rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER;
+      outline.push({ textType: rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER });
     } else if (rec.type === RT_TEXT_CHARS_ATOM || rec.type === RT_TEXT_BYTES_ATOM) {
+      const headed = outline.at(-1)?.text === undefined ? outline.pop() : undefined;
       outline.push({
-        textType,
-        rec,
-        style: findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
-        special: findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
-        fields: fieldsFollowing(recs, i),
+        textType: headed?.textType ?? TEXT_TYPE_OTHER,
+        text: {
+          rec,
+          style: findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
+          special: findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+          fields: fieldsFollowing(recs, i),
+        },
       });
     }
   }
@@ -2059,7 +2073,7 @@ function childRect(d: Uint8Array, g: GroupFrame): PptRect | undefined {
 // The text of an OfficeArtClientTextbox. A placeholder normally holds its text
 // right there, but PowerPoint stores TITLE AND BODY TEXT IN THE OUTLINE — the
 // document's SlideListWithText — and leaves the shape an OutlineTextRefAtom
-// (§2.9.86) whose `index` is the 0-based place of that text among the slide's
+// (§2.9.78) whose `index` is the 0-based place of that text among the slide's
 // entries in the list. Following it is what puts a title in its own rectangle
 // instead of in a heap at the top-left corner: without it every such deck read
 // as one un-anchored blob of reading-order text.
