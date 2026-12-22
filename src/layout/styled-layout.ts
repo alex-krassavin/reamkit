@@ -1482,7 +1482,7 @@ type MergeRole = 'standalone' | 'start' | 'middle' | 'end';
 
 /** One drawing anchored inside a cell, with the line it hangs off. */
 interface CellFloat {
-  readonly block: ImageBlockLaidOut | ShapeBlockLaidOut;
+  readonly block: DrawingLaidOut;
   readonly afterLine: number;
 }
 
@@ -1574,14 +1574,12 @@ interface CellLayout {
    */
   readonly nestedTables?: ReadonlyArray<{ readonly block: TableBlock; readonly afterLine: number }>;
   /**
-   * Shapes written in this cell (§20.4.2.4), each with the number of the cell's
-   * own lines that come BEFORE it — a drawing that is a group or a text box has
-   * no inline form, so it rides beside the lines rather than on one.
+   * The shapes, groups and charts that stand in this cell's flow, by the
+   * (token-less) line each stands on: a drawing alone in its paragraph has no
+   * inline form, so its line holds its height, and goes with it where a page
+   * break cuts the row.
    */
-  readonly shapes?: ReadonlyArray<{
-    readonly block: ShapeBlockLaidOut;
-    readonly afterLine: number;
-  }>;
+  readonly drawings?: ReadonlyMap<Line, ShapeBlockLaidOut | ChartBlockLaidOut>;
   /**
    * §20.4.2.4 — drawings ANCHORED in this cell (`layoutInCell`): out of its
    * flow, so they take no room in it, each with the number of the cell's lines
@@ -17389,6 +17387,62 @@ function imageRun(image: ImageBlock): Paragraph['runs'][number] {
   };
 }
 
+/** A shape, a group or a chart of a table cell, laid out in the cell's inner width. */
+function layoutCellDrawing(
+  el: Extract<BodyElement, { kind: 'shape' | 'chart' }>,
+  options: StyledRenderOptions,
+  fontResources: ReadonlyMap<string, FontResource>,
+  imageResources: ReadonlyMap<string, ImageResource> | undefined,
+  innerWidth: number,
+): ShapeBlockLaidOut | ChartBlockLaidOut {
+  return el.kind === 'chart'
+    ? layoutChartBlock(el.chart, options, fontResources, innerWidth, undefined, imageResources)
+    : layoutShapeBlock(el.shape, options, fontResources, imageResources, innerWidth);
+}
+
+/**
+ * The line a drawing alone in its paragraph stands on in a table cell: as tall as
+ * the drawing, whatever line the paragraph asks for or its page's grid rules, which
+ * is how the body sets one.
+ *
+ * @param block    The drawing, laid out.
+ * @param resolved Its paragraph.
+ * @param turned   Whether the cell's lines run along its height, across which an
+ *                 upright drawing's width is the line's height.
+ * @returns The line, with no tokens on it.
+ */
+function drawingLine(
+  block: ShapeBlockLaidOut | ChartBlockLaidOut,
+  resolved: ResolvedParagraphProperties,
+  turned: boolean,
+): Line {
+  const { gridLinePitchPt: _grid, ...ungridded } = resolved;
+  const [alongPt, tallPt] = turned
+    ? [block.heightPt, block.widthPt]
+    : [block.widthPt, block.heightPt];
+  return {
+    tokens: [],
+    contentWidthPt: alongPt,
+    maxFontSizePt: tallPt,
+    ...ownHeight(tallPt),
+    availableWidthPt: block.widthPt,
+    firstLine: true,
+    resolved: { ...ungridded, spacingLine: pt(12), spacingLineRule: 'auto' },
+    isLastInParagraph: true,
+  };
+}
+
+/** How far into its cell's content box a drawing on a line of its own stands. */
+function cellDrawingOffset(cell: CellLayout, block: ShapeBlockLaidOut | ChartBlockLaidOut): number {
+  const { posH } = block.float ?? {};
+  if (posH?.offsetPt !== undefined && posH.relativeFrom !== 'page') return posH.offsetPt;
+  return alignmentOffset(
+    posH?.align === 'center' || posH?.align === 'right' ? posH.align : block.resolvedAlignment,
+    block.widthPt,
+    cell.widthPt - cell.padLeftPt - cell.padRightPt,
+  );
+}
+
 function layoutTableCell(
   cell: TableCell,
   tableProps: TableProperties,
@@ -17469,7 +17523,7 @@ function layoutTableCell(
   const measureWidth = turned ? turnedWidth : stacked ? STACKED_MEASURE_PT : innerWidth;
   const lines: Array<Line> = [];
   const nestedTables: Array<{ block: TableBlock; afterLine: number }> = [];
-  const cellShapes: Array<{ block: ShapeBlockLaidOut; afterLine: number }> = [];
+  const drawings = new Map<Line, ShapeBlockLaidOut | ChartBlockLaidOut>();
   const cellFloats: Array<CellFloat> = [];
   // §17.3.1.33 — the gap a paragraph keeps from the one above it, by the index
   // of the line it opens with. A cell's lines are one flat list, so the gaps
@@ -17648,23 +17702,26 @@ function layoutTableCell(
         // Its space after is the gap before whatever follows, as a paragraph's
         // is; counted here as well, it stood twice under the picture.
         pendingGapPt = block.spacingAfterPt;
-      } else if (el.kind === 'shape' && !isOutOfFlowFloat(el.shape.float)) {
-        // …and a lone SHAPE in a cell reaches the layout the same way. It is
-        // not a run — a drawing that is a group or a text box has no inline
-        // form — so it rides beside the cell's lines the way a nested table
-        // does. shape-in-floattable.docx puts its whole diagram in one cell
-        // and we printed an empty page.
-        const block = layoutShapeBlock(
-          el.shape,
-          options,
-          fontResources,
-          imageResources,
-          innerWidth,
-        );
+      } else if (
+        (el.kind === 'shape' && !isOutOfFlowFloat(el.shape.float)) ||
+        (el.kind === 'chart' && !isOutOfFlowFloat(el.chart.float))
+      ) {
+        // …and a lone SHAPE or CHART in a cell reaches the layout the same way.
+        // It is not a run — a drawing that is a group or a text box has no
+        // inline form — so it stands on a line of its own, as it does in a text
+        // box. shape-in-floattable.docx puts its whole diagram in one cell and
+        // we printed an empty page; a chart there was not drawn at all.
+        const block = layoutCellDrawing(el, options, fontResources, imageResources, innerWidth);
+        const pp = (el.kind === 'chart' ? el.chart : el.shape).paragraphProperties;
+        const line = drawingLine(block, resolveParagraphProperties(pp, options.styles), !!turned);
         openParagraph(block.spacingBeforePt);
-        cellShapes.push({ block, afterLine: lines.length });
-        contentHeightPt += block.heightPt;
-        pendingGapPt = block.spacingAfterPt;
+        drawings.set(line, block);
+        lines.push(line);
+        widowParas.push(-1);
+        paraOrdinal++;
+        contentHeightPt += computeLineHeight(line, line.resolved);
+        pendingGapPt = sharedAfter(block);
+        pendingRoomPt = block.lineExtraPt ?? 0;
       }
       // §20.4.2.4 with `layoutInCell` — a drawing ANCHORED in the cell rather
       // than standing in its flow. It keeps its own place, so it takes no room
@@ -17677,13 +17734,12 @@ function layoutTableCell(
           block: layoutImageBlock(el.image, imageResources, innerWidth),
           afterLine: lines.length,
         });
-      } else if (el.kind === 'shape' && isOutOfFlowFloat(el.shape.float)) {
+      } else if (el.kind === 'shape' || el.kind === 'chart') {
         cellFloats.push({
-          block: layoutShapeBlock(el.shape, options, fontResources, imageResources, innerWidth),
+          block: layoutCellDrawing(el, options, fontResources, imageResources, innerWidth),
           afterLine: lines.length,
         });
       }
-      // A chart inside a cell is not yet rendered.
     }
     // …and the space after the LAST paragraph, which nothing follows to claim
     // it: the cell is that much taller, even though no line stands there.
@@ -17750,7 +17806,7 @@ function layoutTableCell(
     ...(widowParas.some((w) => w >= 0) ? { widowParas } : {}),
     ...(afterPt > 0 ? { afterPt } : {}),
     ...(nestedTables.length > 0 ? { nestedTables } : {}),
-    ...(cellShapes.length > 0 ? { shapes: cellShapes } : {}),
+    ...(drawings.size > 0 ? { drawings } : {}),
     ...(cellFloats.length > 0 ? { floats: cellFloats } : {}),
     contentHeightPt: heightPt,
     totalHeightPt,
@@ -17874,36 +17930,45 @@ function paragraphStructType(resolved: ResolvedParagraphProperties): StructType 
 }
 
 /**
- * The structure of a table cell that holds a heading: one element per
+ * The structure of a table cell that holds a heading or a drawing: one element per
  * paragraph under the cell's TH/TD, the heading's an Hn like one in the body.
  * Any other cell keeps its words in one P. A heading inside that P would be
  * body text to assistive technology, with no element of its own for its
  * outline item's `/SE` to name. H1–H6 are block-level elements (ISO 32000-1
  * §14.8.4.3.1 Table 334) and a cell is what groups them (§14.8.4.3.4
  * Table 337), so the paragraphs around the heading take a P each, in the
- * order they are read.
+ * order they are read. A shape, a group or a chart that stands in the cell is a
+ * Figure of its own, as in the body, and the words after it another P.
  *
  * @param builder  The structure tree being built.
  * @param cellNode The cell's TH/TD.
- * @param lines    The cell's lines, all of them, before the row is cut into pages.
+ * @param cell     The cell, all of it, before the row is cut into pages.
  * @returns The element of each line, and the one the cell's other content
- *   (a nested table, a shape) belongs to; `undefined` for a cell with no heading.
+ *   (a nested table) belongs to; `undefined` for a cell with neither.
  */
 function cellParagraphNodes(
   builder: StructTreeBuilder,
   cellNode: StructNode,
-  lines: ReadonlyArray<Line>,
+  { lines, drawings }: Pick<CellLayout, 'lines' | 'drawings'>,
 ): { byLine: Map<Line, number>; rest: number } | undefined {
   const opens = (line: Line, i: number): boolean => i === 0 || line.firstLine;
-  if (!lines.some((line, i) => opens(line, i) && paragraphStructType(line.resolved) !== 'P')) {
-    return undefined;
-  }
+  const headed = lines.some(
+    (line, i) => opens(line, i) && paragraphStructType(line.resolved) !== 'P',
+  );
+  if (!headed && !drawings) return undefined;
   const byLine = new Map<Line, number>();
-  let current = 0;
+  let current: number | undefined;
   let rest: number | undefined;
   for (const [i, line] of lines.entries()) {
-    if (opens(line, i)) {
-      const type = paragraphStructType(line.resolved);
+    const drawing = drawings?.get(line);
+    if (drawing) {
+      const kind = drawing.kind === 'chart' ? (drawing.figureRole ?? 'Chart') : 'Shape';
+      byLine.set(line, createFigure(builder, drawing.altText, kind, cellNode));
+      current = undefined;
+      continue;
+    }
+    if (current === undefined || (headed && opens(line, i))) {
+      const type = headed ? paragraphStructType(line.resolved) : 'P';
       current = builder.create(type, cellNode).id;
       if (type === 'P') rest ??= current;
     }
@@ -17973,8 +18038,9 @@ function createFigure(
   builder: StructTreeBuilder,
   alt: string | undefined,
   fallback: string,
+  parent: StructNode = builder.root,
 ): number {
-  const node = builder.create('Figure', builder.root);
+  const node = builder.create('Figure', parent);
   node.alt = alt && alt.trim().length > 0 ? alt : fallback;
   return node.id;
 }
@@ -21902,7 +21968,7 @@ function paginateSections(
             if (cell.colSpan > 1) cellNode.colSpan = cell.colSpan;
             const rowSpan = tableCellRowSpan(block.rows, ri, cell.colStart);
             if (rowSpan > 1) cellNode.rowSpan = rowSpan;
-            const own = cellParagraphNodes(b, cellNode, cell.lines);
+            const own = cellParagraphNodes(b, cellNode, cell);
             if (!own) return b.create('P', cellNode).id;
             lineStructIds ??= new Map();
             for (const [line, id] of own.byLine) lineStructIds.set(line, id);
@@ -22629,6 +22695,14 @@ function emitRowChunk(
             : 0;
     let textY = rowTop - cell.padTopPt - vOffset;
     const nestedX = cellX + cell.padLeftPt;
+    // The shape, group or chart that stands on a line, its foot at the line's.
+    const drawOn = (line: Line, left: number, footY: number): boolean => {
+      const block = cell.drawings?.get(line);
+      if (!block) return false;
+      const topY = footY + block.heightPt;
+      emitDrawing(block, left, topY, out, pageHeight, lineStructIds?.get(line) ?? structId);
+      return true;
+    };
     // Draw the nested tables that belong before line `n`, in document order.
     const drawNestedBefore = (n: number): void => {
       for (const nt of cell.nestedTables ?? []) {
@@ -22648,22 +22722,6 @@ function emitRowChunk(
           );
           textY -= nrow.heightPt;
         }
-      }
-      for (const cs of cell.shapes ?? []) {
-        if (cs.afterLine !== n) continue;
-        const { posH } = cs.block.float ?? {};
-        const offset =
-          posH?.offsetPt !== undefined && posH.relativeFrom !== 'page'
-            ? posH.offsetPt
-            : alignmentOffset(
-                posH?.align === 'center' || posH?.align === 'right'
-                  ? posH.align
-                  : cs.block.resolvedAlignment,
-                cs.block.widthPt,
-                cell.widthPt - cell.padLeftPt - cell.padRightPt,
-              );
-        textY -= cs.block.heightPt;
-        emitShapeItems(cs.block, nestedX + offset, textY, out, pageHeight, structId);
       }
       // §20.4.2.4 `layoutInCell` — a drawing anchored in the cell. Its COLUMN
       // is the cell's content box and its paragraph is the line it hangs off;
@@ -22698,6 +22756,12 @@ function emitRowChunk(
         });
       }
     };
+    // …and all of them, from the cell's top, where its lines do not run down it.
+    // Only those after the last line were painted there, so a picture anchored in
+    // a turned heading was on no page.
+    const drawAllNested = (): void => {
+      for (let n = 0; n <= cell.lines.length; n++) drawNestedBefore(n);
+    };
     // §21.1.3.17 — a stacked cell: each character upright in its slot, down
     // its column, the columns left to right from where the anchor puts them,
     // `top` at the left margin (CellProperties.stacked).
@@ -22712,17 +22776,20 @@ function emitRowChunk(
         for (const slot of column.slots) {
           const line = cell.lines[slot.line]!;
           const lineId = lineStructIds?.get(line) ?? structId;
+          const middle = left + (column.pitchPt - line.contentWidthPt) / 2;
+          const slotTop = rowTop - cell.padTopPt - slot.topPt;
+          if (drawOn(line, middle, slotTop - (cell.drawings?.get(line)?.heightPt ?? 0))) continue;
           out.push({
             type: 'line',
             line,
-            originX: pt(left + (column.pitchPt - line.contentWidthPt) / 2),
+            originX: pt(middle),
             baselineY: pt(pageHeight - rowTop + cell.padTopPt + slot.topPt + slot.baselinePt),
             ...(lineId !== undefined ? { structId: lineId } : {}),
           });
         }
         left += column.pitchPt;
       }
-      drawNestedBefore(cell.lines.length);
+      drawAllNested();
       continue;
     }
     // §17.4.71 — a turned cell: each line runs along the cell's HEIGHT and the
@@ -22758,6 +22825,14 @@ function emitRowChunk(
         // text box): the left for `btLr`, the right for `tbRl` (al tB).
         const off = lineBaselineOffset(line, line.resolved);
         const baselineAcross = across + h - off;
+        // A drawing does not turn with the words: it stands at the cell's top.
+        const upright = cell.drawings?.get(line);
+        if (upright) {
+          const left = up ? cellX + across : cellX + cell.widthPt - across - upright.widthPt;
+          drawOn(line, left, rowTop - cell.padTopPt - upright.heightPt);
+          across += h;
+          continue;
+        }
         out.push({
           type: 'line',
           line,
@@ -22773,7 +22848,7 @@ function emitRowChunk(
         });
         across += h;
       }
-      drawNestedBefore(cell.lines.length);
+      drawAllNested();
       continue;
     }
     // Where the paragraph the current line belongs to began (y-up): for a
@@ -22863,6 +22938,11 @@ function emitRowChunk(
       // model and stopped there — 45544.xlsx indents five rows under "Not
       // Seeking Employment" and we drew them flush with it.
       const indentLeft = lineLeftPt(line.resolved, line.firstLine);
+      const standing = cell.drawings?.get(line);
+      if (standing) {
+        drawOn(line, nestedX + cellDrawingOffset(cell, standing), textY);
+        continue;
+      }
       out.push({
         type: 'line',
         line,
@@ -23026,26 +23106,28 @@ function splitRowIntoChunks(
       const cellHeight = padTop + takenHeight;
       const gaps = new Map<number, number>();
       const boxes = new Map<number, BorderBox>();
+      const to = tpl.lines.length - q.remaining.length;
+      const from = to - taken.length;
       taken.forEach((t, li) => {
         if (t.gapPt > 0) gaps.set(li, t.gapPt);
         if (t.box) boxes.set(li, t.box);
       });
       // The gaps are keyed BY LINE INDEX, so a chunk that keeps some of the
-      // lines needs its own map; a drawing beside them belongs to the chunk
-      // that holds the line it stands after, which is the first.
-      const {
-        lineGaps: _g,
-        lineBoxes: _b,
-        widowParas: _w,
-        shapes: _s,
-        floats: _f,
-        ...restOfCell
-      } = tpl;
+      // lines needs its own map. So are the drawings anchored in the cell: each
+      // goes with the line its paragraph opens with, one past the last line with
+      // the last. All of them went to the first chunk, by the whole cell's
+      // numbers, and one anchored past the break was painted on no page.
+      const ends = q.remaining.length === 0 && (isFirst || taken.length > 0);
+      const floats = (tpl.floats ?? []).flatMap((f) =>
+        f.afterLine >= from && (f.afterLine < to || ends)
+          ? [{ ...f, afterLine: f.afterLine - from }]
+          : [],
+      );
+      const { lineGaps: _g, lineBoxes: _b, widowParas: _w, floats: _f, ...restOfCell } = tpl;
       const chunkCell: CellLayout = {
         ...restOfCell,
         ...(boxes.size > 0 ? { lineBoxes: boxes } : {}),
-        ...(isFirst && tpl.shapes ? { shapes: tpl.shapes } : {}),
-        ...(isFirst && tpl.floats ? { floats: tpl.floats } : {}),
+        ...(floats.length > 0 ? { floats } : {}),
         ...(gaps.size > 0 ? { lineGaps: gaps } : {}),
         padTopPt: padTop,
         padBottomPt: 0,

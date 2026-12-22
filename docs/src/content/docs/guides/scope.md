@@ -475,7 +475,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   Word (in LibreOffice, only where those lines have no room beside it). A
   drawing anchored to a paragraph that breaks to a new page goes with it. A drawing
   **anchored inside a table cell** is placed against the cell (or against the
-  page, where `layoutInCell` is off), and a picture's **washout**
+  page, where `layoutInCell` is off), on the page its paragraph is on where the row
+  breaks; a picture, a chart, a shape or a group alone in its paragraph there is as
+  tall a line of the cell, and goes to the next page whole. A picture's **washout**
   (`@gain`/`@blacklevel`) prints as the contrast and brightness it asks for.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by

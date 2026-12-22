@@ -1415,6 +1415,30 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Drawings in a table's cells — 2026-12-22, reamkit 1.38.0 (v1 after the hidden group in the line)
+
+- **Change:** content that vanished from a table cell, found while drawing a chart there:
+  - **A chart in a cell** was not drawn, in the line or anchored (§20.4.2.8, §20.4.2.3).
+    It was read, and written to `.docx` and HTML.
+  - **A drawing anchored in a cell** past the line a page break cuts the row at was on no
+    page: all of a cell's anchored drawings went to the row's first piece, by the line
+    numbers of the whole cell. Each goes with its paragraph now.
+  - **One anchored in a turned or a stacked cell** was on no page unless it came after the
+    cell's last line.
+  - **A shape or a group alone in its paragraph** is a line of the cell now, as a chart is,
+    where it hung beside the lines: its height counts where the row breaks, and it goes
+    whole to the next page with the lines after it.
+- **Tagged PDF:** a chart, a shape or a group in a cell is a Figure under the cell's TD or
+  TH, with its alternative text; the words around it keep their P.
+- **Counted:** none of 1735 corpus files changes. None of its 1133 Word documents has a
+  chart or a diagram in a cell; 21 have a picture there and 7 a shape or a group.
+- **Not measured:** our probe cell1 asks Word how a cell takes a chart, a picture and a
+  group, one wider than the cell among them, and has not been printed. A chart and a
+  shape wider than their cell are scaled to it as before, a picture is not. In a turned
+  cell a chart and a shape stand upright at the cell's top.
+- **Skills:** none speaks of these. `scope.md` says where a cell's drawings stand.
+- **Checks:** `tests/cell-drawings.test.ts`, 27 cases, of which 15 fail without the change.
+
 ### A hidden group in the line — 2026-12-22, reamkit 1.38.0 (v1 after the radar charts as Excel sets them out)
 
 - **Change, measured in Word for Mac** from our probe hid2, which the entry on words
