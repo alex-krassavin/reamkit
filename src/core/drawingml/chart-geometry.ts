@@ -123,10 +123,13 @@ export interface ChartScene {
 
 /**
  * The face a chart's text is set in beyond its size: the family the chart
- * names (absent — the document's own) and its weight and slant.
+ * names (absent — the document's own), its weight and slant, and what it says
+ * of its East Asian letters.
  */
 export interface ChartFont {
   readonly family?: string;
+  readonly eastAsia?: string;
+  readonly eastAsianLang?: string;
   readonly bold?: boolean;
   readonly italic?: boolean;
 }
@@ -165,6 +168,8 @@ function faceOf(chart: Chart, role: keyof ChartTextStyles): TextFace {
     sizePt: own?.sizePt ?? (title ? CHART_TITLE_PT : CHART_LABEL_PT),
     colorHex: own?.colorHex ?? (title ? TITLE_COLOR : LABEL_COLOR),
     ...(own?.family ? { family: own.family } : {}),
+    ...(own?.eastAsia ? { eastAsia: own.eastAsia } : {}),
+    ...(own?.eastAsianLang ? { eastAsianLang: own.eastAsianLang } : {}),
     ...(own?.bold ? { bold: true } : {}),
     ...(own?.italic ? { italic: true } : {}),
   };
@@ -1493,11 +1498,18 @@ const formatterCache = new WeakMap<Chart, ((v: number) => string) | null>();
 /**
  * A tick formatter for a number format code — made per scene and not kept: a
  * cache by code would grow with every code every document ever named.
+ *
+ * @param code     The format code.
+ * @param date1904 Whether its dates count from 1904.
+ * @returns What writes a number in it, or `undefined` without a code.
  */
-function formatterOf(code: string | undefined): ((v: number) => string) | undefined {
+export function formatterOf(
+  code: string | undefined,
+  date1904 = false,
+): ((v: number | string) => string) | undefined {
   if (code === undefined) return undefined;
   const formats = new Map([[CHART_FORMAT_ID, code]]);
-  return (v: number) => applyNumberFormat(String(v), CHART_FORMAT_ID, formats);
+  return (v) => applyNumberFormat(String(v), CHART_FORMAT_ID, formats, date1904);
 }
 
 function chartValueFormatter(chart: Chart): ((v: number) => string) | undefined {

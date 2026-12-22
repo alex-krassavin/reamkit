@@ -25,8 +25,13 @@ import type { OpcPackage } from '@/core/opc';
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import type { PoNode } from '@/core/po-helpers';
-import { AUTO_SYMBOLS, SERIES_LINE_PT, autoMarkerPt } from '@/core/drawingml/chart-geometry';
-import { chartTextStyles } from '@/core/drawingml/chart-text';
+import {
+  AUTO_SYMBOLS,
+  SERIES_LINE_PT,
+  autoMarkerPt,
+  formatterOf,
+} from '@/core/drawingml/chart-geometry';
+import { chartTextStyles, eastAsianStyles } from '@/core/drawingml/chart-text';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import {
   poAttr,
@@ -221,7 +226,7 @@ export function parseChart(
     const cat = poChildren(s).find((c) => poIs(c, 'c:cat'));
     if (cat) {
       const levels = multiLevelCategories(cat, most);
-      categories = levels ? levels.categories : denseStrings(cat, most);
+      categories = levels ? levels.categories : categoryLabels(cat, most, plotArea, tree);
       categoryGroups = levels?.groups;
       categoriesRef ??= refFormula(cat);
       break;
@@ -431,29 +436,31 @@ export function parseChart(
   // asked for it. The labels belong to the axis that DRAWS them: a scatter's
   // horizontal value axis labels as the category axis does elsewhere.
   const firstSer = serNodes[0];
-  const text = textDefaults
-    ? chartTextStyles(
-        {
-          ...(chartSpace ? { chartSpace } : {}),
-          ...withNode(
-            'title',
-            poChildren(chart).find((c) => poIs(c, 'c:title')),
-          ),
-          ...withNode('legend', legend),
-          ...withNode('catAxis', catRoleAx),
-          ...withNode('valAxis', valRoleAx),
-          ...withNode('secondaryValAxis', secondaryValAx),
-          ...withNode(
-            'dataLabels',
-            (firstSer ? poChildren(firstSer).find((c) => poIs(c, 'c:dLbls')) : undefined) ??
-              (group ? poChildren(group).find((c) => poIs(c, 'c:dLbls')) : undefined),
-          ),
-        },
-        resolveColor,
-        (fill) => colorFromSolidFill(fill, resolveColor),
-        textDefaults,
-      )
-    : undefined;
+  const textStyles = chartTextStyles(
+    {
+      ...(chartSpace ? { chartSpace } : {}),
+      ...withNode(
+        'title',
+        poChildren(chart).find((c) => poIs(c, 'c:title')),
+      ),
+      ...withNode('legend', legend),
+      ...withNode('catAxis', catRoleAx),
+      ...withNode('valAxis', valRoleAx),
+      ...withNode('secondaryValAxis', secondaryValAx),
+      ...withNode(
+        'dataLabels',
+        (firstSer ? poChildren(firstSer).find((c) => poIs(c, 'c:dLbls')) : undefined) ??
+          (group ? poChildren(group).find((c) => poIs(c, 'c:dLbls')) : undefined),
+      ),
+    },
+    resolveColor,
+    (fill) => colorFromSolidFill(fill, resolveColor),
+    {
+      ...textDefaults,
+      ...(host.eastAsianLang !== undefined ? { eastAsianLang: host.eastAsianLang } : {}),
+    },
+  );
+  const text = textDefaults ? textStyles : eastAsianStyles(textStyles);
 
   const title = chartTitle(chart, series);
   // §21.2.2.75 — the gap between category slots, as a percentage of the bar
@@ -1380,6 +1387,50 @@ function denseStrings(container: PoNode, most: number): Array<string> {
 }
 
 /**
+ * The categories of an axis of one level as its labels print them. Numbers are
+ * cached as they are stored, a date as its serial, beside the format of the
+ * cells they came from: the axis writes them in that one where its own
+ * `c:numFmt` (§21.2.2.121) is linked to the source, and in its own where not.
+ * Read bare, tdf82824.docx's days ran 37261, 37262, 37263 along the axis.
+ *
+ * @param cat      The `c:cat` element.
+ * @param most     The most categories it keeps (see {@link pointsPerSeries}).
+ * @param plotArea The `c:plotArea`, for the axis.
+ * @param tree     The chart part, for §21.2.2.38 `c:date1904`.
+ * @returns One label per category.
+ */
+function categoryLabels(
+  cat: PoNode,
+  most: number,
+  plotArea: PoNode,
+  tree: ReadonlyArray<PoNode>,
+): Array<string> {
+  const labels = denseStrings(cat, most);
+  const cache = pointSource(cat);
+  if (!cache || !(poIs(cache, 'c:numCache') || poIs(cache, 'c:numLit'))) return labels;
+  const axis = poChildren(plotArea).find((c) => poIs(c, 'c:catAx') || poIs(c, 'c:dateAx'));
+  const numFmt = axis && poChildren(axis).find((c) => poIs(c, 'c:numFmt'));
+  const linked = !numFmt || ['1', 'true'].includes(poAttr(numFmt, 'sourceLinked') ?? '');
+  const source = poChildren(cache).find((c) => poIs(c, 'c:formatCode'));
+  const shared = linked ? source && poText(source) : poAttr(numFmt, 'formatCode');
+  const space = tree.find((c) => poIs(c, 'c:chartSpace'));
+  const epoch = space && poChildren(space).find((c) => poIs(c, 'c:date1904'));
+  const date1904 = epoch !== undefined && !['0', 'false'].includes(poAttr(epoch, 'val') ?? '1');
+  const codes = new Map<number, string>();
+  if (linked) {
+    for (const pt of poChildren(cache)) {
+      const own = poIs(pt, 'c:pt') ? poAttr(pt, 'formatCode') : undefined;
+      if (own !== undefined) codes.set(poIntAttr(pt, 'idx') ?? 0, own);
+    }
+  }
+  return labels.map((label, i) => {
+    const code = codes.get(i) ?? shared;
+    if (label === '' || !code?.trim() || code.trim().toLowerCase() === 'general') return label;
+    return formatterOf(code, date1904)?.(label) ?? label;
+  });
+}
+
+/**
  * §21.2.2.115 `c:multiLvlStrCache` — categories labelled on several levels:
  * the first `c:lvl` labels each category, every later one groups them, a
  * group's label standing at the category it starts at. Read as one flat cache
@@ -1520,6 +1571,8 @@ export interface ChartHost {
    * Excel rules such a workbook's charts in 868686, Word a document's in 898989.
    */
   readonly office2007Rule?: string;
+  /** The language of the file's East Asian text, where the chart names none. */
+  readonly eastAsianLang?: string;
 }
 
 const AUTO_RULE_GREY = '898989';
@@ -1531,17 +1584,20 @@ const AUTO_RULE_GREY = '898989';
  *
  * @param pkg             The document's package.
  * @param themeLineWidths The theme's `a:lnStyleLst` widths, in points.
+ * @param eastAsianLang   The language of the file's East Asian text, if known.
  * @returns The host its charts are parsed for.
  */
 export function chartHostOf(
   pkg: OpcPackage,
   themeLineWidths: ReadonlyArray<number> | undefined,
+  eastAsianLang?: string,
 ): ChartHost {
   const app = pkg.getPart('docProps/app.xml');
   const by2007 = app !== undefined && /<AppVersion>\s*12\./.test(decoder.decode(app));
   return {
     ...(themeLineWidths ? { themeLineWidths } : {}),
     ...(by2007 ? { office2007Rule: AUTO_RULE_GREY } : {}),
+    ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
   };
 }
 

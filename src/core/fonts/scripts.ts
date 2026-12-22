@@ -9,9 +9,17 @@
 // document holds such a character (see `fetchScriptFont`), so the question
 // this answers is: which ones.
 
-import type { BodyElement, Run, ScriptType, ShapeBlock } from '@/core/document-model';
+import type {
+  BodyElement,
+  ChartTextStyle,
+  Run,
+  RunProperties,
+  ScriptType,
+  ShapeBlock,
+} from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { FamilyKey, ScriptKey } from '@/core/fonts/remote-fonts';
+import { forEachChartText } from '@/core/drawingml/chart-strings';
 import { companionOf } from '@/core/fonts/remote-fonts';
 import { isEmojiGap } from '@/core/fonts/emoji-gap';
 import { emojiUnits, hasEmojiSequence, isTextPresentation } from '@/core/font/emoji-sequences';
@@ -736,7 +744,8 @@ export function scriptsInFlow(flow: FlowDoc): {
 /**
  * Hand every run's text in a document to `read`: the body, the bands, the
  * notes and the comments, the cells of a table, the text of every shape and
- * of the drawings over a spreadsheet grid.
+ * of the drawings over a spreadsheet grid, and every string of a chart, as a
+ * run that states what the chart says of its face.
  *
  * @param flow The parsed document.
  * @param read Called with each run's text, and the run itself.
@@ -745,6 +754,9 @@ export function forEachTextInFlow(flow: FlowDoc, read: (text: string, run: Run) 
   const shapeText = (shape: ShapeBlock): void => {
     if (shape.text) visit(shape.text.content);
     for (const child of shape.children ?? []) shapeText(child.shape);
+  };
+  const chartText = (text: string, style: ChartTextStyle | undefined): void => {
+    read(text, { text, properties: chartRunProperties(style) });
   };
   const visit = (elements: ReadonlyArray<BodyElement>): void => {
     for (const el of elements) {
@@ -756,6 +768,9 @@ export function forEachTextInFlow(flow: FlowDoc, read: (text: string, run: Run) 
         visit(el.table.overlay?.drawings ?? []);
       } else if (el.kind === 'shape') {
         shapeText(el.shape);
+      } else if (el.kind === 'chart') {
+        const chart = flow.charts?.get(el.chart.chartRelId);
+        if (chart) forEachChartText(chart, chartText);
       }
     }
   };
@@ -766,6 +781,32 @@ export function forEachTextInFlow(flow: FlowDoc, read: (text: string, run: Run) 
   for (const separator of flow.endnoteSeparators?.values() ?? []) visit(separator);
   for (const note of flow.endnotes?.values() ?? []) visit(note);
   for (const comment of flow.comments?.values() ?? []) visit(comment.content);
+}
+
+/**
+ * A chart's text as the run properties its faces are picked by.
+ *
+ * @param style The style of one part of the chart, if it states any.
+ * @returns The run's fonts, weight, slant and East Asian language.
+ */
+export function chartRunProperties(
+  style: Omit<ChartTextStyle, 'sizePt' | 'colorHex'> | undefined,
+): Pick<RunProperties, 'fontFamily' | 'eastAsianLang' | 'bold' | 'italic'> {
+  if (!style) return {};
+  const { family, eastAsia, eastAsianLang, bold, italic } = style;
+  return {
+    ...(family !== undefined || eastAsia !== undefined
+      ? {
+          fontFamily: {
+            ...(family !== undefined ? { ascii: family } : {}),
+            ...(eastAsia !== undefined ? { eastAsia } : {}),
+          },
+        }
+      : {}),
+    ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
+    ...(bold ? { bold } : {}),
+    ...(italic ? { italic } : {}),
+  };
 }
 
 /**

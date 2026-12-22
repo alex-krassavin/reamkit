@@ -201,7 +201,13 @@ import {
   wordCellPage,
   wordCellStart,
 } from '@/core/fonts/word-cell-widths';
-import { fontSlotOf, hanFaceOfLang, hanFaceOfName, scriptForCodepoint } from '@/core/fonts/scripts';
+import {
+  chartRunProperties,
+  fontSlotOf,
+  hanFaceOfLang,
+  hanFaceOfName,
+  scriptForCodepoint,
+} from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
 import { isEmf, readEmf } from '@/core/metafile/emf';
 import { isWmf, readWmf } from '@/core/metafile/wmf';
@@ -257,7 +263,8 @@ import {
 import { PathBuilder, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
-import { buildChartScene, legendSeriesName } from '@/core/drawingml/chart-geometry';
+import { buildChartScene } from '@/core/drawingml/chart-geometry';
+import { forEachChartText } from '@/core/drawingml/chart-strings';
 import { layoutMath, mathGlyphSegments, variantStyle } from '@/layout/math-layout';
 import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
 import {
@@ -7452,7 +7459,7 @@ function metafileDrawing(
       seq++;
       continue;
     }
-    const line = makeChartLabelLine(prim.text, { font }, sizePt, textHex ?? prim.colorHex);
+    const line = makeChartLabelLine([{ text: prim.text, font }], sizePt, textHex ?? prim.colorHex);
     const shift =
       prim.alignH === 'center'
         ? -line.contentWidthPt / 2
@@ -7502,12 +7509,12 @@ function layoutChartBlock(
   }
   const chart = options.charts?.get(block.chartRelId);
   const { variant } = options.registry.resolveByStyle(false, false);
-  const faceFor = chart
-    ? chartFaceResolver(options, fontResources, fontResources.get(variant))
+  const pieces = chart
+    ? chartPieces(options, fontResources, fontResources.get(variant))
     : undefined;
   const layout =
-    chart && faceFor
-      ? buildChartLayout(chart, widthPt, heightPt, faceFor)
+    chart && pieces
+      ? buildChartLayout(chart, widthPt, heightPt, pieces)
       : { shapes: [], texts: [] };
   const pp = block.paragraphProperties;
   // Figure alt text: the drawing's docPr description, else the chart's own title.
@@ -7546,61 +7553,95 @@ interface ChartFace {
   readonly synthetic?: SyntheticFace;
 }
 
+/** A stretch of a chart's text and the one face that draws it. */
+interface ChartPiece extends ChartFace {
+  readonly text: string;
+}
+
+/** A chart's text cut into the stretches one face each draws. */
+type ChartPieces = (text: string, font: ChartFont | undefined) => ReadonlyArray<ChartPiece>;
+
 /**
- * Where a chart's text finds its face: the family and weight the chart sets it
- * in, resolved as a run's are (runFontKeyAndParsed), and the document's base
- * face for text that names none — which is all of a chart's text unless its
- * reader resolved the chart's own (Chart.text).
+ * Where a chart's text finds its faces: the family and weight the chart sets it
+ * in, resolved as a run's are (runFontKeyAndParsed), the document's base face
+ * for text that names none — which is all of a chart's text unless its reader
+ * resolved the chart's own (Chart.text) — and for a character that face has no
+ * glyph for, whichever face a run's falls to (see {@link runFaces}). Set in its
+ * own face alone, every Chinese category and legend entry of 12843-1.xls was a
+ * box beside a sheet that drew the same words.
  */
-function chartFaceResolver(
+function chartPieces(
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   base: FontResource | undefined,
-): ((font: ChartFont | undefined) => ChartFace) | undefined {
+): ChartPieces | undefined {
   // A chart whose every text names its face asks the subset for no base face
   // (chartFonts), and where several families are loaded the base face then has
   // no resource of its own: any face on hand stands in, for text that never
   // comes.
   const fallback = base ?? fontResources.values().next().value;
   if (!fallback) return undefined;
-  return (font) => {
-    if (!font || (font.family === undefined && !font.bold && !font.italic)) {
-      return { font: fallback };
+  const cut = new Map<string, ReadonlyArray<ChartPiece>>();
+  return (text, font) => {
+    const key = `${chartFontKey(font)}|${text}`;
+    let pieces = cut.get(key);
+    if (!pieces) {
+      pieces = chartSpans(options, font, text).map((span) => {
+        const resource = fontResources.get(span.fontKey);
+        return resource
+          ? {
+              text: span.text,
+              font: resource,
+              ...(span.synthetic ? { synthetic: span.synthetic } : {}),
+            }
+          : { text: span.text, font: fallback };
+      });
+      cut.set(key, pieces);
     }
-    const { fontKey, synthetic } = runFontKeyAndParsed(
-      options,
-      font.family,
-      font.bold === true,
-      font.italic === true,
-    );
-    const resource = fontResources.get(fontKey);
-    return resource ? { font: resource, ...(synthetic ? { synthetic } : {}) } : { font: fallback };
+    return pieces;
   };
 }
 
 /**
- * The faces a chart's text is drawn in, one per distinct family and weight;
- * `undefined` stands for the document's base face, which text naming none is
- * drawn in.
+ * A string of a chart as it is drawn, cut into the stretches one face draws:
+ * the same decision for the subset, the measure and the page.
+ *
+ * @param options The render options (the loaded faces).
+ * @param font    The face the chart sets the string in, `undefined` for the
+ *                document's base face.
+ * @param text    The string.
  */
-function chartFonts(chart: Chart): Array<ChartFont | undefined> {
-  if (!chart.text) return [undefined];
-  const seen = new Map<string, ChartFont>();
-  let base = false;
-  for (const style of Object.values(chart.text)) {
-    if (!style) continue;
-    if (style.family === undefined && !style.bold && !style.italic) {
-      base = true;
-      continue;
-    }
-    const font: ChartFont = {
-      ...(style.family !== undefined ? { family: style.family } : {}),
-      ...(style.bold ? { bold: true } : {}),
-      ...(style.italic ? { italic: true } : {}),
-    };
-    seen.set(`${font.family ?? ''}|${font.bold === true}|${font.italic === true}`, font);
-  }
-  return base ? [undefined, ...seen.values()] : [...seen.values()];
+function chartSpans(
+  options: StyledRenderOptions,
+  font: ChartFont | undefined,
+  text: string,
+): ReadonlyArray<KeyedFace & { readonly text: string }> {
+  const resolved = { ...DEFAULT_RESOLVED_RUN, ...chartRunProperties(font) };
+  const own = resolved.fontFamily.ascii !== undefined || resolved.bold || resolved.italic;
+  const base = options.registry.resolveByStyle(false, false);
+  const primary: KeyedFace = own
+    ? runFontKeyAndParsed(options, resolved.fontFamily.ascii, resolved.bold, resolved.italic)
+    : { fontKey: base.variant, parsed: base.parsed };
+  const faces = runFaces(options, resolved, primary, text);
+  return faceSpans(faces, drawableText(faces, text));
+}
+
+/** What tells one face of a chart's text from another. */
+function chartFontKey(font: ChartFont | undefined): string {
+  if (!font) return '';
+  const { family = '', eastAsia = '', eastAsianLang = '', bold, italic } = font;
+  return [family, eastAsia, eastAsianLang, bold === true, italic === true].join('|');
+}
+
+/**
+ * The faces a chart's text is set in, one per distinct family, weight and East
+ * Asian face; `undefined` stands for the document's base face, which text
+ * naming none is drawn in.
+ */
+function chartFonts(chart: Chart): ReadonlyArray<ChartFont | undefined> {
+  const styles = Object.values(chart.text ?? {}).filter((s) => s !== undefined);
+  if (styles.length === 0) return [undefined];
+  return [...new Map(styles.map((style) => [chartFontKey(style), style])).values()];
 }
 
 // Build a chart's draw primitives (local y-up frame, origin bottom-left) from
@@ -7611,12 +7652,10 @@ function buildChartLayout(
   chart: Chart,
   widthPt: number,
   heightPt: number,
-  faceFor: (font: ChartFont | undefined) => ChartFace,
+  pieces: ChartPieces,
 ): ChartLayout {
-  const measure = (text: string, sizePt: number, font?: ChartFont): number => {
-    const face = faceFor(font);
-    return face.font.measure.textWidthPt(text, sizePt) * (face.synthetic?.widthScale ?? 1);
-  };
+  const measure = (text: string, sizePt: number, font?: ChartFont): number =>
+    pieces(text, font).reduce((sum, piece) => sum + pieceWidth(piece, sizePt), 0);
   const scene = buildChartScene(chart, widthPt, heightPt, measure);
   if (!scene) {
     return {
@@ -7641,7 +7680,7 @@ function buildChartLayout(
   for (const p of scene.polylines) shapes.push(polylinePrim(p));
   for (const m of scene.marks ?? []) shapes.push(polygonPrim(m));
   for (const w of scene.wedges) shapes.push(wedgePrim(w));
-  const texts: Array<ChartTextPrim> = scene.labels.map((l) => labelPrim(l, faceFor(l)));
+  const texts: Array<ChartTextPrim> = scene.labels.map((l) => labelPrim(l, pieces(l.text, l)));
   return { shapes, texts };
 }
 
@@ -7906,8 +7945,8 @@ function wedgePrim(w: ChartWedge): ChartShapePrim {
   };
 }
 
-function labelPrim(l: ChartLabel, face: ChartFace): ChartTextPrim {
-  const line = makeChartLabelLine(l.text, face, l.sizePt, l.colorHex);
+function labelPrim(l: ChartLabel, pieces: ReadonlyArray<ChartPiece>): ChartTextPrim {
+  const line = makeChartLabelLine(pieces, l.sizePt, l.colorHex);
   const w = line.contentWidthPt;
   const shift = l.align === 'center' ? -w / 2 : l.align === 'right' ? -w : 0;
   // A rotated label reads along the rotated axis, so its own alignment shifts
@@ -7918,27 +7957,36 @@ function labelPrim(l: ChartLabel, face: ChartFace): ChartTextPrim {
   return { line, x: l.x + shift, y: l.y };
 }
 
-// A minimal single-token Line for a positioned chart label.
-function makeChartLabelLine(text: string, face: ChartFace, sizePt: number, colorHex: string): Line {
-  const { font, synthetic } = face;
-  const widthPt = font.measure.textWidthPt(text, sizePt) * (synthetic?.widthScale ?? 1);
-  const token: TextToken = {
-    kind: 'text',
-    text,
-    isSpace: false,
-    resolvedRun: {
-      ...DEFAULT_RESOLVED_RUN,
-      colorHex,
-      fontSizePt: halfPtToPt(Math.round(sizePt * 2)),
-    },
-    font,
-    fontSizePt: sizePt,
-    widthPt,
-    bidiLevel: 0,
-    ...(synthetic ? { synthetic } : {}),
-  };
+/** The width of a stretch of a chart's text at a size. */
+const pieceWidth = ({ text, font, synthetic }: ChartPiece, sizePt: number): number =>
+  font.measure.textWidthPt(text, sizePt) * (synthetic?.widthScale ?? 1);
+
+// A minimal Line for a positioned chart label, one token to each face in it.
+function makeChartLabelLine(
+  pieces: ReadonlyArray<ChartPiece>,
+  sizePt: number,
+  colorHex: string,
+): Line {
+  const tokens = pieces.map(
+    (piece): TextToken => ({
+      kind: 'text',
+      text: piece.text,
+      isSpace: false,
+      resolvedRun: {
+        ...DEFAULT_RESOLVED_RUN,
+        colorHex,
+        fontSizePt: halfPtToPt(Math.round(sizePt * 2)),
+      },
+      font: piece.font,
+      fontSizePt: sizePt,
+      widthPt: pieceWidth(piece, sizePt),
+      bidiLevel: 0,
+      ...(piece.synthetic ? { synthetic: piece.synthetic } : {}),
+    }),
+  );
+  const widthPt = tokens.reduce((sum, token) => sum + token.widthPt, 0);
   return {
-    tokens: [token],
+    tokens,
     contentWidthPt: widthPt,
     maxFontSizePt: sizePt,
     availableWidthPt: widthPt,
@@ -10829,6 +10877,26 @@ function collectFontResources(
       Array.from({ length: 200 + noteStart }, (_, i) => formatCounter(fmt, i + 1)).join(''),
     )
     .join('');
+  // Reserve the glyphs a face draws a text in, shaped as the page shapes it.
+  const reserveShaped = (face: KeyedFace, text: string): { readonly gids: Set<number> } => {
+    let sink = used.get(face.fontKey);
+    if (!sink) {
+      sink = { parsed: face.parsed, gids: new Set<number>() };
+      used.set(face.fontKey, sink);
+    }
+    const shaped = shapeGlyphs(face.parsed, text);
+    for (const g of shaped.gids) sink.gids.add(g);
+    // A conjunct or a vowel sign's contextual form is reached by no
+    // character, and the text layer has to be told what it stands for.
+    for (const [g, t] of shaped.glyphText ?? []) {
+      sink.glyphText ??= new Map();
+      if (!sink.glyphText.has(g)) sink.glyphText.set(g, t);
+    }
+    // A glyph two characters share — the Latin and the Cyrillic schwa in
+    // Arimo — is named in /ToUnicode after the one the page drew.
+    if (!shaped.glyphText) countSharedGlyphs(sink, face.parsed, text);
+    return sink;
+  };
   const addRun = (
     run: {
       text: string;
@@ -10875,30 +10943,15 @@ function collectFontResources(
     // letter's medial form is a different glyph from its isolated one, so
     // reserving the code point alone would embed the wrong ones.
     for (const span of faceSpans(faces, text)) {
-      let sink = used.get(span.fontKey);
-      if (!sink) {
-        sink = { parsed: span.parsed, gids: new Set<number>() };
-        used.set(span.fontKey, sink);
-      }
       // A marker whose glyph the face drawing it lacks is drawn as another
       // character (see {@link markerText}), so the subset must reserve THAT one.
       const shown = run.listMarker === true ? markerText(span.text, span.parsed) : span.text;
-      const shaped = shapeGlyphs(span.parsed, shown);
-      for (const g of shaped.gids) sink.gids.add(g);
+      const sink = reserveShaped(span, shown);
       // A word too long for its line is cut (see `splitToCharacters`) and each
       // piece shaped alone, so a letter at a cut takes a form the whole word
       // never gave it: left out of the subset, it drew nothing. Every form of
       // each joining letter is reserved.
       for (const g of joiningLetterForms(span.parsed, shown)) sink.gids.add(g);
-      // A conjunct or a vowel sign's contextual form is reached by no
-      // character, and the text layer has to be told what it stands for.
-      for (const [g, t] of shaped.glyphText ?? []) {
-        sink.glyphText ??= new Map();
-        if (!sink.glyphText.has(g)) sink.glyphText.set(g, t);
-      }
-      // A glyph two characters share — the Latin and the Cyrillic schwa in
-      // Arimo — is named in /ToUnicode after the one the page drew.
-      if (!shaped.glyphText) countSharedGlyphs(sink, span.parsed, shown);
       // §17.3.3.29 — the hyphen a line that breaks at a soft hyphen ends in,
       // drawn in the face of the word it ends: in no text, and blank on the
       // page where the subset left it out.
@@ -10938,6 +10991,11 @@ function collectFontResources(
   // drawn with glyph ids the subset never reserved, which is to say not drawn
   // at all: embedded-xlsx.docx's preview lost every label and mathtype.docx
   // its whole equation.
+  // A chart's string, in the faces it is measured and drawn in (chartSpans).
+  const reserveChartText = (font: ChartFont | undefined, text: string): void => {
+    for (const span of chartSpans(options, font, text)) reserveShaped(span, span.text);
+  };
+
   const addMetafile = (resource: string | undefined): void => {
     const pic = resource ? imageResources.get(resource)?.metafile : undefined;
     for (const prim of pic?.prims ?? []) {
@@ -11051,57 +11109,11 @@ function collectFontResources(
           // Each face the chart's text is set in gets every string the chart
           // may draw: which role a string lands in is the geometry's business,
           // and a glyph missing from the face that draws it is drawn blank.
-          const buckets = chartFonts(chart).map((font) => {
-            const face =
-              font === undefined
-                ? (() => {
-                    const reg = options.registry.resolveByStyle(false, false);
-                    return { fontKey: reg.variant, parsed: reg.parsed };
-                  })()
-                : runFontKeyAndParsed(
-                    options,
-                    font.family,
-                    font.bold === true,
-                    font.italic === true,
-                  );
-            let bucket = used.get(face.fontKey);
-            if (!bucket) {
-              bucket = { parsed: face.parsed, gids: new Set<number>() };
-              used.set(face.fontKey, bucket);
-            }
-            return bucket;
-          });
-          const add = (s: string): void => {
-            for (const bucket of buckets) {
-              for (const ch of s) {
-                bucket.gids.add(bucket.parsed.glyphForCodepoint(ch.codePointAt(0)!));
-              }
-            }
-          };
-          if (chart.title) add(chart.title);
-          for (const c of chart.categories) add(c);
-          // …and the legend name of a series that HAS no name is invented at
-          // draw time (`Series1`), so ask for the same string the legend will
-          // draw: 57362.xlsx's capital S is on the page nowhere else, and the
-          // subset it was left out of drew "eries1".
-          chart.series.forEach((sr, i) => add(legendSeriesName(sr, i)));
-          // The axis titles are drawn too, and a character that appears ONLY
-          // there was left out of the subset and drew blank — shape-macro-ext-
-          // ref.xlsx prints "Translation X [mm]" as "Translation    mm", with
-          // the text layer still claiming the missing glyphs.
-          if (chart.catAxisTitle) add(chart.catAxisTitle);
-          if (chart.valAxisTitle) add(chart.valAxisTitle);
-          // §21.2.2.49 — a label the author typed is arbitrary text, not digits.
-          for (const sr of chart.series) for (const label of sr.pointLabels ?? []) add(label.text);
-          // The value axis's tick labels — General writes the large and the
-          // small in scientific notation, 1E+09 and 3.5E-07, and the E and the
-          // + left out of the subset drew blank between the digits.
-          add('0123456789.,-+E%() ');
-          // …and whatever the axis's number format puts around them. A currency
-          // code draws a `$` that appears nowhere else on the page, and left out
-          // of the subset it drew blank: 123233_charts.xlsx labelled its axis
-          // "2,000,000,000.00" where every reader writes "$2,000,000,000.00".
-          if (chart.numberFormat) add(chart.numberFormat);
+          const strings = new Set<string>();
+          forEachChartText(chart, (text) => strings.add(text));
+          for (const font of chartFonts(chart)) {
+            for (const text of strings) reserveChartText(font, text);
+          }
         }
       }
       // image-block elements use no fonts

@@ -51,6 +51,8 @@ import type { EscherAnchor, EscherShape } from '@/excel/xls/escher';
 
 import type { BiffChartHost } from '@/excel/xls/biff-chart';
 import { ResourceStore, pt } from '@/core/ir';
+import { formatterOf } from '@/core/drawingml/chart-geometry';
+import { resolveCellText } from '@/excel/print-model';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
@@ -238,6 +240,10 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
     color: cfColor,
     theme: parseBiffTheme(globals),
     numFmts: baseStyles.numFmts,
+    fonts: baseStyles.fonts,
+    cellText: (cell, code) =>
+      formatterOf(code, date1904)?.(cell.rawValue) ??
+      resolveCellText(cell, sharedStrings, baseStyles, date1904),
     sheetCells,
   };
   const placed: Array<{ readonly tab: number; readonly sheet: Sheet }> = [];

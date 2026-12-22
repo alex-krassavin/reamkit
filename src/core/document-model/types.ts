@@ -2361,6 +2361,13 @@ export interface ChartSurface {
 export interface ChartTextStyle {
   /** `a:latin@typeface` — the family, `+mn-lt`/`+mj-lt` already resolved. */
   readonly family?: string;
+  /** `a:ea@typeface` — the face of its Han, Kana and Hangul, tokens resolved. */
+  readonly eastAsia?: string;
+  /**
+   * The language of its East Asian text, as {@link RunProperties.eastAsianLang}:
+   * which face draws unified Han, where {@link eastAsia} does not say.
+   */
+  readonly eastAsianLang?: string;
   /** `@sz`, in points. */
   readonly sizePt?: number;
   readonly bold?: boolean;

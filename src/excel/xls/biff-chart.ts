@@ -14,10 +14,12 @@ import type {
   ChartLineStyle,
   ChartMarker,
   ChartSeries,
+  ChartTextStyle,
+  ChartTextStyles,
   ChartType,
 } from '@/core/document-model';
 import type { AutoLine, FormatHost, FormatRecords } from '@/excel/xls/biff-chart-format';
-import type { WorksheetCell } from '@/core/spreadsheet-model';
+import type { WorksheetCell, XlsxFont } from '@/core/spreadsheet-model';
 import {
   AUTO_BAR_OUTLINE,
   autoFillColor,
@@ -30,6 +32,7 @@ import {
   lineOf,
   markerOf,
 } from '@/excel/xls/biff-chart-format';
+import { hanFaceOfName, langOfCharset } from '@/core/fonts/scripts';
 import { numberFormatCode } from '@/core/number-format';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
@@ -58,6 +61,8 @@ interface SeriesRefs {
   /** The values AI's rt says they are literal: they stand in the data cache. */
   readonly literal: boolean;
   readonly categories?: Range;
+  /** The number format its categories AI states over their cells' own. */
+  readonly categoryFormat?: number;
   readonly nameRef?: Range;
   readonly nameText?: string;
 }
@@ -87,6 +92,13 @@ interface ChartGroup {
 export interface BiffChartHost extends Partial<FormatHost> {
   /** The workbook's number format codes by id, its own ones. */
   readonly numFmts?: ReadonlyMap<number, string>;
+  /** The workbook's fonts, as its Font records are numbered. */
+  readonly fonts?: ReadonlyArray<XlsxFont>;
+  /**
+   * A cell that holds no text as a sheet prints it: in the format `code`, else
+   * in its own. Absent, the stored value stands.
+   */
+  readonly cellText?: (cell: WorksheetCell, code?: string) => string;
   /**
    * A 3-D reference's sheet: its ExternSheet index to that sheet's cells, or
    * `undefined` where it names none read, when the host's cells stand.
@@ -137,6 +149,8 @@ const REC_VALUERANGE = 0x101f;
 const REC_IFMTRECORD = 0x104e;
 const REC_TICK = 0x101e;
 const REC_TEXT = 0x1025;
+const REC_DEFAULTTEXT = 0x1024;
+const REC_FONTX = 0x1026;
 const REC_OBJECTLINK = 0x1027;
 const REC_SERTOCRT = 0x1045;
 const REC_SERAUXTREND = 0x104b;
@@ -158,6 +172,8 @@ const BLANKS_AS: ReadonlyArray<'gap' | 'span' | undefined> = ['gap', undefined, 
 const LEGEND_SIDES: ReadonlyArray<'b' | 'r' | 't' | 'l'> = ['b', 'r', 't', 'r', 'l'];
 // MS-XLS AI's rt: the data stands in the chart's cache, not in a range.
 const AI_RT_LITERAL = 1;
+// MS-XLS §2.4.29 BRAI's fUnlinkedIfmt: its ifmt stands over the cells' formats.
+const AI_UNLINKED_FORMAT = 1;
 // MS-XLS SIIndex's numIndex: the cache block that holds the series' values.
 const SI_VALUES = 1;
 
@@ -206,10 +222,18 @@ export function parseBiffChart(
 
   // The data cache's values block: per series (a Number's col), its points (rw).
   const cached = dataCache(top === chart ? top : [...chart, ...top]);
-  const source = new CellSource(cells, sharedStrings, sheetCells);
+  const source = new CellSource(cells, sharedStrings, sheetCells, host.cellText);
   const formatOf = seriesFormats(seriesNodes);
   const plotted = plottedSeries(seriesNodes, groups, formatOf);
 
+  const formatCode = (id: number | undefined): string | undefined =>
+    id === undefined ? undefined : numberFormatCode(id, host.numFmts ?? new Map());
+  // Dates that label the categories stand in their cells as serials: the axis
+  // writes them in its own format where it states one, else in the cells'
+  // (12843-1.xls's in "1月14日").
+  const axisFormat = primary
+    .find((n) => n.type === REC_AXIS && u16(n.data, 0) === AXIS_CATEGORY)
+    ?.kids.find((n) => n.type === REC_IFMTRECORD);
   let categories: ReadonlyArray<string> = [];
   const series: Array<ChartSeries> = [];
   for (const { index, group } of plotted) {
@@ -224,7 +248,11 @@ export function parseBiffChart(
         ? fromCells.flatMap(([r, c], k) => (source.isEmpty(valueRange!, r, c) ? [k] : []))
         : [];
     if (categoryRange && categories.length === 0) {
-      categories = rangeCells(categoryRange).map(([r, c]) => source.text(categoryRange, r, c));
+      const stated = axisFormat ? u16(axisFormat.data, 0) : refs.categoryFormat;
+      const code = stated === undefined ? undefined : (formatCode(stated) ?? 'General');
+      categories = rangeCells(categoryRange).map(([r, c]) =>
+        source.text(categoryRange, r, c, code),
+      );
     }
     const xValues =
       group?.type === 'scatter' && categoryRange
@@ -257,8 +285,6 @@ export function parseBiffChart(
   );
   const title = titleOf(chart, TITLE_OF_CHART);
   // Where an axis states no format its labels take the first values' own.
-  const formatCode = (id: number | undefined): string | undefined =>
-    id === undefined ? undefined : numberFormatCode(id, host.numFmts ?? new Map());
   const sourceFormat = (secondaryAxis: boolean): string | undefined => {
     const first = plotted.find((s) => (s.group?.secondary ?? false) === secondaryAxis);
     const ai = first && seriesNodes[first.index]!.find((n) => n.type === REC_AI && n.data[0] === 1);
@@ -268,6 +294,7 @@ export function parseBiffChart(
   return {
     type,
     ...(title ? { title } : {}),
+    ...textOf(chart, primary, secondary, legendNode, host.fonts ?? []),
     categories,
     series,
     // A chart has a legend only where it writes a Legend record: so Excel for
@@ -355,12 +382,67 @@ function arrangementOf(typeRecord: ChartNode | undefined): Partial<Chart> {
   };
 }
 
-/** The text of the Text record tied to `what`: a title of the chart or of an axis. */
+/** The Text record tied to `what`: a title of the chart or of an axis. */
+function titleNode(nodes: ReadonlyArray<ChartNode>, what: number): ChartNode | undefined {
+  return nodes.find(
+    (n) =>
+      n.type === REC_TEXT &&
+      n.kids.some((k) => k.type === REC_OBJECTLINK && u16(k.data, 0) === what),
+  );
+}
+
+/** What that record says. */
 function titleOf(nodes: ReadonlyArray<ChartNode>, what: number): string | undefined {
-  const isTitle = (n: ChartNode): boolean =>
-    n.type === REC_TEXT && n.kids.some((k) => k.type === REC_OBJECTLINK && u16(k.data, 0) === what);
-  const text = nodes.find(isTitle)?.kids.find((k) => k.type === REC_SERIESTEXT);
+  const text = titleNode(nodes, what)?.kids.find((k) => k.type === REC_SERIESTEXT);
   return (text && parseSeriesText(text.data)) || undefined;
+}
+
+/**
+ * The East Asian face and language of each part of a chart's text: of the font
+ * its FontX names (MS-XLS §2.4.123), else of the chart's default text's, else of
+ * the workbook's first. A Font record states the character set it is for:
+ * 12843-1.xls sets its charts in fonts of 136, Big5.
+ */
+function textOf(
+  chart: ReadonlyArray<ChartNode>,
+  primary: ReadonlyArray<ChartNode>,
+  secondary: ReadonlyArray<ChartNode> | undefined,
+  legend: ChartNode | undefined,
+  fonts: ReadonlyArray<XlsxFont>,
+): Pick<Chart, 'text'> {
+  const fontOf = (node: ChartNode | undefined): XlsxFont | undefined => {
+    const fontX = node?.kids.find((k) => k.type === REC_FONTX);
+    return fontX && fonts[u16(fontX.data, 0)];
+  };
+  const text = (nodes: ReadonlyArray<ChartNode>): ChartNode | undefined =>
+    nodes.find((n) => n.type === REC_TEXT);
+  const defaults = chart[chart.findIndex((n) => n.type === REC_DEFAULTTEXT) + 1];
+  const base = (defaults?.type === REC_TEXT ? fontOf(defaults) : undefined) ?? fonts[0];
+  const axis = (group: ReadonlyArray<ChartNode>, wType: number): ChartNode | undefined =>
+    group.find((n) => n.type === REC_AXIS && u16(n.data, 0) === wType);
+  const nodes: Record<keyof ChartTextStyles, ChartNode | undefined> = {
+    title: titleNode(chart, TITLE_OF_CHART),
+    legend: text(legend?.kids ?? []),
+    catAxis: axis(primary, AXIS_CATEGORY),
+    valAxis: axis(primary, AXIS_VALUE),
+    secondaryValAxis: axis(secondary ?? [], AXIS_VALUE),
+    catAxisTitle: titleNode(primary, TITLE_OF_CATEGORIES),
+    valAxisTitle: titleNode(primary, TITLE_OF_VALUES),
+    secondaryValAxisTitle: titleNode(secondary ?? [], TITLE_OF_VALUES),
+    dataLabels: undefined,
+  };
+  const styles = Object.entries(nodes).flatMap(([role, node]) => {
+    const font = fontOf(node) ?? base;
+    const eastAsia = hanFaceOfName(font?.name) ? font?.name : undefined;
+    const eastAsianLang = langOfCharset(font?.charset);
+    if (eastAsia === undefined && eastAsianLang === undefined) return [];
+    const style: ChartTextStyle = {
+      ...(eastAsia !== undefined ? { eastAsia } : {}),
+      ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
+    };
+    return [[role, style] as const];
+  });
+  return styles.length > 0 ? { text: Object.fromEntries(styles) } : {};
 }
 
 /** The records as a tree: each Begin opens the block of the record before it. */
@@ -394,11 +476,14 @@ function seriesRefs(parts: ReadonlyArray<ChartNode>): SeriesRefs {
   const text = parts.find((n) => n.type === REC_SERIESTEXT);
   const nameRef = rangeOf(link(0));
   const values = rangeOf(link(1));
-  const categories = rangeOf(link(2));
+  const labels = link(2);
+  const categories = rangeOf(labels);
+  const unlinked = labels !== undefined && (u16(labels, 2) & AI_UNLINKED_FORMAT) !== 0;
   return {
     literal: link(1)?.[1] === AI_RT_LITERAL,
     ...(values ? { values } : {}),
     ...(categories ? { categories } : {}),
+    ...(unlinked ? { categoryFormat: u16(labels, 4) } : {}),
     ...(nameRef ? { nameRef } : {}),
     ...(text ? { nameText: parseSeriesText(text.data) } : {}),
   };
@@ -428,15 +513,18 @@ class CellSource {
   readonly #cells: ReadonlyArray<WorksheetCell>;
   readonly #strings: ReadonlyArray<string>;
   readonly #sheetCells: (ixti: number) => ReadonlyArray<WorksheetCell> | undefined;
+  readonly #printed: (cell: WorksheetCell, code?: string) => string;
 
   constructor(
     cells: ReadonlyArray<WorksheetCell>,
     strings: ReadonlyArray<string>,
     sheetCells: (ixti: number) => ReadonlyArray<WorksheetCell> | undefined,
+    printed: (cell: WorksheetCell, code?: string) => string = (cell) => cell.rawValue,
   ) {
     this.#cells = cells;
     this.#strings = strings;
     this.#sheetCells = sheetCells;
+    this.#printed = printed;
   }
 
   number(range: Range, r: number, c: number): number {
@@ -451,12 +539,13 @@ class CellSource {
     return this.#at(range, r, c) === undefined;
   }
 
-  text(range: Range, r: number, c: number): string {
+  /** A cell's text; a number's in the format `code`, else in the cell's own. */
+  text(range: Range, r: number, c: number, code?: string): string {
     const cell = this.#at(range, r, c);
     if (!cell) return '';
     if (cell.type === 's') return this.#strings[Number(cell.rawValue)] ?? '';
     if (cell.type === 'inlineStr') return cell.inlineText ?? '';
-    return cell.rawValue;
+    return this.#printed(cell, cell.type === 'n' ? code : undefined);
   }
 
   #at(range: Range, r: number, c: number): WorksheetCell | undefined {

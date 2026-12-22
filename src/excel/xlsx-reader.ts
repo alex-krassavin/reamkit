@@ -51,6 +51,7 @@ import {
   parseXlsxStyles,
 } from '@/excel';
 import { bytesInclude, packageHasPart } from '@/core/bytes';
+import { langOfCharset } from '@/core/fonts/scripts';
 import { parseChart, pointsPerSeries, withChartColorStyle } from '@/core/drawingml/chart-parser';
 import { OFFICE_2023_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
@@ -205,8 +206,11 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   const resolveColor = makeColorResolver(palette);
   // §20.1.4.2.19 `<a:lnRef idx>` indexes the theme's line styles for its width.
   const themeLineWidths = buildThemeLineWidths(pkg, workbookRels);
+  // §18.4.1 — the Normal font's character set says the book's language.
+  const bookLang = langOfCharset(styles.fonts[0]?.charset);
   const chartHost: ChartHost = {
     themeLineWidths: themeLineWidths.length > 0 ? themeLineWidths : OFFICE_2023_LINE_WIDTHS,
+    ...(bookLang !== undefined ? { eastAsianLang: bookLang } : {}),
     ...(office2007 ? { office2007Rule: '868686' } : {}),
   };
   const themeFillStyles = buildThemeFillStyles(pkg, workbookRels);

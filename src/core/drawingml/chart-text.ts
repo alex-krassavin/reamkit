@@ -15,6 +15,7 @@ import type { ChartTextStyle, ChartTextStyles } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
+import { hanFaceOfLang } from '@/core/fonts/scripts';
 import { poAttr, poChildren, poIs } from '@/core/po-helpers';
 
 /**
@@ -27,6 +28,8 @@ export interface ChartTextDefaults {
   readonly themeFonts?: ThemeFonts;
   /** The family of text no run names. */
   readonly family?: string;
+  /** The language of the document's East Asian text, where it is known. */
+  readonly eastAsianLang?: string;
 }
 
 /** Excel's size for chart text no run sizes. */
@@ -64,8 +67,12 @@ export function chartTextStyles(
   defaults: ChartTextDefaults,
 ): ChartTextStyles {
   const ctx: ReadContext = { readFill, fonts: defaults.themeFonts };
+  // §21.2.2.87 `c:lang` — the language of the application that saved the chart.
+  const lang =
+    eastAsianLangOf(poAttr(child(nodes.chartSpace, 'c:lang'), 'val')) ?? defaults.eastAsianLang;
   const base: ChartTextStyle = {
     ...(defaults.family ? { family: defaults.family } : {}),
+    ...(lang !== undefined ? { eastAsianLang: lang } : {}),
     sizePt: EXCEL_CHART_TEXT_PT,
     colorHex: resolveColor({ scheme: 'tx1' }) ?? '000000',
   };
@@ -96,6 +103,27 @@ export function chartTextStyles(
 }
 
 /**
+ * What a chart's text says of its East Asian letters alone, for a host whose
+ * chart text the renderer otherwise sets in its own sizes and greys.
+ *
+ * @param styles The chart's text, resolved.
+ * @returns Each role's East Asian face and language, or `undefined` where the
+ *          chart names neither anywhere.
+ */
+export function eastAsianStyles(styles: ChartTextStyles): ChartTextStyles | undefined {
+  const named = Object.entries(styles).flatMap(([role, style]: [string, ChartTextStyle]) => {
+    const { eastAsia, eastAsianLang } = style;
+    if (eastAsia === undefined && eastAsianLang === undefined) return [];
+    const own: ChartTextStyle = {
+      ...(eastAsia !== undefined ? { eastAsia } : {}),
+      ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
+    };
+    return [[role, own] as const];
+  });
+  return named.length > 0 ? Object.fromEntries(named) : undefined;
+}
+
+/**
  * A title's text: its `c:txPr`, then the rich text's paragraph defaults, then
  * the first run's own properties — Excel keeps one style for a whole title.
  */
@@ -115,10 +143,26 @@ function titleStyle(title: PoNode | undefined, ctx: ReadContext): ChartTextStyle
   };
 }
 
-/** A text body's paragraph defaults — the first paragraph's `a:pPr/a:defRPr`. */
+/**
+ * A text body's paragraph defaults — the first paragraph's `a:pPr/a:defRPr`,
+ * and its language from the `a:endParaRPr` Excel writes it on.
+ */
 function bodyStyle(body: PoNode | undefined, ctx: ReadContext): ChartTextStyle {
   const p = body ? poChildren(body).find((c) => poIs(c, 'a:p')) : undefined;
-  return runStyle(child(child(p, 'a:pPr'), 'a:defRPr'), ctx);
+  const lang = eastAsianLangOf(poAttr(child(p, 'a:endParaRPr'), 'lang'));
+  return {
+    ...(lang !== undefined ? { eastAsianLang: lang } : {}),
+    ...runStyle(child(child(p, 'a:pPr'), 'a:defRPr'), ctx),
+  };
+}
+
+/**
+ * The first of a run's languages that is an East Asian one: a chart in a book
+ * saved in English says `en-US` over whatever its cells hold, which is no word
+ * on them (see `scriptsInFlow`).
+ */
+function eastAsianLangOf(...langs: ReadonlyArray<string | undefined>): string | undefined {
+  return langs.find((lang) => hanFaceOfLang(lang) !== undefined);
 }
 
 /** §21.1.2.3.2 — one run-property node, read for what it states. */
@@ -129,10 +173,14 @@ function runStyle(node: PoNode | undefined, ctx: ReadContext): ChartTextStyle {
   const italic = flag(poAttr(node, 'i'));
   const typeface = poAttr(child(node, 'a:latin'), 'typeface')?.trim();
   const family = typeface ? resolveThemeFont(typeface, ctx.fonts) : undefined;
+  const eastAsia = resolveThemeFont(poAttr(child(node, 'a:ea'), 'typeface')?.trim(), ctx.fonts);
+  const eastAsianLang = eastAsianLangOf(poAttr(node, 'lang'), poAttr(node, 'altLang'));
   const fill = child(node, 'a:solidFill');
   const colorHex = fill ? ctx.readFill(fill) : undefined;
   return {
     ...(family ? { family } : {}),
+    ...(eastAsia ? { eastAsia } : {}),
+    ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     // ST_TextFontSize — hundredths of a point, 100…400000.
     ...(Number.isFinite(size) && size >= 100 ? { sizePt: size / 100 } : {}),
     ...(bold !== undefined ? { bold } : {}),

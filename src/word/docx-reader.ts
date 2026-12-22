@@ -272,7 +272,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   ) as Array<Section>;
 
   const headersFooters = loadHeadersFootersForSections(pkg, sections, ctx, resources, main.path);
-  const chartHost = chartHostOf(pkg, themeLineWidths);
+  const chartHost = chartHostOf(pkg, themeLineWidths, styles.defaultRunProperties.eastAsianLang);
   const charts = loadCharts(
     pkg,
     resolveColor,
