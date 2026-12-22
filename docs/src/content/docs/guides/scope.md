@@ -706,7 +706,7 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **SmartArt** — the pre-rendered drawing (`diagrams/drawing#.xml`, the `dsp:`
   namespace) the file caches, with each label in the rectangle the diagram sets
   aside for it and the pictures its nodes are filled with. A sheet's diagram
-  without one is not laid out.
+  without one is not laid out, and is reported.
 - **Cell hyperlinks** (`<hyperlinks>`) — an external `r:id` resolves to a URL and the
   covered cell becomes a clickable link (PDF `/Link` annotation, HTML `<a>`).
 - **Header/footer text** (`<headerFooter>`) — Excel's `&`-code mini-language (`&L`/`&C`/
@@ -993,6 +993,14 @@ yourself, or `{ images: 'drop' }` to omit them.
   only to a binary `.bin` (the MorphData control family — check box / option / toggle
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).
+- **Parts of charts.** A surface, a bubble, a pie-of-pie or bar-of-pie chart leaves its
+  frame empty, and trend lines, error bars, a data table under the plot, a stacked
+  chart's series lines and shapes drawn over a chart are left out; a legacy `.xls`
+  bubble chart is drawn as a scatter, a 3-D line or area chart flat, a 3-D bar that is
+  a cylinder or a cone as a box, and a logarithmic axis linear. The loss report names
+  each.
+- **A formula in a drawing's text** (`a14:m`) is drawn from the picture its shape falls
+  back to; one with no such picture, as in a SmartArt node, is left out and reported.
 - **Inside a metafile**, a gradient fill and a flood fill are not drawn;
   everything else the file draws is — the arcs, pies and chords, the clipping
   region it limits its records to, and the rasters it blits. Each omission is

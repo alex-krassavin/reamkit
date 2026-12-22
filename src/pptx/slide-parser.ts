@@ -47,6 +47,7 @@ import { textWarp } from '@/core/drawingml/text-warp';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { FEATURES, emuToPt, pt } from '@/core/ir';
+import { formulaLosses } from '@/core/drawingml/formula-losses';
 import {
   poAttr,
   poChildren,
@@ -585,6 +586,7 @@ function parseGraphicFrame(
     // A drawing override that holds no shapes is a stub — the producer left the
     // layout to the reader, which is the same position as having none at all.
     if (drawn.length === 0) ctx.onLoss?.(noDiagramOverrideLoss());
+    for (const loss of formulaLosses(diagram.spTree)) ctx.onLoss?.(loss);
     return drawn.map((shape) => ({ kind: 'shape', shape }));
   }
   return [];

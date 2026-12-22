@@ -1415,6 +1415,44 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
+
+- **Change:** what a chart holds and no page shows is a loss, and stops a `strict`
+  conversion. `Chart.undrawn` lists it, filled by the reader of a DrawingML chart and by
+  the reader of an .xls one; `chartLosses` words it.
+  - **Dropped:** §21.2.2.204 `c:surfaceChart` and §21.2.2.203 `c:surface3DChart`, §21.2.2.20
+    `c:bubbleChart`, §21.2.2.126 `c:ofPieChart` ([MS-XLS] §2.4.272 Surf and §2.4.25 BopPop),
+    alone in the plot or beside a kind that is drawn; trend lines (§21.2.2.211, §2.4.250
+    SerAuxTrend) and error bars (§21.2.2.55, §2.4.249 SerAuxErrBar); a data table (§2.4.73
+    Dat); a stacked chart's series lines and an area chart's drop lines (§2.4.68 CrtLine);
+    the shapes drawn over a chart, where their part anchors any.
+  - **Degraded:** an .xls bubble chart drawn as a scatter (§2.4.243 Scatter's fBubbles), a
+    3-D line or area chart drawn flat, bars that are cylinders, cones or pyramids drawn as
+    boxes (§2.4.47 Chart3DBarShape), a logarithmic axis drawn linear (§2.4.341 ValueRange's
+    fLog).
+  - **A frame whose part holds no chart we can read**, in a document, a deck or a sheet; on
+    a sheet a chart of a kind Office 2016 brought too, and a diagram without a cached
+    drawing.
+  - **A formula in the text of a drawing** (`a14:m`) that no fallback stands for.
+- **`Ream` tells what a workbook's pages leave out.** `readXlsx` did; `Ream` and
+  `createConverter` projected the workbook without asking. Each target tells of its own
+  projection, once.
+- **A metafile picture on a sheet is no loss** where it can be played: `readXlsx` still said
+  that three pictures of WithDrawing.xlsx were not rendered, and all five are drawn.
+- **Corrected:** the entry on pictures in SmartArt nodes, below, says that tdf129372.pptx's formula is not drawn. It is,
+  from the picture its shape falls back to.
+- **Counted:** no page of 1735 corpus files changes. Of all 2283 Office files, 48 that had no
+  loss have one under `strict` now: 36 for cell notes that are not printed, 4 for embedded
+  objects, 3 for a cap of the projection, and tdf128207.docx (surface), tdf131553.pptx
+  (formula in a node), tdf149985.pptx (shapes over a chart), chart-prop.docx (bar shapes)
+  and tdf124398_groupshapeChart.docx (logarithmic axis).
+- **Found on the way, not done:** `createConverter().convert` to PDF hands every source that
+  is no workbook to the .docx converter: a deck comes out blank, a .doc, a .ppt and a PDF
+  throw, and the reader's losses are not told. An embedded object on a sheet has a preview
+  that is not drawn. SmartArt in a header or a note is not drawn, and nothing says so.
+- **Skills:** `convert-documents` says what a workbook's report holds.
+- **Checks:** `tests/chart-losses.test.ts`, 19 cases, of which 14 fail without the change.
+
 ### Copies nearer their originals in LibreOffice — 2026-12-22, reamkit 1.38.0 (v1 after the lines beside drawings)
 
 Six copies stood further off in LibreOffice since the document's own size was

@@ -42,6 +42,8 @@ import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { ChartHost } from '@/core/drawingml/chart-parser';
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { detectImageFormat } from '@/core/images';
+import { isEmf, readEmf } from '@/core/metafile/emf';
+import { isWmf, readWmf } from '@/core/metafile/wmf';
 import { OpcPackage, isOoxmlRel, parseCoreProperties } from '@/core/opc';
 import {
   EMPTY_XLSX_STYLES,
@@ -55,6 +57,8 @@ import { bytesInclude, packageHasPart } from '@/core/bytes';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { langOfCharset } from '@/core/fonts/scripts';
 import { OLD_THEME_RULE_GREY } from '@/core/drawingml/chart-parser';
+import { noDiagramOverrideLoss } from '@/pptx/slide-parser';
+import { unreadChartLoss } from '@/core/drawingml/chart-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import { OFFICE_2023_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
@@ -85,6 +89,7 @@ import {
   parseDiagramFrames,
   parseDiagramShapes,
   parseSheetShapes,
+  sheetFormulaLosses,
 } from '@/excel/sheet-shape-parser';
 
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
@@ -140,7 +145,7 @@ interface TableLoc {
 export function readXlsx(xlsx: Uint8Array, options: ProjectSheetOptions = {}): ReadResult<FlowDoc> {
   // The reader owns the sink so the report cannot be split across callers.
   const losses: Array<Loss> = [];
-  const doc = projectSheetDoc(readXlsxToSheetDoc(xlsx), { ...options, losses });
+  const doc = projectSheetDoc(readXlsxToSheetDoc(xlsx, losses), { ...options, losses });
   return { doc, losses };
 }
 
@@ -151,11 +156,12 @@ export function readXlsx(xlsx: Uint8Array, options: ProjectSheetOptions = {}): R
  * controls — happens here; the SheetDoc → FlowDoc projection (sheet-to-flow) is
  * then a pure transform.
  *
- * @param xlsx The `.xlsx` (OPC ZIP) bytes.
+ * @param xlsx   The `.xlsx` (OPC ZIP) bytes.
+ * @param losses Collects what the workbook holds and the tree has no place for.
  * @returns The parsed spreadsheet IR tree.
  * @throws Error when `xl/workbook.xml` is missing or the workbook has no sheets.
  */
-export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
+export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): SheetDoc {
   const pkg = OpcPackage.open(xlsx);
   const workbookData = pkg.getPart(WORKBOOK_PART);
   if (!workbookData) throw new Error('Not a valid xlsx: missing xl/workbook.xml');
@@ -241,9 +247,9 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
   // Embedded files (`<oleObject progId="Package">` and friends) that no page can
   // show: counted here and reported once, rather than dropped in silence.
   let embeddedObjects = 0;
-  // §20.5.2.x pictures whose bytes are a format no page can embed — a WMF, an
-  // EMF, a PICT. They anchor and reserve their space, and then draw nothing;
-  // counted here and reported once, rather than dropped in silence.
+  // §20.5.2.x pictures whose bytes are neither a raster nor a metafile we can
+  // play: a PICT, a broken EMF. They anchor and reserve their space, and then draw
+  // nothing; counted here and reported once, rather than dropped in silence.
   let metafilePictures = 0;
   // §SV2 slicer-resolution state: tables indexed by id (a slicer's
   // tableSlicerCache may reference a table on another sheet) and the slicer parts
@@ -287,6 +293,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
       const drawingRel = wsRels.find((r) => r.id === worksheet.drawingRelId);
       const drawing = drawingRel ? pkg.resolveRelatedPart(resolved.path, drawingRel) : undefined;
       if (drawing) {
+        losses.push(...unreadOf(pkg, drawing, `sheet "${sheet.name}"`));
         const { charts: chartRefs, pictures } = parseSheetDrawing(
           drawing.data,
           drawing.path,
@@ -309,10 +316,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
         for (const pic of pictures) {
           const bytes = pkg.getPart(pic.imagePartPath);
           if (!bytes) continue;
-          // The writer embeds a raster; a metafile is a program to be replayed,
-          // which is a different feature altogether. WithDrawing.xlsx anchors
-          // five pictures and three of them are metafiles.
-          if (detectImageFormat(bytes) === null) metafilePictures++;
+          if (detectImageFormat(bytes) === null && !isPlayable(bytes)) metafilePictures++;
           images.push({
             resourceId: resources.put(bytes),
             widthPt: pic.widthPt,
@@ -363,7 +367,11 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
           frames.forEach((frame, i) => {
             const rel = dsp[i];
             const part = rel ? pkg.resolveRelatedPart(drawing.path, rel) : undefined;
-            if (!part) return;
+            if (!part) {
+              losses.push(noDiagramOverrideLoss(`sheet "${sheet.name}"`));
+              return;
+            }
+            losses.push(...sheetFormulaLosses(part.data, `sheet "${sheet.name}"`));
             const drawn = parseDiagramShapes(
               part.data,
               frame,
@@ -669,6 +677,11 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array): SheetDoc {
     const parsed = xml ? parseChartPart(pkg, path, xml, around) : null;
     if (parsed) chartData.set(path, parsed);
     else unread.add(path);
+  }
+  for (const { name, charts } of sheetsOut) {
+    for (const { chartPartPath } of charts ?? []) {
+      if (unread.has(chartPartPath)) losses.push(unreadChartLoss(`sheet "${name}"`));
+    }
   }
   // A frame whose part is no chart we read stands for nothing.
   for (const [i, { charts, ...sheet }] of unread.size > 0 ? sheetsOut.entries() : []) {
@@ -1264,8 +1277,47 @@ export const xlsxReader: DocumentReader<SheetDoc> = {
   supports: new Set([FEATURES.text, FEATURES.tables]),
   sniff: (bytes) =>
     bytes[0] === 0x50 && bytes[1] === 0x4b && packageHasPart(bytes, 'xl/workbook.xml'),
-  read: (bytes) => ({ doc: readXlsxToSheetDoc(bytes), losses: [] }),
+  read: (bytes) => {
+    const losses: Array<Loss> = [];
+    return { doc: readXlsxToSheetDoc(bytes, losses), losses };
+  },
 };
+
+/** Whether a picture is a metafile (EMF, WMF) that says something when it is played. */
+function isPlayable(bytes: Uint8Array): boolean {
+  try {
+    if (isEmf(bytes)) return readEmf(bytes).prims.length > 0;
+    return isWmf(bytes) && readWmf(bytes).prims.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What of a sheet's drawing part is not drawn. A chart of a kind Office 2016
+ * brought (waterfall, sunburst, box and whisker) is a part of another format,
+ * offered beside a box of words that says so; the box is what we draw.
+ */
+function unreadOf(
+  pkg: OpcPackage,
+  drawing: { readonly path: string; readonly data: Uint8Array },
+  where: string,
+): ReadonlyArray<Loss> {
+  const newer = pkg
+    .getPartRelationships(drawing.path)
+    .filter((r) => r.type.endsWith('/relationships/chartEx'));
+  return [
+    ...newer.map(
+      (): Loss => ({
+        severity: 'dropped',
+        feature: FEATURES.charts,
+        detail: 'a chart of a kind Office 2016 brought is left out',
+        where,
+      }),
+    ),
+    ...sheetFormulaLosses(drawing.data, where),
+  ];
+}
 
 function infoFromCore(core: CoreProperties | undefined): DocumentInfo | undefined {
   if (!core) return undefined;

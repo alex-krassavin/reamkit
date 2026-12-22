@@ -46,6 +46,7 @@ export type {
   ChartTimeUnit,
   ChartTitlePlacement,
   ChartType,
+  ChartUndrawn,
   ChartUpDownBars,
   CustomGeometry,
   CustomPathCmd,

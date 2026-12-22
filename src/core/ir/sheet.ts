@@ -337,10 +337,9 @@ export interface SheetDoc {
    */
   readonly embeddedObjects?: number;
   /**
-   * §20.5.2.x — how many anchored pictures are a metafile (WMF / EMF / PICT)
-   * rather than a raster. They keep their anchor and their box, and draw
-   * nothing: replaying a metafile is a different feature from embedding an
-   * image. The projection reports them.
+   * §20.5.2.x — how many anchored pictures nothing can draw: neither a raster
+   * nor a metafile (EMF / WMF) that can be played, a PICT among them. They keep
+   * their anchor and their box. The projection reports them.
    */
   readonly metafilePictures?: number;
 }

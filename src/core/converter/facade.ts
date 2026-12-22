@@ -122,7 +122,12 @@ function readToFlow(
   // A medium that places nothing reads a source kept as a page for marks it
   // drops anyway as the document it is without them (see ReadResult.flowing).
   const { doc, losses } = (placesNothing ? read.flowing?.() : undefined) ?? read;
-  return { doc: toFlowDoc(doc, options), losses };
+  // A workbook loses more on the way to its pages than its reader could tell.
+  const projected: Array<Loss> = [];
+  return {
+    doc: toFlowDoc(doc, { ...options, losses: projected }),
+    losses: [...losses, ...projected],
+  };
 }
 
 /** A registry-driven converter: readers → layout → writers (ir-design §7). */
@@ -269,7 +274,8 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
       // recorded. With the flow's options alone, a caller's layoutProfile never
       // reached the layout: under 'word' a Word document came out as under the
       // default profile.
-      const { doc } = reader.read(bytes);
+      const { doc, losses: readLosses } = reader.read(bytes);
+      losses.push(...readLosses);
       const registry = FontRegistry.fromBytes(fonts);
       const registries = {
         registry,
@@ -295,6 +301,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
             ...(now ? { now } : {}),
             ...(fileName ? { fileName } : {}),
             digitWidthPt: workbookDigitWidthPt(registry),
+            losses,
           },
           { ...renderOptions, losses },
         );

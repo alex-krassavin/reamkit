@@ -15,14 +15,16 @@ import type {
   ShapeShadow,
   ShapeTextBody,
 } from '@/core/document-model';
-import type { ResourceId } from '@/core/ir';
+import type { Loss, ResourceId } from '@/core/ir';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
 import type { PoNode } from '@/core/po-helpers';
 import type { SheetBox } from '@/excel/drawing-group';
 
+import { bytesInclude } from '@/core/bytes';
 import { emuToPt, pt } from '@/core/ir';
+import { formulaLosses } from '@/core/drawingml/formula-losses';
 import { placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { quarterTurns } from '@/core/drawingml/shape-render';
@@ -290,6 +292,19 @@ export function parseSheetShapes(
     orders?.set(s.shape, s.order);
   }
   return shapes.map((s) => s.shape);
+}
+
+/**
+ * The loss of the formulas in the text of a drawing's shapes, a sheet's own or a
+ * diagram's.
+ *
+ * @param drawingXml The drawing part.
+ * @param where      The sheet, for the report.
+ * @returns The loss; none where there is no formula.
+ */
+export function sheetFormulaLosses(drawingXml: Uint8Array, where: string): ReadonlyArray<Loss> {
+  if (!bytesInclude(drawingXml, '<a14:m')) return [];
+  return parseXml(drawingXml).flatMap((node) => formulaLosses(node, where));
 }
 
 /**

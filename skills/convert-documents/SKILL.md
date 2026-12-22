@@ -172,6 +172,10 @@ try {
 }
 ```
 
+A workbook's report also says what its pages leave out: cell notes the page setup
+does not print, embedded objects, the parts of charts that are not drawn. So
+`strict` refuses a workbook with a single cell note, though Excel prints none either.
+
 Use `strict` where any loss must stop the flow (legal, archival). Markdown
 reports everything it has no syntax for (a centred paragraph is enough), so
 `strict` rejects many ordinary documents there; read the report instead.

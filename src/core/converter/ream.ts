@@ -200,6 +200,9 @@ export class Ream {
    * @param flowing  The source read as a document that flows, where the reader
    *                 kept it as a page for marks Markdown drops anyway (see
    *                 {@link ReadResult.flowing}).
+   * @param readLosses The reader's own losses, without what a workbook's pages
+   *                   leave out: each target that projects the workbook anew
+   *                   tells its own.
    */
   private constructor(
     readonly flow: FlowDoc,
@@ -208,6 +211,7 @@ export class Ream {
     private readonly source: Uint8Array,
     private readonly readerId: string,
     private readonly flowing?: () => ReadResult<FlowDoc>,
+    private readonly readLosses: ReadonlyArray<Loss> = losses,
   ) {}
 
   /** The flowing reading, once Markdown has asked for it. */
@@ -259,7 +263,10 @@ export class Ream {
           return { doc: toFlowDoc(read.doc), losses: read.losses };
         }
       : undefined;
-    return new Ream(toFlowDoc(doc), sheet, losses, bytes, reader.id, reflow);
+    // …and tells what of the workbook its pages leave out.
+    const projected: Array<Loss> = [];
+    const flow = toFlowDoc(doc, { losses: projected });
+    return new Ream(flow, sheet, [...losses, ...projected], bytes, reader.id, reflow, losses);
   }
 
   /** The source format id (`'docx'`, `'xlsx'`, …). */
@@ -296,7 +303,10 @@ export class Ream {
     to: ReamTarget,
     options: ReamConvertOptions = {},
   ): Promise<ConvertResult> {
-    const losses: Array<Loss> = [...this.losses];
+    const losses: Array<Loss> = [...this.readLosses];
+    // What `flow` below leaves out of a workbook. A target that projects it
+    // otherwise tells its own instead: a note the paper shows, a window hides.
+    const flowLosses: Array<Loss> = [];
 
     // W9: a caller-supplied reference date re-projects the sheet so conditional-
     // format timePeriod / TODAY() rules resolve against it. Without it (or for a
@@ -306,8 +316,10 @@ export class Ream {
         ? projectSheetDoc(this.sheet, {
             ...(options.now ? { now: options.now } : {}),
             ...(options.fileName ? { fileName: options.fileName } : {}),
+            losses: flowLosses,
           })
         : this.flow;
+    if (flow === this.flow) flowLosses.push(...this.losses.slice(this.readLosses.length));
 
     if (to === 'html') {
       // Flow medium: no layout, no fonts to embed — zero I/O.
@@ -322,6 +334,7 @@ export class Ream {
               ...(options.now ? { now: options.now } : {}),
               ...(options.fileName ? { fileName: options.fileName } : {}),
               screen: true,
+              losses,
             })
           : flow,
       );
@@ -345,17 +358,19 @@ export class Ream {
       // reading's losses in place of the page's (see ReadResult.flowing).
       if (this.flowing) {
         this.flowingRead ??= this.flowing();
-        losses.splice(0, this.losses.length, ...this.flowingRead.losses);
+        losses.splice(0, this.readLosses.length, ...this.flowingRead.losses);
       }
-      const source =
-        this.sheet && options.sheetNames !== false
-          ? projectSheetDoc(this.sheet, {
-              ...(options.now ? { now: options.now } : {}),
-              ...(options.fileName ? { fileName: options.fileName } : {}),
-              sheetHeadings: true,
-              spill: false,
-            })
-          : (this.flowingRead?.doc ?? flow);
+      const named = this.sheet && options.sheetNames !== false;
+      if (!named) losses.push(...flowLosses);
+      const source = named
+        ? projectSheetDoc(this.sheet, {
+            ...(options.now ? { now: options.now } : {}),
+            ...(options.fileName ? { fileName: options.fileName } : {}),
+            sheetHeadings: true,
+            spill: false,
+            losses,
+          })
+        : (this.flowingRead?.doc ?? flow);
       const markdown = writeMarkdown(source, {
         ...(options.images ? { images: options.images } : {}),
         ...(options.pageBreaks ? { pageBreaks: options.pageBreaks } : {}),
@@ -370,7 +385,7 @@ export class Ream {
       // no fonts, zero I/O. Output is denormalized (resolved properties as
       // direct formatting) but valid; see docx-writer.ts.
       const docx = writeDocx(flow);
-      losses.push(...docx.losses);
+      losses.push(...flowLosses, ...docx.losses);
       this.enforceStrict(options, losses);
       return { bytes: docx.bytes, losses };
     }
@@ -419,6 +434,7 @@ export class Ream {
       digitWidthPt: workbookDigitWidthPt(registry),
       // A PDF's outline names each sheet, as LibreOffice's export does.
       ...(to === 'pdf' && options.outline !== false ? { outlineEntries: true } : {}),
+      losses,
     };
 
     const {

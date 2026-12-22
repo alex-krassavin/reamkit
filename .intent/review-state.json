@@ -3,64 +3,64 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "610db1d00f4b759b3ea27c08c399fb57445bf3467ba3f419beb6bd64ed0660b3",
+      "fingerprint": "77736c3b7d55a63d97ecb7206404301c067c0712cbc1289a31db3f16c1b5dabd",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
+        "skills/convert-documents/SKILL.md": "a63ae391111dee6f89f7be325a993fd772489910127476a97c4876cd138fbf67",
+        "src/core/converter/ream.ts": "ad2752f3792ee6295eee3736877c5e1d39c9ffb1e8b69cd79c6f7c5a453b8b74",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "92bffed41f209e4a5699b7bc485e332cb5206ed6",
+      "head": "ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d",
       "outcome": "updated",
-      "reason": "Merge of main (release 1.38.0) back into v1: every skill's metadata.library_version and the library version in domain_map.yaml and skill_tree.yaml go to 1.38.0, and skill_spec.md gains the release log; v1's own entries since the release cut (symbols a face lacks on the line of the face Word draws them in, Zapf Dingbats' pictures as Cambria's text, with their supply-fonts sentences) were reviewed and recorded when they landed. The merge changes no guidance.",
+      "reason": "convert-documents says what a workbook's loss report holds; the other skills speak of no chart loss",
       "evidence": [
-        "Changed: skills/convert-documents/SKILL.md at 92bffed41f209e4a5699b7bc485e332cb5206ed6"
+        "Changed: skills/convert-documents/SKILL.md, src/core/converter/ream.ts at ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "d114d70080da90fd9410f13bcfef3e36bd1dc3dde1c3f5b93c4ae245bc8f9525",
+      "fingerprint": "694efe60ef42d920606398227ddf8f562ded26484b257da5f554224c2c0c63d6",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
+        "src/core/converter/ream.ts": "ad2752f3792ee6295eee3736877c5e1d39c9ffb1e8b69cd79c6f7c5a453b8b74",
         "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484"
       },
-      "head": "b7475b70f562d3e6730380f59177143648837fcb",
+      "head": "ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d",
       "outcome": "updated",
-      "reason": "Hidden text (w:vanish, sprmCFVanish) is left out of Markdown now; the skill says so under \"Know what was left out\", that it is no reported loss, and that a .docx keeps it.",
+      "reason": "convert-documents says what a workbook's loss report holds; the other skills speak of no chart loss",
       "evidence": [
-        "Changed: skills/documents-to-markdown/SKILL.md at b7475b70f562d3e6730380f59177143648837fcb"
+        "Changed: src/core/converter/ream.ts at ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "d12ff38bffb7804ce94643fd16f6fa46d336b604e196a58e0cb5f6040009dbe4",
+      "fingerprint": "eaa2150bfe94e08bdcb8f149068acc808aca27e44d41702b94c3ae0392c286d4",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
+        "src/core/converter/ream.ts": "ad2752f3792ee6295eee3736877c5e1d39c9ffb1e8b69cd79c6f7c5a453b8b74",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "92bffed41f209e4a5699b7bc485e332cb5206ed6",
+      "head": "ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d",
       "outcome": "updated",
-      "reason": "Merge of main (release 1.38.0) back into v1: every skill's metadata.library_version and the library version in domain_map.yaml and skill_tree.yaml go to 1.38.0, and skill_spec.md gains the release log; v1's own entries since the release cut (symbols a face lacks on the line of the face Word draws them in, Zapf Dingbats' pictures as Cambria's text, with their supply-fonts sentences) were reviewed and recorded when they landed. The merge changes no guidance.",
+      "reason": "convert-documents says what a workbook's loss report holds; the other skills speak of no chart loss",
       "evidence": [
-        "Changed: skills/pdf-compliance/SKILL.md at 92bffed41f209e4a5699b7bc485e332cb5206ed6"
+        "Changed: src/core/converter/ream.ts at ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "a29672ed69cca9b91d7c9e19815c7e9416b558e7976439cb19f712e97ff09c95",
+      "fingerprint": "5b742cf25bfd41c594890e203660a97343e06a56b7463d9beaf5c12d85291acf",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
-        "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
+        "src/core/converter/facade.ts": "1b173c72ad0cb9fb01d8fdb2d654e1005a7480e8c9067d811dc651a7e9fa1cee",
         "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
+        "src/core/converter/ream.ts": "ad2752f3792ee6295eee3736877c5e1d39c9ffb1e8b69cd79c6f7c5a453b8b74",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "ef9b21303a0419ade93352ecf8f615c0fc4c934657716483fd9b826b9422ec22",
@@ -69,29 +69,29 @@
         "src/core/style-cascade/word-default-font.ts": "5245aaf9f142f1a0f4483e53d9f7c69e70b2d3f985d89df9bac9a6c92c97adf8",
         "src/layout/undrawn.ts": "56f5078f572a2722072e02bb8d04b5a707c830cc46569958cd5b7726dda0eed6"
       },
-      "head": "2bfbaf7b18b5a4c42e4ded695c22bd9b98ca9640",
+      "head": "ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d",
       "outcome": "updated",
-      "reason": "LibreOffice's line over the notes, the space between footnotes and after a page break; no skill names them",
+      "reason": "convert-documents says what a workbook's loss report holds; the other skills speak of no chart loss",
       "evidence": [
-        "Changed: src/core/converter/project.ts at 2bfbaf7b18b5a4c42e4ded695c22bd9b98ca9640"
+        "Changed: src/core/converter/facade.ts, src/core/converter/ream.ts at ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "1dee00b544b6aa1cf9c06b2edac9c337adb7b1ce9e619e6fc04ca8d99cb90be9",
+      "fingerprint": "11a0488ba8f37ea65825ebe1c420b9c730c6266dd1f30ecf168782d02c1aba11",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "fd74f364d883f0d86782ccc9d00e881fc92ff1b130bee24031bfe58c145694e8",
-        "skills/_artifacts/skill_spec.md": "38cd6e95ec3c356a020007c2f16a68a3aa5d5e79ee6dceddd6f88178e0a5531c",
+        "skills/_artifacts/skill_spec.md": "b54cba9ac037083512692fa465a98a9e707bacc527b7cd3b9148d75f1a8330da",
         "skills/_artifacts/skill_tree.yaml": "d2a0e2224731f641708dd7c10696e51608aaa66e7e06d81b1d488d2c60839839",
-        "skills/convert-documents/SKILL.md": "076267180f75796520a2188887019d7fc8d496176f9e3b2945bc40c3cf0c4e10",
+        "skills/convert-documents/SKILL.md": "a63ae391111dee6f89f7be325a993fd772489910127476a97c4876cd138fbf67",
         "skills/documents-to-markdown/SKILL.md": "04c753240f1a2cb966a19bd4ad9878bf3b825229dde28e879527fc8b421dbe8f",
         "skills/pdf-compliance/SKILL.md": "54ff0f11de467ce3d90bd17ab1f0bb9b74871295e13aeb7653a2fbd02e3beefd",
         "skills/supply-fonts/SKILL.md": "6e79a55793ce87ea79ae2e25c3df13be4eb182bdbea1817844c74748a4313b3a",
-        "src/core/converter/facade.ts": "8bc6abafa549cc2a857d91f6660ea29d062ed81f0e8e6fa3e53540703b304ca5",
+        "src/core/converter/facade.ts": "1b173c72ad0cb9fb01d8fdb2d654e1005a7480e8c9067d811dc651a7e9fa1cee",
         "src/core/converter/project.ts": "29db5911180e7aafb80a14657a5162b6dd17b6e5e2a7a26e48cd087248995ab2",
-        "src/core/converter/ream.ts": "7e363706452547a059055f0282eac7bfadf799878e93f16444465fbbe4cb14d2",
+        "src/core/converter/ream.ts": "ad2752f3792ee6295eee3736877c5e1d39c9ffb1e8b69cd79c6f7c5a453b8b74",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "50f7dc7c44ac96ead1c2ed2777c6843a0b16c9e0",
+      "head": "ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d",
       "outcome": "updated",
-      "reason": "copies: adjacent tables, gridAfter, row alignment, note styles, a style's inherited indent of 0",
+      "reason": "convert-documents says what a workbook's loss report holds; the other skills speak of no chart loss",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 50f7dc7c44ac96ead1c2ed2777c6843a0b16c9e0"
+        "Changed: skills/_artifacts/skill_spec.md, skills/convert-documents/SKILL.md, src/core/converter/facade.ts, src/core/converter/ream.ts at ce757344f8ab6528ff7dd13d8f2f7245e9ed6f3d"
       ]
     }
   }

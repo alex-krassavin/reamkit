@@ -29,6 +29,8 @@ import type { TextStyleTag } from '@/pptx/powerpoint-text-styles';
 import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
+import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
+import { formulaLosses } from '@/core/drawingml/formula-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import {
   DEFAULT_SCHEME_ALIAS,
@@ -243,13 +245,16 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
       },
     });
     if (part && slideTree) {
+      const onLoss = (loss: Loss): void => {
+        losses.push(loss.where ? loss : { ...loss, where: `slide ${i + 1}` });
+      };
       const styles = slideStylesFor(
         pkg,
         part.path,
         stylesByLayout,
         resources,
         charts,
-        (loss) => losses.push(loss.where ? loss : { ...loss, where: `slide ${i + 1}` }),
+        onLoss,
         defaultTextStyle,
         { widthPt: pageW, heightPt: pageH },
         overrideAlias(slideTree, 'p:sld'),
@@ -271,12 +276,13 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
           resources,
           styles.themeLineWidths,
           styles.themeFonts,
+          onLoss,
         ),
         resolveHyperlink: makeHyperlinkResolver(pkg, part.path),
         resolveDiagram: makeSlideDiagramResolver(pkg, part.path, resources),
         resolveOlePreview: makeOlePreviewResolver(pkg, part.path, resources),
         resolveTableStyle: tableStyles,
-        onLoss: (loss) => losses.push(loss.where ? loss : { ...loss, where: `slide ${i + 1}` }),
+        onLoss,
       };
       // The deck's own decoration goes under the slide's content, over its
       // background — unless this slide says it shows none (§19.3.1.38).
@@ -366,7 +372,10 @@ function parseSlide(
   // The deck's decoration paints UNDER everything the slide itself puts on the
   // page, whatever KIND each of them is (§19.3.1).
   out.push(...inheritedShapes.map(asBackdrop));
-  if (spTree) out.push(...parseSlideShapes(spTree, shapeCtx));
+  if (spTree) {
+    out.push(...parseSlideShapes(spTree, shapeCtx));
+    for (const loss of formulaLosses(spTree)) ctx.onLoss?.(loss);
+  }
   out.push(...parseSlideControls(cSld, shapeCtx));
   return inPaintOrder(out);
 }
@@ -575,6 +584,7 @@ function makeSlideChartResolver(
   resources: ResourceStore,
   themeLineWidths: ReadonlyArray<number> | undefined,
   themeFonts: ThemeFonts | undefined,
+  onLoss: (loss: Loss) => void,
 ): (relId: string) => string | undefined {
   const host = chartHostOf(pkg, themeLineWidths);
   const textDefaults: ChartTextDefaults = {
@@ -597,6 +607,7 @@ function makeSlideChartResolver(
           makeSlideImageResolver(pkg, resolved.path, resources),
         )
       : null;
+    for (const loss of chart ? chartLosses(chart) : [unreadChartLoss()]) onLoss(loss);
     let key: string | undefined;
     if (chart && resolved) {
       key = `${slidePath}!${relId}`;
@@ -885,11 +896,13 @@ function partShapes(
       deps.resources,
       deps.themeLineWidths,
       deps.themeFonts,
+      deps.onLoss,
     ),
     resolveHyperlink: makeHyperlinkResolver(pkg, path),
     resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources),
     onLoss: deps.onLoss,
   };
+  for (const loss of formulaLosses(spTree)) deps.onLoss(loss);
   return parseSlideShapes(spTree, ctx, undefined, true);
 }
 

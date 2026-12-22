@@ -23,6 +23,7 @@ import type {
   ChartTickMark,
   ChartTimeUnit,
   ChartType,
+  ChartUndrawn,
 } from '@/core/document-model';
 import type { ChartArea, ChartSheet } from '@/excel/chart-cells';
 import type { AutoLine, FormatHost, FormatRecords } from '@/excel/xls/biff-chart-format';
@@ -139,6 +140,16 @@ const TYPE_OF_RECORD: Readonly<Record<number, ChartType>> = {
   0x103e: 'radar',
   0x1040: 'radar',
 };
+// …and those there is no type for: Surf, and BopPop, a pie or a bar of pie.
+const UNDRAWN_OF_RECORD: Readonly<Record<number, ChartUndrawn>> = {
+  0x103f: 'surface',
+  0x1061: 'ofPie',
+};
+const REC_SCATTER = 0x101b;
+// MS-XLS §2.4.243 Scatter's fBubbles: the points are bubbles.
+const SCATTERS_BUBBLES = 1;
+const REC_CHART3D = 0x103a;
+const REC_CHART3DBARSHAPE = 0x105f;
 const REC_CRTLINE = 0x101c;
 const REC_DROPBAR = 0x103d;
 const REC_BAR = 0x1017;
@@ -416,8 +427,10 @@ export function parseBiffChart(
   };
   const lineGroups = groups.flatMap((g) => (g.type === 'line' ? lineGroupOf(g, formats) : []));
   const linked = { primary: sourceFormat(false), secondary: sourceFormat(true), formatCode };
+  const undrawn = undrawnIn(chart, [...primary, ...(secondary ?? [])], groups, seriesNodes);
   return {
     type,
+    ...(undrawn.length > 0 ? { undrawn } : {}),
     ...(title ? { title } : {}),
     ...textOf(chart, primary, secondary, legendNode, host.fonts ?? []),
     categories,
@@ -532,6 +545,54 @@ function chartGroups(
 }
 
 /**
+ * What of a chart nothing draws, by the records that say it: a group of a kind we
+ * have no type for, the depth and the bar shapes of a 3-D one, series lines and an
+ * area's drop lines, trendlines and error bars, the data table, a logarithmic axis.
+ */
+function undrawnIn(
+  chart: ReadonlyArray<ChartNode>,
+  axes: ReadonlyArray<ChartNode>,
+  groups: ReadonlyArray<ChartGroup>,
+  seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
+): ReadonlyArray<ChartUndrawn> {
+  const found = new Set<ChartUndrawn>();
+  for (const { kids, type, typeRecord } of groups) {
+    for (const { type: record } of kids) {
+      const kind = UNDRAWN_OF_RECORD[record];
+      if (kind) found.add(kind);
+    }
+    if (typeRecord?.type === REC_SCATTER && (u16(typeRecord.data, 4) & SCATTERS_BUBBLES) !== 0) {
+      found.add('bubbleSizes');
+    }
+    const deep = kids.some((n) => n.type === REC_CHART3D);
+    if (deep && (type === 'line' || type === 'area')) found.add('flat');
+    if (deep && type === 'bar' && [...kids, ...seriesNodes.flat()].some(isShapedBar)) {
+      found.add('barShape');
+    }
+    const lines = kids.filter((n) => n.type === REC_CRTLINE).map((n) => u16(n.data, 0));
+    if (type === 'bar' && lines.includes(LINE_SERIES)) found.add('seriesLines');
+    if (type === 'area' && lines.includes(LINE_DROP)) found.add('dropLines');
+  }
+  for (const { type } of seriesNodes.flat()) {
+    if (type === REC_SERAUXTREND) found.add('trendline');
+    if (type === REC_SERAUXERRBAR) found.add('errorBars');
+  }
+  if (chart.some((n) => n.type === REC_DAT)) found.add('dataTable');
+  const scales = axes.filter((n) => n.type === REC_AXIS).flatMap((n) => n.kids);
+  if (scales.some((n) => n.type === REC_VALUERANGE && (u16(n.data, 40) & SCALE_IS_LOG) !== 0)) {
+    found.add('logScale');
+  }
+  return [...found];
+}
+
+/** A DataFormat whose bars taper, or stand on a round base (§2.4.47 Chart3DBarShape). */
+function isShapedBar(format: ChartNode): boolean {
+  if (format.type !== REC_DATAFORMAT) return false;
+  const shape = format.kids.find((n) => n.type === REC_CHART3DBARSHAPE);
+  return shape !== undefined && (shape.data[0] !== 0 || shape.data[1] !== 0);
+}
+
+/**
  * The series that plot, in the order they do: each group's together, by their
  * place in the plot order (DataFormat's iss). A trendline and error bars are
  * series too, told by the record that ties them to the one they stand on; we
@@ -601,6 +662,9 @@ function lineGroupOf(group: ChartGroup, host: FormatHost): ReadonlyArray<ChartLi
 
 const LINE_DROP = 0;
 const LINE_HIGH_LOW = 1;
+const LINE_SERIES = 2;
+// MS-XLS §2.4.341 ValueRange's fLog.
+const SCALE_IS_LOG = 0x20;
 
 /** How a group's bars, lines or areas stand together, and a pie's turn and hole. */
 function arrangementOf(typeRecord: ChartNode | undefined): Partial<Chart> {

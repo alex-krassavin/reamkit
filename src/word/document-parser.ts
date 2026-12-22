@@ -36,6 +36,7 @@ import type { DrawingContent, ParseDrawingText, ThemeStyles } from '@/word/drawi
 import type { PageFieldCode } from '@/core/numbering/page-fields';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
+import { formulaLosses } from '@/core/drawingml/formula-losses';
 import { parseOMath } from '@/word/omml-parser';
 import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
@@ -985,6 +986,7 @@ function blocksForDrawing(
       ctx.onLoss?.(noDiagramOverrideLoss());
       return null;
     }
+    for (const loss of formulaLosses(diagram.spTree)) ctx.onLoss?.(loss);
     const frame = { x: 0, y: 0, cx: content.widthEmu, cy: content.heightEmu };
     const nodes = parseDiagramNodes(
       diagram.spTree,

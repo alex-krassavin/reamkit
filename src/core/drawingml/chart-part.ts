@@ -13,6 +13,8 @@ import { DEFAULT_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/color
 import { parseTheme, parseThemeFonts, parseThemeLineWidths } from '@/core/drawingml/theme-parser';
 import { isOoxmlRel } from '@/core/opc';
 
+const decoder = new TextDecoder();
+
 /** What a chart takes from the file around it. */
 export interface ChartSurroundings {
   /** Maps a DrawingML colour reference to RRGGBB, through the file's theme. */
@@ -42,7 +44,21 @@ export function parseChartPart(
 ): Chart | null {
   const { resolveColor, textDefaults, host } = underItsOwnTheme(pkg, path, around);
   const chart = parseChart(chartXml, resolveColor, resolveImage, textDefaults, host);
-  return chart && withChartColorStyle(chart, pkg, path, resolveColor);
+  if (!chart) return null;
+  const read = withChartColorStyle(chart, pkg, path, resolveColor);
+  return hasShapesOver(pkg, path)
+    ? { ...read, undrawn: [...(read.undrawn ?? []), 'shapes'] }
+    : read;
+}
+
+/**
+ * Whether shapes are drawn over the chart: its `c:userShapes` names a part of
+ * its own that anchors each of them to a share of the chart's frame.
+ */
+function hasShapesOver(pkg: OpcPackage, path: string): boolean {
+  const rel = pkg.getPartRelationships(path).find((r) => isOoxmlRel(r.type, 'chartUserShapes'));
+  const part = rel && pkg.resolveRelatedPart(path, rel)?.data;
+  return part !== undefined && /<(?:\w+:)?(?:rel|abs)SizeAnchor[\s>]/.test(decoder.decode(part));
 }
 
 /**

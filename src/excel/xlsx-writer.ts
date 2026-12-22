@@ -46,6 +46,7 @@ import type {
 } from '@/core/spreadsheet-model';
 
 import { FEATURES } from '@/core/ir';
+import { chartLosses } from '@/core/drawingml/chart-losses';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { buildOpcPackage } from '@/core/opc';
 import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
@@ -252,7 +253,8 @@ function emitSheetCharts(
       });
       return;
     }
-    for (const { severity, detail } of chartSpaceLosses(chart, ctx.cells)) {
+    const unread = chart.type === 'unknown' ? [] : chartLosses(chart);
+    for (const { severity, detail } of [...unread, ...chartSpaceLosses(chart, ctx.cells)]) {
       ctx.losses.push({
         severity,
         feature: FEATURES.charts,

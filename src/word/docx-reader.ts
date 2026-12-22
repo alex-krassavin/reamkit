@@ -43,6 +43,7 @@ import {
 
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
+import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import { DEFAULT_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
@@ -161,6 +162,9 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // §17.3.2.41 — hidden text may be so by a style, the run's or its paragraph's.
   const isHiddenRun: ParseContext['isHiddenRun'] = (run, paragraph) =>
     resolveRunProperties(run, paragraph, styles).hidden === true;
+  // The parts of the charts a frame shows, which are fewer than the package has:
+  // a chart of a kind Office 2016 brought is a part too, with a picture for a frame.
+  const framed = new Set<string>();
   const ctx: ParseContext = {
     resolveColor,
     isHiddenRun,
@@ -170,7 +174,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     resolveImage,
     resolveHyperlink,
     resolveDiagram: makeDiagramResolver(pkg, main.path, resources),
-    resolveChartPart: makeChartResolver(pkg, main.path),
+    resolveChartPart: makeChartResolver(pkg, main.path, framed),
     onLoss: (loss) => losses.push(loss),
     // Tracks open comment ranges across the body so runs carry commentRangeRefs.
     openCommentRanges: new Set<string>(),
@@ -204,7 +208,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(themeStyles ? { themeStyles } : {}),
     resolveImage: makeImageResolver(pkg, resources, part),
     resolveHyperlink: makeHyperlinkResolver(pkg, part),
-    resolveChartPart: makeChartResolver(pkg, part),
+    resolveChartPart: makeChartResolver(pkg, part, framed),
   });
   const footnotesData = pkg.getPart(FOOTNOTES_PART);
   const rawFootnotes = footnotesData
@@ -279,7 +283,14 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
         ],
   ) as Array<Section>;
 
-  const headersFooters = loadHeadersFootersForSections(pkg, sections, ctx, resources, main.path);
+  const headersFooters = loadHeadersFootersForSections(
+    pkg,
+    sections,
+    ctx,
+    resources,
+    main.path,
+    framed,
+  );
   const chartHost = chartHostOf(pkg, themeLineWidths, styles.defaultRunProperties.eastAsianLang);
   // The text a chart leaves unsaid is in the theme's minor font, as Excel's
   // is; a document without a theme has Office 2023's (our probe wc2b).
@@ -292,6 +303,10 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     textDefaults: chartText,
     host: chartHost,
   });
+  for (const part of framed) {
+    const chart = charts.get(part);
+    losses.push(...(chart ? chartLosses(chart) : [unreadChartLoss()]));
+  }
   // The document's own embedded fonts (de-obfuscated). A run whose w:ascii
   // matches one renders with the real font instead of a substitute.
   const embeddedFonts = loadEmbeddedFonts(pkg);
@@ -678,9 +693,11 @@ function loadCharts(
 
 // A drawing's `c:chart` `@r:id` → the chart part's path, i.e. the key
 // {@link loadCharts} files it under. Absent ⇒ the parser keeps the raw rel id.
+// Each part a frame asks for is put in `framed`.
 function makeChartResolver(
   pkg: OpcPackage,
   partName: string,
+  framed: Set<string>,
 ): (relId: string) => string | undefined {
   const byRelId = new Map<string, string>();
   for (const rel of pkg.getPartRelationships(partName)) {
@@ -688,7 +705,11 @@ function makeChartResolver(
     const resolved = pkg.resolveRelatedPart(partName, rel);
     if (resolved) byRelId.set(rel.id, resolved.path);
   }
-  return (relId) => byRelId.get(relId);
+  return (relId) => {
+    const part = byRelId.get(relId);
+    if (part !== undefined) framed.add(part);
+    return part;
+  };
 }
 
 // Theme colour resolver: merge the document's theme palette (if any) over the
@@ -786,6 +807,7 @@ function loadHeadersFootersForSections(
   ctx: ParseContext,
   store: ResourceStore,
   mainPart: string,
+  framed: Set<string>,
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
   const wanted = new Set<string>();
   for (const s of sections) {
@@ -807,7 +829,7 @@ function loadHeadersFootersForSections(
       ...(ctx.isHiddenRun ? { isHiddenRun: ctx.isHiddenRun } : {}),
       resolveImage: makeImageResolver(pkg, store, resolved.path),
       resolveHyperlink: makeHyperlinkResolver(pkg, resolved.path),
-      resolveChartPart: makeChartResolver(pkg, resolved.path),
+      resolveChartPart: makeChartResolver(pkg, resolved.path, framed),
       // §20.1.4.1 — a band's drawings answer to the same theme the body's do.
       // Built without it, the page-sized backdrop in fdo78957.docx's header
       // took the bare colour of its `a:fillRef` (white) instead of the

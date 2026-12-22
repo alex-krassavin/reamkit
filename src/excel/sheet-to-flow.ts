@@ -36,6 +36,7 @@ import {
   DEFAULT_INSET_TB_PT,
   quarterTurns,
 } from '@/core/drawingml/shape-render';
+import { chartLosses } from '@/core/drawingml/chart-losses';
 import { pt } from '@/core/ir';
 import { DEFAULT_RESOLVED_RUN, EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildHeaderFooterContent } from '@/excel/header-footer';
@@ -391,6 +392,8 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     const pageFilling = ws.grid.chartSheet === true && !screen;
     for (const ref of ws.charts ?? []) {
       if (ref.screenOnly && !screen) continue;
+      const chart = sheet.chartData?.get(ref.chartPartPath);
+      if (chart) options.losses?.push(...chartLosses(chart, `sheet "${ws.name}"`));
       ownDrawings.push({
         order: ref.order,
         drawing: {
@@ -607,14 +610,12 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
       detail: `${String(sheet.embeddedObjects)} embedded object(s) not rendered — an OLE embedding draws as an icon from a metafile preview`,
     });
   }
-  // …and a picture that IS a metafile is the same gap without the OLE wrapper:
-  // WithDrawing.xlsx anchors five and three of them are WMF/EMF, which both
-  // references draw and no page of ours does.
+  // …and a picture we know no way to draw leaves its frame empty.
   if (sheet.metafilePictures) {
     options.losses?.push({
       severity: 'dropped',
       feature: 'images',
-      detail: `${String(sheet.metafilePictures)} picture(s) not rendered — a WMF/EMF/PICT metafile is replayed, not embedded; the anchor keeps its space`,
+      detail: `${String(sheet.metafilePictures)} picture(s) not rendered — neither a raster image nor a metafile (EMF, WMF) that can be played; the anchor keeps its space`,
     });
   }
   // On a screen every sheet is a section, one alone included: the section is

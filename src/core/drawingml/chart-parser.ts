@@ -26,6 +26,7 @@ import type {
   ChartTimeUnit,
   ChartTitlePlacement,
   ChartType,
+  ChartUndrawn,
   ShapeDash,
 } from '@/core/document-model';
 import type { ResourceId } from '@/core/ir';
@@ -139,9 +140,9 @@ function inItsOwnMap(tree: ReadonlyArray<PoNode>, colors: ColorResolver): ColorR
  * Parse a DrawingML chart part (chart1.xml) into a {@link Chart}, reading the
  * CACHED data (`c:numCache` / `c:strCache`) rather than the embedded spreadsheet
  * — the cache holds the last-computed categories and values, exactly what Word
- * renders. Supports bar/column, line, stock, pie/doughnut, area and scatter; other
- * chart types parse with `type: 'unknown'` (the renderer reserves the box but
- * draws nothing). Categories are shared and taken from the first series carrying
+ * renders. Supports bar/column, line, stock, pie/doughnut, area, scatter and radar;
+ * other chart types parse with `type: 'unknown'` (the renderer reserves the box but
+ * draws nothing), and {@link Chart.undrawn} names them. Categories are shared and taken from the first series carrying
  * them.
  *
  * @param chartXml     The raw chart1.xml part bytes.
@@ -597,8 +598,11 @@ export function parseChart(
     .find((c) => poIs(c, 'c:overlap'));
   const overlapPercent = poPercentAttr(overlapNode, 'val', 1) ?? NaN;
 
+  const undrawn = undrawnIn(plotArea);
+
   return {
     type,
+    ...(undrawn.length > 0 ? { undrawn } : {}),
     ...(title ? { title } : {}),
     ...(text ? { text } : {}),
     ...(Number.isFinite(gapPercent) && gapPercent >= 0 ? { gapPercent } : {}),
@@ -722,6 +726,52 @@ function chartStyle(tree: ReadonlyArray<PoNode>): number {
   const val = Number(first ? poVal(first) : undefined);
   if (!first || !Number.isFinite(val)) return 2;
   return poIs(first, 'c14:style') ? val - 100 : val;
+}
+
+/** The chart groups {@link TYPE_OF_TAG} has no type for, and those drawn without their depth. */
+const UNDRAWN_GROUPS: Readonly<Record<string, ChartUndrawn>> = {
+  'c:surfaceChart': 'surface',
+  'c:surface3DChart': 'surface',
+  'c:bubbleChart': 'bubble',
+  'c:ofPieChart': 'ofPie',
+  'c:line3DChart': 'flat',
+  'c:area3DChart': 'flat',
+};
+
+/**
+ * What of a plot area nothing draws: §21.2.2.204 `c:surfaceChart`, §21.2.2.203
+ * `c:surface3DChart`, §21.2.2.20 `c:bubbleChart` and §21.2.2.126 `c:ofPieChart`,
+ * of which no series is read, and in the groups that are, §21.2.2.211
+ * `c:trendline`, §21.2.2.55 `c:errBars` and the like.
+ */
+function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
+  const found = new Set<ChartUndrawn>();
+  for (const part of poChildren(plotArea)) {
+    if (poIs(part, 'c:dTable')) found.add('dataTable');
+    const scaling = poChildren(part).find((c) => poIs(c, 'c:scaling'));
+    if (scaling && poChildren(scaling).some((c) => poIs(c, 'c:logBase'))) found.add('logScale');
+    const tag = poTag(part) ?? '';
+    const group = UNDRAWN_GROUPS[tag];
+    if (group) found.add(group);
+    if (!(tag in TYPE_OF_TAG)) continue;
+    for (const own of poChildren(part)) {
+      if (poIs(own, 'c:serLines')) found.add('seriesLines');
+      if (poIs(own, 'c:dropLines') && TYPE_OF_TAG[tag] === 'area') found.add('dropLines');
+      if (isShapedBar(own)) found.add('barShape');
+      if (!poIs(own, 'c:ser')) continue;
+      for (const said of poChildren(own)) {
+        if (poIs(said, 'c:trendline')) found.add('trendline');
+        if (poIs(said, 'c:errBars')) found.add('errorBars');
+        if (isShapedBar(said)) found.add('barShape');
+      }
+    }
+  }
+  return [...found];
+}
+
+/** A `c:shape` that makes a 3-D bar something other than a box. */
+function isShapedBar(node: PoNode): boolean {
+  return poIs(node, 'c:shape') && (poVal(node) ?? 'box') !== 'box';
 }
 
 /** A chart's `c:style` and `c14:style` elements, in the order it writes them. */

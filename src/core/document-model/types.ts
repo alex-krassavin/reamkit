@@ -2261,6 +2261,26 @@ export interface ShapeBlock {
  */
 export type ChartType = 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'radar' | 'unknown';
 
+/**
+ * What a chart holds and nothing draws: a kind of chart (`surface`; `bubble`;
+ * `ofPie`, a pie of pie or a bar of pie), a part of one, or a look it is drawn
+ * without (`bubbleSizes`, `flat`, `barShape`, `logScale`).
+ */
+export type ChartUndrawn =
+  | 'surface'
+  | 'bubble'
+  | 'ofPie'
+  | 'trendline'
+  | 'errorBars'
+  | 'seriesLines'
+  | 'dropLines'
+  | 'dataTable'
+  | 'shapes'
+  | 'bubbleSizes'
+  | 'flat'
+  | 'barShape'
+  | 'logScale';
+
 /** A per-point colour override (`c:dPt`) at series index `idx`. */
 export interface ChartDataPoint {
   readonly idx: number;
@@ -2658,6 +2678,8 @@ export interface ChartDateAxis {
 /** A parsed chart (§21.2): its type, title, categories, series and rendering options. */
 export interface Chart {
   readonly type: ChartType;
+  /** What its reader found and nothing draws, for the loss report; absent, nothing. */
+  readonly undrawn?: ReadonlyArray<ChartUndrawn>;
   readonly title?: string;
   /**
    * The chart's text, role by role, as its application sets it. Absent when
