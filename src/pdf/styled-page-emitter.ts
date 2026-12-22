@@ -62,6 +62,7 @@ import { addImage } from '@/pdf/image-xobject';
 import { dict, name, ref, stream, textString, unicodeString } from '@/pdf/objects';
 import { addSignaturePlaceholder } from '@/pdf/signature';
 import { buildXmpPacket } from '@/pdf/xmp';
+import { washPictures } from '@/pdf/washed-pictures';
 import { runBackgroundHex } from '@/core/style-cascade';
 import {
   isHeavyUnderline,
@@ -146,10 +147,12 @@ export async function emitStyledPdfEncrypted(
 }
 
 function assembleStyledPdf(
-  laid: LaidOutPdfDocument,
+  laidOut: LaidOutPdfDocument,
   options: EmitOptions,
   doc: PdfDocument,
 ): { catalogRef: PdfRef; infoRef: PdfRef | undefined; buildOptions: BuildOptions } {
+  // PDF/A (ISO 19005-2 §6.2.4.4) wants each ink of such a space described.
+  const laid = laidOut.pdf.pdfaProfile ? laidOut : washPictures(laidOut);
   const { pages: renderedPages } = laid;
   // The PDF-only companion (oop-design A13): logical structure, fallback page
   // geometry, PDF/A apparatus. The PageDoc proper stays writer-neutral.

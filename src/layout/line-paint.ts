@@ -249,24 +249,44 @@ export function settableInOneMatrix(line: Line): boolean {
   );
 }
 
+/** The contrast and brightness a picture is drawn through (§14.1.2.10, §20.1.8.42). */
+export interface PictureWash {
+  /** `@gain` — the contrast: 1 leaves the picture as it is. */
+  readonly gain: number;
+  /** `@blacklevel` — half the brightness: 0 leaves the picture as it is. */
+  readonly black: number;
+}
+
 /**
- * §14.1.2.10 — the wash a picture is drawn through, as the flat veil it is.
- * `gain`/`blacklevel` are contrast and brightness about mid grey, so a source
- * value `in` prints as `(in - 0.5) * gain + 0.5 + black` — and painting a
- * colour `c` at opacity `a` gives `in * (1 - a) + c * a`, the same line with
- * `a = 1 - gain`. Exact for every wash a document can state, and it needs no
- * decoder: the picture's own pixels are not rewritten.
+ * §14.1.2.10 / §20.1.8.42 — a wash as the straight line it puts each channel
+ * through, cut off at 0 and 1. Half the brightness goes on before the contrast
+ * and half after: `out = (in - 0.5 + black) * gain + 0.5 + black`. Word for Mac
+ * prints a grey ramp so at 25 pairs of the two, and LibreOffice does for an
+ * `a:lum` (our probe wash15).
+ *
+ * @param wash The picture's wash.
+ * @returns The line: `out = in * slope + offset`.
+ */
+export function washLine(wash: PictureWash): { slope: number; offset: number } {
+  return { slope: wash.gain, offset: 0.5 * (1 - wash.gain) + wash.black * (1 + wash.gain) };
+}
+
+/**
+ * A wash as the flat veil nearest to it, for a picture whose own samples cannot
+ * be put through {@link washLine}: a colour `c` at opacity `a` over the picture
+ * gives `in * (1 - a) + c * a`. It cannot go beyond white, so a washout comes
+ * out darker than it should.
  *
  * @param wash The picture's wash, if it has one.
  * @returns The grey (0…1) and opacity of the veil laid over the picture, or
- *          nothing where the wash changes nothing.
+ *          nothing where a veil can do nothing.
  */
 export function washVeil(
-  wash: { readonly gain: number; readonly black: number } | undefined,
+  wash: PictureWash | undefined,
 ): { alpha: number; grey: number } | undefined {
   if (!wash) return undefined;
   const alpha = 1 - wash.gain;
   if (!(alpha > 0.004)) return undefined;
-  const offset = 0.5 * (1 - wash.gain) + wash.black;
+  const { offset } = washLine(wash);
   return { alpha: Math.min(1, alpha), grey: Math.max(0, Math.min(1, offset / alpha)) };
 }

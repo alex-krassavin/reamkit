@@ -1415,6 +1415,24 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A picture's brightness and contrast — 2026-12-22, reamkit 1.39.0 (v1 after the WordArt)
+
+- **Change:** a picture's `@gain` and `@blacklevel`, and DrawingML's `a:lum`, change each colour
+  as Word prints it: `out = (in - 0.5 + black) * gain + 0.5 + black`, `black` being half the
+  brightness. They were a white or black veil over the picture, right for Word's own washout
+  only on average: a picture watermark was too dark, its shadows grey instead of nearly white.
+- **Measured** in Word for Mac with 25 pairs of brightness and contrast on patches of known
+  colour, VML and DrawingML alike.
+- **How it is written:** in a PDF the picture's colour space is a `/DeviceN` with a calculator
+  function, since Apple's Quartz inverts a `/Decode` that runs beyond 0 to 1. The picture is
+  held once, however often it is drawn. An SVG has a filter.
+- **Not changed:** PDF/A and JPEG 2000 pictures keep the veil, and HTML shows the picture plain.
+- **LibreOffice** draws a VML picture plain at any pair but the exact one of Word's washout.
+- **Counted:** 2 of 1156 corpus files change (msobrightnesscontrast.docx, pictureWatermark.docx),
+  the same under each profile, and both look like LibreOffice's pages now.
+- **Checks:** `tests/picture-wash.test.ts`. Quartz and poppler show such a picture right,
+  `mutool draw` only with `-M 0`.
+
 ### WordArt of the old kind, and text watermarks — 2026-12-22, reamkit 1.39.0 (v1 after 1ef08e0)
 
 - **Change:** a VML text path (`v:textpath`), which is what Word's Design > Watermark writes, is
@@ -1442,8 +1460,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Written .docx:** the watermark goes out as DrawingML WordArt, with its place, turn, fill,
   opacity (`w14:textFill`) and outline (`w14:textOutline`). Word prints the copies as it prints
   the originals (wmkd15, wartd14, warsd14).
-- **INFERRED:** the curve of an old shape type (`o:spt` 137 to 143 and 152 to 175) is that of the DrawingML
-  preset of its name. Word for Mac draws no letters for these: it prints the shape's bare path.
+- **INFERRED:** the curve of an old shape type (`o:spt` 137 to 143 and 152 to 175) is that of the
+  DrawingML preset of its name. Word for Mac draws no letters for these: it prints the shape's
+  bare path.
 - **Not done:**
   - `textArchUp`, `textArchDown`, `textCircle`, `textButton` and their `Pour` forms, which are
     the old types 144 to 151, are set straight.

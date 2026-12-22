@@ -489,7 +489,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   page, where `layoutInCell` is off), on the page its paragraph is on where the row
   breaks; a picture, a chart, a shape or a group alone in its paragraph there is as
   tall a line of the cell, and goes to the next page whole. A picture's **washout**
-  (`@gain`/`@blacklevel`) prints as the contrast and brightness it asks for.
+  and any other brightness and contrast (`@gain`/`@blacklevel`, `a:lum`) change
+  its colours in PDF and SVG by the rule Word prints them by; in PDF/A, and for a
+  JPEG 2000, a white or black veil stands in. HTML shows the picture plain.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
   the sheet's parity.

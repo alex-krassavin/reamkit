@@ -6,7 +6,7 @@
 // Layout probes with prepareImage, the emit phase replays the prepared
 // result, and other writers (SVG) reuse the mime/dimensions.
 
-import type { PdfRef } from '@/pdf/objects';
+import type { PdfRef, PdfValue } from '@/pdf/objects';
 import type { PdfDocument } from '@/pdf/writer';
 import type { EmbedImageOptions, PreparedImage } from '@/core/images';
 import { name, stream } from '@/pdf/objects';
@@ -58,7 +58,13 @@ export function addImage(doc: PdfDocument, prepared: PreparedImage): EmbeddedIma
     Subtype: name('Image'),
     Width: prepared.widthPx,
     Height: prepared.heightPx,
-    ...(prepared.colorSpace ? { ColorSpace: name(prepared.colorSpace) } : {}),
+    ...(prepared.colorSpace
+      ? {
+          ColorSpace: prepared.line
+            ? lineColorSpace(doc, prepared.colorSpace, prepared.line)
+            : name(prepared.colorSpace),
+        }
+      : {}),
     ...(prepared.bitsPerComponent !== undefined
       ? { BitsPerComponent: prepared.bitsPerComponent }
       : {}),
@@ -67,6 +73,40 @@ export function addImage(doc: PdfDocument, prepared: PreparedImage): EmbeddedIma
   if (smaskRef) entries['SMask'] = smaskRef;
   const ref = doc.add(stream(entries as Parameters<typeof stream>[0], prepared.data));
   return { ref, widthPx: prepared.widthPx, heightPx: prepared.heightPx };
+}
+
+/**
+ * The colour space that draws an image's samples through a straight line (ISO
+ * 32000-1 §8.6.6.5): its own channels, and a calculator function that turns
+ * them into the device's, cut off at 0 and 1 by its `/Range`.
+ *
+ * A `/Decode` array states the same line in two numbers a channel, but Apple's
+ * Quartz (Preview, Safari) puts the samples through its inverse, and drew a
+ * washed-out picture nearly black.
+ *
+ * @param doc   The document, for the function's object.
+ * @param space The space the samples are in.
+ * @param line  The line.
+ * @returns The `/ColorSpace` value.
+ */
+function lineColorSpace(
+  doc: PdfDocument,
+  space: 'DeviceGray' | 'DeviceRGB',
+  line: { readonly slope: number; readonly offset: number },
+): Array<PdfValue> {
+  const channels = space === 'DeviceGray' ? ['Gray'] : ['Red', 'Green', 'Blue'];
+  const number = (n: number): string => String(Math.round(n * 10000) / 10000);
+  const one = `${number(line.slope)} mul ${number(line.offset)} add`;
+  const unit = channels.flatMap(() => [0, 1]);
+  const program = channels.length === 1 ? one : channels.map(() => `${one} 3 1 roll`).join(' ');
+  const fn = doc.add(
+    stream(
+      { FunctionType: 4, Domain: unit, Range: unit },
+      new TextEncoder().encode(`{ ${program} }`),
+    ),
+  );
+  const names = channels.map((c) => name(`Ream${c}`));
+  return [name('DeviceN'), names, name(space), fn];
 }
 
 /**

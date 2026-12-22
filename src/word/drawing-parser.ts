@@ -1441,7 +1441,7 @@ function vmlFocusStops(
 }
 
 // §14.1.2.10 `@gain`/`@blacklevel` — the contrast and brightness a picture is
-// drawn through, as `out = (in - 0.5) * gain + 0.5 + black`.
+// drawn through (see `washLine`).
 function vmlWash(imagedata: PoNode): { gain: number; black: number } | undefined {
   const gain = vmlFraction(poAttr(imagedata, 'gain'));
   const black = vmlFraction(poAttr(imagedata, 'blacklevel'));
@@ -1475,7 +1475,7 @@ function vmlFraction(raw: string | undefined): number | undefined {
   const pct = t.endsWith('%');
   const n = Number.parseFloat(pct ? t.slice(0, -1) : t.replace(/f$/iu, ''));
   if (!Number.isFinite(n)) return undefined;
-  return pct ? n / 100 : Math.abs(n) > 1 ? n / 65536 : n;
+  return pct ? n / 100 : /f$/iu.test(t) ? n / 65536 : n;
 }
 
 // §14.1.2.5 `@opacity` — "0.5" or "50%" or the 1/65536ths Word writes.

@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "427b9c61479750776ce79956f4d0bf449e26c2f5c2a85c6653b4b214088b04aa",
+      "fingerprint": "53b980601ed83cb44954f7ab26275de918a85ed89480fd2c250eaec70627dfc7",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "50f210f2939db805b14b34672f2362b8e8cbc45cd944004407a33165f34d3030",
+        "skills/_artifacts/skill_spec.md": "b2f81b3886586348b9add7efefcdb6262e3f3ef99e92bbf6a60c4d3da9335df2",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "ec46d27c365a5c709475786dcc6d86fe8bb9422d",
+      "head": "c2184a515afbdcdb4fbeeab46fc403a06060bb21",
       "outcome": "updated",
-      "reason": "WordArt and text watermarks of a Word document, stretched to their shape: no skill states how WordArt is drawn; the scope guide and the spec do",
+      "reason": "A picture's brightness and contrast by Word's rule: no skill names it; the scope guide and the spec do",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at ec46d27c365a5c709475786dcc6d86fe8bb9422d"
+        "Changed: skills/_artifacts/skill_spec.md at c2184a515afbdcdb4fbeeab46fc403a06060bb21"
       ]
     }
   }
