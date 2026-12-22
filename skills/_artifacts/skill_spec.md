@@ -1368,6 +1368,50 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - Word starts a continuous section on a new page after a footnote (pg2);
     Ream does not.
 
+### Table rows under repeated heading rows — 2026-12-22, reamkit 1.38.0 (v1 after the page fields)
+
+- **Change:** a row taller than the page leaves room for the heading rows
+  (§17.4.49 `w:tblHeader`) on each page it goes on to. Ream cut its pieces to
+  the whole page, so a piece and the heading did not fit together and the page
+  stood empty but for a line (our probe pg4: Word sets 38 lines there).
+  Measured in Word for Mac with rows of one-line paragraphs, 46 to the page
+  (our probes tra to trd and tpb: 235 cases a mode, with and without
+  `w:tblHeader` and `w:cantSplit`, rows of 5 to 100 lines, headings of 1 to
+  60):
+  - A row of 100 lines under a heading of three goes 43, 43 and 14, the
+    heading over each piece. A heading that leaves no room is left out.
+  - In mode 15 and in LibreOffice the heading stays with the row after it,
+    and moves with it to the next page. Up to mode 14 it may stand alone at
+    the foot. A heading is not broken unless it is taller than a page.
+  - A `w:cantSplit` row too tall for the room under the heading is set without
+    it. In mode 15 that page still counts the heading's height for what
+    follows. LibreOffice breaks the row under the heading.
+  - A row's `w:pageBreakBefore` counts in the first paragraph of its first
+    cell alone, whichever row it is; LibreOffice reads it in the table's first
+    row alone.
+- **Skills:** none. No skill says how a table breaks.
+- **Checks:**
+  - `tests/table-heading-rows.test.ts`, 8 cases; 7 fail on 56b4781.
+  - Mode 15: 235 of 235 cases as Word's. Mode 14: 183; the 52 others are under
+    "Open".
+  - LibreOffice, the same probes: 34 of 235 differ. In 23 it runs a row's
+    lines off the foot of the page and loses them; Ream draws them all.
+  - Corpus (1156 Word documents, `'word'`, `'ream'`, `'libreoffice'`):
+    nine change under `'word'` and `'ream'`, ten under `'libreoffice'`; five of
+    them, and bug57031.docx, show it at 50 dpi. bug59058.docx goes from 54
+    pages to 53 (LibreOffice 52): its article in one tall row starts on the
+    page after its title again. In bug65649.docx, 53379.doc and F11 a row with
+    less than a line's room left goes on whole, its centred cells centred, as
+    LibreOffice's. bug57031.docx's heading row goes with its table under
+    `'libreoffice'`, as there.
+- **Open:**
+  - Up to mode 14 Word keeps the heading over a `w:cantSplit` row, or one of an
+    "at least" height, that has no room under it, and runs the row past the
+    page's foot: 45 lines under three on a page of 46. It loses lines so in 35
+    of the 52 cases that differ. A heading of 50 lines runs down its page
+    unbroken too. Ream sets such a row without the heading and breaks such a
+    heading, so that nothing is lost.
+
 ### What stays open of the right-to-left work, and why — 2026-12-22, reamkit 1.38.0 (v1 after the Thai and Hindi numbers)
 
 - **Change:** none to what Ream draws. An item measured in Word, and the rest

@@ -339,7 +339,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   minimum fits, and its border takes room on top of that height, as in Word.
   In compatibility mode 15 a row the page breaks leaves no paragraph under
   widow control a lone line on either side, moving whole where it must; up
-  to mode 14 it breaks line by line, as Word does. A table in a section of
+  to mode 14 it breaks line by line, as Word does. Heading rows (`w:tblHeader`)
+  repeat on every page, with room left for them over a row that runs on, and in
+  mode 15 stay with the row after them. A table in a section of
   columns runs on into the next column at that column's left.
   Automatic text colour turns white over a dark background, as Word turns it:
   the run's, the paragraph's or the cell's shading, or the text box's fill, at

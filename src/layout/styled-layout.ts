@@ -1675,6 +1675,23 @@ interface TableBlock {
   // Horizontal offset from the left margin for a center/right-aligned table
   // narrower than the content width (0 for the default left alignment).
   readonly xOffsetPt: number;
+  /**
+   * §17.4.49 — the heading rows (`w:tblHeader`) stand on the page the row after
+   * them begins on, and go on to the next with it where it begins there, or
+   * together where no row comes after them: Word in mode 15 (our probes tra to
+   * trd, 22.12), `'always'`, and LibreOffice where they are no taller than a
+   * page, `'withinPage'`. In mode 14 and with no mode stated Word leaves them
+   * alone at a page's foot, and repeats them on the next.
+   */
+  readonly headingKept?: 'always' | 'withinPage';
+  /**
+   * A row that would not fit under the heading rows stands on its page without
+   * them, and what follows the table there still goes on to the next page, as
+   * if they were on it: Word in mode 15 (ibid.: 14 lines and a last row of
+   * one, under a heading of 45 lines left out, and the text after the table on
+   * a page of its own).
+   */
+  readonly headingHoldsRoom?: true;
   /** §20.5 — the drawings over a spreadsheet grid, printed with it. */
   readonly overlay?: OverlayLaidOut;
 }
@@ -15596,12 +15613,13 @@ function layoutTableBlock(
     }
     aboveBordersByCol = nextAbove;
     const rp = table.rows[r]!.properties;
+    const breakBefore = rp.pageBreakBefore || rowOpensPage(table.rows[r]!, r, options);
     rows.push(
-      rp.isHeader || rp.pageBreakBefore || rp.sheetTopPt !== undefined
+      rp.isHeader || breakBefore || rp.sheetTopPt !== undefined
         ? {
             ...rl,
             ...(rp.isHeader ? { isHeader: true } : {}),
-            ...(rp.pageBreakBefore ? { breakBefore: true } : {}),
+            ...(breakBefore ? { breakBefore: true } : {}),
             ...(rp.sheetTopPt !== undefined ? { sheetTopPt: rp.sheetTopPt } : {}),
           }
         : rl,
@@ -15628,7 +15646,52 @@ function layoutTableBlock(
     totalWidthPt,
     colCount,
     xOffsetPt,
+    ...headingRules(options),
     ...(overlay ? { overlay } : {}),
+  };
+}
+
+/**
+ * §17.3.1.23 — whether a row of a Word table begins a page: the paragraph its
+ * first cell opens with states `w:pageBreakBefore`, itself or by its style.
+ * Word for Mac, in mode 14 and 15: the row goes on to the next page, under the
+ * heading rows repeated there, whichever row of the table it is; stated by a
+ * later paragraph of the cell, by another cell's first or inside a nested
+ * table, it breaks nothing (our probe tpb, 22.12). LibreOffice breaks before
+ * the table's first row alone.
+ *
+ * @param row     The row.
+ * @param index   Its index in the table.
+ * @param options The layout's options.
+ * @returns True when the row begins a page.
+ */
+function rowOpensPage(row: TableRow, index: number, options: StyledRenderOptions): boolean {
+  if (options.typesetBy !== 'word') return false;
+  if (index > 0 && options.layoutProfile === 'libreoffice') return false;
+  const first = row.cells[0]?.content[0];
+  return (
+    first?.kind === 'paragraph' &&
+    resolveParagraphProperties(first.paragraph.properties, options.styles).pageBreakBefore
+  );
+}
+
+/**
+ * §17.4.49 — how a table's heading rows (`w:tblHeader`) bind the pages it runs
+ * over, by who sets it (see {@link TableBlock.headingKept} and
+ * {@link TableBlock.headingHoldsRoom}).
+ *
+ * @param options The layout's options.
+ * @returns The two rules that hold.
+ */
+function headingRules(
+  options: StyledRenderOptions,
+): Pick<TableBlock, 'headingKept' | 'headingHoldsRoom'> {
+  if (options.typesetBy !== 'word') return {};
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const inMode15 = (options.compatibilityMode ?? 0) >= 15;
+  return {
+    ...(byLibreOffice ? { headingKept: 'withinPage' } : inMode15 ? { headingKept: 'always' } : {}),
+    ...(!byLibreOffice && inMode15 ? { headingHoldsRoom: true } : {}),
   };
 }
 
@@ -20529,6 +20592,24 @@ function paginateSections(
         else break;
       }
       const headerHeightPt = headerRows.reduce((s, r) => s + r.heightPt, 0);
+      /**
+       * Whether the heading rows go on to the next page with the row after
+       * them, which begins there: no room is left under them for it, or for
+       * the first piece of it a page break may cut (TableBlock.headingKept).
+       */
+      const headingMovesOn = (): boolean => {
+        const next = block.rows[headerRows.length];
+        const under = asm.cursorY - asm.bottomLimit() - headerHeightPt;
+        if (!next) return under < 0;
+        if (next.breakBefore) return true;
+        const room = under - pageBottomRoom(next);
+        if (next.heightPt <= room) return false;
+        return room <= 0 || rowMovesWhole(next, room) || brokenAt(next, room, room) === undefined;
+      };
+      const headingHolds = (): boolean =>
+        block.headingKept !== 'withinPage' || headerHeightPt <= asm.ctx.pageContentHeight;
+      // Whether the page in hand opened with a row the heading would not go over.
+      let headingLeftOut = false;
 
       // Tagged PDF: Table → one TR per row → one TD per logical cell (skipping
       // vMerge continuation cells, which are covered by the origin's span) → P
@@ -20581,23 +20662,77 @@ function paginateSections(
         // where the page ends after it (emitPageBottomEdge), and a piece of it
         // carried onto a page for the top it draws there (rowOnCarriedPage).
         const closePt = typesetByWord ? pageBottomRoom(row) : 0;
-        const room = asm.cursorY - asm.bottomLimit() - closePt;
+        // A manual <rowBreaks> break, or a Word row's w:pageBreakBefore, forces
+        // a new page even when the row would fit, and leaves it no room here. A
+        // header row further down cannot break — it only repeats — but the
+        // table's FIRST row can, header or not: a spreadsheet band after the
+        // first starts on a page of its own, and with the headings printed
+        // its first row is the letters. Refused there, every band ran on
+        // under the one before it, mid-page.
+        // …and a page carrying only a FLOAT is a page: a spreadsheet band
+        // whose columns hold no cells but which a drawing runs across is
+        // exactly that, and measured by `current` alone the band after it
+        // never broke — picture.xlsx's coin ran over three page-columns and
+        // the last two landed on one page, side by side.
+        const opensOwnPage =
+          row.breakBefore === true && (ri === 0 || !isLeadingHeader) && asm.pageHasContent();
+        const room = opensOwnPage ? 0 : asm.cursorY - asm.bottomLimit() - closePt;
         const fullPage = asm.ctx.pageContentHeight;
         const page = fullPage - closePt;
         const restPage = typesetByWord ? page - pageTopRoom(row) : page;
-        const chunksFor = (roomPt: number): Array<RowLayout> =>
-          !rowMovesWhole(row, roomPt) && row.heightPt > roomPt && asm.colHasContent() && roomPt > 0
-            ? splitRowIntoChunks(row, roomPt, restPage)
-            : row.heightPt > fullPage
-              ? row.exactHeight
-                ? // A pinned row taller than the page: Word gives it a page of
-                  // its own and carries nothing of it over — an 800pt row on a
-                  // 728.5pt page, and the next row at the top of the next one.
-                  [clipRowToHeight(row, fullPage)]
-                : // Taller than any page: chunked whatever the row says, because
-                  // the alternative is losing everything past the first page.
-                  splitRowIntoChunks(row, page, restPage)
-              : [row];
+        // §17.4.49 — each page a Word row goes on to opens with the heading
+        // rows, and its piece there has the room under them (Word for Mac, 46
+        // lines to the page: a row of 100 lines under a heading of three goes
+        // 43, 43 and 14, the heading over each).
+        const underHeading =
+          typesetByWord && !isLeadingHeader && headerRows.length > 0
+            ? restPage - headerHeightPt
+            : undefined;
+        // …and the heading rows are never broken themselves, but where one is
+        // taller than a page. LibreOffice breaks even a w:cantSplit row that is
+        // taller than the room under them, which Word sets without them.
+        const movesWhole = (roomPt: number): boolean =>
+          (typesetByWord && isLeadingHeader && headingHolds()) ||
+          (rowMovesWhole(row, roomPt) &&
+            !(
+              block.headingKept === 'withinPage' &&
+              row.cantSplit === true &&
+              underHeading !== undefined &&
+              row.heightPt > underHeading &&
+              roomPt >= underHeading - 1e-6 &&
+              !rowMovesWhole({ ...row, cantSplit: false }, roomPt)
+            ));
+        const chunksFor = (roomPt: number): Array<RowLayout> => {
+          if (row.heightPt <= roomPt) return [row];
+          if (asm.colHasContent() && roomPt > 0 && !movesWhole(roomPt)) {
+            const beneath =
+              underHeading !== undefined ? brokenAt(row, roomPt, underHeading) : undefined;
+            const pieces = beneath?.every((piece, i) => i === 0 || piece.heightPt <= underHeading!)
+              ? beneath
+              : brokenAt(row, roomPt, restPage);
+            if (pieces) return pieces;
+          }
+          // It goes on to the next page whole, and is broken there where it is
+          // taller than the room under the heading.
+          if (
+            underHeading !== undefined &&
+            row.heightPt > underHeading &&
+            underHeading > 0 &&
+            !movesWhole(underHeading)
+          ) {
+            const pieces = brokenAt(row, underHeading, underHeading);
+            if (pieces) return pieces;
+          }
+          if (row.heightPt <= fullPage) return [row];
+          return row.exactHeight
+            ? // A pinned row taller than the page: Word gives it a page of
+              // its own and carries nothing of it over — an 800pt row on a
+              // 728.5pt page, and the next row at the top of the next one.
+              [clipRowToHeight(row, fullPage)]
+            : // Taller than any page: chunked whatever the row says, because
+              // the alternative is losing everything past the first page.
+              splitRowIntoChunks(row, page, restPage);
+        };
         let chunks = chunksFor(room);
         // §17.11 — a footnote stands at the foot of the page its reference
         // does, a reference in a cell as one in the text: the piece of the
@@ -20654,7 +20789,7 @@ function paginateSections(
         // to does not fit whole beside it (Word for Mac, one column, modes 14
         // and 15: a four-line row with a note of 60 lines on its second line
         // breaks after that line). Across the page (mode 15) the columns run on.
-        if (asm.notes && !asm.notesAcross()) {
+        if (asm.notes && !asm.notesAcross() && !opensOwnPage) {
           const cut = cutUnderCarriedNote(chunks[0]!);
           if (cut !== undefined) {
             const recut = chunksFor(cut + 0.01);
@@ -20666,26 +20801,22 @@ function paginateSections(
         let chunkOffsetPt = 0;
         for (let ci = 0; ci < chunks.length; ci++) {
           const chunk = chunks[ci]!;
-          // A manual <rowBreaks> break (first chunk only) forces a new page even
-          // when the row would fit; an overflow break starts one when it won't.
-          // …and a page carrying only a FLOAT is a page: a spreadsheet band
-          // whose columns hold no cells but which a drawing runs across is
-          // exactly that, and measured by `current` alone the band after it
-          // never broke — picture.xlsx's coin ran over three page-columns and
-          // the last two landed on one page, side by side.
-          // A header row further down cannot break — it only repeats — but the
-          // table's FIRST row can, header or not: a spreadsheet band after the
-          // first starts on a page of its own, and with the headings printed
-          // its first row is the letters. Refused there, every band ran on
-          // under the one before it, mid-page.
-          const forcedBreak =
-            ci === 0 && row.breakBefore && (ri === 0 || !isLeadingHeader) && asm.pageHasContent();
+          // The first piece takes the break the row asks for (opensOwnPage); an
+          // overflow break starts a page when a piece will not fit this one.
+          const forcedBreak = ci === 0 && opensOwnPage;
           // The notes its lines refer to come onto the page with it.
           const chunkNotes = asm.rowFootnotes(chunk);
           const overflows = (): boolean =>
             asm.cursorY - chunk.heightPt - (typesetByWord ? pageBottomRoom(chunk) : 0) <
             asm.lineLimit(asm.notesNeed(chunkNotes));
-          const overflow = overflows() && asm.mayLeaveColumn();
+          const overflow =
+            (overflows() ||
+              (block.headingKept !== undefined &&
+                ri === 0 &&
+                ci === 0 &&
+                headingHolds() &&
+                headingMovesOn())) &&
+            asm.mayLeaveColumn();
           // Whether the row opens the page it goes on, and the header row
           // repeated over it there, if one is.
           let opensPage = false;
@@ -20709,11 +20840,11 @@ function paginateSections(
             // Re-emit the header rows on the fresh page (visual repetition →
             // artifacts, no structIds), but only when the breaking row is not
             // itself a header and the row still fits beneath the repeated band.
-            if (
+            headingLeftOut =
               !isLeadingHeader &&
               headerRows.length > 0 &&
-              asm.cursorY - headerHeightPt - chunk.heightPt >= asm.bottomLimit()
-            ) {
+              asm.cursorY - headerHeightPt - chunk.heightPt < asm.bottomLimit() - 1e-6;
+            if (!isLeadingHeader && headerRows.length > 0 && !headingLeftOut) {
               underHeader = headerRows[headerRows.length - 1];
               for (const hr of headerRows) {
                 emitRowChunk(
@@ -20800,6 +20931,9 @@ function paginateSections(
         }
       }
       sheetView?.show(asm, true);
+      if (headingLeftOut && block.headingHoldsRoom) {
+        asm.cursorY = Math.min(asm.cursorY, asm.bottomLimit());
+      }
     }
   }
 
@@ -21728,6 +21862,22 @@ function splitRowIntoChunks(
   // of a page) lost its height rule, its cells' bottom margins and its last
   // paragraph's space after — 15.24pt for a 34pt exact row (issue #139).
   return out.length > 1 ? out : [row];
+}
+
+/**
+ * A row broken where a page's room for it ends, or undefined where it cannot
+ * be: {@link splitRowIntoChunks} takes a line whatever the room, and one taller
+ * than its room is no piece of that page. Taken for one, the first line of a
+ * row begun with less than a line of room had the next page to itself.
+ *
+ * @param row    The row laid out.
+ * @param roomPt The room for the first piece.
+ * @param restPt The room for each piece after it.
+ * @returns The pieces, two or more, or undefined.
+ */
+function brokenAt(row: RowLayout, roomPt: number, restPt: number): Array<RowLayout> | undefined {
+  const pieces = splitRowIntoChunks(row, roomPt, restPt);
+  return pieces.length > 1 && pieces[0]!.heightPt <= roomPt + 1e-6 ? pieces : undefined;
 }
 
 /**
