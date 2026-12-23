@@ -168,7 +168,13 @@ interface MemberReading {
  * picture, a DrawingML shape, a chart reference, or a SmartArt diagram. Each
  * variant carries optional alternate text and a float anchor.
  */
-export type DrawingContent =
+export type DrawingContent = {
+  /** `wp:docPr` `@descr`/`@title` — alternate text for the tagged-PDF Figure. */
+  readonly altText?: string;
+  readonly float?: FloatAnchor;
+  /** §20.4.2.6 `wp:effectExtent` on an INLINE drawing: the space its line keeps round it. */
+  readonly effectExtent?: InlineImage['effectExtent'];
+} & (
   | {
       readonly kind: 'image';
       readonly imageId: string;
@@ -189,17 +195,10 @@ export type DrawingContent =
       readonly flipV?: boolean;
       /** `wp14:sizeRelH/V` — a size stated as a share of the page or margins. */
       readonly relativeSize?: RelativeSize;
-      /** §20.4.2.6 `wp:effectExtent` on an INLINE drawing: space reserved around it. */
-      readonly effectExtent?: InlineImage['effectExtent'];
-      /** `wp:docPr` `@descr`/`@title` — alternate text for the tagged-PDF Figure. */
-      readonly altText?: string;
-      readonly float?: FloatAnchor;
     }
   | {
       readonly kind: 'shape';
       readonly data: ShapeData;
-      readonly altText?: string;
-      readonly float?: FloatAnchor;
     }
   | {
       readonly kind: 'chart';
@@ -207,8 +206,6 @@ export type DrawingContent =
       readonly chartRelId: string;
       readonly width: Pt;
       readonly height: Pt;
-      readonly altText?: string;
-      readonly float?: FloatAnchor;
     }
   | {
       readonly kind: 'diagram';
@@ -218,9 +215,8 @@ export type DrawingContent =
       readonly widthEmu: number;
       /** Frame height in EMU. */
       readonly heightEmu: number;
-      readonly altText?: string;
-      readonly float?: FloatAnchor;
-    };
+    }
+);
 
 const NO_REACH = { leftPt: pt(0), topPt: pt(0), rightPt: pt(0), bottomPt: pt(0) };
 
@@ -542,9 +538,16 @@ export function parseDrawing(
   const title = docPr ? poAttr(docPr, 'title') : undefined;
   const altText = (descr ?? title)?.trim() || undefined;
   const float = parseFloatAnchor(anchor);
+  // §20.4.2.6 — a drawing in a line has its line reserve its effect extent:
+  // effect-extent-inline.docx turns its cover 40° and states the 46pt the
+  // corners need on each side, without which the picture sat 48pt to the
+  // left of where Word and LibreOffice draw it, up into the top margin.
+  // An anchored one keeps it with its anchor.
+  const effectExtent = poIs(anchor, 'wp:inline') ? parseEffectExtent(anchor) : undefined;
   const alt = {
     ...(altText ? { altText } : {}),
     ...(float ? { float } : {}),
+    ...(effectExtent ? { effectExtent } : {}),
   };
 
   // `wp14:sizeRelH/V` — the drawing's size as a share of the page or margins.
@@ -652,12 +655,6 @@ export function parseDrawing(
     // its folded corner to the other side and we drew it unflipped.
     const on = (name: string): boolean =>
       xfrm !== undefined && (poAttr(xfrm, name) === '1' || poAttr(xfrm, name) === 'true');
-    // §20.4.2.6 — an inline drawing reserves its effect extent on the line:
-    // effect-extent-inline.docx turns its cover 40° and states the 46pt the
-    // corners need on each side, without which the picture sat 48pt to the
-    // left of where Word and LibreOffice draw it, up into the top margin.
-    // An anchored one keeps it with its anchor.
-    const effectExtent = poIs(anchor, 'wp:inline') ? parseEffectExtent(anchor) : undefined;
     // §20.1.2.2.24 — Word's "Picture Border" is an `a:ln` on the picture's own
     // `pic:spPr`. tdf125657.docx frames its screenshot that way and we drew the
     // picture bare.
@@ -680,7 +677,6 @@ export function parseDrawing(
       ...(on('flipH') ? { flipH: true } : {}),
       ...(on('flipV') ? { flipV: true } : {}),
       ...(relativeSize ? { relativeSize } : {}),
-      ...(effectExtent ? { effectExtent } : {}),
       ...alt,
     };
   }

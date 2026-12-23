@@ -983,6 +983,12 @@ function blocksForDrawing(
   paragraphProperties: ParagraphProperties,
   ctx: ParseContext,
 ): Array<BodyElement> | null {
+  const { altText, float, effectExtent } = content;
+  const frame = {
+    ...(altText ? { altText } : {}),
+    ...(float ? { float } : {}),
+    ...(effectExtent ? { effectExtent } : {}),
+  };
   if (content.kind === 'image') {
     const resource = ctx.resolveImage?.(content.imageId);
     return [
@@ -1000,10 +1006,8 @@ function blocksForDrawing(
           ...(content.flipH ? { flipH: true } : {}),
           ...(content.flipV ? { flipV: true } : {}),
           ...(content.relativeSize ? { relativeSize: content.relativeSize } : {}),
-          ...(content.effectExtent ? { effectExtent: content.effectExtent } : {}),
           paragraphProperties,
-          ...(content.altText ? { altText: content.altText } : {}),
-          ...(content.float ? { float: content.float } : {}),
+          ...frame,
         },
       },
     ];
@@ -1017,8 +1021,7 @@ function blocksForDrawing(
           width: content.width,
           height: content.height,
           paragraphProperties,
-          ...(content.altText ? { altText: content.altText } : {}),
-          ...(content.float ? { float: content.float } : {}),
+          ...frame,
         },
       },
     ];
@@ -1066,8 +1069,7 @@ function blocksForDrawing(
           geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
           fill: { kind: 'none' },
           paragraphProperties,
-          ...(content.altText ? { altText: content.altText } : {}),
-          ...(content.float ? { float: content.float } : {}),
+          ...frame,
         },
       },
     ];
@@ -1078,8 +1080,7 @@ function blocksForDrawing(
       shape: {
         ...content.data,
         paragraphProperties,
-        ...(content.altText ? { altText: content.altText } : {}),
-        ...(content.float ? { float: content.float } : {}),
+        ...frame,
       },
     },
   ];

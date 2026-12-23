@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { Ream } from '@/core/converter/ream';
+import { writeDocx } from '@/word/docx-writer';
 
 const C_NS =
   'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ' +
@@ -43,6 +44,15 @@ const chartDrawing = (rId: string): string =>
   </w:drawing></w:r></w:p>`;
 
 describe('docx chart write-back (WT3)', () => {
+  it('keeps the room its line has round it (§20.4.2.6)', () => {
+    const reach = '<wp:effectExtent l="127000" t="0" r="25400" b="12700"/>';
+    const body = chartDrawing('rId50').replace('<wp:docPr', `${reach}<wp:docPr`);
+    const { flow } = Ream.parse(buildDocxFromBody(body, { charts: { rId50: BAR_CHART } }));
+    const [chart] = Ream.parse(writeDocx(flow).bytes).flow.body;
+    if (chart?.kind !== 'chart') throw new Error('no chart');
+    expect(chart.chart.effectExtent).toEqual({ leftPt: 10, topPt: 0, rightPt: 2, bottomPt: 1 });
+  });
+
   it('round-trips a chart through docx → FlowDoc → docx', async () => {
     const docx = buildDocxFromBody(chartDrawing('rId50'), { charts: { rId50: BAR_CHART } });
     expect(Ream.parse(docx).flow.charts?.size).toBe(1);

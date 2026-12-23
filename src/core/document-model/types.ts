@@ -2492,6 +2492,8 @@ export interface ShapeBlock {
   readonly vml?: true;
   /** §20.1.8.40 — the shape's drop shadow, direct or from its style reference. */
   readonly shadow?: ShapeShadow;
+  /** §20.4.2.6 `wp:effectExtent` — the space its line keeps round it (see {@link InlineImage}); an anchored one's is its anchor's. */
+  readonly effectExtent?: InlineImage['effectExtent'];
   readonly paragraphProperties: ParagraphProperties;
   /** `wp:docPr @descr/@title` — alternate text for the tagged-PDF Figure (`/Alt`). */
   readonly altText?: string;
@@ -3246,6 +3248,8 @@ export interface ChartBlock {
   readonly chartRelId: string; // c:chart @r:id (resolve against the document's rels)
   readonly width: Pt;
   readonly height: Pt;
+  /** §20.4.2.6 `wp:effectExtent` — the space its line keeps round it (see {@link InlineImage}); an anchored one's is its anchor's. */
+  readonly effectExtent?: InlineImage['effectExtent'];
   readonly paragraphProperties: ParagraphProperties;
   /** `wp:docPr @descr/@title` — alternate text for the tagged-PDF Figure (`/Alt`). */
   readonly altText?: string;

@@ -2089,6 +2089,7 @@ function chartBlockXml(
     `<wp:docPr id="${id}" name="Chart ${id}"${descr}/>`,
     graphic,
     state,
+    chart,
   );
 }
 
@@ -2155,7 +2156,7 @@ function chartGraphicXml(
  * @param head  The `wp:docPr` (and anything else) that precedes the graphic.
  * @param graphic The `a:graphic` element the frame carries.
  * @param look  Its turn, the share of the page it is sized by, and the space a
- *              picture in the line states around itself.
+ *              drawing in the line states around itself.
  */
 function drawingFrame(
   float: FloatAnchor | undefined,
@@ -2478,6 +2479,7 @@ function shapeDrawingXml(
         ? { rotation60k: shape.transform.rotation60k }
         : {}),
       ...(shape.relativeSize ? { relativeSize: shape.relativeSize } : {}),
+      ...(shape.effectExtent ? { effectExtent: shape.effectExtent } : {}),
     },
   );
 }

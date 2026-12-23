@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { FONTS, PAGE, PNG, modeXml, picture, t } from './fixtures/wrapped-text';
-import type { Profile } from './fixtures/wrapped-text';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { BuildDocxOptions } from './fixtures/build-docx';
+import type { Profile } from './fixtures/wrapped-text';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { LaidOutPage, PageItem } from '@/layout/page-doc';
 import { convertDocxToPdfSync } from '@/core/converter';
@@ -30,6 +30,8 @@ interface Look {
   readonly text?: string;
   readonly alt?: string;
   readonly rgb?: string;
+  /** `wp:effectExtent`, left, top, right, bottom. */
+  readonly reach?: readonly [number, number, number, number];
   /** What stands over it in a group. */
   readonly over?: string;
 }
@@ -64,8 +66,13 @@ const draw = (kind: Kind, w: number, h: number, look: Look = {}): string => {
             'Group',
             `<wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/><a:chOff x="0" y="0"/><a:chExt cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm></wpg:grpSpPr>${wsp(w, h, look)}${look.over ?? ''}</wpg:wgp>`,
           );
+  const [l, top, r, b] = look.reach ?? [];
+  const reach =
+    top === undefined
+      ? ''
+      : `<wp:effectExtent l="${emu(l!)}" t="${emu(top)}" r="${emu(r!)}" b="${emu(b!)}"/>`;
   return (
-    `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${emu(w)}" cy="${emu(h)}"/>` +
+    `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${emu(w)}" cy="${emu(h)}"/>${reach}` +
     `<wp:docPr id="1" name="D1"${look.alt ? ` descr="${look.alt}"` : ''}/>${inner}</wp:inline></w:drawing></w:r>`
   );
 };
@@ -124,8 +131,9 @@ const shown = (page: LaidOutPage): Array<string> =>
     return item.line.tokens.flatMap((k, i): Array<string> => {
       const x = item.originX + places[i]!;
       if (k.kind === 'image' && k.imageResourceName !== '') {
-        const y = item.baselineY - k.heightPt;
-        return [`[] ${round(x)} ${round(y)} ${round(k.widthPt)}x${round(k.heightPt)}`];
+        const { dxPt, dyPt, widthPt, heightPt } = { dxPt: 0, dyPt: 0, ...k, ...k.drawBox };
+        const y = item.baselineY - dyPt - heightPt;
+        return [`[] ${round(x + dxPt)} ${round(y)} ${round(widthPt)}x${round(heightPt)}`];
       }
       if (k.kind !== 'text' || k.text.trim() === '') return [];
       return [`${k.text} ${round(x)} ${round(item.baselineY)}`];
@@ -151,6 +159,60 @@ describe('a drawing in a line of text', () => {
     const tabs = '<w:tabs><w:tab w:val="left" w:pos="5754"/></w:tabs>';
     const two = (kind: Kind): string => draw(kind, 213, 20) + TAB + draw(kind, 170, 20);
     expect(alike((kind) => p(two(kind), tabs))).toEqual(['[] 360 72 170x20', '[] 72 72 213x20']);
+  });
+
+  it('keeps the room its effects ask for', () => {
+    const look = { reach: [10, 12, 14, 16] as const };
+    const drawn: ReadonlyArray<Kind> = ['picture', 'shape', 'group'];
+    for (const kind of drawn) {
+      // Among words, and alone in its paragraph, where the line sends it.
+      const own = (rest: string): string => rest + draw(kind, 60, 30, look) + rest;
+      const [page] = stands(p(own(t('a'))) + p(own(''), jc('right')) + p(t('z')));
+      expect(page!.sort()).toEqual([
+        '[] 466 145 60x30',
+        '[] 89 84 60x30',
+        'a 163 130',
+        'a 72 130',
+        'z 72 203',
+      ]);
+    }
+    // A chart's line is as tall.
+    const chart = draw('picture', 60, 30, look).replace(
+      /<a:graphicData.*<\/a:graphicData>/u,
+      '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId8"/></a:graphicData>',
+    );
+    const space =
+      '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/>';
+    for (const [body, asked] of [
+      [p(chart), { charts: { rId8: space } }],
+      [p(draw('shape', 60, 30, look)), {}],
+    ] as const) {
+      expect(stands(body + p(t('z')), asked)[0]!.at(-1)).toBe('z 72 141');
+    }
+    // …and has it again in the file it is written to.
+    for (const [body, count] of [
+      [p(t('a') + draw('shape', 60, 30, look)), 1],
+      [p(draw('group', 60, 30, look)) + p(draw('shape', 60, 30, look), jc('right')), 2],
+    ] as const) {
+      const flow = flowOf(body);
+      const back = Ream.parse(writeDocx(flow).bytes).flow;
+      const reaches = back.body.flatMap((el) =>
+        el.kind === 'shape' ? [Object.values(el.shape.effectExtent ?? {})] : [],
+      );
+      expect(reaches).toEqual(Array.from({ length: count }, () => [10, 12, 14, 16]));
+      expect(pagesOf(back).map(shown)).toEqual(pagesOf(flow).map(shown));
+    }
+    // An anchored one's is its anchor's alone.
+    const reach = /<wp:effectExtent.*?\/>/u.exec(draw('shape', 60, 30, look))![0];
+    const anchored = picture({ w: 60, h: 30, wrap: 'None' })
+      .replace(/<a:graphic>.*<\/a:graphic>/u, graphic('Shape', wsp(60, 30)))
+      .replace(/(<wp:extent [^>]*>)(<wp:effectExtent[^>]*>)?/u, `$1${reach}`);
+    const [box] = flowOf(p(anchored + t('a'))).body;
+    if (box?.kind !== 'shape') throw new Error('no box');
+    expect([box.shape.effectExtent, box.shape.float?.effectExtent]).toEqual([
+      undefined,
+      { leftPt: 10, topPt: 12, rightPt: 14, bottomPt: 16 },
+    ]);
   });
 
   it('goes to the next line where it has no room left', () => {

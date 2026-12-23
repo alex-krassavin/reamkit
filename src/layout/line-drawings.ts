@@ -14,6 +14,7 @@ import type {
   ChartBlock,
   Paragraph,
   Run,
+  RunProperties,
   ShapeBlock,
   ShapeGroupChild,
   Table,
@@ -87,7 +88,15 @@ export function bodyInLines(
       ),
     });
   });
-  if (taken.size === 0) return { body: inside, ends };
+  // One alone in its paragraph that states an effect extent has a line to keep it.
+  inside.forEach((el, i) => {
+    if (!standsInLine(el, chained) || taken.has(i)) return;
+    const { effectExtent, paragraphProperties } = blockOf(el);
+    if (!effectExtent) return;
+    const paragraph = { properties: paragraphProperties, runs: [drawingRun(el, {})] };
+    filled.set(i, { kind: 'paragraph', paragraph });
+  });
+  if (filled.size === 0) return { body: inside, ends };
   const body: Array<BodyElement> = [];
   const placeOf: Array<number> = [];
   inside.forEach((el, i) => {
@@ -160,14 +169,8 @@ function withDrawings(paragraph: Paragraph, drawings: ReadonlyArray<LineDrawing>
   const runs = paragraph.runs.flatMap((run): ReadonlyArray<Run> => {
     if (run.liftedDrawing !== true) return [run];
     const drawing = drawings[next++]!;
-    const { width, height } = blockOf(drawing);
     const { liftedDrawing: _place, ...words } = run;
-    const own: DrawingRun = {
-      text: '',
-      properties: run.properties,
-      inlineImage: { width, height },
-      lineDrawing: drawing,
-    };
+    const own = drawingRun(drawing, run.properties);
     // A run that carries a picture draws nothing else, so what a field's run
     // holds beside its drawing goes on in one of its own.
     const more = Object.keys(words).length > 2 || run.text !== '';
@@ -180,6 +183,11 @@ function withDrawings(paragraph: Paragraph, drawings: ReadonlyArray<LineDrawing>
     runs,
     ...(opens ? { properties: { ...paragraph.properties, pageBreakBefore: true } } : {}),
   };
+}
+
+function drawingRun(drawing: LineDrawing, properties: RunProperties): DrawingRun {
+  const { width, height } = blockOf(drawing);
+  return { text: '', properties, inlineImage: { width, height }, lineDrawing: drawing };
 }
 
 function blockOf(drawing: LineDrawing): ShapeBlock | ChartBlock {

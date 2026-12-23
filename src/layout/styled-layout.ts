@@ -7540,7 +7540,7 @@ function layoutLineDrawing(
   const { widthPt, heightPt } = block;
   return {
     block,
-    reach: reachInLine({ widthPt, heightPt, turnDeg }, undefined, anchorRules(options)),
+    reach: reachInLine({ widthPt, heightPt, turnDeg }, stated.effectExtent, anchorRules(options)),
   };
 }
 
