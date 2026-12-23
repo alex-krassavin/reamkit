@@ -1431,6 +1431,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/xlsx-writer-texts.test.ts`, 8 cases, all failing on the code before.
 - **Open:** the readings of Japanese texts (`<rPh>`, 2 workbooks) are neither read nor told of; a run's double line is written single.
 
+### What asks a program is found in every formula of a written workbook — 2026-12-23, reamkit 1.40.0 (v1 after 8b0f470)
+
+- **Change:** `withoutPrograms` (`src/excel/writer/programs.ts`) looked at the formulas of cells and names, for links and what spells one out. It
+  knows the functions that ask a program too, and looks at the formulas of conditional formats (the points of a scale among them), of data
+  validation and of sparklines.
+- **Functions that ask:** `RTD` (a COM server), `CALL` and `REGISTER.ID` (any library), `SQL.REQUEST` (a database), LibreOffice's `DDE`; with or
+  without `_xlfn.`/`_xll.` before them, in no text and no longer word. `WEBSERVICE`, `IMAGE` and `HYPERLINK` are written: they ask the web, not a
+  program, and Excel asks its user before the first two do.
+- **Names for macro functions:** a defined name can call the functions of an Excel 4.0 macro sheet (`GET.CELL`, `EVALUATE`, `FILES`, `EXEC`), and no
+  cell can. An `.xlsx` that does not mark such a name (§18.2.5 `xlm`) had it written. It comes to `#REF!`, with one loss under `macros`. A name of
+  the workbook's own is not taken for one: `LAMBDA` makes a name a function.
+- **What reads such a name** goes the same way, through any number of names, or Excel would work its cells out to `#REF!`. A name is judged by its own
+  formula, so a harmless name of the same words on another sheet stays; a cell that reads those words leaves its result, whichever it meant.
+- **What becomes of each:** a cell keeps its result, a name leads nowhere, a rule, a validation or a sparkline is left out: it has no result to keep.
+- **Charts need no look:** a reference is written only where it comes to cells of the workbook (`chartCellSource`), else the numbers the chart
+  keeps. To look at again when charts go back as their file had them.
+- **Decided, not measured:** that Excel asks nothing for a rule by a DDE formula was not looked into; it is left out like a cell's.
+- **Both profiles:** the same. **Skills:** `convert-documents` read anew, says nothing of it. **Docs:** `scope.md`.
+- **Checks:** `tests/xlsx-writer-programs.test.ts`, eleven cases, five failing on the code before; the one on charts holds on it as well. No corpus
+  workbook has any of these: all 654 are written byte for byte as before.
+
 ### A written workbook starts nothing: no DDE or OLE link, no macro — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
 
 - **Change:** `writeXlsx` leaves out what makes Excel ask or start another program, and tells of it. The parts of external links were

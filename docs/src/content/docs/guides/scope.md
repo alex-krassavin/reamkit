@@ -270,8 +270,10 @@ written beside their results, those of an `.xls` too, with the way the workbook 
 out and the other workbooks they read; a formula the file does not spell out (a data
 table's, or one of an `.xls` that reads another workbook) is reported and its cell keeps
 the result. Hyperlinks, the fonts inside a text and data validation are written as well. A
-written workbook starts nothing: links to other programs (DDE, OLE) and macros are never
-written, a formula that asks such a link leaves its result, and both are reported.
+written workbook starts nothing: links to other programs (DDE, OLE), functions that ask
+one (`RTD`, `CALL`) and macros are never written. A formula that needs one of them leaves
+its result, a defined name leads nowhere, a conditional format or a validation is left
+out, and all of it is reported.
 Pictures, shapes and comments are not written yet.
 
 **Words no reader sees** — a page laid out for PDF or SVG can hold words that do
