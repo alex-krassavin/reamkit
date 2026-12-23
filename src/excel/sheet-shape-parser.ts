@@ -24,6 +24,7 @@ import type { SheetBox } from '@/excel/drawing-group';
 
 import { emuToPt, pt } from '@/core/ir';
 import { placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
+import { parseFill } from '@/core/drawingml/fill-parser';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { isTurned, turnWithin } from '@/core/drawingml/group-turn';
 import {
@@ -38,7 +39,7 @@ import {
 import { shapeEffects } from '@/core/drawingml/shape-effects';
 import { parseXml } from '@/pptx/pptx-reader';
 import { parseGeometry, parseTxBody } from '@/pptx/slide-parser';
-import { parseFill, parseLine, parseXfrm } from '@/word/drawing-parser';
+import { parseLine, parseXfrm } from '@/word/drawing-parser';
 import { groupMembers, unanchored } from '@/excel/drawing-group';
 import {
   isSheetAnchor,

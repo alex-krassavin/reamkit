@@ -24,6 +24,7 @@ import type {
   ChartTextStyle,
   ChartTitlePlacement,
   ChartType,
+  ShapeFill,
 } from '@/core/document-model';
 import type { ChartCell, ChartCellColumn, ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { Loss } from '@/core/ir';
@@ -45,6 +46,8 @@ import {
   seriesStroke,
   sliceColor,
 } from '@/core/drawingml/chart-geometry';
+import { chartPictures } from '@/core/drawingml/chart-fill';
+import { gradFillXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { printsDate } from '@/core/drawingml/chart-date-axis';
 import { pointsPerSeries } from '@/core/drawingml/chart-parser';
 import { placementXml, titleTurn } from '@/core/drawingml/chart-placement';
@@ -101,6 +104,10 @@ export function chartSpaceLosses(
     const detail = 'a chart lost the outer levels of its categories, which only cells hold';
     out.push({ severity: 'dropped', detail });
   }
+  if (chartPictures(chart).size > 0) {
+    const detail = 'a chart lost the pictures that fill its parts';
+    out.push({ severity: 'dropped', detail });
+  }
   return out;
 }
 
@@ -121,7 +128,7 @@ export function chartSpaceXml(chart: Chart, cells?: ChartCellSource): string {
     layoutXml(chart) +
     groups.map((g, i) => groupXml(chart, g, i === 0, cells)).join('') +
     (hasAxes ? axesXml(chart, secondary) : '') +
-    shapeXml(chart.plotFillHex, chart.plotLine);
+    shapeXml(chart.plotFillHex, chart.plotLine, true, chart.plotFill);
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<c:chartSpace xmlns:c="${C_NS}" xmlns:a="${A_NS}" xmlns:r="${R_NS}">` +
@@ -290,8 +297,8 @@ function ofPieXml(ofPie: ChartOfPie, gapPercent: number): string {
 function groupLinesXml({ dropLine, highLowLine, upDownBars }: ChartLineGroup): string {
   const lines = (tag: string, line: ChartLineStyle | undefined): string =>
     line ? `<c:${tag}>${shapeXml(undefined, line, false)}</c:${tag}>` : '';
-  const bars = (tag: string, { fillHex, line }: ChartSurface): string =>
-    `<c:${tag}>${shapeXml(fillHex, line)}</c:${tag}>`;
+  const bars = (tag: string, { fillHex, line, fill }: ChartSurface): string =>
+    `<c:${tag}>${shapeXml(fillHex, line, true, fill)}</c:${tag}>`;
   return (
     lines('dropLines', dropLine) +
     lines('hiLowLines', highLowLine) +
@@ -345,6 +352,7 @@ function seriesXml(
         type === 'pie'
           ? sliceColor(s, idx, chart.seriesColorCycle)
           : s.pointColors?.find((p) => p.idx === idx)?.colorHex;
+      const more = s.pointColors?.find((p) => p.idx === idx)?.fill;
       const line = s.pointLines?.find((p) => p.idx === idx)?.line;
       const ownMark = s.pointMarkers?.some((p) => p.idx === idx);
       const explosion = s.pointExplosions?.find((p) => p.idx === idx)?.percent;
@@ -358,7 +366,9 @@ function seriesXml(
         (type === 'pie' && explosion !== undefined
           ? `<c:explosion val="${whole(explosion, 0, 400)}"/>`
           : '') +
-        (lined ? shapeXml(undefined, lineOf(line, fill), false) : shapeXml(fill, line, false)) +
+        (lined
+          ? shapeXml(undefined, lineOf(line, fill), false)
+          : shapeXml(fill, line, false, more)) +
         '</c:dPt>'
       );
     })
@@ -374,7 +384,7 @@ function seriesXml(
   return (
     `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>` +
     nameXml(s, at(s.nameRef, false) !== undefined) +
-    (lined ? shapeXml(undefined, ruled, false) : shapeXml(color, s.line, false)) +
+    (lined ? shapeXml(undefined, ruled, false) : shapeXml(color, s.line, false, s.fill)) +
     (type === 'bar' || bubbles
       ? `<c:invertIfNegative val="${bubbles && s.invertsNegative ? 1 : 0}"/>`
       : '') +
@@ -862,7 +872,7 @@ function viewXml({ pie3D, bar3D, surface: sheet, floor, sideWall, backWall }: Ch
     : '';
   const surface = (tag: string, s: ChartSurface | undefined): string =>
     (bar3D ?? sheet) && s
-      ? `<c:${tag}><c:thickness val="0"/>${shapeXml(s.fillHex, s.line)}</c:${tag}>`
+      ? `<c:${tag}><c:thickness val="0"/>${shapeXml(s.fillHex, s.line, true, s.fill)}</c:${tag}>`
       : '';
   return (
     `<c:view3D><c:rotX val="${whole(angles.rotX, -90, 90)}"/>${height}` +
@@ -883,7 +893,7 @@ function frameXml(chart: Chart): string {
         ...(chart.frameLineDash ? { dash: chart.frameLineDash } : {}),
       }
     : { none: true };
-  return shapeXml(chart.frameFillHex, line);
+  return shapeXml(chart.frameFillHex, line, true, chart.frameFill);
 }
 
 /**
@@ -893,15 +903,26 @@ function frameXml(chart: Chart): string {
  * @param line    The line.
  * @param filled  Whether the absence of a fill is one of none: a surface's is,
  *                a series' or an axis' leaves it to the application.
+ * @param more    What the fill is where that is more than the colour.
  */
 function shapeXml(
   fillHex: string | undefined,
   line: ChartLineStyle | undefined,
   filled = true,
+  more?: ShapeFill,
 ): string {
-  const fill = solidXml(fillHex) || (filled ? '<a:noFill/>' : '');
+  const fill = fillXml(more) || solidXml(fillHex) || (filled ? '<a:noFill/>' : '');
   const inner = fill + lineXml(line);
   return inner === '' ? '' : `<c:spPr>${inner}</c:spPr>`;
+}
+
+/** A fill that one opaque colour does not say; a picture has only the colour that stands in for it. */
+function fillXml(fill: ShapeFill | undefined): string {
+  if (fill?.kind === 'none') return '<a:noFill/>';
+  if (fill?.gradient) return gradFillXml(fill.gradient, fill.alpha);
+  return fill?.kind === 'solid' && fill.colorHex
+    ? `<a:solidFill>${srgbXml(fill.colorHex, fill.alpha)}</a:solidFill>`
+    : '';
 }
 
 const solidXml = (hex: string | undefined): string =>
@@ -920,7 +941,12 @@ function markerXml(marker: ChartMarker): string {
   return (
     `<c:marker><c:symbol val="${marker.symbol}"/>` +
     (marker.sizePt !== undefined ? `<c:size val="${whole(marker.sizePt, 2, 72)}"/>` : '') +
-    shapeXml(marker.noFill ? undefined : marker.fillHex, marker.line, marker.noFill === true) +
+    shapeXml(
+      marker.noFill ? undefined : marker.fillHex,
+      marker.line,
+      marker.noFill === true,
+      marker.fill,
+    ) +
     '</c:marker>'
   );
 }

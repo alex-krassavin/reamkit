@@ -34,11 +34,12 @@ import type {
   ChartUndrawn,
   ChartView3D,
   ShapeDash,
+  ShapeFill,
 } from '@/core/document-model';
-import type { ResourceId } from '@/core/ir';
 import type { OpcPackage } from '@/core/opc';
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
 import type { ChartCellSource } from '@/core/drawingml/chart-caches';
+import type { ChartImageResolver } from '@/core/drawingml/chart-fill';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import type { PoNode } from '@/core/po-helpers';
 import {
@@ -49,6 +50,7 @@ import {
 } from '@/core/drawingml/chart-geometry';
 import { withCellCaches } from '@/core/drawingml/chart-caches';
 import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
+import { chartFillOf, withFill } from '@/core/drawingml/chart-fill';
 import { placementOf, titlePlacementOf } from '@/core/drawingml/chart-placement';
 import { chartTextStyles, seriesLabelStyles } from '@/core/drawingml/chart-text';
 import { resolveColorNode } from '@/core/drawingml/colors';
@@ -158,7 +160,7 @@ function inItsOwnMap(tree: ReadonlyArray<PoNode>, colors: ColorResolver): ColorR
  * @param chartXml     The raw chart1.xml part bytes.
  * @param hostColors   Maps a DrawingML colour reference to a 6-hex string, as the
  *                     file around the chart does.
- * @param resolveImage Maps a blip's relationship id to its image resource.
+ * @param imageOf      Maps a blip's relationship id to its image resource.
  * @param textDefaults The host's defaults for chart text; given, the chart's
  *                     text is resolved role by role ({@link Chart.text}).
  * @param host         What the file around the chart says of the rules the
@@ -168,7 +170,7 @@ function inItsOwnMap(tree: ReadonlyArray<PoNode>, colors: ColorResolver): ColorR
 export function parseChart(
   chartXml: Uint8Array,
   hostColors: ColorResolver,
-  resolveImage?: (relId: string) => ResourceId | undefined,
+  imageOf?: ChartImageResolver,
   textDefaults?: ChartTextDefaults,
   host: ChartHost = {},
 ): Chart | null {
@@ -179,6 +181,14 @@ export function parseChart(
   const plotArea = poChildren(chart).find((c) => poIs(c, 'c:plotArea'));
   if (!plotArea) return null;
   const resolveColor = inItsOwnMap(tree, hostColors);
+  // A blip is named through the CHART part's own relationships, so the resolver
+  // is the caller's; a picture it does not find is one the chart goes without.
+  const lost = new Set<ChartUndrawn>();
+  const resolveImage: ChartImageResolver = (relId) => {
+    const resource = imageOf?.(relId);
+    if (resource === undefined) lost.add('pictureFill');
+    return resource;
+  };
 
   // §21.2.2.145 — a plot area holds a SEQUENCE of chart groups, not one. A combo
   // writes `c:barChart` and `c:lineChart` beside each other, and taking the first
@@ -227,13 +237,13 @@ export function parseChart(
     const unmarked = lineMarkers && groupType === 'line' && !marksPoints(g);
     const own = groupAxIds(g).filter((id) => !primaryAxIds.has(id));
     const secondary = own.length > 0;
-    const lines = lineGroupOf(g, secondary, resolveColor, autoLinePt);
+    const lines = lineGroupOf(g, secondary, resolveColor, autoLinePt, resolveImage);
     if (lines) lineGroups.push(lines);
     for (const s of poChildren(g).filter((c) => poIs(c, 'c:ser'))) {
       serNodes.push(s);
       serGroups.push(g);
       series.push({
-        ...parseSeries(s, resolveColor, most, series.length, autoSeriesLinePt),
+        ...parseSeries(s, resolveColor, most, series.length, autoSeriesLinePt, resolveImage),
         ...(groupType === type ? {} : { type: groupType }),
         ...(secondary ? { secondaryAxis: true as const } : {}),
         ...(unmarked ? { marker: { symbol: 'none' as const } } : {}),
@@ -369,18 +379,21 @@ export function parseChart(
     ? surfaceOf(
         poChildren(chart).find((c) => poIs(c, 'c:floor')),
         resolveColor,
+        resolveImage,
       )
     : undefined;
   const backWall = walled
     ? surfaceOf(
         poChildren(chart).find((c) => poIs(c, 'c:backWall')),
         resolveColor,
+        resolveImage,
       )
     : undefined;
   const sideWall = walled
     ? surfaceOf(
         poChildren(chart).find((c) => poIs(c, 'c:sideWall')),
         resolveColor,
+        resolveImage,
       )
     : undefined;
   const plotBox = plotBoxOf(plotArea);
@@ -513,13 +526,11 @@ export function parseChart(
   // `<a:noFill/>` included — chart-dupe.docx asks for neither and gets neither.
   const frameStyle = lineStyleOf(chartSpace, resolveColor);
   const frameFillHex = spaceSpPr ? frameFillOf(spaceSpPr, resolveColor) : 'FFFFFF';
-  // §20.1.8.14 — …or a PICTURE, which is what chart-texture-bg.pptx papers its
-  // whole chart with. The blip is named through the CHART part's own
-  // relationships, so the resolver is the caller's.
-  const frameFillImage = spaceSpPr ? blipFillOf(spaceSpPr, resolveImage) : undefined;
+  const frameFill = chartFillOf(spaceSpPr, resolveColor, resolveImage);
   // §21.2.2.145 — the plot rectangle carries its own fill and rule.
   const plotSpPr = poChildren(plotArea).find((c) => poIs(c, 'c:spPr'));
   const plotFillHex = plotSpPr ? frameFillOf(plotSpPr, resolveColor) : undefined;
+  const plotFill = chartFillOf(plotSpPr, resolveColor, resolveImage);
   const plotLine = lineStyleOf(plotArea, resolveColor);
   const frameLineHex = spaceSpPr
     ? frameLine
@@ -627,7 +638,7 @@ export function parseChart(
     .find((c) => poIs(c, 'c:overlap'));
   const overlapPercent = poPercentAttr(overlapNode, 'val', 1) ?? NaN;
 
-  const undrawn = undrawnIn(plotArea);
+  const undrawn = [...undrawnIn(plotArea), ...undrawnFills(chart, chartSpace), ...lost];
 
   return {
     type,
@@ -706,11 +717,20 @@ export function parseChart(
     ...(xAxisMajorUnit !== undefined ? { xAxisMajorUnit } : {}),
     ...(xNumberFormat ? { xNumberFormat } : {}),
     ...(frameFillHex ? { frameFillHex } : {}),
-    ...(frameFillImage ? { frameFillImage } : {}),
+    ...withFillOf('frameFill', frameFill),
+    ...(frameFill?.imageResource !== undefined
+      ? {
+          frameFillImage: {
+            resource: frameFill.imageResource,
+            ...(frameFill.tiled ? { tiled: true } : {}),
+          },
+        }
+      : {}),
     ...(frameLineHex ? { frameLineHex } : {}),
     ...(frameLineWidthPt !== undefined ? { frameLineWidthPt } : {}),
     ...(frameStyle?.dash ? { frameLineDash: frameStyle.dash } : {}),
     ...(plotFillHex ? { plotFillHex } : {}),
+    ...withFillOf('plotFill', plotFill),
     ...(plotLine && plotLine.none !== true ? { plotLine } : {}),
     ...(numberFormat ? { numberFormat } : {}),
     ...(catNumberFormat ? { catNumberFormat } : {}),
@@ -804,6 +824,37 @@ function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
   return [...found];
 }
 
+/**
+ * What of the fills of a chart's parts nothing draws: a pattern as such
+ * (§20.1.8.47), a gradient along a line or over a band of a surface, and pictures
+ * stacked up a bar (`c:pictureFormat`) or round a 3-D one.
+ */
+function undrawnFills(chart: PoNode, chartSpace: PoNode | undefined): ReadonlyArray<ChartUndrawn> {
+  const found = new Set<ChartUndrawn>();
+  const isSolid = poChildren(chart).some((c) => poIs(c, 'c:view3D'));
+  const look = (node: PoNode, banded: boolean): void => {
+    for (const child of poChildren(node)) {
+      const inBand = banded || poIs(child, 'c:bandFmt');
+      if (poIs(child, 'c:spPr')) {
+        const ln = poChildren(child).find((c) => poIs(c, 'a:ln'));
+        const flat = [...poChildren(ln), ...(inBand ? poChildren(child) : [])];
+        const patterned = [...poChildren(child), ...poChildren(ln)];
+        if (flat.some((c) => poIs(c, 'a:gradFill'))) found.add('evenTone');
+        if (patterned.some((c) => poIs(c, 'a:pattFill'))) found.add('evenTone');
+        const hasSides = isSolid && (poIs(node, 'c:ser') || poIs(node, 'c:dPt'));
+        if (hasSides && !inBand && hasPicture(child)) found.add('stretchedPicture');
+      } else if (poIs(child, 'c:pictureOptions')) {
+        const format = poVal(poChildren(child).find((c) => poIs(c, 'c:pictureFormat')));
+        if ((format ?? 'stretch') !== 'stretch') found.add('stretchedPicture');
+      } else if (!poIs(child, 'c:txPr') && !poIs(child, 'c:tx')) look(child, inBand);
+    }
+  };
+  if (chartSpace) look(chartSpace, false);
+  return [...found];
+}
+
+const hasPicture = (spPr: PoNode): boolean => poChildren(spPr).some((c) => poIs(c, 'a:blipFill'));
+
 /** A `c:shape` that makes a 3-D bar something other than a box. */
 function isShapedBar(node: PoNode): boolean {
   return poIs(node, 'c:shape') && (poVal(node) ?? 'box') !== 'box';
@@ -850,6 +901,7 @@ function lineGroupOf(
   secondary: boolean,
   resolveColor: ColorResolver,
   autoLinePt = 0.75,
+  resolveImage?: ChartImageResolver,
 ): ChartLineGroup | undefined {
   const stock = poIs(group, 'c:stockChart');
   if (!stock && !poIs(group, 'c:lineChart')) return undefined;
@@ -865,7 +917,8 @@ function lineGroupOf(
       spPr && part('a:noFill', spPr)
         ? undefined
         : ((spPr && frameFillOf(spPr, resolveColor)) ?? autoHex);
-    return { ...(fillHex ? { fillHex } : {}), line: ruled(node) };
+    const fill = chartFillOf(spPr, resolveColor, resolveImage);
+    return { ...(fillHex ? { fillHex } : {}), ...withFill(fill), line: ruled(node) };
   };
   const drop = part('c:dropLines');
   const highLow = part('c:hiLowLines');
@@ -905,6 +958,7 @@ function parseSeries(
   most: number,
   index: number,
   autoSeriesLinePt: number | undefined,
+  resolveImage?: ChartImageResolver,
 ): ChartSeries {
   // Category charts carry values in c:val; scatter carries them in c:yVal with
   // the independent variable in c:xVal.
@@ -919,11 +973,10 @@ function parseSeries(
   const invertsNegative =
     sizeNode && poToggle(poChildren(ser).find((c) => poIs(c, 'c:invertIfNegative'))) === true;
   const name = seriesName(ser);
-  const colorHex = fillColorOf(
-    poChildren(ser).find((c) => poIs(c, 'c:spPr')),
-    resolveColor,
-  );
-  const pointColors = dataPointColors(ser, resolveColor);
+  const spPr = poChildren(ser).find((c) => poIs(c, 'c:spPr'));
+  const colorHex = fillColorOf(spPr, resolveColor);
+  const fill = areaFillOf(spPr, resolveColor, resolveImage);
+  const pointColors = dataPointColors(ser, resolveColor, colorHex, resolveImage);
   const pointLabels = customDataLabels(ser);
   const explosion = explosionOf(ser);
   const pointExplosions = poChildren(ser)
@@ -939,13 +992,13 @@ function parseSeries(
   const pointLabelPlacements = labelPlacements(ser);
   const line = lineStyleOf(ser, resolveColor);
   const linePt = line?.widthPt ?? autoSeriesLinePt;
-  const marker = seriesMarker(ser, resolveColor, index, linePt);
+  const marker = seriesMarker(ser, resolveColor, index, linePt, resolveImage);
   const points = poChildren(ser)
     .filter((c) => poIs(c, 'c:dPt'))
     .map((dPt) => ({
       idx: Number(poVal(poChildren(dPt).find((c) => poIs(c, 'c:idx'))) ?? 0),
       line: lineStyleOf(dPt, resolveColor),
-      marker: seriesMarker(dPt, resolveColor, index, linePt),
+      marker: seriesMarker(dPt, resolveColor, index, linePt, resolveImage),
     }));
   const pointLines = points.flatMap((p) => (p.line ? [{ idx: p.idx, line: p.line }] : []));
   const pointMarkers = points.flatMap((p) => (p.marker ? [{ idx: p.idx, marker: p.marker }] : []));
@@ -965,6 +1018,7 @@ function parseSeries(
     ...(invertsNegative ? { invertsNegative } : {}),
     ...(name ? { name } : {}),
     ...(colorHex ? { colorHex } : {}),
+    ...withFill(fill),
     ...(pointColors.length > 0 ? { pointColors } : {}),
     ...(pointLines.length > 0 ? { pointLines } : {}),
     ...(pointMarkers.length > 0 ? { pointMarkers } : {}),
@@ -1007,6 +1061,7 @@ function seriesMarker(
   resolveColor: ColorResolver,
   index: number,
   linePt = SERIES_LINE_PT,
+  resolveImage?: ChartImageResolver,
 ): ChartMarker | undefined {
   const node = poChildren(ser).find((c) => poIs(c, 'c:marker'));
   if (!node) return undefined;
@@ -1018,8 +1073,8 @@ function seriesMarker(
     'val',
   );
   const spPr = poChildren(node).find((c) => poIs(c, 'c:spPr'));
-  const solid = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:solidFill')) : undefined;
-  const fillHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  const fill = chartFillOf(spPr, resolveColor, resolveImage);
+  const fillHex = frameFillOf(spPr, resolveColor) ?? (fill ? PICTURE_TONE : undefined);
   const noFill = spPr !== undefined && poChildren(spPr).some((c) => poIs(c, 'a:noFill'));
   const line = lineStyleOf(node, resolveColor);
   const sized = sizePt !== undefined && sizePt > 0;
@@ -1028,6 +1083,7 @@ function seriesMarker(
     symbol: named ? (symbol as ChartMarkerSymbol) : AUTO_SYMBOLS[index % AUTO_SYMBOLS.length]!,
     ...(sized ? { sizePt } : named ? {} : { sizePt: autoMarkerPt(linePt) }),
     ...(fillHex ? { fillHex } : {}),
+    ...withFill(fill),
     ...(noFill ? { noFill } : {}),
     ...(line ? { line } : {}),
   };
@@ -1199,42 +1255,35 @@ function customDataLabels(ser: PoNode): Array<ChartPointLabel> {
   return out;
 }
 
-function dataPointColors(ser: PoNode, resolveColor: ColorResolver): Array<ChartDataPoint> {
+/**
+ * `c:dPt` — what the points of a series are filled with that are not
+ * as the rest of it.
+ *
+ * @param ser          The series.
+ * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
+ * @param seriesHex    The series' own colour, which stands in for a point's
+ *                     picture, and for the fill of one that has none.
+ * @param resolveImage Maps a blip's relationship id to its picture.
+ * @returns The points, in the order the series lists them.
+ */
+function dataPointColors(
+  ser: PoNode,
+  resolveColor: ColorResolver,
+  seriesHex: string | undefined,
+  resolveImage?: ChartImageResolver,
+): Array<ChartDataPoint> {
   const out: Array<ChartDataPoint> = [];
   for (const dPt of poChildren(ser)) {
     if (!poIs(dPt, 'c:dPt')) continue;
     const idxNode = poChildren(dPt).find((c) => poIs(c, 'c:idx'));
     const idx = idxNode ? (poIntAttr(idxNode, 'val') ?? 0) : 0;
-    const colorHex = fillColorOf(
-      poChildren(dPt).find((c) => poIs(c, 'c:spPr')),
-      resolveColor,
-    );
-    if (colorHex) out.push({ idx, colorHex });
+    const spPr = poChildren(dPt).find((c) => poIs(c, 'c:spPr'));
+    const fill = areaFillOf(spPr, resolveColor, resolveImage);
+    const colorHex =
+      fillColorOf(spPr, resolveColor) ?? (fill ? (seriesHex ?? PICTURE_TONE) : undefined);
+    if (colorHex) out.push({ idx, colorHex, ...withFill(fill) });
   }
   return out;
-}
-
-// Series colour from a c:spPr: the fill (direct a:solidFill, used by bars/pie)
-// or, failing that, the outline (a:ln/a:solidFill, used by line charts).
-/**
- * §20.1.8.14 `a:blipFill` — the picture a chart element is filled with, and
- * whether it TILES at its own size rather than stretching over the box.
- *
- * @param spPr         The element's `c:spPr`.
- * @param resolveImage The chart part's own blip resolver, when the caller has one.
- * @returns The stored picture, or `undefined` when the fill is not one.
- */
-function blipFillOf(
-  spPr: PoNode,
-  resolveImage: ((relId: string) => ResourceId | undefined) | undefined,
-): Chart['frameFillImage'] {
-  const blipFill = poChildren(spPr).find((c) => poIs(c, 'a:blipFill'));
-  const blip = blipFill ? poChildren(blipFill).find((c) => poIs(c, 'a:blip')) : undefined;
-  const relId = blip ? poAttr(blip, 'embed') : undefined;
-  const resource = relId !== undefined ? resolveImage?.(relId) : undefined;
-  if (resource === undefined || !blipFill) return undefined;
-  const tiled = poChildren(blipFill).some((c) => poIs(c, 'a:tile'));
-  return { resource, ...(tiled ? { tiled } : {}) };
 }
 
 /**
@@ -1276,6 +1325,8 @@ function frameFillOf(spPr: PoNode | undefined, resolveColor: ColorResolver): str
   return undefined;
 }
 
+// Series colour from a c:spPr: the fill (direct a:solidFill, used by bars/pie)
+// or, failing that, the outline (a:ln/a:solidFill, used by line charts).
 function fillColorOf(spPr: PoNode | undefined, resolveColor: ColorResolver): string | undefined {
   if (!spPr) return undefined;
   const directFill = poChildren(spPr).find((c) => poIs(c, 'a:solidFill'));
@@ -1293,10 +1344,14 @@ function fillColorOf(spPr: PoNode | undefined, resolveColor: ColorResolver): str
         .find((gs) => poIs(gs, 'a:gs'))
     : undefined;
   const fromGrad = firstStop ? colorFromSolidFill(firstStop, resolveColor) : undefined;
-  if (fromGrad) return fromGrad;
-  const ln = poChildren(spPr).find((c) => poIs(c, 'a:ln'));
-  const lnFill = ln ? poChildren(ln).find((c) => poIs(c, 'a:solidFill')) : undefined;
-  return lnFill ? colorFromSolidFill(lnFill, resolveColor) : undefined;
+  return (
+    fromGrad ??
+    frameFillOf(spPr, resolveColor) ??
+    frameFillOf(
+      poChildren(spPr).find((c) => poIs(c, 'a:ln')),
+      resolveColor,
+    )
+  );
 }
 
 /**
@@ -1324,6 +1379,25 @@ function labelStepOf(ax: PoNode | undefined): number | undefined {
   const step = Number(poVal(poChildren(ax).find((c) => poIs(c, 'c:tickLblSkip'))) ?? NaN);
   return Number.isInteger(step) && step >= 1 ? step : undefined;
 }
+
+/** What stands in for a picture where there is only room for a colour, and the chart names none. */
+const PICTURE_TONE = 'BFBFBF';
+
+/** {@link chartFillOf} of a series or a point, whose `a:noFill` leaves it unfilled. */
+function areaFillOf(
+  spPr: PoNode | undefined,
+  resolveColor: ColorResolver,
+  resolveImage: ChartImageResolver | undefined,
+): ShapeFill | undefined {
+  if (poChildren(spPr).some((c) => poIs(c, 'a:noFill'))) return { kind: 'none' };
+  return chartFillOf(spPr, resolveColor, resolveImage);
+}
+
+/** `{ [key]: fill }`, or nothing where there is none. */
+const withFillOf = <TKey extends string>(
+  key: TKey,
+  fill: ShapeFill | undefined,
+): { [P in TKey]?: ShapeFill } => (fill ? { [key]: fill } : {}) as { [P in TKey]?: ShapeFill };
 
 /** The colour elements a chart's fill names a colour by (§20.1.2.3). */
 const CHART_COLOR_NODES = ['a:srgbClr', 'a:schemeClr', 'a:sysClr', 'a:prstClr'] as const;
@@ -1552,12 +1626,14 @@ const DASHES = new Set<string>([
 function surfaceOf(
   node: PoNode | undefined,
   resolveColor: ColorResolver,
+  resolveImage?: ChartImageResolver,
 ): ChartSurface | undefined {
   const spPr = node ? poChildren(node).find((c) => poIs(c, 'c:spPr')) : undefined;
   if (!spPr) return undefined;
   const fillHex = frameFillOf(spPr, resolveColor);
   const line = lineStyleOf(node, resolveColor);
-  return { ...(fillHex ? { fillHex } : {}), ...(line ? { line } : {}) };
+  const fill = chartFillOf(spPr, resolveColor, resolveImage);
+  return { ...(fillHex ? { fillHex } : {}), ...withFill(fill), ...(line ? { line } : {}) };
 }
 
 /** §21.2.2.204, §21.2.2.203 — what a surface chart says beyond its series. */
@@ -1673,7 +1749,7 @@ function lineOfShape(
   // minor gridlines so.
   const clear = (c: PoNode): boolean => poIs(c, 'a:alpha') && parseFloat(poVal(c) ?? '') === 0;
   if (solid && poChildren(solid).some((c) => poChildren(c).some(clear))) return { none: true };
-  const colorHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  const colorHex = frameFillOf(ln, resolveColor);
   // §20.1.2.1 `w` is in EMU; 12 700 to the point.
   const emu = Number(poAttr(ln, 'w'));
   const widthPt = Number.isFinite(emu) && emu > 0 ? emu / 12700 : undefined;
@@ -1693,6 +1769,8 @@ function lineOfShape(
 /** What a shape properties element (`spPr`) on its own states of a fill and a line. */
 export interface ShapeProperties {
   readonly fillHex?: string;
+  /** …and what more it is than that colour: a gradient, or a colour one sees through. */
+  readonly fill?: ShapeFill;
   /** `<a:noFill/>`: nothing is filled. */
   readonly noFill?: boolean;
   readonly line?: ChartLineStyle;
@@ -1704,7 +1782,7 @@ export interface ShapeProperties {
  *
  * @param xml          The XML, UTF-8.
  * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
- * @returns The solid fill and the line it states, each absent where it does not.
+ * @returns The fill and the line it states, each absent where it does not.
  */
 export function parseShapeProperties(
   xml: Uint8Array,
@@ -1713,11 +1791,11 @@ export function parseShapeProperties(
   const tree = parser.parse(decoder.decode(xml)) as Array<PoNode>;
   const spPr = tree.find((c) => poTag(c)?.endsWith(':spPr') === true);
   if (!spPr) return {};
-  const solid = poChildren(spPr).find((c) => poIs(c, 'a:solidFill'));
-  const fillHex = solid ? colorFromSolidFill(solid, resolveColor) : undefined;
+  const fillHex = frameFillOf(spPr, resolveColor);
   const line = lineOfShape(spPr, resolveColor);
   return {
     ...(fillHex ? { fillHex } : {}),
+    ...withFill(chartFillOf(spPr, resolveColor)),
     ...(poChildren(spPr).some((c) => poIs(c, 'a:noFill')) ? { noFill: true } : {}),
     ...(line ? { line } : {}),
   };

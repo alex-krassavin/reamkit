@@ -2693,7 +2693,7 @@ export type ChartType =
 /**
  * What a chart holds and nothing draws: a part of one, a chart of another kind
  * beside it (`surfacePart`), or a look it is drawn without (`flatBubbles`, `flat`,
- * `unlitSurface`, `barShape`, `logScale`).
+ * `unlitSurface`, `barShape`, `logScale`, `evenTone`, `stretchedPicture`).
  */
 export type ChartUndrawn =
   | 'surfacePart'
@@ -2704,6 +2704,9 @@ export type ChartUndrawn =
   | 'dropLines'
   | 'dataTable'
   | 'shapes'
+  | 'pictureFill'
+  | 'evenTone'
+  | 'stretchedPicture'
   | 'flatBubbles'
   | 'flat'
   | 'barShape'
@@ -2713,6 +2716,8 @@ export type ChartUndrawn =
 export interface ChartDataPoint {
   readonly idx: number;
   readonly colorHex: string; // c:dPt per-point colour override
+  /** What the point is filled with, where that is more than one opaque colour; see {@link ChartSeries.fill}. */
+  readonly fill?: ShapeFill;
 }
 
 /** One chart data series (`c:ser`): its name, values and colour overrides. */
@@ -2768,6 +2773,13 @@ export interface ChartSeries {
   /** §21.2.2.86 `c:invertIfNegative` — its negative bubbles are white, not its own colour. */
   readonly invertsNegative?: boolean;
   readonly colorHex?: string; // c:spPr solidFill
+  /**
+   * §21.2.2.197 `c:spPr` — what the series' bars, areas or bubbles are filled
+   * with where one opaque colour does not say it: a gradient, a picture, a colour
+   * one sees through, or nothing (`none`). {@link ChartSeries.colorHex} then
+   * stands in for it wherever there is only room for a colour.
+   */
+  readonly fill?: ShapeFill;
   readonly pointColors?: ReadonlyArray<ChartDataPoint>; // c:dPt overrides (pie slices)
   /**
    * `c:dPt/c:spPr/a:ln` and `c:dPt/c:marker` — one point's own rule and marker,
@@ -2869,6 +2881,8 @@ export interface ChartMarker {
   readonly sizePt?: number;
   /** `c:marker/c:spPr/a:solidFill` — RRGGBB; absent, the series' own colour. */
   readonly fillHex?: string;
+  /** …and what more its fill is than that colour; see {@link ChartSeries.fill}. */
+  readonly fill?: ShapeFill;
   /** `c:marker/c:spPr/a:noFill` — its outline alone is drawn, over what lies beneath. */
   readonly noFill?: boolean;
   /** `c:marker/c:spPr/a:ln` — its outline, or an x's, a star's, a plus's strokes. */
@@ -2912,6 +2926,8 @@ export interface ChartLineStyle {
 export interface ChartSurface {
   /** `c:spPr/a:solidFill` — RRGGBB; absent, unfilled. */
   readonly fillHex?: string;
+  /** What more its fill is than one opaque colour; see {@link ChartSeries.fill}. */
+  readonly fill?: ShapeFill;
   /** `c:spPr/a:ln` — its rule, `{ none: true }` for `a:noFill`; absent, the default. */
   readonly line?: ChartLineStyle;
 }
@@ -3489,9 +3505,16 @@ export interface Chart {
    */
   readonly frameFillHex?: string;
   /**
-   * §20.1.8.14 `a:blipFill` — the PICTURE the frame is filled with, when it is
-   * filled with one rather than a colour. chart-texture-bg.pptx papers its
-   * whole chart with a woven cloth, and a chart on white is a different chart.
+   * What the frame is filled with where one opaque colour does not say it: a
+   * gradient, a picture — chart-texture-bg.pptx papers its whole chart with a
+   * woven cloth, and a chart on white is a different chart — or a colour one
+   * sees through.
+   */
+  readonly frameFill?: ShapeFill;
+  /**
+   * The picture of {@link Chart.frameFill}, where it is one.
+   *
+   * @deprecated Read and set `frameFill`; this is not drawn where that is set.
    */
   readonly frameFillImage?: { readonly resource: ResourceId; readonly tiled?: boolean };
   readonly frameLineHex?: string;
@@ -3504,6 +3527,8 @@ export interface Chart {
    * in a heavy orange dash-dot.
    */
   readonly plotFillHex?: string;
+  /** What more the plot's fill is than one opaque colour, as {@link Chart.frameFill}. */
+  readonly plotFill?: ShapeFill;
   readonly plotLine?: ChartLineStyle;
   /**
    * §21.2.2.121 `c:valAx/c:numFmt@formatCode` — the number format the value

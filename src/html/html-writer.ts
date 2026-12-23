@@ -43,10 +43,11 @@ import type {
   ChartRect,
   ChartWedge,
 } from '@/core/drawingml/chart-geometry';
-import type { StrokeStyle } from '@/core/vector';
+import type { PathBox, StrokeStyle } from '@/core/vector';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FamilyKey } from '@/core/fonts/remote-fonts';
+import type { FillPage } from '@/html/chart-fills';
 import type { CellLean } from '@/core/document-model/leaned-row';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { NoteLabels } from '@/core/numbering';
@@ -69,11 +70,13 @@ import {
 } from '@/core/drawingml/shape-render';
 import { PathBuilder, flipTransform, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
-import { gradientBoxOf, hasFadingStops } from '@/core/drawingml/gradient-axis';
+import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
 import { shadowSvg } from '@/core/drawingml/shadow-svg';
 import { languageTag } from '@/core/language-tag';
 import { leanedRow } from '@/core/document-model/leaned-row';
+import { chartFills } from '@/core/drawingml/chart-fill';
+import { areaFillAttrs } from '@/html/chart-fills';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { sanitizeHref } from '@/core/links';
 import { FEATURES, pt } from '@/core/ir';
@@ -147,6 +150,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
     notes,
     referencedAnchors: collectReferencedAnchors(flow.body),
     ids: { n: 0 },
+    chartFills: { count: 0 },
     ...(flow.charts ? { charts: flow.charts } : {}),
   };
 
@@ -328,6 +332,8 @@ interface EmitCtx {
   // Inside a worksheet's surface (Section.sheet): a float is placed where it
   // is anchored, from the surface's top-left corner, instead of in line.
   readonly surface?: boolean;
+  /** Where the chart fills of the page are counted: an id is the whole page's. */
+  readonly chartFills: { count: number };
   /** The text is a deck's, kerned only where a run asks for it (SLIDES_CSS). */
   readonly slides?: true;
 }
@@ -659,25 +665,51 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
     return;
   }
   const svg: Array<string> = [figure, svgOpen(w, h, label)];
+  const unshown = new Set<ResourceId>();
+  const page: FillPage = {
+    nextId: () => `chart-fill-${String(++ctx.chartFills.count)}`,
+    picture: (resource) => {
+      const bytes = ctx.resources.get(resource);
+      const uri = bytes && dataUri(resource, ctx.resources);
+      if (bytes && uri) return { bytes, uri };
+      unshown.add(resource);
+      return undefined;
+    },
+  };
+  const fillOf: AreaFill = (paint, box) => areaFillAttrs(paint, box, svg, page);
   // The scene is in a y-up frame (origin bottom-left, like the PDF path);
   // graphics flip into SVG's y-down viewport, text is emitted outside the
   // flip so glyphs stay upright.
   svg.push(`<g transform="matrix(1 0 0 -1 0 ${fmt(h)})">`);
   // The PDF's z-order: the chart's frame, its plot's own fill and rule, a 3-D
   // chart's walls, the gridlines, and the data over them all.
-  if (scene.background) svg.push(rectSvg(scene.background));
-  if (scene.plotBackground) svg.push(rectSvg(scene.plotBackground));
-  for (const w of scene.walls ?? []) svg.push(polygonSvg(w));
+  if (scene.background) svg.push(rectSvg(scene.background, fillOf));
+  if (scene.plotBackground) svg.push(rectSvg(scene.plotBackground, fillOf));
+  for (const w of scene.walls ?? []) svg.push(polygonSvg(w, fillOf));
   for (const g of scene.gridlines ?? []) svg.push(polylineSvg(g));
-  for (const pg of scene.polygons ?? []) svg.push(polygonSvg(pg));
-  for (const r of scene.rects) svg.push(rectSvg(r));
+  for (const pg of scene.polygons ?? []) svg.push(polygonSvg(pg, fillOf));
+  for (const r of scene.rects) svg.push(rectSvg(r, fillOf));
   for (const pl of scene.polylines) svg.push(polylineSvg(pl));
-  for (const m of scene.marks ?? []) svg.push(polygonSvg(m));
-  for (const wd of scene.wedges) svg.push(wedgeSvg(wd));
+  for (const m of scene.marks ?? []) svg.push(polygonSvg(m, fillOf));
+  for (const wd of scene.wedges) svg.push(wedgeSvg(wd, fillOf));
   svg.push('</g>');
   const anchor = { left: 'start', center: 'middle', right: 'end' } as const;
   for (const l of scene.labels) svg.push(labelSvg(l, h, anchor[l.align]));
   svg.push('</svg></figure>');
+  if (unshown.size > 0) {
+    ctx.losses.push({
+      severity: 'degraded',
+      feature: FEATURES.charts,
+      detail: 'a picture that fills a part of a chart is of a kind no browser shows',
+    });
+  }
+  if (chartFills(chart).some((fill) => fill.duotone)) {
+    ctx.losses.push({
+      severity: 'degraded',
+      feature: FEATURES.charts,
+      detail: 'a picture that fills a part of a chart is shown in its own colours, not in two',
+    });
+  }
   out.push(svg.join(''));
 }
 
@@ -691,10 +723,13 @@ function chartStrokeAttrs(
   return strokeAttrs(buildStroke({ colorHex, width: pt(widthPt ?? 1), ...(dash ? { dash } : {}) }));
 }
 
-function rectSvg(r: ChartRect): string {
-  const fill = r.fillHex ? `#${r.fillHex}` : 'none';
+/** The `fill` attributes of one area of a chart in its box, y up. */
+type AreaFill = (paint: Pick<ChartRect, 'fillHex' | 'fill'>, box: PathBox | undefined) => string;
+
+function rectSvg(r: ChartRect, fillOf: AreaFill): string {
+  const fill = fillOf(r, { minX: r.x, minY: r.y, maxX: r.x + r.w, maxY: r.y + r.h });
   const stroke = chartStrokeAttrs(r.strokeHex, r.strokeWidthPt, r.strokeDash);
-  return `<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="${fill}"${stroke}/>`;
+  return `<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}"${fill}${stroke}/>`;
 }
 
 const pointsAttr = (points: ReadonlyArray<readonly [number, number]>): string =>
@@ -705,22 +740,30 @@ function polylineSvg(p: ChartPolyline): string {
   return `<polyline points="${pointsAttr(p.points)}" fill="none"${stroke}/>`;
 }
 
-function polygonSvg(p: ChartPolygon): string {
+function polygonSvg(p: ChartPolygon, fillOf: AreaFill): string {
   const stroke = p.strokeHex
     ? ` stroke="#${p.strokeHex}" stroke-width="${fmt(p.widthPt ?? 1)}"` +
       (p.join ? ` stroke-linejoin="${p.join}"` : '')
     : '';
-  const fill = p.fillHex ? `#${p.fillHex}` : 'none';
+  const xs = p.points.map(([x]) => x);
+  const ys = p.points.map(([, y]) => y);
+  const box = p.fill && {
+    minX: Math.min(...xs),
+    minY: Math.min(...ys),
+    maxX: Math.max(...xs),
+    maxY: Math.max(...ys),
+  };
+  const fill = fillOf(p, box);
   if (p.others?.length) {
     const rings = [p.points, ...p.others].map((ring) => `M${pointsAttr(ring)}Z`).join('');
-    return `<path d="${rings}" fill="${fill}"${stroke}/>`;
+    return `<path d="${rings}"${fill}${stroke}/>`;
   }
-  return `<polygon points="${pointsAttr(p.points)}" fill="${fill}"${stroke}/>`;
+  return `<polygon points="${pointsAttr(p.points)}"${fill}${stroke}/>`;
 }
 
 // Pie/doughnut wedge — the same center→arc→close path the PDF emitter draws,
 // through the same bezier decomposition.
-function wedgeSvg(w: ChartWedge): string {
+function wedgeSvg(w: ChartWedge, fillOf: AreaFill): string {
   const start = arcPoint(w.cx, w.cy, w.r, w.r, w.startRad);
   const b = new PathBuilder();
   // A whole disc is its rim alone: a rule out from its centre would show.
@@ -730,7 +773,8 @@ function wedgeSvg(w: ChartWedge): string {
   const stroke = w.strokeHex
     ? ` stroke="#${w.strokeHex}" stroke-width="${fmt(w.strokeWidthPt ?? 1)}"`
     : '';
-  return `<path d="${svgPathData(b.build().segments, fmt)}" fill="#${w.fillHex}"${stroke}/>`;
+  const path = b.build();
+  return `<path d="${svgPathData(path.segments, fmt)}"${fillOf(w, pathsBox([path]))}${stroke}/>`;
 }
 
 function labelSvg(l: ChartLabel, sceneH: number, anchor: 'start' | 'middle' | 'end'): string {

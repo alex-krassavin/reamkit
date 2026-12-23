@@ -918,7 +918,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   painted with the piece of the background that lies under it.
 - Pictures (`p:pic`) with the recolouring the file asks for — `a:duotone`,
   `a:clrChange`, `a:alphaModFix` — shapes with geometry/fill/stroke/gradient,
-  and embedded charts (`c:chart`), including a chart papered with a picture.
+  and embedded charts (`c:chart`).
 - **Connectors and lines** (`p:cxnSp`) — read as the shapes they are, a
   horizontal or vertical line with them; an outline that states only its width
   takes its colour from the layout or master shape that states one, and with
@@ -1039,7 +1039,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   stated, and so are a stock or line chart's high-low lines, drop lines and up/down bars; no step cuts the value axis into more than 500 intervals, and its labels are
   General in nine characters, as Excel writes them; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system
-  colours (`sysClr`) are read and transformed.
+  colours (`sysClr`) are read and transformed. The parts of a chart — its frame, plot and
+  walls, its bars, areas, slices, bubbles and markers, and their keys in the legend — are
+  filled as shapes are: with a gradient, a picture stretched or tiled, a colour one sees
+  through, or nothing.
 - **3-D charts in three dimensions.** A 3-D bar or column chart stands as boxes in a
   box of walls and a floor, seen as its view (`c:view3D`) turns and tilts it: each
   bar `depthPercent` of its width deep, its top and side shaded as Excel shades
@@ -1200,8 +1203,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   chart's series lines and shapes drawn over a chart are left out; 3-D bubbles are drawn
   as discs, a 3-D surface in flat colours without light and shade, a 3-D line or area
   chart flat, a 3-D bar that is a cylinder or a cone as a box, and a logarithmic axis
-  linear. A surface beside another kind of chart in one plot is left out. The loss
-  report names each.
+  linear. A pattern that fills a part of a chart is its even tone, and so is a gradient along
+  a line or over a band of a surface; a picture is not stacked up a bar nor put on the sides of a
+  3-D one, and is left out of a chart written back. A surface beside another kind of chart in one
+  plot is left out. The loss report names each.
 - **Inside a metafile**, a gradient fill and a flood fill are not drawn;
   everything else the file draws is — the arcs, pies and chords, the clipping
   region it limits its records to, and the rasters it blits. Each omission is

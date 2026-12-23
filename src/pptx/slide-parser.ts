@@ -43,6 +43,7 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
+import { parseFill, parseSrcRect } from '@/core/drawingml/fill-parser';
 import { carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/group-turn';
 import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
@@ -66,10 +67,8 @@ import {
 import {
   colorChangeOf,
   parseCustGeom,
-  parseFill,
   parseLine,
   parsePrstGeom,
-  parseSrcRect,
   parseXfrm,
   statesFill,
   styleRefFill,

@@ -556,15 +556,13 @@ function makeSlideChartResolver(
     if (cache.has(relId)) return cache.get(relId);
     const rel = pkg.getPartRelationships(slidePath).find((r) => r.id === relId);
     const resolved = rel ? pkg.resolveRelatedPart(slidePath, rel) : undefined;
-    // A picture the chart paints itself with is named through the CHART part's
-    // own relationships, not the slide's (chart-texture-bg.pptx).
     const chart = resolved
       ? parseChartPart(
           pkg,
           resolved.path,
           resolved.data,
           { resolveColor: colors, textDefaults, host },
-          makeSlideImageResolver(pkg, resolved.path, resources),
+          resources,
         )
       : null;
     for (const loss of chart ? chartLosses(chart) : [unreadChartLoss()]) onLoss(loss);

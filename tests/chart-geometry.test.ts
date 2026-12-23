@@ -1172,7 +1172,7 @@ describe('buildPieScene', () => {
     const plain = buildPieScene(pie, W, H, measure);
     const ring = buildPieScene({ ...pie, doughnut: true }, W, H, measure);
     // The hole is an extra full-circle (|sweep| ≈ 2π) white disc.
-    const isHole = (w: { sweepRad: number; fillHex: string }) =>
+    const isHole = (w: { sweepRad: number; fillHex?: string }) =>
       Math.abs(w.sweepRad) > 2 * Math.PI - 1e-6 && w.fillHex === 'FFFFFF';
     expect(plain.wedges.some(isHole)).toBe(false);
     expect(ring.wedges.some(isHole)).toBe(true);

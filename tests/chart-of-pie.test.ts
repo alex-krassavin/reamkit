@@ -45,7 +45,7 @@ const OTHER = COLORS[6]!;
 const split = (scene: ChartScene): [Array<number>, Array<number>] => {
   const left = Math.min(...scene.wedges.map((w) => w.cx));
   const numbers = (isFirst: boolean): Array<number> =>
-    scene.wedges.filter((w) => (w.cx === left) === isFirst).map((w) => COLORS.indexOf(w.fillHex));
+    scene.wedges.filter((w) => (w.cx === left) === isFirst).map((w) => COLORS.indexOf(w.fillHex!));
   return [numbers(true), numbers(false)];
 };
 const splitBy = (type: string, pos?: number, more = ''): Array<number> =>
@@ -83,7 +83,7 @@ describe('which points stand in the second plot', () => {
 
   it('are none where they come to nothing: it is a pie then', () => {
     const scene = sceneOf('<c:splitType val="val"/><c:splitPos val="1"/>');
-    expect(scene.wedges.map((w) => COLORS.indexOf(w.fillHex))).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(scene.wedges.map((w) => COLORS.indexOf(w.fillHex!))).toEqual([0, 1, 2, 3, 4, 5]);
     expect(new Set(scene.wedges.map((w) => w.cx)).size).toBe(1);
   });
 });

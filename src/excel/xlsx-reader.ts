@@ -712,7 +712,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
     sheetsOut.flatMap((sheet) => (sheet.charts ?? []).map((c) => c.chartPartPath)),
   )) {
     const xml = pkg.getPart(path);
-    const parsed = xml ? parseChartPart(pkg, path, xml, around) : null;
+    const parsed = xml ? parseChartPart(pkg, path, xml, around, resources) : null;
     if (parsed) chartData.set(path, parsed);
     else unread.add(path);
   }

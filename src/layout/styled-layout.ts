@@ -82,7 +82,13 @@ import type {
   WordFontSubstitute,
   WordTemplateDefaults,
 } from '@/core/style-cascade';
-import type { ShapeGradient, StrokeStyle, VectorPath, VectorShape } from '@/core/vector';
+import type {
+  PathSegment,
+  ShapeGradient,
+  StrokeStyle,
+  VectorPath,
+  VectorShape,
+} from '@/core/vector';
 import type {
   ChartFont,
   ChartLabel,
@@ -303,7 +309,9 @@ import {
 import { PathBuilder, filledPaths, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
+import { chartPictures } from '@/core/drawingml/chart-fill';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
+import { pathsBox } from '@/core/drawingml/gradient-axis';
 import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-strings';
 import { TYPED_FOR } from '@/core/document-model/math-text';
 import { layoutMathPieces, mathGlyphs, shiftItems, variantStyle } from '@/layout/math-layout';
@@ -1344,6 +1352,8 @@ interface ChartShapePrim {
   readonly seq?: number;
   readonly paths: ReadonlyArray<VectorPath>;
   readonly fillColorHex?: string;
+  /** What fills it where that is more than one opaque colour. */
+  readonly fill?: LaidFill;
   readonly stroke?: StrokeStyle;
 }
 interface ChartTextPrim {
@@ -1383,15 +1393,6 @@ interface ChartLayout {
 }
 interface ChartBlockLaidOut extends StandsForParagraph {
   readonly kind: 'chart';
-  /**
-   * §20.1.8.14 — the picture the chart's frame is filled with, already resolved
-   * to a page resource. `tile` is the picture's own size, when it repeats at it
-   * rather than stretching over the box.
-   */
-  readonly background?: {
-    readonly resourceName: string;
-    readonly tile?: { readonly widthPt: number; readonly heightPt: number };
-  };
   /**
    * What a tagged PDF should call this Figure when the drawing carries no
    * description of its own. A metafile picture rides this block, and it is a
@@ -8176,6 +8177,75 @@ function unwrappedShape(
   return { ...rest, relativeSize: down, width: pt(needed), text: wrapped };
 }
 
+/** What a shape or a part of a chart is filled with, as the page draws it. */
+type LaidFill = Pick<
+  ShapeBlockLaidOut,
+  | 'fillColorHex'
+  | 'fillGradient'
+  | 'fillAlpha'
+  | 'fillImageResourceName'
+  | 'fillImageTile'
+  | 'fillImageTileFromCentre'
+  | 'fillImageCrop'
+  | 'fillImageRect'
+  | 'fillImageDuotone'
+>;
+
+/**
+ * A fill as the page draws it.
+ *
+ * @param fill          The fill.
+ * @param images        The page's pictures.
+ * @param byLibreOffice Whether its gradient is mixed as LibreOffice mixes one.
+ * @returns The members of a laid-out shape that say so.
+ */
+function laidFill(
+  fill: ShapeFill,
+  images: ReadonlyMap<string, ImageResource> | undefined,
+  byLibreOffice: boolean,
+): LaidFill {
+  const fillAlpha = fill.alpha !== undefined && fill.alpha < 1 ? { fillAlpha: fill.alpha } : {};
+  if (fill.kind === 'gradient' && fill.gradient) {
+    const fillGradient = drawnGradient(fill.gradient, byLibreOffice);
+    return { fillGradient, fillColorHex: gradientToSolid(fillGradient), ...fillAlpha };
+  }
+  if (fill.kind === 'solid') {
+    return { ...(fill.colorHex ? { fillColorHex: fill.colorHex } : {}), ...fillAlpha };
+  }
+  // §20.1.8.14 — a picture fill needs the resource NAME the page will bind it
+  // under, which only the resource table knows.
+  const picture =
+    fill.kind === 'picture' && fill.imageResource !== undefined
+      ? images?.get(fill.imageResource)
+      : undefined;
+  if (!picture) return fillAlpha;
+  // §14.1.2.5 — a TILED fill repeats the picture at its OWN size instead of
+  // stretching it over the box, and its own size is its pixels at the
+  // resolution IT states: 800 pixels at the 300 dpi its JFIF header carries is
+  // 192 points, not the 600 the 96-dpi default gives. Measured at 96 whatever
+  // the picture said, one tile of 119877's mountains covered a whole table
+  // column where every reader repeats it three times down.
+  const { prepared } = picture;
+  const tile =
+    fill.tiled === true && prepared
+      ? // The shape may state the tile's size outright (MS-ODRAW `fillWidth` /
+        // `fillHeight`); otherwise a copy is the picture at its own resolution.
+        (fill.tileSizePt ?? {
+          widthPt: ((prepared.widthPx * 72) / (prepared.dpiX ?? 96)) * (fill.tileScale?.sx ?? 1),
+          heightPt: ((prepared.heightPx * 72) / (prepared.dpiY ?? 96)) * (fill.tileScale?.sy ?? 1),
+        })
+      : undefined;
+  return {
+    fillImageResourceName: picture.resourceName,
+    ...(tile ? { fillImageTile: tile } : {}),
+    ...(tile && fill.tileFromCentre === true ? { fillImageTileFromCentre: true } : {}),
+    ...(fill.imageCrop ? { fillImageCrop: fill.imageCrop } : {}),
+    ...(fill.imageFillRect ? { fillImageRect: fill.imageFillRect } : {}),
+    ...(fill.duotone ? { fillImageDuotone: fill.duotone } : {}),
+    ...fillAlpha,
+  };
+}
+
 function layoutShapeBlock(
   shape: ShapeBlock,
   documentOptions: StyledRenderOptions,
@@ -8231,42 +8301,7 @@ function layoutShapeBlock(
     heightPt = maxHeight;
   }
 
-  const fillGradient =
-    shape.fill.kind === 'gradient' && shape.fill.gradient
-      ? drawnGradient(shape.fill.gradient, options.layoutProfile === 'libreoffice')
-      : undefined;
-  // §20.1.8.14 — a picture fill needs the resource NAME the page will bind it
-  // under, which only the resource table knows.
-  const fillImage =
-    shape.fill.kind === 'picture' && shape.fill.imageResource !== undefined
-      ? imageResources?.get(shape.fill.imageResource)
-      : undefined;
-  const fillImageResourceName = fillImage?.resourceName;
-  // §14.1.2.5 — a TILED fill repeats the picture at its OWN size instead of
-  // stretching it over the box, and its own size is its pixels at the
-  // resolution IT states: 800 pixels at the 300 dpi its JFIF header carries is
-  // 192 points, not the 600 the 96-dpi default gives. Measured at 96 whatever
-  // the picture said, one tile of 119877's mountains covered a whole table
-  // column where every reader repeats it three times down.
-  const fillImageTile =
-    shape.fill.kind === 'picture' && shape.fill.tiled === true && fillImage?.prepared
-      ? // The shape may state the tile's size outright (MS-ODRAW `fillWidth` /
-        // `fillHeight`); otherwise a copy is the picture at its own resolution.
-        (shape.fill.tileSizePt ?? {
-          widthPt:
-            ((fillImage.prepared.widthPx * 72) / (fillImage.prepared.dpiX ?? 96)) *
-            (shape.fill.tileScale?.sx ?? 1),
-          heightPt:
-            ((fillImage.prepared.heightPx * 72) / (fillImage.prepared.dpiY ?? 96)) *
-            (shape.fill.tileScale?.sy ?? 1),
-        })
-      : undefined;
-  const fillColorHex =
-    shape.fill.kind === 'solid'
-      ? shape.fill.colorHex
-      : fillGradient
-        ? gradientToSolid(fillGradient)
-        : undefined;
+  const fill = laidFill(shape.fill, imageResources, options.layoutProfile === 'libreoffice');
   const stroke = buildStroke(shape.line);
   const t = shape.transform;
   const pp = shape.paragraphProperties;
@@ -8847,25 +8882,7 @@ function layoutShapeBlock(
     ...(children.length > 0 ? { children } : {}),
     paths,
     ...(ended ? { ended } : {}),
-    ...(fillImageResourceName ? { fillImageResourceName } : {}),
-    ...(fillImageTile ? { fillImageTile } : {}),
-    ...(fillImageTile && shape.fill.kind === 'picture' && shape.fill.tileFromCentre === true
-      ? { fillImageTileFromCentre: true }
-      : {}),
-    ...(fillImageResourceName && shape.fill.imageCrop
-      ? { fillImageCrop: shape.fill.imageCrop }
-      : {}),
-    ...(fillImageResourceName && shape.fill.imageFillRect
-      ? { fillImageRect: shape.fill.imageFillRect }
-      : {}),
-    ...(fillImageResourceName && shape.fill.duotone
-      ? { fillImageDuotone: shape.fill.duotone }
-      : {}),
-    ...(fillColorHex ? { fillColorHex } : {}),
-    ...(fillGradient ? { fillGradient } : {}),
-    ...(shape.fill.alpha !== undefined && shape.fill.alpha < 1
-      ? { fillAlpha: shape.fill.alpha }
-      : {}),
+    ...fill,
     ...(stroke ? { stroke } : {}),
     ...(shape.shadow ? { shadow: shape.shadow } : {}),
     rotation60k: t?.rotation60k ?? 0,
@@ -9244,32 +9261,19 @@ function layoutChartBlock(
     : undefined;
   const layout =
     chart && pieces
-      ? buildChartLayout(chart, widthPt, heightPt, pieces)
+      ? buildChartLayout(chart, widthPt, heightPt, pieces, (fill) =>
+          laidFill(fill, imageResources, options.layoutProfile === 'libreoffice'),
+        )
       : { shapes: [], texts: [] };
   const pp = block.paragraphProperties;
   const lineExtraPt = block.float ? 0 : pictureLineExtra(pp, options);
   // Figure alt text: the drawing's docPr description, else the chart's own title.
   const altText = block.altText ?? chart?.title;
-  // §20.1.8.14 — a chart papered with a picture rather than filled with a
-  // colour: chart-texture-bg.pptx tiles a woven cloth over the whole frame.
-  const bgRes = chart?.frameFillImage
-    ? imageResources?.get(chart.frameFillImage.resource)
-    : undefined;
-  const bgTile =
-    chart?.frameFillImage?.tiled === true && bgRes?.prepared
-      ? {
-          widthPt: (bgRes.prepared.widthPx * 72) / 96,
-          heightPt: (bgRes.prepared.heightPx * 72) / 96,
-        }
-      : undefined;
   return {
     kind: 'chart',
     widthPt,
     heightPt,
     layout,
-    ...(bgRes
-      ? { background: { resourceName: bgRes.resourceName, ...(bgTile ? { tile: bgTile } : {}) } }
-      : {}),
     resolvedAlignment: pp.alignment ?? 'left',
     spacingBeforePt: pp.spacingBefore ?? 0,
     spacingAfterPt: (pp.spacingAfter ?? 0) + lineExtraPt,
@@ -9385,6 +9389,7 @@ function buildChartLayout(
   widthPt: number,
   heightPt: number,
   pieces: ChartPieces,
+  fillOf: FillLayout,
 ): ChartLayout {
   const measure = (text: string, sizePt: number, font?: ChartFont): number =>
     pieces(text, font).reduce((sum, piece) => sum + pieceWidth(piece, sizePt), 0);
@@ -9403,15 +9408,15 @@ function buildChartLayout(
   // then the gridlines, then the plotted data over them. Gridlines drawn after
   // the bars ruled white lines straight across every one of them
   // (123233_charts.xlsx).
-  if (scene.background) shapes.push(rectPrim(scene.background));
-  if (scene.plotBackground) shapes.push(rectPrim(scene.plotBackground));
-  for (const w of scene.walls ?? []) shapes.push(polygonPrim(w));
+  if (scene.background) shapes.push(rectPrim(scene.background, fillOf));
+  if (scene.plotBackground) shapes.push(rectPrim(scene.plotBackground, fillOf));
+  for (const w of scene.walls ?? []) shapes.push(polygonPrim(w, fillOf));
   for (const g of scene.gridlines ?? []) shapes.push(polylinePrim(g));
-  for (const pg of scene.polygons ?? []) shapes.push(polygonPrim(pg));
-  for (const r of scene.rects) shapes.push(rectPrim(r));
+  for (const pg of scene.polygons ?? []) shapes.push(polygonPrim(pg, fillOf));
+  for (const r of scene.rects) shapes.push(rectPrim(r, fillOf));
   for (const p of scene.polylines) shapes.push(polylinePrim(p));
-  for (const m of scene.marks ?? []) shapes.push(polygonPrim(m));
-  for (const w of scene.wedges) shapes.push(wedgePrim(w));
+  for (const m of scene.marks ?? []) shapes.push(polygonPrim(m, fillOf));
+  for (const w of scene.wedges) shapes.push(wedgePrim(w, fillOf));
   const texts: Array<ChartTextPrim> = scene.labels.map((l) => labelPrim(l, pieces(l.text, l)));
   return { shapes, texts };
 }
@@ -9638,10 +9643,23 @@ function chartStroke(
   return stroke ? { stroke } : {};
 }
 
-function rectPrim(r: ChartRect): ChartShapePrim {
+/** How a chart's fill is laid out: see {@link laidFill}. */
+type FillLayout = (fill: ShapeFill) => LaidFill;
+
+/** What fills one area of a chart: its colour alone, where its fill has nothing to draw. */
+function areaFill(
+  { fillHex, fill }: Pick<ChartRect, 'fillHex' | 'fill'>,
+  fillOf: FillLayout,
+): Pick<ChartShapePrim, 'fillColorHex' | 'fill'> {
+  const laid = fill && fillOf(fill);
+  if (laid?.fillImageResourceName || laid?.fillColorHex) return { fill: laid };
+  return fillHex ? { fillColorHex: fillHex } : {};
+}
+
+function rectPrim(r: ChartRect, fillOf: FillLayout): ChartShapePrim {
   return {
     paths: [rectAtPath(r.x, r.y, r.w, r.h)],
-    ...(r.fillHex ? { fillColorHex: r.fillHex } : {}),
+    ...areaFill(r, fillOf),
     ...chartStroke(r.strokeHex, r.strokeWidthPt, r.strokeDash),
   };
 }
@@ -9652,7 +9670,7 @@ function polylinePrim(p: ChartPolyline): ChartShapePrim {
   return { paths: [b.build()], ...chartStroke(p.strokeHex, p.widthPt, p.strokeDash) };
 }
 
-function polygonPrim(p: ChartPolygon): ChartShapePrim {
+function polygonPrim(p: ChartPolygon, fillOf: FillLayout): ChartShapePrim {
   const b = new PathBuilder();
   for (const ring of [p.points, ...(p.others ?? [])]) {
     ring.forEach(([x, y], i) => (i === 0 ? b.moveTo(x, y) : b.lineTo(x, y)));
@@ -9660,7 +9678,7 @@ function polygonPrim(p: ChartPolygon): ChartShapePrim {
   }
   return {
     paths: [b.build()],
-    ...(p.fillHex ? { fillColorHex: p.fillHex } : {}),
+    ...areaFill(p, fillOf),
     ...(p.strokeHex
       ? {
           stroke: {
@@ -9673,7 +9691,7 @@ function polygonPrim(p: ChartPolygon): ChartShapePrim {
   };
 }
 
-function wedgePrim(w: ChartWedge): ChartShapePrim {
+function wedgePrim(w: ChartWedge, fillOf: FillLayout): ChartShapePrim {
   const start = arcPoint(w.cx, w.cy, w.r, w.r, w.startRad);
   const b = new PathBuilder();
   // A whole disc is its rim alone: a rule out from its centre would show.
@@ -9682,7 +9700,7 @@ function wedgePrim(w: ChartWedge): ChartShapePrim {
   b.append(arcToBeziers(w.cx, w.cy, w.r, w.r, w.startRad, w.sweepRad)).close();
   return {
     paths: [b.build()],
-    fillColorHex: w.fillHex,
+    ...areaFill(w, fillOf),
     ...(w.strokeHex ? { stroke: { colorHex: w.strokeHex, widthPt: w.strokeWidthPt ?? 1 } } : {}),
   };
 }
@@ -9824,7 +9842,7 @@ function collectImageResources(
   // §20.1.8.14 — and the picture a CHART is papered with, which hangs off the
   // chart rather than off any element in the body (chart-texture-bg.pptx).
   for (const chart of options.charts?.values() ?? []) {
-    if (chart.frameFillImage) seen.add(chart.frameFillImage.resource);
+    for (const picture of chartPictures(chart)) seen.add(picture);
   }
   // §17.2.1 — and the picture the PAGE is papered with, which is in no body at
   // all: unseen here it has no resource name, and nothing would be drawn for it
@@ -9911,54 +9929,17 @@ function chartPageItems(
   // A drawing whose primitives carry an order is a PICTURE: it paints as one
   // thing, in that order, rather than every shape and then every label.
   const ordered =
-    laid.layout.shapes.some((sh) => sh.seq !== undefined) || (laid.layout.images?.length ?? 0) > 0;
+    laid.layout.shapes.some((sh) => sh.seq !== undefined || sh.fill?.fillImageResourceName) ||
+    (laid.layout.images?.length ?? 0) > 0;
   const picture = ordered ? { pictureId: nextPictureId++ } : {};
-  // §20.1.8.14 — the picture the frame is papered with, under every primitive.
-  const backdrop: Array<PageItem> = [];
-  if (laid.background) {
-    const box = {
-      x,
-      y: pageHeight - (bottomYUp + laid.heightPt),
-      width: laid.widthPt,
-      height: laid.heightPt,
-    };
-    const tile = laid.background.tile;
-    // A tiled fill lays whole copies from the corner, so the last row and
-    // column hang past the frame: the box clips them back, exactly as a shape's
-    // own outline clips the picture it is filled with.
-    const clip = {
-      paths: [rectPath(laid.widthPt, laid.heightPt)],
-      transform: flipTransform([1, 0, 0, 1, x, bottomYUp], pageHeight),
-    };
-    const items = tile
-      ? PageAssembler.tileItems(laid.background.resourceName, tile, box)
-      : [
-          {
-            type: 'image' as const,
-            x: pt(box.x),
-            y: pt(box.y),
-            width: pt(box.width),
-            height: pt(box.height),
-            imageResourceName: laid.background.resourceName,
-          },
-        ];
-    for (const item of items) {
-      if (item.type !== 'image') continue;
-      backdrop.push({ ...item, clip, ...fig, ...picture });
-    }
-  }
-  const shapes: Array<PageItem & { readonly seq: number }> = laid.layout.shapes.map((sh) => ({
-    type: 'shape',
-    shape: {
-      paths: sh.paths,
-      ...(sh.fillColorHex ? { fillColorHex: sh.fillColorHex } : {}),
-      ...(sh.stroke ? { stroke: sh.stroke } : {}),
-      transform: flipTransform([1, 0, 0, 1, x, bottomYUp], pageHeight),
-    },
-    ...fig,
-    ...picture,
-    seq: sh.seq ?? 0,
-  }));
+  const shapes: Array<PageItem & { readonly seq: number }> = laid.layout.shapes.flatMap((sh) =>
+    chartShapeItems(sh, x, bottomYUp, pageHeight).map((item) => ({
+      ...item,
+      ...fig,
+      ...picture,
+      seq: sh.seq ?? 0,
+    })),
+  );
   const texts: Array<PageItem & { readonly seq: number }> = laid.layout.texts.map((t) => ({
     type: 'line',
     line: t.line,
@@ -9987,7 +9968,70 @@ function chartPageItems(
   );
   const all = [...shapes, ...texts, ...blits];
   if (ordered) all.sort((a, b) => a.seq - b.seq);
-  return [...backdrop, ...all.map(({ seq: _seq, ...item }) => item)];
+  return all.map(({ seq: _seq, ...item }) => item);
+}
+
+/** One primitive of a chart or a drawing on the page: a shape, or the picture that fills it under its outline. */
+function chartShapeItems(
+  { paths, fillColorHex, fill, stroke }: ChartShapePrim,
+  x: number,
+  bottomYUp: number,
+  pageHeight: number,
+): Array<PageItem> {
+  const box = fill?.fillImageResourceName ? pathsBox(paths) : undefined;
+  if (!box) {
+    const { fillGradient, fillAlpha } = fill ?? {};
+    const colorHex = fill?.fillColorHex ?? fillColorHex;
+    return [
+      {
+        type: 'shape',
+        shape: {
+          paths,
+          ...(colorHex ? { fillColorHex: colorHex } : {}),
+          ...(fillGradient ? { fillGradient } : {}),
+          ...(fillAlpha !== undefined ? { fillAlpha } : {}),
+          ...(stroke ? { stroke } : {}),
+          transform: flipTransform([1, 0, 0, 1, x, bottomYUp], pageHeight),
+        },
+      },
+    ];
+  }
+  const items: Array<PageItem> = [];
+  const shape: ShapeBlockLaidOut = {
+    kind: 'shape',
+    widthPt: box.maxX - box.minX,
+    heightPt: box.maxY - box.minY,
+    paths: paths.map((path) => movedPath(path, -box.minX, -box.minY)),
+    ...fill,
+    ...(stroke ? { stroke } : {}),
+    rotation60k: 0,
+    flipH: false,
+    flipV: false,
+    resolvedAlignment: 'left',
+    spacingBeforePt: 0,
+    spacingAfterPt: 0,
+    textLines: [],
+    textHeightPt: 0,
+    insetLeftPt: 0,
+    insetRightPt: 0,
+    insetTopPt: 0,
+    insetBottomPt: 0,
+    anchor: 't',
+  };
+  emitShapeParts(shape, x + box.minX, bottomYUp + box.minY, items, pageHeight, undefined);
+  return items;
+}
+
+/** A path moved by (dx, dy). */
+function movedPath(path: VectorPath, dx: number, dy: number): VectorPath {
+  const segments = path.segments.map((seg): PathSegment => {
+    if (seg.op === 'close') return seg;
+    const to = { x: seg.x + dx, y: seg.y + dy };
+    return seg.op === 'cubic'
+      ? { ...seg, x1: seg.x1 + dx, y1: seg.y1 + dy, x2: seg.x2 + dx, y2: seg.y2 + dy, ...to }
+      : { ...seg, ...to };
+  });
+  return { ...path, segments };
 }
 
 // Pictures need only be told apart within one page; a running count does that.

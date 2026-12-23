@@ -4705,12 +4705,40 @@ the leaning italic (cs1). The builder that repeats a row by language is
   neighbours on the other side: such a piece runs along one edge both ways. 25 793 regions of random grids were compared with
   the sum of their pieces.
 - **Open:** band formats that Excel 2007 and later keep beside an .xls surface (in a ShapePropsStream) are not read; a gradient on
-  a band is one flat colour, as on any part of a chart.
+  a band is one flat colour.
 - **Counted:** one of 71 corpus files with charts changes, tdf128207.docx, whose fourth chart is no longer an empty frame: seen
   from behind (170°), its third series in front, no category axis, as the file asks.
 - **Skills:** none. `scope.md` says what a 3-D surface is without.
 - **Checks:** `tests/chart-surface.test.ts` (36 cases); `tests/chart-losses.test.ts` and `tests/chart.test.ts` no longer take a
   surface for a chart nothing draws. The written chart parts of both probe workbooks are valid by dml-chart.xsd.
+
+### Fills of chart parts — 2026-12-23, reamkit 1.40.0 (v1 after the surface charts)
+
+- **Change:** a part of a chart was filled with one opaque colour, a gradient with the mean of its stops, and only the frame
+  could hold a picture. Now the frame, the plot, the walls and the floor, the bars, areas, slices, bubbles, markers and up and
+  down bars, and their keys in the legend, are filled as shapes are, by the same code (`fill-parser.ts`, moved out of the .docx
+  reader, and `laidFill` in the page layout): §20.1.8.33 `a:gradFill`, §20.1.8.14 `a:blipFill` stretched or tiled, a colour
+  one sees through (§20.1.2.3.1 `a:alpha`), and `a:noFill`, which left a series in its automatic colour.
+  - The model keeps such a fill beside the colour that stands in for it: `Chart.frameFill`, `Chart.plotFill` and `fill` on a
+    series, a point, a marker and a surface. `Chart.frameFillImage` is deprecated and still filled.
+  - A 3-D part's other faces are the gradient darkened as its colour is; a picture is on its front alone.
+  - An .xls takes it from the ShapePropsStream where that holds, or a shade of two colours from its GelFrame ([MS-XLS]
+    §2.4.131), and nothing from an AreaFormat of `fls` 0.
+  - In HTML each is defined beside the part it fills, under an id no other chart of the page has.
+  - Gradients, see-through colours and `a:noFill` are written again.
+- **A loss still:** a pattern (`a:pattFill`) is its even tone, as in a shape; so are a gradient along a line and one on a band of a
+  surface (degraded, `evenTone`); a picture stacked up a bar or on the sides of a 3-D one is stretched over the front
+  (degraded, `stretchedPicture`); a picture the file does not hold, and the picture or texture of an .xls GelFrame, are left out
+  (dropped, `pictureFill`), and so are all pictures of a chart written back, which has no parts of its own to keep them in.
+- **Inferred, not seen in Excel:** a tiled picture starts at the top left corner of each part, in a legend's key too, where only that corner
+  shows; a radial gradient without `a:fillToRect` runs from the middle, as in shapes. The probe is `ch4-fills.xlsx`, not printed yet.
+- **LibreOffice 26.8** draws the same gradients, pictures and see-through colours. It differs in three ways: it draws a pattern line by line,
+  puts a bar's picture on all sides, and stretches a tiled picture over a bar. A marker's own fill it does not read.
+- **Counted:** four of 71 corpus files with charts change. 123233_charts.xlsx and tdf128207.docx show their gradients as
+  LibreOffice does; chart-texture-bg.pptx repeats its cloth at the 75 dpi its JPEG states, no longer at 96, as LibreOffice does;
+  chart-picture-bg.pptx looks the same.
+- **Skills:** none. `scope.md` says what is filled and what is not.
+- **Checks:** `tests/chart-fills.test.ts` (18 cases, 16 of which fail on the code before). The probe's chart parts are valid by dml-chart.xsd.
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 

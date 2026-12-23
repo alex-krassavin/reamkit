@@ -17,12 +17,14 @@ import type {
   ChartOfPie,
   ChartPlacement,
   ChartSeries,
+  ChartSurface,
   ChartTextStyle,
   ChartTextStyles,
   ChartTickMark,
   ChartType,
   ChartView3D,
   ShapeDash,
+  ShapeFill,
 } from '@/core/document-model';
 
 import type { FittedNames, NameStep } from '@/core/drawingml/chart-axis-labels';
@@ -45,6 +47,7 @@ import {
   wrapWithin,
 } from '@/core/drawingml/chart-axis-labels';
 import { dateScale } from '@/core/drawingml/chart-date-axis';
+import { shadedFill, withFill } from '@/core/drawingml/chart-fill';
 import { moveOf, titleTurn } from '@/core/drawingml/chart-placement';
 import {
   backToFront,
@@ -66,6 +69,8 @@ export interface ChartRect {
   readonly w: number;
   readonly h: number;
   readonly fillHex?: string;
+  /** What fills it where that is more than one opaque colour, which `fillHex` then stands in for. */
+  readonly fill?: ShapeFill;
   readonly strokeHex?: string;
   readonly strokeWidthPt?: number;
   /** §20.1.10.49 — the outline's preset dash, when it names one. */
@@ -89,6 +94,8 @@ export interface ChartPolygon {
   /** Further outlines filled with it; one that runs the other way round is a hole. */
   readonly others?: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
   readonly fillHex?: string;
+  /** As a {@link ChartRect}'s. */
+  readonly fill?: ShapeFill;
   readonly strokeHex?: string;
   readonly widthPt?: number;
   /** How its rule turns a corner; absent, to a point. */
@@ -105,7 +112,9 @@ export interface ChartWedge {
   readonly r: number;
   readonly startRad: number;
   readonly sweepRad: number;
-  readonly fillHex: string;
+  readonly fillHex?: string;
+  /** As a {@link ChartRect}'s. */
+  readonly fill?: ShapeFill;
   readonly strokeHex?: string;
   /** The outline's width; absent, 1 pt. */
   readonly strokeWidthPt?: number;
@@ -830,7 +839,8 @@ function buildLegendBlock(
     const colorHex = seriesColor(s, i, chart.seriesColorCycle);
     const type = s.type ?? chart.type;
     const name = legendSeriesName(s, i);
-    if (!drawsLines(chart, type)) return { name, colorHex, outline: barOutline(s) };
+    if (!drawsLines(chart, type))
+      return { name, colorHex, ...withFill(s.fill), outline: barOutline(s) };
     // The key stands for what the series LOOKS like: its line at its own width
     // and dash, its marker in the middle, or the marker alone where the line
     // draws nothing (SimpleScatterChart.xlsx) — as Excel's PDF of our probe
@@ -838,7 +848,7 @@ function buildLegendBlock(
     const marks = type === 'scatter' ? scatterMarks(chart) : chart.lineMarkers;
     if (chart.bubbles) {
       const disc = (sink: MarkerSink, cx: number, cy: number, mostPt: number): void => {
-        sink.wedges.push(bubbleDisc(s, undefined, [cx, cy], mostPt / 2, colorHex));
+        sink.wedges.push(bubbleDisc(s, undefined, [cx, cy], mostPt / 2, areaPaint(chart, s, i)));
       };
       return { name, colorHex, line: 'none' as const, mark: disc };
     }
@@ -1115,23 +1125,24 @@ function pushBoxWalls(
       ? sideOf(f, d, 'bottom')
       : undefined;
   const side = horizontal ? sideOf(f, d, 'bottom') : sideOf(f, d, turnedRight ? 'left' : 'right');
-  pushWall(walls, back, chart.backWall?.fillHex, chart.backWall?.line);
-  pushWall(walls, side, chart.sideWall?.fillHex, chart.sideWall?.line);
-  pushWall(walls, floor, chart.floor?.fillHex, chart.floor ? chart.floor.line : FLOOR_RULE);
+  pushWall(walls, back, chart.backWall, chart.backWall?.line);
+  pushWall(walls, side, chart.sideWall, chart.sideWall?.line);
+  pushWall(walls, floor, chart.floor, chart.floor ? chart.floor.line : FLOOR_RULE);
 }
 
 /** A wall of a 3-D chart, where it is there and has a fill or a rule. */
 function pushWall(
   walls: Array<ChartPolygon>,
   points: ReadonlyArray<readonly [number, number]> | undefined,
-  fillHex: string | undefined,
+  { fillHex, fill }: Pick<ChartSurface, 'fillHex' | 'fill'> = {},
   rule: ChartLineStyle | undefined,
 ): void {
   const stroke = rule && !rule.none && rule.colorHex ? rule : undefined;
-  if (!points || (!fillHex && !stroke)) return;
+  if (!points || (!fillHex && !fill && !stroke)) return;
   walls.push({
     points,
     ...(fillHex ? { fillHex } : {}),
+    ...withFill(fill),
     ...(stroke ? { strokeHex: stroke.colorHex, widthPt: stroke.widthPt ?? 0.75 } : {}),
   });
 }
@@ -1218,13 +1229,14 @@ function pushBoxGridlines(
 
 /** §21.2.2.145 — the plot rectangle's own fill and rule; undefined where it has neither. */
 function plotGround(
-  { plotFillHex, plotLine }: Chart,
+  { plotFillHex, plotFill, plotLine }: Chart,
   box: Pick<ChartRect, 'x' | 'y' | 'w' | 'h'>,
 ): ChartRect | undefined {
-  if (!plotFillHex && !plotLine?.colorHex) return undefined;
+  if (!plotFillHex && !plotFill && !plotLine?.colorHex) return undefined;
   return {
     ...box,
     ...(plotFillHex ? { fillHex: plotFillHex } : {}),
+    ...withFill(plotFill),
     ...(plotLine?.colorHex
       ? {
           strokeHex: plotLine.colorHex,
@@ -2399,11 +2411,10 @@ export function buildBarScene(
         const o1 = f.valueOffset(top);
         const lo = Math.min(o0, o1);
         const span = Math.abs(o1 - o0);
-        const color = pointColor(series, c) ?? seriesColor(series, s, chart.seriesColorCycle);
+        const paint = areaPaint(chart, series, s, c);
         const outline = barOutline(series, c);
-        if (horizontal)
-          put({ x: f.x0 + lo, y: along, w: span, h: barW, fillHex: color, ...outline });
-        else put({ x: along, y: f.y0 + lo, w: barW, h: span, fillHex: color, ...outline });
+        if (horizontal) put({ x: f.x0 + lo, y: along, w: span, h: barW, ...paint, ...outline });
+        else put({ x: along, y: f.y0 + lo, w: barW, h: span, ...paint, ...outline });
         // A label the chart sets itself is left out of a bar too thin for it.
         const own =
           atPoint(series.pointLabels, c) !== undefined ||
@@ -2435,15 +2446,15 @@ export function buildBarScene(
         if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
         const len = f.valueOffset(series.values[c] ?? 0) - f.zeroOffset; // signed from zero line
-        const color = pointColor(series, c) ?? seriesColor(series, s, chart.seriesColorCycle);
+        const paint = areaPaint(chart, series, s, c);
         const along = slotStart + b * pitch;
         const outline = barOutline(series, c);
         if (horizontal) {
           const bx = f.x0 + f.zeroOffset + Math.min(0, len);
-          put({ x: bx, y: along, w: Math.abs(len), h: barW, fillHex: color, ...outline });
+          put({ x: bx, y: along, w: Math.abs(len), h: barW, ...paint, ...outline });
         } else {
           const by = f.y0 + f.zeroOffset + Math.min(0, len);
-          put({ x: along, y: by, w: barW, h: Math.abs(len), fillHex: color, ...outline });
+          put({ x: along, y: by, w: barW, h: Math.abs(len), ...paint, ...outline });
         }
         if (!labelled) continue;
         const base = (horizontal ? f.x0 : f.y0) + f.zeroOffset;
@@ -2548,7 +2559,7 @@ interface BarBox {
  * @param d Its depth, as an offset from the front.
  */
 function pushBarFaces(polygons: Array<ChartPolygon>, r: ChartRect, d: BoxDepth): void {
-  const fill = r.fillHex ?? '000000';
+  const face = (share: number): ChartPaint => shadedPaint(r, share);
   const stroke = r.strokeHex ? { strokeHex: r.strokeHex, widthPt: r.strokeWidthPt ?? 0.75 } : {};
   const { x, y, w, h } = r;
   if (d.dy !== 0) {
@@ -2560,7 +2571,7 @@ function pushBarFaces(polygons: Array<ChartPolygon>, r: ChartRect, d: BoxDepth):
         [x + w + d.dx, at + d.dy],
         [x + d.dx, at + d.dy],
       ],
-      fillHex: shadeHex(fill, d.dy > 0 ? 0.76 : 0.4),
+      ...face(d.dy > 0 ? 0.76 : 0.4),
       ...stroke,
     });
   }
@@ -2573,7 +2584,7 @@ function pushBarFaces(polygons: Array<ChartPolygon>, r: ChartRect, d: BoxDepth):
         [at + d.dx, y + h + d.dy],
         [at, y + h],
       ],
-      fillHex: shadeHex(fill, d.dx > 0 ? 0.635 : 0.4),
+      ...face(d.dx > 0 ? 0.635 : 0.4),
       ...stroke,
     });
   }
@@ -2791,6 +2802,7 @@ function pushLineGroups(chart: Chart, f: CartesianFrame): void {
         w: barW,
         h: to - from,
         ...(look.fillHex ? { fillHex: look.fillHex } : {}),
+        ...withFill(look.fill),
         ...(outline
           ? {
               strokeHex: outline.strokeHex,
@@ -2818,23 +2830,24 @@ function areaBand(
   base: ReadonlyArray<number>,
   f: CartesianFrame,
   xAt: (c: number) => number,
-  fillHex: string,
+  paint: ChartPaint,
   line: ChartLineStyle | undefined,
 ): ReadonlyArray<ChartPolygon> {
   const pts: Array<readonly [number, number]> = [];
   for (const c of run) pts.push([xAt(c), f.y0 + f.valueOffset(top[c] ?? 0)]);
   for (const c of [...run].reverse()) pts.push([xAt(c), f.y0 + f.valueOffset(base[c] ?? 0)]);
   // §21.2.2.198 — the outline the series states, all the way round; without one
-  // a rule of the fill's own colour closes the seam between two bands.
+  // a rule of the fill's own colour closes the seam between two bands, unless
+  // the fill is more than that colour.
   const ruled = line?.none ? undefined : line?.colorHex;
   // One value between two gaps, or alone, has no width to fill: Word prints
   // nothing there (our probe wc2a).
   if (run.length < 2 && !ruled) return [];
+  const strokeHex = ruled ?? (paint.fill ? undefined : paint.fillHex);
   const band = {
     points: ruled ? [...pts, pts[0]!] : pts,
-    fillHex,
-    strokeHex: ruled ?? fillHex,
-    widthPt: ruled ? (line?.widthPt ?? 0.75) : 1,
+    ...paint,
+    ...(strokeHex ? { strokeHex, widthPt: ruled ? (line?.widthPt ?? 0.75) : 1 } : {}),
   };
   return [band];
 }
@@ -2908,15 +2921,7 @@ export function buildAreaScene(
         return b + (series.values[c] ?? 0) / denom;
       });
       polygons.push(
-        ...areaBand(
-          every,
-          top,
-          base,
-          f,
-          xAt,
-          seriesColor(series, s, chart.seriesColorCycle),
-          series.line,
-        ),
+        ...areaBand(every, top, base, f, xAt, areaPaint(chart, series, s), series.line),
       );
       labelBand(s, every, top, base);
       for (let c = 0; c < nCats; c++) cum[c] = top[c]!;
@@ -2928,9 +2933,9 @@ export function buildAreaScene(
     for (let s = 0; s < chart.series.length; s++) {
       const series = chart.series[s]!;
       const top = base.map((_, c) => series.values[c] ?? 0);
-      const color = seriesColor(series, s, chart.seriesColorCycle);
+      const paint = areaPaint(chart, series, s);
       for (const run of areaRuns(chart, series, every)) {
-        polygons.push(...areaBand(run, top, base, f, xAt, color, series.line));
+        polygons.push(...areaBand(run, top, base, f, xAt, paint, series.line));
         labelBand(s, run, top, base);
       }
     }
@@ -3165,7 +3170,9 @@ function scatterScene(
           return isIn && radiusOf(series, i) > 0 ? [{ i, at: pts[k]! }] : [];
         });
         for (const { i, at } of drawn) {
-          sink.wedges.push(bubbleDisc(series, i, at, radiusOf(series, i), color));
+          sink.wedges.push(
+            bubbleDisc(series, i, at, radiusOf(series, i), areaPaint(chart, series, s, i)),
+          );
         }
         pushPointLabels(
           { labels, polylines },
@@ -3231,10 +3238,9 @@ function bubbleDisc(
   idx: number | undefined,
   [cx, cy]: readonly [number, number],
   r: number,
-  color: string,
+  paint: ChartPaint,
 ): ChartWedge {
   const isNegative = idx !== undefined && (series.bubbleSizes?.[idx] ?? 0) < 0;
-  const own = idx === undefined ? undefined : pointColor(series, idx);
   const { strokeHex, strokeWidthPt } = barOutline(series, idx);
   return {
     cx,
@@ -3242,7 +3248,7 @@ function bubbleDisc(
     r,
     startRad: 0,
     sweepRad: -2 * Math.PI,
-    fillHex: isNegative && series.invertsNegative ? 'FFFFFF' : (own ?? color),
+    ...(isNegative && series.invertsNegative ? { fillHex: 'FFFFFF' } : paint),
     ...(strokeHex ? { strokeHex, strokeWidthPt: strokeWidthPt ?? 0.75 } : {}),
   };
 }
@@ -3314,7 +3320,11 @@ function lineAt(series: ChartSeries, idx?: number): ChartLineStyle | undefined {
 /** The series as the point at `idx` is marked: with that point's own marker, if it has one. */
 export function markedAt(series: ChartSeries, idx: number): ChartSeries {
   const own = atPoint(series.pointMarkers, idx)?.marker;
-  return own ? { ...series, marker: { ...series.marker, ...own } } : series;
+  if (!own) return series;
+  // A point's own colour stands over whatever fills its series' markers.
+  const { fill: _fill, ...marker } = series.marker ?? own;
+  const under = own.fillHex || own.noFill ? marker : (series.marker ?? {});
+  return { ...series, marker: { ...under, ...own } };
 }
 
 /**
@@ -3393,7 +3403,7 @@ export function drawnMarker(
     symbol,
     sizePt:
       marker?.sizePt ?? (marker ? MARKER_PT : autoMarkerPt(seriesStroke(chart, series).widthPt)),
-    ...(marker?.noFill || !fillHex ? { noFill: true } : { fillHex }),
+    ...(marker?.noFill || !fillHex ? { noFill: true } : { fillHex, ...withFill(marker?.fill) }),
     line: marker?.line?.none
       ? { none: true }
       : {
@@ -3430,7 +3440,8 @@ function pushMarker(
   color: string,
   mostPt = Infinity,
 ): void {
-  const { symbol, sizePt = 0, fillHex, line } = drawnMarker(chart, series, index, color);
+  const { symbol, sizePt = 0, fillHex, fill, line } = drawnMarker(chart, series, index, color);
+  const paint = { ...(fillHex ? { fillHex } : {}), ...withFill(fill) };
   if (symbol === 'none') return;
   const size = Math.min(sizePt, mostPt);
   const r = size / 2;
@@ -3443,11 +3454,11 @@ function pushMarker(
     [x + left, y + half],
   ];
   const filled = (points: ChartPolygon['points']): void => {
-    if (fillHex) sink.marks.push({ points, fillHex, ...stroke });
+    if (fillHex) sink.marks.push({ points, ...paint, ...stroke });
     else if (strokeHex) sink.marks.push({ points: [...points, points[0]!], ...stroke });
   };
   const strokes = (...lines: ReadonlyArray<ChartPolygon['points']>): void => {
-    if (fillHex) sink.marks.push({ points: box(-r, r, r), fillHex });
+    if (fillHex) sink.marks.push({ points: box(-r, r, r), ...paint });
     if (strokeHex) for (const points of lines) sink.marks.push({ points, strokeHex, widthPt });
   };
   const rising: ChartPolygon['points'] = [
@@ -3478,7 +3489,7 @@ function pushMarker(
         r,
         startRad: 0,
         sweepRad: -2 * Math.PI,
-        fillHex,
+        ...paint,
         ...(strokeHex ? { strokeHex, strokeWidthPt: widthPt } : {}),
       });
       return;
@@ -3651,6 +3662,7 @@ function pieFrame(
   const legendEntries: Array<LegendEntry> = series.values.map((_, i) => ({
     name: chart.categories[i] ?? String(i + 1),
     colorHex: sliceColor(series, i, chart.seriesColorCycle),
+    ...withFill(sliceFill(series, i)),
     outline: barOutline(series, i),
   }));
   const legend = layoutLegend(
@@ -3967,7 +3979,8 @@ export function buildPieScene(
     const sides: Array<ChartPolygon & { readonly depth: number }> = [];
     for (let i = 0; i < values.length; i++) {
       if ((values[i] ?? 0) <= 0) continue;
-      const fill = shadeHex(sliceColor(series, i, chart.seriesColorCycle), 0.7);
+      const side = shadedPaint(slicePaint(chart, series, i), 0.7);
+      const seam = side.fillHex && !side.fill ? { strokeHex: side.fillHex, widthPt: 0.5 } : {};
       const a0 = starts[i]!;
       const a1 = a0 + sweeps[i]!;
       for (const [from, to] of frontArcs(a1, a0)) {
@@ -3975,9 +3988,8 @@ export function buildPieScene(
         const bottom = topArc.map(([x, y]) => [x, y - d.thickness] as const).reverse();
         sides.push({
           points: [...topArc, ...bottom],
-          fillHex: fill,
-          strokeHex: fill,
-          widthPt: 0.5,
+          ...side,
+          ...seam,
           depth: Math.min(...topArc.map(([, y]) => y)),
         });
       }
@@ -3992,9 +4004,8 @@ export function buildPieScene(
               [ex, ey - d.thickness],
               [x0, y0 - d.thickness],
             ],
-            fillHex: fill,
-            strokeHex: fill,
-            widthPt: 0.5,
+            ...side,
+            ...seam,
             depth: Math.min(y0, ey),
           });
         }
@@ -4008,7 +4019,7 @@ export function buildPieScene(
       const rule = sliceOutline(series, i);
       polygons.push({
         points: [d.centre(i), ...arcPoints(a0, a0 + sweeps[i]!, (t) => d.point(i, t, r))],
-        fillHex: sliceColor(series, i, chart.seriesColorCycle),
+        ...slicePaint(chart, series, i),
         ...(rule.strokeHex
           ? { strokeHex: rule.strokeHex, widthPt: rule.strokeWidthPt ?? 0.75 }
           : {}),
@@ -4024,7 +4035,7 @@ export function buildPieScene(
         r,
         startRad: starts[i]!,
         sweepRad: sweeps[i]!,
-        fillHex: sliceColor(series, i, chart.seriesColorCycle),
+        ...slicePaint(chart, series, i),
         ...sliceOutline(series, i),
       });
     }
@@ -4233,7 +4244,7 @@ function ofPieScene(
   while (gives && r > fullR * 0.4 && !at.placed.every(inRoom)) at = layoutAt((r *= 0.95));
 
   const paint = (i: number) => ({
-    fillHex: sliceColor(series, i, chart.seriesColorCycle),
+    ...slicePaint(chart, series, i),
     ...sliceOutline(series, i),
   });
   for (const part of asBar ? [first] : [first, next]) {
@@ -4533,7 +4544,7 @@ export function buildRadarScene(
       if (points.length > 2) {
         polygons.push({
           points: ruled ? [...points, points[0]!] : points,
-          fillHex: color,
+          ...areaPaint(chart, series, order),
           ...(ruled ? { strokeHex: ruled, widthPt: series.line?.widthPt ?? 0.75 } : {}),
         });
       }
@@ -4813,6 +4824,33 @@ function pointColor(series: ChartSeries, idx: number): string | undefined {
   return atPoint(series.pointColors, idx)?.colorHex;
 }
 
+/** What an area of a chart is painted with: its colour, and its fill where that is more. */
+type ChartPaint = Pick<ChartRect, 'fillHex' | 'fill'>;
+
+const painted = (colorHex: string, fill: ShapeFill | undefined): ChartPaint =>
+  fill?.kind === 'none' ? {} : { fillHex: colorHex, ...withFill(fill) };
+
+/** …a bar, an area or a bubble: its point's own fill, or its series'. */
+function areaPaint(chart: Chart, series: ChartSeries, order: number, idx?: number): ChartPaint {
+  const own = idx === undefined ? undefined : atPoint(series.pointColors, idx);
+  return own
+    ? painted(own.colorHex, own.fill)
+    : painted(seriesColor(series, order, chart.seriesColorCycle), series.fill);
+}
+
+/** …a slice: its own, or its turn's of the colours. */
+const slicePaint = (chart: Chart, series: ChartSeries, idx: number): ChartPaint =>
+  painted(sliceColor(series, idx, chart.seriesColorCycle), sliceFill(series, idx));
+
+const sliceFill = (series: ChartSeries, idx: number): ShapeFill | undefined =>
+  atPoint(series.pointColors, idx)?.fill;
+
+/** …and a side of it turned from the light, at `share` of its brightness. */
+function shadedPaint({ fillHex, fill }: ChartPaint, share: number): ChartPaint {
+  const shade = (hex: string): string => shadeHex(hex, share);
+  return { ...(fillHex ? { fillHex: shade(fillHex) } : {}), ...withFill(shadedFill(fill, shade)) };
+}
+
 /** Each override list's entries by point index, built on first use. */
 const overridesByPoint = new WeakMap<
   ReadonlyArray<{ readonly idx: number }>,
@@ -4843,6 +4881,8 @@ function atPoint<T extends { readonly idx: number }>(
 interface LegendEntry {
   readonly name: string;
   readonly colorHex: string;
+  /** What fills a filled box where that is more than its colour. */
+  readonly fill?: ShapeFill;
   /** A line series' key: its line's stroke, or no line at all; absent, a filled box. */
   readonly line?: Pick<ChartPolyline, 'widthPt' | 'strokeDash'> | 'none';
   /** The rule round a filled box: the series' own. */
@@ -4911,7 +4951,7 @@ function layoutLegend(
         y: wide ? y + (sw - keyH) / 2 : y + 1 + sw * KEY_RISE,
         w: keyW,
         h: keyH,
-        fillHex: e.colorHex,
+        ...painted(e.colorHex, e.fill),
         ...e.outline,
         ...(rule === undefined ? {} : { strokeWidthPt: Math.min(rule, sw * KEY_RULE_MOST) }),
       });
@@ -5625,11 +5665,11 @@ function pushSheetWalls(
   const [farX, farZ] = [eye[0] >= 0.5 ? 0 : 1, farEnd(eye[1])];
   const back = [at(0, 0, farZ), at(1, 0, farZ), at(1, 1, farZ), at(0, 1, farZ)];
   const side = [at(farX, 0, 0), at(farX, 0, 1), at(farX, 1, 1), at(farX, 1, 0)];
-  pushWall(walls, back, chart.backWall?.fillHex, chart.backWall?.line);
-  pushWall(walls, side, chart.sideWall?.fillHex, chart.sideWall?.line);
+  pushWall(walls, back, chart.backWall, chart.backWall?.line);
+  pushWall(walls, side, chart.sideWall, chart.sideWall?.line);
   if ((chart.surface?.view?.rotX ?? 0) >= 0) {
     const floor = [at(0, 0, 0), at(1, 0, 0), at(1, 0, 1), at(0, 0, 1)];
-    pushWall(walls, floor, chart.floor?.fillHex, chart.floor ? chart.floor.line : FLOOR_RULE);
+    pushWall(walls, floor, chart.floor, chart.floor ? chart.floor.line : FLOOR_RULE);
   }
   if (chart.gridLine?.none) return;
   const rule = gridStroke(chart.gridLine);
@@ -5805,13 +5845,14 @@ function buildTypedScene(
  * @returns The scene with the frame behind it.
  */
 function withFrame(scene: ChartScene, chart: Chart, wPt: number, hPt: number): ChartScene {
-  if (!chart.frameFillHex && !chart.frameLineHex) return scene;
+  if (!chart.frameFillHex && !chart.frameFill && !chart.frameLineHex) return scene;
   const frame: ChartRect = {
     x: 0,
     y: 0,
     w: wPt,
     h: hPt,
     ...(chart.frameFillHex ? { fillHex: chart.frameFillHex } : {}),
+    ...withFill(chart.frameFill),
     ...(chart.frameLineHex
       ? {
           strokeHex: chart.frameLineHex,

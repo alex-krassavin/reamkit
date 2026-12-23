@@ -4,9 +4,10 @@
 
 import type { Chart } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
+import type { ChartImageResolver } from '@/core/drawingml/chart-fill';
 import type { ChartHost } from '@/core/drawingml/chart-parser';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
-import type { ResourceId } from '@/core/ir';
+import type { ResourceStore } from '@/core/ir';
 import type { OpcPackage } from '@/core/opc';
 import { parseChart, withChartColorStyle } from '@/core/drawingml/chart-parser';
 import { DEFAULT_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
@@ -28,11 +29,12 @@ export interface ChartSurroundings {
 /**
  * Read the chart in the part at `path`.
  *
- * @param pkg          The file's package.
- * @param path         The chart part's path.
- * @param chartXml     Its bytes.
- * @param around       What the chart takes from the file around it.
- * @param resolveImage Maps a blip's relationship id to its image.
+ * @param pkg       The file's package.
+ * @param path      The chart part's path.
+ * @param chartXml  Its bytes.
+ * @param around    What the chart takes from the file around it.
+ * @param resources Takes the pictures its parts are filled with, which the chart
+ *                  names through its own relationships.
  * @returns The chart, or `null` where the part holds none.
  */
 export function parseChartPart(
@@ -40,10 +42,15 @@ export function parseChartPart(
   path: string,
   chartXml: Uint8Array,
   around: ChartSurroundings,
-  resolveImage?: (relId: string) => ResourceId | undefined,
+  resources: ResourceStore,
 ): Chart | null {
   const { resolveColor, textDefaults, host } = underItsOwnTheme(pkg, path, around);
-  const chart = parseChart(chartXml, resolveColor, resolveImage, textDefaults, host);
+  const imageOf: ChartImageResolver = (relId) => {
+    const rel = pkg.getPartRelationships(path).find((r) => r.id === relId);
+    const picture = rel && pkg.resolveRelatedPart(path, rel)?.data;
+    return picture && resources.put(picture);
+  };
+  const chart = parseChart(chartXml, resolveColor, imageOf, textDefaults, host);
   if (!chart) return null;
   const read = withChartColorStyle(chart, pkg, path, resolveColor);
   return hasShapesOver(pkg, path)

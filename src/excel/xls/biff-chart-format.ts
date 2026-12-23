@@ -6,10 +6,17 @@
 // x9l to x9q (22.12.2026): the charts of an .xls it saved itself, the same file
 // with the Excel 2007 records taken out, and that one with its formats varied.
 
-import type { ChartLineStyle, ChartMarker, ChartMarkerSymbol } from '@/core/document-model';
+import type {
+  ChartLineStyle,
+  ChartMarker,
+  ChartMarkerSymbol,
+  ShapeFill,
+} from '@/core/document-model';
 import type { BiffTheme } from '@/excel/xls/biff-theme';
 import { AUTO_SERIES_LINE_FACTOR, parseShapeProperties } from '@/core/drawingml/chart-parser';
-import { optProperty } from '@/core/ole/office-art';
+import { withFill } from '@/core/drawingml/chart-fill';
+import { officeGradient } from '@/core/drawingml/office-shade';
+import { optProperty, readShade } from '@/core/ole/office-art';
 
 const REC_LINEFORMAT = 0x1007;
 const REC_MARKERFORMAT = 0x1009;
@@ -49,7 +56,8 @@ export function formatRecords(
     records.filter((r) => r.type === type && r.data.length >= least).at(-1)?.data;
   const line = last(REC_LINEFORMAT, 12);
   const area = last(REC_AREAFORMAT, 16);
-  const gel = last(REC_GELFRAME, 8);
+  // §2.4.131 — a second one goes on with what the first has no room for.
+  const gel = records.find((r) => r.type === REC_GELFRAME && r.data.length >= 8)?.data;
   const marker = last(REC_MARKERFORMAT, 20);
   const pie = last(REC_PIEFORMAT, 2);
   const streams = new Map<number, Uint8Array>();
@@ -191,6 +199,8 @@ const FILL_AUTO = 0x0001;
 // MS-ODRAW fillType (0x0180) and fillColor (0x0181), in GelFrame's OPT1.
 const PROP_FILL_TYPE = 0x0180;
 const PROP_FILL_COLOR = 0x0181;
+const PROP_FILL_BACK_COLOR = 0x0183;
+const SHAPE_RECTANGLE = 1;
 
 /**
  * A fill as its AreaFormat states it, or the GelFrame after it. Excel reads
@@ -209,20 +219,57 @@ export function fillOf(f: FormatRecords, auto: BiffFill, host: FormatHost): Biff
   if (!d) return auto;
   if ((u16(d, 10) & FILL_AUTO) !== 0) return auto;
   if (u16(d, 8) === FILL_NONE) return 'none';
-  return gelColor(f.gel) ?? host.color(u16(d, 12)) ?? rgbAt(d, 0);
+  // The colour of a pattern, a gradient or a picture is AreaFormat's.
+  const prop = gelProperties(f.gel);
+  const solid = (prop?.(PROP_FILL_TYPE) ?? 0) === 0 ? gelColor(prop?.(PROP_FILL_COLOR)) : undefined;
+  return solid ?? host.color(u16(d, 12)) ?? rgbAt(d, 0);
+}
+
+/**
+ * What a fill is beyond the colour {@link fillOf} gives: nothing at all, a
+ * gradient, or a colour one sees through. The ShapePropsStream beside the records
+ * says it in DrawingML; without one a gradient is the GelFrame's, of two colours.
+ *
+ * @param f    The formats of the block.
+ * @param host The palette and the theme.
+ * @returns The fill; `undefined` where the colour is all of it, or it is automatic.
+ */
+export function areaFillOf(f: FormatRecords, host: FormatHost): ShapeFill | undefined {
+  const d = f.area;
+  if (!d || (u16(d, 10) & FILL_AUTO) !== 0) return undefined;
+  if (u16(d, 8) === FILL_NONE) return { kind: 'none' };
+  const xml = streamXml(f, 0);
+  if (xml?.length) return parseShapeProperties(xml, host.theme.resolveColor).fill;
+  const prop = gelProperties(f.gel);
+  const from = gelColor(prop?.(PROP_FILL_COLOR)) ?? host.color(u16(d, 12)) ?? rgbAt(d, 0);
+  const to = gelColor(prop?.(PROP_FILL_BACK_COLOR)) ?? host.color(u16(d, 14)) ?? rgbAt(d, 4);
+  const shade = prop && readShade(prop, SHAPE_RECTANGLE, from, to);
+  return shade && { kind: 'gradient', gradient: officeGradient(shade) };
+}
+
+// MS-ODRAW §2.4.11 MSOFILLTYPE.
+const GEL_PATTERN = 1;
+const GEL_TEXTURE = 2;
+const GEL_PICTURE = 3;
+
+/** What of a block's fill nothing draws: its pattern as such, or its picture. */
+export function undrawnFill(f: FormatRecords): 'evenTone' | 'pictureFill' | undefined {
+  const type = gelProperties(f.gel)?.(PROP_FILL_TYPE);
+  if (type === GEL_PATTERN) return 'evenTone';
+  return type === GEL_TEXTURE || type === GEL_PICTURE ? 'pictureFill' : undefined;
 }
 
 // OPT1 is an OfficeArtFOPT: an 8-byte record header whose instance counts its
-// properties. Only a solid fill's colour is read here; a colour whose flags byte
-// is anything but 0 or 2 (as Excel writes it) names a palette, scheme or system
-// colour, and the palette index stands. A pattern, gradient or picture keeps
-// AreaFormat's colour.
-function gelColor(gel: Uint8Array | undefined): string | undefined {
-  if (!gel) return undefined;
-  const count = u16(gel, 0) >> 4;
-  const opt = gel.subarray(8);
-  if ((optProperty(opt, count, PROP_FILL_TYPE) ?? 0) !== 0) return undefined;
-  const v = optProperty(opt, count, PROP_FILL_COLOR);
+// properties.
+function gelProperties(
+  gel: Uint8Array | undefined,
+): ((id: number) => number | undefined) | undefined {
+  return gel && ((id) => optProperty(gel.subarray(8), u16(gel, 0) >> 4, id));
+}
+
+// A colour whose flags byte is anything but 0 or 2 (as Excel writes it) names a
+// palette, scheme or system colour, and AreaFormat's palette index stands.
+function gelColor(v: number | undefined): string | undefined {
   if (v === undefined || (v >>> 24 !== 0 && v >>> 24 !== 2)) return undefined;
   return hex(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff);
 }
@@ -294,6 +341,7 @@ export function markerOf(f: FormatRecords, iss: number, host: FormatHost): Chart
     return {
       ...themed,
       ...(own.fillHex ? { fillHex: own.fillHex } : {}),
+      ...withFill(own.fill),
       ...(own.noFill ? { noFill: true } : {}),
       ...(own.line ? { line: own.line.none ? own.line : { ...themed.line, ...own.line } } : {}),
     };

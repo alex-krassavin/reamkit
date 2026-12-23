@@ -316,11 +316,12 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(themeFonts ? { themeFonts } : {}),
     family: themeFonts?.minor.latin ?? 'Aptos',
   };
-  const charts = loadCharts(pkg, chartOwningParts(pkg, sections, main.path), {
-    resolveColor,
-    textDefaults: chartText,
-    host: chartHost,
-  });
+  const charts = loadCharts(
+    pkg,
+    chartOwningParts(pkg, sections, main.path),
+    { resolveColor, textDefaults: chartText, host: chartHost },
+    resources,
+  );
   for (const part of framed) {
     const chart = charts.get(part);
     losses.push(...(chart ? chartLosses(chart) : [unreadChartLoss()]));
@@ -701,6 +702,7 @@ function loadCharts(
   pkg: OpcPackage,
   parts: ReadonlyArray<string>,
   around: ChartSurroundings,
+  resources: ResourceStore,
 ): ReadonlyMap<string, Chart> {
   const out = new Map<string, Chart>();
   for (const part of parts) {
@@ -708,7 +710,7 @@ function loadCharts(
       if (!isOoxmlRel(rel.type, 'chart')) continue;
       const resolved = pkg.resolveRelatedPart(part, rel);
       if (!resolved || out.has(resolved.path)) continue;
-      const chart = parseChartPart(pkg, resolved.path, resolved.data, around);
+      const chart = parseChartPart(pkg, resolved.path, resolved.data, around, resources);
       if (chart) out.set(resolved.path, chart);
     }
   }

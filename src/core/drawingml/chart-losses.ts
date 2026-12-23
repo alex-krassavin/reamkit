@@ -25,6 +25,22 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
   dropLines: { severity: 'dropped', detail: 'the drop lines of an area chart are left out' },
   dataTable: { severity: 'dropped', detail: 'the data table under a chart is left out' },
   shapes: { severity: 'dropped', detail: 'the shapes drawn over a chart are left out' },
+  pictureFill: {
+    severity: 'dropped',
+    detail: 'a picture that fills a part of a chart is left out',
+  },
+  evenTone: {
+    severity: 'degraded',
+    detail:
+      'a pattern that fills a part of a chart, or a gradient along one of its lines or over a ' +
+      'band of its surface, is drawn as one even colour',
+  },
+  stretchedPicture: {
+    severity: 'degraded',
+    detail:
+      'a picture that fills a bar or a slice of a chart is stretched over its front, neither ' +
+      'stacked nor put on the sides of a 3-D one',
+  },
   flatBubbles: {
     severity: 'degraded',
     detail: 'the 3-D bubbles of a chart are drawn as flat discs',

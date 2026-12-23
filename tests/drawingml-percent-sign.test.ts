@@ -12,8 +12,8 @@ import type { PoNode } from '@/core/po-helpers';
 import { Ream } from '@/core/converter/ream';
 import { parseChart } from '@/core/drawingml/chart-parser';
 import { defaultColorResolver, readColorMods } from '@/core/drawingml/colors';
+import { parseSrcRect } from '@/core/drawingml/fill-parser';
 import { readDocx } from '@/word/docx-reader';
-import { parseSrcRect } from '@/word/drawing-parser';
 
 /** One `a:x` element with `attrs`, and `kids` under it. */
 const el = (tag: string, attrs: Record<string, string>, kids: Array<PoNode> = []): PoNode => ({

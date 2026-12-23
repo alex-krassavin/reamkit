@@ -36,6 +36,7 @@ import type { ChartCell, ChartCellColumn } from '@/core/drawingml/chart-caches';
 import {
   AUTO_BAR_OUTLINE,
   AUTO_RULE,
+  areaFillOf,
   autoFillColor,
   autoMinorGrid,
   autoRule,
@@ -46,6 +47,7 @@ import {
   isDeletedAxisLine,
   lineOf,
   markerOf,
+  undrawnFill,
 } from '@/excel/xls/biff-chart-format';
 import { categoryLevels, nameOfCells } from '@/core/drawingml/chart-caches';
 import { hanFaceOfName, langOfCharset } from '@/core/fonts/scripts';
@@ -53,6 +55,7 @@ import { numberFormatCode } from '@/core/number-format';
 import { ChartCells, referenceTo } from '@/excel/chart-cells';
 import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { formatterOf } from '@/core/drawingml/chart-geometry';
+import { withFill } from '@/core/drawingml/chart-fill';
 import { AUTO_DOWN_BAR, AUTO_UP_BAR, pointsPerSeries } from '@/core/drawingml/chart-parser';
 import { legendPlace, titlePlace } from '@/excel/xls/biff-chart-places';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
@@ -613,6 +616,12 @@ function undrawnIn(
     if (type === REC_SERAUXTREND) found.add('trendline');
     if (type === REC_SERAUXERRBAR) found.add('errorBars');
   }
+  const look = (nodes: ReadonlyArray<ChartNode>): void => {
+    const lost = undrawnFill(formatRecords(nodes));
+    if (lost) found.add(lost);
+    for (const { kids } of nodes) look(kids);
+  };
+  look(chart);
   if (chart.some((n) => n.type === REC_DAT)) found.add('dataTable');
   const scales = axes.filter((n) => n.type === REC_AXIS).flatMap((n) => n.kids);
   if (scales.some((n) => n.type === REC_VALUERANGE && (u16(n.data, 40) & SCALE_IS_LOG) !== 0)) {
@@ -732,7 +741,8 @@ function lineGroupOf(group: ChartGroup, host: FormatHost): ReadonlyArray<ChartLi
   const barOf = (node: ChartNode, old: string, themed: string): ChartSurface => {
     const f = formatRecords(node.kids);
     const fill = fillOf(f, f.streams.size > 0 ? themed : old, host);
-    return { ...(fill !== 'none' ? { fillHex: fill } : {}), line: lineOf(f, auto, host) };
+    const line = lineOf(f, auto, host);
+    return fill === 'none' ? { line } : { fillHex: fill, ...withFill(areaFillOf(f, host)), line };
   };
   const [up, down] = bars;
   if (!dropLine && !highLowLine && !(up && down)) return [];
@@ -1065,15 +1075,23 @@ function paintOf(
   }
   const own = (fill: string): string | undefined => (fill === 'none' ? undefined : fill);
   const colorHex = own(fillOf(whole, autoFillColor(iss, host), host));
+  const fill = areaFillOf(whole, host);
   const pointColors: Array<ChartDataPoint> = [];
   for (let idx = 0; idx < variedPoints; idx++) {
     const f = points.get(idx) ?? whole;
-    const color = own(fillOf(f, autoFillColor(idx, host), host));
-    if (color) pointColors.push({ idx, colorHex: color });
+    const turn = autoFillColor(idx, host);
+    pointColors.push({
+      idx,
+      colorHex: own(fillOf(f, turn, host)) ?? turn,
+      ...withFill(areaFillOf(f, host)),
+    });
   }
   for (const [idx, f] of variedPoints > 0 ? [] : points) {
-    const color = own(fillOf(f, colorHex ?? 'none', host));
-    if (color && color !== colorHex) pointColors.push({ idx, colorHex: color });
+    const color = own(fillOf(f, colorHex ?? 'none', host)) ?? colorHex;
+    const more = f.area ? areaFillOf(f, host) : fill;
+    if (color !== colorHex || !isSame({ more }, { more: fill })) {
+      pointColors.push({ idx, colorHex: color ?? autoFillColor(iss, host), ...withFill(more) });
+    }
   }
   const line = lineOf(whole, AUTO_BAR_OUTLINE, host);
   const explosion = explosionOf(whole);
@@ -1082,6 +1100,7 @@ function paintOf(
   );
   return {
     ...(colorHex ? { colorHex } : {}),
+    ...withFill(fill),
     ...(pointColors.length > 0 ? { pointColors } : {}),
     line,
     ...pointLinesOf(points, line, AUTO_BAR_OUTLINE, host),
@@ -1134,9 +1153,11 @@ function frameOf(chart: ReadonlyArray<ChartNode>, host: FormatHost): Partial<Cha
   if (!frame) return {};
   const f = formatRecords(frame.kids);
   const fill = fillOf(f, FRAME_WHITE, host);
+  const more = areaFillOf(f, host);
   const line = lineOf(f, autoRule(host.theme), host);
   return {
     ...(fill !== 'none' ? { frameFillHex: fill } : {}),
+    ...(more && fill !== 'none' ? { frameFill: more } : {}),
     ...(line.colorHex ? { frameLineHex: line.colorHex } : {}),
     ...(line.widthPt !== undefined ? { frameLineWidthPt: line.widthPt } : {}),
     ...(line.dash ? { frameLineDash: line.dash } : {}),
@@ -1150,9 +1171,11 @@ function plotAreaOf(axisGroup: ReadonlyArray<ChartNode>, host: FormatHost): Part
   if (frame?.type !== REC_FRAME) return {};
   const f = formatRecords(frame.kids);
   const fill = fillOf(f, FRAME_WHITE, host);
+  const more = areaFillOf(f, host);
   const line = lineOf(f, autoRule(host.theme), host);
   return {
     ...(fill !== 'none' ? { plotFillHex: fill } : {}),
+    ...(more && fill !== 'none' ? { plotFill: more } : {}),
     ...(line.none ? {} : { plotLine: line }),
   };
 }
