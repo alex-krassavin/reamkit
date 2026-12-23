@@ -1623,6 +1623,36 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### EMF and WMF pictures are drawn in HTML — 2026-12-23, reamkit 1.40.0 (v1 after 27a2074)
+
+- **Change:** HTML holds an EMF or WMF picture as an `<svg>` of the same lines, areas, words and bitmaps a page draws
+  (MS-EMF, MS-WMF). It was left out, and told of since the entry on pictures left out. Alone in a paragraph, in a line of
+  text, on a slide and on a sheet; of .docx, .doc, .pptx, .ppt, .xlsx and .xls.
+- **How:** `metafileSvg` (src/html/metafile-svg.ts) writes the primitives of `metafileOf`; `scaledText`
+  (src/core/metafile/text-size.ts) is the one rule of a text's size and width, for the page and for HTML. `pictureHtml`
+  in html-writer.ts is what every picture goes through. The whole picture is drawn, and its frame is a view of it
+  (`viewBox`), so that a crop, past its edge too, is the view. The same picture shown again in the same proportions and
+  colours is a `<use>` of the first, whatever its size and its crop.
+- **Words** are `<text>`: they can be found, and selected where the picture is written. `textLength` is as long as the
+  record says; the last character's advance counts only where it is within a quarter of an em of a usual one, for MathType
+  puts the room to the next sign there. A browser that lacks the face stretches the letters with it, unless they are spaced
+  out. Spaces at a text's ends, which SVG drops, are written as no-break ones.
+- **Lines** are half a point wide at least: a browser draws a thinner one paler, and most metafiles state none.
+- **Colours** a document changes (`a:clrChange`, a wash, a duotone) are changed in lines, areas and words, as on the page.
+- **Not a loss:** a metafile without any record that draws is shown empty (three formulas in 23884_defense_FINAL_OOimport_edit
+  .ppt and 42474-2.ppt). One that cannot be read, or has nothing but records not played, is told of as before.
+- **Outputs:** HTML alone. The page's drawing is what it was, and Markdown still leaves a metafile out.
+- **Corpus:** of 2235 files 82 change (34 .pptx, 32 .docx, 7 .ppt, 6 .xlsx, 2 .xls, 1 .doc), 349 pictures, 68 of them as
+  another showing of one; all else in those files is what it was, and no text can be read otherwise. The 269 different
+  metafiles were looked at beside the page's drawing of them. The 82 files grow from 43.9 to 47.6 MB; the most, tdf133448.docx,
+  by 1.2 MB and 66 ms, 23884 by 0.35 MB and 0.12 s. In two .docx one that fills a shape is still left out.
+- **Open:** a turn, a mirror and an opacity are drawn for no picture in HTML; one that fills a shape is left out, and told
+  of; the words of one shown again cannot be selected; bitmaps inside one keep their colours when it is recoloured. A
+  gradient or a flood fill inside a metafile is not drawn and not told of, in any output; no corpus file has one.
+- **Skills, docs:** scope.md says it, and no longer that every omission inside a metafile is told of; the skills say nothing
+  of metafiles.
+- **Checks:** tests/html-metafiles.test.ts, 10 cases, and one changed in tests/web-picture-losses.test.ts.
+
 ### A picture that fills a shape, in HTML — 2026-12-23, reamkit 1.40.0 (v1 after bcea54b)
 
 - **Change:** the picture a shape is filled with (`a:blipFill`, §20.1.8.14; its like in VML, a `.doc` and a `.ppt`)
@@ -1652,8 +1682,8 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 ### Pictures that HTML and Markdown leave out are told of — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
 
 - **Change:** a loss for every picture HTML or Markdown leaves out, once for each kind:
-  an EMF or WMF, one that fills a shape (Markdown alone since the entry on such pictures
-  in HTML), one behind the pages, one whose bytes the file
+  an EMF or WMF (HTML draws them since the entry on metafiles in HTML), one that fills a
+  shape (Markdown alone since the entry on such pictures in HTML), one behind the pages, one whose bytes the file
   does not hold, and, in HTML, one whose format is not known, which Markdown told of
   already. A TIFF or a JPEG 2000 goes out as it is and is told of as degraded, since few
   browsers show one. The bytes of both outputs are what they were.

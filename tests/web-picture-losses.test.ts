@@ -1,12 +1,13 @@
-// A picture that HTML or Markdown leaves out is told of. EMF and WMF pictures, those a
-// file only names and those that fill a shape went without a word.
+// A picture that HTML or Markdown leaves out is told of. EMF and WMF pictures, which
+// Markdown has no way to show, those a file only names and those that fill a shape went
+// without a word.
 
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
-import { buildWmf } from './fixtures/build-wmf';
+import { buildWmf, meta, u16 } from './fixtures/build-wmf';
 import type { Loss } from '@/core/ir';
 import { FEATURES } from '@/core/ir';
 import { readDocx } from '@/word/docx-reader';
@@ -43,13 +44,16 @@ const both = (...details: ReadonlyArray<string>): Array<ReadonlyArray<string>> =
   FORMATS.map(() => details);
 
 describe('a picture left out of HTML and Markdown', () => {
-  it('is told of when it is a metafile, once for all of them', async () => {
+  it('is told of when it is a metafile, once for all of them, where it cannot be drawn', async () => {
     const alone = `<w:p>${drawing()}</w:p>`;
     const inLine = `<w:p><w:r><w:t>words </w:t></w:r>${drawing()}</w:p>`;
-    const seen = both('dropped: an EMF or WMF picture is left out');
+    const seen = [[], ['dropped: an EMF or WMF picture is left out']];
     expect(await told(word(alone, buildWmf(), 'wmf'))).toEqual(seen);
     expect(await told(word(inLine, buildWmf(), 'wmf'))).toEqual(seen);
     expect(await told(word(alone + inLine + alone, buildWmf(), 'wmf'))).toEqual(seen);
+    // One that is all records Ream does not play: a flood fill.
+    const unread = buildWmf(meta(0x0419, u16(0, 0, 0, 0)));
+    expect(await told(word(alone + inLine, unread, 'wmf'))).toEqual(both(seen[1]![0]!));
   });
 
   it('is told of when nothing can be made of its bytes, or there are none', async () => {

@@ -54,7 +54,9 @@ import type { CellLean } from '@/core/document-model/leaned-row';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { NoteLabels } from '@/core/numbering';
 import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
+import type { PictureColors } from '@/core/drawingml/picture-colors';
 import type { PictureLoss } from '@/core/web-picture';
+import type { SvgKit } from '@/html/metafile-svg';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 
 import { toBase64 } from '@/core/bytes';
@@ -72,6 +74,8 @@ import {
   paintedParts,
 } from '@/core/drawingml/shape-render';
 import { filledPaths, flipTransform, svgPathData } from '@/core/vector';
+import { metafileOf } from '@/core/metafile/read';
+import { metafileSvg } from '@/html/metafile-svg';
 import { BEHIND_THE_PAGES, webPicture } from '@/core/web-picture';
 import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
@@ -163,6 +167,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
     referencedAnchors: collectReferencedAnchors(flow.body),
     ids: { n: 0 },
     back: {},
+    metafiles: new Map(),
     chartFills: { count: 0 },
     ...(flow.charts ? { charts: flow.charts } : {}),
   };
@@ -347,6 +352,8 @@ interface EmitCtx {
   // Inside a worksheet's surface (Section.sheet): a float is placed where it
   // is anchored, from the surface's top-left corner, instead of in line.
   readonly surface?: boolean;
+  /** The metafiles drawn so far: one that comes again is shown again, not written again. */
+  readonly metafiles: Map<string, DrawnMetafile>;
   /** Where the chart fills of the page are counted: an id is the whole page's. */
   readonly chartFills: { count: number };
   /** What stands behind the next picture (ShapeBlock.behindPicture), taken by it. */
@@ -1134,9 +1141,7 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
   }
   if (run.inlineImage) {
     const img = run.inlineImage;
-    const src = pictureSrc(img.resource, ctx);
-    if (!src) return '';
-    return imgHtml(src, img);
+    return pictureHtml(img, ctx);
   }
   // §18.8.31 — a number format's fill and blanks (CELL_PIECES_CSS), in the
   // run's own font: that is what their width is measured in.
@@ -2071,8 +2076,8 @@ function imgHtml(
 function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): void {
   const back = ctx.back.of;
   ctx.back.of = undefined;
-  const src = pictureSrc(image.resource, ctx);
-  if (!src) return;
+  const picture = pictureHtml(image, ctx, back ? backCss(back) : []);
+  if (picture === '') return;
   const pp = image.paragraphProperties;
   const align = pp.alignment === 'center' || pp.alignment === 'right' ? pp.alignment : undefined;
   const css: Array<string> = [];
@@ -2083,12 +2088,81 @@ function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): vo
   if (pp.spacingAfter !== undefined && pp.spacingAfter > 0) {
     css.push(`margin-bottom:${fmt(pp.spacingAfter)}pt`);
   }
-  out.push(
-    `<figure${css.length > 0 ? ` style="${css.join(';')}"` : ''}>` +
-      imgHtml(src, image, back ? backCss(back) : []) +
-      `</figure>`,
+  out.push(`<figure${css.length > 0 ? ` style="${css.join(';')}"` : ''}>${picture}</figure>`);
+}
+
+/** What of a picture is shown, alone in its paragraph or in a line. */
+type FramedPicture = Pick<ImageBlock, 'width' | 'height' | 'altText' | 'crop' | 'resource'> &
+  PictureColors;
+
+/** A picture of the document in its frame, or nothing where the page cannot show it. */
+function pictureHtml(image: FramedPicture, ctx: EmitCtx, look: ReadonlyArray<string> = []): string {
+  const drawn = metafileHtml(image, ctx, look);
+  if (drawn !== undefined) return drawn;
+  const src = pictureSrc(image.resource, ctx);
+  return src ? imgHtml(src, image, look) : '';
+}
+
+/** A metafile the page holds: the id it is named by, and the size it was drawn at. */
+interface DrawnMetafile {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * An EMF or WMF picture as an `<svg>` of the frame's size. The whole picture is drawn
+ * and the frame a view of it, so that one cropped or sized in several ways is written
+ * once. `undefined` where the picture is no metafile, or one that draws nothing.
+ */
+function metafileHtml(
+  image: FramedPicture,
+  ctx: EmitCtx,
+  look: ReadonlyArray<string>,
+): string | undefined {
+  const { width, height, resource, colorChange, wash, duotone } = image;
+  const bytes = resource === undefined ? undefined : ctx.resources.get(resource);
+  const pic = bytes && metafileOf(bytes);
+  if (!pic || !(pic.width > 0 && pic.height > 0)) return undefined;
+  // An empty one is shown as it is; one that is all records not read is a picture left out.
+  if (pic.prims.length === 0 && pic.skipped.some((name) => name !== 'escape')) return undefined;
+  if (!(width > 0 && height > 0)) return undefined;
+  const { left, top, right, bottom } = image.crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
+  const [across, down] = [1 - left - right, 1 - top - bottom];
+  if (!(across > 0 && down > 0)) return undefined;
+  const whole = { width: width / across, height: height / down };
+  const colors = {
+    ...(colorChange ? { colorChange } : {}),
+    ...(wash ? { wash } : {}),
+    ...(duotone ? { duotone } : {}),
+  };
+  // Drawn at another size it is the same picture where its sides are as one to the other.
+  const shape = (whole.width / whole.height).toPrecision(3);
+  const key = JSON.stringify([resource, shape, colors]);
+  const known = ctx.metafiles.get(key);
+  const drawn = known ?? { id: `picture${String(ctx.ids.n++)}`, ...whole };
+  ctx.metafiles.set(key, drawn);
+  const inside = known
+    ? `<use href="#${known.id}"/>`
+    : `<g id="${drawn.id}">${metafileSvg(pic, whole.width, whole.height, colors, SVG_KIT)}</g>`;
+  const view = [left, top, across, down].map((part, i) =>
+    fmt(part * (i % 2 === 0 ? drawn.width : drawn.height)),
+  );
+  const label = image.altText ? ` aria-label="${escapeAttr(image.altText)}"` : '';
+  const style = [`width:${fmt(width)}pt;height:${fmt(height)}pt`, ...look].join(';');
+  return (
+    `<svg viewBox="${view.join(' ')}" preserveAspectRatio="none" style="${style}" ` +
+    `overflow="${image.crop ? 'hidden' : 'visible'}" role="img"${label}>${inside}</svg>`
   );
 }
+
+const SVG_KIT: SvgKit = {
+  fmt,
+  escape: escapeText,
+  family: (name) => (name ? escapeAttr(fontStack(name)) : 'sans-serif'),
+  strokeAttrs,
+  base64: toBase64,
+};
 
 const MIME_BY_FORMAT = {
   jpeg: 'image/jpeg',

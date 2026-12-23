@@ -564,8 +564,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   plain, in its own colours and unturned, but cropped as it is in the file. A crop
   that goes past the picture's edge leaves that part of its frame free. A picture that
   fills a shape stands in it in HTML too, stretched, cropped or repeated. What HTML and
-  Markdown leave out is told of, once for each kind: an EMF or WMF picture, one behind
-  the pages, in Markdown one that fills a shape, and one of a format no browser shows or whose
+  Markdown leave out is told of, once for each kind: in Markdown an EMF or WMF picture
+  and one that fills a shape, one behind the pages, and one of a format no browser shows or whose
   bytes the file does not hold; so is a TIFF or JPEG 2000, which they keep as it is.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
@@ -595,7 +595,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   metafile names, or its substitute, as far apart as its records say and as wide as the
   picture is stretched, and the signs of a formula MathType sets in faces of its own (MT
   Extra, MT Symbol, Fences) are the signs, not the letters at their codes. In the flow,
-  floating, in a header, inside a cell, or inline in a line of text.
+  floating, in a header, inside a cell, or inline in a line of text. HTML holds one as an
+  `<svg>` of the same drawing, its words as text and its alternative text with it, and one
+  shown many times is written once; there one that fills a shape is left out, and told of.
 - **Drawings in a line of text**: a shape, a group, a chart or a diagram inserted in
   line stands in the line as a picture does, between the words and tabs beside it, as
   tall as Word makes that line, raised or lowered with its run and clear of the room
@@ -1292,8 +1294,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   plot is left out. The loss report names each.
 - **Inside a metafile**, a gradient fill and a flood fill are not drawn;
   everything else the file draws is — the arcs, pies and chords, the clipping
-  region it limits its records to, and the rasters it blits. Each omission is
-  reported as a named loss rather than guessed at.
+  region it limits its records to, and the rasters it blits. The loss report does
+  not name such an omission yet.
 - **A `.pptx` embedded font packed with MicroType Express.** PowerPoint wraps an
   embedded face in an EOT container and, unlike Word's, it is compressed with a
   codec of its own; the deck renders in a substitute and says so rather than

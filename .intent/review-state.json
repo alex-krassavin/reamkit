@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "2aced52ad6a5d095b5816f52ba1860ed63781579f97e08589e3ce66a9233fe85",
+      "fingerprint": "ddb05dfa09fca6c90ce93648d3128ac0b29def5cf55a94328b9914075e3a4646",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "7e12f62a78713a17871c6f55080cdeaf2e405578f7675e5936c8a4778c8e9e0d",
+        "skills/_artifacts/skill_spec.md": "745e15be43854c77c953a237fa3503e0dda7635b30a3247abbc31cd36bcd0be4",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac",
+      "head": "022d8adb3ec39f0fa3a735f6ba2b829744dd67d2",
       "outcome": "updated",
-      "reason": "Main with release 1.40.1 merged into v1: library_version of the four skills and the planning records goes to 1.40.1; no skill's guidance changes.",
+      "reason": "EMF and WMF pictures are drawn in HTML: scope.md and the spec say so; the skills say nothing of metafiles",
       "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac"
+        "Changed: skills/_artifacts/skill_spec.md at 022d8adb3ec39f0fa3a735f6ba2b829744dd67d2"
       ]
     }
   }

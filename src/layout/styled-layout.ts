@@ -164,6 +164,7 @@ import type { PictureColors } from '@/core/drawingml/picture-colors';
 import type { PictureWash } from '@/layout/line-paint';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { scaledShape } from '@/core/document-model/scaled-shape';
+import { scaledText } from '@/core/metafile/text-size';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { inkSpan, lineInWindow } from '@/layout/page-cut';
 import { asReached, rowsOfRunningWords } from '@/layout/table-reach';
@@ -9281,11 +9282,7 @@ function metafileDrawing(
       continue;
     }
     if (!piecesOf) continue;
-    // A picture drawn wider or narrower than it is tall takes its letters with
-    // it: ole-anchor.docx squeezes a formula to a third of its width.
-    const turn = ((prim.escapement ?? 0) / 10) * (Math.PI / 180);
-    const along = Math.hypot(Math.cos(turn) * sx, Math.sin(turn) * sy);
-    const sizePt = Math.max(1, prim.sizeLu * Math.hypot(Math.sin(turn) * sx, Math.cos(turn) * sy));
+    const { sizePt, along, widthScale, dropPt } = scaledText(prim, sx, sy);
     const textHex = recolour(prim.colorHex);
     if (textHex === null) {
       seq++;
@@ -9298,7 +9295,7 @@ function metafileDrawing(
       sizePt,
       textHex ?? prim.colorHex,
       {
-        widthScale: (along * prim.sizeLu) / sizePt,
+        widthScale,
         ...(prim.runLu && {
           run: { lastAt: prim.runLu.lastAt * along, advance: prim.runLu.advance * along },
         }),
@@ -9310,14 +9307,11 @@ function metafileDrawing(
         : prim.alignH === 'right'
           ? -line.contentWidthPt
           : 0;
-    // §2.1.2.4 — the point is the text's TOP unless TA_BASELINE says otherwise,
-    // and a baseline sits about four fifths of the em below the top.
-    const baselineY = mapY(prim.y) - (prim.alignBaseline ? 0 : sizePt * 0.8);
     texts.push({
       seq: seq++,
       line,
       x: mapX(prim.x) + shift,
-      y: baselineY,
+      y: mapY(prim.y) - dropPt,
       // The escapement turns the text about its own origin, in tenths of a
       // degree counter-clockwise — the same direction a chart's labels turn.
       ...(prim.escapement ? { rotationDeg: prim.escapement / 10 } : {}),
