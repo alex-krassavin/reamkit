@@ -417,7 +417,7 @@ describe('a table cell whose text is turned', () => {
     expect(direction(cell(''))).toBeUndefined();
   });
 
-  it('turns the line a quarter and grows the row to its length', async () => {
+  it('turns the line a quarter and leaves the row a line high', async () => {
     const fonts = {
       regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
       bold: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Bold.ttf')),
@@ -446,12 +446,11 @@ describe('a table cell whose text is turned', () => {
     const flat = await content('');
     expect(flat).toMatch(/\n1 0 0 1 [\d.]+ [\d.]+ Tm\n/u);
 
-    // ...and the row is as tall as the label is LONG. The rule the table draws
-    // across its bottom says where the row ended: the turned one is several
-    // times deeper than its flat twin, whose row is one line.
+    // ...and the row is a line high as its flat twin's is, for Word asks the turned
+    // label for no height. The rule the table draws across its bottom says where it ended.
     const bottomRule = (pdf: string): number =>
       Math.min(...[...pdf.matchAll(/\n[\d.]+ ([\d.]+) l\n/gu)].map((m) => Number(m[1])));
     expect(Number.isFinite(bottomRule(flat))).toBe(true);
-    expect(bottomRule(flat) - bottomRule(turned)).toBeGreaterThan(20);
+    expect(bottomRule(turned)).toBeCloseTo(bottomRule(flat), 1);
   });
 });

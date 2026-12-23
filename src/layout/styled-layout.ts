@@ -1813,6 +1813,12 @@ interface CellLayout {
    * {@link standInSqueeze}).
    */
   readonly squeezedTo?: (share: number) => CellLayout;
+  /**
+   * §17.4.71 — a Word table's cell with its text on its side, its lines broken
+   * at a length: that of the cell in its row, once the row has its height, or of
+   * the part of it on a page (see {@link setSidewaysCells}).
+   */
+  readonly sidewaysAt?: (lengthPt: number) => CellLayout;
   readonly clipped?: boolean;
   /**
    * §17.4.81 — the lines a Word row of an exact height has no room for, after
@@ -19252,6 +19258,7 @@ function layoutTableBlock(
     );
   }
   fitMerges(rows, options.typesetBy === 'word');
+  setSidewaysCells(rows);
   const heightPt = rows.reduce((s, r) => s + r.heightPt, 0);
   const totalWidthPt = columnWidthsPt.reduce((s, w) => s + w, 0);
   const xOffsetPt = tableXOffset(table, rows, contentWidth, totalWidthPt, options, stands);
@@ -19455,7 +19462,8 @@ function layoutOverlay(
  */
 function fitMerges(rows: Array<RowLayout>, byWord: boolean): void {
   for (let r = 0; r < rows.length; r++) {
-    for (const [i, cell] of rows[r]!.cells.entries()) {
+    for (const [i, own] of rows[r]!.cells.entries()) {
+      let cell = own;
       if (cell.mergeRole !== 'start' || cell.turnedText) continue;
       // The run reaches down while the column below carries a continuation.
       let last = r;
@@ -19464,6 +19472,19 @@ function fitMerges(rows: Array<RowLayout>, byWord: boolean): void {
         if (!below || (below.mergeRole !== 'middle' && below.mergeRole !== 'end')) break;
         last = k;
         if (below.mergeRole === 'end') break;
+      }
+      // §17.4.38 — its text stands clear of the rule under the table, whose room is
+      // in the last row (Word for Mac and LibreOffice, our probe tre 17 and 18).
+      const footPt = last > r ? (rows[last]!.borderBands?.bottomPt ?? 0) : 0;
+      if (footPt > 0) {
+        cell = {
+          ...cell,
+          padBottomPt: cell.padBottomPt + footPt,
+          totalHeightPt: cell.totalHeightPt + footPt,
+        };
+        const cells = [...rows[r]!.cells];
+        cells[i] = cell;
+        rows[r] = { ...rows[r]!, cells };
       }
       let have = 0;
       let grows: number | undefined;
@@ -19487,6 +19508,65 @@ function fitMerges(rows: Array<RowLayout>, byWord: boolean): void {
       }
     }
   }
+}
+
+/**
+ * §17.4.71 `w:textDirection` — the text of a Word table's cells that stands on
+ * its side, set once the rows have their heights. Word for Mac and LibreOffice
+ * alike (our probes trc, trd and tre, with no mode stated and in mode 15):
+ *
+ * - It asks the row for no height: one of a single line beside six turned words
+ *   is a line high. Its lines are as long as the cell is high between its
+ *   margins, over all the rows it is merged down, and a word too long for them
+ *   is broken inside.
+ * - What is wider than the cell is cut at its side.
+ *
+ * @param rows The table's rows, adjusted in place.
+ */
+function setSidewaysCells(rows: Array<RowLayout>): void {
+  for (const [r, row] of rows.entries()) {
+    if (!row.cells.some((cell) => cell.sidewaysAt)) continue;
+    const cells = row.cells.map((cell) => {
+      const span = cell.mergeRole === 'start' ? tableCellRowSpan(rows, r, cell.colStart) : 1;
+      const highPt = rows.slice(r, r + span).reduce((sum, over) => sum + over.heightPt, 0);
+      return sidewaysIn(cell, highPt);
+    });
+    rows[r] = { ...row, cells };
+  }
+}
+
+/** A cell, its text broken at the height the cell has where that stands on its side. */
+function sidewaysIn(cell: CellLayout, heightPt: number): CellLayout {
+  if (!cell.sidewaysAt) return cell;
+  const lengthPt = Math.max(1, heightPt - cell.padTopPt - cell.padBottomPt);
+  return withTextOf(cell, cell.sidewaysAt(lengthPt));
+}
+
+/** A cell as its row made it, with its words as they are in another layout of it. */
+function withTextOf(cell: CellLayout, laid: CellLayout): CellLayout {
+  const {
+    lineGaps: _g,
+    lineBoxes: _b,
+    lineBefores: _s,
+    afterPt: _a,
+    drawings: _d,
+    nestedTables: _t,
+    floats: _f,
+    ...frame
+  } = cell;
+  const { lines, lineGaps, lineBefores, afterPt, drawings, nestedTables, floats } = laid;
+  return {
+    ...frame,
+    lines,
+    ...(lineGaps ? { lineGaps } : {}),
+    ...(lineBefores ? { lineBefores } : {}),
+    ...(afterPt !== undefined ? { afterPt } : {}),
+    ...(drawings ? { drawings } : {}),
+    ...(nestedTables ? { nestedTables } : {}),
+    ...(floats ? { floats } : {}),
+    contentHeightPt: laid.contentHeightPt,
+    totalHeightPt: laid.totalHeightPt,
+  };
 }
 
 /** Where a table stands: in the page's own column, in a text box, or in a cell of another table. */
@@ -20626,7 +20706,7 @@ function layoutTableRow(
       cellIdx > 0 ? (row.cells[cellIdx - 1]!.properties.borders ?? {}) : undefined;
     const cellWidthPt = cut ? cut.beforePt + widthPt + cut.afterPt : widthPt;
     const colStart = colIdx;
-    const layCell = (content: TableCell): CellLayout =>
+    const layCell = (content: TableCell, sidewaysPt?: number): CellLayout =>
       layoutTableCell(
         content,
         tableProps,
@@ -20644,6 +20724,7 @@ function layoutTableRow(
         aboveOfSpan(aboveBordersByCol, colStart, span),
         // A vertical merge's cell, the height its rows state together.
         statedHeightPt(spanHeightsPt[cellIdx] ?? row.properties.height, cut),
+        sidewaysPt,
       );
     const cellLayout = wordsWhole(layCell(cell), standInSqueeze(cell, mergeRole, options, layCell));
     const topSegments =
@@ -20661,10 +20742,13 @@ function layoutTableRow(
           )
         : undefined;
     const lean = leaned.leans.get(cellIdx);
-    const laidCell =
-      topSegments || lean
-        ? { ...cellLayout, ...(topSegments ? { topSegments } : {}), ...(lean ? { lean } : {}) }
-        : cellLayout;
+    const isSideways = options.typesetBy === 'word' && cellLayout.textDirection !== undefined;
+    const laidCell = {
+      ...cellLayout,
+      ...(topSegments ? { topSegments } : {}),
+      ...(lean ? { lean } : {}),
+      ...(isSideways ? { sidewaysAt: (lengthPt: number) => layCell(cell, lengthPt) } : {}),
+    };
     const tops = opensMerge(mergeRole) ? spannedRules(cell, 'top', options) : undefined;
     const feet = closesMerge(mergeRole) ? spannedRules(cell, 'bottom', options) : undefined;
     const room = cell.properties.textRoom;
@@ -20723,6 +20807,7 @@ function layoutTableRow(
     if (c.mergeRole === 'start' || leavesHeight(c)) continue;
     if (c.totalHeightPt > heightPt) heightPt = c.totalHeightPt;
   }
+  if (!isStated) heightPt = Math.max(heightPt, sidewaysRowPt(row, cells, options));
   if (row.properties.height && row.properties.heightRule === 'exact') {
     // §17.4.81 — the rule above a pinned row is inside its height, the
     // table's bottom edge under its last row is not. Word, under 3pt rules:
@@ -20789,6 +20874,39 @@ function layoutTableRow(
     ...(minHeightPt !== undefined ? { minHeightPt } : {}),
     ...borderBands,
   };
+}
+
+/**
+ * §17.4.71 — how high a row is that states no height and has all its text on its
+ * side: one line of the last paragraph mark in its first cell, in that paragraph's line
+ * spacing and over its space after, but not under its space before; whatever its other
+ * cells ask and however many words any holds (Word for Mac, our probes trg and trk: a
+ * first cell's mark of 6pt beside one of 30 makes a row of 6.9). LibreOffice gives it no
+ * height.
+ *
+ * @param row     The row.
+ * @param cells   Its laid-out cells.
+ * @param options The render options.
+ * @returns The height with the cells' margins, or 0 where a cell's text is level.
+ */
+function sidewaysRowPt(
+  row: TableRow,
+  cells: ReadonlyArray<CellLayout>,
+  options: StyledRenderOptions,
+): number {
+  if (options.layoutProfile === 'libreoffice') return 0;
+  const holding = cells.flatMap((cell, i) =>
+    cell.mergeRole === 'middle' || cell.mergeRole === 'end' ? [] : [{ cell, own: row.cells[i] }],
+  );
+  const first = holding[0];
+  if (!first || !holding.every(({ cell }) => cell.sidewaysAt)) return 0;
+  const paragraphs = first.own?.content.flatMap((el) =>
+    el.kind === 'paragraph' ? [el.paragraph] : [],
+  );
+  const paragraph = paragraphs?.at(-1) ?? { properties: {}, runs: [] };
+  const resolved = resolveParagraphProperties(paragraph.properties, options.styles);
+  const linePt = computeLineHeight(emptyLine(paragraph, options, resolved, 0), resolved);
+  return linePt + resolved.spacingAfter + first.cell.padTopPt + first.cell.padBottomPt;
 }
 
 /**
@@ -21024,24 +21142,7 @@ function clipCellToHeight(cell: CellLayout, heightPt: number, byWord: boolean): 
     (c) => !cutsWord(c) && cutToHeight(c, heightPt, byWord).lines.length === c.lines.length,
   );
   if (!whole) return cut;
-  // The words anew, in the cell as its row made it.
-  const { lineGaps: _g, lineBoxes: _b, lineBefores: _s, afterPt: _a, ...frame } = cell;
-  const { lines, lineGaps, lineBoxes, lineBefores, afterPt, contentHeightPt, totalHeightPt } =
-    whole;
-  return cutToHeight(
-    {
-      ...frame,
-      lines,
-      ...(lineGaps ? { lineGaps } : {}),
-      ...(lineBoxes ? { lineBoxes } : {}),
-      ...(lineBefores ? { lineBefores } : {}),
-      ...(afterPt !== undefined ? { afterPt } : {}),
-      contentHeightPt,
-      totalHeightPt,
-    },
-    heightPt,
-    byWord,
-  );
+  return cutToHeight(withTextOf(cell, whole), heightPt, byWord);
 }
 
 /** {@link clipCellToHeight} of a cell set as it is. */
@@ -21203,6 +21304,7 @@ function layoutTableCell(
   leftNeighborBorders?: CellBorders,
   aboveNeighborBorders?: CellBorders,
   statedRowHeightPt?: number,
+  sidewaysPt?: number,
 ): CellLayout {
   const cellMar = cell.properties.margins;
   const tableMar = tableProps.defaultCellMargins;
@@ -21250,19 +21352,19 @@ function layoutTableCell(
   // the HTML writer, which renders an interactive view rather than a page.
   const padRightPt = padRightBase;
 
-  // §17.4.71 — a turned cell's lines run along its HEIGHT, which is what the
-  // row is about to be sized from, so there is no measure to wrap them at yet:
-  // they are laid out unbroken and the row grows to hold the longest.
-  // PowerPoint instead breaks them at the height the row asks for and keeps it
+  // §17.4.71 — a turned cell's lines run along its HEIGHT, which the row's other
+  // cells and its stated height decide in a Word table: it asks for none itself,
+  // and its lines are broken once the row has one (see setSidewaysCells).
+  // PowerPoint breaks them at the height the row asks for and keeps it
   // (CellProperties.turnedMeasure): tdf100926's 119 pt header row stays 119 pt
-  // with its turned text in two lines, where LibreOffice grows it to 204.
+  // with its turned text in two lines.
   const turned =
     mergeRole === 'middle' || mergeRole === 'end' ? undefined : cell.properties.textDirection;
   const innerWidth = Math.max(1, widthPt - padLeftPt - padRightPt);
   const turnedWidth =
     cell.properties.turnedMeasure === 'row' && statedRowHeightPt !== undefined
       ? Math.max(1, statedRowHeightPt - padTopPt - padBottomPt)
-      : NO_WRAP_MEASURE_WIDTH;
+      : (sidewaysPt ?? NO_WRAP_MEASURE_WIDTH);
   // A stacked cell (CellProperties.stacked) is set a character to a line, its
   // columns made of those lines once they are laid.
   const stacked =
@@ -21688,8 +21790,8 @@ function layoutTableCell(
   // text holds, and a word our breaker leaves a hair too long for the line
   // (see withWideUnitsCut) runs past the margin rather than deepen the row.
   const longestPt = turned ? lines.reduce((a, l) => Math.max(a, l.contentWidthPt), 0) : 0;
-  const alongPt =
-    turnedWidth < NO_WRAP_MEASURE_WIDTH ? Math.min(longestPt, turnedWidth) : longestPt;
+  // In a Word table it asks for none (see setSidewaysCells).
+  const alongPt = options.typesetBy === 'word' ? 0 : Math.min(longestPt, turnedWidth);
   const stack = stacked
     ? stackColumns(
         lines,
@@ -29240,8 +29342,11 @@ function emitRowChunk(
     // from `from` on: all that stands past its foot, its nested tables' rows as
     // its lines (Word for Mac and LibreOffice, our probe ntb Q).
     const cutAtFoot = (from: number, left: number, right: number): void => {
-      const [x0, y0] = [Math.min(cellX, left - 10), pageHeight - rowTop];
-      const [x1, y1] = [Math.max(cellX + cell.widthPt, right + 10), y0 + boxHeightPt];
+      cutToCell(from, Math.min(cellX, left - 10), Math.max(cellX + cell.widthPt, right + 10));
+    };
+    const cutToCell = (from: number, x0: number, x1: number): void => {
+      const y0 = pageHeight - rowTop;
+      const y1 = y0 + boxHeightPt;
       const level = { turnDeg: 0, centreX: 0, centreY: 0 };
       cutToBox(out, from, { x0, y0, x1, y1, pictureX1: x1, of: 'row', ...level }, lineReach);
     };
@@ -29366,26 +29471,30 @@ function emitRowChunk(
       const up = cell.textDirection === 'vert270';
       const along = Math.max(1, boxHeightPt - cell.padTopPt - cell.padBottomPt);
       const cellBottomYUp = rowTop - boxHeightPt;
-      // PowerPoint's anchor places the stack across the cell from the side
-      // the lines' tops face, and a stack wider than the cell keeps that place
-      // and runs out past the far side (probes i8p, i8r): the room left over
-      // may be negative.
-      const stackSlack = cell.stackAligned
-        ? cell.widthPt -
-          cell.padLeftPt -
-          cell.padRightPt -
-          cell.lines.reduce((sum, l) => sum + computeLineHeight(l, l.resolved), 0)
-        : 0;
+      const from = out.length;
+      // The cell's alignment places the stack across it, from the side the lines'
+      // tops face. In PowerPoint a stack wider than the cell keeps that place and
+      // runs out past the far side (probes i8p, i8r): the room left over may be
+      // negative. In a Word table it begins at that side, and is cut at the other;
+      // the space between two paragraphs counts there (our probe tre).
+      const gapAt = (n: number): number => cell.lineGaps?.get(n) ?? 0;
+      const roomPt =
+        cell.widthPt -
+        cell.padLeftPt -
+        cell.padRightPt -
+        cell.lines.reduce((sum, l, n) => sum + gapAt(n) + computeLineHeight(l, l.resolved), 0);
+      const stackSlack = cell.stackAligned ? roomPt : Math.max(0, roomPt - (cell.afterPt ?? 0));
       let across =
-        (cell.stackAligned && !up ? cell.padRightPt : cell.padLeftPt) +
+        (up ? cell.padLeftPt : cell.padRightPt) +
         (cell.verticalAlign === 'bottom'
           ? stackSlack
           : cell.verticalAlign === 'center'
             ? stackSlack / 2
             : 0);
-      for (const line of cell.lines) {
+      for (const [n, line] of cell.lines.entries()) {
         const lineId = lineStructIds?.get(line) ?? structId;
         const h = computeLineHeight(line, line.resolved);
+        across += gapAt(n);
         const lineOffset = turnedLineStart(line, along);
         // The line's top faces the side the stack begins on (see the turned
         // text box): the left for `btLr`, the right for `tbRl` (al tB).
@@ -29414,6 +29523,7 @@ function emitRowChunk(
         });
         across += h;
       }
+      if (!cell.stackAligned) cutToCell(from, cellX, cellX + cell.widthPt);
       drawAllNested();
       continue;
     }
@@ -29739,9 +29849,13 @@ function splitRowIntoChunks(
   restCapacity: number,
   how: TableCut,
 ): Array<RowLayout> {
+  // LibreOffice breaks no row with text on its side in it (our probe tre 19).
+  const sideways = row.cells.some((c) => c.sidewaysAt);
+  if (sideways && how.libreOffice && row.heightPt <= restCapacity) return [row];
   type Queue = { remaining: Array<StackedInCell>; template: CellLayout; linesTaken: number };
   const queues: Array<Queue> = row.cells.map((c) => ({
-    remaining: stackOfCell(c),
+    // Text on its side stands in the first part whole, broken at its height.
+    remaining: c.sidewaysAt ? [] : stackOfCell(c),
     template: c,
     linesTaken: 0,
   }));
@@ -29973,6 +30087,10 @@ function splitRowIntoChunks(
     // a cell whose two-line paragraph has room for one, a one-line cell goes
     // on too; beside one with room for two of four, a three-line cell stays).
     if (isFirst && cutBare) return [row];
+
+    if (isFirst && sideways) {
+      for (const [i, cell] of chunkCells.entries()) chunkCells[i] = sidewaysIn(cell, chunkHeight);
+    }
 
     // Borders: keep top only on first chunk, bottom only on last; left/right always.
     for (let i = 0; i < chunkCells.length; i++) {

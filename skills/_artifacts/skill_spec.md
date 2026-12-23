@@ -5525,6 +5525,38 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/stated-row-heights.test.ts`.
 
+### Text on its side in a table's cell — 2026-12-23, reamkit 1.40.0 (v1 after a09e8cf)
+
+- **Change:** in a Word document a cell whose text stands on its side (`w:textDirection` `btLr`, `tbRl` and their kin) asks
+  its row for no height. The row is as high as its level cells and its stated height ask, and the text is broken at that
+  height (`setSidewaysCells`, `src/layout/styled-layout.ts`). Before, the row grew until the longest paragraph stood in
+  one line. PowerPoint's and Excel's turned cells keep their own rules.
+- **Measured in Word** (Word for Mac, mode 15, our probes trc15, trd0 without a mode, tre15, trg15, trh15, trk15; ours is
+  within 0.3 pt of each table):
+  - `w:vAlign` places the lines across the cell, from the side their tops face. Lines that need more than the cell's width
+    begin at that side and are cut at the other. `w:jc` and the indents work along the lines, the spaces between
+    paragraphs across them.
+  - A cell merged over several rows is as long as they are together, less the table's last rule. So is a level one: its
+    text stands clear of the rule under the table (tre 17 and 18).
+  - A row broken over two pages keeps the whole text in its first part, broken at that part's height. LibreOffice takes
+    such a row to the next page whole.
+  - A row with nothing but such cells, and no stated height, is one line high: the line of the last paragraph mark in its
+    first cell, in that paragraph's line spacing and with its space after, not the one before; and the row's margins. A
+    level cell beside them, even an empty one, makes it a common row. LibreOffice gives it no height.
+- **Counted:** 6 of the 1156 Word files of the corpus change, none its page count. cell-btlr and tblr-height come right
+  against LibreOffice, bnc865381, tdf127814 and tdf48658 move by less than a point. In table-btlr-center the cell
+  is merged over rows whose marks are hidden (`w:hideMark`): Word makes them hairlines as we do, and breaks the word there
+  as we do (our probe trv15, each table within 0.1 pt); LibreOffice gives them a line each. The copy of table_test2.pptx,
+  whose merged turned cell put it on two pages, has one.
+- **Drawings:** one on a line of such a cell is a letter of that line, turned with it, and asks for no height either, as
+  in LibreOffice (our probe trs15, both within 0.1 pt).
+- **Inferred:** the automatic space after (`w:afterAutospacing`); the space between two paragraphs in a slide's turned
+  cell, which counts now too (no deck of the corpus has any).
+- **Not done:** the borders and the shading of a paragraph on its side; the first row of a document, which Word gives a
+  line though its marks are hidden (trv15).
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/sideways-cells.test.ts`, `tests/table-parser.test.ts`.
+
 ### Where a Word table stands and how wide it is — 2026-12-22, reamkit 1.39.0 (v1 after the drawings lifted out of their lines)
 
 - **Change, measured in Word for Mac** (22.12, our probes nst, nsb, nsc, nsd,
