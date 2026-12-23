@@ -48,6 +48,7 @@ import type {
 
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { isTurned } from '@/core/drawingml/group-turn';
+import { officeGradient } from '@/core/drawingml/office-shade';
 import { presetTextRect } from '@/core/drawingml/preset-geometry';
 import { DEFAULT_INSET_LR_PT, DEFAULT_INSET_TB_PT } from '@/core/drawingml/shape-render';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
@@ -60,8 +61,6 @@ import {
   customGeometryOf,
   isLineShapeType,
   presetOfShapeType,
-  shadeAngleInShape,
-  shadeStops,
   shapeLineOf,
   textAnchorCentred,
   textAnchorOf,
@@ -377,13 +376,7 @@ function backdropFill(bg: PptBackground, resources: ResourceStore): ShapeFill | 
     };
   }
   if (bg.gradient) {
-    const stops = shadeStops(bg.gradient);
-    return {
-      kind: 'gradient',
-      gradient: bg.gradient.radial
-        ? { kind: 'radial', stops }
-        : { kind: 'linear', angle: bg.gradient.angleDeg, stops },
-    };
+    return { kind: 'gradient', gradient: officeGradient(bg.gradient) };
   }
   return bg.fillColorHex ? { kind: 'solid', colorHex: bg.fillColorHex } : undefined;
 }
@@ -529,18 +522,7 @@ function positionedAutoShape(
       : auto.gradient
         ? {
             kind: 'gradient',
-            gradient: auto.gradient.radial
-              ? { kind: 'radial', stops: shadeStops(auto.gradient) }
-              : {
-                  kind: 'linear',
-                  angle: shadeAngleInShape(
-                    auto.gradient.angleDeg,
-                    auto.rotationDeg,
-                    auto.flipH,
-                    auto.flipV,
-                  ),
-                  stops: shadeStops(auto.gradient),
-                },
+            gradient: officeGradient(auto.gradient, auto),
           }
         : auto.fillColorHex
           ? {

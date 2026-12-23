@@ -97,7 +97,8 @@ function toLinear(c: number): number {
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
-function toSrgb(c: number): number {
+/** The channel that encodes a light, both as shares of 1 (IEC 61966-2-1). */
+export function toSrgb(c: number): number {
   const v = clamp01(c);
   return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
 }

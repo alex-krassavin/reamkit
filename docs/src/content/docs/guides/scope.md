@@ -604,7 +604,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   and sized from the PICF), as are **floating pictures** (the `PlcfSpa` anchors
   joined to the OfficeArt drawing: a raster or a metafile placed and wrapped as
   the anchor says), **autoshapes** (their shape type drawn as its DrawingML
-  preset, or a freeform's own path; a solid, shaded or picture fill, the outline
+  preset, or a freeform's own path; a solid, picture or shaded fill, the last mixed
+  and folded as Word prints it, the outline
   with its dashes and arrowheads, turned and mirrored, white and a black
   three-quarter-point line where the shape leaves them unsaid) and **text boxes**
   (the story their `lTxid` names among the text boxes' text, set in by the box's
@@ -933,8 +934,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 
   Shapes are placed by their slide anchor; a **grouped** shape by the ChildAnchor its
   group resolves, which is what makes a `.ppt` table — a group of cell rectangles —
-  read as one, and turned and mirrored with its group. Each carries its fill: a literal or scheme colour, a shade, or a
-  **picture, stretched or tiled**, including a picture stored inline on the shape
+  read as one, and turned and mirrored with its group. Each carries its fill: a literal or scheme colour, one made of
+  another colour of the shape, a **shade** — along a line or out of a point, folded where the file says, its two
+  colours mixed along Office's own curve — or a **picture, stretched or tiled**, including a picture stored inline on the shape
   rather than in the deck's picture stream. An autoshape is drawn as the DrawingML
   preset of its **shape type** — arrows, braces, connectors, flowchart symbols,
   callouts — **turned and mirrored** as its anchor and flags say, a shade still

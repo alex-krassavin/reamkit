@@ -12,6 +12,7 @@ import type { PdfDict, PdfValue } from '@/pdf/objects';
 import { Ream } from '@/core/converter/ream';
 import { OpcPackage } from '@/core/opc';
 import { PdfFile } from '@/pdf-reader/document';
+import { readFunction } from '@/pdf-reader/function';
 import { parseDocument } from '@/word/document-parser';
 
 const FONTS = {
@@ -137,6 +138,45 @@ describe('gradient fills (E-PDF EP16)', () => {
     expect(parts[0]?.get('C0')).toEqual([1, 0, 0]);
     expect(parts[0]?.get('C1')).toEqual([1, 0, 0]);
     expect(parts[1]?.get('C1')).toEqual([0, 0, 1]);
+  });
+
+  it('reaches the edge on every side of the point a sweep in rectangles starts from', async () => {
+    // Word's print (probe grd16): out of the top left corner the last colour
+    // stands at the two sides across, not halfway to them; out of a point a
+    // fifth of the way in it is as far to the near side as to the far one.
+    const sweep = async (fillToRect: string): Promise<(x: number, y: number) => string> => {
+      const fill = GRAD.replace(
+        '<a:lin ang="0"/>',
+        `<a:path path="rect"><a:fillToRect ${fillToRect}/></a:path>`,
+      );
+      const pdf = await Ream.parse(buildDocxFromBody(`<w:p>${shapeRun(fill)}</w:p>`)).convert(
+        'pdf',
+        { fonts: FONTS },
+      );
+      const file = PdfFile.parse(pdf);
+      const dictOf = (v: PdfValue): PdfDict => file.resolve(v) as PdfDict;
+      const [page] = file.pages();
+      const patterns = dictOf(file.get(page!.resources!, 'Pattern'));
+      const [pattern] = patterns.keys();
+      const shading = dictOf(file.get(dictOf(file.get(patterns, pattern!)), 'Shading'));
+      const [x0, x1, y0, y1] = file.get(shading, 'Domain') as Array<number>;
+      const at = readFunction(file, file.get(shading, 'Function'))!;
+      // A place in the box, down from its top left corner; its frame is y up.
+      return (x, y) =>
+        at([x0! + x * (x1! - x0!), y1! - y * (y1! - y0!)])
+          .map((c) => String(Math.round(c * 100)))
+          .join(' ');
+    };
+    const corner = await sweep('l="0" t="0" r="100000" b="100000"');
+    expect(corner(0, 0)).toBe('100 0 0');
+    expect(corner(0.5, 0.25)).toBe('50 0 50');
+    expect(corner(0.25, 0.75)).toBe('25 0 75');
+    expect(corner(1, 0)).toBe('0 0 100');
+    const inside = await sweep('l="20000" t="50000" r="80000" b="50000"');
+    expect(inside(0.2, 0.5)).toBe('100 0 0');
+    expect(inside(0.1, 0.5)).toBe('50 0 50');
+    expect(inside(0.6, 0.5)).toBe('50 0 50');
+    expect(inside(0.2, 0.75)).toBe('50 0 50');
   });
 
   it('reads a PDF shading pattern back into a gradient fill (E-PDF EP16c)', async () => {

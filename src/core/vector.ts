@@ -89,17 +89,19 @@ export interface ShapeGradient {
   /**
    * Radial only: where the first stop sits inside the box, as fractions of it
    * (`{x: 0, y: 0}` is the top-left corner). Absent means the middle, which is
-   * where DrawingML's own `a:path` puts it; VML aims it at a corner instead
-   * (`@focus` with an `@angle`), and fill.docx's page sweep starts in one.
+   * where DrawingML's own `a:path` puts it; VML's `@focusposition` is a corner
+   * unless it says otherwise, and fill.docx's page sweep starts in one.
    */
   readonly center?: { readonly x: number; readonly y: number };
   /**
    * Radial only: the shape of the sweep's contours. Circles by default, which
-   * is what DrawingML's `a:path path="circle"` draws; VML's `gradientRadial`
-   * grows RECTANGLES out to the box instead, and so does the page background
-   * of fill.docx.
+   * is what DrawingML's `a:path path="circle"` draws, out to the box's corners;
+   * VML's `gradientRadial` grows RECTANGLES out to the box instead, and so does
+   * the page background of fill.docx, or in a round shape the box's own
+   * ellipses. Both of those reach their last stop at the edge of the box on
+   * every side, however near to one of them they start.
    */
-  readonly sweep?: 'circle' | 'rect';
+  readonly sweep?: 'circle' | 'rect' | 'oval';
   readonly stops: ReadonlyArray<GradientStop>;
 }
 

@@ -10,6 +10,8 @@ import type {
   ShapeLine,
   ShapeTextBody,
 } from '@/core/document-model';
+import type { ColorChange, OfficeShade } from '@/core/drawingml/office-shade';
+import { changedColor } from '@/core/drawingml/office-shade';
 import { pt } from '@/core/ir';
 
 // Freeform geometry OPT properties (§2.3.6 / [MS-ODRAW]); the bounds are simple
@@ -22,8 +24,31 @@ const PROP_VERTICES = 0x0145;
 const PROP_SEGMENT_INFO = 0x0146;
 /** §2.3.6.10 `adjustValue` — a shape type's first adjust handle; the next follow it. */
 export const PROP_ADJUST_VALUE = 0x0147;
+// The fill's (§2.3.7).
+const PROP_FILL_TYPE = 0x0180; // MSOFILLTYPE
+const PROP_FILL_COLOR = 0x0181;
 const PROP_FILL_OPACITY = 0x0182; // §2.3.7.3, 16.16 fixed
+const PROP_FILL_BACK_COLOR = 0x0183; // §2.3.7.4, a shade's last colour
+const PROP_FILL_ANGLE = 0x018b; // §2.3.7.14, 16.16 degrees
+const PROP_FILL_FOCUS = 0x018c; // §2.3.7.15, a signed percentage
+const PROP_FILL_TO_LEFT = 0x018d; // §2.3.7.16, 16.16: the rectangle a shade runs out of …
+const PROP_FILL_TO_TOP = 0x018e;
+const PROP_FILL_TO_RIGHT = 0x018f;
+const PROP_FILL_TO_BOTTOM = 0x0190;
+const PROP_FILL_BOOLS = 0x01bf; // §2.3.7.43
+const FILL_FILLED = 0x10; // fFilled
+const FILL_USE_SHAPE_ANCHOR = 0x200020; // fUseShapeAnchor, said (fUsef…) and set
+// §2.4.11 MSOFILLTYPE: the shades, from msofillShade on.
+const FILL_SHADE = 4;
+const FILL_SHADE_CENTER = 5;
+const FILL_SHADE_SHAPE = 6;
+const FILL_SHADE_TITLE = 8;
 // The outline's properties (§2.3.8).
+const PROP_LINE_COLOR = 0x01c0;
+const PROP_LINE_BACK_COLOR = 0x01c2;
+const PROP_LINE_BOOLS = 0x01ff;
+const LINE_LINE = 0x08; // fLine
+const PROP_SHADOW_COLOR = 0x0201; // §2.3.13.2
 const PROP_LINE_WIDTH = 0x01cb; // EMUs
 const PROP_LINE_DASHING = 0x01ce; // MSOLINEDASHING
 const PROP_LINE_START_ARROW = 0x01d0; // MSOLINEEND at the line's first point …
@@ -739,77 +764,130 @@ export function turnAfterFlips(deg: number, flipH: boolean, flipV: boolean): num
   return flipH !== flipV && deg !== 0 ? -deg : deg;
 }
 
-/**
- * The angle to draw a shaded fill at in a shape's own box, so that on the page
- * it runs the way the file says.
- *
- * `fillAngle` is held against the page: a shape turned or mirrored keeps its
- * shade running the same way across the slide. 41246-2's frame is four bars
- * stood on end and turned a quarter, each fading along its length, and with
- * the shade turned with them every bar faded across its width instead. A
- * renderer that turns and mirrors the whole shape, fill and all, needs the
- * angle turned back: by the rotation, then through the flips.
- *
- * @param pageDeg     The shade's direction on the page, clockwise from
- *                    left-to-right.
- * @param rotationDeg The shape's clockwise rotation.
- * @param flipH       The shape is mirrored left to right.
- * @param flipV       The shape is mirrored top to bottom.
- * @returns The direction in the shape's own box, clockwise from left-to-right,
- *          in [0, 360).
- */
-export function shadeAngleInShape(
-  pageDeg: number,
-  rotationDeg: number | undefined,
-  flipH: boolean | undefined,
-  flipV: boolean | undefined,
-): number {
-  let a = pageDeg - (rotationDeg ?? 0);
-  if (flipH) a = 180 - a;
-  if (flipV) a = -a;
-  return ((a % 360) + 360) % 360;
-}
+// MSOSPT of the shapes a sweep follows round: an ellipse, a donut, a no-smoking
+// sign, a block arc, a smiley face, a flowchart connector, a sun and a moon.
+const ROUND_SHAPES = new Set([3, 23, 57, 95, 96, 120, 183, 184]);
 
 /**
- * §2.3.7.6 `fillFocus` — the stops a shaded fill's two colours make.
+ * The shaded fill a shape's properties ask for (§2.3.7): its two colours, the
+ * way it runs, where on it the last colour stands, and whether it turns with the
+ * shape. `fillShadeType` is not read: the pictures PowerPoint and Word make of a
+ * shade mix its colours one way, whatever is stated.
  *
- * A focus of zero is the plain ramp everyone expects: the first colour at one
- * end, the second at the other. Any other value means the sweep runs OUT from
- * one of them — a focus of 50 puts the first colour halfway along with the
- * second at BOTH ends, which is what 23884's every slide asks for and why its
- * background read as a flat wash into violet where the reference is blue
- * across the middle and dark only at the corners.
- *
- * @param g The gradient as the file states it: its two colours and its focus.
- * @returns The stops, in order.
+ * @param prop      Reads a simple property by its id.
+ * @param shapeType The MSOSPT, whose outline a shade from the edges in follows.
+ * @param fromHex   The `fillColor`.
+ * @param toHex     The `fillBackColor`.
+ * @returns The shade, or `undefined` for a fill of one colour, a pattern or a picture.
  */
-export function shadeStops(g: {
-  readonly fromHex: string;
-  readonly toHex: string;
-  readonly focusPct?: number;
-}): Array<{ offset: number; colorHex: string }> {
-  const focus = g.focusPct ?? 0;
-  if (focus === 0) {
-    return [
-      { offset: 0, colorHex: g.fromHex },
-      { offset: 1, colorHex: g.toHex },
-    ];
-  }
-  // ±100 turns the ramp around rather than folding it.
-  if (Math.abs(focus) >= 100) {
-    return [
-      { offset: 0, colorHex: g.toHex },
-      { offset: 1, colorHex: g.fromHex },
-    ];
-  }
-  // The peak is the FIRST colour for a positive focus and the second for a
-  // negative one; the other colour stands at both ends.
-  const peak = focus > 0 ? g.fromHex : g.toHex;
-  const ends = focus > 0 ? g.toHex : g.fromHex;
-  const at = focus > 0 ? focus / 100 : 1 + focus / 100;
-  return [
-    { offset: 0, colorHex: ends },
-    { offset: at, colorHex: peak },
-    { offset: 1, colorHex: ends },
-  ];
+export function readShade(
+  prop: (id: number) => number | undefined,
+  shapeType: number,
+  fromHex: string,
+  toHex: string,
+): OfficeShade | undefined {
+  const type = prop(PROP_FILL_TYPE) ?? 0;
+  if (type < FILL_SHADE || type > FILL_SHADE_TITLE) return undefined;
+  const fixed = (id: number): number => ((prop(id) ?? 0) | 0) / 0x10000;
+  const bools = prop(PROP_FILL_BOOLS) ?? 0;
+  const middle = (near: number, far: number): number =>
+    Math.max(0, Math.min(1, (fixed(near) + fixed(far)) / 2));
+  return {
+    fromHex,
+    toHex,
+    angleDeg: fixed(PROP_FILL_ANGLE),
+    focusPct: ((prop(PROP_FILL_FOCUS) ?? 0) << 16) >> 16,
+    turnsWithShape: (bools & FILL_USE_SHAPE_ANCHOR) === FILL_USE_SHAPE_ANCHOR,
+    ...(type === FILL_SHADE_CENTER || type === FILL_SHADE_SHAPE
+      ? {
+          centre: {
+            x: middle(PROP_FILL_TO_LEFT, PROP_FILL_TO_RIGHT),
+            y: middle(PROP_FILL_TO_TOP, PROP_FILL_TO_BOTTOM),
+          },
+          contour: type === FILL_SHADE_SHAPE && ROUND_SHAPES.has(shapeType) ? 'oval' : 'rect',
+        }
+      : {}),
+  };
+}
+
+const COLORREF_SYS_INDEX = 0x10; // fSysIndex, in the high byte
+const CHANGES: ReadonlyArray<ColorChange | undefined> = [
+  undefined,
+  'darken',
+  'lighten',
+  'add',
+  'subtract',
+  'reversesubtract',
+  'blackwhite',
+];
+
+/**
+ * A colour property of a shape (§2.2.2 OfficeArtCOLORREF), one that names
+ * another colour of the same shape and what is done to it among them:
+ * 2cade576….ppt's rules fade to their own colour darkened by half
+ * (0x107F01F0).
+ *
+ * @param prop    Reads a simple property by its id.
+ * @param id      The colour property.
+ * @param resolve Reads a colour of the other kinds: a literal one, a scheme's or
+ *                the system's.
+ * @returns The colour as 6-hex, or `undefined` where the shape states none or
+ *          one that cannot be told.
+ */
+export function readShapeColor(
+  prop: (id: number) => number | undefined,
+  id: number,
+  resolve: (colorRef: number) => string | undefined,
+): string | undefined {
+  const v = prop(id);
+  if (v === undefined) return undefined;
+  if (v >>> 24 !== COLORREF_SYS_INDEX) return resolve(v);
+  const named = v & 0xff;
+  const stated = (other: number, byFormat: string): string | undefined => {
+    const w = prop(other);
+    return w === undefined ? byFormat : resolve(w);
+  };
+  const base = ((): string | undefined => {
+    const fill = (): string | undefined => stated(PROP_FILL_COLOR, 'FFFFFF');
+    const line = (): string | undefined => stated(PROP_LINE_COLOR, '000000');
+    const drawn = (bools: number, flag: number): boolean => {
+      const flags = prop(bools) ?? 0;
+      return (flags & (flag << 16)) === 0 || (flags & flag) !== 0;
+    };
+    switch (named) {
+      case 0xf0:
+      case 0xf4: // the last colour used, which before a back colour is the fill's
+        return fill();
+      case 0xf1:
+        return drawn(PROP_LINE_BOOLS, LINE_LINE) ? line() : fill();
+      case 0xf2:
+        return line();
+      case 0xf3:
+        return stated(PROP_SHADOW_COLOR, '808080');
+      case 0xf5:
+        return stated(PROP_FILL_BACK_COLOR, 'FFFFFF');
+      case 0xf6:
+        return stated(PROP_LINE_BACK_COLOR, 'FFFFFF');
+      case 0xf7:
+        return drawn(PROP_FILL_BOOLS, FILL_FILLED) ? fill() : line();
+      default:
+        return resolve((COLORREF_SYS_INDEX << 24) | named);
+    }
+  })();
+  if (base === undefined) return undefined;
+  const kind = (v >>> 8) & 0x0f;
+  const grey = ((v >>> 8) & 0x80) !== 0 ? greyOf(base) : base;
+  const change = CHANGES[kind];
+  const made = change ? changedColor(grey, change, (v >>> 16) & 0xff) : grey;
+  if (((v >>> 8) & 0x20) !== 0) return changedColor(made, 'invert', 0);
+  return ((v >>> 8) & 0x40) !== 0
+    ? (Number.parseInt(made, 16) ^ 0x808080).toString(16).padStart(6, '0').toUpperCase()
+    : made;
+}
+
+/** A colour as the grey of its brightness (ITU-R BT.601). */
+function greyOf(hex: string): string {
+  const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  const y = Math.round(0.299 * r! + 0.587 * g! + 0.114 * b!);
+  return y.toString(16).padStart(2, '0').repeat(3).toUpperCase();
 }

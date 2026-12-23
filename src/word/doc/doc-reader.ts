@@ -90,13 +90,12 @@ import type {
 import type { TextPathPaint } from '@/word/word-art';
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
 import { formatCounter, startsAgain } from '@/core/numbering';
+import { officeGradient } from '@/core/drawingml/office-shade';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
   customGeometryOf,
   isLineShapeType,
   presetOfShapeType,
-  shadeAngleInShape,
-  shadeStops,
   shapeLineOf,
   textAnchorOf,
 } from '@/core/ole/office-art';
@@ -1404,13 +1403,7 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
       : s.gradient && area
         ? {
             kind: 'gradient',
-            gradient: s.gradient.radial
-              ? { kind: 'radial', stops: shadeStops(s.gradient) }
-              : {
-                  kind: 'linear',
-                  angle: shadeAngleInShape(s.gradient.angleDeg, s.rotationDeg, s.flipH, s.flipV),
-                  stops: shadeStops(s.gradient),
-                },
+            gradient: officeGradient(s.gradient, s),
           }
         : s.fillHex !== undefined && area
           ? {

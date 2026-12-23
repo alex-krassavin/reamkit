@@ -24,6 +24,7 @@
 
 import type { NoteSeparatorKind, PageField } from '@/core/document-model/types';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
+import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { OfficeArtGeometry, OfficeArtLine } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { TextPath } from '@/word/word-art';
@@ -43,6 +44,8 @@ import {
   readFillAlpha,
   readFreeformGeometry,
   readOfficeArtLine,
+  readShade,
+  readShapeColor,
   shapeTypeGeometry,
   turnAfterFlips,
 } from '@/core/ole/office-art';
@@ -529,18 +532,8 @@ export interface DocShape {
   readonly picture?: Uint8Array;
   /** The picture fill repeats at its own size (a texture) rather than stretching. */
   readonly tiled?: boolean;
-  /**
-   * A shaded fill: from the fill colour to fillBackColor, along `angleDeg`
-   * (DrawingML's measure, 90 downwards) or out from the centre (`radial`),
-   * and run out from one of them by `focusPct`.
-   */
-  readonly gradient?: {
-    readonly fromHex: string;
-    readonly toHex: string;
-    readonly angleDeg: number;
-    readonly radial: boolean;
-    readonly focusPct?: number;
-  };
+  /** A shaded fill, as the shape states it. */
+  readonly gradient?: OfficeShade;
   /** The outline; absent when the shape has none. */
   readonly line?: OfficeArtLine;
   /** FSP fFlipH — mirrored left to right. */
@@ -3705,10 +3698,6 @@ const OPT_FILL_TYPE = 0x0180;
 const OPT_FILL_COLOR = 0x0181;
 const OPT_FILL_BACK_COLOR = 0x0183; // a shaded fill's far colour
 const OPT_FILL_BLIP = 0x0186; // a picture or texture fill's FBSE, counted from 1
-const OPT_FILL_ANGLE = 0x018b; // 16.16 degrees, clockwise from the shape's downward axis
-const OPT_FILL_FOCUS = 0x018c; // a signed percentage
-const FILL_SHADE_FIRST = 4; // msofillShade … msofillShadeTitle: the shaded fills
-const FILL_SHADE_LAST = 8;
 const OPT_FILL_BOOLS = 0x01bf;
 const FILL_FILLED = 0x0010; // fFilled
 const FILL_USE_FILLED = 0x00100000; // fUsefFilled: fFilled is stated
@@ -4170,24 +4159,15 @@ function docShape(
     filled && (fillType === FILL_TEXTURE || fillType === FILL_PICTURE) && fillPib !== undefined
       ? ctx.art.blips[fillPib - 1]
       : undefined;
-  // §2.3.7.1 — a shaded fill is two colours and a direction: fillBackColor
-  // white unless it says otherwise, the angle downwards unless it is stated.
-  const fromHex = artColor(props.get(OPT_FILL_COLOR), 'FFFFFF');
-  const fillAlpha = readFillAlpha((id) => props.get(id));
+  const prop = (id: number): number | undefined => props.get(id);
+  const color = (id: number, byFormat: string): string =>
+    readShapeColor(prop, id, literalColor) ?? byFormat;
+  const fromHex = color(OPT_FILL_COLOR, 'FFFFFF');
+  const fillAlpha = readFillAlpha(prop);
   const adjust = connectorBends(s.type, (i) => props.get(PROP_ADJUST_VALUE + i));
-  const angle = props.get(OPT_FILL_ANGLE);
-  const focus = props.get(OPT_FILL_FOCUS);
-  const focusPct = focus === undefined ? 0 : ((focus | 0) << 16) >> 16;
-  const gradient =
-    filled && fillType >= FILL_SHADE_FIRST && fillType <= FILL_SHADE_LAST
-      ? {
-          fromHex,
-          toHex: artColor(props.get(OPT_FILL_BACK_COLOR), 'FFFFFF'),
-          angleDeg: angle === undefined ? 90 : 90 - (angle | 0) / 65536,
-          radial: fillType === 5 || fillType === 6,
-          ...(focusPct !== 0 ? { focusPct } : {}),
-        }
-      : undefined;
+  const gradient = filled
+    ? readShade(prop, s.type, fromHex, color(OPT_FILL_BACK_COLOR, 'FFFFFF'))
+    : undefined;
   return {
     ...placed,
     ...(path ? { path } : {}),
@@ -4200,10 +4180,7 @@ function docShape(
       : {}),
     ...(lined
       ? {
-          line: readOfficeArtLine(
-            (id) => props.get(id),
-            artColor(props.get(OPT_LINE_COLOR), '000000'),
-          ),
+          line: readOfficeArtLine(prop, color(OPT_LINE_COLOR, '000000')),
         }
       : {}),
     ...(text ? { text } : {}),
@@ -4279,10 +4256,10 @@ function textBoxText(s: ArtShape, txid: number, ctx: ShapeContext): DocShapeText
 }
 
 // An OfficeArtCOLORREF as 6-hex: the red, green and blue bytes of a literal
-// colour. One that names a palette, scheme or system slot takes the
-// property's default — a .doc has no colour scheme of its own to look it up in.
-function artColor(v: number | undefined, fallback: string): string {
-  if (v === undefined || v >>> 24 !== 0) return fallback;
+// colour. One that names a palette, scheme or system slot is not told — a .doc
+// has no colour scheme of its own to look it up in.
+function literalColor(v: number): string | undefined {
+  if (v >>> 24 !== 0) return undefined;
   return [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff]
     .map((c) => c.toString(16).padStart(2, '0'))
     .join('')

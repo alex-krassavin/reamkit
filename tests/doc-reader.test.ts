@@ -1824,7 +1824,7 @@ describe('doc reader: text boxes and autoshapes', () => {
               [0x01ff, 0x00080000],
             ],
           },
-          // A rounded rectangle shaded from blue to white, top to bottom.
+          // A rounded rectangle shaded from white to blue, top to bottom.
           {
             cp: 3,
             rectTwips: [0, 4320, 1440, 5040],
@@ -1858,13 +1858,11 @@ describe('doc reader: text boxes and autoshapes', () => {
         gradient: {
           kind: 'linear',
           angle: 90,
-          stops: [
-            { offset: 0, colorHex: '0000FF' },
-            { offset: 1, colorHex: 'FFFFFF' },
-          ],
         },
       },
     });
+    const stops = shaded?.fill.kind === 'gradient' ? shaded.fill.gradient?.stops : undefined;
+    expect([stops?.[0]?.colorHex, stops?.at(-1)?.colorHex]).toEqual(['FFFFFF', '0000FF']);
   });
 
   it("lays a group's members out in the group's own box, scaled to the anchor", () => {

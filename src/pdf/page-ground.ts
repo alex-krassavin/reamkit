@@ -184,8 +184,14 @@ function gradientPlace(
     const centre = gradient.center ?? { x: 0.5, y: 0.5 };
     const cx = minX + centre.x * (maxX - minX);
     const cy = maxY - centre.y * (maxY - minY);
-    if (gradient.sweep === 'rect') {
-      return (x, y) => clamp(Math.max(Math.abs(x - cx) / halfW, Math.abs(y - cy) / halfH));
+    if (gradient.sweep === 'rect' || gradient.sweep === 'oval') {
+      // Out to the edge on every side of the focus, as the shading has it.
+      const along = (v: number, c: number, min: number, max: number): number => {
+        const reach = v < c ? c - min : max - c;
+        return reach > 1e-6 ? Math.abs(v - c) / reach : 0;
+      };
+      const across = gradient.sweep === 'rect' ? Math.max : Math.hypot;
+      return (x, y) => clamp(across(along(x, cx, minX, maxX), along(y, cy, minY, maxY)));
     }
     const r = Math.hypot(halfW, halfH);
     return (x, y) => clamp(Math.hypot(x - cx, y - cy) / r);

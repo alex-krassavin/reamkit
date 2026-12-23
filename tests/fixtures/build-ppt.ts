@@ -279,12 +279,15 @@ export interface PptBoxInput {
     readonly tileEmu?: readonly [number, number];
   };
   // MS-ODRAW §2.3.7 — a shaded fill: `fillType` 4..8, the far colour, the
-  // 16.16 angle and the focus (§2.3.7.6, where the first colour peaks).
+  // angle and the focus as they are stated (§2.3.7.14, §2.3.7.15), the point it
+  // runs out of, for a type of 5 or 6, and whether it turns with its shape.
   readonly gradientFill?: {
     readonly fillType: number;
     readonly backColorHex: string;
     readonly angleDeg?: number;
     readonly focusPct?: number;
+    readonly centre?: { readonly x: number; readonly y: number };
+    readonly turnsWithShape?: boolean;
   };
   // A grouped shape's rectangle, in the enclosing group's coordinate space.
   readonly childAnchor?: readonly [number, number, number, number];
@@ -961,11 +964,22 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
     props.push({ id: PROP_FILL_TYPE, value: box.gradientFill.fillType });
     props.push({ id: PROP_FILL_BACK_COLOR, value: rgbColorRef(box.gradientFill.backColorHex) });
     if (box.gradientFill.angleDeg !== undefined) {
-      const raw = Math.round((90 - box.gradientFill.angleDeg) * 65536);
+      const raw = Math.round(box.gradientFill.angleDeg * 65536);
       props.push({ id: PROP_FILL_ANGLE, value: raw >>> 0 });
     }
     if (box.gradientFill.focusPct !== undefined) {
       props.push({ id: PROP_FILL_FOCUS, value: box.gradientFill.focusPct & 0xffff });
+    }
+    if (box.gradientFill.centre) {
+      const { x, y } = box.gradientFill.centre;
+      // fillToLeft, fillToTop, fillToRight, fillToBottom.
+      for (const [i, v] of [x, y, x, y].entries()) {
+        props.push({ id: 0x018d + i, value: Math.round(v * 65536) });
+      }
+    }
+    if (box.gradientFill.turnsWithShape === true) {
+      // fUsefUseShapeAnchor and fUseShapeAnchor, beside a fill that is on.
+      props.push({ id: 0x01bf, value: 0x00300030 });
     }
   }
   if (box.pictureFill) {

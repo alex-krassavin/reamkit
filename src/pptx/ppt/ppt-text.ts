@@ -27,6 +27,7 @@
 // failure — structural doubt yields missing content, never wrong content —
 // mirroring the `.doc`/`.xls` readers.
 
+import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
 import type { ShapeTransform } from '@/core/document-model';
 
@@ -52,6 +53,8 @@ import {
   readFillAlpha,
   readFreeformGeometry,
   readOfficeArtLine,
+  readShade,
+  readShapeColor,
   shapeTypeGeometry,
   signedLong,
   turnAfterFlips,
@@ -171,8 +174,6 @@ const PICTURE_TRANSPARENT_NONE = 0xffffffff;
 const PROP_FILL_TYPE = 0x0180; // OPT fillType — MSOFILLTYPE (PPT-9)
 const PROP_FILL_COLOR = 0x0181; // OPT fillColor (PPT-5)
 const PROP_FILL_BACK_COLOR = 0x0183; // OPT fillBackColor — the gradient's far end
-const PROP_FILL_ANGLE = 0x018b; // OPT fillAngle — 16.16 fixed degrees
-const PROP_FILL_FOCUS = 0x018c; // OPT fillFocus — where the first colour peaks (%)
 const PROP_FILL_BLIP = 0x0186; // OPT fillBlip — a picture fill's store index (PPT-12)
 // §2.3.7.11/.12 — the size ONE copy of a tiled fill occupies, in EMU. Zero (the
 // default) leaves the tile at the picture's own size.
@@ -389,23 +390,11 @@ export interface PptAutoShape {
   /** The outline, when the shape has one. */
   readonly line?: OfficeArtLine;
   /**
-   * MS-ODRAW §2.3.7.1 — the two-colour sweep a `fillType` of 4..8 asks for.
-   * `fillColor` is one end and `fillBackColor` the other; `fillAngle` is where
-   * it runs. Read as its fillColor alone, 41246-2's title slide came out a flat
-   * teal where every reader fades it to white.
+   * MS-ODRAW §2.3.7.1 — the two-colour shade a `fillType` of 4..8 asks for. Read
+   * as its fillColor alone, 41246-2's title slide came out a flat teal where
+   * every reader fades it to white.
    */
-  readonly gradient?: {
-    readonly fromHex: string;
-    readonly toHex: string;
-    readonly angleDeg: number;
-    readonly radial: boolean;
-    /**
-     * §2.3.7.6 `fillFocus` — where along the sweep the FIRST colour peaks, as a
-     * percentage. Zero is a plain ramp; 50 puts it in the middle with the
-     * second colour at both ends, which is a different picture entirely.
-     */
-    readonly focusPct?: number;
-  };
+  readonly gradient?: OfficeShade;
   /**
    * §2.3.7.1 MSOFILLTYPE 3 — a picture stretched over the shape, its blip named
    * by `fillBlip`. A `.ppt` table is a group of cell rectangles, and a cell with
@@ -1371,16 +1360,19 @@ function collectShapeContainers(
             : undefined;
           fillAlpha = readFillAlpha(props.get);
           line = shapeLine(props, shapeType);
-          gradient = parseFillGradient(child.data, child.instance, fillColorHex, scheme);
           geometry =
             readFreeformGeometry(child.data, child.instance) ??
             shapeTypeGeometry(shapeType, { data: child.data, count: child.instance });
           adjust = connectorBends(shapeType, (i) => props.get(PROP_ADJUST_VALUE + i));
           fillType = optProperty(child.data, child.instance, PROP_FILL_TYPE);
           fillBlip = optProperty(child.data, child.instance, PROP_FILL_BLIP);
-          // §2.3.7.3 — the OTHER colour: the far end of a shade, and the
+          // §2.3.7.4 — the OTHER colour: the far end of a shade, and the
           // background a pattern's clear bits show through to. White by default.
-          backColorHex = optColor(child.data, child.instance, PROP_FILL_BACK_COLOR, scheme);
+          backColorHex = props.color(PROP_FILL_BACK_COLOR, undefined);
+          gradient =
+            fillColorHex !== undefined
+              ? readShade(props.get, shapeType, fillColorHex, backColorHex ?? DEFAULT_FILL_HEX)
+              : undefined;
           tileSizePt = parseTileSize(child.data, child.instance);
           // …and WordArt in the colour it states alone: its outline is not drawn, and
           // white words without one are lost on a white slide.
@@ -2516,9 +2508,8 @@ function shapeProperties(
       return (flags & (flag << 16)) !== 0 ? (flags & flag) !== 0 : byType;
     },
     color: (id, byFormat) => {
-      const stated = get(id);
-      if (stated === undefined) return inherits ? undefined : byFormat;
-      return colorOf(stated, scheme);
+      if (get(id) === undefined) return inherits ? undefined : byFormat;
+      return readShapeColor(get, id, (v) => colorOf(v, scheme));
     },
   };
 }
@@ -2562,8 +2553,8 @@ function parsePictureCrop(d: Uint8Array, count: number): PptImage['crop'] {
 
 // The Windows system colours an OfficeArtCOLORREF fSysIndex can name (the default
 // scheme every offline renderer falls back to), by GetSysColor index. Only the
-// values an actual shape fill / line uses in practice are mapped; a procedural
-// index (0xF0–0xF7 — "use the fill/line colour") stays unresolved.
+// values an actual shape fill / line uses in practice are mapped; an index of
+// 0xF0–0xF7 names another colour of the shape (`readShapeColor`).
 const SYS_COLORS: ReadonlyMap<number, string> = new Map([
   [5, 'FFFFFF'], // WINDOW
   [6, '000000'], // WINDOWFRAME
@@ -2584,47 +2575,6 @@ const SYS_COLORS: ReadonlyMap<number, string> = new Map([
 // colour scheme (PPT-6); a system colour (fSysIndex) resolves through the default
 // Windows scheme (PPT-8). A palette-relative colour, and any index we cannot map,
 // are skipped (missing colour, never a wrong one).
-/**
- * MS-ODRAW §2.3.7.1 `fillType` — the sweep a shaded fill asks for, or
- * `undefined` when the shape is filled with one flat colour (type 0) or with
- * something this reader does not draw (a picture, a texture, a pattern).
- *
- * @param d      The OPT record's data.
- * @param count  Its entry count (the record's instance).
- * @param fromHex The resolved `fillColor` — one end of the sweep.
- * @param scheme The slide's colour scheme, for a scheme-relative far end.
- */
-function parseFillGradient(
-  d: Uint8Array,
-  count: number,
-  fromHex: string | undefined,
-  scheme: SchemeColors | undefined,
-): PptAutoShape['gradient'] {
-  const type = optProperty(d, count, PROP_FILL_TYPE);
-  // 4 shade, 5 shadeCenter, 6 shadeShape, 7 shadeScale, 8 shadeTitle.
-  if (type === undefined || type < 4 || type > 8) return undefined;
-  // §2.3.7.3 — `fillBackColor` defaults to WHITE, and a shaded fill states it
-  // only to say otherwise: 41246-2's title slide fades its teal to a white the
-  // file never writes down.
-  const toHex = optColor(d, count, PROP_FILL_BACK_COLOR, scheme) ?? 'FFFFFF';
-  if (fromHex === undefined) return undefined;
-  // §2.2.35 — a 16.16 fixed-point angle, measured clockwise from the shape's
-  // downward axis, which is the direction DrawingML calls 90°.
-  const raw = optProperty(d, count, PROP_FILL_ANGLE);
-  const angleDeg = raw === undefined ? 90 : 90 - (raw | 0) / 65536;
-  // §2.3.7.6 — a signed percentage: the sweep does not have to run from one
-  // colour to the other, it may run OUT from one of them.
-  const focus = optProperty(d, count, PROP_FILL_FOCUS);
-  const focusPct = focus === undefined ? 0 : ((focus | 0) << 16) >> 16;
-  return {
-    fromHex,
-    toHex,
-    angleDeg,
-    radial: type === 5 || type === 6,
-    ...(focusPct !== 0 ? { focusPct } : {}),
-  };
-}
-
 function optColor(
   d: Uint8Array,
   count: number,

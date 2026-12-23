@@ -13,7 +13,9 @@ import { describe, expect, it } from 'vitest';
 import { buildPpt } from './fixtures/build-ppt';
 import { buildCfb } from './fixtures/build-cfb';
 import type { PptBoxInput, PptParaProps, PptParaStyleRun, PptStyleRun } from './fixtures/build-ppt';
+import type { ShapeBlock } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
+import type { ShapeGradient } from '@/core/vector';
 import type { PptRun } from '@/pptx/ppt/ppt-text';
 
 import { extractPptContent, paragraphText } from '@/pptx/ppt/ppt-text';
@@ -1975,55 +1977,91 @@ describe('ppt tile size (PPT-20)', () => {
   });
 });
 
-// MS-ODRAW §2.3.7.6 `fillFocus` — where the FIRST colour of a shaded fill
-// peaks, as a percentage. Read as nothing, a sweep that runs out from the
-// middle reads as a plain ramp into its second colour: 23884's every slide
-// washed from blue to violet where the reference is blue across the middle and
-// dark only at the corners.
-describe('ppt gradient focus (PPT-23)', () => {
-  const deck = (focusPct?: number): Uint8Array =>
-    buildPpt([
-      {
-        boxes: [
-          {
-            anchor: { x: 0, y: 0, w: 200, h: 200 },
-            shapeType: 1,
-            fillColorHex: '0047FF',
-            gradientFill: {
-              fillType: 7,
-              backColorHex: '310080',
-              angleDeg: 0,
-              ...(focusPct !== undefined ? { focusPct } : {}),
+// A shaded fill's two colours, as Word draws the same one in VML (probes grd15,
+// grd15b) and as PowerPoint pictured 41246-2.ppt and 2cade576….ppt.
+describe('the shaded fill of an old deck', () => {
+  type Shade = NonNullable<PptBoxInput['gradientFill']>;
+  const shapeWith = (
+    gradientFill: Partial<Shade>,
+    more: Partial<PptBoxInput> = {},
+  ): ShapeBlock | undefined =>
+    readPpt(
+      buildPpt([
+        {
+          boxes: [
+            {
+              anchor: { x: 0, y: 0, w: 200, h: 200 },
+              shapeType: 1,
+              fillColorHex: '0047FF',
+              gradientFill: { fillType: 7, backColorHex: '310080', ...gradientFill },
+              ...more,
             },
-          },
-        ],
-      },
-    ]);
-  const stopsOf = (bytes: Uint8Array): ReadonlyArray<{ offset: number; colorHex: string }> => {
-    const fill = readPpt(bytes).doc.body.find((el) => el.kind === 'shape')?.shape.fill;
-    return fill?.kind === 'gradient' ? (fill.gradient?.stops ?? []) : [];
+          ],
+        },
+      ]),
+    ).doc.body.find((el) => el.kind === 'shape')?.shape;
+  const gradientOf = (...a: Parameters<typeof shapeWith>): ShapeGradient | undefined => {
+    const fill = shapeWith(...a)?.fill;
+    return fill?.kind === 'gradient' ? fill.gradient : undefined;
+  };
+  /** The two colours of the file by where they stand. */
+  const read = (...a: Parameters<typeof shapeWith>): string => {
+    const g = gradientOf(...a);
+    const names: Readonly<Record<string, string>> = { '0047FF': 'first', '310080': 'last' };
+    const ends = g?.stops.flatMap((s) =>
+      names[s.colorHex] ? [`${names[s.colorHex]!} ${s.offset}`] : [],
+    );
+    return `${g?.angle ?? ''} ${ends?.join(', ') ?? ''}`;
   };
 
-  it('runs a plain ramp when the shape states no focus', () => {
-    expect(stopsOf(deck())).toEqual([
-      { offset: 0, colorHex: '0047FF' },
-      { offset: 1, colorHex: '310080' },
-    ]);
+  it('begins with its last colour where it states no focus', () => {
+    expect(read({})).toBe('90 last 0, first 1');
+    // 41246-2's title slide: teal at the top, white at the foot.
+    expect(read({ focusPct: 100 })).toBe('90 first 0, last 1');
   });
 
-  it('folds the sweep so the first colour peaks where the focus says', () => {
-    expect(stopsOf(deck(50))).toEqual([
-      { offset: 0, colorHex: '310080' },
-      { offset: 0.5, colorHex: '0047FF' },
-      { offset: 1, colorHex: '310080' },
-    ]);
+  it('folds about its focus, the last colour there and the first at both ends', () => {
+    expect(read({ focusPct: 50 })).toBe('90 first 0, last 0.5, first 1');
+    expect(read({ focusPct: -50 })).toBe('90 last 0, first 0.5, last 1');
   });
 
-  it('turns the ramp around at the far end rather than folding it', () => {
-    expect(stopsOf(deck(100))).toEqual([
-      { offset: 0, colorHex: '310080' },
-      { offset: 1, colorHex: '0047FF' },
-    ]);
+  it('changes its colours round under a negative angle', () => {
+    // 2cade576's rules, whose own colour stands in their middle.
+    expect(read({ angleDeg: -90, focusPct: 50 })).toBe('180 last 0, first 0.5, last 1');
+    expect(read({ angleDeg: -90 })).toBe('180 first 0, last 1');
+  });
+
+  it('runs out of the point it names, in ellipses where its shape is round', () => {
+    const centre = { x: 0.5, y: 0.5 };
+    const round = gradientOf(
+      { fillType: 6, centre, focusPct: 100, angleDeg: -45 },
+      { shapeType: 3 },
+    );
+    expect(round).toMatchObject({ kind: 'radial', sweep: 'oval' });
+    expect(round?.stops[0]?.colorHex).toBe('0047FF');
+    expect(gradientOf({ fillType: 6, centre })).toMatchObject({ kind: 'radial', sweep: 'rect' });
+    expect(gradientOf({ fillType: 5, centre }, { shapeType: 3 })?.sweep).toBe('rect');
+    // The corner, where it names none.
+    expect(gradientOf({ fillType: 5 })?.center).toEqual({ x: 0, y: 0 });
+  });
+
+  it('turns with its shape only where it says so', () => {
+    const turned: Partial<PptBoxInput> = { props: [[0x0004, 90 * 65536]] };
+    expect(gradientOf({ angleDeg: 90 }, turned)?.angle).toBe(270);
+    expect(gradientOf({ angleDeg: 90, turnsWithShape: true }, turned)?.angle).toBe(0);
+  });
+
+  it('takes a colour given by another colour of the shape', () => {
+    // 2cade576's rules fade to their own colour, darkened by half.
+    const to = (colorRef: number): string | undefined =>
+      gradientOf({ focusPct: 100 }, { props: [[0x0183, colorRef]] })?.stops.at(-1)?.colorHex;
+    expect(to(0x107f01f0)).toBe('00237F');
+    expect(to(0x107f02f0)).toBe('80A3FF');
+    expect(to(0x100020f0)).toBe('FFB800');
+    expect(to(0x100040f0)).toBe('80C77F');
+    expect(to(0x100080f0)).toBe('474747');
+    // A line's colour, which is black where the shape states none.
+    expect(to(0x10ff02f2)).toBe('000000');
   });
 });
 
@@ -2558,7 +2596,7 @@ describe('ppt shape types, flips and turns', () => {
       fillColorHex: '00FFFF',
       fspFlags: 0x80,
       props: [[0x0004, -90 * 65536]],
-      gradientFill: { fillType: 7, backColorHex: '000000', angleDeg: 180 },
+      gradientFill: { fillType: 7, backColorHex: '000000', angleDeg: -90 },
     });
     const fill = bar?.fill;
     // Drawn in its own box (6×600, mirrored top to bottom and then turned 90°),

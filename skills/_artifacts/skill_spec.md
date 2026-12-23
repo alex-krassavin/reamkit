@@ -1415,6 +1415,42 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The shaded fills of old decks and documents — 2026-12-23, reamkit 1.39.0 (v1 after 334cd44)
+
+- **Change:** a shaded fill of a .ppt or a .doc runs the way Office draws it. 41246-2.ppt's title slide went
+  from white to teal and goes from teal to white; the rules under 2cade576….ppt's titles faded at both ends and
+  are solid; 23884_defense's backgrounds are lighter between their two blues.
+- **Direction and focus, measured in Word** (probes grd15 and grd15b, 170 VML boxes; the same properties under
+  their VML names). `fillAngle` counts from downwards, against the clock. The last colour stands at `fillFocus`
+  and the first at both ends, so a shade that states no focus BEGINS with its last colour; under a negative focus
+  the first stands at 1 + focus and the last at the ends; under a negative angle the two change places, so -90 is
+  not 270. A shade out of a point (types 5 and 6) starts at `fillToLeft`…`fillToBottom`, the top left corner
+  where nothing is stated, is folded alike, and takes no notice of its angle.
+- **In the binary:** Word prints LibreOffice's .doc of grd15b as it prints the .docx, and Ream draws all 68 of
+  its boxes the same way round. LibreOffice rewrites the angles, so this checks the reading of negative ones and
+  of types 5 to 7, not that Word's own .doc says what its .docx does. In PowerPoint the picture saved in 41246-2
+  has focus 100, the one in 2cade576 an angle of -90 with a focus of 50.
+- **Mixing, measured:** each channel goes from its lower value to its higher along sRGB's encoding of sin²(πt/2),
+  within 2 of 255 in Word's print. Word does so whatever `method` says; `fillShadeType` is therefore not read.
+  Today's PowerPoint for Windows mixes two stops of a .pptx the same way (the picture it saved in tdf105739.pptx,
+  red to green, 1.2 of 255 off on average). An older one did not: in the picture saved in 41246-2.ppt the light is
+  mixed along sin²(πt/2), not each channel, so its teal is up to 27 of 255 darker than ours half way. A .ppt is
+  drawn as today's Office draws it, which is taken from these two and not seen on a .ppt. In eight straight pieces.
+- **Reach:** a sweep in rectangles reaches its last colour at the edge on every side of the point it starts from
+  (grd15b, and `a:path path="rect"` in grd16). It reached it half a box away, which LibreOffice does: of the
+  corpus, fill.docx's page. In a round shape the contours of type 6 are ellipses.
+- **Colours:** a colour given by another colour of the shape and a change ([MS-ODRAW] §2.2.2) is read; three
+  corpus shades have one.
+- **Not measured:** a focus of ±25 or ±75 goes by the standard's words. Word for Mac prints it in uneven bands;
+  no corpus file states one. Not read: `fillShadeColors`, `fillBackOpacity`, a rectangle a shade starts from (its
+  middle is taken).
+- **Differs from LibreOffice:** the red of 23884_defense slide 3's "Atmosphere" is at its ends and not in its
+  middle: a type 6 shade with a focus of 100, whose first colour, grey, Word puts at the point it starts from.
+- **Skills, docs:** `scope.md`, .ppt shapes and .doc shapes.
+- **Checks:** `tests/office-shade.test.ts` (new), `tests/ppt-reader.test.ts`, `tests/doc-reader.test.ts`,
+  `tests/gradient-fill.test.ts` (seven cases fail before). Of 496 corpus decks three change, of 1133 Word files
+  one (fill.docx), of the 12 .doc none.
+
 ### The digit and the space of a sheet's normal font — 2026-12-23, reamkit 1.39.0 (v1 after abdd03a)
 
 - **Change:** the digit a sheet's columns are counted in is Calibri's own, 1038 of 2048, where the table had 1063: at

@@ -70,8 +70,8 @@ export function buildGradientPattern(
   ctm: readonly [number, number, number, number, number, number],
 ): PdfRef {
   const shading =
-    gradient.kind === 'radial' && gradient.sweep === 'rect'
-      ? rectShading(doc, bbox, gradient.stops, gradient.center)
+    gradient.kind === 'radial' && (gradient.sweep === 'rect' || gradient.sweep === 'oval')
+      ? boxShading(doc, bbox, gradient.sweep, gradient.stops, gradient.center)
       : gradient.kind === 'radial'
         ? radialShading(bbox, doc.add(buildRamp(gradient.stops)), gradient.center)
         : axialShading(gradient.angle ?? 0, bbox, doc.add(buildRamp(gradient.stops)));
@@ -142,29 +142,26 @@ function radialShading(
 }
 
 // §8.7.4.5.2 function-based shading — the sweep VML asks for, whose contours
-// are RECTANGLES growing out of the focus until they cover the box. PDF has no
-// shading type for it (2 is a line, 3 is a circle), so the field is written out
-// as a calculator function: the parameter at a point is how far it stands from
-// the focus along whichever axis is further, and the ramp is evaluated on that.
-function rectShading(
+// are RECTANGLES growing out of the focus until they cover the box, or the
+// box's own ellipses in a round shape. PDF has no shading type for either (2 is
+// a line, 3 is a circle), so the field is written out as a calculator function:
+// the parameter at a point is how far it stands from the focus along whichever
+// axis is further, or along both, and the ramp is evaluated on that.
+function boxShading(
   doc: PdfDocument,
   b: Bbox,
+  sweep: 'rect' | 'oval',
   stopsIn: ShapeGradient['stops'],
   center?: { readonly x: number; readonly y: number },
 ): PdfDict {
   // The centre is given in the box's own fractions, y DOWN; this frame is y-up.
   const cx = center ? b.minX + center.x * (b.maxX - b.minX) : (b.minX + b.maxX) / 2;
   const cy = center ? b.maxY - center.y * (b.maxY - b.minY) : (b.minY + b.maxY) / 2;
-  // The rectangle reaches its last stop half a box from the focus, wherever
-  // that focus sits — the same reach the centred circle has always had, and
-  // the extent both references draw for fill.docx's corner sweep.
-  const halfW = Math.max((b.maxX - b.minX) / 2, 1e-6);
-  const halfH = Math.max((b.maxY - b.minY) / 2, 1e-6);
   const domain = [b.minX, b.maxX, b.minY, b.maxY];
   const fn = doc.add(
     stream(
       { FunctionType: 4, Domain: domain, Range: [0, 1, 0, 1, 0, 1] },
-      new TextEncoder().encode(rectSweepProgram(cx, cy, 1 / halfW, 1 / halfH, stopsIn)),
+      new TextEncoder().encode(boxSweepProgram(b, cx, cy, sweep, stopsIn)),
     ),
   );
   return dict({
@@ -177,40 +174,54 @@ function rectShading(
 
 // The calculator program (§7.10.5): x y in, r g b out. Written by hand rather
 // than sampled, so the stops stay exact.
-function rectSweepProgram(
+function boxSweepProgram(
+  b: Bbox,
   cx: number,
   cy: number,
-  sx: number,
-  sy: number,
+  sweep: 'rect' | 'oval',
   stopsIn: ShapeGradient['stops'],
 ): string {
   const stops = normalizeStops(stopsIn);
+  // The last stop stands at the edge on every side of the focus: Word's sweep
+  // out of a box's corner reaches it at the two sides across.
+  const [before, after] = [reachScale(cx - b.minX), reachScale(b.maxX - cx)];
+  const [below, above] = [reachScale(cy - b.minY), reachScale(b.maxY - cy)];
+  const along = (c: number, less: number, more: number): string =>
+    Math.abs(less - more) < 1e-9
+      ? `${ps(c)} sub abs ${ps(more)} mul`
+      : `${ps(c)} sub dup 0 lt { ${ps(-less)} } { ${ps(more)} } ifelse mul`;
   const body = [
     '{',
-    // x y → the distance from the focus along each axis, in units of the far
-    // side, then the larger of the two (that is the rectangle the point is on).
-    `${ps(cy)} sub abs ${ps(sy)} mul`,
-    `exch ${ps(cx)} sub abs ${ps(sx)} mul`,
-    '2 copy lt { exch } if pop',
+    // x y → the distance from the focus along each axis, in units of the side it
+    // lies towards, then the larger of the two (that is the rectangle the point
+    // is on) or their hypotenuse (the ellipse).
+    along(cy, below, above),
+    `exch ${along(cx, before, after)}`,
+    sweep === 'rect' ? '2 copy lt { exch } if pop' : 'dup mul exch dup mul add sqrt',
     'dup 1 gt { pop 1 } if',
-    rampProgram(stops, 0),
+    rampProgram(stops, 0, stops.length - 1),
     '}',
   ];
   return body.join('\n');
 }
 
-// The ramp as nested conditionals over the stop offsets: `t` on the stack in,
-// three colour components out.
+/** What a length up to a side is multiplied by to be 1 there; nothing lies towards a side the focus is on. */
+const reachScale = (extent: number): number => (extent > 1e-6 ? 1 / extent : 0);
+
+// The ramp as nested conditionals over the stop offsets, halved so that a long
+// ramp nests no deeper than a short one: `t` on the stack in, three colour
+// components out.
 function rampProgram(
   stops: ReadonlyArray<{ offset: number; colorHex: string }>,
-  i: number,
+  from: number,
+  to: number,
 ): string {
-  const last = i >= stops.length - 2;
-  const a = stops[i]!;
-  const b = stops[i + 1]!;
-  const seg = segmentProgram(a, b);
-  if (last) return seg;
-  return `dup ${ps(b.offset)} le { ${seg} } { ${rampProgram(stops, i + 1)} } ifelse`;
+  if (to - from <= 1) return segmentProgram(stops[from]!, stops[to]!);
+  const mid = (from + to) >> 1;
+  return (
+    `dup ${ps(stops[mid]!.offset)} le { ${rampProgram(stops, from, mid)} } ` +
+    `{ ${rampProgram(stops, mid, to)} } ifelse`
+  );
 }
 
 // One linear segment: `t` in, the colour between the two stops out.
@@ -266,9 +277,9 @@ export function buildGradientAlphaMask(
   ctm: readonly [number, number, number, number, number, number],
 ): PdfRef | undefined {
   if (!gradient.stops.some((s) => (s.alpha ?? 1) < 1)) return undefined;
-  // A `rect` sweep is a calculator function over RGB; masking it would mean a
-  // second one over grey, which no corpus file has asked for.
-  if (gradient.kind === 'radial' && gradient.sweep === 'rect') return undefined;
+  // A `rect` or `oval` sweep is a calculator function over RGB; masking it would
+  // mean a second one over grey, which no corpus file has asked for.
+  if (gradient.kind === 'radial' && (gradient.sweep ?? 'circle') !== 'circle') return undefined;
   const fn = doc.add(buildAlphaRamp(gradient.stops));
   const shading =
     gradient.kind === 'radial'
