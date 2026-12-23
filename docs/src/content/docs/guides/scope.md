@@ -1189,12 +1189,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   only to a binary `.bin` (the MorphData control family — check box / option / toggle
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).
-- **Parts of charts.** A surface chart leaves its
-  frame empty, and trend lines, error bars, a data table under the plot, a stacked
+- **Parts of charts.** Trend lines, error bars, a data table under the plot, a stacked
   chart's series lines and shapes drawn over a chart are left out; 3-D bubbles are drawn
-  as discs, a 3-D line or area chart flat, a 3-D bar that is
-  a cylinder or a cone as a box, and a logarithmic axis linear. The loss report names
-  each.
+  as discs, a 3-D surface in flat colours without light and shade, a 3-D line or area
+  chart flat, a 3-D bar that is a cylinder or a cone as a box, and a logarithmic axis
+  linear. A surface beside another kind of chart in one plot is left out. The loss
+  report names each.
 - **Inside a metafile**, a gradient fill and a flood fill are not drawn;
   everything else the file draws is — the arcs, pies and chords, the clipping
   region it limits its records to, and the rasters it blits. Each omission is

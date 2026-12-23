@@ -7,12 +7,15 @@ import { FEATURES } from '@/core/ir';
 
 type Said = Pick<Loss, 'severity' | 'detail'>;
 
-/** The kinds of chart nothing draws, as a reader of the report knows them. */
-const KINDS = {
-  surface: 'surface',
-} as const satisfies Partial<Record<ChartUndrawn, string>>;
-
-const OTHERS: Readonly<Record<Exclude<ChartUndrawn, keyof typeof KINDS>, Said>> = {
+const SAID: Readonly<Record<ChartUndrawn, Said>> = {
+  surfacePart: {
+    severity: 'dropped',
+    detail: 'the surface beside the other kinds of a chart is left out',
+  },
+  unlitSurface: {
+    severity: 'degraded',
+    detail: 'a 3-D surface chart is drawn in flat colours, without light and shade',
+  },
   trendline: { severity: 'dropped', detail: 'the trend lines of a chart are left out' },
   errorBars: { severity: 'dropped', detail: 'the error bars of a chart are left out' },
   seriesLines: {
@@ -34,27 +37,17 @@ const OTHERS: Readonly<Record<Exclude<ChartUndrawn, keyof typeof KINDS>, Said>> 
   logScale: { severity: 'degraded', detail: 'a logarithmic axis of a chart is drawn linear' },
 };
 
-const isKind = (undrawn: ChartUndrawn): undrawn is keyof typeof KINDS => undrawn in KINDS;
-
 /**
- * The losses of drawing a chart: a kind of chart, or a part of one, that its
- * reader found and nothing draws.
+ * The losses of drawing a chart: the parts of one that its reader found and
+ * nothing draws, or draws otherwise.
  *
  * @param chart The chart.
  * @param where Where it stands, for the report (`slide 3`, `sheet "Q3"`).
  * @returns One loss for each; none for a chart that is drawn whole.
  */
 export function chartLosses(chart: Chart, where?: string): ReadonlyArray<Loss> {
-  const said = (undrawn: ChartUndrawn): Said => {
-    if (!isKind(undrawn)) return OTHERS[undrawn];
-    const detail =
-      chart.type === 'unknown'
-        ? `a ${KINDS[undrawn]} chart is left out: its frame is empty`
-        : `the ${KINDS[undrawn]} part of a chart is left out`;
-    return { severity: 'dropped', detail };
-  };
   return (chart.undrawn ?? []).map((undrawn) => ({
-    ...said(undrawn),
+    ...SAID[undrawn],
     feature: FEATURES.charts,
     ...(where ? { where } : {}),
   }));

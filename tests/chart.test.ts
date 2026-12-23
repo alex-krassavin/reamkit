@@ -416,9 +416,9 @@ describe('parseChart', () => {
     ]);
   });
 
-  it('returns unknown type for an unsupported chart group', () => {
-    const surface = `<c:chartSpace ${C_NS}><c:chart><c:plotArea><c:surfaceChart/></c:plotArea></c:chart></c:chartSpace>`;
-    expect(parseChart(enc.encode(surface), defaultColorResolver)!.type).toBe('unknown');
+  it('returns unknown type for a plot area without a chart group', () => {
+    const empty = `<c:chartSpace ${C_NS}><c:chart><c:plotArea><c:layout/></c:plotArea></c:chart></c:chartSpace>`;
+    expect(parseChart(enc.encode(empty), defaultColorResolver)!.type).toBe('unknown');
   });
 
   it('reads a scatter chart from c:xVal / c:yVal', () => {

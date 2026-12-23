@@ -99,6 +99,12 @@ export function forEachChartText(
       say('catAxis', ...level.map((group) => group.label));
     }
   }
+  if (chart.surface) {
+    say('seriesAxis', ...names);
+    say('seriesAxisTitle', chart.surface.seriesAxis?.title);
+    // Its legend names the bands of its values.
+    if (chart.hasLegend) format('legend', chart.numberFormat);
+  }
   if (chart.hasLegend) say('legend', ...(isPie ? chart.categories : names), NUMERALS);
   say('dataLabels', NUMERALS);
   const typed = chart.series.flatMap((series) => series.pointLabels ?? []);

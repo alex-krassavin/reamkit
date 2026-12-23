@@ -2658,14 +2658,24 @@ export interface ShapeBlock {
  * alongside the body (mirroring image bytes), so {@link ChartBlock} only carries
  * the ref.
  */
-export type ChartType = 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'radar' | 'unknown';
+export type ChartType =
+  | 'bar'
+  | 'line'
+  | 'pie'
+  | 'area'
+  | 'scatter'
+  | 'radar'
+  | 'surface'
+  | 'unknown';
 
 /**
- * What a chart holds and nothing draws: a kind of chart (`surface`), a part of
- * one, or a look it is drawn without (`flatBubbles`, `flat`, `barShape`, `logScale`).
+ * What a chart holds and nothing draws: a part of one, a chart of another kind
+ * beside it (`surfacePart`), or a look it is drawn without (`flatBubbles`, `flat`,
+ * `unlitSurface`, `barShape`, `logScale`).
  */
 export type ChartUndrawn =
-  | 'surface'
+  | 'surfacePart'
+  | 'unlitSurface'
   | 'trendline'
   | 'errorBars'
   | 'seriesLines'
@@ -2884,6 +2894,63 @@ export interface ChartSurface {
   readonly line?: ChartLineStyle;
 }
 
+/** §21.2.2.228 `c:view3D` — how a chart laid out in space is seen. */
+export interface ChartView3D {
+  /** `c:rotX` — how far the eye is over the floor, in degrees, −90…90. */
+  readonly rotX: number;
+  /** `c:rotY` — how far the chart is turned under it, 0…360. */
+  readonly rotY: number;
+  /** `c:hPercent` — its height in percent of its width; absent, as the room is. */
+  readonly heightPercent?: number;
+  /** `c:depthPercent` — its depth in percent of what its series would take. */
+  readonly depthPercent: number;
+  /** `c:rAngAx` — its axes stand square to each other on the page. */
+  readonly rightAngles?: true;
+  /** `c:perspective` — twice the angle it fills in the eye, in degrees; 0, none. */
+  readonly perspective: number;
+}
+
+/** §21.2.2.13 `c:bandFmt` — how one band of a surface is painted. */
+export interface ChartBand {
+  /** Which band, from the foot of the value axis. */
+  readonly idx: number;
+  readonly fillHex?: string;
+  readonly line?: ChartLineStyle;
+}
+
+/**
+ * §21.2.2.204 `c:surfaceChart`, §21.2.2.203 `c:surface3DChart` — what a surface
+ * chart says beyond its series: each category's values stand over one side of a
+ * sheet and each series' over the other, and the sheet is coloured by the value
+ * axis' major units.
+ */
+export interface ChartSurfaceSheet {
+  /** The 3-D form and its view; absent, the contours of one seen from above. */
+  readonly view?: ChartView3D;
+  /** §21.2.2.230 `c:wireframe` — its lines alone, in the bands' colours. */
+  readonly wireframe?: true;
+  /** §21.2.2.14 `c:bandFmts`; a band without one is coloured as a series is. */
+  readonly bands?: ReadonlyArray<ChartBand>;
+  /** The rule of the sheet's own lines where they are drawn over its colours; absent, none. */
+  readonly meshLine?: ChartLineStyle;
+  /** §21.2.2.175 `c:serAx` — the axis the series stand along. */
+  readonly seriesAxis?: ChartSeriesAxis;
+}
+
+/** §21.2.2.175 `c:serAx` — what a chart says of the axis its series stand along. */
+export interface ChartSeriesAxis {
+  readonly deleted?: true;
+  readonly reversed?: true;
+  readonly title?: string;
+  readonly tickLabelPos?: 'low' | 'high' | 'none';
+  /** `c:tickLblSkip` — every how manieth series it names; absent, as they fit. */
+  readonly labelStep?: number;
+  readonly line?: ChartLineStyle;
+  /** `c:majorTickMark` — absent, none. */
+  readonly majorMark?: ChartTickMark;
+  readonly gridLine?: ChartLineStyle;
+}
+
 /**
  * §21.2.2.218 `c:upDownBars` — a bar at each category from the value of a line
  * group's first series to its last's: a stock chart's opening and closing price.
@@ -2943,6 +3010,9 @@ export interface ChartTextStyles {
   readonly catAxis?: ChartTextStyle;
   /** The value axis's tick labels — a scatter's upright one. */
   readonly valAxis?: ChartTextStyle;
+  /** The series axis's tick labels, of a chart that has one ({@link ChartSeriesAxis}). */
+  readonly seriesAxis?: ChartTextStyle;
+  readonly seriesAxisTitle?: ChartTextStyle;
   /** The secondary value axis's tick labels. */
   readonly secondaryValAxis?: ChartTextStyle;
   readonly catAxisTitle?: ChartTextStyle;
@@ -2994,6 +3064,7 @@ export interface ChartPlacements {
   readonly catAxisTitle?: ChartTitlePlacement;
   readonly valAxisTitle?: ChartTitlePlacement;
   readonly secondaryValAxisTitle?: ChartTitlePlacement;
+  readonly seriesAxisTitle?: ChartTitlePlacement;
 }
 
 /** §21.2.2.48 ST_DLblPos — where a data label stands against its point. */
@@ -3178,6 +3249,8 @@ export interface Chart {
     readonly depthPercent: number;
     readonly gapDepth: number;
   };
+  /** §21.2.2.204 — what a surface chart says beyond its series. */
+  readonly surface?: ChartSurfaceSheet;
   /**
    * §21.2.2.69 `c:floor` — a 3-D chart's floor, the wall its bars stand on:
    * its fill and its rule. Absent, it is unfilled and ruled in light grey.

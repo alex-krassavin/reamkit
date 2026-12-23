@@ -253,7 +253,9 @@ function emitSheetCharts(
       });
       return;
     }
-    const unread = chart.type === 'unknown' ? [] : chartLosses(chart);
+    // A 3-D surface is written as one, and Excel lights it.
+    const undrawn = chart.undrawn?.filter((part) => part !== 'unlitSurface') ?? [];
+    const unread = chart.type === 'unknown' ? [] : chartLosses({ ...chart, undrawn });
     for (const { severity, detail } of [...unread, ...chartSpaceLosses(chart, ctx.cells)]) {
       ctx.losses.push({
         severity,

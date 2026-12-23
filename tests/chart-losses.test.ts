@@ -58,37 +58,33 @@ const said = (losses: ReadonlyArray<Loss>): Array<string> =>
   losses.filter((l) => l.feature === 'charts').map((l) => `${l.severity}: ${l.detail}`);
 const inPlot = (plot: string): Array<string> => said(Ream.parse(FILES.docx(chartXml(plot))).losses);
 
-describe('a chart of a kind nothing draws', () => {
-  const KINDS = {
-    surfaceChart: 'surface',
-    surface3DChart: 'surface',
-  };
+describe('a chart drawn without a part of its look', () => {
   for (const [format, build] of Object.entries(FILES)) {
     it(`is reported in a .${format}`, () => {
-      for (const [kind, name] of Object.entries(KINDS)) {
-        const losses = Ream.parse(build(chartXml(group(kind)))).losses;
-        expect(losses, kind).toEqual([
-          {
-            severity: 'dropped',
-            feature: 'charts',
-            detail: `a ${name} chart is left out: its frame is empty`,
-            ...(format === 'docx' ? {} : { where: WHERE[format as keyof typeof WHERE] }),
-          },
-        ]);
-      }
+      expect(Ream.parse(build(chartXml(group('surface3DChart')))).losses).toEqual([
+        {
+          severity: 'degraded',
+          feature: 'charts',
+          detail: 'a 3-D surface chart is drawn in flat colours, without light and shade',
+          ...(format === 'docx' ? {} : { where: WHERE[format as keyof typeof WHERE] }),
+        },
+      ]);
     });
 
     it(`stops a strict conversion of a .${format}`, async () => {
       const strict = (plot: string) =>
         Ream.parse(build(chartXml(plot))).convert('html', { strict: true });
-      await expect(strict(group('surfaceChart'))).rejects.toThrow(ConversionLossError);
+      await expect(strict(group('surface3DChart'))).rejects.toThrow(ConversionLossError);
+      await expect(strict(group('surfaceChart'))).resolves.toBeInstanceOf(Uint8Array);
       await expect(strict(group('barChart'))).resolves.toBeInstanceOf(Uint8Array);
     });
   }
 
   it('is reported in a .xls', () => {
     const [bof, , ...rest] = chartRecords({ values: { r0: 0, r1: 1, c0: 0, c1: 0 } });
-    const book = (kind: number, data = 22) =>
+    // Chart3d, turned as Excel turns a new surface: by 20 and by 15 degrees.
+    const view = rec(0x103a, Uint8Array.of(20, 0, 15, 0, 30, 0, 100, 0, 100, 0, 150, 0, 1, 0));
+    const book = (kind: number, ...more: ReadonlyArray<Uint8Array>) =>
       buildXls({
         sheets: [
           {
@@ -97,23 +93,30 @@ describe('a chart of a kind nothing draws', () => {
               numberRec(0, 0, 1),
               numberRec(1, 0, 2),
               bof!,
-              rec(kind, new Uint8Array(data)),
+              rec(kind, new Uint8Array(22)),
+              ...more,
               ...rest,
             ],
           },
         ],
       });
-    const detail = (kind: number): Array<string> => said(Ream.parse(book(kind)).losses);
-    expect(detail(0x103f)).toEqual(['dropped: a surface chart is left out: its frame is empty']);
+    const detail = (kind: number, ...more: ReadonlyArray<Uint8Array>): Array<string> =>
+      said(Ream.parse(book(kind, ...more)).losses);
+    expect(detail(0x103f, view)).toEqual([
+      'degraded: a 3-D surface chart is drawn in flat colours, without light and shade',
+    ]);
+    expect(detail(0x103f)).toEqual([]);
     expect(detail(0x1061)).toEqual([]);
     expect(detail(0x1017)).toEqual([]);
-    expect(Ream.parse(book(0x103f)).losses.at(-1)?.where).toBe('sheet "S"');
+    expect(Ream.parse(book(0x103f, view)).losses.at(-1)?.where).toBe('sheet "S"');
   });
 
-  it('is reported beside a kind that is drawn', () => {
-    expect(inPlot(group('barChart') + group('surfaceChart'))).toEqual([
-      'dropped: the surface part of a chart is left out',
-    ]);
+  it('is a surface left out beside another kind', () => {
+    for (const kind of ['surfaceChart', 'surface3DChart']) {
+      const LOST = 'dropped: the surface beside the other kinds of a chart is left out';
+      expect(inPlot(group('barChart') + group(kind))).toEqual([LOST]);
+      expect(inPlot(group(kind) + group('barChart'))).toEqual([LOST]);
+    }
   });
 });
 
@@ -261,8 +264,8 @@ describe('a chart whose part cannot be read', () => {
 });
 
 describe("what a workbook's pages leave out", () => {
-  const book = FILES.xlsx(chartXml(group('surfaceChart')));
-  const LOST = 'dropped: a surface chart is left out: its frame is empty';
+  const book = FILES.xlsx(chartXml(group('barChart', ser('<c:trendline/>'))));
+  const LOST = 'dropped: the trend lines of a chart are left out';
   const timesTold = (losses: ReadonlyArray<Loss>): number =>
     said(losses).filter((loss) => loss === LOST).length;
 

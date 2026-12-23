@@ -4395,6 +4395,43 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none. `scope.md` names both kinds.
 - **Checks:** `tests/chart-of-pie.test.ts`; `tests/chart-losses.test.ts` no longer expects the loss.
 
+### Surface charts — 2026-12-23, reamkit 1.40.0 (v1 after the pies of pie)
+
+- **Change:** `c:surfaceChart` (§21.2.2.204), `c:surface3DChart` (§21.2.2.203) and [MS-XLS] §2.4.272 Surf left their frame
+  empty. They are drawn and written again: a chart of type `surface` with `Chart.surface`.
+  - **Seen from above** (a contour): the plot filled with the bands of the value axis, one for each major unit, the categories
+    along the foot, the series up the right, the first at the foot. The legend names the bands. Each band is one outline with
+    all that lies over it, painted from the lowest, so that no seam shows between two cells.
+  - **Seen from the side:** the same sheet cut into pieces and painted from the far cells to the near, in the view of
+    `c:view3D` (§21.2.2.228: its angles, `c:hPercent`, `c:depthPercent`, right angles, perspective), with walls, floor,
+    gridlines and the three axes along the edges nearest the eye.
+  - **As a wireframe** (§21.2.2.230): the contours in the colours of their bands, and in the 3-D form the grid's lines too.
+  - A band takes its colour from `c:bandFmts` (§21.2.2.14, from the lowest up), or its turn of the series colours. `c:serAx`
+    (§21.2.2.175) is read: title, order, labels and their step, line, marks, gridlines.
+  - An .xls surface is a map where it has no Chart3d (§2.4.46) or one seen from 90° without a turn. Its bands take the
+    palette's fill colours and are ruled in black.
+- **A loss still:** a 3-D surface has no light and shade (degraded, `unlitSurface`), and `strict` refuses it. A surface beside
+  another kind of chart in one plot is left out (dropped, `surfacePart`); no schema or application puts it there. Written to an
+  .xlsx the first is no loss: Excel lights the chart itself.
+- **Inferred, not seen in Excel:** between four values the sheet is four triangles that meet at their mean; the legend runs from
+  the highest band down where it stands at a side and from the lowest up where it lies in a row; at a depth of 100% a cell is as
+  deep as it is wide; without `c:hPercent` the box takes the shape of its room; `c:perspective` is twice the angle; a wireframe seen
+  from above has no grid lines; seen from below no axis stands on the floor (as measured for 3-D bars). The probe is
+  `ch3-surface.xlsx`, not printed yet.
+- **LibreOffice 26.8** draws every surface chart as 3-D columns, so it says nothing of any of this.
+- **Bounds:** a grid past 150 rows or columns, or past 30 000 pieces from the side and 200 000 from above, is drawn coarser. 150 by
+  150 values were cut and outlined in 0.3 s. The writer writes the first fifteen bands and those the file names, whatever their numbers.
+- **Found on the way:** the outline of a band lost a part of its area where a value lay exactly on a major unit and its
+  neighbours on the other side: such a piece runs along one edge both ways. 25 793 regions of random grids were compared with
+  the sum of their pieces.
+- **Open:** band formats that Excel 2007 and later keep beside an .xls surface (in a ShapePropsStream) are not read; a gradient on
+  a band is one flat colour, as on any part of a chart.
+- **Counted:** one of 71 corpus files with charts changes, tdf128207.docx, whose fourth chart is no longer an empty frame: seen
+  from behind (170°), its third series in front, no category axis, as the file asks.
+- **Skills:** none. `scope.md` says what a 3-D surface is without.
+- **Checks:** `tests/chart-surface.test.ts` (36 cases); `tests/chart-losses.test.ts` and `tests/chart.test.ts` no longer take a
+  surface for a chart nothing draws. The written chart parts of both probe workbooks are valid by dml-chart.xsd.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

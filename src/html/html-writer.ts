@@ -707,9 +707,14 @@ function polylineSvg(p: ChartPolyline): string {
 
 function polygonSvg(p: ChartPolygon): string {
   const stroke = p.strokeHex
-    ? ` stroke="#${p.strokeHex}" stroke-width="${fmt(p.widthPt ?? 1)}"`
+    ? ` stroke="#${p.strokeHex}" stroke-width="${fmt(p.widthPt ?? 1)}"` +
+      (p.join ? ` stroke-linejoin="${p.join}"` : '')
     : '';
   const fill = p.fillHex ? `#${p.fillHex}` : 'none';
+  if (p.others?.length) {
+    const rings = [p.points, ...p.others].map((ring) => `M${pointsAttr(ring)}Z`).join('');
+    return `<path d="${rings}" fill="${fill}"${stroke}/>`;
+  }
   return `<polygon points="${pointsAttr(p.points)}" fill="${fill}"${stroke}/>`;
 }
 

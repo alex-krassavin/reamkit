@@ -2,14 +2,15 @@
 //
 // Reads the chart's CACHED data (c:numCache / c:strCache), not the embedded
 // spreadsheet — the cache holds the last-computed categories and values, which
-// is exactly what Word renders. Supports bar/column, line and pie; other chart
-// types parse as 'unknown' (the renderer reserves their box but draws nothing).
+// is exactly what Word renders. Every kind of the schema is read; a plot area
+// that names none parses as 'unknown', and its frame is as empty as in Office.
 
 import { XMLParser } from 'fast-xml-parser';
 
 import type {
   Chart,
   ChartAxisMarks,
+  ChartBand,
   ChartBubbles,
   ChartDataLabels,
   ChartDataPoint,
@@ -23,12 +24,15 @@ import type {
   ChartPlacements,
   ChartPointLabel,
   ChartSeries,
+  ChartSeriesAxis,
   ChartSurface,
+  ChartSurfaceSheet,
   ChartTickMark,
   ChartTimeUnit,
   ChartTitlePlacement,
   ChartType,
   ChartUndrawn,
+  ChartView3D,
   ShapeDash,
 } from '@/core/document-model';
 import type { ResourceId } from '@/core/ir';
@@ -98,6 +102,8 @@ const TYPE_OF_TAG: Readonly<Record<string, ChartType>> = {
   'c:scatterChart': 'scatter',
   'c:bubbleChart': 'scatter',
   'c:radarChart': 'radar',
+  'c:surfaceChart': 'surface',
+  'c:surface3DChart': 'surface',
 };
 
 /**
@@ -144,10 +150,10 @@ function inItsOwnMap(tree: ReadonlyArray<PoNode>, colors: ColorResolver): ColorR
  * Parse a DrawingML chart part (chart1.xml) into a {@link Chart}, reading the
  * CACHED data (`c:numCache` / `c:strCache`) rather than the embedded spreadsheet
  * — the cache holds the last-computed categories and values, exactly what Word
- * renders. Supports bar/column, line, stock, pie/doughnut, area, scatter, bubble and radar;
- * other chart types parse with `type: 'unknown'` (the renderer reserves the box but
- * draws nothing), and {@link Chart.undrawn} names them. Categories are shared and taken from the first series carrying
- * them.
+ * renders. Every kind of chart of the schema is read; a plot area without one
+ * parses with `type: 'unknown'`, whose frame stays empty as in Office. What is
+ * read and not drawn {@link Chart.undrawn} names. Categories are shared and taken
+ * from the first series carrying them.
  *
  * @param chartXml     The raw chart1.xml part bytes.
  * @param hostColors   Maps a DrawingML colour reference to a 6-hex string, as the
@@ -179,7 +185,10 @@ export function parseChart(
   // dropped every series of the rest: 57362.xlsx printed its bars and lost its
   // line. The first group still gives the chart its type (and its bar direction,
   // grouping and gap); the others' series carry their own.
-  const groups = poChildren(plotArea).filter((c) => (poTag(c) ?? '') in TYPE_OF_TAG);
+  const kinds = poChildren(plotArea).filter((c) => (poTag(c) ?? '') in TYPE_OF_TAG);
+  // A surface shares its plot with no other kind of chart: beside one, it is left out.
+  const others = kinds.filter((g) => TYPE_OF_TAG[poTag(g)!] !== 'surface');
+  const groups = others.length > 0 ? others : kinds;
   const group = groups[0];
   const type: ChartType = group ? (TYPE_OF_TAG[poTag(group)!] ?? 'unknown') : 'unknown';
 
@@ -342,21 +351,33 @@ export function parseChart(
           gapDepth: Number.isFinite(gapDepthRaw) ? Math.min(500, Math.max(0, gapDepthRaw)) : 150,
         }
       : undefined;
+  const serAxNode =
+    type === 'surface' ? poChildren(plotArea).find((c) => poIs(c, 'c:serAx')) : undefined;
+  const surface =
+    group && type === 'surface'
+      ? surfaceSheetOf(
+          group,
+          view3D,
+          seriesAxisOf(serAxNode, resolveColor, autoRules?.axis),
+          resolveColor,
+        )
+      : undefined;
   // §21.2.2.69/§21.2.2.11/§21.2.2.191 — its floor and walls, as they are filled
   // and ruled; tdf128207.docx and LIBRE_OFFICE-100610-0.pptx clear them all.
-  const floor = bar3D
+  const walled = bar3D ?? surface;
+  const floor = walled
     ? surfaceOf(
         poChildren(chart).find((c) => poIs(c, 'c:floor')),
         resolveColor,
       )
     : undefined;
-  const backWall = bar3D
+  const backWall = walled
     ? surfaceOf(
         poChildren(chart).find((c) => poIs(c, 'c:backWall')),
         resolveColor,
       )
     : undefined;
-  const sideWall = bar3D
+  const sideWall = walled
     ? surfaceOf(
         poChildren(chart).find((c) => poIs(c, 'c:sideWall')),
         resolveColor,
@@ -541,6 +562,7 @@ export function parseChart(
       ...withNode('legend', legend),
       ...withNode('catAxis', catRoleAx),
       ...withNode('valAxis', valRoleAx),
+      ...withNode('seriesAxis', serAxNode),
       ...withNode('secondaryValAxis', secondaryValAx),
       ...withNode(
         'dataLabels',
@@ -581,6 +603,7 @@ export function parseChart(
     ...withPlace('catAxisTitle', titlePlacementOf(titleOf(catRoleAx), upright === 'cat')),
     ...withPlace('valAxisTitle', titlePlacementOf(titleOf(valRoleAx), upright === 'val')),
     ...withPlace('secondaryValAxisTitle', titlePlacementOf(secondaryTitleNode, true)),
+    ...withPlace('seriesAxisTitle', titlePlacementOf(titleOf(serAxNode), true)),
   };
   // §21.2.2.75 — the gap between category slots, as a percentage of the bar
   // width. Unread, every bar took 0.63 of its slot; 57362.xlsx asks for 219 and
@@ -634,6 +657,7 @@ export function parseChart(
       : {}),
     ...(pie3D ? { pie3D } : {}),
     ...(bar3D ? { bar3D } : {}),
+    ...(surface ? { surface } : {}),
     ...(floor ? { floor } : {}),
     ...(backWall ? { backWall } : {}),
     ...(sideWall ? { sideWall } : {}),
@@ -736,28 +760,32 @@ function chartStyle(tree: ReadonlyArray<PoNode>): number {
   return poIs(first, 'c14:style') ? val - 100 : val;
 }
 
-/** The chart groups {@link TYPE_OF_TAG} has no type for, and those drawn without their depth. */
+/** The chart groups drawn without their depth, or without their light and shade. */
 const UNDRAWN_GROUPS: Readonly<Record<string, ChartUndrawn>> = {
-  'c:surfaceChart': 'surface',
-  'c:surface3DChart': 'surface',
+  'c:surface3DChart': 'unlitSurface',
   'c:line3DChart': 'flat',
   'c:area3DChart': 'flat',
 };
 
 /**
- * What of a plot area nothing draws: §21.2.2.204 `c:surfaceChart`, §21.2.2.203
- * `c:surface3DChart`, of which no series is read, and in the groups that are, §21.2.2.211 `c:trendline`, §21.2.2.55 `c:errBars`
- * and the like.
+ * What of a plot area nothing draws: the look of its 3-D groups, and in every
+ * group §21.2.2.211 `c:trendline`, §21.2.2.55 `c:errBars` and the like.
  */
 function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
   const found = new Set<ChartUndrawn>();
+  // Whether a surface stands beside another kind of chart, and is left out.
+  const beside = poChildren(plotArea).some((c) => {
+    const type = TYPE_OF_TAG[poTag(c) ?? ''];
+    return type !== undefined && type !== 'surface';
+  });
   for (const part of poChildren(plotArea)) {
     if (poIs(part, 'c:dTable')) found.add('dataTable');
     const scaling = poChildren(part).find((c) => poIs(c, 'c:scaling'));
     if (scaling && poChildren(scaling).some((c) => poIs(c, 'c:logBase'))) found.add('logScale');
     const tag = poTag(part) ?? '';
     const group = UNDRAWN_GROUPS[tag];
-    if (group) found.add(group);
+    if (group && !(TYPE_OF_TAG[tag] === 'surface' && beside)) found.add(group);
+    if (TYPE_OF_TAG[tag] === 'surface' && beside) found.add('surfacePart');
     if (!(tag in TYPE_OF_TAG)) continue;
     for (const own of poChildren(part)) {
       if (poIs(own, 'c:serLines') && tag !== 'c:ofPieChart') found.add('seriesLines');
@@ -1530,6 +1558,79 @@ function surfaceOf(
   const fillHex = frameFillOf(spPr, resolveColor);
   const line = lineStyleOf(node, resolveColor);
   return { ...(fillHex ? { fillHex } : {}), ...(line ? { line } : {}) };
+}
+
+/** §21.2.2.204, §21.2.2.203 — what a surface chart says beyond its series. */
+function surfaceSheetOf(
+  group: PoNode,
+  view3D: PoNode | undefined,
+  seriesAxis: ChartSeriesAxis | undefined,
+  resolveColor: ColorResolver,
+): ChartSurfaceSheet {
+  const own = (owner: PoNode | undefined, tag: string): PoNode | undefined =>
+    owner && poChildren(owner).find((c) => poIs(c, tag));
+  const number = (tag: string, fallback: number): number => {
+    const v = poPercentAttr(own(view3D, tag), 'val', 1) ?? NaN;
+    return Number.isFinite(v) ? v : fallback;
+  };
+  const bands = poChildren(own(group, 'c:bandFmts'))
+    .filter((c) => poIs(c, 'c:bandFmt'))
+    .flatMap((node): Array<ChartBand> => {
+      const idx = Number(poVal(own(node, 'c:idx')) ?? NaN);
+      if (!Number.isInteger(idx) || idx < 0) return [];
+      const spPr = own(node, 'c:spPr');
+      const fillHex = frameFillOf(spPr, resolveColor);
+      const line = lineOfShape(spPr, resolveColor);
+      return [{ idx, ...(fillHex ? { fillHex } : {}), ...(line ? { line } : {}) }];
+    });
+  // The contour form is seen from above, square on and from afar, which is the
+  // view Office writes with it: whatever a view says there is not looked at.
+  const height = number('c:hPercent', NaN);
+  const view: ChartView3D | undefined = poIs(group, 'c:surface3DChart')
+    ? {
+        rotX: Math.min(90, Math.max(-90, number('c:rotX', 0))),
+        rotY: ((number('c:rotY', 0) % 360) + 360) % 360,
+        ...(Number.isFinite(height) ? { heightPercent: Math.min(500, Math.max(5, height)) } : {}),
+        depthPercent: Math.min(2000, Math.max(20, number('c:depthPercent', 100))),
+        ...(poToggle(own(view3D, 'c:rAngAx')) === true ? { rightAngles: true as const } : {}),
+        perspective: Math.min(240, Math.max(0, number('c:perspective', 30))),
+      }
+    : undefined;
+  return {
+    ...(view ? { view } : {}),
+    ...(poToggle(own(group, 'c:wireframe')) === true ? { wireframe: true as const } : {}),
+    ...(bands.length > 0 ? { bands } : {}),
+    ...(seriesAxis ? { seriesAxis } : {}),
+  };
+}
+
+/** §21.2.2.175 `c:serAx` — what a chart says of the axis its series stand along. */
+function seriesAxisOf(
+  ax: PoNode | undefined,
+  resolveColor: ColorResolver,
+  autoRule: ChartLineStyle | undefined,
+): ChartSeriesAxis | undefined {
+  if (!ax) return undefined;
+  // A rule that states no colour or no width takes the automatic one's.
+  const ruled = (style: ChartLineStyle | undefined): ChartLineStyle | undefined =>
+    style?.none || !autoRule ? style : { ...autoRule, ...style };
+  const titled = poChildren(ax).find((c) => poIs(c, 'c:title'));
+  const title = titled ? collectAT(titled) || 'Axis Title' : undefined;
+  const tickLabelPos = tickLabelPosOf(ax);
+  const labelStep = labelStepOf(ax);
+  const line = ruled(lineStyleOf(ax, resolveColor));
+  const marks = axisMarksOf(ax, resolveColor, undefined);
+  const grid = poChildren(ax).some((c) => poIs(c, 'c:majorGridlines'));
+  return {
+    ...(isDeleted(ax) ? { deleted: true as const } : {}),
+    ...(axisOrientation(ax) === 'maxMin' ? { reversed: true as const } : {}),
+    ...(title ? { title } : {}),
+    ...(tickLabelPos ? { tickLabelPos } : {}),
+    ...(labelStep !== undefined ? { labelStep } : {}),
+    ...(line ? { line } : {}),
+    ...(marks?.major ? { majorMark: marks.major } : {}),
+    ...(grid ? { gridLine: ruled(gridlinesOf(ax, resolveColor)) ?? {} } : {}),
+  };
 }
 
 /** §21.2.2.40 — whether the author deleted an axis or a data label. */

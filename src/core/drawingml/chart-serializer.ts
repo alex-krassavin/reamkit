@@ -32,6 +32,7 @@ import {
   AXIS_RULE,
   GRID_RULE,
   MINOR_GRID_RULE,
+  SERIES_COLORS,
   drawnMarker,
   drawsLines,
   joinsPoints,
@@ -63,6 +64,13 @@ interface AxisIds {
 }
 const PRIMARY: AxisIds = { cat: 111111111, val: 222222222 };
 const SECONDARY: AxisIds = { cat: 333333333, val: 444444444 };
+/** The axis a surface's series stand along. */
+const SERIES_AXIS = 555555555;
+/**
+ * As many bands of a surface as are written with their colours. An axis seldom has
+ * more, and one left without takes its colour from the theme of the file it is in.
+ */
+const LEAST_BANDS = 15;
 
 /** The series of one type over one pair of axes: one element of the plot area. */
 interface Group {
@@ -200,6 +208,14 @@ function groupXml(
     const style = `<c:radarStyle val="${chart.radarStyle ?? 'standard'}"/>`;
     return `<c:radarChart>${style}${varied}${series}${labels}${axIds}</c:radarChart>`;
   }
+  if (type === 'surface') {
+    const { view, wireframe } = chart.surface ?? {};
+    const tag = view ? 'c:surface3DChart' : 'c:surfaceChart';
+    return (
+      `<${tag}><c:wireframe val="${wireframe ? 1 : 0}"/>${series}${bandsXml(chart)}` +
+      `${axIds}<c:axId val="${SERIES_AXIS}"/></${tag}>`
+    );
+  }
   // What the first group says of its stacking is the chart's; the others stand unstacked.
   const stated = first ? chart.grouping : undefined;
   if (type === 'line' || type === 'area') {
@@ -228,6 +244,25 @@ function groupXml(
   // Stacked bars lie in one column only where they overlap whole.
   const overlap = whole(chart.overlapPercent ?? (stacked ? 100 : 0), -100, 100);
   return `<c:barChart>${head}<c:overlap val="${overlap}"/>${axIds}</c:barChart>`;
+}
+
+/** How each band of a surface is painted: as stated, or as the turn of its colours has it. */
+function bandsXml({ surface = {}, seriesColorCycle }: Chart): string {
+  const stated = new Map((surface.bands ?? []).map((band) => [band.idx, band]));
+  // A band may be numbered in the billions: those between are not written for it.
+  const turn = Math.max(LEAST_BANDS, seriesColorCycle?.length ?? SERIES_COLORS.length);
+  const numbers = new Set([...Array(turn).keys(), ...stated.keys()]);
+  const bands = [...numbers]
+    .sort((a, b) => a - b)
+    .map((idx) => {
+      const { fillHex, line } = stated.get(idx) ?? {};
+      const color = fillHex ?? seriesColor({ values: [] }, idx, seriesColorCycle);
+      const shape = surface.wireframe
+        ? shapeXml(undefined, { colorHex: color, ...line }, false)
+        : shapeXml(color, line ?? surface.meshLine);
+      return `<c:bandFmt><c:idx val="${idx}"/>${shape}</c:bandFmt>`;
+    });
+  return `<c:bandFmts>${bands.join('')}</c:bandFmts>`;
 }
 
 const SPLIT_NAMES = {
@@ -303,7 +338,8 @@ function seriesXml(
       ...(type === 'pie' && chart.ofPie ? [s.values.length] : []),
     ]),
   ].sort((a, b) => a - b);
-  const dPts = points
+  const plain = type === 'surface';
+  const dPts = (plain ? [] : points)
     .map((idx) => {
       const fill =
         type === 'pie'
@@ -347,7 +383,7 @@ function seriesXml(
       ? `<c:explosion val="${whole(s.explosion, 0, 400)}"/>`
       : '') +
     dPts +
-    ownLabelsXml(chart, type, s, index) +
+    (plain ? '' : ownLabelsXml(chart, type, s, index)) +
     (scatter
       ? s.xValues
         ? `<c:xVal>${numbersXml({ blanks: s.blanks }, s.xValues, at(s.xValuesRef) && s.xValuesRef)}</c:xVal>`
@@ -562,7 +598,7 @@ const dateFormatOf = (axis: ChartDateAxis): string =>
 
 /** What one axis says of itself; the rest is the same of them all. */
 interface AxisXml {
-  readonly tag: 'c:catAx' | 'c:dateAx' | 'c:valAx';
+  readonly tag: 'c:catAx' | 'c:dateAx' | 'c:valAx' | 'c:serAx';
   readonly id: number;
   readonly crosses: number;
   readonly at: 'b' | 'l' | 'r' | 't';
@@ -651,11 +687,15 @@ function axisXml(ax: AxisXml): string {
             ? `<c:tickMarkSkip val="${whole(marks.markSkip, 1, 65_535)}"/>`
             : '') +
           '<c:noMultiLvlLbl val="0"/>'
-        : `<c:crossBetween val="${ax.between ?? 'between'}"/>` +
-          (ax.step !== undefined && ax.step > 0 ? `<c:majorUnit val="${ax.step}"/>` : '') +
-          (marks?.minorUnit !== undefined && marks.minorUnit > 0
-            ? `<c:minorUnit val="${marks.minorUnit}"/>`
-            : '')) +
+        : ax.tag === 'c:serAx'
+          ? ax.every !== undefined
+            ? `<c:tickLblSkip val="${whole(ax.every, 1, 65_535)}"/>`
+            : ''
+          : `<c:crossBetween val="${ax.between ?? 'between'}"/>` +
+            (ax.step !== undefined && ax.step > 0 ? `<c:majorUnit val="${ax.step}"/>` : '') +
+            (marks?.minorUnit !== undefined && marks.minorUnit > 0
+              ? `<c:minorUnit val="${marks.minorUnit}"/>`
+              : '')) +
     `</${ax.tag}>`
   );
 }
@@ -667,7 +707,8 @@ function axesXml(chart: Chart, secondary: boolean): string {
   const lying = chart.type === 'bar' && chart.barDir === 'bar';
   const catAt = lying ? 'l' : 'b';
   const valAt = lying ? 'b' : 'l';
-  const between = scatter ? 'midCat' : (chart.crossBetween ?? 'between');
+  const onEdges = scatter || chart.type === 'surface';
+  const between = onEdges ? 'midCat' : (chart.crossBetween ?? 'between');
   const cat = axisXml({
     tag: scatter ? 'c:valAx' : chart.dateAxis ? 'c:dateAx' : 'c:catAx',
     id: PRIMARY.cat,
@@ -727,6 +768,30 @@ function axesXml(chart: Chart, secondary: boolean): string {
     crossing: chart.valAxisCrosses,
     between,
   });
+  if (chart.type === 'surface') {
+    const { seriesAxis = {} } = chart.surface ?? {};
+    return (
+      cat +
+      val +
+      axisXml({
+        tag: 'c:serAx',
+        id: SERIES_AXIS,
+        crosses: PRIMARY.cat,
+        at: 'b',
+        reversed: seriesAxis.reversed,
+        deleted: seriesAxis.deleted,
+        grid: seriesAxis.gridLine,
+        title: seriesAxis.title,
+        titleText: text?.seriesAxisTitle,
+        titlePlace: chart.placements?.seriesAxisTitle,
+        labels: seriesAxis.tickLabelPos,
+        line: seriesAxis.line,
+        marks: seriesAxis.majorMark ? { major: seriesAxis.majorMark } : undefined,
+        text: text?.seriesAxis,
+        every: seriesAxis.labelStep,
+      })
+    );
+  }
   if (!secondary) return cat + val;
   return (
     cat +
@@ -780,15 +845,29 @@ function layoutXml({ plotBox }: Chart): string {
 }
 
 /** A 3-D chart's view, floor and walls. */
-function viewXml({ pie3D, bar3D, floor, sideWall, backWall }: Chart): string {
-  const angles = pie3D ?? bar3D;
+function viewXml({ pie3D, bar3D, surface: sheet, floor, sideWall, backWall }: Chart): string {
+  // A map of a surface is its box seen square from above, and Office writes that view.
+  const angles = pie3D ?? bar3D ?? sheet?.view ?? (sheet && { rotX: 90, rotY: 0 });
   if (!angles) return '';
-  const depth = bar3D ? `<c:depthPercent val="${whole(bar3D.depthPercent, 20, 2000)}"/>` : '';
+  const view = sheet?.view;
+  const height =
+    view?.heightPercent === undefined
+      ? ''
+      : `<c:hPercent val="${whole(view.heightPercent, 5, 500)}"/>`;
+  const deep = bar3D ?? view;
+  const depth = deep ? `<c:depthPercent val="${whole(deep.depthPercent, 20, 2000)}"/>` : '';
+  const square = bar3D !== undefined || view?.rightAngles === true;
+  const perspective = sheet
+    ? `<c:perspective val="${whole(view?.perspective ?? 0, 0, 240)}"/>`
+    : '';
   const surface = (tag: string, s: ChartSurface | undefined): string =>
-    bar3D && s ? `<c:${tag}><c:thickness val="0"/>${shapeXml(s.fillHex, s.line)}</c:${tag}>` : '';
+    (bar3D ?? sheet) && s
+      ? `<c:${tag}><c:thickness val="0"/>${shapeXml(s.fillHex, s.line)}</c:${tag}>`
+      : '';
   return (
-    `<c:view3D><c:rotX val="${whole(angles.rotX, -90, 90)}"/>` +
-    `<c:rotY val="${whole(angles.rotY, 0, 360)}"/>${depth}<c:rAngAx val="${bar3D ? 1 : 0}"/></c:view3D>` +
+    `<c:view3D><c:rotX val="${whole(angles.rotX, -90, 90)}"/>${height}` +
+    `<c:rotY val="${whole(angles.rotY, 0, 360)}"/>${depth}<c:rAngAx val="${square ? 1 : 0}"/>` +
+    `${perspective}</c:view3D>` +
     surface('floor', floor) +
     surface('sideWall', sideWall) +
     surface('backWall', backWall)

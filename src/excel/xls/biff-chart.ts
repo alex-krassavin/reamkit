@@ -19,6 +19,7 @@ import type {
   ChartMarker,
   ChartOfPie,
   ChartSeries,
+  ChartSeriesAxis,
   ChartSurface,
   ChartTextStyle,
   ChartTextStyles,
@@ -26,6 +27,7 @@ import type {
   ChartTimeUnit,
   ChartType,
   ChartUndrawn,
+  ChartView3D,
 } from '@/core/document-model';
 import type { ChartArea, ChartSheet } from '@/excel/chart-cells';
 import type { AutoLine, FormatHost, FormatRecords } from '@/excel/xls/biff-chart-format';
@@ -144,9 +146,6 @@ const TYPE_OF_RECORD: Readonly<Record<number, ChartType>> = {
   0x103e: 'radar',
   0x1040: 'radar',
   0x1061: 'pie',
-};
-// …and Surf, which there is no type for.
-const UNDRAWN_OF_RECORD: Readonly<Record<number, ChartUndrawn>> = {
   0x103f: 'surface',
 };
 const REC_SCATTER = 0x101b;
@@ -160,6 +159,13 @@ const REC_SERFMT = 0x105d;
 const BUBBLES_IN_3D = 2;
 const REC_CHART3D = 0x103a;
 const REC_CHART3DBARSHAPE = 0x105f;
+// MS-XLS §2.4.46 Chart3d's fPerspective, the axes are seen in one and not square
+// to each other, and f3DScaling, the height is left to the application.
+const SEEN_IN_PERSPECTIVE = 1;
+const HEIGHT_IS_AUTOMATIC = 4;
+const REC_SURF = 0x103f;
+// MS-XLS Surf's fFillSurface: its bands are filled, and not its lines alone.
+const SURFACE_IS_FILLED = 1;
 const REC_CRTLINE = 0x101c;
 const REC_DROPBAR = 0x103d;
 const REC_BAR = 0x1017;
@@ -186,10 +192,11 @@ const DAT_SHOWS_KEYS = 0x08;
 const REC_AXISPARENT = 0x1041;
 const REC_AXIS = 0x101d;
 const REC_AXISLINE = 0x1021;
-// MS-XLS Axis's wType: the value axis (a scatter's upright one), and the
-// category axis (a scatter's lying one).
+// MS-XLS Axis's wType: the value axis (a scatter's upright one), the category
+// axis (a scatter's lying one), and the axis a surface's series stand along.
 const AXIS_VALUE = 1;
 const AXIS_CATEGORY = 0;
+const AXIS_SERIES = 2;
 // MS-XLS AxisLine's id: the axis itself, its major gridlines and its minor ones.
 const LINE_AXIS = 0;
 const LINE_MAJOR_GRIDLINES = 1;
@@ -219,6 +226,7 @@ const REC_SHTPROPS = 0x1044;
 const TITLE_OF_CHART = 1;
 const TITLE_OF_VALUES = 2;
 const TITLE_OF_CATEGORIES = 3;
+const TITLE_OF_SERIES_AXIS = 7;
 // MS-XLS DataFormat's xi: the whole series, not one of its points.
 const WHOLE_SERIES = 0xffff;
 // MS-XLS §2.4.48 ChartFormat's fVaried: each point its own automatic colour.
@@ -475,6 +483,7 @@ export function parseBiffChart(
     ...(type === 'scatter' && !bubbles ? { scatterStyle: 'lineMarker' } : {}),
     ...(bubbles ? { bubbles } : {}),
     ...(ofPie ? { ofPie } : {}),
+    ...(type === 'surface' ? surfaceSheet(main?.kids ?? [], primary, formats) : {}),
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
     ...(visibleOnly ? {} : { plotsHiddenCells: true }),
     ...(legendNode ? { legendPos: legendSide(legendNode) } : {}),
@@ -574,8 +583,8 @@ function chartGroups(
 }
 
 /**
- * What of a chart nothing draws, by the records that say it: a group of a kind we
- * have no type for, the depth and the bar shapes of a 3-D one, series lines and an
+ * What of a chart nothing draws, by the records that say it: the light and shade of
+ * a 3-D surface, the depth and the bar shapes of a 3-D one, series lines and an
  * area's drop lines, trendlines and error bars, the data table, a logarithmic axis.
  */
 function undrawnIn(
@@ -586,10 +595,7 @@ function undrawnIn(
 ): ReadonlyArray<ChartUndrawn> {
   const found = new Set<ChartUndrawn>();
   for (const { kids, type, typeRecord } of groups) {
-    for (const { type: record } of kids) {
-      const kind = UNDRAWN_OF_RECORD[record];
-      if (kind) found.add(kind);
-    }
+    if (type === 'surface' && surfaceOf(kids)) found.add('unlitSurface');
     const isSolid = (n: ChartNode): boolean =>
       n.type === REC_SERFMT && (u16(n.data, 0) & BUBBLES_IN_3D) !== 0;
     if (bubblesOf(typeRecord) && [...kids, ...seriesNodes.flat()].some((n) => n.kids.some(isSolid)))
@@ -625,6 +631,60 @@ function bubblesOf(record: ChartNode | undefined): ChartBubbles | undefined {
     ...(scale === 100 ? {} : { scalePercent: Math.min(300, scale) }),
     ...(u16(record.data, 2) === SIZE_IS_WIDTH ? { byWidth: true } : {}),
     ...((flags & SCATTER_SHOWS_NEGATIVE) !== 0 ? { showNegative: true } : {}),
+  };
+}
+
+/** §2.4.46 Chart3d — how a surface is seen; undefined where that is square from above, as a map. */
+function surfaceOf(kids: ReadonlyArray<ChartNode>): ChartView3D | undefined {
+  const data = kids.find((n) => n.type === REC_CHART3D)?.data;
+  if (!data || data.length < 14) return undefined;
+  const flags = u16(data, 12);
+  const rotX = Math.min(90, Math.max(-90, (u16(data, 2) << 16) >> 16));
+  const rotY = u16(data, 0) % 360;
+  if (rotX === 90 && rotY === 0) return undefined;
+  const square = (flags & SEEN_IN_PERSPECTIVE) === 0;
+  return {
+    rotX,
+    rotY,
+    ...((flags & HEIGHT_IS_AUTOMATIC) === 0
+      ? { heightPercent: Math.min(500, Math.max(5, u16(data, 6))) }
+      : {}),
+    depthPercent: Math.min(2000, Math.max(20, u16(data, 8))),
+    ...(square ? { rightAngles: true as const } : {}),
+    perspective: square ? 0 : Math.min(200, u16(data, 4)),
+  };
+}
+
+/** What a group of a surface says of it, and of the axis its series stand along. */
+function surfaceSheet(
+  kids: ReadonlyArray<ChartNode>,
+  axes: ReadonlyArray<ChartNode>,
+  host: FormatHost,
+): Pick<Chart, 'surface' | 'seriesColorCycle'> {
+  const view = surfaceOf(kids);
+  const flags = kids.find((n) => n.type === REC_SURF)?.data;
+  const filled = flags !== undefined && (u16(flags, 0) & SURFACE_IS_FILLED) !== 0;
+  const axis = axisOf(axes, AXIS_SERIES, host);
+  const title = titleOf(axes, TITLE_OF_SERIES_AXIS);
+  const seriesAxis: ChartSeriesAxis = {
+    ...(axis?.deleted ? { deleted: true } : {}),
+    ...(axis?.categories?.reversed ? { reversed: true } : {}),
+    ...(title ? { title } : {}),
+    ...(axis?.labels ? { tickLabelPos: axis.labels } : {}),
+    ...(axis?.labelStep !== undefined ? { labelStep: axis.labelStep } : {}),
+    ...(axis ? { line: axis.line } : {}),
+    ...(axis?.marks?.major ? { majorMark: axis.marks.major } : {}),
+    ...(axis && !axis.grid.none ? { gridLine: axis.grid } : {}),
+  };
+  return {
+    // The bands take the colours an automatic fill does, in turn, and Excel
+    // rules a filled surface's lines in black where it is left to it.
+    seriesColorCycle: Array.from({ length: 56 }, (_, band) => autoFillColor(band, host)),
+    surface: {
+      ...(view ? { view } : {}),
+      ...(filled ? { meshLine: AUTO_BAR_OUTLINE.old } : { wireframe: true }),
+      ...(Object.keys(seriesAxis).length > 0 ? { seriesAxis } : {}),
+    },
   };
 }
 
@@ -858,6 +918,8 @@ function textOf(
     catAxisTitle: titleNode(primary, TITLE_OF_CATEGORIES),
     valAxisTitle: titleNode(primary, TITLE_OF_VALUES),
     secondaryValAxisTitle: titleNode(secondary ?? [], TITLE_OF_VALUES),
+    seriesAxis: axis(primary, AXIS_SERIES),
+    seriesAxisTitle: titleNode(primary, TITLE_OF_SERIES_AXIS),
     dataLabels: undefined,
   };
   const styles = Object.entries(nodes).flatMap(([role, node]) => {

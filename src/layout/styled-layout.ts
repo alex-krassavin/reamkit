@@ -9566,12 +9566,22 @@ function polylinePrim(p: ChartPolyline): ChartShapePrim {
 
 function polygonPrim(p: ChartPolygon): ChartShapePrim {
   const b = new PathBuilder();
-  p.points.forEach(([x, y], i) => (i === 0 ? b.moveTo(x, y) : b.lineTo(x, y)));
-  b.close();
+  for (const ring of [p.points, ...(p.others ?? [])]) {
+    ring.forEach(([x, y], i) => (i === 0 ? b.moveTo(x, y) : b.lineTo(x, y)));
+    b.close();
+  }
   return {
     paths: [b.build()],
     ...(p.fillHex ? { fillColorHex: p.fillHex } : {}),
-    ...(p.strokeHex ? { stroke: { colorHex: p.strokeHex, widthPt: p.widthPt ?? 1 } } : {}),
+    ...(p.strokeHex
+      ? {
+          stroke: {
+            colorHex: p.strokeHex,
+            widthPt: p.widthPt ?? 1,
+            ...(p.join ? { join: p.join } : {}),
+          },
+        }
+      : {}),
   };
 }
 

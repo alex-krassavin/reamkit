@@ -44,6 +44,7 @@ export interface ChartTextNodes {
   readonly legend?: PoNode;
   readonly catAxis?: PoNode;
   readonly valAxis?: PoNode;
+  readonly seriesAxis?: PoNode;
   readonly secondaryValAxis?: PoNode;
   /** `c:dLbls` — the first series' own, else its group's. */
   readonly dataLabels?: PoNode;
@@ -84,6 +85,12 @@ export function chartTextStyles(
     legend: ofText(nodes.legend),
     catAxis: ofText(nodes.catAxis),
     valAxis: ofText(nodes.valAxis),
+    ...(nodes.seriesAxis
+      ? {
+          seriesAxis: ofText(nodes.seriesAxis),
+          seriesAxisTitle: ofTitle(child(nodes.seriesAxis, 'c:title')),
+        }
+      : {}),
     secondaryValAxis: ofText(nodes.secondaryValAxis ?? nodes.valAxis),
     catAxisTitle: ofTitle(child(nodes.catAxis, 'c:title')),
     valAxisTitle: ofTitle(child(nodes.valAxis, 'c:title')),
