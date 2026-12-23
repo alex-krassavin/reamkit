@@ -1203,6 +1203,11 @@ export interface StyledRenderOptions {
    */
   readonly footnoteLayoutLikeWW8?: boolean;
   /**
+   * ECMA-376 §17.15.3 `w:adjustLineHeightInTable` — when set, the lines of a
+   * table's cells stand on the document grid too (see {@link gridIn}).
+   */
+  readonly adjustLineHeightInTable?: boolean;
+  /**
    * ECMA-376 §17.15.3 `w:splitPgBreakAndParaMark` — when set, the mark of a
    * paragraph that ends in a page break opens the next page (see
    * {@link splitBreakMarks}).
@@ -4037,7 +4042,7 @@ function layoutOnce(
                 (el) =>
                   layoutBodyElement(
                     el,
-                    sectionCtx.options ?? options,
+                    gridIn('note', sectionCtx.options ?? options),
                     fontResources,
                     imageResources,
                     width,
@@ -4252,9 +4257,22 @@ function layoutOnce(
       : undefined;
   // Float text wrapping: pagination re-wraps an overlapped paragraph with
   // per-line widths; the closure re-runs the paragraph layout at the given
-  // column width with those widths.
-  const reflowParagraph = (paragraph: Paragraph, width: number, widths?: LineWidths) =>
-    layoutParagraphBlock(paragraph, options, fontResources, imageResources, width, widths, true);
+  // column width with those widths, on the document grid of its section.
+  const reflowParagraph = (
+    paragraph: Paragraph,
+    { gridLinePitchPt }: ResolvedParagraphProperties,
+    width: number,
+    widths?: LineWidths,
+  ) =>
+    layoutParagraphBlock(
+      paragraph,
+      gridLinePitchPt === undefined ? options : { ...options, gridLinePitchPt },
+      fontResources,
+      imageResources,
+      width,
+      widths,
+      true,
+    );
   // The notes set apart from the body's columns (notesApart) are laid out as
   // two continuous sections of their own after it: the separator across the
   // page, then the notes in the body's columns.
@@ -4918,17 +4936,43 @@ function markPagination(cmds: Array<PageItem>): Array<PageItem> {
 // array of draw commands ready to be merged onto a body page. Missing bands
 // fall back to the default during page assembly, so producing an empty array
 // here is fine (we always check before falling back).
+/**
+ * §17.6.5 — the render options for text of a section that is not its body's, which
+ * stands on the section's document grid or off it. In Word (our probes grc and grs,
+ * modes 14 and 15, 23.12) text boxes, frames and notes stand on it as the body does, a
+ * table's cells only where the document says `w:adjustLineHeightInTable`, and headers
+ * and footers never. LibreOffice sets nothing on it but the body, and such cells.
+ *
+ * @param place   Where the text is.
+ * @param options The section's options.
+ * @returns Those options, without the grid where the text is off it.
+ */
+function gridIn(
+  place: 'cells' | 'band' | 'box' | 'note',
+  options: StyledRenderOptions,
+): StyledRenderOptions {
+  if (options.gridLinePitchPt === undefined) return options;
+  const on =
+    place === 'cells'
+      ? options.adjustLineHeightInTable === true
+      : place !== 'band' && options.layoutProfile !== 'libreoffice';
+  if (on) return options;
+  const { gridLinePitchPt: _grid, ...offGrid } = options;
+  return offGrid;
+}
+
 function layoutBandSet(
   edge: 'header' | 'footer',
   section: SectionProperties,
   headersFooters: ReadonlyMap<string, ReadonlyArray<BodyElement>>,
-  options: StyledRenderOptions,
+  sectionOptions: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   imageResources: ReadonlyMap<ResourceId, ImageResource> | undefined,
   geometry: BandGeometry,
   // §20.4.3.6 — the page a band's drawing may be sized as a share of.
   relativeBox?: RelativeBox,
 ): HeaderFooterSet {
+  const options = gridIn('band', sectionOptions);
   const refs = edge === 'header' ? section.headers : section.footers;
   const collapse = collapsesSpacing(options);
   const firstPage: BandPage = { evenPage: false, margins: geometry.margins };
@@ -7881,7 +7925,7 @@ function layoutShapeBlock(
   const options: StyledRenderOptions =
     documentOptions.typesetBy === 'excel' && documentOptions.excelShapeText !== true
       ? { ...documentOptions, excelShapeText: true }
-      : documentOptions;
+      : gridIn('box', documentOptions);
   const byLibreOffice = options.layoutProfile === 'libreoffice';
   // LibreOffice keeps the size a VML box states beside a share of the page.
   const relativeSize = byLibreOffice && shape.vml === true ? undefined : shape.relativeSize;
@@ -13425,7 +13469,11 @@ function layoutParagraphBlock(
   // and footer styles say, and cjklist30.docx says it in both.
   const onGrid: ResolvedParagraphProperties =
     options.gridLinePitchPt !== undefined && cascaded.snapToGrid !== false
-      ? { ...cascaded, gridLinePitchPt: options.gridLinePitchPt }
+      ? {
+          ...cascaded,
+          gridLinePitchPt: options.gridLinePitchPt,
+          ...(options.layoutProfile === 'libreoffice' ? { gridOfLibreOffice: true as const } : {}),
+        }
       : cascaded;
   // §17.15.1.25 — the document's automatic tab stops are stamped the same way:
   // a setting of the whole document that every line's tabs fall back to. A
@@ -16972,6 +17020,7 @@ function lineFromRange(
           metricHeightPt: over + under + spare,
           metricDescentPt: under + (drawingsLine?.below === true ? spare : 0),
           metricTextHeightPt: textLine,
+          ...(spare > 0 ? { metricSparePt: spare } : {}),
         }
       : {}),
     ...droppedSpacesAfter(entries, et),
@@ -17857,14 +17906,73 @@ function ownHeight(heightPt: number): Pick<Line, 'metricHeightPt' | 'metricTextH
 }
 
 function computeLineHeight(line: Line, p: ResolvedParagraphProperties): number {
-  const natural = naturalLineHeight(line, p);
-  // §17.6.5 — on a document grid every line stands a whole number of grid
-  // lines tall, so a line taller than the pitch takes as many as it needs.
-  // fdo80902.docx rules an 18pt grid over 10.5pt text and its two paragraphs
-  // sat a bare line height apart.
+  return onGridRows(line, p)?.heightPt ?? naturalLineHeight(line, p);
+}
+
+/** How tall a line stands on a document grid, and how much of that is above its content. */
+interface GridRows {
+  readonly heightPt: number;
+  readonly abovePt: number;
+}
+
+/**
+ * §17.6.5 — a line on a document grid (`w:docGrid` of the type `lines` or
+ * `linesAndChars`) takes as many rows of the grid's pitch as its content needs at
+ * single spacing. The paragraph's own spacing (§17.3.1.33) is counted by the pitch.
+ * Measured in Word for Mac, 86 cases in modes 14 and 15 (probe grw, 23.12):
+ *
+ * - `auto`: the rows, or the multiple of one row where that is more: 11pt text at 1.15
+ *   on a grid of 18 stands 20.7 tall, not two rows, and 16pt text at 1.15 its two
+ *   rows. The content is in the middle of the whole, a drawing as much as words, and
+ *   one lower than a line of text by its own height.
+ * - `atLeast`: the rows, or the height it states where that is more, which it then has
+ *   above its rows.
+ * - `exact`: its own height, off the grid.
+ *
+ * LibreOffice multiplies all the rows of a line and has the extra under them; to a
+ * paragraph's last line it adds lines of its text instead. It centres text in a height
+ * the paragraph states, and sets a line that holds a drawing at the head of its rows.
+ *
+ * @param line The laid-out line.
+ * @param p    The owning paragraph's resolved properties.
+ * @returns The line's place, or `undefined` for one that stands on no grid.
+ */
+function onGridRows(line: Line, p: ResolvedParagraphProperties): GridRows | undefined {
   const pitch = p.gridLinePitchPt;
-  if (pitch !== undefined && pitch > 0) return Math.ceil(natural / pitch - 1e-6) * pitch;
-  return natural;
+  if (pitch === undefined || pitch <= 0) return undefined;
+  const { spacingLineRule: rule, spacingLine: stated } = p;
+  const exact = rule === 'exact' && stated >= 0;
+  if (exact && p.gridOfLibreOffice !== true) return undefined;
+  const content = singleLineHeight(line, p);
+  const rowsFor = (heightPt: number): number => Math.ceil(heightPt / pitch - 1e-6) * pitch;
+  const rows = rowsFor(content);
+  const middle = (heightPt: number): number => (heightPt - content - (line.metricSparePt ?? 0)) / 2;
+  const least = rule === 'atLeast' ? stated : 0;
+  const multiple = rule === 'auto' && stated > 0 ? Math.round(stated * 20) / 240 : 1;
+  if (p.gridOfLibreOffice !== true) {
+    const heightPt = Math.max(rows, least, rule === 'auto' ? multiple * pitch : 0);
+    return {
+      heightPt,
+      abovePt: rule === 'auto' ? middle(heightPt) : heightPt - rows + middle(rows),
+    };
+  }
+  const added =
+    Math.max(0, multiple - 1) *
+    (line.isLastInParagraph ? (line.metricTextHeightPt ?? content) : rows);
+  if (line.tokens.some((t) => t.kind === 'image')) {
+    if (exact) return { heightPt: stated, abovePt: Math.min(0, (stated - content) / 2) };
+    if (least > content) {
+      return { heightPt: rowsFor(least), abovePt: (rowsFor(least) - least) / 2 };
+    }
+    return { heightPt: rows + added, abovePt: 0 };
+  }
+  const own = exact ? stated : Math.max(rows, least);
+  return { heightPt: own + added, abovePt: middle(own) };
+}
+
+/** The height a line's content takes at single spacing, off any grid. */
+function singleLineHeight(line: Line, p: ResolvedParagraphProperties): number {
+  return naturalLineHeight(line, { ...p, spacingLineRule: 'auto', spacingLine: pt(0) });
 }
 
 /**
@@ -17945,10 +18053,7 @@ function lineDescent(line: Line): number {
  * round, fdo80800.docx's 1.5-line cells sat 6.6pt under the plain cell beside
  * them, where Word and LibreOffice write all three on one baseline.
  *
- * §17.6.5 — the extra a document GRID adds is not the paragraph's at all, and
- * is split evenly: the line is centred on its grid row. A line that holds a
- * drawing stands at the head of its rows, as LibreOffice sets it (our probe ilc,
- * 23.12; Word is not asked yet): image-hyperlink.docx begins with a picture.
+ * §17.6.5 — on a document grid the line's rows say it (see {@link onGridRows}).
  *
  * @param line The laid-out line.
  * @param p    The owning paragraph's resolved properties.
@@ -17956,19 +18061,19 @@ function lineDescent(line: Line): number {
  */
 function lineBaselineOffset(line: Line, p: ResolvedParagraphProperties): number {
   const descent = lineDescent(line);
-  const natural = naturalLineHeight(line, p);
   // What this line would stand at spacing 1 — its font's own height, or the
   // math box that outgrows it. Whatever the multiple adds on top of that is
   // the space that falls below the text.
-  const toGrid = computeLineHeight(line, p) - natural;
-  const centred = toGrid > 0 && line.tokens.some((t) => t.kind === 'image') ? toGrid : toGrid / 2;
+  const singled = singleLineHeight(line, p);
+  const grid = onGridRows(line, p);
+  if (grid) return grid.heightPt - grid.abovePt - (singled - descent);
+  const natural = naturalLineHeight(line, p);
   // A math box taller than the line outgrows it, and stands on its descent.
   if (line.exactAtFourFifths && p.spacingLineRule === 'exact' && natural === p.spacingLine) {
-    return natural / 5 + centred;
+    return natural / 5;
   }
-  const singled = naturalLineHeight(line, { ...p, spacingLineRule: 'auto', spacingLine: pt(0) });
   const extraBelow = p.spacingLineRule === 'auto' ? Math.max(0, natural - singled) : 0;
-  return descent + extraBelow + centred;
+  return descent + extraBelow;
 }
 
 function alignmentOffset(
@@ -18197,6 +18302,7 @@ function layoutTableBlock(
   outer?: TableProperties,
 ): TableBlock {
   const asked = table;
+  options = gridIn('cells', options);
   if (outer) table = laidOutAs(table, outer);
   const columnWidthsPt = computeColumnWidths(table, options, fontResources, contentWidth, stands);
   // Vertical-merge roles are resolved by the readers (CellProperties.merge);
@@ -24085,6 +24191,7 @@ function paginateSections(
   // float wrapping, or with none to simply re-break it at another width.
   reflowParagraph?: (
     paragraph: Paragraph,
+    before: ResolvedParagraphProperties,
     width: number,
     widths?: ReadonlyArray<number>,
   ) => ParagraphBlock,
@@ -24842,7 +24949,7 @@ function paginateSections(
       // cost a page.
       const colW = asm.colWidth();
       if (reflowParagraph && pb.source && Math.abs(colW - asm.builtWidth()) > 0.5) {
-        pb = reflowParagraph(pb.source, colW);
+        pb = reflowParagraph(pb.source, pb.resolved, colW);
       }
       const lineOf = (i: number): string => {
         const words = pb.lines[i]?.tokens.map((t) => (t.kind === 'text' ? t.text : '')) ?? [];
@@ -24868,7 +24975,7 @@ function paginateSections(
         const narrow = (line: Line): boolean => line.availableWidthPt < across(line) - 0.01;
         if (asm.exclusions.length === 0 && !(brokenTo && pb.lines.slice(from).some(narrow))) return;
         const reflow = (widths: LineWidths): ParagraphBlock =>
-          reflowParagraph(source, colW, widths);
+          reflowParagraph(source, resolved, colW, widths);
         const before = from > 0 ? pb : acrossColumn;
         const placed = from > 0 ? widthsPlaced(before, from, brokenTo) : undefined;
         const beside = asm.brokenBeside(before, reflow, 0, Infinity, placed);

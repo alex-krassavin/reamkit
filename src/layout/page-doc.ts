@@ -486,6 +486,11 @@ export interface Line {
   readonly metricHeightPt?: number;
   readonly metricDescentPt?: number;
   /**
+   * How much of that height is over the drawings of a line that holds nothing else and
+   * is taller than they are, being no lower than a line of text.
+   */
+  readonly metricSparePt?: number;
+  /**
    * §17.3.1.33 — the line is set by Word's line model, which stands a line of
    * exact height on a baseline four fifths of the way down it.
    */

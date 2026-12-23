@@ -336,14 +336,33 @@ describe('a drawing in a line of text', () => {
     ]);
   });
 
-  it('stands at the head of its rows on a document grid (§17.6.5)', () => {
-    // Probe ilc in LibreOffice; Word is not asked yet. A line of text is centred on its row.
+  it('stands in the middle of its rows on a document grid (§17.6.5), in LibreOffice at their head', () => {
+    // Probe grw, cases 40 to 69, in both. The rows are 18pt, two of them for a line of 30.
     const grid = '<w:docGrid w:type="lines" w:linePitch="360"/>';
+    const spaced = (inner: string, line: string): string =>
+      `<w:p><w:pPr><w:spacing w:before="0" w:after="0" ${line}/></w:pPr>${inner}</w:p>${p(t('z'), LINE)}`;
+    const multiple = (of: number): string => `w:line="${String(of * 240)}" w:lineRule="auto"`;
+    const top = (inner: string, profile: Profile, line = multiple(1)): string =>
+      seats(spaced(inner, line), { grid, profile });
     for (const kind of THREE) {
-      expect(seats(lone(draw(kind, 60, 30)), { grid })).toBe('[] 72 72 60x30 z 72 121');
-      expect(seats(p(t('a') + draw(kind, 60, 30)) + p(t('z')), { grid })).toBe(
-        '[] 79 72 60x30 z 72 121',
-      );
+      const alone = draw(kind, 60, 30);
+      expect(top(alone, 'word')).toBe('[] 72 75 60x30 z 72 121');
+      expect(top(alone, 'libreoffice')).toBe('[] 72 72 60x30 z 72 121');
+      // A multiple of one row that is less than its rows adds nothing; three are 54.
+      expect(top(alone, 'word', multiple(2))).toBe('[] 72 75 60x30 z 72 121');
+      expect(top(alone, 'word', multiple(3))).toBe('[] 72 84 60x30 z 72 139');
+      // LibreOffice adds lines of text to it: another two, of 14.6.
+      expect(top(alone, 'libreoffice', multiple(3))).toBe('[] 72 72 60x30 z 72 150');
+      // A height it states: over the rows, and none of the grid's where it is exact.
+      const least = 'w:line="800" w:lineRule="atLeast"';
+      expect(top(alone, 'word', least)).toBe('[] 72 79 60x30 z 72 125');
+      expect(top(alone, 'libreoffice', least)).toBe('[] 72 79 60x30 z 72 139');
+      const exact = 'w:line="800" w:lineRule="exact"';
+      expect(top(alone, 'word', exact)).toBe('[] 72 74 60x30 z 72 125');
+      expect(top(alone, 'libreoffice', exact)).toBe('[] 72 72 60x30 z 72 125');
+      // One lower than a line of text is centred by its own height.
+      expect(top(draw(kind, 60, 5), 'word')).toBe('[] 72 79 60x5 z 72 103');
+      expect(top(draw(kind, 60, 5), 'libreoffice')).toBe('[] 72 72 60x5 z 72 103');
     }
   });
 

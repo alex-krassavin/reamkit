@@ -1587,20 +1587,21 @@ describe('the settings a document is set by (§17.15.1)', () => {
       {
         settingsXml:
           '<w:gutterAtTop/><w:evenAndOddHeaders/><w:compat><w:doNotExpandShiftReturn/>' +
-          '<w:footnoteLayoutLikeWW8/><w:splitPgBreakAndParaMark/></w:compat>',
+          '<w:footnoteLayoutLikeWW8/><w:adjustLineHeightInTable/><w:splitPgBreakAndParaMark/></w:compat>',
       },
     );
     const written = writeDocx(readDocx(source).doc).bytes;
     const settings = OpcPackage.open(written).getPart('word/settings.xml');
     expect(settings).toBeDefined();
     expect(decode(settings!)).toMatch(
-      /<w:gutterAtTop\/><w:evenAndOddHeaders\/><w:compat><w:doNotExpandShiftReturn\/><w:footnoteLayoutLikeWW8\/><w:splitPgBreakAndParaMark\/><\/w:compat>/u,
+      /<w:gutterAtTop\/><w:evenAndOddHeaders\/><w:compat><w:doNotExpandShiftReturn\/><w:footnoteLayoutLikeWW8\/><w:adjustLineHeightInTable\/><w:splitPgBreakAndParaMark\/><\/w:compat>/u,
     );
     const again = readDocx(written).doc;
     expect(again.sections.every((s) => s.properties.evenAndOddHeaders === true)).toBe(true);
     expect(again.gutterAtTop).toBe(true);
     expect(again.doNotExpandShiftReturn).toBe(true);
     expect(again.footnoteLayoutLikeWW8).toBe(true);
+    expect(again.adjustLineHeightInTable).toBe(true);
     expect(again.splitPgBreakAndParaMark).toBe(true);
   });
 

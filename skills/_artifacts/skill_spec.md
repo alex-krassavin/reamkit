@@ -1415,7 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
-### VML shape types declared elsewhere in the part — 2026-12-23, reamkit 1.39.0 (v1 after 15cb22a)
+### Lines on a document grid — 2026-12-23, reamkit 1.40.0 (v1 after f27e385)
+
+- **Change:** the lines of a section with a document grid (`w:docGrid` of the type `lines` or `linesAndChars`, §17.6.5)
+  stand on it as Word sets them (`onGridRows`). The spaced height had been rounded up to whole rows, so that 1.15 took
+  two rows where Word takes one and a bit, and a line of an exact height was rounded too.
+- **Measured** in Word for Mac (probe grw, 86 cases in modes 14 and 15; Ream agrees in all, under `'word'` and
+  `'ream'`). A line takes as many rows as its content needs at single spacing. Then, by the paragraph's `w:spacing`:
+  - `auto`: the height is the rows, or the multiple of one row where that is more, and the content is in the middle of
+    it: a drawing as much as words, and one lower than a line of text by its own height.
+  - `atLeast`: the rows, or the height stated, which is then above the rows.
+  - `exact`: the height stated, off the grid.
+  - `linesAndChars` as `lines`; without a type there is no grid.
+- **Who stands on it** (probes grc and grs, 18 cases each; all agree): the body, text boxes, frames and notes. A
+  table's cells do only under `w:compat/w:adjustLineHeightInTable` (§17.15.3), read and written now, and headers and
+  footers never. Text broken anew beside a float had lost the grid and keeps it.
+- **LibreOffice** (the same probes), under `'libreoffice'`: a multiple is of all the rows, with the extra under them,
+  and adds lines of its text to a paragraph's last line; text is in the middle of a height stated; a line with a
+  drawing has it at the head of its rows. Text boxes, frames and notes are off the grid. 83 of the 86 cases agree.
+- **Open:** in LibreOffice an empty paragraph of 24 pt takes one row, the last line of a page hangs its extra over the
+  foot, and a cell off the grid ignores its paragraphs' spacing but on the last line. What a text box in a cell or a
+  header does is not measured; it goes with them. A `.doc`'s grid (`sprmSClm`) is not read: none of the 21 has one.
+- **Counted:** 16 of the 1156 corpus files have a grid. Four change under `'word'` and `'libreoffice'`, three under
+  `'ream'`, no line by more than 6 pt and no page count: chtoutline, customxml, image-hyperlink, tdf131594 and the two
+  of tdf126533.
+- **Skills, docs:** none names the old behaviour.
+- **Checks:** `tests/document-grid.test.ts` (new), `tests/line-drawings.test.ts`, `tests/docx-writer.test.ts`.
+
+### VML shape types declared elsewhere in the part — 2026-12-23, reamkit 1.40.0 (v1 after f27e385)
 
 - **Change:** Word writes a `v:shapetype` (§14.1.2.19) once in a part, in the picture that uses it first, and later
   pictures only name it. Ream looked for it in the same `w:pict` alone, so the later ones lost all it says: the drawing
@@ -1435,7 +1462,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills, docs:** none names the old behaviour.
 - **Checks:** `tests/vml-shape-types.test.ts` (new).
 
-### A list item that is only a drawing — 2026-12-23, reamkit 1.39.0 (v1 after 15cb22a)
+### A list item that is only a drawing — 2026-12-23, reamkit 1.40.0 (v1 after f27e385)
 
 - **Change:** a paragraph of a list (§17.9) that holds a drawing and nothing else has its number and is counted, whether
   the drawing is a picture, a shape, a group, a chart or an old VML one, in the body, a cell, a header, a footer, a note
@@ -1727,18 +1754,18 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - `w:position` is not read for a drawing, nor `wp:effectExtent` for a chart, nor for a picture that is not turned
     and throws no shadow (`a:outerShdw`; a glow does not count).
   - On a document grid (§17.6.5) a line with a drawing stands at the head of its rows, where one of text is centred.
-- **Not measured in Word**, which had hung before it opened ilc: these follow LibreOffice, or are inferred.
-  - A low drawing alone on a line the paragraph wraps after, up to mode 14: its own height, as in LibreOffice, and as
-    128197_compat14.docx and its twin of mode 15 were made to show.
-  - A line of drawings that ends at a `w:br`, up to mode 14: no lower than the break's own line (inferred).
-  - A drawing on a document grid: at the head of its rows, as in LibreOffice.
-  - Charts, taken to be set as shapes are, and pictures that throw a shadow or glow.
+- **Measured in Word later** (probe ild, 60 cases, modes 14 and 15; what ilc asked, which had hung it): a low drawing
+  alone on a line the paragraph wraps after has its own height up to mode 14, and a line of drawings that ends at a
+  `w:br` is no lower than the break's line. A shadow or a glow takes the room its `wp:effectExtent` states, as anything
+  else does. Ream agrees in all but three, where Word paints a glow round the drawing. For the document grid see
+  "Lines on a document grid".
+- **Not measured in Word:** charts, taken to be set as shapes are.
 - **Also mended:** the drawings in a line of a text box are painted over the box's fill, also in an SVG.
 - **A `.doc`'s** inline picture alone, or beside words, keeps its run's size and `sprmCHpsPos`. An inline shape beside
   words still stands under them.
 - **Written .docx:** the drawing goes back into its line, with its run's properties and its `wp:effectExtent`.
 - **Not done:** HTML and Markdown set an inline shape above its paragraph. LibreOffice's box round a group with a
-  turned member. A line at 1.5, or exactly 40 pt, on a document grid, which LibreOffice does not round up.
+  turned member.
 - **Counted:** of the 1156 corpus files 53 change under `'word'` and `'ream'`, 59 under `'libreoffice'`, 67 in all; no page
   count changes. Scored against LibreOffice's pages 32 and 44 of them come nearer (tdf118701, tdf103001, chartex and
   strict most), 12 and 6 move off. Those: drawing.docx (a gap of 371 pt there, 338 before, 368 now, which an older drift

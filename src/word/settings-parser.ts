@@ -48,6 +48,11 @@ export interface DocumentSettings {
    */
   readonly footnoteLayoutLikeWW8?: true;
   /**
+   * ECMA-376 §17.15.3 — `w:compat/w:adjustLineHeightInTable`: the lines of a
+   * table's cells stand on the document grid too.
+   */
+  readonly adjustLineHeightInTable?: true;
+  /**
    * ECMA-376 §17.15.3 — `w:compat/w:splitPgBreakAndParaMark`: the mark of a
    * paragraph that ends in a page break stands on the page after it.
    */
@@ -145,6 +150,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
   let evenAndOddHeaders = false;
   let doNotExpandShiftReturn = false;
   let footnoteLayoutLikeWW8 = false;
+  let adjustLineHeightInTable = false;
   let splitPgBreakAndParaMark = false;
   let displayBackgroundShape = false;
   let gutterAtTop = false;
@@ -198,6 +204,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
       for (const flag of poChildren(child)) {
         if (poIs(flag, 'w:doNotExpandShiftReturn')) doNotExpandShiftReturn = onOff(flag);
         else if (poIs(flag, 'w:footnoteLayoutLikeWW8')) footnoteLayoutLikeWW8 = onOff(flag);
+        else if (poIs(flag, 'w:adjustLineHeightInTable')) adjustLineHeightInTable = onOff(flag);
         else if (poIs(flag, 'w:splitPgBreakAndParaMark')) splitPgBreakAndParaMark = onOff(flag);
         else if (poIs(flag, 'w:compatSetting') && poAttr(flag, 'name') === 'compatibilityMode') {
           const n = Number(poAttr(flag, 'val'));
@@ -217,6 +224,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     displayBackgroundShape,
     gutterAtTop,
     ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true as const } : {}),
+    ...(adjustLineHeightInTable ? { adjustLineHeightInTable: true as const } : {}),
     ...(splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true as const } : {}),
     ...(compatibilityMode !== undefined ? { compatibilityMode } : {}),
     ...(overrideTableStyle !== undefined ? { overrideTableStyle } : {}),

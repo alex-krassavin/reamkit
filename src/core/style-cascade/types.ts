@@ -218,6 +218,8 @@ export interface ResolvedParagraphProperties {
    * layout stamps it here so a line knows the grid it stands on.
    */
   readonly gridLinePitchPt?: Pt;
+  /** The lines stand on that grid as LibreOffice sets them, not as Word does. */
+  readonly gridOfLibreOffice?: true;
   /**
    * §17.15.1.25 — the interval of the document's automatic tab stops, in
    * points. Not a Word paragraph's either: the document's settings own it, and

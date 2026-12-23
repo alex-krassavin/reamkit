@@ -189,6 +189,11 @@ export interface FlowDoc {
    */
   readonly footnoteLayoutLikeWW8?: boolean;
   /**
+   * ECMA-376 §17.15.3 `w:adjustLineHeightInTable` — the lines of a table's cells
+   * stand on the document grid (§17.6.5) as the body's do. Without it they do not.
+   */
+  readonly adjustLineHeightInTable?: boolean;
+  /**
    * ECMA-376 §17.15.3 `w:splitPgBreakAndParaMark` — the mark of a paragraph
    * that ends in a page break stands on the page after it, a line of its own,
    * in Word up to 2010; without the setting it stays with the break.
