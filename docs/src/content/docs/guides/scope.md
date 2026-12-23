@@ -256,8 +256,10 @@ the page it belongs is written back as
 the `wp:anchor` that puts it there (§20.4.2.3) rather than flattened into the
 text flow. No image part the format cannot show goes into the package: JPEG
 2000 is not among the parts §15.2.14 admits, and is dropped with a loss that
-names it rather than written as a hole. A slide's table is written as a
-floating one on its own slide's page, with its columns' widths fixed. The xlsx round-trip preserves the grid — cells, styles,
+names it rather than written as a hole. A page of a PDF, a deck or a sheet with a
+side over 22 inches, the longest Word makes, is written 22 inches long there: what
+stands on it keeps its size and place, what lies past the edge is off the paper, and
+the loss names both sizes. A slide's table is written as a floating one on its own slide's page, with its columns' widths fixed. The xlsx round-trip preserves the grid — cells, styles,
 merges, the print model, conditional formatting, sparklines, tables and embedded
 charts — and is byte-stable across a read↔write loop. A chart is written back into the
 cells it was anchored to (`xdr:twoCellAnchor`, `editAs` and all), or into those under

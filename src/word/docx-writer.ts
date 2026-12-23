@@ -530,7 +530,10 @@ export function writeDocx(flow: FlowDoc): WriteResult {
       (sec.properties.titlePg ?? false) === (sections[i - 1]?.properties.titlePg ?? false),
     );
     before = refs;
-    const sp = sectPrXml(sec.properties, own);
+    // What a Word document states itself is written as it stands.
+    const properties =
+      flow.typesetBy === 'word' ? sec.properties : onWordsPaper(sec.properties, losses);
+    const sp = sectPrXml(properties, own);
     if (i === sections.length - 1) finalSectPr = sp;
     else sectPrByClosingIndex.set(sec.endIndex - 1, sp);
   });
@@ -4944,6 +4947,49 @@ function rawRFontsXml(fonts: FontFamilyMap, hint?: RunProperties['fontHint']): s
   if (fonts.cs) attrs.push(`w:cs="${escapeAttr(fonts.cs)}"`);
   if (hint !== undefined) attrs.push(`w:hint="${hint}"`);
   return attrs.length > 0 ? `<w:rFonts ${attrs.join(' ')}/>` : '';
+}
+
+/** The longest side of a page Word makes: 22 inches, in twips. */
+const WORD_PAGE_MAX_TWIPS = 31_680;
+
+/**
+ * §17.6.13 — a section on a page Word makes. A PDF's page and a slide may be
+ * larger than any of Word's; such a side is written at 22 inches, and what
+ * stands past it is off the paper. The right and the bottom margin give up what
+ * the page loses, as far as they reach, so that the lines stay as wide as they
+ * were.
+ *
+ * @param section The section's properties.
+ * @param losses  Told of each size of page cut so, once.
+ */
+function onWordsPaper(section: SectionProperties, losses: Array<Loss>): SectionProperties {
+  const { pageSize, margins } = section;
+  if (!pageSize) return section;
+  const most = pt(WORD_PAGE_MAX_TWIPS / 20);
+  const side = (length: Pt): Pt => (Math.round(length * 20) > WORD_PAGE_MAX_TWIPS ? most : length);
+  const [width, height] = [side(pageSize.width), side(pageSize.height)];
+  if (width === pageSize.width && height === pageSize.height) return section;
+  const inches = (length: number): string => String(Math.round((length / 72) * 10) / 10);
+  const detail =
+    `a page of ${inches(pageSize.width)} × ${inches(pageSize.height)} inches is written as one of ` +
+    `${inches(width)} × ${inches(height)}: Word makes none longer than 22`;
+  if (!losses.some((loss) => loss.detail === detail)) {
+    losses.push({ severity: 'degraded', feature: FEATURES.sections, detail });
+  }
+  const less = (margin: Pt, by: number): Pt => pt(Math.min(margin, Math.max(0, margin - by)));
+  return {
+    ...section,
+    pageSize: { ...pageSize, width, height },
+    ...(margins
+      ? {
+          margins: {
+            ...margins,
+            right: less(margins.right, pageSize.width - width),
+            bottom: less(margins.bottom, pageSize.height - height),
+          },
+        }
+      : {}),
+  };
 }
 
 // §17.6.17 — the section. Header/footer references first (Word's child order),

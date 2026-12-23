@@ -2379,6 +2379,20 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### A page longer than Word makes one — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
+
+- **Change:** a page of a PDF, a deck or a sheet with a side over 22 inches (31680 twips) is written to a `.docx` at 22
+  on that side. What stands on it keeps its size and place, so that what lies past the edge is off the paper; the right
+  and the bottom margin give up what the side loses, as far as they reach, and the lines stay as wide as they were. One
+  loss for each size of page names both sizes. A side within 22 inches is left alone, and so is a page that a `.docx` or a
+  `.doc` states itself (`typesetBy: 'word'`).
+- **Decided** by the maintainer's coordinating session, 23.12: no shrinking, since every measure of the writer would have
+  to be scaled for two files. That Word refuses a longer page was not tried; 22 inches is the most its own dialog takes.
+- **Counted:** 2 of the 2683 corpus files as we write them: function_based_shading_cmyk.pdf (its second page, 26.1 × 17.5
+  inches) and bug65228.pptx (26.7 × 15). No `.docx` of the corpus states such a page.
+- **Skills, docs:** `guides/scope.md` says so of the `.docx` output; no skill speaks of it.
+- **Checks:** `tests/docx-writer.test.ts`.
+
 ### The words of a slide and of a diagram in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8d5e07c)
 
 - **Change:** the drawing engine and Word set a box's words by different rules, and the writer now states what gives them
@@ -2562,8 +2576,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   tried.
 - **Counted:** 5 of the 2633 written corpus files change: three with such a character (forum-mso-en4-134670.xlsx,
   bug1795263.pdf, a `.ppt` of POI's) and two with a text box that ended in a table (tblppr-shape, tdf102466).
-- **Left as they are:** two copies hold a page wider than Word's 22 inches (function_based_shading_cmyk.pdf, 26 inches,
-  bug65228.pptx, 27); what Word does with them was not tried.
+- **Done since:** two copies held a page wider than Word's 22 inches: "A page longer than Word makes one".
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/docx-writer.test.ts`, `tests/drawings-in-text-boxes.test.ts`.
 

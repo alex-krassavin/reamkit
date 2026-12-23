@@ -674,6 +674,51 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     expect(headerText).toBe('page header');
   });
 
+  it('writes no page longer than the 22 inches Word makes, and says what it cut', () => {
+    const page = (w: number, h: number, right = 720, bottom = 720): string =>
+      `<w:sectPr><w:pgSz w:w="${w}" w:h="${h}"/><w:pgMar w:top="720" w:right="${right}" ` +
+      `w:bottom="${bottom}" w:left="720" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`;
+    const said = (sectPr: string): string => `<w:p><w:pPr>${sectPr}</w:pPr></w:p>`;
+    const wide = page(32000, 21600);
+    const { doc } = readDocx(
+      buildDocxFromBody(said(wide) + said(page(37600, 40000)) + said(page(31680, 31680)) + wide),
+    );
+    const written = (flow: FlowDoc) => {
+      const { bytes, losses } = writeDocx(flow);
+      const xml = decode(OpcPackage.open(bytes).getPart('word/document.xml')!);
+      const sizes = [...xml.matchAll(/<w:pgSz w:w="(\d+)" w:h="(\d+)"/gu)];
+      const margins = [...xml.matchAll(/w:right="(\d+)" w:bottom="(\d+)"/gu)];
+      return {
+        pages: sizes.map(([, w, h], i) => [w, h, margins[i]![1], margins[i]![2]].map(Number)),
+        cut: losses.filter((l) => l.feature === 'sections').map((l) => l.detail),
+      };
+    };
+    // A page of a PDF or a deck: the margins give up what the side loses.
+    const { typesetBy: _word, ...own } = doc;
+    expect(written(own)).toEqual({
+      pages: [
+        [31680, 21600, 400, 720],
+        [31680, 31680, 0, 0],
+        [31680, 31680, 720, 720],
+        [31680, 21600, 400, 720],
+      ],
+      cut: [
+        'a page of 22.2 × 15 inches is written as one of 22 × 15: Word makes none longer than 22',
+        'a page of 26.1 × 27.8 inches is written as one of 22 × 22: Word makes none longer than 22',
+      ],
+    });
+    // What a Word document states itself stands.
+    expect(written(doc)).toEqual({
+      pages: [
+        [32000, 21600, 720, 720],
+        [37600, 40000, 720, 720],
+        [31680, 31680, 720, 720],
+        [32000, 21600, 720, 720],
+      ],
+      cut: [],
+    });
+  });
+
   it('round-trips a multi-section document (per-section page geometry)', () => {
     // Section 1 closes on its last paragraph (sectPr in pPr); section 2 is the
     // final body-level sectPr — different page sizes prove they stay distinct.
