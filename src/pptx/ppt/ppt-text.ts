@@ -31,6 +31,7 @@ import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
 import type { ArtGroup, ArtRect } from '@/core/ole/art-place';
 import type { ImageCrop } from '@/core/document-model';
+import type { LinkTarget, SlideJump } from '@/pptx/slide-places';
 
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { decodeBmp, isBmp } from '@/core/bmp';
@@ -41,6 +42,7 @@ import { spacingFromLineFraction } from '@/pptx/placeholder-cascade';
 import { applyNumberFormat, excelSerialFromUtcParts } from '@/core/number-format';
 import { lcidTag } from '@/word/doc/lcid';
 import { isCfb, openCfb } from '@/core/ole/cfb';
+import { SlidePlaces } from '@/pptx/slide-places';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
   PROP_ADJUST_VALUE,
@@ -85,8 +87,12 @@ const RT_EXTERNAL_HYPERLINK_ATOM = 0x0fd3; // ExHyperlinkAtom — its number
 const LINK_TARGET = 1; // the recInstance of a link's TargetAtom, a CString
 const LINK_LOCATION = 3; // …and of its LocationAtom, the place in it
 const LINK_ACTION_NONE = 0; // InteractiveInfoActionEnum II_NoAction
-const LINK_ACTION_URL = 4; // …II_HyperlinkAction
-const LINK_TO_URL = 8; // LinkToEnum LT_Url
+const LINK_ACTION_JUMP = 3; // …II_JumpAction, by InteractiveInfoJumpEnum
+const LINK_ACTION_LINK = 4; // …II_HyperlinkAction, by LinkToEnum
+const LINK_TO_SLIDE = 7; // LinkToEnum LT_SlideNumber
+const LINK_TO_URL = 8; // …LT_Url
+/** The jumps of II_NextSlide (1) to II_LastSlide (4); LT_NextSlide (0) to LT_LastSlide are one lower. */
+const SLIDE_JUMPS: ReadonlyArray<SlideJump> = ['next', 'previous', 'first', 'last'];
 const RT_TEXT_RULER_ATOM = 0x0fa6; // TextRulerAtom — a text box's own margins by level (§2.9.29)
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3; // TextMasterStyleAtom — a master's per-level defaults
 const RT_SLIDE_ATOM = 0x03ef; // SlideAtom — carries masterIdRef + slideFlags (PPT-6)
@@ -284,8 +290,8 @@ export interface PptRun {
 export interface PptLink {
   /** The scheme's colour for links, which its words are drawn in. */
   readonly colorHex?: string;
-  /** Its URL; a jump inside the deck or a macro has none. */
-  readonly href?: string;
+  /** Where it leads; a macro or a program leads nowhere. */
+  readonly target?: LinkTarget;
 }
 
 /**
@@ -523,6 +529,8 @@ export interface PptBackground {
 /** One slide: its shapes in document order, over its background. */
 export interface PptSlide {
   readonly shapes: ReadonlyArray<PptShape>;
+  /** The bookmark it stands under, where some link leads to it. */
+  readonly bookmarks?: ReadonlyArray<string>;
   readonly background?: PptBackground;
 }
 // The document-level picture store (FBSE offsets into the Pictures stream) plus the
@@ -769,7 +777,12 @@ function readSlideList(
   let pendingRef: number | undefined;
   let pendingId = 0;
   const bulletPictures = parseBulletPictures(docData);
-  const urls = parseHyperlinks(docData);
+  const links = parseHyperlinks(docData);
+  const recs = [...records(slwt)];
+  const slideIdOf = (rec: PptRecord): number => (rec.data.length >= 16 ? u32(rec.data, 12) : 0);
+  const places = new SlidePlaces(
+    recs.filter((rec) => rec.type === RT_SLIDE_PERSIST_ATOM).map(slideIdOf),
+  );
   const outlineProps9 = parseOutlineProps9(docData);
   const masters: MasterContext = {
     persist,
@@ -790,7 +803,8 @@ function readSlideList(
     const scheme = isSlide ? resolveScheme(slideRec.data, masters) : undefined;
     // §2.4.15 — the date, number and footer the slide shows. A slide may state
     // its own; otherwise it takes the deck's, which is the usual case.
-    const number = numbering.first + slides.length;
+    const at = slides.length;
+    const number = numbering.first + at;
     const own = isSlide ? headersFooters(slideRec.data, HF_INSTANCE_PER_SLIDE) : undefined;
     const stated = own ?? deckFurniture;
     const fieldText: SlideFurniture = {
@@ -806,7 +820,7 @@ function readSlideList(
       ...(fonts.length > 0 ? { fonts } : {}),
       ...(languages ? { languages } : {}),
       bulletPictures,
-      urls,
+      targetOf: (click) => targetOfClick(click, links, places, at),
     };
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
     const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
@@ -860,13 +874,12 @@ function readSlideList(
     pendingRef = undefined;
   };
 
-  const recs = [...records(slwt)];
   for (let i = 0; i < recs.length; i++) {
     const rec = recs[i]!;
     if (rec.type === RT_SLIDE_PERSIST_ATOM) {
       flush(); // close the previous slide before starting the next
       pendingRef = rec.data.length >= 4 ? u32(rec.data, 0) : undefined;
-      pendingId = rec.data.length >= 16 ? u32(rec.data, 12) : 0;
+      pendingId = slideIdOf(rec);
     } else if (rec.type === RT_TEXT_HEADER_ATOM) {
       outline.push({ textType: rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER });
     } else if (rec.type === RT_TEXT_CHARS_ATOM || rec.type === RT_TEXT_BYTES_ATOM) {
@@ -884,7 +897,8 @@ function readSlideList(
     }
   }
   flush();
-  return slides;
+  // Which slides are led to is known when all of them are read.
+  return slides.map((slide, i) => ({ ...slide, ...places.bookmarksOf(i) }));
 }
 
 // Recursively gather the text atoms inside a slide container (its drawing's client
@@ -982,9 +996,28 @@ function fieldsFollowing(recs: ReadonlyArray<PptRecord>, i: number): TextFields 
 type TextLinks = ReadonlyArray<{
   readonly from: number;
   readonly to: number;
-  /** The number of its URL among the deck's links, for one that leads to a URL. */
-  readonly urlId?: number;
+  /** What a click on them does; the mouse over them does nothing here. */
+  readonly click?: PptClick;
 }>;
+
+/** What a click does: the fields of an InteractiveInfoAtom. */
+interface PptClick {
+  /** InteractiveInfoActionEnum. */
+  readonly action: number;
+  /** InteractiveInfoJumpEnum, of a jump. */
+  readonly jump: number;
+  /** LinkToEnum, of a link. */
+  readonly to: number;
+  /** The number of a link among the deck's (see `parseHyperlinks`). */
+  readonly linkId: number;
+}
+
+/** What the InteractiveInfoAtom of a container says, or `undefined` for one that does nothing. */
+function clickIn(info: PptRecord): PptClick | undefined {
+  const atom = findChild(info.data, (r) => r.type === RT_INTERACTIVE_INFO_ATOM);
+  if (!atom || atom.length < 13 || atom[8] === LINK_ACTION_NONE) return undefined;
+  return { linkId: u32(atom, 4), action: atom[8]!, jump: atom[10]!, to: atom[12]! };
+}
 
 // The links of the text atom at index `i`: a container that says what a click
 // (or the mouse over it) does, and behind it the atom that says on which words.
@@ -1005,22 +1038,23 @@ function linksFollowing(recs: ReadonlyArray<PptRecord>, i: number): TextLinks | 
     }
     if (type === RT_INTERACTIVE_INFO) info = rec;
     if (type !== RT_TEXT_INTERACTIVE_INFO_ATOM || data.length < 8 || !info) continue;
-    const atom = findChild(info.data, (r) => r.type === RT_INTERACTIVE_INFO_ATOM);
-    const action = atom && atom.length >= 13 ? atom[8]! : LINK_ACTION_NONE;
-    if (action === LINK_ACTION_NONE) continue;
-    const toUrl = info.instance === 0 && action === LINK_ACTION_URL && atom![12] === LINK_TO_URL;
+    const click = clickIn(info);
+    if (!click) continue;
     links.push({
       from: i32(data, 0),
       to: i32(data, 4),
-      ...(toUrl ? { urlId: u32(atom!, 4) } : {}),
+      ...(info.instance === 0 ? { click } : {}),
     });
   }
   return links.length > 0 ? links : undefined;
 }
 
-/** [MS-PPT] ExObjListContainer — the URLs of the deck's links, by their numbers. */
-function parseHyperlinks(docData: Uint8Array): Map<number, string> {
-  const out = new Map<number, string>();
+/** A link of the deck's list: a URL, or a slide by its slideId. */
+type PptAddress = { readonly url: string } | { readonly slideId: number };
+
+/** [MS-PPT] ExObjListContainer — where the deck's links lead, by their numbers. */
+function parseHyperlinks(docData: Uint8Array): Map<number, PptAddress> {
+  const out = new Map<number, PptAddress>();
   const list = findChild(docData, (r) => r.type === RT_EXTERNAL_OBJECT_LIST);
   for (const rec of records(list ?? new Uint8Array(0))) {
     if (rec.type !== RT_EXTERNAL_HYPERLINK) continue;
@@ -1030,10 +1064,44 @@ function parseHyperlinks(docData: Uint8Array): Map<number, string> {
       return d && d.length > 0 ? decodeUtf16(d) : undefined;
     };
     const [target, location] = [words(LINK_TARGET), words(LINK_LOCATION)];
-    if (!id || id.length < 4 || target === undefined) continue;
-    out.set(u32(id, 0), location === undefined ? target : `${target}#${location}`);
+    if (!id || id.length < 4) continue;
+    if (target !== undefined) {
+      out.set(u32(id, 0), { url: location === undefined ? target : `${target}#${location}` });
+      continue;
+    }
+    // A slide of the same deck: its slideId, its number and its title, "257,2,Slide 2".
+    const slide = /^(\d+),\d+,/.exec(location ?? '');
+    if (slide) out.set(u32(id, 0), { slideId: Number(slide[1]) });
   }
   return out;
+}
+
+/**
+ * Where a click leads.
+ *
+ * @param click  What it does.
+ * @param links  The deck's links.
+ * @param places Its slides, by their slideIds.
+ * @param from   The place of the slide the click is on, the first 0.
+ * @returns The URL or the slide, or `undefined` for a click that leads nowhere in a
+ *          document: a macro, a program, a sound, the end of the show.
+ */
+function targetOfClick(
+  click: PptClick,
+  links: ReadonlyMap<number, PptAddress>,
+  places: SlidePlaces<number>,
+  from: number,
+): LinkTarget | undefined {
+  const { action, to } = click;
+  if (action !== LINK_ACTION_JUMP && action !== LINK_ACTION_LINK) return undefined;
+  const jump = SLIDE_JUMPS[action === LINK_ACTION_JUMP ? click.jump - 1 : to];
+  if (jump) return places.jump(jump, from);
+  if (action !== LINK_ACTION_LINK || (to !== LINK_TO_SLIDE && to !== LINK_TO_URL)) return undefined;
+  // LibreOffice writes the way to a slide as a URL's, with no address.
+  const address = links.get(click.linkId);
+  if (!address) return undefined;
+  if ('slideId' in address) return places.to(address.slideId);
+  return to === LINK_TO_URL ? { href: address.url } : undefined;
 }
 
 // What a field shows on a slide, or `undefined` for a date that is not known.
@@ -2694,8 +2762,8 @@ interface TextEnv {
   readonly languages?: TextLanguages;
   /** The pictures of its bullets (see `parseBulletPictures`). */
   readonly bulletPictures?: ReadonlyMap<number, PptImage>;
-  /** The URLs its links lead to (see `parseHyperlinks`). */
-  readonly urls?: ReadonlyMap<number, string>;
+  /** Where a click on its words leads (see `targetOfClick`). */
+  readonly targetOf?: (click: PptClick) => LinkTarget | undefined;
 }
 
 // The eight scheme colours as 6-hex RGB, indexed by COLORREF scheme slot (0 =
@@ -3032,11 +3100,11 @@ function buildStyledParagraphs(
 function linkAt(links: TextLinks, length: number, env: TextEnv | undefined): Array<PptLink> {
   const out: Array<PptLink> = [];
   const colorHex = env?.scheme?.[6];
-  for (const { from, to, urlId } of links) {
-    const href = urlId === undefined ? undefined : env?.urls?.get(urlId);
+  for (const { from, to, click } of links) {
+    const target = click && env?.targetOf?.(click);
     const link: PptLink = {
       ...(colorHex !== undefined ? { colorHex } : {}),
-      ...(href !== undefined ? { href } : {}),
+      ...(target ? { target } : {}),
     };
     for (let i = Math.max(0, from); i < Math.min(to, length); i++) out[i] = link;
   }

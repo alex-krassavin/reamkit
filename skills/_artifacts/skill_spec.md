@@ -3753,6 +3753,29 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### Jumps from slide to slide, on words — 2026-12-23, reamkit 1.40.0 (v1 after 27a2074)
+
+- **Change:** words that jump to a slide lead there, in PDF, HTML, Markdown and a written .docx, from a .pptx and a .ppt: the
+  slide stands under a bookmark, `slide3`, which only a slide has that something leads to. They only looked like links.
+- **.pptx**, by [MS-OI29500] Part 1 §21.1.2.3.5 (the actions PowerPoint knows): `hlinksldjump` (the slide its relationship
+  names), `hlinkshowjump` with `firstslide`, `lastslide`, `nextslide`, `previousslide` or a slide's number. An address counts
+  with no action, `hlinkfile` or `hlinkpres` alone: any other action, `program`, `macro`, `ole`, `media`, `noaction`,
+  `customshow` or one unknown, leads nowhere, whatever address it brings (it gave its address before).
+- **.ppt**, by InteractiveInfoAtom, InteractiveInfoJumpEnum and LinkToEnum of [MS-PPT]: the jumps next, previous, first and
+  last, written as a jump (action 3) or as a link (action 4), and a slide by the slideId that opens the link's LocationAtom,
+  "257,2,Slide 2". [MS-PPT] does not say what a LocationAtom looks like: read from a .ppt LibreOffice wrote, which calls such a
+  link a URL (LT_Url) without an address.
+- **A document has no show:** the slide seen last, the end of the show and a custom show lead nowhere, nor do the slide before
+  the first and after the last, and a slide that is hidden, which has no page. None of these is told as a loss.
+- **From a layout or a master** the next slide and the one before depend on the slide that shows the words: such a layout is
+  read again for every slide, what it does not draw told of once.
+- **Inferred:** that the number in `hlinkshowjump?jump=3` counts the hidden slides too ("SLIDE_NUM", no file has one), and that
+  the next slide is the next one that is shown, as in a show.
+- **In the code** `src/pptx/slide-places.ts` (`SlidePlaces`), `makeLinkResolver` in the .pptx reader, `targetOfClick` for a .ppt.
+- **Counted:** 18 jumps on words in 6 of 496 decks (tdf142648, tdf149314, tdf150719, tdf54037, tdf65724 and shapes.pptx), none
+  to a slide that is not there. The two .ppt of the corpus have none.
+- **Checks:** `tests/slide-jumps.test.ts` (new, 49 tests).
+
 ### The look of linked words on a slide — 2026-12-23, reamkit 1.40.0 (v1 after e31bf27)
 
 - **Change, .pptx, and shapes of an .xlsx and of a locked canvas in a .docx:** words with a link (`a:hlinkClick`,
@@ -3777,8 +3800,7 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   PowerPoint makes of a link's transparency; the scheme's seventh colour in a .ppt, which [MS-PPT] does not name, by
   LibreOffice's pages of 41246-1.ppt; and that a hollow run with a link (`a:noFill` and a line round the letters) is filled
   with the link's colour (keyframes.pptx's "Score", slide 27), where LibreOffice has no line round letters to tell by.
-- **Not done:** the colour of a link already followed (`folHlink`: a deck does not say which were); a jump to another slide
-  leads nowhere in the PDF or HTML, and is not told.
+- **Not done:** the colour of a link already followed (`folHlink`: a deck does not say which were).
 - **In the code** `src/pptx/text-links.ts`; `PlainColor.underline` for LibreOffice's missing line.
 - **Counted:** 16 of 496 decks change to the eye, 47 pages, two of them .ppt (41246-1, 2cade576), 7.8 % of a page at the most
   (customGeo.pptx, p. 32), each now with LibreOffice's colour, line and bare bullets. On 13 of the pages only the line

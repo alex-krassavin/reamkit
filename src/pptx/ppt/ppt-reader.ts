@@ -274,10 +274,23 @@ function buildBody(
       }
     }
     // In-flow text reads before in-flow pictures (a slide's outline then its media).
-    pushSlide(body, [...inFlowParas, ...inFlowImages], inPaintOrder(floats), slideIndex > 0);
+    const slideBody: Array<BodyElement> = [];
+    pushSlide(slideBody, [...inFlowParas, ...inFlowImages], inPaintOrder(floats), slideIndex > 0);
+    body.push(...(slide.bookmarks ? openingUnder(slide.bookmarks, slideBody) : slideBody));
   });
   if (body.length === 0) body.push(anchorParagraph(false));
   return body;
+}
+
+/** A slide's elements with its bookmarks on the first paragraph, which is its first element but for a picture. */
+function openingUnder(
+  bookmarks: ReadonlyArray<string>,
+  slide: ReadonlyArray<BodyElement>,
+): ReadonlyArray<BodyElement> {
+  const at = slide.findIndex((el) => el.kind === 'paragraph');
+  return slide.map((el, i) =>
+    i === at && el.kind === 'paragraph' ? { ...el, paragraph: { ...el.paragraph, bookmarks } } : el,
+  );
 }
 
 // Append one slide's elements with the page break on a paragraph.
@@ -718,7 +731,7 @@ function toRun(r: PptRun): Run {
     ...(r.eastAsianLang ? { eastAsianLang: r.eastAsianLang } : {}),
     ...(r.positionPct !== undefined ? textScript(r.positionPct / 100) : {}),
   };
-  return { text: r.text, properties, ...(r.link?.href ? { href: r.link.href } : {}) };
+  return { text: r.text, properties, ...r.link?.target };
 }
 
 function toParaProperties(p: PptParagraph, breakBefore: boolean): ParagraphProperties {

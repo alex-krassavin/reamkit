@@ -43,6 +43,7 @@ import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { LevelBullet, PlaceholderCascade } from '@/pptx/placeholder-cascade';
+import type { LinkResolver } from '@/pptx/slide-places';
 import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 
 import type { TableStyleTheme } from '@/pptx/table-style';
@@ -189,8 +190,8 @@ export interface SlideContext {
    * Office palette when absent.
    */
   readonly colors?: ColorResolver;
-  /** A run hyperlink (`a:hlinkClick @r:id`) → its external URL (PX6). */
-  readonly resolveHyperlink?: (relId: string) => string | undefined;
+  /** Where an `a:hlinkClick` leads (PX6). */
+  readonly resolveHyperlink?: LinkResolver;
   /** A bullet's picture (`a:buBlip/a:blip @r:embed`) and its proportions. */
   readonly bulletPicture?: BulletPictures;
   /**
@@ -214,8 +215,8 @@ export interface SlideContext {
 
 /** What a text names by the relationships of the part it stands in. */
 export interface TextRefs {
-  /** `a:hlinkClick @r:id` → its external URL. */
-  readonly hyperlink?: (relId: string) => string | undefined;
+  /** Where an `a:hlinkClick` leads. */
+  readonly hyperlink?: LinkResolver;
   /** `a:buBlip/a:blip @r:embed` → the picture of a bullet. */
   readonly bulletPicture?: BulletPictures;
   /** Told of what the text asks for and does not get, in plain words. */
@@ -1855,7 +1856,7 @@ function parseSlideRun(
   const run: Run = {
     text,
     properties: link ? linkedLook(layered, link, colors) : settleRunProps(layered),
-    ...(link?.href ? { href: link.href } : {}),
+    ...link?.target,
   };
   const sym = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:sym')) : undefined;
   const read = withSymbolsRead(

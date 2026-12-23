@@ -9,7 +9,13 @@
 // (PX5b), all memoized by layout path, plus the per-slide image (PX3a) and chart
 // (PX4a) resolvers.
 
-import type { BodyElement, Chart, SectionProperties, ShapeFill } from '@/core/document-model';
+import type {
+  BodyElement,
+  Chart,
+  Paragraph,
+  SectionProperties,
+  ShapeFill,
+} from '@/core/document-model';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
@@ -20,6 +26,7 @@ import type { BulletPictures } from '@/core/drawingml/picture-bullet';
 import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PlaceholderCascade } from '@/pptx/placeholder-cascade';
+import type { LinkResolver, SlideJump } from '@/pptx/slide-places';
 import type { ResolvedDiagram, SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
 
 import type { ColorResolver, SchemeAliases } from '@/core/drawingml/colors';
@@ -56,6 +63,7 @@ import { powerPointTextStyle } from '@/pptx/powerpoint-text-styles';
 import { parseXml } from '@/core/opc/part-xml';
 import { poAttr, poChildren, poFindDescendant, poIntAttr, poIs, poText } from '@/core/po-helpers';
 import { inPaintOrder } from '@/pptx/paint-order';
+import { SlidePlaces } from '@/pptx/slide-places';
 import { parsePh } from '@/pptx/sp-helpers';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildPlaceholderCascade, parseLevelStyles } from '@/pptx/placeholder-cascade';
@@ -153,6 +161,8 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   // none of them are installed.
   let embeddedFonts = new Map<string, FontRegistry>();
   const slideParts: Array<{ path: string; data: Uint8Array }> = [];
+  // Every slide of the deck by its number, the hidden ones among them.
+  const numbered: Array<string> = [];
   if (presData) {
     const tree = parseXml(presData);
     const pres = tree.find((n) => poIs(n, 'p:presentation'));
@@ -178,6 +188,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
       const rid = poAttr(sldId, 'r:id');
       const rel = rid !== undefined ? slideRelById.get(rid) : undefined;
       const part = rel ? pkg.resolveRelatedPart(presPath, rel) : undefined;
+      numbered.push(part?.path ?? '');
       if (!part) continue;
       // p:sld@show="0" marks a hidden slide; PowerPoint and LibreOffice both omit
       // hidden slides from a printed/exported deck, so we skip them too.
@@ -212,7 +223,11 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   const pageW = pt(cx / EMU_PER_PT);
   const pageH = pt(cy / EMU_PER_PT);
   const stylesByLayout = new Map<string, SlideStyles>();
-  const body: Array<BodyElement> = [];
+  const places: DeckPlaces = {
+    shown: new SlidePlaces(slideParts.map((part) => part.path)),
+    numbered,
+  };
+  const slides: Array<{ readonly title: string; readonly content: Array<BodyElement> }> = [];
   for (let i = 0; i < slideCount; i++) {
     const part = slideParts[i];
     const slideTree = part ? parseXml(part.data) : undefined;
@@ -221,14 +236,8 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
     // panel. LibreOffice's export names the entries "Slide 1", "Slide 2"…
     // after the slides' names, and falls back to that only here.
     const title = (slideTree && slideTitleOf(slideTree)) ?? `Slide ${String(i + 1)}`;
-    body.push({
-      kind: 'paragraph',
-      paragraph: {
-        properties: i > 0 ? { pageBreakBefore: true } : {},
-        runs: [{ text: '​', properties: {} }],
-        outlineEntries: [{ title, level: 1 }],
-      },
-    });
+    const content: Array<BodyElement> = [];
+    slides.push({ title, content });
     if (part && slideTree) {
       const onLoss = (loss: Loss): void => {
         losses.push(loss.where ? loss : { ...loss, where: `slide ${i + 1}` });
@@ -244,6 +253,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
         defaultTextStyle,
         { widthPt: pageW, heightPt: pageH },
         undrawn,
+        places,
         overrideAlias(slideTree, 'p:sld'),
       );
       const ctx: SlideContext = {
@@ -265,7 +275,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
           styles,
           onLoss,
         ),
-        resolveHyperlink: makeHyperlinkResolver(pkg, part.path),
+        resolveHyperlink: makeLinkResolver(pkg, part.path, places, () => i),
         resolveDiagram: makeSlideDiagramResolver(pkg, part.path, resources, onLoss),
         resolveOlePreview: makeOlePreviewResolver(pkg, part.path, resources),
         resolveTableStyle: tableStyles,
@@ -274,10 +284,20 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
       };
       // The deck's own decoration goes under the slide's content, over its
       // background — unless this slide says it shows none (§19.3.1.38).
-      const inherited = showMasterShapes(slideTree, 'p:sld') ? (styles.inheritedShapes ?? []) : [];
-      body.push(...parseSlide(slideTree, ctx, styles.background, pageW, pageH, inherited));
+      const inherited = showMasterShapes(slideTree, 'p:sld') ? styles.inheritedBy(i) : [];
+      content.push(...parseSlide(slideTree, ctx, styles.background, pageW, pageH, inherited));
     }
   }
+  // Which slides are led to is known when all of them are read.
+  const body = slides.flatMap(({ title, content }, i): Array<BodyElement> => {
+    const opening: Paragraph = {
+      properties: i > 0 ? { pageBreakBefore: true } : {},
+      runs: [{ text: '​', properties: {} }],
+      outlineEntries: [{ title, level: 1 }],
+      ...places.shown.bookmarksOf(i),
+    };
+    return [{ kind: 'paragraph', paragraph: opening }, ...content];
+  });
 
   const section: SectionProperties = {
     pageSize: { width: pageW, height: pageH },
@@ -500,16 +520,57 @@ function makeTableStyleResolver(
   };
 }
 
-// A hyperlink resolver scoped to one slide: a run's a:hlinkClick @r:id → the
-// external target URL from the slide's .rels (PX6). Internal links (to another
-// slide) have no URL and resolve to undefined.
-function makeHyperlinkResolver(
+/** The deck's slides as its links name them. */
+interface DeckPlaces {
+  /** Those the document shows, by the paths of their parts. */
+  readonly shown: SlidePlaces<string>;
+  /** Every slide's path by its number, the hidden ones among them. */
+  readonly numbered: ReadonlyArray<string>;
+}
+
+/** The place of what stands on no slide in particular: neither next to one nor before one. */
+const NO_SLIDE = Number.NEGATIVE_INFINITY;
+
+/** The jumps of `ppaction://hlinkshowjump` that lead to a slide whatever was seen before it. */
+const SHOW_JUMPS: ReadonlyMap<string, SlideJump> = new Map([
+  ['firstslide', 'first'],
+  ['lastslide', 'last'],
+  ['nextslide', 'next'],
+  ['previousslide', 'previous'],
+]);
+
+/**
+ * What the links of a part lead to (PX6): the URL a relationship names, or a slide
+ * of the deck. [MS-OI29500] §21.1.2.3.5 lists the actions PowerPoint knows. One that
+ * starts a program or a macro, plays something, ends the show or starts another
+ * leads nowhere in a document, whatever address it brings.
+ *
+ * @param pkg    The deck.
+ * @param path   The part, by whose relationships its links go.
+ * @param places The deck's slides.
+ * @param from   Asked for the place of the slide a link stands on, by a link that needs it.
+ */
+function makeLinkResolver(
   pkg: OpcPackage,
-  slidePath: string,
-): (relId: string) => string | undefined {
-  return (relId) => {
-    const rel = pkg.getPartRelationships(slidePath).find((r) => r.id === relId);
-    return rel && rel.targetMode === 'External' ? rel.target : undefined;
+  path: string,
+  places: DeckPlaces,
+  from: () => number,
+): LinkResolver {
+  return (relId, action = '') => {
+    const rel = pkg.getPartRelationships(path).find((r) => r.id === relId);
+    const [, verb = '', query = ''] = /^ppaction:\/\/([^?]*)\??(.*)$/.exec(action) ?? [];
+    if (action === '' || verb === 'hlinkfile' || verb === 'hlinkpres') {
+      return rel?.targetMode === 'External' ? { href: rel.target } : undefined;
+    }
+    if (verb === 'hlinksldjump') {
+      const slide = rel && pkg.resolveRelatedPart(path, rel);
+      return slide && places.shown.to(slide.path);
+    }
+    const asked = verb === 'hlinkshowjump' ? /^jump=(\w+)$/.exec(query)?.[1] : undefined;
+    if (asked === undefined) return undefined;
+    const jump = SHOW_JUMPS.get(asked);
+    if (jump) return places.shown.jump(jump, from());
+    return places.shown.to(places.numbered[Number(asked) - 1] ?? '');
   };
 }
 
@@ -676,9 +737,10 @@ interface SlideStyles {
   /**
    * §19.3.1.38 — the shapes a slide inherits: the master's, then the layout's,
    * both without their placeholders, in the order they are drawn UNDER the
-   * slide's own content.
+   * slide's own content. The slide matters only to a link to the next one or the
+   * one before.
    */
-  readonly inheritedShapes?: ReadonlyArray<BodyElement>;
+  readonly inheritedBy: (slide: number) => ReadonlyArray<BodyElement>;
   /** The deck theme's `a:fillStyleLst`/`a:bgFillStyleLst`, for a `p:bgRef`. */
   readonly themeFills?: ThemeFillStyles;
   /** §20.1.4.1.16 — the two typefaces a `+mn-lt`/`+mj-lt` token stands for. */
@@ -702,13 +764,14 @@ function slideStylesFor(
   deckDefaultTextStyle: PoNode | undefined,
   slideSize: { readonly widthPt: Pt; readonly heightPt: Pt },
   undrawn: TellUndrawn,
+  places: DeckPlaces,
   slideAlias?: SchemeAliases,
 ): SlideStyles {
   const layoutRel = pkg
     .getPartRelationships(slidePath)
     .find((r) => r.type.endsWith('/slideLayout'));
   const layout = layoutRel ? pkg.resolveRelatedPart(slidePath, layoutRel) : undefined;
-  if (!layout) return { colors: defaultColorResolver };
+  if (!layout) return { colors: defaultColorResolver, inheritedBy: () => [] };
   // Slides sharing a layout share everything below — unless one of them states
   // a colour map of its own, which makes every colour in the chain read
   // differently, so that slide gets its own entry.
@@ -783,7 +846,7 @@ function slideStylesFor(
       : undefined);
   // The background is resolved FIRST: a shape among the inherited ones may be
   // painted with it (§19.3.1.43 `useBgFill`).
-  const deps: PartDeps = {
+  const deps: Omit<PartDeps, 'linksOf'> = {
     colors: inheritedColors,
     resources,
     charts,
@@ -802,11 +865,27 @@ function slideStylesFor(
   // §19.3.1.38 `@showMasterSp` — the decoration a deck states once and every
   // slide carries: rules, bands, a logo. A layout may refuse the master's, and
   // a slide may refuse both (read at the slide, below).
-  const inheritedShapes: Array<BodyElement> = [];
-  if (masterTree && master && showMasterShapes(layoutTree, 'p:sldLayout')) {
-    inheritedShapes.push(...partShapes(pkg, master.path, masterTree, 'p:sldMaster', deps));
-  }
-  inheritedShapes.push(...partShapes(pkg, layout.path, layoutTree, 'p:sldLayout', deps));
+  const shapesOf = (told: PartDeps): ReadonlyArray<BodyElement> => [
+    ...(masterTree && master && showMasterShapes(layoutTree, 'p:sldLayout')
+      ? partShapes(pkg, master.path, masterTree, 'p:sldMaster', told)
+      : []),
+    ...partShapes(pkg, layout.path, layoutTree, 'p:sldLayout', told),
+  ];
+  // They are the same for every slide unless a link of theirs asks which it is on.
+  let asksSlide = false;
+  const linksFrom =
+    (from: () => number) =>
+    (path: string): LinkResolver =>
+      makeLinkResolver(pkg, path, places, from);
+  const shared = shapesOf({
+    ...deps,
+    linksOf: linksFrom(() => {
+      asksSlide = true;
+      return NO_SLIDE;
+    }),
+  });
+  // What they do not show is told of once.
+  const silent = { onLoss: () => {}, undrawn: () => {} };
   const styles: SlideStyles = {
     cascade,
     colors,
@@ -815,7 +894,8 @@ function slideStylesFor(
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
     ...(themeEffects ? { themeEffects } : {}),
     ...(background ? { background } : {}),
-    ...(inheritedShapes.length > 0 ? { inheritedShapes } : {}),
+    inheritedBy: (slide) =>
+      asksSlide ? shapesOf({ ...deps, ...silent, linksOf: linksFrom(() => slide) }) : shared,
   };
   cache.set(key, styles);
   return styles;
@@ -857,7 +937,7 @@ function partShapes(
       deps,
       deps.onLoss,
     ),
-    resolveHyperlink: makeHyperlinkResolver(pkg, path),
+    resolveHyperlink: deps.linksOf(path),
     resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources, deps.onLoss),
     onLoss: deps.onLoss,
     undrawn: deps.undrawn,
@@ -883,6 +963,8 @@ interface PartDeps {
   readonly charts: Map<string, Chart>;
   readonly onLoss: (loss: Loss) => void;
   readonly undrawn: TellUndrawn;
+  /** What the links of a part lead to. */
+  readonly linksOf: (path: string) => LinkResolver;
 }
 
 /**

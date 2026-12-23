@@ -1029,7 +1029,8 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Links on words** (`a:hlinkClick`, `a:hlinkMouseOver`, the InteractiveInfo records of a `.ppt`), in tables too:
   the words stand in the theme's link colour (the seventh of a `.ppt`'s scheme) with a line under them, the bullet or
   number before them does not, and an address becomes a clickable PDF annotation / HTML `<a>`. A jump to another
-  slide looks like a link and leads nowhere.
+  slide leads to it; one to a hidden slide or to the end of the show leads nowhere, and neither does an action that
+  starts a program, a macro or a film.
 - **Legacy `.ppt`** (PowerPoint 97–2003) — the binary `PowerPoint Document` stream
   inside the OLE2/CFB container, reached through the Current User → UserEditAtom →
   PersistDirectoryAtom indirection. Each slide becomes one page at the deck size

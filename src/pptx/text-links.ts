@@ -4,13 +4,14 @@
 import type { RunProperties } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { PoNode } from '@/core/po-helpers';
+import type { LinkResolver, LinkTarget } from '@/pptx/slide-places';
 import { poAttr, poChildren, poFindDescendant, poIs } from '@/core/po-helpers';
 import { settleRunProps } from '@/pptx/sp-helpers';
 
 /** A link on words. */
 export interface TextLink {
-  /** Its external URL; a jump inside the deck, a macro or a dead one has none. */
-  readonly href?: string;
+  /** Where it leads; a macro, a program or a dead one leads nowhere. */
+  readonly target?: LinkTarget;
   /** Whether the words keep their colour: `ahyp:hlinkClr` of `tx` ([MS-ODRAWXML] ST_HyperlinkColor). */
   readonly ownColor: boolean;
   /** Whether the run itself says `u="none"`. */
@@ -21,29 +22,29 @@ export interface TextLink {
  * The link of a run.
  *
  * @param rPr     The run's `a:rPr`.
- * @param resolve A relationship id → the external URL it names; `undefined` where
- *                the part's relationships are not known.
+ * @param resolve Finds where a link leads; `undefined` where the part's
+ *                relationships are not known.
  * @returns The link, or `undefined` for a run with none, or with one that names
  *          neither a target nor an action, which is none to LibreOffice either.
  */
 export function textLinkOf(
   rPr: PoNode | undefined,
-  resolve: ((relId: string) => string | undefined) | undefined,
+  resolve: LinkResolver | undefined,
 ): TextLink | undefined {
   const links = (rPr ? poChildren(rPr) : []).filter(
     (c) => poIs(c, 'a:hlinkClick') || poIs(c, 'a:hlinkMouseOver'),
   );
-  const urlOf = (link: PoNode | undefined): string | undefined => {
-    const id = link && poAttr(link, 'id'); // r:id
-    return id ? resolve?.(id) : undefined;
-  };
-  const leads = links.some((l) => poAttr(l, 'action') || urlOf(l) || (!resolve && poAttr(l, 'id')));
+  const targetOf = (link: PoNode): LinkTarget | undefined =>
+    resolve?.(poAttr(link, 'id') ?? '', poAttr(link, 'action')); // r:id
+  const leads = links.some(
+    (l) => poAttr(l, 'action') || targetOf(l) || (!resolve && poAttr(l, 'id')),
+  );
   if (!rPr || !leads) return undefined;
   const click = links.find((c) => poIs(c, 'a:hlinkClick'));
-  const href = urlOf(click);
+  const target = click && targetOf(click);
   const colored = click && poFindDescendant(click, 'ahyp:hlinkClr');
   return {
-    ...(href ? { href } : {}),
+    ...(target ? { target } : {}),
     ownColor: colored !== undefined && poAttr(colored, 'val') === 'tx',
     saysUnruled: poAttr(rPr, 'u') === 'none',
   };

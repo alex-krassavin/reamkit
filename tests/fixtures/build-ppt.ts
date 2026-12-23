@@ -230,6 +230,10 @@ export interface PptTextLink {
   readonly action?: number;
   /** exHyperlinkIdRef, the number of one of `BuildPptOptions.hyperlinks`. */
   readonly id?: number;
+  /** InteractiveInfoJumpEnum: 1 the next slide, 2 the one before, 3 the first, 4 the last, 6 the end. */
+  readonly jump?: number;
+  /** LinkToEnum: 0 the next slide, 1 the one before, 2 the first, 3 the last, 7 a slide, 8 (unstated) a URL. */
+  readonly linkTo?: number;
   /** For the mouse over the words, not a click on them. */
   readonly over?: boolean;
 }
@@ -1409,11 +1413,13 @@ function slideAtom(masterIdRef: number, flags = SLIDE_FLAG_MASTER_SCHEME, layout
 
 // A metacharacter atom (§2.9.47 to §2.9.52): its character's place, then for a
 // DateTimeMCAtom the format's number and for an RTFDateTimeMCAtom 64 characters.
-function textLink({ from, to, action = 4, id = 0, over = false }: PptTextLink): Uint8Array {
+function textLink({ from, to, over = false, ...click }: PptTextLink): Uint8Array {
+  const { action = 4, id = 0, jump = 0, linkTo = action === 4 ? 8 : 0xff } = click; // LT_Url, or LT_Nil
   const info = new Uint8Array(16); // soundIdRef, exHyperlinkIdRef, action … hyperlinkType
   new DataView(info.buffer).setUint32(4, id, true);
   info[8] = action;
-  info[12] = action === 4 ? 8 : 0xff; // LT_Url, or LT_Nil
+  info[10] = jump;
+  info[12] = linkTo;
   const range = new Uint8Array(8);
   new DataView(range.buffer).setInt32(0, from, true);
   new DataView(range.buffer).setInt32(4, to, true);
