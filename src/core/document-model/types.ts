@@ -314,6 +314,12 @@ export interface RunProperties {
    * drawn by their {@link textOutline} alone. Absent, they are solid.
    */
   readonly textAlpha?: number;
+  /**
+   * §20.1.8.33 `a:rPr/a:gradFill` — the sweep of colours the letters are filled
+   * with; `colorHex` is then its mean, for what draws them in one colour. Every
+   * line shows the whole of it.
+   */
+  readonly textGradient?: ShapeGradient;
   /** §21.1.2.3.9 `a:rPr/a:effectLst` — what is asked of the letters and not drawn; none, by an empty one. */
   readonly undrawnEffects?: ReadonlyArray<UndrawnEffect>;
 }
@@ -322,6 +328,8 @@ export interface RunProperties {
 export interface PlainColor {
   readonly colorHex?: string;
   readonly colorAuto?: boolean;
+  /** How opaque it is, where not as the text effects have it. */
+  readonly textAlpha?: number;
 }
 
 /**

@@ -513,7 +513,7 @@ class PageFlattener {
   }
 
   private word(tok: TextToken, under: () => Ground): TextToken {
-    const { textAlpha, ...run } = tok.resolvedRun;
+    const { textAlpha, textGradient: _sweep, ...run } = tok.resolvedRun;
     // Letters not filled at all are drawn so without an opacity.
     if (textAlpha === undefined || textAlpha >= 1 || textAlpha <= 0) return tok;
     const own = runBackgroundHex(tok.resolvedRun);

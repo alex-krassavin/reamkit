@@ -956,14 +956,19 @@ yourself, or `{ images: 'drop' }` to omit them.
   (`a:effectRef`), else its layout or master shape's. A glow, a reflection, a
   soft edge, an inner shadow, a bevel and a 3-D camera are not drawn: each is
   reported as a loss, in a `.docx` and an `.xlsx` as well.
+- **Letters** — their own fill, of one colour or of a sweep of them (`a:gradFill`),
+  see-through or none at all, the line round them (`a:ln`) and the one through them.
+  A sweep runs whole over each line of letters, and over the shape of WordArt, in
+  PDF, SVG and HTML; a `.docx` has the colour at its middle. Under the `libreoffice`
+  profile letters outside WordArt are of one colour, as LibreOffice draws them.
 - **What is drawn otherwise than the deck asks** is reported as a loss, once a kind
   and with the first slide that has it: the shadow or glow of the words themselves,
   letters one under another, a look from the side, letters of several sizes aligned
-  by anything but their baseline, a hatch, a line of two or in a gradient, what
-  recolours, frames and backs a picture, a picture the deck only links to, a cell's
-  gradient, bevel and diagonals, and a graphic of a kind Ream does not know, such as
-  a sunburst or a map chart. What changes nothing on the page, a glow of no size or
-  in a clear colour, is not.
+  by anything but their baseline, a line through them drawn twice, a hatch, a line
+  of two or in a gradient, what recolours, frames and backs a picture, a picture the
+  deck only links to, a cell's gradient, bevel and diagonals, and a graphic of a kind
+  Ream does not know, such as a sunburst or a map chart. What changes nothing on the
+  page, a glow of no size or in a clear colour, is not.
 - **WordArt** (`a:prstTxWarp`) — the text bent through the preset curve its body
   names and stretched onto the shape's box: thirty envelope presets and the two
   rings, each glyph placed on its own along the curve. Along an arch, a circle or

@@ -120,7 +120,8 @@ function blankOf(word: TextToken): TextToken {
 
 /** A token's text alone, small and not painted (textAlpha 0). */
 function unseen(t: TextToken, fontSizePt: number, widthPt: number): TextToken {
-  const { textOutline: _line, letterSpacingPt: _spacing, ...run } = t.resolvedRun;
+  const { textOutline: _line, letterSpacingPt: _spacing, ...drawn } = t.resolvedRun;
+  const { textGradient: _sweep, ...run } = drawn;
   const { shadingColorHex: _ground, highlightColorHex: _marker, ...plain } = run;
   const widthScale = t.synthetic?.widthScale;
   return {

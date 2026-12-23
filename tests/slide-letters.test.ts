@@ -1,0 +1,258 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import { buildPptx } from './fixtures/build-pptx';
+import type { RunProperties } from '@/core/document-model';
+import type { LayoutProfile } from '@/layout/styled-layout';
+import type { PdfDict } from '@/pdf/objects';
+import { Ream } from '@/core/converter/ream';
+import { withPlainLetters } from '@/core/style-cascade/libreoffice-letters';
+import { parseTtf } from '@/core/font';
+import { PdfFile } from '@/pdf-reader/document';
+
+// §21.1.2.3.9 — what the letters of a slide are painted with: a fill of one
+// colour, of a sweep of them or none, how far the page shows through it, a line
+// round them and one through them. The rules are PowerPoint's, by the thumbnails
+// tdf114848.pptx, tdf118776.pptx and tdf125573_FontWorkScaleX.pptx carry, and
+// under 'libreoffice' LibreOffice's.
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+type Matrix = readonly [number, number, number, number, number, number];
+
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+  bold: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Bold.ttf')),
+};
+const solid = (hex: string, alpha?: number): string =>
+  `<a:solidFill><a:srgbClr val="${hex}">` +
+  `${alpha === undefined ? '' : `<a:alpha val="${alpha}"/>`}</a:srgbClr></a:solidFill>`;
+const stops = (...hexes: ReadonlyArray<string>): string =>
+  hexes
+    .map((hex, i) => {
+      const at = Math.round((i * 100000) / Math.max(1, hexes.length - 1));
+      return `<a:gs pos="${at}"><a:srgbClr val="${hex}"/></a:gs>`;
+    })
+    .join('');
+const sweep = (...hexes: ReadonlyArray<string>): string =>
+  `<a:gradFill><a:gsLst>${stops(...hexes)}</a:gsLst><a:lin ang="5400000"/></a:gradFill>`;
+const RED_TO_BLUE = sweep('FF0000', 'FF0000', '0000FF');
+const NONE = '<a:noFill/>';
+const ln = (inner: string, attrs = 'w="25400"'): string => `<a:ln ${attrs}>${inner}</a:ln>`;
+
+const run = (rPr: string, attrs = '', text = 'words'): string =>
+  `<a:r><a:rPr lang="en-US" sz="4000" ${attrs}>${rPr}</a:rPr><a:t>${text}</a:t></a:r>`;
+const box = (paragraphs: string, bodyPr = '<a:bodyPr/>', xfrm = ''): string =>
+  '<p:sp><p:nvSpPr><p:cNvPr id="5" name="B"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>' +
+  `<a:xfrm ${xfrm}><a:off x="914400" y="914400"/><a:ext cx="3000000" cy="1500000"/></a:xfrm>` +
+  `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody>${bodyPr}<a:lstStyle/>` +
+  `${paragraphs}</p:txBody></p:sp>`;
+const p = (runs: string, pPr = ''): string => `<a:p>${pPr}${runs}</a:p>`;
+const ARCH = '<a:bodyPr><a:prstTxWarp prst="textWave1"><a:avLst/></a:prstTxWarp></a:bodyPr>';
+
+/** The words of a deck of one box, whose own list style is under them, as its reader has them. */
+const read = (rPr: string, attrs = '', under = ''): RunProperties => {
+  const list = `<a:lstStyle><a:lvl1pPr><a:defRPr>${under}</a:defRPr></a:lvl1pPr></a:lstStyle>`;
+  const slide = box(p(run(rPr, attrs))).replace('<a:lstStyle/>', list);
+  return wordsOf(buildPptx([slide], { layoutMaster: {} }))[0]!;
+};
+
+const wordsOf = (deck: Uint8Array): Array<RunProperties> =>
+  Ream.parse(deck).flow.body.flatMap((el) =>
+    (el.kind === 'shape' ? (el.shape.text?.content ?? []) : []).flatMap((inner) =>
+      inner.kind === 'paragraph' ? inner.paragraph.runs.map((r) => r.properties) : [],
+    ),
+  );
+
+const convert = (slide: string, format: 'pdf' | 'svg' | 'html', layoutProfile?: LayoutProfile) =>
+  Ream.parse(buildPptx([slide])).convert(format, {
+    fonts: FONTS,
+    ...(layoutProfile ? { layoutProfile } : {}),
+  });
+const text = async (slide: string, format: 'svg' | 'html', profile?: LayoutProfile) =>
+  new TextDecoder().decode(await convert(slide, format, profile));
+
+describe('the letters of a slide', () => {
+  it('are struck through, once or twice, and not where a run says so', () => {
+    expect(read('', 'strike="sngStrike"').strike).toBe(true);
+    expect(read('', 'strike="dblStrike"').strike).toBe(true);
+    expect(read('', 'strike="noStrike"').strike).toBe(false);
+  });
+
+  it('have a line round them, three quarters of a point wide where it states no width', () => {
+    expect(read(ln(solid('00B050'))).textOutline).toEqual({ colorHex: '00B050', widthPt: 2 });
+    expect(read(ln(solid('00B050'), '')).textOutline).toEqual({
+      colorHex: '00B050',
+      widthPt: 0.75,
+    });
+    // One in a sweep is drawn in the colour it comes to; one of no fill is
+    // stated so; and one that names none says nothing.
+    expect(read(ln(sweep('FF0000', '0000FF'))).textOutline?.colorHex).toBe('800080');
+    const under = ln(solid('00B050'));
+    expect(read(ln(NONE), '', under).textOutline).toBeUndefined();
+    expect(read(ln(''), '', under).textOutline?.colorHex).toBe('00B050');
+    expect(read(ln('')).textOutline).toBeUndefined();
+  });
+
+  it('let the page through as far as their fill does, and wholly where they have none', () => {
+    expect(read(solid('FFFFFF', 50000))).toMatchObject({ colorHex: 'FFFFFF', textAlpha: 0.5 });
+    expect(read(NONE).textAlpha).toBe(0);
+    expect(read(solid('FF0000')).textAlpha).toBeUndefined();
+  });
+
+  it('are filled with a sweep of colours, and with one where all its stops are alike', () => {
+    const swept = read(sweep('FF0000', '0000FF'));
+    expect(swept.textGradient).toMatchObject({
+      kind: 'linear',
+      angle: 90,
+      stops: [
+        { offset: 0, colorHex: 'FF0000' },
+        { offset: 1, colorHex: '0000FF' },
+      ],
+    });
+    const plain = read(sweep('1F497D', '1F497D'));
+    expect(plain.colorHex).toBe('1F497D');
+    expect(plain.textGradient).toBeUndefined();
+  });
+
+  it('have one fill: what a list style paints them with goes whole when a run paints them', () => {
+    const red = read(solid('FF0000'), '', sweep('00FF00', '0000FF'));
+    expect(red).toMatchObject({ colorHex: 'FF0000' });
+    expect(red.textGradient).toBeUndefined();
+    expect(read('', '', sweep('00FF00', '0000FF')).textGradient).toBeDefined();
+    expect(read(solid('FF0000'), '', NONE).textAlpha).toBeUndefined();
+    expect(read('', '', NONE).textAlpha).toBe(0);
+  });
+
+  it('leave a bullet with a colour of its own filled with it', () => {
+    const pPr =
+      '<a:pPr marL="342900" indent="-342900"><a:buClr><a:srgbClr val="C00000"/></a:buClr>' +
+      '<a:buChar char="•"/></a:pPr>';
+    const [bullet, words] = wordsOf(buildPptx([box(p(run(ln(solid('00B050')) + NONE), pPr))]));
+    expect(bullet).toMatchObject({ colorHex: 'C00000' });
+    expect(bullet!.textAlpha).toBeUndefined();
+    expect(words!.textAlpha).toBe(0);
+  });
+
+  it('are drawn in the PDF by their line alone, or not at all', async () => {
+    const shown = async (rPr: string): Promise<string> => (await pageOf(box(p(run(rPr))))).content;
+    expect(await shown(ln(solid('00B050')) + NONE)).toMatch(/1 Tr 2 w[\s\S]* RG/u);
+    expect(await shown(NONE)).toContain('3 Tr');
+    expect(await shown(ln(solid('00B050')) + solid('FF0000'))).toContain('2 Tr 2 w');
+  });
+});
+
+/** The first page of a slide's PDF: its content, and the patterns it names. */
+async function pageOf(slide: string) {
+  const file = PdfFile.parse(await convert(slide, 'pdf'));
+  const page = file.pages()[0]!;
+  const patterns = file.get(page.resources!, 'Pattern') as PdfDict | undefined;
+  return { file, patterns, content: new TextDecoder('latin1').decode(file.pageContent(page)) };
+}
+
+describe('a sweep of colours in letters', () => {
+  /** The line each pattern the page's letters are filled with runs along, on the page. */
+  async function sweeps(slide: string): Promise<Array<{ from: Point; to: Point }>> {
+    const { file, patterns, content } = await pageOf(slide);
+    return [...content.matchAll(/\/Pattern cs \/(Sh\d+) scn/gu)].map(([, name]) => {
+      const pattern = file.resolve(patterns!.get(name!)!) as PdfDict;
+      const [a, b, c, d, e, f] = pattern.get('Matrix') as ReadonlyArray<number> as Matrix;
+      const shading = file.resolve(pattern.get('Shading')!) as PdfDict;
+      const at = shading.get('Coords') as ReadonlyArray<number>;
+      const place = (x: number, y: number): Point => ({
+        x: a * x + c * y + e,
+        y: b * x + d * y + f,
+      });
+      return { from: place(at[0]!, at[1]!), to: place(at[2]!, at[3]!) };
+    });
+  }
+  // From the ascent of the face down to its descent, at 40 pt.
+  const { ascender, descender, unitsPerEm } = parseTtf(FONTS.regular);
+  const TALL = ((ascender - descender) / unitsPerEm) * 40;
+
+  it('runs whole over every line of them', async () => {
+    const lines = await sweeps(box(p(run(RED_TO_BLUE)) + p(run(RED_TO_BLUE))));
+    expect(lines).toHaveLength(2);
+    for (const { from, to } of lines) expect(from.y - to.y).toBeCloseTo(TALL, 1);
+    expect(lines[0]!.from.y - lines[1]!.from.y).toBeGreaterThan(40);
+  });
+
+  it('is one for the letters side by side that have the same, and another beside them', async () => {
+    const across = (rPr: string): string => rPr.replace('ang="5400000"', 'ang="0"');
+    const [first, ...others] = await sweeps(
+      box(p(run(across(RED_TO_BLUE), '', 'ab') + run(across(RED_TO_BLUE), 'b="0"', 'cd'))),
+    );
+    expect(others).toHaveLength(0);
+    const [alone] = await sweeps(box(p(run(across(RED_TO_BLUE), '', 'ab'))));
+    expect(first!.to.x - first!.from.x).toBeGreaterThan(1.5 * (alone!.to.x - alone!.from.x));
+    const apart = p(run(across(RED_TO_BLUE), '', 'ab') + run(across(sweep('00FF00', '0000FF'))));
+    expect(await sweeps(box(apart))).toHaveLength(2);
+  });
+
+  it('turns with its box', async () => {
+    const [turned] = await sweeps(box(p(run(RED_TO_BLUE)), '<a:bodyPr/>', 'rot="5400000"'));
+    expect(Math.abs(turned!.from.y - turned!.to.y)).toBeLessThan(0.01);
+    // Turned a quarter to the right, the top of the letters is on their right.
+    expect(turned!.from.x - turned!.to.x).toBeCloseTo(TALL, 1);
+  });
+
+  it('runs over the box a warped line is bent into, and over the letters along an arc', async () => {
+    const warped = (preset: string): string =>
+      `<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"><a:prstTxWarp prst="${preset}"><a:avLst/></a:prstTxWarp></a:bodyPr>`;
+    // The box is 1500000 EMU tall.
+    const [bent] = await sweeps(box(p(run(RED_TO_BLUE)), warped('textPlain')));
+    expect(bent!.from.y - bent!.to.y).toBeCloseTo(1500000 / 12700, 0);
+    const [arched] = await sweeps(box(p(run(RED_TO_BLUE)), warped('textArchDown')));
+    expect(arched!.from.y - arched!.to.y).toBeLessThan(bent!.from.y - bent!.to.y - 20);
+  });
+
+  it('is laid under the letters of an SVG and an HTML page', async () => {
+    const slide = box(p(run(RED_TO_BLUE)));
+    const svg = await text(slide, 'svg');
+    expect(svg).toMatch(/<mask id="(sweep\d+)">[\s\S]*fill="#FFFFFF"[\s\S]*<g mask="url\(#\1\)">/u);
+    expect(svg).toMatch(/<rect transform="matrix\([^"]*" [^>]*fill="url\(#sweep\d+g\)"/u);
+    const html = await text(slide, 'html');
+    expect(html).toContain(
+      'background-image:linear-gradient(180deg,#FF0000 0%,#FF0000 50%,#0000FF 100%)',
+    );
+    expect(html).toContain('background-clip:text');
+  });
+
+  it('is under the line round the letters, as wide as it is however far they are stretched', async () => {
+    const outlined = p(run(ln(solid('00B050')) + RED_TO_BLUE, '', 'a'));
+    const svg = await text(box(outlined, ARCH), 'svg');
+    // The letter's own path as it stands on the page, not a stretched pen.
+    expect(svg).toMatch(/<path d="M [^"]*" fill="none" stroke="#00B050" stroke-width="2"\/>/u);
+    expect(svg).not.toContain('vector-effect');
+  });
+});
+
+describe('the letters of a slide under LibreOffice', () => {
+  const plain = (rPr: string): RunProperties => withPlainLetters(read(rPr));
+
+  it('have the colour of the line round them where it is less see-through than they are', () => {
+    const line = ln(solid('99FF66'));
+    expect(plain(line + solid('FFFFFF', 50000))).toMatchObject({ colorHex: '99FF66' });
+    expect(plain(line + NONE)).toMatchObject({ colorHex: '99FF66' });
+    expect(plain(line + NONE).textAlpha).toBeUndefined();
+    expect(plain(line + solid('FF0000'))).toMatchObject({ colorHex: 'FF0000' });
+    expect(plain(line + solid('FF0000')).textOutline).toBeUndefined();
+  });
+
+  it('have one stop of a gradient, and are not there without a fill or a line', () => {
+    expect(plain(sweep('FF0000', '0000FF')).colorHex).toBe('FF0000');
+    expect(plain(sweep('FF0000', '00FF00', '0000FF')).colorHex).toBe('00FF00');
+    expect(plain(sweep('FF0000', '0000FF')).textGradient).toBeUndefined();
+    expect(plain(NONE).textAlpha).toBe(0);
+  });
+
+  it('keep their fill and their line in WordArt', async () => {
+    const outlined = p(run(ln(solid('00B050')) + solid('FF0000')));
+    expect(await text(box(outlined), 'svg', 'libreoffice')).not.toContain('stroke="#00B050"');
+    expect(await text(box(outlined), 'svg')).toContain('stroke="#00B050"');
+    expect(await text(box(outlined, ARCH), 'svg', 'libreoffice')).toContain('stroke="#00B050"');
+  });
+});

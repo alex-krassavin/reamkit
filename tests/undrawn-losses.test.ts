@@ -13,6 +13,7 @@ const SWEEP =
 const HATCH =
   '<a:pattFill prst="dkUpDiag"><a:fgClr><a:srgbClr val="FF0000"/></a:fgClr>' +
   '<a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill>';
+const LINE = `<a:ln w="25400">${RED}</a:ln>`;
 const effects = (inner: string): string => `<a:effectLst>${inner}</a:effectLst>`;
 const glow = (rad: number, alpha = 100000): string =>
   `<a:glow rad="${rad}"><a:srgbClr val="FF0000"><a:alpha val="${alpha}"/></a:srgbClr></a:glow>`;
@@ -148,6 +149,32 @@ describe('what a slide asks for and does not get', () => {
     expect(lossesOf([slide])).toContain(`degraded: ${loss}`);
   });
 
+  const FADING = SWEEP.replace('"0000FF"/>', '"0000FF"><a:alpha val="0"/></a:srgbClr>');
+  const DOUBLE = `<a:ln w="50800" cmpd="dbl">${RED}</a:ln>`;
+  it.each([
+    ['a hatch', run(HATCH), 'letters filled with a hatch or a picture are drawn in one colour'],
+    ['a sweep that fades', run(FADING), 'letters that fade out are as see-through all over'],
+    [
+      'a line that is a sweep',
+      run(`<a:ln>${SWEEP}</a:ln>`),
+      'a line round letters in more than one colour is drawn in one',
+    ],
+    ['a line of two', run(DOUBLE), 'a line of several round letters is drawn as one'],
+    ['a wave under them', run('', 'u="wavy"'), 'a wavy underline is drawn straight'],
+    [
+      'an underline of its own colour and width',
+      run(`<a:uLn w="50800">${RED}</a:uLn>`, 'u="sng"'),
+      'a line of its own under words is drawn as an underline is',
+    ],
+    [
+      'two lines through them',
+      run('', 'strike="dblStrike"'),
+      'words struck through twice are struck through once',
+    ],
+  ])('%s, of letters', (_what, runs, loss) => {
+    expect(lossesOf([shape({ runs })])).toEqual([`degraded: ${loss} (slide 1)`]);
+  });
+
   it('draws a line that is a sweep in the colour it comes to', () => {
     const { flow } = Ream.parse(buildPptx([shape({ spPr: `<a:ln w="50800">${SWEEP}</a:ln>` })]));
     const drawn = flow.body.flatMap((e) => (e.kind === 'shape' ? [e.shape.line?.colorHex] : []));
@@ -189,6 +216,12 @@ describe('what a slide asks for and does not get', () => {
     ['a glow of words that are blank', shape({ runs: run(effects(glow(101600)), '', ' ') })],
     ['no effect over those it would inherit', shape({ runs: run('<a:effectLst/>') })],
     ['letters of one size, centred on their line', shape({ pPr: '<a:pPr fontAlgn="ctr"/>' })],
+    ['letters in a sweep of colours', shape({ runs: run(SWEEP) })],
+    [
+      'letters with a line round and through them',
+      shape({ runs: run(LINE, 'strike="sngStrike"') }),
+    ],
+    ['letters with no fill but a line', shape({ runs: run(`${LINE}<a:noFill/>`) })],
     ['a picture no brighter than it is', picture('<a:lum/>')],
     ['a plain picture, shape and table', picture() + shape({ spPr: RED }) + table(RED)],
   ])('nothing for %s', (_what, slide) => {

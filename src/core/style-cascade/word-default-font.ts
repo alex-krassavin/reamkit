@@ -65,6 +65,7 @@ import { halfPtToPt } from '@/core/ir';
 import { fontSlotOf } from '@/core/fonts/scripts';
 import { withWordListMarkers } from '@/core/style-cascade/word-list-markers';
 import { withWordRtlNumbers } from '@/core/style-cascade/word-rtl-numbers';
+import { withPlainLetters } from '@/core/style-cascade/libreoffice-letters';
 import { withLibreOfficeScriptTypes } from '@/core/style-cascade/libreoffice-scripts';
 import { wordMissingGlyphEm, wordSymbolChar } from '@/core/fonts/word-substitute';
 import { bulletText } from '@/core/numbering/state';
@@ -399,25 +400,9 @@ function makeFiller(
   // line round the letters, nor letters without a fill as such (our probe tof15
   // in LibreOffice 26.8). WordArt it does draw by them.
   let inWordArt = false;
-  const plainRuns = new WeakMap<RunProperties, RunProperties>();
-  const plainRun = (props: RunProperties): RunProperties => {
-    const { textOutline, textAlpha, plainColor, ...rest } = props;
-    if (textOutline === undefined && textAlpha === undefined && plainColor === undefined) {
-      return props;
-    }
-    const hit = plainRuns.get(props);
-    if (hit) return hit;
-    const out: RunProperties = {
-      ...rest,
-      ...(textAlpha !== undefined && textAlpha > 0 ? { textAlpha } : {}),
-      ...plainColor,
-    };
-    plainRuns.set(props, out);
-    return out;
-  };
 
   const fillRun = (props: RunProperties): RunProperties => {
-    if (codesOnly) return libreOffice && !inWordArt ? plainRun(props) : props;
+    if (codesOnly) return libreOffice && !inWordArt ? withPlainLetters(props) : props;
     const hit = filledRuns.get(props);
     if (hit) return hit;
     const family = filledFamily(props.fontFamily);

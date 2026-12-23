@@ -3253,13 +3253,13 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
 const COMPOUND_LINES = ['dbl', 'thickThin', 'thinThick', 'tri'] as const;
 
 /**
- * The one colour a gradient or a pattern comes to, for what cannot itself be
- * painted with one.
+ * The one colour a fill comes to, for what cannot itself be painted with a
+ * gradient or a pattern.
  *
- * @param fill         An `a:gradFill` or `a:pattFill` node.
+ * @param fill         An `a:solidFill`, `a:gradFill` or `a:pattFill` node.
  * @param resolveColor Resolver for theme/scheme colours.
- * @returns The colour, 6-hex, and how opaque it is on the whole where a stop
- *   lets something through; `undefined` where the node names none.
+ * @returns The colour, 6-hex, and how opaque it is on the whole where it lets
+ *   something through; `undefined` where the node names none.
  */
 export function meanPaint(
   fill: PoNode,
@@ -3267,7 +3267,8 @@ export function meanPaint(
 ): { readonly colorHex: string; readonly alpha?: number } | undefined {
   if (!poIs(fill, 'a:gradFill')) {
     const own = fillFromNode(fill, resolveColor);
-    return own?.kind === 'solid' && own.colorHex ? { colorHex: own.colorHex } : undefined;
+    if (own?.kind !== 'solid' || !own.colorHex) return undefined;
+    return { colorHex: own.colorHex, ...(own.alpha !== undefined ? { alpha: own.alpha } : {}) };
   }
   const stops = parseGradient(fill, resolveColor)?.stops ?? [];
   // A stop counts as far as it is seen, so what is averaged is each on white,

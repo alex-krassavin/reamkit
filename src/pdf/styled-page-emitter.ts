@@ -33,7 +33,8 @@ import type {
   SectionRenderCtx,
   StyledRenderOptions,
 } from '@/layout/styled-layout';
-import type { VectorShape } from '@/core/vector';
+import type { PathBox, VectorShape } from '@/core/vector';
+import type { TextSweep } from '@/layout/text-sweep';
 import type { BuildOptions, PdfDocument } from '@/pdf/writer';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
 import type { PlacedScreen } from '@/pdf/dot-screen';
@@ -58,6 +59,7 @@ import {
   settableInOneMatrix,
   washVeil,
 } from '@/layout/line-paint';
+import { textSweeps } from '@/layout/text-sweep';
 import { emitClipPath, emitVectorShape } from '@/pdf/vector-graphics';
 import { buildGradientAlphaMask, buildGradientPattern } from '@/pdf/shading';
 import { reverseByCodePoint } from '@/core/bidi';
@@ -379,6 +381,16 @@ function assembleStyledPdf(
     pageXObjects.set(resourceName, ref(xobject.id));
     resourcesDict.set('XObject', pageXObjects);
   };
+  // §20.1.8.33 — a sweep of colours under letters is a shading pattern as a
+  // shape's is, one for each line, registered as the line is drawn.
+  const sweepPattern = ({ gradient, box, placed }: TextSweep, pageHeight: number): string => {
+    const [a, b, c, d, x, y] = placed;
+    const ctm = [a, -b, c, -d, x, pageHeight - y] as const;
+    const nm = `Sh${Object.keys(patternEntries).length}`;
+    patternEntries[nm] = ref(buildGradientPattern(doc, gradient, box, ctm, placed).id);
+    resourcesDict.set('Pattern', dict(patternEntries));
+    return nm;
+  };
   const screens = isPdfA1 ? new DotScreens(doc, register) : undefined;
   const shadows = new ShadowDrawings({
     doc,
@@ -437,6 +449,7 @@ function assembleStyledPdf(
       ownCodes,
       screens,
       shadows,
+      sweepPattern,
     );
     const contentsRef = doc.add(stream({}, contentBytes));
     const pageEntries: Record<string, PdfValue> = {
@@ -1297,6 +1310,7 @@ function emitPageContent(
   ownCodes?: ReadonlyMap<string, OwnCodes>,
   screens?: DotScreens,
   shadows?: ShadowDrawings,
+  sweepPattern?: (sweep: TextSweep, pageHeight: number) => string,
 ): { content: Uint8Array; links: Array<LinkRegion> } {
   const commands = page.commands;
   const links: Array<LinkRegion> = [];
@@ -1381,6 +1395,23 @@ function emitPageContent(
     if (strokeFollowsFill && hex !== lastStroke) {
       ops.push(`${rgb} RG`);
       lastStroke = hex;
+    }
+    return ops.length > 0 ? ops.join(' ') : undefined;
+  };
+  // The sweeps of colours of the line being drawn, and the pattern each is.
+  let lineSweeps: ReadonlyMap<TextToken, TextSweep> = new Map();
+  const sweepNames = new Map<PathBox, string>();
+  /** The operators that fill with a token's sweep, as `fillTo` does with its colour. */
+  const fillWith = (sweep: TextSweep): string | undefined => {
+    const known = sweepNames.get(sweep.box) ?? sweepPattern?.(sweep, H);
+    if (known === undefined) return undefined;
+    sweepNames.set(sweep.box, known);
+    const ops: Array<string> = [];
+    if (known !== lastColor) ops.push(`/Pattern cs /${known} scn`);
+    lastColor = known;
+    if (strokeFollowsFill && known !== lastStroke) {
+      ops.push(`/Pattern CS /${known} SCN`);
+      lastStroke = known;
     }
     return ops.length > 0 ? ops.join(' ') : undefined;
   };
@@ -1490,7 +1521,8 @@ function emitPageContent(
       out.push(`${formatNumber(tc)} Tc`);
       lastTc = tc;
     }
-    const fill = fillTo(tok.resolvedRun.colorHex);
+    const sweep = lineSweeps.get(tok);
+    const fill = sweep ? fillWith(sweep) : fillTo(tok.resolvedRun.colorHex);
     if (fill !== undefined) out.push(fill);
   };
   const emitImageToken = (tok: ImageToken, x: number, baselineY: number) => {
@@ -1726,7 +1758,7 @@ function emitPageContent(
   // its matrix alone, a line of tab-separated figures running down a sheet
   // came back with every figure run up against the one before. Its links turn
   // too: an annotation's rectangle is the box its turned corners stand in.
-  const emitTurned = (cmd: TextLineItem): void => {
+  const emitTurned = (cmd: TextLineItem, sweeps: typeof lineSweeps): void => {
     if (inBT) {
       out.push('ET');
       inBT = false;
@@ -1749,7 +1781,7 @@ function emitPageContent(
     const { rotationDeg: _turned, ...flat } = cmd;
     out.push('BT');
     inBT = true;
-    emitOneLine(flat);
+    emitOneLine(flat, sweeps);
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- `emitOneLine` may close text mode through a closure; flow analysis cannot see it.
     if (inBT) {
       out.push('ET');
@@ -1782,11 +1814,12 @@ function emitPageContent(
       };
     }
   };
-  const emitOneLine = (cmd: TextLineItem): void => {
+  const emitOneLine = (cmd: TextLineItem, sweeps = textSweeps(cmd)): void => {
     if (cmd.rotationDeg && cmd.warp === undefined && !settableInOneMatrix(cmd.line)) {
-      emitTurned(cmd);
+      emitTurned(cmd, sweeps);
       return;
     }
+    lineSweeps = sweeps;
     const line = cmd.line;
     const originX = cmd.originX;
     const baselineY = H - cmd.baselineY; // top-left frame → PDF y-up

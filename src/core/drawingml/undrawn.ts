@@ -58,27 +58,56 @@ export function tellOfParagraph(
 const isPainted = (node: PoNode | undefined): boolean =>
   childOf(node, 'a:solidFill', 'a:gradFill', 'a:pattFill', 'a:blipFill') !== undefined;
 
+// The colours of a gradient's stops: one, and the gradient is a plain colour.
+const stopsOf = (fill: PoNode): ReadonlySet<string> =>
+  new Set(poChildren(childOf(fill, 'a:gsLst') ?? {}).map((gs) => JSON.stringify(poChildren(gs))));
+
+// How opaque each stop of a gradient is: all alike, and it does not fade.
+const opacitiesOf = (fill: PoNode | undefined): ReadonlySet<number> =>
+  new Set(
+    poChildren(childOf(fill, 'a:gsLst') ?? {}).map((gs) => {
+      const [alpha] = poChildren(gs).flatMap((color) => {
+        const own = childOf(color, 'a:alpha');
+        return own ? [own] : [];
+      });
+      return poPercentAttr(alpha, 'val', 1000) ?? 100;
+    }),
+  );
+
 /**
- * What the letters of a run are filled, outlined and struck with.
+ * What the letters of a run are filled, outlined, underlined and struck with
+ * where one colour and one line do not do.
  *
  * @param rPr  The run's `a:rPr`.
  * @param tell Told of each.
  */
 export function tellOfLetters(rPr: PoNode | undefined, tell: TellUndrawn): void {
-  if (childOf(rPr, 'a:gradFill', 'a:pattFill', 'a:blipFill', 'a:grpFill')) {
-    tell('degraded', FEATURES.text, 'letters painted with more than one colour are drawn in one');
+  if (childOf(rPr, 'a:pattFill', 'a:blipFill', 'a:grpFill')) {
+    tell(
+      'degraded',
+      FEATURES.text,
+      'letters filled with a hatch or a picture are drawn in one colour',
+    );
   }
-  if (childOf(rPr, 'a:noFill')) {
-    tell('degraded', FEATURES.text, 'letters with no fill are drawn filled');
+  if (opacitiesOf(childOf(rPr, 'a:gradFill')).size > 1) {
+    tell('degraded', FEATURES.text, 'letters that fade out are as see-through all over');
   }
-  if (isPainted(childOf(rPr, 'a:ln'))) {
-    tell('dropped', FEATURES.text, 'the line round the letters of a shape’s words');
+  const line = childOf(rPr, 'a:ln');
+  const drawnIn = childOf(line, 'a:gradFill', 'a:pattFill');
+  if (drawnIn && (poIs(drawnIn, 'a:pattFill') || stopsOf(drawnIn).size > 1)) {
+    tell('degraded', FEATURES.text, 'a line round letters in more than one colour is drawn in one');
+  }
+  if (isPainted(line) && (poAttr(line, 'cmpd') ?? 'sng') !== 'sng') {
+    tell('degraded', FEATURES.text, 'a line of several round letters is drawn as one');
   }
   if (poAttr(rPr, 'u')?.startsWith('wavy') === true) {
     tell('degraded', FEATURES.text, 'a wavy underline is drawn straight');
   }
-  if ((poAttr(rPr, 'strike') ?? 'noStrike') !== 'noStrike') {
-    tell('dropped', FEATURES.text, 'the line through a shape’s struck words');
+  if (isPainted(childOf(rPr, 'a:uLn'))) {
+    tell('degraded', FEATURES.text, 'a line of its own under words is drawn as an underline is');
+  }
+  if (poAttr(rPr, 'strike') === 'dblStrike') {
+    tell('degraded', FEATURES.text, 'words struck through twice are struck through once');
   }
 }
 

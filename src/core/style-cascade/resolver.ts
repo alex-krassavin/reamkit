@@ -788,8 +788,8 @@ export function mergeRunPartial(base: RunProperties, override: RunProperties): R
     out = rest;
   }
   // …and so are a colour and the fill that was in its place.
-  if (out.textAlpha !== undefined || out.plainColor !== undefined) {
-    const { textAlpha: _alpha, plainColor: _plain, ...rest } = out;
+  if ((out.textAlpha ?? out.plainColor ?? out.textGradient) !== undefined) {
+    const { textAlpha: _alpha, plainColor: _plain, textGradient: _sweep, ...rest } = out;
     out = { ...rest, ...textFillOver(base, override) };
   }
   // So are a size and whether it is the root's: a list level's `w:sz` over a
@@ -813,9 +813,10 @@ export function mergeRunPartial(base: RunProperties, override: RunProperties): R
 function textFillOver(
   base: RunProperties,
   override: RunProperties,
-): Pick<RunProperties, 'textAlpha' | 'plainColor'> {
+): Pick<RunProperties, 'textAlpha' | 'plainColor' | 'textGradient'> {
   const colored = override.colorHex !== undefined;
   const textAlpha = override.textAlpha ?? (colored ? undefined : base.textAlpha);
+  const textGradient = override.textGradient ?? (colored ? undefined : base.textGradient);
   const { colorHex, colorAuto } = base;
   const under =
     base.plainColor ??
@@ -825,12 +826,13 @@ function textFillOver(
       ? colored
         ? undefined
         : base.plainColor
-      : override.plainColor.colorHex !== undefined
+      : (override.plainColor.colorHex ?? override.plainColor.textAlpha) !== undefined
         ? override.plainColor
         : under;
   return {
     ...(textAlpha !== undefined ? { textAlpha } : {}),
     ...(plainColor !== undefined ? { plainColor } : {}),
+    ...(textGradient !== undefined ? { textGradient } : {}),
   };
 }
 

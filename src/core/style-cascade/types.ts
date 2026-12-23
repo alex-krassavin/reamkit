@@ -21,6 +21,7 @@ import type {
   VerticalAlign,
 } from '@/core/document-model';
 import type { Pt } from '@/core/ir';
+import type { ShapeGradient } from '@/core/vector';
 import { halfPtToPt, twipsToPt } from '@/core/ir';
 
 /**
@@ -127,6 +128,8 @@ export interface ResolvedRunProperties {
   readonly textOutline?: TextOutline;
   /** How opaque the letters' own fill is, `0..1`: 0 leaves their outline alone. */
   readonly textAlpha?: number;
+  /** §20.1.8.33 — the sweep of colours the letters are filled with, on each line the whole of it. */
+  readonly textGradient?: ShapeGradient;
 }
 
 /**

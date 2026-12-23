@@ -44,7 +44,7 @@ import type {
   ChartWedge,
   ScenePieces,
 } from '@/core/drawingml/chart-geometry';
-import type { PathBox, StrokeStyle, VectorPath } from '@/core/vector';
+import type { PathBox, ShapeGradient, StrokeStyle, VectorPath } from '@/core/vector';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FamilyKey } from '@/core/fonts/remote-fonts';
@@ -1159,17 +1159,46 @@ function runCss(r: ResolvedRunProperties): string {
   }
   // Letters the page shows through, or that have an outline and no fill.
   const alpha = Math.round(Math.max(0, r.textAlpha ?? 1) * 255);
-  if (alpha < 255) {
-    css.push(`color:#${r.colorHex}${alpha.toString(16).padStart(2, '0')}`);
+  const behind = runBackgroundHex(r);
+  if (r.textGradient && alpha > 0 && behind === undefined) {
+    css.push(...sweptCss(r.textGradient, alpha));
+    if (deco.length > 0) css.push(`text-decoration-color:#${r.colorHex}`);
+  } else if (alpha < 255) {
+    css.push(`color:#${r.colorHex}${hexByte(alpha)}`);
   } else if (r.colorHex !== '000000') css.push(`color:#${r.colorHex}`);
   if (r.textOutline) {
     css.push(`-webkit-text-stroke:${fmt(r.textOutline.widthPt)}pt #${r.textOutline.colorHex}`);
   }
   // §17.3.2.32 / §17.3.2.15 — the run's own background, its shading or its
   // highlight, which the page draws and this did not.
-  const behind = runBackgroundHex(r);
   if (behind !== undefined) css.push(`background-color:#${behind}`);
   return css.join(';');
+}
+
+const hexByte = (n: number): string => n.toString(16).padStart(2, '0');
+
+/**
+ * §20.1.8.33 — letters filled with a sweep of colours: the ground of the run,
+ * cut to its letters, and on each line anew, as PowerPoint draws it. A run on a
+ * ground of its own keeps the one colour, since that would be cut as well.
+ */
+function sweptCss(gradient: ShapeGradient, alpha: number): Array<string> {
+  const { kind, angle = 0, center = { x: 0.5, y: 0.5 }, sweep, stops } = drawnGradient(gradient);
+  const list = stops.map(
+    (s) => `#${s.colorHex}${alpha < 255 ? hexByte(alpha) : ''} ${fmt(s.offset * 100)}%`,
+  );
+  const form = sweep === undefined || sweep === 'circle' ? 'circle' : 'ellipse';
+  // CSS counts its angles from straight up, DrawingML from the left to the right.
+  const laid =
+    kind === 'linear'
+      ? `linear-gradient(${fmt(angle + 90)}deg`
+      : `radial-gradient(${form} farthest-corner at ${fmt(center.x * 100)}% ${fmt(center.y * 100)}%`;
+  return [
+    `background-image:${laid},${list.join(',')})`,
+    '-webkit-background-clip:text;background-clip:text',
+    '-webkit-box-decoration-break:clone;box-decoration-break:clone',
+    'color:transparent',
+  ];
 }
 
 /**

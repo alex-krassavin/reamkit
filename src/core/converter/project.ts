@@ -22,6 +22,7 @@ import {
   withWordDefaultFontInComments,
   withWordDefaultFontOfEach,
 } from '@/core/style-cascade';
+import { withLibreOfficeLetters } from '@/core/style-cascade/libreoffice-letters';
 
 /** Styled-render options projected from a {@link FlowDoc} (everything but the font `registry`). */
 export type FlowRenderOptions = Omit<StyledRenderOptions, 'registry'>;
@@ -111,7 +112,8 @@ export function withExactFaces(
  * the face Word substitutes for it (§17.8.3, see `wordSubstituteFont`), as the
  * layout itself sets them. Under any other profile a Word document's symbol
  * font codes are read through its table (see `withSymbolCodesRead`); any other
- * source is returned as it is. Hidden text is left out under each (§17.3.2.41,
+ * source is returned as it is, but that `'libreoffice'` has the letters of its
+ * shapes in one colour (see `withLibreOfficeLetters`). Hidden text is left out under each (§17.3.2.41,
  * see `withoutHiddenText`), so no face is asked for its sake.
  *
  * @param source  The parsed document.
@@ -125,7 +127,11 @@ export function flowAsTypeset(
   profile: StyledRenderOptions['layoutProfile'],
   own?: { has: (name: string) => boolean },
 ): FlowDoc {
-  if (source.typesetBy !== 'word') return source;
+  if (source.typesetBy !== 'word') {
+    if (profile !== 'libreoffice') return source;
+    const body = withLibreOfficeLetters(source.body);
+    return body === source.body ? source : { ...source, body };
+  }
   const { compatibilityMode } = source;
   const shown = documentWithoutHiddenText(
     source.body,

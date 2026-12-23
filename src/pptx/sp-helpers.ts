@@ -5,17 +5,21 @@
 // an optional p:ph placeholder reference), a p:spPr (with the a:xfrm transform)
 // and a p:txBody. These helpers read the pieces every layer shares.
 
-import type { RunProperties, UnderlineStyle } from '@/core/document-model';
+import type { PlainColor, RunProperties, UnderlineStyle } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
+import type { ShapeGradient } from '@/core/vector';
 
 import { effectsOfWords } from '@/core/drawingml/shape-effects';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { hanFaceOfLang } from '@/core/fonts/scripts';
+import { meanPaint, parseLine } from '@/word/drawing-parser';
+import { parseFill } from '@/core/drawingml/fill-parser';
+import { overWhite } from '@/core/drawingml/shape-render';
 import { pt } from '@/core/ir';
-import { poAttr, poChildren, poIntAttr, poIs, poPercentAttr } from '@/core/po-helpers';
+import { poAttr, poChildren, poIntAttr, poIs } from '@/core/po-helpers';
 
 /**
  * §19.3.1.36 `p:ph` — a shape's placeholder reference. `type`/`idx` tie a slide
@@ -113,7 +117,6 @@ export function rPrToRunProps(
   // …and `kern` the size it is kerned from, in hundredths too; 0 is not at all.
   const kern = poIntAttr(rPr, 'kern');
   const u = poAttr(rPr, 'u');
-  const colorHex = solidFillColor(rPr, colors);
   const latin = poChildren(rPr).find((c) => poIs(c, 'a:latin'));
   // §20.1.4.1.14 — a slide names its typeface by TOKEN far more often than by
   // name (`+mn-lt` is "whatever the theme calls its body font"). Left
@@ -166,10 +169,12 @@ export function rPrToRunProps(
   // (§21.1.2.3.13) or nothing has it take the text's. Unread,
   // underlineColor.xlsx's red double rules under blue words were blue.
   const uFill = poChildren(rPr).find((c) => poIs(c, 'a:uFill'));
-  const underlineColorHex = uFill ? solidFillColor(uFill, colors) : undefined;
+  const ruledIn = uFill && fillIn(uFill);
+  const underlineColorHex = ruledIn && meanPaint(ruledIn, colors)?.colorHex;
   const underline = u === undefined ? undefined : drawingUnderline(u);
   const script = drawingScript(poAttr(rPr, 'baseline'));
   const undrawnEffects = effectsOfWords(rPr, colors);
+  const strike = poAttr(rPr, 'strike');
   return {
     ...(b !== undefined ? { bold: b } : {}),
     ...(i !== undefined ? { italic: i } : {}),
@@ -181,7 +186,7 @@ export function rPrToRunProps(
     ...(spc !== undefined ? { letterSpacingPt: pt(spc / 100) } : {}),
     ...(kern !== undefined && kern >= 0 ? { kerningMinPt: pt(kern / 100) } : {}),
     ...(script !== undefined ? textScript(script) : {}),
-    ...(colorHex ? { colorHex } : {}),
+    ...paintOf(rPr, colors),
     ...(highlightColorHex ? { highlightColorHex } : {}),
     // §21.1.2.3.7 — `a:latin` is the font of everything neither East Asian nor
     // complex script: both of WordprocessingML's slots for it. Named as the
@@ -190,6 +195,7 @@ export function rPrToRunProps(
     // the "ЮНЫЕ" of its Monotype Corsiva WordArt in Calibri.
     ...(Object.keys(fontFamily).length > 0 ? { fontFamily } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
+    ...(strike !== undefined ? { strike: strike !== 'noStrike' } : {}),
     ...capsOf(poAttr(rPr, 'cap')),
     ...(undrawnEffects ? { undrawnEffects } : {}),
   };
@@ -230,7 +236,10 @@ export function textScript(share: number): Pick<RunProperties, 'verticalAlign' |
  * @returns The two as one layer, faces still unsettled ({@link settleRunProps}).
  */
 export function layerRunProps(base: RunProperties, next: RunProperties): RunProperties {
-  const merged = { ...base, ...next };
+  // The letters' fill is one property: what is under a stated one is gone whole.
+  const { textAlpha: _alpha, textGradient: _sweep, ...unpainted } = base;
+  const painted = next.colorHex !== undefined || next.textAlpha !== undefined;
+  const merged = { ...(painted ? unpainted : base), ...next };
   if (!base.fontFamily || !next.fontFamily) return merged;
   return { ...merged, fontFamily: { ...base.fontFamily, ...next.fontFamily } };
 }
@@ -243,7 +252,9 @@ export function layerRunProps(base: RunProperties, next: RunProperties): RunProp
  * @param props The run's properties, every layer laid.
  * @returns The same properties, those faces gone.
  */
-export function settleRunProps(props: RunProperties): RunProperties {
+export function settleRunProps(run: RunProperties): RunProperties {
+  const plainColor = libreOfficeColor(run);
+  const props: RunProperties = plainColor ? { ...run, plainColor } : run;
   if (!props.fontFamily) return props;
   const { eastAsia, cs, ...latin } = props.fontFamily;
   if (eastAsia !== '' && cs === undefined) return props;
@@ -325,40 +336,83 @@ function capsOf(cap: string | undefined): Pick<RunProperties, 'caps' | 'smallCap
   return {};
 }
 
-// a:solidFill → resolved 6-hex (no '#'), via the deck's colour resolver so both
-// a:srgbClr and a:schemeClr (PX5 theme) work.
-function solidFillColor(rPr: PoNode, colors: ColorResolver): string | undefined {
-  const solidFill = poChildren(rPr).find((c) => poIs(c, 'a:solidFill'));
-  if (solidFill) {
-    for (const c of poChildren(solidFill)) {
-      const hex = resolveColorNode(c, colors);
-      if (hex) return hex;
-    }
-    return undefined;
-  }
-  return gradientFillColor(rPr, colors);
-}
+type Paint = Pick<RunProperties, 'colorHex' | 'textAlpha' | 'textGradient' | 'textOutline'>;
+
+const FILLS = ['a:noFill', 'a:solidFill', 'a:gradFill', 'a:pattFill'] as const;
+
+const fillIn = (node: PoNode): PoNode | undefined =>
+  poChildren(node).find((c) => FILLS.some((tag) => poIs(c, tag)));
 
 /**
- * §20.1.8.33 — a run may be filled with a GRADIENT, and WordArt always is: the
- * text of tdf114848's second page runs through five stops of accent1. A run
- * here wears one colour, so the gradient gives up the stop nearest its middle —
- * the one most of the glyph is painted in. Unread, the run had no colour at all
- * and every word came out in the default black.
+ * §21.1.2.3.9 — what the letters of a run are painted with: their fill, and the
+ * line round them (`a:ln`), which PowerPoint draws half outside them. Letters
+ * with no fill are their line alone, or not to be seen (the thumbnail of
+ * tdf118776.pptx is empty). A line with no fill of its own says nothing, and is
+ * not drawn (tdf114848's title).
+ *
+ * §20.1.8.33 — the fill may be a sweep of colours, and WordArt's always is.
+ * What draws letters in one colour takes the stop nearest its middle, the one
+ * most of a glyph is painted in.
+ *
+ * @param rPr    The run's properties.
+ * @param colors The deck's colour resolver.
  */
-function gradientFillColor(rPr: PoNode, colors: ColorResolver): string | undefined {
-  const grad = poChildren(rPr).find((c) => poIs(c, 'a:gradFill'));
-  const list = grad ? poChildren(grad).find((c) => poIs(c, 'a:gsLst')) : undefined;
-  const stops = list ? poChildren(list).filter((c) => poIs(c, 'a:gs')) : [];
-  let best: { at: number; node: PoNode } | undefined;
-  for (const gs of stops) {
-    const at = Math.abs((poPercentAttr(gs, 'pos', 1000) ?? 0) - 50000);
-    if (!best || at < best.at) best = { at, node: gs };
-  }
-  if (!best) return undefined;
-  for (const c of poChildren(best.node)) {
-    const hex = resolveColorNode(c, colors);
-    if (hex) return hex;
-  }
-  return undefined;
+function paintOf(rPr: PoNode, colors: ColorResolver): Paint {
+  const fill = fillIn(rPr);
+  const inOne = fill && meanPaint(fill, colors);
+  const alpha = fill && poIs(fill, 'a:noFill') ? 0 : inOne?.alpha;
+  const { gradient } = fill && poIs(fill, 'a:gradFill') ? parseFill(rPr, colors) : {};
+  const sweep = gradient && isSweep(gradient) ? sweepOf(gradient) : undefined;
+  const colorHex = sweep ? middleOf(sweep) : inOne?.colorHex;
+  const line = parseLine(rPr, colors);
+  const outline =
+    line?.fill === 'none'
+      ? { colorHex: '000000', widthPt: pt(0) }
+      : line?.colorHex !== undefined
+        ? {
+            colorHex: overWhite(line.colorHex, line.alpha ?? 1),
+            widthPt: line.width ?? DEFAULT_LINE,
+          }
+        : undefined;
+  return {
+    ...(colorHex !== undefined ? { colorHex } : {}),
+    ...(alpha !== undefined && alpha < 1 ? { textAlpha: alpha } : {}),
+    ...(sweep ? { textGradient: sweep } : {}),
+    ...(outline ? { textOutline: outline } : {}),
+  };
+}
+
+// §20.1.2.2.24 `a:ln @w` left out: the 0.75 pt of a shape's line, inferred for letters.
+const DEFAULT_LINE = pt(0.75);
+
+// One whose stops are all alike is a colour (KEY02.pptx, tdf89927.pptx).
+const isSweep = ({ stops }: ShapeGradient): boolean =>
+  new Set(stops.map((s) => s.colorHex)).size > 1;
+
+const middleOf = ({ stops }: ShapeGradient): string =>
+  stops.reduce((best, stop) =>
+    Math.abs(stop.offset - 0.5) < Math.abs(best.offset - 0.5) ? stop : best,
+  ).colorHex;
+
+// How far the letters let the page through is said of them all, by `textAlpha`.
+const sweepOf = (gradient: ShapeGradient): ShapeGradient => ({
+  ...gradient,
+  stops: gradient.stops.map(({ offset, colorHex }) => ({ offset, colorHex })),
+});
+
+/**
+ * The one colour LibreOffice draws a run's letters in on a slide, where it is
+ * not the fill they have. It draws no line round them, but lets them have its
+ * colour where the line is less see-through than they are (keyframes.pptx,
+ * HowWeRefactor); of a gradient it takes the first stop, or the second where
+ * there are more than two; and letters with neither are not there
+ * (tdf118776.pptx).
+ */
+function libreOfficeColor(run: RunProperties): PlainColor | undefined {
+  const { textOutline: line, textAlpha: seen = 1, textGradient: sweep } = run;
+  if (line && line.widthPt > 0 && seen < 1) return { colorHex: line.colorHex, textAlpha: 1 };
+  if (seen === 0) return { textAlpha: 0 };
+  const stop = sweep?.stops[sweep.stops.length > 2 ? 1 : 0];
+  if (stop) return { colorHex: stop.colorHex };
+  return line && { textAlpha: seen };
 }

@@ -3204,6 +3204,33 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### The fill of a slide's letters, the line round them and through them — 2026-12-23, reamkit 1.40.0 (v1 after 93e7830)
+
+- **Change:** `a:rPr` (§21.1.2.3.9) is read for the fill of the letters whole: a colour and how far the page shows through it,
+  a gradient of several colours, or none; for the line round them (`a:ln`); and for `strike`. A fill stated anywhere in the
+  cascade replaces the one under it whole, its transparency and gradient with it. A bullet with a colour of its own is
+  filled with that.
+- **Where a gradient runs:** each line of letters shows the whole of it. Seen in the thumbnails PowerPoint saved with
+  tdf114848.pptx (a title of two lines, each from the first colour to the last) and tdf125573_FontWorkScaleX.pptx (arched
+  WordArt, yellow at the top of the letters and red at their foot). WordArt stretched onto its shape has the gradient
+  over the shape's box, WordArt along a path over the box of its letters.
+- **Inferred, no print:** the box of a line is as wide as its letters with that gradient and as high as their ascent and
+  descent; letters side by side with equal gradients share one; a line round letters with no `w` is 0.75 pt, as a shape's is.
+- **Seen in PowerPoint's thumbnails:** `a:noFill` letters are not there (tdf118776.pptx) but for the line round them
+  (keyframes.pptx), and an `a:ln` that names no fill draws no line (tdf114848.pptx).
+- **Under 'libreoffice'** letters outside WordArt have one colour and no line round them: the line's colour where it is less
+  see-through than they are (keyframes.pptx, HowWeRefactor), else the fill's; of a gradient the first stop, or the second
+  where there are more than two (tdf114848.pptx). LibreOffice draws WordArt with both its gradient and its line, and so do we.
+- **In the code** `RunProperties.textGradient`; `src/layout/text-sweep.ts` says which box a gradient runs over, a PDF has it
+  as a shading pattern, SVG as a rectangle seen through the letters, HTML as a background clipped to the text.
+  `plainColor` is what LibreOffice makes of them (`libreoffice-letters.ts`).
+- **Losses gone:** letters with a gradient, with no fill, with a line round them or through them. **Left or new:** a hatch or a
+  picture in letters, a gradient that fades (as see-through all over), a line in more than one colour, a compound one, a
+  wavy underline, `a:uLn`, and `strike="dblStrike"`, drawn as one line.
+- **Open:** a `.docx` written from a deck has the stop nearest the gradient's middle for a colour, as before, and
+  `w14:textFill` read from a `.docx` the mean of its stops.
+- **Checks:** `tests/slide-letters.test.ts` (new, 16 tests) and 10 more in `tests/undrawn-losses.test.ts`.
+
 ### The line round WordArt's letters in SVG — 2026-12-23, reamkit 1.40.0 (v1 after 93e7830)
 
 - **Change:** WordArt with a line round its letters is written as the outline of each letter as it stands on the page, with

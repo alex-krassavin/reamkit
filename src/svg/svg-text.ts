@@ -28,10 +28,11 @@ import type { ImageCrop } from '@/core/document-model';
 import type { VectorShape } from '@/core/vector';
 import type { PathSeg } from '@/pdf-reader/content';
 import type { OutlineSource } from '@/pdf-reader/glyf-outline';
+import type { TextSweep } from '@/layout/text-sweep';
 import { pt } from '@/core/ir';
 import { reverseByCodePoint } from '@/core/bidi';
 import { formatControlGlyphs } from '@/core/font';
-import { pictureShadow } from '@/core/drawingml/shape-render';
+import { gradientSvgDef, pictureShadow } from '@/core/drawingml/shape-render';
 import { shadowSvg } from '@/core/drawingml/shadow-svg';
 import { warpDrop, warpGlyphRun, warpLetters } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
@@ -44,6 +45,7 @@ import {
   lineReorders,
   lineVisualOrder,
 } from '@/layout/line-paint';
+import { textSweeps } from '@/layout/text-sweep';
 import { cffOutlineSource, openTypeCff } from '@/pdf-reader/cff-outline';
 import { outlineSource } from '@/pdf-reader/glyf-outline';
 import { runBackgroundHex } from '@/core/style-cascade';
@@ -252,6 +254,7 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
   }
 
   // The tokens themselves, in that order.
+  const sweeps = textSweeps(item);
   x = originX;
   for (const i of order) {
     const tok = line.tokens[i]!;
@@ -264,7 +267,12 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
       for (const shape of formCheckBoxShapes(tok.formCheckBox, tok.widthPt, colour, frame)) {
         ctx.shape(out, shape);
       }
-    } else emitTextToken(out, tok, x, baseline, ctx);
+    } else {
+      const at = x;
+      emitSwept(out, tok, sweeps.get(tok), [1, 0, 0, -1, originX, baseline], ctx, (to, letters) => {
+        emitTextToken(to, letters, at, baseline, ctx);
+      });
+    }
     x += advance(tok);
   }
 
@@ -281,6 +289,46 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
         `xml:space="preserve">${escapeXml(words)}</text>`,
     );
   }
+}
+
+/**
+ * A token's letters, as `draw` draws them — filled, where they have one, with
+ * their line's sweep of colours (see {@link textSweeps}): laid over the box of
+ * the line and seen through the letters, with the line round them over it. A
+ * fill of their own would be laid in the space of each glyph.
+ */
+function emitSwept(
+  out: Array<string>,
+  tok: TextToken,
+  sweep: TextSweep | undefined,
+  placed: TextSweep['placed'],
+  ctx: SvgLineCtx,
+  draw: (out: Array<string>, tok: TextToken) => void,
+): void {
+  if (!sweep) {
+    draw(out, tok);
+    return;
+  }
+  const { charColorsHex: _own, href, ...plain } = tok;
+  const { textOutline, textAlpha, ...run } = tok.resolvedRun;
+  const letters: Array<string> = [];
+  draw(letters, { ...plain, resolvedRun: { ...run, colorHex: 'FFFFFF' } });
+  if (letters.length === 0) return;
+  const id = `sweep${String(ctx.ids.n++)}`;
+  const { gradient, box } = sweep;
+  // Letters that reach past the box have the colour at its edge.
+  const pad = tok.fontSizePt;
+  const swept =
+    `<defs>${gradientSvgDef(`${id}g`, gradient, box, sweep.placed)}` +
+    `<mask id="${id}">${letters.join('')}</mask></defs>` +
+    `<g mask="url(#${id})"${textAlpha !== undefined ? ` opacity="${fmt(textAlpha)}"` : ''}>` +
+    `<rect transform="matrix(${placed.map(fmtEm).join(' ')})" ` +
+    `x="${fmt(box.minX - pad)}" y="${fmt(box.minY - pad)}" ` +
+    `width="${fmt(box.maxX - box.minX + 2 * pad)}" ` +
+    `height="${fmt(box.maxY - box.minY + 2 * pad)}" fill="url(#${id}g)"/></g>`;
+  const safe = href !== undefined ? sanitizeHref(href) : undefined;
+  out.push(safe !== undefined ? `<a href="${escapeXml(safe)}">${swept}</a>` : swept);
+  if (textOutline) draw(out, { ...tok, resolvedRun: { ...tok.resolvedRun, textAlpha: 0 } });
 }
 
 /**
@@ -567,9 +615,16 @@ function emitMathToken(
  * measured at, as the PDF does, so the block still ends where the layout said.
  */
 function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void {
+  const sweeps = textSweeps(item);
   let cursor: number = item.originX;
   for (const tok of item.line.tokens) {
-    if (tok.kind === 'text' && !tok.isSpace) emitWarpedToken(out, tok, item, cursor, ctx);
+    if (tok.kind === 'text' && !tok.isSpace) {
+      const at = cursor;
+      const sweep = sweeps.get(tok);
+      emitSwept(out, tok, sweep, sweep?.placed ?? [1, 0, 0, 1, 0, 0], ctx, (to, letters) => {
+        emitWarpedToken(to, letters, item, at, ctx);
+      });
+    }
     cursor += tok.widthPt;
   }
 }

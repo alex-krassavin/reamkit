@@ -1685,8 +1685,9 @@ function bulletProps(
       : undefined);
   // A raised first word raises no bullet.
   const { verticalAlign: _align, scriptRise: _rise, ...onLine } = base;
+  const { textAlpha: _alpha, textGradient: _sweep, plainColor: _plain, ...filled } = onLine;
   return {
-    ...onLine,
+    ...(bullet.colorHex !== undefined ? filled : onLine),
     ...(sizePt !== undefined ? { fontSizePt: pt(sizePt) } : {}),
     ...(bullet.colorHex !== undefined ? { colorHex: bullet.colorHex } : {}),
     ...(ownFace ? { fontFamily: { ...base.fontFamily, ascii: face, hAnsi: face } } : {}),
