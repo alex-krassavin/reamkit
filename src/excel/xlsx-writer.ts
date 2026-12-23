@@ -55,6 +55,7 @@ import { spelledName, withHeaderNames } from '@/excel/writer/table-names';
 import { booksRead, externalBookPart } from '@/excel/writer/external-books';
 import { hyperlinksXml } from '@/excel/writer/links-xml';
 import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
+import { leftOfSheet } from '@/excel/writer/sheet-losses';
 import { sharedStringsXml } from '@/excel/writer/strings-xml';
 import { leftOfWorkbook, workbookXml } from '@/excel/writer/workbook-xml';
 import {
@@ -218,6 +219,8 @@ export function writeXlsx(given: SheetDoc): WriteResult {
         where,
       });
     }
+
+    losses.push(...leftOfSheet(s));
 
     const unspelled = s.grid.cells.filter((c) => c.formula && !isSpelled(c.formula)).length;
     if (unspelled > 0) {

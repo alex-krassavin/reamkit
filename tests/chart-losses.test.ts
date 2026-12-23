@@ -286,20 +286,17 @@ describe("what a workbook's pages leave out", () => {
   it('is told once by every target', async () => {
     const fontBytes = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf'));
     for (const to of ['html', 'md', 'docx', 'xlsx', 'pdf', 'svg'] as const) {
-      // The .xlsx writer writes what was read, and says itself what it could not.
-      const times = to === 'xlsx' ? 0 : 1;
       const byReam = await Ream.parse(book).convertWithReport(to, { fontBytes });
-      expect(timesTold(byReam.losses), to).toBe(times);
+      expect(timesTold(byReam.losses), to).toBe(1);
       const byConverter = await createConverter().convert(book, { to, fontBytes });
-      expect(timesTold(byConverter.losses), `${to}, by the converter`).toBe(times);
+      expect(timesTold(byConverter.losses), `${to}, by the converter`).toBe(1);
     }
   });
 
   it('is told of a chart written into another workbook', async () => {
     const lined = FILES.xlsx(chartXml(group('barChart', ser('<c:trendline/>'))));
     const { losses } = await Ream.parse(lined).convertWithReport('xlsx');
-    expect(said(losses)).toEqual([
-      'dropped: sheet "Sheet1": the trend lines of a chart are left out',
-    ]);
+    expect(said(losses)).toEqual([LOST]);
+    expect(losses[0]?.where).toBe('sheet "Sheet1"');
   });
 });

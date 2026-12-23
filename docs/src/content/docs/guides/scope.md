@@ -284,9 +284,9 @@ programs. A cell that was changed does not live on elsewhere in the file: charts
 column names of tables and the texts follow the cells, and what Ream cannot read goes
 back only while every cell is what it was. What is protected stays protected, in an `.xls` that is written as `.xlsx` too:
 the workbook, its sheets, their cells and the ranges left open, by the passwords they had,
-of which a file holds only a hash. Pictures, shapes and comments are not written yet,
-and what else a workbook has that Ream neither reads nor writes (pivot tables, connections
-to data, maps to XML) is reported by name.
+of which a file holds only a hash. Pictures, shapes, comments and controls are not written
+yet; each sheet reports how many of them it lost. What else a workbook has that Ream neither
+reads nor writes (pivot tables, connections to data, maps to XML) is reported by name.
 
 **Words no reader sees** — a page laid out for PDF or SVG can hold words that do
 not show: under a shape or a picture drawn over them, past the edge of the paper

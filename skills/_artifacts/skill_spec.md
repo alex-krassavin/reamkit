@@ -2427,6 +2427,18 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** `scope.md`, the paragraph on what is left out.
 - **Checks:** `tests/xls-styling.test.ts` (five cases) and `tests/xls-integration.test.ts` (five), failing on the code before.
 
+### What lies over the cells of a written workbook is told of by name — 2026-12-23, reamkit 1.40.0 (v1 after 05ae07e)
+
+- A written `.xlsx` had none of a sheet's notes, pictures, shapes and controls, and said
+  nothing. Each sheet now reports how many of each it lost: a `dropped` loss of `comments`
+  (a cell's note and the conversation on it count once), `images` or `shapes`
+  (`src/excel/writer/sheet-losses.ts`). `FEATURES.comments` is new; the projection of a
+  sheet had used the word already.
+- Measured over 654 workbooks: 42 lose 228 shapes, 38 lose 118 notes, 28 lose 84 pictures,
+  10 lose 100 controls; 107 workbooks have at least one of these losses, and 188 any loss.
+  `strict` refuses them as `.xlsx` only, their pages are complete.
+- Notes, pictures and shapes are to be written from the tree; controls stay out.
+
 ### Formulas come to what Excel stores for them — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
 
 - **How it was found:** every formula of the 216 corpus workbooks that have any was worked out and compared with the result

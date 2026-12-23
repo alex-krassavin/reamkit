@@ -30,6 +30,8 @@ export const FEATURES = {
   lists: 'lists',
   sections: 'sections',
   headersFooters: 'headersFooters',
+  /** Notes on a text or a cell, and what was answered to them. */
+  comments: 'comments',
   images: 'images',
   imagesJp2: 'images.jp2',
   hyperlinks: 'hyperlinks',

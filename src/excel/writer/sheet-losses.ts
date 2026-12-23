@@ -1,0 +1,33 @@
+// What lies over the cells of a sheet and does not go into a written `.xlsx`,
+// each by its name.
+
+import type { Loss } from '@/core/ir';
+import type { Sheet } from '@/core/ir/sheet';
+
+import { FEATURES } from '@/core/ir';
+
+/**
+ * What of a sheet a written workbook lacks.
+ *
+ * @param sheet The sheet.
+ * @returns A loss for its notes, its pictures, its shapes and its controls, where it has any.
+ */
+export function leftOfSheet(sheet: Sheet): ReadonlyArray<Loss> {
+  const { name, comments, images, shapes, formControls, activeXControls } = sheet;
+  // A note and what was answered to it hold the same cell.
+  const notes = new Set((comments ?? []).map(({ ref }) => ref)).size;
+  const controls = (formControls?.length ?? 0) + (activeXControls?.length ?? 0);
+  return [
+    [notes, 'note(s) of its cells', FEATURES.comments] as const,
+    [images?.length ?? 0, 'picture(s)', FEATURES.images] as const,
+    [shapes?.length ?? 0, 'shape(s)', FEATURES.shapes] as const,
+    [controls, 'control(s)', FEATURES.shapes] as const,
+  ]
+    .filter(([count]) => count > 0)
+    .map(([count, what, feature]) => ({
+      severity: 'dropped',
+      feature,
+      detail: `${count} ${what} are not written`,
+      where: `sheet "${name}"`,
+    }));
+}
