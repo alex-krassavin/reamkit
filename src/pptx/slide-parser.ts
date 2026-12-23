@@ -13,6 +13,7 @@
 
 import type {
   Alignment,
+  BehindPicture,
   BodyElement,
   Border,
   CellBorders,
@@ -45,18 +46,28 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
-import { parseFill, parseSrcRect } from '@/core/drawingml/fill-parser';
+import {
+  duotoneOf,
+  fillRectBox,
+  fillRectCrop,
+  lumWash,
+  parseFill,
+  parseSrcRect,
+  srcRectBox,
+} from '@/core/drawingml/fill-parser';
 import { carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/group-turn';
 import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { shapeEffects, statesEffects } from '@/core/drawingml/shape-effects';
 import { withComplexScriptFaces } from '@/core/drawingml/complex-script-text';
+import { pictureInFrame } from '@/core/drawingml/picture-frame';
 import { pictureBulletRuns } from '@/core/drawingml/picture-bullet';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { followsPath, textWarp } from '@/core/drawingml/text-warp';
 import {
   tellOfBody,
   tellOfCell,
+  tellOfFrame,
   tellOfLetters,
   tellOfParagraph,
   tellOfPicture,
@@ -88,6 +99,7 @@ import {
   withStatedDirection,
 } from '@/word/drawing-parser';
 import { drawingFormulas, formulaSide } from '@/pptx/drawing-formula';
+import { behindPicture } from '@/pptx/picture-back';
 import {
   DEFAULT_TAB_PT,
   lineSpacing,
@@ -275,13 +287,19 @@ export function parseSlideShapes(
       // is the same thing as a shape wearing a picture fill, and the shape path
       // already draws one, so the picture is handed to it rather than given a
       // clip of its own. Drawn as a plain rectangle the ellipse was square.
-      const clipped = pictureAsShape(child);
+      if (ctx.undrawn) {
+        const blipFill = poChildren(child).find((c) => poIs(c, 'p:blipFill'));
+        const blip = blipFill && poChildren(blipFill).find((c) => poIs(c, 'a:blip'));
+        const relId = blip && poAttr(blip, 'embed');
+        const held = relId !== undefined && ctx.resolveImage?.(relId) !== undefined;
+        tellOfPicture(blipFill, held, ctx.undrawn);
+      }
+      const clipped = pictureAsShape(child, ctx.cascade);
       const shape = clipped ? parseSp(clipped, ctx, group) : undefined;
       if (shape) {
-        out.push({ kind: 'shape', shape });
+        out.push({ kind: 'shape', shape: { ...shape, fill: { ...shape.fill, ofPicture: true } } });
       } else {
-        const image = parsePic(child, ctx, group);
-        if (image) out.push({ kind: 'image', image });
+        out.push(...parsePic(child, ctx, group));
       }
     } else if (poIs(child, 'p:graphicFrame')) {
       out.push(...parseGraphicFrame(child, ctx, group.place));
@@ -301,14 +319,20 @@ export function parseSlideShapes(
  * outline, the crop, the recolour — instead of a second clipper that would
  * drift from it.
  *
- * @param pic The `p:pic` node.
+ * @param pic     The `p:pic` node.
+ * @param cascade What a picture in a placeholder takes its geometry from when it
+ *                states none: customshape-bitmapfill-srcrect.pptx's stands in a
+ *                rounded rectangle of its layout's.
  * @returns The equivalent `p:sp`, or undefined when the picture is a plain
  *          rectangle and wants no clipping at all.
  */
-function pictureAsShape(pic: PoNode): PoNode | undefined {
+function pictureAsShape(pic: PoNode, cascade?: PlaceholderCascade): PoNode | undefined {
   const spPr = poChildren(pic).find((c) => poIs(c, 'p:spPr'));
-  const prst = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:prstGeom')) : undefined;
-  const custom = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:custGeom')) : undefined;
+  const ph = parsePh(pic);
+  const lent = ph && cascade ? cascade.shapePropsFor(ph) : [];
+  const outlined = spPr && statesGeometry(spPr) ? spPr : lent.find(statesGeometry);
+  const prst = outlined ? poChildren(outlined).find((c) => poIs(c, 'a:prstGeom')) : undefined;
+  const custom = outlined ? poChildren(outlined).find((c) => poIs(c, 'a:custGeom')) : undefined;
   const shape = poAttr(prst, 'prst');
   // A rectangle is what a picture is drawn in anyway, and the plain image path
   // measures and embeds one far more directly than a filled shape would.
@@ -421,7 +445,14 @@ function turnedBy(group: GroupFrame, own: ShapeTransform): ShapeTransform {
 // (PX1/PX2). The box comes from the shape's own a:xfrm, else (for a placeholder)
 // the cascade. Undefined when there is no geometry, or the shape is entirely
 // invisible (no fill, no stroke, no text).
-function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock | undefined {
+function parseSp(
+  sp: PoNode,
+  ctx: SlideContext,
+  group: GroupFrame,
+  // The picture the shape is the back of (see backOfPicture), whose shadow is seen
+  // where the shape itself has nothing to show.
+  picture?: BehindPicture,
+): ShapeBlock | undefined {
   const ph = parsePh(sp);
   const colors = ctx.colors ?? defaultColorResolver;
   const spPr = poChildren(sp).find((c) => poIs(c, 'p:spPr'));
@@ -522,7 +553,8 @@ function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock |
   // shadow.
   const effects = shapeEffects(spPr, style, colors, ctx.themeEffects, lent(statesEffects));
   const visibleLine = line !== undefined && line.fill !== 'none';
-  if (!text && styled.kind === 'none' && !visibleLine) return undefined;
+  const isSeen = visibleLine || (picture !== undefined && effects.shadow !== undefined);
+  if (!text && styled.kind === 'none' && !isSeen) return undefined;
 
   return {
     float: floatAt(box),
@@ -534,8 +566,36 @@ function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock |
     ...effects,
     ...(Object.keys(spin).length > 0 ? { transform: spin } : {}),
     ...(text ? { text } : {}),
+    ...(picture ? { behindPicture: picture } : {}),
     paragraphProperties: {},
   };
+}
+
+/**
+ * What stands behind a plain picture: the fill its `p:spPr` states, which is seen
+ * where the picture lets it through or does not reach, the line round it and the
+ * shadow (see {@link behindPicture}).
+ *
+ * @param pic     The `p:pic` node.
+ * @param picture The picture and how it lies in its frame.
+ * @param ctx     The slide.
+ * @param group   The groups the picture stands in.
+ * @returns The shape, or `undefined` for a picture with none of them.
+ */
+function backOfPicture(
+  pic: PoNode,
+  picture: BehindPicture,
+  ctx: SlideContext,
+  group: GroupFrame,
+): ShapeBlock | undefined {
+  const parts = poChildren(pic).flatMap((c): Array<PoNode> => {
+    if (poIs(c, 'p:nvPicPr')) return [{ 'p:nvSpPr': poChildren(c) }];
+    return poIs(c, 'p:spPr') || poIs(c, 'p:style') ? [c] : [];
+  });
+  const back = parseSp({ 'p:sp': parts }, ctx, group, picture);
+  if (!back) return undefined;
+  const { undrawnEffects: _told, ...shape } = back;
+  return behindPicture(shape, picture);
 }
 
 // p:graphicFrame → floating chart (c:chart, PX4a), table (a:tbl, PX4b) or a
@@ -605,10 +665,7 @@ function parseGraphicFrame(
     const oleObj = poFindDescendant(gf, 'p:oleObj');
     if (!oleObj) return [];
     const pic = poChildren(oleObj).find((c) => poIs(c, 'p:pic'));
-    if (pic) {
-      const image = parsePic(pic, ctx, { place: transform, turn: {} });
-      return image ? [{ kind: 'image', image }] : [];
-    }
+    if (pic) return parsePic(pic, ctx, { place: transform, turn: {} });
     const spid = poAttr(oleObj, 'spid');
     const resource = spid !== undefined ? ctx.resolveOlePreview?.(spid) : undefined;
     if (resource === undefined) {
@@ -1116,12 +1173,13 @@ export function parseGeometry(spPr: PoNode | undefined): ShapeGeometry {
 // or — for a picture that fills a PLACEHOLDER — from the layout, exactly as a
 // shape's does. customshape-bitmapfill-srcrect.pptx is one `p:pic` with an empty
 // `p:spPr` and it drew nothing at all.
-function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): ImageBlock | undefined {
+// What it is backed and framed with stands right behind it, as a shape.
+function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): Array<BodyElement> {
   const spPr = poChildren(pic).find((c) => poIs(c, 'p:spPr'));
   const ph = parsePh(pic);
   let own = parseXfrmBox(spPr);
   if (!own && ph && ctx.cascade) own = ctx.cascade.geometryFor(ph);
-  if (!own) return undefined;
+  if (!own) return [];
   // §20.1.7.6 — a picture turns and mirrors in its frame exactly as a shape
   // does, and states it in the same `a:xfrm`.
   const xfrm = spPr ? poChildren(spPr).find((c) => poIs(c, 'a:xfrm')) : undefined;
@@ -1134,7 +1192,7 @@ function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): ImageBlock
   const relId = blip ? poAttr(blip, 'embed') : undefined;
   const resource = relId !== undefined ? ctx.resolveImage?.(relId) : undefined;
   const colors = ctx.colors ?? defaultColorResolver;
-  if (ctx.undrawn) tellOfPicture(blipFill, spPr, resource !== undefined, colors, ctx.undrawn);
+  if (ctx.undrawn) tellOfFrame(blipFill, spPr, colors, ctx.undrawn);
   // §20.1.8.16 — a picture may declare one of its colours away, which is how a
   // logo drawn on white sits on a dark slide.
   const colorChange = blip ? colorChangeOf(blip, colors) : undefined;
@@ -1149,23 +1207,41 @@ function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): ImageBlock
   // stretched into its frame. Unread, every one of 54542_cropped_bitmap.pptx's
   // six cuts of the same logo came out as the whole logo squeezed into a frame
   // shaped for a corner of it.
-  const crop = parseSrcRect(blipFill ? poFindDescendant(blipFill, 'a:srcRect') : undefined);
+  // A crop past the picture's edge leaves that part of the frame free, and so does
+  // a rectangle of its own to be stretched over (§20.1.8.30 `a:fillRect`).
+  const srcRect = blipFill ? poFindDescendant(blipFill, 'a:srcRect') : undefined;
+  const crop = parseSrcRect(srcRect) ?? (blipFill ? fillRectCrop(blipFill) : undefined);
+  const part = (blipFill ? fillRectBox(blipFill) : undefined) ?? srcRectBox(srcRect);
+  const frame = { x: box.x, y: box.y, width: box.cx, height: box.cy };
+  const drawn = pictureInFrame(frame, part, spin);
+  const duotone = blip ? duotoneOf(blip, colors) : undefined;
+  const wash = lumWash(blip);
 
   const altText = picAltText(pic);
-  return {
-    float: floatAt(box),
+  const image: ImageBlock = {
+    float: floatAt({ x: drawn.x, y: drawn.y, cx: drawn.width, cy: drawn.height }),
     ...(resource !== undefined ? { resource } : {}),
     ...(colorChange ? { colorChange } : {}),
+    ...(duotone ? { duotone } : {}),
+    ...(wash ? { wash } : {}),
     ...(alpha !== undefined && alpha < 1 ? { alpha } : {}),
     ...(crop ? { crop } : {}),
     ...(spin.rotation60k ? { rotation60k: spin.rotation60k } : {}),
     ...(spin.flipH ? { flipH: true } : {}),
     ...(spin.flipV ? { flipV: true } : {}),
-    width: emuToPt(box.cx),
-    height: emuToPt(box.cy),
+    width: emuToPt(drawn.width),
+    height: emuToPt(drawn.height),
     paragraphProperties: {},
     ...(altText ? { altText } : {}),
   };
+  const seen: BehindPicture = {
+    ...(resource !== undefined ? { resource } : {}),
+    ...(part ? { imageFillRect: part } : {}),
+    ...(crop ? { imageCrop: crop } : {}),
+    ...(image.alpha !== undefined ? { alpha: image.alpha } : {}),
+  };
+  const back = backOfPicture(pic, seen, ctx, group);
+  return [...(back ? [{ kind: 'shape' as const, shape: back }] : []), { kind: 'image', image }];
 }
 
 // p:nvPicPr/p:cNvPr @descr (preferred) or @title → the picture's alternate text.

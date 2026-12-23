@@ -1,7 +1,9 @@
 import type { BodyElement, ShapeBlock } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
-import type { Loss } from '@/core/ir';
+import type { Loss, ResourceId } from '@/core/ir';
 import { FEATURES } from '@/core/ir';
+import { isEmf } from '@/core/metafile/emf';
+import { isWmf } from '@/core/metafile/wmf';
 import { isKnownPreset } from '@/core/drawingml/preset-geometry';
 import { buildStroke } from '@/core/drawingml/shape-render';
 import { forEachElementInFlow } from '@/core/ir/walk-flow';
@@ -36,9 +38,27 @@ export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
   const names = new Set<string>();
   const losses: Array<Loss> = [];
   const tell = tellOnce(losses);
+  const isMetafile = (id: ResourceId | undefined): boolean => {
+    const bytes = id !== undefined ? flow.resources.get(id) : undefined;
+    return bytes !== undefined && (isEmf(bytes) || isWmf(bytes));
+  };
   const seen = (element: BodyElement): void => {
+    if (element.kind === 'image') {
+      const { resource, colorChange, flipH, flipV } = element.image;
+      const isDrawing = isMetafile(resource);
+      if (colorChange && resource !== undefined && !isDrawing) {
+        tell('degraded', FEATURES.images, 'a photograph keeps the colour the file changes in it');
+      }
+      if (isDrawing && (flipH || flipV)) {
+        tell('degraded', FEATURES.images, 'a mirrored EMF or WMF picture is drawn as it is');
+      }
+    }
     if (element.kind !== 'shape') return;
     const { shape } = element;
+    const { behindPicture } = shape;
+    if (shape.shadow && shape.fill.kind === 'none' && isMetafile(behindPicture?.resource)) {
+      tell('dropped', FEATURES.images, 'the shadow of an EMF or WMF picture');
+    }
     const { preset } = shape.geometry;
     if (preset !== undefined) names.add(preset);
     for (const effect of shape.undrawnEffects ?? []) {

@@ -97,6 +97,8 @@ export type {
   NumberingSuffix,
   PictureBullet,
   PictureOutline,
+  PictureTones,
+  BehindPicture,
   NumberingReference,
   OutlineEntry,
   PageMargins,

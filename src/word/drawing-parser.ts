@@ -43,6 +43,7 @@ import {
   colorFromContainer,
   containerAlpha,
   fillFromNode,
+  lumWash,
   parseFill,
   parseGradient,
   parseSrcRect,
@@ -1704,23 +1705,6 @@ function vmlWash(imagedata: PoNode): { gain: number; black: number } | undefined
   const g = Math.max(0, gain ?? 1);
   const b = black ?? 0;
   return Math.abs(g - 1) < 0.01 && Math.abs(b) < 0.01 ? undefined : { gain: g, black: b };
-}
-
-/**
- * §20.1.8.42 `a:lum` — a picture's brightness and contrast, as the wash VML
- * states: Word writes its washout as `bright` 70 % and `contrast` -70 % here,
- * and there as a gain of 0.3 and a black level of 0.35.
- */
-function lumWash(blip: PoNode | undefined): { gain: number; black: number } | undefined {
-  const lum = poChildren(blip).find((c) => poIs(c, 'a:lum'));
-  if (!lum) return undefined;
-  const pct = (name: string): number =>
-    Math.max(-1, Math.min(1, (poPercentAttr(lum, name, 1000) ?? 0) / 100000));
-  const contrast = Math.min(0.99, pct('contrast'));
-  const black = pct('bright') / 2;
-  return contrast === 0 && black === 0
-    ? undefined
-    : { gain: contrast > 0 ? 1 / (1 - contrast) : 1 + contrast, black };
 }
 
 // A VML fraction: "0.5", "50%", or the 1/65536ths Word writes ("19661f").

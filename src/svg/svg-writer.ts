@@ -32,7 +32,7 @@ import { gradientSvgDef } from '@/core/drawingml/shape-render';
 import { shadowSvg, strokeShapeSvg } from '@/core/drawingml/shadow-svg';
 import { BORDER_DASHES, ruleDashPhase, washLine } from '@/layout/line-paint';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
-import { SvgGlyphs, emitSvgLine } from '@/svg/svg-text';
+import { SvgGlyphs, emitSvgLine, windowSvg } from '@/svg/svg-text';
 
 const PAGE_GAP = 12;
 
@@ -69,7 +69,7 @@ export function writeSvg(laid: LaidOutDocument, opts: SvgWriteOptions = {}): Wri
     ids,
     laid,
     image: (out, placed) => emitPlaced(out, placed, laid, ids),
-    shape: (out, shape) => emitShape(out, shape, ids),
+    shape: (out, shape) => emitShape(out, shape, ctx),
   };
   let yOffset = 0;
   laid.pages.forEach((page, i) => {
@@ -174,6 +174,7 @@ function emitImage(out: Array<string>, img: ImageItem, ctx: SvgLineCtx): void {
     out.push(
       `<filter id="${id}" color-interpolation-filters="sRGB">` +
         `<feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0"/>` +
+        (img.duotone.threshold === undefined ? '' : stepSvg(img.duotone.threshold)) +
         `<feComponentTransfer>` +
         `<feFuncR type="table" tableValues="${table(0)}"/>` +
         `<feFuncG type="table" tableValues="${table(2)}"/>` +
@@ -219,6 +220,13 @@ function emitImage(out: Array<string>, img: ImageItem, ctx: SvgLineCtx): void {
     img.wash,
   );
   if (clipped) out.push('</g>');
+}
+
+/** §20.1.8.11 — what is lighter than the threshold white, and the rest black. */
+function stepSvg(threshold: number): string {
+  // Two greys next to each other are 1/255 apart.
+  const line = `type="linear" slope="1000" intercept="${String(0.5 - threshold * 1000)}"`;
+  return `<feComponentTransfer><feFuncR ${line}/><feFuncG ${line}/><feFuncB ${line}/></feComponentTransfer>`;
 }
 
 /**
@@ -331,15 +339,12 @@ function fillSvg(f: FillItem): string {
 function emitShapeItem(out: Array<string>, item: ShapeItem, ctx: SvgLineCtx): void {
   const w = item.clip;
   if (!w) {
-    emitShape(out, item.shape, ctx.ids);
+    emitShape(out, item.shape, ctx);
     return;
   }
   const id = `cut${String(ctx.ids.n++)}`;
-  out.push(
-    `<clipPath id="${id}"><rect x="${fmt(w.x)}" y="${fmt(w.y)}" width="${fmt(w.width)}" height="${fmt(w.height)}"/></clipPath>`,
-    `<g clip-path="url(#${id})">`,
-  );
-  emitShape(out, item.shape, ctx.ids);
+  out.push(`<clipPath id="${id}">${windowSvg(w)}</clipPath>`, `<g clip-path="url(#${id})">`);
+  emitShape(out, item.shape, ctx);
   out.push('</g>');
 }
 
@@ -376,7 +381,7 @@ function borderSvg(b: BorderItem): string {
   return gaps + line(b.borderColorHex, dashed);
 }
 
-function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): void {
+function emitShape(out: Array<string>, shape: VectorShape, { ids, laid }: SvgLineCtx): void {
   const [a, b, c, d, e, f] = shape.transform;
   // The stored CTM maps the shape's local y-up frame straight into the
   // top-left page frame — SVG's matrix() convention verbatim.
@@ -406,7 +411,10 @@ function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): 
       (s.alpha !== undefined ? ` stroke-opacity="${fmt(s.alpha)}"` : '')
     : '';
   // §20.1.8.45 — the drop shadow, drawn first so the shape lands on top of it.
-  if (shape.shadow) out.push(shadowSvg(shape, `shadow${String(ids.n++)}`, fmt));
+  if (shape.shadow) {
+    const hrefOf = (name: string): string | undefined => imageHref(name, laid);
+    out.push(shadowSvg(shape, `shadow${String(ids.n++)}`, fmt, hrefOf));
+  }
   if (fill === 'none' && !s) return;
   for (const path of shape.paths) {
     const d2 = pathData(path.segments);
@@ -430,7 +438,7 @@ function imageHref(resourceName: string, laid: LaidOutDocument): string | undefi
   // re-sniffing the bytes here.
   for (const [resourceId, res] of laid.imageResources) {
     if (res.resourceName !== resourceName) continue;
-    const bytes = laid.resources.get(resourceId);
+    const bytes = res.bytes ?? laid.resources.get(resourceId);
     if (!bytes || !res.prepared) return undefined;
     return `data:${res.prepared.mimeType};base64,${toBase64(bytes)}`;
   }

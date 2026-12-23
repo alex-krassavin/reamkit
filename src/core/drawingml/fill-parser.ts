@@ -4,11 +4,12 @@
 
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
-import type { ImageCrop, ShapeFill } from '@/core/document-model';
+import type { ImageCrop, PictureTones, ShapeFill } from '@/core/document-model';
 import type { PoNode } from '@/core/po-helpers';
 import type { ResourceId } from '@/core/ir';
 import { blendHex, patternCoverage } from '@/core/drawingml/flat-fill';
 import { emuToPt } from '@/core/ir';
+import { partPastCrop } from '@/core/drawingml/picture-frame';
 import { mixesOnCurve } from '@/core/drawingml/office-shade';
 import {
   poAttr,
@@ -64,9 +65,11 @@ export function fillFromNode(
       const relId = blip ? poAttr(blip, 'embed') : undefined;
       const resource = relId !== undefined ? resolveImage?.(relId) : undefined;
       if (resource === undefined) return { kind: 'none' };
-      const crop = parseSrcRect(poFindDescendant(child, 'a:srcRect')) ?? fillRectCrop(child);
-      const rect = fillRectBox(child);
+      const srcRect = poFindDescendant(child, 'a:srcRect');
+      const crop = parseSrcRect(srcRect) ?? fillRectCrop(child);
+      const rect = fillRectBox(child) ?? srcRectBox(srcRect);
       const duotone = blip ? duotoneOf(blip, resolveColor) : undefined;
+      const wash = lumWash(blip);
       // §20.1.8.58 `a:tile` — the picture REPEATS at its own size instead of
       // being stretched over the box (§20.1.8.56 `a:stretch`).
       // NoFillAttrInImagedata.docx papers two text boxes with a texture that
@@ -102,6 +105,7 @@ export function fillFromNode(
           ? { imageHeldToPage: true as const }
           : {}),
         ...(duotone ? { duotone } : {}),
+        ...(wash ? { wash } : {}),
         ...(alpha !== undefined && alpha < 1 ? { alpha } : {}),
       };
     }
@@ -163,7 +167,7 @@ export function fillFromNode(
  * @param blipFill The `a:blipFill` node.
  * @returns The crop, or `undefined` when the fill states no `a:fillRect`.
  */
-function fillRectCrop(blipFill: PoNode): ImageCrop | undefined {
+export function fillRectCrop(blipFill: PoNode): ImageCrop | undefined {
   const stretch = poChildren(blipFill).find((c) => poIs(c, 'a:stretch'));
   const rect = stretch ? poChildren(stretch).find((c) => poIs(c, 'a:fillRect')) : undefined;
   if (!rect) return undefined;
@@ -197,8 +201,8 @@ export function parseSrcRect(node: PoNode | undefined): ImageCrop | undefined {
   if (!node) return undefined;
   const edge = (name: string): number => {
     const v = poPercentAttr(node, name, 1000) ?? NaN;
-    // A negative srcRect pads rather than crops (the frame shows more than the
-    // picture); nothing here draws that, so it reads as no cut on that edge.
+    // A negative one is no cut: the frame shows more than the picture there
+    // (see srcRectBox).
     return Number.isFinite(v) && v > 0 ? v / 100000 : 0;
   };
   const crop = { left: edge('l'), top: edge('t'), right: edge('r'), bottom: edge('b') };
@@ -210,6 +214,42 @@ export function parseSrcRect(node: PoNode | undefined): ImageCrop | undefined {
 }
 
 /**
+ * §20.1.8.55 `a:srcRect` with negative edges — the part of its frame a picture
+ * fills, where the frame shows more than there is of the picture and nothing
+ * stands in the rest: the thumbnail PowerPoint saved with
+ * 54542_cropped_bitmap.pptx has its logos end above the foot of theirs.
+ *
+ * @param node The `a:srcRect` element, or `undefined` when the fill declares none.
+ * @returns The frame's sides past the picture as fractions of the frame, or
+ *          `undefined` when the picture fills it.
+ */
+export function srcRectBox(node: PoNode | undefined): ShapeFill['imageFillRect'] {
+  if (!node) return undefined;
+  const side = (name: string): number => (poPercentAttr(node, name, 1000) ?? 0) / 100000;
+  return partPastCrop({ left: side('l'), top: side('t'), right: side('r'), bottom: side('b') });
+}
+
+/**
+ * §20.1.8.42 `a:lum` — a picture made brighter or darker, as the wash the page
+ * draws it with.
+ *
+ * The brightness and the contrast are the two numbers an old picture record
+ * states: Word writes its washout as `bright` 70 % and `contrast` -70 % here,
+ * and there as a gain of 0.3 and a black level of 0.35.
+ */
+export function lumWash(blip: PoNode | undefined): { gain: number; black: number } | undefined {
+  const lum = poChildren(blip).find((c) => poIs(c, 'a:lum'));
+  if (!lum) return undefined;
+  const pct = (name: string): number =>
+    Math.max(-1, Math.min(1, (poPercentAttr(lum, name, 1000) ?? 0) / 100000));
+  const contrast = Math.min(0.99, pct('contrast'));
+  const black = pct('bright') / 2;
+  return contrast === 0 && black === 0
+    ? undefined
+    : { gain: contrast > 0 ? 1 / (1 - contrast) : 1 + contrast, black };
+}
+
+/**
  * §20.1.8.23 `a:duotone` — the two colours a picture is recoloured between,
  * dark end first. Both are ordinary colour containers, so a theme's `phClr`
  * resolves through whatever resolver the caller bound.
@@ -218,10 +258,14 @@ export function parseSrcRect(node: PoNode | undefined): ImageCrop | undefined {
  * @param resolveColor The colour resolver.
  * @returns The pair, or `undefined` when the blip states no duotone.
  */
-function duotoneOf(
-  blip: PoNode,
-  resolveColor: ColorResolver,
-): { readonly shadowHex: string; readonly highlightHex: string } | undefined {
+export function duotoneOf(blip: PoNode, resolveColor: ColorResolver): PictureTones | undefined {
+  // §20.1.8.11 — black and white alone, the lighter half being what is as light as
+  // `thresh` says (tdf89928's two greys, 74 % and 76 % light, at 75 %).
+  const level = poChildren(blip).find((c) => poIs(c, 'a:biLevel'));
+  if (level) {
+    const threshold = (poPercentAttr(level, 'thresh', 1000) ?? 50000) / 100000;
+    return { shadowHex: '000000', highlightHex: 'FFFFFF', threshold };
+  }
   // §20.1.8.34 `a:grayscl` — the picture drawn in shades of grey. That is what
   // a duotone from black to white already is, so it is read as one rather than
   // grown a channel of its own: tdf112209's photographed chevron is a colour
@@ -289,7 +333,7 @@ function tileOriginOf(
  * @returns The rect as fractions of the box, or `undefined` when every inset
  *          is zero or negative.
  */
-function fillRectBox(blipFill: PoNode): ShapeFill['imageFillRect'] {
+export function fillRectBox(blipFill: PoNode): ShapeFill['imageFillRect'] {
   const stretch = poChildren(blipFill).find((c) => poIs(c, 'a:stretch'));
   const rect = stretch ? poChildren(stretch).find((c) => poIs(c, 'a:fillRect')) : undefined;
   if (!rect) return undefined;

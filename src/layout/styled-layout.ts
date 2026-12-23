@@ -46,6 +46,7 @@ import type {
   Paragraph,
   ParagraphProperties,
   PictureOutline,
+  PictureTones,
   RelativeSize,
   Run,
   RunProperties,
@@ -84,6 +85,7 @@ import type {
 } from '@/core/style-cascade';
 import type {
   PathSegment,
+  ShadowPicture,
   ShapeGradient,
   StrokeStyle,
   VectorPath,
@@ -155,6 +157,9 @@ import type {
   WrapOutline,
 } from '@/layout/wrap-outline';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
+import type { PartOfFrame } from '@/core/drawingml/picture-frame';
+import type { PictureColors } from '@/core/drawingml/picture-colors';
+import type { PictureWash } from '@/layout/line-paint';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { scaledShape } from '@/core/document-model/scaled-shape';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
@@ -349,6 +354,8 @@ import {
   shapeTextRect,
 } from '@/core/drawingml/shape-render';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
+import { partWithin } from '@/core/drawingml/picture-frame';
+import { drawnColor } from '@/core/drawingml/picture-colors';
 import { StructTreeBuilder, createFigure } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnAboutCorner, turnOntoSheet } from '@/layout/turned-section';
 import { cutOutline, leanOf, placeTurned, turnedHeight, turnedMeasure } from '@/layout/turned-cell';
@@ -366,7 +373,7 @@ import { blockOf, bodyInLines, drawingsInLines, lineDrawingOf } from '@/layout/l
 import { outOfSight } from '@/layout/out-of-sight';
 import { clearOfPlaced } from '@/layout/placed-boxes';
 import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
-import { cutToBox } from '@/layout/box-cut';
+import { cropDrawing, cutToBox } from '@/layout/box-cut';
 import { coveredLosses, offPaperLosses } from '@/layout/covered-words';
 import { tableContentWidths, wordColumnWidths } from '@/layout/word-table-columns';
 import { outlineAsPlaced, outlineSpans, ringsOfPaths } from '@/layout/wrap-outline';
@@ -1366,6 +1373,8 @@ type DrawingBlock = ImageBlockLaidOut | ShapeBlockLaidOut | ChartBlockLaidOut;
 // bottom-left, y-up). Pagination translates these to the page position. Vector
 // primitives reuse the shape pass; text primitives reuse the text (line) pass.
 interface ChartShapePrim {
+  /** It is the line round the whole drawing, which a crop of that leaves alone. */
+  readonly isFrame?: true;
   /** Where this shape stands in the drawing's own order (see {@link ChartLayout}). */
   readonly seq?: number;
   readonly paths: ReadonlyArray<VectorPath>;
@@ -1396,6 +1405,9 @@ interface ChartImagePrim {
   readonly width: number;
   readonly height: number;
   readonly rotationDeg?: number;
+  /** What its colours go through, with those of the whole drawing. */
+  readonly wash?: PictureWash;
+  readonly duotone?: PictureTones;
   /** Where this bitmap stands in the drawing's own order (see {@link ChartLayout}). */
   readonly seq?: number;
 }
@@ -1411,6 +1423,10 @@ interface ChartLayout {
   readonly texts: ReadonlyArray<ChartTextPrim>;
   /** Only a metafile has these: a chart draws no bitmaps of its own. */
   readonly images?: ReadonlyArray<ChartImagePrim>;
+  /** What of it stands past its box is not seen: a metafile picture is cropped. */
+  readonly isCropped?: true;
+  /** How far it is turned about the middle of its box, clockwise. */
+  readonly turnDeg?: number;
 }
 
 /** A shape laid out in the frame of another drawing, and its corner from that frame's top left. */
@@ -1455,6 +1471,8 @@ interface ImageBlockLaidOut extends StandsForParagraph {
   readonly wash?: { readonly gain: number; readonly black: number };
   /** §20.1.8.4 `a:alphaModFix` — how opaque the picture is drawn, `0..1`. */
   readonly alpha?: number;
+  /** §20.1.8.23 — the two tones the picture is drawn in. */
+  readonly duotone?: PictureTones;
   /** §20.1.8.55 `a:srcRect` — the part of the source the frame shows. */
   readonly crop?: ImageCrop;
   /** §20.1.7.6 — degrees clockwise about the box's centre. */
@@ -1516,7 +1534,13 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   /** §20.1.8.14 — whether that picture stays level on a turned shape. */
   readonly fillImageHeldToPage?: boolean;
   /** §20.1.8.23 — the two colours the fill picture is painted between. */
-  readonly fillImageDuotone?: { readonly shadowHex: string; readonly highlightHex: string };
+  readonly fillImageDuotone?: PictureTones;
+  /** §20.1.8.42 — how much brighter or darker the fill picture is drawn. */
+  readonly fillImageWash?: PictureWash;
+  /** What of a picture casts the shape's shadow (see {@link pictureCast}). */
+  readonly castBy?: PictureCast;
+  /** It stands behind a picture (ShapeBlock.behindPicture). */
+  readonly isBack?: true;
   /**
    * §14.1.2.5 `@type="tile"` — the size one tile of that picture is drawn at,
    * when it repeats over the box rather than stretching across it.
@@ -7842,6 +7866,7 @@ function layoutImageBlock(
     ...(image.outline ? { outline: image.outline } : {}),
     ...(image.wash ? { wash: image.wash } : {}),
     ...(image.alpha !== undefined && image.alpha < 1 ? { alpha: image.alpha } : {}),
+    ...(image.duotone ? { duotone: image.duotone } : {}),
     ...(image.crop ? { crop: image.crop } : {}),
     ...(turnDeg ? { rotationDeg: turnDeg } : {}),
     ...(image.flipH ? { flipH: true } : {}),
@@ -8277,6 +8302,7 @@ type LaidFill = Pick<
   | 'fillImageRect'
   | 'fillImageHeldToPage'
   | 'fillImageDuotone'
+  | 'fillImageWash'
 >;
 
 /**
@@ -8330,8 +8356,11 @@ function laidFill(
     ...(fill.imageCrop ? { fillImageCrop: fill.imageCrop } : {}),
     ...(fill.imageFillRect ? { fillImageRect: fill.imageFillRect } : {}),
     // LibreOffice lays the picture level whatever the fill says (our probe grf15).
-    ...(fill.imageHeldToPage || byLibreOffice ? { fillImageHeldToPage: true } : {}),
+    ...(fill.imageHeldToPage || (byLibreOffice && !fill.ofPicture)
+      ? { fillImageHeldToPage: true }
+      : {}),
     ...(fill.duotone ? { fillImageDuotone: fill.duotone } : {}),
+    ...(fill.wash ? { fillImageWash: fill.wash } : {}),
     ...fillAlpha,
   };
 }
@@ -9006,6 +9035,7 @@ function layoutShapeBlock(
       : undefined;
   const paths = buildShapePaths(shape.geometry, widthPt, heightPt);
   const ended = endedLine(paths, shape.line, stroke, shape.fill.kind !== 'none');
+  const castBy = shape.shadow && pictureCast(shape, imageResources);
 
   // §20.5.2.17 — a group's members ride the same clamp its box did, so the
   // group keeps its shape when the page is narrower than the drawing.
@@ -9032,6 +9062,8 @@ function layoutShapeBlock(
     paths,
     ...(ended ? { ended } : {}),
     ...fill,
+    ...(castBy ? { castBy } : {}),
+    ...(shape.behindPicture ? { isBack: true } : {}),
     ...(stroke ? { stroke } : {}),
     ...(shape.shadow ? { shadow: shape.shadow } : {}),
     rotation60k: t?.rotation60k ?? 0,
@@ -9129,19 +9161,12 @@ function layoutMetafileBlock(
   const placed = layoutImageBlock(image, undefined, contentWidth, maxHeight);
   const widthPt = placed.widthPt;
   const heightPt = placed.heightPt;
-  const drawing = metafileDrawing(
-    pic,
-    widthPt,
-    heightPt,
-    options,
-    fontResources,
-    image.colorChange,
-    blitted,
-  );
+  const drawing = metafileDrawing(pic, widthPt, heightPt, options, fontResources, image, blitted);
   // §20.1.2.2.24 — the drawing's own frame goes round it, over what it draws.
   const { outline } = image;
   const frame: ChartShapePrim | undefined = outline && {
     seq: pic.prims.length,
+    isFrame: true,
     paths: [rectPath(widthPt, heightPt)],
     stroke: { colorHex: outline.colorHex, widthPt: outline.widthPt },
   };
@@ -9221,6 +9246,7 @@ function rotateDrawing(layout: ChartLayout, deg: number, cx: number, cy: number)
           }),
         }
       : {}),
+    ...(layout.isCropped ? { isCropped: true, turnDeg: deg } : {}),
   };
 }
 
@@ -9242,24 +9268,25 @@ function metafileDrawing(
   heightPt: number,
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
-  colorChange?: ImageBlock['colorChange'],
+  look: PictureColors & Pick<ImageBlock, 'crop'> = {},
   blitted?: ReadonlyArray<string>,
 ): ChartLayout {
   // §20.1.8.16 — the colour the picture declares away. In a metafile that is
   // not a pixel operation: a primitive painted in it is either repainted or
   // not drawn at all, which is how tdf113163's white ground disappears and
   // lets the black slide through.
-  const recolour = (hex: string | undefined): string | undefined | null => {
-    if (hex === undefined || colorChange === undefined) return hex;
-    if (hex.toUpperCase() !== colorChange.fromHex.toUpperCase()) return hex;
-    return colorChange.transparent ? null : colorChange.toHex;
-  };
-  const sx = widthPt / pic.width;
-  const sy = heightPt / pic.height;
+  const recolour = (hex: string | undefined): string | undefined | null =>
+    hex === undefined ? hex : drawnColor(hex, look);
+  // §20.1.8.55 — of a cropped one the part that is kept fills the box.
+  const crop = look.crop ?? NOTHING_CUT;
+  const sx = widthPt / (pic.width * (1 - crop.left - crop.right));
+  const sy = heightPt / (pic.height * (1 - crop.top - crop.bottom));
+  const left = pic.left + crop.left * pic.width;
+  const top = pic.top + crop.top * pic.height;
   // The metafile's y runs DOWN from its own top; the primitives' frame runs UP
   // from the box's bottom-left corner.
-  const mapX = (x: number): number => (x - pic.left) * sx;
-  const mapY = (y: number): number => heightPt - (y - pic.top) * sy;
+  const mapX = (x: number): number => (x - left) * sx;
+  const mapY = (y: number): number => heightPt - (y - top) * sy;
 
   const shapes: Array<ChartShapePrim> = [];
   const texts: Array<ChartTextPrim> = [];
@@ -9288,6 +9315,8 @@ function metafileDrawing(
         y: mapY(prim.y + prim.height),
         width: prim.width * sx,
         height: prim.height * sy,
+        ...(look.wash ? { wash: look.wash } : {}),
+        ...(look.duotone ? { duotone: look.duotone } : {}),
       });
       continue;
     }
@@ -9376,7 +9405,12 @@ function metafileDrawing(
     });
   }
 
-  return { shapes, texts, ...(images.length > 0 ? { images } : {}) };
+  return {
+    shapes,
+    texts,
+    ...(images.length > 0 ? { images } : {}),
+    ...(look.crop ? { isCropped: true } : {}),
+  };
 }
 
 function layoutChartBlock(
@@ -10068,6 +10102,7 @@ function collectImageResources(
         out.set(`${resourceId}#${String(metafileImages.length)}` as ResourceId, {
           resourceName: name,
           prepared: blitted,
+          bytes: prim.png,
         });
       }
       out.set(resourceId, {
@@ -10136,6 +10171,8 @@ function chartPageItems(
       height: pt(img.height),
       imageResourceName: img.resourceName,
       ...(img.rotationDeg ? { rotationDeg: img.rotationDeg } : {}),
+      ...(img.wash ? { wash: img.wash } : {}),
+      ...(img.duotone ? { duotone: img.duotone } : {}),
       ...fig,
       ...picture,
       seq: img.seq ?? 0,
@@ -10144,6 +10181,18 @@ function chartPageItems(
   const all = [...shapes, ...texts, ...blits];
   if (ordered) all.sort((a, b) => a.seq - b.seq);
   const items: Array<PageItem> = all.map(({ seq: _seq, ...item }) => item);
+  if (laid.layout.isCropped) {
+    const box = { x, y: pageHeight - (bottomYUp + laid.heightPt) };
+    const outline = laid.layout.shapes.some((sh) => sh.isFrame) ? items.splice(-1) : [];
+    return [
+      ...cropDrawing(
+        items,
+        { ...box, width: laid.widthPt, height: laid.heightPt, turnDeg: laid.layout.turnDeg ?? 0 },
+        lineReach,
+      ),
+      ...outline,
+    ];
+  }
   if (!laid.over) return items;
   emitMembers(laid.over, x, bottomYUp + laid.heightPt, items, pageHeight, structId);
   // What an author draws over a chart hides the words under it, as in a group.
@@ -10219,6 +10268,91 @@ let nextPictureId = 1;
 
 // Sequential, non-paginated draw used for header/footer bands. Tables in
 // headers/footers are uncommon in practice and skipped here for simplicity.
+const NOTHING_CUT: ImageCrop = { left: 0, top: 0, right: 0, bottom: 0 };
+
+/**
+ * What of a picture casts a shape's shadow: `whole` for one that hides all of the
+ * shape's box, else the picture and how it lies in that box.
+ */
+type PictureCast =
+  | 'whole'
+  | {
+      readonly resourceName: string;
+      readonly part?: PartOfFrame;
+      readonly crop?: ImageCrop;
+      readonly alpha?: number;
+    };
+
+/**
+ * A shape filled with a picture, or standing behind one, casts the shadow of what
+ * is seen of it: the ticks of tdf128596.pptx cast theirs one by one.
+ *
+ * @param shape          The shape, which states a shadow.
+ * @param imageResources The document's pictures.
+ * @returns `undefined` where the shape casts it by its own fill and line.
+ */
+function pictureCast(
+  shape: ShapeBlock,
+  imageResources: ReadonlyMap<string, ImageResource> | undefined,
+): PictureCast | undefined {
+  const { fill, behindPicture: front } = shape;
+  const id = front ? front.resource : fill.imageResource;
+  const res = id !== undefined ? imageResources?.get(id) : undefined;
+  if (!res?.prepared) return undefined;
+  const isClear = res.prepared.smaskData !== undefined;
+  if (!front) {
+    if (!isClear && !fill.imageFillRect) return undefined;
+    return {
+      resourceName: res.resourceName,
+      ...(fill.imageFillRect ? { part: fill.imageFillRect } : {}),
+      ...(fill.imageCrop ? { crop: fill.imageCrop } : {}),
+      ...(fill.alpha !== undefined ? { alpha: fill.alpha } : {}),
+    };
+  }
+  const { alpha = 1, imageFillRect, imageCrop, outsetPt = 0 } = front;
+  if (!isClear && alpha >= 1 && !imageFillRect) return 'whole';
+  // One that has a ground casts the shadow of that.
+  if (fill.kind !== 'none') return undefined;
+  return {
+    resourceName: res.resourceName,
+    part: partWithin(shape.width, shape.height, outsetPt, imageFillRect),
+    ...(imageCrop ? { crop: imageCrop } : {}),
+    ...(alpha < 1 ? { alpha } : {}),
+  };
+}
+
+/**
+ * The line of a shape that stands behind a picture, which is drawn over it: it
+ * lies wholly outside, and a page that shows a picture in whole pixels would
+ * cover half of a thin one with the picture's edge.
+ */
+function lineAlone(back: ShapeBlockLaidOut): ShapeBlockLaidOut {
+  const { fillColorHex: _c, fillGradient: _g, shadow: _s, castBy: _b, isBack: _i, ...line } = back;
+  return line;
+}
+
+/** The picture that casts a laid-out shape's shadow, in the frame of the shape's paths. */
+function castPicture(sh: ShapeBlockLaidOut): ShadowPicture | undefined {
+  if (sh.castBy === undefined || sh.castBy === 'whole') return undefined;
+  const { part, ...look } = sh.castBy;
+  const { widthPt: w, heightPt: h, fillImageTile: tile } = sh;
+  if (tile) {
+    const box = { x: 0, y: 0, width: w, height: h };
+    const [first] = PageAssembler.tileItems(look.resourceName, tile, box, sh.fillImageTileFrom);
+    if (first?.type !== 'image') return undefined;
+    return {
+      ...look,
+      map: [first.width, 0, 0, -first.height, first.x, h - first.y],
+      repeats: true,
+    };
+  }
+  const { left = 0, top = 0, right = 0, bottom = 0 } = part ?? {};
+  return {
+    ...look,
+    map: [w * (1 - left - right), 0, 0, -h * (1 - top - bottom), w * left, h * (1 - top)],
+  };
+}
+
 // Shape text: laid out axis-aligned, anchored vertically within the inset
 // rect, emitted as ordinary line commands so it rides the text pass on
 // top of the fill. A shape that TURNS turns its words with it (§20.1.7.6): the
@@ -11063,6 +11197,7 @@ function emitDrawing(
     ...(block.crop ? { crop: block.crop } : {}),
     ...(block.wash ? { wash: block.wash } : {}),
     ...(block.alpha !== undefined ? { alpha: block.alpha } : {}),
+    ...(block.duotone ? { duotone: block.duotone } : {}),
     ...(block.rotationDeg ? { rotationDeg: block.rotationDeg } : {}),
     ...(block.flipH ? { flipH: true } : {}),
     ...(block.flipV ? { flipV: true } : {}),
@@ -11194,6 +11329,7 @@ function emitShapeParts(
     ...castShadow(sh.shadow, { ...outline, paths: sh.paths }, sh),
     ...(heads ? { heads } : {}),
   };
+  const boxTop = pageHeight - (bottomYUp + sh.heightPt);
   const underPicture = sh.fillImageResourceName !== undefined && shadow !== undefined;
   const group = underPicture ? { pictureId: nextPictureId++ } : {};
   const fill = {
@@ -11212,10 +11348,12 @@ function emitShapeParts(
     }
   };
   // It falls under the heads of the line as well.
-  const shadowFirst = underPicture || (shadow !== undefined && heads !== undefined);
+  const shadowFirst =
+    underPicture || sh.castBy !== undefined || (shadow !== undefined && heads !== undefined);
   if (shadow && shadowFirst) {
     const isFilled = underPicture || sh.fillColorHex !== undefined || sh.fillGradient !== undefined;
-    push(shadowParts({ ...outline, ...fill, shadow }, isFilled));
+    if (sh.castBy === 'whole') push(shadowParts({ ...outline, shadow }, true));
+    else push(shadowParts({ ...outline, ...fill, shadow }, castPicture(sh) ?? isFilled));
   }
   if (sh.fillImageResourceName) {
     // Paths painted one by one are each filled with the picture as the whole is.
@@ -11246,6 +11384,8 @@ function emitShapeParts(
             ...fig,
             ...group,
             ...(sh.fillAlpha !== undefined ? { alpha: sh.fillAlpha } : {}),
+            ...(sh.fillImageWash ? { wash: sh.fillImageWash } : {}),
+            ...(sh.fillImageDuotone ? { duotone: sh.fillImageDuotone } : {}),
           });
         }
       }
@@ -11267,6 +11407,7 @@ function emitShapeParts(
           imageResourceName: sh.fillImageResourceName,
           ...(sh.fillImageCrop ? { crop: sh.fillImageCrop } : {}),
           ...(sh.fillAlpha !== undefined ? { alpha: sh.fillAlpha } : {}),
+          ...(sh.fillImageWash ? { wash: sh.fillImageWash } : {}),
           ...(sh.fillImageDuotone ? { duotone: sh.fillImageDuotone } : {}),
           clip,
           ...fig,
@@ -11289,10 +11430,12 @@ function emitShapeParts(
       ...(figId !== undefined ? { structId: figId } : {}),
     });
   }
-  if (paths.some((path) => path.segments.length > 0)) {
+  const { stroke: _line, ...ground } = outline;
+  const isGround = sh.isBack === true;
+  if (paths.some((path) => path.segments.length > 0) && (!isGround || sh.fillColorHex)) {
     push(
       paintedParts({
-        ...outline,
+        ...(isGround ? ground : outline),
         ...fill,
         ...(shadow && !shadowFirst ? { shadow } : {}),
       }),
@@ -11680,6 +11823,7 @@ function setBand(
           ...(block.crop ? { crop: block.crop } : {}),
           ...(block.wash ? { wash: block.wash } : {}),
           ...(block.alpha !== undefined ? { alpha: block.alpha } : {}),
+          ...(block.duotone ? { duotone: block.duotone } : {}),
           ...(block.rotationDeg ? { rotationDeg: block.rotationDeg } : {}),
           ...(block.flipH ? { flipH: true } : {}),
           ...(block.flipV ? { flipV: true } : {}),
@@ -25631,6 +25775,7 @@ function paginateSections(
   // their separator keeps with the first note.
   const keepEnd = (blockIdx: number): number =>
     tail && blockIdx >= tail.start && blockIdx < tail.end ? tail.end : asm.ctx.endIndex;
+  let lineOver: ((sink: Array<PageItem>) => void) | undefined;
   for (let blockIdx = 0; blockIdx < blocks.length; blockIdx++) {
     if (tail && blockIdx === tail.first) asm.noteLead = tail.lead;
     if (tail && blockIdx === tail.end) asm.noteLead = undefined;
@@ -26828,6 +26973,7 @@ function paginateSections(
           ...(block.crop ? { crop: block.crop } : {}),
           ...(block.wash ? { wash: block.wash } : {}),
           ...(block.alpha !== undefined ? { alpha: block.alpha } : {}),
+          ...(block.duotone ? { duotone: block.duotone } : {}),
           ...(block.rotationDeg ? { rotationDeg: block.rotationDeg } : {}),
           ...(block.flipH ? { flipH: true } : {}),
           ...(block.flipV ? { flipV: true } : {}),
@@ -26851,6 +26997,8 @@ function paginateSections(
       if (block.float) {
         const at = placeAtAnchor(block, block.float);
         emitImageAt(at.x, at.topYUp, at.sink);
+        lineOver?.(at.sink);
+        lineOver = undefined;
         claimRoom(block, block.float, at);
       } else {
         openDrawing(block);
@@ -26867,7 +27015,9 @@ function paginateSections(
       }
     } else if (block.kind === 'shape') {
       // Shapes are atomic — never split across asm.pages.
-      const figId = builder ? createFigure(builder, block.altText, 'Shape') : undefined;
+      // What stands behind a picture is no figure beside it.
+      const figId =
+        builder && !block.isBack ? createFigure(builder, block.altText, 'Shape') : undefined;
       const emitShapeAt = (x: number, bottomYUp: number, sink: Array<PageItem>) =>
         emitShapeItems(block, x, bottomYUp, sink, asm.ctx.pageHeight, figId);
       if (block.float) {
@@ -26875,6 +27025,12 @@ function paginateSections(
         const { x: fx, topYUp: fy, sink } = at;
         const from = sink.length;
         emitShapeAt(fx, fy - block.heightPt, sink);
+        if (block.isBack && block.stroke) {
+          const line = lineAlone(block);
+          const { pageHeight } = asm.ctx;
+          lineOver = (over) =>
+            emitShapeItems(line, fx, fy - block.heightPt, over, pageHeight, undefined);
+        }
         if (block.float.dropCap && sink === asm.floatsFront) {
           const gap = block.float.wrapDist?.rightPt ?? 0;
           const bottomYUp = fy - block.heightPt;
@@ -26918,6 +27074,8 @@ function paginateSections(
       if (block.float) {
         const at = placeAtAnchor(block, block.float);
         emitChartAt(at.x, at.topYUp - block.heightPt, at.sink);
+        lineOver?.(at.sink);
+        lineOver = undefined;
         claimRoom(block, block.float, at);
       } else {
         openDrawing(block);

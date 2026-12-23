@@ -3204,6 +3204,45 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### A picture on a slide: its frame, its crop, its colours and its shadow — 2026-12-23, reamkit 1.40.0 (v1 after fd9b0ed)
+
+- **Change, .pptx** (`p:pic`, §19.3.1.37): the fill the picture's `p:spPr` states stands behind it, and its line, or the one
+  its style, layout or master names, round it; its shadow falls; it is cut to the outline its own geometry or its layout's
+  placeholder has. **.ppt:** the same fill and line of a picture's shape. A picture frame (shape type 75) that states neither
+  has neither, where any other shape has a white fill and a black line: 23884_defense.ppt has 63 such and LibreOffice draws
+  each of them bare.
+- **The line stands wholly outside the picture:** the white one of 60810.pptx's portraits, 15 pt wide, hides nothing of them
+  in LibreOffice. **Inferred for Office**, no print. It is drawn over the picture, since a viewer rounds a picture outward to
+  whole pixels, which hid half of a line of 1 pt.
+- **A crop** (`a:srcRect`, §20.1.8.55, "a negative percentage specifies an outset"): one that goes past the picture's edge
+  leaves that room free, and the fill is seen there (54542_cropped_bitmap.pptx, and `cropFrom*` of 23884_defense.ppt's second
+  slide). An EMF or WMF is cut as a photograph is; ours was squeezed whole into the frame (tdf149206.pptx).
+- **Colours:** `a:biLevel` (§20.1.8.11) is white from the threshold up and black below it (tdf89928, both squares right);
+  `a:duotone`, `a:grayscl`, `a:lum` and `a:biLevel` hold for a see-through picture, a cropped one, a turned one and a metafile.
+  In a PDF/A the wash is in the samples, where they can be read; a JPEG keeps the veil.
+- **A picture cut to an outline** (`p:pic` with a geometry of its own) is drawn as a shape filled with it, and turns and is
+  mirrored with its frame, as in PowerPoint's thumbnail of mirrored-graphic.pptx (`turnedWithShape`). LibreOffice does the
+  same (tdf134174.pptx too), though it lays level the picture that fills a `p:sp` or a `wps:wsp`: `ShapeFill.ofPicture`
+  tells them apart under `'libreoffice'`.
+- **The shadow of a see-through picture** is that of what is seen of it: tdf128596.pptx's ticks cast one each, as in
+  LibreOffice. PDF has it as a soft mask, SVG as a filter over the picture.
+- **HTML** writes the frame as the picture's own border, ground and shadow; it shows a picture whole and uncoloured, as before.
+  **A .docx** has them on the one `pic:pic`. Written as a shape and a picture, LibreOffice laid the shape over some pictures
+  (60810.pptx's tenth slide), though the picture stood above it in `relativeHeight`.
+- **SVG** left out every bitmap a metafile holds (tdf149206.pptx was an empty page).
+- **Seen:** 29 decks of the corpus with such pictures and 6 .ppt, each changed page beside LibreOffice's and the thumbnail
+  PowerPoint left, where there is one: none for the worse. The most changed: tdf128596 29.8 %, mirrored-graphic 13.8 %,
+  23884_defense.ppt p2 11.8 %, tdf149206 8.7 %, tdf134174 7 %, 54542 3.3 %.
+- **Losses gone:** the fill behind a picture, its line, its shadow, its negative crop, `a:lum`, `a:grayscl`, `a:biLevel` and
+  `a:duotone`. **New:** a picture repeated in its frame (`a:tile`), a mirrored metafile, the shadow of a metafile, `a:clrChange`
+  on a photograph (JPEG).
+- **In the code** `src/pptx/picture-back.ts` makes the shape behind a picture (`ShapeBlock.behindPicture`),
+  `src/core/drawingml/picture-frame.ts` says where in its frame a picture stands, `picture-colors.ts` recolours a metafile.
+- **Open:** Word's own inline and floating pictures keep the reader they had; HTML has no crop; a compound line round a picture is
+  drawn single. LibreOffice lays some panels over the pictures of a .docx made from 23884_defense.ppt (slides 2 and 18),
+  as it did before.
+- **Checks:** `tests/slide-pictures.test.ts` (new, 25 tests, 23 of which fail before).
+
 ### The fill of a slide's letters, the line round them and through them — 2026-12-23, reamkit 1.40.0 (v1 after 93e7830)
 
 - **Change:** `a:rPr` (§21.1.2.3.9) is read for the fill of the letters whole: a colour and how far the page shows through it,
@@ -4250,7 +4289,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   and a slide of `tests/verapdf.test.ts` with every kind of see-through thing, as PDF/A-1a and -1b.
 - **What still failed** in the same 1703 files as PDF/A-1a, 15 of them, was something else: see
   "What else kept a file from being the PDF/A it says it is".
-- **Not done:** a brightness and contrast in PDF/A-2 and -3 stays a veil. The opacity of a slide's
+- **Not done:** a brightness and contrast of a JPEG in PDF/A-2 and -3 stays a veil. The opacity of a slide's
   words is mixed over white when the deck is read, in every output, whatever they stand on.
 
 ### A drawing in front of the text hides what stands under it — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
@@ -4738,7 +4777,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **How it is written:** in a PDF the picture's colour space is a `/DeviceN` with a calculator
   function, since Apple's Quartz inverts a `/Decode` that runs beyond 0 to 1. The picture is
   held once, however often it is drawn. An SVG has a filter.
-- **Not changed:** PDF/A and JPEG 2000 pictures keep the veil, and HTML shows the picture plain.
+- **Not changed:** JPEG pictures in PDF/A and JPEG 2000 pictures keep the veil, and HTML shows the picture plain.
 - **LibreOffice** draws a VML picture plain at any pair but the exact one of Word's washout.
 - **Counted:** 2 of 1156 corpus files change (msobrightnesscontrast.docx, pictureWatermark.docx),
   the same under each profile, and both look like LibreOffice's pages now.

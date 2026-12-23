@@ -95,7 +95,7 @@ describe('what a chart part is filled with', () => {
   it('is read of its frame, its plot, its series, its points and its markers', () => {
     const chart = read({ ser: FADE, dPts: dPt(1, SEE_THROUGH), plot: picture(), frame: FADE });
     expect(stopsOf(chart.frameFill)).toEqual(['FF0000', '0000FF']);
-    expect(chart.plotFill).toEqual({ kind: 'picture', imageResource: PICTURE });
+    expect(chart.plotFill).toMatchObject({ kind: 'picture', imageResource: PICTURE });
     expect(stopsOf(chart.series[0]!.fill)).toEqual(['FF0000', '0000FF']);
     expect(chart.series[0]!.pointColors).toEqual([
       { idx: 1, colorHex: '99FF99', fill: { kind: 'solid', colorHex: '00FF00', alpha: 0.4 } },

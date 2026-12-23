@@ -33,12 +33,12 @@ import {
   shadowOutline,
 } from '@/pdf/page-ground';
 import {
-  duotoneStep,
   edgeOf,
   lookOf,
   lookThrough,
   pictureAsDots,
   pictureOnGround,
+  toneSteps,
   washStep,
   withSteps,
 } from '@/pdf/flat-pictures';
@@ -469,7 +469,7 @@ class PageFlattener {
     const steps: Array<ColourStep> = [];
     if (item.wash) steps.push(washStep(item.wash));
     const { duotone }: Partial<ImageItem> = 'kind' in item ? {} : item;
-    if (duotone) steps.push(duotoneStep(rgbOf(duotone.shadowHex), rgbOf(duotone.highlightHex)));
+    if (duotone) steps.push(...toneSteps(duotone));
     const drawn = { steps, alpha };
     if (alpha >= 1 && edgeOf(picture) === 'none') {
       const { smaskData: _none, ...solid } = picture;

@@ -110,6 +110,8 @@ export interface VectorShadow {
   readonly fillAlpha?: number;
   /** The gradient it is filled with, where that lets more through in one place than in another. */
   readonly fillFade?: ShapeGradient;
+  /** The picture it is filled with, where that lets something through or leaves a part of it free. */
+  readonly fillPicture?: ShadowPicture;
   /** The line round it, its opacity with it. */
   readonly line?: StrokeStyle;
   /** Where that line runs, when it is not round the `paths`. */
@@ -118,6 +120,24 @@ export interface VectorShadow {
   readonly heads?: ReadonlyArray<VectorPath>;
   /** The one colour it falls on, where that is known and the file may hold no transparency. */
   readonly groundHex?: string;
+}
+
+/** A picture that casts a shadow where there is something of it to see. */
+export interface ShadowPicture {
+  readonly resourceName: string;
+  /** Where it lies: a map of the unit square, y down, into the frame of the shape's paths. */
+  readonly map: readonly [number, number, number, number, number, number];
+  /** It is laid side by side with itself both ways. */
+  readonly repeats?: true;
+  /** §20.1.8.55 `a:srcRect` — the part of it that is shown. */
+  readonly crop?: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
+  /** How opaque it is drawn, `0..1`. */
+  readonly alpha?: number;
 }
 
 /**

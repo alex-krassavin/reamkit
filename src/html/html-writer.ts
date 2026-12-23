@@ -66,6 +66,7 @@ import {
   buildShapeTransform,
   buildStroke,
   gradientSvgDef,
+  gradientToSolid,
   paintedParts,
 } from '@/core/drawingml/shape-render';
 import { flipTransform, svgPathData } from '@/core/vector';
@@ -158,6 +159,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
     notes,
     referencedAnchors: collectReferencedAnchors(flow.body),
     ids: { n: 0 },
+    back: {},
     chartFills: { count: 0 },
     ...(flow.charts ? { charts: flow.charts } : {}),
   };
@@ -342,6 +344,8 @@ interface EmitCtx {
   readonly surface?: boolean;
   /** Where the chart fills of the page are counted: an id is the whole page's. */
   readonly chartFills: { count: number };
+  /** What stands behind the next picture (ShapeBlock.behindPicture), taken by it. */
+  readonly back: { of?: ShapeBlock | undefined };
   /** The text is a deck's, kerned only where a run asks for it (SLIDES_CSS). */
   readonly slides?: true;
 }
@@ -581,6 +585,8 @@ function emitBlock(out: Array<string>, el: BodyElement, ctx: EmitCtx): void {
     emitImageBlock(out, el.image, ctx);
   } else if (el.kind === 'chart') {
     emitChartBlock(out, el.chart, ctx);
+  } else if (el.shape.behindPicture) {
+    ctx.back.of = el.shape;
   } else {
     emitShapeBlock(out, el.shape, ctx);
   }
@@ -1945,7 +1951,43 @@ function pushBorder(css: Array<string>, side: string, border: Border | undefined
 // Images
 // ---------------------------------------------------------------------------
 
+/** A colour as CSS writes one, see-through where it is. */
+function cssColor(hex: string, alpha = 1): string {
+  const seen = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+  return `#${hex}${seen < 255 ? seen.toString(16).padStart(2, '0') : ''}`;
+}
+
+/** What stands behind a picture as the look of the picture's own box. */
+function backCss(back: ShapeBlock): Array<string> {
+  const { fill, line, shadow, behindPicture } = back;
+  const css: Array<string> = [];
+  const ground =
+    fill.kind === 'gradient' && fill.gradient ? gradientToSolid(fill.gradient) : fill.colorHex;
+  if (ground && fill.kind !== 'none') css.push(`background:${cssColor(ground, fill.alpha)}`);
+  const pen = buildStroke(line);
+  if (pen) {
+    const style = pen.dash?.length ? 'dashed' : 'solid';
+    css.push(`border:${fmt(pen.widthPt)}pt ${style} ${cssColor(pen.colorHex, pen.alpha)}`);
+  }
+  // §20.1.8.55 — where the frame reaches past its picture.
+  const { imageFillRect: part, outsetPt = 0 } = behindPicture ?? {};
+  if (part) {
+    const [w, h] = [back.width - 2 * outsetPt, back.height - 2 * outsetPt];
+    const sides = [part.top * h, part.right * w, part.bottom * h, part.left * w];
+    css.push(`padding:${sides.map((side) => `${fmt(side)}pt`).join(' ')}`);
+  }
+  if (shadow) {
+    const { dxPt, dyPt, blurPt } = shadow;
+    const cast = `${[dxPt, dyPt, blurPt].map((v) => `${fmt(v)}pt`).join(' ')} ${cssColor(shadow.colorHex, shadow.alpha)}`;
+    // One with no ground casts the shadow of what is seen of it.
+    css.push(ground ? `box-shadow:${cast}` : `filter:drop-shadow(${cast})`);
+  }
+  return css;
+}
+
 function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): void {
+  const back = ctx.back.of;
+  ctx.back.of = undefined;
   const src = dataUri(image.resource, ctx.resources);
   if (!src) return; // unresolved/unsupported resource: the block has no content
   const pp = image.paragraphProperties;
@@ -1959,9 +2001,11 @@ function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): vo
     css.push(`margin-bottom:${fmt(pp.spacingAfter)}pt`);
   }
   const alt = image.altText ?? '';
+  const size = [`width:${fmt(image.width)}pt`, `height:${fmt(image.height)}pt`];
+  const look = [...size, ...(back ? backCss(back) : [])];
   out.push(
     `<figure${css.length > 0 ? ` style="${css.join(';')}"` : ''}>` +
-      `<img src="${src}" style="width:${fmt(image.width)}pt;height:${fmt(image.height)}pt" alt="${escapeAttr(alt)}"/>` +
+      `<img src="${src}" style="${look.join(';')}" alt="${escapeAttr(alt)}"/>` +
       `</figure>`,
   );
 }

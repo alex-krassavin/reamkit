@@ -172,15 +172,7 @@ export function emitSvgLine(out: Array<string>, item: TextLineItem, ctx: SvgLine
   const clip = item.clip;
   if (clip) {
     const id = `clip${String(ctx.ids.n++)}`;
-    out.push(
-      `<clipPath id="${id}"><rect x="${fmt(clip.x)}" y="${fmt(clip.y)}" ` +
-        `width="${fmt(clip.width)}" height="${fmt(clip.height)}"` +
-        (clip.turnDeg !== undefined
-          ? ` transform="rotate(${fmt(-clip.turnDeg)} ${fmt(clip.x + clip.width / 2)} ${fmt(clip.y + clip.height / 2)})"`
-          : '') +
-        `/></clipPath>`,
-      `<g clip-path="url(#${id})">`,
-    );
+    out.push(`<clipPath id="${id}">${windowSvg(clip)}</clipPath>`, `<g clip-path="url(#${id})">`);
   }
   if (item.warp) {
     emitWarped(out, item, ctx);
@@ -753,4 +745,13 @@ function placedSegment(seg: PathSeg, [a, b, c, d, e, f]: Matrix): PathSeg {
 function fmtEm(n: number): string {
   const r = Math.round(n * 10000) / 10000;
   return Object.is(r, -0) ? '0' : String(r);
+}
+
+/** A part of the page, turned about its own middle where it says so, as a rectangle. */
+export function windowSvg(w: NonNullable<TextLineItem['clip']>): string {
+  const turn =
+    w.turnDeg !== undefined
+      ? ` transform="rotate(${fmt(-w.turnDeg)} ${fmt(w.x + w.width / 2)} ${fmt(w.y + w.height / 2)})"`
+      : '';
+  return `<rect x="${fmt(w.x)}" y="${fmt(w.y)}" width="${fmt(w.width)}" height="${fmt(w.height)}"${turn}/>`;
 }

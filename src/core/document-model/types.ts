@@ -610,6 +610,27 @@ export interface PictureOutline {
   readonly widthPt: Pt;
 }
 
+/** The picture a shape stands behind, and how it lies over the shape's box. */
+export interface BehindPicture extends Pick<ShapeFill, 'imageFillRect' | 'imageCrop'> {
+  /** Absent for one the file does not hold. */
+  readonly resource?: ResourceId;
+  /** How opaque the picture is drawn, `0..1`. */
+  readonly alpha?: number;
+  /** How far the shape reaches past the picture's frame on every side: half its line. */
+  readonly outsetPt?: Pt;
+}
+
+/** The two tones a picture is drawn in: what is dark in it in one, what is light in the other. */
+export interface PictureTones {
+  readonly shadowHex: string;
+  readonly highlightHex: string;
+  /**
+   * §20.1.8.11 `a:biLevel@thresh` — how light, `0..1`, what is drawn in the light
+   * tone is at the least; there is nothing between the two then.
+   */
+  readonly threshold?: number;
+}
+
 export interface InlineImage {
   /** §20.4.2.5 `wp:docPr @descr` — what the picture shows, in words. */
   readonly altText?: string;
@@ -2171,6 +2192,8 @@ export interface ImageBlock {
    * the words on it are unreadable.
    */
   readonly alpha?: number;
+  /** §20.1.8.23 `a:duotone`, §20.1.8.34 `a:grayscl`, §20.1.8.11 `a:biLevel` — the picture in two tones. */
+  readonly duotone?: PictureTones;
   /**
    * §20.1.8.16 `a:clrChange` — one colour of the picture replaced by another,
    * or knocked out entirely when the destination states `a:alpha` at zero.
@@ -2402,12 +2425,19 @@ export interface ShapeFill {
    * that ships a photograph tints it this way, so a deck whose background is a
    * brown ridged texture is stored as a grey one (corpus: themes.pptx).
    */
-  readonly duotone?: { readonly shadowHex: string; readonly highlightHex: string };
+  readonly duotone?: PictureTones;
+  /** §20.1.8.42 `a:lum` — the picture brighter, darker or of another contrast. */
+  readonly wash?: { readonly gain: number; readonly black: number };
   /**
    * §20.1.8.14 `a:blipFill@rotWithShape="0"` — the picture stays level when the
    * shape it fills is turned. Absent, it turns and is mirrored with the shape.
    */
   readonly imageHeldToPage?: true;
+  /**
+   * The shape is a picture cut to an outline (§19.3.1.37 `p:pic`), which LibreOffice
+   * turns and mirrors with its frame, as it does no picture that fills a shape.
+   */
+  readonly ofPicture?: true;
   readonly imageFillRect?: {
     readonly left: number;
     readonly top: number;
@@ -2730,6 +2760,11 @@ export interface ShapeBlock {
   readonly vml?: true;
   /** §20.1.8.45 — the shape's drop shadow, direct or from its style reference. */
   readonly shadow?: ShapeShadow;
+  /**
+   * The shape is what stands behind this picture, as large as it but for the line
+   * round it: its ground, that line, and the shadow the three of them cast.
+   */
+  readonly behindPicture?: BehindPicture;
   /** What else it asks for that is not drawn, each of which is a loss. */
   readonly undrawnEffects?: ReadonlyArray<UndrawnEffect>;
   /** §20.4.2.6 `wp:effectExtent` — the space its line keeps round it (see {@link InlineImage}); an anchored one's is its anchor's. */

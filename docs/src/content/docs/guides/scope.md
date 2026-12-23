@@ -19,7 +19,7 @@ boxes (run formatting and letter spacing, alignment, vertical anchor, bullets,
 indents, and boxes that don't wrap), the text
 style the deck states once, layout/master placeholders and the decoration they
 carry, backgrounds (solid, gradient, picture or theme reference), pictures with
-their recolouring, shapes (geometry/fill/stroke/gradient, and the shadow all of
+their recolouring, frame and shadow, shapes (geometry/fill/stroke/gradient, and the shadow all of
 these cast), DrawingML tables with the style they name, embedded charts and objects, theme colours through the
 deck's colour map, grouped shapes and run hyperlinks; text set to shrink stands
 at the size PowerPoint settled on, and is fitted to its box again only in a font
@@ -549,8 +549,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   paragraph there is as tall a line of the cell, and goes to the next page whole. A
   picture's **washout**
   and any other brightness and contrast (`@gain`/`@blacklevel`, `a:lum`) change
-  its colours in PDF and SVG by the rule Word prints them by; in PDF/A-2 and -3, and
-  for a JPEG 2000, a white or black veil stands in. HTML shows the picture plain.
+  its colours in PDF and SVG by the rule Word prints them by; for a JPEG in PDF/A-2
+  and -3, and for a JPEG 2000, a white or black veil stands in. HTML shows the picture plain.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
   the sheet's parity.
@@ -944,9 +944,13 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Backgrounds** (`p:bg`) — a solid fill, a gradient, a picture, or a theme
   reference (`p:bgRef` into `a:bgFillStyleLst`); a shape marked `useBgFill` is
   painted with the piece of the background that lies under it.
-- Pictures (`p:pic`) with the recolouring the file asks for — `a:duotone`,
-  `a:clrChange`, `a:alphaModFix` — shapes with geometry/fill/stroke/gradient,
-  and embedded charts (`c:chart`).
+- Pictures (`p:pic`) with the recolouring the file asks for (`a:duotone`, `a:biLevel`,
+  `a:grayscl`, `a:lum`, `a:clrChange`, `a:alphaModFix`), the fill behind them, the line
+  round them, their shadow and the outline they are cut to, their own or their layout's.
+  A crop (`a:srcRect`) cuts an EMF or a WMF as it does a photograph, and one that goes
+  past the picture's edge leaves that room free. HTML has the frame and the shadow, and
+  shows the picture whole and in its own colours. A `.docx` has the frame on the picture
+  itself. Shapes with geometry/fill/stroke/gradient, and embedded charts (`c:chart`).
 - **Connectors and lines** (`p:cxnSp`) — read as the shapes they are, a
   horizontal or vertical line with them; an outline that states only its width
   takes its colour from the layout or master shape that states one, and with
@@ -965,7 +969,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   and with the first slide that has it: the shadow or glow of the words themselves,
   letters one under another, a look from the side, letters of several sizes aligned
   by anything but their baseline, a line through them drawn twice, a hatch, a line
-  of two or in a gradient, what recolours, frames and backs a picture, a picture the
+  of two or in a gradient, another hue for a picture, a mirrored EMF or WMF and the
+  shadow of one, a picture repeated in its frame, a picture the
   deck only links to, a cell's gradient, bevel and diagonals, and a graphic of a kind
   Ream does not know, such as a sunburst or a map chart. What changes nothing on the
   page, a glow of no size or in a clear colour, is not.
@@ -1045,8 +1050,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   the file has it in. A freeform carries its **exact custom
   geometry** (the `pVertices` / `pSegmentInfo` arrays), and a piece of **WordArt** is
   drawn as the word it is rather than as the rectangle its shape type would give.
-  A picture shows the part of itself the shape **crops** to, and drops the colour
-  the shape names as **transparent** — how clip art older than the alpha channel
+  A picture has the fill behind it and the line round it that its shape states, shows
+  the part of itself the shape **crops** to, and drops the colour the shape names as **transparent** — how clip art older than the alpha channel
   says a rectangle of ground is not part of the drawing. A **metafile** picture
   (EMF / WMF, deflated inside its Escher blip) is replayed like any other, and a
   headerless **DIB** blip is read as the bitmap it is. Only a palette-relative

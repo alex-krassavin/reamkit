@@ -112,10 +112,6 @@ export function tellOfLetters(rPr: PoNode | undefined, tell: TellUndrawn): void 
 }
 
 const RECOLOURED: ReadonlyArray<readonly [tag: string, what: string]> = [
-  ['a:lum', 'a brightness or contrast'],
-  ['a:grayscl', 'shades of grey'],
-  ['a:biLevel', 'black and white'],
-  ['a:duotone', 'two colours'],
   ['a:clrRepl', 'one colour'],
   ['a:tint', 'a tint'],
   ['a:hsl', 'another hue'],
@@ -126,29 +122,17 @@ const RECOLOURED: ReadonlyArray<readonly [tag: string, what: string]> = [
   ['a:alphaRepl', 'an opacity of its own'],
 ];
 
-const sides = (rect: PoNode | undefined): ReadonlyArray<number> =>
-  rect ? ['l', 't', 'r', 'b'].map((side) => poPercentAttr(rect, side, 1000) ?? 0) : [];
-
-// §20.1.8.42 `a:lum` changes nothing where it states neither.
-const changes = (effect: PoNode): boolean =>
-  !poIs(effect, 'a:lum') ||
-  ['bright', 'contrast'].some((name) => (poPercentAttr(effect, name, 1000) ?? 0) !== 0);
-
 /**
- * What a plain picture is recoloured, framed and backed with (§20.1.8.13
- * `a:blip`, `p:spPr`), and how it stands in its frame.
+ * A picture the file does not hold, and what one is recoloured with that Ream
+ * does not draw (§20.1.8.13 `a:blip`).
  *
  * @param blipFill The picture's `p:blipFill`.
- * @param spPr     Its `p:spPr`.
  * @param held     Whether the file holds the picture.
- * @param colors   The colours the names of a scheme stand for.
  * @param tell     Told of each.
  */
 export function tellOfPicture(
   blipFill: PoNode | undefined,
-  spPr: PoNode | undefined,
   held: boolean,
-  colors: ColorResolver,
   tell: TellUndrawn,
 ): void {
   const blip = childOf(blipFill, 'a:blip');
@@ -158,27 +142,31 @@ export function tellOfPicture(
     tell('dropped', FEATURES.images, `a picture the file ${what}`);
   }
   for (const [tag, what] of RECOLOURED) {
-    const effect = childOf(blip, tag);
-    if (effect && changes(effect)) {
+    if (childOf(blip, tag)) {
       tell('degraded', FEATURES.images, `a picture is drawn without ${what}`);
     }
   }
-  // A negative crop, a rectangle of its own to be stretched over, a tile.
-  const inset = childOf(childOf(blipFill, 'a:stretch'), 'a:fillRect');
-  if (
-    sides(childOf(blipFill, 'a:srcRect')).some((share) => share < 0) ||
-    sides(inset).some((share) => share !== 0) ||
-    childOf(blipFill, 'a:tile')
-  ) {
-    tell('degraded', FEATURES.images, 'a picture smaller than its frame is stretched over it');
+}
+
+/**
+ * A plain picture that its frame repeats (§20.1.8.58 `a:tile`), and the effects
+ * round one.
+ *
+ * @param blipFill The picture's `p:blipFill`.
+ * @param spPr     Its `p:spPr`.
+ * @param colors   The colours the names of a scheme stand for.
+ * @param tell     Told of each.
+ */
+export function tellOfFrame(
+  blipFill: PoNode | undefined,
+  spPr: PoNode | undefined,
+  colors: ColorResolver,
+  tell: TellUndrawn,
+): void {
+  if (childOf(blipFill, 'a:tile')) {
+    tell('degraded', FEATURES.images, 'a picture that repeats in its frame is stretched over it');
   }
-  if (!spPr) return;
-  if (isPainted(spPr)) tell('dropped', FEATURES.images, 'the fill behind a picture');
-  if (isPainted(childOf(spPr, 'a:ln'))) {
-    tell('dropped', FEATURES.images, 'the line round a picture');
-  }
-  const { shadow, undrawnEffects } = shapeEffects(spPr, undefined, colors);
-  for (const effect of [...(shadow ? ['shadow'] : []), ...(undrawnEffects ?? [])]) {
+  for (const effect of (spPr && shapeEffects(spPr, undefined, colors).undrawnEffects) ?? []) {
     tell('dropped', FEATURES.images, `the ${effect} of a picture`);
   }
 }

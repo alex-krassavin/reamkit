@@ -15,6 +15,7 @@ import type {
   BorderStyle,
   ImageCrop,
   PictureOutline,
+  PictureTones,
   Run,
   ShapeShadow,
 } from '@/core/document-model';
@@ -628,6 +629,8 @@ export interface ImageResource {
    * embed and name it without knowing where it came from.
    */
   readonly metafileImages?: ReadonlyArray<string>;
+  /** The bytes of a bitmap a metafile blits, which no resource store holds. */
+  readonly bytes?: Uint8Array;
 }
 
 /**
@@ -853,7 +856,7 @@ export interface ImageItem extends PageItemBase {
    * §20.1.8.23 `a:duotone` — the picture painted between two colours instead of
    * its own: its dark end is the first, its light end the second.
    */
-  readonly duotone?: { readonly shadowHex: string; readonly highlightHex: string };
+  readonly duotone?: PictureTones;
   /** §20.1.7.6 — degrees clockwise about the box's centre. */
   readonly rotationDeg?: number;
   /** §20.1.7.6 — the picture drawn mirrored in its box. */
@@ -877,8 +880,11 @@ export interface ImageItem extends PageItemBase {
 export interface ShapeItem extends PageItemBase {
   readonly type: 'shape';
   readonly shape: VectorShape;
-  /** The part of the page the shape shows in, when the text box it stands in cuts it off. */
-  readonly clip?: PageWindow;
+  /**
+   * The part of the page the shape shows in, when the text box it stands in or the
+   * crop of the picture it belongs to cuts it off (see {@link TextLineItem.clip}).
+   */
+  readonly clip?: PageWindow & { readonly turnDeg?: number };
   /**
    * Which of two patterns a see-through fill's dots have, in a file that may
    * hold no transparency (PDF/A-1); see `DotScreens`.

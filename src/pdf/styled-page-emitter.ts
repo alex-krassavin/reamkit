@@ -6,6 +6,7 @@
 // pre-split renderer produced), then pages replay their PageItems, then the
 // catalog assembles OutputIntent/XMP/struct-tree/attachments as required.
 
+import { unzlibSync } from 'fflate';
 import type { BorderStyle, DocumentInfo, ImageCrop } from '@/core/document-model';
 import type { ResourceId } from '@/core/ir';
 import type { EmbeddedFont } from '@/pdf/cid-font';
@@ -175,9 +176,7 @@ function assembleStyledPdf(
   // PDF/A (ISO 19005-2 §6.2.4.4) wants each ink of such a space described.
   const laid = isPdfA1
     ? flattenTransparency(laidOut, options.losses)
-    : laidOut.pdf.pdfaProfile
-      ? laidOut
-      : washPictures(laidOut);
+    : washPictures(laidOut, laidOut.pdf.pdfaProfile !== undefined);
   const { pages: renderedPages } = laid;
   // The PDF-only companion (oop-design A13): logical structure, fallback page
   // geometry, PDF/A apparatus. The PageDoc proper stays writer-neutral.
@@ -274,15 +273,9 @@ function assembleStyledPdf(
   const duotoneStates = new Map<string, string>();
   const wantDuotone = (item: ImageItem, pageHeight: number): string | undefined => {
     if (!item.duotone || item.imageResourceName === '') return undefined;
-    // The mask form is placed by its own matrix, so a picture drawn twice in
-    // two places needs two of them.
-    const key = [
-      item.imageResourceName,
-      Math.round(item.x * 100),
-      Math.round(item.y * 100),
-      Math.round(item.width * 100),
-      Math.round(item.height * 100),
-    ].join('|');
+    // The mask form draws the picture where the page does, so a picture drawn
+    // twice in two places needs two of them.
+    const key = duotoneKey(item);
     const known = duotoneStates.get(key);
     if (known !== undefined) return known;
     // The mask form draws the picture alone, and its luminosity is the picture's.
@@ -294,14 +287,17 @@ function assembleStyledPdf(
         {
           Type: name('XObject'),
           Subtype: name('Form'),
-          BBox: [0, 0, item.width, item.height],
-          Matrix: [1, 0, 0, 1, item.x, pageHeight - item.y - item.height],
+          BBox: turnedBox(item, pageHeight),
           Group: dict({ S: name('Transparency'), CS: name('DeviceRGB') }),
           Resources: dict({ XObject: dict({ [item.imageResourceName]: ref(imageRef.id) }) }),
         },
         encoder.encode(
-          `q ${formatNumber(item.width)} 0 0 ${formatNumber(item.height)} 0 0 cm ` +
-            `/${item.imageResourceName} Do Q`,
+          [
+            'q',
+            ...placeImageItem(item, pageHeight - item.y - item.height),
+            `/${item.imageResourceName} Do`,
+            'Q',
+          ].join(' '),
         ),
       ),
     );
@@ -399,6 +395,15 @@ function assembleStyledPdf(
       wantAlpha(alpha);
       resourcesDict.set('ExtGState', dict(extGStateEntries));
       return alphaStateNames.get(Math.round(alpha * 1000) / 1000)!;
+    },
+    maskOf: (resourceName) => {
+      // The pictures as they were laid out: a wash may have replaced one.
+      const prepared = [...laidOut.imageResources.values()].find(
+        (res) => res.resourceName === resourceName,
+      )?.prepared;
+      if (!prepared?.smaskData) return undefined;
+      const { widthPx, heightPx, smaskData } = prepared;
+      return { widthPx, heightPx, alpha: unzlibSync(smaskData) };
     },
     smooth: pdfaProfile === undefined,
     ...(screens ? { screens } : {}),
@@ -1054,7 +1059,51 @@ function fillPath(f: FillItem, H: number): string {
  * @returns The operators, without the surrounding `q`/`Q`.
  */
 function paintImageBody(item: ImageItem, yUp: number, state: string | undefined): Array<string> {
-  const place = placeImage(
+  if (state === undefined || !item.duotone) {
+    return [...placeImageItem(item, yUp), `/${item.imageResourceName} Do`];
+  }
+  const [sr, sg, sb] = hexToRgb01(item.duotone.shadowHex);
+  const [hr, hg, hb] = hexToRgb01(item.duotone.highlightHex);
+  // The box as it stands turned.
+  const box = placeImageItem({ ...item, crop: undefined }, yUp);
+  return [
+    // The dark end everywhere…
+    `${formatNumber(sr)} ${formatNumber(sg)} ${formatNumber(sb)} rg`,
+    'q',
+    ...box,
+    '0 0 1 1 re',
+    'f',
+    'Q',
+    // …and the light end wherever the picture is light. What masks it lies as the
+    // page does (ISO 32000-1 §11.6.5.2), so its state is set before the box is.
+    `/${state} gs`,
+    `${formatNumber(hr)} ${formatNumber(hg)} ${formatNumber(hb)} rg`,
+    ...box,
+    '0 0 1 1 re',
+    'f',
+  ];
+}
+
+/** What tells one picture painted in two tones from another. */
+const duotoneKey = (item: ImageItem): string =>
+  [
+    item.imageResourceName,
+    ...[item.x, item.y, item.width, item.height].map((v) => Math.round(v * 100)),
+    JSON.stringify([item.crop, item.rotationDeg, item.flipH, item.flipV]),
+  ].join('|');
+
+/** The box round a picture as it stands turned, in the page's y-up frame. */
+function turnedBox(item: ImageItem, pageHeight: number): [number, number, number, number] {
+  const { x0, y0, x1, y1 } = pageItemBounds(item);
+  return [x0, pageHeight - y1, x1, pageHeight - y0];
+}
+
+/** {@link placeImage} for an item of the page. */
+const placeImageItem = (
+  item: Omit<ImageItem, 'crop'> & { readonly crop?: ImageCrop | undefined },
+  yUp: number,
+): Array<string> =>
+  placeImage(
     item.x,
     yUp,
     item.width,
@@ -1064,26 +1113,6 @@ function paintImageBody(item: ImageItem, yUp: number, state: string | undefined)
     item.flipH,
     item.flipV,
   );
-  if (state === undefined || !item.duotone) {
-    return [...place, `/${item.imageResourceName} Do`];
-  }
-  const rect =
-    `${formatNumber(item.x)} ${formatNumber(yUp)} ` +
-    `${formatNumber(item.width)} ${formatNumber(item.height)} re`;
-  const [sr, sg, sb] = hexToRgb01(item.duotone.shadowHex);
-  const [hr, hg, hb] = hexToRgb01(item.duotone.highlightHex);
-  return [
-    // The dark end everywhere…
-    `${formatNumber(sr)} ${formatNumber(sg)} ${formatNumber(sb)} rg`,
-    rect,
-    'f',
-    // …and the light end wherever the picture is light.
-    `/${state} gs`,
-    `${formatNumber(hr)} ${formatNumber(hg)} ${formatNumber(hb)} rg`,
-    rect,
-    'f',
-  ];
-}
 
 function buildXObjectResourceDict(
   resources: ReadonlyMap<ResourceId, ImageResource>,

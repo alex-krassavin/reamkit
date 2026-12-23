@@ -9,7 +9,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { buildPptx } from './fixtures/build-pptx';
-import { buildTinyPng } from './fixtures/build-png';
+import { buildIndexedPng, buildTinyPng } from './fixtures/build-png';
 import type { Paragraph, ShapeFill, ShapeLine } from '@/core/document-model';
 import { FontRegistry } from '@/core/font';
 import { parseTtf } from '@/core/font/ttf-parser';
@@ -2718,7 +2718,7 @@ describe('pptx background — a reference and a picture (E-PPTX PX5b)', () => {
             `</a:blip><a:stretch><a:fillRect/></a:stretch></a:blipFill></p:bgPr></p:bg>`,
         ],
         slideRels: [`<Relationship Id="rIdBg" Type="${IMAGE_REL}" Target="../media/bg.png"/>`],
-        media: { 'ppt/media/bg.png': buildTinyPng(2, 2, [200, 200, 200, 255]) },
+        media: { 'ppt/media/bg.png': buildIndexedPng(1, 1, 8, [[200, 200, 200]], [0]) },
       }),
     );
     const pdf = await doc.convert('pdf', { fonts: FONTS });

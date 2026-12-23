@@ -3,7 +3,7 @@
 // probes cg2, shd1, shd2 and page 6 of spt1).
 
 import type { ShapeShadow } from '@/core/document-model';
-import type { VectorPath, VectorShadow, VectorShape } from '@/core/vector';
+import type { ShadowPicture, VectorPath, VectorShadow, VectorShape } from '@/core/vector';
 
 import { filledPaths, strokedPaths } from '@/core/vector';
 import { hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
@@ -148,22 +148,29 @@ export function inkBox(
  * casts one as faint as itself.
  *
  * @param shape    The shape, its fill, line and shadow as stated.
- * @param isFilled Whether it is filled, with a picture as well.
+ * @param isFilled Whether it is filled, with a picture as well; the picture, where
+ *                 its shadow is not that of the whole outline.
  * @returns Shapes of nothing but a shadow.
  */
-export function shadowParts(shape: VectorShape, isFilled: boolean): Array<VectorShape> {
+export function shadowParts(
+  shape: VectorShape,
+  isFilled: boolean | ShadowPicture,
+): Array<VectorShape> {
   const { paths, transform, shadow, stroke } = shape;
   if (!shadow) return [];
   const { warp, heads, ...look } = shadow;
   const at = warp ? compose(warp, transform) : transform;
-  const filled = isFilled && (shape.fillAlpha ?? 1) > 0 ? filledPaths(paths) : [];
+  const filled = isFilled !== false && (shape.fillAlpha ?? 1) > 0 ? filledPaths(paths) : [];
   const lined = stroke && (stroke.alpha ?? 1) > 0 ? strokedPaths(paths) : [];
   // A gradient whose stops fade goes by them alone.
-  const seen = hasFadingStops(shape.fillGradient)
-    ? { fillFade: shape.fillGradient! }
-    : (shape.fillAlpha ?? 1) < 1
-      ? { fillAlpha: shape.fillAlpha! }
-      : {};
+  const seen =
+    typeof isFilled === 'object'
+      ? { fillPicture: isFilled }
+      : hasFadingStops(shape.fillGradient)
+        ? { fillFade: shape.fillGradient! }
+        : (shape.fillAlpha ?? 1) < 1
+          ? { fillAlpha: shape.fillAlpha! }
+          : {};
   // Faces are filled one over the other; a plain outline is filled in one go.
   const inFaces = paths.some((path) => path.fillMode !== undefined || path.unstroked === true);
   const plain = ({ segments, fillRule }: VectorPath): VectorPath => ({

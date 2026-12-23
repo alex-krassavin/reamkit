@@ -19,9 +19,11 @@
 
 import type {
   Alignment,
+  BehindPicture,
   BodyElement,
   FloatAnchor,
   ImageBlock,
+  ImageCrop,
   ParagraphProperties,
   Run,
   RunProperties,
@@ -60,9 +62,11 @@ import {
   pictureBulletRuns,
   unreadBulletLoss,
 } from '@/core/drawingml/picture-bullet';
+import { partPastCrop, pictureInFrame } from '@/core/drawingml/picture-frame';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
 import { inPaintOrder } from '@/pptx/paint-order';
+import { behindPicture } from '@/pptx/picture-back';
 import { DEFAULT_TAB_PT } from '@/pptx/placeholder-cascade';
 import { textScript } from '@/pptx/sp-helpers';
 import { isCfb, openCfb } from '@/core/ole/cfb';
@@ -231,13 +235,18 @@ function buildBody(
     for (const shape of slide.shapes) {
       if (shape.rectPt) {
         // The box first, then the picture, then the words on top of both.
-        if (shape.autoShape) {
-          floats.push(positionedAutoShape(shape.rectPt, shape.autoShape, resources));
-        }
-        if (shape.image) {
-          const block = positionedImage(shape.rectPt, shape.image, resources, turnOf(shape));
-          if (block) floats.push(block);
-        }
+        const box =
+          shape.autoShape && positionedAutoShape(shape.rectPt, shape.autoShape, resources);
+        const picture =
+          shape.image && positionedImage(shape.rectPt, shape.image, resources, turnOf(shape));
+        if (box && picture) {
+          const { image, behind } = picture;
+          floats.push(
+            { kind: 'shape', shape: behindPicture(box, behind) },
+            { kind: 'image', image },
+          );
+        } else if (box && !shape.image) floats.push({ kind: 'shape', shape: box });
+        else if (picture) floats.push({ kind: 'image', image: picture.image });
         // …turned with the box, but not by a flip: 41246-2's pyramid is of
         // trapezoids flipped top to bottom, their words upright.
         if (shape.paragraphs?.some((p) => paragraphText(p).length > 0)) {
@@ -507,29 +516,51 @@ function textRectOf(auto: PptAutoShape | undefined, box: PptRect): TextRectInset
   );
 }
 
-// A positioned picture: a floating ImageBlock filling the shape rectangle.
+/**
+ * A positioned picture: a floating ImageBlock filling the shape's rectangle, or
+ * the part of it that a crop past the picture's own edges leaves.
+ */
 function positionedImage(
   rect: PptRect,
   image: PptImage,
   resources: ResourceStore,
   transform: ShapeTransform,
-): BodyElement | undefined {
+): { readonly image: ImageBlock; readonly behind: BehindPicture } | undefined {
   // A raster must decode before it is placed; a METAFILE has no pixels to
   // count — it is a drawing program, and the anchor already says how big to
   // draw it. Gated on pixels, every EMF/WMF on a slide vanished.
   if (!isMetafile(image.bytes) && !imagePixelSize(image.bytes)) return undefined;
   const own = turnedBox(rect, transform);
-  const block: ImageBlock = {
-    float: floatAt(own),
-    resource: resources.put(drawnBytes(image)),
-    width: pt(own.w),
-    height: pt(own.h),
-    ...transform,
-    ...(image.crop ? { crop: image.crop } : {}),
-    paragraphProperties: {},
+  const frame = { x: own.x, y: own.y, width: own.w, height: own.h };
+  const part = image.crop && partPastCrop(image.crop);
+  const { x, y, width, height } = pictureInFrame(frame, part, transform);
+  const resource = resources.put(drawnBytes(image));
+  const cut = image.crop ? { crop: cutOf(image.crop) } : {};
+  return {
+    image: {
+      float: floatAt({ x, y, w: width, h: height }),
+      resource,
+      width: pt(width),
+      height: pt(height),
+      ...transform,
+      ...cut,
+      paragraphProperties: {},
+    },
+    behind: {
+      resource,
+      ...(part ? { imageFillRect: part } : {}),
+      ...(image.crop ? { imageCrop: cutOf(image.crop) } : {}),
+    },
   };
-  return { kind: 'image', image: block };
 }
+
+/** What a crop takes off a picture: nothing where it goes past the picture's edge. */
+const cutOf = ({ left, top, right, bottom }: ImageCrop): ImageCrop => ({
+  left: Math.max(0, left),
+  top: Math.max(0, top),
+  right: Math.max(0, right),
+  bottom: Math.max(0, bottom),
+});
 
 // How a shape is mirrored and turned, in DrawingML's terms.
 function turnOf(shape: Pick<PptShape, 'rotationDeg' | 'flipH' | 'flipV'>): ShapeTransform {
@@ -547,7 +578,7 @@ function positionedAutoShape(
   anchor: PptRect,
   auto: PptAutoShape,
   resources: ResourceStore,
-): BodyElement {
+): ShapeBlock {
   const transform = turnOf(auto);
   const rect = turnedBox(anchor, transform);
   // A line, an arc or a connector is a stroke with no area to fill.
@@ -575,7 +606,7 @@ function positionedAutoShape(
               ...(auto.fillAlpha !== undefined ? { alpha: auto.fillAlpha } : {}),
             }
           : { kind: 'none' };
-  const shape: ShapeBlock = {
+  return {
     float: floatAt(rect),
     width: pt(rect.w),
     height: pt(rect.h),
@@ -591,7 +622,6 @@ function positionedAutoShape(
     ...(isTurned(transform) ? { transform } : {}),
     paragraphProperties: {},
   };
-  return { kind: 'shape', shape };
 }
 
 // An un-anchored picture → an in-flow ImageBlock sized from its intrinsic pixels

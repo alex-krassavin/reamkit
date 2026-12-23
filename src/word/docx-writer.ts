@@ -317,6 +317,8 @@ interface WriteState {
   readonly facesUsed: Set<string>;
   // Every z-order the document's floats state, by rank (see `relativeHeight`).
   readonly zRanks: ReadonlyMap<number, number>;
+  // What stands behind the pictures that have it, written with them.
+  readonly backs: ReadonlyMap<ImageBlock | ShapeBlock, PictureBack>;
   // The drawings over a spreadsheet grid already written, each once
   // (TableOverlay) — one lying across two column bands is in both tables.
   readonly overlaid: Set<BodyElement>;
@@ -449,6 +451,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     ...(flow.faceOutlines ? { faceOutlines: flow.faceOutlines } : {}),
     facesUsed: new Set(),
     zRanks: zRanksOf(flow),
+    backs: pictureBacks(flow.body),
     boxesTurn: (flow.compatibilityMode ?? 0) >= 14,
     overlaid: new Set(),
     numbered: flow.numbering !== undefined,
@@ -1376,6 +1379,35 @@ function zRanksOf(flow: FlowDoc): Map<number, number> {
   return new Map([...seen].sort((a, b) => a - b).map((z, i) => [z, i] as const));
 }
 
+/** What stands behind a picture of a slide: its ground, the line round it and its shadow. */
+type PictureBack = ShapeBlock & Required<Pick<ShapeBlock, 'behindPicture'>>;
+
+/**
+ * The pictures with a shape behind them, which comes right before each. The two
+ * are one `pic:pic` in Word, as they were one picture on the slide; written as
+ * two drawings, LibreOffice laid the ground of some over the picture (60810.pptx).
+ */
+function pictureBacks(
+  blocks: ReadonlyArray<BodyElement>,
+): Map<ImageBlock | ShapeBlock, PictureBack> {
+  const backs = new Map<ImageBlock | ShapeBlock, PictureBack>();
+  for (const [i, el] of blocks.entries()) {
+    const before = blocks[i - 1];
+    if (el.kind !== 'image' || before?.kind !== 'shape') continue;
+    const { behindPicture } = before.shape;
+    if (behindPicture && behindPicture.resource === el.image.resource) {
+      const back = { ...before.shape, behindPicture };
+      backs.set(el.image, back).set(before.shape, back);
+    }
+  }
+  return backs;
+}
+
+/** Whether a shape is what stands behind a picture, and is written with it. */
+function isWrittenWithPicture(shape: ShapeBlock, state: WriteState): boolean {
+  return shape.behindPicture !== undefined && state.backs.has(shape);
+}
+
 interface NoteConfig {
   readonly noteKind: 'footnote' | 'endnote';
   readonly partPath: string;
@@ -1955,16 +1987,7 @@ function floatingDrawingRun(
   scope: PartScope,
 ): string | undefined {
   if (el.kind === 'image' && el.image.float) {
-    const drawing = drawingXml(
-      el.image.resource,
-      el.image.width,
-      el.image.height,
-      el.image.altText,
-      state,
-      scope,
-      el.image.float,
-      el.image,
-    );
+    const drawing = imageDrawingXml(el.image, losses, state, scope);
     if (drawing === '') {
       losses.push({
         severity: 'dropped',
@@ -1975,6 +1998,7 @@ function floatingDrawingRun(
     }
     return `<w:r>${blockRPr(el.image, state)}${drawing}</w:r>`;
   }
+  if (el.kind === 'shape' && isWrittenWithPicture(el.shape, state)) return '';
   return standsInLine(el) ? undefined : drawingRun(el, losses, state, scope);
 }
 
@@ -2048,16 +2072,7 @@ function emitBlock(
     return;
   }
   if (el.kind === 'image') {
-    const drawing = drawingXml(
-      el.image.resource,
-      el.image.width,
-      el.image.height,
-      el.image.altText,
-      state,
-      scope,
-      el.image.float,
-      el.image,
-    );
+    const drawing = imageDrawingXml(el.image, losses, state, scope);
     if (drawing) {
       // An image is emitted as a paragraph, so a closing section break rides
       // its pPr (like a text paragraph) rather than a separate carrier — which
@@ -2076,6 +2091,10 @@ function emitBlock(
     return;
   }
   if (el.kind === 'shape') {
+    if (isWrittenWithPicture(el.shape, state)) {
+      if (closingSectPr) out.push(`<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`);
+      return;
+    }
     // §20.4 — a DrawingML shape as its own paragraph (the re-read collapses it
     // back to a ShapeBlock); a closing section break rides its pPr, no carrier.
     const drawing = shapeDrawingXml(el.shape, losses, state, scope);
@@ -2356,6 +2375,7 @@ function drawingXml(
   scope: PartScope,
   float?: FloatAnchor,
   look?: PictureLook,
+  frame?: string,
 ): string {
   if (resource === undefined) return '';
   const relId = mediaRelId(resource, state, scope);
@@ -2367,7 +2387,7 @@ function drawingXml(
   const graphic =
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
     '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
-    `${pictureXml(relId, id, look ?? {}, cx, cy)}</a:graphicData></a:graphic>`;
+    `${pictureXml(relId, id, look ?? {}, cx, cy, undefined, frame)}</a:graphicData></a:graphic>`;
   return drawingFrame(
     float,
     cx,
@@ -2378,6 +2398,59 @@ function drawingXml(
     scope,
     look,
   );
+}
+
+/**
+ * A picture's drawing: with what stands behind it on a slide, in the frame it has
+ * there, its line about that frame's edge and the picture in the part of it the
+ * crop leaves.
+ */
+function imageDrawingXml(
+  image: ImageBlock,
+  losses: Array<Loss>,
+  state: WriteState,
+  scope: PartScope,
+): string {
+  const { resource, width, height, altText, float } = image;
+  const back = state.backs.get(image);
+  if (!back) return drawingXml(resource, width, height, altText, state, scope, float, image);
+  const { outsetPt = 0, imageCrop: crop, imageFillRect: part } = back.behindPicture;
+  const { posH, posV } = back.float ?? {};
+  const inward = (at: number | undefined): Pt => pt((at ?? 0) + outsetPt);
+  return drawingXml(
+    resource,
+    back.width - 2 * outsetPt,
+    back.height - 2 * outsetPt,
+    altText,
+    state,
+    scope,
+    {
+      wrap: 'none',
+      ...float,
+      ...(posH ? { posH: { ...posH, offsetPt: inward(posH.offsetPt) } } : {}),
+      ...(posV ? { posV: { ...posV, offsetPt: inward(posV.offsetPt) } } : {}),
+    },
+    { ...image, ...(part ? { crop: cropLeaving(part, crop) } : {}) },
+    fillXml(back.fill, losses, state, scope) +
+      (back.line ? lineXml(back.line) : '') +
+      shadowXml(back.shadow),
+  );
+}
+
+/** The crop that shows a picture, cut as `crop` cuts it, in `part` of its frame. */
+function cropLeaving(
+  part: NonNullable<ShapeFill['imageFillRect']>,
+  crop: ImageCrop = { left: 0, top: 0, right: 0, bottom: 0 },
+): ImageCrop {
+  // How much of the picture the whole frame would show.
+  const across = (1 - crop.left - crop.right) / (1 - part.left - part.right);
+  const down = (1 - crop.top - crop.bottom) / (1 - part.top - part.bottom);
+  return {
+    left: crop.left - part.left * across,
+    top: crop.top - part.top * down,
+    right: crop.right - part.right * across,
+    bottom: crop.bottom - part.bottom * down,
+  };
 }
 
 /** What of a picture's own look the frame writes. */
@@ -2411,6 +2484,7 @@ function pictureXml(
   cx: number,
   cy: number,
   at?: { readonly x: number; readonly y: number },
+  frame?: string,
 ): string {
   const { outline } = look;
   return (
@@ -2420,8 +2494,10 @@ function pictureXml(
     '<a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
     `<pic:spPr>${xfrmXml(look, cx, cy, at)}` +
     '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>' +
-    (outline ? lineXml({ width: outline.widthPt, colorHex: outline.colorHex }) : '') +
-    `${shadowXml(look.shadow)}</pic:spPr></pic:pic>`
+    (frame ??
+      (outline ? lineXml({ width: outline.widthPt, colorHex: outline.colorHex }) : '') +
+        shadowXml(look.shadow)) +
+    '</pic:spPr></pic:pic>'
   );
 }
 
@@ -2443,7 +2519,8 @@ function blipXml(
       ? `<a:clrChange><a:clrFrom>${srgbXml(change.fromHex, undefined)}</a:clrFrom>` +
         `<a:clrTo>${srgbXml(change.toHex, change.transparent ? 0 : undefined)}</a:clrTo></a:clrChange>`
       : '') +
-    (duotone
+    (duotone?.threshold !== undefined ? `<a:biLevel thresh="${pct(duotone.threshold)}"/>` : '') +
+    (duotone && duotone.threshold === undefined
       ? `<a:duotone>${srgbXml(duotone.shadowHex, undefined)}${srgbXml(duotone.highlightHex, undefined)}</a:duotone>`
       : '') +
     (wash
@@ -2454,11 +2531,16 @@ function blipXml(
     : `<a:blip r:embed="${relId}">${inner}</a:blip>`;
 }
 
-/** §20.1.8.55 `a:srcRect` — each edge cut away, in thousandths of a percent. */
+/**
+ * §20.1.8.55 `a:srcRect` — each edge cut away, in thousandths of a percent; below
+ * nought where the frame reaches past the picture.
+ */
 function srcRectXml(crop: ImageCrop | undefined): string {
   if (!crop) return '';
-  const edge = (name: string, v: number): string =>
-    v > 0 ? ` ${name}="${String(Math.round(v * 100000))}"` : '';
+  const edge = (name: string, share: number): string => {
+    const v = Math.round(share * 100000);
+    return v === 0 ? '' : ` ${name}="${String(v)}"`;
+  };
   const attrs =
     edge('l', crop.left) + edge('t', crop.top) + edge('r', crop.right) + edge('b', crop.bottom);
   return attrs === '' ? '' : `<a:srcRect${attrs}/>`;

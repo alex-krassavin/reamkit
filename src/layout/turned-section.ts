@@ -153,7 +153,14 @@ function turnItem(item: PageItem, sheetWidth: number): PageItem {
       const { clip } = item;
       return {
         ...item,
-        ...(clip ? { clip: box(clip.x, clip.y, clip.width, clip.height) } : {}),
+        ...(clip
+          ? {
+              clip: {
+                ...box(clip.x, clip.y, clip.width, clip.height),
+                ...(clip.turnDeg !== undefined ? { turnDeg: clip.turnDeg } : {}),
+              },
+            }
+          : {}),
         shape: {
           ...item.shape,
           transform: turnMatrix(item.shape.transform, sheetWidth),

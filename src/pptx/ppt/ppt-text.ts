@@ -213,6 +213,10 @@ const PROP_FILL_BOOLS = 0x01bf;
 const PROP_LINE_BOOLS = 0x01ff;
 const DEFAULT_FILL_HEX = 'FFFFFF';
 const DEFAULT_LINE_HEX = '000000';
+// [MS-ODRAW] §2.4.24 MSOSPT msosptPictureFrame. One that states neither has no
+// fill and no line: LibreOffice draws the aeroplane of 23884_defense.ppt's third
+// slide straight on its blue ground, and the outlines of its sixth, which state theirs.
+const PICTURE_FRAME = 75;
 // §2.3.2.1 hspMaster: the master's shape a placeholder takes what it leaves out from.
 const PROP_MASTER_SHAPE = 0x0301;
 const FILL_F_FILLED = 0x0010;
@@ -1370,7 +1374,8 @@ function collectShapeContainers(
           // on the outline every reader leaves hollow. The boolean set decides.
           const props = shapeProperties(child.data, child.instance, scheme);
           const background = (fspFlags & FSP_FLAG_BACKGROUND) !== 0;
-          fillColorHex = props.on(PROP_FILL_BOOLS, FILL_F_FILLED, isFilledByDefault(shapeType))
+          const isFilled = shapeType !== PICTURE_FRAME && isFilledByDefault(shapeType);
+          fillColorHex = props.on(PROP_FILL_BOOLS, FILL_F_FILLED, isFilled)
             ? props.color(PROP_FILL_COLOR, background ? undefined : DEFAULT_FILL_HEX)
             : undefined;
           fillAlpha = readFillAlpha(props.get);
@@ -1473,7 +1478,6 @@ function collectShapeContainers(
       // and the shape may carry text over it.
       const autoShape =
         !gtext &&
-        !image &&
         rectPt &&
         (shapeType > 0 || geometry) &&
         decorative &&
@@ -2572,7 +2576,7 @@ function shapeProperties(
 // The outline a shape is drawn with. A colour we cannot resolve leaves an area
 // without one, never in a wrong one; a line is all outline, and is drawn black.
 function shapeLine(props: ShapeProperties, shapeType: number): OfficeArtLine | undefined {
-  if (!props.on(PROP_LINE_BOOLS, LINE_F_LINE)) return undefined;
+  if (!props.on(PROP_LINE_BOOLS, LINE_F_LINE, shapeType !== PICTURE_FRAME)) return undefined;
   const colorHex =
     props.color(PROP_LINE_COLOR, DEFAULT_LINE_HEX) ??
     (isLineShapeType(shapeType) ? DEFAULT_LINE_HEX : undefined);

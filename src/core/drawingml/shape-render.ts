@@ -24,8 +24,8 @@ import { presetPaths, presetTextRect, rectPath } from '@/core/drawingml/preset-g
 /** EMU per point: 1 inch = 914400 EMU = 72 pt, so 1 pt = 12700 EMU. */
 export const EMU_PER_PT = 12700;
 
-// a:ln default width when @w is absent (9525 EMU = 0.75pt).
-const DEFAULT_LINE_WIDTH_EMU = 9525;
+/** §20.1.2.2.24 `a:ln` — how wide a line is that states no width: 9525 EMU. */
+export const DEFAULT_LINE_WIDTH_PT = 0.75;
 
 /** Word's default left/right text-box inset (§20.1.2.1) — 0.1", in points. */
 export const DEFAULT_INSET_LR_PT = 91440 / EMU_PER_PT;
@@ -317,7 +317,7 @@ export function gradientSvgDef(
  */
 export function buildStroke(line: ShapeLine | undefined): StrokeStyle | undefined {
   if (!line || line.fill === 'none') return undefined;
-  const widthPt = line.width ?? DEFAULT_LINE_WIDTH_EMU / EMU_PER_PT;
+  const widthPt = line.width ?? DEFAULT_LINE_WIDTH_PT;
   // §20.1.8.21 — the author's own pattern states its lengths as multiples of
   // the line's width, and it wins over any preset beside it.
   const custom = line.customDash?.map((n) => Math.max(0.01, n * widthPt));

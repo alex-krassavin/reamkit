@@ -3,7 +3,7 @@
 // softened. It is what a blurred shadow is drawn with in a PDF, whose operators
 // know no blur (ISO 32000-1 §8.5).
 
-import type { StrokeStyle, VectorPath, VectorShape } from '@/core/vector';
+import type { ShadowPicture, StrokeStyle, VectorPath, VectorShape } from '@/core/vector';
 
 import { SHADOW_REACH, shadowSigma } from '@/core/drawingml/shape-shadow';
 import { gradientField, outlineOf } from '@/pdf/page-ground';
@@ -38,12 +38,16 @@ const MITER_LIMIT = 10;
 /**
  * The shadow of a shape as a picture.
  *
- * @param shape The shape, its shadow as it falls and its transform to the page.
+ * @param shape  The shape, its shadow as it falls and its transform to the page.
+ * @param maskOf How see-through a picture is that casts the shadow.
  * @returns The picture, its darkness that of the shadow, placed as if the shape's
  *   transform moved it nowhere and the shadow had no offset; `undefined` where
  *   there is nothing to see.
  */
-export function silhouetteOf(shape: VectorShape): Silhouette | undefined {
+export function silhouetteOf(
+  shape: VectorShape,
+  maskOf?: (resourceName: string) => PictureMask | undefined,
+): Silhouette | undefined {
   const { shadow, paths } = shape;
   if (!shadow) return undefined;
   const [a, b, c, d] = shape.transform;
@@ -76,7 +80,10 @@ export function silhouetteOf(shape: VectorShape): Silhouette | undefined {
     columns: Math.ceil(width / step) + 2,
     rows: Math.ceil(height / step) + 2,
   };
-  const field = shadow.fillFade && gradientField({ paths, transform: at }, shadow.fillFade);
+  const { fillFade, fillPicture } = shadow;
+  const field = fillFade
+    ? gradientField({ paths, transform: at }, fillFade)
+    : fillPicture && pictureField(fillPicture, at, maskOf?.(fillPicture.resourceName));
   let seen: Float32Array<ArrayBuffer> | undefined;
   for (const fill of fills) {
     const part = coverageOf(fill.rings, fill.evenOdd, grid);
@@ -108,6 +115,36 @@ export function silhouetteOf(shape: VectorShape): Silhouette | undefined {
 }
 
 type Grid = Omit<Silhouette, 'values'>;
+
+/** How opaque a picture is, 0…255 a pixel, its rows from the top. */
+export interface PictureMask {
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly alpha: Uint8Array;
+}
+
+/** How opaque a picture is at a point of the page, 0…1; nothing where it does not reach. */
+function pictureField(
+  picture: ShadowPicture,
+  [a, b, c, d]: Matrix,
+  mask: PictureMask | undefined,
+): (x: number, y: number) => { readonly alpha: number } {
+  const { map, repeats, crop, alpha: most = 1 } = picture;
+  const { left = 0, top = 0, right = 0, bottom = 0 } = crop ?? {};
+  const det = a * d - b * c;
+  return (x, y) => {
+    let u = ((d * x - c * y) / det - map[4]) / map[0];
+    let v = ((a * y - b * x) / det - map[5]) / map[3];
+    if (repeats) [u, v] = [u - Math.floor(u), v - Math.floor(v)];
+    if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return { alpha: 0 };
+    if (!mask) return { alpha: most };
+    const pixel = (at: number, from: number, to: number, count: number): number =>
+      Math.min(count - 1, Math.floor((from + at * (1 - from - to)) * count));
+    const row = pixel(v, top, bottom, mask.heightPx);
+    const seen = mask.alpha[row * mask.widthPx + pixel(u, left, right, mask.widthPx)] ?? 0;
+    return { alpha: (seen / 255) * most };
+  };
+}
 
 /** How much of each point of the grid is inside the rings, by exact widths along a few lines of each row. */
 function coverageOf(

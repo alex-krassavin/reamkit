@@ -3,12 +3,14 @@
 
 import { unzlibSync, zlibSync } from 'fflate';
 import type { ColourStep, PreparedImage } from '@/core/images';
+import type { PictureTones } from '@/core/document-model';
 import type { PictureWash } from '@/layout/line-paint';
 import type { PictureLook, Rgb } from '@/pdf/page-ground';
 
 import { DOT_PT, dotMask } from '@/pdf/dot-screen';
 import { decodeJpeg } from '@/core/jpeg';
 import { washLine } from '@/layout/line-paint';
+import { rgbOf } from '@/pdf/page-ground';
 
 /** The step a wash is (§14.1.2.10, §20.1.8.42): one straight line for every channel. */
 export function washStep(wash: PictureWash): ColourStep {
@@ -20,8 +22,24 @@ export function washStep(wash: PictureWash): ColourStep {
   ];
 }
 
-/** The step a duotone is (§20.1.8.23): from one colour to the other by how light the picture is. */
-export function duotoneStep(dark: Rgb, light: Rgb): ColourStep {
+/**
+ * The steps a picture in two tones goes through (§20.1.8.23): from one colour to
+ * the other by how light it is, or to the one of them its side of the threshold
+ * has (§20.1.8.11). A line as steep as that one is cut off at black and white.
+ */
+export function toneSteps(tones: PictureTones): Array<ColourStep> {
+  const { shadowHex, highlightHex, threshold } = tones;
+  const last = duotoneStep(rgbOf(shadowHex), rgbOf(highlightHex));
+  if (threshold === undefined) return [last];
+  const grey = [0.3 * STEEP, 0.59 * STEEP, 0.11 * STEEP, 0.5 - threshold * STEEP] as const;
+  return [[grey, grey, grey], last];
+}
+
+/** Two greys next to each other, 1/255 apart, come out black and white. */
+const STEEP = 1000;
+
+/** The step a duotone is: from one colour to the other by how light the picture is. */
+function duotoneStep(dark: Rgb, light: Rgb): ColourStep {
   const row = (i: 0 | 1 | 2): readonly [number, number, number, number] => {
     const span = (light[i] - dark[i]) / 255;
     // ISO 32000-1 §10.3.2 — the grey of a colour.

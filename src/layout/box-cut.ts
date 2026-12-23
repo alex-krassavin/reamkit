@@ -1,7 +1,7 @@
 // What a Word text box shows of its text. Word cuts a box's words at its
 // insets above and below and at the edges of its text rectangle at the sides,
 // and draws nothing of what stands past them.
-import type { Line, PageItem, PageWindow, TextLineItem } from '@/layout/page-doc';
+import type { ImageItem, Line, PageItem, PageWindow, TextLineItem } from '@/layout/page-doc';
 import { pageItemBounds } from '@/layout/page-doc';
 import { cutOutline } from '@/layout/turned-cell';
 import { rectPath } from '@/core/drawingml/preset-geometry';
@@ -120,16 +120,89 @@ function clipOf(shown: Box, cut: BoxCut): NonNullable<TextLineItem['clip']> {
   };
 }
 
-function cutLine(item: TextLineItem, cut: BoxCut, reach: LineReach): TextLineItem {
+/**
+ * §20.1.8.55 `a:srcRect` — what is seen of a picture made of lines and words when
+ * it is cropped: what stands past the crop is left out, and what reaches over it
+ * is cut there.
+ *
+ * @param items   What the whole picture was drawn into.
+ * @param frame   The picture's frame before it is turned, y running down, and how
+ *                far it is turned about its middle, clockwise.
+ * @param reachOf How far a line's letters reach from its baseline.
+ * @returns What is left of it.
+ */
+export function cropDrawing(
+  items: ReadonlyArray<PageItem>,
+  frame: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly turnDeg: number;
+  },
+  reachOf: (line: Line) => LineReach,
+): Array<PageItem> {
+  const [x1, y1] = [frame.x + frame.width, frame.y + frame.height];
+  const cut: BoxCut = {
+    x0: frame.x,
+    y0: frame.y,
+    x1,
+    y1,
+    pictureX1: x1,
+    turnDeg: -frame.turnDeg,
+    centreX: (frame.x + x1) / 2,
+    centreY: (frame.y + y1) / 2,
+  };
+  const clip = clipOf(cut, cut);
+  return items.flatMap((item): Array<PageItem> => {
+    const box =
+      item.type === 'line'
+        ? lineBox(item, cut, reachOf(item.line))?.drawn
+        : cut.turnDeg === 0
+          ? pageItemBounds(item)
+          : undefined;
+    if (box && within(box, cut)) return [item];
+    if (box && (box.x1 < cut.x0 || box.x0 > cut.x1 || box.y1 < cut.y0 || box.y0 > cut.y1)) {
+      return [];
+    }
+    if (item.type === 'image') return [{ ...item, clip: outlineClip(cut) }];
+    return item.type === 'line' || item.type === 'shape' ? [{ ...item, clip }] : [item];
+  });
+}
+
+/** A box, turned as it is, as the outline a picture is clipped to. */
+function outlineClip(cut: BoxCut): NonNullable<ImageItem['clip']> {
+  const [w, h] = [cut.x1 - cut.x0, cut.y1 - cut.y0];
+  const rad = (cut.turnDeg * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(rad), Math.sin(rad)];
+  return {
+    paths: [rectPath(w, h)],
+    transform: [
+      cos,
+      -sin,
+      -sin,
+      -cos,
+      cut.centreX - (cos * w) / 2 + (sin * h) / 2,
+      cut.centreY + (sin * w) / 2 + (cos * h) / 2,
+    ],
+  };
+}
+
+/** A line in the box's own frame: where it begins, which way it reads and what it covers. */
+interface LineBox {
+  readonly at: { readonly x: number; readonly y: number };
+  /** Across the box (0), up it (90) or down it (-90). */
+  readonly reads: 0 | 90 | -90;
+  readonly drawn: Box;
+}
+
+/** @returns `undefined` for a line that stands askew in its box, or is bent. */
+function lineBox(item: TextLineItem, cut: BoxCut, reach: LineReach): LineBox | undefined {
   const { line } = item;
-  // The line in the box's own frame: where it begins, and whether it reads
-  // across it (0), up it (90) or down it (-90).
   const at = turned(item.originX, item.baselineY, cut, -cut.turnDeg);
   const own = Math.round((item.rotationDeg ?? 0) - cut.turnDeg);
   const reads = (((own % 360) + 540) % 360) - 180;
-  if (item.warp || (reads !== 0 && reads !== 90 && reads !== -90)) {
-    return item.clip ? item : { ...item, clip: clipOf(cut, cut) };
-  }
+  if (item.warp || (reads !== 0 && reads !== 90 && reads !== -90)) return undefined;
   const spread =
     line.resolved.alignment === 'both' || line.resolved.alignment === 'distribute'
       ? line.availableWidthPt
@@ -142,6 +215,14 @@ function cutLine(item: TextLineItem, cut: BoxCut, reach: LineReach): TextLineIte
       : reads === 90
         ? { x0: at.x - above, x1: at.x + below, y0: at.y - width, y1: at.y }
         : { x0: at.x - below, x1: at.x + above, y0: at.y, y1: at.y + width };
+  return { at, reads, drawn };
+}
+
+function cutLine(item: TextLineItem, cut: BoxCut, reach: LineReach): TextLineItem {
+  const { line } = item;
+  const box = lineBox(item, cut, reach);
+  if (!box) return item.clip ? item : { ...item, clip: clipOf(cut, cut) };
+  const { at, reads, drawn } = box;
   const room = cut.pictureX1 - at.x;
   const wide =
     reads === 0 && line.tokens.some((t) => t.kind === 'image' && t.widthPt > room + EPS_PT);

@@ -7,7 +7,7 @@ import type { VectorShadow, VectorShape } from '@/core/vector';
 import type { PdfRef, PdfValue } from '@/pdf/objects';
 import type { DotScreens } from '@/pdf/dot-screen';
 import type { PdfDocument } from '@/pdf/writer';
-import type { Silhouette } from '@/pdf/silhouette';
+import type { PictureMask, Silhouette } from '@/pdf/silhouette';
 import type { Box } from '@/pdf/page-ground';
 
 import { PdfHexString, dict, name, ref, stream } from '@/pdf/objects';
@@ -24,6 +24,8 @@ export interface ShadowResources {
   readonly register: (resourceName: string, ref: PdfRef) => void;
   /** The name of the graphics state of an opacity below 1. */
   readonly alphaState: (alpha: number) => string;
+  /** How see-through a picture is, where it says so. */
+  readonly maskOf?: (resourceName: string) => PictureMask | undefined;
   /** Asks a viewer to smooth the pictures it enlarges, which PDF/A does not allow. */
   readonly smooth: boolean;
   /** Set where the file may hold no transparency (PDF/A-1): what is see-through is drawn in dots. */
@@ -61,7 +63,7 @@ export class ShadowDrawings {
     if (!shadow || !(shadow.alpha > 0)) return [];
     const [a, b, c, d, e, f] = shape.transform;
     const [x, y] = [e + shadow.dxPt, height - f - shadow.dyPt];
-    const isHard = !(shadow.blurPt > 0) && shadow.fillFade === undefined;
+    const isHard = !(shadow.blurPt > 0) && !shadow.fillFade && !shadow.fillPicture;
     const hard = isHard ? this.hard(shape, shadow, [a, -b, c, -d, x, y], dots) : undefined;
     return hard ?? this.soft(shape, shadow, [x, y], dots);
   }
@@ -147,7 +149,7 @@ export class ShadowDrawings {
     const [a, b, c, d] = shape.transform;
     const { dxPt: _dx, dyPt: _dy, groundHex, colorHex, ...look } = shadow;
     const key = JSON.stringify([shape.paths, [a, b, c, d], look]);
-    if (!this.silhouettes.has(key)) this.silhouettes.set(key, silhouetteOf(shape));
+    if (!this.silhouettes.has(key)) this.silhouettes.set(key, silhouetteOf(shape, this.to.maskOf));
     const seen = this.silhouettes.get(key);
     if (!seen) return [];
     const [width, height] = [seen.columns * seen.step, seen.rows * seen.step];
