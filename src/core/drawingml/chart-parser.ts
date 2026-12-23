@@ -44,7 +44,7 @@ import type { OpcPackage } from '@/core/opc';
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
 import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { ChartImageResolver } from '@/core/drawingml/chart-fill';
-import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
+import type { ChartTextDefaults, ChartTextNodes } from '@/core/drawingml/chart-text';
 import type { PoNode } from '@/core/po-helpers';
 import {
   AUTO_SYMBOLS,
@@ -63,10 +63,12 @@ import {
 import { chartFillOf, withFill } from '@/core/drawingml/chart-fill';
 import { placementOf, titlePlacementOf } from '@/core/drawingml/chart-placement';
 import {
+  OFFICE_CHART_TITLE_PT,
   chartBaseText,
   chartTextStyles,
   legendEntryStyle,
   seriesLabelStyles,
+  titlesByLibreOffice,
 } from '@/core/drawingml/chart-text';
 import { applyColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
@@ -620,29 +622,28 @@ export function parseChart(
   const firstSer = serNodes[0];
   const hostText: ChartTextDefaults = {
     ...textDefaults,
+    ...(greyRules ? { titlePt: OFFICE_CHART_TITLE_PT } : {}),
     ...(host.eastAsianLang !== undefined ? { eastAsianLang: host.eastAsianLang } : {}),
   };
-  const textStyles = chartTextStyles(
-    {
-      ...(chartSpace ? { chartSpace } : {}),
-      ...withNode(
-        'title',
-        poChildren(chart).find((c) => poIs(c, 'c:title')),
-      ),
-      ...withNode('legend', legend),
-      ...withNode('catAxis', catRoleAx),
-      ...withNode('valAxis', valRoleAx),
-      ...withNode('seriesAxis', serAxNode),
-      ...withNode('secondaryValAxis', secondaryValAx),
-      ...withNode(
-        'dataLabels',
-        labelsNode(firstSer) ?? labelsNode(group) ?? serNodes.map(labelsNode).find(Boolean),
-      ),
-    },
-    resolveColor,
-    (fill) => colorFromSolidFill(fill, resolveColor),
-    hostText,
-  );
+  const textNodes: ChartTextNodes = {
+    ...(chartSpace ? { chartSpace } : {}),
+    ...withNode(
+      'title',
+      poChildren(chart).find((c) => poIs(c, 'c:title')),
+    ),
+    ...withNode('legend', legend),
+    ...withNode('catAxis', catRoleAx),
+    ...withNode('valAxis', valRoleAx),
+    ...withNode('seriesAxis', serAxNode),
+    ...withNode('secondaryValAxis', secondaryValAx),
+    ...withNode(
+      'dataLabels',
+      labelsNode(firstSer) ?? labelsNode(group) ?? serNodes.map(labelsNode).find(Boolean),
+    ),
+  };
+  const readFill = (fill: PoNode): string | undefined => colorFromSolidFill(fill, resolveColor);
+  const textStyles = chartTextStyles(textNodes, resolveColor, readFill, hostText);
+  const loTitles = titlesByLibreOffice(textStyles, textNodes, resolveColor, readFill, hostText);
   const text = textDefaults ? textStyles : undefined;
   if (textDefaults) {
     const common = JSON.stringify(textStyles.dataLabels);
@@ -654,7 +655,7 @@ export function parseChart(
         owners,
         ownLabels(ser),
         resolveColor,
-        (fill) => colorFromSolidFill(fill, resolveColor),
+        readFill,
         hostText,
       );
       series[i] = {
@@ -668,14 +669,7 @@ export function parseChart(
   const { title, isMadeUp } = chartTitle(chart, series);
   const titleNode = poChildren(chart).find((c) => poIs(c, 'c:title'));
   const legendEntries = legendEntriesOf(legend, (entry) =>
-    textDefaults
-      ? legendEntryStyle(
-          entry,
-          textStyles.legend,
-          (fill) => colorFromSolidFill(fill, resolveColor),
-          hostText,
-        )
-      : undefined,
+    textDefaults ? legendEntryStyle(entry, textStyles.legend, readFill, hostText) : undefined,
   );
   const boxes = Object.fromEntries(
     Object.entries({
@@ -747,12 +741,10 @@ export function parseChart(
     ...(plotSpPr ? {} : { barePlot: true }),
     ...(autoOutline ? { outline: autoOutline } : {}),
     ...(textDefaults
-      ? chartBaseText(
-          chartSpace,
-          resolveColor,
-          (fill) => colorFromSolidFill(fill, resolveColor),
-          hostText,
-        )
+      ? {
+          ...chartBaseText(chartSpace, resolveColor, readFill, hostText),
+          ...(loTitles ? { titlesByLibreOffice: loTitles } : {}),
+        }
       : {}),
     ...(Object.keys(formats).length > 0 ? { formats } : {}),
     ...(overLegend && overlayOf(legend) === undefined ? { legendOver: true } : {}),

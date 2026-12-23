@@ -6144,12 +6144,9 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   - Over the plot (`c:overlay`) it stands where it would have, and takes nothing.
 - **A title** of the chart takes 6 pt, its lines and 1.73 pt over and under them, and the plot begins 11 pt under that.
 - **A pie and a ring** fill what is left but for 11 pt at each side: we drew them 4 pt from it and then a twentieth smaller.
-- **Inferred, not seen in Office:** that a line's key is as long at every size, since it was seen at 10 pt alone; that PowerPoint
-  does as Excel and Word do, though the author's own shapes over the plot of tdf149985.pptx stand on the plot's column now.
-- **Open:** Excel prints the probe's titles in Arial, whose run names no face and whose paragraph has no `a:pPr/a:defRPr`; no
-  corpus title is so, and we set it in the chart's face. The distance of an axis' title. The size of a title that states none:
-  Excel 16 printed ours at the chart's own size (10 pt, and 14 under 14), Word 2007 shows 18 in fdo78474.docx's screenshot, and
-  LibreOffice draws 18, or 1.2 times a stated size. The probe `ch11-title` asks, for a book of Office 2007 and for one of today's.
+- **Inferred, not seen in Office:** that PowerPoint does as Excel and Word do, though the author's own shapes over the plot of tdf149985.pptx stand on the plot's column now.
+- A line's key is 19.2 pt long at 6, 8, 14 and 18 pt too (`ch11-title`).
+- **Open:** the distance of an axis' title. The face and the size of a title that states none have an entry of their own.
 - **LibreOffice 26.8** sets the rows closer and lists every entry.
 - **Under layoutProfile `'libreoffice'`** all of this is as it was before: the legend in one column or one row with every entry, the
   title's band and the plot's room (`layoutPlainLegend`, `marginOf`, `Chart` with `byLibreOffice` inside `chart-geometry.ts`). It is
@@ -6229,6 +6226,26 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
 - **Where:** `chart-curves.ts`; `ChartPolyline.curves` holds the arms, so that a line cut at a gap or at a point with a rule of its own bends as the whole does.
 - **Counted:** two of 71 corpus files change, tdf124398_groupshapeChart.docx, whose blue line says so and whose orange one does not, and clone_sheet.xlsx, which does not say.
 - **Skills:** none names it. **Checks:** `tests/chart-curves.test.ts` (10), a case each in `tests/xls-chart-format.test.ts` and `tests/html-writer.test.ts`.
+
+### The size of a title — 2026-12-23, after reamkit 1.40.0
+
+A title that states no size was set at the chart's text size. Excel for Mac 16.118 printed our probe `ch11-title`, the same 22 charts from a book of Office 2007
+(`AppVersion` 12) and from one of today's.
+
+- **Where the chart states a size** (`c:chartSpace/c:txPr`), its title is 1.2 times that: 8 pt gives 9.6 and 18 gives 21.6, typed or made up of the series' name, in both books. The PDF
+  has whole points there, 10 and 22, so the tenths are taken from LibreOffice, which has 9.6 and 21.5, and not seen in Excel.
+- **Where it states none**, the title is 18 pt in a book of 2007 and in a chart with `c14:style`, and 10 elsewhere. fdo78474.docx shows its own title at 18 in a screenshot of Word 2007, but
+  names no version and has no `c14:style`: by default it stays at 10, and so does fdo76098.docx.
+- **A title whose words have no paragraph properties** (no `a:pPr/a:defRPr` in the first paragraph) takes nothing from the chart: Arial, 18 pt, not bold, but for what its run says. So does an axis' title.
+  With an empty `a:defRPr` an axis' title is in the chart's face and size, bold. The words of a data label are in the chart's text either way.
+- **LibreOffice 26.8**: 18 pt where nothing is said, in any book, 1.2 times a stated size, and titles without paragraph properties like any other (`titlesByLibreOffice` in `chart-text.ts`). Its profile
+  follows it, HTML follows Excel.
+- **Copies:** a size the file leaves to the application stays unsaid (`Chart.automatic.titlePt`), and the chart's own size is written even where it is the usual 10 pt, because the title goes by it.
+- **Counted** in the 71 corpus files with charts: seven change by default, the bar, line, pie, radar and scatter chart decks (.pptx, 18 to 21.6 pt), 60509 and WithThreeCharts (.xlsx, 10 to 18), and nine under
+  LibreOffice's profile, the same and fdo76098 and fdo78474 (.docx). Looked at beside LibreOffice's pages: each title is as large as there. No corpus title is without paragraph properties.
+- **Inferred:** that PowerPoint and Word do as Excel does.
+- **Skills:** none. `scope.md` says it now.
+- **Checks:** `tests/chart-text.test.ts` (3 and one corrected) and `tests/chart-copy-unsaid.test.ts` (5).
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 

@@ -3831,6 +3831,10 @@ export interface ChartAutomatic {
   readonly text?: ChartTextStyle;
   /** …and what every text is where the chart says nothing either. */
   readonly plainText?: ChartTextStyle;
+  /** The size of its title where the title states none. */
+  readonly titlePt?: number;
+  /** The titles that LibreOffice sets otherwise where they do not say. */
+  readonly titlesByLibreOffice?: Partial<ChartTextStyles>;
   /**
    * Whether its legend lies over the plot because it does not say (§21.2.2.132), in a
    * file that Office 2007 did not write. LibreOffice has it beside the plot.

@@ -118,6 +118,34 @@ describe('a chart copied into a file that keeps its theme', () => {
     expect(again.automatic?.style ?? 2).toBe(style - 100);
   });
 
+  it.each([
+    ['nothing', '', HOST, 10],
+    ['nothing, in a file of Office 2007', '', { ...HOST, office2007: true }, 18],
+    ['8pt', text(' sz="800"'), HOST, 9.6],
+    ['the 10pt it would have anyway', text(' sz="1000"'), HOST, 12],
+  ])('leaves the size of a title to it where the chart states %s', (_, foot, host, pt) => {
+    const chart = read(xmlOf({ foot }), host);
+    expect(chart.text!.title!.sizePt).toBe(pt);
+    const xml = copyOf({ foot }, host);
+    expect(xml).toContain('<c:title><c:overlay val="0"/></c:title>');
+    expect(read(xml).text).toEqual(chart.text);
+  });
+
+  it('says how a title is set whose words had no paragraph properties', () => {
+    const chart = read(
+      xmlOf({
+        title:
+          '<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Mine</a:t></a:r></a:p></c:rich></c:tx></c:title>',
+      }),
+    );
+    expect(chart.text!.title).toMatchObject({ family: 'Arial', sizePt: 18, bold: false });
+    for (const same of [true, false]) {
+      const again = read(chartSpaceXml(chart, undefined, same));
+      expect(again.title).toBe('Mine');
+      expect(again.text!.title).toEqual(chart.text!.title);
+    }
+  });
+
   it('gives a series the turn of the colours it had', () => {
     expect(copyOf({ idx: 4 })).toContain('<c:ser><c:idx val="4"/><c:order val="0"/>');
   });

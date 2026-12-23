@@ -1125,7 +1125,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   chart says. A 3-D pie is a tilted disc, its slices standing out by their
   `c:explosion`. Each rule was measured on Excel's own PDF.
 - **A chart as Excel sets it.** A workbook's chart text is in the theme's face at
-  10pt in its text colour, its titles bold, under the chart's and each element's own
+  10pt in its text colour, its titles bold and the chart's own a fifth larger where the chart states a size, under the chart's and each element's own
   `c:txPr`; a chart that brought its own theme along (`a:themeOverride`), or its own
   colour map, is in its colours, faces and lines, in a document or a deck as well;
   data labels say what their switches ask, or what their author typed, in

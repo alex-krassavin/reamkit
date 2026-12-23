@@ -6,14 +6,16 @@
 // application decides. Excel decides as its own PDF of probe workbooks shows
 // (2026-10-02): every text in the theme's minor font at 10pt, in the theme's
 // text colour, the chart title and the axis titles bold — not in the workbook's
-// Normal font, which a chart never looks at. Word prints our probes wc1 and wc2
+// Normal font, which a chart never looks at. The chart title is a fifth larger than
+// the chart says its text is, and where the chart says nothing 18pt in a file of
+// Office 2007 or with Office 2010's style, and no larger elsewhere (probe ch11). Word prints our probes wc1 and wc2
 // alike, in Aptos where the document has no theme; PowerPoint, unmeasured, is
 // taken to do the same. A workbook without a theme part
 // has Calibri when its Normal font is Calibri and Aptos Narrow, the Office 2023
 // theme's minor font, when it is anything else.
 
 import type { PoNode } from '@/core/po-helpers';
-import type { ChartTextStyle, ChartTextStyles } from '@/core/document-model';
+import type { ChartAutomatic, ChartTextStyle, ChartTextStyles } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
@@ -32,10 +34,14 @@ export interface ChartTextDefaults {
   readonly family?: string;
   /** The language of the document's East Asian text, where it is known. */
   readonly eastAsianLang?: string;
+  /** The size of the chart's title where nothing says any; absent, that of its text. */
+  readonly titlePt?: number;
 }
 
 /** Excel's and Word's size for chart text no run sizes. */
 export const OFFICE_CHART_TEXT_PT = 10;
+/** …and for a chart's title, in a file of Office 2007 or with Office 2010's style. */
+export const OFFICE_CHART_TITLE_PT = 18;
 
 /** The nodes each role's own text properties hang from. */
 export interface ChartTextNodes {
@@ -69,11 +75,53 @@ export function chartTextStyles(
   readFill: ChartFillReader,
   defaults: ChartTextDefaults,
 ): ChartTextStyles {
+  return stylesOf(nodes, resolveColor, readFill, defaults, bareTitle);
+}
+
+/**
+ * …and the titles LibreOffice sets otherwise: a chart's, no size stated anywhere, in
+ * 18pt whoever wrote the file, and one without paragraph properties as any other.
+ *
+ * @returns Those titles alone, `undefined` where there is none.
+ */
+export function titlesByLibreOffice(
+  office: ChartTextStyles,
+  nodes: ChartTextNodes,
+  resolveColor: ColorResolver,
+  readFill: ChartFillReader,
+  defaults: ChartTextDefaults,
+): Partial<ChartTextStyles> | undefined {
+  const sized = { ...defaults, titlePt: OFFICE_CHART_TITLE_PT };
+  const own = stylesOf(nodes, resolveColor, readFill, sized, () => false);
+  const others = TITLES.filter(
+    (role) => JSON.stringify(own[role]) !== JSON.stringify(office[role]),
+  );
+  return others.length > 0
+    ? Object.fromEntries(others.map((role) => [role, own[role]]))
+    : undefined;
+}
+
+const TITLES = [
+  'title',
+  'catAxisTitle',
+  'valAxisTitle',
+  'secondaryValAxisTitle',
+  'seriesAxisTitle',
+] as const satisfies ReadonlyArray<keyof ChartTextStyles>;
+
+function stylesOf(
+  nodes: ChartTextNodes,
+  resolveColor: ColorResolver,
+  readFill: ChartFillReader,
+  defaults: ChartTextDefaults,
+  isBare: (title: PoNode | undefined) => boolean,
+): ChartTextStyles {
   const ctx: ReadContext = { readFill, fonts: defaults.themeFonts };
   const space = spaceStyle(nodes.chartSpace, resolveColor, ctx, defaults);
   const titled = { ...space, bold: space.bold ?? true };
-  const ofTitle = (title: PoNode | undefined): ChartTextStyle => ({
-    ...titled,
+  const bare = { ...plainStyle(nodes.chartSpace, resolveColor, defaults), ...BARE_TITLE };
+  const ofTitle = (title: PoNode | undefined, sizePt = titled.sizePt): ChartTextStyle => ({
+    ...(isBare(title) ? bare : { ...titled, ...(sizePt !== undefined ? { sizePt } : {}) }),
     ...titleStyle(title, ctx),
   });
   const ofText = (node: PoNode | undefined): ChartTextStyle => ({
@@ -81,7 +129,7 @@ export function chartTextStyles(
     ...bodyStyle(child(node, 'c:txPr'), ctx),
   });
   return {
-    title: ofTitle(nodes.title),
+    title: ofTitle(nodes.title, titlePtOf(nodes.chartSpace, defaults)),
     legend: ofText(nodes.legend),
     catAxis: ofText(nodes.catAxis),
     valAxis: ofText(nodes.valAxis),
@@ -162,10 +210,15 @@ export function chartBaseText(
   resolveColor: ColorResolver,
   readFill: ChartFillReader,
   defaults: ChartTextDefaults,
-): { readonly plainText: ChartTextStyle; readonly text: ChartTextStyle } {
-  const plainText = plainStyle(chartSpace, resolveColor, defaults);
+): Pick<ChartAutomatic, 'plainText' | 'text' | 'titlePt'> {
+  const { sizePt, ...rest } = plainStyle(chartSpace, resolveColor, defaults);
   const ctx: ReadContext = { readFill, fonts: defaults.themeFonts };
-  return { plainText, text: spaceStyle(chartSpace, resolveColor, ctx, defaults) };
+  return {
+    // A size the chart states is no plain one, though it be the same: its title goes by it.
+    plainText: { ...rest, ...(statedPt(chartSpace) === undefined ? { sizePt } : {}) },
+    text: spaceStyle(chartSpace, resolveColor, ctx, defaults),
+    titlePt: titlePtOf(chartSpace, defaults),
+  };
 }
 
 /** A chart's own text over the host's defaults. */
@@ -178,6 +231,30 @@ const spaceStyle = (
   ...plainStyle(chartSpace, resolveColor, defaults),
   ...bodyStyle(child(chartSpace, 'c:txPr'), ctx),
 });
+
+/** §21.1.2.3.2 — the size a chart states for its text, in points. */
+const statedPt = (chartSpace: PoNode | undefined): number | undefined =>
+  bodyStyle(child(chartSpace, 'c:txPr'), { readFill: () => undefined, fonts: undefined }).sizePt;
+
+/** What a chart's title is set in where it states no size: a fifth over the chart's stated one. */
+export function titlePtOf(chartSpace: PoNode | undefined, defaults: ChartTextDefaults): number {
+  const stated = statedPt(chartSpace);
+  return stated !== undefined
+    ? Math.round(stated * 120) / 100
+    : (defaults.titlePt ?? OFFICE_CHART_TEXT_PT);
+}
+
+/**
+ * What a title is set in whose text has no paragraph properties to say it (no
+ * `a:pPr/a:defRPr`): nothing of the chart's reaches it, and it is in the face and the
+ * size DrawingML starts from. Its run may still say otherwise.
+ */
+const BARE_TITLE = { family: 'Arial', sizePt: 18, bold: false } as const;
+
+function bareTitle(title: PoNode | undefined): boolean {
+  const rich = child(child(title, 'c:tx'), 'c:rich');
+  return rich !== undefined && !child(child(child(rich, 'a:p'), 'a:pPr'), 'a:defRPr');
+}
 
 /** What the host sets a text in where nothing in the chart says how. */
 function plainStyle(

@@ -756,11 +756,11 @@ type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: tr
 /**
  * …and what LibreOffice reads otherwise: bars below zero are as the others
  * whatever the chart says of them, one smoothed line smooths all of its kind, no
- * frame is rounded, and where the chart says nothing its legend is beside the plot and its points are of
+ * frame is rounded, a title has a size of its own, and where the chart says nothing its legend is beside the plot and its points are of
  * one colour.
  */
 function asLibreOfficeReads(chart: Chart): LaidChart {
-  const { legendOver, varied = [] } = chart.automatic ?? {};
+  const { legendOver, varied = [], titlesByLibreOffice } = chart.automatic ?? {};
   const inOne = ({ varyColors, ...series }: ChartSeries): ChartSeries =>
     varyColors === undefined ? { ...series, varyColors: false } : series;
   const upright = (series: ChartSeries): ChartSeries => {
@@ -773,6 +773,9 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
   const { roundedCorners: _rounded, ...square } = chart;
   return {
     ...square,
+    ...(chart.text && titlesByLibreOffice
+      ? { text: { ...chart.text, ...titlesByLibreOffice } }
+      : {}),
     overlaid: { ...others, ...(legend && !legendOver ? { legend } : {}) },
     series: chart.series
       .map((s, i) => upright(varied.includes(i) ? inOne(s) : s))

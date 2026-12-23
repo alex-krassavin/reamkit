@@ -227,17 +227,15 @@ const textOf = (chart: Copied, style: ChartTextStyle | undefined): ChartTextStyl
   over(style, chart.automatic?.text);
 
 /**
- * …and a title over it, which is bold where the chart does not say. How large it is
- * where it does not say goes by the application, which is told in another file.
+ * …and a title over it, which is bold where the chart does not say, and the chart's
+ * own of a size of its own. In another file that size is told.
  */
-function titleTextOf(chart: Copied, style: ChartTextStyle | undefined): ChartTextStyle | undefined {
-  const { sizePt, ...text } = chart.automatic?.text ?? {};
+function titleTextOf(chart: Copied, part: keyof ChartPlacements): ChartTextStyle | undefined {
+  const style = chart.text?.[part];
+  const { sizePt: textPt, ...text } = chart.automatic?.text ?? {};
   if (!chart.automatic?.text) return style;
-  return over(style, {
-    bold: true,
-    ...text,
-    ...(chart.unsaid && sizePt !== undefined ? { sizePt } : {}),
-  });
+  const sizePt = part === 'title' ? chart.unsaid?.titlePt : chart.unsaid && textPt;
+  return over(style, { bold: true, ...text, ...(sizePt !== undefined ? { sizePt } : {}) });
 }
 
 /** A line, unless it is the one the application draws by itself. */
@@ -1168,7 +1166,7 @@ interface ChartPart {
 function partOf(chart: Copied, part: keyof ChartPlacements): ChartPart {
   const { text, placements, boxes } = chart;
   return {
-    text: part === 'legend' ? text?.legend : titleTextOf(chart, text?.[part]),
+    text: part === 'legend' ? text?.legend : titleTextOf(chart, part),
     place: placements?.[part],
     box: boxes?.[part],
   };

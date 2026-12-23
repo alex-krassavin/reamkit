@@ -127,9 +127,69 @@ describe('chart text as Excel sets it (§21.2.2.216)', () => {
       }),
     ).text!;
     expect(text.valAxis).toMatchObject({ family: 'Arial', sizePt: 14 });
-    expect(text.title).toMatchObject({ family: 'Arial', sizePt: 14, bold: true });
+    expect(text.title).toMatchObject({ family: 'Arial', sizePt: 16.8, bold: true });
     expect(text.catAxis).toMatchObject({ family: 'Times New Roman', sizePt: 14 });
     expect(text.legend).toMatchObject({ family: 'Courier New', sizePt: 8 });
+  });
+
+  describe('a title that states no size (our probe ch11)', () => {
+    const C14 =
+      '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="c14" xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart"><c14:style val="102"/></mc:Choice></mc:AlternateContent>';
+    const styled = (xml: string): string => xml.replace('<c:chart>', `${C14}<c:chart>`);
+    const by2007 = (xml: string): Chart =>
+      parseChart(new TextEncoder().encode(xml), defaultColorResolver, undefined, EXCEL, {
+        office2007: true,
+      })!;
+    /** What a title is set in under LibreOffice's profile. */
+    const loTitle = (chart: Chart) =>
+      buildChartScene(chart, 400, 300, (t, pt) => t.length * pt * 0.5, {
+        byLibreOffice: true,
+      })!.labels.find((l) => l.text === chart.title)!;
+
+    it("is a fifth larger than the chart's text", () => {
+      for (const [sz, pt] of [
+        [800, 9.6],
+        [1000, 12],
+        [1800, 21.6],
+      ]) {
+        // prettier-ignore
+        const chart = parse(chartXml({ space: txPr(` sz="${sz}"`) }));
+        expect(chart.text!.title!.sizePt).toBe(pt);
+        expect(chart.text!.catAxisTitle!.sizePt).toBe(sz! / 100);
+        expect(loTitle(chart).sizePt).toBe(pt);
+      }
+    });
+
+    it("is 18pt in a file of Office 2007 or with Office 2010's style, where the chart states none", () => {
+      expect(by2007(chartXml()).text!.title!.sizePt).toBe(18);
+      expect(parse(styled(chartXml())).text!.title!.sizePt).toBe(18);
+      expect(parse(chartXml()).text!.title!.sizePt).toBe(10);
+      expect(by2007(chartXml({ space: txPr(' sz="800"') })).text!.title!.sizePt).toBe(9.6);
+      expect(by2007(chartXml()).text!.catAxisTitle!.sizePt).toBe(10);
+      // LibreOffice makes it so in any file.
+      expect(loTitle(parse(chartXml())).sizePt).toBe(18);
+    });
+
+    it('is Arial of 18pt, not bold, where its words have no paragraph properties', () => {
+      const bare = (rPr = ''): string =>
+        chartXml({ space: txPr(' sz="800" b="1"', latin('Georgia')), titleRun: rPr }).replace(
+          '<a:pPr><a:defRPr></a:defRPr></a:pPr><a:r>',
+          '<a:r>',
+        );
+      expect(bare()).toContain('<a:p><a:r>');
+      expect(parse(bare()).text!.title).toEqual({
+        family: 'Arial',
+        sizePt: 18,
+        bold: false,
+        colorHex: '000000',
+      });
+      expect(parse(bare(' sz="1400" b="1"')).text!.title).toMatchObject({
+        family: 'Arial',
+        sizePt: 14,
+        bold: true,
+      });
+      expect(loTitle(parse(bare()))).toMatchObject({ sizePt: 9.6, bold: true, family: 'Georgia' });
+    });
   });
 
   it('resolves +mn-lt and +mj-lt through the theme', () => {
