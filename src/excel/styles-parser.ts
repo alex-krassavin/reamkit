@@ -228,7 +228,7 @@ export function parseDxf(item: unknown, colors: WorkbookColors): Dxf {
       const border: Mutable<XlsxBorder> = {};
       // …and the lines between the cells it covers, which a table style uses.
       for (const side of ['top', 'right', 'bottom', 'left', 'vertical', 'horizontal'] as const) {
-        const edge = parseBorderEdge(asObject(borderObj[side]), colors);
+        const edge = parseBorderEdge(borderSide(borderObj, side), colors);
         if (edge) border[side] = edge;
       }
       if (Object.keys(border).length > 0) dxf.border = border;
@@ -266,9 +266,9 @@ function parseBorders(root: Record<string, unknown>, colors: WorkbookColors): Ar
     }
     const border: Mutable<XlsxBorder> = {};
     const top = parseBorderEdge(asObject(obj['top']), colors);
-    const right = parseBorderEdge(asObject(obj['right']), colors);
+    const right = parseBorderEdge(borderSide(obj, 'right'), colors);
     const bottom = parseBorderEdge(asObject(obj['bottom']), colors);
-    const left = parseBorderEdge(asObject(obj['left']), colors);
+    const left = parseBorderEdge(borderSide(obj, 'left'), colors);
     if (top) border.top = top;
     if (right) border.right = right;
     if (bottom) border.bottom = bottom;
@@ -284,6 +284,15 @@ function parseBorders(root: Record<string, unknown>, colors: WorkbookColors): Ar
   }
   return out;
 }
+
+// §18.8.4 — a Strict workbook says `start` and `end` for `left` and `right`.
+const STRICT_SIDES: Readonly<Record<string, string>> = { left: 'start', right: 'end' };
+
+const borderSide = (
+  border: Record<string, unknown>,
+  side: string,
+): Record<string, unknown> | undefined =>
+  asObject(border[side]) ?? asObject(border[STRICT_SIDES[side] ?? side]);
 
 function parseBorderEdge(
   node: Record<string, unknown> | undefined,

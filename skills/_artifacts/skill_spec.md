@@ -1431,6 +1431,13 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/xlsx-writer-texts.test.ts`, 8 cases, all failing on the code before.
 - **Open:** the readings of Japanese texts (`<rPh>`, 2 workbooks) are neither read nor told of; a run's double line is written single.
 
+### The left and right rules of a Strict workbook's cells — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
+
+- **What is true.** ISO/IEC 29500-1 Strict names the sides of a `border` (§18.8.4) `start` and `end` where a transitional file says `left` and `right`; `top`, `bottom`, `diagonal`, `vertical` and `horizontal` are the same in both. That is seen in the seven Strict workbooks of the corpus, all saved by Excel. The reader knew the transitional names only, so a cell, a rule's format and a table style of a Strict workbook had no rule at its left or right.
+- **Now** `parseXlsxStyles` takes `start` for `left` and `end` for `right`, in `borders` and in `dxfs`, where the transitional name is missing.
+- **Evidence.** One of the seven states such rules (57914.xlsx) and only for cell styles no cell has: no page of the corpus changes. `tests/xlsx-dialect.test.ts` reads the same border by both names; it fails on the old code.
+- **Not looked at.** Whether `start` is the right side on a sheet that runs from right to left: no file of ours has one. Inferred: the left, as Excel writes `left` for it in a transitional file of either direction.
+
 ### What asks a program is found in every formula of a written workbook — 2026-12-23, reamkit 1.40.0 (v1 after 8b0f470)
 
 - **Change:** `withoutPrograms` (`src/excel/writer/programs.ts`) looked at the formulas of cells and names, for links and what spells one out. It

@@ -139,6 +139,22 @@ describe('a chartsheet root (§18.3.1.99)', () => {
   });
 });
 
+describe('the sides of a border in a Strict workbook (§18.8.4)', () => {
+  it('are `start` and `end` for `left` and `right`, in cells and in rules', () => {
+    const styles = (left: string, right: string) => {
+      const border = `<border><${left} style="thin"/><${right} style="double"><color rgb="FF112233"/></${right}><top/></border>`;
+      return parseXlsxStyles(
+        new TextEncoder().encode(
+          `<styleSheet xmlns="${SML_NS}"><borders count="1">${border}</borders><dxfs count="1"><dxf>${border}</dxf></dxfs></styleSheet>`,
+        ),
+      );
+    };
+    const read = styles('start', 'end');
+    expect(read.borders[0]).toMatchObject({ left: { style: 'thin' }, right: { style: 'double' } });
+    expect(read).toEqual(styles('left', 'right'));
+  });
+});
+
 describe('a workbook palette of its own (§18.8.27)', () => {
   const styles = (colors: string): Uint8Array =>
     new TextEncoder().encode(
