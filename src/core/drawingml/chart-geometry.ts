@@ -724,6 +724,71 @@ function innerPlot(
   };
 }
 
+/** What stands on each side between the chart's edge and its plot with the axes' labels. */
+interface PlotSides {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly foot: number;
+}
+
+/**
+ * How far outside the box of an `outer` manual layout the edge lies that a plot of
+ * its own accord would keep its distances from: labels and tables stand from the one
+ * as from the other, a bare plot fills the box. Of our probe ch17, in Excel, and in
+ * LibreOffice, whose labels touch the box.
+ */
+const plotBoxInset = (chart: LaidChart): number => (chart.byLibreOffice ? LABEL_MARGIN_PT : 5);
+
+/**
+ * §21.2.2.104 — the sides of a plot whose author sized it with the labels
+ * of its axes (a manual layout that is not `inner`). The titles of the axes stand
+ * outside that box.
+ */
+function outerSides(chart: LaidChart, wPt: number, hPt: number): PlotSides | undefined {
+  const box = chart.plotBox;
+  if (!box || box.inner) return undefined;
+  const inset = plotBoxInset(chart);
+  return {
+    left: box.x * wPt - inset,
+    right: wPt - (box.x + box.w) * wPt - inset,
+    top: box.y * hPt - inset,
+    foot: hPt - (box.y + box.h) * hPt - inset,
+  };
+}
+
+/**
+ * What stands between the chart's edge and the room of an axis' title, where the
+ * author sized the plot: the title is as far from its labels as it would be of its own
+ * accord. LibreOffice keeps a fiftieth of the chart between them (our probe ch17).
+ *
+ * @param at The side; how far the plot stands from the chart's edge there; how far it
+ *   would, with labels and a title of so many points; the title's band; the chart's
+ *   own extent across that side.
+ */
+function besideSizedPlot(
+  chart: LaidChart,
+  role: AxisTitleRole,
+  at: {
+    readonly side: 'left' | 'right' | 'foot';
+    readonly plotPt: number;
+    readonly margin: (bandPt: number, titlePt: number) => number;
+    readonly titlePt: number;
+    readonly chartPt: number;
+  },
+  measure: MeasureText,
+): number {
+  if (!chart.byLibreOffice) return at.plotPt - at.margin(0, at.titlePt);
+  const face = faceOf(chart, role);
+  const labelsPt = Math.max(0, at.margin(0, 0) - LABEL_MARGIN_PT);
+  const end = at.plotPt - labelsPt - 0.02 * at.chartPt;
+  if (at.side === 'foot') return end - 1.107 * face.sizePt - PLAIN_FOOT_PT;
+  const across = isLevel(chart, role, true)
+    ? widthIn(measure, axisTitleOf(chart, role) ?? '', face)
+    : (at.side === 'left' ? 1.48 : 1.107) * face.sizePt;
+  return end - across - PLAIN_EDGE_PT;
+}
+
 /** The ends and step an author fixed on one axis, each absent where not. */
 interface AxisFix {
   readonly min: number | undefined;
@@ -972,6 +1037,8 @@ const marginOf = (chart: LaidChart): typeof sideMargin =>
     : sideMargin;
 /** …and any part from it, under that profile. */
 const PLAIN_EDGE_PT = 4;
+/** …and the baseline of a title under the plot. */
+const PLAIN_FOOT_PT = 2;
 
 /**
  * The band a title of `lines` stands in at the top of the chart: its box, 6 pt from
@@ -1138,7 +1205,8 @@ function pushAxisTitle(
   const out = axisTitleEdge(chart) + at.beside;
   const { over, under } = titleLine(face);
   const placed = (): readonly [number, number] => {
-    if (!upright) return [middle, plain ? at.beside + 2 : out + AXIS_TITLE_PAD_PT + under];
+    if (!upright)
+      return [middle, plain ? at.beside + PLAIN_FOOT_PT : out + AXIS_TITLE_PAD_PT + under];
     if (angle === 0) {
       const reach = out + half + (plain ? 0 : AXIS_TITLE_END_PT);
       const down = plain ? face.sizePt / 3 : (over - under) / 2;
@@ -1863,38 +1931,52 @@ function buildFrame(
   const leftTitle = horizontal ? 'catAxisTitle' : 'valAxisTitle';
   const footTitle = horizontal ? 'valAxisTitle' : 'catAxisTitle';
   const own = innerPlot(chart, wPt, hPt);
+  const outer = outerSides(chart, wPt, hPt);
+  const sides: PlotSides = outer ?? {
+    left: legend.leftWidth,
+    right: legend.rightWidth,
+    top: titleHeight(title, chart) + legend.topHeight,
+    foot: legend.bottomHeight,
+  };
   // A side holds the legend or a title, and then labels, or labels alone, or
   // nothing: a chart keeps the least room round its labels, more round a bare
   // plot, and half a line where the last of the value labels stands at its end.
-  const upValues = !horizontal && valLabelled ? 5 + 0.61 * valFace.sizePt : 0;
-  const margin = marginOf(chart);
-  const leftTitlePt = axisTitleBand(chart, leftTitle, true, measure);
+  const barePt = outer ? plotBoxInset(chart) : PLOT_MARGIN_PT;
+  const upLabel = 5 + 0.61 * valFace.sizePt;
+  const upValues = !horizontal && valLabelled ? upLabel : 0;
+  const margin = outer ? sideMargin : marginOf(chart);
+  const leftTitleBand = axisTitleBand(chart, leftTitle, true, measure);
+  const leftTitlePt = outer ? 0 : leftTitleBand;
   const tableEdge = tableMargins(chart, horizontal);
-  const left = Math.max(
+  const leftMargin = (bandPt: number, titlePt: number): number => {
+    const firstHalf = horizontal && labelsAt !== 'start' ? tickHalf(tickVals[0]) : 0;
+    const labelsPt = horizontal
+      ? labelsAt === 'start'
+        ? catLabelW
+        : 0
+      : valLabelsAtEnd
+        ? 0
+        : tickLabelW;
+    return Math.max(
+      margin(bandPt, labelsPt, firstHalf > 0 ? PLOT_MARGIN_PT : barePt, titlePt) + firstHalf,
+      table ? margin(bandPt, table.namesPt, 0, titlePt) + tableEdge.left - LABEL_MARGIN_PT : 0,
+    );
+  };
+  const left = leftMargin(sides.left, leftTitlePt);
+  const lastHalf = horizontal && labelsAt === 'end' ? 0 : lastTickHalf;
+  const rightMargin = (bandPt: number, titlePt: number): number =>
     margin(
-      legend.leftWidth,
-      horizontal ? (labelsAt === 'start' ? catLabelW : 0) : valLabelsAtEnd ? 0 : tickLabelW,
-      PLOT_MARGIN_PT,
-      leftTitlePt,
-    ) + (horizontal && labelsAt !== 'start' ? tickHalf(tickVals[0]) : 0),
-    table
-      ? margin(legend.leftWidth, table.namesPt, 0, leftTitlePt) + tableEdge.left - LABEL_MARGIN_PT
-      : 0,
-  );
-  const right =
-    wPt -
-    margin(
-      legend.rightWidth,
+      bandPt,
       tick2W +
         (horizontal ? (labelsAt === 'end' ? catLabelW : 0) : valLabelsAtEnd ? tickLabelW : 0),
-      PLOT_MARGIN_PT,
-      chart.byLibreOffice ? 0 : title2Pt,
-    ) -
-    (horizontal && labelsAt === 'end' ? 0 : lastTickHalf);
+      lastHalf > 0 ? PLOT_MARGIN_PT : barePt,
+      titlePt,
+    ) + lastHalf;
+  const right = wPt - rightMargin(sides.right, chart.byLibreOffice || outer ? 0 : title2Pt);
   const valDepth = horizontal && valLabelled ? lineDepth(valFace.sizePt) : 0;
-  const topBand = titleHeight(title, chart) + legend.topHeight;
-  const footTitlePt = axisTitleBand(chart, footTitle, false, measure);
-  const upLeast = Math.max(PLOT_MARGIN_PT, upValues);
+  const footTitleBand = axisTitleBand(chart, footTitle, false, measure);
+  const footTitlePt = outer ? 0 : footTitleBand;
+  const upLeast = Math.max(barePt, upValues);
 
   // §21.2.2.25 — the names along a column chart's foot, fitted to its columns;
   // and its columns to them, where the first of them, turned, would run out of
@@ -1923,7 +2005,7 @@ function buildFrame(
           boxDepth(
             opts.depth,
             width,
-            hPt - topBand - legend.bottomHeight - footTitlePt,
+            hPt - sides.top - sides.foot - footTitlePt,
             places.count,
             false,
           ).dx,
@@ -1941,7 +2023,8 @@ function buildFrame(
         : tick2W === 0 && !(valLabelsAtEnd && valLabelled);
     if (!bare || !places.edges || names?.angleDeg !== 0) return 0;
     const lines = names.shown.find((s) => s.index === places.edges![side])?.lines ?? [];
-    return lines.reduce((m, l) => Math.max(m, widthIn(measure, l, catFace)), 0) / 2;
+    const half = lines.reduce((m, l) => Math.max(m, widthIn(measure, l, catFace)), 0) / 2;
+    return half > 0 ? half + PLOT_MARGIN_PT - barePt : 0;
   };
   if (!horizontal && labelsAt !== 'none') {
     names = fitNames(own?.plotW ?? frontW(Math.max(1, right - left)));
@@ -1954,8 +2037,8 @@ function buildFrame(
         places.shareOf,
         [nameX0, nameX1],
         [
-          margin(legend.leftWidth, 0, LABEL_MARGIN_PT, leftTitlePt),
-          wPt - margin(legend.rightWidth, 0, LABEL_MARGIN_PT),
+          margin(sides.left, 0, LABEL_MARGIN_PT, leftTitlePt),
+          wPt - margin(sides.right, 0, LABEL_MARGIN_PT),
         ],
       );
       const from = Math.max(clearFrom, left + overEdge(0));
@@ -1970,26 +2053,28 @@ function buildFrame(
   const tabled = table?.fit((own ? own.plotW : right - left) + lastTickHalf);
   const tableDrop = tabled && horizontal ? (valLabelsAtEnd ? 0 : valDepth) + tableEdge.apart : 0;
   const top = margin(
-    topBand,
+    sides.top,
     horizontal ? (valLabelsAtEnd ? valDepth : 0) : catsAbove ? nameDepth : 0,
     upLeast,
   );
-  const foot = tabled
-    ? margin(legend.bottomHeight, tableDrop + tabled.room.heightPt, upLeast, footTitlePt) +
-      tableEdge.foot -
-      LABEL_MARGIN_PT
-    : margin(
-        legend.bottomHeight,
-        horizontal
-          ? valLabelsAtEnd
-            ? 0
-            : valDepth
-          : labelsAt === 'start'
-            ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
-            : 0,
-        upLeast,
-        footTitlePt,
-      );
+  const footMargin = (bandPt: number, titlePt: number): number =>
+    tabled
+      ? margin(bandPt, tableDrop + tabled.room.heightPt, upLeast, titlePt) +
+        tableEdge.foot -
+        LABEL_MARGIN_PT
+      : margin(
+          bandPt,
+          horizontal
+            ? valLabelsAtEnd
+              ? 0
+              : valDepth
+            : labelsAt === 'start'
+              ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
+              : 0,
+          upLeast,
+          titlePt,
+        );
+  const foot = footMargin(sides.foot, footTitlePt);
   const boxX0 = own?.x0 ?? nameX0;
   const boxY0 = own?.y0 ?? foot;
   const boxW = own?.plotW ?? Math.max(1, nameX1 - boxX0);
@@ -2002,10 +2087,20 @@ function buildFrame(
   const y0 = boxY0 + Math.max(0, -(depth?.dy ?? 0));
   const plotW = Math.max(1, boxW - Math.abs(depth?.dx ?? 0));
   const plotH = Math.max(1, boxH - Math.abs(depth?.dy ?? 0));
-  // How finely the axis is cut goes by its own length, which is known only here: with
-  // that of the table under it, as Excel cuts it before the table takes its room.
-  const tablePt = tabled && !chart.byLibreOffice ? tabled.room.heightPt : 0;
-  const axisPt = horizontal ? plotW : plotH + tablePt;
+  // How finely the axis is cut goes by its own length, which is known only here. Excel
+  // cuts an upright one before it knows of a table, of names that turn and of an axis that
+  // shows no labels: over what the plot would have beside values and one line of names.
+  const cutEarly =
+    !own && !horizontal && !chart.byLibreOffice && (labelsAt === 'none' || labelsAt === 'start');
+  const firstRoom = (): number => {
+    const oneLine = lineDepth(catFace.sizePt) + groupLevels.length * lineHeight(catFace.sizePt);
+    return (
+      hPt -
+      margin(sides.top, 0, Math.max(barePt, upLabel)) -
+      margin(sides.foot, names?.angleDeg === 0 ? nameDepth : oneLine, upLeast, footTitlePt)
+    );
+  };
+  const axisPt = horizontal ? plotW : plotH + (cutEarly ? firstRoom() - boxH : 0);
   const stands =
     scaleOver(axisPt).step === scale.step &&
     (horizontal || scale2Over(axisPt)?.step === scale2?.step);
@@ -2032,11 +2127,25 @@ function buildFrame(
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   const sheet = [wPt, hPt] as const;
   const upAxis = { middle: y0 + plotH / 2, length: plotH };
-  const besideLeft = { side: 'left', beside: legend.leftWidth, ...upAxis } as const;
-  pushAxisTitle(labels, chart, leftTitle, besideLeft, sheet, measure);
+  // The titles of the axes stand at the chart's edge, or where the plot was sized
+  // as far from its labels as they would from there.
+  const sized = (own ?? outer) !== undefined;
+  const titled = (
+    role: AxisTitleRole,
+    side: 'left' | 'right' | 'foot',
+    automatic: number,
+    plotPt: number,
+    roomFor: (bandPt: number, titlePt: number) => number,
+    titlePt: number,
+  ): void => {
+    const [chartPt, axis] = side === 'foot' ? [hPt, lying] : [wPt, upAxis];
+    const room = { side, plotPt, margin: roomFor, titlePt, chartPt };
+    const beside = sized ? besideSizedPlot(chart, role, room, measure) : automatic;
+    pushAxisTitle(labels, chart, role, { side, beside, ...axis }, sheet, measure);
+  };
   const lying = { middle: x0 + plotW / 2, length: plotW };
-  const underFoot = { side: 'foot', beside: legend.bottomHeight, ...lying } as const;
-  pushAxisTitle(labels, chart, footTitle, underFoot, sheet, measure);
+  titled(leftTitle, 'left', legend.leftWidth, boxX0, leftMargin, leftTitleBand);
+  titled(footTitle, 'foot', legend.bottomHeight, boxY0, footMargin, footTitleBand);
 
   const front: FrontPlane = { x0, y0, plotW, plotH };
   const valUnits = valueUnits(scale, chart.valAxisMarks, valueOffset);
@@ -2119,8 +2228,8 @@ function buildFrame(
       units: valueUnits(scale2, chart.secondaryValAxisMarks, valueOffset2),
       sizePt: val2Face.sizePt,
     });
-    const beside = { side: 'right', beside: legend.rightWidth, ...upAxis } as const;
-    pushAxisTitle(labels, chart, 'secondaryValAxisTitle', beside, sheet, measure);
+    const rightPt = wPt - boxX0 - boxW;
+    titled('secondaryValAxisTitle', 'right', legend.rightWidth, rightPt, rightMargin, title2Pt);
   }
 
   const catLength = horizontal ? plotH : plotW;
@@ -3619,10 +3728,6 @@ function pushLineGroups(chart: Chart, f: CartesianFrame): void {
 const groupStroke = (style: ChartLineStyle): Omit<ChartPolyline, 'points'> | null =>
   style.none ? null : ruleStroke({ colorHex: '000000', widthPt: 0.75, ...style });
 
-function centeredLabel(text: string, x: number, y: number, face: TextFace): ChartLabel {
-  return { text, x, y, ...face, align: 'center' };
-}
-
 // ─── area chart (standard, stacked, percentStacked) ─────────────────────────
 function areaBand(
   run: ReadonlyArray<number>,
@@ -3856,47 +3961,59 @@ function scatterScene(
   const halfOf = (v: number | undefined): number =>
     xLabelled && v !== undefined ? widthIn(measure, fmtX(v), xFace) / 2 : 0;
   const lastXHalf = halfOf(xTicks[xTicks.length - 1]);
-  const margin = marginOf(chart);
   const own = innerPlot(chart, wPt, hPt);
-  const upLeast = Math.max(PLOT_MARGIN_PT, yLabelW > 0 ? 5 + 0.61 * yFace.sizePt : 0);
-  const leftTitlePt = axisTitleBand(chart, 'valAxisTitle', true, measure);
-  const footTitlePt = axisTitleBand(chart, 'catAxisTitle', false, measure);
-  const topBand = titleHeight(title, chart) + legend.topHeight;
+  const outer = outerSides(chart, wPt, hPt);
+  const margin = outer ? sideMargin : marginOf(chart);
+  const sides: PlotSides = outer ?? {
+    left: legend.leftWidth,
+    right: legend.rightWidth,
+    top: titleHeight(title, chart) + legend.topHeight,
+    foot: legend.bottomHeight,
+  };
+  const barePt = outer ? plotBoxInset(chart) : PLOT_MARGIN_PT;
+  const upLeast = Math.max(barePt, yLabelW > 0 ? 5 + 0.61 * yFace.sizePt : 0);
+  const leftTitleBand = axisTitleBand(chart, 'valAxisTitle', true, measure);
+  const footTitleBand = axisTitleBand(chart, 'catAxisTitle', false, measure);
+  const [leftTitlePt, footTitlePt] = outer ? [0, 0] : [leftTitleBand, footTitleBand];
   const xDepth = xLabelled ? lineDepth(xFace.sizePt) : 0;
+  const lastHalf = yLabelsAt >= 1 ? 0 : lastXHalf;
   const right =
     wPt -
-    margin(legend.rightWidth, yLabelsAt >= 1 ? yLabelW : 0) -
-    (yLabelsAt >= 1 ? 0 : lastXHalf);
-  const top = hPt - margin(topBand, xLabelsAt >= 1 ? xDepth : 0, upLeast);
+    margin(sides.right, yLabelsAt >= 1 ? yLabelW : 0, lastHalf > 0 ? PLOT_MARGIN_PT : barePt) -
+    lastHalf;
+  const top = hPt - margin(sides.top, xLabelsAt >= 1 ? xDepth : 0, upLeast);
   // A side without the y labels keeps room for half of the x label there.
   const yOutside = outside(
     yLabelW,
     yLabelsAt,
-    right - margin(legend.leftWidth, 0, LABEL_MARGIN_PT, leftTitlePt),
+    right - margin(sides.left, 0, LABEL_MARGIN_PT, leftTitlePt),
   );
-  const x0 =
-    own?.x0 ??
-    margin(legend.leftWidth, yOutside, PLOT_MARGIN_PT, leftTitlePt) +
-      (yOutside > 0 ? 0 : halfOf(xTicks[0]));
-  const y0 =
-    own?.y0 ??
-    margin(
-      legend.bottomHeight,
-      outside(
-        xDepth,
-        xLabelsAt,
-        top - margin(legend.bottomHeight, 0, LABEL_MARGIN_PT, footTitlePt),
-      ),
-      upLeast,
-      footTitlePt,
-    );
+  const firstHalf = yOutside > 0 ? 0 : halfOf(xTicks[0]);
+  const leftMargin = (bandPt: number, titlePt: number): number =>
+    margin(bandPt, yOutside, firstHalf > 0 ? PLOT_MARGIN_PT : barePt, titlePt) + firstHalf;
+  const x0 = own?.x0 ?? leftMargin(sides.left, leftTitlePt);
+  const xOutside = outside(
+    xDepth,
+    xLabelsAt,
+    top - margin(sides.foot, 0, LABEL_MARGIN_PT, footTitlePt),
+  );
+  const footMargin = (bandPt: number, titlePt: number): number =>
+    margin(bandPt, xOutside, upLeast, titlePt);
+  const y0 = own?.y0 ?? footMargin(sides.foot, footTitlePt);
   const plotW = own?.plotW ?? Math.max(1, right - x0);
   const plotH = own?.plotH ?? Math.max(1, top - y0);
-  // How finely each axis is cut goes by its own length, as in a frame chart.
+  // How finely each axis is cut goes by its own length, as in a frame chart, and there
+  // too as if both had labels.
   if (!axesPt) {
-    const [x, y] = scalesOver([plotW, plotH]);
+    const cutEarly = !own && !chart.byLibreOffice && !(xLabelled && yLabelled);
+    const upPt = cutEarly
+      ? hPt -
+        margin(sides.top, 0, Math.max(barePt, 5 + 0.61 * yFace.sizePt)) -
+        margin(sides.foot, xLabelled ? xOutside : lineDepth(xFace.sizePt), upLeast, footTitlePt)
+      : plotH;
+    const [x, y] = scalesOver([plotW, upPt]);
     if (x.step !== xScale.step || y.step !== yScale.step)
-      return scatterScene(chart, wPt, hPt, measure, [plotW, plotH]);
+      return scatterScene(chart, wPt, hPt, measure, [plotW, upPt]);
   }
   const xAt = (v: number): number => x0 + fractionOf(v, xScale) * plotW;
   const yAt = (v: number): number => y0 + fractionOf(v, yScale) * plotH;
@@ -3904,11 +4021,18 @@ function scatterScene(
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   const sheet = [wPt, hPt] as const;
   const upAxis = { middle: y0 + plotH / 2, length: plotH };
-  const besideLeft = { side: 'left', beside: legend.leftWidth, ...upAxis } as const;
-  pushAxisTitle(labels, chart, 'valAxisTitle', besideLeft, sheet, measure);
   const lying = { middle: x0 + plotW / 2, length: plotW };
-  const underFoot = { side: 'foot', beside: legend.bottomHeight, ...lying } as const;
-  pushAxisTitle(labels, chart, 'catAxisTitle', underFoot, sheet, measure);
+  const sized = (own ?? outer) !== undefined;
+  const ofLeft = { plotPt: x0, margin: leftMargin, titlePt: leftTitleBand, chartPt: wPt };
+  const ofFoot = { plotPt: y0, margin: footMargin, titlePt: footTitleBand, chartPt: hPt };
+  const titled = [
+    ['valAxisTitle', { side: 'left', ...ofLeft }, legend.leftWidth, upAxis],
+    ['catAxisTitle', { side: 'foot', ...ofFoot }, legend.bottomHeight, lying],
+  ] as const;
+  for (const [role, room, automatic, axis] of titled) {
+    const beside = sized ? besideSizedPlot(chart, role, room, measure) : automatic;
+    pushAxisTitle(labels, chart, role, { side: room.side, beside, ...axis }, sheet, measure);
+  }
   const plot: FrontPlane = { x0, y0, plotW, plotH };
   const xUnits = valueUnits(xScale, chart.catAxisMarks, (v) => fractionOf(v, xScale) * plotW);
   const yUnits = valueUnits(yScale, chart.valAxisMarks, (v) => fractionOf(v, yScale) * plotH);

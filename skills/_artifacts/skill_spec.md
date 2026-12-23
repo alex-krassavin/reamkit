@@ -6815,7 +6815,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   its box begins 11 pt from the chart's edge, past the legend; it is one line of the title's face and 1.5 pt over and under it, 3 pt longer than the text at each end; the labels stand 1.5 pt after it. The line has the
   face's own gap over it, which the chart's title does not have in ours: Arial .0327 of the size, Times New Roman .0425, Calibri none (`titleLine`; the gaps are the installed fonts' own `hhea`, one value a face). Its baseline is where that
   puts it, its middle the axis' middle; a title that stands level beside an upright axis is the same box, as wide as the text. Checked: Calibri 10, Arial 14 and 18 in Excel, Arial 18 upright and lying in Word, each
-  within 0.2 pt. The second value axis' title is the same on the right, a surface's too: inferred. A title its author moved keeps the band it had: inferred, the 17 charts of 12843-1.xls have it.
+  within 0.2 pt. The second value axis' title is the same on the right, a surface's too: inferred. A title its author moved keeps the band it had (`ch17-layout`; so do a chart's title and a legend).
 - **Counted:** 8 of the 71 corpus files with charts change by it (123233_charts, 57362, 64450, DataTableCities, clone_sheet and shape-macro-ext-ref, all .xlsx, tdf124398_groupshapeChart.docx, 12843-1.xls), the plots of the last 8.7 pt to the right.
   `libreoffice` keeps the numbers it had.
 - The face and the size of a title that states none have an entry of their own.
@@ -7026,7 +7026,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   - **A series' name** has a third of the chart's width with its key, less 1.5 pt, and goes on in other lines, each in the middle of the longest; its key stands beside the first. The row is as high.
   - **A key** stands in the middle of a cell twice as wide as itself, .75 pt into the table, and the name .42 pt behind that cell: at 10 and at 18 pt the column of names is the longest, two keys and 3.0 pt. Distances fixed at 10 pt had been taken.
   - **`#N/A`** leaves its cell empty, in LibreOffice too. It was written.
-  - **The value axis** has the steps it would have without the table: ten on 120.7 and on 133.2 pt in text of 10 pt, where a chart without one refuses them on 133.3. The room of the table is added to the axis' own before its steps are chosen; so all 17 charts of `ch16-table` have Excel's steps.
+  - **The value axis** has the steps it would have without the table: ten on 120.7 and on 133.2 pt in text of 10 pt, where a chart without one refuses them on 133.3. The steps are chosen before the table takes its room (see "The plot in a box its author sized"); so all 17 charts of `ch16-table` have Excel's steps.
 - **Inferred:** an axis of dates by its columns; the room round the key of a line at sizes other than 10 pt.
 - **Counted** in the 71 corpus files with charts: 12843-1.xls changes, its 17 charts. Under `libreoffice` it loses the legend made up for it, as LibreOffice has none.
 - **Skills:** none. `scope.md` says it now.
@@ -7049,6 +7049,21 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Counted:** no page of the 71 corpus files with charts changes; tdf169781.pptx states such a series, and its outline is of the very colour of its bars.
 - **Skills:** none, no guide speaks of the fill of a series.
 - **Checks:** `tests/chart-fills.test.ts`, a case over the four kinds, a point and a line.
+
+### The plot in a box its author sized — 2026-12-24, after reamkit 1.40.1
+
+- **Change:** the `c:manualLayout` of a plot (§21.2.2.104) was followed where it is the plot alone (`inner`), and passed over where it holds the axes' labels too (`outer`, what a file means that says no `c:layoutTarget`), but for pies and radars. It is followed in charts of bars, lines, areas and points now. The titles of the axes stand beside the labels of a sized plot, no longer at the chart's edge.
+- **Measured** in Excel for Mac's print of our probe `ch17-layout.xlsx` (28 charts, 250 x 220 pt, text of 10 pt, box .2/.15/.6/.6):
+  - A plot of Excel's own is one in an outer box 5 pt inside the chart: labels begin 1.5 pt inside the box, half a line of them and 1 pt is free over the plot, the names' line under it, half of the last value and 6 pt right of it where the values lie. What has no labels reaches to the box; a plot of Excel's own keeps 11 pt from the chart there, 6 more.
+  - The titles of the axes take nothing of the box. They stand outside it, as far from the labels as they do in any chart, and so they do beside an inner box. The table is in the box, and its foot is the box's.
+  - A title and a legend moved elsewhere leave their room free all the same: the plot's edges are what they were (42.05 on the left, 37.19 over it, 206.35 on the right).
+  - **The steps of an upright axis are chosen for the plot as it would be with labels on both axes, its names in one line:** 128 pt of plot have steps of two under deleted axes in a chart 150 pt high, where 128.85 have steps of one with labels in one of 165; names that turn and leave 65 pt do not make them longer; nor does a table. In an inner box the steps go by the box.
+- **Checked:** every word of 20 of the 28 charts lies within 0.4 pt of Excel's. The others: a title and an axis' title moved by hand (1.7 and 1.9 pt, their boxes being 3 pt longer than the text at each end and not 1.35), names turned to 45° (the plot begins 3 pt further in), two of a table's headings, two of line keys at 7 and 14 pt, and the chart whose axis titles do not say whether they lie over the plot.
+- **LibreOffice 26.8** fills the same box, the labels at its very edge, and sets the titles a fiftieth of the chart outside them; measured on the same probe and done so under `layoutProfile: 'libreoffice'`. Its steps are its own.
+- **Inferred:** that the steps of points go by the same rule; that names in two lines, level, count as two. A surface in a sized box is not followed yet, nor is an inner box of a 3-D chart checked.
+- **Counted:** one of the 71 corpus files with charts changes, tdf124398_groupshapeChart.docx, whose lying title stood 48 pt under its labels and stands beside them. 23 plots of the corpus' .xlsx, .docx and .pptx state an inner box, none that is seen an outer one.
+- **Skills:** none speaks of it. `scope.md` said already that a plot its author sized fills that box.
+- **Checks:** `tests/chart-plot-box.test.ts` (14, Excel's numbers), 11 of which fail without it.
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
@@ -7657,8 +7672,7 @@ what was done:
   Pos' numbers, and three flags, exclusive-or'd.
 - **Not measured,** Excel and Word not being free: how a legend fills a box
   larger than its entries (evenly spread, as many columns as fit across, as
-  LibreOffice has them); that a plot left to the application keeps the room of
-  what was moved out of it; that a title's box is as much higher than its text as
+  LibreOffice has them); that a title's box is as much higher than its text as
   it is wider; that what would run out of the chart is held inside it; one mode
   of edge and one of factor in a layout, taken as two offsets.
 - **Not read:** `c:overlay`, a legend's own frame, the `vert` of a title, an
