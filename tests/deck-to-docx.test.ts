@@ -444,6 +444,80 @@ describe('a deck written as a Word document', () => {
     expect(merged[1]).toBe('456 600');
   });
 
+  it('gives an invisible box the height its lines need, for Word cuts them at its foot', async () => {
+    // 300 by 200 points at 72 and 72. "mm" of 100 points takes a line of 120 for itself.
+    const words = (text: string, pPr = '', rPr = ''): string =>
+      `<a:p>${pPr}<a:r><a:rPr sz="10000"${rPr}><a:latin typeface="Arial"/></a:rPr><a:t>${text}</a:t></a:r></a:p>`;
+    const written = async (
+      paragraphs: string,
+      { body = '', shape = '', turn = '', prst = 'rect', bent = '' } = {},
+    ): Promise<string> => {
+      const xml = await documentOf(
+        box(paragraphs, shape, body)
+          .replace('prst="rect"', `prst="${prst}"`)
+          .replace('<a:bodyPr/>', `<a:bodyPr>${bent}</a:bodyPr>`)
+          .replace('<a:xfrm>', `<a:xfrm${turn}>`),
+      );
+      const at = (from: RegExp): string => (Number(from.exec(xml)?.[1]) / EMU).toFixed(1);
+      return `${at(/<wp:positionV[^>]*><wp:posOffset>(-?\d+)/u)}+${at(/<wp:extent cx="\d+" cy="(\d+)"/u)}`;
+    };
+    expect(await written(words('mm'))).toBe('72.0+200.0');
+    // To the side the lines run out to, or to both.
+    expect(await written(words('mm mm'))).toBe('72.0+243.6');
+    expect(await written(words('mm mm'), { body: ' anchor="b"' })).toBe('28.4+243.6');
+    expect(await written(words('mm mm'), { body: ' anchor="ctr"' })).toBe('52.0+240.0');
+    // Past the head of the page as well.
+    expect(await written(words('mm mm mm'), { body: ' anchor="b"' })).toBe('-91.6+363.6');
+    // Lines that end where the text says, words longer than a line, and two paragraphs.
+    const again = '<a:r><a:rPr sz="10000"><a:latin typeface="Arial"/></a:rPr><a:t>m';
+    expect(await written(words(`m</a:t></a:r><a:br/>${again}`))).toBe('72.0+243.6');
+    expect(
+      await written(words('i').replace('i<', `i</a:t></a:r><a:br/>${again.slice(0, -1)}i<`)),
+    ).toBe('72.0+243.6');
+    expect(await written(words('mmmmm'))).toBe('72.0+243.6');
+    expect(await written(words('m') + words('m'))).toBe('72.0+243.6');
+    // "m m" stands on one line, but not beside an indent or in capitals.
+    expect(await written(words('m m'))).toBe('72.0+200.0');
+    const indent = (left: number, first: number, bullet = ''): string =>
+      `<a:pPr marL="${left * EMU}" indent="${first * EMU}">${bullet}</a:pPr>`;
+    expect(await written(words('m m', indent(90, 0)))).toBe('72.0+243.6');
+    expect(await written(words('m m', indent(0, 90)))).toBe('72.0+243.6');
+    // A tab may be an inch, four of them more than the box.
+    const tabbed = words('i\ti\ti\ti\ti').replaceAll('10000', '4000');
+    expect(await written(tabbed.repeat(3))).toBe('72.0+291.6');
+    expect(await written(words('iiiiiiiiiiii'))).toBe('72.0+200.0');
+    expect(await written(words('iiiiiiiiiiii', '', ' cap="all"'))).toBe('72.0+243.6');
+    // A bullet hangs in the indent.
+    const bullet = '<a:buChar char="•"/>';
+    expect(await written(words('m m', indent(60, -60, bullet)))).toBe('72.0+200.0');
+    // A line ends after a hyphen, and after any letter of a script that has no spaces.
+    expect(await written(words('m-mm-m'))).toBe('72.0+363.6');
+    expect(await written(words('字字字字字字字'))).toBe('72.0+483.6');
+    // Lines of an exact height, and the spaces between paragraphs.
+    const exact = '<a:pPr><a:lnSpc><a:spcPts val="10000"/></a:lnSpc></a:pPr>';
+    expect(await written(words('mm mm', exact))).toBe('72.0+203.6');
+    const spaced = (before: number, after: number): string =>
+      `<a:pPr><a:spcBef><a:spcPts val="${before * 100}"/></a:spcBef><a:spcAft><a:spcPts val="${after * 100}"/></a:spcAft></a:pPr>`;
+    expect(await written(words('m', spaced(9, 6)) + words('m', spaced(8, 7)))).toBe('72.0+257.6');
+    expect(await written(words('m') + words('m', spaced(8, 0)))).toBe('72.0+251.6');
+    // An outline that is not drawn shows nothing.
+    expect(await written(words('mm mm'), { shape: '<a:ln><a:noFill/></a:ln>' })).toBe('72.0+243.6');
+    // Higher than Word lets a drawing be, it stays as it is.
+    expect(await written(words('m').repeat(14))).toBe('72.0+200.0');
+    expect(await written(words('mm mm'), { body: ' wrap="none"' })).toBe('72.0+200.0');
+    // A box that shows itself, is turned or bent, or that Word makes as high as its words.
+    for (const other of [
+      { shape: filled },
+      { shape: '<a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>' },
+      { turn: ' rot="600000"' },
+      { prst: 'ellipse' },
+      { body: ' vert="vert"' },
+      { bent: '<a:prstTxWarp prst="textWave1"><a:avLst/></a:prstTxWarp>' },
+    ]) {
+      expect(await written(words('mm mm'), other)).toBe('72.0+200.0');
+    }
+  });
+
   it('states a row’s height less its cells’ margins, for Word adds them to it', async () => {
     const cell = (margins = '', tc = ''): string =>
       `<a:tc${tc}><a:txBody><a:bodyPr/>${paragraph('one')}</a:txBody><a:tcPr${margins}/></a:tc>`;

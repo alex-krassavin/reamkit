@@ -881,6 +881,26 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
     expect(again('<wps:bodyPr rot="5400000" upright="1"/>').upright).toBe(true);
   });
 
+  it('leaves a document’s own box as high as it is, though its lines are higher', () => {
+    const line = '<w:p><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>Inside</w:t></w:r></w:p>';
+    const body =
+      '<w:p><w:r><w:drawing>' +
+      '<wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" behindDoc="0">' +
+      '<wp:positionH relativeFrom="page"><wp:posOffset>914400</wp:posOffset></wp:positionH>' +
+      '<wp:positionV relativeFrom="page"><wp:posOffset>914400</wp:posOffset></wp:positionV>' +
+      '<wp:extent cx="914400" cy="457200"/><wp:wrapNone/><wp:docPr id="1" name="Box"/>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr/>' +
+      '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>' +
+      `<wps:txbx><w:txbxContent>${line.repeat(4)}</w:txbxContent></wps:txbx><wps:bodyPr/>` +
+      '</wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>';
+    const { bytes } = writeDocx(readDocx(buildDocxFromBody(body)).doc);
+    const xml = decode(OpcPackage.open(bytes).getPart('word/document.xml')!);
+    expect(xml).toContain('<wp:extent cx="914400" cy="457200"/>');
+  });
+
   it('round-trips an empty hyperlink (link target survives without visible content)', () => {
     // A bookmark hyperlink whose only run is empty (e.g. a TOC page-ref field a
     // tracked change deleted) must keep its anchor — the writer gives the link a

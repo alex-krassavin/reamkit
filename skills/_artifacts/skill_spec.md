@@ -2689,6 +2689,24 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/deck-to-docx.test.ts`.
 
+### Lines taller than their box in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after a09e8cf)
+
+- **Change:** a slide's box that shows nothing but its words is written as high as its lines may need
+  (`withRoomForLines`, `src/word/docx-writer.ts`), to the side they run out to: down for words at the top, up for words at
+  the foot, both ways for centred ones. The words stand where they stood.
+- **Why:** a slide shows the lines that run over the edge of their box. Word cuts them there, and has centred lines and
+  those at the foot begin at the top (our probe bxf0, Word for Mac). It leaves a box past the edge of the paper (bxe15).
+- **How high:** the lines are broken by the widths of the standard faces, a quarter more for any other (see "Words wider
+  than their box in a written `.docx`"), and each counted 1.6 times its largest size, or its stated height, a
+  tab an inch. It may only be too high, which nobody sees.
+- **Not touched:** a box with a fill, an outline or a shadow, one that is turned, is no rectangle or stands in a group;
+  words down the box and WordArt; one that would be higher than Word lets a drawing be.
+- **Counted** in the copies of 485 decks: 88 change; lines cut at the edge of their box fall from 139 to 43, words
+  out of place from 2024 to 1930 of 32049. In one, 23884_defense_FINAL (page 26), they are 34 for 31: the line that was
+  cut is there now, and the centred lines move by half of it.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
 ### Words wider than their box in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 3c4f493)
 
 - **Change:** a slide's box that does not wrap its words (`wrap="none"`) is written as one that wraps in more cases than

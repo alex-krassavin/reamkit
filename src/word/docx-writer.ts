@@ -2577,7 +2577,7 @@ function shapeDrawingXml(
   state: WriteState,
   scope: PartScope,
 ): string {
-  const shape = scope.inTextBox ? stated : withRoomForWords(stated, state);
+  const shape = scope.inTextBox ? stated : withRoomForLines(withRoomForWords(stated, state), state);
   const cx = Math.round(shape.width * EMU_PER_PT);
   const cy = Math.round(shape.height * EMU_PER_PT);
   const id = ++state.drawingSeq;
@@ -3417,7 +3417,7 @@ function boxTextOf(shape: ShapeBlock, state: WriteState): ShapeTextBody | undefi
  * slide's.
  */
 function withRoomForWords(shape: ShapeBlock, state: WriteState): ShapeBlock {
-  const { text, line, fill, shadow, transform, float, width } = shape;
+  const { text, line, float, width } = shape;
   if (!text || text.noWrap !== true || !setByDrawingEngine(text, state)) return shape;
   const { noWrap: _noWrap, ...wrapped } = text;
   if (text.content.every(isEmptyParagraph)) return { ...shape, text: wrapped };
@@ -3447,8 +3447,7 @@ function withRoomForWords(shape: ShapeBlock, state: WriteState): ShapeBlock {
     return { ...shape, text: { ...wrapped, ...insets } };
   }
   const offset = float?.posH?.offsetPt;
-  const alone = fill.kind === 'none' && !drawn && !rect && !shadow && !transform?.rotation60k;
-  if (side === 'left' || !alone || offset === undefined) return shape;
+  if (side === 'left' || !showsWordsAlone(shape) || offset === undefined) return shape;
   if (width + short > MOST_WIDE_PT) return shape;
   return {
     ...shape,
@@ -3456,6 +3455,60 @@ function withRoomForWords(shape: ShapeBlock, state: WriteState): ShapeBlock {
     float: { ...float!, posH: { ...float!.posH!, offsetPt: pt(offset - over) } },
     text: wrapped,
   };
+}
+
+/**
+ * A box of a slide with the height its lines need. A slide shows the lines that
+ * run over the foot of their box, or over both ends of one they are centred in;
+ * Word cuts them there, and has centred ones and those at the foot begin at the
+ * top (our probe bxf0). So a box that shows nothing but its words is written
+ * higher, to the side or the sides they run out to: they stand where they stood,
+ * whole. Word leaves it in its place past the page's edge as well. One that
+ * shows itself, is turned or stands in a group stays as it is.
+ *
+ * How many lines there are is not known without a face to measure with, and is
+ * counted high (see {@link atMostWideLetter}).
+ */
+function withRoomForLines(shape: ShapeBlock, state: WriteState): ShapeBlock {
+  const { text, float, height, width } = shape;
+  const offset = float?.posV?.offsetPt;
+  if (!text || !state.onSlides || offset === undefined || !showsWordsAlone(shape)) return shape;
+  if (text.vertical || text.warp) return shape;
+  const across = (text.insetLeft ?? DEFAULT_INSET_LR_PT) + (text.insetRight ?? DEFAULT_INSET_LR_PT);
+  const wide = text.noWrap === true ? Infinity : width - across;
+  const heights = boxContentOf(text, state).map((el) =>
+    el.kind === 'paragraph' ? atMostHigh(el.paragraph, wide) : 0,
+  );
+  const stated = boxTextOf(shape, state) ?? text;
+  const down =
+    (stated.insetTop ?? DEFAULT_INSET_TB_PT) + (stated.insetBottom ?? DEFAULT_INSET_TB_PT);
+  const short = heights.reduce((sum, h) => sum + h, 0) + down - height;
+  if (short <= 0 || height + short > MOST_WIDE_PT) return shape;
+  const over = { t: 0, ctr: short / 2, b: short }[text.anchor ?? 't'];
+  return {
+    ...shape,
+    height: pt(height + short),
+    float: { ...float!, posV: { ...float!.posV!, offsetPt: pt(offset - over) } },
+  };
+}
+
+/** Whether a drawing stands level and shows nothing but the words in it. */
+function showsWordsAlone({
+  fill,
+  line,
+  shadow,
+  transform,
+  geometry,
+  width,
+  height,
+}: ShapeBlock): boolean {
+  return (
+    fill.kind === 'none' &&
+    (line === undefined || line.fill === 'none') &&
+    !shadow &&
+    !transform?.rotation60k &&
+    !shapeTextRect(geometry, width, height)
+  );
 }
 
 /** Whether a block is a paragraph that shows nothing. */
@@ -3495,6 +3548,67 @@ function atMostWide({ properties, runs }: Paragraph): number {
   const { indentLeft = 0, indentRight = 0, indentFirstLine = 0 } = properties;
   return widest + Math.max(0, indentLeft) + Math.max(0, indentRight) + Math.max(0, indentFirstLine);
 }
+
+/**
+ * A height in points that a slide's paragraph stays within in lines so wide, its
+ * spaces included: its lines broken by the widths {@link atMostWide} goes by.
+ */
+function atMostHigh({ properties, runs }: Paragraph, widePt: number): number {
+  const { indentLeft = 0, indentRight = 0, indentFirstLine = 0, spacingLineRule } = properties;
+  const room = Math.max(1, widePt - Math.max(0, indentLeft) - Math.max(0, indentRight));
+  let [lines, line, word] = [1, Math.max(0, indentFirstLine), 0];
+  const put = (width: number): void => {
+    word += width;
+    if (line + word <= room) return;
+    // The word goes to the next line, and over as many as it is long.
+    if (line > 0) lines++;
+    line = 0;
+    while (word > room) [lines, word] = [lines + 1, word - room];
+  };
+  const endWord = (blank = 0): void => {
+    [line, word] = [line + word + blank, 0];
+  };
+  for (const { text, properties: own, listMarker } of runs) {
+    // The bullet hangs in the indent.
+    if (listMarker === true) continue;
+    const size = own.fontSizePt ?? DEFAULT_SLIDE_SIZE_PT;
+    const letter = atMostWideLetter(own);
+    const spaced = Math.max(0, own.letterSpacingPt ?? 0);
+    for (const char of own.caps || own.smallCaps ? text.toUpperCase() : text) {
+      if (char === '\n') [lines, line, word] = [lines + 1, 0, 0];
+      else if (char === '\t') endWord(FARTHEST_TAB_PT);
+      else if (/\s/u.test(char)) endWord(letter(char) * size + spaced);
+      else {
+        put(letter(char) * size + spaced);
+        if (char === '-' || char > '\u2e7f') endWord();
+      }
+    }
+  }
+  const words = runs.map((run) => run.properties);
+  const own = words.length > 0 ? words : [properties.runProperties];
+  const inWord = singleLineInWord(own);
+  const size = Math.max(...own.map((each) => each?.fontSizePt ?? DEFAULT_SLIDE_SIZE_PT));
+  const { spacingLine = DEFAULT_PARA.spacingLine } = properties;
+  const each =
+    spacingLineRule === 'exact'
+      ? spacingLine
+      : (spacingLine / DEFAULT_PARA.spacingLine) *
+        (inWord ? inWord.above + inWord.below : TALLEST_LINE * size);
+  return (
+    lines * each +
+    Math.max(0, properties.spacingBefore ?? 0) +
+    Math.max(0, properties.spacingAfter ?? 0)
+  );
+}
+
+/** How high a line of any face is at the most, in shares of its size. */
+const TALLEST_LINE = 1.6;
+
+/** §21.1.2.1.1 — how far a tab goes at the most, where a text states no stops: an inch. */
+const FARTHEST_TAB_PT = 72;
+
+/** §21.1.2.3.9 `@sz` — a slide's words where nothing states their size. */
+const DEFAULT_SLIDE_SIZE_PT = 18;
 
 /** How wide a letter is at the most in a run's face, in shares of the size. */
 function atMostWideLetter({ fontFamily, bold }: RunProperties): (char: string) => number {
