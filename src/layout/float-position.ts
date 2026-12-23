@@ -117,6 +117,8 @@ export interface AnchoredDrawing {
   readonly turnDeg: number;
   /** Whether it is a picture; LibreOffice places one by rules of its own. */
   readonly picture?: boolean;
+  /** Whether it is one in a line that throws a shadow, whose reach LibreOffice does read. */
+  readonly shadowed?: boolean;
 }
 
 /** Whose rules place a drawing: [MS-DOCX] `compatibilityMode`, or LibreOffice's. */
@@ -157,7 +159,7 @@ export function anchorOfDrawing(
   drawing: AnchoredDrawing,
   rules: AnchorRules,
 ): PlacedFloat {
-  const { widthPt: w, heightPt: h, turnDeg, picture } = drawing;
+  const { widthPt: w, heightPt: h, turnDeg, picture, shadowed } = drawing;
   const { byLibreOffice = false, compatibilityMode = 0 } = rules;
   const halfTurn = ((turnDeg % 180) + 180) % 180;
   if (halfTurn === 0 && f.effectExtent === undefined) return f;
@@ -172,7 +174,8 @@ export function anchorOfDrawing(
     (compatibilityMode >= 14 || f.boxTurns === true || (byLibreOffice && picture !== true));
   const sideX = onSide ? (h - w) / 2 : 0;
   const sideY = -sideX;
-  const stated = byLibreOffice && picture === true && halfTurn === 0 ? undefined : f.effectExtent;
+  const unread = byLibreOffice && picture === true && shadowed !== true && halfTurn === 0;
+  const stated = unread ? undefined : f.effectExtent;
   const reach: Reach =
     stated === 'turned'
       ? evenReach(Math.max(0, turnedX - sideX), Math.max(0, turnedY - sideY))

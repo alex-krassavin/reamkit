@@ -928,9 +928,17 @@ export function resolveBodyStyles(
   // text boxes of tdf117843.docx's header took the document's 8pt each.
   const standsOn = (block: {
     paragraphProperties: ParagraphProperties;
+    runProperties?: RunProperties;
     readonly float?: unknown;
   }): void => {
     if (block.float !== undefined) return;
+    if (block.runProperties) {
+      block.runProperties = resolveRunProperties(
+        block.runProperties,
+        block.paragraphProperties,
+        sheet,
+      );
+    }
     block.paragraphProperties = withResolvedMark(block.paragraphProperties);
   };
 

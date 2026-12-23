@@ -930,6 +930,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   if (isHiddenRun(paragraphProperties.runProperties ?? {}, runCtx)) return null;
   if (scan.runs.some((r) => isHiddenRun(runPropertiesOf(r, ctx), runCtx))) return null;
 
+  const own = runPropertiesOf(scan.runs[0]!, ctx);
   if (drawings.length === 0) {
     const content = parseVmlPicture(vml[0]!, parseBody);
     if (!content) return null;
@@ -937,7 +938,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
     // package) carries nothing to render; skip it so the paragraph stays empty
     // on both read passes rather than materialising an un-writable phantom.
     if (content.kind === 'image' && ctx.resolveImage?.(content.imageId) === undefined) return null;
-    return blocksForDrawing(content, paragraphProperties, ctx);
+    return blocksForDrawing(content, paragraphProperties, ctx, own);
   }
 
   // Every drawing the paragraph holds, in order — not just the first. Each
@@ -963,7 +964,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   if (contents.length > 1 && contents.some((c) => !c.float)) return null;
   const out: Array<BodyElement> = [];
   for (const content of contents) {
-    out.push(...(blocksForDrawing(content, paragraphProperties, ctx) ?? []));
+    out.push(...(blocksForDrawing(content, paragraphProperties, ctx, own) ?? []));
   }
   return out.length > 0 ? out : null;
 }
@@ -976,15 +977,19 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
  * @param paragraphProperties  The owning paragraph's properties, which a block
  *                             carries for its spacing and alignment.
  * @param ctx                  The document-wide parse context.
+ * @param runProperties        Those of the drawing's run, where it is alone in
+ *                             its paragraph.
  * @returns The blocks, or `null` when the drawing renders nothing.
  */
 function blocksForDrawing(
   content: DrawingContent,
   paragraphProperties: ParagraphProperties,
   ctx: ParseContext,
+  runProperties?: RunProperties,
 ): Array<BodyElement> | null {
   const { altText, float, effectExtent } = content;
   const frame = {
+    ...(runProperties && !float ? { runProperties } : {}),
     ...(altText ? { altText } : {}),
     ...(float ? { float } : {}),
     ...(effectExtent ? { effectExtent } : {}),
@@ -1042,10 +1047,10 @@ function blocksForDrawing(
       ctx.onLoss?.(noDiagramOverrideLoss());
       return null;
     }
-    const frame = { x: 0, y: 0, cx: content.widthEmu, cy: content.heightEmu };
+    const room = { x: 0, y: 0, cx: content.widthEmu, cy: content.heightEmu };
     const nodes = parseDiagramNodes(
       diagram.spTree,
-      diagramTransform(diagram.spTree, frame),
+      diagramTransform(diagram.spTree, room),
       ctx.resolveColor,
       undefined,
       diagram.resolveImage,

@@ -238,7 +238,7 @@ describe('a chart in a table cell, written back', () => {
 });
 
 describe('a chart in a table cell of a tagged PDF', () => {
-  it('is a Figure in its cell, between the paragraphs beside it', async () => {
+  it('is a Figure in the text of its cell', async () => {
     const ream = Ream.parse(docx(table([said('Over') + inline(80, C, chart) + said('Under')])));
     const bytes = await ream.convert('pdf', {
       fonts: FONTS,
@@ -249,9 +249,14 @@ describe('a chart in a table cell of a tagged PDF', () => {
     const parent =
       /\/S \/Figure[^>]*?\/P (\d+) 0 R/u.exec(pdf) ?? /\/P (\d+) 0 R[^>]*?\/S \/Figure/u.exec(pdf);
     expect(parent).not.toBeNull();
-    const cell = new RegExp(`\\n${parent![1]!} 0 obj\\s*<<[^]*?endobj`, 'u').exec(pdf)![0];
+    const objectAt = (id: string): string =>
+      new RegExp(`\\n${id} 0 obj\\s*<<[^]*?endobj`, 'u').exec(pdf)![0];
+    // It stands in a line of the cell's text, which is one P.
+    const line = objectAt(parent![1]!);
+    expect(line).toContain('/S /P');
+    const cell = objectAt(/\/P (\d+) 0 R/u.exec(line)![1]!);
     expect(cell).toContain('/S /TD');
-    expect(cell.match(/\d+ 0 R/gu)!.length).toBe(4); // its row, a P, the Figure, a P
+    expect(cell.match(/\d+ 0 R/gu)!.length).toBe(2); // its row and that P
     // Its alternative text is the drawing's own, "Sales" in UTF-16.
     expect(pdf).toContain('/Alt <FEFF00530061006C00650073>');
   });

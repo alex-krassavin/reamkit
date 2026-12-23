@@ -538,10 +538,10 @@ describe('a paragraph that holds nothing but the section break (§17.6.17)', () 
       `${drawn}<w:default w:val="0"/></w:checkBox></w:ffData></w:fldChar></w:r>` +
         '<w:r><w:instrText> FORMCHECKBOX </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>',
     ];
-    // The picture stands 10 pt tall, not the 14 pt of a line.
-    for (const [k, line] of [5, 4.7, 5].entries()) {
-      const under = [`a0-3@0 b0-3@${String(line)}`];
-      expect(bySide([marked('', { markRuns: holds[k]! }), A])).toEqual([under, under, under]);
+    // The picture is 10 pt tall, and its line no lower than one of its font.
+    const under = ['a0-3@0 b0-3@5'];
+    for (const markRuns of holds) {
+      expect(bySide([marked('', { markRuns }), A])).toEqual([under, under, under]);
     }
   });
 

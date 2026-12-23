@@ -563,6 +563,19 @@ describe('doc reader (DOC-1)', () => {
     expect(img!.image.height).toBe(36); // 720 twips / 20
   });
 
+  it('keeps what the run of a picture alone in its paragraph states', () => {
+    // Its line is no lower than one of that run's text in Word (probe ilb).
+    const doc = readDoc(
+      buildDoc([{ text: `${PIC}\r`, compressed: false }], {
+        formatRuns: [{ length: 1, picOffset: 0, sizeHalfPts: 80, hpsPos: 24 }, { length: 1 }],
+        data: buildPicf(PNG_1x1, 1440, 720),
+      }),
+    ).doc;
+    const [img] = doc.body;
+    if (img?.kind !== 'image') throw new Error('no picture');
+    expect(img.image.runProperties).toMatchObject({ fontSizePt: 40, raisePt: 12 });
+  });
+
   it('sets an inline picture in the line its character stands in', () => {
     // As a .docx's: a picture alone is its paragraph; beside text, in a list
     // item or two together, each is a run of the line. After the text, as they

@@ -337,6 +337,10 @@ export interface ImageToken {
     readonly widthPt: number;
     readonly heightPt: number;
   };
+  /** §17.3.2.24 `w:position` — how far it stands over the baseline, or under it. */
+  readonly raisePt?: number;
+  /** The single line of its run's own font, where its line is to be no lower. */
+  readonly runLinePt?: number;
   /** Constants kept to satisfy {@link Token} consumers — they never read these for images. */
   readonly isSpace: false;
   readonly bidiLevel: number;
@@ -720,6 +724,12 @@ export interface TextLineItem extends PageItemBase {
    * or not, nor names a character of theirs that has no glyph.
    */
   readonly unseen?: true;
+  /**
+   * The picture (see {@link PageItemBase.pictureId}) that the drawings standing in
+   * the line belong to where its words do not: those of the text box it is a line
+   * of, which paints them over its fill.
+   */
+  readonly drawingsPictureId?: number;
 }
 
 /**

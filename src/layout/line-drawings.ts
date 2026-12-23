@@ -12,6 +12,7 @@
 import type {
   BodyElement,
   ChartBlock,
+  ImageBlock,
   Paragraph,
   Run,
   RunProperties,
@@ -21,7 +22,7 @@ import type {
 } from '@/core/document-model';
 
 /** A drawing that stands in a line, as the document holds it. */
-export type LineDrawing = Extract<BodyElement, { kind: 'shape' | 'chart' }>;
+export type LineDrawing = Extract<BodyElement, { kind: 'image' | 'shape' | 'chart' }>;
 
 /**
  * A run that a drawing stands in. To all that asks no more than how much room it
@@ -42,7 +43,7 @@ export interface BodyInLines {
  * The drawing that stands in a run.
  *
  * @param run The run.
- * @returns Its drawing; `undefined` where it holds none, or a picture.
+ * @returns Its drawing; `undefined` where it holds none, or a picture among words.
  */
 export function lineDrawingOf(run: Run): LineDrawing | undefined {
   return (run as DrawingRun).lineDrawing;
@@ -53,10 +54,16 @@ export function lineDrawingOf(run: Run): LineDrawing | undefined {
  * text boxes too, however deep.
  *
  * @param content The content.
+ * @param alone   Whether a drawing alone in its paragraph stands in a line as well,
+ *                as it does in a Word document: a line of a font, that keeps the room
+ *                its effects ask for. Else it stays a block.
  * @returns The content; `content` itself where no line of it holds a drawing.
  */
-export function drawingsInLines(content: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
-  return bodyInLines(content, []).body;
+export function drawingsInLines(
+  content: ReadonlyArray<BodyElement>,
+  alone: boolean,
+): ReadonlyArray<BodyElement> {
+  return bodyInLines(content, [], alone).body;
 }
 
 /**
@@ -65,13 +72,15 @@ export function drawingsInLines(content: ReadonlyArray<BodyElement>): ReadonlyAr
  *
  * @param content The body.
  * @param ends    One past the last block of each section.
+ * @param alone   As for {@link drawingsInLines}.
  * @returns The body, and the ends in it; both as given where nothing changes.
  */
 export function bodyInLines(
   content: ReadonlyArray<BodyElement>,
   ends: ReadonlyArray<number>,
+  alone: boolean,
 ): BodyInLines {
-  const inside = mapShared(content, elementInLines);
+  const inside = mapShared(content, (el) => elementInLines(el, alone));
   const chained = chainsOf(inside);
   const taken = new Set<number>();
   const filled = new Map<number, BodyElement>();
@@ -88,14 +97,16 @@ export function bodyInLines(
       ),
     });
   });
-  // One alone in its paragraph that states an effect extent has a line to keep it.
-  inside.forEach((el, i) => {
-    if (!standsInLine(el, chained) || taken.has(i)) return;
-    const { effectExtent, paragraphProperties } = blockOf(el);
-    if (!effectExtent) return;
-    const paragraph = { properties: paragraphProperties, runs: [drawingRun(el, {})] };
-    filled.set(i, { kind: 'paragraph', paragraph });
-  });
+  if (alone) {
+    inside.forEach((el, i) => {
+      const inFlow = el.kind === 'image' ? !el.image.float : standsInLine(el, chained);
+      if (!inFlow || taken.has(i)) return;
+      const drawing = el as LineDrawing;
+      const { paragraphProperties: properties, runProperties = {} } = blockOf(drawing);
+      const paragraph = { properties, runs: [drawingRun(drawing, runProperties)] };
+      filled.set(i, { kind: 'paragraph', paragraph });
+    });
+  }
   if (filled.size === 0) return { body: inside, ends };
   const body: Array<BodyElement> = [];
   const placeOf: Array<number> = [];
@@ -151,8 +162,8 @@ function chainsOf(content: ReadonlyArray<BodyElement>): ReadonlySet<string> {
   return chained;
 }
 
-/** Whether a block is a drawing that may have stood in a line. */
-function standsInLine(el: BodyElement, chained: ReadonlySet<string>): el is LineDrawing {
+/** Whether a block is a drawing that may have stood in a line. A picture's run keeps it. */
+function standsInLine(el: BodyElement, chained: ReadonlySet<string>): boolean {
   if (el.kind === 'shape') return !el.shape.float && !chained.has(el.shape.text?.chain?.id ?? '');
   return el.kind === 'chart' && !el.chart.float;
 }
@@ -190,26 +201,33 @@ function drawingRun(drawing: LineDrawing, properties: RunProperties): DrawingRun
   return { text: '', properties, inlineImage: { width, height }, lineDrawing: drawing };
 }
 
-function blockOf(drawing: LineDrawing): ShapeBlock | ChartBlock {
+/**
+ * What a drawing's element holds.
+ *
+ * @param drawing The element.
+ * @returns The picture, the shape or the chart.
+ */
+export function blockOf(drawing: LineDrawing): ImageBlock | ShapeBlock | ChartBlock {
+  if (drawing.kind === 'image') return drawing.image;
   return drawing.kind === 'shape' ? drawing.shape : drawing.chart;
 }
 
-function elementInLines(el: BodyElement): BodyElement {
+function elementInLines(el: BodyElement, alone: boolean): BodyElement {
   if (el.kind === 'table') {
-    const table = tableInLines(el.table);
+    const table = tableInLines(el.table, alone);
     return table === el.table ? el : { ...el, table };
   }
   if (el.kind === 'shape') {
-    const shape = shapeInLines(el.shape);
+    const shape = shapeInLines(el.shape, alone);
     return shape === el.shape ? el : { ...el, shape };
   }
   return el;
 }
 
-function tableInLines(table: Table): Table {
+function tableInLines(table: Table, alone: boolean): Table {
   const rows = mapShared(table.rows, (row) => {
     const cells = mapShared(row.cells, (cell) => {
-      const content = drawingsInLines(cell.content);
+      const content = drawingsInLines(cell.content, alone);
       return content === cell.content ? cell : { ...cell, content };
     });
     return cells === row.cells ? row : { ...row, cells };
@@ -217,15 +235,15 @@ function tableInLines(table: Table): Table {
   return rows === table.rows ? table : { ...table, rows };
 }
 
-function shapeInLines(shape: ShapeBlock): ShapeBlock {
+function shapeInLines(shape: ShapeBlock, alone: boolean): ShapeBlock {
   let out = shape;
   if (shape.text) {
-    const content = drawingsInLines(shape.text.content);
+    const content = drawingsInLines(shape.text.content, alone);
     if (content !== shape.text.content) out = { ...out, text: { ...shape.text, content } };
   }
   if (shape.children) {
     const children = mapShared(shape.children, (member): ShapeGroupChild => {
-      const own = shapeInLines(member.shape);
+      const own = shapeInLines(member.shape, alone);
       return own === member.shape ? member : { ...member, shape: own };
     });
     if (children !== shape.children) out = { ...out, children };

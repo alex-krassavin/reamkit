@@ -11,6 +11,7 @@ import { buildDoc, buildFramePicf, buildPicf } from './fixtures/build-doc';
 import { buildTinyPng } from './fixtures/build-png';
 import type { DocFormatRun, DocParaFormat, DocShapeInput } from './fixtures/build-doc';
 import type { FlowDoc } from '@/core/ir/flow';
+import type { PageItem } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
 import { OpcPackage } from '@/core/opc';
@@ -174,7 +175,15 @@ describe('a drawing alone in its paragraph (§17.3.1.15, §17.3.1.23)', () => {
       ...flowRenderOptions(flow),
     });
     const mark = { line: 'L', image: 'P', shape: 'S' } as Record<string, string>;
-    return laid.pages.map((page) => page.commands.map((c) => mark[c.type] ?? '').join(''));
+    // The line a drawing stands on is no line of text.
+    const drawn = (c: PageItem): boolean =>
+      c.type !== 'line' || c.line.tokens.every((t) => t.kind !== 'image');
+    return laid.pages.map((page) =>
+      page.commands
+        .filter(drawn)
+        .map((c) => mark[c.type] ?? '')
+        .join(''),
+    );
   }
 
   const lines = (n: number): Array<Item> =>

@@ -45,14 +45,17 @@ function smartArtDocx(
     /** NodeA's own turn, and the frame its words are given. */
     readonly turnA?: number;
     readonly labelA?: string;
+    /** `wp:anchor` with this in it, and not `wp:inline`. */
+    readonly anchor?: string;
   } = {},
 ): Uint8Array {
+  const holder = opts.anchor === undefined ? 'wp:inline' : 'wp:anchor';
   const drawing =
-    `<w:drawing><wp:inline xmlns:wp="${WP_NS}">` +
+    `<w:drawing><${holder} xmlns:wp="${WP_NS}">${opts.anchor ?? ''}` +
     `<wp:extent cx="5486400" cy="2743200"/><wp:docPr id="1" name="Diagram"/>` +
     `<a:graphic xmlns:a="${A_NS}"><a:graphicData uri="${DGM}">` +
     `<dgm:relIds xmlns:dgm="${DGM}" r:dm="rId100"/>` +
-    `</a:graphicData></a:graphic></wp:inline></w:drawing>`;
+    `</a:graphicData></a:graphic></${holder}></w:drawing>`;
   const document =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
     `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>` +
@@ -193,6 +196,20 @@ function diagramNodes(docx: Uint8Array): ReadonlyArray<ShapeGroupChild> {
 }
 
 describe('SmartArt diagrams in docx (E-SMARTART SA2/SA3)', () => {
+  it('keeps the anchor of a floating one, as fdo73227.docx has it', () => {
+    const at = (from: string, offset: number): string =>
+      `relativeFrom="${from}"><wp:posOffset>${String(offset)}</wp:posOffset>`;
+    const anchor =
+      `<wp:positionH ${at('column', 1371600)}</wp:positionH>` +
+      `<wp:positionV ${at('paragraph', 4286250)}</wp:positionV><wp:wrapNone/>`;
+    const [block] = Ream.parse(smartArtDocx(true, { anchor })).flow.body;
+    if (block?.kind !== 'shape') throw new Error('no diagram');
+    expect(block.shape.float).toMatchObject({
+      posH: { relativeFrom: 'column', offsetPt: 108 },
+      posV: { relativeFrom: 'paragraph', offsetPt: 337.5 },
+    });
+  });
+
   it('renders the drawing-override nodes as the members of one block', () => {
     const texts = diagramNodes(smartArtDocx()).map((c) => shapeText(c.shape));
     expect(texts).toContain('NodeA');

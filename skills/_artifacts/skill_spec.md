@@ -1415,6 +1415,58 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Drawings in a line — 2026-12-23, reamkit 1.39.0 (v1 after 81e6ae3)
+
+- **Change:** a shape, a group or a chart inserted in line with the text (`wp:inline`, §20.4.2.8, and a VML shape that
+  says no position) is one character of its line, as a picture is. It stood above the line as a block of its own, so
+  tdf123435.docx had two groups with a tab between them one under the other. `line-drawings.ts` makes the character,
+  `placeInLine` its box, `computeLine` its line.
+- **Measured** in Word for Mac, modes 14 and 15 (probes ila and ilb: 58 layouts, each with a picture, a shape and a
+  group). The three are set alike:
+  - The foot stands on the baseline. Tab stops, wrapping, alignment, justification, line spacing, `w:bidi` and the
+    page's foot treat it as a letter of its width; `distT` and the rest, and its outline, take nothing. One wider than
+    the column hangs past it, one taller than the page stands at its top.
+  - `wp:effectExtent` is kept clear all round, beside words and alone. Turned from 45 degrees up to 135, or by half a
+    turn more, a picture or a shape takes its turned box, a group keeps the box it states.
+  - `w:position` lifts it off the baseline and the line grows by as much; lowered, it hangs under the baseline, by no
+    more than its own height.
+  - A line of nothing but drawings is no lower than the line of the paragraph's mark up to mode 14 (of a tab in it, if
+    it has one), the drawings at its foot. From mode 15 on any line with a drawing is no lower than a line of the
+    drawing's own run.
+- **Alone in its paragraph** a drawing keeps to the same rules. It had been as low as it is.
+- **LibreOffice** (measured on the same probes and on a third, ilc), under `'libreoffice'`:
+  - The least line is that of the words before the drawing in its paragraph, else of the paragraph's style, the
+    drawing at its head; up to mode 14 a line the paragraph wraps after has none.
+  - `w:position` is not read for a drawing, nor `wp:effectExtent` for a chart, nor for a picture that is not turned
+    and throws no shadow (`a:outerShdw`; a glow does not count).
+  - On a document grid (§17.6.5) a line with a drawing stands at the head of its rows, where one of text is centred.
+- **Not measured in Word**, which had hung before it opened ilc: these follow LibreOffice, or are inferred.
+  - A low drawing alone on a line the paragraph wraps after, up to mode 14: its own height, as in LibreOffice, and as
+    128197_compat14.docx and its twin of mode 15 were made to show.
+  - A line of drawings that ends at a `w:br`, up to mode 14: no lower than the break's own line (inferred).
+  - A drawing on a document grid: at the head of its rows, as in LibreOffice.
+  - Charts, taken to be set as shapes are, and pictures that throw a shadow or glow.
+- **Also mended:** the drawings in a line of a text box are painted over the box's fill, also in an SVG.
+- **A `.doc`'s** inline picture alone, or beside words, keeps its run's size and `sprmCHpsPos`. An inline shape beside
+  words still stands under them.
+- **Written .docx:** the drawing goes back into its line, with its run's properties and its `wp:effectExtent`.
+- **Not done:** HTML and Markdown set an inline shape above its paragraph. LibreOffice's box round a group with a
+  turned member. A line at 1.5, or exactly 40 pt, on a document grid, which LibreOffice does not round up. A picture
+  between words is no Figure in a tagged PDF, as before.
+- **Counted:** of the 1156 corpus files 53 change under `'word'` and `'ream'`, 59 under `'libreoffice'`, 67 in all; no page
+  count changes. Scored against LibreOffice's pages 32 and 44 of them come nearer (tdf118701, tdf103001, chartex and
+  strict most), 12 and 6 move off. Those: drawing.docx (a gap of 371 pt there, 338 before, 368 now, which an older drift
+  carries over the foot of page 8), n705956-1 (a picture wider than its box, which Word does not shrink and LibreOffice
+  stretches to the box), 128197_compat14, n783638, issue_51265_2, charts in chart-prop and chart-in-footer (LibreOffice
+  does not read their reach) and five by under 1 per mille of their ink. No `.doc` changes.
+- **Skills, docs:** `scope.md`, graphics.
+- **Checks:** `tests/line-drawings.test.ts` (new), and tests in `docx-writer`, `doc-reader` and `smartart-docx`. Five
+  test files had the old placement written down (docx-writer, cell-drawings, continuous-sections, keep-together,
+  shape) and now have Word's. Against Word's prints 173 of the 180 pages of ila and 160 of the 168 of ilb agree;
+  what is left is how Word cuts a turned picture into strips for the PDF (8 pages), a group whose words we give a box
+  of their own (2), the space after a drawing wider than the column, which Word sets on the next line up to mode 14
+  (3), and a picture lowered right out of a line of an exact height, which Word leaves out (2).
+
 ### Shape types of .ppt, .doc, .xls and VML, with their adjust values — 2026-12-23, reamkit 1.39.0 (v1 after d1dc53b)
 
 - **Change:** a legacy shape ([MS-ODRAW] §2.4.24 MSOSPT; VML `o:spt`) is drawn by its type and the values it is
@@ -2991,8 +3043,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   paragraph opens (`w:pageBreakBefore`). It stood at the left margin (fdo77727.docx,
   fdo74110.docx), and at the foot of the page before (wart14 6).
 - **Written .docx:** the drawing goes back into its line, and the paragraph states the break.
-- **Not done:** the side and the break are taken from the paragraph itself, not from its style,
-  and a page break run ahead of the drawing in the same line leaves it on the page before.
+- **Overtaken** on 2026-12-23: such a drawing stands in its line (see *Drawings in a line*).
 - **Counted:** 2 of 1156 corpus files change (fdo77727.docx, fdo74110.docx), the same under each profile,
   both nearer to LibreOffice's pages. The page break changes none.
 - **Checks:** `tests/vml-word-art.test.ts`; Word's print of wart14.
@@ -4560,8 +4611,8 @@ what was done:
   paragraph is a block still. Beside text, in a list item, or two or more
   together, each is a run of the line, hidden with its character.
 - **Not changed:** an inline shape, which no line can hold here, still follows
-  its paragraph's text. A picture raised or lowered by `w:position` stands on
-  the baseline, in a `.docx` too.
+  its paragraph's text. (A picture raised or lowered is, since 2026-12-23: see
+  *Drawings in a line*.)
 - **Skills:** none.
 - **Checks:**
   - `tests/doc-reader.test.ts`, 1 case more. `tests/hidden-text.test.ts` had

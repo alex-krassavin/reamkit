@@ -2052,6 +2052,12 @@ export interface ImageBlock {
   /** §20.4.2.6 `wp:effectExtent` — space reserved around the picture (see {@link InlineImage}). */
   readonly effectExtent?: InlineImage['effectExtent'];
   readonly paragraphProperties: ParagraphProperties;
+  /**
+   * §17.3.2 — the properties of the run that holds the drawing, where it is alone
+   * in its paragraph: their size counts in the line it stands on, and so does the
+   * raise.
+   */
+  readonly runProperties?: RunProperties;
   /** `wp:docPr @descr/@title` — alternate text for the tagged-PDF Figure (`/Alt`). */
   readonly altText?: string;
 }
@@ -2495,6 +2501,12 @@ export interface ShapeBlock {
   /** §20.4.2.6 `wp:effectExtent` — the space its line keeps round it (see {@link InlineImage}); an anchored one's is its anchor's. */
   readonly effectExtent?: InlineImage['effectExtent'];
   readonly paragraphProperties: ParagraphProperties;
+  /**
+   * §17.3.2 — the properties of the run that holds the drawing, where it is alone
+   * in its paragraph: their size counts in the line it stands on, and so does the
+   * raise.
+   */
+  readonly runProperties?: RunProperties;
   /** `wp:docPr @descr/@title` — alternate text for the tagged-PDF Figure (`/Alt`). */
   readonly altText?: string;
 }
@@ -3251,6 +3263,12 @@ export interface ChartBlock {
   /** §20.4.2.6 `wp:effectExtent` — the space its line keeps round it (see {@link InlineImage}); an anchored one's is its anchor's. */
   readonly effectExtent?: InlineImage['effectExtent'];
   readonly paragraphProperties: ParagraphProperties;
+  /**
+   * §17.3.2 — the properties of the run that holds the drawing, where it is alone
+   * in its paragraph: their size counts in the line it stands on, and so does the
+   * raise.
+   */
+  readonly runProperties?: RunProperties;
   /** `wp:docPr @descr/@title` — alternate text for the tagged-PDF Figure (`/Alt`). */
   readonly altText?: string;
 }

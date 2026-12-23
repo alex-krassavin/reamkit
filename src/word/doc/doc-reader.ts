@@ -1313,6 +1313,8 @@ function mapParagraph(
   const floats: Array<BodyElement> = [];
   for (const r of p.runs) {
     const hidden = r.props.hidden ? { hidden: true as const } : {};
+    // The run it stands in, which its line is set by where it is alone there.
+    const run = asLine ? {} : { runProperties: toRunProperties(r.props) };
     // A hidden one alone in its paragraph leaves that paragraph's line, and
     // beside its text nothing (see `withoutHiddenText`).
     // The paragraph's page break is before its text, and not here once more.
@@ -1328,12 +1330,14 @@ function mapParagraph(
     if (r.picture) {
       if (asLine && !r.picture.float) continue; // …it stands in the line above
       const { image } = imageBlock(r.picture, resources, r.picture.float ? {} : own());
-      (r.picture.float ? floats : out).push({ kind: 'image', image: { ...image, ...hidden } });
+      if (r.picture.float) floats.push({ kind: 'image', image: { ...image, ...hidden } });
+      else out.push({ kind: 'image', image: { ...image, ...run, ...hidden } });
     } else if (r.shape) {
       const shape = shapeBlock(r.shape, resources, markers);
       if (r.shape.float) floats.push({ kind: 'shape', shape: { ...shape, ...hidden } });
       else {
-        out.push({ kind: 'shape', shape: { ...shape, paragraphProperties: own(), ...hidden } });
+        const placed = { ...shape, paragraphProperties: own(), ...run, ...hidden };
+        out.push({ kind: 'shape', shape: placed });
       }
     }
   }

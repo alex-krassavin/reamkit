@@ -10,7 +10,7 @@ import { convertDocxToPdfSync } from '@/core/converter';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
-import { pageItemBounds } from '@/layout/page-doc';
+import { pageItemBounds, paintPlan } from '@/layout/page-doc';
 import { drawingsInLines, lineDrawingOf } from '@/layout/line-drawings';
 import { tokenPlaces } from '@/layout/line-paint';
 import { layoutStyledDocument } from '@/layout/styled-layout';
@@ -23,7 +23,7 @@ import { writeDocx } from '@/word/docx-writer';
 // picture, a shape and a group). The text area runs from x 72 to 540, from y 72.
 
 const emu = (n: number): string => String(Math.round(n * 12700));
-type Kind = 'picture' | 'shape' | 'group' | 'vml';
+type Kind = 'picture' | 'shape' | 'group' | 'vml' | 'chart';
 interface Look {
   readonly rot?: number;
   /** What a shape holds. */
@@ -32,6 +32,10 @@ interface Look {
   readonly rgb?: string;
   /** `wp:effectExtent`, left, top, right, bottom. */
   readonly reach?: readonly [number, number, number, number];
+  /** What its run states. */
+  readonly rPr?: string;
+  /** Whether a picture throws a shadow. */
+  readonly shadow?: boolean;
   /** What stands over it in a group. */
   readonly over?: string;
 }
@@ -41,38 +45,43 @@ const wsp = (w: number, h: number, { rot = 0, text = '', rgb = 'FF0000' }: Look 
   `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${rgb}"/></a:solidFill></wps:spPr>` +
   (text ? `<wps:txbx><w:txbxContent>${text}</w:txbxContent></wps:txbx>` : '') +
   '<wps:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/></wps:wsp>';
-const pic = (w: number, h: number, { rot = 0 }: Look): string =>
+const SHADOW =
+  '<a:effectLst><a:outerShdw dist="50800" dir="2700000"><a:srgbClr val="808080"/></a:outerShdw></a:effectLst>';
+const pic = (w: number, h: number, { rot = 0, shadow = false }: Look): string =>
   '<pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="p.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
   '<pic:blipFill><a:blip r:embed="rIdP"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
-  `<pic:spPr><a:xfrm rot="${String(rot * 60000)}"><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr></pic:pic>`;
+  `<pic:spPr><a:xfrm rot="${String(rot * 60000)}"><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="rect"/>${shadow ? SHADOW : ''}</pic:spPr></pic:pic>`;
 const graphic = (kind: string, inner: string): string => {
   const base =
-    kind === 'picture'
-      ? 'http://schemas.openxmlformats.org/drawingml/2006/picture'
+    kind === 'picture' || kind === 'chart'
+      ? `http://schemas.openxmlformats.org/drawingml/2006/${kind}`
       : `http://schemas.microsoft.com/office/word/2010/wordprocessing${kind}`;
   return `<a:graphic><a:graphicData uri="${base}">${inner}</a:graphicData></a:graphic>`;
 };
 /** A run with a drawing in its line, `w` by `h` pt. */
 const draw = (kind: Kind, w: number, h: number, look: Look = {}): string => {
+  const rPr = look.rPr ? `<w:rPr>${look.rPr}</w:rPr>` : '';
   if (kind === 'vml') {
-    return `<w:r><w:pict><v:rect style="width:${String(w)}pt;height:${String(h)}pt" fillcolor="red" stroked="f"/></w:pict></w:r>`;
+    return `<w:r>${rPr}<w:pict><v:rect style="width:${String(w)}pt;height:${String(h)}pt" fillcolor="red" stroked="f"/></w:pict></w:r>`;
   }
   const inner =
     kind === 'picture'
       ? graphic('picture', pic(w, h, look))
       : kind === 'shape'
         ? graphic('Shape', wsp(w, h, look))
-        : graphic(
-            'Group',
-            `<wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/><a:chOff x="0" y="0"/><a:chExt cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm></wpg:grpSpPr>${wsp(w, h, look)}${look.over ?? ''}</wpg:wgp>`,
-          );
+        : kind === 'chart'
+          ? graphic('chart', '<c:chart r:id="rIdC"/>')
+          : graphic(
+              'Group',
+              `<wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/><a:chOff x="0" y="0"/><a:chExt cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm></wpg:grpSpPr>${wsp(w, h, look)}${look.over ?? ''}</wpg:wgp>`,
+            );
   const [l, top, r, b] = look.reach ?? [];
   const reach =
     top === undefined
       ? ''
       : `<wp:effectExtent l="${emu(l!)}" t="${emu(top)}" r="${emu(r!)}" b="${emu(b!)}"/>`;
   return (
-    `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${emu(w)}" cy="${emu(h)}"/>${reach}` +
+    `<w:r>${rPr}<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${emu(w)}" cy="${emu(h)}"/>${reach}` +
     `<wp:docPr id="1" name="D1"${look.alt ? ` descr="${look.alt}"` : ''}/>${inner}</wp:inline></w:drawing></w:r>`
   );
 };
@@ -82,15 +91,24 @@ const p = (inner: string, pr = ''): string =>
 const jc = (side: string): string => `<w:jc w:val="${side}"/>`;
 const sect = (inner = ''): string => `<w:sectPr>${inner}${PAGE}</w:sectPr>`;
 
+/** A chart of nothing at all. */
+const CHART =
+  '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea/></c:chart></c:chartSpace>';
+
 interface Asked extends BuildDocxOptions {
   readonly mode?: 14 | 15;
   readonly profile?: Profile;
   readonly section?: string;
+  readonly grid?: string;
 }
-const flowOf = (body: string, { mode = 15, section = '', ...rest }: Asked = {}): FlowDoc =>
+const flowOf = (
+  body: string,
+  { mode = 15, section = '', grid = '', ...rest }: Asked = {},
+): FlowDoc =>
   Ream.parse(
-    buildDocxFromBody(`${body}<w:sectPr>${section}${PAGE}</w:sectPr>`, {
+    buildDocxFromBody(`${body}<w:sectPr>${section}${PAGE}${grid}</w:sectPr>`, {
       images: { rIdP: PNG },
+      charts: { rIdC: CHART },
       settingsXml: modeXml(mode),
       ...rest,
     }),
@@ -215,6 +233,154 @@ describe('a drawing in a line of text', () => {
     ]);
   });
 
+  /** The drawings of the first page, and its last line, a "z". */
+  const seats = (body: string, asked: Asked = {}): string =>
+    stands(body, asked)[0]!
+      .filter((s) => /^[[z]/u.test(s))
+      .join(' ');
+  const LINE = '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>';
+  /** A paragraph of drawings alone, its mark as large as it says in half points, and a line of text. */
+  const lone = (drawn: string, markSize?: number): string =>
+    `<w:p><w:pPr>${LINE}${markSize ? `<w:rPr>${sized(markSize)}</w:rPr>` : ''}</w:pPr>${drawn}</w:p>${p(t('z'))}`;
+  const sized = (halfPts: number): string => `<w:sz w:val="${String(halfPts)}"/>`;
+  const THREE: ReadonlyArray<Kind> = ['picture', 'shape', 'group'];
+
+  it('has a line no lower than one of text, at whose foot it stands in Word', () => {
+    // Probe ilb, cases 31 to 63. A line of the default font, 12pt, is 14.6pt tall
+    // here, and one of 40pt 48.8.
+    const [low, high] = ['[] 72 82 60x5 z 72 98', '[] 72 116 60x5 z 72 132'];
+    for (const kind of THREE) {
+      const plain = lone(draw(kind, 60, 5));
+      const underBigMark = lone(draw(kind, 60, 5), 80);
+      const inBigRun = lone(draw(kind, 60, 5, { rPr: sized(80) }));
+      const lines = [plain, underBigMark, inBigRun];
+      // The paragraph mark's font asks for it up to mode 14, the run's own from 15 on…
+      expect(lines.map((b) => seats(b, { mode: 14 }))).toEqual([low, high, low]);
+      expect(lines.map((b) => seats(b))).toEqual([low, low, high]);
+      // …beside a tab the tab's, and beside words the run's still.
+      const two = lone(draw(kind, 60, 5) + TAB + draw(kind, 60, 8), 80);
+      for (const mode of [14, 15] as const) {
+        expect(seats(two, { mode })).toBe('[] 72 82 60x5 [] 144 79 60x8 z 72 98');
+      }
+      const beside = p(t('a') + draw(kind, 60, 5, { rPr: sized(80) })) + p(t('z'));
+      expect(seats(beside, { mode: 14 })).toBe('[] 79 78 60x5 z 72 98');
+      expect(seats(beside)).toBe('[] 79 112 60x5 z 72 132');
+      // LibreOffice asks the paragraph's style, and stands it at the line's head.
+      for (const body of lines) {
+        expect(seats(body, { profile: 'libreoffice' })).toBe('[] 72 72 60x5 z 72 98');
+      }
+    }
+  });
+
+  it('has no line but its own height where the paragraph wraps after it, up to mode 14', () => {
+    // 128197_compat14.docx, and its twin of mode 15: a rule as wide as the column.
+    // LibreOffice sets both so; Word's line is inferred from what its fix for them says.
+    const seated = (kind: Kind, asked: Asked, size = 20): string => {
+      const words = (s: string): string =>
+        `<w:r><w:rPr>${sized(size)}</w:rPr><w:t>${s}</w:t></w:r>`;
+      return stands(p(words('a') + draw(kind, 468, 5) + words('z')), asked)[0]!
+        .sort()
+        .join(' ');
+    };
+    for (const kind of THREE) {
+      expect(seated(kind, { mode: 14 })).toBe('[] 72 84 468x5 a 72 81 z 72 99');
+      expect(seated(kind, { mode: 14, profile: 'libreoffice' })).toBe(
+        '[] 72 85 468x5 a 72 82 z 72 101',
+      );
+      expect(seated(kind, { mode: 15 })).toBe('[] 72 94 468x5 a 72 81 z 72 108');
+      // LibreOffice stands it on the line of the words before it, at its head.
+      const lo15 = { mode: 15, profile: 'libreoffice' } as const;
+      expect(seated(kind, lo15)).toBe('[] 72 85 468x5 a 72 82 z 72 109');
+      expect(seated(kind, lo15, 80)).toBe('[] 72 125 468x5 a 72 114 z 72 219');
+      // A break after it ends its line as the paragraph does.
+      const broken = p(t('a') + draw(kind, 468, 5) + '<w:r><w:br/></w:r>' + t('z'));
+      const cut = stands(broken, { mode: 14, profile: 'libreoffice' })[0]!;
+      expect(cut.join(' ')).toBe('a 72 84 [] 72 87 468x5 z 72 113');
+    }
+  });
+
+  it('has the line of the break it ends at in Word, up to mode 14', () => {
+    // Inferred: the mark's line counts where the paragraph ends (ilb), the break's here.
+    const at = (size: number): string => {
+      const br = `<w:r><w:rPr>${sized(size)}</w:rPr><w:br/></w:r>`;
+      return stands(p(t('a ') + draw('shape', 468, 5) + br + t('z')), { mode: 14 })[0]!.at(-1)!;
+    };
+    expect([at(20), at(80)]).toEqual(['z 72 110', 'z 72 147']);
+  });
+
+  it('keeps the room of effects in LibreOffice for a shadow, and for no other picture nor a chart', () => {
+    // Probe ilc, cases 49 to 63; imgshadow.docx sets six pictures so.
+    const reach = [10, 12, 14, 16] as const;
+    const at = (drawn: string, profile: Profile): string => {
+      const [page] = stands(p(t('a') + drawn + t('b')), { profile });
+      return page!.find((s) => s.startsWith('b'))!;
+    };
+    const chart = draw('chart', 60, 30, { reach });
+    const picture = draw('picture', 60, 30, { reach });
+    const shadowed = draw('picture', 60, 30, { reach, shadow: true });
+    const roomy = 'b 162 130';
+    const inWord = [picture, shadowed, chart].map((d) => at(d, 'word'));
+    expect(new Set(inWord)).toEqual(new Set(['b 163 130']));
+    expect([picture, shadowed, chart].map((d) => at(d, 'libreoffice'))).toEqual([
+      'b 138 102',
+      roomy,
+      'b 138 102',
+    ]);
+  });
+
+  it('stands at the head of its rows on a document grid (§17.6.5)', () => {
+    // Probe ilc in LibreOffice; Word is not asked yet. A line of text is centred on its row.
+    const grid = '<w:docGrid w:type="lines" w:linePitch="360"/>';
+    for (const kind of THREE) {
+      expect(seats(lone(draw(kind, 60, 30)), { grid })).toBe('[] 72 72 60x30 z 72 121');
+      expect(seats(p(t('a') + draw(kind, 60, 30)) + p(t('z')), { grid })).toBe(
+        '[] 79 72 60x30 z 72 121',
+      );
+    }
+  });
+
+  it('is painted over the fill of the text box it stands in', () => {
+    // n705956-1.docx: a picture alone in a box of a canvas.
+    const box = draw('shape', 200, 100, { text: p(draw('picture', 60, 30)) });
+    const { images, pictures } = paintPlan(pagesOf(flowOf(p(box)))[0]!.commands);
+    expect(images).toEqual([]);
+    expect(pictures.map((items) => items.map((item) => item.type))).toEqual([['shape', 'image']]);
+  });
+
+  it('stands over or under the baseline as its run is raised (§17.3.2.24)', () => {
+    // Probes ila 49 to 54 and ilb 67 to 78. LibreOffice does not read it of a drawing.
+    const at = (raise: number): string => `<w:position w:val="${String(raise * 2)}"/>`;
+    for (const kind of THREE) {
+      const among = (raise: number): string =>
+        p(t('a') + draw(kind, 60, 30, { rPr: at(raise) })) + p(t('z'));
+      const alone = (raise: number): string => lone(draw(kind, 60, 30, { rPr: at(raise) }));
+      const words = (raise: number, profile: Profile = 'word'): Array<string> =>
+        stands(among(raise), { profile })[0]!.sort();
+      expect(words(12)).toEqual(['[] 79 72 60x30', 'a 72 114', 'z 72 129']);
+      expect(words(-12)).toEqual(['[] 79 72 60x30', 'a 72 90', 'z 72 113']);
+      expect(words(12, 'libreoffice')).toEqual(words(0, 'libreoffice'));
+      expect(seats(alone(12))).toBe('[] 72 72 60x30 z 72 125');
+      expect(seats(alone(-12))).toBe(seats(alone(0)));
+      // By no more than its own height.
+      expect(words(-70)).toEqual(words(-30));
+    }
+  });
+
+  it('is alone in its paragraph as it is in a line: no smaller, and as it is turned', () => {
+    for (const kind of THREE) {
+      expect(seats(lone(draw(kind, 500, 30)))).toBe('[] 72 72 500x30 z 72 113');
+      const [first, second] = stands(p(t('a')) + lone(draw(kind, 60, 700)));
+      expect([first, second]).toEqual([['a 72 83'], ['[] 72 72 60x700']]);
+    }
+    // Turned by a quarter, its line takes it lying: the two there are in LibreOffice too.
+    for (const kind of ['picture', 'shape'] as const) {
+      for (const profile of ['word', 'libreoffice'] as const) {
+        const body = lone(draw(kind, 60, 30, { rot: 90, reach: [0, 15, 0, 15] }));
+        expect(seats(body, { profile })).toMatch(/ z 72 17[34]$/u);
+      }
+    }
+  });
+
   it('goes to the next line where it has no room left', () => {
     const at = alike((kind) => p(t('a ') + draw(kind, 300, 30) + draw(kind, 200, 20) + t('b')));
     expect(at).toEqual(['[] 72 105 200x20', '[] 81 72 300x30', 'a 72 102', 'b 272 125']);
@@ -328,6 +494,18 @@ describe('a drawing in a line of text', () => {
     expect(shown(pagesOf(back)[0]!).sort()).toEqual(expected);
   });
 
+  it('is written back alone in its paragraph with what its run states', () => {
+    for (const kind of THREE) {
+      const run = draw(kind, 60, 5, { rPr: `${sized(80)}<w:position w:val="24"/>` });
+      const flow = flowOf(p(run) + p(t('z')));
+      const { bytes } = writeDocx(flow);
+      const back = Ream.parse(bytes).flow;
+      const plain = shown(pagesOf(flowOf(p(draw(kind, 60, 5)) + p(t('z'))))[0]!);
+      expect(shown(pagesOf(flow)[0]!)).not.toEqual(plain);
+      expect(shown(pagesOf(back)[0]!)).toEqual(shown(pagesOf(flow)[0]!));
+    }
+  });
+
   it('stands where the page draws a picture', () => {
     const words = Array.from({ length: 80 }, () => 'nnnnn').join(' ');
     const lines = [
@@ -362,14 +540,14 @@ describe('a drawing in a line of text', () => {
     const body = flowOf(p(t('a ') + draw('shape', 60, 30) + t(' b'))).body;
     const [box, line] = body;
     if (box?.kind !== 'shape' || line?.kind !== 'paragraph') throw new Error('no box and its line');
-    expect(drawingsInLines([line])).toEqual([line]);
-    expect(drawingsInLines([line, box])).toEqual([line, box]);
+    expect(drawingsInLines([line], false)).toEqual([line]);
+    expect(drawingsInLines([line, box], false)).toEqual([line, box]);
     // A run that holds more than its place keeps the rest, after the drawing.
     const runs = [{ text: 'c', properties: {}, liftedDrawing: true as const }];
-    const [full] = drawingsInLines([
-      box,
-      { kind: 'paragraph', paragraph: { ...line.paragraph, runs } },
-    ]);
+    const [full] = drawingsInLines(
+      [box, { kind: 'paragraph', paragraph: { ...line.paragraph, runs } }],
+      false,
+    );
     if (full?.kind !== 'paragraph') throw new Error('no line');
     expect(full.paragraph.runs.map((run) => [run.text, lineDrawingOf(run)])).toEqual([
       ['', box],
@@ -448,5 +626,15 @@ describe('a drawing in a line of text', () => {
     const parent = /\/P (\d+) 0 R/u.exec(figure[0])![1]!;
     expect(new RegExp(`\\n${parent} 0 obj\\s*<<[^>]*/S /P\\b`, 'u').test(pdf)).toBe(true);
     expect(svgOf(flowOf(body))).toMatch(/#FF0000/iu);
+    // One that says nothing of itself is named for what it is.
+    const named = (kind: Kind): string => {
+      const docx = buildDocxFromBody(p(draw(kind, 60, 30)), { images: { rIdP: PNG } });
+      const tagged = convertDocxToPdfSync(docx, { fonts: FONTS, tagged: true });
+      const stated = /\/Alt <FEFF([0-9A-F]*)>/u.exec(Buffer.from(tagged).toString('latin1'));
+      return Buffer.from(stated?.[1] ?? '', 'hex')
+        .swap16()
+        .toString('utf16le');
+    };
+    expect([named('shape'), named('picture')]).toEqual(['Shape', 'Image']);
   });
 });

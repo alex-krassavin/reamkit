@@ -198,16 +198,15 @@ describe('shape edge cases', () => {
     expect(text).toMatch(/\nh\nB\n/);
   });
 
-  it('clamps an oversized shape so it stays on the page', () => {
-    // 50-inch-tall shape on A4 → must be scaled to fit, not pushed off-page.
+  it('keeps the size of a shape taller than its page, which it stands at the top of', () => {
+    // As Word and LibreOffice set it (our probe ilb, cases 28 to 30).
     const inner = `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
       <a:solidFill><a:srgbClr val="4472C4"/></a:solidFill>`;
     const docx = buildDocxFromBody(`<w:p>${shapeRun(inner, 914400, 45720000)}</w:p>`);
     const text = asLatin1(convertDocxToPdfSync(docx, { fonts: FONTS }));
     const m = /1 0 0 1 (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) cm/.exec(text);
     expect(m).not.toBeNull();
-    // The y-translate (shape bottom) must be on the page, not far negative.
-    expect(Number(m![2])).toBeGreaterThanOrEqual(-1);
+    expect(Number(m![2])).toBeCloseTo(792 - 72 - 3600, 1);
   });
 
   it('draws a shape in a mixed text+shape run ahead of the paragraph', () => {

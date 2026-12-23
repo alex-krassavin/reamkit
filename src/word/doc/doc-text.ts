@@ -4365,9 +4365,10 @@ function buildParagraphs(
     const settled: Array<DocRun> = [];
     runs.forEach((run, i) => {
       const own = runProps(chpxOf[i], chars);
-      // A drawing takes nothing of its character's but whether it is hidden.
+      // A drawing takes nothing of its character's but whether it is hidden, unless
+      // it stands in the line: its run's size and height over the baseline set that.
       const props =
-        !run.picture && !run.shape
+        !run.picture?.float && !run.shape?.float
           ? own
           : { ...run.props, ...(own.hidden === true ? { hidden: true } : {}) };
       // A symbol character stands in the text as `(`: it is the character its

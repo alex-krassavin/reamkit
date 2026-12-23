@@ -1911,9 +1911,15 @@ function hungRuns(
   return { ahead, inLine, opensPage };
 }
 
-/** §17.3.2.41 — the properties of the run a drawing goes in, where that run is hidden. */
-function hiddenRPr(drawing: { readonly hidden?: true }): string {
-  return drawing.hidden === true ? '<w:rPr><w:vanish/></w:rPr>' : '';
+/** The properties of the run a drawing goes in: its own, and §17.3.2.41 hidden where that run is. */
+function blockRPr(
+  drawing: { readonly hidden?: true; readonly runProperties?: RunProperties },
+  state: WriteState,
+): string {
+  const { runProperties, hidden } = drawing;
+  if (!runProperties) return hidden === true ? '<w:rPr><w:vanish/></w:rPr>' : '';
+  const own = { ...runProperties, ...(hidden === true ? { hidden } : {}) };
+  return rPrXml(own as ResolvedRunProperties, state);
 }
 
 /**
@@ -1946,7 +1952,7 @@ function floatingDrawingRun(
       });
       return '';
     }
-    return `<w:r>${hiddenRPr(el.image)}${drawing}</w:r>`;
+    return `<w:r>${blockRPr(el.image, state)}${drawing}</w:r>`;
   }
   return standsInLine(el) ? undefined : drawingRun(el, losses, state, scope);
 }
@@ -1959,11 +1965,11 @@ function drawingRun(
   scope: PartScope,
 ): string | undefined {
   if (el.kind === 'shape') {
-    return `<w:r>${hiddenRPr(el.shape)}${shapeDrawingXml(el.shape, losses, state, scope)}</w:r>`;
+    return `<w:r>${blockRPr(el.shape, state)}${shapeDrawingXml(el.shape, losses, state, scope)}</w:r>`;
   }
   if (el.kind === 'chart') {
     const drawing = chartBlockXml(el.chart, state, scope, losses);
-    return drawing === '' ? '' : `<w:r>${hiddenRPr(el.chart)}${drawing}</w:r>`;
+    return drawing === '' ? '' : `<w:r>${blockRPr(el.chart, state)}${drawing}</w:r>`;
   }
   return undefined;
 }
@@ -2036,7 +2042,7 @@ function emitBlock(
       // its pPr (like a text paragraph) rather than a separate carrier — which
       // would otherwise re-read as an extra empty paragraph.
       out.push(
-        `<w:p>${pPrWithSect(el.image.paragraphProperties, state, closingSectPr)}<w:r>${hiddenRPr(el.image)}${drawing}</w:r></w:p>`,
+        `<w:p>${pPrWithSect(el.image.paragraphProperties, state, closingSectPr)}<w:r>${blockRPr(el.image, state)}${drawing}</w:r></w:p>`,
       );
     } else {
       losses.push({
@@ -2053,7 +2059,7 @@ function emitBlock(
     // back to a ShapeBlock); a closing section break rides its pPr, no carrier.
     const drawing = shapeDrawingXml(el.shape, losses, state, scope);
     out.push(
-      `<w:p>${pPrWithSect(el.shape.paragraphProperties, state, closingSectPr)}<w:r>${hiddenRPr(el.shape)}${drawing}</w:r></w:p>`,
+      `<w:p>${pPrWithSect(el.shape.paragraphProperties, state, closingSectPr)}<w:r>${blockRPr(el.shape, state)}${drawing}</w:r></w:p>`,
     );
     return;
   }
@@ -2061,7 +2067,7 @@ function emitBlock(
   const chartDrawing = chartBlockXml(el.chart, state, scope, losses);
   if (chartDrawing) {
     out.push(
-      `<w:p>${pPrWithSect(el.chart.paragraphProperties, state, closingSectPr)}<w:r>${hiddenRPr(el.chart)}${chartDrawing}</w:r></w:p>`,
+      `<w:p>${pPrWithSect(el.chart.paragraphProperties, state, closingSectPr)}<w:r>${blockRPr(el.chart, state)}${chartDrawing}</w:r></w:p>`,
     );
   } else if (closingSectPr) {
     out.push(`<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`);

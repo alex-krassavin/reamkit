@@ -318,7 +318,7 @@ import {
   reachInLine,
   standOff,
 } from '@/layout/float-position';
-import { bodyInLines, drawingsInLines, lineDrawingOf } from '@/layout/line-drawings';
+import { blockOf, bodyInLines, drawingsInLines, lineDrawingOf } from '@/layout/line-drawings';
 import { outOfSight } from '@/layout/out-of-sight';
 import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
 import { cutToBox } from '@/layout/box-cut';
@@ -432,6 +432,16 @@ interface LineLeading {
    * flat model, which never asks.
    */
   readonly markLinePt: number;
+  /**
+   * The least height of a line that holds drawings and no words, and where what is
+   * over goes: above them in Word, below in LibreOffice; and whether it holds of a
+   * line the paragraph wraps after as well (see {@link drawingsLeastLine}).
+   */
+  readonly drawingsLine?: {
+    readonly leastPt: number;
+    readonly below: boolean;
+    readonly wrapped: boolean;
+  };
   /**
    * Whether a face is a family's OWN — the document's embedded font, or the
    * installed one a provider answered for it — rather than a stand-in: what
@@ -3842,13 +3852,15 @@ interface DocumentParts {
 /** A document with each drawing that stands in a line put there (see {@link bodyInLines}). */
 function withDrawingsInLines(parts: DocumentParts): DocumentParts {
   const { options, sections } = parts;
+  const alone = options.typesetBy === 'word';
   const each = <TKey extends string>(
     bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
   ): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> =>
-    new Map([...bodies].map(([key, content]) => [key, drawingsInLines(content)]));
+    new Map([...bodies].map(([key, content]) => [key, drawingsInLines(content, alone)]));
   const { body, ends } = bodyInLines(
     parts.body,
     sections.map((s) => s.endIndex),
+    alone,
   );
   return {
     body,
@@ -7294,6 +7306,29 @@ function laidOutBlocksFor(
   return blocks;
 }
 
+/** A picture laid out: placed as one, or drawn where it is a metafile. */
+function layoutPicture(
+  image: ImageBlock,
+  options: StyledRenderOptions,
+  fontResources: ReadonlyMap<string, FontResource>,
+  imageResources: ReadonlyMap<string, ImageResource> | undefined,
+  contentWidth: number,
+  maxHeight?: number,
+): ImageBlockLaidOut | ChartBlockLaidOut {
+  const res = image.resource ? imageResources?.get(image.resource) : undefined;
+  return res?.metafile
+    ? layoutMetafileBlock(
+        image,
+        res.metafile,
+        res.metafileImages,
+        options,
+        fontResources,
+        contentWidth,
+        maxHeight,
+      )
+    : layoutImageBlock(image, imageResources, contentWidth, maxHeight, options);
+}
+
 function layoutBodyElement(
   el: BodyElement,
   options: StyledRenderOptions,
@@ -7321,20 +7356,8 @@ function layoutBodyElement(
     return layoutTableBlock(el.table, options, fontResources, imageResources, contentWidth);
   }
   if (el.kind === 'image') {
-    const res = el.image.resource ? imageResources?.get(el.image.resource) : undefined;
-    const meta = res?.metafile;
     return standingForParagraph(
-      meta
-        ? layoutMetafileBlock(
-            el.image,
-            meta,
-            res.metafileImages,
-            options,
-            fontResources,
-            contentWidth,
-            maxHeight,
-          )
-        : layoutImageBlock(el.image, imageResources, contentWidth, maxHeight, options),
+      layoutPicture(el.image, options, fontResources, imageResources, contentWidth, maxHeight),
       el.image,
       options,
     );
@@ -7507,15 +7530,9 @@ function anchorRules(options: StyledRenderOptions): AnchorRules {
   };
 }
 
-/** A shape, a group or a chart that stands in a line, laid out, and the room the line keeps for it. */
-interface DrawingInLine {
-  readonly block: ShapeBlockLaidOut | ChartBlockLaidOut;
-  readonly reach: Reach;
-}
-
-/** The token of such a drawing: a picture's, with nothing to show (see {@link lineDrawingItems}). */
+/** The token of a drawing that stands in a line: a picture's, with nothing to show (see {@link lineDrawingItems}). */
 interface DrawingToken extends ImageToken {
-  readonly drawing: DrawingInLine['block'];
+  readonly drawing: DrawingBlock;
 }
 
 /**
@@ -7528,20 +7545,82 @@ function layoutLineDrawing(
   fontResources: ReadonlyMap<string, FontResource>,
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
   contentWidth: number,
-): DrawingInLine {
-  const stated = drawing.kind === 'shape' ? drawing.shape : drawing.chart;
-  const room = Math.max(contentWidth, stated.width);
-  const block =
-    drawing.kind === 'shape'
-      ? layoutShapeBlock(drawing.shape, options, fontResources, imageResources, room)
-      : layoutChartBlock(drawing.chart, options, fontResources, room, undefined, imageResources);
+): DrawingBlock {
+  const room = Math.max(contentWidth, blockOf(drawing).width);
+  if (drawing.kind === 'shape') {
+    return layoutShapeBlock(drawing.shape, options, fontResources, imageResources, room);
+  }
+  if (drawing.kind === 'chart') {
+    return layoutChartBlock(drawing.chart, options, fontResources, room, undefined, imageResources);
+  }
+  // The room its effects ask for is its line's to keep.
+  const { effectExtent: _reach, ...image } = drawing.image;
+  return layoutPicture(image, options, fontResources, imageResources, room);
+}
+
+/**
+ * The room a drawing takes in its line, and where it stands in that: over the
+ * baseline by as much as its run is raised (§17.3.2.24 `w:position`), which
+ * LibreOffice does not read of a drawing, and so not by Word's rule in it.
+ *
+ * @param drawing The drawing.
+ * @param size    How large it is drawn.
+ * @param reach   How far it says that its effects reach.
+ * @param run     The run it stands in, resolved.
+ * @param options The render options.
+ */
+function placeInLine(
+  drawing: LineDrawing,
+  size: { readonly widthPt: number; readonly heightPt: number },
+  effectExtent: ImageBlock['effectExtent'],
+  run: ResolvedRunProperties,
+  options: StyledRenderOptions,
+): Pick<RunPlan, 'imageWidthPt' | 'imageHeightPt' | 'imageDrawBox' | 'raisePt' | 'runLinePt'> {
+  const { widthPt, heightPt } = size;
+  const inWord = options.typesetBy === 'word';
+  const picture = drawing.kind === 'image';
   const turnDeg =
-    drawing.kind === 'shape' ? (drawing.shape.transform?.rotation60k ?? 0) / 60000 : 0;
-  const { widthPt, heightPt } = block;
+    (picture
+      ? (drawing.image.rotation60k ?? 0)
+      : drawing.kind === 'shape'
+        ? (drawing.shape.transform?.rotation60k ?? 0)
+        : 0) / 60000;
+  const byWord = inWord && options.layoutProfile !== 'libreoffice';
+  // LibreOffice has the room read of a picture that throws a shadow, which
+  // imgshadow.docx has six of, and of no chart (our probe ilc, 23.12).
+  const shadowed = picture && drawing.image.shadow !== undefined;
+  const reach = !byWord && drawing.kind === 'chart' ? undefined : effectExtent;
+  const room = inWord
+    ? reachInLine({ widthPt, heightPt, turnDeg, picture, shadowed }, reach, anchorRules(options))
+    : effectExtent;
+  const stands = room ?? { leftPt: 0, topPt: 0, rightPt: 0, bottomPt: 0 };
+  const tallPt = heightPt + stands.topPt + stands.bottomPt;
+  // Lowered by more than its height it hangs from the baseline (ilb, cases 76–78).
+  const raisePt = byWord ? Math.max(run.raisePt ?? 0, -tallPt) : 0;
+  const moved = raisePt !== 0 || Object.values(stands).some((side) => side !== 0);
   return {
-    block,
-    reach: reachInLine({ widthPt, heightPt, turnDeg }, stated.effectExtent, anchorRules(options)),
+    imageWidthPt: widthPt + stands.leftPt + stands.rightPt,
+    imageHeightPt: tallPt,
+    ...(moved
+      ? {
+          imageDrawBox: { dxPt: stands.leftPt, dyPt: stands.bottomPt + raisePt, widthPt, heightPt },
+        }
+      : {}),
+    ...(raisePt !== 0 ? { raisePt } : {}),
+    ...(byWord && (options.compatibilityMode ?? 0) >= 15
+      ? { runLinePt: runLineOf(run, options) }
+      : {}),
   };
+}
+
+/** The single line of a run's own font. */
+function runLineOf(run: ResolvedRunProperties, options: StyledRenderOptions): number {
+  const { bold, italic, fontSizePt } = run;
+  const family = run.fontFamily.ascii;
+  const { parsed } = runFontKeyAndParsed(options, family, bold, italic);
+  const own = family !== undefined && ownFaceOf(options, family, parsed);
+  const m = fontLeadingPt(parsed, fontSizePt, leadingOf(options), family, own, bold, italic);
+  return m.ascentPt + m.descentPt + m.lineGapPt;
 }
 
 /**
@@ -7582,19 +7661,25 @@ function lineDrawingItems(
     turn === 0
       ? { x: item.originX, y: item.baselineY }
       : spinAboutCentre(item.originX, item.baselineY, 0, 0, turn);
+  const pictureId = item.pictureId ?? item.drawingsPictureId;
   // The drawing lies in the layer its line does.
   const under = {
     ...(item.z !== undefined ? { z: item.z } : {}),
     ...(item.behind !== undefined ? { behind: item.behind } : {}),
     ...(item.over !== undefined ? { over: item.over } : {}),
-    ...(item.pictureId !== undefined ? { pictureId: item.pictureId } : {}),
+    ...(pictureId !== undefined ? { pictureId } : {}),
     ...(item.window ? { window: item.window } : {}),
   };
   const out: Array<PageItem> = [];
   item.line.tokens.forEach((token, i) => {
     if (!isDrawingToken(token)) return;
     const { drawing, drawBox } = token;
-    const role = drawing.kind === 'chart' ? (drawing.figureRole ?? 'Chart') : 'Shape';
+    const role =
+      drawing.kind === 'chart'
+        ? (drawing.figureRole ?? 'Chart')
+        : drawing.kind === 'image'
+          ? 'Image'
+          : 'Shape';
     const figId =
       builder && item.structId !== undefined
         ? createFigure(builder, drawing.altText, role, builder.node(item.structId))
@@ -10377,12 +10462,20 @@ function emitShapeItems(
   // grid. Word draws the box, then what its text draws, then the text. So the
   // box and everything it draws but its words paint as one PICTURE, in the
   // order they were pushed; the words stay in the text pass, over all of it.
-  if (!items.some((c) => c.type === 'fill' || c.type === 'border')) {
+  // So do the pictures and charts that stand in its lines, which the page would
+  // paint before every shape: n705956-1.docx has a picture alone in a box of a
+  // canvas, and it lay under the box's fill.
+  const drawsIn = (c: PageItem): boolean =>
+    c.type === 'line' && c.line.tokens.some((t) => isDrawingToken(t) && t.drawing.kind !== 'shape');
+  if (!items.some((c) => c.type === 'fill' || c.type === 'border' || drawsIn(c))) {
     sink.push(...items);
     return;
   }
   const pictureId = nextPictureId++;
-  for (const c of items) sink.push(c.type === 'line' ? c : { ...c, pictureId });
+  for (const c of items) {
+    if (c.type !== 'line') sink.push({ ...c, pictureId });
+    else sink.push(drawsIn(c) ? { ...c, drawingsPictureId: pictureId } : c);
+  }
 }
 
 /**
@@ -13266,6 +13359,35 @@ function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions)
     },
     ...(mathFace ? { mathFace } : {}),
     ...(model === 'word' && options.typesetBy === 'word' ? { blanksStand: true } : {}),
+    ...drawingsLeastLine(pp, options, model),
+  };
+}
+
+/**
+ * The least height of a line that holds drawings and no words. Up to compatibility
+ * mode 14 Word stands it as tall as the paragraph mark's line at least, where the
+ * mark is on it, and from mode 15 on as the line of each drawing's own run
+ * (`ImageToken.runLinePt`): a picture 5pt tall in a run of 11pt under a mark of 40
+ * has a line of 46pt in the one and of 12.65pt in the other, with its foot on the
+ * line's. LibreOffice stands the line as tall as the words before it do, or as the
+ * paragraph's own style asks where there are none, with the picture at its head; up
+ * to mode 14 not a line that the paragraph wraps after (our probes ilb and ilc,
+ * 23.12). 128197_compat14.docx and its twin of mode 15 differ in just that: a rule
+ * 2pt tall and as wide as the column parts two lines of 36pt.
+ */
+function drawingsLeastLine(
+  pp: ParagraphProperties,
+  options: StyledRenderOptions,
+  model: Leading,
+): Pick<LineLeading, 'drawingsLine'> {
+  if (options.typesetBy !== 'word') return {};
+  const below = options.layoutProfile === 'libreoffice';
+  if (!below && (options.compatibilityMode ?? 0) >= 15) return {};
+  const { styleId } = pp;
+  const line = markLine(below ? (styleId ? { styleId } : {}) : pp, options, model);
+  const leastPt = line.ascentPt + line.descentPt + line.lineGapPt;
+  return {
+    drawingsLine: { leastPt, below, wrapped: (options.compatibilityMode ?? 0) >= 15 },
   };
 }
 
@@ -13517,8 +13639,10 @@ interface RunPlan {
   readonly imageFlipV?: boolean;
   /** §20.4.2.6 — the picture's own rect inside the reserved (effect-extended) box. */
   readonly imageDrawBox?: ImageToken['drawBox'];
+  /** The least height of the line it stands on (see {@link ImageToken.runLinePt}). */
+  readonly runLinePt?: number;
   /** The shape, the group or the chart that stands there in a picture's stead. */
-  readonly drawing?: DrawingInLine['block'];
+  readonly drawing?: DrawingBlock;
   /** The formula, in the stretches it may be broken into and the room between them. */
   readonly math?: ReadonlyArray<Omit<MathToken, 'bidiLevel' | 'bidiStretch'>>;
   /**
@@ -14147,7 +14271,7 @@ function tokenizeParagraph(
   const plans: Array<RunPlan> = runs.map((run) => {
     const lineDrawing = lineDrawingOf(run);
     if (lineDrawing) {
-      const { block, reach } = layoutLineDrawing(
+      const block = layoutLineDrawing(
         lineDrawing,
         options,
         fontResources,
@@ -14165,17 +14289,15 @@ function tokenizeParagraph(
         resolvedRun.bold,
         resolvedRun.italic,
       );
-      const { widthPt, heightPt } = block;
+      const { effectExtent } = blockOf(lineDrawing);
       return {
         run,
         resolvedRun,
         font: lookupFont(fontResources, fontKey),
         fontSizePt: resolvedRun.fontSizePt,
         isImage: true,
-        imageWidthPt: widthPt + reach.leftPt + reach.rightPt,
-        imageHeightPt: heightPt + reach.topPt + reach.bottomPt,
+        ...placeInLine(lineDrawing, block, effectExtent, resolvedRun, options),
         imageResourceName: '',
-        imageDrawBox: { dxPt: reach.leftPt, dyPt: reach.bottomPt, widthPt, heightPt },
         drawing: block,
       };
     }
@@ -14184,19 +14306,7 @@ function tokenizeParagraph(
       // the picture is drawn inset by it. Neither shrinks to the column (see
       // `layoutImageBlock`): a picture wider than the line goes on a line of
       // its own and hangs into the margin, as Word sets it.
-      const eff = run.inlineImage.effectExtent;
-      const padW = (eff?.leftPt ?? 0) + (eff?.rightPt ?? 0);
-      const padH = (eff?.topPt ?? 0) + (eff?.bottomPt ?? 0);
-      const widthPt = run.inlineImage.width + padW;
-      const heightPt = run.inlineImage.height + padH;
-      const drawBox = eff
-        ? {
-            dxPt: eff.leftPt,
-            dyPt: eff.bottomPt,
-            widthPt: run.inlineImage.width,
-            heightPt: run.inlineImage.height,
-          }
-        : undefined;
+      const { width: widthPt, height: heightPt } = run.inlineImage;
       const res = run.inlineImage.resource
         ? imageResources?.get(run.inlineImage.resource)
         : undefined;
@@ -14217,8 +14327,13 @@ function tokenizeParagraph(
         font: lookupFont(fontResources, fontKey),
         fontSizePt: resolvedRun.fontSizePt,
         isImage: true,
-        imageWidthPt: widthPt,
-        imageHeightPt: heightPt,
+        ...placeInLine(
+          { kind: 'image', image: { ...run.inlineImage, paragraphProperties: {} } },
+          { widthPt, heightPt },
+          run.inlineImage.effectExtent,
+          resolvedRun,
+          options,
+        ),
         imageResourceName: res?.resourceName ?? '',
         // MS-EMF / MS-WMF — an inline metafile has no raster to place: it
         // carries the primitives the emitter plays inside the token's box.
@@ -14226,8 +14341,8 @@ function tokenizeParagraph(
           ? {
               imageMetafile: metafileDrawing(
                 res.metafile,
-                drawBox?.widthPt ?? widthPt,
-                drawBox?.heightPt ?? heightPt,
+                widthPt,
+                heightPt,
                 options,
                 fontResources,
                 undefined,
@@ -14244,7 +14359,6 @@ function tokenizeParagraph(
           : {}),
         ...(run.inlineImage.flipH ? { imageFlipH: true } : {}),
         ...(run.inlineImage.flipV ? { imageFlipV: true } : {}),
-        ...(drawBox ? { imageDrawBox: drawBox } : {}),
       };
     }
     if (run.math) {
@@ -14609,6 +14723,8 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
         ...(plan.imageFlipH ? { flipH: true } : {}),
         ...(plan.imageFlipV ? { flipV: true } : {}),
         ...(plan.imageDrawBox ? { drawBox: plan.imageDrawBox } : {}),
+        ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
+        ...(plan.runLinePt !== undefined ? { runLinePt: plan.runLinePt } : {}),
         ...(plan.drawing ? { drawing: plan.drawing } : {}),
         isSpace: false,
         bidiLevel: 0,
@@ -14978,6 +15094,8 @@ function tokenizePlansBidi(
         ...(plan.imageFlipH ? { flipH: true } : {}),
         ...(plan.imageFlipV ? { flipV: true } : {}),
         ...(plan.imageDrawBox ? { drawBox: plan.imageDrawBox } : {}),
+        ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
+        ...(plan.runLinePt !== undefined ? { runLinePt: plan.runLinePt } : {}),
         ...(plan.drawing ? { drawing: plan.drawing } : {}),
         isSpace: false,
         bidiLevel: realLevels[realIdx] ?? 0,
@@ -16579,6 +16697,15 @@ function lineSpan(
   return [st, et];
 }
 
+/** The last words ahead of a place in a paragraph. */
+function lastWordsBefore(entries: ReadonlyArray<StreamEntry>, at: number): Token | undefined {
+  for (let i = at - 1; i >= 0; i--) {
+    const token = entries[i]!.token;
+    if (token?.kind === 'text') return token;
+  }
+  return undefined;
+}
+
 // Rebuild one Line from the chosen break range [start, breakIdx): trim
 // edge spaces/sentinels, fold the hyphen glyph when the break sits on a
 // hyphenation penalty, and aggregate the line metrics.
@@ -16653,7 +16780,10 @@ function lineFromRange(
   let markerAscent = 0;
   let markerDescent = 0;
   // A picture stands on the baseline and reaches as high as it is.
-  let pictureHeight = 0;
+  let pictureAscent = 0;
+  let pictureDescent = 0;
+  // …and its line is no lower than a font's, whatever it holds.
+  let leastLine = 0;
   // §17.3.1.33 — a line stands as tall as what PRINTS on it. Word measures the
   // spaces of a line at the size of its text, not their own: tdf117988.docx
   // says so in its own words — "The height of 72pt spaces is ignored?" — and
@@ -16687,9 +16817,42 @@ function lineFromRange(
   const isMarker = (t: Token): boolean => t.kind === 'text' && t.listMarker === true;
   const markerLess =
     leading.markerStands === false && measured.some((t) => !isMarker(t) && !blank(t));
+  // Beside drawings alone, a tab counts for no more than the least its line may be.
+  const drawingsOnly = prints && measured.every((t) => t.kind === 'image' || blank(t));
+  /** The line that a piece of text stands on. */
+  const faceLine = (t: TextToken): ReturnType<typeof fontLeadingPt> => {
+    // A character Word draws in Cambria Math stands on Cambria Math's line,
+    // not on the run's family's, nor on its stand-in's, a third taller; an
+    // emoji arrow on Apple Color Emoji's, or, where the run's face draws it
+    // itself, on that face's (Menlo's), whatever face Ream draws it in.
+    const word = leading.model === 'word';
+    const chosen: WordFamily =
+      word && t.wordFace !== undefined
+        ? { family: t.wordFace, ruled: t.wordFace !== WORD_EMOJI_FACE }
+        : word &&
+            ((leading.mathFace?.(t.font.parsed) === true && !wordOwnArrowToken(t)) ||
+              wordMathArrowToken(t, leading))
+          ? { family: WORD_MATH_FACE, ruled: false }
+          : wordFamilyOf(t, leading.ownFace);
+    const { family } = chosen;
+    const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;
+    const { bold, italic } = t.resolvedRun;
+    return fontLeadingPt(
+      t.font.parsed,
+      t.lineSizePt ?? t.fontSizePt,
+      leading.model,
+      family,
+      own,
+      bold,
+      italic,
+      family === undefined ||
+        chosen.ruled ||
+        leading.drawsFamily?.(family, t.font.parsed, bold, italic) !== false,
+    );
+  };
   for (const t of measured) {
     if (t !== sizer) contentWidth += t.widthPt;
-    if (prints && blank(t)) continue;
+    if (prints && blank(t) && !(drawingsOnly && useMetric)) continue;
     const sz = markerLess && isMarker(t) ? 0 : tokenLineSize(t);
     if (sz > maxSize) maxSize = sz;
     if (t.kind === 'math') {
@@ -16716,40 +16879,15 @@ function lineFromRange(
         textDescent = Math.max(textDescent, m.descentPt);
       }
     } else if (useMetric && t.kind === 'text') {
-      // A character Word draws in Cambria Math stands on Cambria Math's line,
-      // not on the run's family's, nor on its stand-in's, a third taller; an
-      // emoji arrow on Apple Color Emoji's, or, where the run's face draws it
-      // itself, on that face's (Menlo's), whatever face Ream draws it in.
-      const word = leading.model === 'word';
-      const chosen: WordFamily =
-        word && t.wordFace !== undefined
-          ? { family: t.wordFace, ruled: t.wordFace !== WORD_EMOJI_FACE }
-          : word &&
-              ((leading.mathFace?.(t.font.parsed) === true && !wordOwnArrowToken(t)) ||
-                wordMathArrowToken(t, leading))
-            ? { family: WORD_MATH_FACE, ruled: false }
-            : wordFamilyOf(t, leading.ownFace);
-      const { family } = chosen;
-      const own = family !== undefined && leading.ownFace?.(family, t.font.parsed) === true;
-      const { bold, italic } = t.resolvedRun;
-      const m = fontLeadingPt(
-        t.font.parsed,
-        t.lineSizePt ?? t.fontSizePt,
-        leading.model,
-        family,
-        own,
-        bold,
-        italic,
-        family === undefined ||
-          chosen.ruled ||
-          leading.drawsFamily?.(family, t.font.parsed, bold, italic) !== false,
-      );
+      const m = faceLine(t);
       // §17.3.2.24 — raised text reaches that much higher, lowered text
       // that much lower, and the line with it.
       const lift = t.raisePt ?? 0;
       const above = m.ascentPt + m.lineGapPt + Math.max(0, lift);
       const below = m.descentPt + Math.max(0, -lift);
-      if (t.listMarker === true) {
+      if (drawingsOnly) {
+        leastLine = Math.max(leastLine, above + below);
+      } else if (t.listMarker === true) {
         markerAscent = Math.max(markerAscent, above);
         markerDescent = Math.max(markerDescent, below);
       } else {
@@ -16757,18 +16895,38 @@ function lineFromRange(
         textDescent = Math.max(textDescent, below);
       }
     } else if (useMetric && t.kind === 'image') {
-      pictureHeight = Math.max(pictureHeight, t.heightPt);
+      const lift = t.raisePt ?? 0;
+      pictureAscent = Math.max(pictureAscent, t.heightPt + lift);
+      pictureDescent = Math.max(pictureDescent, -lift);
+      leastLine = Math.max(leastLine, t.runLinePt ?? 0);
+    }
+  }
+  const { drawingsLine } = leading;
+  if (drawingsLine && measured.length > 0 && measured.every((t) => t.kind === 'image')) {
+    // Where the paragraph wraps after it, its mark is not on it, nor a break.
+    const ends = entries[breakIdx]?.breakToken;
+    const goesOn = entries
+      .slice(breakIdx + 1)
+      .some((e) => e.breakToken !== undefined || e.token?.isSpace === false);
+    if (drawingsLine.wrapped || ends !== undefined || !goesOn) {
+      const before = drawingsLine.below ? lastWordsBefore(entries, st) : ends;
+      const own = before?.kind === 'text' ? faceLine(before) : undefined;
+      const leastPt = own ? own.ascentPt + own.descentPt + own.lineGapPt : drawingsLine.leastPt;
+      leastLine = Math.max(leastLine, leastPt);
     }
   }
   // A line of nothing but a marker is measured by it whole.
   const hasText = textAscent + textDescent > 0;
   const ascent = Math.max(textAscent, markerAscent);
   const descent = hasText ? textDescent : markerDescent;
+  const over = Math.max(ascent, pictureAscent, mathAscent);
+  const under = Math.max(descent, pictureDescent, mathDescent);
+  const spare = Math.max(0, leastLine - over - under);
   // …and one of nothing but a picture is exactly as tall as the picture: Word
   // stands a 30pt picture alone on its line 29.97pt from the next, with no
   // descent under it. What a spacing of more lines adds to it is the
   // paragraph mark's.
-  const hasMetric = useMetric && ascent + descent + pictureHeight > 0;
+  const hasMetric = useMetric && ascent + descent + pictureAscent + pictureDescent > 0;
   const textLine = ascent + descent > 0 ? ascent + descent : leading.markLinePt;
   return {
     tokens: lineTokens,
@@ -16785,9 +16943,8 @@ function lineFromRange(
       : {}),
     ...(hasMetric
       ? {
-          metricHeightPt:
-            Math.max(ascent, pictureHeight, mathAscent) + Math.max(descent, mathDescent),
-          metricDescentPt: Math.max(descent, mathDescent),
+          metricHeightPt: over + under + spare,
+          metricDescentPt: under + (drawingsLine?.below === true ? spare : 0),
           metricTextHeightPt: textLine,
         }
       : {}),
@@ -17728,7 +17885,9 @@ function lineDescent(line: Line): number {
  * them, where Word and LibreOffice write all three on one baseline.
  *
  * §17.6.5 — the extra a document GRID adds is not the paragraph's at all, and
- * is split evenly: the line is centred on its grid row.
+ * is split evenly: the line is centred on its grid row. A line that holds a
+ * drawing stands at the head of its rows, as LibreOffice sets it (our probe ilc,
+ * 23.12; Word is not asked yet): image-hyperlink.docx begins with a picture.
  *
  * @param line The laid-out line.
  * @param p    The owning paragraph's resolved properties.
@@ -17740,7 +17899,8 @@ function lineBaselineOffset(line: Line, p: ResolvedParagraphProperties): number 
   // What this line would stand at spacing 1 — its font's own height, or the
   // math box that outgrows it. Whatever the multiple adds on top of that is
   // the space that falls below the text.
-  const centred = (computeLineHeight(line, p) - natural) / 2;
+  const toGrid = computeLineHeight(line, p) - natural;
+  const centred = toGrid > 0 && line.tokens.some((t) => t.kind === 'image') ? toGrid : toGrid / 2;
   // A math box taller than the line outgrows it, and stands on its descent.
   if (line.exactAtFourFifths && p.spacingLineRule === 'exact' && natural === p.spacingLine) {
     return natural / 5 + centred;

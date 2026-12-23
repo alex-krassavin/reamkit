@@ -48,8 +48,10 @@
 
 import type {
   BodyElement,
+  ChartBlock,
   Comment,
   FontFamilyMap,
+  ImageBlock,
   Paragraph,
   ParagraphProperties,
   Run,
@@ -466,6 +468,19 @@ function makeFiller(
   const body = (elements: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> =>
     mapShared(elements, visitElement);
 
+  /** A drawing with the paragraph and the run it stands in filled. */
+  function standsOn<T extends ImageBlock | ShapeBlock | ChartBlock>(drawing: T): T {
+    const paragraphProperties = fillParagraph(drawing.paragraphProperties);
+    const runProperties = drawing.runProperties && fillRun(drawing.runProperties);
+    if (
+      paragraphProperties === drawing.paragraphProperties &&
+      runProperties === drawing.runProperties
+    ) {
+      return drawing;
+    }
+    return { ...drawing, paragraphProperties, ...(runProperties ? { runProperties } : {}) };
+  }
+
   function visitElement(el: BodyElement): BodyElement {
     switch (el.kind) {
       case 'paragraph': {
@@ -478,21 +493,16 @@ function makeFiller(
       }
       case 'shape': {
         const shape = visitShape(el.shape);
-        const paragraphProperties = fillParagraph(shape.paragraphProperties);
-        if (shape === el.shape && paragraphProperties === shape.paragraphProperties) return el;
-        return { ...el, shape: { ...shape, paragraphProperties } };
+        const own = standsOn(shape);
+        return own === el.shape ? el : { ...el, shape: own };
       }
       case 'image': {
-        const paragraphProperties = fillParagraph(el.image.paragraphProperties);
-        return paragraphProperties === el.image.paragraphProperties
-          ? el
-          : { ...el, image: { ...el.image, paragraphProperties } };
+        const image = standsOn(el.image);
+        return image === el.image ? el : { ...el, image };
       }
       case 'chart': {
-        const paragraphProperties = fillParagraph(el.chart.paragraphProperties);
-        return paragraphProperties === el.chart.paragraphProperties
-          ? el
-          : { ...el, chart: { ...el.chart, paragraphProperties } };
+        const chart = standsOn(el.chart);
+        return chart === el.chart ? el : { ...el, chart };
       }
     }
   }

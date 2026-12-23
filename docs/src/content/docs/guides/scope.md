@@ -561,6 +561,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   metafile names, or its substitute, as far apart as its records say and as wide as the
   picture is stretched. In the flow, floating, in
   a header, inside a cell, or inline in a line of text.
+- **Drawings in a line of text**: a shape, a group, a chart or a diagram inserted in
+  line stands in the line as a picture does, between the words and tabs beside it, as
+  tall as Word makes that line, raised or lowered with its run and clear of the room
+  its shadow or glow asks for.
 - **Text boxes chained** with `wps:linkedTxbx`: what overruns one box continues
   in the next of its chain. Any other box **cuts text it has no room for**, as Word
   does, between its top and bottom insets and at its sides. The words stay in the
