@@ -32,7 +32,8 @@ import {
 import { cropDib, readDib } from '@/core/metafile/dib';
 import { makeBlitter } from '@/core/metafile/blit';
 import { arcSegments, ellipseSegments } from '@/core/metafile/emf';
-import { fromSymbolFont, symbolGeometryOf, symbolOutline } from '@/core/metafile/symbol-fonts';
+import { drawnText } from '@/core/metafile/formula-fonts';
+import { symbolGeometryOf, symbolOutline } from '@/core/metafile/symbol-fonts';
 
 const PLACEABLE_KEY = 0x9ac6cdd7;
 
@@ -581,10 +582,10 @@ function pushText(
     for (const prim of drawn) emit(prim);
     return;
   }
-  emit({
+  // The rest are translated to the characters that mean the same thing.
+  const prim = drawnText({
     kind: 'text',
-    // The rest are translated to the Unicode that means the same thing.
-    text: fromSymbolFont(text, dc.font?.family),
+    text,
     x,
     y,
     alignH: dc.alignH,
@@ -597,6 +598,7 @@ function pushText(
     ...(dc.font?.italic ? { italic: true } : {}),
     ...(dc.font?.escapement ? { escapement: dc.font.escapement } : {}),
   });
+  emit(prim);
 }
 
 // A primitive told in the units of another view, still y down.

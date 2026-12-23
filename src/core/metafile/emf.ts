@@ -34,7 +34,7 @@ import {
 } from '@/core/metafile/picture';
 import { cropDib, fadedDib, readDib } from '@/core/metafile/dib';
 import { makeBlitter } from '@/core/metafile/blit';
-import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
+import { drawnText } from '@/core/metafile/formula-fonts';
 
 /** §2.1.11 — the spacing has a distance down beside each one across. */
 const ETO_PDY = 0x2000;
@@ -542,10 +542,10 @@ export function readEmf(bytes: Uint8Array): MetaPicture {
           if (text.trim() !== '') {
             const p = px(refX, refY);
             const font = dc.font;
-            emit({
+            // A symbol font's letters are not letters (see symbol-fonts).
+            const prim = drawnText({
               kind: 'text',
-              // A symbol font's letters are not letters (see symbol-fonts).
-              text: fromSymbolFont(text, font?.family),
+              text,
               x: p.x,
               y: p.y,
               alignH: dc.alignH,
@@ -563,6 +563,7 @@ export function readEmf(bytes: Uint8Array): MetaPicture {
               ...(font?.italic ? { italic: true } : {}),
               ...(font?.escapement ? { escapement: font.escapement } : {}),
             });
+            emit(prim);
           }
         }
         break;

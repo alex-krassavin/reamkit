@@ -1415,6 +1415,41 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The signs MathType sets in its own faces: MT Extra, MT Symbol, Fences — 2026-12-23, reamkit 1.40.0 (v1 after 9938b53)
+
+- **Change:** a formula's picture (WMF or EMF) shows its hats, dots, tall
+  brackets, braces, parentheses and integrals. They were the letters at their
+  codes: a matrix stood between rows of L, M, N and O, P, Q, a hat was a "$".
+- **Why:** MathType and Equation Editor set these signs in faces of their own,
+  which no other computer has. LibreOffice knows MT Extra and draws the letters
+  of Fences, so its page is no measure here.
+- **How:** `drawnText` in src/core/metafile/formula-fonts.ts, for both readers.
+  - MT Extra by Mozilla's table of the face (www-archive.mozilla.org/projects/
+    mathml/fonts/encoding/mtextra), set in Times New Roman. The boxes of the
+    glyphs in the copy Word for Mac installs agree: its hat is Times' `ˆ` to a
+    thousandth of an em, its dots stand where the table says.
+  - MT Symbol is Symbol: the deck's objects set its `t` and `a` in the Greek style.
+  - Fences: no table of the face was found. The one deck that uses it,
+    23884_defense_FINAL_OOimport_edit.ppt, holds its formulas as objects too, and
+    their data (MTEF) name the signs of each picture: `a f` and `c h` are
+    parentheses, `n s` braces, `z` the integral, `L M N` and `O P Q` the top,
+    middle and foot of square brackets. The face is drawn at half its size:
+    formulas set it twice as large as their letters, its pieces stand 0.4805 em
+    apart, half of Symbol's 1.006 em less a lap, and the integral's middle lies
+    on the formula's axis as Symbol's does at half the size.
+  - The pieces of a bracket are outlines, which join; the rest are characters.
+- **Outputs:** all that draw metafiles; the words of a page hold the signs
+  instead of the letters.
+- **Assumed:** the height of `c h` (0.55 em) and of `n s` (0.503 em), reckoned from
+  what they enclose; the weight of the brackets' strokes, which is Symbol's.
+- **Open:** the other codes of Fences (sizes `b d e g i j`, floors, ceilings, the
+  pieces of tall parentheses and braces) stay letters until a file shows them,
+  and so do MT Extra's parts of long arrows and lying braces.
+- **Skills, docs:** scope.md, the paragraph on metafiles; no skill's advice changes.
+- **Checks:** tests/formula-fonts.test.ts (five of six fail on the code before).
+  Corpus: of the 165 files that can hold metafiles only this deck names the
+  faces; ten of its slides change (8, 10, 12 to 19), all looked at.
+
 ### A merged range has the right side its last cells state — 2026-12-23, reamkit 1.40.0 (v1 after bac6c68)
 
 - **Change:** the right side of a merged range on a sheet is the rule the last

@@ -567,8 +567,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   and the mask-then-picture pairs (AND with OR, or AND with XOR as an icon is
   drawn) as one picture with the mask's transparency. Its words are set in the font the
   metafile names, or its substitute, as far apart as its records say and as wide as the
-  picture is stretched. In the flow, floating, in
-  a header, inside a cell, or inline in a line of text.
+  picture is stretched, and the signs of a formula MathType sets in faces of its own (MT
+  Extra, MT Symbol, Fences) are the signs, not the letters at their codes. In the flow,
+  floating, in a header, inside a cell, or inline in a line of text.
 - **Drawings in a line of text**: a shape, a group, a chart or a diagram inserted in
   line stands in the line as a picture does, between the words and tabs beside it, as
   tall as Word makes that line, raised or lowered with its run and clear of the room
