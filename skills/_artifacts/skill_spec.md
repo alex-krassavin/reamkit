@@ -6676,11 +6676,17 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **LibreOffice 26.8** has rows 15.7 pt high in 10 pt, lists the series in order always, and reads no table from an .xls: its profile has none there either.
 - **Not under a pie, doughnut, radar, scatter or bubble chart** ([MS-XLS] §2.2.3.14). Under a surface it stays a loss.
 - **Its characters** go to the font's subset (`forEachChartText`): a name of a series that stood in the table alone was drawn with gaps, as were the words of a number format, until the print of `ch16-table` was laid beside ours. A test asks that every character of the scene is among them.
-- **Inferred:** which rules each of the first three switches governs alone (the probe has all or none); that categories stand between the axis' marks whatever `c:crossBetween` says, and an axis of dates by its columns; a name or a value wider than its column goes on in another line, broken in a word where it must, and its row is as high; `#N/A` is written so. Our probe `ch15b` asks these.
-- **Open:** Excel ruled the table without keys at every unit where our rule for the steps of an axis takes every second (its plot is 133.3 pt high, ten steps of 1.092 lines, and the rule asks for 1.1).
+- **Measured** in Excel's prints of our probes `ch15b` and `ch16-table` (17 charts): each of the first three switches governs its own rules alone, and categories stand between the axis' marks whatever `c:crossBetween` says, as inferred before. In columns too narrow for their text:
+  - **A value** has as many characters as digits fit into its column, whole column over widest digit, and stays on one line. General is rounded to them, or takes its shortest form where none is so short; the rest of any value is cut: in 15.9 pt 98,765 stands as "98", 1234567 as "1E+", 98765 as "987"; in 26.2 pt 1 234 567 as "1 234"; in 18.8 pt 12.35% as "12,". Digits are lost so, and no sign says it: that is Excel's. We had such numbers go on in other lines, their rows as high.
+  - **A heading** goes on in another line, broken in a word where it must, and the head is as high. All 32 of the two probes, at 10 and 18 pt, stand or break as if each letter took whole points, rounded up, and 1.06 to 1.67 pt of the column stayed free (1.37 is taken). No share of the column fits them ("icccann" fills .899 of one and stands, "Oceania" .889 and breaks), nor a distance off the text's own width.
+  - **A series' name** has a third of the chart's width with its key, less 1.5 pt, and goes on in other lines, each in the middle of the longest; its key stands beside the first. The row is as high.
+  - **A key** stands in the middle of a cell twice as wide as itself, .75 pt into the table, and the name .42 pt behind that cell: at 10 and at 18 pt the column of names is the longest, two keys and 3.0 pt. Distances fixed at 10 pt had been taken.
+  - **`#N/A`** leaves its cell empty, in LibreOffice too. It was written.
+  - **The value axis** has the steps it would have without the table: ten on 120.7 and on 133.2 pt in text of 10 pt, where a chart without one refuses them on 133.3. The room of the table is added to the axis' own before its steps are chosen; so all 17 charts of `ch16-table` have Excel's steps.
+- **Inferred:** an axis of dates by its columns; the room round the key of a line at sizes other than 10 pt.
 - **Counted** in the 71 corpus files with charts: 12843-1.xls changes, its 17 charts. Under `libreoffice` it loses the legend made up for it, as LibreOffice has none.
 - **Skills:** none. `scope.md` says it now.
-- **Checks:** `tests/chart-data-table.test.ts` (12); `tests/xls-chart-format.test.ts` and `tests/chart-losses.test.ts` say the new rule.
+- **Checks:** `tests/chart-data-table.test.ts` (19); `tests/xls-chart-format.test.ts` and `tests/chart-losses.test.ts` say the new rule.
 
 ### What the text of an .xls chart is set in — 2026-12-23, after reamkit 1.40.1
 

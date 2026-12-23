@@ -65,6 +65,7 @@ import {
   baselineIn,
   dataTableRoom,
   dataTableRules,
+  nameRoom,
   tableStroke,
 } from '@/core/drawingml/chart-data-table';
 import { dateScale } from '@/core/drawingml/chart-date-axis';
@@ -1746,7 +1747,7 @@ function buildFrame(
   // (2026-10-02).
   const fromBelow = (opts.depth?.sinX ?? 0) < 0;
   // The head of a table under upright columns names them in the axis' place.
-  const table = chart.dataTable && planTable(chart, nCats, horizontal, measure);
+  const table = chart.dataTable && planTable(chart, nCats, horizontal, measure, wPt);
   const labelsAt: 'start' | 'cross' | 'end' | 'none' =
     chart.catAxisDeleted === true ||
     chart.catTickLabelPos === 'none' ||
@@ -1967,8 +1968,10 @@ function buildFrame(
   const y0 = boxY0 + Math.max(0, -(depth?.dy ?? 0));
   const plotW = Math.max(1, boxW - Math.abs(depth?.dx ?? 0));
   const plotH = Math.max(1, boxH - Math.abs(depth?.dy ?? 0));
-  // How finely the axis is cut goes by its own length, which is known only here.
-  const axisPt = horizontal ? plotW : plotH;
+  // How finely the axis is cut goes by its own length, which is known only here: with
+  // that of the table under it, as Excel cuts it before the table takes its room.
+  const tablePt = tabled && !chart.byLibreOffice ? tabled.room.heightPt : 0;
+  const axisPt = horizontal ? plotW : plotH + tablePt;
   const stands =
     scaleOver(axisPt).step === scale.step &&
     (horizontal || scale2Over(axisPt)?.step === scale2?.step);
@@ -2236,8 +2239,16 @@ function tableMargins(
     : { left: 17, foot: 5, apart: 0 };
 }
 
-/** How much narrower than its column a cell's text is held. Not measured. */
-const TABLE_CELL_SPARE_PT = 1;
+/**
+ * How much of its column a heading leaves free, in points, each of its letters taken for
+ * as many whole points as hold it. That fits the 32 headings of our probes ch15b and ch16
+ * in Excel for Mac, at 10 and at 18 pt (more than 1.06, at most 1.67); no share of the
+ * column and no distance off the text's own width does.
+ */
+const TABLE_HEAD_SPARE = 1.37;
+
+/** How much narrower than its column a cell's text is held in LibreOffice, in points. Not measured. */
+const TABLE_CELL_SPARE_LIBRE_OFFICE = 1;
 
 /** How much higher the text of a table stands in its line than an axis' labels, in shares of its size. */
 const TABLE_TEXT_RISE = { byExcel: 0.055, byLibreOffice: 0.097 };
@@ -2252,6 +2263,7 @@ function planTable(
   nCats: number,
   horizontal: boolean,
   measure: MeasureText,
+  wPt: number,
 ): PlannedTable {
   const table = chart.dataTable!;
   const plain = chart.byLibreOffice === true;
@@ -2269,22 +2281,46 @@ function planTable(
     chart.categories.length > 0 ? (chart.categories[c] ?? '') : String(c + 1);
   const { over, under } = faceLine(face);
   const rise = plain ? TABLE_TEXT_RISE.byLibreOffice : TABLE_TEXT_RISE.byExcel;
-  // What does not fit its column goes on in another line, broken in a word where it must.
+  const linePt = over + under;
+  const lineKeys = keys.some((e) => e.line);
+  const digitPt = [...'0123456789'].reduce((most, digit) => Math.max(most, widthOf(digit)), 0.01);
+  const wholeWidthOf = (text: string): number =>
+    [...text].reduce((sum, char) => sum + Math.ceil(widthOf(char) - 1e-6), 0);
+  const nameLines = (name: string): ReadonlyArray<string> =>
+    plain
+      ? [name]
+      : wrapWithin(
+          name,
+          Math.max(
+            face.sizePt,
+            nameRoom({ table, lineKeys, linePt, byLibreOffice: plain, chartPt: wPt }),
+          ),
+          widthOf,
+        );
+  // A heading that does not fit its column goes on in another line, broken in a word where
+  // it must. A value does so in LibreOffice; in Excel it stays on one line, and what it has
+  // beyond the characters its column holds is cut.
   const ask = (columnPt: number): DataTableAsk => {
-    const within = (text: string): ReadonlyArray<string> =>
-      wrapWithin(text, Math.max(face.sizePt, columnPt - TABLE_CELL_SPARE_PT), widthOf);
+    const sparePt = Math.max(face.sizePt, columnPt - TABLE_CELL_SPARE_LIBRE_OFFICE);
+    const headPt = plain ? sparePt : Math.max(face.sizePt, columnPt - TABLE_HEAD_SPARE);
+    const chars = Math.max(1, Math.floor(columnPt / digitPt + 1e-6));
+    const value = (series: ChartSeries, c: number): ReadonlyArray<string> =>
+      plain
+        ? wrapWithin(tableCell(chart, series, c), sparePt, widthOf)
+        : [[...tableCell(chart, series, c, chars)].slice(0, chars).join('')];
     return {
       table,
-      heads: columns.map((c) => within(nameOf(c))),
+      heads: columns.map((c) => wrapWithin(nameOf(c), headPt, plain ? widthOf : wholeWidthOf)),
       rows: order.map((i) => ({
-        name: keys[i]!.name,
-        cells: columns.map((c) => within(tableCell(chart, chart.series[i]!, c))),
+        name: nameLines(keys[i]!.name),
+        cells: columns.map((c) => value(chart.series[i]!, c)),
       })),
       apart: horizontal,
-      lineKeys: keys.some((e) => e.line),
-      linePt: over + under,
+      lineKeys,
+      linePt,
       overPt: over - rise * face.sizePt,
       byLibreOffice: plain,
+      chartPt: wPt,
       widthOf,
     };
   };
@@ -2316,10 +2352,11 @@ function planTable(
           let rowTop = top - room.headPt;
           own.rows.forEach(({ name, cells }, i) => {
             const height = room.rowPts[i]!;
-            const y = baselineIn(own, rowTop, height);
+            const y = baselineIn(own, rowTop, height, name.length);
             const from = left - room.namesPt;
             if (table.keys) {
-              const mid = rowTop - height / 2;
+              // Beside the first line of the name.
+              const mid = rowTop - (height - (name.length - 1) * own.linePt) / 2;
               const { atPt, widthPt: w, heightPt: h } = room.key;
               pushKey(
                 ink,
@@ -2328,7 +2365,13 @@ function planTable(
                 face.sizePt,
               );
             }
-            ink.labels.push({ text: name, x: from + room.nameAtPt, y, ...face, align: 'left' });
+            // The lines of a long name stand in the middle of the longest of them.
+            const widths = name.map(widthOf);
+            const widest = Math.max(...widths);
+            name.forEach((text, n) => {
+              const x = from + room.nameAtPt + (widest - widths[n]!) / 2;
+              ink.labels.push({ text, x, y: y - n * own.linePt, ...face, align: 'left' });
+            });
             line(cells, rowTop, height);
             rowTop -= height;
           });
@@ -2338,12 +2381,38 @@ function planTable(
   };
 }
 
-/** A point's value as its cell prints it, `''` where it has none. */
-function tableCell(chart: Chart, series: ChartSeries, c: number): string {
+/**
+ * A point's value as its cell prints it, `''` where it has none, or none that is
+ * available: Excel and LibreOffice leave the cell of an `#N/A` empty.
+ *
+ * @param chart  The chart.
+ * @param series The series.
+ * @param c      The point's index.
+ * @param chars  How many characters the cell holds, which General is rounded to; absent, as many as it takes.
+ * @returns The text.
+ */
+function tableCell(chart: Chart, series: ChartSeries, c: number, chars?: number): string {
   if (c >= series.values.length || series.blanks?.includes(c)) return '';
-  if (series.notAvailable?.includes(c)) return '#N/A';
+  if (series.notAvailable?.includes(c)) return '';
+  const value = series.values[c] ?? 0;
+  if (chars !== undefined && isGeneral(cellFormatOf(chart, series, c)))
+    return generalOf(value, chars);
   // The room a format leaves beside a number (`_)`) is no word of its own.
-  return inCellFormat(chart, series, c, series.values[c] ?? 0, undefined).trim();
+  return inCellFormat(chart, series, c, value, undefined).trim();
+}
+
+/**
+ * General in `chars` characters, the sign among them; in as many more as its shortest
+ * form takes where that is longer. Excel has 123456 as "1E+05" and 98765 as it is where
+ * three are seen of either.
+ */
+function generalOf(value: number, chars: number): string {
+  const most = GENERAL_LABEL_CHARS + (value < 0 ? 1 : 0);
+  for (let n = Math.min(chars, most); n <= most; n++) {
+    const text = generalRenderings(value, n, true).next().value;
+    if (text !== undefined) return text;
+  }
+  return String(value);
 }
 
 /** The place of each category along its axis, in shares of the plot. */
@@ -2511,16 +2580,20 @@ function inCellFormat(
   v: number,
   own: string | undefined,
 ): string {
-  const code =
-    own ??
-    atPoint(series.pointNumberFormats, c)?.formatCode ??
-    series.numberFormat ??
-    (series.secondaryAxis ? chart.secondaryNumberFormat : chart.numberFormat);
-  if (code !== undefined && code.trim().toLowerCase() !== 'general') {
-    return formatterOf(code)?.(v) ?? String(v);
-  }
+  const code = own ?? cellFormatOf(chart, series, c);
+  if (code !== undefined && !isGeneral(code)) return formatterOf(code)?.(v) ?? String(v);
   return generalToWidth(String(v), (t) => t.replace('-', '').length <= GENERAL_LABEL_CHARS);
 }
+
+/** The number format of a point's cell, or of its series', or of its axis. */
+const cellFormatOf = (chart: Chart, series: ChartSeries, c: number): string | undefined =>
+  atPoint(series.pointNumberFormats, c)?.formatCode ??
+  series.numberFormat ??
+  (series.secondaryAxis ? chart.secondaryNumberFormat : chart.numberFormat);
+
+/** Whether a number format is General, or unsaid. */
+const isGeneral = (code: string | undefined): boolean =>
+  code === undefined || code.trim().toLowerCase() === 'general';
 
 /**
  * How many category slots a chart has: its labels, or its longest series —

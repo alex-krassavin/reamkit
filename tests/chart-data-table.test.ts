@@ -147,17 +147,109 @@ describe('the table under a chart', () => {
     expect(rowsOf(sceneOf({ sers }), ['S1'])).toEqual(['S1 50.0% 25.0% 100.0% 0.0%']);
   });
 
-  it('goes on in another line where a value is wider than its column, its row as high', () => {
-    // Columns of 31 pt; a character is 5 wide, and the format leaves room for a bracket.
-    const wide = series([1234567890, 5, 4, 8, 9], 0, '#,##0_)');
-    const scene = sceneOf({ sers: wide + series(SECOND, 1) });
+  // Our probe ch16: 1 234 567 in a column of 26 pt stands as "1 234", 12.35% in one of 19 as "12.".
+  it('cuts a value of another format after the characters its column holds, its row one line high', () => {
+    // A character is 5 pt wide, and the format leaves room for a bracket.
+    const wide = series([123456789012, 5, 4, 8, 9], 0, '#,##0_)');
+    const sers = wide + series(SECOND, 1);
+    const scene = sceneOf({ sers });
     const { x } = scene.labels.find((l) => l.text === 'a')!;
     const lines = scene.labels.filter((l) => l.x === x && l.text.length > 1);
-    expect(lines.map((l) => l.text)).toEqual(['1,234', ',567,', '890']);
-    expect(lines[0]!.y - lines[1]!.y).toBeCloseTo(LINE, 1);
+    const columnPt = scene.labels.find((l) => l.text === 'b')!.x - x;
+    expect(Math.floor(columnPt / 5)).toBe(5);
+    expect(lines.map((l) => l.text)).toEqual(['123,4']);
     const top = ({ polylines }: ChartScene): number =>
       Math.max(...polylines.filter(isRule).flatMap((r) => r.points.map(([, y]) => y)));
-    expect(top(scene) - top(sceneOf())).toBeCloseTo(2 * LINE, 1);
+    expect(top(scene)).toBeCloseTo(top(sceneOf()), 1);
+    // LibreOffice's goes on in another line.
+    const all = sceneOf({ sers }, true).labels.map((l) => l.text);
+    expect(all).toEqual(expect.arrayContaining(['9,012']));
+  });
+
+  it('leaves the cell of a value that is not available empty', () => {
+    const absent = BOTH.replace('<c:v>5</c:v>', '<c:v>#N/A</c:v>');
+    for (const byLibreOffice of [false, true]) {
+      const { labels } = sceneOf({ sers: absent }, byLibreOffice);
+      expect(labels.some((l) => l.text.includes('#') || l.text.includes('N/A'))).toBe(false);
+    }
+  });
+
+  // Excel for Mac's print of our probe ch15b: twelve columns of 16 pt.
+  it('writes a General number in its shortest form where none fits, and shows its first line', () => {
+    const sers = series([123456, 98765, 7, 1234567, 0.5, 140000, 1, 2, 3, 4, 5, 6], 0);
+    const twelve = (byLibreOffice: boolean): ReadonlyArray<string> =>
+      rowsOf(sceneOf({ sers }, byLibreOffice), ['S1']);
+    expect(twelve(false)).toEqual(['S1 1E+ 987 7 1E+ 0.5 1E+ 1 2 3 4 5 6']);
+    // LibreOffice's goes on in other lines.
+    expect(twelve(true)).not.toEqual(twelve(false));
+    // Its row stays one line high.
+    const rules = (scene: ChartScene): ReadonlyArray<number> =>
+      [...new Set(scene.polylines.filter(isRule).flatMap((l) => l.points.map(([, y]) => y)))].sort(
+        (a, b) => a - b,
+      );
+    const [foot, over] = rules(sceneOf({ sers }));
+    expect(over! - foot!).toBeCloseTo(LINE + 3.38, 1);
+  });
+
+  // The 32 headings of our probes ch15b and ch16 stand or break so.
+  it('takes each letter of a heading for whole points, and leaves 1.4 of its column free', () => {
+    const named = (name: string): string => BOTH.replaceAll('<c:v>a</c:v>', `<c:v>${name}</c:v>`);
+    const heads = (name: string, widthPt: number): ReadonlyArray<string> => {
+      const chart = read(spaceOf({ sers: named(name) }));
+      const letters = (text: string, sizePt = 10): number =>
+        [...text].reduce((sum, c) => sum + (c === 'x' ? widthPt : measure(c, sizePt)), 0);
+      return buildChartScene(chart, 250, 220, letters)!
+        .labels.filter((l) => /^x+$/.test(l.text))
+        .map((l) => l.text);
+    };
+    // A column of 39.2 pt: seven of 5 and of 4.1 alike, and no eighth.
+    expect(heads('xxxxxxx', 5)).toEqual(['xxxxxxx']);
+    expect(heads('xxxxxxxx', 5)).toEqual(['xxxxxxx', 'x']);
+    expect(heads('xxxxxxxx', 4.1)).toEqual(['xxxxxxx', 'x']);
+    expect(heads('xxxxxxxx', 4)).toEqual(['xxxxxxxx']);
+  });
+
+  // Our probe ch16: names of 70 and 140 pt beside a chart of 250.
+  it('gives the names of the series a third of the chart, and breaks a longer one', () => {
+    const chart = read(spaceOf({}));
+    const long = {
+      ...chart,
+      series: chart.series.map((s, i) => (i ? s : { ...s, name: 'A name that is rather long' })),
+    };
+    const { labels, polylines } = buildChartScene(long, 250, 220, measure)!;
+    const names = labels.filter((l) => /^[A-Za-z ]{3,}$/.test(l.text));
+    expect(names.map((l) => l.text)).toEqual(['A name that is', 'rather long']);
+    // A shorter line stands in the middle of the longest.
+    expect(names[1]!.x - names[0]!.x).toBeCloseTo((14 - 11) * 2.5, 1);
+    const left = Math.min(...polylines.filter(isRule).flatMap((r) => r.points.map(([x]) => x)));
+    const plot = Math.min(...labels.filter((l) => l.text === 'a').map((l) => l.x));
+    const next = labels.find((l) => l.text === 'b')!.x;
+    expect(plot - (next - plot) / 2 - left).toBeCloseTo(250 / 3, 1);
+    // LibreOffice leaves it on one line.
+    const lo = buildChartScene(long, 250, 220, measure, { byLibreOffice: true })!;
+    expect(lo.labels.map((l) => l.text)).toContain('A name that is rather long');
+  });
+
+  // Measured at 10 and at 18 pt in our probe ch16: 23.65 and 40.17 for "S1".
+  it('stands a key in the middle of a cell twice its width, whatever the size of the text', () => {
+    const chart = read(spaceOf({}));
+    const side = (sizePt: number): number => {
+      const text = { ...chart.text, dataTable: { ...chart.text?.dataTable, sizePt } };
+      const { polylines, labels } = buildChartScene({ ...chart, text }, 250, 220, measure)!;
+      const left = Math.min(...polylines.filter(isRule).flatMap((r) => r.points.map(([x]) => x)));
+      const [a, b] = ['a', 'b'].map((name) => labels.find((l) => l.text === name)!.x);
+      return a! - (b! - a!) / 2 - left;
+    };
+    const key = (sizePt: number): number => 0.45 * 1.2207 * sizePt;
+    for (const size of [10, 18])
+      expect(side(size)).toBeCloseTo(measure('S1', size) + 2 * key(size) + 3, 1);
+  });
+
+  // Ten steps on 118 pt in 10 pt text, where a chart without a table takes five of two.
+  it('leaves the axis the steps it would have without the table', () => {
+    const long = BOTH.replaceAll('<c:v>a</c:v>', '<c:v>aaa bbb ccc ddd</c:v>');
+    const { labels } = sceneOf({ sers: long });
+    expect(labels.filter((l) => /^[0-9]+$/.test(l.text) && l.align === 'right')).toHaveLength(11);
   });
 
   it('stands each category over its column, whatever the axis says of where it is crossed', () => {

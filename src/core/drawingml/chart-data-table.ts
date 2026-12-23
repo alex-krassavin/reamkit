@@ -1,12 +1,14 @@
 // §21.2.2.54 `c:dTable` — the table of a chart's values under its plot: a column a
 // category, under the plot's own, and a row a series, its name and its key beside it.
-// Measured on Excel for Mac's print of our probe ch7b, at 10 pt, and on LibreOffice's.
+// Measured on Excel for Mac's prints of our probes ch7b, ch15b and ch16, at 10 pt, and
+// on LibreOffice's.
 
 import type { ChartDataTable, ChartLineStyle } from '@/core/document-model';
 
 /** What one row of the table says. */
 export interface DataTableRow {
-  readonly name: string;
+  /** The series' name, in the lines its column leaves it. */
+  readonly name: ReadonlyArray<string>;
   /** The series' values as their cells print them, in the lines their columns leave them. */
   readonly cells: ReadonlyArray<ReadonlyArray<string>>;
 }
@@ -25,6 +27,8 @@ export interface DataTableAsk {
   readonly linePt: number;
   readonly overPt: number;
   readonly byLibreOffice: boolean;
+  /** How wide the chart is. */
+  readonly chartPt: number;
   readonly widthOf: (text: string) => number;
 }
 
@@ -60,8 +64,9 @@ interface TableMeasures {
   /** …and the head, where it hangs from the plot, or stands apart. */
   readonly headMore: number;
   readonly headMoreApart: number;
-  /** From the left of the table to a key… */
+  /** From the left of the table to a key, and how much of the key's side besides… */
   readonly toKey: number;
+  readonly besideKey: number;
   /** …a filled one's side, in lines, and the length of a line's and of its cell… */
   readonly keySide: number;
   readonly lineKey: number;
@@ -72,19 +77,25 @@ interface TableMeasures {
   readonly toName: number;
   /** From the name to the plot. */
   readonly nameToPlot: number;
+  /** How much of the chart's width the names take at most, and from the longest then to the plot. */
+  readonly mostNames: number;
+  readonly longNameToPlot: number;
 }
 
 const EXCEL: TableMeasures = {
   rowMore: 3.38,
   headMore: 3.18,
   headMoreApart: 0,
-  toKey: 3.5,
+  toKey: 0.75,
+  besideKey: 0.5,
   keySide: 0.45,
   lineKey: 19.2,
   lineKeyCell: 18.5,
-  keyToName: 2.37,
+  keyToName: -0.33,
   toName: 1.87,
-  nameToPlot: 2.23,
+  nameToPlot: 2.58,
+  mostNames: 1 / 3,
+  longNameToPlot: 1.5,
 };
 
 const LIBRE_OFFICE: TableMeasures = {
@@ -92,13 +103,52 @@ const LIBRE_OFFICE: TableMeasures = {
   headMore: 3.53,
   headMoreApart: 3.53,
   toKey: 2.83,
+  besideKey: 0,
   keySide: 0.488,
   lineKey: 22.62,
   lineKeyCell: 22.62,
   keyToName: 4.62,
   toName: 1.81,
   nameToPlot: 1.71,
+  mostNames: Infinity,
+  longNameToPlot: 1.71,
 };
+
+/** Where a row's key begins and ends, and its name begins. */
+function rowHead({
+  table,
+  lineKeys,
+  linePt,
+  byLibreOffice,
+}: Pick<DataTableAsk, 'table' | 'lineKeys' | 'linePt' | 'byLibreOffice'>): Pick<
+  DataTableRoom,
+  'key' | 'nameAtPt'
+> {
+  const m = byLibreOffice ? LIBRE_OFFICE : EXCEL;
+  const side = linePt * m.keySide;
+  const cell = lineKeys ? m.lineKeyCell : side;
+  const widthPt = lineKeys ? m.lineKey : side;
+  const beside = side * m.besideKey;
+  const toCell = m.toKey + beside;
+  return {
+    key: { atPt: toCell + (cell - widthPt) / 2, widthPt, heightPt: side },
+    nameAtPt: table.keys ? toCell + cell + beside + m.keyToName : m.toName,
+  };
+}
+
+/**
+ * How wide a line of a name may be: Excel gives the names a third of the chart at most,
+ * and a longer one goes on in another line.
+ *
+ * @param ask The table, its keys and its text.
+ * @returns The width, in points; without end in LibreOffice.
+ */
+export function nameRoom(
+  ask: Pick<DataTableAsk, 'table' | 'lineKeys' | 'linePt' | 'byLibreOffice' | 'chartPt'>,
+): number {
+  const m = ask.byLibreOffice ? LIBRE_OFFICE : EXCEL;
+  return ask.chartPt * m.mostNames - rowHead(ask).nameAtPt - m.longNameToPlot;
+}
 
 /**
  * How much room the table takes: its names beside the plot, its rows under it.
@@ -108,23 +158,21 @@ const LIBRE_OFFICE: TableMeasures = {
  */
 export function dataTableRoom(ask: DataTableAsk): DataTableRoom {
   const m = ask.byLibreOffice ? LIBRE_OFFICE : EXCEL;
-  const { linePt, table, lineKeys } = ask;
-  const side = linePt * m.keySide;
-  const cell = lineKeys ? m.lineKeyCell : side;
-  const widthPt = lineKeys ? m.lineKey : side;
-  const nameAtPt = table.keys ? m.toKey + cell + m.keyToName : m.toName;
-  const widest = ask.rows.reduce((most, { name }) => Math.max(most, ask.widthOf(name)), 0);
+  const { linePt } = ask;
+  const head = rowHead(ask);
+  const widest = ask.rows
+    .flatMap(({ name }) => name)
+    .reduce((most, line) => Math.max(most, ask.widthOf(line)), 0);
   const linesOf = (cells: DataTableRow['cells']): number =>
     cells.reduce((most, lines) => Math.max(most, lines.length), 1);
   const headPt = linesOf(ask.heads) * linePt + (ask.apart ? m.headMoreApart : m.headMore);
-  const rowPts = ask.rows.map(({ cells }) => linesOf(cells) * linePt + m.rowMore);
+  const rowPts = ask.rows.map(({ name, cells }) => linesOf([name, ...cells]) * linePt + m.rowMore);
   return {
-    namesPt: nameAtPt + widest + m.nameToPlot,
+    namesPt: Math.min(head.nameAtPt + widest + m.nameToPlot, ask.chartPt * m.mostNames),
     heightPt: rowPts.reduce((sum, h) => sum + h, headPt),
     headPt,
     rowPts,
-    key: { atPt: m.toKey + (cell - widthPt) / 2, widthPt, heightPt: side },
-    nameAtPt,
+    ...head,
   };
 }
 
