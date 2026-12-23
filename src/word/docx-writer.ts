@@ -84,7 +84,7 @@ import { framedChart } from '@/core/document-model/chart-frame';
 
 import { FEATURES, pt } from '@/core/ir';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
-import { mixedFrom } from '@/core/drawingml/office-shade';
+import { drawnGradient, mixesOnCurve, statedStops } from '@/core/drawingml/office-shade';
 import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { CUSTOM_FORMATS } from '@/word/numbering-parser';
@@ -826,19 +826,21 @@ function backgroundXml(
  * from.
  */
 function vmlGradientXml(g: ShapeGradient): string {
+  // Its first colour is the shape's own: out to the last one, and back to it.
   const { stops } = g;
-  const mixed = mixedFrom(stops);
+  const mixed = g.mix !== undefined && mixesOnCurve(stops);
+  const listed = mixed ? [] : drawnGradient(g).stops;
   const colors = mixed
     ? ''
-    : ` colors="${stops.map((s) => `${String(Math.round(s.offset * 65536))}f #${s.colorHex}`).join(';')}"`;
-  const toHex = mixed?.toHex ?? stops[stops.length - 1]!.colorHex;
+    : ` colors="${listed.map((s) => `${String(Math.round(s.offset * 65536))}f #${s.colorHex}`).join(';')}"`;
+  const last = mixed ? stops[1]! : stops[stops.length - 1]!;
   const angle = g.kind === 'radial' ? 0 : Math.round((((90 - (g.angle ?? 0)) % 360) + 360) % 360);
   const from = g.center ?? { x: 0.5, y: 0.5 };
   const point = [from.x, from.y].map((v) => `${String(Math.round(v * 65536))}f`).join(',');
   return (
-    `<v:fill color2="#${toHex}"${angle !== 0 ? ` angle="${String(angle)}"` : ''}${colors}` +
+    `<v:fill color2="#${last.colorHex}"${angle !== 0 ? ` angle="${String(angle)}"` : ''}${colors}` +
     `${g.kind === 'radial' ? ` focusposition="${point}"` : ''}` +
-    ` focus="${String(Math.round(mixed?.focusPct ?? 100))}%"` +
+    ` focus="${String(mixed ? Math.round(last.offset * 100) : 100)}%"` +
     ` type="${g.kind === 'radial' ? 'gradientRadial' : 'gradient'}"/>`
   );
 }
@@ -2793,7 +2795,7 @@ function srgbXml(colorHex: string, alpha: number | undefined): string {
 // A gradient fill → a:gradFill (EP16): stops as a:gs (@pos in 1000ths of a
 // percent), direction as a:lin (@ang in 60000ths of a degree) or a:path (radial).
 function gradFillXml(g: ShapeGradient, alpha?: number): string {
-  const stops = g.stops
+  const stops = statedStops(g)
     .map((s) => {
       const pos = Math.round(Math.max(0, Math.min(1, s.offset)) * 100000);
       return `<a:gs pos="${pos}">${srgbXml(s.colorHex, s.alpha ?? alpha)}</a:gs>`;

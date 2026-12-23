@@ -32,10 +32,15 @@ import type { ShapeTurn } from '@/core/drawingml/office-shade';
 import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
-import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
+import { blendHex, patternCoverage } from '@/core/drawingml/flat-fill';
 import { buildStroke, overWhite } from '@/core/drawingml/shape-render';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
-import { changedColor, officeGradient } from '@/core/drawingml/office-shade';
+import {
+  changedColor,
+  meanOfGradient,
+  mixesOnCurve,
+  officeGradient,
+} from '@/core/drawingml/office-shade';
 import { emuToPt, pt } from '@/core/ir';
 import { chartFrame } from '@/core/document-model/chart-frame';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
@@ -1752,7 +1757,7 @@ function vmlWordArtBody(
   const colorHex = byPicture
     ? '000000'
     : fill.gradient
-      ? meanOfStops(fill.gradient.stops.map((s) => ({ at: s.offset, colorHex: s.colorHex })))
+      ? meanOfGradient(fill.gradient)
       : (fill.colorHex ?? vmlColor(poAttr(shape, 'fillcolor')));
   const alpha = fill.kind === 'none' ? 0 : fill.alpha;
   const trim = poAttr(textpath, 'trim');
@@ -3554,6 +3559,7 @@ function parseGradient(grad: PoNode, resolveColor: ColorResolver): ShapeGradient
   if (stops.length === 0) return undefined;
   stops.sort((a, b) => a.offset - b.offset);
   normalizeStopAlpha(stops);
+  const mix = mixesOnCurve(stops) ? { mix: 'office' as const } : {};
   // §20.1.8.46 `a:path` — a radial sweep, and it says both WHAT SHAPE its
   // contours are (`circle` / `rect` / `shape`) and WHERE it starts: the
   // `a:fillToRect` is the rectangle the FIRST stop fills, in the box's own
@@ -3580,6 +3586,7 @@ function parseGradient(grad: PoNode, resolveColor: ColorResolver): ShapeGradient
         : undefined;
     return {
       kind: 'radial',
+      ...mix,
       stops,
       // §20.1.8.46 `@path` — `circle` sweeps in circles, `rect` in rectangles,
       // and `shape` follows the SHAPE's own outline, which for the rectangle a
@@ -3596,7 +3603,7 @@ function parseGradient(grad: PoNode, resolveColor: ColorResolver): ShapeGradient
   const lin = poChildren(grad).find((c) => poIs(c, 'a:lin'));
   const ang = lin ? poIntAttr(lin, 'ang') : undefined;
   const angle = ang !== undefined ? (ang / 60000) % 360 : 0;
-  return { kind: 'linear', angle, stops };
+  return { kind: 'linear', angle, ...mix, stops };
 }
 
 function clampUnit(x: number): number {

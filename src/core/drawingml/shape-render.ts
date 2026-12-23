@@ -122,6 +122,13 @@ export function gradientToSolid(gradient: ShapeGradient): string {
 }
 
 /**
+ * Whether a gradient's stops state a transparency of their own. The fill's one
+ * alpha is then only the strongest of them, and does not count beside them.
+ */
+export const hasFadingStops = (gradient: ShapeGradient | undefined): boolean =>
+  gradient?.stops.some((s) => (s.alpha ?? 1) < 1) === true;
+
+/**
  * An SVG `<linearGradient>` / `<radialGradient>` definition for a gradient fill
  * (EP16), shared by the SVG and HTML writers. The linear vector is expressed in
  * `objectBoundingBox` space; the angle is negated because the shape's own path
@@ -136,7 +143,11 @@ export function gradientToSolid(gradient: ShapeGradient): string {
 export function gradientSvgDef(id: string, g: ShapeGradient): string {
   const n = (x: number): string => String(Math.round(x * 1e4) / 1e4);
   const stops = g.stops
-    .map((s) => `<stop offset="${n(s.offset)}" stop-color="#${s.colorHex}"/>`)
+    .map((s) => {
+      const alpha = s.alpha ?? 1;
+      const seen = alpha < 1 ? ` stop-opacity="${n(alpha)}"` : '';
+      return `<stop offset="${n(s.offset)}" stop-color="#${s.colorHex}"${seen}/>`;
+    })
     .join('');
   if (g.kind === 'radial') {
     // The centre is in the box's own fractions, which is what SVG's

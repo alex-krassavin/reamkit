@@ -113,6 +113,7 @@ describe('DrawingML shape parsing', () => {
       gradient: {
         kind: 'linear',
         angle: 45, // 2700000 / 60000
+        mix: 'office',
         stops: [
           { offset: 0, colorHex: '000000' },
           { offset: 1, colorHex: 'FFFFFF' },

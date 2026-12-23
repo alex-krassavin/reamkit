@@ -1415,6 +1415,40 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Two colours of a DrawingML gradient — 2026-12-23, reamkit 1.39.0 (v1 after 7b88d41)
+
+- **Change:** an `a:gradFill` (§20.1.8.33) of two colours is drawn on the curve Office mixes them on, as the
+  gradients of .ppt, .doc and VML are since db3aaef. Ream mixed them evenly: halfway from black to white it had 80
+  where Word, Excel and PowerPoint have BC. Shapes of a .docx, a slide and a sheet, the ground of a slide, and a
+  diagram, which goes through the same parser.
+- **Which ones, measured** in Word and Excel for Mac (probe grd17, the same 52 boxes in a .docx and an .xlsx, 20 of
+  them for this): two stops, at 0 and 100 %; and three, at both ends and anywhere between, whose first and last are
+  the same. All else is even: a stop at 90, 99 or 10 %, three colours, a colour stated twice, four stops, five.
+- **PowerPoint** is seen in the pictures it saved in its files, Ream's first slide against them where the change
+  shows, mean distance of 255: tdf105739 (PowerPoint 15) 33.0 before and 8.3 now, tdf109187 (16) 28.6 and 5.5,
+  tdf154858 (16) 20.9 and 5.1, smartart-simple (16, Mac) 21.4 and 8.5, tdf114845_rotateShape (14, Mac) 19.8 and 8.3,
+  tdf125551 (14, Mac) 17.6 and 11.9. **Not so** in 45541_Header, 45541_Footer and 45545_Comment (12, decks made in
+  an older one): 15.2 before, 18.1 now. There the light is mixed along sin²(πt/2), 0.6 off, as in the picture in
+  41246-2.ppt. Whether PowerPoint 2007 drew it so or kept an older picture is not known; today's Office is followed.
+- **Transparency** runs evenly from stop to stop while the colours follow the curve: measured on the sweep in
+  rectangles, the one kind both print see-through. Both print the other kinds opaque, whatever their stops say; the
+  file's word is kept there. PowerPoint's rule for it is not measured.
+- **In the model** a gradient keeps the file's own stops, and `ShapeGradient.mix` says how they are mixed.
+  `drawnGradient` makes the stops a renderer mixes evenly, eight pieces to a pair of colours, so a PDF, an SVG and
+  a browser agree. Under `layoutProfile: 'libreoffice'` it is even, now for .ppt, .doc and VML too.
+- **Written back:** a .docx gets the file's own two or three stops. Two colours that run evenly, from a PDF or a
+  VML list, get a third stop between them, or Word would curve them.
+- **SVG and HTML** draw a stop's transparency (`stop-opacity`); they had drawn such a gradient opaque, or as faint
+  as its strongest stop. HTML draws the one transparency of a gradient fill as well.
+- **Not touched:** the gradient of a chart's fills, a table cell of a slide, and slide or WordArt text is one flat
+  colour, so no curve shows there. Measured and not built: a circle out of a corner reaches the far edges (we stop
+  half a diagonal away), and `a:fillToRect` with an area is one flat colour inside it.
+- **Skills, docs:** `scope.md`, graphics.
+- **Checks:** `tests/office-shade.test.ts`, `tests/gradient-fill.test.ts` and `tests/vml-gradient.test.ts` (eight
+  cases fail before). Of 496 corpus decks 16 change, 45 slides; of 1133 Word files five, a page each; of 654
+  workbooks two, three pages. LibreOffice mixes evenly, so all of them move away from its pages. The changed files
+  and 33 more with gradients pass veraPDF as PDF/A-1b and PDF/A-2b.
+
 ### Hebrew and Arabic text on slides — 2026-12-23, reamkit 1.39.0 (v1 after 7844b76)
 
 - **Change:** the letters of a complex script (Hebrew, Arabic, Thai, the scripts of India) on a slide, in a
@@ -1464,8 +1498,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   Ream does. A positive `focussize`, which leaves a box of the first colour in the middle, is drawn from its
   middle; no corpus file has one. WordArt still takes one colour, the mean of its gradient; that mean goes by
   the curve now.
-- **DrawingML is untouched:** Word prints two stops of an `a:gradFill` on the same curve (probe grd16), and
-  PowerPoint does; Ream mixes them evenly there. Open.
+- **DrawingML** was left mixed evenly by this change; see "Two colours of a DrawingML gradient".
 - **Skills, docs:** `scope.md`, text boxes of a .docx.
 - **Checks:** `tests/vml-gradient.test.ts` (new, six tests, all fail before), `tests/vml-word-art.test.ts` (the
   mean). Of 1133 corpus Word files six change; the two of tdf126533 now run the way LibreOffice's do. None of the

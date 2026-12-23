@@ -281,6 +281,7 @@ import { TYPED_FOR } from '@/core/document-model/math-text';
 import { layoutMathPieces, mathGlyphs, shiftItems, variantStyle } from '@/layout/math-layout';
 import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
 import { followsPath, textWarpBands, warpPaths } from '@/core/drawingml/text-warp';
+import { drawnGradient } from '@/core/drawingml/office-shade';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
@@ -7550,7 +7551,10 @@ function layoutShapeBlock(
     heightPt = maxHeight;
   }
 
-  const fillGradient = shape.fill.kind === 'gradient' ? shape.fill.gradient : undefined;
+  const fillGradient =
+    shape.fill.kind === 'gradient' && shape.fill.gradient
+      ? drawnGradient(shape.fill.gradient, options.layoutProfile === 'libreoffice')
+      : undefined;
   // §20.1.8.14 — a picture fill needs the resource NAME the page will bind it
   // under, which only the resource table knows.
   const fillImage =
@@ -22450,6 +22454,7 @@ class PageAssembler {
           ];
     }
     if (fill?.kind === 'gradient' && fill.gradient) {
+      const gradient = drawnGradient(fill.gradient, options?.layoutProfile === 'libreoffice');
       return [
         {
           type: 'shape',
@@ -22457,8 +22462,8 @@ class PageAssembler {
             paths: [rectAtPath(0, 0, w, h)],
             // The flat approximation stays beside the gradient, for what knows
             // only solid fills.
-            fillColorHex: gradientToSolid(fill.gradient),
-            fillGradient: fill.gradient,
+            fillColorHex: gradientToSolid(gradient),
+            fillGradient: gradient,
             transform: flipTransform([1, 0, 0, 1, 0, 0], h),
           },
         },

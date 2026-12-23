@@ -2591,6 +2591,7 @@ describe('what a drawing states is on its copy', () => {
           kind: 'radial',
           sweep: 'rect',
           center: { x: 0.25, y: 0.75 },
+          mix: 'office',
           stops: [
             { offset: 0, colorHex: 'FF0000' },
             { offset: 1, colorHex: 'FFFFFF', alpha: 0.5 },

@@ -56,6 +56,7 @@ import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { toBase64 } from '@/core/bytes';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
+import { drawnGradient } from '@/core/drawingml/office-shade';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
@@ -63,6 +64,7 @@ import {
   buildShapeTransform,
   buildStroke,
   gradientSvgDef,
+  hasFadingStops,
   lineEndPaths,
   pathFillColor,
 } from '@/core/drawingml/shape-render';
@@ -766,7 +768,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   // each shape is its own inline <svg> so a fixed id is unique.
   const gradDef =
     shape.fill.kind === 'gradient' && shape.fill.gradient
-      ? gradientSvgDef('grad0', shape.fill.gradient)
+      ? gradientSvgDef('grad0', drawnGradient(shape.fill.gradient))
       : undefined;
   const fill = gradDef
     ? 'url(#grad0)'
@@ -777,7 +779,10 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   // has an opacity of its own.
   const opacity = (alpha: number | undefined): string =>
     alpha !== undefined && alpha < 1 ? ` fill-opacity="${fmt(alpha)}"` : '';
-  const fillAlpha = shape.fill.kind === 'solid' ? opacity(shape.fill.alpha) : '';
+  const fillAlpha =
+    shape.fill.kind === 'solid' || (gradDef && !hasFadingStops(shape.fill.gradient))
+      ? opacity(shape.fill.alpha)
+      : '';
   const strokeStyle = buildStroke(shape.line);
   const stroke = strokeAttrs(strokeStyle);
   const t = shape.transform;

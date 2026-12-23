@@ -102,6 +102,13 @@ export interface ShapeGradient {
    * every side, however near to one of them they start.
    */
   readonly sweep?: 'circle' | 'rect' | 'oval';
+  /**
+   * How the colours between two stops are mixed: evenly, channel by channel,
+   * where nothing is said, and `'office'` along the curve Word, Excel and
+   * PowerPoint mix two colours on. The stops stay the ones the file states; a
+   * renderer draws what `drawnGradient` makes of them, which is mixed evenly.
+   */
+  readonly mix?: 'office';
   readonly stops: ReadonlyArray<GradientStop>;
 }
 

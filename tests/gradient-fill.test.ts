@@ -5,9 +5,11 @@
 
 import { readFileSync } from 'node:fs';
 
+import { unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import type { LayoutProfile } from '@/layout/styled-layout';
 import type { PdfDict, PdfValue } from '@/pdf/objects';
 import { Ream } from '@/core/converter/ream';
 import { OpcPackage } from '@/core/opc';
@@ -19,6 +21,8 @@ const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
   bold: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Bold.ttf')),
 };
+
+const decoder = new TextDecoder();
 
 const shapeRun = (spPrInner: string): string =>
   `<w:r><w:drawing>
@@ -101,9 +105,9 @@ describe('gradient fills (E-PDF EP16)', () => {
     expect((pattern as PdfDict).get('PatternType')).toBe(2);
     const shading = file.resolve((pattern as PdfDict).get('Shading')!);
     expect((shading as PdfDict).get('ShadingType')).toBe(2); // axial (a:lin)
-    const fn = file.resolve((shading as PdfDict).get('Function')!);
-    expect((fn as PdfDict).get('C0')).toEqual([1, 0, 0]); // FF0000
-    expect((fn as PdfDict).get('C1')).toEqual([0, 0, 1]); // 0000FF
+    const at = readFunction(file, (shading as PdfDict).get('Function'))!;
+    expect(at([0])).toEqual([1, 0, 0]); // FF0000
+    expect(at([1])).toEqual([0, 0, 1]); // 0000FF
     const content = new TextDecoder('latin1').decode(file.pageContent(page));
     expect(content).toContain('/Pattern cs');
     expect(content).toContain('/Sh0 scn');
@@ -145,9 +149,14 @@ describe('gradient fills (E-PDF EP16)', () => {
     // stands at the two sides across, not halfway to them; out of a point a
     // fifth of the way in it is as far to the near side as to the far one.
     const sweep = async (fillToRect: string): Promise<(x: number, y: number) => string> => {
+      // A stop halfway has the colours mixed evenly, so that they say how far
+      // along the sweep a place is.
       const fill = GRAD.replace(
         '<a:lin ang="0"/>',
         `<a:path path="rect"><a:fillToRect ${fillToRect}/></a:path>`,
+      ).replace(
+        '<a:gs pos="100000">',
+        '<a:gs pos="50000"><a:srgbClr val="800080"/></a:gs><a:gs pos="100000">',
       );
       const pdf = await Ream.parse(buildDocxFromBody(`<w:p>${shapeRun(fill)}</w:p>`)).convert(
         'pdf',
@@ -177,6 +186,76 @@ describe('gradient fills (E-PDF EP16)', () => {
     expect(inside(0.1, 0.5)).toBe('50 0 50');
     expect(inside(0.6, 0.5)).toBe('50 0 50');
     expect(inside(0.2, 0.75)).toBe('50 0 50');
+  });
+
+  // Word, Excel and PowerPoint mix two colours on a curve: halfway from red to
+  // blue each stands at BC and not at 80 (probes grd16 and grd17).
+  it('mixes two colours as Office does, in a PDF, an SVG and HTML alike', async () => {
+    const middle = async (
+      layoutProfile?: LayoutProfile,
+    ): Promise<{ pdf: string; svg: Array<string> }> => {
+      const options = { fonts: FONTS, ...(layoutProfile ? { layoutProfile } : {}) };
+      const pdf = PdfFile.parse(await Ream.parse(gradientDocx()).convert('pdf', options));
+      const dictOf = (v: PdfValue): PdfDict => pdf.resolve(v) as PdfDict;
+      const patterns = dictOf(pdf.get(pdf.pages()[0]!.resources!, 'Pattern'));
+      const shading = dictOf(pdf.get(dictOf(patterns.get('Sh0')!), 'Shading'));
+      const hex = readFunction(pdf, shading.get('Function'))!([0.5]).map((c) =>
+        Math.round(c * 255).toString(16),
+      );
+      const svg = decoder.decode(await Ream.parse(gradientDocx()).convert('svg', options));
+      return { pdf: hex.join(' '), svg: svg.match(/<stop offset="0\.5"[^>]*>/gu) ?? [] };
+    };
+    const office = { pdf: 'bc 0 bc', svg: ['<stop offset="0.5" stop-color="#BC00BC"/>'] };
+    expect(await middle()).toEqual(office);
+    expect(await middle('word')).toEqual(office);
+    expect(await middle('libreoffice')).toEqual({ pdf: '80 0 80', svg: [] });
+    const html = decoder.decode(await Ream.parse(gradientDocx()).convert('html'));
+    expect(html).toContain('<stop offset="0.5" stop-color="#BC00BC"/>');
+  });
+
+  it('writes a .docx the two stops of its own file, and a third for an even mix', async () => {
+    const written = async (source: Uint8Array): Promise<Array<string>> => {
+      const docx = unzipSync(await Ream.parse(source).convert('docx'))['word/document.xml']!;
+      return decoder.decode(docx).match(/<a:gs pos="\d+"><a:srgbClr val="\w+"/gu) ?? [];
+    };
+    expect(await written(gradientDocx())).toEqual([
+      '<a:gs pos="0"><a:srgbClr val="FF0000"',
+      '<a:gs pos="100000"><a:srgbClr val="0000FF"',
+    ]);
+    // The two colours of this PDF run evenly, and would not in Word.
+    const even = await Ream.parse(gradientDocx()).convert('pdf', {
+      fonts: FONTS,
+      layoutProfile: 'libreoffice',
+    });
+    expect(await written(even)).toEqual([
+      '<a:gs pos="0"><a:srgbClr val="FF0000"',
+      '<a:gs pos="50000"><a:srgbClr val="800080"',
+      '<a:gs pos="100000"><a:srgbClr val="0000FF"',
+    ]);
+  });
+
+  it('fades a stop once, in an SVG and in HTML', async () => {
+    const drawn = async (first: string): Promise<Array<string>> => {
+      const alpha = (hex: string, val: string): [string, string] => [
+        `<a:srgbClr val="${hex}"/>`,
+        `<a:srgbClr val="${hex}"><a:alpha val="${val}"/></a:srgbClr>`,
+      ];
+      const fading = GRAD.replace(...alpha('FF0000', first)).replace(...alpha('0000FF', '40000'));
+      const source = buildDocxFromBody(`<w:p>${shapeRun(fading)}</w:p>`);
+      const svg = decoder.decode(await Ream.parse(source).convert('svg', { fonts: FONTS }));
+      return [svg, decoder.decode(await Ream.parse(source).convert('html'))];
+    };
+    const last = '<stop offset="1" stop-color="#0000FF" stop-opacity="0.4"/>';
+    for (const page of await drawn('100000')) {
+      expect(page).toContain('<stop offset="0" stop-color="#FF0000"/>');
+      expect(page).toContain(last);
+    }
+    // No stop is opaque here, and the fill has no transparency on top of theirs.
+    for (const page of await drawn('60000')) {
+      expect(page).toContain('<stop offset="0" stop-color="#FF0000" stop-opacity="0.6"/>');
+      expect(page).toContain(last);
+      expect(page).not.toContain('fill-opacity');
+    }
   });
 
   it('reads a PDF shading pattern back into a gradient fill (E-PDF EP16c)', async () => {

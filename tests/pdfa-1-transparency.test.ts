@@ -206,11 +206,14 @@ describe('PDF/A-1 has no transparency', () => {
     const { pdf, losses } = await write([over + box([150, 20, 100, 50], shade)]);
     expect(isSolid(pdf)).toBe(true);
     expect(/\/Pattern/.test(pdf)).toBe(false);
-    // The slide's blue, and five from the one stop to the other.
+    // The slide's blue, and nine from the one stop to the other: the pieces of
+    // the curve Office mixes two colours on, fast at first.
     const greens = fills(pdf)
       .filter((hex) => hex.startsWith('FF'))
       .map((hex) => parseInt(hex.slice(2, 4), 16));
-    expect(greens.sort((a, b) => a - b).map((g) => Math.round(g / 16))).toEqual([0, 1, 2, 3, 4]);
+    expect(greens.sort((a, b) => a - b).map((g) => Math.round(g / 16))).toEqual([
+      0, 1, 2, 2, 3, 3, 4, 4, 4,
+    ]);
     expect(told(losses)).toHaveLength(1);
   });
 

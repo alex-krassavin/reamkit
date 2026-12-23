@@ -27,7 +27,7 @@ import { svgPathData } from '@/core/vector';
 
 import { FEATURES } from '@/core/ir';
 import { toBase64 } from '@/core/bytes';
-import { gradientSvgDef, pathFillColor } from '@/core/drawingml/shape-render';
+import { gradientSvgDef, hasFadingStops, pathFillColor } from '@/core/drawingml/shape-render';
 import { BORDER_DASHES, ruleDashPhase, washLine } from '@/layout/line-paint';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { SvgGlyphs, emitSvgLine } from '@/svg/svg-text';
@@ -390,7 +390,10 @@ function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): 
   // §20.1.2.3.1 — a fill the document made transparent lets what is behind it
   // show through.
   const fillAlpha =
-    shape.fillAlpha !== undefined && shape.fillAlpha < 1 && fill !== 'none'
+    shape.fillAlpha !== undefined &&
+    shape.fillAlpha < 1 &&
+    fill !== 'none' &&
+    !hasFadingStops(shape.fillGradient)
       ? ` fill-opacity="${fmt(shape.fillAlpha)}"`
       : '';
   // The stroke in the shape's local units, as the PDF sets its width after

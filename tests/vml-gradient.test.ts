@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { ShapeGradient } from '@/core/vector';
+import { drawnGradient } from '@/core/drawingml/office-shade';
 import { OpcPackage } from '@/core/opc';
 import { readDocx } from '@/word/docx-reader';
 import { writeDocx } from '@/word/docx-writer';
@@ -14,7 +15,7 @@ describe('a gradient fill in VML', () => {
     'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"';
 
   /** The gradient of a shape, red but where its attributes say another colour. */
-  function gradientOf(fill: string, attrs = 'fillcolor="red"', style = '', tag = 'rect') {
+  function statedOf(fill: string, attrs = 'fillcolor="red"', style = '', tag = 'rect') {
     const flow = readDocx(
       buildDocxFromBody(
         `<w:p><w:r><w:pict><v:${tag} ${VML} ${attrs} ` +
@@ -23,6 +24,11 @@ describe('a gradient fill in VML', () => {
     ).doc;
     for (const b of flow.body) if (b.kind === 'shape') return b.shape.fill.gradient;
     return undefined;
+  }
+  /** The same as it is drawn, the curve between two colours in pieces. */
+  function gradientOf(...of: Parameters<typeof statedOf>): ShapeGradient | undefined {
+    const stated = statedOf(...of);
+    return stated && drawnGradient(stated);
   }
   const at = (g: ShapeGradient | undefined, offset: number): string | undefined =>
     g?.stops.find((s) => Math.abs(s.offset - offset) < 1e-4)?.colorHex;
@@ -105,12 +111,12 @@ describe('a gradient fill in VML', () => {
     };
     // Two colours, mixed as Office mixes them: named alone, from the first to
     // the last, which a fill that states no focus would turn round.
-    const mixed = gradientOf('color2="blue" angle="90" focus="100%" type="gradient"/>')!;
+    const mixed = statedOf('color2="blue" angle="90" focus="100%" type="gradient"/>')!;
     expect(written(mixed)).toEqual({
       xml: '<v:fill color2="#0000FF" angle="90" focus="100%" type="gradient"/>',
       back: mixed,
     });
-    const folded = gradientOf('color2="blue" focus="50%" type="gradient"/>')!;
+    const folded = statedOf('color2="blue" focus="50%" type="gradient"/>')!;
     expect(written(folded)).toEqual({
       xml: '<v:fill color2="#0000FF" focus="50%" type="gradient"/>',
       back: folded,

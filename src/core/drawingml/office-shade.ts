@@ -12,6 +12,7 @@
 
 import type { GradientStop, ShapeGradient } from '@/core/vector';
 import { toSrgb } from '@/core/drawingml/colors';
+import { meanOfStops } from '@/core/drawingml/flat-fill';
 
 /** A shaded fill as its file states it. */
 export interface OfficeShade {
@@ -41,13 +42,6 @@ export interface ShapeTurn {
 }
 
 /**
- * How many straight pieces the curve between two colours is drawn in. In eight
- * no colour between black and white is off by more than a step of 255, but in
- * the first piece, where it is six.
- */
-const MIX_PIECES = 8;
-
-/**
  * The gradient a shaded fill is drawn as.
  *
  * Its angle is counted from downwards, against the clock: 0 runs down the page,
@@ -65,16 +59,22 @@ const MIX_PIECES = 8;
  *
  * @param shade The fill as the file states it.
  * @param turn  How the shape stands, for a renderer that turns it fill and all.
- * @returns The gradient, its stops in order.
+ * @returns The gradient, its stops in order; two colours are to be mixed on
+ *          Office's curve ({@link drawnGradient}), a list of them evenly.
  */
 export function officeGradient(shade: OfficeShade, turn: ShapeTurn = {}): ShapeGradient {
-  const way = shade.colors ?? mixedWay(shade.fromHex, shade.toHex);
+  const way = shade.colors ?? [
+    { offset: 0, colorHex: shade.fromHex },
+    { offset: 1, colorHex: shade.toHex },
+  ];
+  const mix = shade.colors ? {} : { mix: 'office' as const };
   if (shade.centre) {
     const { x, y } = shade.centre;
     return {
       kind: 'radial',
       sweep: shade.contour ?? 'rect',
       ...(x !== 0.5 || y !== 0.5 ? { center: { x, y } } : {}),
+      ...mix,
       stops: foldedWay(way, shade.focusPct),
     };
   }
@@ -82,6 +82,7 @@ export function officeGradient(shade: OfficeShade, turn: ShapeTurn = {}): ShapeG
   return {
     kind: 'linear',
     angle: shade.turnsWithShape ? wholeTurn(pageDeg) : angleInShape(pageDeg, turn),
+    ...mix,
     stops: foldedWay(shade.angleDeg < 0 ? backwards(way) : way, shade.focusPct),
   };
 }
@@ -135,60 +136,111 @@ function foldedWay(way: ReadonlyArray<GradientStop>, focusPct: number): Array<Gr
 }
 
 /**
- * The way from one colour to another. Word and PowerPoint raise each channel
- * from its lower end to its higher one along the light of a sine: slowly at the
- * high end and fast at the low one, so that halfway from black to white they
- * stand at BC and not at 80. VML's `@method` and MS-ODRAW's `fillShadeType` name
- * other ways to mix, and Word draws this one whatever they say; the colours of a
- * list (`@colors`) it mixes evenly.
+ * Whether Office mixes the stops of an `a:gradFill` (§20.1.8.33) on its curve,
+ * and not evenly: two of them, at the very ends, or three whose first and last
+ * are the same, at the ends as well, wherever the one between them stands.
+ * Excel for Mac prints them so (probe grd17: 0 and 99 %, 10 and 100 %, three
+ * colours, four and five stops, and one stated twice are all mixed evenly).
  *
- * @param fromHex The first colour.
- * @param toHex   The last.
- * @returns The stops, evenly set, straight between each other.
+ * @param stops The gradient's stops, in order.
  */
-function mixedWay(fromHex: string, toHex: string): Array<GradientStop> {
-  const [a, b] = [bytesOf(fromHex), bytesOf(toHex)];
-  const pieces = a.every((c, i) => c === b[i]) ? 1 : MIX_PIECES;
-  const risen = (t: number): number => toSrgb(Math.sin((t * Math.PI) / 2) ** 2);
-  return Array.from({ length: pieces + 1 }, (_, i) => {
-    const t = i / pieces;
-    const channel = (from: number, to: number): number =>
-      to >= from ? from + (to - from) * risen(t) : to + (from - to) * risen(1 - t);
-    return { offset: t, colorHex: hexOf(a.map((c, k) => channel(c, b[k]!))) };
-  });
+export function mixesOnCurve(stops: ReadonlyArray<GradientStop>): boolean {
+  const [first, second, third] = stops;
+  if (first?.offset !== 0 || !second) return false;
+  if (stops.length === 2) return second.offset === 1;
+  return (
+    stops.length === 3 &&
+    third?.offset === 1 &&
+    second.offset > 0 &&
+    second.offset < 1 &&
+    third.colorHex === first.colorHex &&
+    third.alpha === first.alpha
+  );
 }
 
 /**
- * The two colours and the focus stops were mixed from, for a writer to state as
- * a file does: Office mixes them anew.
- *
- * @param stops A gradient's stops, in order.
- * @returns The two and the last one's place, 0…100, or `undefined` for stops
- *          that are no such mix.
+ * How many straight pieces the curve between two colours is drawn in. In eight
+ * no colour between black and white is off by more than a step of 255, but in
+ * the first piece, where it is six.
  */
-export function mixedFrom(
-  stops: ReadonlyArray<GradientStop>,
-): { readonly fromHex: string; readonly toHex: string; readonly focusPct: number } | undefined {
-  const [first, last] = [stops[0], stops.at(-1)];
-  if (!first || !last) return undefined;
-  const fold = stops[(stops.length - 1) / 2];
-  for (const to of [last, ...(fold ? [fold] : [])]) {
-    const focusPct = to.offset * 100;
-    const mixed = foldedWay(mixedWay(first.colorHex, to.colorHex), focusPct);
-    const same =
-      mixed.length === stops.length &&
-      mixed.every((s, i) => {
-        const stop = stops[i]!;
-        return (
-          s.colorHex === stop.colorHex &&
-          stop.alpha === undefined &&
-          Math.abs(s.offset - stop.offset) < 1e-4
-        );
-      });
-    if (same) return { fromHex: first.colorHex, toHex: to.colorHex, focusPct };
+const MIX_PIECES = 8;
+
+/**
+ * A gradient as it is drawn, its stops mixed evenly between each other: what a
+ * PDF, an SVG and a browser do. Where Office mixes on its curve, more stops
+ * follow the curve; a stop's transparency runs evenly all the same.
+ *
+ * Each channel rises from its lower end to its higher one along the light of a
+ * sine: slowly at the high end and fast at the low one, so that halfway from
+ * black to white they stand at BC and not at 80. VML's `@method` and MS-ODRAW's
+ * `fillShadeType` name other ways to mix, and Word draws this one whatever they
+ * say. LibreOffice mixes evenly.
+ *
+ * @param gradient The gradient, its stops as the file has them.
+ * @param evenly   Mixed evenly whatever it says, as LibreOffice does.
+ * @returns The gradient to draw, with no `mix`.
+ */
+export function drawnGradient(gradient: ShapeGradient, evenly = false): ShapeGradient {
+  const { mix, ...plain } = gradient;
+  if (mix === undefined || evenly) return plain;
+  const [first, ...rest] = plain.stops;
+  if (!first) return plain;
+  let from = first;
+  const stops = [first];
+  for (const to of rest) {
+    stops.push(...curveBetween(from, to));
+    from = to;
   }
-  return undefined;
+  return { ...plain, stops };
 }
+
+/** The stops after one up to the next, along the curve between their colours. */
+function curveBetween(from: GradientStop, to: GradientStop): Array<GradientStop> {
+  if (from.colorHex === to.colorHex) return [to];
+  const [a, b] = [bytesOf(from.colorHex), bytesOf(to.colorHex)];
+  const risen = (t: number): number => toSrgb(Math.sin((t * Math.PI) / 2) ** 2);
+  const between = Array.from({ length: MIX_PIECES - 1 }, (_, i) => {
+    const t = (i + 1) / MIX_PIECES;
+    const channel = (lo: number, hi: number): number =>
+      hi >= lo ? lo + (hi - lo) * risen(t) : hi + (lo - hi) * risen(1 - t);
+    const alpha = (from.alpha ?? 1) + ((to.alpha ?? 1) - (from.alpha ?? 1)) * t;
+    return {
+      offset: from.offset + (to.offset - from.offset) * t,
+      colorHex: hexOf(a.map((c, k) => channel(c, b[k]!))),
+      ...(alpha < 1 ? { alpha } : {}),
+    };
+  });
+  return [...between, to];
+}
+
+/**
+ * A gradient's stops as an `a:gsLst` states them. Office mixes some lists on
+ * its curve ({@link mixesOnCurve}), so one of these that is to be mixed evenly
+ * says so with a stop more, halfway to its second; any other is listed as it is
+ * drawn.
+ *
+ * @param gradient The gradient, its stops as the model has them.
+ * @returns The stops to write.
+ */
+export function statedStops(gradient: ShapeGradient): ReadonlyArray<GradientStop> {
+  const { stops } = gradient;
+  if (mixesOnCurve(stops) === (gradient.mix !== undefined)) return stops;
+  if (gradient.mix !== undefined) return drawnGradient(gradient).stops;
+  const [first, second, ...rest] = stops;
+  if (!first || !second || first.colorHex === second.colorHex) return stops;
+  const [a, b] = [bytesOf(first.colorHex), bytesOf(second.colorHex)];
+  const alpha = ((first.alpha ?? 1) + (second.alpha ?? 1)) / 2;
+  const halfway = {
+    offset: (first.offset + second.offset) / 2,
+    colorHex: hexOf(a.map((c, k) => (c + b[k]!) / 2)),
+    ...(alpha < 1 ? { alpha } : {}),
+  };
+  return [first, halfway, second, ...rest];
+}
+
+/** The mean colour of a gradient as it is drawn, for what wears one colour. */
+export const meanOfGradient = (gradient: ShapeGradient): string | undefined =>
+  meanOfStops(drawnGradient(gradient).stops.map((s) => ({ at: s.offset, colorHex: s.colorHex })));
 
 const bytesOf = (hex: string): ReadonlyArray<number> =>
   [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));

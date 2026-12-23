@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { OfficeShade } from '@/core/drawingml/office-shade';
-import { changedColor, officeGradient } from '@/core/drawingml/office-shade';
+import type { GradientStop, ShapeGradient } from '@/core/vector';
+import {
+  changedColor,
+  drawnGradient,
+  mixesOnCurve,
+  officeGradient,
+  statedStops,
+} from '@/core/drawingml/office-shade';
 
 // The shaded fill of the formats before DrawingML, as Word for Mac printed a
 // grid of them: probes grd15 and grd15b, red or brown first and blue last.
@@ -60,7 +67,9 @@ describe('the gradient of a .ppt, a .doc and VML', () => {
   });
 
   it('mixes two colours along a curve, each channel fast from its low end', () => {
-    const { stops } = officeGradient(shade({ fromHex: '000000', toHex: 'FFFFFF', focusPct: 100 }));
+    const drawn = (over: Partial<OfficeShade>): ShapeGradient =>
+      drawnGradient(officeGradient(shade({ focusPct: 100, ...over })));
+    const { stops } = drawn({ fromHex: '000000', toHex: 'FFFFFF' });
     // The colour at a share of the way, straight between the stops around it.
     const at = (t: number): number => {
       const i = Math.min(stops.length - 2, Math.floor(t * (stops.length - 1)));
@@ -74,10 +83,10 @@ describe('the gradient of a .ppt, a .doc and VML', () => {
       expect(Math.abs(at((i + 0.5) / word.length) - grey)).toBeLessThan(i === 0 ? 7 : 4);
     }
     // Brown to its negative: red falls while green stands and blue rises.
-    const brown = officeGradient(shade({ fromHex: 'C08040', toHex: '3F7FBF', focusPct: 100 }));
+    const brown = drawn({ fromHex: 'C08040', toHex: '3F7FBF' });
     expect(brown.stops[4]!.colorHex).toBe('9E809D');
     // One colour is one colour.
-    expect(officeGradient(shade({ toHex: 'FF0000' })).stops).toEqual([
+    expect(drawn({ toHex: 'FF0000' }).stops).toEqual([
       { offset: 0, colorHex: 'FF0000' },
       { offset: 1, colorHex: 'FF0000' },
     ]);
@@ -136,5 +145,84 @@ describe('the gradient of a .ppt, a .doc and VML', () => {
     expect(changedColor('C08040', 'reversesubtract', 255)).toBe('3F7FBF');
     expect(changedColor('C08040', 'blackwhite', 128)).toBe('FFFF00');
     expect(changedColor('C08040', 'invert', 0)).toBe('3F7FBF');
+  });
+});
+
+// §20.1.8.33 `a:gradFill`: probe grd17, 52 boxes that Word and Excel for Mac
+// print in the same colours.
+describe('the way Office mixes the stops of a DrawingML gradient', () => {
+  /** "0:000000 100:FFFFFF/50": a stop at each percentage, its opacity after a slash. */
+  const stopsOf = (list: string): Array<GradientStop> =>
+    list.split(' ').map((stop) => {
+      const [at, color] = stop.split(':') as [string, string];
+      const [colorHex, alpha] = color.split('/') as [string, string | undefined];
+      return {
+        offset: Number(at) / 100,
+        colorHex,
+        ...(alpha === undefined ? {} : { alpha: Number(alpha) / 100 }),
+      };
+    });
+  const [K, G, W] = ['000000', '808080', 'FFFFFF'];
+
+  it('is its curve between two colours alone, from end to end', () => {
+    const curved = [
+      `0:${K} 100:${W}`,
+      // One colour out and back, wherever the other stands.
+      `0:${K} 50:${W} 100:${K}`,
+      `0:${K} 30:${W} 100:${K}`,
+      `0:${K} 70:${W} 100:${K}`,
+      // Whatever its stops' transparency.
+      `0:${K}/0 100:${W}`,
+      `0:${K} 50:${W}/0 100:${K}`,
+    ];
+    const even = [
+      `0:${K} 90:${W}`,
+      `10:${K} 100:${W}`,
+      `0:${K} 99:${W}`,
+      `10:${K} 50:${W} 90:${K}`,
+      `0:${K} 50:${G} 100:${W}`,
+      `0:${K} 50:${K} 100:${W}`,
+      `0:${K} 50:${W} 100:${W}`,
+      `0:${K} 0:${K} 100:${W}`,
+      `0:${K} 100:${W} 100:${W}`,
+      `0:${K} 33:${W} 66:${K} 100:${W}`,
+      `0:${K} 25:${W} 50:${K} 75:${W} 100:${K}`,
+      `0:${K} 50:${W} 100:${K}/50`,
+      `0:${K}`,
+    ];
+    expect(curved.filter((list) => !mixesOnCurve(stopsOf(list)))).toEqual([]);
+    expect(even.filter((list) => mixesOnCurve(stopsOf(list)))).toEqual([]);
+  });
+
+  const curvedOf = (list: string): ShapeGradient => ({
+    kind: 'linear',
+    mix: 'office',
+    stops: stopsOf(list),
+  });
+
+  it('leaves the transparency even while the colours follow the curve', () => {
+    const { stops, mix } = drawnGradient(curvedOf(`0:${K} 100:${W}/20`));
+    expect(mix).toBeUndefined();
+    expect(stops[0]).toEqual({ offset: 0, colorHex: K });
+    expect(stops[4]).toEqual({ offset: 0.5, colorHex: 'BCBCBC', alpha: 0.6 });
+    expect(stops.at(-1)).toEqual({ offset: 1, colorHex: W, alpha: 0.2 });
+    // One colour that fades needs no stop more.
+    expect(drawnGradient(curvedOf(`0:${K} 100:${K}/0`)).stops).toHaveLength(2);
+  });
+
+  it('is even for LibreOffice', () => {
+    const gradient = curvedOf(`0:${K} 100:${W}`);
+    expect(drawnGradient(gradient, true)).toEqual({ kind: 'linear', stops: gradient.stops });
+  });
+
+  it('is written so that Office mixes the stops as they are drawn', () => {
+    const curved = curvedOf(`0:${K} 30:${W} 100:${K}`);
+    expect(statedStops(curved)).toBe(curved.stops);
+    const evenly = (list: string): ReadonlyArray<GradientStop> =>
+      statedStops({ kind: 'linear', stops: stopsOf(list) });
+    // Two colours to be mixed evenly, a PDF's say, take a third between them.
+    expect(evenly(`0:${K} 100:${W}`)).toEqual(stopsOf(`0:${K} 50:${G} 100:${W}`));
+    expect(evenly(`0:${K} 50:${W} 100:${K}`)).toEqual(stopsOf(`0:${K} 25:${G} 50:${W} 100:${K}`));
+    expect(evenly(`0:${K} 90:${W}`)).toEqual(stopsOf(`0:${K} 90:${W}`));
   });
 });

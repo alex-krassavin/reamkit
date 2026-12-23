@@ -90,7 +90,7 @@ import type {
 import type { TextPathPaint } from '@/word/word-art';
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
 import { formatCounter, startsAgain } from '@/core/numbering';
-import { officeGradient } from '@/core/drawingml/office-shade';
+import { meanOfGradient, officeGradient } from '@/core/drawingml/office-shade';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
   customGeometryOf,
@@ -102,7 +102,6 @@ import {
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 import { lcidTag } from '@/word/doc/lcid';
-import { meanOfStops } from '@/core/drawingml/flat-fill';
 import { textPathBody } from '@/word/word-art';
 import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
 import { stBorderRule } from '@/word/st-border';
@@ -1494,7 +1493,7 @@ function textPathPaint(s: DocShape, fill: ShapeFill): TextPathPaint {
   const colorHex = s.picture
     ? '000000'
     : fill.gradient
-      ? meanOfStops(fill.gradient.stops.map((x) => ({ at: x.offset, colorHex: x.colorHex })))
+      ? meanOfGradient(fill.gradient)
       : fill.colorHex;
   const alpha = fill.kind === 'none' ? 0 : fill.alpha;
   return {
