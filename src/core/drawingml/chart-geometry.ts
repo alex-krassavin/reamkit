@@ -323,21 +323,33 @@ const widthIn = (measure: MeasureText, text: string, face: TextFace): number =>
 export const SERIES_COLORS = ['4472C4', 'ED7D31', 'A5A5A5', 'FFC000', '5B9BD5', '70AD47'];
 
 /**
- * The colour of turn `turn` of `turns`: the cycle's, and once there are more turns
- * than the cycle has colours, each round of it darker or lighter than the next, from
- * dark to light. Excel for Mac prints seven slices as six at a shade of 76.7% and one
- * at a tint of it (probe ch2, §20.1.2.3.31 and .34); how far apart three rounds and
- * more stand is LibreOffice's reckoning, which gives two those very numbers.
+ * The colour of turn `turn` of `turns`: the cycle's, and once the turns fill the
+ * cycle, each round of it darker or lighter than the next, from dark to light. Excel
+ * for Mac prints seven slices as six at a shade of 76.7% and one at a tint of it
+ * (probe ch2, §20.1.2.3.31 and .34), and six at that shade too, a round more than they
+ * take; twelve stand as the first two rounds of three (probes ch5 and ch15b). A cycle
+ * of one colour has as many rounds as turns, and one of another length than the
+ * accents', of a chart's own colour part, no round more than it needs. LibreOffice begins a round with its first
+ * turn, and has six in the plain colours.
  *
- * @param turn  The turn, from 0.
- * @param turns How many turns the chart takes; the plain colours where it is no more than a round.
- * @param cycle The chart's colour cycle; {@link SERIES_COLORS} where it has none.
+ * @param turn          The turn, from 0.
+ * @param turns         How many turns the chart takes; the plain colours where they do not fill the cycle.
+ * @param cycle         The chart's colour cycle; {@link SERIES_COLORS} where it has none.
+ * @param byLibreOffice Whether the colours are LibreOffice's.
  * @returns An RRGGBB hex string.
  */
-export function turnColor(turn: number, turns: number, cycle?: ReadonlyArray<string>): string {
+export function turnColor(
+  turn: number,
+  turns: number,
+  cycle?: ReadonlyArray<string>,
+  byLibreOffice = false,
+): string {
   const colors = cycle && cycle.length > 0 ? cycle : SERIES_COLORS;
   const color = colors[turn % colors.length]!;
-  const rounds = Math.ceil(turns / colors.length);
+  const rounds =
+    colors.length === SERIES_COLORS.length && !byLibreOffice
+      ? Math.floor(turns / colors.length) + 1
+      : Math.ceil(turns / colors.length);
   if (rounds < 2) return color;
   const light = ((Math.floor(turn / colors.length) + 1) / (rounds + 1)) * 1.4 - 0.7;
   return applyColorMods(color, [
@@ -369,10 +381,12 @@ function turnsOf({ series }: Pick<Chart, 'series'>): number {
  * @returns An RRGGBB hex string.
  */
 export const seriesColor = (
-  chart: Pick<Chart, 'series' | 'seriesColorCycle'>,
+  chart: Pick<LaidChart, 'series' | 'seriesColorCycle' | 'byLibreOffice'>,
   s: ChartSeries,
   i: number,
-): string => s.colorHex ?? turnColor(turnOf(s, i), turnsOf(chart), chart.seriesColorCycle);
+): string =>
+  s.colorHex ??
+  turnColor(turnOf(s, i), turnsOf(chart), chart.seriesColorCycle, chart.byLibreOffice);
 
 /** A value-axis scale: the rounded `min`/`max` extent and the tick `step`. */
 export interface Scale {
@@ -4325,11 +4339,16 @@ export function buildLineScene(
  * @param i      The slice's index.
  * @returns An RRGGBB hex string.
  */
-export function sliceColor(chart: Chart, series: ChartSeries, i: number): string {
+export function sliceColor(chart: LaidChart, series: ChartSeries, i: number): string {
   const stated = pointColor(series, i) ?? series.colorHex;
   if (stated !== undefined) return stated;
   if (series.varyColors === false) return seriesColor(chart, series, 0);
-  return turnColor(i, series.values.length + (chart.ofPie ? 1 : 0), chart.seriesColorCycle);
+  return turnColor(
+    i,
+    series.values.length + (chart.ofPie ? 1 : 0),
+    chart.seriesColorCycle,
+    chart.byLibreOffice,
+  );
 }
 
 /**
@@ -5800,6 +5819,7 @@ function areaPaint(chart: LaidChart, series: ChartSeries, order: number, idx?: n
           turnOfPoint(chart, series, idx ?? 0),
           series.values.length,
           chart.seriesColorCycle,
+          chart.byLibreOffice,
         )
       : seriesColor(chart, series, order);
   return painted(color, series.fill, shadow);

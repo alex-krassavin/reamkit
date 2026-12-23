@@ -54,9 +54,31 @@ describe('the colours of more series and slices than the theme has accents', () 
   const OFFICE = ['5B9BD5', 'ED7D31', 'A5A5A5', 'FFC000', '4472C4', '70AD47'];
   const SEVEN = ['5089BD', 'D36E2A', '929292', 'E3AA00', '3B65AE', '63993E', '98B9E0'];
 
-  it('are the accents as they are up to six', () => {
-    expect(barsOf(chartOf(upTo(6)))).toEqual(ACCENTS);
-    expect(slicesOf(pieOf([6, 5, 4, 3, 2, 1]))).toEqual(ACCENTS);
+  it('are the accents as they are up to five', () => {
+    expect(barsOf(chartOf(upTo(5)))).toEqual(ACCENTS.slice(0, 5));
+    expect(slicesOf(pieOf([6, 5, 4, 3, 2]))).toEqual(ACCENTS.slice(0, 5));
+  });
+
+  // Excel for Mac prints probe ch5's six columns and six slices in these, and ch15b's twelve
+  // slices in the shades of three rounds and the plain accents after them.
+  it('are the first of two rounds already where six fill one, and twelve the first two of three', () => {
+    expect(barsOf({ ...chartOf(upTo(6)), seriesColorCycle: OFFICE })).toEqual(SEVEN.slice(0, 6));
+    expect(slicesOf(pieOf([6, 5, 4, 3, 2, 1], { seriesColorCycle: OFFICE }))).toEqual(
+      SEVEN.slice(0, 6),
+    );
+    expect(upTo(12).map((i) => turnColor(i, 12, OFFICE))).toEqual([
+      ...['4A7FB0', 'C46627', '888888', 'D39E00', '375DA1', '5B8E39'],
+      ...OFFICE,
+    ]);
+  });
+
+  it('are the plain accents of six, and twelve in two rounds, for LibreOffice', () => {
+    const chart = { ...chartOf(upTo(6)), seriesColorCycle: OFFICE };
+    const scene = buildChartScene(chart, 400, 300, (text, sizePt) => text.length * sizePt * 0.5, {
+      byLibreOffice: true,
+    })!;
+    expect(scene.rects.flatMap((r) => r.fillHex ?? [])).toEqual(OFFICE);
+    expect(upTo(6).map((i) => turnColor(i, 12, OFFICE, true))).toEqual(SEVEN.slice(0, 6));
   });
 
   it('are darker in the first round and lighter in the second', () => {

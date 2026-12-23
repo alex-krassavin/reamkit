@@ -6330,14 +6330,17 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   two are the second and the third, the first being deleted. The model says so as `ChartSeries.turn`.
 - **Change:** `c:style` (§21.2.2.202) picks the turns of a chart with no colour part: of each eight styles the first is grey, the second all
   accents, and the third to the eighth one accent in shades. The styles 9 to 16 rule filled parts in the paper's colour where the file states no line.
-- **Seen in Excel's print of `ch2-ofpie.xlsx`:** seven slices are six at a shade of 76.7% and one at a tint of it, nine likewise, within one unit
-  of 255 of what is drawn here; up to six are the plain accents, and unruled.
-- **Inferred, from LibreOffice's print of `ch5-autocolor.xlsx`:** three rounds and more, the grey and the one-accent styles, the turn by
-  `c:idx`. The white rule is from its render of aascu's deck. The probe passes `excel-check.py` and is not printed by Excel yet.
-- **Counted:** no corpus file has more than six automatic turns. Four of 71 files with charts change: 47813.xlsx, WithTwoCharts.xlsx and
+- **Measured in Excel's prints of `ch2-ofpie`, `ch5-autocolor` and `ch15b`:** the accents are plain up to five turns. A chart of n turns has floor(n / 6) + 1 rounds: six are at a shade of 76.7% already, seven have
+  the seventh at a tint of it, twelve are six at a shade of 65% and the six plain accents, thirteen have a tint of it after them. Round r of R is (r + 1) / (R + 1) × 1.4 − 0.7. Six and twelve were believed to be plain, and in
+  two rounds, until `ch5` and `ch15b` were read. A style of one accent has as many rounds as turns. LibreOffice begins a round with its first turn (six plain, twelve in two), and its profile does so.
+- **…and of the styles:** the turn by `c:idx`, the colours of the styles 1, 3, 8 and 12 and the white rule of 9 to 16 are as drawn here; Excel's greys of style 1 are 616161 and 505050 where ours, LibreOffice's, are 5F5F5F and 4D4D4D.
+- **Inferred:** that a cycle of another length, which only a chart's own colour part (`colorsN.xml`) has, takes no round more than it needs.
+- **Counted:** no corpus file has more than six automatic turns; one has six, the pie of WithThreeCharts.xlsx, a shade darker now. Four of 71 files with charts change: 47813.xlsx, WithTwoCharts.xlsx and
   WithThreeCharts.xlsx by their `c:idx`, and aascu.org_hbcu_leadershipsummit_cooper_.pptx by its style 12, whose columns were orange, red, white and
   black and are four reds now, as LibreOffice has them.
-- **Open:** the variations a `colorsN.xml` lists for later rounds; the themed colours of an .xls past the sixth; the styles 17 to 48 past their colours.
+- **Open:** the variations a `colorsN.xml` lists for later rounds; the themed colours of an .xls past the sixth; the styles 17 to 48 past their colours. Excel's print of `ch5` shows them: 17 to 24 fill their parts with the theme's second
+  fill (a gradient), 25 to 32 with a shadow round them, 33 to 40 rule them in half their own shade on a plot of E7E7E7 (33, 34) or of the accent (35), 41 to 48 set white words on a black frame with a plot of 3F3F3F. Style 18 stands in
+  47813.xlsx, WithTwoCharts.xlsx, WithThreeCharts.xlsx, 5864.pptx and chart_pt_color_bg1.pptx.
 - **Skills:** none, no guide names a chart's automatic colours.
 - **Checks:** `tests/chart-turns.test.ts` (12 cases).
 
