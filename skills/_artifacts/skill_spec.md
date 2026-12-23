@@ -1415,6 +1415,31 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Row breaks and charts over empty cells — 2026-12-23, reamkit 1.40.0 (v1 after 2a05baf)
+
+- **Change, breaks:** a row the file starts a page with starts one also where the rows above it on the page hold nothing
+  that draws. The layout asked whether the page had something on it, and a sheet's drawings are put on a page only as it
+  ends: a sheet of charts over empty cells kept the breaks among its values and lost all the others, so charts stood
+  over a page's foot. Now rows that take room are enough. The rule under the row before the break stays on that row's
+  page.
+- **Change, charts:** a sheet whose cells hold a format and nothing else, and paint nothing, prints from A1 to its last
+  drawing, as one without cells has. It ended with the first page, and every drawing below or to the right of it was
+  gone without a word: 24 charts over 144 empty cells gave one page with six. One whose cells are painted goes on past them to
+  its drawings, as one with values does.
+- **Measured** in Excel for Mac's print of our probe x9a9 (cells in bold that hold nothing, a rectangle beside them): from A1 to
+  the rectangle. The pages between breaks follow from the entry on words past the last column: Excel prints every page
+  down to the last with something on it.
+- **Assumed:** that a break ends a page with nothing on it at all, as LibreOffice does and as above; not asked of Excel
+  by itself. ch1-bubble.xlsx, the workbook that showed both faults, is on the list to print.
+- **Outputs:** PDF and SVG in pages. In HTML and SVG of a whole sheet, a sheet with painted cells alone has the rows and
+  columns under its drawings (tdf91332.xlsx).
+- **Skills, docs:** `scope.md`: Excel, drawings.
+- **Checks:** `tests/sheet-row-breaks.test.ts`, five cases, four failing on the code before, the fifth without the rule's
+  part. Three of
+  the 654 corpus workbooks state row breaks (49156.xlsx, ConditionalFormattingSamples.xlsx, 15375.xls) and four have
+  drawings over cells that hold no value (tdf91332.xlsx, tdf130959.xlsx, tdf165655.xlsx, bnc762542.xlsx): none of the
+  seven changes in the PDF. The probe ch1-bubble.xlsx goes from 2 pages to 5, as LibreOffice prints it.
+
 ### Lines that do not fit an old box or a note — 2026-12-23, reamkit 1.40.0 (v1 after 975399c)
 
 - **Change:** a text box of an .xls and a shown note show the lines they have room for, and the first always; what they show

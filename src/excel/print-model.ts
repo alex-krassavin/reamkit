@@ -1037,9 +1037,8 @@ function gridBody(
 ): Array<BodyElement> {
   // No cells at all is no grid — unless the sheet's own drawings print, which
   // they do from A1 (see below).
-  const noCells = worksheet.maxRow < 0 || worksheet.maxColumn < 0;
-  const drawnFromA1 = noCells && print.ownDrawings === true && print.drawingExtentPt !== undefined;
-  if (noCells && !drawnFromA1) return [];
+  const drawsFromA1 = print.ownDrawings === true && print.drawingExtentPt !== undefined;
+  if ((worksheet.maxRow < 0 || worksheet.maxColumn < 0) && !drawsFromA1) return [];
   const rtl = worksheet.rightToLeft === true;
 
   // A worksheet can declare cells far beyond its real data — e.g. a style
@@ -1123,6 +1122,32 @@ function gridBody(
     if (host.startRow > usedRow) usedRow = host.startRow;
     if (host.startColumn > usedCol) usedCol = host.startColumn;
   }
+  // A sheet whose ONLY cell is paint is still a sheet. The rule below is "paint
+  // extends a used range, it never creates one", and it is what keeps a
+  // whole-row style from materialising 49 194 empty cells around 48 values. But
+  // it also printed 48779.xlsx — one cell, A1, no value, a solid red fill, and
+  // `<dimension ref="A1"/>` to say so — as a blank page where both references
+  // print the swatch. With no content anywhere there is nothing to run away
+  // from: the painted cells ARE the sheet.
+  //
+  // Excel for Mac prints such a sheet as it prints one with a value: every
+  // cell with a fill, white as much as any colour, or a rule, across as many
+  // pages as they take. Our probes x9a7 and x9a8 (no value, B3:F80 filled
+  // white, the second with a rectangle over it) print two pages down, x9a10
+  // and x9a11 (B3:Z20 filled white and yellow) three across, where we printed
+  // nothing of the white ones and one page's width of the yellow; x9a9, whose
+  // cells hold a bold font and nothing that paints, prints only from A1 to
+  // its rectangle. Nor does Excel stop where our reach past a value range
+  // does: x9a12 (B3:CV10, 99 columns) prints twelve pages across, x9a13
+  // (B3:C700) fourteen down. tdf130959.xlsx fills every cell of B3:Q1003 white
+  // under its one picture. Only the grid's own bound below limits them.
+  if (usedRow < 0 && usedCol < 0) {
+    for (const c of worksheet.cells) {
+      if (!cellPaintsSomething(c, styles)) continue;
+      if (c.row > usedRow) usedRow = c.row;
+      if (c.column > usedCol) usedCol = c.column;
+    }
+  }
   // A sheet with nothing in a single cell still prints its drawings, on the
   // pages a sheet whose only value sits in A1 prints them on: Excel's PDF of our
   // probe x8g gives three rectangles anchored down to row 71 their two pages,
@@ -1130,9 +1155,10 @@ function gridBody(
   // spans, exactly as it does with a value in A1. Measured with no cells there
   // was no grid to carry them, and every drawing past the first page's edges
   // fell off it: testShapeRotationImport.xlsx turns twelve arrows down to row
-  // 71 and we printed the first page's eight. (Cells that hold nothing but a
-  // format are cells: such a sheet is not measured, and keeps its print range.)
-  if (drawnFromA1) {
+  // 71 and we printed the first page's eight. Cells that hold nothing but a
+  // format, and paint nothing, make no difference to that (probe x9a9 above):
+  // 24 charts over 144 empty cells lost all that lay past the first page.
+  if (usedRow < 0 && usedCol < 0 && drawsFromA1) {
     usedRow = 0;
     usedCol = 0;
   }
@@ -1207,32 +1233,6 @@ function gridBody(
       // CLOSES a block: 54206.xlsx ends each of its tables with a value-less
       // row whose only property is `<top style="thick"/>`, and both references
       // draw that rule. `cellPaintsSomething` is already "a fill or a border".
-      if (!cellPaintsSomething(c, styles)) continue;
-      if (c.row > usedRow) usedRow = c.row;
-      if (c.column > usedCol) usedCol = c.column;
-    }
-  }
-  // …and a sheet whose ONLY cell is paint is still a sheet. The rule above is
-  // "paint extends a used range, it never creates one", and it is what keeps a
-  // whole-row style from materialising 49 194 empty cells around 48 values. But
-  // it also printed 48779.xlsx — one cell, A1, no value, a solid red fill, and
-  // `<dimension ref="A1"/>` to say so — as a blank page where both references
-  // print the swatch. With no content anywhere there is nothing to run away
-  // from: the painted cells ARE the sheet.
-  //
-  // Excel for Mac prints such a sheet as it prints one with a value: every
-  // cell with a fill, white as much as any colour, or a rule, across as many
-  // pages as they take. Our probes x9a7 and x9a8 (no value, B3:F80 filled
-  // white, the second with a rectangle over it) print two pages down, x9a10
-  // and x9a11 (B3:Z20 filled white and yellow) three across, where we printed
-  // nothing of the white ones and one page's width of the yellow; x9a9, whose
-  // cells hold a bold font and nothing that paints, prints only from A1 to
-  // its rectangle. Nor does Excel stop where our reach past a value range
-  // does: x9a12 (B3:CV10, 99 columns) prints twelve pages across, x9a13
-  // (B3:C700) fourteen down. tdf130959.xlsx fills every cell of B3:Q1003 white
-  // under its one picture. Only the grid's own bound below limits them.
-  if (usedRow < 0 && usedCol < 0) {
-    for (const c of worksheet.cells) {
       if (!cellPaintsSomething(c, styles)) continue;
       if (c.row > usedRow) usedRow = c.row;
       if (c.column > usedCol) usedCol = c.column;

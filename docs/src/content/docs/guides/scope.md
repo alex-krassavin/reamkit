@@ -832,7 +832,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   part of every drawing over its own rows and columns, cut off where they end — a
   chart across a page break prints in two pieces, a drawing in the print titles
   repeats, nothing outside the print area prints, and the rows a drawing reaches
-  print. A drawing marked `fPrintsWithSheet="0"` shows on a screen only.
+  print, with the page breaks among them, whether or not their cells hold anything.
+  A drawing marked `fPrintsWithSheet="0"` shows on a screen only.
 - **SmartArt** — the pre-rendered drawing (`diagrams/drawing#.xml`, the `dsp:`
   namespace) the file caches, with each label in the rectangle the diagram sets
   aside for it and the pictures its nodes are filled with. A sheet's diagram

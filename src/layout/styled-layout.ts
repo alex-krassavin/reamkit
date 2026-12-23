@@ -26800,11 +26800,15 @@ function paginateSections(
         // exactly that, and measured by `current` alone the band after it
         // never broke — picture.xlsx's coin ran over three page-columns and
         // the last two landed on one page, side by side.
+        // …and so is one whose rows hold nothing: they take their room, and a
+        // chart may lie over them, which is put on the page only as it ends.
+        // Asked for ink alone, a sheet of charts over empty cells kept the
+        // breaks between its values and lost the others.
         const opensOwnPage =
           row.breakBefore === true &&
           !atPlace &&
           (ri === 0 || !isLeadingHeader) &&
-          asm.pageHasContent();
+          (asm.pageHasContent() || (ri > 0 && !typesetByWord && asm.colHasContent()));
         const room = opensOwnPage ? 0 : asm.cursorY - asm.bottomLimit() - closePt;
         const fullPage = asm.ctx.pageContentHeight;
         const page = fullPage - closePt;
@@ -27103,7 +27107,7 @@ function paginateSections(
             const next = table.rows[ri + 1]!;
             const nextHeight = Math.min(next.heightPt, asm.ctx.pageContentHeight);
             const nextForced =
-              next.breakBefore && ri + 1 >= headerRows.length && asm.current.length > 0;
+              next.breakBefore && ri + 1 >= headerRows.length && asm.colHasContent();
             const nextOverflow =
               asm.cursorY - nextHeight < asm.lineLimit(asm.notesNeed(asm.rowFootnotes(next))) &&
               asm.colHasContent();
