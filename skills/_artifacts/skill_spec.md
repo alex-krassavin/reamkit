@@ -1435,6 +1435,15 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills, docs:** `guides/scope.md` says so of links; no skill speaks of a written document's.
 - **Checks:** `tests/links.test.ts`.
 
+### The line round WordArt's letters in SVG — 2026-12-23, reamkit 1.40.0 (for 1.40.1)
+
+- **Change:** WordArt with a line round its letters is written as the outline of each letter as it stands on the page, with
+  the line in the page's points (20bd62c on v1). The letters were a `<use>` in a stretched group with
+  `vector-effect="non-scaling-stroke"`, which a `<use>` does not hand to the path it stands for, so the line was stretched
+  with the letter and the WordArt a blot. The PDF had it right, and WordArt without a line is written as before.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/vml-word-art.test.ts` asks for the path and its width.
+
 ### Text a tracked change deleted, in a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 3f5f1bb)
 
 - **Change:** it is left out: a run with `sprmCFRMarkDel` (0x0800, [MS-DOC] §2.6.1; sprm 65 in a
