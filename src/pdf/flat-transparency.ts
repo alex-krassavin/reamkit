@@ -44,7 +44,6 @@ import {
 import { pageItemBounds, pageLayers, paintPlan } from '@/layout/page-doc';
 import { shadowBlurLayers, shadowGrowth } from '@/pdf/vector-graphics';
 import { FEATURES } from '@/core/ir';
-import { pathFillColor } from '@/core/drawingml/shape-render';
 import { runBackgroundHex } from '@/core/style-cascade';
 
 /** What cannot be shown as it is, by what is done instead. */
@@ -412,7 +411,6 @@ class PageFlattener {
           });
     if (!under.plain) this.tell('shadow');
     const colour = rgbOf(shadow.colorHex);
-    const outlines = paths.map(({ fillMode: _shade, ...path }) => path);
     const out: Array<VectorShape> = [];
     for (let layer = count - 1; layer >= 0; layer--) {
       const built = 1 - Math.pow(1 - alpha, count - layer);
@@ -421,13 +419,13 @@ class PageFlattener {
         const [nx, , , ny, ux, uy] = grown(layer - 1);
         const [x, y] = [nx / (sx || 1), ny / (sy || 1)];
         const next = [x, 0, 0, y, (ux - tx) / (sx || 1), (uy - ty) / (sy || 1)] as const;
-        return [...outlines, ...outlines.map((path) => movedPath(path, next))].map((path) => ({
+        return [...paths, ...paths.map((path) => movedPath(path, next))].map((path) => ({
           ...path,
           fillRule: 'evenodd',
         }));
       };
       out.push({
-        paths: under.plain || layer === 0 ? outlines : ring(),
+        paths: under.plain || layer === 0 ? paths : ring(),
         transform: at(layer),
         ...(under.plain
           ? { fillColorHex: hexOf(over(colour, built, under.rgb)) }
@@ -460,19 +458,14 @@ class PageFlattener {
         },
       ];
     }
-    const painted = (paths: VectorShape['paths'], hex: string): VectorShape => ({
-      ...bare,
-      paths,
-      ...(under.plain
-        ? { fillColorHex: hexOf(over(rgbOf(hex), fillAlpha, under.rgb)) }
-        : { fillColorHex: hex, fillAlpha }),
-    });
-    if (!shape.paths.some((p) => p.fillMode !== undefined))
-      return [painted(shape.paths, fillColorHex!)];
-    // Each path in a shade of its own.
-    return shape.paths.flatMap(({ fillMode, ...path }) =>
-      fillMode === 'none' ? [] : [painted([path], pathFillColor(fillColorHex!, fillMode))],
-    );
+    return [
+      {
+        ...bare,
+        ...(under.plain
+          ? { fillColorHex: hexOf(over(rgbOf(fillColorHex!), fillAlpha, under.rgb)) }
+          : { fillColorHex: fillColorHex!, fillAlpha }),
+      },
+    ];
   }
 
   private picture(item: ImageItem): ImageItem {

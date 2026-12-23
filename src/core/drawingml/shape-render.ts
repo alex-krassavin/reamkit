@@ -5,6 +5,7 @@
 
 import type { ShapeDash, ShapeGeometry, ShapeLine } from '@/core/document-model';
 import type {
+  PathBox,
   PathFillMode,
   PathSegment,
   ShapeGradient,
@@ -13,8 +14,16 @@ import type {
   VectorShape,
 } from '@/core/vector';
 
+import type { TextRectInsets } from '@/core/drawingml/preset-geometry';
+import { filledPaths, strokedPaths } from '@/core/vector';
+import { formulaPaths, formulaTextRect } from '@/core/drawingml/shape-formulas';
 import { gradientAxis, pathsBox } from '@/core/drawingml/gradient-axis';
-import { customPaths, presetPaths, rectPath } from '@/core/drawingml/preset-geometry';
+import {
+  customPaths,
+  presetPaths,
+  presetTextRect,
+  rectPath,
+} from '@/core/drawingml/preset-geometry';
 
 /** EMU per point: 1 inch = 914400 EMU = 72 pt, so 1 pt = 12700 EMU. */
 export const EMU_PER_PT = 12700;
@@ -53,7 +62,87 @@ export function buildShapePaths(
     return paths ?? [rectPath(widthPt, heightPt)];
   }
   if (geometry.custom) return customPaths(geometry.custom, widthPt, heightPt);
+  if (geometry.formulas) return formulaPaths(geometry.formulas, widthPt, heightPt);
   return [rectPath(widthPt, heightPt)];
+}
+
+/**
+ * Where a shape sets its text (§20.1.9.22), as insets from the edges of its box.
+ *
+ * @param geometry The shape geometry (preset or custom).
+ * @param widthPt  Box width in points.
+ * @param heightPt Box height in points.
+ * @returns The insets, or `null` where the rectangle is the whole box.
+ */
+export function shapeTextRect(
+  geometry: ShapeGeometry,
+  widthPt: number,
+  heightPt: number,
+): TextRectInsets | null {
+  if (geometry.formulas) return formulaTextRect(geometry.formulas, widthPt, heightPt);
+  return geometry.kind === 'preset'
+    ? presetTextRect(geometry.preset ?? '', widthPt, heightPt, geometry.adjust ?? new Map())
+    : null;
+}
+
+/**
+ * A shape as the plain ones it is painted as, in their order: its shadow, each of
+ * its filled paths in its own shade, and its line round them all. Word and Excel
+ * for Mac print a shape of several paths this way, fills first and lines last,
+ * also where they are see-through and lie over each other (our probe cg2).
+ *
+ * @param shape The shape.
+ * @returns The shapes to paint; the shape itself, where its paths are one outline.
+ */
+export function paintedParts(shape: VectorShape): ReadonlyArray<VectorShape> {
+  const { paths, transform, shadow, stroke, ...fill } = shape;
+  const inParts = paths.some(
+    (p) => p.apart === true || p.fillMode !== undefined || p.unstroked === true,
+  );
+  if (!inParts) return [shape];
+  // The faces of a preset cast one shadow and have one line round them, a file's
+  // own paths one each.
+  const apart = paths.some((p) => p.apart === true);
+  const outlines = (of: ReadonlyArray<VectorPath>): Array<Array<VectorPath>> => {
+    const plain = of.map(plainPath);
+    return apart ? plain.map((path) => [path]) : plain.length > 0 ? [plain] : [];
+  };
+  const filled = filledPaths(paths);
+  const out: Array<VectorShape> = [];
+  if (shadow) {
+    const casting = outlines(filled.length > 0 ? filled : paths);
+    out.push(...casting.map((outline) => ({ paths: outline, transform, shadow })));
+  }
+  if (fill.fillColorHex !== undefined || fill.fillGradient) {
+    const box = fill.fillGradient && pathsBox(filled);
+    for (const path of filled) {
+      const shaded = (hex: string): string => pathFillColor(hex, path.fillMode);
+      out.push({
+        ...fill,
+        paths: [plainPath(path)],
+        transform,
+        ...(fill.fillColorHex !== undefined ? { fillColorHex: shaded(fill.fillColorHex) } : {}),
+        ...(fill.fillGradient ? { fillGradient: shadedGradient(fill.fillGradient, shaded) } : {}),
+        ...(box ? { gradientBox: box } : {}),
+      });
+    }
+  }
+  if (stroke) {
+    const lines = outlines(strokedPaths(paths));
+    out.push(...lines.map((outline) => ({ paths: outline, transform, stroke })));
+  }
+  return out;
+}
+
+/** The outline of a path, without a word of how it is painted. */
+function plainPath({ segments, fillRule }: VectorPath): VectorPath {
+  return { segments, ...(fillRule ? { fillRule } : {}) };
+}
+
+/** A gradient with each of its colours in a shade. */
+function shadedGradient(gradient: ShapeGradient, shaded: (hex: string) => string): ShapeGradient {
+  const stops = gradient.stops.map((stop) => ({ ...stop, colorHex: shaded(stop.colorHex) }));
+  return { ...gradient, stops };
 }
 
 // How much white or black each fill mode lays over the fill, out of 255.
@@ -139,17 +228,18 @@ export const hasFadingStops = (gradient: ShapeGradient | undefined): boolean =>
  *
  * @param id     The gradient element id (referenced by `fill="url(#id)"`).
  * @param g      The gradient fill.
- * @param paths  The paths it fills, in the shape's own frame, y up.
+ * @param box    The box it is laid in, in the shape's own frame, y up.
  * @param placed How that frame stands on the page.
- * @returns The `<linearGradient>` or `<radialGradient>` markup, nothing for paths
- *          that take no room.
+ * @returns The `<linearGradient>` or `<radialGradient>` markup, nothing where
+ *          there is no box.
  */
 export function gradientSvgDef(
   id: string,
   g: ShapeGradient,
-  paths: ReadonlyArray<VectorPath>,
+  box: PathBox | undefined,
   placed: VectorShape['transform'],
 ): string {
+  if (!box) return '';
   const n = (x: number): string => String(Math.round(x * 1e4) / 1e4);
   const stops = g.stops
     .map((s) => {
@@ -159,20 +249,17 @@ export function gradientSvgDef(
     })
     .join('');
   const c = g.center ?? { x: 0.5, y: 0.5 };
-  if (g.kind === 'radial' && (g.sweep ?? 'circle') !== 'circle') {
-    // The centre is in the box's own fractions, which is what SVG's
-    // objectBoundingBox units are — but the box is the shape's LOCAL one, y up,
-    // and DrawingML counts down from the top: tdf114848.pptx lights its panel
-    // from the top-left corner and we lit it from the bottom-left.
-    if (!g.center) return `<radialGradient id="${id}">${stops}</radialGradient>`;
-    const at = `cx="${n(c.x)}" cy="${n(1 - c.y)}" r="${n(Math.SQRT2 / 2)}"`;
-    return `<radialGradient id="${id}" ${at}>${stops}</radialGradient>`;
-  }
-  const box = pathsBox(paths);
-  if (!box) return '';
+  const [width, height] = [box.maxX - box.minX, box.maxY - box.minY];
   const units = 'gradientUnits="userSpaceOnUse"';
+  if (g.kind === 'radial' && (g.sweep ?? 'circle') !== 'circle') {
+    // Laid in a box of one by one, stretched to the shape's. The centre counts
+    // down from the top, and this frame up: tdf114848.pptx lights its panel from
+    // the top-left corner and we lit it from the bottom-left.
+    const stretch = `matrix(${[width, 0, 0, height, box.minX, box.minY].map(n).join(' ')})`;
+    const at = `cx="${n(c.x)}" cy="${n(1 - c.y)}" r="${n(g.center ? Math.SQRT2 / 2 : 0.5)}"`;
+    return `<radialGradient id="${id}" ${units} gradientTransform="${stretch}" ${at}>${stops}</radialGradient>`;
+  }
   if (g.kind === 'radial') {
-    const [width, height] = [box.maxX - box.minX, box.maxY - box.minY];
     const at = `cx="${n(box.minX + c.x * width)}" cy="${n(box.maxY - c.y * height)}"`;
     const r = `r="${n(Math.hypot(width, height) / 2)}"`;
     return `<radialGradient id="${id}" ${units} ${at} ${r}>${stops}</radialGradient>`;

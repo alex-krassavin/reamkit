@@ -62,7 +62,7 @@ import { emitClipPath, emitVectorShape, shadowBlurLayers } from '@/pdf/vector-gr
 import { buildGradientAlphaMask, buildGradientPattern } from '@/pdf/shading';
 import { reverseByCodePoint } from '@/core/bidi';
 import { mirroredCharacter } from '@/core/bidi/char-types';
-import { pathsBox } from '@/core/drawingml/gradient-axis';
+import { gradientBoxOf } from '@/core/drawingml/gradient-axis';
 import { warpDrop, warpGlyphRun, warpLetters } from '@/core/drawingml/text-warp';
 import { iriToUri, sanitizeHref } from '@/core/links';
 import { languageTag } from '@/core/language-tag';
@@ -238,7 +238,7 @@ function assembleStyledPdf(
       const gradient = item.shape.fillGradient;
       // One that lets something through is painted as dots in PDF/A-1.
       if (!gradient || (isPdfA1 && isSeeThrough(item.shape))) continue;
-      const bbox = pathsBox(item.shape.paths);
+      const bbox = gradientBoxOf(item.shape);
       if (!bbox) continue;
       // The emitted CTM is the stored top-left transform conjugated with the
       // page flip (the same matrix emitVectorShape builds); the pattern

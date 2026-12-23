@@ -2,15 +2,7 @@
 // renderer: a PDF's shading, an SVG's and a page's gradient, and the dots a
 // see-through one is painted as in PDF/A-1.
 
-import type { ShapeGradient, VectorPath } from '@/core/vector';
-
-/** A box in a shape's own frame, its y counted up. */
-export interface PathBox {
-  readonly minX: number;
-  readonly minY: number;
-  readonly maxX: number;
-  readonly maxY: number;
-}
+import type { PathBox, ShapeGradient, VectorPath, VectorShape } from '@/core/vector';
 
 /** The line a gradient runs along, in the shape's own frame: its first stop stands at `from`, its last at `to`. */
 export interface GradientAxis {
@@ -48,6 +40,11 @@ export function pathsBox(paths: ReadonlyArray<VectorPath>): PathBox | undefined 
   return Number.isFinite(minX) && maxX > minX && maxY > minY
     ? { minX, minY, maxX, maxY }
     : undefined;
+}
+
+/** The box a shape's gradient is laid in, `undefined` where the shape takes no room. */
+export function gradientBoxOf(shape: VectorShape): PathBox | undefined {
+  return shape.gradientBox ?? pathsBox(shape.paths);
 }
 
 /**

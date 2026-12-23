@@ -3,10 +3,9 @@
 // colour is mixed with where the file may hold no transparency.
 
 import type { ImageItem, PageItem, PageWindow, ShapeItem } from '@/layout/page-doc';
-import type { PathBox } from '@/core/drawingml/gradient-axis';
-import type { ShapeGradient, VectorPath } from '@/core/vector';
+import type { PathBox, ShapeGradient, VectorPath } from '@/core/vector';
 
-import { gradientAxis, pathsBox } from '@/core/drawingml/gradient-axis';
+import { gradientAxis, gradientBoxOf } from '@/core/drawingml/gradient-axis';
 import { clipBounds, pageItemBounds } from '@/layout/page-doc';
 
 /** Red, green and blue, 0…255. */
@@ -144,7 +143,7 @@ export function gradientField(
   shape: ShapeItem['shape'],
   gradient: ShapeGradient,
 ): ((x: number, y: number) => GradientPoint) | undefined {
-  const box = pathsBox(shape.paths);
+  const box = gradientBoxOf(shape);
   const [a, b, c, d, e, f] = shape.transform;
   const det = a * d - b * c;
   if (!box || det === 0) return undefined;
@@ -500,9 +499,7 @@ function shapeCovers(item: ShapeItem, box: Box): Array<Cover> {
       },
     });
   } else if (shape.fillColorHex !== undefined) {
-    const shaded = shape.paths.some((p) => p.fillMode !== undefined);
-    const cover = solid(box, outline, rgbOf(shape.fillColorHex), shape.fillAlpha ?? 1, !shaded);
-    out.push(cover);
+    out.push(solid(box, outline, rgbOf(shape.fillColorHex), shape.fillAlpha ?? 1));
   }
   const { stroke } = shape;
   if (stroke) {
@@ -514,8 +511,8 @@ function shapeCovers(item: ShapeItem, box: Box): Array<Cover> {
 }
 
 /** A flat colour over an area. */
-function solid(box: Box, outline: Outline, rgb: Rgb, alpha = 1, flat = true): Cover {
-  const paint = { rgb, alpha, flat: flat && alpha >= 1 };
+function solid(box: Box, outline: Outline, rgb: Rgb, alpha = 1): Cover {
+  const paint = { rgb, alpha, flat: alpha >= 1 };
   return {
     box,
     at: (x, y) => (isInside(outline, x, y) ? paint : undefined),

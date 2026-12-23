@@ -7,8 +7,12 @@
 
 import type {
   BodyElement,
+  CustomGeometry,
   CustomPathCmd,
   FloatAnchor,
+  FormulaGeometry,
+  FormulaPath,
+  FormulaPathCmd,
   ImageCrop,
   InlineImage,
   LineEnd,
@@ -22,6 +26,7 @@ import type {
   ShapeFill,
   ShapeGeometry,
   ShapeGroupChild,
+  ShapeGuide,
   ShapeLine,
   ShapeShadow,
   ShapeTextBody,
@@ -1078,9 +1083,36 @@ function vmlCustomGeometry(shape: PoNode, shapeType?: PoNode): ShapeGeometry | u
   const [sx, sy] = pairOf(size) ?? [1000, 1000];
   const [ox, oy] = pairOf(origin) ?? [0, 0];
   if (sx <= 0 || sy <= 0) return undefined;
-  const commands = vmlPathCommands(raw, ox, oy);
-  if (commands === undefined || commands.length === 0) return undefined;
-  return { kind: 'custom', custom: { pathWidth: sx, pathHeight: sy, commands } };
+  // An `e` ends a path, and what follows it is another one, painted over it
+  // (Word's print of our probe cg2).
+  const parts = raw.split(/(?<=e)\s*(?=m)/iu).map((part) => vmlPathCommands(part, ox, oy));
+  const paths = parts.flatMap((part) => (part && part.length > 0 ? [part] : []));
+  const [commands] = paths;
+  if (commands === undefined || parts.includes(undefined)) return undefined;
+  if (paths.length > 1) {
+    const stated = paths.map((path) => ({ width: sx, height: sy, commands: path.map(inPlaces) }));
+    return { kind: 'custom', formulas: { adjust: [], guides: [], paths: stated } };
+  }
+  return { kind: 'custom', custom: { pathWidth: sx, pathHeight: sy, commands, evenOdd: true } };
+}
+
+// A command in numbers, its places as a file would state them.
+function inPlaces(c: CustomPathCmd): FormulaPathCmd {
+  const at = (x: number, y: number): { x: string; y: string } => ({ x: String(x), y: String(y) });
+  switch (c.cmd) {
+    case 'close':
+      return c;
+    case 'arc': {
+      const [wR, hR] = [String(c.wR), String(c.hR)];
+      return { cmd: 'arc', wR, hR, stAng: String(c.stAng), swAng: String(c.swAng) };
+    }
+    case 'cubic':
+      return { cmd: 'cubic', points: [at(c.x1, c.y1), at(c.x2, c.y2), at(c.x, c.y)] };
+    case 'quad':
+      return { cmd: 'quad', points: [at(c.x1, c.y1), at(c.x, c.y)] };
+    default:
+      return { cmd: c.cmd, points: [at(c.x, c.y)] };
+  }
 }
 
 // §14.1.2.19 `@adj` — the adjust values, comma separated; one left out has its default.
@@ -2928,86 +2960,127 @@ export function parsePrstGeom(prst: PoNode): ShapeGeometry {
 }
 
 /**
- * Parse an `a:custGeom` (ECMA-376 §20.1.9.11) → its first `<a:path>`
- * (§20.1.9.15) into a custom {@link ShapeGeometry}. Coordinates stay in
- * path-space (the geometry layer scales + y-flips them). Multiple subpaths with
- * differing `w`/`h` are a follow-up; falls back to a `rect` preset when the path
- * is empty or has no usable size.
+ * Parse an `a:custGeom` (ECMA-376 §20.1.9.8). One path in plain numbers over a
+ * size of its own becomes a {@link CustomGeometry}; anything more, by formulas,
+ * in several paths, with a text rectangle, is kept as the file states it and
+ * worked out at the shape's size (see `formulaPaths`). One that draws nothing
+ * falls back to the `rect` preset.
  */
 export function parseCustGeom(cust: PoNode): ShapeGeometry {
-  const pathLst = poChildren(cust).find((c) => poIs(c, 'a:pathLst'));
-  const path = pathLst ? poChildren(pathLst).find((c) => poIs(c, 'a:path')) : undefined;
-  if (!path) return { kind: 'preset', preset: 'rect', adjust: new Map() };
+  const child = (tag: string): PoNode | undefined => poChildren(cust).find((c) => poIs(c, tag));
+  const textRect = textRectOf(child('a:rect'));
+  const pathLst = child('a:pathLst');
+  const formulas: FormulaGeometry = {
+    adjust: guidesOf(child('a:avLst')),
+    guides: guidesOf(child('a:gdLst')),
+    ...(textRect ? { textRect } : {}),
+    paths: (pathLst ? poChildren(pathLst) : [])
+      .filter((c) => poIs(c, 'a:path'))
+      .map(formulaPathOf)
+      .filter((path) => path.commands.length > 0),
+  };
+  if (formulas.paths.length === 0) return { kind: 'preset', preset: 'rect', adjust: new Map() };
+  const custom = plainPath(formulas);
+  return custom ? { kind: 'custom', custom } : { kind: 'custom', formulas };
+}
 
-  const pathWidth = poIntAttr(path, 'w') ?? 0;
-  const pathHeight = poIntAttr(path, 'h') ?? 0;
+// §20.1.9.11 `a:gd` — the values a list states, in its order.
+function guidesOf(list: PoNode | undefined): Array<ShapeGuide> {
+  return (list ? poChildren(list) : []).flatMap((c) => {
+    const [name, formula] = [poAttr(c, 'name'), poAttr(c, 'fmla')];
+    return poIs(c, 'a:gd') && name !== undefined && formula !== undefined
+      ? [{ name, formula }]
+      : [];
+  });
+}
+
+// §20.1.9.22 `a:rect` — the text rectangle, where it is not the shape's own box.
+function textRectOf(rect: PoNode | undefined): FormulaGeometry['textRect'] {
+  if (!rect) return undefined;
+  const [left, top] = [poAttr(rect, 'l') ?? 'l', poAttr(rect, 't') ?? 't'];
+  const [right, bottom] = [poAttr(rect, 'r') ?? 'r', poAttr(rect, 'b') ?? 'b'];
+  const atStart = /^(?:[lt]|0)$/;
+  const whole = /^[rw]$/.test(right) && /^[bh]$/.test(bottom);
+  const empty = right === '0' && bottom === '0';
+  return atStart.test(left) && atStart.test(top) && (whole || empty)
+    ? undefined
+    : { left, top, right, bottom };
+}
+
+const FILL_MODES: ReadonlySet<string> = new Set([
+  'none',
+  'lighten',
+  'lightenLess',
+  'darken',
+  'darkenLess',
+]);
+
+// §20.1.9.15 `a:path` — its size, how it is painted and what it draws.
+function formulaPathOf(path: PoNode): FormulaPath {
+  const [width, height] = [poIntAttr(path, 'w') ?? 0, poIntAttr(path, 'h') ?? 0];
+  const fill = poAttr(path, 'fill');
+  const stroke = poAttr(path, 'stroke');
+  return {
+    ...(width > 0 ? { width } : {}),
+    ...(height > 0 ? { height } : {}),
+    ...(fill !== undefined && FILL_MODES.has(fill)
+      ? { fillMode: fill as NonNullable<FormulaPath['fillMode']> }
+      : {}),
+    ...(stroke === '0' || stroke === 'false' ? { unstroked: true as const } : {}),
+    commands: poChildren(path).flatMap((c) => pathCommandOf(c) ?? []),
+  };
+}
+
+// How many points each command takes; one that states fewer draws nothing.
+const PATH_COMMANDS: Readonly<
+  Record<string, readonly ['move' | 'line' | 'quad' | 'cubic', number]>
+> = {
+  'a:moveTo': ['move', 1],
+  'a:lnTo': ['line', 1],
+  'a:quadBezTo': ['quad', 2],
+  'a:cubicBezTo': ['cubic', 3],
+};
+
+function pathCommandOf(node: PoNode): FormulaPathCmd | undefined {
+  if (poIs(node, 'a:close')) return { cmd: 'close' };
+  if (poIs(node, 'a:arcTo')) {
+    const at = (name: string): string => poAttr(node, name) ?? '0';
+    return { cmd: 'arc', wR: at('wR'), hR: at('hR'), stAng: at('stAng'), swAng: at('swAng') };
+  }
+  const kind = PATH_COMMANDS[poTag(node) ?? ''];
+  if (!kind) return undefined;
+  const [cmd, count] = kind;
+  const points = poChildren(node).flatMap((c) => {
+    const [x, y] = [poAttr(c, 'x'), poAttr(c, 'y')];
+    return poIs(c, 'a:pt') && x !== undefined && y !== undefined ? [{ x, y }] : [];
+  });
+  return points.length >= count ? { cmd, points: points.slice(0, count) } : undefined;
+}
+
+// A geometry of one path in numbers, over a size of its own, filled and stroked
+// as the shape is and with its text in the whole box.
+function plainPath(geometry: FormulaGeometry): CustomGeometry | undefined {
+  const [path, second] = geometry.paths;
+  if (!path || second || geometry.textRect || path.fillMode || path.unstroked) return undefined;
+  if (path.width === undefined || path.height === undefined) return undefined;
   const commands: Array<CustomPathCmd> = [];
-  for (const node of poChildren(path)) {
-    switch (poTag(node)) {
-      case 'a:moveTo': {
-        const p = firstPt(node);
-        if (p) commands.push({ cmd: 'move', x: p.x, y: p.y });
-        break;
-      }
-      case 'a:lnTo': {
-        const p = firstPt(node);
-        if (p) commands.push({ cmd: 'line', x: p.x, y: p.y });
-        break;
-      }
-      case 'a:cubicBezTo': {
-        const p = pts(node);
-        if (p.length >= 3)
-          commands.push({
-            cmd: 'cubic',
-            x1: p[0]!.x,
-            y1: p[0]!.y,
-            x2: p[1]!.x,
-            y2: p[1]!.y,
-            x: p[2]!.x,
-            y: p[2]!.y,
-          });
-        break;
-      }
-      case 'a:quadBezTo': {
-        const p = pts(node);
-        if (p.length >= 2)
-          commands.push({ cmd: 'quad', x1: p[0]!.x, y1: p[0]!.y, x: p[1]!.x, y: p[1]!.y });
-        break;
-      }
-      case 'a:arcTo':
-        commands.push({
-          cmd: 'arc',
-          wR: poIntAttr(node, 'wR') ?? 0,
-          hR: poIntAttr(node, 'hR') ?? 0,
-          stAng: poIntAttr(node, 'stAng') ?? 0,
-          swAng: poIntAttr(node, 'swAng') ?? 0,
-        });
-        break;
-      case 'a:close':
-        commands.push({ cmd: 'close' });
-        break;
+  for (const c of path.commands) {
+    if (c.cmd === 'close') {
+      commands.push(c);
+      continue;
     }
+    const places =
+      c.cmd === 'arc' ? [c.wR, c.hR, c.stAng, c.swAng] : c.points.flatMap((p) => [p.x, p.y]);
+    const [a = 0, b = 0, d = 0, e = 0, f = 0, g = 0] = places.map(Number);
+    if (![a, b, d, e, f, g].every(Number.isFinite)) return undefined;
+    if (c.cmd === 'arc') commands.push({ cmd: 'arc', wR: a, hR: b, stAng: d, swAng: e });
+    else if (c.cmd === 'quad') commands.push({ cmd: 'quad', x1: a, y1: b, x: d, y: e });
+    else if (c.cmd === 'cubic')
+      commands.push({ cmd: 'cubic', x1: a, y1: b, x2: d, y2: e, x: f, y: g });
+    else commands.push({ cmd: c.cmd, x: a, y: b });
   }
-
-  if (pathWidth <= 0 || pathHeight <= 0 || commands.length === 0) {
-    return { kind: 'preset', preset: 'rect', adjust: new Map() };
-  }
-  return { kind: 'custom', custom: { pathWidth, pathHeight, commands } };
+  return { pathWidth: path.width, pathHeight: path.height, commands, evenOdd: true };
 }
-
-// <a:pt x= y=> children of a path command.
-function pts(node: PoNode): Array<{ x: number; y: number }> {
-  const out: Array<{ x: number; y: number }> = [];
-  for (const c of poChildren(node)) {
-    if (!poIs(c, 'a:pt')) continue;
-    const x = poIntAttr(c, 'x');
-    const y = poIntAttr(c, 'y');
-    if (x !== undefined && y !== undefined) out.push({ x, y });
-  }
-  return out;
-}
-
-const firstPt = (node: PoNode): { x: number; y: number } | undefined => pts(node)[0];
 
 /**
  * Parse a shape's fill from its `a:spPr`: the first of `a:noFill`, `a:solidFill`

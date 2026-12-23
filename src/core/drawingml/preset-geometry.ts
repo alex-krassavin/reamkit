@@ -328,7 +328,7 @@ export function presetTextRect(
   }
 }
 
-// Degrees as radians, for a guide's angle (§20.1.9.11: 60000ths of a degree).
+// Degrees as radians, for a guide's angle (§20.1.10.3: 60000ths of a degree).
 const degrees = (d: number): number => (d * Math.PI) / 180;
 
 /**
@@ -1116,11 +1116,26 @@ export function presetPaths(
 }
 
 /**
+ * The parameter of the point where the ray at an angle crosses an ellipse, both
+ * in radians and in the same turn: the two are the same on a circle.
+ */
+function onEllipse(angle: number, rx: number, ry: number): number {
+  if (rx === ry || rx === 0 || ry === 0) return angle;
+  const t = Math.atan2(rx * Math.sin(angle), ry * Math.cos(angle));
+  return t + 2 * Math.PI * Math.round((angle - t) / (2 * Math.PI));
+}
+
+/**
  * Convert a custom geometry (§20.1.9) to a vector path. Path-space coordinates
  * (y-down, origin top-left) are scaled to the shape box and flipped to the local
  * y-up frame; quadratics are elevated to cubics; `arcTo` is decomposed via the
  * shared arc helper. Angles are 1/60000° clockwise in y-down, which becomes
  * negative (CCW) once y is flipped.
+ *
+ * An arc's angles are those the eye sees from the middle of its ellipse, in the
+ * path's own units: Word and Excel for Mac begin a 45° arc of 300 by 100 where
+ * the ray at 45° crosses it (our probe cg1, nine arcs). A sweep past a whole turn
+ * ends after one, and a path that does not begin with a move is not drawn.
  *
  * @param geom The parsed custom geometry (path size + draw commands).
  * @param wPt  Box width in points.
@@ -1134,15 +1149,19 @@ export function customPaths(geom: CustomGeometry, wPt: number, hPt: number): Arr
   const ty = (y: number): number => hPt - y * sy;
 
   const b = new PathBuilder();
-  // Current point in path-space (needed to derive arcTo's ellipse centre).
+  if (geom.commands[0]?.cmd !== 'move') return [b.build()];
+  // Current point in path-space (needed to derive arcTo's ellipse centre), and
+  // where its subpath began.
   let curX = 0;
   let curY = 0;
+  let start = { x: 0, y: 0 };
   for (const cmd of geom.commands) {
     switch (cmd.cmd) {
       case 'move':
         b.moveTo(tx(cmd.x), ty(cmd.y));
         curX = cmd.x;
         curY = cmd.y;
+        start = cmd;
         break;
       case 'line':
         b.lineTo(tx(cmd.x), ty(cmd.y));
@@ -1166,23 +1185,29 @@ export function customPaths(geom: CustomGeometry, wPt: number, hPt: number): Arr
         break;
       }
       case 'arc': {
-        const st = (cmd.stAng / 60000) * (Math.PI / 180);
-        const sw = (cmd.swAng / 60000) * (Math.PI / 180);
+        const { wR, hR } = cmd;
+        const swept = clamp(cmd.swAng / 60000, -360, 360);
+        const st = onEllipse(degrees(cmd.stAng / 60000), wR, hR);
+        const sw = onEllipse(degrees(cmd.stAng / 60000 + swept), wR, hR) - st;
         // The current point is the arc start; derive the ellipse centre in
         // path-space, then map to local (negating angles for the y-flip).
-        const cxP = curX - cmd.wR * Math.cos(st);
-        const cyP = curY - cmd.hR * Math.sin(st);
-        b.append(arcToBeziers(tx(cxP), ty(cyP), cmd.wR * sx, cmd.hR * sy, -st, -sw));
-        curX = cxP + cmd.wR * Math.cos(st + sw);
-        curY = cyP + cmd.hR * Math.sin(st + sw);
+        const cxP = curX - wR * Math.cos(st);
+        const cyP = curY - hR * Math.sin(st);
+        curX = cxP + wR * Math.cos(st + sw);
+        curY = cyP + hR * Math.sin(st + sw);
+        // An ellipse with no width or no height is run through in a line.
+        if (wR === 0 || hR === 0) b.lineTo(tx(curX), ty(curY));
+        else b.append(arcToBeziers(tx(cxP), ty(cyP), wR * sx, hR * sy, -st, -sw));
         break;
       }
       case 'close':
         b.close();
+        curX = start.x;
+        curY = start.y;
         break;
     }
   }
-  return [b.build()];
+  return [b.build(geom.evenOdd ? 'evenodd' : undefined)];
 }
 
 /** How one corner of a {@link cornerRect} is finished. */

@@ -2095,21 +2095,88 @@ export type CustomPathCmd =
   | { readonly cmd: 'close' };
 
 /**
- * §20.1.9.11 `custGeom` — a custom geometry: its path-space extent
+ * §20.1.9.8 `custGeom` — a custom geometry: its path-space extent
  * (`pathWidth`/`pathHeight`) and the {@link CustomPathCmd} list that draws it.
  */
 export interface CustomGeometry {
   readonly pathWidth: number;
   readonly pathHeight: number;
   readonly commands: ReadonlyArray<CustomPathCmd>;
+  /** Filled by the even-odd rule, as Office fills a DrawingML path; absent, by the nonzero one. */
+  readonly evenOdd?: true;
 }
 
-/** §20.1.10.55 `prstGeom` / §20.1.9.11 `custGeom` — a shape's geometry source. */
+/**
+ * §20.1.9.11 `a:gd` — a value of a geometry by name: an adjust value or a guide,
+ * with the formula it is worked out by (§20.1.10.27).
+ */
+export interface ShapeGuide {
+  readonly name: string;
+  readonly formula: string;
+}
+
+/**
+ * A place in a {@link FormulaPath} as the file has it: a number, the name of a
+ * {@link ShapeGuide}, or one of the names every shape has (`w`, `hc`, `ssd8`).
+ */
+export type GuidePlace = string;
+
+/** One command of a {@link FormulaPath}, its places as the file has them. */
+export type FormulaPathCmd =
+  | {
+      readonly cmd: 'move' | 'line' | 'quad' | 'cubic';
+      readonly points: ReadonlyArray<{ readonly x: GuidePlace; readonly y: GuidePlace }>;
+    }
+  | {
+      readonly cmd: 'arc';
+      readonly wR: GuidePlace;
+      readonly hR: GuidePlace;
+      readonly stAng: GuidePlace;
+      readonly swAng: GuidePlace;
+    }
+  | { readonly cmd: 'close' };
+
+/** §20.1.9.15 `a:path` — one path of a {@link FormulaGeometry}. */
+export interface FormulaPath {
+  /** `@w` — the width its places are counted in; absent, the shape's own, in EMU. */
+  readonly width?: number;
+  /** `@h` — the same for its height. */
+  readonly height?: number;
+  /** §20.1.10.37 `@fill` — absent, the shape's fill as it is. */
+  readonly fillMode?: 'none' | 'lighten' | 'lightenLess' | 'darken' | 'darkenLess';
+  /** `@stroke="0"` — the shape's line does not follow this path. */
+  readonly unstroked?: true;
+  readonly commands: ReadonlyArray<FormulaPathCmd>;
+}
+
+/**
+ * §20.1.9.8 `custGeom` as the file states it, for a geometry that needs the size
+ * of its shape to be drawn, or that has more than one plain path: its values, its
+ * text rectangle and its paths.
+ */
+export interface FormulaGeometry {
+  /** §20.1.9.5 `a:avLst`. */
+  readonly adjust: ReadonlyArray<ShapeGuide>;
+  /** §20.1.9.12 `a:gdLst`, each worked out from those before it. */
+  readonly guides: ReadonlyArray<ShapeGuide>;
+  /** §20.1.9.22 `a:rect`; absent, the shape's box. */
+  readonly textRect?: {
+    readonly left: GuidePlace;
+    readonly top: GuidePlace;
+    readonly right: GuidePlace;
+    readonly bottom: GuidePlace;
+  };
+  /** §20.1.9.16 `a:pathLst`, each painted over the one before it. */
+  readonly paths: ReadonlyArray<FormulaPath>;
+}
+
+/** §20.1.9.18 `prstGeom` / §20.1.9.8 `custGeom` — a shape's geometry source. */
 export interface ShapeGeometry {
   readonly kind: 'preset' | 'custom';
   readonly preset?: string; // kind==='preset', e.g. 'roundRect'
   readonly adjust?: ReadonlyMap<string, number>; // a:gd name → raw val (usually 0..100000)
-  readonly custom?: CustomGeometry; // kind==='custom'
+  readonly custom?: CustomGeometry; // kind==='custom', one path in numbers
+  readonly formulas?: FormulaGeometry; // kind==='custom', any other
 }
 
 /** A shape's fill mode (`a:noFill`/`a:solidFill`/`a:gradFill`/`a:blipFill`). */

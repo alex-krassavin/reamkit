@@ -1415,6 +1415,46 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Custom geometry by formulas, in several paths — 2026-12-23, reamkit 1.39.0 (v1 after 4a42c95)
+
+- **Change:** an `a:custGeom` (§20.1.9.8) is drawn as its file states it: by guides and adjust values (`a:gd`,
+  §20.1.9.11), in every `a:path` (§20.1.9.15) it has, each with its own size, shade of the fill and line, and with
+  its text in `a:rect` (§20.1.9.22). Ream read the first path only, took a guide's name for nought, and drew the
+  box where a path stated no size: every outline of cshapes.pptx, 186 shapes, came out as a square or a tangle.
+- **Measured** in Word and Excel for Mac (probes cg1, 41 geometries, and cg2, 52 shapes; the two prints agree in
+  every outline). Ream's outlines agree with Word's in 45 of the 47 of cg1, 29 before.
+- **Formulas** (§20.1.10.27) are worked out in the shape's own EMU with their fractions, whatever size the path
+  states. `at2` and the angles count in 60000ths of a degree.
+- **Size:** a path with no `w` or no `h`, or a nought, counts that way in the shape's EMU, each way by itself.
+- **Arcs** (§20.1.9.4): `stAng` and `swAng` are what the eye sees from the middle of the ellipse, in the path's own
+  units, not its parameter; Ream took them for the parameter, which is the same on a circle and at the quarters.
+  300 by 100 from 45° by 90° ends 190 from where it starts, not 424. A sweep past a whole turn ends after one; an
+  ellipse of no width is run through in a line; a path that does not begin with a move is not drawn.
+- **Painting:** each path is filled by itself, one over the other, and then each is ruled, see-through ones too.
+  Within one path the even-odd rule holds: a square in a square is a hole whichever way it runs. The five shades of
+  the fill are the presets', on a gradient's colours too. A gradient lies over the paths that are filled, those
+  with `fill="none"` left out.
+- **VML** (§14.1.2.19 `path`), measured by the same probe: even-odd as well, and an `e` ends a path, what follows it
+  being painted over it. A freeform of a .ppt or a .doc is filled even-odd by that; not measured there.
+- **On purpose not as Office:** a text rectangle with no room is not followed. Word prints no words at all in one of
+  0 0 0 0, in one inside out and in one of a thousand by six hundred EMU, and Excel piles them up at a point; Ream
+  keeps the shape's box. A path that goes on after its close without a move is drawn; Office draws nothing of it.
+- **Written back:** a .docx gets the formulas, paths and rectangle as they were read. A path in numbers was written
+  with a text rectangle in the path's units, in which Word prints no words: it states the whole box now.
+- **In the code** `src/core/drawingml/shape-formulas.ts` works a geometry out at a size, and `paintedParts` takes a
+  shape apart into the plain ones it is painted as, so that the PDF, SVG, HTML and PDF/A-1's dots share one rule. A
+  cube with a gradient has its faces shaded by it.
+- **Open:** an unfilled shape's shadow is that of its line in Office, and Ream casts a filled one (the grey under the
+  connectors of customGeo.pptx, slide 6); arrowheads are smaller than Office's, and turn along the chord of a curve;
+  handles and connection sites are not kept in a written .docx; a VML path with arcs or formulas falls back to its
+  shape type; the outlines of a PDF are filled nonzero, and Word fills them even-odd once they are in a .docx.
+- **Skills, docs:** `scope.md`, graphics.
+- **Checks:** `tests/custom-geometry.test.ts` (new, eighteen tests) with the prints' numbers. Of 496 corpus decks
+  eight change to the eye (cshapes; tdf135843_export, whose page was blank; customGeo slide 6; tdf137675,
+  a wave that was filled; tdf169088; tdf114848 slide 6, a can's lid; ArtisticEffectSample; tdf165261), of 1133 Word
+  files three (tdf123435, tdf134902, groupshape-fontname), of 654 workbooks none; the other 48 only in their bytes.
+  All 60 pass veraPDF as PDF/A-1b and PDF/A-2b.
+
 ### Slanted gradients — 2026-12-23, reamkit 1.39.0 (v1 after 8836ddb)
 
 - **Change:** `a:lin/@scaled` (§20.1.8.41) and `a:gradFill/@rotWithShape` (§20.1.8.33) are followed. Ream read

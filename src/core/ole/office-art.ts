@@ -296,7 +296,8 @@ export function readFreeformGeometry(d: Uint8Array, count: number): OfficeArtGeo
 
 /**
  * A freeform path as the document model's custom geometry: the `kind` tag
- * becomes `cmd`; the coordinates are already in path-bounds space.
+ * becomes `cmd`; the coordinates are already in path-bounds space. It is filled
+ * by the even-odd rule, as Word fills the same outline in VML (our probe cg2).
  *
  * @param g The path {@link readFreeformGeometry} read.
  * @returns The custom geometry a ShapeBlock draws.
@@ -311,7 +312,7 @@ export function customGeometryOf(g: OfficeArtGeometry): CustomGeometry {
           ? { cmd: 'cubic', x1: c.x1, y1: c.y1, x2: c.x2, y2: c.y2, x: c.x, y: c.y }
           : { cmd: 'close' },
   );
-  return { pathWidth: g.pathWidth, pathHeight: g.pathHeight, commands };
+  return { pathWidth: g.pathWidth, pathHeight: g.pathHeight, commands, evenOdd: true };
 }
 
 function u16(d: Uint8Array, off: number): number {

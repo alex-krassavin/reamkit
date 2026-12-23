@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { VectorShape } from '@/pdf/vector-graphics';
 import { PathBuilder, emitVectorShape } from '@/pdf/vector-graphics';
+import { paintedParts } from '@/core/drawingml/shape-render';
 
 // A 100×50 rectangle path in a local y-up frame.
 function rectPath() {
@@ -128,11 +129,10 @@ describe('emitVectorShape', () => {
     expect(ops.indexOf('/Half gs')).toBeLessThan(ops.indexOf('1 0 0 1 0 0 cm'));
     // …a shape whose paths are filled one by one, too.
     const shaded = { ...shape, paths: [box, { ...box, fillMode: 'darken' as const }] };
-    expect(states(emitVectorShape(shaded, undefined, undefined, 'Half'))).toEqual([
-      'f /Half gs',
-      'f /Half gs',
-      'S',
-    ]);
+    const parts = paintedParts(shaded).flatMap((part) =>
+      emitVectorShape(part, undefined, undefined, part.fillColorHex ? 'Half' : undefined),
+    );
+    expect(states(parts)).toEqual(['f /Half gs', 'f /Half gs', 'S']);
     // An outline alone does not fade with a fill that is not there.
     const { fillColorHex: _none, ...line } = shape;
     expect(states(emitVectorShape(line, undefined, undefined, 'Half'))).toEqual(['S']);

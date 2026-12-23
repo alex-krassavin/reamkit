@@ -961,7 +961,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 
 **Graphics & math**
 - DrawingML shapes (preset and custom geometry, gradients, group shapes, theme colors),
-  and connectors, elbow and curved, inside their box or round it. Two colours of a
+  and connectors, elbow and curved, inside their box or round it. A custom geometry is
+  drawn by its own formulas at the size the shape has, in all its paths, each in the shade
+  of the fill it asks for, with its text in the rectangle it names. Two colours of a
   gradient are mixed as Word, Excel and PowerPoint mix them, brighter halfway than the
   mean of the two, in PDF, SVG and HTML alike, and a slanted one goes by the proportions
   of its shape where the file says so; `layoutProfile: 'libreoffice'` mixes them evenly and

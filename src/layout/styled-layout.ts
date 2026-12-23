@@ -78,7 +78,7 @@ import type {
   WordFontSubstitute,
   WordTemplateDefaults,
 } from '@/core/style-cascade';
-import type { ShapeGradient, StrokeStyle, VectorPath } from '@/core/vector';
+import type { ShapeGradient, StrokeStyle, VectorPath, VectorShape } from '@/core/vector';
 import type {
   ChartFont,
   ChartLabel,
@@ -272,14 +272,14 @@ import {
   withWordDefaultFontOfEach,
   withWordDefaultFontOfRun,
 } from '@/core/style-cascade';
-import { PathBuilder, flipTransform } from '@/core/vector';
+import { PathBuilder, filledPaths, flipTransform, strokedPaths } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-strings';
 import { TYPED_FOR } from '@/core/document-model/math-text';
 import { layoutMathPieces, mathGlyphs, shiftItems, variantStyle } from '@/layout/math-layout';
-import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
+import { rectPath } from '@/core/drawingml/preset-geometry';
 import { followsPath, textWarpBands, warpPaths } from '@/core/drawingml/text-warp';
 import { drawnGradient } from '@/core/drawingml/office-shade';
 import {
@@ -290,7 +290,9 @@ import {
   buildStroke,
   gradientToSolid,
   lineEndPaths,
+  paintedParts,
   quarterTurns,
+  shapeTextRect,
 } from '@/core/drawingml/shape-render';
 import { StructTreeBuilder } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnOntoSheet } from '@/layout/turned-section';
@@ -6732,9 +6734,6 @@ function asTwips(v: number): number {
   return Math.abs(tw - v * 20) < 1e-6 ? tw / 20 : v;
 }
 
-// A preset with no adjust guides of its own: every guide at its default.
-const NO_ADJUST: ReadonlyMap<string, number> = new Map();
-
 // How many times the WordArt fit may re-measure before it is taken as settled.
 const MAX_FIT_PASSES = 4;
 
@@ -7605,21 +7604,13 @@ function layoutShapeBlock(
   const outlineIn =
     options.typesetBy === 'word' && stroke && text?.insetFromEdge !== true ? stroke.widthPt / 2 : 0;
   // §20.1.9.22 — and from the preset's text rectangle, not its box: Word sets
-  // an ellipse's text in the rectangle inscribed in it (see presetTextRect).
+  // an ellipse's text in the rectangle inscribed in it (see shapeTextRect).
   // PowerPoint and Excel for Mac do the same (our probes i10a and i10b, grp3).
   // A box that grows to its text takes its rectangle at the height it states
   // to find how far to grow (see the autofit below).
   const presetRect =
-    options.typesetBy !== undefined &&
-    text &&
-    text.insetFromEdge !== true &&
-    shape.geometry.kind === 'preset'
-      ? presetTextRect(
-          shape.geometry.preset ?? '',
-          widthPt,
-          heightPt,
-          shape.geometry.adjust ?? NO_ADJUST,
-        )
+    options.typesetBy !== undefined && text && text.insetFromEdge !== true
+      ? shapeTextRect(shape.geometry, widthPt, heightPt)
       : null;
   // §20.1.7.6 — a flipped box mirrors the rectangle with its outline: Word for
   // Mac sets a right triangle's text at its right where it is flipped side to
@@ -8149,7 +8140,7 @@ function layoutShapeBlock(
         }
       : undefined;
   const paths = buildShapePaths(shape.geometry, widthPt, heightPt);
-  const markerPaths = lineEndPaths(paths, shape.line, stroke?.widthPt ?? 0);
+  const markerPaths = lineEndPaths(strokedPaths(paths), shape.line, stroke?.widthPt ?? 0);
 
   // §20.5.2.17 — a group's members ride the same clamp its box did, so the
   // group keeps its shape when the page is narrower than the drawing.
@@ -10140,45 +10131,26 @@ function emitShapeParts(
   const castsUnderPicture = sh.fillImageResourceName !== undefined ? sh.shadow : undefined;
   const shadowedFill = castsUnderPicture !== undefined;
   const group = shadowedFill ? { pictureId: nextPictureId++ } : {};
-  if (castsUnderPicture) {
-    sink.push({
-      type: 'shape',
-      shape: {
-        paths: sh.paths,
-        shadow: castsUnderPicture,
-        transform: flipTransform(
-          buildShapeTransform(
-            x,
-            bottomYUp,
-            sh.widthPt,
-            sh.heightPt,
-            sh.rotation60k,
-            sh.flipH,
-            sh.flipV,
-          ),
-          pageHeight,
-        ),
-      },
-      ...group,
-      ...(figId !== undefined ? { structId: figId } : {}),
-    });
-  }
+  const transform = flipTransform(
+    buildShapeTransform(x, bottomYUp, sh.widthPt, sh.heightPt, sh.rotation60k, sh.flipH, sh.flipV),
+    pageHeight,
+  );
+  const paint = (whole: VectorShape): void => {
+    for (const shape of paintedParts(whole)) {
+      sink.push({
+        type: 'shape',
+        shape,
+        ...group,
+        ...(figId !== undefined ? { structId: figId } : {}),
+      });
+    }
+  };
+  if (castsUnderPicture) paint({ paths: sh.paths, shadow: castsUnderPicture, transform });
   if (sh.fillImageResourceName) {
-    const clip = {
-      paths: sh.paths,
-      transform: flipTransform(
-        buildShapeTransform(
-          x,
-          bottomYUp,
-          sh.widthPt,
-          sh.heightPt,
-          sh.rotation60k,
-          sh.flipH,
-          sh.flipV,
-        ),
-        pageHeight,
-      ),
-    };
+    // Paths painted one by one are each filled with the picture as the whole is.
+    const filled = filledPaths(sh.paths);
+    const outlines = filled.some((path) => path.apart) ? filled.map((path) => [path]) : [filled];
+    const clips = outlines.flatMap((paths) => (paths.length > 0 ? [{ paths, transform }] : []));
     const fig = figId !== undefined ? { structId: figId } : {};
     // §14.1.2.5 — a tiled fill is the same picture laid over the box at its own
     // size, each copy clipped to the shape: NoFillAttrInImagedata.docx papers
@@ -10197,13 +10169,15 @@ function emitShapeParts(
         sh.fillImageTileFromCentre === true,
       )) {
         if (item.type !== 'image') continue;
-        sink.push({
-          ...item,
-          clip,
-          ...fig,
-          ...group,
-          ...(sh.fillAlpha !== undefined ? { alpha: sh.fillAlpha } : {}),
-        });
+        for (const clip of clips) {
+          sink.push({
+            ...item,
+            clip,
+            ...fig,
+            ...group,
+            ...(sh.fillAlpha !== undefined ? { alpha: sh.fillAlpha } : {}),
+          });
+        }
       }
     } else {
       // §20.1.8.30 — the picture is stretched into the fill rect, which is the
@@ -10213,20 +10187,22 @@ function emitShapeParts(
       const boxW = sh.widthPt * (r ? 1 - r.left - r.right : 1);
       const boxH = sh.heightPt * (r ? 1 - r.top - r.bottom : 1);
       const boxTop = pageHeight - (bottomYUp + sh.heightPt) + (r ? r.top * sh.heightPt : 0);
-      sink.push({
-        type: 'image',
-        x: pt(boxX),
-        y: pt(boxTop),
-        width: pt(boxW),
-        height: pt(boxH),
-        imageResourceName: sh.fillImageResourceName,
-        ...(sh.fillImageCrop ? { crop: sh.fillImageCrop } : {}),
-        ...(sh.fillAlpha !== undefined ? { alpha: sh.fillAlpha } : {}),
-        ...(sh.fillImageDuotone ? { duotone: sh.fillImageDuotone } : {}),
-        clip,
-        ...fig,
-        ...group,
-      });
+      for (const clip of clips) {
+        sink.push({
+          type: 'image',
+          x: pt(boxX),
+          y: pt(boxTop),
+          width: pt(boxW),
+          height: pt(boxH),
+          imageResourceName: sh.fillImageResourceName,
+          ...(sh.fillImageCrop ? { crop: sh.fillImageCrop } : {}),
+          ...(sh.fillAlpha !== undefined ? { alpha: sh.fillAlpha } : {}),
+          ...(sh.fillImageDuotone ? { duotone: sh.fillImageDuotone } : {}),
+          clip,
+          ...fig,
+          ...group,
+        });
+      }
     }
   }
   // The arrowheads ride the same placement as the shape, filled in the
@@ -10238,48 +10214,21 @@ function emitShapeParts(
         paths: sh.markerPaths,
         fillColorHex: sh.stroke.colorHex,
         ...(sh.stroke.alpha !== undefined ? { fillAlpha: sh.stroke.alpha } : {}),
-        transform: flipTransform(
-          buildShapeTransform(
-            x,
-            bottomYUp,
-            sh.widthPt,
-            sh.heightPt,
-            sh.rotation60k,
-            sh.flipH,
-            sh.flipV,
-          ),
-          pageHeight,
-        ),
+        transform,
       },
       ...(figId !== undefined ? { structId: figId } : {}),
     });
   }
   if (sh.paths.some((path) => path.segments.length > 0)) {
-    sink.push({
-      type: 'shape',
-      shape: {
-        paths: sh.paths,
-        ...(sh.fillColorHex ? { fillColorHex: sh.fillColorHex } : {}),
-        ...(sh.fillGradient ? { fillGradient: sh.fillGradient } : {}),
-        ...(sh.fillAlpha !== undefined ? { fillAlpha: sh.fillAlpha } : {}),
-        ...(sh.stroke ? { stroke: sh.stroke } : {}),
-        // Drawn already, under the picture, when the fill is one.
-        ...(sh.shadow && !shadowedFill ? { shadow: sh.shadow } : {}),
-        transform: flipTransform(
-          buildShapeTransform(
-            x,
-            bottomYUp,
-            sh.widthPt,
-            sh.heightPt,
-            sh.rotation60k,
-            sh.flipH,
-            sh.flipV,
-          ),
-          pageHeight,
-        ),
-      },
-      ...group,
-      ...(figId !== undefined ? { structId: figId } : {}),
+    paint({
+      paths: sh.paths,
+      ...(sh.fillColorHex ? { fillColorHex: sh.fillColorHex } : {}),
+      ...(sh.fillGradient ? { fillGradient: sh.fillGradient } : {}),
+      ...(sh.fillAlpha !== undefined ? { fillAlpha: sh.fillAlpha } : {}),
+      ...(sh.stroke ? { stroke: sh.stroke } : {}),
+      // Drawn already, under the picture, when the fill is one.
+      ...(sh.shadow && !shadowedFill ? { shadow: sh.shadow } : {}),
+      transform,
     });
   }
   for (const child of sh.children ?? []) {

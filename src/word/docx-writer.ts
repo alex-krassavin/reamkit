@@ -41,6 +41,8 @@ import type {
   Comment,
   FloatAnchor,
   FontFamilyMap,
+  FormulaGeometry,
+  FormulaPathCmd,
   FrameProperties,
   ImageBlock,
   ImageCrop,
@@ -63,6 +65,7 @@ import type {
   ShapeFill,
   ShapeGeometry,
   ShapeGroupChild,
+  ShapeGuide,
   ShapeLine,
   ShapeShadow,
   ShapeTextBody,
@@ -2671,7 +2674,47 @@ function pathScale(g: NonNullable<ShapeGeometry['custom']>): number {
   return Math.max(1, Math.floor(PATH_SPACE / span));
 }
 
+// §20.1.9.8 — a geometry by formulas, as its file stated it. The values it was
+// drawn at stay its own, so that Word works them out at whatever size the shape
+// is given there.
+function formulaGeomXml({ adjust, guides, textRect, paths }: FormulaGeometry): string {
+  const list = (all: ReadonlyArray<ShapeGuide>): string =>
+    all.map((g) => `<a:gd name="${escapeAttr(g.name)}" fmla="${escapeAttr(g.formula)}"/>`).join('');
+  const command = (c: FormulaPathCmd): string => {
+    if (c.cmd === 'close') return '<a:close/>';
+    if (c.cmd === 'arc') {
+      const [wR, hR, stAng, swAng] = [c.wR, c.hR, c.stAng, c.swAng].map(escapeAttr);
+      return `<a:arcTo wR="${wR}" hR="${hR}" stAng="${stAng}" swAng="${swAng}"/>`;
+    }
+    const points = c.points.map((p) => `<a:pt x="${escapeAttr(p.x)}" y="${escapeAttr(p.y)}"/>`);
+    return `<a:${PATH_ELEMENTS[c.cmd]}>${points.join('')}</a:${PATH_ELEMENTS[c.cmd]}>`;
+  };
+  const drawn = paths.map(({ width, height, fillMode, unstroked, commands }) => {
+    const size =
+      (width === undefined ? '' : ` w="${width}"`) + (height === undefined ? '' : ` h="${height}"`);
+    const painted = (fillMode ? ` fill="${fillMode}"` : '') + (unstroked ? ' stroke="0"' : '');
+    return `<a:path${size}${painted}>${commands.map(command).join('')}</a:path>`;
+  });
+  const { left, top, right, bottom } = textRect ?? WHOLE_BOX;
+  const [l, t, r, b] = [left, top, right, bottom].map(escapeAttr);
+  return (
+    `<a:custGeom><a:avLst>${list(adjust)}</a:avLst><a:gdLst>${list(guides)}</a:gdLst>` +
+    `<a:rect l="${l}" t="${t}" r="${r}" b="${b}"/>` +
+    `<a:pathLst>${drawn.join('')}</a:pathLst></a:custGeom>`
+  );
+}
+
+const PATH_ELEMENTS = {
+  move: 'moveTo',
+  line: 'lnTo',
+  quad: 'quadBezTo',
+  cubic: 'cubicBezTo',
+} as const;
+
+const WHOLE_BOX = { left: 'l', top: 't', right: 'r', bottom: 'b' };
+
 function geomXml(g: ShapeGeometry): string {
+  if (g.formulas) return formulaGeomXml(g.formulas);
   if (g.kind === 'custom' && g.custom) {
     const k = pathScale(g.custom);
     // A coordinate that is no number states nothing, and the origin is the one
@@ -2717,9 +2760,10 @@ function geomXml(g: ShapeGeometry): string {
     // every flat rule drawn as a path.
     const w = Math.max(1, c1(g.custom.pathWidth));
     const h = Math.max(1, c1(g.custom.pathHeight));
+    // §20.1.9.22 — the text rectangle counts in the shape's own EMU and not in the
+    // path's: Word prints no words at all in one of a thousand by six hundred.
     return (
-      '<a:custGeom><a:avLst/><a:gdLst/>' +
-      `<a:rect l="0" t="0" r="${w}" b="${h}"/>` +
+      '<a:custGeom><a:avLst/><a:gdLst/><a:rect l="l" t="t" r="r" b="b"/>' +
       `<a:pathLst><a:path w="${w}" h="${h}">${cmds}</a:path></a:pathLst></a:custGeom>`
     );
   }

@@ -688,6 +688,7 @@ describe('ppt reader custom geometry (PPT-7)', () => {
         { cmd: 'line', x: 100, y: 100 },
         { cmd: 'close' },
       ],
+      evenOdd: true,
     });
   });
 
@@ -2643,6 +2644,7 @@ describe('ppt shape types, flips and turns', () => {
           { cmd: 'line', x: 2700, y: 21600 },
           { cmd: 'close' },
         ],
+        evenOdd: true,
       },
     });
   });

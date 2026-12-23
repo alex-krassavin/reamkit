@@ -7,7 +7,7 @@ import type { VectorPath } from '@/core/vector';
 import { Ream } from '@/core/converter/ream';
 import { presetPaths, presetTextRect } from '@/core/drawingml/preset-geometry';
 import { emitVectorShape } from '@/pdf/vector-graphics';
-import { pathFillColor } from '@/core/drawingml/shape-render';
+import { paintedParts, pathFillColor } from '@/core/drawingml/shape-render';
 
 const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
@@ -152,12 +152,12 @@ describe('the folded corner and the smiley face', () => {
   });
 
   it('strokes the smile without filling it', () => {
-    const ops = emitVectorShape({
+    const ops = paintedParts({
       paths: presetPaths('smileyFace', 288, 216, new Map())!,
       fillColorHex: 'BFBFBF',
       stroke: { colorHex: 'FF0000', widthPt: 1 },
       transform: [1, 0, 0, 1, 0, 0],
-    });
+    }).flatMap((part) => emitVectorShape(part));
     // The face and the eyes filled, then all three stroked.
     expect(ops.filter((o) => o === 'f')).toHaveLength(2);
     expect(ops.filter((o) => o === 'S')).toHaveLength(1);

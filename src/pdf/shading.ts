@@ -8,8 +8,8 @@
 // segments), so the stops round-trip without sampling. DeviceRGB is used, as
 // everywhere in the file: in PDF/A the OutputIntent says what it means.
 
-import type { GradientAxis, PathBox } from '@/core/drawingml/gradient-axis';
-import type { ShapeGradient, VectorShape } from '@/core/vector';
+import type { GradientAxis } from '@/core/drawingml/gradient-axis';
+import type { PathBox, ShapeGradient, VectorShape } from '@/core/vector';
 import type { PdfDict, PdfRef, PdfValue } from '@/pdf/objects';
 import type { PdfDocument } from '@/pdf/writer';
 

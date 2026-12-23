@@ -66,10 +66,11 @@ import {
   gradientSvgDef,
   hasFadingStops,
   lineEndPaths,
-  pathFillColor,
+  paintedParts,
 } from '@/core/drawingml/shape-render';
-import { PathBuilder, flipTransform, svgPathData } from '@/core/vector';
+import { PathBuilder, flipTransform, strokedPaths, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
+import { gradientBoxOf } from '@/core/drawingml/gradient-axis';
 import { languageTag } from '@/core/language-tag';
 import { leanedRow } from '@/core/document-model/leaned-row';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
@@ -771,30 +772,35 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
     buildShapeTransform(0, 0, w, h, t?.rotation60k ?? 0, t?.flipH ?? false, t?.flipV ?? false),
     h,
   );
+  const gradient =
+    shape.fill.kind === 'gradient' && shape.fill.gradient
+      ? drawnGradient(shape.fill.gradient)
+      : undefined;
+  const solid = shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
+  const strokeStyle = buildStroke(shape.line);
+  const parts = paintedParts({
+    paths,
+    ...(gradient ? { fillGradient: gradient } : {}),
+    ...(solid ? { fillColorHex: solid } : {}),
+    ...(strokeStyle ? { stroke: strokeStyle } : {}),
+    transform: m,
+  });
   // A gradient fill (EP16) becomes a <defs> gradient referenced by the path;
   // each shape is its own inline <svg> so a fixed id is unique.
-  const gradDef =
-    shape.fill.kind === 'gradient' && shape.fill.gradient
-      ? gradientSvgDef('grad0', drawnGradient(shape.fill.gradient), paths, m)
-      : undefined;
-  const fill = gradDef
-    ? 'url(#grad0)'
-    : shape.fill.kind === 'solid' && shape.fill.colorHex
-      ? `#${shape.fill.colorHex}`
-      : 'none';
+  const gradDefs = parts.map((part, i) =>
+    part.fillGradient
+      ? gradientSvgDef(`grad${String(i)}`, part.fillGradient, gradientBoxOf(part), m)
+      : '',
+  );
   // §20.1.2.3.1 — a see-through fill lets the page behind it show, and a line
   // has an opacity of its own.
   const opacity = (alpha: number | undefined): string =>
     alpha !== undefined && alpha < 1 ? ` fill-opacity="${fmt(alpha)}"` : '';
   const fillAlpha =
-    shape.fill.kind === 'solid' || (gradDef && !hasFadingStops(shape.fill.gradient))
-      ? opacity(shape.fill.alpha)
-      : '';
-  const strokeStyle = buildStroke(shape.line);
-  const stroke = strokeAttrs(strokeStyle);
+    solid !== undefined || (gradient && !hasFadingStops(gradient)) ? opacity(shape.fill.alpha) : '';
   const transform = ` transform="matrix(${m.map(fmt).join(' ')})"`;
   const svg: Array<string> = [svgOpen(w, h, shape.altText)];
-  if (gradDef) svg.push(`<defs>${gradDef}</defs>`);
+  if (gradient) svg.push(`<defs>${gradDefs.join('')}</defs>`);
   // §20.1.8.40 — the drop shadow under the shape. The inline SVG is clipped to
   // the shape's own box, so the shadow is drawn as a `drop-shadow` filter
   // rather than a second path outside it, which keeps the blur the source
@@ -808,37 +814,25 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
         `${fmt(shadow.blurPt / 2)}px rgba(${hexToRgbCss(shadow.colorHex)},${fmt(shadow.alpha)}))">`,
     );
   }
-  // Paths that shade the fill are filled one by one in their shades and then
-  // stroked, the outline over them.
-  const solid = !gradDef && shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
-  if (solid !== undefined && paths.some((p) => p.fillMode !== undefined)) {
-    for (const path of paths) {
-      if (path.fillMode === 'none') continue;
+  parts.forEach((part, i) => {
+    const fill = part.fillGradient
+      ? `url(#grad${String(i)})`
+      : part.fillColorHex
+        ? `#${part.fillColorHex}`
+        : 'none';
+    for (const path of part.paths) {
       const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
       svg.push(
-        `<path d="${svgPathData(path.segments, fmt)}" fill="#${pathFillColor(solid, path.fillMode)}"` +
-          `${fillAlpha}${rule}${transform}/>`,
+        `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${fill === 'none' ? '' : fillAlpha}${rule}${strokeAttrs(part.stroke)}${transform}/>`,
       );
     }
-    if (stroke) {
-      for (const path of paths) {
-        svg.push(`<path d="${svgPathData(path.segments, fmt)}" fill="none"${stroke}${transform}/>`);
-      }
-    }
-  } else {
-    for (const path of paths) {
-      const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
-      svg.push(
-        `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${fillAlpha}${rule}${stroke}${transform}/>`,
-      );
-    }
-  }
+  });
   if (shadow) svg.push('</g>');
   // §20.1.8.24 / §20.1.8.42 — the arrowheads the line ends in, solid in its
   // colour, as the paginated layout draws them. A note's line points at its
   // cell with one, and here it pointed at nothing.
   if (strokeStyle) {
-    for (const end of lineEndPaths(paths, shape.line, strokeStyle.widthPt)) {
+    for (const end of lineEndPaths(strokedPaths(paths), shape.line, strokeStyle.widthPt)) {
       svg.push(
         `<path d="${svgPathData(end.segments, fmt)}" fill="#${strokeStyle.colorHex}"${opacity(strokeStyle.alpha)}${transform}/>`,
       );

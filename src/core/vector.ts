@@ -40,6 +40,34 @@ export interface VectorPath {
   readonly fillRule?: 'nonzero' | 'evenodd';
   /** How the path shades the shape's fill; absent, the fill as it is. */
   readonly fillMode?: PathFillMode;
+  /** The shape's line does not follow the path. */
+  readonly unstroked?: true;
+  /**
+   * Painted for itself, over the shape's paths before it. Paths without a word
+   * of it are one outline, filled in one go, and its fill rule may cut one of
+   * them out of another.
+   */
+  readonly apart?: true;
+}
+
+/** The paths of a shape its fill goes on. */
+export function filledPaths(paths: ReadonlyArray<VectorPath>): ReadonlyArray<VectorPath> {
+  return paths.some((p) => p.fillMode === 'none')
+    ? paths.filter((p) => p.fillMode !== 'none')
+    : paths;
+}
+
+/** The paths of a shape its line follows. */
+export function strokedPaths(paths: ReadonlyArray<VectorPath>): ReadonlyArray<VectorPath> {
+  return paths.some((p) => p.unstroked === true) ? paths.filter((p) => !p.unstroked) : paths;
+}
+
+/** A box in a shape's own frame, its y counted up. */
+export interface PathBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
 }
 
 /** A stroke description: colour, width, line cap/join and dash pattern. */
@@ -141,6 +169,11 @@ export interface VectorShape {
    * over `fillColorHex`.
    */
   readonly fillGradient?: ShapeGradient;
+  /**
+   * The box the gradient is laid in, in the shape's own frame. Absent, it is the
+   * box its paths take; a part of a shape states that of the whole.
+   */
+  readonly gradientBox?: PathBox;
   /**
    * §20.1.2.3.1 — the fill's opacity, `0..1`. Absent is opaque. Writers without
    * transparency paint `fillColorHex` at full strength.

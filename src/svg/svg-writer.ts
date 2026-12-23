@@ -27,7 +27,8 @@ import { svgPathData } from '@/core/vector';
 
 import { FEATURES } from '@/core/ir';
 import { toBase64 } from '@/core/bytes';
-import { gradientSvgDef, hasFadingStops, pathFillColor } from '@/core/drawingml/shape-render';
+import { gradientBoxOf } from '@/core/drawingml/gradient-axis';
+import { gradientSvgDef, hasFadingStops } from '@/core/drawingml/shape-render';
 import { BORDER_DASHES, ruleDashPhase, washLine } from '@/layout/line-paint';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { SvgGlyphs, emitSvgLine } from '@/svg/svg-text';
@@ -382,7 +383,7 @@ function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): 
   let fill: string;
   if (shape.fillGradient) {
     const id = `grad${String(ids.n++)}`;
-    out.push(gradientSvgDef(id, shape.fillGradient, shape.paths, shape.transform));
+    out.push(gradientSvgDef(id, shape.fillGradient, gradientBoxOf(shape), shape.transform));
     fill = `url(#${id})`;
   } else {
     fill = shape.fillColorHex ? `#${shape.fillColorHex}` : 'none';
@@ -434,27 +435,6 @@ function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): 
       );
     }
     out.push('</g>');
-  }
-  // Paths that shade the fill are filled one by one in their shades and then
-  // stroked, the outline over them, as the PDF draws them.
-  const solid = shape.fillGradient === undefined ? shape.fillColorHex : undefined;
-  if (solid !== undefined && shape.paths.some((p) => p.fillMode !== undefined)) {
-    for (const path of shape.paths) {
-      if (path.fillMode === 'none') continue;
-      const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
-      out.push(
-        `<path d="${pathData(path.segments)}" fill="#${pathFillColor(solid, path.fillMode)}"` +
-          `${fillAlpha}${rule} transform="${transform}"/>`,
-      );
-    }
-    if (stroke) {
-      for (const path of shape.paths) {
-        out.push(
-          `<path d="${pathData(path.segments)}" fill="none"${stroke} transform="${transform}"/>`,
-        );
-      }
-    }
-    return;
   }
   for (const path of shape.paths) {
     const d2 = pathData(path.segments);

@@ -2,7 +2,6 @@
 // operators. The model itself is format-agnostic and lives in core/vector.
 
 import type { PathSegment, StrokeStyle, VectorPath, VectorShape } from '@/core/vector';
-import { pathFillColor } from '@/core/drawingml/shape-render';
 
 // Re-export the model so existing '@/pdf/vector-graphics' imports keep
 // working; new code should import the model from '@/core/vector'.
@@ -106,7 +105,8 @@ function penOf(stroke: StrokeStyle): Array<string> {
  * Emit a {@link VectorShape} as PDF content-stream operators (ISO 32000 §8.5),
  * wrapped in a `q`/`Q` save-restore with the shape's transform as the CTM. The
  * subpaths are painted together, so the winding rule is decided once (even-odd
- * if any subpath asks).
+ * if any subpath asks); a shape whose paths are painted one by one comes here as
+ * its `paintedParts`.
  *
  * @param shape       The shape to draw.
  * @param patternName When set, the fill is this named shading pattern from the
@@ -197,24 +197,6 @@ export function emitVectorShape(
     out.push(`${num(r)} ${num(g)} ${num(bl)} rg`);
   }
 
-  // Paths that shade the fill (a cube's faces, a can's lid) are filled one by
-  // one, each in its shade, and then stroked together, the outline over them.
-  if (!usePattern && shape.fillColorHex && shape.paths.some((p) => p.fillMode !== undefined)) {
-    for (const path of shape.paths) {
-      if (path.fillMode === 'none') continue;
-      const [r, g, bl] = hexToRgb01(pathFillColor(shape.fillColorHex, path.fillMode));
-      out.push(`${num(r)} ${num(g)} ${num(bl)} rg`);
-      for (const seg of path.segments) out.push(emitSegment(seg));
-      out.push(path.fillRule === 'evenodd' ? 'f*' : 'f');
-    }
-    endFill();
-    if (stroke) {
-      for (const path of shape.paths) for (const seg of path.segments) out.push(emitSegment(seg));
-      out.push('S');
-    }
-    out.push('Q');
-    return out;
-  }
   // A single painting operator covers every subpath constructed since the last
   // paint, so the winding rule is decided once: evenodd if any subpath asks.
   const evenodd = shape.paths.some((path) => path.fillRule === 'evenodd');
