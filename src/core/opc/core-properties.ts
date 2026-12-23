@@ -3,6 +3,9 @@
 // use the same schema, so we share the parser.
 
 import { XMLParser } from 'fast-xml-parser';
+import type { DocumentInfo } from '@/core/document-model/types';
+
+import { escapeXmlText } from '@/core/opc/xml-entities';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -76,6 +79,41 @@ export function parseCoreProperties(data: Uint8Array): CoreProperties {
   if (modified) out.modified = modified;
 
   return out;
+}
+
+/**
+ * Write `docProps/core.xml`: what the document says of itself, its title, its
+ * author and the rest a file manager shows and Office lists under Info.
+ *
+ * @param info   The document's metadata.
+ * @param escape How a text is put into XML: Word opens no file with some of the
+ *               characters XML allows.
+ * @returns The part's XML; undefined where the document says nothing.
+ */
+export function corePropertiesXml(
+  info: DocumentInfo | undefined,
+  escape: (text: string) => string = escapeXmlText,
+): string | undefined {
+  const date = (at: Date | undefined, name: string): string =>
+    at !== undefined && Number.isFinite(at.getTime())
+      ? `<dcterms:${name} xsi:type="dcterms:W3CDTF">${at.toISOString().replace(/\.\d+Z$/u, 'Z')}</dcterms:${name}>`
+      : '';
+  const text = (value: string | undefined, name: string): string =>
+    value ? `<${name}>${escape(value)}</${name}>` : '';
+  const said =
+    text(info?.title, 'dc:title') +
+    text(info?.subject, 'dc:subject') +
+    text(info?.author, 'dc:creator') +
+    text(info?.keywords, 'cp:keywords') +
+    date(info?.creationDate, 'created') +
+    date(info?.modificationDate, 'modified');
+  if (said === '') return undefined;
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"' +
+    ' xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/"' +
+    ` xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${said}</cp:coreProperties>`
+  );
 }
 
 function textValue(node: unknown): string | undefined {

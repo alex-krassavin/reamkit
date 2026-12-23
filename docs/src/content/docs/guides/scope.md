@@ -262,8 +262,10 @@ charts — and is byte-stable across a read↔write loop. A chart is written bac
 cells it was anchored to (`xdr:twoCellAnchor`, `editAs` and all), or into those under
 it where only its place in points is known, and a sheet keeps its default column width
 and row height, so the two line up whatever program opens them. The formats of whole
-columns and rows are written with them. Pictures, shapes, comments, hyperlinks, and
-headers and footers are not written yet.
+columns and rows are written with them. So are the workbook's theme, its headers and
+footers, whether notes and headings are printed, what it says of itself (title, author,
+dates), its own table styles and a sheet that is nothing but a chart. Formulas, pictures,
+shapes, comments and hyperlinks are not written yet: a cell keeps its result.
 
 **Words no reader sees** — a page laid out for PDF or SVG can hold words that do
 not show: under a shape or a picture drawn over them, past the edge of the paper

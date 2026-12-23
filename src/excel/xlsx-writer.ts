@@ -5,11 +5,12 @@
 // resolves away. Re-emits workbook / worksheets / sharedStrings / styles through
 // the core OPC writer, so the SheetDoc is a stable round-trip fixpoint (SD2).
 //
-// Writes the full grid surface: cell values, shared strings, styles (numFmts/
-// fonts/fills/borders/cellXfs/dxfs), merges, column widths, row heights, the
-// page model (margins/setup/print options/breaks), conditional formatting,
-// sparklines (extLst), table parts (SD1 + SD3a/b) and embedded charts — a sheet's
-// drawing + chart parts, re-serialized from the parsed Chart model (WT1).
+// Writes the full grid surface: cell values, shared strings, styles, merges,
+// column widths, row heights, the page model with its headers and footers,
+// conditional formatting, sparklines, table parts and embedded charts — a sheet's
+// drawing + chart parts, re-serialized from the parsed Chart model (WT1) — and
+// what the workbook has of its own: its theme and what it says of itself.
+// Parts whose elements are many stand in `writer/`.
 
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type {
@@ -18,40 +19,47 @@ import type {
   SheetCellPoint,
   SheetChartRef,
   SheetDoc,
+  SheetTheme,
 } from '@/core/ir/sheet';
 import type { SheetBox } from '@/excel/drawing-group';
+import type { WorkbookColors } from '@/excel/styles-parser';
+import type { RuleTables } from '@/excel/writer/rules-xml';
 import type { Loss } from '@/core/ir';
 import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { OpcPart, OpcPartRelationships, Relationship } from '@/core/opc';
 import type {
-  CfRule,
-  Cfvo,
-  ConditionalFormat,
   DataValidation,
-  DefinedName,
   ExcelTable,
-  ParsedSparkline,
+  HeaderFooter,
   ParsedWorksheet,
   SheetPane,
   WorksheetCell,
-  XlsxBorder,
-  XlsxBorderEdge,
-  XlsxCellXf,
-  XlsxFill,
-  XlsxFont,
   XlsxPageMargins,
   XlsxPageSetup,
   XlsxPrintOptions,
-  XlsxStyles,
 } from '@/core/spreadsheet-model';
 
 import { FEATURES } from '@/core/ir';
 import { chartLosses } from '@/core/drawingml/chart-losses';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
-import { buildOpcPackage } from '@/core/opc';
+import { REL_CORE_PROPERTIES, buildOpcPackage, corePropertiesXml } from '@/core/opc';
+import { OFFICE_2023_THEME_PALETTE } from '@/core/drawingml/colors';
+import { INDEXED_COLORS } from '@/core/indexed-colors';
 import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
 import { columnUnitTwips } from '@/excel/print-model';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
+import { MediaParts } from '@/excel/writer/media';
+import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
+import { formatNumbers, stylesXml } from '@/excel/writer/styles-xml';
+import {
+  MAIN_NS,
+  XML_DECL,
+  cellRef,
+  escapeAttr,
+  escapeCellText,
+  escapeText,
+  rangeRef,
+} from '@/excel/writer/xml';
 
 const encoder = new TextEncoder();
 const EMU_PER_PT = 12700; // §20.1.2.1
@@ -64,6 +72,10 @@ const REL_SHARED_STRINGS =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings';
 const REL_STYLES = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles';
 const REL_TABLE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/table';
+const REL_CHARTSHEET =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet';
+const REL_THEME = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme';
+const REL_IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
 const REL_DRAWING = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing';
 const REL_CHART = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart';
 const CT_DRAWING = 'application/vnd.openxmlformats-officedocument.drawing+xml';
@@ -74,12 +86,14 @@ const C_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 
 const CT_WORKBOOK = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
 const CT_WORKSHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
+const CT_CHARTSHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml';
+const CT_THEME = 'application/vnd.openxmlformats-officedocument.theme+xml';
+const CT_CORE_PROPERTIES = 'application/vnd.openxmlformats-package.core-properties+xml';
 const CT_SHARED_STRINGS =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml';
 const CT_STYLES = 'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml';
 const CT_TABLE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml';
 
-const MAIN_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /**
@@ -115,10 +129,31 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
     sheet.date1904,
   );
 
+  // What a colour of the written workbook can point at: the slots of its theme,
+  // or of the one Excel takes for a workbook without, and the usual palette.
+  const theme = themePart(sheet.theme);
+  const colors: WorkbookColors = {
+    theme: (theme && sheet.themePalette) ?? OFFICE_2023_THEME_PALETTE,
+    indexed: INDEXED_COLORS,
+  };
+  let ruleCounter = 0;
+  const rules: RuleTables = {
+    dxfs: sheet.styles.dxfs ?? [],
+    inline: [],
+    colors,
+    formatId: formatNumbers(sheet.styles),
+    nextId: () => ++ruleCounter,
+  };
+  const media = new MediaParts(sheet.resources);
+
   sheet.sheets.forEach((s, i) => {
     const idx = i + 1;
     const rid = `rId${idx}`;
-    const wsPath = `xl/worksheets/sheet${idx}.xml`;
+    // §18.3.1.12 — a sheet that is nothing but its chart, as long as it has one.
+    const chartOnly =
+      s.grid.chartSheet === true &&
+      (s.charts ?? []).some((c) => sheet.chartData?.has(c.chartPartPath) === true);
+    const wsPath = `xl/${chartOnly ? 'chartsheets' : 'worksheets'}/sheet${idx}.xml`;
 
     const wsRels: Array<Relationship> = [];
 
@@ -153,24 +188,48 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
 
     worksheetParts.push({
       path: wsPath,
-      data: encoder.encode(worksheetXml(s.grid, tableRelIds, drawingRelId)),
-      contentType: CT_WORKSHEET,
+      data: encoder.encode(
+        chartOnly
+          ? chartSheetXml(s.grid, drawingRelId)
+          : worksheetXml(s.grid, rules, tableRelIds, drawingRelId),
+      ),
+      contentType: chartOnly ? CT_CHARTSHEET : CT_WORKSHEET,
     });
-    workbookRels.push(rel(rid, REL_WORKSHEET, `worksheets/sheet${idx}.xml`));
+    workbookRels.push(
+      rel(rid, chartOnly ? REL_CHARTSHEET : REL_WORKSHEET, wsPath.slice('xl/'.length)),
+    );
     sheetEntries.push({ name: s.name, sheetId: idx, rid, hidden: s.hidden === true });
   });
+
+  if (theme) {
+    const relationships = [...(sheet.theme?.pictures ?? [])].flatMap(([id, picture]) => {
+      const name = media.nameOf(picture);
+      return name === undefined ? [] : [rel(id, REL_IMAGE, `../media/${name}`)];
+    });
+    drawingRels.push({ sourcePart: 'xl/theme/theme1.xml', relationships });
+    drawingParts.push({
+      path: 'xl/theme/theme1.xml',
+      data: theme,
+      contentType: CT_THEME,
+    });
+  }
+  const properties = corePropertiesXml(sheet.info);
 
   // Shared strings + styles come after the sheets in the relationship list.
   const sstRid = `rId${sheet.sheets.length + 1}`;
   const stylesRid = `rId${sheet.sheets.length + 2}`;
   workbookRels.push(rel(sstRid, REL_SHARED_STRINGS, 'sharedStrings.xml'));
-  workbookRels.push(rel(stylesRid, REL_STYLES, 'styles.xml'));
+  const styles = stylesXml(sheet.styles, rules.inline, rules.formatId, colors);
+  if (styles !== undefined) workbookRels.push(rel(stylesRid, REL_STYLES, 'styles.xml'));
+  if (theme) {
+    workbookRels.push(rel(`rId${sheet.sheets.length + 3}`, REL_THEME, 'theme/theme1.xml'));
+  }
 
   const bytes = buildOpcPackage({
     parts: [
       {
         path: 'xl/workbook.xml',
-        data: encoder.encode(workbookXml(sheetEntries, sheet.definedNames, sheet.date1904)),
+        data: encoder.encode(workbookXml(sheetEntries, sheet, theme && sheet.theme?.version)),
         contentType: CT_WORKBOOK,
       },
       ...worksheetParts,
@@ -181,13 +240,24 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
         data: encoder.encode(sharedStringsXml(sheet.sharedStrings)),
         contentType: CT_SHARED_STRINGS,
       },
-      {
-        path: 'xl/styles.xml',
-        data: encoder.encode(stylesXml(sheet.styles)),
-        contentType: CT_STYLES,
-      },
+      ...(styles !== undefined
+        ? [{ path: 'xl/styles.xml', data: encoder.encode(styles), contentType: CT_STYLES }]
+        : []),
+      ...media.parts,
+      ...(properties
+        ? [
+            {
+              path: 'docProps/core.xml',
+              data: encoder.encode(properties),
+              contentType: CT_CORE_PROPERTIES,
+            },
+          ]
+        : []),
     ],
-    rootRelationships: [rel('rId1', REL_OFFICE_DOCUMENT, 'xl/workbook.xml')],
+    rootRelationships: [
+      rel('rId1', REL_OFFICE_DOCUMENT, 'xl/workbook.xml'),
+      ...(properties ? [rel('rId2', REL_CORE_PROPERTIES, 'docProps/core.xml')] : []),
+    ],
     partRelationships: [
       { sourcePart: 'xl/workbook.xml', relationships: workbookRels },
       ...worksheetRels,
@@ -271,7 +341,7 @@ function emitSheetCharts(
     });
     const cRel = `rIdChart${ci + 1}`;
     dRels.push(rel(cRel, REL_CHART, `../charts/chart${cid}.xml`));
-    anchors.push(chartAnchorXml(ref, cRel, ci, cellsOf));
+    anchors.push(chartAnchorXml(ref, cRel, ci, cellsOf, s.grid.chartSheet === true));
   });
   if (anchors.length === 0) return undefined;
 
@@ -299,6 +369,7 @@ function chartAnchorXml(
   chartRelId: string,
   index: number,
   cellsOf: (box: SheetBox) => SheetCellAnchor | undefined,
+  onChartSheet: boolean,
 ): string {
   const { widthPt, heightPt, xPt, yPt } = ref;
   const cx = Math.round(widthPt * EMU_PER_PT);
@@ -310,8 +381,9 @@ function chartAnchorXml(
   const ext = `<xdr:ext cx="${cx}" cy="${cy}"/>`;
   const placed = xPt !== undefined && yPt !== undefined;
   const absolute = `<xdr:pos x="${emu(xPt ?? 0)}" y="${emu(yPt ?? 0)}"/>${ext}`;
-  const cells: SheetCellAnchor | undefined =
-    typeof ref.anchor === 'object'
+  const cells: SheetCellAnchor | undefined = onChartSheet
+    ? undefined
+    : typeof ref.anchor === 'object'
       ? ref.anchor
       : !placed
         ? { from: { col: 0, colOffPt: 0, row: index * 16, rowOffPt: 0 } }
@@ -339,10 +411,29 @@ function chartAnchorXml(
 
 // ── workbook.xml ───────────────────────────────────────────────────────────
 
+// §20.1.6.9 — the theme part as this workbook can hold it. ISO 29500 Strict
+// calls the same elements by other namespaces, and the workbook written is a
+// transitional one; a theme in any other (a beta of Excel 2007 had its own) is
+// one Excel does not know.
+function themePart(theme: SheetTheme | undefined): Uint8Array | undefined {
+  if (!theme) return undefined;
+  const text = new TextDecoder().decode(theme.xml);
+  if (text.includes(DRAWING_NS)) return theme.xml;
+  if (!text.includes(STRICT_DRAWING_NS)) return undefined;
+  return encoder.encode(
+    text
+      .replaceAll(STRICT_DRAWING_NS, DRAWING_NS)
+      .replaceAll('http://purl.oclc.org/ooxml/officeDocument/relationships', R_NS),
+  );
+}
+
+const DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const STRICT_DRAWING_NS = 'http://purl.oclc.org/ooxml/drawingml/main';
+
 function workbookXml(
   sheets: ReadonlyArray<{ name: string; sheetId: number; rid: string; hidden: boolean }>,
-  definedNames: ReadonlyArray<DefinedName>,
-  date1904: boolean,
+  { definedNames, date1904 }: SheetDoc,
+  themeVersion: number | undefined,
 ): string {
   const sheetTags = sheets
     .map(
@@ -359,14 +450,17 @@ function workbookXml(
             (d) =>
               `<definedName name="${escapeAttr(d.name)}"${
                 d.localSheetId !== undefined ? ` localSheetId="${d.localSheetId}"` : ''
-              }>${escapeText(d.value)}</definedName>`,
+              }${d.hidden ? ' hidden="1"' : ''}>${escapeText(d.value)}</definedName>`,
           )
           .join('')}</definedNames>`
       : '';
+  const properties =
+    (date1904 ? ' date1904="1"' : '') +
+    (themeVersion !== undefined ? ` defaultThemeVersion="${themeVersion}"` : '');
   return (
     XML_DECL +
     `<workbook xmlns="${MAIN_NS}" xmlns:r="${R_NS}">` +
-    (date1904 ? '<workbookPr date1904="1"/>' : '') +
+    (properties ? `<workbookPr${properties}/>` : '') +
     `<sheets>${sheetTags}</sheets>` +
     definedNamesXml +
     '</workbook>'
@@ -377,6 +471,7 @@ function workbookXml(
 
 function worksheetXml(
   grid: ParsedWorksheet,
+  tables: RuleTables,
   tableRelIds: ReadonlyArray<string> = [],
   drawingRelId?: string,
 ): string {
@@ -387,15 +482,16 @@ function worksheetXml(
 
   const heightByRow = new Map(grid.rowHeights.map((rh) => [rh.row, rh]));
 
-  // Group cells by row, ascending; cells within a row ascending by column.
-  const cellsByRow = new Map<number, Array<WorksheetCell>>();
+  // Group cells by row, ascending; cells within a row ascending by column. A
+  // file may state a cell twice, which Excel does not open: the last is it.
+  const cellsByRow = new Map<number, Map<number, WorksheetCell>>();
   for (const cell of grid.cells) {
     let row = cellsByRow.get(cell.row);
     if (!row) {
-      row = [];
+      row = new Map();
       cellsByRow.set(cell.row, row);
     }
-    row.push(cell);
+    row.set(cell.column, cell);
   }
   const styleByRow = new Map(grid.rowStyles?.map((rs) => [rs.row, rs.styleIndex]));
   const rowIndices = new Set<number>([
@@ -407,7 +503,7 @@ function worksheetXml(
 
   const rowsXml = sortedRows
     .map((r) => {
-      const cells = (cellsByRow.get(r) ?? []).slice().sort((a, b) => a.column - b.column);
+      const cells = [...(cellsByRow.get(r)?.values() ?? [])].sort((a, b) => a.column - b.column);
       const h = heightByRow.get(r);
       // A hidden row that states no height is read as one of 0.
       const heightAttrs =
@@ -436,6 +532,9 @@ function worksheetXml(
           .join('')}</mergeCells>`
       : '';
 
+  const rules = rulesXml(grid.conditionalFormats, tables);
+  const extensions = rules.extension + sparklinesXml(grid.sparklines);
+
   // Worksheet child order follows the ECMA-376 §18.3.1.99 sequence so the output
   // opens in Excel and round-trips through the reader (E-SHEET SD3a).
   return (
@@ -448,11 +547,12 @@ function worksheetXml(
     colsXml(grid) +
     `<sheetData>${rowsXml}</sheetData>` +
     mergesXml +
-    conditionalFormattingXml(grid.conditionalFormats) +
+    rules.main +
     dataValidationsXml(grid.dataValidations) +
     printOptionsXml(grid.printOptions) +
     pageMarginsXml(grid.pageMargins) +
     pageSetupXml(grid.pageSetup) +
+    headerFooterXml(grid.headerFooter) +
     breaksXml('rowBreaks', grid.rowBreaks) +
     breaksXml('colBreaks', grid.colBreaks) +
     // §18.3.1.99 child order: <drawing> precedes <tableParts>, both before extLst.
@@ -462,8 +562,26 @@ function worksheetXml(
           .map((id) => `<tablePart r:id="${id}"/>`)
           .join('')}</tableParts>`
       : '') +
-    sparklineExtXml(grid.sparklines) +
+    (extensions ? `<extLst>${extensions}</extLst>` : '') +
     '</worksheet>'
+  );
+}
+
+// §18.3.1.12 `<chartsheet>` — a sheet that is its chart and the page it prints on.
+function chartSheetXml(grid: ParsedWorksheet, drawingRelId: string | undefined): string {
+  const { paperSize, orientation } = grid.pageSetup ?? {};
+  return (
+    XML_DECL +
+    `<chartsheet xmlns="${MAIN_NS}" xmlns:r="${R_NS}">` +
+    '<sheetViews><sheetView zoomToFit="1" workbookViewId="0"/></sheetViews>' +
+    pageMarginsXml(grid.pageMargins) +
+    pageSetupXml({
+      ...(paperSize !== undefined ? { paperSize } : {}),
+      ...(orientation !== undefined ? { orientation } : {}),
+    }) +
+    headerFooterXml(grid.headerFooter) +
+    (drawingRelId ? `<drawing r:id="${drawingRelId}"/>` : '') +
+    '</chartsheet>'
   );
 }
 
@@ -573,99 +691,6 @@ function tableXml(t: ExcelTable, id: number): string {
   );
 }
 
-// §18.3.1.18 <conditionalFormatting> — one per range group; rules write back per
-// type (E-SHEET SD3b). The dxfs the cellIs rules reference are emitted in
-// styles.xml; the reader re-derives the colorScale/dataBar/iconSet visuals.
-function conditionalFormattingXml(cfs: ReadonlyArray<ConditionalFormat> | undefined): string {
-  if (!cfs || cfs.length === 0) return '';
-  return cfs
-    .map((cf) => {
-      const sqref = cf.ranges.map(rangeRef).join(' ');
-      return `<conditionalFormatting sqref="${sqref}">${cf.rules.map(cfRuleXml).join('')}</conditionalFormatting>`;
-    })
-    .join('');
-}
-
-function cfRuleXml(rule: CfRule): string {
-  const p = ` priority="${rule.priority}"`;
-  switch (rule.type) {
-    case 'cellIs':
-      return (
-        `<cfRule type="cellIs"${p} operator="${rule.operator}" dxfId="${rule.dxfId}">` +
-        rule.formulas.map((f) => `<formula>${escapeText(f)}</formula>`).join('') +
-        '</cfRule>'
-      );
-    case 'colorScale':
-      return (
-        `<cfRule type="colorScale"${p}><colorScale>` +
-        rule.cfvos.map(cfvoXml).join('') +
-        rule.colorsHex.map((c) => `<color rgb="FF${c}"/>`).join('') +
-        '</colorScale></cfRule>'
-      );
-    case 'dataBar':
-      return (
-        `<cfRule type="dataBar"${p}><dataBar` +
-        (rule.minLength !== undefined ? ` minLength="${rule.minLength}"` : '') +
-        (rule.maxLength !== undefined ? ` maxLength="${rule.maxLength}"` : '') +
-        '>' +
-        rule.cfvos.map(cfvoXml).join('') +
-        `<color rgb="FF${rule.colorHex}"/></dataBar></cfRule>`
-      );
-    case 'iconSet':
-      return (
-        `<cfRule type="iconSet"${p}><iconSet iconSet="${rule.iconSet}"` +
-        (rule.reverse ? ' reverse="1"' : '') +
-        '>' +
-        rule.cfvos.map(cfvoXml).join('') +
-        '</iconSet></cfRule>'
-      );
-    case 'top10':
-      return (
-        `<cfRule type="top10"${p} dxfId="${rule.dxfId}" rank="${rule.rank}"` +
-        (rule.percent ? ' percent="1"' : '') +
-        (rule.bottom ? ' bottom="1"' : '') +
-        '/>'
-      );
-    case 'aboveAverage':
-      return (
-        `<cfRule type="aboveAverage"${p} dxfId="${rule.dxfId}"` +
-        // aboveAverage defaults to true; only the false case needs the attribute.
-        (rule.aboveAverage ? '' : ' aboveAverage="0"') +
-        (rule.equalAverage ? ' equalAverage="1"' : '') +
-        (rule.stdDev !== undefined ? ` stdDev="${rule.stdDev}"` : '') +
-        '/>'
-      );
-    case 'duplicateValues':
-    case 'uniqueValues':
-      return `<cfRule type="${rule.type}"${p} dxfId="${rule.dxfId}"/>`;
-    case 'containsText':
-    case 'notContainsText':
-    case 'beginsWith':
-    case 'endsWith':
-      return (
-        `<cfRule type="${rule.type}"${p} operator="${rule.type}" dxfId="${rule.dxfId}"` +
-        ` text="${escapeAttr(rule.text)}">` +
-        (rule.formula !== undefined ? `<formula>${escapeText(rule.formula)}</formula>` : '') +
-        '</cfRule>'
-      );
-    case 'expression':
-      return (
-        `<cfRule type="expression"${p} dxfId="${rule.dxfId}">` +
-        `<formula>${escapeText(rule.formula)}</formula></cfRule>`
-      );
-    case 'timePeriod':
-      return (
-        `<cfRule type="timePeriod"${p} timePeriod="${rule.timePeriod}" dxfId="${rule.dxfId}">` +
-        (rule.formula !== undefined ? `<formula>${escapeText(rule.formula)}</formula>` : '') +
-        '</cfRule>'
-      );
-  }
-}
-
-function cfvoXml(cfvo: Cfvo): string {
-  return `<cfvo type="${cfvo.type}"${cfvo.val !== undefined ? ` val="${escapeAttr(cfvo.val)}"` : ''}/>`;
-}
-
 // §18.3.1.32 <dataValidations> — per-range input constraints written back so the
 // SheetDoc stays a byte-stable fixpoint (E-SHEET SV1). Every field round-trips;
 // `showDropDown` keeps ECMA's inverted sense (the attr is "1" to HIDE the in-cell
@@ -697,50 +722,12 @@ function dataValidationXml(dv: DataValidation): string {
   return `<dataValidation${attrs}>${children}</dataValidation>`;
 }
 
-// x14 sparklines back into the worksheet extLst (E-SHEET SD3b). Our model is flat
-// (one kind/colour per sparkline), so each round-trips as its own group — the
-// reader recovers the same flat list and the writer stays a byte-stable fixpoint.
-const X14_NS = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
-const XM_NS = 'http://schemas.microsoft.com/office/excel/2006/main';
-
-function sparklineExtXml(sparklines: ReadonlyArray<ParsedSparkline> | undefined): string {
-  if (!sparklines || sparklines.length === 0) return '';
-  const groups = sparklines
-    .map((sp) => {
-      const type =
-        sp.kind === 'column' ? ' type="column"' : sp.kind === 'winLoss' ? ' type="stacked"' : '';
-      const color = sp.colorHex ? `<x14:colorSeries rgb="FF${sp.colorHex}"/>` : '';
-      return (
-        `<x14:sparklineGroup${type}>${color}<x14:sparklines>` +
-        `<x14:sparkline><xm:f>${escapeText(sp.dataRange)}</xm:f>` +
-        `<xm:sqref>${escapeText(sp.sqref)}</xm:sqref></x14:sparkline>` +
-        '</x14:sparklines></x14:sparklineGroup>'
-      );
-    })
-    .join('');
-  return (
-    `<extLst><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="${X14_NS}">` +
-    `<x14:sparklineGroups xmlns:xm="${XM_NS}">${groups}</x14:sparklineGroups></ext></extLst>`
-  );
-}
-
-// A range box → A1 reference (a single cell drops the redundant ":A1").
-function rangeRef(r: {
-  startRow: number;
-  startColumn: number;
-  endRow: number;
-  endColumn: number;
-}): string {
-  const a = cellRef(r.startRow, r.startColumn);
-  if (r.startRow === r.endRow && r.startColumn === r.endColumn) return a;
-  return `${a}:${cellRef(r.endRow, r.endColumn)}`;
-}
-
 function printOptionsXml(po: XlsxPrintOptions | undefined): string {
   if (!po) return '';
   const flag = (name: string, v: boolean | undefined): string =>
     v !== undefined ? ` ${name}="${v ? '1' : '0'}"` : '';
   const attrs =
+    flag('headings', po.headings) +
     flag('gridLines', po.gridLines) +
     flag('horizontalCentered', po.horizontalCentered) +
     flag('verticalCentered', po.verticalCentered);
@@ -767,8 +754,17 @@ function pageSetupXml(s: XlsxPageSetup | undefined): string {
     attr('orientation', s.orientation) +
     attr('scale', s.scale) +
     attr('fitToWidth', s.fitToWidth) +
-    attr('fitToHeight', s.fitToHeight);
+    attr('fitToHeight', s.fitToHeight) +
+    attr('cellComments', s.cellComments);
   return attrs ? `<pageSetup${attrs}/>` : '';
+}
+
+// §18.3.1.46 — the bands above and below every page, in Excel's own codes.
+function headerFooterXml(hf: HeaderFooter | undefined): string {
+  if (!hf) return '';
+  const band = (tag: string, text: string | undefined): string =>
+    text ? `<${tag}>${escapeText(text)}</${tag}>` : '';
+  return `<headerFooter>${band('oddHeader', hf.oddHeader)}${band('oddFooter', hf.oddFooter)}</headerFooter>`;
 }
 
 function breaksXml(tag: string, breaks: ReadonlyArray<number> | undefined): string {
@@ -784,17 +780,17 @@ function cellXml(cell: WorksheetCell): string {
   const tAttr = cell.type === 'n' ? '' : ` t="${cell.type}"`;
   if (cell.type === 'inlineStr') {
     const text = cell.inlineText ?? '';
-    return `<c r="${ref}"${sAttr}${tAttr}><is><t xml:space="preserve">${escapeText(text)}</t></is></c>`;
+    return `<c r="${ref}"${sAttr}${tAttr}><is><t xml:space="preserve">${escapeCellText(text)}</t></is></c>`;
   }
   if (cell.rawValue === '') return `<c r="${ref}"${sAttr}${tAttr}/>`;
-  return `<c r="${ref}"${sAttr}${tAttr}><v>${escapeText(cell.rawValue)}</v></c>`;
+  return `<c r="${ref}"${sAttr}${tAttr}><v>${escapeCellText(cell.rawValue)}</v></c>`;
 }
 
 // ── sharedStrings.xml ──────────────────────────────────────────────────────
 
 function sharedStringsXml(strings: ReadonlyArray<string>): string {
   const items = strings
-    .map((s) => `<si><t xml:space="preserve">${escapeText(s)}</t></si>`)
+    .map((s) => `<si><t xml:space="preserve">${escapeCellText(s)}</t></si>`)
     .join('');
   return (
     XML_DECL +
@@ -802,142 +798,4 @@ function sharedStringsXml(strings: ReadonlyArray<string>): string {
     items +
     '</sst>'
   );
-}
-
-// ── styles.xml ─────────────────────────────────────────────────────────────
-
-function stylesXml(styles: XlsxStyles): string {
-  const numFmts =
-    styles.numFmts.size > 0
-      ? `<numFmts count="${styles.numFmts.size}">${[...styles.numFmts]
-          .map(([id, code]) => `<numFmt numFmtId="${id}" formatCode="${escapeAttr(code)}"/>`)
-          .join('')}</numFmts>`
-      : '';
-  const fonts = `<fonts count="${styles.fonts.length}">${styles.fonts.map(fontXml).join('')}</fonts>`;
-  const fills = `<fills count="${styles.fills.length}">${styles.fills.map(fillXml).join('')}</fills>`;
-  const borders = `<borders count="${styles.borders.length}">${styles.borders
-    .map(borderXml)
-    .join('')}</borders>`;
-  const cellStyleXfs =
-    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>';
-  const cellXfs = `<cellXfs count="${styles.cellXfs.length}">${styles.cellXfs
-    .map(cellXfXml)
-    .join('')}</cellXfs>`;
-  const dxfs =
-    styles.dxfs && styles.dxfs.length > 0
-      ? `<dxfs count="${styles.dxfs.length}">${styles.dxfs
-          .map(
-            (d) =>
-              `<dxf>${d.font ? `<font>${fontInner(d.font)}</font>` : ''}${
-                d.fill ? `<fill>${patternFill(d.fill)}</fill>` : ''
-              }</dxf>`,
-          )
-          .join('')}</dxfs>`
-      : '';
-  return (
-    XML_DECL +
-    `<styleSheet xmlns="${MAIN_NS}">` +
-    numFmts +
-    fonts +
-    fills +
-    borders +
-    cellStyleXfs +
-    cellXfs +
-    dxfs +
-    '</styleSheet>'
-  );
-}
-
-function fontXml(f: XlsxFont): string {
-  return `<font>${fontInner(f)}</font>`;
-}
-
-function fontInner(f: XlsxFont): string {
-  return (
-    (f.sizePt !== undefined ? `<sz val="${f.sizePt}"/>` : '') +
-    (f.bold ? '<b/>' : '') +
-    (f.italic ? '<i/>' : '') +
-    (f.underline ? '<u/>' : '') +
-    (f.colorHex ? `<color rgb="FF${f.colorHex}"/>` : '') +
-    (f.name ? `<name val="${escapeAttr(f.name)}"/>` : '')
-  );
-}
-
-function fillXml(f: XlsxFill): string {
-  return `<fill>${patternFill(f)}</fill>`;
-}
-
-function patternFill(f: XlsxFill): string {
-  const inner =
-    (f.fgColorHex ? `<fgColor rgb="FF${f.fgColorHex}"/>` : '') +
-    (f.bgColorHex ? `<bgColor rgb="FF${f.bgColorHex}"/>` : '');
-  return `<patternFill${f.patternType ? ` patternType="${f.patternType}"` : ''}>${inner}</patternFill>`;
-}
-
-function borderXml(b: XlsxBorder): string {
-  const diag = b.diagonal
-    ? `${b.diagonalUp ? ' diagonalUp="1"' : ''}${b.diagonalDown ? ' diagonalDown="1"' : ''}`
-    : '';
-  return `<border${diag}>${edgeXml('left', b.left)}${edgeXml('right', b.right)}${edgeXml(
-    'top',
-    b.top,
-  )}${edgeXml('bottom', b.bottom)}${edgeXml('diagonal', b.diagonal)}</border>`;
-}
-
-function edgeXml(name: string, edge: XlsxBorderEdge | undefined): string {
-  if (!edge || !edge.style) return `<${name}/>`;
-  const color = edge.colorHex ? `<color rgb="FF${edge.colorHex}"/>` : '';
-  return `<${name} style="${edge.style}">${color}</${name}>`;
-}
-
-function cellXfXml(xf: XlsxCellXf): string {
-  const apply =
-    applyAttr('applyNumberFormat', xf.applyNumberFormat) +
-    applyAttr('applyFont', xf.applyFont) +
-    applyAttr('applyFill', xf.applyFill) +
-    applyAttr('applyBorder', xf.applyBorder) +
-    applyAttr('applyAlignment', xf.applyAlignment);
-  const a = xf.alignment;
-  const alignment = a
-    ? `<alignment${a.horizontal ? ` horizontal="${a.horizontal}"` : ''}${
-        a.vertical ? ` vertical="${a.vertical}"` : ''
-      }${a.wrapText ? ' wrapText="1"' : ''}${a.textRotation !== undefined ? ` textRotation="${a.textRotation}"` : ''}${
-        a.indent !== undefined ? ` indent="${a.indent}"` : ''
-      }${a.shrinkToFit ? ' shrinkToFit="1"' : ''}${
-        a.readingOrder ? ` readingOrder="${a.readingOrder === 'rtl' ? 2 : 1}"` : ''
-      }/>`
-    : '';
-  return (
-    `<xf numFmtId="${xf.numFmtId}" fontId="${xf.fontId}" fillId="${xf.fillId}" borderId="${xf.borderId}"${apply}>` +
-    alignment +
-    '</xf>'
-  );
-}
-
-function applyAttr(name: string, value: boolean | undefined): string {
-  return value !== undefined ? ` ${name}="${value ? '1' : '0'}"` : '';
-}
-
-// ── helpers ────────────────────────────────────────────────────────────────
-
-const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-
-// 0-based (row, col) → an A1 reference (column letters + 1-based row).
-function cellRef(row: number, col: number): string {
-  let n = col + 1;
-  let letters = '';
-  while (n > 0) {
-    const rem = (n - 1) % 26;
-    letters = String.fromCharCode(65 + rem) + letters;
-    n = Math.floor((n - 1) / 26);
-  }
-  return `${letters}${row + 1}`;
-}
-
-function escapeText(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function escapeAttr(s: string): string {
-  return escapeText(s).replace(/"/g, '&quot;');
 }

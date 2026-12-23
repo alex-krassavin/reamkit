@@ -1415,6 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A workbook written again keeps its theme, its page bands and what it says of itself — 2026-12-23, reamkit 1.40.0 (v1 after bac6c68)
+
+- **How it was found:** each of the 654 corpus workbooks was read, written with `writeXlsx` and read again, and the two trees were
+  compared, as were the elements and attributes of the parts. 631 of them differed in more than the ids of relationships, and the loss
+  report had a word on two, about charts; 224 do now, most by the parts listed under "Open".
+- **Written now, by the number of workbooks that have it:** what a workbook says of itself (`docProps/core.xml`, 608); its theme, as
+  its part is, with the pictures it names and `defaultThemeVersion` (525); a font's colour as the workbook named it (472), its scheme (416),
+  its charset (187) and the line through its text (7); the words above and below a page (§18.3.1.46, 105); whether notes (74) and headings (12)
+  are printed; number format, borders and what is turned off of a rule's format (28, 21); table styles of the workbook's own (15);
+  the formats Office 2010's rules carry (10); a sheet that is a chart as one (§18.3.1.12, 9); a hidden name as hidden (§18.2.5).
+- **A colour by its name** (`theme`, `indexed`, `rgb`) is written only where that name comes to the colour the tree has; elsewhere the colour
+  itself is. A theme in the namespace of ISO 29500 Strict is put into the transitional one, for the workbook written is transitional
+  (eight files); one in the namespace of a beta of Excel 2007 (sample-beta.xlsx) is left out, and its colours are written as they are.
+- **What Excel would have offered to repair:** a rule for words that are missing had `operator="notContainsText"`, which is no name
+  (§18.18.15); the icon sets of 2010 and rules that read another sheet stood in the element of 2007; a control character, half a
+  surrogate pair or a carriage return went into a cell as it was, and is spelled `_x0001_` now (§22.9.2.19), as is a text that looks so;
+  a cell the file states twice was written twice; `<cellXfs>` could have no `<xf>`.
+- **How:** the parts of many elements are written in `src/excel/writer/`: `styles-xml.ts`, `rules-xml.ts`, `media.ts`, `xml.ts`.
+  `corePropertiesXml` (`src/core/opc/core-properties.ts`) is the one `.docx` is written with too, each with its own escaping.
+- **Checked against the schemas** of ECMA-376: 3,977 parts of 637 workbooks. What is left is what the file had (an attribute `panose` of
+  one digit, a cell of type `d`, which the first edition's schema does not have) and `xml:space`, which Excel writes as well.
+- **Inferred:** that Excel opens them. No written workbook was opened in Excel.
+- **Open, not written and not told of yet:** formulas (217 workbooks), shapes (43), notes (38), pivot tables (29), pictures (28), runs of a
+  text (23), links (20), controls and embedded objects. A fill's or a border's colour by its name: the colour itself is written.
+- **Both profiles:** the same; a profile has no part in it.
+- **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
+- **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
+
 ### The signs MathType sets in its own faces: MT Extra, MT Symbol, Fences — 2026-12-23, reamkit 1.40.0 (v1 after 9938b53)
 
 - **Change:** a formula's picture (WMF or EMF) shows its hats, dots, tall

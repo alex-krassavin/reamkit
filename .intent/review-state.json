@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "35c662fdbd54dd2ce86ed773ef156a9e5145569a7a797291690713a775027baf",
+      "fingerprint": "5b0cfefa08866ebf7f28f5f213a83e702a9f921367b4acddc0e78bd42cbb09b9",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "296a473d26b802e0fdec1c1355f8ab63430e94e6873ea42f612efd85355eaf47",
+        "skills/_artifacts/skill_spec.md": "025bae1669d6f07b2373300698aeef9be240c3ebfc3874716e0fdbf2b0dba125",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "c0bf782fd93b57a7fe45f9852e273876d590f9a87803f44da9e1930746849766",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "86d6eb127a4f44cd8eda2db37af8bcccd0ceec54",
+      "head": "110c672268d490d9f54086074fbe04d54afcce72",
       "outcome": "updated",
-      "reason": "metafiles: the signs of MT Extra, MT Symbol and Fences; scope.md and the spec say so, no skill's advice changes",
+      "reason": "The xlsx writer keeps more of a workbook; convert-documents says what sources xlsx can be written from and nothing of what is kept, so it stands.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 86d6eb127a4f44cd8eda2db37af8bcccd0ceec54"
+        "Changed: skills/_artifacts/skill_spec.md"
       ]
     }
   }

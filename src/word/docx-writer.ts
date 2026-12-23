@@ -95,7 +95,7 @@ import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { canvasTextXml } from '@/word/canvas-text';
 import { CUSTOM_FORMATS } from '@/word/numbering-parser';
-import { REL_CORE_PROPERTIES, buildOpcPackage } from '@/core/opc';
+import { REL_CORE_PROPERTIES, buildOpcPackage, corePropertiesXml } from '@/core/opc';
 import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
 import { stBorderName, stBorderSz } from '@/word/st-border';
@@ -693,7 +693,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     });
   }
 
-  const core = corePropertiesXml(flow.info);
+  const core = corePropertiesXml(flow.info, escapeXml);
   const corePart =
     core !== undefined
       ? {
@@ -757,33 +757,6 @@ export function writeDocx(flow: FlowDoc): WriteResult {
 
 const CORE_PROPERTIES_PART = 'docProps/core.xml';
 const CORE_PROPERTIES_CONTENT_TYPE = 'application/vnd.openxmlformats-package.core-properties+xml';
-
-/**
- * ECMA-376 Part 2 §11.1 — what the document says of itself: its title, its
- * author and the rest a file manager shows and Word lists under its Info.
- */
-function corePropertiesXml(info: FlowDoc['info']): string | undefined {
-  const date = (at: Date | undefined, name: string): string =>
-    at !== undefined && Number.isFinite(at.getTime())
-      ? `<dcterms:${name} xsi:type="dcterms:W3CDTF">${at.toISOString().replace(/\.\d+Z$/u, 'Z')}</dcterms:${name}>`
-      : '';
-  const text = (value: string | undefined, name: string): string =>
-    value ? `<${name}>${escapeXml(value)}</${name}>` : '';
-  const said =
-    text(info?.title, 'dc:title') +
-    text(info?.subject, 'dc:subject') +
-    text(info?.author, 'dc:creator') +
-    text(info?.keywords, 'cp:keywords') +
-    date(info?.creationDate, 'created') +
-    date(info?.modificationDate, 'modified');
-  if (said === '') return undefined;
-  return (
-    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"' +
-    ' xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/"' +
-    ` xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${said}</cp:coreProperties>`
-  );
-}
 
 /** Whether the document's pages have a background (§17.2.1). */
 function hasBackground(flow: FlowDoc): boolean {

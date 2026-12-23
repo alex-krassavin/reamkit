@@ -25,6 +25,7 @@ import type {
   SheetImageRef,
   SheetSlicer,
   SheetSlicerItem,
+  SheetTheme,
 } from '@/core/ir/sheet';
 import type {
   ExcelTable,
@@ -187,6 +188,9 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
   // header block `theme="2" tint="-0.5"` and every one of those fills came out
   // unpainted. Same palette the charts and table styles already resolve against.
   const themePalette = buildThemePalette(pkg, workbookRels);
+  // …and the theme as it is, for a workbook written from this one.
+  const resources = new ResourceStore();
+  const theme = storedTheme(pkg, workbookRels, resources, themeVersion);
 
   // A cell can store a legacy error and point at the real value in the rich-value
   // table (§18.3.1.4 `vm`). Workbook-scoped: resolved once, applied per sheet.
@@ -213,9 +217,6 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
   // theme-backed resolver mirrors the docx reader's so schemeClr references in
   // charts resolve to the workbook's actual accents.
   const chartData = new Map<string, Chart>();
-  // Content-addressed store for sheet pictures (W1); populated below as anchors
-  // resolve, then handed to the SheetDoc so the renderer can fetch image bytes.
-  const resources = new ResourceStore();
   const palette = buildThemePalette(pkg, workbookRels);
   const resolveColor = makeColorResolver(palette);
   // §20.1.4.2.19 `<a:lnRef idx>` indexes the theme's line styles for its width.
@@ -751,6 +752,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
     ...(chartData.size > 0 ? { chartData } : {}),
     resources,
     themePalette,
+    ...(theme ? { theme } : {}),
     ...(embeddedObjects > 0 ? { embeddedObjects } : {}),
     ...(metafilePictures > 0 ? { metafilePictures } : {}),
     ...(info ? { info } : {}),
@@ -1096,6 +1098,30 @@ function buildThemePalette(
     break;
   }
   return palette;
+}
+
+// §20.1.6.9 — the theme part, and the pictures its fills name.
+function storedTheme(
+  pkg: OpcPackage,
+  workbookRels: ReadonlyArray<Relationship>,
+  resources: ResourceStore,
+  version: number | undefined,
+): SheetTheme | undefined {
+  const rel = workbookRels.find((r) => isOoxmlRel(r.type, 'theme'));
+  const part = rel ? pkg.resolveRelatedPart(WORKBOOK_PART, rel) : undefined;
+  if (!part) return undefined;
+  const pictures = new Map<string, ResourceId>();
+  for (const own of pkg.getPartRelationships(part.path)) {
+    const picture = isOoxmlRel(own.type, 'image')
+      ? pkg.resolveRelatedPart(part.path, own)
+      : undefined;
+    if (picture) pictures.set(own.id, resources.put(picture.data));
+  }
+  return {
+    xml: part.data,
+    ...(pictures.size > 0 ? { pictures } : {}),
+    ...(version !== undefined ? { version } : {}),
+  };
 }
 
 // §20.1.4.1.16 — the theme's two fonts, when the workbook has a theme part.

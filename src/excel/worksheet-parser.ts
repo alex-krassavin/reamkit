@@ -174,6 +174,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     ...(sparklines.length > 0 ? { sparklines } : {}),
     ...(tablePartRelIds.length > 0 ? { tablePartRelIds } : {}),
   };
+  const colStyles = parseColumnStyles(wsObj);
   const sheetData = wsObj['sheetData'];
   if (!sheetData || typeof sheetData !== 'object') {
     return {
@@ -183,6 +184,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
       columns: parseColumns(wsObj),
       merges: parseMerges(wsObj),
       rowHeights: [],
+      ...(colStyles.length > 0 ? { columnStyles: colStyles } : {}),
       ...printModel,
     };
   }
@@ -227,7 +229,6 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     }
   }
 
-  const colStyles = parseColumnStyles(wsObj);
   return {
     cells,
     maxRow,

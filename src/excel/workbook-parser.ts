@@ -137,6 +137,7 @@ function parseDefinedNames(wbObj: Record<string, unknown>): Array<DefinedName> {
       name,
       value,
       ...(localSheetId !== undefined && Number.isInteger(localSheetId) ? { localSheetId } : {}),
+      ...(['1', 'true'].includes(strAttr(obj, 'hidden') ?? '') ? { hidden: true as const } : {}),
     });
   }
   return out;

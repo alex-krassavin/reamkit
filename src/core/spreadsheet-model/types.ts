@@ -603,6 +603,8 @@ export interface DefinedName {
   readonly name: string;
   readonly localSheetId?: number;
   readonly value: string;
+  /** §18.2.5 `hidden` — kept out of Excel's list of names, as the range of a filter is. */
+  readonly hidden?: true;
 }
 
 // ECMA-376 Part 1 §18.3.1 — conditional formatting (E-SHEET SC1). A
@@ -951,9 +953,7 @@ export interface OleObjectRef {
  * W6). A `<si>` with multiple `<r><rPr>…</rPr><t>…</t></r>` runs carries per-run
  * formatting from `<rPr>` (its own font properties, not a cellXf index). The
  * projection emits these as separate document-model runs so a single cell can
- * mix bold / colour / size. Render-only: the writer flattens back to plain text,
- * so the round-trip stays byte-stable (rich formatting in a shared string is
- * dropped on `convert('xlsx')`, a documented loss like slicers/pivots).
+ * mix bold / colour / size.
  */
 export interface SheetRichRun {
   readonly text: string;

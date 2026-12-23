@@ -159,3 +159,26 @@ export function resolveInternalEntities(xml: string): string {
     body
   );
 }
+
+// XML 1.0 §2.2 — the characters no document may hold, however they are spelled:
+// the controls but tab, line feed and carriage return, half a surrogate pair,
+// and the two at the end of the plane. A whole pair is matched to be let be.
+const UNSPEAKABLE =
+  // eslint-disable-next-line no-control-regex
+  /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+
+/**
+ * An XML element's text: its markup escaped, and what XML cannot hold left out
+ * or put otherwise. One such character makes a part unreadable to Office.
+ *
+ * @param text    The text.
+ * @param instead What stands for a character XML cannot hold; nothing, by default.
+ * @returns The escaped text.
+ */
+export function escapeXmlText(text: string, instead: (c: string) => string = () => ''): string {
+  return text
+    .replace(UNSPEAKABLE, (c) => (c.length === 2 ? c : instead(c)))
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}

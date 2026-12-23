@@ -5,7 +5,7 @@ export {
   REL_CORE_PROPERTIES,
   REL_EXTENDED_PROPERTIES,
 } from '@/core/opc/relationship-types';
-export { parseCoreProperties } from '@/core/opc/core-properties';
+export { corePropertiesXml, parseCoreProperties } from '@/core/opc/core-properties';
 export type { CoreProperties } from '@/core/opc/core-properties';
 export { isOoxmlRel } from '@/core/opc/relationship-types';
 export { buildOpcPackage, relsPathFor } from '@/core/opc/opc-writer';

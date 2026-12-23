@@ -302,6 +302,19 @@ export interface Sheet {
   readonly activeXControls?: ReadonlyArray<SheetActiveXControl>;
 }
 
+/** A workbook's theme as its file holds it. */
+export interface SheetTheme {
+  /** The theme part's XML, as it was stored. */
+  readonly xml: Uint8Array;
+  /**
+   * The pictures its fills name, by the relationship that names them: theme
+   * backgrounds of Office 2007 have some.
+   */
+  readonly pictures?: ReadonlyMap<string, ResourceId>;
+  /** §18.2.28 `defaultThemeVersion` — which of Office's own themes the workbook began with. */
+  readonly version?: number;
+}
+
 /**
  * The SpreadsheetML IR tree (E-SHEET): a workbook of grid {@link Sheet}s plus
  * its workbook-scoped companions — the style table, shared-string table, defined
@@ -322,7 +335,6 @@ export interface SheetDoc {
   /**
    * §18.4.4 per-index rich-text runs (E-SHEET W6), parallel to sharedStrings —
    * `[i]` is defined only when shared string i carries per-run formatting.
-   * Render-only: the writer flattens to plain text, so it is absent on round-trip.
    */
   readonly sharedStringRuns?: ReadonlyArray<ReadonlyArray<SheetRichRun> | undefined>;
   /** §18.2.5 workbook defined names (print areas/titles, named ranges). */
@@ -341,6 +353,12 @@ export interface SheetDoc {
    * reference is resolved at projection time, which is why the palette travels.
    */
   readonly themePalette?: ReadonlyMap<string, string>;
+  /**
+   * §20.1.6.9 — the theme itself, for a workbook written from this tree. Its
+   * fonts, the widths of its lines and its fills are read where they are
+   * needed; what is in the file stays the one place that has them all.
+   */
+  readonly theme?: SheetTheme;
   /**
    * §18.3.1.59 — how many embedded objects (`<oleObject progId="Package">` and the
    * like) the workbook keeps no preview of. The others are among a sheet's
