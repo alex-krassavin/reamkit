@@ -4133,6 +4133,23 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### Where a placeholder's words stand, from its layout and its master — 2026-12-24, reamkit 1.40.1 (v1 after the lists in Markdown)
+
+- **Before:** of an inherited `a:bodyPr` (§21.1.2.1.1) only `anchor` and the columns were read. The insets, `wrap`, `vert`,
+  `rot`, `anchorCtr` and `upright` were the slide's own or the default: words stood 0.1 in from the edge of a box whose layout
+  has no inset, and a slide of the layout "Title and Vertical Text", which every PowerPoint template has, was set level.
+- **Now:** an attribute the slide's placeholder leaves out is its layout's, and its master's where the layout leaves it out too,
+  each by itself (`bodyPropsFor` in `src/pptx/placeholder-cascade.ts`). LibreOffice does the same. A `.ppt` had it (`hspMaster`).
+- **Not taken over:** `a:normAutofit`, a warp and `a:scene3d`; they are the slide's own only. No case asks yet.
+- **New losses** (`tellOfDirection`): letters one under another, asked for by a layout, are told of as a slide's own are; and
+  East Asian letters in `vert="eaVert"`, which §20.1.10.83 has stand upright while the others lie, lie with them in Ream
+  (`text`, degraded, in a box and in a cell). No corpus file has such words, 7 decks have them in a layout's prompt.
+- **Counted:** 25 of 484 decks change visibly, seen beside LibreOffice; none is worse. By most of a page: Maloney's (its box has
+  no insets: words 7 pt wider and 3.6 pt higher), KEY02, master-slides, themes page 10, bnc904423, whose red box breaks its line
+  where LibreOffice does now, tdf169825_vertical_layouts, vertical for the first time. HTML and `.docx` follow; Markdown is alike.
+- **Skills:** none; no option changes. **Docs:** `scope.md`.
+- **Checks:** `tests/slide-body-properties.test.ts` (13 cases, 11 fail on the code before), 3 in `tests/undrawn-losses.test.ts` (2 fail).
+
 ### Lists in Markdown: a slide's levels, and one that begins again — 2026-12-24, reamkit 1.40.1 (v1 after the numbers)
 
 - **Before:** all the lines of a slide's list stood in one column, a point and the points under it alike. And a list that begins

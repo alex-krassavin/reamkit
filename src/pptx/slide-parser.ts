@@ -75,6 +75,7 @@ import { followsPath, textWarp } from '@/core/drawingml/text-warp';
 import {
   tellOfBody,
   tellOfCell,
+  tellOfDirection,
   tellOfFrame,
   tellOfLetters,
   tellOfParagraph,
@@ -1288,6 +1289,11 @@ function picAltText(pic: PoNode): string | undefined {
   return (descr ?? title)?.trim() || undefined;
 }
 
+const wordsOf = (content: ReadonlyArray<BodyElement>): string =>
+  content
+    .flatMap((el) => (el.kind === 'paragraph' ? el.paragraph.runs.map((run) => run.text) : []))
+    .join('');
+
 // a:txBody → its paragraphs as BodyElements (shared by shape text bodies and
 // table cells). Runs inherit the placeholder defaults when a cascade is given,
 // then what the shape's or the table's style says over them, and resolve
@@ -1390,15 +1396,20 @@ export function parseTxBody(
   // `@lnSpcReduction` the percentage taken off the line spacing.
   const fitted = fitToBody(content, bodyPr);
   const lineReduction = lineReductionOf(bodyPr);
-  const lIns = bodyPr ? poIntAttr(bodyPr, 'lIns') : undefined;
-  const tIns = bodyPr ? poIntAttr(bodyPr, 'tIns') : undefined;
-  const rIns = bodyPr ? poIntAttr(bodyPr, 'rIns') : undefined;
-  const bIns = bodyPr ? poIntAttr(bodyPr, 'bIns') : undefined;
+  // An attribute the slide's placeholder leaves out is its layout's, or its master's.
+  const bodies = [bodyPr, ...((ph && cascade?.bodyPropsFor(ph)) ?? [])];
+  const stating = (name: string): PoNode | undefined =>
+    bodies.find((body) => poAttr(body, name) !== undefined);
+  const stated = (name: string): string | undefined => poAttr(stating(name), name);
+  const isOn = (name: string): boolean => ['1', 'true'].includes(stated(name) ?? '');
+  const lIns = poIntAttr(stating('lIns'), 'lIns');
+  const tIns = poIntAttr(stating('tIns'), 'tIns');
+  const rIns = poIntAttr(stating('rIns'), 'rIns');
+  const bIns = poIntAttr(stating('bIns'), 'bIns');
   // ST_TextWrappingType §20.1.10.85 — `wrap="none"` lets every line run as far
   // as its words do, whatever the box's width. The layout already reads
   // `noWrap` as an unbounded inner width; nothing fed it from a slide.
-  const wrap = bodyPr ? poAttr(bodyPr, 'wrap') : undefined;
-  const a = bodyPr ? poAttr(bodyPr, 'anchor') : undefined;
+  const wrap = stated('wrap');
   // §20.1.10.42 — a `normAutofit` states what PowerPoint settled on, and an
   // attribute it leaves out is its default: no scale is 100 %, which is how it
   // writes text that fits at the size it states. customGeo.pptx's slide 41
@@ -1424,22 +1435,25 @@ export function parseTxBody(
   // and shape-text-rotate.pptx's word lay flat across a pentagon that both
   // references set on its side. The East-Asian stacked modes read top-to-bottom
   // the way `vert` does; only the quarter turn differs.
-  const v = bodyPr ? poAttr(bodyPr, 'vert') : undefined;
+  const v = stated('vert');
   const vertical: ShapeTextBody['vertical'] | undefined =
     v === 'vert270' ? 'vert270' : v !== undefined && v !== 'horz' ? 'vert' : undefined;
   // §20.1.10.55 — the words stay level however far the shape is turned.
-  const upright = bodyPr ? poAttr(bodyPr, 'upright') === '1' : false;
-  if (refs?.undrawn) tellOfBody(bodyPr, refs.undrawn);
-  const anchorCtr = ['1', 'true'].includes((bodyPr && poAttr(bodyPr, 'anchorCtr')) ?? '');
-  const rotation60k = ((bodyPr && poIntAttr(bodyPr, 'rot')) ?? 0) % FULL_TURN_60K;
+  const upright = isOn('upright');
+  if (refs?.undrawn) {
+    tellOfBody(bodyPr, refs.undrawn);
+    tellOfDirection(v, wordsOf(content), refs.undrawn);
+  }
+  const anchorCtr = isOn('anchorCtr');
+  const rotation60k = (poIntAttr(stating('rot'), 'rot') ?? 0) % FULL_TURN_60K;
   const cameraTurn60k = cameraTurn(bodyPr);
-  // A placeholder that states no anchor of its own sits where its prototype
-  // says: a master title anchored `ctr` centres the slide's title in its box.
-  const anchor: ShapeTextBody['anchor'] | undefined =
-    a === 'ctr' || a === 'b' || a === 't' ? a : ph && cascade ? cascade.anchorFor(ph) : undefined;
-  // …and columns its prototype says: multicol.pptx states them in its layout alone.
-  const columns = { ...(ph && cascade?.columnsFor(ph)), ...statedColumns(bodyPr) };
-  const { count = 1, gap, rightToLeft } = columns;
+  // A master title anchored `ctr` centres the slide's title in its box.
+  const anchor = bodies
+    .map((body) => poAttr(body, 'anchor'))
+    .find((at): at is 't' | 'ctr' | 'b' => at === 't' || at === 'ctr' || at === 'b');
+  // multicol.pptx states its columns in its layout alone.
+  const [own, near, far] = bodies.map(statedColumns);
+  const { count = 1, gap, rightToLeft } = { ...far, ...near, ...own };
   return {
     content: fitted,
     ...(count > 1
@@ -2048,7 +2062,7 @@ function parseTableCell(
         ? 'middle'
         : undefined;
   const tcPr = poChildren(tc).find((c) => poIs(c, 'a:tcPr'));
-  if (refs?.undrawn) tellOfCell(tcPr, refs.undrawn);
+  if (refs?.undrawn) tellOfCell(tcPr, wordsOf(content), refs.undrawn);
   // §21.1.3.17 `@marL`/`@marR`/`@marT`/`@marB` — the cell's margins, a tenth of
   // an inch at the sides and half that above and below when it states none:
   // PowerPoint reads 7.2 and 3.6 pt back on every cell of probe i6a. Left to

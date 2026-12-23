@@ -71,12 +71,10 @@ export interface PlaceholderCascade {
     level: number,
   ) => { readonly before?: number; readonly after?: number } | undefined;
   /**
-   * The vertical anchor the placeholder's prototype states (`a:bodyPr@anchor`),
-   * the layout's before the master's, for a shape that states none itself.
+   * The `a:bodyPr` of the placeholder's prototypes, the layout's before the master's: an
+   * attribute the slide's own leaves out is the nearest's that states it.
    */
-  readonly anchorFor: (ph: PlaceholderRef) => 't' | 'ctr' | 'b' | undefined;
-  /** What the prototypes state of the columns of its text, each part by the nearest that does. */
-  readonly columnsFor: (ph: PlaceholderRef) => StatedColumns;
+  readonly bodyPropsFor: (ph: PlaceholderRef) => ReadonlyArray<PoNode>;
   /**
    * The prototypes' own `p:spPr`, nearest first — the layout's, then the
    * master's — for the properties a slide placeholder inherits rather than
@@ -308,7 +306,7 @@ export function parseBullet(
 type StyleCategory = 'title' | 'body' | 'other';
 
 /** What one `a:bodyPr` states of the columns of its text (see `TextColumns`). */
-export type StatedColumns = Partial<TextColumns>;
+type StatedColumns = Partial<TextColumns>;
 
 /**
  * Reads §21.1.2.1.1 `a:bodyPr @numCol`, `@spcCol` and `@rtlCol`.
@@ -337,9 +335,8 @@ interface ParsedPlaceholder {
   readonly spPr?: PoNode;
   /** The prototype's own `a:lstStyle`, per level. */
   readonly levels: ReadonlyArray<LevelStyle>;
-  /** `a:bodyPr@anchor` — where the text sits vertically in the box. */
-  readonly anchor?: 't' | 'ctr' | 'b';
-  readonly columns: StatedColumns;
+  /** The prototype's `a:bodyPr` — where its text stands in the box, and how. */
+  readonly bodyPr?: PoNode;
 }
 
 // §19.3.1.* — p:ph @type buckets onto one of the master's three text-style
@@ -429,11 +426,9 @@ export function buildPlaceholderCascade(
     geometryFor(ph: PlaceholderRef) {
       return matchPlaceholder(layoutPhs, ph)?.box ?? masterOf(ph)?.box;
     },
-    anchorFor(ph: PlaceholderRef) {
-      return matchPlaceholder(layoutPhs, ph)?.anchor ?? masterOf(ph)?.anchor;
-    },
-    columnsFor(ph: PlaceholderRef) {
-      return { ...masterOf(ph)?.columns, ...matchPlaceholder(layoutPhs, ph)?.columns };
+    bodyPropsFor(ph: PlaceholderRef) {
+      const chain = [matchPlaceholder(layoutPhs, ph)?.bodyPr, masterOf(ph)?.bodyPr];
+      return chain.filter((n): n is PoNode => n !== undefined);
     },
     shapePropsFor(ph: PlaceholderRef) {
       const chain = [matchPlaceholder(layoutPhs, ph)?.spPr, masterOf(ph)?.spPr];
@@ -773,15 +768,12 @@ function collectPlaceholders(
     const txBody = poChildren(sp).find((c) => poIs(c, 'p:txBody'));
     const lstStyle = txBody ? poChildren(txBody).find((c) => poIs(c, 'a:lstStyle')) : undefined;
     const bodyPr = txBody ? poChildren(txBody).find((c) => poIs(c, 'a:bodyPr')) : undefined;
-    const a = bodyPr ? poAttr(bodyPr, 'anchor') : undefined;
-    const anchor = a === 'ctr' || a === 'b' || a === 't' ? a : undefined;
     out.push({
       ref,
       ...(box ? { box } : {}),
       ...(spPr ? { spPr } : {}),
       levels: parseLevelStyles(lstStyle, colors, themeFonts, pictures),
-      ...(anchor ? { anchor } : {}),
-      columns: statedColumns(bodyPr),
+      ...(bodyPr ? { bodyPr } : {}),
     });
   }
   return out;

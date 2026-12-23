@@ -978,7 +978,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **The style a deck states once** — the presentation's `p:defaultTextStyle`, the
   master's three text families (`p:txStyles`) and each prototype's own
   `a:lstStyle`, in that order, under the slide's own runs. Placeholders inherit
-  their geometry, fill and outline from the layout → master prototype as well.
+  their geometry, fill and outline from the layout → master prototype as well, and
+  where their words stand: the insets, the anchor, the direction (a "Vertical Text"
+  layout is set down the page), the turn, the wrap and the columns.
 - **Bullets** — a literal `a:buChar` (read out of the symbol face `a:buFont`
   names, so a Wingdings `l` is the circle it draws), a picture (`a:buBlip`, the
   slide's, its layout's or its master's), an automatic number (`a:buAutoNum`), or none; with the

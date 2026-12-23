@@ -41,11 +41,12 @@ const frame = (uri: string, inner: string): string =>
   '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="7" name="T"/><p:cNvGraphicFramePr/><p:nvPr/>' +
   '</p:nvGraphicFramePr><p:xfrm><a:off x="914400" y="914400"/><a:ext cx="4000000" cy="1000000"/></p:xfrm>' +
   `<a:graphic><a:graphicData uri="${uri}">${inner}</a:graphicData></a:graphic></p:graphicFrame>`;
-const table = (tcPr: string, tblPr = ''): string =>
+const table = (tcPr: string, tblPr = '', attrs = '', text = 'words'): string =>
   frame(
     'http://schemas.openxmlformats.org/drawingml/2006/table',
     `<a:tbl><a:tblPr>${tblPr}</a:tblPr><a:tblGrid><a:gridCol w="4000000"/></a:tblGrid><a:tr h="500000">` +
-      `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p>${run()}</a:p></a:txBody><a:tcPr>${tcPr}</a:tcPr></a:tc>` +
+      `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p>${run('', '', text)}</a:p></a:txBody>` +
+      `<a:tcPr ${attrs}>${tcPr}</a:tcPr></a:tc>` +
       '</a:tr></a:tbl>',
   );
 
@@ -80,6 +81,16 @@ describe('what a slide asks for and does not get', () => {
       'letters one under another',
       shape({ body: 'vert="wordArtVert"' }),
       'degraded: letters that stand one under another are set in turned lines',
+    ],
+    [
+      'East Asian letters in lines that run down',
+      shape({ body: 'vert="eaVert"', runs: run('', '', '縦書き') }),
+      'degraded: East Asian letters upright in vertical lines lie on their side',
+    ],
+    [
+      'the same in a table',
+      table('', '', 'vert="eaVert"', '縦書き'),
+      'degraded: East Asian letters upright in vertical lines lie on their side',
     ],
     [
       'words seen from the side',
@@ -178,6 +189,13 @@ describe('what a slide asks for and does not get', () => {
     ],
   ])('%s, of letters', (_what, runs, loss) => {
     expect(lossesOf([shape({ runs })])).toEqual([`degraded: ${loss} (slide 1)`]);
+  });
+
+  it('tells of nothing where the letters do lie on their side, or are stacked as asked', () => {
+    const shapes =
+      shape({ body: 'vert="eaVert"' }) + shape({ body: 'vert="vert"', runs: run('', '', '縦') });
+    expect(lossesOf([shapes])).toEqual([]);
+    expect(lossesOf([table('', '', 'vert="wordArtVert"', '縦')])).toEqual([]);
   });
 
   it('draws a line that is a sweep in the colour it comes to', () => {

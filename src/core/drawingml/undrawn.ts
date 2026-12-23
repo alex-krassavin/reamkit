@@ -22,17 +22,39 @@ const childOf = (node: PoNode | undefined, ...tags: ReadonlyArray<string>): PoNo
 
 const STACKED_LETTERS: ReadonlySet<string> = new Set(['wordArtVert', 'wordArtVertRtl']);
 
+const UPRIGHT_LETTERS: ReadonlySet<string> = new Set(['eaVert', 'mongolianVert']);
+const EAST_ASIAN =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u;
+
 /**
- * §20.1.10.83 `@vert`, §20.1.5 `a:scene3d` and `a:sp3d` — a shape's letters one
- * under another, and a depth or a look from the side for them.
+ * §20.1.10.83 `@vert` — letters one under another, and East Asian ones that stand
+ * upright in lines that run down.
+ *
+ * @param vert  The direction the text has, its own or an inherited one.
+ * @param words Its words.
+ * @param tell  Told of each.
+ */
+export function tellOfDirection(vert: string | undefined, words: string, tell: TellUndrawn): void {
+  if (STACKED_LETTERS.has(vert ?? '')) {
+    tell('degraded', FEATURES.text, 'letters that stand one under another are set in turned lines');
+  }
+  if (UPRIGHT_LETTERS.has(vert ?? '') && EAST_ASIAN.test(words)) {
+    tell(
+      'degraded',
+      FEATURES.text,
+      'East Asian letters upright in vertical lines lie on their side',
+    );
+  }
+}
+
+/**
+ * §20.1.5 `a:scene3d` and `a:sp3d` — a depth or a look from the side for a
+ * shape's letters.
  *
  * @param bodyPr The text's `a:bodyPr`.
  * @param tell   Told of each.
  */
 export function tellOfBody(bodyPr: PoNode | undefined, tell: TellUndrawn): void {
-  if (STACKED_LETTERS.has(poAttr(bodyPr, 'vert') ?? '')) {
-    tell('degraded', FEATURES.text, 'letters that stand one under another are set in turned lines');
-  }
   const isTurnedOnly = cameraTurn(bodyPr) !== undefined;
   for (const effect of undrawn3d(bodyPr)) {
     if (effect === '3-D camera' && isTurnedOnly) continue;
@@ -221,9 +243,13 @@ export function tellOfDrawing(
  * §21.1.3.17 `a:tcPr` — what a table's cell is filled and ruled with.
  *
  * @param tcPr The cell's properties.
+ * @param words The words of the cell.
  * @param tell Told of each.
  */
-export function tellOfCell(tcPr: PoNode | undefined, tell: TellUndrawn): void {
+export function tellOfCell(tcPr: PoNode | undefined, words: string, tell: TellUndrawn): void {
+  // The cell's stacked letters are drawn.
+  const vert = poAttr(tcPr, 'vert');
+  if (vert !== 'wordArtVert') tellOfDirection(vert, words, tell);
   if (childOf(tcPr, 'a:blipFill')) {
     tell('dropped', FEATURES.tables, 'a picture a table’s cell is filled with');
   }
