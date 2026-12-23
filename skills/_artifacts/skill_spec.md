@@ -1415,6 +1415,18 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The digit and the space of a sheet's normal font — 2026-12-23, reamkit 1.39.0 (v1 after abdd03a)
+
+- **Change:** the digit a sheet's columns are counted in is Calibri's own, 1038 of 2048, where the table had 1063: at
+  11 pt the unit stays 7 px, at 16 and 22 pt it is a pixel less (10 and 14). Verdana's is 1302, and DejaVu Sans,
+  which shared its entry, has its own digit (1303) and its own space (651, not 720), which an indent is counted in.
+- **Source:** `hmtx` of the fonts that come with Office for Mac (Calibri in four styles, Arial, Times New Roman,
+  Tahoma, Verdana) and with LibreOffice (Carlito, DejaVu Sans, Liberation). The other entries agree, and Calibri's
+  space (463) too.
+- **Guidance:** none; no SKILL.md or scope.md names a digit's width.
+- **Checks:** `tests/xlsx-geometry.test.ts`. None of the 654 corpus sheets changes: no .xlsx among them has a normal
+  style in Calibri at a size where the pixel moves.
+
 ### Turned text in a cell of a sheet — 2026-12-23, reamkit 1.39.0 (v1 after 334cd44)
 
 - **Change:** a cell with a `textRotation` is set as Excel sets it. Every turn, 90 degrees and 30 alike, had
@@ -1455,7 +1467,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   as LibreOffice places it. Four more change in the text layer alone. Of 496 decks and 1156 Word files none looks
   different; in ten the text layer alone changes.
 - **Open:** two upright cells that share an edge at equal weight: Excel draws the earlier one's rule, Ream the
-  later one's. The table of digit widths (`DIGIT_EM`) has Calibri at 1063/2048 where Carlito's digit is 1038.
+  later one's.
 
 ### A word too wide in a stand-in for its font, on a slide — 2026-12-23, reamkit 1.39.0 (v1 after da54a4f)
 

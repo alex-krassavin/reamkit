@@ -270,11 +270,12 @@ const DEFAULT_BASE_COL_CHARS = 8;
  * what Excel adds in whole pixels to the digit it measures (see the CJK entry).
  */
 const DIGIT_EM: ReadonlyArray<readonly [RegExp, number, number?]> = [
-  [/^(calibri|carlito)$/i, 1063 / 2048],
+  [/^(calibri|carlito)$/i, 1038 / 2048],
   [/^(arial|helvetica|liberation sans|arimo|arial unicode ms)$/i, 1139 / 2048],
   [/^(times new roman|liberation serif|tinos)$/i, 1024 / 2048],
   [/^(tahoma)$/i, 1118 / 2048],
-  [/^(verdana|dejavu sans)$/i, 1303 / 2048],
+  [/^(verdana)$/i, 1302 / 2048],
+  [/^(dejavu sans)$/i, 1303 / 2048],
   // A CJK face keeps its Latin digits HALF-WIDTH — half the em, where a Latin
   // face's is a little over a half. Unknown, they fell back to Excel's 7px and
   // 12843-1's twelve-point PMingLiU columns came out 14 % narrow.
@@ -316,7 +317,8 @@ const SPACE_EM: ReadonlyArray<readonly [RegExp, number]> = [
   [/^(times new roman|liberation serif|tinos)$/i, 512 / 2048],
   [/^(cambria|caladea)$/i, 220 / 1000],
   [/^(tahoma)$/i, 640 / 2048],
-  [/^(verdana|dejavu sans)$/i, 720 / 2048],
+  [/^(verdana)$/i, 720 / 2048],
+  [/^(dejavu sans)$/i, 651 / 2048],
 ];
 
 /**
@@ -364,7 +366,7 @@ function maximumDigitTwips(name: string, sizePt: number | undefined): number {
   if (face === undefined) return TWIPS_PER_EXCEL_CHAR;
   const [, em, extraPx = 0] = face;
   // Points to 96-DPI pixels, then down to whole pixels the way Excel's own
-  // width formulas do — Calibri 11 is 7.61px and Excel's unit is 7.
+  // width formulas do — Calibri 11 is 7.43px and Excel's unit is 7.
   const px = Math.trunc(em * size * (96 / 72)) + extraPx;
   return px > 0 ? px * TWIPS_PER_PIXEL : TWIPS_PER_EXCEL_CHAR;
 }

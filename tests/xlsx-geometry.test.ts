@@ -943,12 +943,10 @@ describe('a row pinned to its height', () => {
 });
 
 describe('cell indent (§18.8.1)', () => {
-  it('offsets the text inside the cell, not just the model', () => {
-    // The projection has always put `indent` on the paragraph; the table path
-    // drew every cell at its padding and ignored it, so 45544.xlsx printed five
-    // indented rows flush with the heading above them.
+  /** How far one level of indent moves a cell's text under a normal style's font. */
+  const levelIn = (font: string, sizePt: number): number => {
     const stylesXml =
-      `<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
+      `<fonts count="1"><font><sz val="${sizePt}"/><name val="${font}"/></font></fonts>` +
       `<fills count="1"><fill><patternFill patternType="none"/></fill></fills>` +
       `<borders count="1"><border/></borders>` +
       `<cellXfs count="2">` +
@@ -963,9 +961,22 @@ describe('cell indent (§18.8.1)', () => {
         stylesXml,
       }),
     );
+    return at(items, 'indented').x - at(items, 'flush').x;
+  };
+
+  it('offsets the text inside the cell, not just the model', () => {
+    // The projection has always put `indent` on the paragraph; the table path
+    // drew every cell at its padding and ignored it, so 45544.xlsx printed five
+    // indented rows flush with the heading above them.
     // One level is three spaces of the normal style's font (§18.8.1): 7.46pt
     // in Calibri 11, where LibreOffice measures 7.49.
-    expect(at(items, 'indented').x - at(items, 'flush').x).toBeCloseTo(3 * (463 / 2048) * 11, 0);
+    expect(levelIn('Calibri', 11)).toBeCloseTo(3 * (463 / 2048) * 11, 0);
+  });
+
+  it('takes the space of the face itself, not of one that looks like it', () => {
+    // DejaVu Sans is as wide as Verdana by its digits, but not by its space.
+    expect(levelIn('Verdana', 20)).toBeCloseTo(3 * (720 / 2048) * 20, 1);
+    expect(levelIn('DejaVu Sans', 20)).toBeCloseTo(3 * (651 / 2048) * 20, 1);
   });
 });
 
@@ -1395,6 +1406,13 @@ describe('the column-width unit is the normal style font’s digit (§18.3.1.13)
     expect(pitchWith('Calibri', 11)).toBeCloseTo(10 * 5.25, 1); // 70px
     expect(pitchWith('Arial', 10)).toBeCloseTo(10 * 5.25, 1);
     expect(pitchWith('Arial', 11)).toBeCloseTo(10 * 6.0, 1); // 80px
+  });
+
+  it('is read off the face, so that a large Calibri is a pixel narrower', () => {
+    // Calibri's digit is 1038 of 2048 in Office's own copy: 10.8px at 16 pt and
+    // 14.9 at 22. At 1063, which the table had, both were a pixel more.
+    expect(pitchWith('Calibri', 16)).toBeCloseTo(10 * 7.5, 1); // 100px
+    expect(pitchWith('Calibri', 22)).toBeCloseTo(10 * 10.5, 1); // 140px
   });
 
   it('is a pixel over half the em for a CJK face, whose digits are half-width', () => {
