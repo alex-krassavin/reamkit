@@ -1168,15 +1168,11 @@ describe('buildPieScene', () => {
     expect(buildPieScene(empty, W, H, measure).wedges).toHaveLength(0);
   });
 
-  it('punches a central white hole for a doughnut', () => {
+  it('leaves a doughnut its hole', () => {
     const plain = buildPieScene(pie, W, H, measure);
     const ring = buildPieScene({ ...pie, doughnut: true }, W, H, measure);
-    // The hole is an extra full-circle (|sweep| ≈ 2π) white disc.
-    const isHole = (w: { sweepRad: number; fillHex?: string }) =>
-      Math.abs(w.sweepRad) > 2 * Math.PI - 1e-6 && w.fillHex === 'FFFFFF';
-    expect(plain.wedges.some(isHole)).toBe(false);
-    expect(ring.wedges.some(isHole)).toBe(true);
-    expect(ring.wedges).toHaveLength(5); // 4 slices + hole
+    expect(plain.wedges.map((w) => w.innerR)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(ring.wedges.map((w) => w.innerR! / w.r)).toEqual([0.5, 0.5, 0.5, 0.5]);
   });
 });
 

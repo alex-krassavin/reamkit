@@ -55,22 +55,30 @@ export function polygonOutline({
   return b.build();
 }
 
-/** A slice from the centre round and back; a whole disc is its rim alone, where a rule out from its centre would show. */
+/** A slice from the centre, or its ring's inner rim, round and back; a whole one is its rims alone, where a rule between them would show. */
 export function wedgeOutline({
   cx,
   cy,
   r,
+  innerR = 0,
   startRad,
   sweepRad,
-}: Pick<ChartWedge, 'cx' | 'cy' | 'r' | 'startRad' | 'sweepRad'>): VectorPath {
+}: Pick<ChartWedge, 'cx' | 'cy' | 'r' | 'innerR' | 'startRad' | 'sweepRad'>): VectorPath {
   const [x, y] = arcPoint(cx, cy, r, r, startRad);
   const b = new PathBuilder();
-  if (Math.abs(sweepRad) >= 2 * Math.PI) b.moveTo(x, y);
+  const whole = Math.abs(sweepRad) >= 2 * Math.PI;
+  if (whole || innerR > 0) b.moveTo(x, y);
   else b.moveTo(cx, cy).lineTo(x, y);
-  return b
-    .append(arcToBeziers(cx, cy, r, r, startRad, sweepRad))
-    .close()
-    .build();
+  b.append(arcToBeziers(cx, cy, r, r, startRad, sweepRad));
+  if (innerR > 0) {
+    const end = startRad + sweepRad;
+    const [ix, iy] = arcPoint(cx, cy, innerR, innerR, end);
+    // Round the other way, which leaves a whole ring its hole.
+    if (whole) b.close().moveTo(ix, iy);
+    else b.lineTo(ix, iy);
+    b.append(arcToBeziers(cx, cy, innerR, innerR, end, -sweepRad));
+  }
+  return b.close().build();
 }
 
 function through(b: PathBuilder, points: Points): PathBuilder {

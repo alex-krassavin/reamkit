@@ -3497,6 +3497,8 @@ export interface Chart {
   readonly barDir?: 'col' | 'bar'; // c:barDir (bar charts)
   readonly grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard';
   readonly doughnut?: boolean; // c:doughnutChart (a pie with a central hole)
+  /** §21.2.2.82 `c:holeSize` — how much of a doughnut its hole takes across, a percentage; absent, half. */
+  readonly holePercent?: number;
   /**
    * §21.2.2.154 `c:radarStyle` — how a radar chart shows its series: a line round the
    * centre (`standard`), one marked at its points (`marker`), or the area

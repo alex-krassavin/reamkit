@@ -670,6 +670,7 @@ describe('the groups and axes of an .xls chart', () => {
     expect(chartOf({ kind: 'pie', typeData: [30, 0, 60, 0, 0, 0] })).toMatchObject({
       firstSliceAngle: 30,
       doughnut: true,
+      holePercent: 60,
     });
   });
 

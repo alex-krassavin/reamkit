@@ -789,7 +789,7 @@ export function parseChart(
       : {}),
     ...(barDir === 'col' || barDir === 'bar' ? { barDir } : {}),
     ...(isGrouping(grouping) ? { grouping } : {}),
-    ...(doughnut ? { doughnut: true } : {}),
+    ...(doughnut ? { doughnut: true, ...holeOf(group) } : {}),
     ...(ofPie ? { ofPie } : {}),
     ...(radarStyle ? { radarStyle } : {}),
     ...(radarSpokes ? { radarSpokes } : {}),
@@ -1395,6 +1395,13 @@ function ofPieOf(group: PoNode, resolveColor: ColorResolver): ChartOfPie {
     ...(size !== undefined && size !== 75 ? { sizePercent: Math.min(200, Math.max(5, size)) } : {}),
     ...(lines ? { seriesLine: lineStyleOf(lines, resolveColor) ?? {} } : {}),
   };
+}
+
+/** §21.2.2.82 `c:holeSize` — 1 to 90 %, as Office reads it ([MS-OI29500] 2.1.1586). */
+function holeOf(group: PoNode | undefined): Pick<Chart, 'holePercent'> {
+  const part = group && poChildren(group).find((c) => poIs(c, 'c:holeSize'));
+  const size = poPercentAttr(part, 'val', 1);
+  return size === undefined ? {} : { holePercent: Math.min(90, Math.max(1, size)) };
 }
 
 /** §21.2.2.61 `c:explosion` — a percentage of the pie's radius, at most 400. */

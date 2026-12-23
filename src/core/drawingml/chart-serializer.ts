@@ -291,7 +291,7 @@ function groupXml(
     }
     const angle = `<c:firstSliceAng val="${whole(chart.firstSliceAngle ?? 0, 0, 360)}"/>`;
     return first && chart.doughnut
-      ? `<c:doughnutChart>${varied}${series}${labels}${angle}<c:holeSize val="50"/></c:doughnutChart>`
+      ? `<c:doughnutChart>${varied}${series}${labels}${angle}<c:holeSize val="${whole(chart.holePercent ?? 50, 1, 90)}"/></c:doughnutChart>`
       : `<c:pieChart>${varied}${series}${labels}${angle}</c:pieChart>`;
   }
   if (type === 'scatter' && chart.bubbles) {

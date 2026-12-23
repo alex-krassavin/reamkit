@@ -955,9 +955,10 @@ function arrangementOf(typeRecord: ChartNode | undefined): Partial<Chart> {
   if (type === REC_BOPPOP) return { gapPercent: Math.min(500, u16(data, 10)) };
   if (type !== REC_PIE) return {};
   const angle = u16(data, 0);
+  const hole = u16(data, 2);
   return {
     ...(angle > 0 ? { firstSliceAngle: angle } : {}),
-    ...(u16(data, 2) > 0 ? { doughnut: true } : {}),
+    ...(hole > 0 ? { doughnut: true, holePercent: Math.min(90, hole) } : {}),
   };
 }
 

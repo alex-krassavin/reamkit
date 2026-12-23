@@ -1129,7 +1129,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   bar `depthPercent` of its width deep, its top and side shaded as Excel shades
   them, the gridlines round the walls, the walls and floor filled and ruled as the
   chart says. A 3-D pie is a tilted disc, its slices standing out by their
-  `c:explosion`. Each rule was measured on Excel's own PDF.
+  `c:explosion`. Each rule was measured on Excel's own PDF. A doughnut has a ring for
+  each of its series, round a hole as large as `c:holeSize` says.
 - **A chart as Excel sets it.** A workbook's chart text is in the theme's face at
   10pt in its text colour, its titles bold and the chart's own a fifth larger where the chart states a size, under the chart's and each element's own
   `c:txPr`; a chart that brought its own theme along (`a:themeOverride`), or its own

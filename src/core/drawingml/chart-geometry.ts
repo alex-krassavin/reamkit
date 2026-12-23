@@ -135,12 +135,14 @@ export interface ChartPolygon {
 /**
  * A circular sector (pie/doughnut slice), centred at `(cx, cy)` with radius `r`.
  * `startRad`/`sweepRad` are radians in the y-up frame; sweeps are negative for
- * Excel's clockwise winding. The doughnut hole is a white wedge drawn last.
+ * Excel's clockwise winding.
  */
 export interface ChartWedge {
   readonly cx: number;
   readonly cy: number;
   readonly r: number;
+  /** A ring's is open within this radius; absent, it runs to the centre. */
+  readonly innerR?: number;
   readonly startRad: number;
   readonly sweepRad: number;
   readonly fillHex?: string;
@@ -4332,8 +4334,8 @@ function pushPieLabels(
 
 /**
  * Lay out a pie/doughnut {@link Chart} into a {@link ChartScene}: the first
- * series' values become proportional wedges (a centre hole for doughnut),
- * with a legend instead of axes.
+ * series' values become proportional wedges, each of a doughnut's its own ring
+ * of them, with a legend instead of axes.
  *
  * @param chart   The pie/doughnut chart.
  * @param wPt     Frame width in points.
@@ -4361,6 +4363,7 @@ export function buildPieScene(
     const second = secondPlotOf(chart.ofPie, values, total);
     if (second.size > 0) return ofPieScene(chart, series, values, second, wPt, hPt, measure);
   }
+  if (chart.doughnut) return ringsScene(chart, series, wPt, hPt, measure);
 
   const { title, legend, availW, availH, cx, cy, margin } = pieFrame(
     chart,
@@ -4471,10 +4474,9 @@ export function buildPieScene(
     const i = box.index;
     const cos = Math.cos(box.mid);
     const sin = Math.sin(box.mid);
-    // Where the chart would set it: on the ring of a doughnut, inside a
-    // slice at the depth its position asks for, or past the slice's end,
-    // leaning away from the pie on its own side — under the disc's edge
-    // where the slice is in front.
+    // Where the chart would set it: inside a slice at the depth its position
+    // asks for, or past the slice's end, leaning away from the pie on its own
+    // side — under the disc's edge where the slice is in front.
     let bx: number;
     let by: number;
     if (box.where === 'out' && !plain) {
@@ -4489,9 +4491,7 @@ export function buildPieScene(
       bx = px + (cos >= 0 ? box.width / 2 : -box.width / 2);
       by = py + (sin * box.height) / 2;
     } else {
-      const depth = chart.doughnut
-        ? (rr * 0.5 + rr) / 2
-        : rr * (box.where === 'ctr' ? 0.5 : box.where === 'end' ? 0.75 : 0.6);
+      const depth = rr * (box.where === 'ctr' ? 0.5 : box.where === 'end' ? 0.75 : 0.6);
       [bx, by] = d.point(i, box.mid, depth);
     }
     return whereMoved(box, bx, by, wPt, hPt, plain ? undefined : LABEL_INSET_PT);
@@ -4515,8 +4515,6 @@ export function buildPieScene(
   }
 
   const d = discOf(r);
-  // A doughnut is a pie with a central hole; place its labels out on the ring.
-  const holeR = chart.doughnut ? r * 0.5 : 0;
   const polygons: Array<ChartPolygon> = [];
   if (disc) {
     // The edge first, back to front, then every slice's face over it: the
@@ -4585,18 +4583,6 @@ export function buildPieScene(
         ...sliceOutline(series, i),
       });
     }
-    // Punch the hole: a white disc over the wedge centres (drawn after slices).
-    if (holeR > 0) {
-      wedges.push({
-        cx,
-        cy,
-        r: holeR,
-        startRad: 0,
-        sweepRad: -2 * Math.PI,
-        fillHex: 'FFFFFF',
-        ...(series.line ? sliceOutline(series) : {}),
-      });
-    }
   }
 
   const polylines: Array<ChartPolyline> = [];
@@ -4642,6 +4628,89 @@ export function buildPieScene(
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   legend.emit({ rects, labels, polylines, marks: [], wedges });
   return { rects, polylines, wedges, labels, ...(polygons.length > 0 ? { polygons } : {}) };
+}
+
+// ─── doughnut ───────────────────────────────────────────────────────────────
+/**
+ * §21.2.2.50 `c:doughnutChart` — a ring a series, the first inside, as wide as
+ * each other between the hole (§21.2.2.82 `c:holeSize`) and the rim, as Excel
+ * prints our probe ch7b. LibreOffice leaves the hole a ring's width whatever it
+ * states. Only the outer ring's slices stand out: inferred.
+ */
+function ringsScene(
+  chart: LaidChart,
+  first: ChartSeries,
+  wPt: number,
+  hPt: number,
+  measure: MeasureText,
+): ChartScene {
+  const rects: Array<ChartRect> = [];
+  const polylines: Array<ChartPolyline> = [];
+  const wedges: Array<ChartWedge> = [];
+  const labels: Array<ChartLabel> = [];
+  const { title, legend, availW, availH, cx, cy } = pieFrame(chart, first, wPt, hPt, measure);
+  const plain = chart.byLibreOffice === true;
+  const count = chart.series.length;
+  const outer = chart.series[count - 1]!;
+  const outOf = (i: number): number =>
+    (atPoint(outer.pointExplosions, i)?.percent ?? outer.explosion ?? 0) / 100;
+  const maxOut = Math.max(0, ...outer.values.flatMap((v, i) => (v === 0 ? [] : [outOf(i)])));
+  const fullR = Math.max(
+    1,
+    (Math.min(availW, availH) / 2 / (1 + maxOut)) * (plain && !chart.plotBox ? 0.95 : 1),
+  );
+  const hole = plain ? 1 / (count + 1) : (chart.holePercent ?? 50) / 100;
+  chart.series.forEach((series, k) => {
+    const values = series.values.map(Math.abs);
+    const total = values.reduce((a, b) => a + b, 0);
+    if (total <= 0) return;
+    const rimOf = (rings: number): number => fullR * (hole + ((1 - hole) * rings) / count);
+    const [innerR, r] = [rimOf(k), rimOf(k + 1)];
+    const sweeps = values.map((v) => (v > 0 ? -(v / total) * 2 * Math.PI : 0));
+    let turned = Math.PI / 2 - ((chart.firstSliceAngle ?? 0) * Math.PI) / 180;
+    const starts = sweeps.map((sweep) => (turned += sweep) - sweep);
+    const point = (i: number, along: number): readonly [number, number] => {
+      const mid = starts[i]! + sweeps[i]! / 2;
+      const far = along + (series === outer ? outOf(i) * fullR : 0);
+      return [cx + Math.cos(mid) * far, cy + Math.sin(mid) * far];
+    };
+    values.forEach((v, i) => {
+      if (v <= 0) return;
+      const [x, y] = point(i, 0);
+      wedges.push({
+        cx: x,
+        cy: y,
+        r,
+        innerR,
+        startRad: starts[i]!,
+        sweepRad: sweeps[i]!,
+        ...slicePaint(chart, series, i),
+        ...sliceOutline(series, i),
+      });
+    });
+    const boxes = pieLabelBoxes(
+      chart,
+      series,
+      values,
+      total,
+      sweeps,
+      starts,
+      fullR,
+      wPt,
+      measure,
+      plain ? {} : { tilt: 1 },
+    );
+    const placed = boxes.map((box): PlacedPieLabel => {
+      const [x, y] = point(box.index, (innerR + r) / 2);
+      const { bx, by } = whereMoved(box, x, y, wPt, hPt, plain ? undefined : LABEL_INSET_PT);
+      const offAt = (at: number): boolean => Math.hypot(bx - cx, at - cy) >= fullR;
+      return { box, bx, by, offAt, end: point(box.index, r) };
+    });
+    pushPieLabels(placed, chart, series, { labels, polylines }, !plain);
+  });
+  pushChartTitle(labels, title, wPt, hPt, chart, measure);
+  legend.emit({ rects, labels, polylines, marks: [], wedges });
+  return { rects, polylines, wedges, labels };
 }
 
 // ─── pie of pie, bar of pie ─────────────────────────────────────────────────

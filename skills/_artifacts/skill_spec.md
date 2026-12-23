@@ -6403,6 +6403,18 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Skills:** none. `scope.md` says it now.
 - **Checks:** `tests/chart-bar-shapes.test.ts` (10), two in `tests/xls-chart-format.test.ts`, two of `tests/chart-losses.test.ts` turned round.
 
+### The rings of a doughnut — 2026-12-23, after reamkit 1.40.0
+
+- **Change:** a §21.2.2.50 `c:doughnutChart` draws a ring a series, the first inside, as wide as each other between the hole and the rim, and the hole is as large as §21.2.2.82 `c:holeSize` says (`Chart.holePercent`; an .xls' Pie.pcDonut).
+  Only the first series was drawn, nothing said so, and every hole was half: a white disc over what lay behind it. A slice is its part of the ring now (`ChartWedge.innerR`).
+- **Measured** in Excel for Mac 16.118's print of our probe `ch7b` (two and three series; holes of 10, 50 and 75 %): rims at the hole plus even shares of the rest, each series by its own values in the colours of the categories.
+- **LibreOffice 26.8** leaves the hole a ring's width (a half, a third, a quarter) whatever the file states; its profile follows it.
+- **Inferred:** only the outer ring's slices stand out by their explosion; a ring's labels stand in its middle; a hole that is not stated is half (Office wants the element, [MS-OI29500] on §21.2.2.50, so the writer always states it; our probe `ch13` asks). 1 to 90 %
+  is what Office takes ([MS-OI29500] 2.1.1586).
+- **Counted** in the 71 corpus files with charts: chart_pt_color_bg1.pptx changes in both profiles: its moved slice keeps its inner rim. None has two rings.
+- **Skills:** none. `scope.md` says it now.
+- **Checks:** `tests/chart-rings.test.ts` (7).
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

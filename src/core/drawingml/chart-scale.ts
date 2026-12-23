@@ -70,6 +70,7 @@ export function sceneAtScale(scene: ChartScene, k: number): ChartScene {
       cx: w.cx * k,
       cy: w.cy * k,
       r: w.r * k,
+      ...(w.innerR === undefined ? {} : { innerR: w.innerR * k }),
       ...(strokeWidthPt === undefined ? {} : { strokeWidthPt }),
     };
   };
