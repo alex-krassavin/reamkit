@@ -387,6 +387,29 @@ const SYSTEM_COLORS: ReadonlyMap<string, string> = new Map([
  * @returns The resolved RRGGBB, or `undefined`.
  */
 export function resolveColorNode(c: PoNode, resolveColor: ColorResolver): string | undefined {
+  return colorOfNode(c, readColorMods(c), resolveColor);
+}
+
+/**
+ * A colour node's own colour, {@link resolveColorNode} without its `a:alpha`
+ * (§20.1.2.3.1): for who draws what it paints as see-through as that says. Mixed
+ * with the white of the page first, a colour changed after its opacity was changed
+ * as the pale one, and a wholly clear one was white.
+ *
+ * @param c            The candidate colour node.
+ * @param resolveColor The resolver mapping a {@link RawColor} to hex.
+ * @returns The resolved RRGGBB, or `undefined`.
+ */
+export function ownColorOfNode(c: PoNode, resolveColor: ColorResolver): string | undefined {
+  const mods = readColorMods(c).filter((mod) => mod.kind !== 'alpha');
+  return colorOfNode(c, mods, resolveColor);
+}
+
+function colorOfNode(
+  c: PoNode,
+  mods: ReadonlyArray<ColorMod>,
+  resolveColor: ColorResolver,
+): string | undefined {
   // A system colour is stated, not referenced: it carries its own value and
   // there is nothing for the theme resolver to look up. Unread, it fell through
   // to whatever the container's style said instead — ConditionalFormattingSamples
@@ -400,8 +423,7 @@ export function resolveColorNode(c: PoNode, resolveColor: ColorResolver): string
         : SYSTEM_COLORS.get(poAttr(c, 'val') ?? '');
     // …and transformed like any other: tdf149985.pptx outlines its bars in
     // windowText at lumMod 15% + lumOff 85%, a light grey, not black.
-    const sysMods = readColorMods(c);
-    return hex !== undefined && sysMods.length > 0 ? applyColorMods(hex, sysMods) : hex;
+    return hex !== undefined && mods.length > 0 ? applyColorMods(hex, mods) : hex;
   }
   // §20.1.2.3.22 `a:prstClr` — a colour NAMED rather than referenced, out of
   // the preset table. Word writes the shadow under a picture as
@@ -410,14 +432,12 @@ export function resolveColorNode(c: PoNode, resolveColor: ColorResolver): string
   if (poIs(c, 'a:prstClr')) {
     const hex = PRESET_COLORS.get((poAttr(c, 'val') ?? '').toLowerCase());
     if (hex === undefined) return undefined;
-    const presetMods = readColorMods(c);
-    return presetMods.length > 0 ? applyColorMods(hex, presetMods) : hex;
+    return mods.length > 0 ? applyColorMods(hex, mods) : hex;
   }
   const isSrgb = poIs(c, 'a:srgbClr');
   if (!isSrgb && !poIs(c, 'a:schemeClr')) return undefined;
   const v = poAttr(c, 'val');
   if (!v) return undefined;
-  const mods = readColorMods(c);
   const raw = isSrgb ? { srgb: v } : { scheme: v };
   return resolveColor(mods.length > 0 ? { ...raw, mods } : raw);
 }

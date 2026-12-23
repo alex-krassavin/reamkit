@@ -3658,6 +3658,21 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### A see-through colour is the file's own — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
+
+- **Change, every DrawingML shape:** what a fill, a gradient's stop, a line or a shadow is painted with is the colour the
+  file states, and how opaque it is (`a:alpha`, §20.1.2.3.1) is kept apart. White had been mixed into the colour by that
+  much and taken out again, which left three things wrong: a stop that is wholly clear lost its hue and came out white, so
+  that a black fading to nothing went pale halfway; a change stated after the `a:alpha` (`lumMod`, `satMod`) changed the
+  paler colour; and a faint colour was off by a step or two (C00000 at 30 % came out as C00202).
+- **Seen:** tdf125554.pptx (black at 83 % to black at 0 %) is LibreOffice's page now, dark halfway, where ours was light
+  grey. No other file changes to the eye.
+- **Still mixed with white** where one solid colour is all there is to give: a border of a table, a chart's parts, a colour
+  written into a `.docx` that has no place for the opacity.
+- **In the code** `ownColorOfNode` (`src/core/drawingml/colors.ts`) and `ownColorFromContainer`; `resolveColorNode` mixes.
+- **Counted:** 200 corpus files state a see-through colour in what is drawn; 55 PDFs differ by a byte, this one visibly.
+- **Checks:** `tests/see-through-colors.test.ts` (new, eight tests, seven of which fail on the code before).
+
 ### A written .docx leads to nothing that runs — 2026-12-23, reamkit 1.40.0 (v1 after e31bf27)
 
 - **Change:** the `.docx` writer keeps a link whose target is a web or mail address, `file:`, `ftp:`, `ftps:`, `tel:`, or has no

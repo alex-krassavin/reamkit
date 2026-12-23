@@ -19,7 +19,7 @@ import {
   poIs,
   poPercentAttr,
 } from '@/core/po-helpers';
-import { readColorMods, resolveColorNode, unblendWhite } from '@/core/drawingml/colors';
+import { ownColorOfNode, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
 
 /**
  * Parse a shape's fill from its `a:spPr`: the first of `a:noFill`, `a:solidFill`
@@ -110,7 +110,7 @@ export function fillFromNode(
       };
     }
     if (poIs(child, 'a:solidFill')) {
-      const hex = colorFromContainer(child, resolveColor);
+      const hex = ownColorFromContainer(child, resolveColor);
       // §20.1.2.3.1 — the transparency is the fill's, not the colour's: read
       // off here it is drawn as transparency, and what is behind the shape
       // shows through. Left to the colour resolver it composites over white,
@@ -119,11 +119,7 @@ export function fillFromNode(
       return hex
         ? {
             kind: 'solid',
-            // The resolver has already composited the colour over white for the
-            // writers that cannot draw transparency; drawing THAT at the same
-            // transparency would fade it twice. The compositing is linear, so
-            // it undoes exactly.
-            colorHex: alpha === undefined ? hex : unblendWhite(hex, alpha),
+            colorHex: hex,
             ...(alpha !== undefined ? { alpha } : {}),
           }
         : { kind: 'none' };
@@ -353,30 +349,19 @@ export function colorFromContainer(
   return undefined;
 }
 
-/**
- * §20.1.2.3.1 — a gradient's stop transparencies, settled.
- *
- * The resolver composites a translucent colour over the PAPER, because a solid
- * fill has nowhere else to put the transparency. A gradient does: its stops
- * become a luminosity soft mask of the same sweep (§11.6.5.2,
- * `buildGradientAlphaMask`), so each stop keeps its own alpha and its own
- * colour, and the mask decides what shows through.
- *
- * That means the washing has to be undone here, on every stop — including the
- * opaque ones, where undoing it is a no-op. It used to be undone only when
- * EVERY stop was translucent, on the reasoning that a page paints a gradient at
- * one transparency; the mask makes that false, and the cost of the old reading
- * was a band that should have been half-transparent over a blue slide drawn as
- * an opaque pale stripe (45541's layout fades the middle of its left rule to
- * 50 %).
- */
-function normalizeStopAlpha(stops: Array<GradientStop>): void {
-  for (const [i, s] of stops.entries()) {
-    stops[i] = { ...s, colorHex: unblendWhite(s.colorHex, s.alpha ?? 1) };
+/** The same without its opacity, for who draws that ({@link ownColorOfNode}). */
+export function ownColorFromContainer(
+  parent: PoNode,
+  resolveColor: ColorResolver,
+): string | undefined {
+  for (const c of poChildren(parent)) {
+    const hex = ownColorOfNode(c, resolveColor);
+    if (hex) return hex;
   }
+  return undefined;
 }
 
-/** The one transparency a gradient can be drawn at; see {@link normalizeStopAlpha}. */
+/** The one transparency a gradient can be drawn at, by a writer that has no soft mask. */
 function gradientAlpha(stops: ReadonlyArray<GradientStop>): number | undefined {
   const strongest = Math.max(...stops.map((s) => s.alpha ?? 1));
   return strongest < 1 ? strongest : undefined;
@@ -394,11 +379,10 @@ export function parseGradient(
   const stops: Array<GradientStop> = [];
   for (const gs of poChildren(gsLst)) {
     if (!poIs(gs, 'a:gs')) continue;
-    let hex: string | undefined;
-    for (const c of poChildren(gs)) {
-      hex = resolveColorNode(c, resolveColor);
-      if (hex) break;
-    }
+    // §20.1.2.3.1 — each stop keeps its colour and its opacity apart: the stops
+    // become a soft mask of the same sweep (§11.6.5.2, `buildGradientAlphaMask`),
+    // which decides what shows through.
+    const hex = ownColorFromContainer(gs, resolveColor);
     if (!hex) continue;
     const pos = poPercentAttr(gs, 'pos', 1000);
     const offset = pos !== undefined ? clampUnit(pos / 100000) : stops.length === 0 ? 0 : 1;
@@ -407,7 +391,6 @@ export function parseGradient(
   }
   if (stops.length === 0) return undefined;
   stops.sort((a, b) => a.offset - b.offset);
-  normalizeStopAlpha(stops);
   const manner = {
     ...(mixesOnCurve(stops) ? { mix: 'office' as const } : {}),
     // §20.1.8.33 `@rotWithShape` — left out, Word and Excel turn it (grd18).

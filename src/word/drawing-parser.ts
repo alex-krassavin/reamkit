@@ -40,10 +40,10 @@ import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
 import {
-  colorFromContainer,
   containerAlpha,
   fillFromNode,
   lumWash,
+  ownColorFromContainer,
   parseFill,
   parseGradient,
   parseSrcRect,
@@ -3205,12 +3205,9 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
   for (const c of poChildren(ln)) {
     if (poIs(c, 'a:noFill')) noFill = true;
     else if (poIs(c, 'a:solidFill')) {
-      // §20.1.2.3.1 — the opacity is the line's, kept apart as a fill's is:
-      // the resolver has composited the colour over white, and that undoes
-      // exactly (see the solid fill above).
+      // §20.1.2.3.1 — the opacity is the line's, kept apart as a fill's is.
       alpha = containerAlpha(c);
-      const hex = colorFromContainer(c, resolveColor);
-      colorHex = hex !== undefined && alpha !== undefined ? unblendWhite(hex, alpha) : hex;
+      colorHex = ownColorFromContainer(c, resolveColor);
     } else if (poIs(c, 'a:gradFill') || poIs(c, 'a:pattFill')) {
       painted = poIs(c, 'a:gradFill') ? 'gradient' : 'pattern';
       ({ colorHex, alpha } = meanPaint(c, resolveColor) ?? {});

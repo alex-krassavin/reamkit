@@ -6,10 +6,10 @@ import type { ColorResolver } from '@/core/drawingml/colors';
 import type { PoNode } from '@/core/po-helpers';
 
 import {
+  ownColorOfNode,
   placeholderColors,
   readColorMods,
   resolveColorNode,
-  unblendWhite,
 } from '@/core/drawingml/colors';
 import { FULL_TURN_60K } from '@/core/drawingml/group-turn';
 import { emuToPt } from '@/core/ir';
@@ -187,7 +187,8 @@ export function undrawn3d(node: PoNode | undefined): Array<UndrawnEffect> {
  */
 function shadowOf(shdw: PoNode, resolveColor: ColorResolver): ShapeShadow | undefined {
   const colorNode = poChildren(shdw).find((c) => resolveColorNode(c, resolveColor) !== undefined);
-  const colorHex = colorNode ? resolveColorNode(colorNode, resolveColor) : undefined;
+  // §20.1.2.3.1 — the colour before its opacity, which the shadow is painted in.
+  const colorHex = colorNode ? ownColorOfNode(colorNode, resolveColor) : undefined;
   if (!colorHex) return undefined;
   const alphaMod = colorNode ? readColorMods(colorNode).find((m) => m.kind === 'alpha') : undefined;
   const alpha = alphaMod ? alphaMod.val : 1;
@@ -200,12 +201,7 @@ function shadowOf(shdw: PoNode, resolveColor: ColorResolver): ShapeShadow | unde
     dxPt: dist * Math.cos(rad),
     dyPt: dist * Math.sin(rad),
     blurPt: emuToPt(poIntAttr(shdw, 'blurRad') ?? 0),
-    // §20.1.2.3.1 — the resolver has already composited the transparency over
-    // the paper, and the shadow carries it a second time when it paints: black
-    // at 40 % came out as 40 % of a grey that was already 60 % white, a fringe
-    // barely darker than the page. The colour the shadow wants is the one
-    // BEFORE that wash (tdf104015's master casts exactly this).
-    colorHex: alpha < 1 ? unblendWhite(colorHex, alpha) : colorHex,
+    colorHex,
     alpha,
     ...(isHeldToPage(shdw) ? {} : { turnsWithShape: true as const }),
     ...(warp ? { warp } : {}),
