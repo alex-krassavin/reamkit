@@ -62,7 +62,8 @@ describe('gradient fills (E-PDF EP16)', () => {
   it("centres a radial gradient where DrawingML puts it, in the shape's y-up box", async () => {
     // `fillToRect` collapsed onto the top-left corner lights the shape from
     // there (tdf114848.pptx). The box is the shape's local one, y up, so the
-    // top of the shape is y = 1 in it.
+    // top of this one of 144 × 72 pt is y = 72 in it; the sweep reaches half
+    // the diagonal, as in a PDF.
     const radial = GRAD.replace(
       '<a:lin ang="0"/>',
       '<a:path path="circle"><a:fillToRect l="0" t="0" r="100000" b="100000"/></a:path>',
@@ -72,7 +73,9 @@ describe('gradient fills (E-PDF EP16)', () => {
         fonts: FONTS,
       }),
     );
-    expect(svg).toMatch(/<radialGradient id="grad\d+" cx="0" cy="1"/u);
+    expect(svg).toMatch(
+      /<radialGradient id="grad\d+" gradientUnits="userSpaceOnUse" cx="0" cy="72" r="80.4984"/u,
+    );
   });
 
   it('renders a gradient shape as an HTML inline-SVG gradient', async () => {

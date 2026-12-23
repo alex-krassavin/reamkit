@@ -1415,6 +1415,42 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Slanted gradients — 2026-12-23, reamkit 1.39.0 (v1 after 8836ddb)
+
+- **Change:** `a:lin/@scaled` (§20.1.8.41) and `a:gradFill/@rotWithShape` (§20.1.8.33) are followed. Ream read
+  neither: every angle was taken as it stands, and every gradient turned with its shape. An SVG and HTML went by
+  neither rule, but skewed a slanted gradient with its box.
+- **Measured** in Word and Excel for Mac (probe grd18, 80 boxes, the same in both prints within half a degree):
+  with `scaled="1"` the angle is that of the box pressed into a square, so at 45° the middle colour runs through
+  the other two corners; 45° in a box of 110 × 50 runs to 65.6° and in one of 50 × 110 to 24.4°. `scaled="0"` and
+  no word are the angle on the page. Either way the first and the last colour reach two opposite corners.
+  The standard's words can be read as the vector itself stretched with the box, which is not what they draw.
+- **`rotWithShape="0"`, measured:** the gradient lies in the upright box round the turned shape, by that box's
+  proportions, and is neither turned nor mirrored. Left out, it turns.
+- **PowerPoint,** in the pictures it saved: tdf105739 (15) is 1.35 of 255 off on average, 8.26 before; in
+  tdf125551 (14, Mac), whose arrows say `rotWithShape="0"` and are turned a quarter, the arrows are 9.8 off where
+  they changed, 23.3 before.
+- **VML** is always scaled: Word's print of grd15's boxes of 100 × 80 at 45° runs to 51.3°, ten turned and mirrored
+  ones as well. Beside a DrawingML gradient with `scaled="0"` Word writes `o:fill type="gradientUnscaled"`
+  (§14.2.2.13) into the VML twin (fdo65295.docx), and none beside `scaled="1"`; so it is read. That a page's
+  background goes by the page's proportions is taken from the shapes.
+- **.ppt and .doc:** type 7 is scaled ([MS-ODRAW] §2.4.11, and Word's print of a .doc); it is what the corpus' files
+  state. Type 4 is not, by the standard's words only.
+- **In the code** `gradientAxis` says where a gradient runs, for the PDF, SVG, HTML and PDF/A-1's dots alike; the
+  model keeps `scaled` and `heldToPage` as the file has them, and a .docx gets them back (`scaled="1"` was written
+  for every one). A circle in an SVG and in HTML reaches half the diagonal, as in the PDF.
+- **LibreOffice** takes every angle as it stands, and so does `layoutProfile: 'libreoffice'`. It also mirrors a
+  gradient with its shape where `rotWithShape="0"`, and ends one of a turned shape a little past the corners; that is
+  not copied.
+- **Open:** a sweep with `rotWithShape="0"` in a turned shape turns with it; no corpus file's page shows one. An SVG
+  has no sweep in rectangles, and draws an ellipse.
+- **Skills, docs:** `scope.md`, graphics.
+- **Checks:** `tests/gradient-axis.test.ts` (new, eleven tests) with the prints' numbers; Ream's own PDF, SVG, HTML
+  and PDF/A-1 of grd18 match Word's print in all 80 boxes; the PDF matched it in 27 before. Of 496 corpus decks
+  seven change to the eye (every slide of 23884_defense by its ground), of 1133 Word files the two of tdf126533, of
+  654 workbooks none; 23 more files differ in the last digit of a number. All 32 and 28 more with gradients pass
+  veraPDF as PDF/A-1b and PDF/A-2b.
+
 ### Two colours of a DrawingML gradient — 2026-12-23, reamkit 1.39.0 (v1 after 7b88d41)
 
 - **Change:** an `a:gradFill` (§20.1.8.33) of two colours is drawn on the curve Office mixes them on, as the

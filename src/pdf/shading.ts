@@ -8,50 +8,13 @@
 // segments), so the stops round-trip without sampling. DeviceRGB is used, as
 // everywhere in the file: in PDF/A the OutputIntent says what it means.
 
+import type { GradientAxis, PathBox } from '@/core/drawingml/gradient-axis';
 import type { ShapeGradient, VectorShape } from '@/core/vector';
 import type { PdfDict, PdfRef, PdfValue } from '@/pdf/objects';
 import type { PdfDocument } from '@/pdf/writer';
 
+import { gradientAxis } from '@/core/drawingml/gradient-axis';
 import { dict, name, ref, stream } from '@/pdf/objects';
-
-interface Bbox {
-  readonly minX: number;
-  readonly minY: number;
-  readonly maxX: number;
-  readonly maxY: number;
-}
-
-/**
- * The local-space bounding box of a shape's paths (y-up).
- *
- * @returns The bounding box, or `undefined` for an empty/degenerate shape (where
- *   no gradient can be placed).
- */
-export function shapeBbox(shape: VectorShape): Bbox | undefined {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  const add = (x: number, y: number): void => {
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  };
-  for (const path of shape.paths) {
-    for (const seg of path.segments) {
-      if (seg.op === 'move' || seg.op === 'line') add(seg.x, seg.y);
-      else if (seg.op === 'cubic') {
-        add(seg.x1, seg.y1);
-        add(seg.x2, seg.y2);
-        add(seg.x, seg.y);
-      }
-    }
-  }
-  return Number.isFinite(minX) && maxX > minX && maxY > minY
-    ? { minX, minY, maxX, maxY }
-    : undefined;
-}
 
 /**
  * Build the PatternType-2 shading pattern object (axial or radial) for a
@@ -59,58 +22,35 @@ export function shapeBbox(shape: VectorShape): Bbox | undefined {
  * shape's CTM and the shading `/Coords` are in the shape's local space.
  *
  * @param gradient The gradient fill (kind, angle, colour stops).
- * @param bbox     The shape's local-space bounding box, from {@link shapeBbox}.
+ * @param bbox     The shape's local-space bounding box.
  * @param ctm      The shape's current transformation matrix, used as `/Matrix`.
+ * @param placed   The shape's transform as the layout has it, y down the page.
  * @returns A reference to the `/Pattern` object, for a `/Pattern cs /Pn scn` fill.
  */
 export function buildGradientPattern(
   doc: PdfDocument,
   gradient: ShapeGradient,
-  bbox: Bbox,
-  ctm: readonly [number, number, number, number, number, number],
+  bbox: PathBox,
+  ctm: VectorShape['transform'],
+  placed: VectorShape['transform'],
 ): PdfRef {
   const shading =
     gradient.kind === 'radial' && (gradient.sweep === 'rect' || gradient.sweep === 'oval')
       ? boxShading(doc, bbox, gradient.sweep, gradient.stops, gradient.center)
       : gradient.kind === 'radial'
         ? radialShading(bbox, doc.add(buildRamp(gradient.stops)), gradient.center)
-        : axialShading(gradient.angle ?? 0, bbox, doc.add(buildRamp(gradient.stops)));
+        : axialShading(gradientAxis(gradient, bbox, placed), doc.add(buildRamp(gradient.stops)));
   return doc.add(
     dict({ Type: name('Pattern'), PatternType: 2, Shading: shading, Matrix: [...ctm] }),
   );
 }
 
-// §8.7.4.5.3 axial shading. The local frame is y-up, so a DrawingML angle θ
-// (clockwise from +x in a y-down frame) points along (cos θ, −sin θ). The axis
-// spans the bbox: project its corners onto the direction for the extent.
-function axialShading(angleDeg: number, b: Bbox, fnRef: PdfRef, cs = 'DeviceRGB'): PdfDict {
-  const rad = (angleDeg * Math.PI) / 180;
-  const dx = Math.cos(rad);
-  const dy = -Math.sin(rad);
-  const cx = (b.minX + b.maxX) / 2;
-  const cy = (b.minY + b.maxY) / 2;
-  const cproj = cx * dx + cy * dy;
-  let tmin = Infinity;
-  let tmax = -Infinity;
-  for (const [x, y] of [
-    [b.minX, b.minY],
-    [b.maxX, b.minY],
-    [b.minX, b.maxY],
-    [b.maxX, b.maxY],
-  ] as const) {
-    const t = x * dx + y * dy;
-    tmin = Math.min(tmin, t);
-    tmax = Math.max(tmax, t);
-  }
+// §8.7.4.5.3 axial shading, along the gradient's line in the shape's own frame.
+function axialShading({ from, to }: GradientAxis, fnRef: PdfRef, cs = 'DeviceRGB'): PdfDict {
   return dict({
     ShadingType: 2,
     ColorSpace: name(cs),
-    Coords: [
-      cx + (tmin - cproj) * dx,
-      cy + (tmin - cproj) * dy,
-      cx + (tmax - cproj) * dx,
-      cy + (tmax - cproj) * dy,
-    ],
+    Coords: [from.x, from.y, to.x, to.y],
     Function: ref(fnRef.id),
     Extend: [true, true],
   });
@@ -119,7 +59,7 @@ function axialShading(angleDeg: number, b: Bbox, fnRef: PdfRef, cs = 'DeviceRGB'
 // §8.7.4.5.4 radial shading: a point at the centre (r=0) growing to a circle at
 // half the bbox diagonal. Param 0 (first stop) is the centre, matching a:path.
 function radialShading(
-  b: Bbox,
+  b: PathBox,
   fnRef: PdfRef,
   center?: { readonly x: number; readonly y: number },
   cs = 'DeviceRGB',
@@ -149,7 +89,7 @@ function radialShading(
 // axis is further, or along both, and the ramp is evaluated on that.
 function boxShading(
   doc: PdfDocument,
-  b: Bbox,
+  b: PathBox,
   sweep: 'rect' | 'oval',
   stopsIn: ShapeGradient['stops'],
   center?: { readonly x: number; readonly y: number },
@@ -175,7 +115,7 @@ function boxShading(
 // The calculator program (§7.10.5): x y in, r g b out. Written by hand rather
 // than sampled, so the stops stay exact.
 function boxSweepProgram(
-  b: Bbox,
+  b: PathBox,
   cx: number,
   cy: number,
   sweep: 'rect' | 'oval',
@@ -267,14 +207,16 @@ function ps(n: number): string {
  * @param gradient The gradient fill.
  * @param bbox     The shape's local-space bounding box.
  * @param ctm      The shape's CTM, as the form's `/Matrix`.
+ * @param placed   The shape's transform as the layout has it, y down the page.
  * @returns The mask form XObject, or `undefined` when every stop is opaque or
  *          the sweep has no shading type that can carry a mask.
  */
 export function buildGradientAlphaMask(
   doc: PdfDocument,
   gradient: ShapeGradient,
-  bbox: Bbox,
-  ctm: readonly [number, number, number, number, number, number],
+  bbox: PathBox,
+  ctm: VectorShape['transform'],
+  placed: VectorShape['transform'],
 ): PdfRef | undefined {
   if (!gradient.stops.some((s) => (s.alpha ?? 1) < 1)) return undefined;
   // A `rect` or `oval` sweep is a calculator function over RGB; masking it would
@@ -284,7 +226,7 @@ export function buildGradientAlphaMask(
   const shading =
     gradient.kind === 'radial'
       ? radialShading(bbox, fn, gradient.center, 'DeviceGray')
-      : axialShading(gradient.angle ?? 0, bbox, fn, 'DeviceGray');
+      : axialShading(gradientAxis(gradient, bbox, placed), fn, 'DeviceGray');
   return doc.add(
     stream(
       {

@@ -1402,7 +1402,7 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
       : s.gradient && area
         ? {
             kind: 'gradient',
-            gradient: officeGradient(s.gradient, s),
+            gradient: officeGradient(s.gradient),
           }
         : s.fillHex !== undefined && area
           ? {

@@ -3,10 +3,11 @@
 // colour is mixed with where the file may hold no transparency.
 
 import type { ImageItem, PageItem, PageWindow, ShapeItem } from '@/layout/page-doc';
+import type { PathBox } from '@/core/drawingml/gradient-axis';
 import type { ShapeGradient, VectorPath } from '@/core/vector';
 
+import { gradientAxis, pathsBox } from '@/core/drawingml/gradient-axis';
 import { clipBounds, pageItemBounds } from '@/layout/page-doc';
-import { shapeBbox } from '@/pdf/shading';
 
 /** Red, green and blue, 0…255. */
 export type Rgb = readonly [number, number, number];
@@ -143,14 +144,14 @@ export function gradientField(
   shape: ShapeItem['shape'],
   gradient: ShapeGradient,
 ): ((x: number, y: number) => GradientPoint) | undefined {
-  const box = shapeBbox(shape);
+  const box = pathsBox(shape.paths);
   const [a, b, c, d, e, f] = shape.transform;
   const det = a * d - b * c;
   if (!box || det === 0) return undefined;
   const stops = gradient.stops
     .map((s) => ({ offset: s.offset, rgb: rgbOf(s.colorHex), alpha: s.alpha ?? 1 }))
     .sort((p, q) => p.offset - q.offset);
-  const along = gradientPlace(gradient, box);
+  const along = gradientPlace(gradient, box, shape.transform);
   return (x, y) => {
     const lx = (d * (x - e) - c * (y - f)) / det;
     const ly = (a * (y - f) - b * (x - e)) / det;
@@ -175,7 +176,8 @@ const BLACK: Rgb = [0, 0, 0];
 /** How far along a gradient a point of its shape's frame is, 0…1, as its shading has it. */
 function gradientPlace(
   gradient: ShapeGradient,
-  box: NonNullable<ReturnType<typeof shapeBbox>>,
+  box: PathBox,
+  placed: ShapeItem['shape']['transform'],
 ): (x: number, y: number) => number {
   const { minX, minY, maxX, maxY } = box;
   const [halfW, halfH] = [(maxX - minX) / 2, (maxY - minY) / 2];
@@ -196,11 +198,10 @@ function gradientPlace(
     const r = Math.hypot(halfW, halfH);
     return (x, y) => clamp(Math.hypot(x - cx, y - cy) / r);
   }
-  const rad = ((gradient.angle ?? 0) * Math.PI) / 180;
-  const [dx, dy] = [Math.cos(rad), -Math.sin(rad)];
-  const reach = Math.abs(dx) * halfW + Math.abs(dy) * halfH;
-  const [cx, cy] = [minX + halfW, minY + halfH];
-  return (x, y) => clamp(((x - cx) * dx + (y - cy) * dy) / (2 * reach) + 0.5);
+  const { from, to } = gradientAxis(gradient, box, placed);
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const length = dx * dx + dy * dy;
+  return (x, y) => clamp(((x - from.x) * dx + (y - from.y) * dy) / length);
 }
 
 /** What is painted at a point: its colour, how much of what is below it hides, and whether it is one flat colour there. */

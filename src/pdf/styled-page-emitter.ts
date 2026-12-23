@@ -59,9 +59,10 @@ import {
   washVeil,
 } from '@/layout/line-paint';
 import { emitClipPath, emitVectorShape, shadowBlurLayers } from '@/pdf/vector-graphics';
-import { buildGradientAlphaMask, buildGradientPattern, shapeBbox } from '@/pdf/shading';
+import { buildGradientAlphaMask, buildGradientPattern } from '@/pdf/shading';
 import { reverseByCodePoint } from '@/core/bidi';
 import { mirroredCharacter } from '@/core/bidi/char-types';
+import { pathsBox } from '@/core/drawingml/gradient-axis';
 import { warpDrop, warpGlyphRun, warpLetters } from '@/core/drawingml/text-warp';
 import { iriToUri, sanitizeHref } from '@/core/links';
 import { languageTag } from '@/core/language-tag';
@@ -237,7 +238,7 @@ function assembleStyledPdf(
       const gradient = item.shape.fillGradient;
       // One that lets something through is painted as dots in PDF/A-1.
       if (!gradient || (isPdfA1 && isSeeThrough(item.shape))) continue;
-      const bbox = shapeBbox(item.shape);
+      const bbox = pathsBox(item.shape.paths);
       if (!bbox) continue;
       // The emitted CTM is the stored top-left transform conjugated with the
       // page flip (the same matrix emitVectorShape builds); the pattern
@@ -245,11 +246,11 @@ function assembleStyledPdf(
       const t = item.shape.transform;
       const ctm = [t[0], -t[1], t[2], -t[3], t[4], ph - t[5]] as const;
       const nm = `Sh${gradientNames.size}`;
-      patternEntries[nm] = ref(buildGradientPattern(doc, gradient, bbox, ctm).id);
+      patternEntries[nm] = ref(buildGradientPattern(doc, gradient, bbox, ctm, t).id);
       gradientNames.set(item.shape, nm);
       // §11.6.5.2 — a gradient whose stops fade out is painted through a
       // luminosity mask of the same sweep (see buildGradientAlphaMask).
-      const mask = buildGradientAlphaMask(doc, gradient, bbox, ctm);
+      const mask = buildGradientAlphaMask(doc, gradient, bbox, ctm, t);
       if (mask) {
         const gs = `GSm${gradientMaskNames.size}`;
         gradientMaskNames.set(item.shape, gs);

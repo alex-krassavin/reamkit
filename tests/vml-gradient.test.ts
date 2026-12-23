@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { gradientWay } from './fixtures/gradient-way';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { ShapeGradient } from '@/core/vector';
 import { drawnGradient } from '@/core/drawingml/office-shade';
@@ -73,10 +74,15 @@ describe('a gradient fill in VML', () => {
 
   it('stays with the page under a turned shape, unless it turns with it', () => {
     const fill = 'color2="blue" focus="100%" type="gradient"';
-    const turned = 'rotation:90';
-    expect(gradientOf(`${fill}/>`, 'fillcolor="red"', turned)?.angle).toBe(0);
-    expect(gradientOf(`${fill} rotate="t"/>`, 'fillcolor="red"', turned)?.angle).toBe(90);
-    expect(gradientOf(`${fill}/>`, 'fillcolor="red"', 'flip:y')?.angle).toBe(270);
+    const box = { width: 100, height: 80 };
+    const way = (more: string, style: string, stands: object): number =>
+      gradientWay(gradientOf(`${fill}${more}/>`, 'fillcolor="red"', style), { ...box, ...stands })
+        .degrees;
+    // Down the page, and to the left of it once turned a quarter with its shape.
+    expect(way('', 'rotation:90', { rotationDeg: 90 })).toBe(90);
+    expect(way(' rotate="t"', 'rotation:90', { rotationDeg: 90 })).toBe(180);
+    expect(way('', 'flip:y', { flipV: true })).toBe(90);
+    expect(way(' rotate="t"', 'flip:y', { flipV: true })).toBe(270);
   });
 
   it('sweeps out of the point it names, in ellipses where its shape is round', () => {
@@ -128,8 +134,12 @@ describe('a gradient fill in VML', () => {
     ];
     expect(written({ kind: 'linear', angle: 180, stops })).toEqual({
       xml: '<v:fill color2="#0000FF" angle="270" colors="0f #FF0000;65536f #0000FF" focus="100%" type="gradient"/>',
-      back: { kind: 'linear', angle: 180, stops },
+      back: { kind: 'linear', angle: 180, scaled: true, heldToPage: true, stops },
     });
+    // A slanted one is scaled to the page in VML unless it says it is not.
+    const slanted = { kind: 'linear', angle: 45, stops } as const;
+    expect(written(slanted).back).toEqual({ ...slanted, heldToPage: true });
+    expect(written({ ...slanted, scaled: true }).back).toMatchObject({ angle: 45, scaled: true });
     const { xml, back } = written({
       kind: 'radial',
       sweep: 'rect',

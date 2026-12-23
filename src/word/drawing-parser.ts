@@ -28,7 +28,6 @@ import type {
   ShapeTransform,
 } from '@/core/document-model';
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
-import type { ShapeTurn } from '@/core/drawingml/office-shade';
 import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
@@ -1015,7 +1014,7 @@ function vmlShapeData(
           ...(flipV ? { flipV: true } : {}),
         }
       : undefined;
-  const fill = vmlFill(shape, shapeType, undefined, { rotationDeg: spun, flipH, flipV });
+  const fill = vmlFill(shape, shapeType);
   // §14.1.2.22 — a shape with a `v:textpath` is WordArt, wherever it sits: its
   // words are what it draws, not the box they were written in. FDO78590.docx
   // puts two inside its landscape group and we filled two black rectangles
@@ -1447,14 +1446,12 @@ const VML_NAMED_COLORS: Readonly<Record<string, string>> = {
  * @param shape       The VML element carrying the fill.
  * @param shapeType   Its `v:shapetype`, for the attributes it does not state.
  * @param resolveImage Resolver for a `v:fill` that paints a PICTURE (`@r:id`).
- * @param turn        How the shape stands, for a shade held against the page.
  * @returns The fill.
  */
 export function vmlFill(
   shape: PoNode,
   shapeType?: PoNode,
   resolveImage?: (id: string) => ResourceId | undefined,
-  turn: ShapeTurn = {},
 ): ShapeFill {
   const filled = poAttr(shape, 'filled') ?? (shapeType ? poAttr(shapeType, 'filled') : undefined);
   if (filled === 'f' || filled === 'false') {
@@ -1494,7 +1491,7 @@ export function vmlFill(
       ...(fillType === 'tile' ? { tiled: true } : {}),
     };
   }
-  const gradient = fillEl ? vmlGradient(shape, shapeType, fillEl, base, turn) : undefined;
+  const gradient = fillEl ? vmlGradient(shape, shapeType, fillEl, base) : undefined;
   if (gradient) return { kind: 'gradient', gradient };
   // §14.1.2.5 `@opacity` — VML's own transparency, written as a fraction or a
   // percentage.
@@ -1509,13 +1506,14 @@ export function vmlFill(
  * drawn as Word draws it ({@link officeGradient}). A sweep starts from
  * `@focusposition`, the top left corner where nothing is stated, and
  * from its middle where `@focussize` makes a box of it; its outlines are a round
- * shape's own but where `o:fill` says it runs from the centre.
+ * shape's own but where `o:fill` (§14.2.2.13) says it runs from the centre. The
+ * angle goes by the proportions of the shape but where `o:fill` says it is not
+ * scaled, as Word writes beside a DrawingML gradient of that kind.
  *
  * @param shape     The shape it fills.
  * @param shapeType Its `v:shapetype`.
  * @param fillEl    The `v:fill`.
  * @param base      The shape's own colour, 6-hex.
- * @param turn      How the shape stands.
  * @returns The gradient, or `undefined` for another kind of fill.
  */
 function vmlGradient(
@@ -1523,7 +1521,6 @@ function vmlGradient(
   shapeType: PoNode | undefined,
   fillEl: PoNode,
   base: string,
-  turn: ShapeTurn,
 ): ShapeGradient | undefined {
   const type = poAttr(fillEl, 'type')?.toLowerCase();
   if (type !== 'gradient' && type !== 'gradientradial') return undefined;
@@ -1536,29 +1533,26 @@ function vmlGradient(
   const within = (v: number): number => Math.max(0, Math.min(1, v));
   const [left, top] = pair('focusposition');
   const [wide, high] = pair('focussize');
-  const fromCentre = poChildren(fillEl).some(
-    (c) => poIs(c, 'o:fill') && poAttr(c, 'type')?.toLowerCase() === 'gradientcenter',
-  );
+  const more = poChildren(fillEl).find((c) => poIs(c, 'o:fill'));
+  const kind = more ? poAttr(more, 'type')?.toLowerCase() : undefined;
   const round =
     poIs(shape, 'v:oval') ||
     isRoundShapeType(Number(shapeType ? poAttrLocal(shapeType, 'spt') : 0));
-  return officeGradient(
-    {
-      fromHex: base,
-      toHex: vmlSecondColor(shape, poAttr(fillEl, 'color2'), base),
-      ...(colors ? { colors } : {}),
-      angleDeg: number('angle'),
-      focusPct: number('focus'),
-      turnsWithShape: /^t(?:rue)?$/iu.test(poAttr(fillEl, 'rotate') ?? ''),
-      ...(type === 'gradientradial'
-        ? {
-            centre: { x: within(left + wide / 2), y: within(top + high / 2) },
-            contour: round && !fromCentre ? ('oval' as const) : ('rect' as const),
-          }
-        : {}),
-    },
-    turn,
-  );
+  return officeGradient({
+    fromHex: base,
+    toHex: vmlSecondColor(shape, poAttr(fillEl, 'color2'), base),
+    ...(colors ? { colors } : {}),
+    angleDeg: number('angle'),
+    focusPct: number('focus'),
+    turnsWithShape: /^t(?:rue)?$/iu.test(poAttr(fillEl, 'rotate') ?? ''),
+    scaled: kind !== 'gradientunscaled',
+    ...(type === 'gradientradial'
+      ? {
+          centre: { x: within(left + wide / 2), y: within(top + high / 2) },
+          contour: round && kind !== 'gradientcenter' ? ('oval' as const) : ('rect' as const),
+        }
+      : {}),
+  });
 }
 
 /**
@@ -2701,8 +2695,9 @@ export function withStatedDirection(fill: ShapeFill, spPr: PoNode | undefined): 
   const grad = poChildren(spPr).find((c) => emptyGradient(c));
   const lin = grad ? poChildren(grad).find((c) => poIs(c, 'a:lin')) : undefined;
   const ang = lin ? poIntAttr(lin, 'ang') : undefined;
-  if (ang === undefined) return fill;
-  return { ...fill, gradient: { ...gradient, angle: (ang / 60000) % 360 } };
+  if (lin === undefined || ang === undefined) return fill;
+  const { scaled: _inherited, ...plain } = gradient;
+  return { ...fill, gradient: { ...plain, angle: (ang / 60000) % 360, ...scaledOf(lin) } };
 }
 
 /**
@@ -3559,7 +3554,13 @@ function parseGradient(grad: PoNode, resolveColor: ColorResolver): ShapeGradient
   if (stops.length === 0) return undefined;
   stops.sort((a, b) => a.offset - b.offset);
   normalizeStopAlpha(stops);
-  const mix = mixesOnCurve(stops) ? { mix: 'office' as const } : {};
+  const manner = {
+    ...(mixesOnCurve(stops) ? { mix: 'office' as const } : {}),
+    // §20.1.8.33 `@rotWithShape` — left out, Word and Excel turn it (grd18).
+    ...(/^(?:0|false)$/u.test(poAttr(grad, 'rotWithShape') ?? '')
+      ? { heldToPage: true as const }
+      : {}),
+  };
   // §20.1.8.46 `a:path` — a radial sweep, and it says both WHAT SHAPE its
   // contours are (`circle` / `rect` / `shape`) and WHERE it starts: the
   // `a:fillToRect` is the rectangle the FIRST stop fills, in the box's own
@@ -3586,7 +3587,7 @@ function parseGradient(grad: PoNode, resolveColor: ColorResolver): ShapeGradient
         : undefined;
     return {
       kind: 'radial',
-      ...mix,
+      ...manner,
       stops,
       // §20.1.8.46 `@path` — `circle` sweeps in circles, `rect` in rectangles,
       // and `shape` follows the SHAPE's own outline, which for the rectangle a
@@ -3603,8 +3604,12 @@ function parseGradient(grad: PoNode, resolveColor: ColorResolver): ShapeGradient
   const lin = poChildren(grad).find((c) => poIs(c, 'a:lin'));
   const ang = lin ? poIntAttr(lin, 'ang') : undefined;
   const angle = ang !== undefined ? (ang / 60000) % 360 : 0;
-  return { kind: 'linear', angle, ...mix, stops };
+  return { kind: 'linear', angle, ...(lin ? scaledOf(lin) : {}), ...manner, stops };
 }
+
+/** §20.1.8.41 `a:lin/@scaled` — whether the angle goes by the proportions of the shape. */
+const scaledOf = (lin: PoNode): Pick<ShapeGradient, 'scaled'> =>
+  isTrue(poAttr(lin, 'scaled')) ? { scaled: true } : {};
 
 function clampUnit(x: number): number {
   return x < 0 ? 0 : x > 1 ? 1 : x;

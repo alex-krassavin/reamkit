@@ -38,7 +38,8 @@ const PROP_FILL_TO_BOTTOM = 0x0190;
 const PROP_FILL_BOOLS = 0x01bf; // §2.3.7.43
 const FILL_FILLED = 0x10; // fFilled
 const FILL_USE_SHAPE_ANCHOR = 0x200020; // fUseShapeAnchor, said (fUsef…) and set
-// §2.4.11 MSOFILLTYPE: the shades, from msofillShade on.
+// §2.4.11 MSOFILLTYPE: the shades, from msofillShade on, the only one whose
+// angle does not go by the proportions of its shape.
 const FILL_SHADE = 4;
 const FILL_SHADE_CENTER = 5;
 const FILL_SHADE_SHAPE = 6;
@@ -806,6 +807,7 @@ export function readShade(
     angleDeg: fixed(PROP_FILL_ANGLE),
     focusPct: ((prop(PROP_FILL_FOCUS) ?? 0) << 16) >> 16,
     turnsWithShape: (bools & FILL_USE_SHAPE_ANCHOR) === FILL_USE_SHAPE_ANCHOR,
+    scaled: type !== FILL_SHADE,
     ...(type === FILL_SHADE_CENTER || type === FILL_SHADE_SHAPE
       ? {
           centre: {

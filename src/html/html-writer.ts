@@ -764,11 +764,18 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const w = shape.width;
   const h = shape.height;
   const paths = buildShapePaths(shape.geometry, w, h);
+  const t = shape.transform;
+  // Paths are y-up; the same local→page matrix the PDF layout builds (rotation
+  // about the center, flips), flipped into the y-down viewport.
+  const m = flipTransform(
+    buildShapeTransform(0, 0, w, h, t?.rotation60k ?? 0, t?.flipH ?? false, t?.flipV ?? false),
+    h,
+  );
   // A gradient fill (EP16) becomes a <defs> gradient referenced by the path;
   // each shape is its own inline <svg> so a fixed id is unique.
   const gradDef =
     shape.fill.kind === 'gradient' && shape.fill.gradient
-      ? gradientSvgDef('grad0', drawnGradient(shape.fill.gradient))
+      ? gradientSvgDef('grad0', drawnGradient(shape.fill.gradient), paths, m)
       : undefined;
   const fill = gradDef
     ? 'url(#grad0)'
@@ -785,13 +792,6 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
       : '';
   const strokeStyle = buildStroke(shape.line);
   const stroke = strokeAttrs(strokeStyle);
-  const t = shape.transform;
-  // Paths are y-up; the same local→page matrix the PDF layout builds (rotation
-  // about the center, flips), flipped into the y-down viewport.
-  const m = flipTransform(
-    buildShapeTransform(0, 0, w, h, t?.rotation60k ?? 0, t?.flipH ?? false, t?.flipV ?? false),
-    h,
-  );
   const transform = ` transform="matrix(${m.map(fmt).join(' ')})"`;
   const svg: Array<string> = [svgOpen(w, h, shape.altText)];
   if (gradDef) svg.push(`<defs>${gradDef}</defs>`);

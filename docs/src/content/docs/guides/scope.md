@@ -963,8 +963,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 - DrawingML shapes (preset and custom geometry, gradients, group shapes, theme colors),
   and connectors, elbow and curved, inside their box or round it. Two colours of a
   gradient are mixed as Word, Excel and PowerPoint mix them, brighter halfway than the
-  mean of the two, in PDF, SVG and HTML alike; `layoutProfile: 'libreoffice'` mixes them
-  evenly, as LibreOffice does.
+  mean of the two, in PDF, SVG and HTML alike, and a slanted one goes by the proportions
+  of its shape where the file says so; `layoutProfile: 'libreoffice'` mixes them evenly and
+  takes every angle as it stands, as LibreOffice does.
 - Hidden objects: a shape, a picture, a chart or a group that its author hid
   (`hidden="1"`, VML's `visibility:hidden`, a legacy file's `fHidden`) is left out,
   a group with all it holds, in all six Office formats. A `.docx` drawing that stands

@@ -87,6 +87,17 @@ export interface ShapeGradient {
   /** Linear only: gradient direction in degrees clockwise (0 = left→right). */
   readonly angle?: number; // linear only: degrees clockwise, 0 = left→right
   /**
+   * Linear only, §20.1.8.41 `@scaled`: the angle is that of the box pressed into
+   * a square. Absent, it is the angle on the page, whatever the box measures.
+   */
+  readonly scaled?: true;
+  /**
+   * §20.1.8.33 `@rotWithShape="0"`: the gradient neither turns nor mirrors with
+   * its shape, but is laid in the upright box the shape takes on its page. A
+   * sweep that says so is drawn as if it turned.
+   */
+  readonly heldToPage?: true;
+  /**
    * Radial only: where the first stop sits inside the box, as fractions of it
    * (`{x: 0, y: 0}` is the top-left corner). Absent means the middle, which is
    * where DrawingML's own `a:path` puts it; VML's `@focusposition` is a corner

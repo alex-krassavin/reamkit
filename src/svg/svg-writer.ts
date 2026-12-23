@@ -382,7 +382,7 @@ function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): 
   let fill: string;
   if (shape.fillGradient) {
     const id = `grad${String(ids.n++)}`;
-    out.push(gradientSvgDef(id, shape.fillGradient));
+    out.push(gradientSvgDef(id, shape.fillGradient, shape.paths, shape.transform));
     fill = `url(#${id})`;
   } else {
     fill = shape.fillColorHex ? `#${shape.fillColorHex}` : 'none';

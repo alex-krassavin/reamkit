@@ -32,13 +32,8 @@ export interface OfficeShade {
   readonly contour?: 'rect' | 'oval';
   /** The shade turns and mirrors with its shape; else it is held against the page. */
   readonly turnsWithShape: boolean;
-}
-
-/** How a shape stands on its page: turned clockwise, after it is mirrored. */
-export interface ShapeTurn {
-  readonly rotationDeg?: number | undefined;
-  readonly flipH?: boolean | undefined;
-  readonly flipV?: boolean | undefined;
+  /** The angle is that of the box pressed into a square, as all but `msofillShade` and VML's `gradientUnscaled` have it. */
+  readonly scaled: boolean;
 }
 
 /**
@@ -58,11 +53,10 @@ export interface ShapeTurn {
  * nor each other.
  *
  * @param shade The fill as the file states it.
- * @param turn  How the shape stands, for a renderer that turns it fill and all.
  * @returns The gradient, its stops in order; two colours are to be mixed on
  *          Office's curve ({@link drawnGradient}), a list of them evenly.
  */
-export function officeGradient(shade: OfficeShade, turn: ShapeTurn = {}): ShapeGradient {
+export function officeGradient(shade: OfficeShade): ShapeGradient {
   const way = shade.colors ?? [
     { offset: 0, colorHex: shade.fromHex },
     { offset: 1, colorHex: shade.toHex },
@@ -78,35 +72,14 @@ export function officeGradient(shade: OfficeShade, turn: ShapeTurn = {}): ShapeG
       stops: foldedWay(way, shade.focusPct),
     };
   }
-  const pageDeg = 90 - shade.angleDeg;
   return {
     kind: 'linear',
-    angle: shade.turnsWithShape ? wholeTurn(pageDeg) : angleInShape(pageDeg, turn),
+    angle: wholeTurn(90 - shade.angleDeg),
+    ...(shade.scaled ? { scaled: true as const } : {}),
+    ...(shade.turnsWithShape ? {} : { heldToPage: true as const }),
     ...mix,
     stops: foldedWay(shade.angleDeg < 0 ? backwards(way) : way, shade.focusPct),
   };
-}
-
-/**
- * The angle to draw a shaded fill at in a shape's own box, so that on the page
- * it runs the way the file says.
- *
- * 41246-2.ppt's frame is four bars stood on end and turned a quarter, each
- * fading along its length, and with the shade turned with them every bar faded
- * across its width instead. A renderer that turns and mirrors the whole shape,
- * fill and all, needs the angle turned back: by the rotation, then through the
- * flips.
- *
- * @param pageDeg The shade's direction on the page, clockwise from left-to-right.
- * @param turn    How the shape stands.
- * @returns The direction in the shape's own box, clockwise from left-to-right,
- *          in [0, 360).
- */
-function angleInShape(pageDeg: number, turn: ShapeTurn): number {
-  let a = pageDeg - (turn.rotationDeg ?? 0);
-  if (turn.flipH === true) a = 180 - a;
-  if (turn.flipV === true) a = -a;
-  return wholeTurn(a);
 }
 
 const wholeTurn = (deg: number): number => ((deg % 360) + 360) % 360;
@@ -174,15 +147,19 @@ const MIX_PIECES = 8;
  * sine: slowly at the high end and fast at the low one, so that halfway from
  * black to white they stand at BC and not at 80. VML's `@method` and MS-ODRAW's
  * `fillShadeType` name other ways to mix, and Word draws this one whatever they
- * say. LibreOffice mixes evenly.
+ * say. LibreOffice mixes evenly, and takes an angle as it stands, scaled or not.
  *
- * @param gradient The gradient, its stops as the file has them.
- * @param evenly   Mixed evenly whatever it says, as LibreOffice does.
+ * @param gradient    The gradient, its stops as the file has them.
+ * @param libreOffice Drawn as LibreOffice draws it, and not as Office.
  * @returns The gradient to draw, with no `mix`.
  */
-export function drawnGradient(gradient: ShapeGradient, evenly = false): ShapeGradient {
+export function drawnGradient(gradient: ShapeGradient, libreOffice = false): ShapeGradient {
   const { mix, ...plain } = gradient;
-  if (mix === undefined || evenly) return plain;
+  if (libreOffice) {
+    const { scaled: _scaled, ...level } = plain;
+    return level;
+  }
+  if (mix === undefined) return plain;
   const [first, ...rest] = plain.stops;
   if (!first) return plain;
   let from = first;

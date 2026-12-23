@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+
+import { gradientWay } from './fixtures/gradient-way';
 import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
 import {
@@ -18,6 +20,7 @@ describe('the gradient of a .ppt, a .doc and VML', () => {
     angleDeg: 0,
     focusPct: 0,
     turnsWithShape: false,
+    scaled: true,
     ...over,
   });
   const NAMES: Readonly<Record<string, string>> = { FF0000: 'first', '0000FF': 'last' };
@@ -130,9 +133,31 @@ describe('the gradient of a .ppt, a .doc and VML', () => {
   });
 
   it('is held against the page, or turns with its shape where it says so', () => {
-    const turn = { rotationDeg: 90, flipH: true };
-    expect(officeGradient(shade({ angleDeg: 90 }), turn).angle).toBe(270);
-    expect(officeGradient(shade({ angleDeg: 90, turnsWithShape: true }), turn).angle).toBe(0);
+    // Word printed a box of 100 × 80 at -45 so (probe grd15), its colours
+    // changed round: this is the way from its last to its first.
+    const way = (turnsWithShape: boolean, box: object): number =>
+      gradientWay(officeGradient(shade({ angleDeg: -45, turnsWithShape })), {
+        width: 100,
+        height: 80,
+        ...box,
+      }).degrees;
+    const back = 180;
+    expect(way(true, { rotationDeg: 90 })).toBeCloseTo(38.7 + back, 0);
+    expect(way(false, { rotationDeg: 90 })).toBeCloseTo(321.4 - back, 0);
+    expect(way(true, { rotationDeg: 30 })).toBeCloseTo(338.6 - back, 0);
+    expect(way(false, { rotationDeg: 30 })).toBeCloseTo(313.3 - back, 0);
+    expect(way(true, { flipH: true })).toBeCloseTo(231.4 - back, 0);
+    expect(way(false, { flipH: true })).toBeCloseTo(308.7 - back, 0);
+    expect(way(true, { flipV: true })).toBeCloseTo(51.3 + back, 0);
+    expect(way(false, { flipV: true })).toBeCloseTo(308.7 - back, 0);
+  });
+
+  it('goes by the proportions of its shape unless it is said not to', () => {
+    const wide = { width: 200, height: 50 };
+    expect(gradientWay(officeGradient(shade({ angleDeg: 45 })), wide).degrees).toBe(76);
+    expect(gradientWay(officeGradient(shade({ angleDeg: 45, scaled: false })), wide).degrees).toBe(
+      45,
+    );
   });
 
   it('makes a colour of another one', () => {

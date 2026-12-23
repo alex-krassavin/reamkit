@@ -10,8 +10,10 @@ import type {
   ShapeGradient,
   StrokeStyle,
   VectorPath,
+  VectorShape,
 } from '@/core/vector';
 
+import { gradientAxis, pathsBox } from '@/core/drawingml/gradient-axis';
 import { customPaths, presetPaths, rectPath } from '@/core/drawingml/preset-geometry';
 
 /** EMU per point: 1 inch = 914400 EMU = 72 pt, so 1 pt = 12700 EMU. */
@@ -130,17 +132,24 @@ export const hasFadingStops = (gradient: ShapeGradient | undefined): boolean =>
 
 /**
  * An SVG `<linearGradient>` / `<radialGradient>` definition for a gradient fill
- * (EP16), shared by the SVG and HTML writers. The linear vector is expressed in
- * `objectBoundingBox` space; the angle is negated because the shape's own path
- * transform flips y (local y-up → page y-down) — and a radial centre, given in
- * fractions down from the box's top, is measured up from its bottom for the
- * same reason.
+ * (EP16), shared by the SVG and HTML writers. Its line and its circles are laid
+ * in the shape's own frame, as a PDF's shading is, and so are the same in all
+ * three; a sweep in rectangles or ellipses, which SVG does not know, is drawn as
+ * an ellipse of the box.
  *
- * @param id The gradient element id (referenced by `fill="url(#id)"`).
- * @param g  The gradient fill.
- * @returns The `<linearGradient>` or `<radialGradient>` markup.
+ * @param id     The gradient element id (referenced by `fill="url(#id)"`).
+ * @param g      The gradient fill.
+ * @param paths  The paths it fills, in the shape's own frame, y up.
+ * @param placed How that frame stands on the page.
+ * @returns The `<linearGradient>` or `<radialGradient>` markup, nothing for paths
+ *          that take no room.
  */
-export function gradientSvgDef(id: string, g: ShapeGradient): string {
+export function gradientSvgDef(
+  id: string,
+  g: ShapeGradient,
+  paths: ReadonlyArray<VectorPath>,
+  placed: VectorShape['transform'],
+): string {
   const n = (x: number): string => String(Math.round(x * 1e4) / 1e4);
   const stops = g.stops
     .map((s) => {
@@ -149,26 +158,29 @@ export function gradientSvgDef(id: string, g: ShapeGradient): string {
       return `<stop offset="${n(s.offset)}" stop-color="#${s.colorHex}"${seen}/>`;
     })
     .join('');
-  if (g.kind === 'radial') {
+  const c = g.center ?? { x: 0.5, y: 0.5 };
+  if (g.kind === 'radial' && (g.sweep ?? 'circle') !== 'circle') {
     // The centre is in the box's own fractions, which is what SVG's
     // objectBoundingBox units are — but the box is the shape's LOCAL one, y up,
     // and DrawingML counts down from the top: tdf114848.pptx lights its panel
-    // from the top-left corner and we lit it from the bottom-left. The sweep
-    // reaches half the diagonal, as the centred case does.
-    const c = g.center;
-    if (!c) return `<radialGradient id="${id}">${stops}</radialGradient>`;
-    const r = Math.SQRT2 / 2;
-    return (
-      `<radialGradient id="${id}" cx="${n(c.x)}" cy="${n(1 - c.y)}" r="${n(r)}">` +
-      `${stops}</radialGradient>`
-    );
+    // from the top-left corner and we lit it from the bottom-left.
+    if (!g.center) return `<radialGradient id="${id}">${stops}</radialGradient>`;
+    const at = `cx="${n(c.x)}" cy="${n(1 - c.y)}" r="${n(Math.SQRT2 / 2)}"`;
+    return `<radialGradient id="${id}" ${at}>${stops}</radialGradient>`;
   }
-  const rad = (-(g.angle ?? 0) * Math.PI) / 180;
-  const dx = Math.cos(rad) / 2;
-  const dy = Math.sin(rad) / 2;
+  const box = pathsBox(paths);
+  if (!box) return '';
+  const units = 'gradientUnits="userSpaceOnUse"';
+  if (g.kind === 'radial') {
+    const [width, height] = [box.maxX - box.minX, box.maxY - box.minY];
+    const at = `cx="${n(box.minX + c.x * width)}" cy="${n(box.maxY - c.y * height)}"`;
+    const r = `r="${n(Math.hypot(width, height) / 2)}"`;
+    return `<radialGradient id="${id}" ${units} ${at} ${r}>${stops}</radialGradient>`;
+  }
+  const { from, to } = gradientAxis(g, box, placed);
   return (
-    `<linearGradient id="${id}" x1="${n(0.5 - dx)}" y1="${n(0.5 - dy)}" ` +
-    `x2="${n(0.5 + dx)}" y2="${n(0.5 + dy)}">${stops}</linearGradient>`
+    `<linearGradient id="${id}" ${units} x1="${n(from.x)}" y1="${n(from.y)}" ` +
+    `x2="${n(to.x)}" y2="${n(to.y)}">${stops}</linearGradient>`
   );
 }
 

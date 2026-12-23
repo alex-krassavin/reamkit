@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
+import { gradientWay } from './fixtures/gradient-way';
 import { buildPpt } from './fixtures/build-ppt';
 import { buildCfb } from './fixtures/build-cfb';
 import type { PptBoxInput, PptParaProps, PptParaStyleRun, PptStyleRun } from './fixtures/build-ppt';
@@ -2047,8 +2048,17 @@ describe('the shaded fill of an old deck', () => {
 
   it('turns with its shape only where it says so', () => {
     const turned: Partial<PptBoxInput> = { props: [[0x0004, 90 * 65536]] };
-    expect(gradientOf({ angleDeg: 90 }, turned)?.angle).toBe(270);
-    expect(gradientOf({ angleDeg: 90, turnsWithShape: true }, turned)?.angle).toBe(0);
+    const box = { width: 100, height: 80, rotationDeg: 90 };
+    expect(gradientWay(gradientOf({ angleDeg: 90 }, turned), box).degrees).toBe(0);
+    const along = gradientOf({ angleDeg: 90, turnsWithShape: true }, turned);
+    expect(gradientWay(along, box).degrees).toBe(90);
+  });
+
+  it('goes by the proportions of its shape, but one of the plain type', () => {
+    // §2.4.11: msofillShadeScale is 7, msofillShade 4.
+    const way = (fillType: number): number =>
+      gradientWay(gradientOf({ fillType, angleDeg: 45 }), { width: 200, height: 50 }).degrees;
+    expect([way(7), way(4)]).toEqual([76, 45]);
   });
 
   it('takes a colour given by another colour of the shape', () => {
@@ -2598,13 +2608,18 @@ describe('ppt shape types, flips and turns', () => {
       props: [[0x0004, -90 * 65536]],
       gradientFill: { fillType: 7, backColorHex: '000000', angleDeg: -90 },
     });
-    const fill = bar?.fill;
-    // Drawn in its own box (6×600, mirrored top to bottom and then turned 90°),
-    // the sweep that runs right to left on the page runs bottom to top.
-    expect(fill?.kind === 'gradient' ? fill.gradient : undefined).toMatchObject({
-      kind: 'linear',
-      angle: 270,
-    });
+    const t = bar?.transform;
+    const box = {
+      width: bar!.width,
+      height: bar!.height,
+      rotationDeg: (t?.rotation60k ?? 0) / 60000,
+      flipV: t?.flipV === true,
+    };
+    expect(box).toEqual({ width: 6, height: 600, rotationDeg: 90, flipV: true });
+    // It runs right to left on the page, along the whole of the bar.
+    const way = gradientWay(bar?.fill.gradient, box);
+    expect(way.degrees).toBe(180);
+    expect(way.corners).toEqual([0, 0, 1, 1]);
   });
 
   it('stands msosptTrapezoid on its short side, set in by its adjust handle', () => {

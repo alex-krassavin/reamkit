@@ -822,8 +822,8 @@ function backgroundXml(
  * at `focus`. Two colours mixed as Office mixes them are named alone; the stops
  * of any other gradient are listed in `colors`, which are mixed evenly. The
  * angle is counted from downwards, against the clock, and is never negative,
- * since that would change the colours round. A sweep names the point it starts
- * from.
+ * since that would change the colours round; a slanted one that does not go by
+ * the page's proportions says so. A sweep names the point it starts from.
  */
 function vmlGradientXml(g: ShapeGradient): string {
   // Its first colour is the shape's own: out to the last one, and back to it.
@@ -837,11 +837,14 @@ function vmlGradientXml(g: ShapeGradient): string {
   const angle = g.kind === 'radial' ? 0 : Math.round((((90 - (g.angle ?? 0)) % 360) + 360) % 360);
   const from = g.center ?? { x: 0.5, y: 0.5 };
   const point = [from.x, from.y].map((v) => `${String(Math.round(v * 65536))}f`).join(',');
+  // §14.2.2.13 — VML's angle goes by the proportions of the page unless it says so.
+  const level = g.kind === 'linear' && g.scaled !== true && angle % 90 !== 0;
   return (
     `<v:fill color2="#${last.colorHex}"${angle !== 0 ? ` angle="${String(angle)}"` : ''}${colors}` +
     `${g.kind === 'radial' ? ` focusposition="${point}"` : ''}` +
     ` focus="${String(mixed ? Math.round(last.offset * 100) : 100)}%"` +
-    ` type="${g.kind === 'radial' ? 'gradientRadial' : 'gradient'}"/>`
+    ` type="${g.kind === 'radial' ? 'gradientRadial' : 'gradient'}"` +
+    (level ? '><o:fill v:ext="view" type="gradientUnscaled"/></v:fill>' : '/>')
   );
 }
 
@@ -2810,8 +2813,8 @@ function gradFillXml(g: ShapeGradient, alpha?: number): string {
   const dir =
     g.kind === 'radial'
       ? `<a:path path="${g.sweep === 'rect' ? 'rect' : 'circle'}">${from}</a:path>`
-      : `<a:lin ang="${Math.round(((((g.angle ?? 0) % 360) + 360) % 360) * 60000)}" scaled="1"/>`;
-  return `<a:gradFill><a:gsLst>${stops}</a:gsLst>${dir}</a:gradFill>`;
+      : `<a:lin ang="${Math.round(((((g.angle ?? 0) % 360) + 360) % 360) * 60000)}" scaled="${g.scaled ? '1' : '0'}"/>`;
+  return `<a:gradFill${g.heldToPage ? ' rotWithShape="0"' : ''}><a:gsLst>${stops}</a:gsLst>${dir}</a:gradFill>`;
 }
 
 function lineXml(l: ShapeLine): string {

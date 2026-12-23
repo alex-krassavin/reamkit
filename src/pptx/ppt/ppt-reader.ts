@@ -522,7 +522,7 @@ function positionedAutoShape(
       : auto.gradient
         ? {
             kind: 'gradient',
-            gradient: officeGradient(auto.gradient, auto),
+            gradient: officeGradient(auto.gradient),
           }
         : auto.fillColorHex
           ? {
