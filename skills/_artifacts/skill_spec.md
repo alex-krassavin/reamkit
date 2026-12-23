@@ -1554,6 +1554,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Pictures that HTML and Markdown leave out are told of — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
+
+- **Change:** a loss for every picture HTML or Markdown leaves out, once for each kind:
+  an EMF or WMF, one that fills a shape, one behind the pages, one whose bytes the file
+  does not hold, and, in HTML, one whose format is not known, which Markdown told of
+  already. A TIFF or a JPEG 2000 goes out as it is and is told of as degraded, since few
+  browsers show one. The bytes of both outputs are what they were.
+- **Why:** slide 2 of 23884_defense_FINAL_OOimport_edit.ppt has a table that is a WMF. It
+  was missing in HTML, and the report was empty.
+- **How:** `webPicture` (src/core/web-picture.ts) is the one rule of what a browser can be
+  given, for both writers. Pictures the caller asked Markdown to drop are told of in one
+  loss, as before.
+- **Corpus** (2283 files, 49 of which cannot be read): HTML and Markdown leave out an EMF
+  or WMF in 82 files, a picture that fills a shape in 58, one without bytes in 6, one
+  behind the pages in 2; 4 keep a TIFF.
+- **Open:** a picture the file only links to is told of twice in a .pptx, by the reader and
+  by the writer. Neither the pictures of headers and footers nor what a chart left out of
+  Markdown is filled with is named: the loss of the whole stands for them.
+- **Skills, docs:** scope.md says it; the skills say nothing of single losses.
+- **Checks:** tests/web-picture-losses.test.ts, 6 cases, 5 failing on the code before.
+
 ### One reading of a crop, past the picture's edge too — 2026-12-23, reamkit 1.40.0 (v1 after 8d5e07c)
 
 - **Change:** a crop below nought (`a:srcRect` with a negative edge, §20.1.8.55; a

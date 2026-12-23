@@ -556,7 +556,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   its colours in PDF and SVG by the rule Word prints them by; for a JPEG in PDF/A-2
   and -3, and for a JPEG 2000, a white or black veil stands in. HTML shows the picture
   plain, in its own colours and unturned, but cropped as it is in the file. A crop
-  that goes past the picture's edge leaves that part of its frame free.
+  that goes past the picture's edge leaves that part of its frame free. What HTML and
+  Markdown leave out is told of, once for each kind: an EMF or WMF picture, one that
+  fills a shape, one behind the pages, and one of a format no browser shows or whose
+  bytes the file does not hold; so is a TIFF or JPEG 2000, which they keep as it is.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
   the sheet's parity.

@@ -35,11 +35,12 @@ import type {
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, LossSeverity, ResourceId, ResourceStore } from '@/core/ir';
+import type { PictureLoss } from '@/core/web-picture';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
 
 import { FEATURES } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
-import { detectImageFormat } from '@/core/images';
+import { BEHIND_THE_PAGES, FILLS_A_SHAPE, webPicture } from '@/core/web-picture';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { sanitizeHref } from '@/core/links';
 import { toBase64 } from '@/core/bytes';
@@ -108,6 +109,8 @@ export function writeMarkdown(source: FlowDoc, options: MarkdownWriteOptions = {
   if (flow.headersFooters && flow.headersFooters.size > 0) {
     lose(ctx, 'dropped', FEATURES.headersFooters, 'markdown has no pages to band headers onto');
   }
+
+  if (flow.pageBackgroundFill?.kind === 'picture') losePicture(ctx, BEHIND_THE_PAGES);
 
   const blocks: Array<string> = [];
   for (const el of flow.body) emitBlock(blocks, el, ctx);
@@ -184,6 +187,11 @@ function lose(ctx: EmitCtx, severity: LossSeverity, feature: string, detail: str
   if (ctx.seen.has(key)) return;
   ctx.seen.add(key);
   ctx.losses.push({ severity, feature, detail });
+}
+
+/** Tells of a picture that is not seen, where the caller asked for pictures. */
+function losePicture(ctx: EmitCtx, { severity, detail }: PictureLoss): void {
+  if (ctx.images !== 'drop') lose(ctx, severity, FEATURES.images, detail);
 }
 
 /**
@@ -288,6 +296,7 @@ function emitShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void {
   if (shape.line || shape.fill.kind !== 'none' || shape.text || shape.children) {
     lose(ctx, 'dropped', FEATURES.shapes, 'shape geometry dropped; the text inside it is kept');
   }
+  if (shape.fill.kind === 'picture') losePicture(ctx, FILLS_A_SHAPE);
   for (const el of shape.text?.content ?? []) emitBlock(out, el, ctx);
   for (const child of shape.children ?? []) emitShape(out, child.shape, ctx);
 }
@@ -761,14 +770,10 @@ function pictureMarkdown(
     lose(ctx, 'dropped', FEATURES.images, 'pictures omitted at the caller’s request');
     return '';
   }
-  if (resource === undefined) return '';
-  const bytes = ctx.resources.get(resource);
-  if (!bytes) return '';
-  const format = detectImageFormat(bytes);
-  if (!format) {
-    lose(ctx, 'dropped', FEATURES.images, 'picture in a format markdown viewers cannot show');
-    return '';
-  }
+  const { shown, loss } = webPicture(resource, ctx.resources);
+  if (loss) losePicture(ctx, loss);
+  if (!shown || resource === undefined) return '';
+  const { bytes, format } = shown;
   const alt = escapeInline(altText ?? '').replaceAll('\n', ' ');
   if (ctx.images === 'link') {
     let name = ctx.mediaNames.get(resource);

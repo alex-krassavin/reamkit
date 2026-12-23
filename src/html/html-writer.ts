@@ -53,6 +53,7 @@ import type { CellLean } from '@/core/document-model/leaned-row';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { NoteLabels } from '@/core/numbering';
 import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
+import type { PictureLoss } from '@/core/web-picture';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 
 import { toBase64 } from '@/core/bytes';
@@ -70,7 +71,7 @@ import {
   paintedParts,
 } from '@/core/drawingml/shape-render';
 import { flipTransform, svgPathData } from '@/core/vector';
-import { detectImageFormat } from '@/core/images';
+import { BEHIND_THE_PAGES, FILLS_A_SHAPE, webPicture } from '@/core/web-picture';
 import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
 import { shadowSvg } from '@/core/drawingml/shadow-svg';
@@ -192,6 +193,8 @@ export function writeHtml(source: FlowDoc): WriteResult {
       detail: 'headers/footers have no fixed pages to band onto in flowed HTML',
     });
   }
+
+  if (flow.pageBackgroundFill?.kind === 'picture') losePicture(ctx, BEHIND_THE_PAGES);
 
   if (sheets) emitSheets(out, flow, ctx);
   else for (const el of flow.body) emitBlock(out, el, ctx);
@@ -894,6 +897,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
     shape.fill.kind === 'gradient' && shape.fill.gradient
       ? drawnGradient(shape.fill.gradient)
       : undefined;
+  if (shape.fill.kind === 'picture') losePicture(ctx, FILLS_A_SHAPE);
   const solid = shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
   const strokeStyle = buildStroke(shape.line);
   const fillGradient = gradient ? { fillGradient: gradient } : {};
@@ -1095,7 +1099,7 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
   }
   if (run.inlineImage) {
     const img = run.inlineImage;
-    const src = dataUri(img.resource, ctx.resources);
+    const src = pictureSrc(img.resource, ctx);
     if (!src) return '';
     return imgHtml(src, img);
   }
@@ -2032,8 +2036,8 @@ function imgHtml(
 function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): void {
   const back = ctx.back.of;
   ctx.back.of = undefined;
-  const src = dataUri(image.resource, ctx.resources);
-  if (!src) return; // unresolved/unsupported resource: the block has no content
+  const src = pictureSrc(image.resource, ctx);
+  if (!src) return;
   const pp = image.paragraphProperties;
   const align = pp.alignment === 'center' || pp.alignment === 'right' ? pp.alignment : undefined;
   const css: Array<string> = [];
@@ -2061,12 +2065,21 @@ const MIME_BY_FORMAT = {
 } as const;
 
 function dataUri(resource: ResourceId | undefined, store: ResourceStore): string | undefined {
-  if (resource === undefined) return undefined;
-  const bytes = store.get(resource);
-  if (!bytes) return undefined;
-  const format = detectImageFormat(bytes);
-  if (!format) return undefined;
-  return `data:${MIME_BY_FORMAT[format]};base64,${toBase64(bytes)}`;
+  const { shown } = webPicture(resource, store);
+  return shown && `data:${MIME_BY_FORMAT[shown.format]};base64,${toBase64(shown.bytes)}`;
+}
+
+/** {@link dataUri} for a picture of the document, telling what of it is not seen. */
+function pictureSrc(resource: ResourceId | undefined, ctx: EmitCtx): string | undefined {
+  const { loss } = webPicture(resource, ctx.resources);
+  if (loss) losePicture(ctx, loss);
+  return dataUri(resource, ctx.resources);
+}
+
+/** Tells of a picture that is not seen, once for each kind of loss. */
+function losePicture(ctx: EmitCtx, { severity, detail }: PictureLoss): void {
+  if (ctx.losses.some((loss) => loss.detail === detail)) return;
+  ctx.losses.push({ severity, feature: FEATURES.images, detail });
 }
 
 // ---------------------------------------------------------------------------
