@@ -1415,6 +1415,35 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A number is counted in the digit of its own font — 2026-12-23, reamkit 1.40.0 (v1 after b7b875d)
+
+- **Change:** how much of a General number a cell shows, and whether a number under another format shows as `#`, goes by
+  the digit of the cell's own font. Before, it went by the workbook's font at the cell's size: -109.66796875 in Arial 10
+  kept two digits too many in FormulaEvalTestData_Copy.xlsx and lost its sign, so that 100 and -109.668 read as
+  "100109.66797".
+- **Change:** General under a number of its own (LibreOffice writes `numFmtId="164"` with the code `General`; 69 corpus
+  workbooks) and with a language (`[$-409]General`) is General, narrowed to its cell like any other. Before, it was
+  drawn whole and cut, or since the entry below shown as `#`: tdf171828_fail_to_import_file.xlsx has 12.9836066 again.
+- **Change:** a number its column holds by that count, but which the face that draws it makes wider, is set narrower
+  (`CellProperties.wholeNumber`). Before, its first digit was cut: a date read "2/30/1899" for 12/30/1899 (61652.xlsx), and
+  "8.06.2020" for 08.06.2020 (64508.xlsx).
+- **Measured** in Excel for Mac's own print (probe gen1: 15 fonts, 13 widths of column, 7 numbers): the digit of the
+  cell's font is counted in whole pixels, rounded. A pixel is a point there: Calibri 8, Arial 8 and Tahoma 8 count 4,
+  Times New Roman 10 counts 5, Calibri 11 (bold too), Arial 10 (bold too) and 11, Times New Roman 12, Courier New 10 and
+  Verdana 10 count 6, Calibri 14 counts 7, Arial 14 counts 8, Calibri 20 counts 10. A custom General and one with a
+  language gave the same digits as the built-in one in all 195 cells.
+- **Assumed:** Ream counts in the pixels of Excel for Windows, 96 to the inch, as it does for the columns (7 for
+  Calibri 11 and Arial 10, 8 for Arial 11), rounded in the same way; Excel for Windows was not asked. A face whose digit
+  Ream does not know counts its size's share of seven pixels. A turned number still goes by the width it is drawn.
+- **Corpus** (654 workbooks): 20 print differently, 19 .xlsx and one .xls (15228.xls); no page count changes. The numbers
+  shared with LibreOffice's print go up in 6 of them (FormulaEvalTestData_Copy.xlsx 2038 to 2070 of 2410). They go down in
+  bug66675.xlsx by two, where LibreOffice shows one digit more, and in clone_sheet.xlsx, whose numbers now read "1.6667" and
+  "18.333" as in LibreOffice but stand so close to those before them that the text of the page joins them.
+- **Open:** Excel shows a number under its own format as `#` as soon as it does not fit; Ream lets it run a tenth over
+  first, and now sets it narrower.
+- **Skills, docs:** none; no guide says how a number is fitted.
+- **Checks:** `tests/sheet-number-width.test.ts` (new).
+
 ### The rule over a merged cell in a sheet, and the formats of whole rows and columns in a written .xlsx — 2026-12-23, reamkit 1.40.0 (v1 after b7b875d)
 
 - **Change:** over a merged cell of a sheet each column has the rule the cell above it states, no more. Before, the

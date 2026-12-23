@@ -64,7 +64,12 @@ import { FEATURES } from '@/core/ir/features';
 import { eighthPtToPt, halfPtToPt, pt, twipsToPt } from '@/core/ir';
 import { firstStrongDirection } from '@/core/bidi';
 import { langOfCharset } from '@/core/fonts/scripts';
-import { applyTextFormat, formatNumberParts, formatTextParts } from '@/core/number-format';
+import {
+  applyTextFormat,
+  formatNumberParts,
+  formatTextParts,
+  numberFormatCode,
+} from '@/core/number-format';
 import {
   applyNumberFormat,
   generalToWidth,
@@ -275,6 +280,7 @@ const DIGIT_EM: ReadonlyArray<readonly [RegExp, number, number?]> = [
   [/^(times new roman|liberation serif|tinos)$/i, 1024 / 2048],
   [/^(tahoma)$/i, 1118 / 2048],
   [/^(verdana)$/i, 1302 / 2048],
+  [/^(courier new|liberation mono|cousine)$/i, 1229 / 2048],
   [/^(dejavu sans)$/i, 1303 / 2048],
   // A CJK face keeps its Latin digits HALF-WIDTH — half the em, where a Latin
   // face's is a little over a half. Unknown, they fell back to Excel's 7px and
@@ -1730,7 +1736,10 @@ function gridBody(
       // blank a character wide and where it fills the cell (formatNumberParts).
       // A number under a format of its own is formatted once, as its pieces;
       // General is narrowed to its column below and leaves no blanks.
-      const fmtId = ws ? (styles.cellXfs[ws.styleIndex ?? 0]?.numFmtId ?? 0) : 0;
+      // (LibreOffice writes General as a custom format of its own, and it is no
+      // other: Excel narrows it the same, probe gen1.)
+      const statedFmtId = ws ? (styles.cellXfs[ws.styleIndex ?? 0]?.numFmtId ?? 0) : 0;
+      const fmtId = numberFormatCode(statedFmtId, styles.numFmts) === undefined ? 0 : statedFmtId;
       // §18.8.1 textRotation — how the cell's text is turned, and how long a
       // line of it the height its rows state holds. Where they state none the
       // row grows to the text, and there is no such length.
@@ -1776,18 +1785,14 @@ function gridBody(
       // style — arrives here typed numeric with an empty value, and `Number('')`
       // is 0, not NaN. Rounding that emptiness printed a `0` in every styled
       // blank: invalid_ext_data_validation.xlsx grew a whole page holding one.
-      if (
-        ws?.type === 'n' &&
-        ws.rawValue.length > 0 &&
-        (styles.cellXfs[ws.styleIndex ?? 0]?.numFmtId ?? 0) === 0
-      ) {
+      if (ws?.type === 'n' && ws.rawValue.length > 0 && fmtId === 0) {
         // (A turned number's room is a height, which is no count of the
         // document's digits: there it counts at the width it is drawn.)
-        const unit = (turn === undefined ? charTwips : drawnDigitTwips)(
-          styles.cellXfs[ws.styleIndex ?? 0],
-          styles,
-          textTwipsUnit,
-        );
+        const numberXf = styles.cellXfs[ws.styleIndex ?? 0];
+        const unit =
+          turn === undefined
+            ? countedDigitTwips(numberXf, styles, charTwipsUnit)
+            : drawnDigitTwips(numberXf, styles, textTwipsUnit);
         // Whether a General rendering fits is the DOCUMENT's question, not the
         // page's: §18.3.1.13 defines a column's unit as the width of its font's
         // widest digit, and Excel gives up decimals against that. Measuring in
@@ -2160,6 +2165,20 @@ function gridBody(
           if (!hiddenCols.has(a - colStart)) mergeSpan++;
         }
       }
+      // Whether the cell holds a number its column, or the height it is turned
+      // in, has no room for: then it shows as `#` (below).
+      const numberTooWide =
+        ws?.type === 'n' &&
+        (generalOverflow ||
+          (fmtId !== 0 &&
+            (rotated ? turnedTwips !== undefined : !merge) &&
+            tooWideToShow(
+              laidOutText(shown, text),
+              rotated
+                ? drawnDigitTwips(xf, styles, textTwipsUnit)
+                : countedDigitTwips(xf, styles, charTwipsUnit),
+              rotated ? turnedTwips! : boxTwips,
+            )));
       const properties: CellProperties = {
         ...(mergeSpan > 1
           ? { colSpan: mergeSpan }
@@ -2216,14 +2235,7 @@ function gridBody(
         !shrinkToFit &&
         !merge &&
         text.length > 0 &&
-        ((ws?.type === 'n' &&
-          (generalOverflow ||
-            ((xf?.numFmtId ?? 0) !== 0 &&
-              tooWideToShow(
-                laidOutText(shown, text),
-                (rotated ? drawnDigitTwips : charTwips)(xf, styles, textTwipsUnit),
-                rotated ? turnedTwips! : boxTwips,
-              )))) ||
+        (numberTooWide ||
           (fill !== undefined &&
             !rotated &&
             tooWideToShow(
@@ -2232,6 +2244,15 @@ function gridBody(
               boxTwips,
             )))
           ? { hashOnOverflow: true }
+          : {}),
+        ...(ws?.type === 'n' &&
+        text.length > 0 &&
+        !numberTooWide &&
+        (fmtId === 0 || !merge) &&
+        !wrapText &&
+        !rotated &&
+        !shrinkToFit
+          ? { wholeNumber: true }
           : {}),
         ...(shown?.hashes === true ? { showHashes: true } : {}),
         // §18.8.1 `<alignment vertical>` — a spreadsheet cell sits at the BOTTOM
@@ -3811,6 +3832,41 @@ function charTwips(xf: XlsxCellXf | undefined, styles: XlsxStyles, unit: number)
   const sizePt = (xf ? styles.fonts[xf.fontId]?.sizePt : undefined) ?? DEFAULT_FONT_PT;
   if (!Number.isFinite(sizePt) || sizePt <= 0) return unit;
   return (unit * sizePt) / DEFAULT_FONT_PT;
+}
+
+/**
+ * How wide Excel counts a digit of a cell's font when it decides how much of a
+ * number the cell shows, in twips: the font's own digit in whole pixels, as it
+ * measures the column in the digit of the workbook's font.
+ *
+ * Measured in Excel for Mac (probe gen1), where a pixel is a point: over 13
+ * widths of column, Calibri 8, Arial 8 and Tahoma 8 show the same digits of a
+ * number (4 px), Times New Roman 10 fewer (5), Calibri 11, Arial 10 and 11,
+ * Times New Roman 12, Courier New 10 and Verdana 10 all the same (6), then
+ * Calibri 14 (7), Arial 14 (8) and Calibri 20 (10). Counted by its size alone,
+ * -109.66796875 in Arial 10 kept two digits more than its column holds in
+ * FormulaEvalTestData_Copy.xlsx, and lost its sign over the cell before it.
+ *
+ * @param xf         The cell's style.
+ * @param styles     The workbook's styles.
+ * @param columnUnit The unit the sheet's columns are measured in.
+ * @returns The width; a face whose digit we do not know has its size's share of
+ *          Excel's usual seven pixels.
+ */
+function countedDigitTwips(
+  xf: XlsxCellXf | undefined,
+  styles: XlsxStyles,
+  columnUnit: number,
+): number {
+  const [normal] = styles.fonts;
+  const font = (xf ? styles.fonts[xf.fontId] : undefined) ?? normal;
+  if (font?.name === normal?.name && font?.sizePt === normal?.sizePt) return columnUnit;
+  const face = DIGIT_EM.find(([re]) => re.test(font?.name?.trim() ?? ''));
+  const sizePt = font?.sizePt ?? DEFAULT_FONT_PT;
+  if (!face || !(sizePt > 0)) return charTwips(xf, styles, TWIPS_PER_EXCEL_CHAR);
+  const [, em, extraPx = 0] = face;
+  const px = Math.round((em * sizePt * TWIPS_PER_POINT) / TWIPS_PER_PIXEL) + extraPx;
+  return Math.max(1, px) * TWIPS_PER_PIXEL;
 }
 
 /**

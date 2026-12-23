@@ -25,6 +25,7 @@ import type {
   CellDataBar,
   CellIcon,
   CellNoteFlag,
+  CellProperties,
   CellSparkline,
   Chart,
   ChartBlock,
@@ -20054,7 +20055,7 @@ function layoutTableCell(
           cell.properties.showHashes === true
             ? filled.slice(0, 1).map((line) => hashFill(line, innerWidth))
             : noWrap
-              ? oneLineInBox(filled, cutAt, innerWidth, cell.properties.hashOnOverflow === true)
+              ? oneLineInBox(filled, cutAt, innerWidth, cell.properties)
               : filled;
         // §17.4.20 — a cell that hides its end-of-cell mark contributes no
         // height for an EMPTY paragraph: the mark is all such a line holds.
@@ -28166,21 +28167,50 @@ const STACKED_MEASURE_PT = 0.01;
  * @param lines          The cell paragraph's lines, laid out unbroken.
  * @param widthPt        How far the cell's box reaches.
  * @param innerWidthPt   The room inside the cell's padding, which `#` fill.
- * @param hashOnOverflow Whether a number too wide for the box shows as `#`.
+ * @param cell           The cell's properties, which say whether it holds a number and
+ *                       whether that is too wide for the box and shows as `#`.
  * @returns The first line, or the `#` that stand for it.
  */
 function oneLineInBox(
   lines: ReadonlyArray<Line>,
   widthPt: number,
   innerWidthPt: number,
-  hashOnOverflow = false,
+  cell: CellProperties,
 ): Array<Line> {
   const line = lines[0];
   if (!line) return [];
   // A number under its own format is never shown truncated — see
   // CellProperties.hashOnOverflow.
-  if (hashOnOverflow && line.contentWidthPt > widthPt) return [hashFill(line, innerWidthPt)];
+  if (line.contentWidthPt > widthPt) {
+    if (cell.hashOnOverflow === true) return [hashFill(line, innerWidthPt)];
+    // …and one its column does hold, whose digits are drawn wider than the
+    // document's own, is set narrower (CellProperties.wholeNumber), but where
+    // the cells beside it are free for it.
+    if (cell.wholeNumber === true && !cell.textRoom) return [narrowedLine(line, widthPt)];
+  }
   return [line];
+}
+
+/**
+ * A line set narrower, its glyphs squeezed into the room it has.
+ *
+ * @param line   The laid-out line, wider than its room.
+ * @param roomPt The room.
+ * @returns The line, as wide as the room.
+ */
+function narrowedLine(line: Line, roomPt: number): Line {
+  const scale = roomPt / line.contentWidthPt;
+  const tokens = line.tokens.map(
+    (t): Token =>
+      t.kind === 'text'
+        ? {
+            ...t,
+            widthPt: t.widthPt * scale,
+            synthetic: { ...t.synthetic, widthScale: (t.synthetic?.widthScale ?? 1) * scale },
+          }
+        : t,
+  );
+  return { ...line, tokens, contentWidthPt: roomPt };
 }
 
 /**

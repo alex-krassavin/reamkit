@@ -65,7 +65,9 @@ export function numberFormatCode(
 ): string | undefined {
   const code =
     customFormats.get(numFmtId) ?? BUILTIN.get(numFmtId) ?? BUILTIN_DATE_FORMATS.get(numFmtId);
-  return code?.trim().toLowerCase() === 'general' ? undefined : code;
+  return code !== undefined && /^\s*(?:\[\$-[0-9a-f]+\])?general\s*$/iu.test(code)
+    ? undefined
+    : code;
 }
 
 /**

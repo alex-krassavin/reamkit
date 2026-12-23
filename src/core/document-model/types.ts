@@ -1733,6 +1733,12 @@ export interface CellProperties {
    */
   readonly hashOnOverflow?: boolean;
   /**
+   * The cell holds a number its column has room for, by the width of the digits
+   * of the font it names. Where the face that draws it is wider, its digits are
+   * set narrower and none is cut: 8.3333 without its first is 3.3333.
+   */
+  readonly wholeNumber?: boolean;
+  /**
    * The cell shows a row of `#` across its box, whatever its text says: a
    * number no section of a conditional format admits (§18.8.31), which Excel
    * shows that way however wide the column. The text stays the number, for a
