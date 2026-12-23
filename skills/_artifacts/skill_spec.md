@@ -1415,6 +1415,40 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Text round a drawing in a table's cell — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
+
+- **Change:** the text of a Word table's cell goes round a drawing anchored in it (`wp:wrapSquare`,
+  `wrapTight`, `wrapThrough`), and below one wrapped top and bottom, by the rules of the body's: both
+  sides of one baseline, a word too wide for its room, earlier lines a drawing reaches up to. The
+  words had stood under it. `RoomFlow` holds those rules for the page, the cell and the band alike.
+- **Measured in Word** (Word for Mac, our probes cwc, cwd and cwe, 85 cases in modes 14 and 15):
+  - Such a drawing is held in its cell: between the cell's edges, over its margins too, and under the
+    top of its content. One wider than the cell begins at its left edge. One the text runs over
+    (`wrapNone`) stands where it says.
+  - For its anchor `page` is the whole cell across, `margin` and `column` its content; all of them
+    begin at the content's top. We had the content for `page` too, 5.4 pt off.
+  - The row is as tall as the drawing, with its stand-off below from mode 15 on. The two are aligned in
+    the cell together. A row of an exact height cuts the text, and the drawing stands whole over the
+    next row. No text of that row, or after the table, goes round it.
+  - A table in the cell stands to the right of a drawing at the left where it has room, or below.
+  - A row over two pages takes the drawing with its paragraph.
+  - From mode 15 on `layoutInCell="0"` changes nothing. Up to mode 14 the drawing stands by the page.
+- **LibreOffice** (its own prints of the same probes) has the same but for three: the stand-off below
+  is not of the row in any mode, a cell with such a drawing is not aligned but hangs from its top, and a
+  table in the cell goes below. The profile 'libreoffice' follows it.
+- **A drawing in a cell of a table in a header, a footer, a note or a text box** is drawn: it was on no
+  page. tdf105688.docx has its logo again, which LibreOffice paints under the cell's colour.
+- **Counted:** Word agrees on 85 of 94 pages of mode 14 and on 89 of 94 of mode 15 (it was 2 of 32 in cwc),
+  LibreOffice in all but the cases below. Of 1,156 corpus files seven change, a page each. In
+  bnc891663.docx the row holds its signature, as LibreOffice has it.
+- **Checks:** `tests/wrap-in-cells.test.ts`, 22 cases; of 34 breaks of the rule 33 fail one, and the last
+  is a reset that changes nothing.
+- **Not done:** a drawing the page has no room for breaks the row before its paragraph, as in Word's
+  mode 15; up to mode 14, and in LibreOffice, it stands on the page's foot and the lines above go round
+  it (cwe 4). The rest of a paragraph a page break cuts beside a drawing keeps its narrow lines (cwe 2).
+  Up to mode 14 the text of the row that a drawing with `layoutInCell="0"` meets does not go below it
+  (cwd 28). Turned and stacked cells go round none.
+
 ### Custom geometry by formulas, in several paths — 2026-12-23, reamkit 1.39.0 (v1 after 4a42c95)
 
 - **Change:** an `a:custGeom` (§20.1.9.8) is drawn as its file states it: by guides and adjust values (`a:gd`,

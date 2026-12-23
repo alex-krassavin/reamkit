@@ -1611,7 +1611,25 @@ type MergeRole = 'standalone' | 'start' | 'middle' | 'end';
 interface CellFloat {
   readonly block: DrawingLaidOut;
   readonly afterLine: number;
+  /**
+   * Where it stands, for one the cell's text goes round or below (see
+   * layoutTableCell), which is laid out before the row has its page. Absent, its
+   * anchor is resolved as it is drawn.
+   */
+  readonly place?: {
+    /** Its left edge, from that of the cell's content. */
+    readonly leftPt: number;
+    /** How far its top stands under what comes before its paragraph… */
+    readonly dropPt: number;
+    /** …and how far under that the cell has to reach to hold it. */
+    readonly footPt: number;
+    /** The space after the paragraph above in both, which a page break takes. */
+    readonly gapPt: number;
+  };
 }
+
+/** Where a line of a cell stands beside the cell's drawings (see {@link LineInRoom}). */
+type LineRoom = Pick<LineInRoom, 'startPt' | 'besideLast'>;
 
 /** A piece of a spanning cell's top (CellLayout.topSegments). */
 interface TopSegment {
@@ -1704,7 +1722,12 @@ interface CellLayout {
    * cell's own lines that come BEFORE it — a cell writes paragraphs and tables
    * in whatever order it likes.
    */
-  readonly nestedTables?: ReadonlyArray<{ readonly block: TableBlock; readonly afterLine: number }>;
+  readonly nestedTables?: ReadonlyArray<{
+    readonly block: TableBlock;
+    readonly afterLine: number;
+    /** What it leaves over it, below a drawing of the cell. */
+    readonly gapPt?: number;
+  }>;
   /**
    * The shapes, groups and charts that stand in this cell's flow, by the
    * (token-less) line each stands on: a drawing alone in its paragraph has no
@@ -1718,6 +1741,8 @@ interface CellLayout {
    * that come before the paragraph it hangs off.
    */
   readonly floats?: ReadonlyArray<CellFloat>;
+  /** Where the lines stand that are set beside a drawing of the cell. */
+  readonly rooms?: ReadonlyMap<Line, LineRoom>;
   readonly contentHeightPt: number;
   readonly totalHeightPt: number;
   readonly verticalAlign?: 'top' | 'center' | 'bottom';
@@ -9948,6 +9973,8 @@ interface CellAnchorCtx {
     heightPt: number,
   ) => void;
   readonly pageHeight: number;
+  /** A drawing stands in its cell whatever `layoutInCell` says: from mode 15 on. */
+  readonly inCellAlways: boolean;
   /**
    * Place the outline item a cell's line opens (`Line.outline`) on this page,
    * at the cell's left edge and the line's top, with the structure node that
@@ -9972,6 +9999,7 @@ function cellAnchorCtx(asm: PageAssembler): CellAnchorCtx {
       asm.excludeFloat(f, x, topYUp, widthPt, heightPt);
     },
     pageHeight: asm.ctx.pageHeight,
+    inCellAlways: asm.holdsWrapped === 'text',
     ...(asm.outlineMarks
       ? {
           outline: (
@@ -9987,23 +10015,35 @@ function cellAnchorCtx(asm: PageAssembler): CellAnchorCtx {
   };
 }
 
-// One drawing anchored in a cell, drawn at the place its anchor names.
-function emitCellFloat(cf: CellFloat, ctx: CellAnchorCtx, frame: FloatFrame): void {
+/**
+ * One drawing anchored in a cell, drawn at the place its anchor names.
+ *
+ * @param cf         The drawing.
+ * @param sink       Where its items go.
+ * @param pageHeight The page's height, for the flip into the page frame.
+ * @param frame      What its anchor is resolved against.
+ * @param exclude    Claims its room from the text after the table, for one that
+ *   stands by the page's boxes; none goes round one that stands in the cell (Word
+ *   for Mac and LibreOffice, our probe cwe 8 and 9).
+ */
+function emitCellFloat(
+  cf: CellFloat,
+  sink: Array<PageItem>,
+  pageHeight: number,
+  frame: FloatFrame,
+  exclude: CellAnchorCtx['exclude'] | undefined,
+): void {
   const float = cf.block.float;
   if (!float) return;
   const x = floatXIn(frame, float, cf.block.widthPt);
   const topYUp = floatTopYUpIn(frame, float, cf.block.heightPt);
   const items: Array<PageItem> = [];
-  emitDrawing(cf.block, x, topYUp, items, ctx.pageHeight, undefined);
-  // A cell's text does not go round its drawings, as Word's does, so one that
-  // has it go round covers none of it.
+  emitDrawing(cf.block, x, topYUp, items, pageHeight, undefined);
+  // Turned text does not go round its cell's drawings here, nor any round one
+  // that stands by the page's boxes, as Word's does: it covers none of it.
   const besideText = float.wrap !== 'none' && float.behind !== true;
-  ctx
-    .sink(float.behind === true, float.zOrder)
-    .push(...(besideText ? items.map((item) => ({ ...item, over: false })) : items));
-  if (float.wrap !== 'none') {
-    ctx.exclude(float, x, topYUp, cf.block.widthPt, cf.block.heightPt);
-  }
+  sink.push(...(besideText ? items.map((item) => ({ ...item, over: false })) : items));
+  if (float.wrap !== 'none') exclude?.(float, x, topYUp, cf.block.widthPt, cf.block.heightPt);
 }
 
 /**
@@ -19013,6 +19053,11 @@ function withRowMargins(cells: ReadonlyArray<CellLayout>): Array<CellLayout> {
   );
 }
 
+/** How far down its cell a line takes the text: not at all across a drawing from the one before it. */
+function cellLineHeight(cell: CellLayout, line: Line): number {
+  return cell.rooms?.get(line)?.besideLast === true ? 0 : computeLineHeight(line, line.resolved);
+}
+
 /**
  * A cell with only the lines that fit inside `heightPt`.
  *
@@ -19037,10 +19082,11 @@ function clipCellToHeight(cell: CellLayout, heightPt: number, byWord: boolean): 
   const kept: Array<Line> = [];
   let used = 0;
   const tablesTo = (n: number): number =>
-    tables.reduce((sum, t) => sum + (t.afterLine === n ? t.block.heightPt : 0), 0);
+    tables.reduce((sum, t) => sum + (t.afterLine === n ? (t.gapPt ?? 0) + t.block.heightPt : 0), 0);
   for (const line of cell.lines) {
     used += tablesTo(kept.length);
-    const h = computeLineHeight(line, line.resolved);
+    if (cell.rooms) used += cell.lineGaps?.get(kept.length) ?? 0;
+    const h = cellLineHeight(cell, line);
     // A line stays while its BASELINE is in the row: what hangs below it, a
     // hair of descender, is cut by the cell's own box, the way Excel and
     // LibreOffice cut it. Dropped whole for being a fifth of a point too tall,
@@ -19144,6 +19190,26 @@ function cellDrawingOffset(cell: CellLayout, block: ShapeBlockLaidOut | ChartBlo
   );
 }
 
+/**
+ * The anchor of a drawing of a Word table's cell that the cell's text goes round
+ * or below, if it is one. Up to mode 14 a drawing with `layoutInCell="0"` stands
+ * by the page's boxes (§20.4.2.3), out of the cell; from mode 15 on Word takes no
+ * notice of it (our probe cwc 14).
+ */
+function wrappedInCell(el: BodyElement, options: StyledRenderOptions): FloatAnchor | undefined {
+  if (options.typesetBy !== 'word') return undefined;
+  const float =
+    el.kind === 'image'
+      ? el.image.float
+      : el.kind === 'shape'
+        ? el.shape.float
+        : el.kind === 'chart'
+          ? el.chart.float
+          : undefined;
+  if (float === undefined || !(clearsText(float) || wrapsAtSides(float))) return undefined;
+  return float.inCell === false && (options.compatibilityMode ?? 0) < 15 ? undefined : float;
+}
+
 function layoutTableCell(
   cell: TableCell,
   tableProps: TableProperties,
@@ -19223,9 +19289,10 @@ function layoutTableCell(
     mergeRole !== 'end';
   const measureWidth = turned ? turnedWidth : stacked ? STACKED_MEASURE_PT : innerWidth;
   const lines: Array<Line> = [];
-  const nestedTables: Array<{ block: TableBlock; afterLine: number }> = [];
+  const nestedTables: Array<{ block: TableBlock; afterLine: number; gapPt?: number }> = [];
   const drawings = new Map<Line, ShapeBlockLaidOut | ChartBlockLaidOut>();
   const cellFloats: Array<CellFloat> = [];
+  const rooms = new Map<Line, LineRoom>();
   // §17.3.1.33 — the gap a paragraph keeps from the one above it, by the index
   // of the line it opens with. A cell's lines are one flat list, so the gaps
   // ride beside them: counted in the height but never drawn, the two paragraphs
@@ -19235,6 +19302,7 @@ function layoutTableCell(
   // Word 2013 on (mode 15) only: Word 2010 and before, and a document that
   // names no mode, break a row line by line, widow or not (Word for Mac).
   const rowWidows = (options.compatibilityMode ?? 0) >= 15;
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
   const widowParas: Array<number> = [];
   let paraOrdinal = 0;
   let contentHeightPt = 0;
@@ -19264,6 +19332,7 @@ function layoutTableCell(
     : undefined;
   if (sheetText) lines.push(...sheetText.lines);
   let clipped = false;
+  let floatFootPt = 0;
   let pendingGapPt = 0;
   // §17.3.1.24 — the room the box of the paragraph above takes under its text
   // (see BorderBox), which stacks with no spacing.
@@ -19309,8 +19378,84 @@ function layoutTableCell(
         : undefined,
     );
     const boxes = borderBoxes(paraBlocks);
-    for (const [elIdx, el] of cell.content.entries()) {
+    // The drawings the text goes round or below, laid out once; the cell is laid
+    // again from its top for each that reaches up to lines set before it, which
+    // stands where it was then (as the body's do, see FramePins).
+    const wrapped = new Map<number, DrawingLaidOut & { readonly float: PlacedFloat }>();
+    if (!turned && !stacked && !noWrap) {
+      for (const [elIdx, el] of cell.content.entries()) {
+        if (el.kind === 'paragraph' || el.kind === 'table' || !wrappedInCell(el, options)) continue;
+        const block =
+          el.kind === 'image'
+            ? layoutImageBlock(el.image, imageResources, innerWidth, undefined, options)
+            : layoutCellDrawing(el, options, fontResources, imageResources, innerWidth);
+        if (block.float) wrapped.set(elIdx, { ...block, float: block.float });
+      }
+    }
+    const pins = new Map<number, FloatPin>();
+    const insetPt = padTopPt + padBottomPt;
+    const flow =
+      wrapped.size > 0
+        ? new CellFlow(
+            { leftPt: -padLeftPt, rightPt: widthPt - padLeftPt },
+            innerWidth,
+            Math.max(0, (statedRowHeightPt ?? 0) - insetPt),
+            sectionRules(options),
+          )
+        : undefined;
+    let elIdx = 0;
+    const layAgain = (): void => {
+      lines.length = nestedTables.length = cellFloats.length = widowParas.length = 0;
+      for (const map of [rooms, drawings, lineGaps, lineBoxes, lineBefores]) map.clear();
+      paraOrdinal = contentHeightPt = pendingGapPt = pendingRoomPt = 0;
+      abovePara = undefined;
+      if (!flow) return;
+      flow.exclusions = [];
+      flow.lastFootYUp = undefined;
+      for (const [at, pin] of pins) {
+        const { float, widthPt: w, heightPt: h } = wrapped.get(at)!;
+        flow.excludeFloat(float, pin.x, pin.topYUp, w, h);
+      }
+    };
+    // Whether a drawing anchored here has the cell laid again.
+    const anchorWrapped = (
+      block: DrawingLaidOut & { readonly float: PlacedFloat },
+      inFlow: CellFlow,
+    ): boolean => {
+      const { float, widthPt: w, heightPt: h } = block;
+      const gapPt = pendingGapPt + pendingRoomPt;
+      inFlow.cursorY = -contentHeightPt - gapPt;
+      const pin = pins.get(elIdx);
+      const at = pin ?? inFlow.placeOf(float, w, h);
+      if (!pin) {
+        if (inFlow.reachesLinesSet(float, at.x, at.topYUp, w, h)) {
+          pins.set(elIdx, at);
+          return true;
+        }
+        inFlow.excludeFloat(float, at.x, at.topYUp, w, h);
+      }
+      const dropPt = -at.topYUp - contentHeightPt;
+      // Its stand-off below is of the cell from mode 15 on (cwc 7, cwd 21), and
+      // in LibreOffice in none.
+      const counts = rowWidows && !byLibreOffice;
+      const under = counts ? standOff(float).bottomPt : (float.box?.bottomPt ?? 0);
+      const place = { leftPt: at.x, dropPt, footPt: dropPt + h + under, gapPt };
+      cellFloats.push({ block, afterLine: lines.length, place });
+      floatFootPt = Math.max(floatFootPt, contentHeightPt + place.footPt);
+      return false;
+    };
+    for (; elIdx < cell.content.length; elIdx++) {
+      const el = cell.content[elIdx]!;
       if (closesAfterTable(cell.content, elIdx, options)) break;
+      const hung = wrapped.get(elIdx);
+      if (hung && flow) {
+        if (anchorWrapped(hung, flow)) {
+          floatFootPt = 0;
+          layAgain();
+          elIdx = -1;
+        }
+        continue;
+      }
       const above = abovePara;
       abovePara = undefined;
       if (el.kind === 'paragraph') {
@@ -19365,7 +19510,55 @@ function layoutTableCell(
           elIdx === cell.content.length - 1 &&
           block.resolved.spacingAfterAuto !== undefined &&
           block.resolved.numbering === undefined;
-        if (!markOnly) openParagraph(drop.before || opens ? 0 : block.spacingBeforePt, box?.topPt);
+        const beforePt = drop.before || opens ? 0 : block.spacingBeforePt;
+        // Under a drawing it goes below, its space before is there again, less
+        // what the space after the one above it stood for.
+        const ownBeforePt = collapse ? Math.max(0, beforePt - pendingGapPt) : beforePt;
+        if (!markOnly) openParagraph(beforePt, box?.topPt);
+        const inRooms = flow !== undefined && !markOnly && block.lines[0] ? flow : undefined;
+        if (inRooms) {
+          const open = lines.length;
+          const hangsHere = cellFloats.some((f) => f.afterLine === open);
+          const h0 = computeLineHeight(block.lines[0]!, block.resolved);
+          const upTo2010 = inRooms.sectionRules.drawingsUpTo2010 === true;
+          const under = upTo2010 && block.lines.length === 1 ? block.spacingAfterPt : 0;
+          const clear = inRooms.clearOf(-contentHeightPt, h0, under);
+          inRooms.cursorY = clear === -contentHeightPt ? clear : clear - ownBeforePt;
+          const roomPt = -inRooms.cursorY - contentHeightPt;
+          const set = setInRooms(inRooms, block, (widths) =>
+            layoutParagraphBlock(
+              el.paragraph,
+              options,
+              fontResources,
+              imageResources,
+              innerWidth,
+              widths,
+            ),
+          );
+          const seed = outlineSeedsOf(block.resolved, el.paragraph)[0];
+          const widow = rowWidows && block.resolved.widowControl ? paraOrdinal : -1;
+          paraOrdinal++;
+          for (const [i, { line, startPt, gapPt, besideLast }] of set.entries()) {
+            const own = i === 0 && seed ? { ...line, outline: seed } : line;
+            const at = lines.length;
+            const over = gapPt + (i === 0 ? roomPt : 0);
+            if (box) lineBoxes.set(at, box);
+            if (over > 1e-6) {
+              lineGaps.set(at, (lineGaps.get(at) ?? 0) + over);
+              // Where its own drawing is what it goes below, a page the two are
+              // carried onto keeps that room.
+              if (i === 0 && hangsHere) lineBefores.set(at, (lineBefores.get(at) ?? 0) + over);
+            }
+            rooms.set(own, { startPt, besideLast });
+            lines.push(own);
+            widowParas.push(widow);
+            contentHeightPt += over + (besideLast ? 0 : computeLineHeight(line, block.resolved));
+          }
+          pendingGapPt = closes ? 0 : block.spacingAfterPt;
+          if (box) pendingRoomPt = box.bottomPt;
+          abovePara = block;
+          continue;
+        }
         // A heading in a cell opens an outline item as one in the body does:
         // Word gives it its level (a Heading 1 in a cell reads as level 1) and
         // LibreOffice bookmarks it. Its first line carries the item to the
@@ -19403,8 +19596,17 @@ function layoutTableCell(
         // Where it sits among the cell's lines: fdo53985.docx opens a cell
         // with a nested table and follows it with a paragraph, and drawing
         // every table after every line printed the two the wrong way round.
-        nestedTables.push({ block: nested, afterLine: lines.length });
-        contentHeightPt += nested.heightPt;
+        const from = -contentHeightPt;
+        const { xOffsetPt, totalWidthPt } = nested;
+        const clear = flow?.tableClear(from, nested.heightPt, xOffsetPt, totalWidthPt);
+        const gapPt = clear ? from - clear.yTop : 0;
+        nestedTables.push({
+          block: clear && clear.x !== xOffsetPt ? { ...nested, xOffsetPt: clear.x } : nested,
+          afterLine: lines.length,
+          ...(gapPt > 0 ? { gapPt } : {}),
+        });
+        contentHeightPt += gapPt + nested.heightPt;
+        flow?.footAt(-contentHeightPt);
       } else if (el.kind === 'image' && !isOutOfFlowFloat(el.image.float)) {
         // A lone picture in a cell reaches the layout as an image BLOCK — the
         // reader collapses a paragraph whose only content is a drawing. A cell
@@ -19476,6 +19678,8 @@ function layoutTableCell(
     // it: the cell is that much taller, even though no line stands there.
     contentHeightPt += pendingGapPt + pendingRoomPt;
     afterPt = pendingGapPt + pendingRoomPt;
+    // The cell holds its drawings, but not one its text runs over or under.
+    contentHeightPt = Math.max(contentHeightPt, floatFootPt);
   }
   // A worksheet's gridlines on a screen (TableProperties.gridlines): the edges
   // no border claims, round a cell no fill covers, and none inside a merge.
@@ -19547,6 +19751,7 @@ function layoutTableCell(
     ...(nestedTables.length > 0 ? { nestedTables } : {}),
     ...(drawings.size > 0 ? { drawings } : {}),
     ...(cellFloats.length > 0 ? { floats: cellFloats } : {}),
+    ...(rooms.size > 0 ? { rooms } : {}),
     contentHeightPt: heightPt,
     totalHeightPt,
     ...(turned ? { textDirection: turned } : {}),
@@ -19556,7 +19761,11 @@ function layoutTableCell(
       ? { turnedText: sheetText?.isHashes ? { ...turnedText, across: 'center' } : turnedText }
       : {}),
     ...(sheetText?.stack ? { stack: sheetText.stack } : {}),
-    ...(cell.properties.verticalAlign ? { verticalAlign: cell.properties.verticalAlign } : {}),
+    // LibreOffice hangs a cell its text goes round a drawing in from its top
+    // (our probe cwc 18 and 19), where Word sets the two in the cell together.
+    ...(cell.properties.verticalAlign && !(rooms.size > 0 && byLibreOffice)
+      ? { verticalAlign: cell.properties.verticalAlign }
+      : {}),
     colStart,
     colSpan,
     mergeRole,
@@ -19834,13 +20043,933 @@ function listItemParagraphNode(
 }
 
 /**
+ * Text set down a box among what stands in it: the drawings, frames, floating
+ * tables and drop caps it goes round, and the room each line has beside them.
+ * The page's columns are such a box (see {@link PageAssembler}), and so are a
+ * table's cell and a header or a footer (see {@link BoxFlow}).
+ */
+abstract class RoomFlow {
+  /** The left edge of the box the text runs down in. */
+  abstract readonly colLeft: () => number;
+  /** Its width. */
+  abstract readonly colWidth: () => number;
+  /** The lowest its text may reach, y-up. */
+  abstract readonly bottomLimit: () => number;
+  /**
+   * The paper's top, y-up: a drawing's place is a whole number of twips under it.
+   * Undefined for a box laid out before it has its place on the paper.
+   */
+  abstract readonly paperTopYUp: () => number | undefined;
+  /** What an anchor in it is resolved against. */
+  abstract readonly floatFrame: () => FloatFrame;
+  cursorY = 0;
+  /** How the page bears a continuous section (see {@link SectionRules}). */
+  sectionRules: SectionRules = {};
+  /** The cursor's y at the top of the current column — see {@link colHasContent}. */
+  colStartY = 0;
+  /**
+   * Side-wrapping floats (wrapSquare/tight/through): rectangles the body text
+   * must flow around. Page-scoped, like the float graphics.
+   */
+  exclusions: Array<{
+    x0: number;
+    x1: number;
+    topYUp: number;
+    bottomYUp: number;
+    /** §20.4.2.3 `@wrapText` — whether text may stand on BOTH sides of it. */
+    wrapBothSides?: boolean;
+    /** A drop cap's frame (see {@link FloatAnchor.dropCap}). */
+    dropCap?: boolean;
+    /** A drop cap's frame's height, as its line gives it (see startsAboveDropCapFoot). */
+    capHeightPt?: number;
+    /** A text frame's (see {@link FloatAnchor.textFrame}). */
+    textFrame?: boolean;
+    /** The space after a paragraph's last line is of that line for it (see {@link meetsAfter}). */
+    meetsAfter?: boolean;
+    /** No text may stand beside it (see {@link clearsText}). */
+    clears?: boolean;
+    /** The text hugs its outline (see {@link hugsText}). */
+    hugged?: boolean;
+    /** A floating table's. */
+    table?: boolean;
+  }> = [];
+  /**
+   * §17.3.1.11 — the drop caps on this page, each with the items its letter
+   * was drawn as and the box Word cuts them to (see {@link clipDropCap}).
+   */
+  dropCaps: Array<{
+    readonly items: Array<PageItem>;
+    readonly from: number;
+    readonly to: number;
+    readonly x0: number;
+    readonly x1: number;
+    readonly topYUp: number;
+    readonly bottomYUp: number;
+    readonly heightPt: number;
+    footYUp: number;
+  }> = [];
+  /**
+   * §17.3.1.11 — a drop cap's letter as Word draws it: cut to its frame,
+   * `w:hSpace` wider each side, from its top down to the foot of the last
+   * line beside it (or its own, where none is), over every whole point it
+   * reaches (see `clipDropCapItems`). A descender below the frame is cut at
+   * the next line's top: Word for Mac clips a 4-line W at 123 pt, its fourth
+   * line ending at 122.6, and "Lqgp" 3 lines deep at 111 pt, its third line
+   * ending at 109.95 (fn-dc dQ).
+   */
+  clipDropCap = (cap: (typeof this.dropCaps)[number]): void => {
+    clipDropCapItems(cap, this.paperTopYUp() ?? 0);
+  };
+  /**
+   * A body line has been placed from `yTop` down `h`: the drop caps it stands
+   * beside (as {@link exclusionAt} finds them) are cut no higher than its foot.
+   */
+  besideDropCaps = (yTop: number, h: number): void => {
+    const cl = this.colLeft();
+    for (const cap of this.dropCaps) {
+      // One standing in the margin has no line beside it.
+      if (cap.x1 <= cl + 1e-6 || cap.x0 >= cl + this.colWidth()) continue;
+      if (yTop - h >= cap.topYUp || !startsAboveDropCapFoot(yTop, h, cap)) continue;
+      if (yTop - h >= cap.footYUp) continue;
+      cap.footYUp = yTop - h;
+      this.clipDropCap(cap);
+    }
+  };
+  /**
+   * How far up the room of a float reaches, its top at `topYUp`: by its
+   * stand-off, from the nearest whole twip above where the document's
+   * drawings stand on one (see SectionRules.drawingsUpTo2010). A table does
+   * not: one right under a line never reaches into it (our probe tfp, 23.12).
+   */
+  reachOf = (f: PlacedFloat, topYUp: number): number => {
+    const top = topYUp + standOff(f).topPt;
+    // Only a table stands past its box.
+    const isTable = f.past !== undefined;
+    if (this.sectionRules.drawingsUpTo2010 !== true || f.textFrame || isTable) return top;
+    if (hugsText(f)) return topYUp + (f.room?.topPt ?? 0);
+    const pageHeight = this.paperTopYUp();
+    if (pageHeight === undefined) return top;
+    const onTwip = pageHeight - Math.round((pageHeight - top) * 20) / 20;
+    return onTwip > top + 2e-4 ? onTwip : top;
+  };
+  /** Whether the space after a paragraph's last line is of the line for this float (see SectionRules). */
+  meetsAfter = (f: FloatAnchor): boolean =>
+    this.sectionRules.drawingsUpTo2010 === true && f.textFrame !== true && !hugsText(f);
+  /**
+   * Claim the area a side-wrapping float keeps to itself: its room grown by
+   * the §20.4.2.3 `distT/B/L/R` stand-off the anchor asks for.
+   */
+  excludeFloat = (
+    f: PlacedFloat,
+    x: number,
+    topYUp: number,
+    w: number,
+    h: number,
+    table = false,
+  ): void => {
+    const d = standOff(f);
+    // §17.18.104 `notBeside` — the band is the whole COLUMN, however narrow the
+    // frame is: what the mode forbids is text beside it, not text near it.
+    const wide = f.wrap === 'notBeside';
+    this.exclusions.push({
+      x0: wide ? this.colLeft() : x - d.leftPt,
+      x1: wide ? this.colLeft() + this.colWidth() : x + w + d.rightPt,
+      topYUp: this.reachOf(f, topYUp),
+      bottomYUp:
+        topYUp -
+        h -
+        (hugsText(f) && this.sectionRules.drawingsUpTo2010 === true
+          ? (f.room?.bottomPt ?? 0)
+          : d.bottomPt),
+      ...(this.meetsAfter(f) ? { meetsAfter: true } : {}),
+      ...(f.wrapSide === 'bothSides' ? { wrapBothSides: true } : {}),
+      ...(f.dropCap ? { dropCap: true, capHeightPt: h } : {}),
+      ...(f.textFrame ? { textFrame: true } : {}),
+      ...(clearsText(f) ? { clears: true } : {}),
+      ...(hugsText(f) ? { hugged: true } : {}),
+      ...(table ? { table } : {}),
+    });
+  };
+  /** The float's left edge on the page, resolved from its horizontal anchor. */
+  floatX = (f: PlacedFloat, widthPt: number): number => floatXIn(this.floatFrame(), f, widthPt);
+  /**
+   * The drawing's TOP in the y-up cursor frame. Paragraph/line-relative offsets
+   * hang off the anchoring paragraph's current position.
+   */
+  floatTopYUp = (f: PlacedFloat, heightPt = 0): number => {
+    const frame = this.floatFrame();
+    const top = floatTopYUpIn(frame, f, heightPt);
+    if (this.holdsWrapped === undefined || !wrappedInFlow(f)) return top;
+    const onPaper = this.holdsWrapped === 'paper';
+    const highest = (onPaper ? frame.pageTopYUp : frame.marginTopYUp) - (f.box?.topPt ?? 0);
+    const lowest =
+      (onPaper ? frame.pageBottomYUp : frame.marginBottomYUp) + heightPt + (f.box?.bottomPt ?? 0);
+    return Math.min(highest, Math.max(top, lowest));
+  };
+  /**
+   * [MS-DOCX] `compatibilityMode` — where a drawing the text wraps around,
+   * placed from its paragraph or line, is held however far its offset reaches:
+   * in mode 15 between the page's top and bottom margins, before that on the
+   * paper, over its foot. One placed from the page or the margin, and one with
+   * no wrapping, stands where it says (Word and LibreOffice, our probes tae and
+   * sqs). Where one with text at its sides would rise over lines set before it
+   * for the margin, its paragraph goes to the next page with it in Word, and in
+   * LibreOffice only where those lines have no room beside it (sqr, sqs).
+   */
+  holdsWrapped: 'text' | 'paper' | undefined = undefined;
+  /** …and that of whatever was set last in it: a line, a table's row, a drawing in the flow. */
+  lastFootYUp: number | undefined = undefined;
+  /** The space under it, where it is a paragraph's last line and the space is of the line. */
+  lastAfterPt = 0;
+  /**
+   * The first exclusion a line spanning `[yTop-h, yTop]` collides with in the
+   * current column (x-overlap with the column required). `after` is the space
+   * after it, of it for some (see {@link meetsAfter}).
+   */
+  exclusionAt = (
+    yTop: number,
+    h: number,
+    after = 0,
+  ):
+    | {
+        x0: number;
+        x1: number;
+        topYUp: number;
+        bottomYUp: number;
+        wrapBothSides?: boolean;
+        dropCap?: boolean;
+        textFrame?: boolean;
+        clears?: boolean;
+        hugged?: boolean;
+        table?: boolean;
+      }
+    | undefined => {
+    const cl = this.colLeft();
+    const cr = cl + this.colWidth();
+    let beside: (typeof this.exclusions)[number] | undefined;
+    for (const e of this.exclusions) {
+      // A drop cap keeps beside it only the lines that start above its foot,
+      // as Word's sum finds them (see startsAboveDropCapFoot). Arial 11's
+      // lines beside a frame of 759 twips run four deep because they are
+      // 252.98 twips each, the fourth starting at 758.93 (fn-dc dA).
+      const below =
+        e.dropCap === true && e.capHeightPt !== undefined
+          ? !startsAboveDropCapFoot(yTop, h, { topYUp: e.topYUp, heightPt: e.capHeightPt })
+          : yTop <= e.bottomYUp;
+      const foot = yTop - h - (e.meetsAfter === true ? after : 0);
+      if (foot >= e.topYUp || below) continue; // no y overlap
+      if (e.x1 <= cl || e.x0 >= cr) continue; // outside this column
+      // One that no text may stand beside moves the line whatever is beside it.
+      if (e.clears === true) return e;
+      beside ??= e;
+    }
+    return beside;
+  };
+  /**
+   * The drawings with text at their sides that a line spanning `[yTop-h, yTop]`
+   * would stand beside (see {@link exclusionAt}); none where a text frame or a
+   * drop cap is among them, whose rules are their own.
+   */
+  drawingsBeside = (yTop: number, h: number, after = 0): typeof this.exclusions => {
+    const cl = this.colLeft();
+    const cr = cl + this.colWidth();
+    const beside = this.exclusions.filter(
+      (e) =>
+        yTop - h - (e.meetsAfter === true ? after : 0) < e.topYUp &&
+        yTop > e.bottomYUp &&
+        e.x1 > cl &&
+        e.x0 < cr,
+    );
+    return beside.some((e) => e.textFrame === true || e.dropCap === true) ? [] : beside;
+  };
+  /**
+   * Where what is `h` tall and would stand at `yTop` in this column stands
+   * clear of the drawings no text may stand beside: there, or below them.
+   */
+  clearOf = (yTop: number, h: number, after = 0): number => {
+    let y = yTop;
+    for (let guard = 0; guard < 8 && this.exclusions.length > 0; guard++) {
+      const e = this.exclusionAt(y, h, after);
+      if (e?.clears !== true || e.bottomYUp >= y) break;
+      y = e.bottomYUp;
+    }
+    return y;
+  };
+  /**
+   * Where a line `h` tall that would stand at `yTop` stands: there, or under
+   * the floats that leave it no room beside them. Two of them stacked push
+   * twice, so the walk repeats — bounded, since each step lands strictly below
+   * the one it cleared.
+   */
+  lineTopFrom = (yTop: number, h: number, after = 0): number => {
+    let y = yTop;
+    for (let guard = 0; guard < 8 && this.exclusions.length > 0; guard++) {
+      const blocked = this.lineGeometryAt(y, h, 0, after).blockedUntilYUp;
+      if (blocked === undefined || blocked >= y) break;
+      y = blocked;
+    }
+    return y;
+  };
+  /**
+   * Where a table `h` tall and `w` wide, which would stand at `x` from `yTop`
+   * down, stands clear of the drawings its box holds: in the first room between
+   * them that is as wide as it is, or below. Word for Mac moves it across to
+   * such a room (our probes cwd 24, 25, 31 and 32, cwe 11, 23.12); LibreOffice
+   * leaves it where it is, or sets it below.
+   */
+  tableClear = (
+    yTop: number,
+    h: number,
+    x: number,
+    w: number,
+  ): { readonly yTop: number; readonly x: number } => {
+    const cl = this.colLeft();
+    let y = yTop;
+    for (let guard = 0; guard < 20; guard++) {
+      const beside = this.exclusions
+        .filter((e) => e.textFrame !== true && e.dropCap !== true && e.table !== true)
+        .filter((e) => y - h < e.topYUp - 0.01 && y > e.bottomYUp + 0.01)
+        .filter((e) => e.x1 > cl && e.x0 < cl + this.colWidth())
+        .sort((a, b) => a.x0 - b.x0);
+      const meets = beside.filter(
+        (e) => e.clears === true || (e.x1 > x + 0.5 && e.x0 < x + w - 0.5),
+      );
+      if (meets.length === 0) return { yTop: y, x };
+      if (this.sectionRules.byWord === true && !beside.some((e) => e.clears === true)) {
+        let from = cl;
+        for (const e of [...beside, { x0: cl + this.colWidth(), x1: Number.POSITIVE_INFINITY }]) {
+          if (x - cl + from + w <= e.x0 + 0.5) return { yTop: y, x: x - cl + from };
+          from = Math.max(from, e.x1);
+        }
+      }
+      y = Math.max(...meets.map((e) => e.bottomYUp));
+    }
+    return { yTop: y, x };
+  };
+
+  /** Mark where what was just set in the column ends, and the space after a paragraph's last line. */
+  footAt = (yUp: number, afterPt = 0): void => {
+    this.lastFootYUp = yUp;
+    this.lastAfterPt = afterPt;
+  };
+  /**
+   * Whether a drawing the text wraps around, its top at `topYUp`, would reach
+   * what stands in this column already.
+   */
+  reachesLinesSet = (f: PlacedFloat, x: number, topYUp: number, w: number, h: number): boolean => {
+    const { bottomPt, leftPt, rightPt } = standOff(f);
+    const cl = this.colLeft();
+    if (this.lastFootYUp === undefined) return false;
+    const slack = this.sectionRules.drawingsUpTo2010 === true ? 1e-4 : 0.01;
+    if (x + w + rightPt <= cl || x - leftPt >= cl + this.colWidth()) return false;
+    return (
+      this.lastFootYUp - (this.meetsAfter(f) ? this.lastAfterPt : 0) <
+        this.reachOf(f, topYUp) - slack && topYUp - h - bottomPt < this.colStartY - 0.01
+    );
+  };
+  /**
+   * Whether no float of this page bears on the `heightPt` set from the cursor
+   * down: there is none, or the ones there are begin below that, or let no text
+   * stand beside them and are passed.
+   */
+  passedFloats = (heightPt: number): boolean =>
+    this.exclusions.every(
+      (e) =>
+        e.topYUp <= this.cursorY - heightPt + 0.01 ||
+        (e.clears === true && e.bottomYUp >= this.cursorY - 0.01),
+    );
+  /** What the line in hand opens with, for the rooms beside drawings to hold. */
+  opening: { wordPt: number; resolved: ResolvedParagraphProperties; first: boolean } | undefined;
+  /** Take a line in hand (see {@link opening}) for as long as `ask` runs. */
+  withOpening = <T>(line: Line, resolved: ResolvedParagraphProperties, ask: () => T): T => {
+    if (this.exclusions.length === 0) return ask();
+    let wordPt = line.wordPt ?? 0;
+    if (line.wordPt === undefined) {
+      for (const token of line.tokens) {
+        if (token.kind === 'text' && token.text.trim() === '' && token.tab !== true) break;
+        wordPt += token.widthPt;
+      }
+    }
+    this.opening = { wordPt, resolved, first: line.firstLine !== false };
+    const out = ask();
+    this.opening = undefined;
+    return out;
+  };
+  /**
+   * §17.3.1.12 — where a line begins in a room beside a drawing, from the
+   * column's left edge, and how wide it is.
+   *
+   * Word for Mac (our probe sqh, 27 cases in modes 14 and 15) counts an indent
+   * from the column's edge, drawing or none: a line in a room that begins beyond
+   * the left indent begins with the room. A first line's own indent comes on
+   * top; a hanging one is out from the left indent, no further than the room, but
+   * up to mode 14 counts from where the room begins, and that line's tabs with
+   * it. LibreOffice moves every line over by the room's start, unless the
+   * paragraph begins beyond it.
+   */
+  lineIn = (
+    room: { readonly width: number; readonly xOffset: number; readonly byIndent?: true },
+    p: ResolvedParagraphProperties,
+    first: boolean,
+  ): { start: number; width: number; tabs: TabOrigin } => {
+    const { width, xOffset } = room;
+    const extra = first ? p.indentFirstLine : 0;
+    const startExtra = p.bidi === true ? 0 : extra;
+    const own = p.indentLeft + startExtra;
+    let start = own;
+    let from = 0;
+    if (room.byIndent === true) start = own + xOffset;
+    else if (xOffset > 0) {
+      if (this.sectionRules.byLibreOffice === true) {
+        const begins = p.indentLeft + (p.bidi === true ? 0 : Math.min(0, p.indentFirstLine));
+        if (begins < xOffset) {
+          start = xOffset + Math.max(0, own);
+          from = xOffset;
+        }
+      } else if (startExtra < 0) {
+        const upTo2010 = this.sectionRules.drawingsUpTo2010 === true;
+        start = upTo2010 ? xOffset + Math.max(0, own) : Math.max(own, xOffset);
+        if (upTo2010) from = xOffset;
+      } else start = Math.max(p.indentLeft, xOffset) + startExtra;
+    }
+    const end =
+      room.byIndent === true
+        ? xOffset + width - p.indentRight
+        : Math.min(xOffset + width, this.colWidth() - p.indentRight);
+    return {
+      start,
+      width: end - start - (p.bidi === true ? extra : 0),
+      tabs: { shiftPt: room.byIndent === true ? 0 : start - from - own, fromPt: from },
+    };
+  };
+  /**
+   * Whether a line beside drawings is broken inside a word too wide for the
+   * room: Word up to mode 14, unless the text hugs one of them or it is a
+   * floating table (tcd 16: the word goes below that one).
+   */
+  cutsWords = (
+    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly table?: boolean }>,
+  ): boolean =>
+    this.sectionRules.cutsWordsBeside === true &&
+    !beside.some((e) => e.hugged === true || e.table === true);
+  /**
+   * Whether a line may stand in a room beside drawings: one wider than the
+   * renderer's least, in which its first word fits or is cut.
+   */
+  roomFits = (
+    room: { readonly width: number; readonly xOffset: number },
+    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly table?: boolean }>,
+  ): boolean => {
+    const { emptySidePt = EMPTY_SIDE_PT, drawingsUpTo2010 } = this.sectionRules;
+    const hugged = drawingsUpTo2010 === true && beside.some((e) => e.hugged === true);
+    const empty = hugged ? HUGGED_EMPTY_SIDE_PT : emptySidePt;
+    if (room.width <= empty + 1e-6) return false;
+    if (this.opening === undefined) return true;
+    const { wordPt, resolved, first } = this.opening;
+    const line = this.lineIn(room, resolved, first).width;
+    return this.cutsWords(beside) ? line > 0 : line >= wordPt - 1e-6;
+  };
+  /**
+   * Where a line that no room beside these drawings holds goes on: below the
+   * first of them to end, and past one the text hugs by whole lines.
+   */
+  belowDrawings = (
+    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly bottomYUp: number }>,
+    yTop: number,
+    h: number,
+  ): number => {
+    const end = Math.max(...beside.map((e) => e.bottomYUp));
+    if (h <= 0 || !beside.some((e) => e.hugged === true && e.bottomYUp === end)) return end;
+    return yTop - h * Math.max(1, Math.ceil((yTop - end) / h - 1e-6));
+  };
+  /**
+   * Per-line geometry beside an exclusion: the narrowed width and the x shift.
+   * Text goes on the WIDER side of the float (one side per line, v1).
+   */
+  lineGeometryAt = (
+    yTop: number,
+    h: number,
+    indentPt = 0,
+    after = 0,
+  ): {
+    width: number;
+    xOffset: number;
+    blockedUntilYUp?: number;
+    /**
+     * §20.4.2.3 `wrapText="bothSides"` — the OTHER side of the float, filled at
+     * the same baseline once this one is full.
+     */
+    pair?: { width: number; xOffset: number; byIndent?: true };
+    /** The offset comes on top of the paragraph's indents (see {@link lineIn}). */
+    byIndent?: true;
+    /**
+     * How the room takes a word too wide for it: `blank`, it stays so (the two
+     * sides of a text frame, or of a drawing); `below`, the line goes below the
+     * drawing; `cut`, the word is broken by letters.
+     */
+    tooWide?: 'blank' | 'below' | 'cut';
+  } => {
+    const full = this.colWidth();
+    const e = this.exclusionAt(yTop, h, after);
+    if (!e) return { width: full, xOffset: 0 };
+    const cl = this.colLeft();
+    const several = e.clears === true ? [] : this.drawingsBeside(yTop, h, after);
+    if (several.length > 1) {
+      // Beside several drawings a line has the room all of them leave it, and
+      // where that is too little it stands below the first of them to end.
+      const rooms: Array<{ width: number; xOffset: number }> = [];
+      let x = 0;
+      for (const d of [...several].sort((a, b) => a.x0 - b.x0)) {
+        rooms.push({ width: d.x0 - cl - x, xOffset: x });
+        x = Math.max(x, d.x1 - cl);
+      }
+      rooms.push({ width: full - x, xOffset: x });
+      const widest = rooms
+        .filter((room) => this.roomFits(room, several))
+        .sort((a, b) => b.width - a.width);
+      if (!widest[0]) {
+        const blockedUntilYUp = this.belowDrawings(several, yTop, h);
+        return { width: full, xOffset: 0, blockedUntilYUp };
+      }
+      const [near, far] = widest.slice(0, 2).sort((a, b) => a.xOffset - b.xOffset);
+      const both = far !== undefined && several.every((d) => d.wrapBothSides === true);
+      return both
+        ? { ...near!, pair: far, tooWide: 'blank' }
+        : { ...widest[0], tooWide: this.cutsWords(several) ? 'cut' : 'below' };
+    }
+    const leftRoom = e.x0 - cl;
+    // Right of a text frame that stands in from the column's left edge, Word
+    // starts the text a twip early: at 215.95 beside a frame whose stand-off
+    // ends at 216 (probes fE, fJ, fS–fW), and at 230.4 beside one flush with
+    // the margin (fB, fD).
+    const rightRoom = cl + full - e.x1 + (e.textFrame === true && leftRoom > 0 ? 0.05 : 0);
+    // A side text may fill.
+    const left = { width: leftRoom, xOffset: 0 };
+    const right = { width: rightRoom, xOffset: full - rightRoom };
+    const fills = (room: typeof left): boolean =>
+      e.textFrame === true ? room.width > FRAME_MIN_SIDE_PT + 1e-6 : this.roomFits(room, [e]);
+    const byIndent = e.textFrame === true ? { byIndent: true as const } : {};
+    const tooWide = this.cutsWords([e]) ? ('cut' as const) : ('below' as const);
+    // A float as wide as the column leaves no side to flow down: the line
+    // belongs BELOW it, not squeezed into a gutter that would print on top of
+    // the drawing. effect-extent-line-width.docx anchors a text box
+    // spanning the whole measure and carries the paragraph's tail underneath.
+    if (e.clears === true || (!fills(left) && !fills(right))) {
+      const below = e.clears === true ? e.bottomYUp : this.belowDrawings([e], yTop, h);
+      return { width: full, xOffset: 0, blockedUntilYUp: below };
+    }
+    // Room on BOTH sides: the text fills the left gap and carries on in the
+    // right one at the same baseline, which is what `bothSides` asks for and
+    // what fdo65718.docx sets its paragraph around a plane icon to do. Taking
+    // the wider side alone left the narrow one blank.
+    if (fills(left) && fills(right) && e.wrapBothSides) {
+      return { ...left, pair: { ...right, ...byIndent }, tooWide: 'blank' };
+    }
+    // Beside a drop cap the paragraph's indent counts from the column's edge,
+    // and the frame only moves the line's start out to its own: under an
+    // indent of 36 pt the lines beside a W 43.9 pt wide start at 43.9.
+    if (e.dropCap === true && rightRoom >= leftRoom) {
+      const shift = Math.max(0, full - rightRoom - Math.max(0, indentPt));
+      return { width: full - shift, xOffset: shift, byIndent: true };
+    }
+    const side = e.textFrame === true ? {} : { tooWide };
+    const wider = rightRoom >= leftRoom ? right : left;
+    const other = wider === right ? left : right;
+    return { ...(fills(wider) ? wider : other), ...byIndent, ...side };
+  };
+  /**
+   * §17.3.3.1 — where the line after one that ends at a break stands, or
+   * undefined where it goes on as after any other: in the stretch beyond a
+   * drawing with text at both its sides, or on the next line.
+   *
+   * Word for Mac (our probes clr and cls): `left`, from a stretch that begins
+   * at the column's left edge, and `right`, from one that ends at its right
+   * edge, are such breaks as any; else the text goes on where a line begins at
+   * that edge or ends at it. `all` goes on where no drawing stands beside the
+   * line. Past one the text hugs it goes down line by line, after mode 14.
+   * LibreOffice begins a line at every break, below the drawings to the left of
+   * the stretch, to its right, or all of them.
+   *
+   * @param ends  The break the line ends at.
+   * @param yFoot The line's foot, y-up.
+   * @param h     The next line's height.
+   * @param at    The stretch the line stands in.
+   */
+  topAfterBreak = (
+    ends: NonNullable<Line['endsAtBreak']>,
+    yFoot: number,
+    h: number,
+    at: { readonly width: number; readonly xOffset: number },
+  ): number | undefined => {
+    if (this.exclusions.length === 0) return undefined;
+    const full = this.colWidth();
+    const begins = at.xOffset <= 0.01;
+    const reaches = at.xOffset + at.width >= full - 0.01;
+    const byWord = this.sectionRules.byWord === true;
+    if (byWord && (ends === 'none' || (ends === 'left' && begins) || (ends === 'right' && reaches)))
+      return undefined;
+    if (ends === 'none') return yFoot;
+    const cl = this.colLeft();
+    let y = yFoot;
+    for (let guard = 0; guard < 200; guard++) {
+      const beside = this.exclusions.filter(
+        (e) =>
+          e.dropCap !== true &&
+          y - h < e.topYUp &&
+          y > e.bottomYUp + 0.01 &&
+          e.x1 > cl &&
+          e.x0 < cl + full &&
+          (byWord ||
+            ends === 'all' ||
+            (ends === 'left' ? e.x1 - cl <= at.xOffset + 0.01 : e.x0 - cl >= at.xOffset)),
+      );
+      if (beside.length === 0) return y;
+      if (byWord && ends !== 'all') {
+        const g = this.lineGeometryAt(y, h);
+        if (
+          g.blockedUntilYUp === undefined &&
+          (ends === 'left' ? g.xOffset <= 0.01 : g.xOffset + g.width >= full - 0.01)
+        ) {
+          return y;
+        }
+      }
+      const byLine =
+        byWord &&
+        this.sectionRules.drawingsUpTo2010 !== true &&
+        beside.some((e) => e.hugged === true);
+      y = byLine ? y - h : Math.max(...beside.map((e) => e.bottomYUp));
+    }
+    return y;
+  };
+  /**
+   * Estimated per-line widths for a paragraph starting at `startY`: narrowed
+   * while lines (estimated at the first line's height) overlap an exclusion, then
+   * one full width Knuth-Plass reuses for the tail. `undefined` when nothing
+   * overlaps — the caller keeps the original block. The lines from `afterFrom`
+   * on have `after` under them (see {@link exclusionAt}).
+   */
+  lineWidthsFor = (
+    block: { readonly lines: ReadonlyArray<Line>; readonly resolved: ResolvedParagraphProperties },
+    startY: number,
+    after = 0,
+    afterFrom = Infinity,
+    // The paragraph's widest word, and what the first word of a line found too
+    // wide for its room needs, by the line's place among these widths.
+    widestWord = 0,
+    words?: ReadonlyMap<number, number>,
+  ): LineWidths | undefined => {
+    if (this.exclusions.length === 0 || block.lines.length === 0) return undefined;
+    const h0 = computeLineHeight(block.lines[0]!, block.resolved);
+    if (h0 <= 0) return undefined;
+    // What a line holds is the room beside the float less what the paragraph's
+    // indents take of it: widths taken straight from the float set
+    // tdf60351.docx's first line, indented 18pt, 18pt into the picture.
+    const p = block.resolved;
+    const full = this.colWidth();
+    const widths: Array<number> = [];
+    // The lines that may stay blank, and those a word is cut on.
+    const sides = new Map<number, 'near' | 'far' | 'only'>();
+    let cutOver = Infinity;
+    const tabs: Array<TabOrigin> = [];
+    // The paragraph's first line is the second of these where the side of a
+    // drawing it would open on stays blank.
+    const firstAt = block.lines[0]!.widthIdx ?? 0;
+    const put = (room: Parameters<typeof this.lineIn>[0]): void => {
+      const first = widths.length === 0 || widths.length === firstAt;
+      const line = this.lineIn(room, p, first);
+      widths.push(Math.max(1, line.width));
+      tabs.push(line.tabs);
+    };
+    const lineAt = new Map(block.lines.map((l, i) => [l.widthIdx ?? i, l]));
+    let narrowed = false;
+    let y = startY;
+    // Where the line after the last one begins, if a break there says so.
+    const afterBreak = (at: { width: number; xOffset: number }): number | undefined => {
+      const ends = lineAt.get(widths.length - 1)?.endsAtBreak;
+      return ends === undefined ? undefined : this.topAfterBreak(ends, y - h0, h0, at);
+    };
+    for (let i = 0; i < 200; i++) {
+      // The rest goes on to the next column, where nothing is known to stand.
+      if (i > 0 && y - h0 < this.bottomLimit() - 0.01) {
+        put({ width: full, xOffset: 0 });
+        break;
+      }
+      const under = widths.length >= afterFrom ? after : 0;
+      const wordPt = words?.get(widths.length);
+      if (wordPt !== undefined) {
+        this.opening = { wordPt, resolved: p, first: widths.length === 0 };
+      }
+      const g = this.lineGeometryAt(y, h0, p.indentLeft, under);
+      this.opening = undefined;
+      // A blocked line stands below the float, by what is beside it there.
+      if (g.blockedUntilYUp !== undefined && g.blockedUntilYUp < y - 1e-6) {
+        y = g.blockedUntilYUp;
+        continue;
+      }
+      const at = widths.length;
+      put(g);
+      if (g.tooWide !== undefined && !g.pair && widths[at]! < widestWord - 1e-6) {
+        if (g.tooWide === 'cut') cutOver = Math.min(cutOver, widths[at]!);
+        else sides.set(at, 'only');
+      }
+      const broken = afterBreak(g);
+      if (broken !== undefined) {
+        narrowed ||= g.width < this.colWidth();
+        y = broken;
+        continue;
+      }
+      // The pair is the same baseline's other half: both widths, one step down.
+      if (g.pair) {
+        put(g.pair);
+        if (Math.min(widths[at]!, widths[at + 1]!) < widestWord - 1e-6) {
+          sides.set(at, 'near');
+          sides.set(at + 1, 'far');
+        }
+        const beyond = afterBreak(g.pair);
+        if (beyond !== undefined) {
+          narrowed = true;
+          y = beyond;
+          continue;
+        }
+      }
+      if (g.width < this.colWidth()) narrowed = true;
+      // The scan stops at the first full-width line PAST the float — stopping
+      // at any full-width line gave up before ever reaching one anchored part
+      // way down the paragraph (effect-extent-line-width.docx puts its box
+      // 109pt below the paragraph's own top).
+      else if (narrowed) break;
+      y -= h0;
+    }
+    if (!narrowed) return undefined;
+    return Object.assign(widths, {
+      tabs,
+      ...(sides.size > 0 ? { sides, refused: new Map<number, number>() } : {}),
+      ...(cutOver < Infinity ? { cutOver } : {}),
+    });
+  };
+  /**
+   * Break a paragraph anew beside the drawings its lines meet, until each line
+   * stands where its first word lets it: a line the breaker left blank goes
+   * below the drawing, and with it all after it.
+   *
+   * @param block     The paragraph, broken to the column's width.
+   * @param reflow    Breaks it to the widths given.
+   * @param after     The space after it a drawing may reach into, if one does.
+   * @param afterFrom The first line that space is under.
+   * @returns The paragraph as it stands, and its widths; undefined where no
+   *          drawing narrows it.
+   */
+  brokenBeside = (
+    block: ParagraphBlock,
+    reflow: (widths: LineWidths) => ParagraphBlock,
+    after = 0,
+    afterFrom = Infinity,
+  ): { block: ParagraphBlock; widths: LineWidths } | undefined => {
+    const widest = widestWordOf(block.lines);
+    const words = new Map<number, number>();
+    let out: { block: ParagraphBlock; widths: LineWidths } | undefined;
+    for (let pass = 0; pass < 60; pass++) {
+      const from = out?.block ?? block;
+      const widths = this.lineWidthsFor(from, this.cursorY, after, afterFrom, widest, words);
+      // Every line of it below: it stands there as it was.
+      if (!widths) return undefined;
+      const last = out?.widths;
+      if (last?.length === widths.length && widths.every((w, i) => w === last[i])) break;
+      out = { block: reflow(widths), widths };
+      // The first line that found its room too narrow, or both of its rooms.
+      for (const [at, word] of [...(widths.refused ?? [])].sort(([a], [b]) => a - b)) {
+        const side = widths.sides?.get(at);
+        const both = side === 'near' && widths.refused?.has(at + 1) === true;
+        if (side !== 'only' && (!both || this.sectionRules.drawingsUpTo2010 === true)) continue;
+        words.set(at, word);
+        break;
+      }
+    }
+    return out;
+  };
+}
+
+/**
+ * A box of text on one page (see {@link RoomFlow}): a table's cell, measured
+ * from the top left of its content, or a header or a footer, where it stands.
+ */
+class BoxFlow extends RoomFlow {
+  /**
+   * @param box     The box's left edge and width, and the paper's top, y-up,
+   *   where it is known.
+   * @param frameAt What an anchor at this height is resolved against.
+   * @param rules   The rules its document is laid out by.
+   */
+  constructor(
+    private readonly box: {
+      readonly left: number;
+      readonly width: number;
+      readonly paperTopYUp?: number;
+    },
+    private readonly frameAt: (anchorY: number) => FloatFrame,
+    rules: SectionRules,
+  ) {
+    super();
+    this.sectionRules = rules;
+  }
+  colLeft = (): number => this.box.left;
+  colWidth = (): number => this.box.width;
+  bottomLimit = (): number => Number.NEGATIVE_INFINITY;
+  paperTopYUp = (): number | undefined => this.box.paperTopYUp;
+  floatFrame = (): FloatFrame => this.frameAt(this.cursorY);
+}
+
+/**
+ * The box a Word table's cell makes for its text and the drawings anchored in
+ * it, from the top left of its content, x to the right and y up.
+ *
+ * Word for Mac, our probes cwc, cwd and cwe in modes 14 and 15 (23.12): text goes
+ * round such a drawing, or below it, by the rules of the body's. Its `margin`,
+ * `column` and `paragraph` are the cell's content and its `page` the whole cell
+ * across, but its content down; and one with wrapping is held in the cell:
+ * between its edges, not its margins, and under its content's top.
+ */
+class CellFlow extends BoxFlow {
+  constructor(
+    private readonly edges: { readonly leftPt: number; readonly rightPt: number },
+    innerWidth: number,
+    heightPt: number,
+    rules: SectionRules,
+  ) {
+    super(
+      { left: 0, width: innerWidth },
+      (anchorY) => ({
+        pageLeft: edges.leftPt,
+        pageWidth: edges.rightPt - edges.leftPt,
+        pageTopYUp: 0,
+        pageBottomYUp: -heightPt,
+        marginLeft: 0,
+        contentWidth: innerWidth,
+        marginTopYUp: 0,
+        marginBottomYUp: -heightPt,
+        columnLeft: 0,
+        columnWidth: innerWidth,
+        anchorY,
+      }),
+      rules,
+    );
+  }
+  /** Where a drawing anchored at the cursor stands. */
+  placeOf = (f: PlacedFloat, widthPt: number, heightPt: number): FloatPin => {
+    const { leftPt, rightPt } = this.edges;
+    const { leftPt: overLeft = 0, rightPt: overRight = 0 } = f.box ?? {};
+    const x = Math.min(this.floatX(f, widthPt), rightPt - widthPt - overRight);
+    const top = Math.min(this.floatTopYUp(f, heightPt), -(f.box?.topPt ?? 0));
+    return { x: Math.max(x, leftPt + overLeft), topYUp: top };
+  };
+}
+
+/** Where a drawing stands in a box of text. */
+interface FloatPin {
+  readonly x: number;
+  readonly topYUp: number;
+}
+
+/** A line set down a box, in the room what stands there leaves it. */
+interface LineInRoom {
+  readonly line: Line;
+  /** Where it begins, from the box's left edge, before its alignment. */
+  readonly startPt: number;
+  /** What it leaves over it: the baselines no word fits, the drawings it goes below. */
+  readonly gapPt: number;
+  /** It stands on the baseline of the line before it, across a drawing from it. */
+  readonly besideLast: boolean;
+}
+
+/**
+ * A paragraph set down a box round what stands in it, from the flow's cursor,
+ * which is left at its foot: the body's lines, without its pages (see
+ * paginateSections).
+ *
+ * @param flow    The box, with the rooms claimed in it.
+ * @param block   The paragraph, broken to the box's width.
+ * @param reflow  Breaks it to the widths given.
+ * @returns Its lines.
+ */
+function setInRooms(
+  flow: RoomFlow,
+  block: ParagraphBlock,
+  reflow: (widths: LineWidths) => ParagraphBlock,
+): Array<LineInRoom> {
+  let pb = block;
+  // The space after it is of its last line for some drawings (see SectionRules).
+  const afterPt = flow.sectionRules.drawingsUpTo2010 === true ? block.spacingAfterPt : 0;
+  let afterFrom: number | undefined;
+  const beside = flow.brokenBeside(pb, reflow);
+  if (beside) pb = beside.block;
+  if (afterPt > 0) {
+    const last = pb.lines.length - 1;
+    const at = pb.lines[last]?.widthIdx ?? last;
+    const under = flow.brokenBeside(pb, reflow, afterPt, at);
+    if (under && under.widths[at] !== beside?.widths[at]) {
+      pb = under.block;
+      afterFrom = last;
+    }
+  }
+  const p = pb.resolved;
+  const out: Array<LineInRoom> = [];
+  let footYUp = flow.cursorY;
+  let pairPending: Parameters<typeof flow.lineIn>[0] | undefined;
+  for (const [lineIdx, line] of pb.lines.entries()) {
+    const h = computeLineHeight(line, p);
+    const first = line.firstLine !== false;
+    const met = lineIdx >= (afterFrom ?? pb.lines.length - 1) ? afterPt : 0;
+    const paired = pairPending;
+    pairPending = undefined;
+    const farOnly = line.blankSide === 'near';
+    if (paired === undefined) {
+      flow.cursorY -= (line.blankAbove ?? 0) * h;
+      flow.cursorY = flow.withOpening(line, p, () => flow.lineTopFrom(flow.cursorY, h, met));
+      flow.cursorY -= h;
+    }
+    const geometry = flow.lineGeometryAt(flow.cursorY + h, h, p.indentLeft, met);
+    if (flow.dropCaps.length > 0) flow.besideDropCaps(flow.cursorY + h, h);
+    flow.footAt(flow.cursorY, met);
+    const room = paired ?? (farOnly ? geometry.pair : undefined) ?? geometry;
+    if (
+      paired === undefined &&
+      !farOnly &&
+      line.blankSide !== 'far' &&
+      geometry.pair &&
+      Math.abs(line.availableWidthPt - flow.lineIn(geometry, p, first).width) < 1
+    ) {
+      pairPending = geometry.pair;
+    }
+    out.push({
+      line,
+      startPt: flow.lineIn(room, p, first).start,
+      gapPt: paired === undefined ? footYUp - flow.cursorY - h : 0,
+      besideLast: paired !== undefined,
+    });
+    footYUp = flow.cursorY;
+    // §17.3.3.1 — a break that goes on below the drawings beside its line.
+    const next = pb.lines[lineIdx + 1];
+    if (line.endsAtBreak !== undefined && next) {
+      const at = paired !== undefined || farOnly ? (geometry.pair ?? geometry) : geometry;
+      const nextPt = computeLineHeight(next, p);
+      const below = flow.topAfterBreak(line.endsAtBreak, flow.cursorY, nextPt, at);
+      if (below !== undefined) {
+        pairPending = undefined;
+        flow.cursorY = below;
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * A9 (oop-design §4.3): the page-assembly state machine, extracted verbatim from
  * `paginateSections`. One instance assembles all pages of a document: fields are
  * the former local state, methods the former closures — the block loop drives it.
  * Push order into `current`/`pages` IS the byte order of the emitted PDF, so the
  * bodies move unchanged.
  */
-class PageAssembler {
+class PageAssembler extends RoomFlow {
   /**
    * @param sectionCtxs      The per-section render contexts, in order; assembly
    *                         starts on the first section's first page.
@@ -19858,6 +20987,7 @@ class PageAssembler {
     /** §17.2.1 — the resource name of a PICTURE page background, if any. */
     readonly backgroundImage?: { name: string; widthPt: number; heightPt: number },
   ) {
+    super();
     this.ctx = sectionCtxs[0]!;
     this.pageStartCtx = this.ctx;
     this.pageNumber = this.ctx.properties.pageNumberStart ?? 1;
@@ -19912,7 +21042,6 @@ class PageAssembler {
   pageNumber = 1;
   current: Array<PageItem> = [];
   pendingPageBreak = false;
-  cursorY: number;
   /** Whether paragraph spacing stacks as Word stacks it (see {@link SpacingStack}). */
   collapseSpacing = false;
   /**
@@ -19933,8 +21062,6 @@ class PageAssembler {
   bandStart = false;
   /** The space before spent at the top of the band in hand, on this page. */
   bandBeforePt = 0;
-  /** How the page bears a continuous section (see {@link SectionRules}). */
-  sectionRules: SectionRules = {};
   /**
    * Whether a paragraph that breaks to a new page by its own
    * `w:pageBreakBefore` keeps its space before there — Word 2010 and earlier
@@ -19997,8 +21124,6 @@ class PageAssembler {
    */
   colIdx = 0;
   colStartLen = 0;
-  /** The cursor's y at the top of the current column — see {@link colHasContent}. */
-  colStartY: number;
   /**
    * Where this page's column band begins. The top margin on an ordinary page;
    * further down when a §17.6.22 `continuous` section started mid-page, whose
@@ -20011,6 +21136,7 @@ class PageAssembler {
    * first column.
    */
   bandLowY: number | undefined;
+  paperTopYUp = (): number => this.ctx.pageHeight;
   /** The current column's left edge (`marginLeft` plus the column x-offset). */
   colLeft = (): number => this.ctx.marginLeft + (this.ctx.columns?.[this.colIdx]?.xOffsetPt ?? 0);
   /** The current column's width (the section content width when single-column). */
@@ -20416,128 +21542,6 @@ class PageAssembler {
     return items.map((item) => (item.over === false ? item : { ...item, over: true }));
   }
   /**
-   * Side-wrapping floats (wrapSquare/tight/through): rectangles the body text
-   * must flow around. Page-scoped, like the float graphics.
-   */
-  exclusions: Array<{
-    x0: number;
-    x1: number;
-    topYUp: number;
-    bottomYUp: number;
-    /** §20.4.2.3 `@wrapText` — whether text may stand on BOTH sides of it. */
-    wrapBothSides?: boolean;
-    /** A drop cap's frame (see {@link FloatAnchor.dropCap}). */
-    dropCap?: boolean;
-    /** A drop cap's frame's height, as its line gives it (see startsAboveDropCapFoot). */
-    capHeightPt?: number;
-    /** A text frame's (see {@link FloatAnchor.textFrame}). */
-    textFrame?: boolean;
-    /** The space after a paragraph's last line is of that line for it (see {@link meetsAfter}). */
-    meetsAfter?: boolean;
-    /** No text may stand beside it (see {@link clearsText}). */
-    clears?: boolean;
-    /** The text hugs its outline (see {@link hugsText}). */
-    hugged?: boolean;
-    /** A floating table's. */
-    table?: boolean;
-  }> = [];
-  /**
-   * §17.3.1.11 — the drop caps on this page, each with the items its letter
-   * was drawn as and the box Word cuts them to (see {@link clipDropCap}).
-   */
-  dropCaps: Array<{
-    readonly items: Array<PageItem>;
-    readonly from: number;
-    readonly to: number;
-    readonly x0: number;
-    readonly x1: number;
-    readonly topYUp: number;
-    readonly bottomYUp: number;
-    readonly heightPt: number;
-    footYUp: number;
-  }> = [];
-  /**
-   * §17.3.1.11 — a drop cap's letter as Word draws it: cut to its frame,
-   * `w:hSpace` wider each side, from its top down to the foot of the last
-   * line beside it (or its own, where none is), over every whole point it
-   * reaches (see `clipDropCapItems`). A descender below the frame is cut at
-   * the next line's top: Word for Mac clips a 4-line W at 123 pt, its fourth
-   * line ending at 122.6, and "Lqgp" 3 lines deep at 111 pt, its third line
-   * ending at 109.95 (fn-dc dQ).
-   */
-  clipDropCap = (cap: (typeof this.dropCaps)[number]): void => {
-    clipDropCapItems(cap, this.ctx.pageHeight);
-  };
-  /**
-   * A body line has been placed from `yTop` down `h`: the drop caps it stands
-   * beside (as {@link exclusionAt} finds them) are cut no higher than its foot.
-   */
-  besideDropCaps = (yTop: number, h: number): void => {
-    const cl = this.colLeft();
-    for (const cap of this.dropCaps) {
-      // One standing in the margin has no line beside it.
-      if (cap.x1 <= cl + 1e-6 || cap.x0 >= cl + this.colWidth()) continue;
-      if (yTop - h >= cap.topYUp || !startsAboveDropCapFoot(yTop, h, cap)) continue;
-      if (yTop - h >= cap.footYUp) continue;
-      cap.footYUp = yTop - h;
-      this.clipDropCap(cap);
-    }
-  };
-  /**
-   * How far up the room of a float reaches, its top at `topYUp`: by its
-   * stand-off, from the nearest whole twip above where the document's
-   * drawings stand on one (see SectionRules.drawingsUpTo2010). A table does
-   * not: one right under a line never reaches into it (our probe tfp, 23.12).
-   */
-  reachOf = (f: PlacedFloat, topYUp: number): number => {
-    const top = topYUp + standOff(f).topPt;
-    // Only a table stands past its box.
-    const isTable = f.past !== undefined;
-    if (this.sectionRules.drawingsUpTo2010 !== true || f.textFrame || isTable) return top;
-    if (hugsText(f)) return topYUp + (f.room?.topPt ?? 0);
-    const { pageHeight } = this.ctx;
-    const onTwip = pageHeight - Math.round((pageHeight - top) * 20) / 20;
-    return onTwip > top + 2e-4 ? onTwip : top;
-  };
-  /** Whether the space after a paragraph's last line is of the line for this float (see SectionRules). */
-  meetsAfter = (f: FloatAnchor): boolean =>
-    this.sectionRules.drawingsUpTo2010 === true && f.textFrame !== true && !hugsText(f);
-  /**
-   * Claim the area a side-wrapping float keeps to itself: its room grown by
-   * the §20.4.2.3 `distT/B/L/R` stand-off the anchor asks for.
-   */
-  excludeFloat = (
-    f: PlacedFloat,
-    x: number,
-    topYUp: number,
-    w: number,
-    h: number,
-    table = false,
-  ): void => {
-    const d = standOff(f);
-    // §17.18.104 `notBeside` — the band is the whole COLUMN, however narrow the
-    // frame is: what the mode forbids is text beside it, not text near it.
-    const wide = f.wrap === 'notBeside';
-    this.exclusions.push({
-      x0: wide ? this.colLeft() : x - d.leftPt,
-      x1: wide ? this.colLeft() + this.colWidth() : x + w + d.rightPt,
-      topYUp: this.reachOf(f, topYUp),
-      bottomYUp:
-        topYUp -
-        h -
-        (hugsText(f) && this.sectionRules.drawingsUpTo2010 === true
-          ? (f.room?.bottomPt ?? 0)
-          : d.bottomPt),
-      ...(this.meetsAfter(f) ? { meetsAfter: true } : {}),
-      ...(f.wrapSide === 'bothSides' ? { wrapBothSides: true } : {}),
-      ...(f.dropCap ? { dropCap: true, capHeightPt: h } : {}),
-      ...(f.textFrame ? { textFrame: true } : {}),
-      ...(clearsText(f) ? { clears: true } : {}),
-      ...(hugsText(f) ? { hugged: true } : {}),
-      ...(table ? { table } : {}),
-    });
-  };
-  /**
    * The frame a float anchored in the body flow is resolved against: the
    * page, the text area THIS page's bands leave it (a page under a taller
    * header than the rest has a shorter `margin` box), the column, the page's
@@ -20564,22 +21568,6 @@ class PageAssembler {
       pageInsetBottomPt: (this.ctx.footerOffsetPt ?? WORD_BAND_OFFSET_PT) / 2,
     };
   };
-  /** The float's left edge on the page, resolved from its horizontal anchor. */
-  floatX = (f: PlacedFloat, widthPt: number): number => floatXIn(this.floatFrame(), f, widthPt);
-  /**
-   * The drawing's TOP in the y-up cursor frame. Paragraph/line-relative offsets
-   * hang off the anchoring paragraph's current position.
-   */
-  floatTopYUp = (f: PlacedFloat, heightPt = 0): number => {
-    const frame = this.floatFrame();
-    const top = floatTopYUpIn(frame, f, heightPt);
-    if (this.holdsWrapped === undefined || !wrappedInFlow(f)) return top;
-    const onPaper = this.holdsWrapped === 'paper';
-    const highest = (onPaper ? frame.pageTopYUp : frame.marginTopYUp) - (f.box?.topPt ?? 0);
-    const lowest =
-      (onPaper ? frame.pageBottomYUp : frame.marginBottomYUp) + heightPt + (f.box?.bottomPt ?? 0);
-    return Math.min(highest, Math.max(top, lowest));
-  };
   /**
    * Whether the float would pass the foot of the text area, is held in it (see
    * {@link holdsWrapped}), and stands over what ends at `footYUp` in this column
@@ -20594,17 +21582,6 @@ class PageAssembler {
     if (x + widthPt <= this.colLeft() || x >= this.colLeft() + this.colWidth()) return false;
     return this.floatTopYUp(f, heightPt) > footYUp + 0.01;
   };
-  /**
-   * [MS-DOCX] `compatibilityMode` — where a drawing the text wraps around,
-   * placed from its paragraph or line, is held however far its offset reaches:
-   * in mode 15 between the page's top and bottom margins, before that on the
-   * paper, over its foot. One placed from the page or the margin, and one with
-   * no wrapping, stands where it says (Word and LibreOffice, our probes tae and
-   * sqs). Where one with text at its sides would rise over lines set before it
-   * for the margin, its paragraph goes to the next page with it in Word, and in
-   * LibreOffice only where those lines have no room beside it (sqr, sqs).
-   */
-  holdsWrapped: 'text' | 'paper' | undefined = undefined;
   /**
    * Tagged PDF: the stack of open list levels (for L/LI/LBody nesting). Cleared
    * whenever a non-list-item block interrupts the run of list paragraphs.
@@ -20660,10 +21637,6 @@ class PageAssembler {
   framePins: FramePins | undefined = undefined;
   /** The foot (y-up) of the last body line set in this column of this page. */
   lastLineFootYUp: number | undefined = undefined;
-  /** …and that of whatever was set last in it: a line, a table's row, a drawing in the flow. */
-  lastFootYUp: number | undefined = undefined;
-  /** The space under it, where it is a paragraph's last line and the space is of the line. */
-  lastAfterPt = 0;
   /** Claim the room of the frames pinned to this page, from its top (see {@link FramePins}). */
   claimPinnedFrames = (): void => {
     for (const pin of this.framePins?.pinned.values() ?? []) {
@@ -20927,552 +21900,6 @@ class PageAssembler {
    */
   balanceBottomY: number | undefined;
   balanceHeightPt = 0;
-
-  /**
-   * The first exclusion a line spanning `[yTop-h, yTop]` collides with in the
-   * current column (x-overlap with the column required). `after` is the space
-   * after it, of it for some (see {@link meetsAfter}).
-   */
-  exclusionAt = (
-    yTop: number,
-    h: number,
-    after = 0,
-  ):
-    | {
-        x0: number;
-        x1: number;
-        topYUp: number;
-        bottomYUp: number;
-        wrapBothSides?: boolean;
-        dropCap?: boolean;
-        textFrame?: boolean;
-        clears?: boolean;
-        hugged?: boolean;
-        table?: boolean;
-      }
-    | undefined => {
-    const cl = this.colLeft();
-    const cr = cl + this.colWidth();
-    let beside: (typeof this.exclusions)[number] | undefined;
-    for (const e of this.exclusions) {
-      // A drop cap keeps beside it only the lines that start above its foot,
-      // as Word's sum finds them (see startsAboveDropCapFoot). Arial 11's
-      // lines beside a frame of 759 twips run four deep because they are
-      // 252.98 twips each, the fourth starting at 758.93 (fn-dc dA).
-      const below =
-        e.dropCap === true && e.capHeightPt !== undefined
-          ? !startsAboveDropCapFoot(yTop, h, { topYUp: e.topYUp, heightPt: e.capHeightPt })
-          : yTop <= e.bottomYUp;
-      const foot = yTop - h - (e.meetsAfter === true ? after : 0);
-      if (foot >= e.topYUp || below) continue; // no y overlap
-      if (e.x1 <= cl || e.x0 >= cr) continue; // outside this column
-      // One that no text may stand beside moves the line whatever is beside it.
-      if (e.clears === true) return e;
-      beside ??= e;
-    }
-    return beside;
-  };
-
-  /**
-   * The drawings with text at their sides that a line spanning `[yTop-h, yTop]`
-   * would stand beside (see {@link exclusionAt}); none where a text frame or a
-   * drop cap is among them, whose rules are their own.
-   */
-  drawingsBeside = (yTop: number, h: number, after = 0): typeof this.exclusions => {
-    const cl = this.colLeft();
-    const cr = cl + this.colWidth();
-    const beside = this.exclusions.filter(
-      (e) =>
-        yTop - h - (e.meetsAfter === true ? after : 0) < e.topYUp &&
-        yTop > e.bottomYUp &&
-        e.x1 > cl &&
-        e.x0 < cr,
-    );
-    return beside.some((e) => e.textFrame === true || e.dropCap === true) ? [] : beside;
-  };
-
-  /**
-   * Where what is `h` tall and would stand at `yTop` in this column stands
-   * clear of the drawings no text may stand beside: there, or below them.
-   */
-  clearOf = (yTop: number, h: number, after = 0): number => {
-    let y = yTop;
-    for (let guard = 0; guard < 8 && this.exclusions.length > 0; guard++) {
-      const e = this.exclusionAt(y, h, after);
-      if (e?.clears !== true || e.bottomYUp >= y) break;
-      y = e.bottomYUp;
-    }
-    return y;
-  };
-
-  /**
-   * Where a line `h` tall that would stand at `yTop` stands: there, or under
-   * the floats that leave it no room beside them. Two of them stacked push
-   * twice, so the walk repeats — bounded, since each step lands strictly below
-   * the one it cleared.
-   */
-  lineTopFrom = (yTop: number, h: number, after = 0): number => {
-    let y = yTop;
-    for (let guard = 0; guard < 8 && this.exclusions.length > 0; guard++) {
-      const blocked = this.lineGeometryAt(y, h, 0, after).blockedUntilYUp;
-      if (blocked === undefined || blocked >= y) break;
-      y = blocked;
-    }
-    return y;
-  };
-
-  /** Mark where what was just set in the column ends, and the space after a paragraph's last line. */
-  footAt = (yUp: number, afterPt = 0): void => {
-    this.lastFootYUp = yUp;
-    this.lastAfterPt = afterPt;
-  };
-
-  /**
-   * Whether a drawing the text wraps around, its top at `topYUp`, would reach
-   * what stands in this column already.
-   */
-  reachesLinesSet = (f: PlacedFloat, x: number, topYUp: number, w: number, h: number): boolean => {
-    const { bottomPt, leftPt, rightPt } = standOff(f);
-    const cl = this.colLeft();
-    if (this.lastFootYUp === undefined) return false;
-    const slack = this.sectionRules.drawingsUpTo2010 === true ? 1e-4 : 0.01;
-    if (x + w + rightPt <= cl || x - leftPt >= cl + this.colWidth()) return false;
-    return (
-      this.lastFootYUp - (this.meetsAfter(f) ? this.lastAfterPt : 0) <
-        this.reachOf(f, topYUp) - slack && topYUp - h - bottomPt < this.colStartY - 0.01
-    );
-  };
-
-  /**
-   * Whether no float of this page bears on the `heightPt` set from the cursor
-   * down: there is none, or the ones there are begin below that, or let no text
-   * stand beside them and are passed.
-   */
-  passedFloats = (heightPt: number): boolean =>
-    this.exclusions.every(
-      (e) =>
-        e.topYUp <= this.cursorY - heightPt + 0.01 ||
-        (e.clears === true && e.bottomYUp >= this.cursorY - 0.01),
-    );
-
-  /** What the line in hand opens with, for the rooms beside drawings to hold. */
-  opening: { wordPt: number; resolved: ResolvedParagraphProperties; first: boolean } | undefined;
-
-  /** Take a line in hand (see {@link opening}) for as long as `ask` runs. */
-  withOpening = <T>(line: Line, resolved: ResolvedParagraphProperties, ask: () => T): T => {
-    if (this.exclusions.length === 0) return ask();
-    let wordPt = line.wordPt ?? 0;
-    if (line.wordPt === undefined) {
-      for (const token of line.tokens) {
-        if (token.kind === 'text' && token.text.trim() === '' && token.tab !== true) break;
-        wordPt += token.widthPt;
-      }
-    }
-    this.opening = { wordPt, resolved, first: line.firstLine !== false };
-    const out = ask();
-    this.opening = undefined;
-    return out;
-  };
-
-  /**
-   * §17.3.1.12 — where a line begins in a room beside a drawing, from the
-   * column's left edge, and how wide it is.
-   *
-   * Word for Mac (our probe sqh, 27 cases in modes 14 and 15) counts an indent
-   * from the column's edge, drawing or none: a line in a room that begins beyond
-   * the left indent begins with the room. A first line's own indent comes on
-   * top; a hanging one is out from the left indent, no further than the room, but
-   * up to mode 14 counts from where the room begins, and that line's tabs with
-   * it. LibreOffice moves every line over by the room's start, unless the
-   * paragraph begins beyond it.
-   */
-  lineIn = (
-    room: { readonly width: number; readonly xOffset: number; readonly byIndent?: true },
-    p: ResolvedParagraphProperties,
-    first: boolean,
-  ): { start: number; width: number; tabs: TabOrigin } => {
-    const { width, xOffset } = room;
-    const extra = first ? p.indentFirstLine : 0;
-    const startExtra = p.bidi === true ? 0 : extra;
-    const own = p.indentLeft + startExtra;
-    let start = own;
-    let from = 0;
-    if (room.byIndent === true) start = own + xOffset;
-    else if (xOffset > 0) {
-      if (this.sectionRules.byLibreOffice === true) {
-        const begins = p.indentLeft + (p.bidi === true ? 0 : Math.min(0, p.indentFirstLine));
-        if (begins < xOffset) {
-          start = xOffset + Math.max(0, own);
-          from = xOffset;
-        }
-      } else if (startExtra < 0) {
-        const upTo2010 = this.sectionRules.drawingsUpTo2010 === true;
-        start = upTo2010 ? xOffset + Math.max(0, own) : Math.max(own, xOffset);
-        if (upTo2010) from = xOffset;
-      } else start = Math.max(p.indentLeft, xOffset) + startExtra;
-    }
-    const end =
-      room.byIndent === true
-        ? xOffset + width - p.indentRight
-        : Math.min(xOffset + width, this.colWidth() - p.indentRight);
-    return {
-      start,
-      width: end - start - (p.bidi === true ? extra : 0),
-      tabs: { shiftPt: room.byIndent === true ? 0 : start - from - own, fromPt: from },
-    };
-  };
-
-  /**
-   * Whether a line beside drawings is broken inside a word too wide for the
-   * room: Word up to mode 14, unless the text hugs one of them or it is a
-   * floating table (tcd 16: the word goes below that one).
-   */
-  cutsWords = (
-    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly table?: boolean }>,
-  ): boolean =>
-    this.sectionRules.cutsWordsBeside === true &&
-    !beside.some((e) => e.hugged === true || e.table === true);
-
-  /**
-   * Whether a line may stand in a room beside drawings: one wider than the
-   * renderer's least, in which its first word fits or is cut.
-   */
-  roomFits = (
-    room: { readonly width: number; readonly xOffset: number },
-    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly table?: boolean }>,
-  ): boolean => {
-    const { emptySidePt = EMPTY_SIDE_PT, drawingsUpTo2010 } = this.sectionRules;
-    const hugged = drawingsUpTo2010 === true && beside.some((e) => e.hugged === true);
-    const empty = hugged ? HUGGED_EMPTY_SIDE_PT : emptySidePt;
-    if (room.width <= empty + 1e-6) return false;
-    if (this.opening === undefined) return true;
-    const { wordPt, resolved, first } = this.opening;
-    const line = this.lineIn(room, resolved, first).width;
-    return this.cutsWords(beside) ? line > 0 : line >= wordPt - 1e-6;
-  };
-
-  /**
-   * Where a line that no room beside these drawings holds goes on: below the
-   * first of them to end, and past one the text hugs by whole lines.
-   */
-  belowDrawings = (
-    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly bottomYUp: number }>,
-    yTop: number,
-    h: number,
-  ): number => {
-    const end = Math.max(...beside.map((e) => e.bottomYUp));
-    if (h <= 0 || !beside.some((e) => e.hugged === true && e.bottomYUp === end)) return end;
-    return yTop - h * Math.max(1, Math.ceil((yTop - end) / h - 1e-6));
-  };
-
-  /**
-   * Per-line geometry beside an exclusion: the narrowed width and the x shift.
-   * Text goes on the WIDER side of the float (one side per line, v1).
-   */
-  lineGeometryAt = (
-    yTop: number,
-    h: number,
-    indentPt = 0,
-    after = 0,
-  ): {
-    width: number;
-    xOffset: number;
-    blockedUntilYUp?: number;
-    /**
-     * §20.4.2.3 `wrapText="bothSides"` — the OTHER side of the float, filled at
-     * the same baseline once this one is full.
-     */
-    pair?: { width: number; xOffset: number; byIndent?: true };
-    /** The offset comes on top of the paragraph's indents (see {@link lineIn}). */
-    byIndent?: true;
-    /**
-     * How the room takes a word too wide for it: `blank`, it stays so (the two
-     * sides of a text frame, or of a drawing); `below`, the line goes below the
-     * drawing; `cut`, the word is broken by letters.
-     */
-    tooWide?: 'blank' | 'below' | 'cut';
-  } => {
-    const full = this.colWidth();
-    const e = this.exclusionAt(yTop, h, after);
-    if (!e) return { width: full, xOffset: 0 };
-    const cl = this.colLeft();
-    const several = e.clears === true ? [] : this.drawingsBeside(yTop, h, after);
-    if (several.length > 1) {
-      // Beside several drawings a line has the room all of them leave it, and
-      // where that is too little it stands below the first of them to end.
-      const rooms: Array<{ width: number; xOffset: number }> = [];
-      let x = 0;
-      for (const d of [...several].sort((a, b) => a.x0 - b.x0)) {
-        rooms.push({ width: d.x0 - cl - x, xOffset: x });
-        x = Math.max(x, d.x1 - cl);
-      }
-      rooms.push({ width: full - x, xOffset: x });
-      const widest = rooms
-        .filter((room) => this.roomFits(room, several))
-        .sort((a, b) => b.width - a.width);
-      if (!widest[0]) {
-        const blockedUntilYUp = this.belowDrawings(several, yTop, h);
-        return { width: full, xOffset: 0, blockedUntilYUp };
-      }
-      const [near, far] = widest.slice(0, 2).sort((a, b) => a.xOffset - b.xOffset);
-      const both = far !== undefined && several.every((d) => d.wrapBothSides === true);
-      return both
-        ? { ...near!, pair: far, tooWide: 'blank' }
-        : { ...widest[0], tooWide: this.cutsWords(several) ? 'cut' : 'below' };
-    }
-    const leftRoom = e.x0 - cl;
-    // Right of a text frame that stands in from the column's left edge, Word
-    // starts the text a twip early: at 215.95 beside a frame whose stand-off
-    // ends at 216 (probes fE, fJ, fS–fW), and at 230.4 beside one flush with
-    // the margin (fB, fD).
-    const rightRoom = cl + full - e.x1 + (e.textFrame === true && leftRoom > 0 ? 0.05 : 0);
-    // A side text may fill.
-    const left = { width: leftRoom, xOffset: 0 };
-    const right = { width: rightRoom, xOffset: full - rightRoom };
-    const fills = (room: typeof left): boolean =>
-      e.textFrame === true ? room.width > FRAME_MIN_SIDE_PT + 1e-6 : this.roomFits(room, [e]);
-    const byIndent = e.textFrame === true ? { byIndent: true as const } : {};
-    const tooWide = this.cutsWords([e]) ? ('cut' as const) : ('below' as const);
-    // A float as wide as the column leaves no side to flow down: the line
-    // belongs BELOW it, not squeezed into a gutter that would print on top of
-    // the drawing. effect-extent-line-width.docx anchors a text box
-    // spanning the whole measure and carries the paragraph's tail underneath.
-    if (e.clears === true || (!fills(left) && !fills(right))) {
-      const below = e.clears === true ? e.bottomYUp : this.belowDrawings([e], yTop, h);
-      return { width: full, xOffset: 0, blockedUntilYUp: below };
-    }
-    // Room on BOTH sides: the text fills the left gap and carries on in the
-    // right one at the same baseline, which is what `bothSides` asks for and
-    // what fdo65718.docx sets its paragraph around a plane icon to do. Taking
-    // the wider side alone left the narrow one blank.
-    if (fills(left) && fills(right) && e.wrapBothSides) {
-      return { ...left, pair: { ...right, ...byIndent }, tooWide: 'blank' };
-    }
-    // Beside a drop cap the paragraph's indent counts from the column's edge,
-    // and the frame only moves the line's start out to its own: under an
-    // indent of 36 pt the lines beside a W 43.9 pt wide start at 43.9.
-    if (e.dropCap === true && rightRoom >= leftRoom) {
-      const shift = Math.max(0, full - rightRoom - Math.max(0, indentPt));
-      return { width: full - shift, xOffset: shift, byIndent: true };
-    }
-    const side = e.textFrame === true ? {} : { tooWide };
-    const wider = rightRoom >= leftRoom ? right : left;
-    const other = wider === right ? left : right;
-    return { ...(fills(wider) ? wider : other), ...byIndent, ...side };
-  };
-
-  /**
-   * §17.3.3.1 — where the line after one that ends at a break stands, or
-   * undefined where it goes on as after any other: in the stretch beyond a
-   * drawing with text at both its sides, or on the next line.
-   *
-   * Word for Mac (our probes clr and cls): `left`, from a stretch that begins
-   * at the column's left edge, and `right`, from one that ends at its right
-   * edge, are such breaks as any; else the text goes on where a line begins at
-   * that edge or ends at it. `all` goes on where no drawing stands beside the
-   * line. Past one the text hugs it goes down line by line, after mode 14.
-   * LibreOffice begins a line at every break, below the drawings to the left of
-   * the stretch, to its right, or all of them.
-   *
-   * @param ends  The break the line ends at.
-   * @param yFoot The line's foot, y-up.
-   * @param h     The next line's height.
-   * @param at    The stretch the line stands in.
-   */
-  topAfterBreak = (
-    ends: NonNullable<Line['endsAtBreak']>,
-    yFoot: number,
-    h: number,
-    at: { readonly width: number; readonly xOffset: number },
-  ): number | undefined => {
-    if (this.exclusions.length === 0) return undefined;
-    const full = this.colWidth();
-    const begins = at.xOffset <= 0.01;
-    const reaches = at.xOffset + at.width >= full - 0.01;
-    const byWord = this.sectionRules.byWord === true;
-    if (byWord && (ends === 'none' || (ends === 'left' && begins) || (ends === 'right' && reaches)))
-      return undefined;
-    if (ends === 'none') return yFoot;
-    const cl = this.colLeft();
-    let y = yFoot;
-    for (let guard = 0; guard < 200; guard++) {
-      const beside = this.exclusions.filter(
-        (e) =>
-          e.dropCap !== true &&
-          y - h < e.topYUp &&
-          y > e.bottomYUp + 0.01 &&
-          e.x1 > cl &&
-          e.x0 < cl + full &&
-          (byWord ||
-            ends === 'all' ||
-            (ends === 'left' ? e.x1 - cl <= at.xOffset + 0.01 : e.x0 - cl >= at.xOffset)),
-      );
-      if (beside.length === 0) return y;
-      if (byWord && ends !== 'all') {
-        const g = this.lineGeometryAt(y, h);
-        if (
-          g.blockedUntilYUp === undefined &&
-          (ends === 'left' ? g.xOffset <= 0.01 : g.xOffset + g.width >= full - 0.01)
-        ) {
-          return y;
-        }
-      }
-      const byLine =
-        byWord &&
-        this.sectionRules.drawingsUpTo2010 !== true &&
-        beside.some((e) => e.hugged === true);
-      y = byLine ? y - h : Math.max(...beside.map((e) => e.bottomYUp));
-    }
-    return y;
-  };
-
-  /**
-   * Estimated per-line widths for a paragraph starting at `startY`: narrowed
-   * while lines (estimated at the first line's height) overlap an exclusion, then
-   * one full width Knuth-Plass reuses for the tail. `undefined` when nothing
-   * overlaps — the caller keeps the original block. The lines from `afterFrom`
-   * on have `after` under them (see {@link exclusionAt}).
-   */
-  lineWidthsFor = (
-    block: { readonly lines: ReadonlyArray<Line>; readonly resolved: ResolvedParagraphProperties },
-    startY: number,
-    after = 0,
-    afterFrom = Infinity,
-    // The paragraph's widest word, and what the first word of a line found too
-    // wide for its room needs, by the line's place among these widths.
-    widestWord = 0,
-    words?: ReadonlyMap<number, number>,
-  ): LineWidths | undefined => {
-    if (this.exclusions.length === 0 || block.lines.length === 0) return undefined;
-    const h0 = computeLineHeight(block.lines[0]!, block.resolved);
-    if (h0 <= 0) return undefined;
-    // What a line holds is the room beside the float less what the paragraph's
-    // indents take of it: widths taken straight from the float set
-    // tdf60351.docx's first line, indented 18pt, 18pt into the picture.
-    const p = block.resolved;
-    const full = this.colWidth();
-    const widths: Array<number> = [];
-    // The lines that may stay blank, and those a word is cut on.
-    const sides = new Map<number, 'near' | 'far' | 'only'>();
-    let cutOver = Infinity;
-    const tabs: Array<TabOrigin> = [];
-    // The paragraph's first line is the second of these where the side of a
-    // drawing it would open on stays blank.
-    const firstAt = block.lines[0]!.widthIdx ?? 0;
-    const put = (room: Parameters<typeof this.lineIn>[0]): void => {
-      const first = widths.length === 0 || widths.length === firstAt;
-      const line = this.lineIn(room, p, first);
-      widths.push(Math.max(1, line.width));
-      tabs.push(line.tabs);
-    };
-    const lineAt = new Map(block.lines.map((l, i) => [l.widthIdx ?? i, l]));
-    let narrowed = false;
-    let y = startY;
-    // Where the line after the last one begins, if a break there says so.
-    const afterBreak = (at: { width: number; xOffset: number }): number | undefined => {
-      const ends = lineAt.get(widths.length - 1)?.endsAtBreak;
-      return ends === undefined ? undefined : this.topAfterBreak(ends, y - h0, h0, at);
-    };
-    for (let i = 0; i < 200; i++) {
-      // The rest goes on to the next column, where nothing is known to stand.
-      if (i > 0 && y - h0 < this.bottomLimit() - 0.01) {
-        put({ width: full, xOffset: 0 });
-        break;
-      }
-      const under = widths.length >= afterFrom ? after : 0;
-      const wordPt = words?.get(widths.length);
-      if (wordPt !== undefined) {
-        this.opening = { wordPt, resolved: p, first: widths.length === 0 };
-      }
-      const g = this.lineGeometryAt(y, h0, p.indentLeft, under);
-      this.opening = undefined;
-      // A blocked line stands below the float, by what is beside it there.
-      if (g.blockedUntilYUp !== undefined && g.blockedUntilYUp < y - 1e-6) {
-        y = g.blockedUntilYUp;
-        continue;
-      }
-      const at = widths.length;
-      put(g);
-      if (g.tooWide !== undefined && !g.pair && widths[at]! < widestWord - 1e-6) {
-        if (g.tooWide === 'cut') cutOver = Math.min(cutOver, widths[at]!);
-        else sides.set(at, 'only');
-      }
-      const broken = afterBreak(g);
-      if (broken !== undefined) {
-        narrowed ||= g.width < this.colWidth();
-        y = broken;
-        continue;
-      }
-      // The pair is the same baseline's other half: both widths, one step down.
-      if (g.pair) {
-        put(g.pair);
-        if (Math.min(widths[at]!, widths[at + 1]!) < widestWord - 1e-6) {
-          sides.set(at, 'near');
-          sides.set(at + 1, 'far');
-        }
-        const beyond = afterBreak(g.pair);
-        if (beyond !== undefined) {
-          narrowed = true;
-          y = beyond;
-          continue;
-        }
-      }
-      if (g.width < this.colWidth()) narrowed = true;
-      // The scan stops at the first full-width line PAST the float — stopping
-      // at any full-width line gave up before ever reaching one anchored part
-      // way down the paragraph (effect-extent-line-width.docx puts its box
-      // 109pt below the paragraph's own top).
-      else if (narrowed) break;
-      y -= h0;
-    }
-    if (!narrowed) return undefined;
-    return Object.assign(widths, {
-      tabs,
-      ...(sides.size > 0 ? { sides, refused: new Map<number, number>() } : {}),
-      ...(cutOver < Infinity ? { cutOver } : {}),
-    });
-  };
-
-  /**
-   * Break a paragraph anew beside the drawings its lines meet, until each line
-   * stands where its first word lets it: a line the breaker left blank goes
-   * below the drawing, and with it all after it.
-   *
-   * @param block     The paragraph, broken to the column's width.
-   * @param reflow    Breaks it to the widths given.
-   * @param after     The space after it a drawing may reach into, if one does.
-   * @param afterFrom The first line that space is under.
-   * @returns The paragraph as it stands, and its widths; undefined where no
-   *          drawing narrows it.
-   */
-  brokenBeside = (
-    block: ParagraphBlock,
-    reflow: (widths: LineWidths) => ParagraphBlock,
-    after = 0,
-    afterFrom = Infinity,
-  ): { block: ParagraphBlock; widths: LineWidths } | undefined => {
-    const widest = widestWordOf(block.lines);
-    const words = new Map<number, number>();
-    let out: { block: ParagraphBlock; widths: LineWidths } | undefined;
-    for (let pass = 0; pass < 60; pass++) {
-      const from = out?.block ?? block;
-      const widths = this.lineWidthsFor(from, this.cursorY, after, afterFrom, widest, words);
-      // Every line of it below: it stands there as it was.
-      if (!widths) return undefined;
-      const last = out?.widths;
-      if (last?.length === widths.length && widths.every((w, i) => w === last[i])) break;
-      out = { block: reflow(widths), widths };
-      // The first line that found its room too narrow, or both of its rooms.
-      for (const [at, word] of [...(widths.refused ?? [])].sort(([a], [b]) => a - b)) {
-        const side = widths.sides?.get(at);
-        const both = side === 'near' && widths.refused?.has(at + 1) === true;
-        if (side !== 'only' && (!both || this.sectionRules.drawingsUpTo2010 === true)) continue;
-        words.set(at, word);
-        break;
-      }
-    }
-    return out;
-  };
 
   /**
    * New (unplaced) footnotes referenced by a line's tokens, with their layout at
@@ -24399,7 +24826,7 @@ function paginateSections(
           for (const cell of piece.cells) {
             let y = cell.padTopPt;
             for (const [i, line] of cell.lines.entries()) {
-              y += (cell.lineGaps?.get(i) ?? 0) + computeLineHeight(line, line.resolved);
+              y += (cell.lineGaps?.get(i) ?? 0) + cellLineHeight(cell, line);
               if (asm.lineFootnotes(line).some((x) => x.id === goesOn.id)) {
                 at = Math.min(at ?? y, y);
                 break;
@@ -25274,6 +25701,7 @@ function emitRowChunk(
     const drawNestedBefore = (n: number): void => {
       for (const nt of cell.nestedTables ?? []) {
         if (nt.afterLine !== n) continue;
+        textY -= nt.gapPt ?? 0;
         const from = out.length;
         for (const nrow of nt.block.rows) {
           const nestedIds = structId !== undefined ? nrow.cells.map(() => structId) : undefined;
@@ -25303,32 +25731,38 @@ function emitRowChunk(
       // page- and margin-relative anchors reach past the table to the page, as
       // they do anywhere else.
       for (const cf of cell.floats ?? []) {
-        if (cf.afterLine !== n || !anchored) continue;
+        const { float } = cf.block;
+        if (cf.afterLine !== n || !float) continue;
+        const sink = anchored?.sink(float.behind === true, float.zOrder) ?? out;
+        if (cf.place) {
+          // Its place was found with the cell's text, which goes round it.
+          const { leftPt, dropPt } = cf.place;
+          emitDrawing(cf.block, nestedX + leftPt, textY - dropPt, sink, pageHeight, undefined);
+          continue;
+        }
         const inner = cell.widthPt - cell.padLeftPt - cell.padRightPt;
         const cellTop = rowTop - cell.padTopPt;
         const cellBottom = rowTop - (mergedHeights?.[i] ?? row.heightPt) + cell.padBottomPt;
         // §20.4.2.3 `@layoutInCell` — with it (the default) every box the
         // anchor can name IS this cell; without it the drawing reaches past
         // the table to the page's own boxes.
-        const own = cf.block.float?.inCell !== false;
-        emitCellFloat(cf, anchored, {
-          ...anchored.frame,
-          ...(own
-            ? {
-                pageLeft: nestedX,
-                pageWidth: inner,
-                pageTopYUp: cellTop,
-                pageBottomYUp: cellBottom,
-                marginLeft: nestedX,
-                contentWidth: inner,
-                marginTopYUp: cellTop,
-                marginBottomYUp: cellBottom,
-              }
-            : {}),
-          columnLeft: nestedX,
-          columnWidth: inner,
-          anchorY: textY,
-        });
+        const own = float.inCell !== false || anchored?.inCellAlways !== false;
+        const column = { columnLeft: nestedX, columnWidth: inner, anchorY: textY };
+        const frame: FloatFrame = own
+          ? {
+              ...anchored?.frame,
+              pageLeft: cellX,
+              pageWidth: cell.widthPt,
+              pageTopYUp: cellTop,
+              pageBottomYUp: cellBottom,
+              marginLeft: nestedX,
+              contentWidth: inner,
+              marginTopYUp: cellTop,
+              marginBottomYUp: cellBottom,
+              ...column,
+            }
+          : { ...anchored.frame, ...column };
+        emitCellFloat(cf, sink, pageHeight, frame, own ? undefined : anchored.exclude);
       }
     };
     // …and all of them, from the cell's top, where its lines do not run down it.
@@ -25458,7 +25892,7 @@ function emitRowChunk(
         boxEnd = undefined;
       }
       if (line.outline) anchored?.outline?.(line.outline, cellX, textY, lineId);
-      const h = computeLineHeight(line, line.resolved);
+      const h = cellLineHeight(cell, line);
       textY -= h;
       // §17.3.1.31 — a paragraph shaded inside a cell is shaded there too, over
       // the cell's own fill (pushed first, above). We drew the cell's alone:
@@ -25511,17 +25945,20 @@ function emitRowChunk(
       const offset = (cell.clipped === true ? overrunOffset : alignmentOffset)(
         lineAlignment(line),
         line.contentWidthPt,
-        paragraphMaxWidth(
-          line.resolved,
-          cell.widthPt - cell.padLeftPt - cell.padRightPt,
-          line.firstLine,
-        ),
+        cell.rooms?.has(line) === true
+          ? line.availableWidthPt
+          : paragraphMaxWidth(
+              line.resolved,
+              cell.widthPt - cell.padLeftPt - cell.padRightPt,
+              line.firstLine,
+            ),
       );
       // A paragraph's own left indent counts inside a cell too. The body path
       // has always added it; this one did not, so §18.8.1's `indent` reached the
       // model and stopped there — 45544.xlsx indents five rows under "Not
       // Seeking Employment" and we drew them flush with it.
-      const indentLeft = lineLeftPt(line.resolved, line.firstLine);
+      const indentLeft =
+        cell.rooms?.get(line)?.startPt ?? lineLeftPt(line.resolved, line.firstLine);
       const standing = cell.drawings?.get(line);
       if (standing) {
         drawOn(line, nestedX + cellDrawingOffset(cell, standing), textY);
@@ -25557,11 +25994,12 @@ function emitRowChunk(
       for (const [i, line] of cell.cutLines.entries()) {
         if (i > 0) drawNestedBefore(cell.lines.length + i);
         textY -= cell.lineGaps?.get(cell.lines.length + i) ?? 0;
-        textY -= computeLineHeight(line, line.resolved);
+        textY -= cellLineHeight(cell, line);
+        const left = cell.rooms?.get(line)?.startPt ?? lineLeftPt(line.resolved, line.firstLine);
         out.push({
           type: 'line',
           line,
-          originX: pt(nestedX + lineLeftPt(line.resolved, line.firstLine)),
+          originX: pt(nestedX + left),
           baselineY: pt(pageHeight - (textY + lineBaselineOffset(line, line.resolved))),
           ...(structId !== undefined ? { structId } : {}),
         });
@@ -25596,23 +26034,52 @@ type StackedInCell =
       readonly topGapPt: number;
       readonly para: number;
       readonly box?: BorderBox;
+      readonly heightPt: number;
+      /** On the baseline of the line before it (see {@link LineInRoom}). */
+      readonly besideLast?: boolean;
+      /** The drawings that hang here, and how far down it has to reach to hold them. */
+      readonly hung?: ReadonlyArray<NonNullable<CellFloat['place']>>;
     }
-  | { readonly kind: 'table'; readonly block: TableBlock };
+  | { readonly kind: 'table'; readonly block: TableBlock; readonly gapPt?: number };
+
+/** Where a drawing stands that hangs from the first line of a piece carried onto a page. */
+function atPageTop(place: NonNullable<CellFloat['place']>): NonNullable<CellFloat['place']> {
+  const { dropPt, footPt, gapPt } = place;
+  const top = Math.max(0, dropPt - gapPt);
+  return { ...place, dropPt: top, footPt: footPt - dropPt + top, gapPt: 0 };
+}
+
+/** How far under its line's place the drawings of a line reach, on top of a page or not. */
+function hungFoot(
+  item: { readonly hung?: ReadonlyArray<NonNullable<CellFloat['place']>> },
+  onTop: boolean,
+): number {
+  const places = item.hung ?? [];
+  return Math.max(0, ...places.map((p) => (onTop ? atPageTop(p) : p).footPt));
+}
 
 /** A cell's lines and tables, top to bottom. */
 function stackOfCell(cell: CellLayout): Array<StackedInCell> {
   const stack: Array<StackedInCell> = [];
   const tablesBefore = (n: number): void => {
     for (const nested of cell.nestedTables ?? []) {
-      if (nested.afterLine === n) stack.push({ kind: 'table', block: nested.block });
+      if (nested.afterLine !== n) continue;
+      const { block, gapPt } = nested;
+      stack.push({ kind: 'table', block, ...(gapPt !== undefined ? { gapPt } : {}) });
     }
   };
   for (const [i, line] of cell.lines.entries()) {
     tablesBefore(i);
     const box = cell.lineBoxes?.get(i);
+    const hung = (cell.floats ?? []).flatMap((f) =>
+      f.afterLine === i && f.place ? [f.place] : [],
+    );
     stack.push({
       kind: 'line',
       line,
+      heightPt: cellLineHeight(cell, line),
+      ...(cell.rooms?.get(line)?.besideLast === true ? { besideLast: true } : {}),
+      ...(hung.length > 0 ? { hung } : {}),
       gapPt: cell.lineGaps?.get(i) ?? 0,
       // §17.3.1.33 — the space after the paragraph above stays on the page
       // before; its own space before goes with it (Word for Mac and
@@ -25772,24 +26239,25 @@ function splitRowIntoChunks(
       const roomForLines = (isFirst ? capacity : restCapacity) - padTop - tpl.padBottomPt;
       const capacityForLines = Math.max(0, roomForLines);
       const taken: Array<{ line: Line; gapPt: number; box?: BorderBox }> = [];
-      const tables: Array<{ block: TableBlock; afterLine: number }> = [];
+      const tables: Array<{ block: TableBlock; afterLine: number; gapPt?: number }> = [];
       // What each taken line came off the queue as, and the height it took.
       const took: Array<{ item: StackedInCell; heightPt: number }> = [];
       let takenHeight = 0;
       while (q.remaining.length > 0) {
         const next = q.remaining[0]!;
         if (next.kind === 'table') {
+          const gapPt = !isFirst && took.length === 0 ? 0 : (next.gapPt ?? 0);
           const { taken: part, rest } = cutTableInCell(
             next.block,
-            capacityForLines - takenHeight,
+            capacityForLines - takenHeight - gapPt,
             Math.max(0, restCapacity - (tpl.padTopPt - bandTopPt) - tpl.padBottomPt),
             took.length === 0,
             how,
           );
           if (part) {
-            tables.push({ block: part, afterLine: taken.length });
-            took.push({ item: next, heightPt: part.heightPt });
-            takenHeight += part.heightPt;
+            tables.push({ block: part, afterLine: taken.length, ...(gapPt > 0 ? { gapPt } : {}) });
+            took.push({ item: next, heightPt: gapPt + part.heightPt });
+            takenHeight += gapPt + part.heightPt;
           }
           q.remaining.splice(0, 1, ...(rest ? [{ kind: 'table' as const, block: rest }] : []));
           if (rest) break;
@@ -25805,10 +26273,15 @@ function splitRowIntoChunks(
         // broken after its second at the top margin, 57.75pt down, where every
         // row starts (see StackedInCell.topGapPt for what stays).
         const gapPt = !isFirst && took.length === 0 ? next.topGapPt : next.gapPt;
-        const lh = computeLineHeight(next.line, next.line.resolved) + gapPt;
+        const lh = next.heightPt + gapPt;
+        // A drawing goes with its paragraph: where the page has no room for it,
+        // the row breaks before the two (Word in mode 15, our probe cwe 4). Up
+        // to mode 14 Word stands it on the page's foot, the lines above going
+        // round it, and so does LibreOffice; both are set as in mode 15 here.
+        const holdsPt = Math.max(lh, hungFoot(next, !isFirst && took.length === 0));
         // Always take at least one line per chunk to guarantee forward progress
         // even when a single line is taller than capacity.
-        if (took.length > 0 && takenHeight + lh > capacityForLines) break;
+        if (took.length > 0 && takenHeight + holdsPt > capacityForLines) break;
         taken.push({ line: next.line, gapPt, ...(next.box ? { box: next.box } : {}) });
         took.push({ item: next, heightPt: lh });
         takenHeight += lh;
@@ -25825,15 +26298,20 @@ function splitRowIntoChunks(
         item?.kind === 'line' ? item.para : -1;
       const cutPara = paraOf(q.remaining[0]);
       if (cutPara >= 0 && took.length > 0 && paraOf(took[took.length - 1]!.item) === cutPara) {
-        let before = 0;
-        while (before < took.length && paraOf(took[took.length - 1 - before]!.item) === cutPara)
-          before++;
-        let after = 0;
-        while (after < q.remaining.length && paraOf(q.remaining[after]) === cutPara) after++;
+        // The two halves of a line parted by a drawing are one.
+        const opens = (item: StackedInCell): boolean =>
+          item.kind !== 'line' || item.besideLast !== true;
+        const linesOf = (items: ReadonlyArray<StackedInCell>): number => {
+          const end = items.findIndex((item) => paraOf(item) !== cutPara);
+          return items.slice(0, end < 0 ? items.length : end).filter(opens).length;
+        };
+        const before = linesOf(took.map((t) => t.item).reverse());
+        const after = linesOf(q.remaining);
         const back = before < 2 ? before : after < 2 ? (before >= 3 ? 1 : before) : 0;
-        if (back > 0 && (isFirst || back < took.length)) {
-          for (let k = 0; k < back; k++) {
+        if (back > 0 && (isFirst || back < took.filter((t) => opens(t.item)).length)) {
+          for (let k = 0; k < back; ) {
             const t = took.pop()!;
+            if (opens(t.item)) k++;
             taken.pop();
             takenHeight -= t.heightPt;
             q.remaining.unshift(t.item);
@@ -25859,6 +26337,14 @@ function splitRowIntoChunks(
           Math.max(0, capacityForLines - takenHeight),
         );
       }
+      // …and the drawings that hang in the piece.
+      let hungFrom = 0;
+      for (const [k, { item, heightPt }] of took.entries()) {
+        if (item.kind === 'line') {
+          takenHeight = Math.max(takenHeight, hungFrom + hungFoot(item, !isFirst && k === 0));
+        }
+        hungFrom += heightPt;
+      }
       const cellHeight = padTop + takenHeight + padBottom;
       const gaps = new Map<number, number>();
       const boxes = new Map<number, BorderBox>();
@@ -25877,7 +26363,15 @@ function splitRowIntoChunks(
       const ends = q.remaining.length === 0 && (isFirst || took.length > 0);
       const floats = (tpl.floats ?? []).flatMap((f) =>
         f.afterLine >= from && (f.afterLine < to || ends)
-          ? [{ ...f, afterLine: f.afterLine - from }]
+          ? [
+              {
+                ...f,
+                afterLine: f.afterLine - from,
+                ...(f.place && !isFirst && f.afterLine === from
+                  ? { place: atPageTop(f.place) }
+                  : {}),
+              },
+            ]
           : [],
       );
       const {

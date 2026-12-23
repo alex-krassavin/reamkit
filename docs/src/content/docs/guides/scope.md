@@ -519,12 +519,14 @@ yourself, or `{ images: 'drop' }` to omit them.
   tables, notes, frames and the header; a header's own drawing stays under the
   body's text. A clear fill shows the words through it. The hidden words stay in the
   PDF, and whole in Markdown, HTML and .docx; those that can no longer be read are
-  reported as a loss. Text does not go round a drawing's sides in a table cell, a
-  header or a footer: there such a drawing stands under the words. A drawing
-  **anchored inside a table cell** is placed against the cell (or against the
-  page, where `layoutInCell` is off), on the page its paragraph is on where the row
-  breaks; a picture, a chart, a shape or a group alone in its paragraph there is as
-  tall a line of the cell, and goes to the next page whole. A picture's **washout**
+  reported as a loss. Text does not go round a drawing's sides in a header or a
+  footer: there such a drawing stands under the words. A drawing **anchored inside
+  a table cell** is placed against the cell (or against the page, where
+  `layoutInCell` is off and the document is of Word 2010 or before), on the page its
+  paragraph is on where the row breaks. The cell's text goes round it, and the row is
+  tall enough to hold it. A picture, a chart, a shape or a group alone in its
+  paragraph there is as tall a line of the cell, and goes to the next page whole. A
+  picture's **washout**
   and any other brightness and contrast (`@gain`/`@blacklevel`, `a:lum`) change
   its colours in PDF and SVG by the rule Word prints them by; in PDF/A-2 and -3, and
   for a JPEG 2000, a white or black veil stands in. HTML shows the picture plain.

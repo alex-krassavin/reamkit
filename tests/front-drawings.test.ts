@@ -184,20 +184,26 @@ describe('a drawing on a page with a colour of its own', () => {
 
 describe('a drawing the text should go round', () => {
   const wrap = '<wp:wrapSquare wrapText="bothSides"/>';
-  const cell = (more: string): string =>
-    `<w:tbl><w:tblPr><w:tblW w:w="3000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>${p('one two three four five', more)}</w:tc></w:tr></w:tbl>${p('')}`;
+  const cell = (more: string, tcPr = ''): string =>
+    `<w:tbl><w:tblPr><w:tblW w:w="3000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/>${tcPr}</w:tcPr>${p('one two three four five', more)}</w:tc></w:tr></w:tbl>${p('')}`;
 
-  it('hides none of it in a cell or a header, where Ream does not take it round', async () => {
+  it('hides none of it in a cell, where it goes round', async () => {
     // The box is placed 72 pt into the cell, layoutInCell being on.
-    for (const [more, first] of [
-      [box({ y: 0 }), 'words'],
-      [box({ y: 0, wrap }), 'box'],
+    for (const [more, words] of [
+      [box({ y: 0 }), 1],
+      [box({ y: 0, wrap }), 0],
     ] as const) {
       const source = docx(cell(more));
       const [top] = (await painted(source)).filter(Boolean);
-      expect(top === 'box' ? top : 'words').toBe(first);
-      expect(await covered(source)).toHaveLength(first === 'words' ? 1 : 0);
+      expect(top).not.toBe('box');
+      expect(await covered(source)).toHaveLength(words);
     }
+  });
+
+  it('hides none in a turned cell or a header, where Ream does not take it round', async () => {
+    const turned = docx(cell(box({ y: 0, wrap }), '<w:textDirection w:val="btLr"/>'));
+    expect((await painted(turned)).find(Boolean)).toBe('box');
+    expect(await covered(turned)).toEqual([]);
     const headed = docx(p('body') + HEADED, { headerXml: p('head', box({ h: 30, wrap })) });
     expect(await covered(headed)).toEqual([]);
   });

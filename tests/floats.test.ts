@@ -379,7 +379,9 @@ describe('a drawing anchored inside a table cell (§20.4.2.4)', () => {
       settingsXml: WORD_2013,
       stylesXml: NORMAL_TABLE_STYLE,
     });
-    expect(shapeX(layoutOf(docx))).toBeCloseTo(177.4, 0);
+    // The `page` is the whole cell across, its margins with it (Word for Mac and
+    // LibreOffice, our probe cwd 15).
+    expect(shapeX(layoutOf(docx))).toBeCloseTo(172, 0);
   });
 
   it('…and reaches past the table to the page when layoutInCell is off', () => {

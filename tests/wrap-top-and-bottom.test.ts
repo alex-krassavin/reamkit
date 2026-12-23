@@ -147,10 +147,6 @@ function pagesOf(
           ];
         }
         if (item.type !== 'line') return [];
-        // In a cell the picture is a line of its own.
-        if (item.line.tokens.some((k) => k.kind === 'image')) {
-          return [{ y: item.baselineY - 40, s: `[pic] ${String(Math.round(item.originX))}` }];
-        }
         const text = item.line.tokens
           .map((k) => k.text ?? '')
           .join('')
@@ -249,9 +245,9 @@ describe('a drawing wrapped top and bottom (§20.4.2.20)', () => {
   it('stands across a table cell as its anchor says', () => {
     const at = (x: number | 'right'): string | undefined =>
       pagesOf(table(p(picture({ w: 40, x }) + t('a'))))[0]![0];
-    expect(at(30)).toBe('[pic] 102');
+    expect(at(30)).toBe('[pic] 102 72');
     // A cell 200 pt wide.
-    expect(at('right')).toBe('[pic] 232');
+    expect(at('right')).toBe('[pic] 232 72');
   });
 
   it('sends the text of a header below it', () => {
@@ -262,7 +258,7 @@ describe('a drawing wrapped top and bottom (§20.4.2.20)', () => {
   it('leaves the page break of the cell paragraph it is anchored in standing', () => {
     const body =
       p(t('a')) + table(p(picture({ w: 40 }) + t('b'), '<w:pageBreakBefore/>')) + p(t('c'));
-    expect(pagesOf(body)).toEqual([['a 72'], ['[pic] 72', 'b 112', 'c 132']]);
+    expect(pagesOf(body)).toEqual([['a 72'], ['[pic] 72 72', 'b 112', 'c 132']]);
   });
 });
 
