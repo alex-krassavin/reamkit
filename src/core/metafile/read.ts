@@ -32,6 +32,13 @@ export function metafileOf(bytes: Uint8Array): MetaPicture | undefined {
   return picture ?? undefined;
 }
 
+/**
+ * Whether a metafile holds nothing but records that are not played. Such a picture is
+ * left out, where one that draws nothing at all is shown as empty as it is.
+ */
+export const isUnplayed = ({ prims, skipped }: MetaPicture): boolean =>
+  prims.length === 0 && skipped.some((name) => name !== 'escape');
+
 /** Every text a document's metafiles set, for whoever gathers the faces it needs. */
 export function* metafileTexts(resources: ResourceStore): Generator<PictureText> {
   for (const id of resources.ids()) {

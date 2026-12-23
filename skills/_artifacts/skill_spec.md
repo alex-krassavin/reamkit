@@ -3932,6 +3932,20 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### A picture Ream cannot read — 2026-12-23, reamkit 1.40.1 (v1 after the link of a .ppt's group)
+
+- **Change:** PDF and SVG tell of a picture they leave out, once for all of them: one whose bytes are damaged or in no format
+  Ream knows ("a picture is left out whose data cannot be read"), and a metafile that is malformed or holds nothing but
+  records Ream does not play, in the words HTML has for it. Its box stood empty and nothing was said, so `strict` let the
+  file through.
+- **No loss:** a metafile without any record, which is empty (`isUnplayed`, src/core/metafile/read.ts, one rule for PDF, SVG and
+  HTML).
+- **Kept as it is, and not told of:** a damaged PNG or JPEG in HTML and Markdown. A browser draws what it can of one, and
+  decoding each picture to find out would cost every page.
+- **Counted:** none of the pictures of 2235 corpus files is of either kind, so no file changes.
+- **Skills, docs:** neither speaks of damaged pictures.
+- **Checks:** two new in `tests/web-picture-losses.test.ts`, which fail on the code before.
+
 ### A TIFF on a page a browser shows — 2026-12-23, reamkit 1.40.1 (v1 after the pictures of a VML group)
 
 - **Change:** a TIFF goes into HTML, SVG and Markdown as a PNG (`shownPicture`, src/core/web-picture.ts), decoded as the PDF

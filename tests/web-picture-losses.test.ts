@@ -75,6 +75,35 @@ function pixelTiff(): Uint8Array {
   ]);
 }
 
+describe('a picture left out of a PDF and of SVG', () => {
+  const regular = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf'));
+  const toldOf = async (bytes: Uint8Array, extension: string): Promise<Array<Array<string>>> => {
+    const doc = Ream.parse(word(`<w:p>${drawing()}</w:p>`.repeat(2), bytes, extension));
+    return Promise.all(
+      (['pdf', 'svg'] as const).map(async (to) =>
+        pictures((await doc.convertWithReport(to, { fonts: { regular } })).losses),
+      ),
+    );
+  };
+  const twice = (detail: string): Array<Array<string>> => [[detail], [detail]];
+
+  it('is told of when its data cannot be read, once for all of them', async () => {
+    const unread = 'dropped: a picture is left out whose data cannot be read';
+    const cut = PNG.slice(0, 40);
+    const tiff = Uint8Array.of(0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    const odd = Uint8Array.from({ length: 40 }, (_, i) => i + 1);
+    for (const bytes of [cut, tiff, odd]) expect(await toldOf(bytes, 'png')).toEqual(twice(unread));
+  });
+
+  it('is told of when it is a metafile of records Ream does not play, not an empty one', async () => {
+    const unread = buildWmf(meta(0x0419, u16(0, 0, 0, 0)));
+    const left = 'dropped: an EMF or WMF picture is left out';
+    expect(await toldOf(unread, 'wmf')).toEqual(twice(left));
+    expect(await toldOf(buildWmf(), 'wmf')).toEqual([[], []]);
+    expect(await toldOf(PNG, 'png')).toEqual([[], []]);
+  });
+});
+
 describe('a TIFF, which few browsers show', () => {
   const doc = Ream.parse(word(`<w:p>${drawing()}</w:p>`, pixelTiff(), 'tiff'));
   const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);

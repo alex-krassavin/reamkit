@@ -76,7 +76,7 @@ import {
   paintedParts,
 } from '@/core/drawingml/shape-render';
 import { filledPaths, flipTransform, svgPathData } from '@/core/vector';
-import { metafileOf } from '@/core/metafile/read';
+import { isUnplayed, metafileOf } from '@/core/metafile/read';
 import { metafileSvg } from '@/html/metafile-svg';
 import { BEHIND_THE_PAGES, webPicture } from '@/core/web-picture';
 import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
@@ -2309,7 +2309,7 @@ function metafileHtml(
   const pic = bytes && metafileOf(bytes);
   if (!pic || !(pic.width > 0 && pic.height > 0)) return undefined;
   // An empty one is shown as it is; one that is all records not read is a picture left out.
-  if (pic.prims.length === 0 && pic.skipped.some((name) => name !== 'escape')) return undefined;
+  if (isUnplayed(pic)) return undefined;
   if (!(width > 0 && height > 0)) return undefined;
   const { left, top, right, bottom } = image.crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
   const [across, down] = [1 - left - right, 1 - top - bottom];

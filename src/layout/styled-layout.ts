@@ -269,7 +269,8 @@ import {
   scriptForCodepoint,
 } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
-import { isMetafile, metafileOf } from '@/core/metafile/read';
+import { isMetafile, isUnplayed, metafileOf } from '@/core/metafile/read';
+import { METAFILE_LEFT_OUT } from '@/core/web-picture';
 import { isSymbolFace } from '@/core/metafile/symbol-fonts';
 import {
   analyzeString,
@@ -10008,6 +10009,7 @@ function collectImageResources(
   for (const separator of options.endnoteSeparators?.values() ?? []) visit(separator);
   for (const comment of options.comments?.values() ?? []) visit(comment.content);
 
+  const tell = options.losses && tellOnce(options.losses);
   let counter = 0;
   for (const resourceId of seen) {
     const bytes = options.resources.get(resourceId);
@@ -10022,6 +10024,9 @@ function collectImageResources(
     // resource name.
     if (isMetafile(bytes)) {
       const metafile = metafileOf(bytes);
+      if (!metafile || isUnplayed(metafile)) {
+        tell?.('dropped', FEATURES.images, METAFILE_LEFT_OUT);
+      }
       // A malformed metafile is one that draws nothing.
       if (!metafile) continue;
       // §2.3.1 — except for the bitmaps it BLITS, which are rasters like any
@@ -10057,6 +10062,7 @@ function collectImageResources(
     try {
       prepared = prepareImage(bytes);
     } catch {
+      tell?.('dropped', FEATURES.images, 'a picture is left out whose data cannot be read');
       continue;
     }
     counter++;

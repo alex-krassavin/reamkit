@@ -30,6 +30,9 @@ export const NOT_HELD = {
   named: 'a picture the file names and does not hold',
 } as const;
 
+/** What is told of an EMF or WMF Ream makes nothing of, or that a page cannot take. */
+export const METAFILE_LEFT_OUT = 'an EMF or WMF picture is left out';
+
 const isNotHeld = ({ detail }: Loss): boolean =>
   detail === NOT_HELD.linked || detail === NOT_HELD.named;
 
@@ -115,7 +118,7 @@ export function webPicture(
   const format = detectImageFormat(bytes);
   if (!format) {
     return isMetafile(bytes)
-      ? loss('dropped', 'an EMF or WMF picture is left out')
+      ? loss('dropped', METAFILE_LEFT_OUT)
       : loss('dropped', 'a picture is left out that is in a format no browser shows');
   }
   return shownPicture(bytes, format, isStored);
