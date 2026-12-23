@@ -130,4 +130,11 @@ describe('what a chart leaves unsaid', () => {
     expect(texts(off).join()).not.toContain('S1');
     expect(off.undrawn).toBeUndefined();
   });
+
+  it('is a line that falls to zero where it has no value, and breaks there in Office 2007', () => {
+    const [today, in2007] = both({ kind: 'lineChart', head: '', values: [[4, '', 2]] });
+    expect(today.dispBlanksAs).toBeUndefined();
+    expect(in2007.dispBlanksAs).toBe('gap');
+    expect(in2007.series[0]!.blanks).toEqual([1]);
+  });
 });

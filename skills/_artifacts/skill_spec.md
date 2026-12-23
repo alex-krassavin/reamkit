@@ -6204,6 +6204,8 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
   a line, a scatter and a radar stay in one colour, a loss (`oneColorLine`), told now for a silent group too. A stock chart and a surface have no such element. No corpus file changes.
 - **The parts of a data label** (`c:showVal`, `c:showCatName`, `c:showSerName`, `c:showPercent`, `c:showLegendKey`) are shown where the labels do not name them, and are not in a file of 2007. Measured in `ch12`: "S1; a; 3; 15%"
   beside the key. The key is not drawn, a loss of its own (`labelKeys`). No corpus file changes.
+- **Blank cells** (`c:dispBlanksAs`, §21.2.2.42): a line that does not say breaks there in a file of 2007 and falls to zero elsewhere. Inferred for 2007 from LibreOffice; `ch13` asks. No corpus file changes.
+- **Not changed:** `c:delete` of an axis, `c:autoTitleDeleted` and `c:plotVisOnly`, which no print has settled yet.
 - **Skills:** none speaks of what a chart leaves unsaid.
 - **Checks:** `tests/chart-unsaid.test.ts`, a case for each element, the same chart read as a file of 2007 and as one of today.
 

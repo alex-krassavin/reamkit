@@ -311,7 +311,7 @@ export function parseChart(
   }
   // §21.2.2.42 — where the chart breaks or spans its lines at the points the
   // caches leave out, each series keeps which those are, and which are #N/A.
-  const dispBlanksAs = blanksAsOf(chart);
+  const dispBlanksAs = blanksAsOf(chart, by2007);
   const plotsHiddenCells = ['0', 'false'].includes(
     poVal(poChildren(chart).find((c) => poIs(c, 'c:plotVisOnly'))) ?? '1',
   );
@@ -2354,10 +2354,12 @@ function denseNumbers(container: PoNode, most: number): Array<number> {
 
 /**
  * §21.2.2.42 `c:dispBlanksAs` — `gap` or `span`, or undefined for `zero` (the
- * schema's default, and what Excel writes for a chart that does not say).
+ * schema's default, and what Excel writes for a chart that does not say). One of
+ * Office 2007 that does not say breaks its lines, as LibreOffice has it.
  */
-function blanksAsOf(chart: PoNode): 'gap' | 'span' | undefined {
-  const v = poVal(poChildren(chart).find((c) => poIs(c, 'c:dispBlanksAs')));
+function blanksAsOf(chart: PoNode, by2007: boolean): 'gap' | 'span' | undefined {
+  const said = poChildren(chart).find((c) => poIs(c, 'c:dispBlanksAs'));
+  const v = said || !by2007 ? poVal(said) : 'gap';
   return v === 'gap' || v === 'span' ? v : undefined;
 }
 
