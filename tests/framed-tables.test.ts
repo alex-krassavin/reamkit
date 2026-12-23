@@ -79,14 +79,16 @@ const all = (pPr: string, how?: TableHow): string =>
   );
 const words = (jc = ''): string => p(Array.from({ length: 200 }, () => 'i').join(' '), '', jc);
 
-const sectionOf = (columnPt: number): string =>
+const sectionOf = (columnPt: number, columns = ''): string =>
   '<w:pgSz w:w="9000" w:h="8400"/><w:pgMar w:top="720" w:bottom="720" w:left="720" ' +
-  `w:right="${String(8280 - columnPt * 20)}" w:header="200" w:footer="200" w:gutter="0"/>`;
+  `w:right="${String(8280 - columnPt * 20)}" w:header="200" w:footer="200" w:gutter="0"/>${columns}`;
 const SECTION = sectionOf(378);
 interface How {
   readonly mode?: number;
   /** How wide the text is; to the right margin unless stated. */
   readonly column?: number;
+  /** The section's `w:cols`. */
+  readonly columns?: string;
   readonly profile?: LayoutProfile;
   readonly stylesXml?: string;
   readonly header?: string;
@@ -116,10 +118,13 @@ const lay = (flow: FlowDoc, profile: LayoutProfile): ReadonlyArray<ReadonlyArray
         : [],
     ),
   );
-const parse = (body: string, { mode = 14, column = 378, stylesXml, header }: How = {}): FlowDoc =>
+const parse = (
+  body: string,
+  { mode = 14, column = 378, columns, stylesXml, header }: How = {},
+): FlowDoc =>
   Ream.parse(
     buildDocxFromBody(
-      `${body}<w:sectPr>${header ? HEADER_REF : ''}${sectionOf(column)}</w:sectPr>`,
+      `${body}<w:sectPr>${header ? HEADER_REF : ''}${sectionOf(column, columns)}</w:sectPr>`,
       {
         settingsXml:
           '<w:compat><w:compatSetting w:name="compatibilityMode" ' +
@@ -626,5 +631,206 @@ describe('the least room beside a frame (§17.3.1.11)', () => {
       expect(left(18, 15, wrap)).toBeGreaterThan(36);
       expect(left(17, 15, wrap)).toBeUndefined();
     }
+  });
+});
+
+describe('the text after a frame that leaves it no room (§17.3.1.11, probes tga, tgc, tgf)', () => {
+  // The page holds 17 lines, 348 pt; a frame of 320 leaves one, of 300 two.
+  const high = (h: number, attrs = ''): string =>
+    frame(
+      `w:w="7560" w:h="${String(h * 20)}" w:hRule="exact" w:x="1" ${
+        attrs || 'w:wrap="notBeside" w:vAnchor="page" w:hAnchor="margin" w:y="721"'
+      }`,
+    );
+  const lines = (names: string, pPr = ''): string =>
+    p(names.split(' ').join('</w:t><w:br/><w:t>'), `${pPr}<w:widowControl/>`);
+  /** The first words of the lines of each page, top down and column by column. */
+  const flow = (body: string, how: How = {}): string =>
+    pagesOf(body, how)
+      .map((page) =>
+        [...page]
+          .sort((a, b) => Math.round(a.x / 100) - Math.round(b.x / 100) || a.y - b.y)
+          .map((w) => w.text)
+          .join(' '),
+      )
+      .join(' | ');
+  const row = (pPr: string, h: number, tblPr = ''): string =>
+    table([[['c1', pPr]]], { tblPr }).replace(
+      '<w:tr>',
+      `<w:tr><w:trPr><w:trHeight w:val="${String(h * 20)}" w:hRule="exact"/></w:trPr>`,
+    );
+  const BESIDE = 'w:wrap="notBeside" w:hAnchor="margin"';
+  const KEPT = '<w:keepLines/>';
+  const TBLP =
+    '<w:tblpPr w:vertAnchor="page" w:horzAnchor="margin" w:tblpX="1" w:tblpY="721"/>' +
+    '<w:tblW w:w="7560" w:type="dxa"/>';
+  const PROFILES = [{ mode: 14 }, { mode: 15 }, { profile: 'libreoffice' }] as const;
+
+  it('goes on to the next page, whole', () => {
+    for (const how of PROFILES) {
+      for (const attrs of [
+        '',
+        `${BESIDE} w:vAnchor="text" w:y="1"`,
+        `${BESIDE} w:vAnchor="margin" w:y="1"`,
+        'w:wrap="around" w:vAnchor="page" w:hAnchor="margin" w:y="721"',
+      ]) {
+        expect(flow(p('d1', high(344, attrs)) + lines('q1 q2'), how)).toBe('d1 | q1 q2');
+      }
+      expect(flow(row('', 340, TBLP) + lines('q1 q2'), how)).toBe('c1 | q1 q2');
+      expect(flow(p('d1', high(344)) + row('', 20) + p('q1'), how)).toBe('d1 | c1 q1');
+      // One line goes, the rest stays where there is room.
+      expect(flow(p('d1', high(300)) + p('q1') + p('q2') + p('q3'), how)).toBe('d1 q1 q2 | q3');
+      // Text over it needs none.
+      const over = 'w:wrap="none" w:vAnchor="page" w:hAnchor="margin" w:y="721"';
+      expect(pagesOf(p('d1', high(344, over)) + lines('q1 q2'), how)).toHaveLength(1);
+    }
+    for (const mode of [14, 15]) {
+      const framed = frame(
+        'w:wrap="notBeside" w:vAnchor="page" w:hAnchor="margin" w:x="1" w:y="721"',
+      );
+      expect(flow(row(framed, 340) + lines('q1 q2'), { mode })).toBe('c1 | q1 q2');
+    }
+  });
+
+  it('goes on to the next column, where the frame leaves that one free', () => {
+    const columns = '<w:cols w:num="2" w:space="400"/>';
+    const wide = p('d1', high(344)) + lines('q1 q2');
+    const narrow = wide.replace('w:w="7560"', 'w:w="3400"');
+    for (const how of PROFILES) {
+      const at2 = pagesOf(narrow, { ...how, columns });
+      expect([at2.length, Math.round(at2[0]!.find((w) => w.text === 'q1')!.x)]).toEqual([1, 235]);
+      const next = pagesOf(wide, { ...how, columns });
+      expect(next.map((page) => page.map((w) => w.text).join(' '))).toEqual(['d1', 'q1 q2']);
+      expect(next[1]![0]!.x).toBe(36);
+      const one = pagesOf(p('d1', high(344)) + p('q1'), { ...how, columns });
+      expect(one.map((page) => page.map((w) => w.text).join(' '))).toEqual(['d1', 'q1']);
+    }
+    // Lines kept together that no column holds stand beside one of the other column.
+    const tall = lines(Array.from({ length: 19 }, (_, i) => `a${String(i)}`).join(' '), KEPT);
+    for (const [x, column] of [
+      ['w:x="1"', 235],
+      ['w:x="4001"', 36],
+    ] as const) {
+      const at1 = high(344, 'w:wrap="around" w:vAnchor="page" w:hAnchor="margin" w:y="721"');
+      const body = p('d1', at1.replace('w:w="7560"', 'w:w="3400"').replace('w:x="1"', x));
+      const [first] = pagesOf(body + tall, { mode: 15, columns });
+      expect(Math.round(first!.find((w) => w.text === 'a0')!.x)).toBe(column);
+      // So does a line no column holds.
+      const seen = pagesOf(body + p('q1').replace('w:line="400"', 'w:line="8000"'), {
+        mode: 15,
+        columns,
+      });
+      expect(
+        seen.map((page) =>
+          page
+            .map((w) => w.text)
+            .sort()
+            .join(' '),
+        ),
+      ).toEqual(['d1 q1']);
+      expect(Math.round(seen[0]!.find((w) => w.text === 'q1')!.x)).toBe(column);
+    }
+  });
+
+  it('leaves the line before the frame, which that one was set round', () => {
+    const body = p('b1') + p('d1', high(320, `${BESIDE} w:vAnchor="page" w:y="1141"`));
+    for (const how of PROFILES) expect(flow(body + lines('q1 q2'), how)).toBe('b1 d1 | q1 q2');
+  });
+
+  it('goes round it with the lines before it, or both go on without them (probe tgg)', () => {
+    const b = (n: number): string =>
+      Array.from({ length: n }, (_, i) => p(`b${String(i + 1)}`)).join('');
+    const at1 = (h: number, y = 721, wrap = 'notBeside'): string =>
+      high(h, `w:wrap="${wrap}" w:vAnchor="page" w:hAnchor="margin" w:y="${String(y)}"`);
+    const page1 = frame('w:wrap="notBeside" w:vAnchor="page" w:hAnchor="margin" w:x="1" w:y="721"');
+    for (const how of PROFILES) {
+      const seen = (before: string, h: string): string =>
+        flow(before + p('d1', h) + lines('q1 q2'), how);
+      expect(seen(b(2), at1(300))).toBe('d1 b1 b2 | q1 q2');
+      // No room for the third: the frame leaves them all, and takes the text along.
+      expect(seen(b(3), at1(300))).toBe('b1 b2 b3 | d1 q1 q2');
+      expect(seen(lines('b1 b2 b3'), at1(300))).toBe('b1 b2 b3 | d1 q1 q2');
+      expect(seen(b(16), at1(200))).toMatch(/b16 \| d1 q1 q2$/);
+      // One with a line over it and a line under it holds two, not three.
+      expect(seen(b(3), at1(300, 1201))).toBe('b1 b2 b3 | q1 d1 q2');
+      expect(seen(b(1), at1(344))).toBe('b1 | d1 | q1 q2');
+      expect(seen(b(1), at1(344, 721, 'around'))).toBe('b1 | d1 | q1 q2');
+      expect(seen(b(1), high(300, 'w:wrap="notBeside" w:vAnchor="margin" w:y="1"'))).toBe(
+        'd1 b1 | q1 q2',
+      );
+      // Beside a narrow one there is room for all.
+      const narrow = at1(344, 721, 'around').replace('w:w="7560"', 'w:w="2000"');
+      expect(pagesOf(b(3) + p('d1', narrow) + p('q1'), how)).toHaveLength(1);
+      // Of two the last goes on.
+      const two = p('d1', at1(170)) + p('d2', at1(172, 4161));
+      expect(flow(b(1) + two + lines('q1 q2'), how)).toBe('d1 b1 | q1 q2 d2');
+    }
+    for (const mode of [14, 15])
+      expect(flow(b(1) + row(page1, 340) + p('q1'), { mode })).toBe('b1 | c1 | q1');
+    // Page after page of them, each found out by a pass of its own.
+    const twelve = (what: string): Array<string> => Array.from({ length: 12 }, () => what);
+    const many = twelve(b(5) + p('d1', at1(300))).join('');
+    const over = 'b1 b2 b3 b4 b5 | d1 b1 b2 | b3 b4 b5';
+    expect(flow(many)).toBe([over, ...twelve('d1 b1 b2 | b3 b4 b5').slice(2), 'd1'].join(' | '));
+    // A line that no page holds has no other page to go on to, with a frame or without.
+    const tall = p('b1').replace('w:line="400"', 'w:line="8000"');
+    expect(flow(tall + p('d1', at1(100)) + p('q1'))).toBe('d1 b1 | q1');
+  });
+
+  it('leaves no line alone under it', () => {
+    for (const how of PROFILES) {
+      expect(flow(p('d1', high(320)) + lines('a1 a2 a3'), how)).toBe('d1 | a1 a2 a3');
+      expect(flow(p('d1', high(300)) + lines('a1 a2 a3'), how)).toBe('d1 | a1 a2 a3');
+      expect(flow(p('d1', high(300)) + lines('a1 a2 a3 a4'), how)).toBe('d1 a1 a2 | a3 a4');
+      expect(flow(row('', 300, TBLP) + lines('a1 a2 a3'), how)).toBe('c1 | a1 a2 a3');
+    }
+  });
+
+  it('keeps a paragraph with the next, and its lines together, from mode 15 on', () => {
+    const next = `${lines('k1', '<w:keepNext/>')}${lines('a1 a2 a3')}`;
+    const whole = lines('a1 a2 a3 a4', KEPT);
+    for (const [how, moves] of [
+      [{ mode: 14 }, false],
+      [{ mode: 15 }, true],
+      [{ mode: 15, profile: 'libreoffice' }, false],
+    ] as const) {
+      const under = [next, whole].map((text) => flow(p('d1', high(300)) + text, how));
+      expect(under).toEqual(
+        moves ? ['d1 | k1 a1 a2 a3', 'd1 | a1 a2 a3 a4'] : ['d1 k1 | a1 a2 a3', 'd1 a1 a2 | a3 a4'],
+      );
+    }
+    // Under text it does in every mode, a frame or none between.
+    const b1 = p('b1') + p('d1', high(280, `${BESIDE} w:vAnchor="page" w:y="1141"`));
+    for (const mode of [14, 15]) {
+      expect(flow(b1 + next, { mode })).toBe('b1 d1 | k1 a1 a2 a3');
+      expect(flow(b1 + whole, { mode })).toBe('b1 d1 | a1 a2 a3 a4');
+    }
+    // By LibreOffice a floating table moves neither.
+    const table = p('b1') + row('', 280, TBLP.replace('721', '1141'));
+    const byLibreOffice = { mode: 15, profile: 'libreoffice' } as const;
+    expect(flow(table + next, byLibreOffice)).toBe('b1 c1 k1 | a1 a2 a3');
+    expect(flow(table + next, { mode: 15 })).toBe('b1 c1 | k1 a1 a2 a3');
+    // …and what there is room for stays.
+    expect(flow(p('d1', high(300)) + lines('k1', '<w:keepNext/>') + p('a1'), { mode: 15 })).toBe(
+      'd1 k1 a1',
+    );
+  });
+
+  it('stands over one in the header', () => {
+    const header = p('h1', high(344)) + p('h2');
+    const pages = pagesOf(lines('q1 q2'), { header });
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.map((w) => w.text)).toEqual(expect.arrayContaining(['q1', 'q2']));
+    // Nor does a line leave a column for one that leaves it less than it takes.
+    const most = pagesOf(p('q1') + p('q2'), { header: header.replace(high(344), high(330)) });
+    expect(most.length).toBeLessThan(3);
+    // One that leaves four lines of each page leaves them to lines kept together.
+    const lower = header.replace(high(344), high(260));
+    const kept = pagesOf(lines('a1 a2 a3 a4 a5 a6', KEPT), { header: lower, mode: 15 });
+    const seen = kept.map((page) => page.map((w) => w.text).filter((w) => w.startsWith('a')));
+    expect(seen).toEqual([
+      ['a1', 'a2', 'a3', 'a4'],
+      ['a5', 'a6'],
+    ]);
   });
 });

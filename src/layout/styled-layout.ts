@@ -3283,7 +3283,7 @@ function textAnchored(f: FloatAnchor): boolean {
 }
 
 /** How many times the pagination may run again to pin frames (see {@link FramePins}). */
-const FRAME_PIN_PASSES = 8;
+const FRAME_PIN_PASSES = 16;
 
 /**
  * Pin the first frame of each page a pass set where lines already set reach
@@ -20939,6 +20939,14 @@ abstract class RoomFlow {
     hugged?: boolean;
     /** A floating table's. */
     table?: boolean;
+    /**
+     * A text frame's or a floating table's that the text before the line in hand
+     * holds. Not one pinned here, which that text holds below lines it moves
+     * (see {@link FramePins}), nor one of the page's header.
+     */
+    passed?: boolean;
+    /** The text frame pinned here whose room it is (see {@link findsRoom}). */
+    pinnedFrame?: LaidOutBlock;
   }> = [];
   /**
    * §17.3.1.11 — the drop caps on this page, each with the items its letter
@@ -21020,7 +21028,7 @@ abstract class RoomFlow {
     const wide = f.wrap === 'notBeside';
     this.exclusions.push({
       x0: wide ? this.colLeft() : x - d.leftPt,
-      x1: wide ? this.colLeft() + this.colWidth() : x + w + d.rightPt,
+      x1: Math.max(x + w + d.rightPt, wide ? this.colLeft() + this.colWidth() : -Infinity),
       topYUp: this.reachOf(f, topYUp),
       bottomYUp:
         topYUp -
@@ -21037,7 +21045,22 @@ abstract class RoomFlow {
       ...(clearsText(f) ? { clears: true } : {}),
       ...(hugsText(f) ? { hugged: true } : {}),
       ...(table ? { table } : {}),
+      ...(f.textFrame || table ? { passed: true } : {}),
     });
+  };
+  /**
+   * Whether a text frame or a floating table before the line in hand stands in
+   * its column. One is of the text as a paragraph is: a line it leaves no room
+   * goes on to the next column or page, be there nothing else on this one, and
+   * widow control moves the lines under it as those under text, in Word (our
+   * probes tga and tgc) and in LibreOffice. In Word from mode 15 on so do the
+   * lines a paragraph keeps together and what it keeps with the next; up to
+   * mode 14 only under text (our probe tgf).
+   */
+  besideFrame = (): boolean => {
+    const left = this.colLeft();
+    const right = left + this.colWidth();
+    return this.exclusions.some((e) => e.passed === true && e.x1 > left + 1 && e.x0 < right - 1);
   };
   /** The float's left edge on the page, resolved from its horizontal anchor. */
   floatX = (f: PlacedFloat, widthPt: number): number => floatXIn(this.floatFrame(), f, widthPt);
@@ -21361,15 +21384,15 @@ abstract class RoomFlow {
     );
   };
   /**
-   * Whether no float of this page bears on the `heightPt` set from the cursor
-   * down: there is none, or the ones there are begin below that, or let no text
-   * stand beside them and are passed.
+   * Whether no float of this page bears on the `heightPt` set from `topYUp`,
+   * the cursor's height, down: there is none, or the ones there are begin below
+   * that, or let no text stand beside them, or are frames, and are passed.
    */
-  passedFloats = (heightPt: number): boolean =>
+  passedFloats = (heightPt: number, topYUp = this.cursorY): boolean =>
     this.exclusions.every(
       (e) =>
-        e.topYUp <= this.cursorY - heightPt + 0.01 ||
-        (e.clears === true && e.bottomYUp >= this.cursorY - 0.01),
+        e.topYUp <= topYUp - heightPt + 0.01 ||
+        ((e.clears === true || e.passed === true) && e.bottomYUp >= topYUp - 0.01),
     );
   /** What the line in hand opens with, for the rooms beside drawings to hold. */
   opening: { wordPt: number; resolved: ResolvedParagraphProperties; first: boolean } | undefined;
@@ -22215,6 +22238,8 @@ class PageAssembler extends RoomFlow {
    * the note, so the text does come.
    */
   mayLeaveColumn = (): boolean => this.colInUse() || this.pageNotes.length > 0;
+  /** Whether a line may leave the column: for a frame before it too (see {@link besideFrame}). */
+  mayGoOn = (): boolean => this.mayLeaveColumn() || this.besideFrame();
   /**
    * Whether the column in hand is not a page's whole one: it holds something,
    * or it begins under another section's text, so that what it has no room for
@@ -22685,10 +22710,43 @@ class PageAssembler extends RoomFlow {
   lastLineFootYUp: number | undefined = undefined;
   /** Claim the room of the frames pinned to this page, from its top (see {@link FramePins}). */
   claimPinnedFrames = (): void => {
-    for (const pin of this.framePins?.pinned.values() ?? []) {
-      if (pin.page === this.pages.length) this.exclusions.push({ ...pin.room });
+    for (const [block, pin] of this.framePins?.pinned ?? []) {
+      if (pin.page !== this.pages.length) continue;
+      const { room } = pin;
+      const framed = room.textFrame === true;
+      this.exclusions.push({ ...room, passed: false, ...(framed ? { pinnedFrame: block } : {}) });
     }
     this.framePins?.starts.delete(this.pages.length);
+  };
+  /** Whether a text frame pinned to this page is still to come in the text. */
+  overPinned = (): boolean => this.exclusions.some((e) => e.pinnedFrame !== undefined);
+  /**
+   * The lines before a frame that is anchored to the page or the margin go round
+   * it while the page holds them all so. Where the line in hand finds no room
+   * for the frames pinned here, and would without them, the last goes on to the
+   * next page, and what follows it too; the lines stand as if it were not there
+   * (Word for Mac, our probe tgg, 12 cases in modes 14 and 15; LibreOffice for
+   * more lines than one).
+   *
+   * @param fits Whether the line has room as the page is.
+   * @returns Whether it has.
+   */
+  findsRoom = (fits: () => boolean): boolean => {
+    const pinned = this.exclusions.filter((e) => e.pinnedFrame !== undefined);
+    if (fits()) return true;
+    if (pinned.length === 0) return false;
+    const others = this.exclusions.filter((e) => e.pinnedFrame === undefined);
+    const besides = this.exclusions;
+    this.exclusions = others;
+    if (!fits()) {
+      this.exclusions = besides;
+      return false;
+    }
+    do {
+      this.framePins?.strays.add(pinned.pop()!.pinnedFrame!);
+      this.exclusions = [...others, ...pinned];
+    } while (!fits());
+    return true;
   };
   /** The rooms among this page's that its header and its footer keep (see {@link claimBandRooms}). */
   bandRooms: typeof this.exclusions = [];
@@ -22716,7 +22774,7 @@ class PageAssembler extends RoomFlow {
     const reaching = rooms.filter(
       (room) => room.bottomYUp < top - 0.01 && room.topYUp > margins.bottom + 0.01,
     );
-    this.bandRooms = sheet ? [] : reaching.map((room) => ({ ...room }));
+    this.bandRooms = sheet ? [] : reaching.map((room) => ({ ...room, passed: false }));
     if (this.bandRooms.length === 0) return;
     if (this.holdsText(this.bandRooms, top, margins.bottom)) {
       this.exclusions = [...this.exclusions, ...this.bandRooms];
@@ -23452,7 +23510,7 @@ class PageAssembler extends RoomFlow {
     if (from === 0 && end === 1) end = 0;
     // A column that holds nothing yet takes a line however the rest falls, or
     // nothing would ever be placed.
-    if (end <= from) return this.mayLeaveColumn() ? from : from + 1;
+    if (end <= from) return this.mayGoOn() ? from : from + 1;
     return end;
   };
 
@@ -24696,7 +24754,7 @@ function paginateSections(
       // claimed from the page's top.
       const pinOf = (): FramePin | undefined => {
         const pin = asm.framePins?.pinned.get(drawing);
-        if (pin?.page !== asm.pages.length) return undefined;
+        if (pin?.page !== asm.pages.length || asm.framePins?.strays.has(drawing)) return undefined;
         asm.beginsWith(() => String(blockIdx));
         return asm.framePins?.starts.get(pin.page) === pin.start ? pin : undefined;
       };
@@ -24706,10 +24764,24 @@ function paginateSections(
       // frame 72 pt tall with 53.5 pt left to the next page's top, whether
       // text may stand beside it or not (probes fn-fr9 nK, nL), and keeps
       // one 24 pt tall (nM).
+      // One anchored to the page or the margin does where the lines before it
+      // have no room left round it (see findsRoom).
+      const letGo = (): boolean =>
+        float.textFrame === true &&
+        (asm.framePins?.strays.has(drawing) === true ||
+          asm.framePins?.loose.has(drawing) === true) &&
+        asm.reachesLinesSet(
+          float,
+          asm.floatX(float, drawing.widthPt),
+          asm.floatTopYUp(float, drawing.heightPt),
+          drawing.widthPt,
+          drawing.heightPt,
+        );
       const leaves = (): boolean =>
         textAnchored(float)
           ? asm.floatTopYUp(float, drawing.heightPt) - drawing.heightPt < asm.lineLimit(0) - 0.01
-          : ((clearsText(float) || (typesetByWord && wrapsAtSides(float))) &&
+          : letGo() ||
+            ((clearsText(float) || (typesetByWord && wrapsAtSides(float))) &&
               leavesWithParagraph()) ||
             leavesForSides();
       if (!pin && asm.mayLeaveColumn() && leaves()) {
@@ -25003,7 +25075,8 @@ function paginateSections(
         asm.bandOpened = undefined;
         asm.flushPage(true);
       }
-      const columnInUse = asm.colInUse();
+      const columnInUse =
+        asm.colInUse() || (sections.drawingsUpTo2010 !== true && asm.besideFrame());
       // …and HTML's automatic space before is not given to the document's
       // first paragraph: Word for Mac starts one at 72.00 in modes 14 and 15,
       // where a stated 24pt starts at 95.45.
@@ -25051,11 +25124,16 @@ function paginateSections(
         typesetByWord,
         sections.byWord,
       );
+      // In Word it is measured under the frames before it that leave it no room.
+      const keptFrom =
+        kept !== undefined && block.lines[0] && sections.byWord === true && asm.besideFrame()
+          ? asm.lineTopFrom(asm.cursorY, computeLineHeight(block.lines[0], block.resolved))
+          : asm.cursorY;
       if (
         kept !== undefined &&
         columnInUse &&
-        asm.passedFloats(kept) &&
-        (kept > asm.cursorY - asm.bottomLimit() || keepsWithLeaving())
+        asm.passedFloats(kept, keptFrom) &&
+        (kept > keptFrom - asm.bottomLimit() || keepsWithLeaving())
       ) {
         asm.advanceColumn();
         if (keepsBefore) asm.cursorY -= asm.openBefore(beforePt, true);
@@ -25242,6 +25320,7 @@ function paginateSections(
         turn();
         openPart();
         goRound(lineIdx);
+        asm.beginsWith(() => lineOf(lineIdx));
         columnEnd = keptColumnEnd(lineIdx);
       };
       const advanceBefore = (lineIdx: number): void => {
@@ -25304,7 +25383,7 @@ function paginateSections(
         }
         // §17.3.1.44 — …and so does the line the column has to end before, so
         // that the paragraph's first or last line does not stand alone.
-        if (lineIdx === columnEnd && asm.mayLeaveColumn()) {
+        if (lineIdx === columnEnd && asm.mayGoOn()) {
           advanceBefore(lineIdx);
         }
         // The line in hand, as the page or the column it stands in breaks it.
@@ -25334,10 +25413,18 @@ function paginateSections(
         // the line as before. Nor does any column of a band begun too low.
         let moved = false;
         const held = lineIdx < heldUntil;
+        const fits = (): boolean => {
+          const byFrames = asm.besideFrame() || asm.overPinned();
+          const top = byFrames
+            ? asm.lineTopFrom(asm.cursorY, h, metAfter)
+            : asm.clearOf(asm.cursorY, h, metAfter);
+          return top - h >= asm.lineLimit(asm.notesNeed(newNotes));
+        };
         while (
           !held &&
-          asm.clearOf(asm.cursorY, h, metAfter) - h < asm.lineLimit(asm.notesNeed(newNotes)) &&
-          (moved ? asm.pageNotes.length > 0 || asm.bandBeganLow() : asm.mayLeaveColumn())
+          !asm.findsRoom(fits) &&
+          (asm.besideFrame() ||
+            (moved ? asm.pageNotes.length > 0 || asm.bandBeganLow() : asm.mayLeaveColumn()))
         ) {
           advanceBefore(lineIdx);
           moved = true;

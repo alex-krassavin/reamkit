@@ -289,3 +289,16 @@ describe('the text of a page beside what its header and its footer hold', () => 
     }
   });
 });
+
+describe('a drawing over the lines before it that leaves them no room', () => {
+  // What Word does here has not been asked. A text frame goes on to the next page
+  // (tests/framed-tables.test.ts); a drawing stays with them, as before.
+  it('stays on their page, unlike a text frame', () => {
+    for (const [mode, profile] of EVERY)
+      for (const wrap of ['Square', 'TopAndBottom'] as const) {
+        const over = p(t('b') + picture({ w: 468, h: 600, wrap, from: 'margin' }));
+        const [first] = pagesOf(lines('a', 3) + over + lines('q', 2), mode, profile);
+        expect(first!.some((item) => item.startsWith('[pic]'))).toBe(true);
+      }
+  });
+});

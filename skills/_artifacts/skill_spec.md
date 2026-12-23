@@ -1415,6 +1415,40 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The text after a frame that fills the page — 2026-12-23, reamkit 1.40.0 (v1 after 5061faf)
+
+- **Change:** a line that a text frame (`w:framePr`) or a floating table (`w:tblpPr`) before it leaves no room goes on to
+  the next column or page. Where nothing else stood on the page it was set at its foot, in the bottom margin, and the
+  rest went on: "Pushed to page 2 by the framed text." of tdf104394_lostTextbox.docx stood at the foot of page 1.
+- **Measured** in Word for Mac (our probes tga 17 cases, tgc 13, tgf 10 and tgg 12, each in modes 14 and 15; Ream agrees
+  in all of them):
+  - The text goes whole, whatever the frame's wrap and anchor, beside a table in one too, and a table after it as well.
+    A `w:wrap="none"` frame moves nothing. In a section with columns it goes on to the next that is free.
+  - Widow control moves the lines under a frame as those under text, in both modes.
+  - `w:keepNext` and `w:keepLines` move a paragraph under a frame from mode 15 on. Up to mode 14 they do so only where
+    the page holds text besides. Under text they do in both, with a frame between or without.
+  - The lines before a frame that is anchored to the page or the margin go round it as long as the page holds them all
+    so. Where it does not, the frame goes on to the next page, the text after it too, and those lines stand as if it
+    were not there: three lines and a frame of 300 pt over them share a page of 344, five do not. Of two such frames
+    the last goes on. A framed table does as a frame.
+- **LibreOffice** has the first two so, and never the third with a frame above. Under `'libreoffice'` Ream agrees with
+  it in 16 of 17 cases of tga, 9 of 13 of tgc, 8 of 10 of tgf and 7 of 12 of tgg. It lets a frame go on from two lines
+  or more, but where one line stands before the frame it prints the page without that line; Ream loses none and does
+  as Word there (tga 7, tgg 3, 5, 11 and 12). It parts three kept lines under a frame after the first, moves a table's
+  second row on with the third and a kept line with its frame, and sends three lines on from a frame of 300 pt that
+  Word leaves beside them (tgc 5 and 7, tgf 2 and 3, tgg 1).
+- **How it is found:** each frame that lines already set reach into is found by one pass of the pagination and let go by
+  another, so there are now up to 16 passes in place of 8. The probe of twelve such pages needs 13; no file of the
+  corpus more than two.
+- **Inferred, not measured:** a frame of the header that fills the page moves nothing, as no drawing there does. A
+  drawing of the page itself that leaves no room keeps what it did: under one with text at its sides the line stands at
+  the foot of the page, in the margin.
+- **Counted:** of the 1156 Word files of the corpus one changes under `'word'` and `'ream'`, tdf104394_lostTextbox.docx, and none under
+  `'libreoffice'`. No text gained or lost.
+- **Skills, docs:** none names the old behaviour.
+- **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
+  the other three cost only further passes.
+
 ### Tables in text frames, and what a frame is — 2026-12-23, reamkit 1.40.0 (v1 after c63e48e)
 
 - **Change:** a table whose paragraphs state a `w:framePr` (§17.3.1.11) floats where the frame says, in a header too,
@@ -1459,7 +1493,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
   `w:tblpPr` does; one paragraph's height rule over another's height; and the whole of the `.doc`'s, for no file of the
   corpus has such a table. LibreOffice gives cells without stated margins 5.4 pt where the document has no table style;
   Ream 0, which is most of the difference left in the probes.
-- **Open:** the room beside a table with `w:tblpPr` is half a rule and half a point too wide (tfv 19 to 21).
 - **Counted:** of the 1156 corpus files 19 change under `'word'` and `'ream'`, 13 of them to the eye, and three under
   `'libreoffice'`; no text comes or goes. Against LibreOffice's pages tdf104394_lostTextbox comes 7.5 points nearer
   and fdo60957-2 4.1. special_styles moves 30.1 away and is right: its text goes round the frame now, as in both, and
