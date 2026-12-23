@@ -6682,6 +6682,14 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Skills:** none speaks of it.
 - **Checks:** `tests/xls-chart-format.test.ts`, one case more.
 
+### A bar whose outline alone is stated — 2026-12-23, after reamkit 1.40.1
+
+- **Change:** a bar, a slice, an area and a filled radar whose `c:spPr` states an `a:ln` and no fill keep their automatic fill. The outline's colour was taken for the whole of them: right for a line, whose colour it is, and
+  a pie with a white outline came out blank (Excel's print of `ch15b`, charts keyWhite4, keyRed2 and cylinderRuled). A point's own `c:spPr` (`c:dPt`) likewise. `isDrawnInLines` in `chart-parser.ts` says which series are lines.
+- **Counted:** no page of the 71 corpus files with charts changes; tdf169781.pptx states such a series, and its outline is of the very colour of its bars.
+- **Skills:** none, no guide speaks of the fill of a series.
+- **Checks:** `tests/chart-fills.test.ts`, a case over the four kinds, a point and a line.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

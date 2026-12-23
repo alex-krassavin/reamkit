@@ -295,7 +295,12 @@ export function parseChart(
       const turn = turnIn(s) ?? series.length;
       series.push({
         ...(isFilled && autoOutline ? { line: autoOutline } : {}),
-        ...parseSeries(s, resolveColor, most, turn, autoSeriesLinePt, invertsUnsaid, resolveImage),
+        ...parseSeries(s, resolveColor, most, turn, {
+          autoSeriesLinePt,
+          invertsUnsaid,
+          isDrawnInLines: !isFilled && !(groupType === 'radar' && radarStyleOf(g) === 'filled'),
+          resolveImage,
+        }),
         ...(isDeep(g) ? {} : seriesShadows(s, resolveColor)),
         ...(turn !== series.length ? { turn } : {}),
         ...(isBent && isSmoothed(s, by2007) ? { smooth: true } : {}),
@@ -1186,10 +1191,15 @@ function parseSeries(
   resolveColor: ColorResolver,
   most: number,
   index: number,
-  autoSeriesLinePt: number | undefined,
-  invertsUnsaid: boolean,
-  resolveImage?: ChartImageResolver,
+  group: {
+    readonly autoSeriesLinePt: number | undefined;
+    readonly invertsUnsaid: boolean;
+    /** Whether its series are lines, whose colour is that of their outline. */
+    readonly isDrawnInLines: boolean;
+    readonly resolveImage: ChartImageResolver | undefined;
+  },
 ): ChartSeries {
+  const { autoSeriesLinePt, invertsUnsaid, isDrawnInLines, resolveImage } = group;
   // Category charts carry values in c:val; scatter carries them in c:yVal with
   // the independent variable in c:xVal.
   const valNode =
@@ -1215,9 +1225,9 @@ function parseSeries(
   const negativeHex = invertedColor(ser, resolveColor);
   const name = seriesName(ser);
   const spPr = poChildren(ser).find((c) => poIs(c, 'c:spPr'));
-  const colorHex = fillColorOf(spPr, resolveColor);
+  const colorHex = fillColorOf(spPr, resolveColor, isDrawnInLines);
   const fill = areaFillOf(spPr, resolveColor, resolveImage);
-  const pointColors = dataPointColors(ser, resolveColor, colorHex, resolveImage);
+  const pointColors = dataPointColors(ser, resolveColor, colorHex, isDrawnInLines, resolveImage);
   const pointLabels = customDataLabels(ser);
   const explosion = explosionOf(ser);
   const pointExplosions = poChildren(ser)
@@ -1563,6 +1573,7 @@ function customDataLabels(ser: PoNode): Array<ChartPointLabel> {
  * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
  * @param seriesHex    The series' own colour, which stands in for a point's
  *                     picture, and for the fill of one that has none.
+ * @param isDrawnInLines Whether a point is its stretch of a line, in its outline's colour.
  * @param resolveImage Maps a blip's relationship id to its picture.
  * @returns The points, in the order the series lists them.
  */
@@ -1570,6 +1581,7 @@ function dataPointColors(
   ser: PoNode,
   resolveColor: ColorResolver,
   seriesHex: string | undefined,
+  isDrawnInLines: boolean,
   resolveImage?: ChartImageResolver,
 ): Array<ChartDataPoint> {
   const out: Array<ChartDataPoint> = [];
@@ -1580,7 +1592,8 @@ function dataPointColors(
     const spPr = poChildren(dPt).find((c) => poIs(c, 'c:spPr'));
     const fill = areaFillOf(spPr, resolveColor, resolveImage);
     const colorHex =
-      fillColorOf(spPr, resolveColor) ?? (fill ? (seriesHex ?? PICTURE_TONE) : undefined);
+      fillColorOf(spPr, resolveColor, isDrawnInLines) ??
+      (fill ? (seriesHex ?? PICTURE_TONE) : undefined);
     if (colorHex) out.push({ idx, colorHex, ...withFill(fill) });
   }
   return out;
@@ -1626,8 +1639,13 @@ function frameFillOf(spPr: PoNode | undefined, resolveColor: ColorResolver): str
 }
 
 // Series colour from a c:spPr: the fill (direct a:solidFill, used by bars/pie)
-// or, failing that, the outline (a:ln/a:solidFill, used by line charts).
-function fillColorOf(spPr: PoNode | undefined, resolveColor: ColorResolver): string | undefined {
+// or, failing that, of a line its outline (a:ln/a:solidFill). A bar, a slice or an
+// area that states its outline alone has its own colour still inside it.
+function fillColorOf(
+  spPr: PoNode | undefined,
+  resolveColor: ColorResolver,
+  isDrawnInLines: boolean,
+): string | undefined {
   if (!spPr) return undefined;
   const directFill = poChildren(spPr).find((c) => poIs(c, 'a:solidFill'));
   const fromFill = directFill ? colorFromSolidFill(directFill, resolveColor) : undefined;
@@ -1647,10 +1665,12 @@ function fillColorOf(spPr: PoNode | undefined, resolveColor: ColorResolver): str
   return (
     fromGrad ??
     frameFillOf(spPr, resolveColor) ??
-    frameFillOf(
-      poChildren(spPr).find((c) => poIs(c, 'a:ln')),
-      resolveColor,
-    )
+    (isDrawnInLines
+      ? frameFillOf(
+          poChildren(spPr).find((c) => poIs(c, 'a:ln')),
+          resolveColor,
+        )
+      : undefined)
   );
 }
 

@@ -116,6 +116,29 @@ describe('what a chart part is filled with', () => {
     ]);
   });
 
+  it('is not the colour of its outline, where that is all it states, but of a line', () => {
+    const edge = `<a:ln w="50800">${solid('FFFFFF')}</a:ln>`;
+    const plain = read({});
+    for (const look of [
+      { ser: edge },
+      { ser: edge, kind: 'pieChart', head: '' },
+      { ser: edge, kind: 'areaChart', head: STANDARD },
+      { ser: edge, kind: 'radarChart', head: '<c:radarStyle val="filled"/>' },
+    ]) {
+      const chart = read(look);
+      expect(chart.series[0]!.colorHex, look.kind).toBeUndefined();
+      expect(chart.series[0]!.line, look.kind).toMatchObject({ colorHex: 'FFFFFF', widthPt: 4 });
+    }
+    // Its bars are filled as those of one that states nothing, and so is a point's own.
+    const fills = (chart: Chart) => drawn(chart).rects.map((r) => r.fillHex);
+    expect(fills(read({ ser: edge }))).toEqual(fills(plain));
+    const point = read({ dPts: dPt(1, edge) });
+    expect(point.series[0]!.pointColors).toBeUndefined();
+    expect(fills(point)).toEqual(fills(plain));
+    const line = read({ ser: edge, kind: 'lineChart', head: STANDARD, group: MARKED });
+    expect(line.series[0]!.colorHex).toBe('FFFFFF');
+  });
+
   it('is said to be lost where it is not drawn as it stands', () => {
     // A pattern in the tone its two colours come to, and a picture the file has not got.
     const even = read({ ser: PATTERN });
