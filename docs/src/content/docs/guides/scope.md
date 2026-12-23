@@ -766,8 +766,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   such a text, and a merged cell, at its edge, and the next page goes on with it, as
   in Excel; past the last used column it makes as many more pages as the text needs,
   except on a sheet fitted to its pages. On a page or in an SVG such a text ends with
-  its 1024th letter, as in Excel, and the rest is reported as a loss. `fill` alignment
-  shows the text once instead of repeating it.
+  its 1024th letter, as in Excel, and the rest is reported as a loss. Words that run
+  into the print area from a cell beside it are printed as far as they come. `fill`
+  alignment shows the text once instead of repeating it.
   In `.docx` output the cells a text runs over are joined where they have no fill or
   rules of their own.
 - **Frozen panes** round-trip through the writer and become sticky header rows /

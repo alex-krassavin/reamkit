@@ -1554,6 +1554,31 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Words from beside a print area run into it — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
+
+- **Change:** words that run on out of a cell beside the print area stand in the area
+  as far as they come. They were left out: the area was all a page was made from.
+- **Measured** in Excel for Mac 16.118 (our probe lng1, sheet "area", 23.12): of a
+  text in A5, with a print area from B2 on, the page shows what lies past A's edge,
+  cut there and ending at the next cell with something in it. A merged cell that the
+  area cuts is shown the same way, which ours did already.
+- **How:** `wordsIntoArea` (src/excel/print-model.ts) looks in each row for the
+  nearest cell on either side of the area. Where one holds text that may come so
+  far, those rows are made once more with the columns between, at the area's own
+  scale, and `wordsFromBeside` (src/excel/column-bands.ts) seats the words over the
+  area's first or last cell as it does at a page's edge. The area's scale, columns,
+  headings and pages are what they were.
+- **Outputs:** PDF. SVG and HTML show a sheet whole, whatever its print area; a .docx
+  from a workbook keeps to the area and leaves such words out.
+- **Assumed:** that words come from the right in the same way (set at the right of
+  their cell or centred in it); only the left was printed.
+- **Open:** an area with nothing of its own as far as the sheet is filled still
+  prints nothing, whatever runs into it.
+- **Corrects** "Open" of the entry on what a page's edge cuts, below.
+- **Skills, docs:** scope.md says it.
+- **Checks:** tests/sheet-area-words.test.ts, 8 cases, 7 failing on the code before.
+  Corpus: none of the 29 workbooks with a print area, or in .xls, changes.
+
 ### A text that does not wrap shows its first 1024 letters — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
 
 - **Change:** on a page and in a picture of a sheet a text on one line ends with
@@ -2138,8 +2163,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Not confirmed in Excel:** a print area that cuts a merged cell. LibreOffice shows the part of it in the area, set as in the
   whole sheet, also of one that begins over it or left of it; ours does the same now. That a data bar, an icon, a
   sparkline, a dropdown, a note's mark and diagonals stand in a cut cell's first part alone is assumed.
-- **Open:** words that run into a print area from a cell outside it: LibreOffice shows them where they come from the
-  right, ours does not. A row taller than its page keeps the older way. Title columns (`_xlnm.Print_Titles` with a column range)
+- **Open:** A row taller than its page keeps the older way. Title columns (`_xlnm.Print_Titles` with a column range)
   are not repeated, and that is not reported.
 - **Corrects** "Open" of the entry on text over empty cells and "Not yet right" of the one on merged cells, both below.
 - **Skills, docs:** the scope guide says it.

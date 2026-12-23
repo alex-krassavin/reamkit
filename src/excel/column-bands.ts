@@ -141,6 +141,41 @@ export interface WordsAcross {
   readonly flow: string;
 }
 
+/** An empty cell of a band with the words of a cell beside the band over it. */
+export interface SeatedWords {
+  readonly cell: TableCell;
+  /** The words, as of the cell they are from. */
+  readonly words?: WordsAcross;
+}
+
+/**
+ * The cells at the sides of a band, row by row, over which the words of cells
+ * outside of it run.
+ *
+ * @param rows         The rows, with the columns beside the band the words come from.
+ * @param columnWidths How wide each of their columns is, in twips.
+ * @param words        The cells whose words may run on out of them.
+ * @param band         The band's first and last column.
+ */
+export function wordsFromBeside(
+  rows: ReadonlyArray<TableRow>,
+  columnWidths: ReadonlyArray<number>,
+  words: ReadonlyMap<TableCell, WordsAcross>,
+  band: ColumnBand,
+): Array<{ readonly first?: SeatedWords; readonly last?: SeatedWords }> {
+  const cutter = new BandCutter(columnWidths, words);
+  return rows.map(({ cells }) => {
+    const part = cutter.partOf(cells, band);
+    const seatAt = (cell: TableCell | undefined): SeatedWords | undefined => {
+      const guest = cutter.guestIn(cell);
+      const run = guest && words.get(guest);
+      return cell && guest && { cell, ...(run ? { words: run } : {}) };
+    };
+    const [first, last] = [seatAt(part[0]), part.length > 1 ? seatAt(part.at(-1)) : undefined];
+    return { ...(first ? { first } : {}), ...(last ? { last } : {}) };
+  });
+}
+
 /**
  * Greedy fill: accumulate column widths until the next column would overflow the
  * content width, then start a new band. A manual column break (`colBreaks` holds
@@ -470,6 +505,8 @@ class BandCutter {
   private readonly lefts: ReadonlyArray<number>;
   /** The parts none of whose words can stand on their page. */
   private readonly bare = new Set<TableCell>();
+  /** The cells of a band that hold the words of one beside it (seat), with that one. */
+  private readonly seated = new Map<TableCell, TableCell>();
   /** Those whose words began on another page, and may stand on theirs. */
   private readonly passing = new Set<TableCell>();
   /** Of the last merged cell cut that begins in a column: whether its part is one of those. */
@@ -496,6 +533,11 @@ class BandCutter {
   /** Whether only the layout can tell if a cell's words come so far. */
   isPassing(cell: TableCell): boolean {
     return this.passing.has(cell);
+  }
+
+  /** The cell beside the band whose words a part holds, where it holds one's. */
+  guestIn(part: TableCell | undefined): TableCell | undefined {
+    return part && this.seated.get(part);
   }
 
   /** The cells of one row that stand in a band. */
@@ -620,7 +662,8 @@ class BandCutter {
     const isCut =
       (first < band.start && this.standsIn(cell, start, { start: first, end: band.start - 1 })) ||
       (last > band.end && this.standsIn(cell, start, { start: band.end + 1, end: last }));
-    return { ...cell, properties: { ...rest, ...room, ...(isCut ? { cut } : {}) } };
+    const isPart = isCut || rest.cut !== undefined;
+    return { ...cell, properties: { ...rest, ...room, ...(isPart ? { cut } : {}) } };
   }
 
   /** Sets the words of a cell beside a band over the cell of it that is nearest to theirs. */
@@ -643,6 +686,7 @@ class BandCutter {
     };
     out[at] = part;
     this.passing.add(part);
+    this.seated.set(part, guest);
   }
 
   /**
@@ -656,6 +700,8 @@ class BandCutter {
     column: number,
   ): { cut: CellCut } & Pick<CellProperties, 'textRoom' | 'textAcross'> {
     const { first, last, boxEnd } = this.reachOf(cell, start);
+    // Words that come from outside a print area are cut there already.
+    const edge = cell.properties.cut;
     const to = column < start ? column : Math.max(column, Math.min(boxEnd, band.end));
     const before = column - Math.max(first, band.start);
     const after = Math.min(last, band.end) - to;
@@ -663,10 +709,10 @@ class BandCutter {
       ...(before > 0 || after > 0 ? { textRoom: { before, after } } : {}),
       ...(to > column ? { textAcross: to - column } : {}),
       cut: {
-        beforePt: this.between(start, column),
-        afterPt: this.between(to + 1, boxEnd + 1),
-        ...(first < band.start ? { comesFromBefore: true } : {}),
-        ...(last > band.end ? { goesOnAfter: true } : {}),
+        beforePt: pt(this.between(start, column) + (edge?.beforePt ?? 0)),
+        afterPt: pt(this.between(to + 1, boxEnd + 1) + (edge?.afterPt ?? 0)),
+        ...(first < band.start || edge?.comesFromBefore ? { comesFromBefore: true } : {}),
+        ...(last > band.end || edge?.goesOnAfter ? { goesOnAfter: true } : {}),
       },
     };
   }

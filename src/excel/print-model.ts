@@ -61,7 +61,7 @@ import type { CellConditionalFormatter, CfOverride } from '@/excel/conditional-f
 import type { SheetHyperlink, SheetSlicer } from '@/core/ir/sheet';
 import type { Loss } from '@/core/ir/loss';
 import type { Pt } from '@/core/ir';
-import type { DrawingBox, WordsAcross } from '@/excel/column-bands';
+import type { DrawingBox, SeatedWords, WordsAcross } from '@/excel/column-bands';
 import type { FormattedValue, NumberFormatPart } from '@/core/number-format';
 import { FEATURES } from '@/core/ir/features';
 import { eighthPtToPt, halfPtToPt, pt, twipsToPt } from '@/core/ir';
@@ -87,6 +87,7 @@ import {
   bandedTables,
   computeColumnBands,
   withHeadingBand,
+  wordsFromBeside,
 } from '@/excel/column-bands';
 import { buildConditionalFormatter } from '@/excel/conditional-format';
 
@@ -1048,6 +1049,23 @@ export function worksheetToBody(
   );
 }
 
+/**
+ * A sheet's rows with the columns beside its print area, made once more at the
+ * area's own scale for the words that run into it from there (wordsIntoArea).
+ */
+interface GridBeside {
+  readonly scale: number;
+  made?: {
+    readonly rows: ReadonlyArray<TableRow>;
+    /** Each row's number on the sheet, from 1. */
+    readonly rowNumbers: ReadonlyArray<number>;
+    /** The columns that print, from 0, and how wide each is in twips. */
+    readonly columns: ReadonlyArray<number>;
+    readonly widths: ReadonlyArray<number>;
+    readonly words: ReadonlyMap<TableCell, WordsAcross>;
+  };
+}
+
 // The grid in the file's own column order, A first — a sheet that reads from
 // the right is turned round afterwards (mirrorTable), and only the overflow
 // inside has to know (flowAlignment).
@@ -1057,6 +1075,7 @@ function gridBody(
   styles: XlsxStyles,
   date1904: boolean,
   print: PrintModelOptions,
+  beside?: GridBeside,
 ): Array<BodyElement> {
   // No cells at all is no grid — unless the sheet's own drawings print, which
   // they do from A1 (see below).
@@ -1581,23 +1600,24 @@ function gridBody(
   // The extent that has to fit is the grid's OR the drawings', whichever
   // reaches further — see PrintContext.drawingExtentPt.
   const drawing = print.drawingExtentPt;
-  const printScale = print.screen
-    ? 1
-    : computePrintScale(
-        worksheet,
-        Math.max(totalGridTwips, Math.round((drawing?.widthPt ?? 0) * TWIPS_PER_POINT)),
-        sheetContentWidthTwips(worksheet),
-        Math.max(totalGridHeightTwips, Math.round((drawing?.heightPt ?? 0) * TWIPS_PER_POINT)),
-        sheetContentHeightTwips(worksheet),
-        {
-          rowTwips: fitRowTwips,
-          rowBreaks: fitRowBreaks,
-          titleTwips: fitTitleTwips,
-          colTwips: visibleWidths,
-          colBreaks: fitColBreaks,
-          titleColTwips: titleSpan.reduce((sum, i) => sum + visibleWidths[i]!, 0),
-        },
-      );
+  const printScale =
+    print.screen || beside
+      ? (beside?.scale ?? 1)
+      : computePrintScale(
+          worksheet,
+          Math.max(totalGridTwips, Math.round((drawing?.widthPt ?? 0) * TWIPS_PER_POINT)),
+          sheetContentWidthTwips(worksheet),
+          Math.max(totalGridHeightTwips, Math.round((drawing?.heightPt ?? 0) * TWIPS_PER_POINT)),
+          sheetContentHeightTwips(worksheet),
+          {
+            rowTwips: fitRowTwips,
+            rowBreaks: fitRowBreaks,
+            titleTwips: fitTitleTwips,
+            colTwips: visibleWidths,
+            colBreaks: fitColBreaks,
+            titleColTwips: titleSpan.reduce((sum, i) => sum + visibleWidths[i]!, 0),
+          },
+        );
   const scaled = printScale < 0.999;
   if (print.scaleSink) print.scaleSink.value = printScale;
   // §20.5 — where the grid stands on its sheet, for the drawings over it
@@ -1875,17 +1895,19 @@ function gridBody(
   // How far a merged cell reaches out of the window, on each side.
   let across: TrackSpan | undefined;
   let down: TrackSpan | undefined;
-  const cutOf = (part: MergedRange): CellCut | undefined => {
-    const m = wholeMerge.get(part) ?? part;
-    if (!cutsBoxes || (m === part && isWholeInWindow(m))) return undefined;
-    across ??= trackSpans(
+  const columnsAcross = (): TrackSpan =>
+    (across ??= trackSpans(
       defaultColTwips,
       worksheet.columns.map((col) => ({
         first: col.min - 1,
         last: col.max - 1,
         twips: col.hidden ? 0 : columnTwips(col.widthChars, charTwipsUnit),
       })),
-    );
+    ));
+  const cutOf = (part: MergedRange): CellCut | undefined => {
+    const m = wholeMerge.get(part) ?? part;
+    if (!cutsBoxes || (m === part && isWholeInWindow(m))) return undefined;
+    const apart = columnsAcross();
     down ??= trackSpans(
       defaultRowTwips,
       worksheet.rowHeights.map((h) => ({
@@ -1895,8 +1917,8 @@ function gridBody(
       })),
     );
     const scaledPt = (twips: number): Pt => twipsToPt(Math.round(twips * printScale));
-    const beforePt = scaledPt(across(m.startColumn, part.startColumn));
-    const afterPt = scaledPt(across(Math.min(m.endColumn, colWindowEnd) + 1, m.endColumn + 1));
+    const beforePt = scaledPt(apart(m.startColumn, part.startColumn));
+    const afterPt = scaledPt(apart(Math.min(m.endColumn, colWindowEnd) + 1, m.endColumn + 1));
     return {
       beforePt,
       afterPt,
@@ -1920,6 +1942,71 @@ function gridBody(
   // Where the first print-title row landed in `rows`. Not derivable from the
   // row index afterwards — hidden rows are skipped, so the two do not agree.
   let titleRowIndex = -1;
+  // A print area cuts the sheet out of the whole of it: words that run on from a
+  // cell beside it stand in it as far as they come (Excel for Mac, our probe
+  // lng1), over the area's own first or last cell in the row.
+  const wordsIntoArea = (): void => {
+    const [first, last] = [visibleCols[0], visibleCols.at(-1)];
+    if (first === undefined || last === undefined) return;
+    // The cell nearest to the area on each side of a row that stops words.
+    const before = new Map<number, WorksheetCell>();
+    const after = new Map<number, WorksheetCell>();
+    for (const cell of worksheet.cells) {
+      const { row, column } = cell;
+      if (column >= colStart && column <= colWindowEnd) continue;
+      if (row < rowStart || row > rowWindowEnd || !stopsText(cell)) continue;
+      const side = column < colStart ? before : after;
+      const was = side.get(row)?.column;
+      if (was === undefined || (side === before ? column > was : column < was)) side.set(row, cell);
+    }
+    // The rows and columns of those whose words may come as far as the area.
+    const far = { startRow: Infinity, endRow: -1, startColumn: colStart, endColumn: colWindowEnd };
+    for (const cell of [...before.values(), ...after.values()]) {
+      const { row, column } = cell;
+      const isBefore = column < colStart;
+      const free = isFree(row - rowStart, isBefore ? first : last);
+      if (!free || !isText(cell) || hiddenRows.has(row - rowStart)) continue;
+      const letters = resolveCellText(cell, sharedStrings, styles, date1904).slice(
+        0,
+        SHOWN_LETTERS,
+      );
+      const unit = charTwips(styles.cellXfs[cell.styleIndex ?? 0], styles, textTwipsUnit);
+      const between = isBefore ? [column + 1, colStart] : [colWindowEnd + 1, column];
+      const gap = columnsAcross()(between[0]!, between[1]!);
+      if (estimateChars(letters) * unit * (1 + ESTIMATE_SLACK) < gap) continue;
+      far.startRow = Math.min(far.startRow, row);
+      far.endRow = Math.max(far.endRow, row);
+      far.startColumn = Math.min(far.startColumn, column);
+      far.endColumn = Math.max(far.endColumn, column);
+    }
+    if (far.endRow < 0) return;
+    const { losses: _l, scaleSink: _s, bandSink: _b, headingSink: _h, ...quiet } = print;
+    const wide: GridBeside = { scale: printScale };
+    gridBody(worksheet, sharedStrings, styles, date1904, { ...quiet, printArea: far }, wide);
+    if (!wide.made) return;
+    const { columns, widths, words } = wide.made;
+    const band = {
+      start: columns.indexOf(first + colStart),
+      end: columns.indexOf(last + colStart),
+    };
+    const seats = wordsFromBeside(wide.made.rows, widths, words, band);
+    const rowAt = new Map(rowNumbers.map((number, i) => [number, i]));
+    for (const [i, { first: atStart, last: atEnd }] of seats.entries()) {
+      const at = rowAt.get(wide.made.rowNumbers[i]!);
+      const row = at === undefined ? undefined : rows[at];
+      if (at === undefined || !row || (!atStart && !atEnd)) continue;
+      const cells = [...row.cells];
+      const seat = (index: number, seated: SeatedWords | undefined): void => {
+        const own = cells[index];
+        if (!seated || !own || own.content.length > 0 || own.properties.colSpan) return;
+        cells[index] = seated.cell;
+        if (seated.words) wordsOf.set(seated.cell, seated.words);
+      };
+      seat(0, atStart);
+      seat(cells.length - 1, atEnd);
+      rows[at] = { ...row, cells };
+    }
+  };
   for (let r = 0; r < rowCount; r++) {
     if (hiddenRows.has(r)) continue;
     const absR = r + rowStart;
@@ -2704,6 +2791,14 @@ function gridBody(
       sheetTopTwips += rowHeightTwips ?? defaultRowTwips;
     }
   }
+
+  if (beside) {
+    const widths = scaledColumnWidths(visibleWidths, printScale, scaled);
+    const columns = visibleCols.map((c) => c + colStart);
+    beside.made = { rows, rowNumbers, columns, widths, words: wordsOf };
+    return [];
+  }
+  if (cutsBoxes && print.printArea) wordsIntoArea();
 
   // Gridlines: Excel/Calc do NOT print cell gridlines unless <printOptions
   // gridLines="1"> is set. Default ⇒ no synthetic full grid; only borders that
