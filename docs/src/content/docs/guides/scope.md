@@ -786,7 +786,8 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Text wider than its cell** — in PDF, SVG and HTML it runs on over the empty cells
   beside it, to the side its alignment points (both sides where it is centred), over
   their fills and without the upright rules it crosses, and stops at the first cell
-  that holds something, as in Excel; `centerContinuous` centres a text across the
+  that holds something, as in Excel; where a cell's text wraps, a word too long for it
+  is broken; `centerContinuous` centres a text across the
   empty cells that say the same. A number too wide shows as `#`. A PDF's page cuts
   such a text, and a merged cell, at its edge, and the next page goes on with it, as
   in Excel; past the last used column it makes as many more pages as the text needs,

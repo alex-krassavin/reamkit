@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "cd3c970113c7c61cc40a9bce251f125d342ee74803449e6457f8d4cd678b2f4e",
+      "fingerprint": "13051b253afdd923302edb1144a1e89cfc6bfdb6478b05d30d9663fab2f1dd64",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "62b45563b75b24e54f71464d95882930043aac70540ce234c0ea2bbe72ae87b7",
+        "skills/_artifacts/skill_spec.md": "2eafad14f77c3c233e5e6e5deae0b35fd915b8434b9067159420faa766dc34ba",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "468cad860cc44038b6c3233a2367e3c632694d88",
+      "head": "03ded3f464f51cdce4a13f454891df9c592f6a2f",
       "outcome": "updated",
-      "reason": "Put on top of ed2651d as reviewed in b18521a82a6b6fba18c798e684324794c7ae6879; its spec entry is unchanged and no skill guidance is affected.",
+      "reason": "scope.md says that a sheet's rows in HTML are as high as the sheet says and that a word too long for a wrapping cell is broken; the skills say nothing of either",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 468cad860cc44038b6c3233a2367e3c632694d88"
+        "Changed: skills/_artifacts/skill_spec.md at 03ded3f464f51cdce4a13f454891df9c592f6a2f"
       ]
     }
   }

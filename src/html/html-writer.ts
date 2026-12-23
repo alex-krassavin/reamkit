@@ -277,10 +277,14 @@ const BASE_CSS = [
 /**
  * In a worksheet a raised or lowered letter does not make its line, and so its
  * row, higher. A text cut at the height of its row is not cut at its sides,
- * where a browser can tell the two apart.
+ * where a browser can tell the two apart. A word too long for a cell whose text
+ * wraps goes on on the next line, as in Excel, and not over the cell beside it.
  */
-const SHEETS_CSS =
-  '.sheet sup,.sheet sub{line-height:0}.sheet .cut{overflow:hidden;overflow:visible clip}';
+const SHEETS_CSS = [
+  '.sheet sup,.sheet sub{line-height:0}',
+  '.sheet .cut{overflow:hidden;overflow:visible clip}',
+  '.sheet table{overflow-wrap:break-word}',
+].join('');
 
 /** A deck's text is not kerned but where a run asks for it (`asksForKerning`). */
 const SLIDES_CSS = 'article{font-kerning:none}';
@@ -2114,14 +2118,19 @@ function textFit(
   return { cutPt: Math.floor(least / size) * size || least };
 }
 
-/** How many lines a cell's text may come to at most: no letter is wider than high. */
+/**
+ * How many lines a cell's text may come to at most: no letter is wider than high,
+ * and two lines on end hold more than one's width, or they were one.
+ */
 function mostLines(cell: TableCell, size: number, widthPt: number): number {
+  const wrapped = (letters: number): number =>
+    widthPt > 0 ? 2 * Math.ceil((letters * size) / widthPt) - 1 : letters;
   let lines = 0;
   for (const el of cell.content) {
     if (el.kind !== 'paragraph') continue;
     const text = el.paragraph.runs.map((r) => r.text).join('');
     for (const line of text.split('\n')) {
-      lines += cell.properties.noWrap ? 1 : Math.max(1, Math.ceil((line.length * size) / widthPt));
+      lines += cell.properties.noWrap ? 1 : Math.max(1, wrapped(line.length));
     }
   }
   return lines;

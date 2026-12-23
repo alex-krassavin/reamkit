@@ -1670,6 +1670,27 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A word too long for its cell is broken in a sheet's HTML — 2026-12-23, reamkit 1.40.1 (v1 after the rows of a sheet in HTML)
+
+- **Change:** in a cell whose text wraps, a word wider than the column goes on on the next line, as in Excel and in the PDF.
+  A browser let it run on over the cells beside it, whatever they held. A text that does not wrap was already cut at the next
+  cell with something in it.
+- **How:** `overflow-wrap: break-word` for the tables of sheets (`SHEETS_CSS`, src/html/html-writer.ts). `mostLines` counts such
+  lines too: any two on end hold more than one's width, so that a text of a width of n columns has 2n - 1 at most.
+- **Corpus**, measured in Chrome with Carlito and Caladea for Calibri and Cambria: words left a wrapping cell in 3672 cells of 11
+  of 545 workbooks, 3609 of them over a cell that holds something; none does now, but for 13 heads of 15228.xls that are centred
+  across several columns. Rows that may grow do so for the new lines in three: no_drawing_patriarch.xlsx, whose addresses of a
+  hundred letters are the 3522 cells, 49273.xlsx and pivottable_invalid_formats.xlsx.
+- **Known:** in a browser without the sheet's own face a stand-in may be wider than the column that was fitted to the word, and
+  the word is broken where Excel has room for it.
+- **Measured since** in Excel for Mac 16.118 (our probes hgt2 and hgt2v, 23.12, the second signed as Excel's own file, printed alike):
+  a row that states a height without `customHeight` is fitted to its text as one that states none. 15 and 30 pt grow for three
+  lines and for a word broken in three, as Ream has it on paper and in HTML. 75 pt with one line shrinks to that line.
+- **Known difference:** Ream keeps such a height where the text asks for less. One row of one corpus workbook is so
+  (tdf166724_cellAnchor.xlsx, 85.5 pt over one line).
+- **Skills, docs:** scope.md says it; the skills say nothing of long words.
+- **Checks:** tests/sheet-html-rows.test.ts, "have a word too long for its column broken", fails on the code before.
+
 ### The rows of a sheet are as high in HTML as the sheet says — 2026-12-23, reamkit 1.40.1 (v1 after 05ae07e)
 
 - **Change:** a browser draws a worksheet's row at the height the sheet states, so that pictures, charts, notes and boxes,

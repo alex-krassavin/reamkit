@@ -87,6 +87,18 @@ describe('the rows of a worksheet in HTML', () => {
     expect(html).toContain('.sheet sup,.sheet sub{line-height:0}');
   });
 
+  it('have a word too long for its column broken, and its lines counted', async () => {
+    const word = 'a'.repeat(30);
+    const html = await sheetHtml({
+      rows: [[{ value: `to ${word}`, styleIndex: WRAPS }, 'next']],
+      columns: [{ min: 1, max: 1, widthChars: 8 }],
+      rowHeights: held(45),
+    });
+    expect(html).toContain('.sheet table{overflow-wrap:break-word}');
+    // At ten points a letter the 330 of them are eight columns' width: fifteen lines at most.
+    expect(cellOf(html, word)).toContain('max-height:40pt');
+  });
+
   it('leave the tables of a document as they were', async () => {
     const cell = (xml: string): string => `<w:tc><w:p>${xml}</w:p></w:tc>`;
     const html = await htmlOf(
