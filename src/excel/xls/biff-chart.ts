@@ -242,9 +242,8 @@ const VARIED = 0x0001;
 // MS-XLS §2.4.261 ShtProps's mdBlank: empty cells not plotted, plotted as
 // zero, or interpolated (§21.2.2.42's gap, zero and span).
 const BLANKS_AS: ReadonlyArray<'gap' | 'span' | undefined> = ['gap', undefined, 'span'];
-// MS-XLS §2.4.66 CrtLayout12's autolayouttype: the side a legend docks to.
-// "Top right corner" has no side of its own in the model; the right is nearest.
-const LEGEND_SIDES: ReadonlyArray<'b' | 'r' | 't' | 'l'> = ['b', 'r', 't', 'r', 'l'];
+// MS-XLS §2.4.66 CrtLayout12's autolayouttype: the side, or the corner, a legend docks to.
+const LEGEND_SIDES: ReadonlyArray<NonNullable<Chart['legendPos']>> = ['b', 'tr', 't', 'r', 'l'];
 // MS-XLS AI's rt: the data stands in the chart's cache, not in a range.
 const AI_RT_LITERAL = 1;
 // MS-XLS §2.4.29 BRAI's fUnlinkedIfmt: its ifmt stands over the cells' formats.
@@ -1544,7 +1543,7 @@ function secondaryAxisOf(
  * or, in a file from before Excel 2007, the edge of the chart its rectangle
  * stands nearest (§2.4.152: in 4000ths of the chart).
  */
-function legendSide(legend: ChartNode): 'b' | 'r' | 't' | 'l' {
+function legendSide(legend: ChartNode): NonNullable<Chart['legendPos']> {
   const layout = legend.kids.find((n) => n.type === REC_CRTLAYOUT12 && n.data.length >= 18);
   const docked = layout && LEGEND_SIDES[(u16(layout.data, 16) >> 1) & 0x0f];
   if (docked) return docked;

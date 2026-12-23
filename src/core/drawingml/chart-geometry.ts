@@ -38,6 +38,7 @@ import {
   PLOT_MARGIN_PT,
   baselineOffset,
   cutToLines,
+  faceLine,
   fitAxisNames,
   lineAscent,
   lineDepth,
@@ -738,9 +739,15 @@ function titleLines(chart: Chart, wPt: number, measure: MeasureText): Array<stri
   return lines;
 }
 
-/** The band a title of `lines` stands in at the top of the chart. */
-const titleBand = (lines: ReadonlyArray<string>, chart: Chart): number =>
-  lines.length === 0 ? 0 : faceOf(chart, 'title').sizePt * (1.6 + 1.2 * (lines.length - 1));
+/**
+ * The band a title of `lines` stands in at the top of the chart: its box, 6 pt from
+ * the edge, and in it the lines (our probe ch6: 25.1 pt for one of Arial at 14).
+ */
+function titleBand(lines: ReadonlyArray<string>, chart: Chart): number {
+  if (lines.length === 0) return 0;
+  const { over, under } = faceLine(faceOf(chart, 'title'));
+  return EDGE_TO_BOX_PT + 2 * TITLE_PAD_PT + lines.length * (over + under);
+}
 
 /** …and what of it the rest leaves it: nothing where it lies over the plot. */
 const titleHeight = (lines: ReadonlyArray<string>, chart: Chart): number =>
@@ -755,11 +762,12 @@ function pushChartTitle(
   measure: MeasureText,
 ): void {
   const face = faceOf(chart, 'title');
+  const { over, under } = faceLine(face);
   const title = lines.map(
     (text, i): ChartLabel => ({
       text,
       x: wPt / 2,
-      y: hPt - 4 - face.sizePt * (1 + 1.2 * i),
+      y: hPt - EDGE_TO_BOX_PT - TITLE_PAD_PT - over - (over + under) * i,
       ...face,
       align: 'center',
     }),
@@ -767,6 +775,11 @@ function pushChartTitle(
   const moved = movedText(title, chart.placements?.title, wPt, hPt, measure);
   labels.push(...grounded(moved, chart.boxes?.title, measure));
 }
+
+/** How far the box of a title or a legend stands from the chart's edge. */
+const EDGE_TO_BOX_PT = 6;
+/** What the chart's title keeps free over its lines and under them. */
+const TITLE_PAD_PT = 1.73;
 
 /**
  * How far a title's box stands off its text: 1.3 and 1.4 pt in 45544.xlsx, whose
@@ -1028,7 +1041,7 @@ function buildLegendBlock(
     chart,
     {
       pos,
-      lastFirst: isStack && (pos === 'r' || pos === 'l'),
+      lastFirst: isStack && pos !== 't' && pos !== 'b',
       under: titleBand(titleLines(chart, wPt, measure), chart),
     },
     wPt,
@@ -1552,11 +1565,13 @@ function buildFrame(
   // nothing: a chart keeps the least room round its labels, more round a bare
   // plot, and half a line where the last of the value labels stands at its end.
   const upValues = !horizontal && valLabelled ? 5 + 0.61 * valFace.sizePt : 0;
-  const leftBand = legend.leftWidth + axisTitleBand(chart, leftTitle, true, measure);
+  const leftTitlePt = axisTitleBand(chart, leftTitle, true, measure);
   const left =
     sideMargin(
-      leftBand,
+      legend.leftWidth,
       horizontal ? (labelsAt === 'start' ? catLabelW : 0) : valLabelsAtEnd ? 0 : tickLabelW,
+      PLOT_MARGIN_PT,
+      leftTitlePt,
     ) + (horizontal && labelsAt !== 'start' ? tickHalf(tickVals[0]) : 0);
   const right =
     wPt -
@@ -1568,7 +1583,7 @@ function buildFrame(
     (horizontal && labelsAt === 'end' ? 0 : lastTickHalf);
   const valDepth = horizontal && valLabelled ? lineDepth(valFace.sizePt) : 0;
   const topBand = titleHeight(title, chart) + legend.topHeight;
-  const footBand = legend.bottomHeight + axisTitleBand(chart, footTitle, false, measure);
+  const footTitlePt = axisTitleBand(chart, footTitle, false, measure);
   const upLeast = Math.max(PLOT_MARGIN_PT, upValues);
 
   // §21.2.2.25 — the names along a column chart's foot, fitted to its columns;
@@ -1588,13 +1603,21 @@ function buildFrame(
       fromEnd: chart.catAxisReversed === true,
       roomPt:
         own && labelsAt === 'start'
-          ? Math.max(own.y0 - footBand, lineDepth(catFace.sizePt))
+          ? Math.max(own.y0 - legend.bottomHeight - footTitlePt, lineDepth(catFace.sizePt))
           : hPt / 2,
     });
   const frontW = (width: number): number =>
     opts.depth
       ? width -
-        Math.abs(boxDepth(opts.depth, width, hPt - topBand - footBand, places.count, false).dx)
+        Math.abs(
+          boxDepth(
+            opts.depth,
+            width,
+            hPt - topBand - legend.bottomHeight - footTitlePt,
+            places.count,
+            false,
+          ).dx,
+        )
       : width;
   let names: FittedNames | undefined;
   let [nameX0, nameX1] = [left, right];
@@ -1621,7 +1644,7 @@ function buildFrame(
         places.shareOf,
         [nameX0, nameX1],
         [
-          sideMargin(leftBand, 0, LABEL_MARGIN_PT),
+          sideMargin(legend.leftWidth, 0, LABEL_MARGIN_PT, leftTitlePt),
           wPt - sideMargin(legend.rightWidth, 0, LABEL_MARGIN_PT),
         ],
       );
@@ -1639,7 +1662,7 @@ function buildFrame(
     upLeast,
   );
   const foot = sideMargin(
-    footBand,
+    legend.bottomHeight,
     horizontal
       ? valLabelsAtEnd
         ? 0
@@ -1648,6 +1671,7 @@ function buildFrame(
         ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
         : 0,
     upLeast,
+    footTitlePt,
   );
   const boxX0 = own?.x0 ?? nameX0;
   const boxY0 = own?.y0 ?? foot;
@@ -3211,8 +3235,8 @@ function scatterScene(
   const lastXHalf = halfOf(xTicks[xTicks.length - 1]);
   const own = innerPlot(chart, wPt, hPt);
   const upLeast = Math.max(PLOT_MARGIN_PT, yLabelW > 0 ? 5 + 0.61 * yFace.sizePt : 0);
-  const leftBand = legend.leftWidth + axisTitleBand(chart, 'valAxisTitle', true, measure);
-  const footBand = legend.bottomHeight + axisTitleBand(chart, 'catAxisTitle', false, measure);
+  const leftTitlePt = axisTitleBand(chart, 'valAxisTitle', true, measure);
+  const footTitlePt = axisTitleBand(chart, 'catAxisTitle', false, measure);
   const topBand = titleHeight(title, chart) + legend.topHeight;
   const xDepth = xLabelled ? lineDepth(xFace.sizePt) : 0;
   const right =
@@ -3221,14 +3245,26 @@ function scatterScene(
     (yLabelsAt >= 1 ? 0 : lastXHalf);
   const top = hPt - sideMargin(topBand, xLabelsAt >= 1 ? xDepth : 0, upLeast);
   // A side without the y labels keeps room for half of the x label there.
-  const yOutside = outside(yLabelW, yLabelsAt, right - sideMargin(leftBand, 0, LABEL_MARGIN_PT));
-  const x0 = own?.x0 ?? sideMargin(leftBand, yOutside) + (yOutside > 0 ? 0 : halfOf(xTicks[0]));
+  const yOutside = outside(
+    yLabelW,
+    yLabelsAt,
+    right - sideMargin(legend.leftWidth, 0, LABEL_MARGIN_PT, leftTitlePt),
+  );
+  const x0 =
+    own?.x0 ??
+    sideMargin(legend.leftWidth, yOutside, PLOT_MARGIN_PT, leftTitlePt) +
+      (yOutside > 0 ? 0 : halfOf(xTicks[0]));
   const y0 =
     own?.y0 ??
     sideMargin(
-      footBand,
-      outside(xDepth, xLabelsAt, top - sideMargin(footBand, 0, LABEL_MARGIN_PT)),
+      legend.bottomHeight,
+      outside(
+        xDepth,
+        xLabelsAt,
+        top - sideMargin(legend.bottomHeight, 0, LABEL_MARGIN_PT, footTitlePt),
+      ),
       upLeast,
+      footTitlePt,
     );
   const plotW = own?.plotW ?? Math.max(1, right - x0);
   const plotH = own?.plotH ?? Math.max(1, top - y0);
@@ -3846,19 +3882,23 @@ function pieFrame(
     hPt,
     measure,
   );
-  const top = 4 + titleHeight(title, chart) + legend.topHeight;
+  const top = PLOT_MARGIN_PT + titleHeight(title, chart) + legend.topHeight;
 
   // §21.2.2.104 — the box the plot was sized to, where the author sized it,
   // and the room left by the title and the legend where they did not.
   const plotBox = chart.plotBox;
   const availW = plotBox
     ? plotBox.w * wPt
-    : Math.max(1, wPt - 8 - legend.leftWidth - legend.rightWidth);
-  const availH = plotBox ? plotBox.h * hPt : Math.max(1, hPt - top - 4 - legend.bottomHeight);
-  const cx = plotBox ? (plotBox.x + plotBox.w / 2) * wPt : 4 + legend.leftWidth + availW / 2;
+    : Math.max(1, wPt - 2 * PLOT_MARGIN_PT - legend.leftWidth - legend.rightWidth);
+  const availH = plotBox
+    ? plotBox.h * hPt
+    : Math.max(1, hPt - top - PLOT_MARGIN_PT - legend.bottomHeight);
+  const cx = plotBox
+    ? (plotBox.x + plotBox.w / 2) * wPt
+    : PLOT_MARGIN_PT + legend.leftWidth + availW / 2;
   const cy = plotBox
     ? hPt - (plotBox.y + plotBox.h / 2) * hPt
-    : 4 + legend.bottomHeight + availH / 2;
+    : PLOT_MARGIN_PT + legend.bottomHeight + availH / 2;
   return { title, legend, availW, availH, cx, cy };
 }
 
@@ -4037,12 +4077,11 @@ export function buildPieScene(
   for (let i = 0; i < values.length; i++) {
     if ((values[i] ?? 0) > 0) maxOut = Math.max(maxOut, explosionOfSlice(i));
   }
-  // In the author's box the pie fills it, its smaller side whole, as Excel's
-  // PDF has it; in the room left over, a little inside it.
+  // In the author's box, and in the room left over, the pie fills it, its smaller
+  // side whole, as Excel's PDF has both.
   const fullR = Math.max(
     1,
-    Math.min(availW / 2 / (1 + maxOut), availH / (2 * tilt * (1 + maxOut) + thickF)) *
-      (plotBox ? 1 : 0.95),
+    Math.min(availW / 2 / (1 + maxOut), availH / (2 * tilt * (1 + maxOut) + thickF)),
   );
 
   // Excel pies start at 12 o'clock and sweep clockwise (negative in y-up),
@@ -4064,13 +4103,14 @@ export function buildPieScene(
   // pie its width, one over or under it its height — the radius is what the
   // tightest of them leaves. A label the author placed stands where they put
   // it, and takes none.
+  const past = PLOT_MARGIN_PT - PIE_LABEL_EDGE_PT;
   let room = fullR;
   for (const b of plotBox ? [] : boxes) {
     if (b.where !== 'out' || b.placement) continue;
     const c = Math.abs(Math.cos(b.mid));
     const sn = Math.abs(Math.sin(b.mid)) * tilt;
-    if (c > 0.05) room = Math.min(room, (availW / 2 - PIE_LABEL_GAP - b.width) / c);
-    if (sn > 0.05) room = Math.min(room, (availH / 2 - PIE_LABEL_GAP - b.height) / sn);
+    if (c > 0.05) room = Math.min(room, (availW / 2 + past - PIE_LABEL_GAP - b.width) / c);
+    if (sn > 0.05) room = Math.min(room, (availH / 2 + past - PIE_LABEL_GAP - b.height) / sn);
   }
 
   // The disc for a radius: its top face's centre — raised by half its depth,
@@ -4268,9 +4308,7 @@ const SECOND_BAR_WIDTH = 0.5;
 const PIE_PLOT_GAP = 1;
 /** …and before a bar. */
 const BAR_PLOT_GAP = 0.5;
-/** Between the plots and the edge of the room they have, over the 4 pt any chart keeps… */
-const OF_PIE_MARGIN_PT = 7;
-/** …and at either side for labels that may stand outside them, of the chart's width. */
+/** The room at either side for labels that may stand outside them, of the chart's width. */
 const OF_PIE_LABEL_ROOM = 1 / 16;
 /** Between the slice of the second plot's points and its name. */
 const OTHER_LABEL_GAP = 2;
@@ -4343,9 +4381,8 @@ function ofPieScene(
   const gap = (Math.min(500, chart.gapPercent ?? 100) / 100) * gapOf;
   const wide = 2 * (1 + first.out) + gap + nextW;
   const high = 2 * Math.max(1 + first.out, size * (1 + nextOut));
-  const margin = chart.plotBox ? 0 : 2 * OF_PIE_MARGIN_PT;
   const fitted = (besides: number): number =>
-    Math.max(1, Math.min((availW - margin - besides) / wide, (availH - margin) / high));
+    Math.max(1, Math.min((availW - besides) / wide, availH / high));
 
   /** Both plots for a radius of the first: their middles, their points and their labels. */
   const layoutAt = (r: number) => {
@@ -4417,11 +4454,12 @@ function ofPieScene(
     return { x1, x2, r2, bar, bases, tall, slice, placed };
   };
   // A label the chart sets outside a plot takes its room from both of them.
+  const past = chart.plotBox ? 0 : PLOT_MARGIN_PT - PIE_LABEL_EDGE_PT;
   const inRoom = ({ box, bx, by }: PlacedPieLabel): boolean =>
     box.where !== 'out' ||
     box.placement !== undefined ||
-    (Math.abs(bx - cx) + box.width / 2 <= availW / 2 &&
-      Math.abs(by - cy) + box.height / 2 <= availH / 2);
+    (Math.abs(bx - cx) + box.width / 2 <= availW / 2 + past &&
+      Math.abs(by - cy) + box.height / 2 <= availH / 2 + past);
   let fullR = fitted(0);
   let at = layoutAt(fullR);
   const mayLeave = at.placed.some(({ box }) => box.where === 'in' || box.where === 'out');
@@ -4869,6 +4907,8 @@ function shadeHex(hex: string, f: number): string {
 
 /** The room kept between a pie and a label set outside it. */
 const PIE_LABEL_GAP = 6;
+/** …and between such a label and the chart's edge. */
+const PIE_LABEL_EDGE_PT = 4;
 
 /** The most labels round a pie that are spread apart (see buildPieScene). */
 const MOST_SPREAD_LABELS = 64;
@@ -5142,20 +5182,55 @@ interface LegendLayout {
   emit: (ink: LegendInk) => void;
 }
 
+/** The most of a list by a measure, however long the list is. */
+const mostOf = <T>(list: ReadonlyArray<T>, of: (item: T) => number): number =>
+  list.reduce((most, item) => Math.max(most, of(item)), 0);
+
+/** The names of a legend's entries, in lines, and the room each has. */
+interface Named {
+  readonly lines: ReadonlyArray<ReadonlyArray<string>>;
+  readonly widths: ReadonlyArray<number>;
+  readonly rowH: number;
+  /** The key's cell and the widest name. */
+  readonly cellW: number;
+}
+
+/** A legend where the chart sets it. */
+interface AutoLegend {
+  readonly names: Named;
+  readonly box: PlacedBox;
+  readonly draw: (into: LegendInk, at: PlacedBox) => void;
+}
+
 /** The most of its name's type size a key's marker measures (probe x9j: 6 pt at 10). */
 const KEY_MARKER_SHARE = 0.6;
 
-// The key of a filled series, in shares of its name's type size, as Excel prints
-// probe x9r at 10 and 18 pt: a square ruled on its edge, the rule no wider than
-// the cap (6 pt draws as 4 at 10 pt and as 6 at 18).
-const KEY_SIDE = 0.549;
-const KEY_GAP = 0.24;
-const KEY_RISE = 0.028;
-const KEY_RULE_MOST = 0.4;
+// A legend as Excel prints our probe ch6, at 6 to 18 pt, in Calibri, Arial and Times
+// New Roman: each entry a cell for its key and then its name.
 
-/** How far a legend's keys and names stand from the box round them (probe x9l, Excel's own .xls of it). */
-const BOX_TO_KEY_PT = 3;
-const NAME_TO_BOX_PT = 3.5;
+/** A row's text, in lines of its face; and what a row has beside it. */
+const LEGEND_LINE = 0.99;
+const ROW_GAP_PT = 6;
+/** The key of a filled series, a square, in lines; its cell is twice as wide. */
+const KEY_SIDE = 0.45;
+/** …and that of a line, whatever the size of the name (seen at 10 pt alone). */
+const LINE_KEY_PT = 19.2;
+const LINE_CELL_PT = 24;
+/** A name begins so much before its key's cell ends… */
+const NAME_BACK_PT = 0.4;
+/** …and its baseline is so far under the key's middle, in shares of its size. */
+const KEY_NAME_DROP = 0.3;
+/** The rule of a key is no wider than so much of the size (probe x9r: 6 pt draws as 4 at 10). */
+const KEY_RULE_MOST = 0.4;
+/** What the box of a legend beside the plot has over its keys and names. */
+const BOX_MORE_PT = 6;
+/** The most of the chart's width that keys and names take beside the plot. */
+const BESIDE_MOST = 1 / 3;
+/** The box of one row is wider than what it holds, but no more than so much of the chart. */
+const ROW_SPREAD = 1.2;
+const ROW_MOST = 0.9;
+/** How far Excel sets the entries of an automatic legend from their middle. */
+const LEGEND_NUDGE_PT = 0.75;
 
 // Generic legend over (name, colour) entries — series for bar/line, categories
 // (slices) for pie. Reserves a column at the right or the left, or a row at the
@@ -5168,7 +5243,7 @@ function layoutLegend(
     lastFirst = false,
     under,
   }: {
-    readonly pos: 'r' | 'l' | 't' | 'b';
+    readonly pos: NonNullable<Chart['legendPos']>;
     /** The entries are listed from the last. */
     readonly lastFirst?: boolean;
     /** The height of the title that one at the top stands below. */
@@ -5189,7 +5264,10 @@ function layoutLegend(
   if (lastFirst) entries.reverse();
   if (!chart.hasLegend || entries.length === 0) return { ...nowhere, emit: () => {} };
   // Its rows and keys are of the size of its largest name.
-  const sw = entries.reduce((most, e) => Math.max(most, e.face?.sizePt ?? 0), face.sizePt);
+  const faces = [face, ...entries.map((e) => e.face ?? face)];
+  const size = mostOf(faces, (f) => f.sizePt);
+  const line = mostOf(faces, (f) => faceLine(f).over + faceLine(f).under);
+  const textLine = line * LEGEND_LINE;
   const paint = boxPaint(chart.boxes?.legend);
   // One with a box of its own, or over the plot, is drawn after all the plot holds.
   const inBox = (ink: LegendInk, box: PlacedBox, draw: (into: LegendInk) => void): void => {
@@ -5201,29 +5279,26 @@ function layoutLegend(
     const polygons = paint ? [{ points: cornersOf(box), ...paint }] : [];
     if (first) ink.labels.push({ ...first, ground: { polygons, ...keys } }, ...others);
   };
-  const gap = 4;
-  // Beside a line's key every key is as wide as the line's: 57362.xlsx, bars and
-  // a line, has them 20 x 4.5pt against a 9pt label. Among filled ones alone a
-  // key is a square.
+  // Beside a line's key every key is as wide as the line's (57362.xlsx, bars and a
+  // line). Among filled ones alone a key is a square.
   const wide = entries.some((e) => e.line);
-  const keyH = sw * KEY_SIDE;
-  const keyW = wide ? sw * 2.2 : keyH;
-  const nameX = keyW + (wide ? 3 : sw * KEY_GAP);
-  const key = (ink: LegendInk, x: number, y: number, e: LegendEntry): void => {
+  const keyH = line * KEY_SIDE;
+  const keyW = wide ? LINE_KEY_PT : keyH;
+  const cell = wide ? LINE_CELL_PT : 2 * keyH;
+  const key = (ink: LegendInk, x: number, mid: number, e: LegendEntry): void => {
     if (!e.line) {
       const rule = e.outline?.strokeWidthPt;
       ink.rects.push({
         x,
-        y: wide ? y + (sw - keyH) / 2 : y + 1 + sw * KEY_RISE,
+        y: mid - keyH / 2,
         w: keyW,
         h: keyH,
         ...painted(e.colorHex, e.fill, e.shadow),
         ...e.outline,
-        ...(rule === undefined ? {} : { strokeWidthPt: Math.min(rule, sw * KEY_RULE_MOST) }),
+        ...(rule === undefined ? {} : { strokeWidthPt: Math.min(rule, size * KEY_RULE_MOST) }),
       });
       return;
     }
-    const mid = y + sw / 2;
     if (e.line !== 'none') {
       const points: ChartPolyline['points'] = [
         [x, mid],
@@ -5231,101 +5306,158 @@ function layoutLegend(
       ];
       ink.polylines.push({ points, strokeHex: e.colorHex, ...e.line, ...withShadow(e.shadow) });
     }
-    e.mark?.(ink, x + keyW / 2, mid, sw * KEY_MARKER_SHARE);
+    e.mark?.(ink, x + keyW / 2, mid, size * KEY_MARKER_SHARE);
   };
-  const entryW = (e: LegendEntry): number =>
-    nameX + widthIn(measure, e.name, e.face ?? face) + gap * 2;
-  /** An entry's key and its name. */
-  const list = (ink: LegendInk, x: number, y: number, e: LegendEntry): void => {
-    key(ink, x, y, e);
-    const { name: text } = e;
-    ink.labels.push({ text, x: x + nameX, y: y + 1, ...(e.face ?? face), align: 'left' });
-  };
-  const beside = pos === 'r' || pos === 'l';
-  const colW = entries.reduce((w, e) => Math.max(w, entryW(e)), 0);
-  const totalW = entries.reduce((acc, e) => acc + entryW(e), 0);
-  const row = sw + 6;
-  // Where its author put it: in the box they gave it, its entries in as many
-  // columns as fit across, each entry's row and column as large as the next, and
-  // what they hold centred in them. An automatic one-column legend of Excel's has
-  // its key 3 pt and its text 3.5 pt inside its box (our probe x9l, Excel's own
-  // .xls of it against its print), which is what centring gives. How Excel fills
-  // a box its author stretched is not measured: the columns, that they spread
-  // evenly and that no entry is dropped are as LibreOffice has them. The plot
-  // keeps clear of where the legend would have stood, as there.
-  const emitPlaced = (ink: LegendInk, at: ChartPlacement): void => {
-    const autoW = beside ? colW : Math.min(wPt, colW * entries.length);
-    const autoH = beside ? entries.length * (sw + 4) : row;
-    const width = at.w !== undefined ? at.w * wPt : autoW;
-    const height = at.h !== undefined ? at.h * hPt : autoH;
-    const most = at.w === undefined && beside ? 1 : Math.floor(width / colW);
-    const columns = Math.min(entries.length, Math.max(1, most));
-    const rows = Math.ceil(entries.length / columns);
-    const pitch = Math.max(height / rows, lineHeight(sw));
-    const box: PlacedBox = {
-      left: pos === 'r' ? wPt - autoW : pos === 'l' ? 0 : (wPt - autoW) / 2,
-      top: beside ? (hPt + autoH) / 2 : pos === 't' ? hPt - 4 - under : row,
-      width: Math.max(width, colW),
-      height: Math.max(height, pitch * rows),
+  /** The entries' names, in lines that a key's cell and `room` hold. */
+  const namesIn = (room: number): Named => {
+    const lines = entries.map((e) =>
+      wrapWithin(e.name, Math.max(size, room - cell), (t) => widthIn(measure, t, e.face ?? face)),
+    );
+    const widths = lines.map((own, i) =>
+      mostOf(own, (t) => widthIn(measure, t, entries[i]!.face ?? face)),
+    );
+    const most = mostOf(lines, (own) => own.length);
+    return {
+      lines,
+      widths,
+      // Every row is as high as the highest, and every cell as wide as the widest.
+      rowH: most * textLine + ROW_GAP_PT,
+      cellW: cell + mostOf(widths, (w) => w),
     };
-    const { dx, dy } = moveOf(at, box, wPt, hPt);
-    const cell = width / columns;
-    const inset = Math.max(0, (cell - colW) / 2) + gap;
-    const own = { left: box.left + dx, top: box.top + dy, width, height };
+  };
+  /** An entry from the left of its cell, `mid` the middle of its key and its first line. */
+  const list = (ink: LegendInk, { lines }: Named, i: number, left: number, mid: number): void => {
+    const e = entries[i]!;
+    const own = e.face ?? face;
+    key(ink, left + (cell - keyW) / 2, mid, e);
+    lines[i]!.forEach((text, n) => {
+      const y = mid - own.sizePt * KEY_NAME_DROP - n * line;
+      ink.labels.push({ text, x: left + cell - NAME_BACK_PT, y, ...own, align: 'left' });
+    });
+  };
+  /** One row, what is free of `width` before each entry and after the last. */
+  const inRow = (ink: LegendInk, names: Named, left: number, width: number, mid: number): void => {
+    const gap = (width - rowOf(names)) / (entries.length + 1);
+    let x = left + gap;
+    names.widths.forEach((w, i) => {
+      list(ink, names, i, x, mid);
+      x += cell + w + gap;
+    });
+  };
+  const rowOf = ({ widths }: Named): number => widths.reduce((sum, w) => sum + cell + w, 0);
+  // As many columns as fit, and no more than its rows need.
+  const gridOf = ({ cellW }: Named, width: number): { columns: number; rows: number } => {
+    const rows = Math.ceil(entries.length / Math.max(1, Math.floor(width / cellW)));
+    return { rows, columns: Math.ceil(entries.length / rows) };
+  };
+  const beside = pos === 'r' || pos === 'l' || pos === 'tr';
+  const auto = beside ? besideOf() : lyingOf();
+  const { names, box } = auto;
+  const roomOf = (room: Partial<typeof nowhere>): typeof nowhere =>
+    chart.overlaid?.legend ? nowhere : { ...nowhere, ...room };
+
+  /** One column at the side, its names in lines, and as many entries as it is high for. */
+  function besideOf(): AutoLegend {
+    const held = namesIn(wPt * BESIDE_MOST);
+    const { rowH, cellW } = held;
+    const free = hPt - under;
+    const count = Math.max(1, Math.floor((free - 2 * EDGE_TO_BOX_PT) / rowH + 1e-6));
+    const height = Math.min(count, entries.length) * rowH;
+    const width = cellW + BOX_MORE_PT;
+    return {
+      names: held,
+      box: {
+        left: pos === 'l' ? EDGE_TO_BOX_PT : wPt - EDGE_TO_BOX_PT - width,
+        top: pos === 'tr' ? free - EDGE_TO_BOX_PT : (free + height) / 2,
+        width,
+        height,
+      },
+      draw: (into, { left, top }) => {
+        const x = left + BOX_MORE_PT / 2 - LEGEND_NUDGE_PT;
+        for (let i = 0; i < Math.min(count, entries.length); i++)
+          list(into, held, i, x, top - i * rowH - (textLine + ROW_GAP_PT) / 2);
+      },
+    };
+  }
+
+  /** A row at the foot or the top, or, where one does not hold them, rows of even cells. */
+  function lyingOf(): AutoLegend {
+    const most = wPt * ROW_MOST;
+    const held = namesIn(most);
+    const { rowH, cellW } = held;
+    const one = rowOf(held) <= most;
+    const { rows, columns } = one ? { rows: 1, columns: 1 } : gridOf(held, most);
+    const width = one ? Math.min(rowOf(held) * ROW_SPREAD, most) : columns * cellW;
+    const height = rows * rowH - (rows > 1 ? 2 * LEGEND_NUDGE_PT : 0);
+    const left = (wPt - width) / 2;
+    const top = pos === 't' ? hPt - under - EDGE_TO_BOX_PT : EDGE_TO_BOX_PT + height;
+    return {
+      names: held,
+      box: { left, top, width, height },
+      draw: (into, at) => {
+        const x = at.left + LEGEND_NUDGE_PT;
+        const mid = at.top - (textLine + ROW_GAP_PT) / 2;
+        if (one) return inRow(into, held, x, width, mid);
+        entries.forEach((_, i) =>
+          list(into, held, i, x + (i % columns) * cellW, mid - Math.floor(i / columns) * rowH),
+        );
+      },
+    };
+  }
+
+  // Where its author put it, in the box they gave it: in a row, where it lies and
+  // one holds them, or in as many columns as fit across, their rows as high as the
+  // box has room for, the entries in the middle of their cells (probe ch6). The plot
+  // keeps clear of where the legend would have stood.
+  const emitPlaced = (ink: LegendInk, at: ChartPlacement): void => {
+    const { dx, dy } = moveOf(
+      at,
+      { ...box, width: (at.w ?? 0) * wPt || box.width, height: (at.h ?? 0) * hPt || box.height },
+      wPt,
+      hPt,
+    );
+    const moved = { ...box, left: box.left + dx, top: box.top + dy };
+    if (at.w === undefined && at.h === undefined) {
+      return inBox(ink, moved, (into) => auto.draw(into, moved));
+    }
+    const width = at.w === undefined ? box.width : at.w * wPt;
+    const height = at.h === undefined ? box.height : at.h * hPt;
+    const held = at.w === undefined ? names : namesIn(width);
+    const own = { ...moved, width, height };
     inBox(ink, own, (into) => {
-      entries.forEach((e, i) => {
-        const lx = own.left + (i % columns) * cell + inset;
-        const middle = own.top - (Math.floor(i / columns) + 0.5) * pitch;
-        list(into, lx, middle - (lineAscent(sw) - lineHeight(sw) / 2) - 1, e);
+      if (!beside && rowOf(held) <= width) {
+        return inRow(into, held, own.left + 2 * LEGEND_NUDGE_PT, width, own.top - height / 2);
+      }
+      const { rows, columns } = gridOf(held, at.w === undefined && beside ? 0 : width);
+      const rowH = Math.max(height / rows, held.rowH - ROW_GAP_PT);
+      const inset = Math.max(0, (width / columns - held.cellW) / 2);
+      const first = own.top - (rowH - (held.rowH - ROW_GAP_PT) + textLine) / 2;
+      entries.forEach((_, i) => {
+        const left = own.left + (i % columns) * (width / columns) + inset;
+        list(into, held, i, left, first - Math.floor(i / columns) * rowH);
       });
     });
   };
 
-  // The box round entries that start at `x` and are `width` wide with the gaps
-  // beside them: as far from them as a box an author placed is.
-  const boxFrom = (x: number, width: number, top: number, height: number): PlacedBox => ({
-    left: x - BOX_TO_KEY_PT,
-    top,
-    width: width - 2 * gap + BOX_TO_KEY_PT + NAME_TO_BOX_PT,
-    height,
-  });
-  const roomOf = (room: Partial<typeof nowhere>): typeof nowhere =>
-    chart.overlaid?.legend ? nowhere : { ...nowhere, ...room };
-
-  if (beside) {
-    return {
-      ...roomOf(pos === 'r' ? { rightWidth: colW } : { leftWidth: colW }),
-      emit: (ink) => {
-        if (place) return emitPlaced(ink, place);
-        const lx = pos === 'r' ? wPt - colW + gap : gap;
-        const height = entries.length * (sw + 4);
-        const top = hPt / 2 + height / 2;
-        // Its rows are as far from the box's top as from its foot.
-        const over = 1 - sw + lineAscent(sw) - lineHeight(sw) / 2 + (sw + 4) / 2;
-        inBox(ink, boxFrom(lx, colW, top + over, height), (into) => {
-          entries.forEach((e, i) => list(into, lx, top - sw - i * (sw + 4), e));
-        });
-      },
-    };
-  }
+  const across = box.width + EDGE_TO_BOX_PT;
+  const down = box.height + EDGE_TO_BOX_PT;
   return {
     ...roomOf(
-      pos === 't'
-        ? { topHeight: row + (chart.overlaid?.title ? under : 0) }
-        : { bottomHeight: row },
+      pos === 'l'
+        ? { leftWidth: across }
+        : pos === 'b'
+          ? { bottomHeight: down }
+          : pos === 't'
+            ? { topHeight: down + (chart.overlaid?.title ? under : 0) }
+            : // In the corner it stands over the plot too, its margin kept under that.
+              {
+                rightWidth: across,
+                ...(pos === 'tr' ? { topHeight: box.height, bottomHeight: EDGE_TO_BOX_PT } : {}),
+              },
     ),
     emit: (ink) => {
       if (place) return emitPlaced(ink, place);
-      let lx = (wPt - totalW) / 2 + gap;
-      const ly = pos === 't' ? hPt - 4 - under - row + 2 : 2;
-      const foot = Math.max(1, ly + 1 + lineAscent(sw) - lineHeight(sw) - 1);
-      const top = ly + 1 + lineAscent(sw) + 1;
-      inBox(ink, boxFrom(lx, totalW, top, top - foot), (into) => {
-        for (const e of entries) {
-          list(into, lx, ly, e);
-          lx += entryW(e);
-        }
-      });
+      inBox(ink, box, (into) => auto.draw(into, box));
     },
   };
 }
@@ -5431,7 +5563,7 @@ function buildSurfaceScene(
   const legend = layoutLegend(
     entries,
     chart,
-    { pos, lastFirst: pos === 'r' || pos === 'l', under: titleBand(title, chart) },
+    { pos, lastFirst: pos !== 't' && pos !== 'b', under: titleBand(title, chart) },
     wPt,
     hPt,
     measure,

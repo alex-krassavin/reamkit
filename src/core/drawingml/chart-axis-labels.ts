@@ -23,6 +23,8 @@ const BETWEEN = 0.25;
 export const LABEL_MARGIN_PT = 6.5;
 /** …and between its plot and its edge, on a side without labels. */
 export const PLOT_MARGIN_PT = 11;
+/** …and between an axis' title and its edge. */
+export const AXIS_TITLE_MARGIN_PT = 4;
 
 /**
  * The height of one line of labels.
@@ -34,6 +36,37 @@ export const lineHeight = (sizePt: number): number => LINE * sizePt;
 
 /** …and how far its top stands over its baseline. */
 export const lineAscent = (sizePt: number): number => ASCENT * sizePt;
+
+/**
+ * The lines of faces other than Calibri, over the baseline and under it, in shares
+ * of the size: what their `hhea` tables have but for the gap, which Excel leaves
+ * out of a legend's rows in Arial and in Times New Roman (our probe ch6).
+ */
+const FACE_LINES: ReadonlyMap<string, readonly [number, number]> = new Map([
+  ['arial', [0.9053, 0.2119]],
+  ['helvetica', [0.9053, 0.2119]],
+  ['arial narrow', [0.9355, 0.2119]],
+  ['times new roman', [0.8911, 0.2163]],
+  ['verdana', [1.0054, 0.21]],
+  ['tahoma', [1.0005, 0.2065]],
+  ['trebuchet ms', [0.939, 0.2222]],
+  ['georgia', [0.917, 0.2192]],
+  ['courier new', [0.8325, 0.3003]],
+]);
+
+/**
+ * The line of a face: how far it reaches over the baseline and how far under it.
+ *
+ * @param face The face's name and size.
+ * @returns Both, in points; those of Calibri for a face not listed.
+ */
+export function faceLine({ family, sizePt }: { family?: string; sizePt: number }): {
+  readonly over: number;
+  readonly under: number;
+} {
+  const [over, under] = FACE_LINES.get(family?.toLowerCase() ?? '') ?? [ASCENT, LINE - ASCENT];
+  return { over: over * sizePt, under: under * sizePt };
+}
 
 /**
  * How far a lying axis' labels of one line reach from it.
@@ -300,19 +333,27 @@ export function roomForNames(
 }
 
 /**
- * How far a plot stands from the chart's edge on one side.
+ * How far a plot stands from the chart's edge on one side: past the legend and
+ * the chart's title as far as it would from the edge itself (our probe ch6).
  *
- * @param bandPt   What the legend and a title take there.
+ * @param bandPt   What the legend and the chart's title take there.
  * @param labelsPt What the labels of an axis take there.
- * @param leastPt  What a side of neither keeps.
+ * @param leastPt  What a side without labels keeps.
+ * @param titlePt  What an axis' own title takes there.
  * @returns The distance, in points.
  */
 export const sideMargin = (
   bandPt: number,
   labelsPt: number,
   leastPt: number = PLOT_MARGIN_PT,
+  titlePt = 0,
 ): number =>
-  bandPt > 0 ? 4 + bandPt + labelsPt : labelsPt > 0 ? LABEL_MARGIN_PT + labelsPt : leastPt;
+  bandPt +
+  (titlePt > 0
+    ? AXIS_TITLE_MARGIN_PT + titlePt + labelsPt
+    : labelsPt > 0
+      ? LABEL_MARGIN_PT + labelsPt
+      : leastPt);
 
 function turn(angleDeg: number): { cos: number; sin: number } {
   const rad = (angleDeg * Math.PI) / 180;

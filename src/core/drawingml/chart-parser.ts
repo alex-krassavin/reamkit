@@ -2484,8 +2484,8 @@ function multiLevelCategories(
   };
 }
 
-function isLegendPos(v: string | undefined): v is 'r' | 'l' | 't' | 'b' {
-  return v === 'r' || v === 'l' || v === 't' || v === 'b';
+function isLegendPos(v: string | undefined): v is NonNullable<Chart['legendPos']> {
+  return v === 'tr' || v === 'r' || v === 'l' || v === 't' || v === 'b';
 }
 
 function isGrouping(

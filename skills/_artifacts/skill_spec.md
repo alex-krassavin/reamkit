@@ -5168,8 +5168,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - **A slice whose file states no line has none, in every pie:** a white one of 1 pt was drawn.
 - **LibreOffice 26.8** reads the kind and `splitPos`, but neither the other splits nor the sizes: it always draws the second pie
   half as large, the last two points in it unless a position is stated.
-- **Open:** the automatic legend, whose keys Excel sets 18 pt apart at 10 pt and we 14, and the room it takes from the plots; a label left to the
-  application that does not fit into its slice, which Excel sets outside.
+- **Open:** a label left to the application that does not fit into its slice, which Excel sets outside.
 - **Counted:** no file of the corpus has the kind. Four of 71 files with charts change by the rule round a slice, WithThreeCharts.xlsx,
   orderOfCNumFmtElements.xlsx, pie-chart.pptx and chart_pt_color_bg1.pptx, and look as LibreOffice has them.
 - **Skills:** none. `scope.md` names both kinds.
@@ -5348,8 +5347,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   drawn as before, byte for byte.
 - **An entry's `c:idx`** counts the series in their order, or the points where those have the keys, whatever way round the
   legend lists them: LibreOffice reads it so, and leaves out the same entries of our probe `ch10-legend2.xlsx`.
-- **From Excel:** the box is 3 pt from the keys and 3.5 pt from the longest name (probe x9l, a legend at the right).
-- **Inferred, not seen in Office:** those distances for a legend at the other sides; that the rows of a legend are as high as
+- **From Excel:** the box is 6 pt wider than the entries: see the entry on the room of a legend, next but one.
+- **Inferred, not seen in Office:** that the rows of a legend are as high as
   its largest entry asks, and its keys as large; that a legend at the top stands below a title that lies over the plot, as in
   LibreOffice. `ch10-legend2.xlsx` (24 charts) asks Excel. LibreOffice leaves room for a title whatever its `c:overlay`
   says, and sets no entry in a face of its own.
@@ -5379,6 +5378,47 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none. `scope.md` says so now.
 - **Checks:** `tests/chart-negative-bars.test.ts` (8), one case each of `tests/xls-chart-format.test.ts` and
   `tests/chart-bubbles.test.ts`.
+
+### The room a legend, a title and a pie take — 2026-12-23, reamkit 1.40.0 (v1 after the bars below zero)
+
+- **Change:** an automatic legend stood by numbers of our own: its rows 1.4 of the type size apart, its names never broken,
+  one row at the foot however long. It stands now where Excel for Mac prints it, and leaves the plot what Excel leaves it.
+  So do a title and a pie.
+- **Checked against the print** of our probe `ch6-legend.xlsx`, 56 charts, 45 of them with a legend: the keys of 40 lie within
+  0.02 pt of Excel's and so do the lines of the two with line keys, whose markers lie up to 0.5 pt off; the names in Calibri
+  within 0.04 pt across and 0.7 down (Excel prints on a grid of 0.24). The other three have a title in another face than Excel's (see Open), and
+  stand 0.7 to 1.5 pt off by that.
+- **Measured** (charts of 250 x 220 pt and three other sizes, type of 6 to 18 pt, Calibri, Arial, Times New Roman). A *line* is
+  the face's own, ascent and descent (`faceLine`):
+  - An entry is a cell for its key and then its name. A filled key is a square of 0.45 of a line in the middle of a cell twice as
+    wide; a line's is 19.2 pt in a cell of 24, and then every key is. The name begins 0.4 pt before its cell ends, its
+    baseline 0.3 of its size under the middle of the key.
+  - A row is 0.99 of a line and 6 pt high, all rows as high as the one with the most lines. A name goes on to another line where key
+    and name would take more than a third of the chart (beside the plot) or nine tenths of it (over or under).
+  - **At the side** it is one column, 6 pt from the edge, in the middle of the height the title leaves, and the plot gives way to it
+    by its width and 12 pt. **It lists as many entries as it is high for and drops the others.** fdo78474.docx holds a screenshot of
+    itself in Word 2007, and Word drops the fourth of four there, the rows 18 pt apart.
+  - **At the foot and the top** one row where nine tenths of the chart hold it: a fifth wider than the entries, but no more than
+    that, and what is free stands before each entry and after the last. Otherwise columns as wide as the widest entry, in no more
+    rows than they need, filled row by row.
+  - **In the corner** (`tr`, read as the right side before, in an `.xls` too) as at the right, but from the top, and
+    the plot stands under it as well.
+  - **In a box of the author's** the rows and columns spread over it: one row where one holds the names at the foot, else as many
+    columns as fit. The plot keeps clear of where the automatic legend would have stood.
+  - Over the plot (`c:overlay`) it stands where it would have, and takes nothing.
+- **A title** of the chart takes 6 pt, its lines and 1.73 pt over and under them, and the plot begins 11 pt under that.
+- **A pie and a ring** fill what is left but for 11 pt at each side: we drew them 4 pt from it and then a twentieth smaller.
+- **Inferred, not seen in Office:** that a line's key is as long at every size, since it was seen at 10 pt alone; that PowerPoint
+  does as Excel and Word do, though the author's own shapes over the plot of tdf149985.pptx stand on the plot's column now.
+- **Open:** Excel prints the probe's titles in Arial, whose run names no face and whose paragraph has no `a:pPr/a:defRPr`; no
+  corpus title is so, and we set it in the chart's face. The distance of an axis' title. The size of a title that states none.
+- **LibreOffice 26.8** sets the rows closer and lists every entry.
+- **Counted:** 57 of the 71 corpus files with charts change, 96 pages. All were looked at beside the state before, 12 of them beside
+  LibreOffice's. The nine names at the foot of 12843-1.xls's charts ran out of both sides and stand in two rows now. fdo78474.docx
+  loses an entry, as in Word. No other page is the worse for it.
+- **Skills:** none speaks of a chart's legend.
+- **Checks:** `tests/chart-legend-place.test.ts` (17, its numbers Excel's) and one case of `tests/xls-chart-format.test.ts`; all 18
+  fail without it.
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 

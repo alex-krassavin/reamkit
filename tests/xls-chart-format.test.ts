@@ -822,6 +822,7 @@ describe('the places a .xls gives its titles and its legend', () => {
     sum: number,
     modes: ReadonlyArray<number>,
     at: ReadonlyArray<number> = [0, 0, 0, 0],
+    side = 0,
   ): Rec => {
     const reals = new Uint8Array(new Float64Array(at).buffer);
     return rec(
@@ -829,8 +830,7 @@ describe('the places a .xls gives its titles and its legend', () => {
       Uint8Array.of(
         ...u16(0x089d, 0, 0, 0, 0, 0),
         ...i32(sum),
-        0,
-        0,
+        ...u16(side << 1),
         ...u16(...modes),
         ...reals,
         0,
@@ -920,5 +920,12 @@ describe('the places a .xls gives its titles and its legend', () => {
     expect(chartOf({ group: legend(0x12, box, stated, ends) }).placements).toEqual({
       legend: { x: 0.5, y: 0.25, w: 0.25, h: 0.5, edge: true },
     });
+  });
+
+  it('are a side of the chart, or its corner, for a legend', () => {
+    const box = [3459, 1433, 491, 1055] as const;
+    const at = (side: number) =>
+      chartOf({ group: legend(0x1f, box, layout12(0, [0, 0, 0, 0], undefined, side)) }).legendPos;
+    expect([0, 1, 2, 3, 4].map(at)).toEqual(['b', 'tr', 't', 'r', 'l']);
   });
 });

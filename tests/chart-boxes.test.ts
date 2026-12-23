@@ -229,7 +229,9 @@ describe('the entries of a legend (§21.2.2.94)', () => {
     const names = drawn(chart).labels.filter((l) => NAMES.includes(l.text));
     expect(names.map((l) => l.sizePt)).toEqual([10, 14, 10]);
     expect(names.map((l) => l.bold === true)).toEqual([false, true, false]);
-    expect(names[0]!.y - names[1]!.y).toBeCloseTo(18, 6);
+    // A row of Georgia at 14 pt, and its baseline lower in it than one of 10 pt.
+    const line = 14 * (0.917 + 0.2192);
+    expect(names[0]!.y - names[1]!.y).toBeCloseTo(line * 0.99 + 6 + 0.3 * (14 - 10), 6);
     expect(names.map((l) => l.x)).toEqual([names[0]!.x, names[0]!.x, names[0]!.x]);
     // The faces the document asks for name it too.
     expect(chartTextStylesOf(chart).map((s) => s.family)).toContain('Georgia');

@@ -3377,7 +3377,7 @@ export interface Chart {
   >;
   readonly series: ReadonlyArray<ChartSeries>;
   readonly hasLegend: boolean;
-  readonly legendPos?: 'r' | 'l' | 't' | 'b';
+  readonly legendPos?: 'r' | 'l' | 't' | 'b' | 'tr';
   /** The entries of its legend that differ from the others; absent, none. */
   readonly legendEntries?: ReadonlyArray<ChartLegendEntry>;
   /** What its titles and its legend stand on; absent, on nothing of their own. */
