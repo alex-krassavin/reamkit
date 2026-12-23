@@ -9,7 +9,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type { OpcPackage } from '@/core/opc';
 import type { PoNode } from '@/core/po-helpers';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
-import type { ImageCrop, ShapeTransform } from '@/core/document-model';
+import type { ImageCrop, LinkTarget, ShapeTransform } from '@/core/document-model';
 import type { SheetCellAnchor, SheetCellPoint } from '@/core/ir/sheet';
 import type { SheetBox } from '@/excel/drawing-group';
 
@@ -18,6 +18,7 @@ import { emuToPt } from '@/core/ir';
 import { percentValue, poChildren, poIsLocal, poTag } from '@/core/po-helpers';
 import { parseXml } from '@/core/opc/part-xml';
 import { srcRectCrop } from '@/core/drawingml/fill-parser';
+import { drawingName } from '@/excel/drawing-name';
 import { groupMembers, unanchored } from '@/excel/drawing-group';
 import {
   DEFAULT_ROW_TWIPS,
@@ -82,12 +83,19 @@ export interface SheetPicture {
   readonly flipV?: boolean;
   /** The part of the picture its frame shows. */
   readonly crop?: ImageCrop;
+  /** What it is anchored to; nothing of its own for a group's member. */
+  readonly anchor?: SheetCellAnchor | 'absolute';
+  /** What it shows, in words, and where a click on it leads. */
+  readonly altText?: string;
+  readonly link?: LinkTarget;
 }
 
 /** Both kinds of anchored frame the drawing yields, each in document order. */
 export interface SheetDrawing {
   readonly charts: Array<SheetChartRef>;
   readonly pictures: Array<SheetPicture>;
+  /** How many pictures the file only names a place for, outside of it (§20.1.8.13 `r:link`). */
+  readonly linked: number;
 }
 
 const parser = new XMLParser({
@@ -221,7 +229,7 @@ export function parseSheetDrawing(
 ): SheetDrawing {
   const tree = parser.parse(new TextDecoder().decode(drawingXml)) as Record<string, unknown>;
   const root = tree['wsDr'];
-  if (!root || typeof root !== 'object') return { charts: [], pictures: [] };
+  if (!root || typeof root !== 'object') return { charts: [], pictures: [], linked: 0 };
   const rootObj = root as Record<string, unknown>;
   const colWidthPt = makeColWidthPt(worksheet, colUnitTwips);
   const rowHeightPt = makeRowHeightPt(worksheet);
@@ -233,6 +241,7 @@ export function parseSheetDrawing(
 
   const charts: Array<SheetChartRef> = [];
   const pictures: Array<SheetPicture> = [];
+  let linked = 0;
   const places = anchorOrder(drawingXml);
   // One chart or picture, in the box it stands in; anything else is not ours.
   const place = (
@@ -240,6 +249,7 @@ export function parseSheetDrawing(
     box: SheetBox,
     order: number,
     screenOnly: { readonly screenOnly?: true },
+    node: PoNode | undefined,
     groupTurn?: ShapeTransform,
     anchor?: SheetCellAnchor | 'absolute',
   ): void => {
@@ -247,9 +257,12 @@ export function parseSheetDrawing(
     const chartRelId = chartRelIdOf(holder);
     const picRelId = chartRelId ? undefined : picRelIdOf(holder);
     const relId = chartRelId ?? picRelId;
-    if (relId === undefined) return;
     // §20.1.2.2.8 `cNvPr@hidden` — the object says it is not to be shown.
     if (isHiddenDrawing(holder, chartRelId ? 'graphicFrame' : 'pic')) return;
+    if (relId === undefined) {
+      if (blipFillChild(holder, 'blip')?.['@_link']) linked++;
+      return;
+    }
     const path = partPathOf(relId);
     if (!path) return;
     if (chartRelId) {
@@ -276,7 +289,9 @@ export function parseSheetDrawing(
     pictures.push({
       imagePartPath: path,
       ...(crop ? { crop } : {}),
+      ...drawingName(node, rels),
       ...(groupTurn ? box : unanchored(box, own)),
+      ...(anchor ? { anchor } : {}),
       order,
       ...screenOnly,
       ...(groupTurn && isTurned(groupTurn) ? turnWithin(groupTurn, own) : own),
@@ -326,19 +341,20 @@ export function parseSheetDrawing(
       const screenOnly = !printsWithSheet(a['clientData']) ? { screenOnly: true as const } : {};
 
       const box = { xPt, yPt, widthPt, heightPt };
-      place(a, box, order, screenOnly, undefined, cellAnchor(kind, a, from));
+      const picture = poChildren(ordered?.node).find((c) => poIsLocal(c, 'pic'));
+      place(a, box, order, screenOnly, picture, undefined, cellAnchor(kind, a, from));
       // §20.5.2.17 — …and what the anchor's group holds, if it frames one.
       if (ordered) {
         for (const member of groupMembers(ordered.node, box, order)) {
           const node = { [localName(member.node)]: asRecord(member.node) };
-          place(node, member.box, member.order, screenOnly, member.groupTurn);
+          place(node, member.box, member.order, screenOnly, member.node, member.groupTurn);
         }
       }
     }
   }
   charts.sort((x, y) => x.order - y.order);
   pictures.sort((x, y) => x.order - y.order);
-  return { charts, pictures };
+  return { charts, pictures, linked };
 }
 
 /**

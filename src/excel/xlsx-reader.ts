@@ -325,13 +325,11 @@ export function readXlsxToSheetDoc(
       if (drawing) {
         losses.push(...unreadOf(pkg, drawing, `sheet "${sheet.name}"`));
         if (worksheet.oleObjects) legacyPlaces = legacyShapePlaces(drawing.data);
-        const { charts: chartRefs, pictures } = parseSheetDrawing(
-          drawing.data,
-          drawing.path,
-          pkg,
-          worksheet,
-          colUnit,
-        );
+        const {
+          charts: chartRefs,
+          pictures,
+          linked,
+        } = parseSheetDrawing(drawing.data, drawing.path, pkg, worksheet, colUnit);
         for (const ref of chartRefs) {
           charts.push({
             chartPartPath: ref.chartPartPath,
@@ -359,7 +357,18 @@ export function readXlsxToSheetDoc(
             ...(pic.flipH ? { flipH: true as const } : {}),
             ...(pic.flipV ? { flipV: true as const } : {}),
             ...(pic.crop ? { crop: pic.crop } : {}),
+            ...(pic.anchor ? { anchor: pic.anchor } : {}),
+            ...(pic.altText !== undefined ? { altText: pic.altText } : {}),
+            ...(pic.link ? { link: pic.link } : {}),
             order: pic.order,
+          });
+        }
+        if (linked > 0) {
+          losses.push({
+            severity: 'dropped',
+            feature: FEATURES.images,
+            detail: `${linked} picture(s) the file only names, outside of it, are not read`,
+            where: `sheet "${sheet.name}"`,
           });
         }
         // xdr:sp shapes and xdr:cxnSp connectors (W2). The shared DrawingML readers need the

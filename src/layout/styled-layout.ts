@@ -25644,7 +25644,8 @@ class SheetView {
           this.tableX + part.leftPt + (o.mirrored ? part.widthPt - left - block.widthPt : left);
         const items: Array<PageItem> = [];
         const from = run.steps.filter((step) => step.sheetTop <= d.yPt + 1e-6).at(-1) ?? run;
-        emitDrawing(block, x, from.topYUp - (d.yPt - from.sheetTop), items, pageHeight, undefined);
+        const top = from.topYUp - (d.yPt - from.sheetTop);
+        emitDrawing(block, x, top, items, pageHeight, undefined);
         // Only what the window shows goes on the page: the rest of a chart cut
         // by a page break is invisible here, and its words would still be
         // found and copied from a page they are not on.
@@ -25659,7 +25660,8 @@ class SheetView {
         });
         if (shown.length === 0) return;
         const figId = this.figure(i, block);
-        seenThrough(PageAssembler.zSink(asm.floatsFront, block.float?.zOrder), window).push(
+        const sink = seenThrough(PageAssembler.zSink(asm.floatsFront, block.float?.zOrder), window);
+        clickableAt(sink, block, x, top, pageHeight).push(
           ...(figId === undefined ? shown : shown.map((item) => ({ ...item, structId: figId }))),
         );
       });

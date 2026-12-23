@@ -10,24 +10,25 @@ import { FEATURES } from '@/core/ir';
  * What of a sheet a written workbook lacks.
  *
  * @param sheet The sheet.
- * @returns A loss for its notes, its pictures, its shapes and its controls, where it has any.
+ * @returns A loss for its notes, its shapes, its controls and what is embedded in it, where it has any.
  */
 export function leftOfSheet(sheet: Sheet): ReadonlyArray<Loss> {
-  const { name, comments, images, shapes, formControls, activeXControls } = sheet;
+  const { name, grid, comments, shapes, formControls, activeXControls } = sheet;
   // A note and what was answered to it hold the same cell.
   const notes = new Set((comments ?? []).map(({ ref }) => ref)).size;
   const controls = (formControls?.length ?? 0) + (activeXControls?.length ?? 0);
-  return [
+  const objects = (grid.oleObjects ?? []).filter(({ progId }) => !/^Forms\./i.test(progId ?? ''));
+  const where = `sheet "${name}"`;
+  const left = [
     [notes, 'note(s) of its cells', FEATURES.comments] as const,
-    [images?.length ?? 0, 'picture(s)', FEATURES.images] as const,
     [shapes?.length ?? 0, 'shape(s)', FEATURES.shapes] as const,
     [controls, 'control(s)', FEATURES.shapes] as const,
   ]
     .filter(([count]) => count > 0)
-    .map(([count, what, feature]) => ({
-      severity: 'dropped',
-      feature,
-      detail: `${count} ${what} are not written`,
-      where: `sheet "${name}"`,
-    }));
+    .map(([count, what, feature]): Loss => {
+      return { severity: 'dropped', feature, detail: `${count} ${what} are not written`, where };
+    });
+  if (objects.length === 0) return left;
+  const detail = `${objects.length} embedded object(s) are not written, only the pictures of them`;
+  return [...left, { severity: 'dropped', feature: FEATURES.unread, detail, where }];
 }

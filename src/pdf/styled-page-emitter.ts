@@ -1197,12 +1197,18 @@ interface LinkRegion {
 }
 
 /** The link region of a drawing that leads somewhere, on a page of this height. */
-function drawingRegion({ link, structId }: PageItem, pageHeight: number): LinkRegion | undefined {
+function drawingRegion(item: PageItem, pageHeight: number): LinkRegion | undefined {
+  const { link, structId, window } = item;
   if (!link) return undefined;
   const { href, anchor } = link.target;
   const safe = href !== undefined ? sanitizeHref(href) : undefined;
   if (safe === undefined && anchor === undefined) return undefined;
-  const { x0, y0, x1, y1 } = clipBounds(link.box);
+  const box = clipBounds(link.box);
+  // A page shows a part of a sheet's drawing at times, and only that is clicked.
+  const seen = window ? clipBounds(window) : box;
+  const [x0, y0] = [Math.max(box.x0, seen.x0), Math.max(box.y0, seen.y0)];
+  const [x1, y1] = [Math.min(box.x1, seen.x1), Math.min(box.y1, seen.y1)];
+  if (x1 <= x0 || y1 <= y0) return undefined;
   return {
     ...(safe !== undefined ? { href: safe } : { anchor: anchor! }),
     text: link.text,

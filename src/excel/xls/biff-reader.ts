@@ -356,6 +356,10 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   ): Pick<ParsedWorksheet, 'protection' | 'protectedRanges'> => {
     const { usersLeftOut, ...protection } = readSheetProtection(records, globals);
     if (usersLeftOut) unread.push('ranges that some users can edit in a protected sheet');
+    for (const { type, data } of records) {
+      const behind = type === REC.OBJ ? behindPicture(data) : undefined;
+      if (behind !== undefined) unread.push(behind);
+    }
     return protection;
   };
   const protection = readWorkbookProtection(globals);
@@ -1138,6 +1142,30 @@ function objectOf(obj: Uint8Array): { kind: number; id: number } | undefined {
     : undefined;
 }
 const OBJECT_NOTE = 0x19;
+
+// §2.4.181 Obj — a picture that stands for something else has an FtPictFmla, and
+// its FtPioGrbit (§2.5.151) says what for. An object's parts each begin with their
+// type and length.
+const OBJECT_PICTURE = 0x08;
+const PICTURE_FLAGS = 0x0008;
+const PICTURE_SOURCE = 0x0009;
+const FLAG_DDE = 0x02;
+const FLAG_CONTROL = 0x10;
+const FLAG_CAMERA = 0x80;
+function behindPicture(obj: Uint8Array): string | undefined {
+  if (objectOf(obj)?.kind !== OBJECT_PICTURE) return undefined;
+  let flags = 0;
+  for (let at = 0; at + 4 <= obj.length; at += 4 + readU16(obj, at + 2)) {
+    const type = readU16(obj, at);
+    if (type === PICTURE_FLAGS && at + 6 <= obj.length) flags = readU16(obj, at + 4);
+    if (type !== PICTURE_SOURCE) continue;
+    if (flags & FLAG_CONTROL) return 'ActiveX controls behind their pictures';
+    if (flags & FLAG_CAMERA) return 'links of pictures to the cells they show';
+    if (flags & FLAG_DDE) return 'links of pictures to other programs';
+    return 'the data of its embedded objects';
+  }
+  return undefined;
+}
 
 // …the kinds of it that are a form's controls, which a shape only holds the room of.
 const CONTROL_KINDS: ReadonlyMap<number, string> = new Map([

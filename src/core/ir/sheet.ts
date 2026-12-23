@@ -9,7 +9,7 @@
 // later), never in the tree. Like FlowDoc, caller-supplied conversion options
 // (fonts, PDF/A profile, …) are NOT part of it — they parameterize transforms.
 
-import type { Chart, DocumentInfo, ImageCrop, ShapeBlock } from '@/core/document-model';
+import type { Chart, DocumentInfo, ImageCrop, LinkTarget, ShapeBlock } from '@/core/document-model';
 import type {
   DefinedName,
   MergedRange,
@@ -100,6 +100,15 @@ export interface SheetImageRef {
   /** What is painted behind it and ruled round it: the preview of an embedded object. */
   readonly fillHex?: string;
   readonly outline?: { readonly colorHex: string; readonly widthPt: number };
+  /** What it was anchored to, which a written .xlsx keeps (see {@link SheetChartRef.anchor}). */
+  readonly anchor?: SheetCellAnchor | 'absolute';
+  /** §20.1.2.2.8 `cNvPr@descr` — what it shows, in words. */
+  readonly altText?: string;
+  /**
+   * §21.1.2.3.5 `a:hlinkClick` — where a click on it leads: an address, or as
+   * `anchor` a place in the workbook (`Sheet2!A1`).
+   */
+  readonly link?: LinkTarget;
   /** Its anchor's place among the sheet drawing's anchors (see {@link SheetChartRef.order}). */
   readonly order?: number;
 }

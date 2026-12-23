@@ -13,19 +13,10 @@
 // Parts whose elements are many stand in `writer/`.
 
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
-import type {
-  Sheet,
-  SheetCellAnchor,
-  SheetCellPoint,
-  SheetChartRef,
-  SheetDoc,
-  SheetTheme,
-} from '@/core/ir/sheet';
-import type { SheetBox } from '@/excel/drawing-group';
+import type { SheetDoc, SheetTheme } from '@/core/ir/sheet';
 import type { WorkbookColors } from '@/excel/styles-parser';
 import type { RuleTables } from '@/excel/writer/rules-xml';
 import type { Loss } from '@/core/ir';
-import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { OpcPart, Relationship } from '@/core/opc';
 import type {
   ExcelTable,
@@ -39,22 +30,18 @@ import type {
 } from '@/core/spreadsheet-model';
 
 import { FEATURES } from '@/core/ir';
-import { chartLosses } from '@/core/drawingml/chart-losses';
-import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { PartCollection, buildOpcPackage, leadTo, transitional } from '@/core/opc';
 import { OFFICE_2023_THEME_PALETTE } from '@/core/drawingml/colors';
 import { INDEXED_COLORS } from '@/core/indexed-colors';
-import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
-import { columnUnitTwips } from '@/excel/print-model';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { MediaParts } from '@/excel/writer/media';
 import { withoutPrograms } from '@/excel/writer/programs';
 import { SPILLS_XML, formulaXml, isSpelled } from '@/excel/writer/formulas-xml';
-import { withValuesOf } from '@/excel/writer/chart-values';
 import { spelledName, withHeaderNames } from '@/excel/writer/table-names';
 import { booksRead, externalBookPart } from '@/excel/writer/external-books';
 import { hyperlinksXml } from '@/excel/writer/links-xml';
 import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
+import { writeSheetDrawing } from '@/excel/writer/sheet-drawing-part';
 import { leftOfSheet } from '@/excel/writer/sheet-losses';
 import { sharedStringsXml } from '@/excel/writer/strings-xml';
 import { leftOfWorkbook, workbookXml } from '@/excel/writer/workbook-xml';
@@ -83,7 +70,6 @@ import {
 
 const encoder = new TextEncoder();
 const WORKBOOK_PART = 'xl/workbook.xml';
-const EMU_PER_PT = 12700; // §20.1.2.1
 
 const REL_OFFICE_DOCUMENT =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument';
@@ -104,12 +90,6 @@ const REL_METADATA =
 const REL_THEME = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme';
 const REL_IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
 const REL_DRAWING = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing';
-const REL_CHART = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart';
-const CT_DRAWING = 'application/vnd.openxmlformats-officedocument.drawing+xml';
-const CT_CHART = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
-const XDR_NS = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
-const A_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
-const C_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 
 const CT_WORKBOOK = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
 const CT_WORKSHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
@@ -195,15 +175,16 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       return `rIdTbl${id}`;
     });
 
-    // §20.5 embedded charts (WT1): one drawingN.xml carrying the sheet's chart
-    // frames, each referencing a chartN.xml part the chart-serializer emits.
-    const drawingRelId = emitSheetCharts(s, sheet, wsPath, {
+    // §20.5 — what lies over the cells: one drawing, and the parts it leads to.
+    const drawing = writeSheetDrawing(s, sheet, {
       parts,
-      wsRels,
+      media,
       losses,
       cells,
       keepsTheme: theme !== undefined,
     });
+    const drawingRelId = drawing === undefined ? undefined : 'rIdDraw';
+    if (drawing !== undefined) wsRels.push(leadTo(wsPath, 'rIdDraw', REL_DRAWING, drawing));
 
     let linkCounter = 0;
     const hyperlinks = hyperlinksXml(s, (target) => {
@@ -333,127 +314,6 @@ export const xlsxWriter: DocumentWriter<SheetDoc> = {
   supports: new Set([FEATURES.text, FEATURES.tables]),
   write: (doc) => writeXlsx(doc),
 };
-
-// ── embedded charts (WT1) ──────────────────────────────────────────────────
-
-interface ChartEmitCtx {
-  readonly parts: PartCollection;
-  readonly wsRels: Array<Relationship>;
-  readonly losses: Array<Loss>;
-  /** The workbook's cells, which its charts name. */
-  readonly cells: ChartCellSource;
-  /** Whether the workbook has the theme its charts were read with. */
-  readonly keepsTheme: boolean;
-}
-
-// Emit a sheet's chart frames: one drawingN.xml (the spreadsheetDrawing) plus a
-// chartN.xml per frame (the serialized Chart). Returns the worksheet relationship
-// id of the drawing, or undefined when the sheet has no resolvable charts.
-function emitSheetCharts(
-  s: Sheet,
-  doc: SheetDoc,
-  wsPath: string,
-  ctx: ChartEmitCtx,
-): string | undefined {
-  const refs = s.charts ?? [];
-  if (refs.length === 0 || !doc.chartData) return undefined;
-
-  const anchors: Array<string> = [];
-  const frames: Array<readonly [id: string, chart: string]> = [];
-  const colWidthPt = makeColWidthPt(s.grid, columnUnitTwips(doc.styles));
-  const rowHeightPt = makeRowHeightPt(s.grid);
-  const cellsOf = (box: SheetBox): SheetCellAnchor | undefined =>
-    cellsUnder(box, colWidthPt, rowHeightPt);
-  refs.forEach((ref, ci) => {
-    const chart = doc.chartData?.get(ref.chartPartPath);
-    if (!chart) {
-      ctx.losses.push({
-        severity: 'dropped',
-        feature: FEATURES.charts,
-        detail: `sheet "${s.name}": a chart frame had no resolved data and was dropped`,
-      });
-      return;
-    }
-    // A 3-D surface is written as one, and Excel lights it.
-    const undrawn = chart.undrawn?.filter((part) => part !== 'unlitSurface') ?? [];
-    const unread = chart.type === 'unknown' ? [] : chartLosses({ ...chart, undrawn });
-    for (const { severity, detail } of [...unread, ...chartSpaceLosses(chart, ctx.cells)]) {
-      ctx.losses.push({
-        severity,
-        feature: FEATURES.charts,
-        detail: `sheet "${s.name}": ${detail}`,
-      });
-    }
-    const cRel = `rIdChart${ci + 1}`;
-    const xml = chartSpaceXml(withValuesOf(chart, ctx.cells), ctx.cells, ctx.keepsTheme);
-    frames.push([cRel, ctx.parts.add('xl/charts/chart1.xml', CT_CHART, xml)]);
-    anchors.push(chartAnchorXml(ref, cRel, ci, cellsOf, s.grid.chartSheet === true));
-  });
-  if (anchors.length === 0) return undefined;
-
-  const drawing = ctx.parts.add(
-    'xl/drawings/drawing1.xml',
-    CT_DRAWING,
-    `${XML_DECL}<xdr:wsDr xmlns:xdr="${XDR_NS}" xmlns:a="${A_NS}">${anchors.join('')}</xdr:wsDr>`,
-  );
-  ctx.parts.relate(
-    drawing,
-    frames.map(([id, chart]) => leadTo(drawing, id, REL_CHART, chart)),
-  );
-  ctx.wsRels.push(leadTo(wsPath, 'rIdDraw', REL_DRAWING, drawing));
-  return 'rIdDraw';
-}
-
-// One chart frame where it stands on the sheet: held by the cells it was
-// anchored to, or by those under it where only its place is known. Written in
-// points instead, the charts of our probe x9y stood a quarter too narrow in
-// Excel for Mac and off their cells: its default column is wider than the 64
-// pixels it is taken for here. One that says no place is anchored to the first
-// column, below those before it.
-function chartAnchorXml(
-  ref: SheetChartRef,
-  chartRelId: string,
-  index: number,
-  cellsOf: (box: SheetBox) => SheetCellAnchor | undefined,
-  onChartSheet: boolean,
-): string {
-  const { widthPt, heightPt, xPt, yPt } = ref;
-  const cx = Math.round(widthPt * EMU_PER_PT);
-  const cy = Math.round(heightPt * EMU_PER_PT);
-  const emu = (pt: number): number => Math.max(0, Math.round(pt * EMU_PER_PT));
-  const point = (tag: 'from' | 'to', at: SheetCellPoint): string =>
-    `<xdr:${tag}><xdr:col>${at.col}</xdr:col><xdr:colOff>${emu(at.colOffPt)}</xdr:colOff>` +
-    `<xdr:row>${at.row}</xdr:row><xdr:rowOff>${emu(at.rowOffPt)}</xdr:rowOff></xdr:${tag}>`;
-  const ext = `<xdr:ext cx="${cx}" cy="${cy}"/>`;
-  const placed = xPt !== undefined && yPt !== undefined;
-  const absolute = `<xdr:pos x="${emu(xPt ?? 0)}" y="${emu(yPt ?? 0)}"/>${ext}`;
-  const cells: SheetCellAnchor | undefined = onChartSheet
-    ? undefined
-    : typeof ref.anchor === 'object'
-      ? ref.anchor
-      : !placed
-        ? { from: { col: 0, colOffPt: 0, row: index * 16, rowOffPt: 0 } }
-        : ref.anchor === 'absolute'
-          ? undefined
-          : cellsOf({ xPt, yPt, widthPt, heightPt });
-  const anchor = !cells
-    ? 'xdr:absoluteAnchor'
-    : cells.to
-      ? 'xdr:twoCellAnchor'
-      : 'xdr:oneCellAnchor';
-  return (
-    `<${anchor}${cells?.to && cells.editAs ? ` editAs="${cells.editAs}"` : ''}>` +
-    (cells ? point('from', cells.from) + (cells.to ? point('to', cells.to) : ext) : absolute) +
-    '<xdr:graphicFrame macro="">' +
-    `<xdr:nvGraphicFramePr><xdr:cNvPr id="${index + 2}" name="Chart ${index + 1}"/>` +
-    '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>' +
-    `<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></xdr:xfrm>` +
-    `<a:graphic><a:graphicData uri="${C_NS}"><c:chart xmlns:c="${C_NS}" xmlns:r="${R_NS}" r:id="${chartRelId}"/></a:graphicData></a:graphic>` +
-    '</xdr:graphicFrame>' +
-    `<xdr:clientData${ref.screenOnly ? ' fPrintsWithSheet="0"' : ''}/>` +
-    `</${anchor}>`
-  );
-}
 
 // ── workbook.xml ───────────────────────────────────────────────────────────
 

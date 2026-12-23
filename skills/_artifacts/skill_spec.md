@@ -2064,7 +2064,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   it, in a group too.
 - **Outputs:** the PDF, SVG and .docx of .xlsx and .xls. The HTML writer crops no
   picture of any format, and says nothing of it: the next piece of work. The
-  .xlsx writer writes no pictures of a sheet at all, so there is no crop to lose.
+  .xlsx writer writes the crop back (see "The pictures of a sheet are written").
 - **Losses:** "a cropped picture is shown whole" of the .xls reader is gone.
 - **Skills, docs:** scope.md: Excel, pictures; .xls, what is not drawn.
 - **Checks:** tests/sheet-picture-crop.test.ts, six cases, five failing on the
@@ -2426,6 +2426,40 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   and Excel 97 to 2003 shows; a cell's own superscript is not read. No corpus .xls has XFExt; the probe cfx1.xls will.
 - **Skills, docs:** `scope.md`, the paragraph on what is left out.
 - **Checks:** `tests/xls-styling.test.ts` (five cases) and `tests/xls-integration.test.ts` (five), failing on the code before.
+
+### The pictures of a sheet are written — 2026-12-23, reamkit 1.40.0 (v1 after 9133fc8)
+
+- A written `.xlsx` had no picture of a sheet: 28 of 654 workbooks lost 84 of them. They
+  are written from the tree, those of an `.xls` too (`src/excel/writer/sheet-drawing-part.ts`,
+  `drawing-xml.ts`): the part shown (`a:srcRect`), the turn and the flips, the ground and the
+  line of an embedded object's preview, whether it prints, and its place among the charts.
+  The same bytes are one part.
+- **Its cells:** the tree keeps the cells a picture was anchored to and how it follows them
+  (`SheetImageRef.anchor`, `editAs`), and they go back as they were. A picture without them (one
+  of an `.xls`, of a group, of a caller's) is anchored to the cells under it. A picture turned
+  by an odd number of quarters stands in its anchor turned back, as Excel has it.
+- **New in the tree:** what a picture shows (`altText`, from `descr` or `title`) and where it
+  leads (`link`, from `a:hlinkClick`; `src/excel/drawing-name.ts`). They reach the pages:
+  a sheet's drawings were put on a PDF page by a way of their own that left their links out,
+  and now a click on the part of a drawing that a page shows follows them. Of 164 workbooks
+  with drawings 12 have another HTML (the words, one link), 1 another Markdown and PDF
+  (image_hyperlink.xlsx), none another SVG. A link to a place in the workbook is kept and
+  written, but is no link on a page.
+- **Told of:** a picture the file only names, outside of it (`r:link` alone, no file of the
+  corpus); one of a kind a workbook cannot hold; a link whose address would run something;
+  the data of embedded objects, of which only the pictures are written (4 `.xlsx`). An `.xls`
+  names for the whole workbook what stands behind its pictures: embedded objects, ActiveX
+  controls (15228.xls), linked data, cells (`FtPictFmla` of an `Obj` and the flags of its
+  `FtPioGrbit`, [MS-XLS] 2.4.181, 2.5.150, 2.5.151).
+  Names of macros on pictures (forcepoint107.xlsx has 7) are never written.
+- **LibreOffice** shows the pictures of the 9 written workbooks looked at where it shows
+  those of the originals. It takes the size of a picture that does not follow the size of its
+  cells (`editAs="oneCell"`) from `a:ext`, which we write from the cells as we measure them:
+  the logo of 62629_toMerge.xlsx is 3 % narrower there and 3 % higher. Its anchor is the
+  file's own.
+- **Open:** a picture's own line and ground (`a:ln`, `a:solidFill` of `xdr:pic`) are not read,
+  no file of the corpus has any; of an SVG with a PNG beside it only the PNG is kept
+  (tdf169496_hidden_graphic.xlsx); descriptions and links of an `.xls`'s drawings are not read.
 
 ### What lies over the cells of a written workbook is told of by name — 2026-12-23, reamkit 1.40.0 (v1 after 05ae07e)
 

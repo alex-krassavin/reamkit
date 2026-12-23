@@ -488,6 +488,9 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
             ...(img.flipH ? { flipH: true } : {}),
             ...(img.flipV ? { flipV: true } : {}),
             ...(img.crop ? { crop: img.crop } : {}),
+            ...(img.altText !== undefined ? { altText: img.altText } : {}),
+            // A place in the workbook is none on the pages.
+            ...(img.link?.href !== undefined ? { link: { href: img.link.href } } : {}),
             paragraphProperties: {},
           },
         },

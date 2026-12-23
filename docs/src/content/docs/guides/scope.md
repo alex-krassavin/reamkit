@@ -284,8 +284,10 @@ programs. A cell that was changed does not live on elsewhere in the file: charts
 column names of tables and the texts follow the cells, and what Ream cannot read goes
 back only while every cell is what it was. What is protected stays protected, in an `.xls` that is written as `.xlsx` too:
 the workbook, its sheets, their cells and the ranges left open, by the passwords they had,
-of which a file holds only a hash. Pictures, shapes, comments and controls are not written
-yet; each sheet reports how many of them it lost. What else a workbook has that Ream neither
+of which a file holds only a hash. Pictures stand where they stood, held by the same cells,
+with the part of them that is shown, their turn, their words and their link, and those of an
+`.xls` as well. Of an embedded object only the picture is written. Shapes, comments and
+controls are not written yet; each sheet reports how many of them it lost. What else a workbook has that Ream neither
 reads nor writes (pivot tables, connections to data, maps to XML) is reported by name.
 
 **Words no reader sees** — a page laid out for PDF or SVG can hold words that do
@@ -878,7 +880,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 - Charts, **pictures and shapes** anchored to the sheet (the worksheet drawing part)
   stand where they are anchored, over the cells — a picture keeps its bytes and shows the
   part of it its crop leaves (`a:srcRect`; in an .xls its `cropFrom*` properties), and
-  leaves the frame free where that goes past the picture's edge; a shape
+  leaves the frame free where that goes past the picture's edge; what an `.xlsx` says it
+  shows (`descr`) is its text for who does not see it, and its link (`a:hlinkClick`) is
+  followed by a click on it; one the file only names, outside of itself, is reported; a shape
   its preset/custom geometry, fill, outline, text body and `a:xfrm` rotation/flips
   (reusing the DrawingML shape readers); a line, an arrow or a connector (`xdr:cxnSp`)
   its path and its arrowheads. One that is hidden is left out. All three anchor kinds place a drawing:

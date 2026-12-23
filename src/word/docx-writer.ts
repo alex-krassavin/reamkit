@@ -93,6 +93,7 @@ import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializ
 import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { drawnGradient, mixesOnCurve } from '@/core/drawingml/office-shade';
 import { FULL_TURN_60K } from '@/core/drawingml/group-turn';
+import { srcRectXml, turnAttrs } from '@/core/drawingml/shape-xml';
 import { isKnownPreset } from '@/core/drawingml/preset-geometry';
 import { shapeTextRect } from '@/core/drawingml/shape-render';
 import { standardFace, standardWidth } from '@/pdf-reader/standard-widths';
@@ -2550,21 +2551,6 @@ function blipXml(
     : `<a:blip r:embed="${relId}">${inner}</a:blip>`;
 }
 
-/**
- * §20.1.8.55 `a:srcRect` — each edge cut away, in thousandths of a percent; below
- * nought where the frame reaches past the picture.
- */
-function srcRectXml(crop: ImageCrop | undefined): string {
-  if (!crop) return '';
-  const edge = (name: string, share: number): string => {
-    const v = Math.round(share * 100000);
-    return v === 0 ? '' : ` ${name}="${String(v)}"`;
-  };
-  const attrs =
-    edge('l', crop.left) + edge('t', crop.top) + edge('r', crop.right) + edge('b', crop.bottom);
-  return attrs === '' ? '' : `<a:srcRect${attrs}/>`;
-}
-
 // §20.4 wp:inline holding a wps:wsp — the inverse of drawing-parser's parseWsp.
 // The reader collapses a lone shape paragraph to a ShapeBlock, so emitting the
 // shape (rather than dropping it and leaving an empty carrier paragraph) keeps
@@ -2828,12 +2814,6 @@ function xfrmXml(
     `<a:xfrm${turnAttrs(t)}><a:off x="${at?.x ?? 0}" y="${at?.y ?? 0}"/>` +
     `<a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`
   );
-}
-
-/** The attributes of an `a:xfrm` that say how a shape or a group is turned and mirrored. */
-function turnAttrs(t: ShapeTransform | undefined): string {
-  const rot = t?.rotation60k !== undefined ? ` rot="${t.rotation60k}"` : '';
-  return `${rot}${t?.flipH ? ' flipH="1"' : ''}${t?.flipV ? ' flipV="1"' : ''}`;
 }
 
 /**
