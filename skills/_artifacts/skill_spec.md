@@ -1727,6 +1727,20 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A Word table of an automatic width is as wide as its columns in HTML — 2026-12-23, reamkit 1.40.1 (v1 after ee57978)
+
+- **Change:** a table's width of 0, which is how Word writes an automatic one (`<w:tblW w:w="0" w:type="auto"/>`), is no width in
+  HTML, nor is a share of 0 or any width typed `auto` or `nil`. It was written `width:0pt`, and a browser squeezed every column to
+  its longest word, since the first HTML writer (4119a06). The page's own rule (`statedWidth`, src/layout/word-table-columns.ts)
+  was right.
+- **How:** `emitTable` (src/html/html-writer.ts) asks for the type and for more than 0.
+- **Corpus**, measured in Chrome with Carlito and Caladea for Calibri and Cambria, against the columns of our own pages: of 401
+  tables in 222 Word files 342 are as wide as on the page (within 4 pt or 2 %), 192 were. 154 files change. The rest are mostly
+  11 pt narrower: Word stands a table out of the text by its cells' margins, and a browser keeps one of no width inside it.
+- **Others:** the .docx writer writes the type and the 0 back as they were, Markdown has no widths, a slide's table states none.
+- **Skills, docs:** none says how wide a table is in HTML.
+- **Checks:** tests/html-word-tables.test.ts, two of its three on the width fail on the code before.
+
 ### A word too long for its cell is broken in a sheet's HTML — 2026-12-23, reamkit 1.40.1 (v1 after the rows of a sheet in HTML)
 
 - **Change:** in a cell whose text wraps, a word wider than the column goes on on the next line, as in Excel and in the PDF.

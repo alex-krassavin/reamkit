@@ -1382,10 +1382,12 @@ function textHtml(text: string): string {
 function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
   const css: Array<string> = [];
   const fixed = table.properties.layout === 'fixed';
-  if (table.properties.widthPt !== undefined) css.push(`width:${fmt(table.properties.widthPt)}pt`);
-  else if (table.properties.widthFraction !== undefined) {
-    css.push(`width:${fmt(table.properties.widthFraction * 100)}%`);
-  } else if (fixed && table.grid.length > 0) {
+  // §17.4.63 — Word writes an automatic width as one of 0: the table is then as wide as
+  // its columns, and not squeezed to the longest word of each.
+  const { widthPt: statedPt = 0, widthFraction = 0, widthType = 'dxa' } = table.properties;
+  if (widthType === 'dxa' && statedPt > 0) css.push(`width:${fmt(statedPt)}pt`);
+  else if (widthType === 'pct' && widthFraction > 0) css.push(`width:${fmt(widthFraction * 100)}%`);
+  else if (fixed && table.grid.length > 0) {
     // A fixed table is as wide as its grid. CSS lays a table out by its
     // columns only when the table has a width of its own (CSS 2.1 §17.5.2.1):
     // left `auto`, `table-layout:fixed` is ignored and the browser sizes the
