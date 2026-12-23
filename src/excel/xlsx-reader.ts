@@ -334,18 +334,7 @@ export function readXlsxToSheetDoc(
           pictures,
           linked,
         } = parseSheetDrawing(drawing.data, drawing.path, pkg, worksheet, colUnit);
-        for (const ref of chartRefs) {
-          charts.push({
-            chartPartPath: ref.chartPartPath,
-            widthPt: ref.widthPt,
-            heightPt: ref.heightPt,
-            xPt: ref.xPt,
-            yPt: ref.yPt,
-            ...(ref.anchor ? { anchor: ref.anchor } : {}),
-            ...(ref.screenOnly ? { screenOnly: true as const } : {}),
-            order: ref.order,
-          });
-        }
+        charts.push(...chartRefs);
         for (const pic of pictures) {
           const bytes = pkg.getPart(pic.imagePartPath);
           if (!bytes) continue;

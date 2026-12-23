@@ -70,6 +70,10 @@ export interface SheetChartRef {
    * their kind and whatever row they are anchored at.
    */
   readonly order?: number;
+  /** §20.1.2.2.8 `cNvPr@descr` — what it shows, in words. */
+  readonly altText?: string;
+  /** Where a click on it leads (see {@link SheetImageRef.link}). */
+  readonly link?: LinkTarget;
 }
 
 /**

@@ -45,3 +45,14 @@ function targetOf({ target, targetMode }: Relationship): LinkTarget | undefined 
   if (target.startsWith('#')) return target.length > 1 ? { anchor: target.slice(1) } : undefined;
   return targetMode === 'External' && target !== '' ? { href: target } : undefined;
 }
+
+/**
+ * What a page has of it: a place in the workbook is none there.
+ *
+ * @param drawing The drawing, as a sheet has it.
+ * @returns Its description and its link to an address, ready to spread.
+ */
+export const nameOnPage = ({ altText, link }: DrawingName): DrawingName => ({
+  ...(altText !== undefined ? { altText } : {}),
+  ...(link?.href !== undefined ? { link: { href: link.href } } : {}),
+});

@@ -52,6 +52,7 @@ import {
   worksheetToBody,
 } from '@/excel/print-model';
 import { parseCellRef } from '@/excel/cell-reference';
+import { nameOnPage } from '@/excel/drawing-name';
 import { automaticMargins } from '@/excel/text-margins';
 
 // Synthetic relationship ids keying each sheet's header/footer band content in
@@ -423,6 +424,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
           chart: pageFilling
             ? {
                 ...anchorFloat(0, 0, 1),
+                ...nameOnPage(ref),
                 chartRelId: ref.chartPartPath,
                 width: pt(printableWidthPt(ws.grid)),
                 height: pt(printableHeightPt(ws.grid)),
@@ -432,6 +434,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
                 ...anchorFloat(ref.xPt, ref.yPt, scaleSink.value),
                 ...scaledChart(
                   {
+                    ...nameOnPage(ref),
                     chartRelId: ref.chartPartPath,
                     width: pt(ref.widthPt),
                     height: pt(ref.heightPt),
@@ -488,9 +491,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
             ...(img.flipH ? { flipH: true } : {}),
             ...(img.flipV ? { flipV: true } : {}),
             ...(img.crop ? { crop: img.crop } : {}),
-            ...(img.altText !== undefined ? { altText: img.altText } : {}),
-            // A place in the workbook is none on the pages.
-            ...(img.link?.href !== undefined ? { link: { href: img.link.href } } : {}),
+            ...nameOnPage(img),
             paragraphProperties: {},
           },
         },
@@ -502,8 +503,8 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // what the anchor's tracks were measured in.
     for (const [i, placed] of (ws.shapes ?? []).entries()) {
       if (!screen && ws.screenOnlyShapes?.has(i)) continue;
-      const { link, ...shown } = placed;
-      const shape = link?.href === undefined ? shown : { ...shown, link: { href: link.href } };
+      const { link: _link, ...shown } = placed;
+      const shape = { ...shown, ...nameOnPage(placed) };
       ownDrawings.push({
         order: ws.shapeOrder?.[i],
         drawing: { kind: 'shape', shape: screen ? shape : scaleShape(shape, scaleSink.value) },

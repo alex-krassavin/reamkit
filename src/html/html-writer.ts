@@ -831,14 +831,15 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
       detail: 'a picture that fills a part of a chart is shown in its own colours, not in two',
     });
   }
+  const drawn = inLink(svg.join(''), block.link, ctx);
   const over = chartShapesAt(chart, w, h);
   if (over.length === 0) {
-    out.push(`${figure}${svg.join('')}</figure>`);
+    out.push(`${figure}${drawn}</figure>`);
     return;
   }
   // The shapes drawn over it, each where it stands in the chart's frame.
   const size = `width:${fmt(w)}pt;height:${fmt(h)}pt`;
-  out.push(`${figure}<div style="position:relative;${size};max-width:100%">${svg.join('')}`);
+  out.push(`${figure}<div style="position:relative;${size};max-width:100%">${drawn}`);
   for (const { shape, xPt, yPt } of over) {
     out.push(`<div style="position:absolute;left:${fmt(xPt)}pt;top:${fmt(yPt)}pt">`);
     emitShapeBlock(out, shape, ctx);

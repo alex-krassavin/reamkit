@@ -9,9 +9,10 @@ import { XMLParser } from 'fast-xml-parser';
 import type { OpcPackage } from '@/core/opc';
 import type { PoNode } from '@/core/po-helpers';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
-import type { ImageCrop, LinkTarget, ShapeTransform } from '@/core/document-model';
+import type { ImageCrop, ShapeTransform } from '@/core/document-model';
 import type { SheetCellAnchor, SheetCellPoint } from '@/core/ir/sheet';
 import type { SheetBox } from '@/excel/drawing-group';
+import type { DrawingName } from '@/excel/drawing-name';
 
 import { isTurned, turnWithin } from '@/core/drawingml/group-turn';
 import { emuToPt } from '@/core/ir';
@@ -30,7 +31,7 @@ import {
 const CHART_URI = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 
 /** §20.5 — a chart frame anchored over the grid, sized from its cell-range anchor. */
-export interface SheetChartRef {
+export interface SheetChartRef extends DrawingName {
   /**
    * The resolved chart part path (`'xl/charts/chart1.xml'`) — globally unique, used
    * as the FlowDoc charts key and the `ChartBlock.chartRelId`.
@@ -61,7 +62,7 @@ export interface SheetChartRef {
  * §20.5.2.1 `xdr:pic` — a picture anchored over the grid. The reader reads the
  * resolved media part's bytes into the SheetDoc resource store.
  */
-export interface SheetPicture {
+export interface SheetPicture extends DrawingName {
   /** The resolved media part path; the reader loads its bytes into the resource store. */
   readonly imagePartPath: string;
   readonly widthPt: number;
@@ -85,9 +86,6 @@ export interface SheetPicture {
   readonly crop?: ImageCrop;
   /** What it is anchored to, or the group it is in. */
   readonly anchor?: SheetCellAnchor | 'absolute';
-  /** What it shows, in words, and where a click on it leads. */
-  readonly altText?: string;
-  readonly link?: LinkTarget;
 }
 
 /** Both kinds of anchored frame the drawing yields, each in document order. */
@@ -268,6 +266,7 @@ export function parseSheetDrawing(
     if (chartRelId) {
       charts.push({
         chartPartPath: path,
+        ...drawingName(node, rels),
         ...box,
         ...(anchor ? { anchor } : {}),
         order,
@@ -341,9 +340,11 @@ export function parseSheetDrawing(
       const screenOnly = !printsWithSheet(a['clientData']) ? { screenOnly: true as const } : {};
 
       const box = { xPt, yPt, widthPt, heightPt };
-      const picture = poChildren(ordered?.node).find((c) => poIsLocal(c, 'pic'));
+      const drawing = poChildren(ordered?.node).find(
+        (c) => poIsLocal(c, 'pic') || poIsLocal(c, 'graphicFrame'),
+      );
       const held = cellAnchor(kind, a, from);
-      place(a, box, order, screenOnly, picture, undefined, held);
+      place(a, box, order, screenOnly, drawing, undefined, held);
       // §20.5.2.17 — …and what the anchor's group holds, if it frames one.
       if (ordered) {
         for (const member of groupMembers(ordered.node, box, order)) {

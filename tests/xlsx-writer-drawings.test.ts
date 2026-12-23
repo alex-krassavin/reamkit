@@ -32,7 +32,8 @@ const NOTES = {
 };
 
 const RED = buildTinyPng(4, 3, [200, 30, 30, 255]);
-const HYPERLINK = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink';
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const HYPERLINK = `${REL}/hyperlink`;
 const BAR_CHART =
   '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"' +
   ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea>' +
@@ -40,13 +41,15 @@ const BAR_CHART =
   '<c:ptCount val="1"/><c:pt idx="0"><c:v>5</c:v></c:pt></c:numLit></c:val></c:ser>' +
   '</c:barChart></c:plotArea></c:chart></c:chartSpace>';
 
-/** A workbook with a picture, some of whose drawing's parts are written by hand. */
+/** A workbook with a picture, or with a chart, some of whose drawing's parts are written by hand. */
 function withPicture(
   edit: (xml: string) => string,
   link?: string,
   options: XlsxBuilderOptions = { rows: [['a']] },
 ): Uint8Array {
-  const parts = unzipSync(buildXlsx({ ...options, sheetImage: { pngBytes: RED } }));
+  const parts = unzipSync(
+    buildXlsx(options.sheetChart ? options : { ...options, sheetImage: { pngBytes: RED } }),
+  );
   const change = (name: string, by: (xml: string) => string): void => {
     parts[name] = strToU8(by(strFromU8(parts[name]!)));
   };
@@ -259,6 +262,44 @@ describe('the pictures of a written sheet', () => {
     expect(html).toMatch(/<a [^>]*href="https:\/\/example\.org\/"[^>]*>\s*<img[^>]* alt="A box"/);
     const pdf = strFromU8((await createConverter().convert(bytes, { to: 'pdf' })).bytes, true);
     expect(pdf).toContain('/URI (https://example.org/)');
+  });
+});
+
+describe('the charts of a written sheet', () => {
+  const said = (target: string): Uint8Array =>
+    withPicture(
+      (xml) =>
+        xml
+          .replace('<xdr:wsDr ', `<xdr:wsDr xmlns:r="${REL}" `)
+          .replace(
+            '<xdr:cNvPr id="2" name="Chart 1"/>',
+            '<xdr:cNvPr id="2" name="Chart 1" descr="Sales &amp; costs"><a:hlinkClick r:id="rIdL"/></xdr:cNvPr>',
+          ),
+      target,
+      { rows: [[1]], sheetChart: { chartXml: BAR_CHART } },
+    );
+  const outside = 'Target="https://example.org/" TargetMode="External"';
+
+  it('keep what they show in words, and where they lead', () => {
+    const { sheet, part } = again(readXlsxToSheetDoc(said(outside)));
+    expect(sheet.charts).toMatchObject([
+      { altText: 'Sales & costs', link: { href: 'https://example.org/' } },
+    ]);
+    expect(part('xl/drawings/drawing1.xml')).toContain(' descr="Sales &amp; costs"');
+    const place = again(readXlsxToSheetDoc(said('Target="#Sheet1!A1"')));
+    expect(place.sheet.charts?.[0]?.link).toEqual({ anchor: 'Sheet1!A1' });
+  });
+
+  it('show their words and their link on a page', async () => {
+    const html = strFromU8((await createConverter().convert(said(outside), { to: 'html' })).bytes);
+    expect(html).toMatch(
+      /<a href="https:\/\/example\.org\/"><svg[^>]* aria-label="Sales &amp; costs"/,
+    );
+    const { bytes } = await createConverter().convert(said(outside), { to: 'pdf' });
+    expect(strFromU8(bytes, true)).toContain('/URI (https://example.org/)');
+    const inside = said('Target="#Sheet1!A1"');
+    const page = strFromU8((await createConverter().convert(inside, { to: 'html' })).bytes);
+    expect(page).not.toContain('<a ');
   });
 });
 

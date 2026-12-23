@@ -9400,6 +9400,10 @@ function layoutChartBlock(
     spacingAfterPt: (pp.spacingAfter ?? 0) + lineExtraPt,
     ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     ...(altText ? { altText } : {}),
+    ...drawingLink({
+      ...(altText ? { altText } : {}),
+      ...(block.link ? { link: block.link } : {}),
+    }),
     ...anchored(block.float, { widthPt, heightPt, turnDeg: 0 }, options),
   };
 }

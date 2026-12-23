@@ -4003,6 +4003,8 @@ export interface ChartBlock {
   readonly runProperties?: RunProperties;
   /** `wp:docPr @descr/@title` — alternate text for the tagged-PDF Figure (`/Alt`). */
   readonly altText?: string;
+  /** §21.1.2.3.5 `a:hlinkClick` of its name — where a click on it leads. */
+  readonly link?: LinkTarget;
 }
 
 /** One top-level body item: a discriminated union over the block kinds. */

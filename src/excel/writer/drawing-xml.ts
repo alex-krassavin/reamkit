@@ -205,22 +205,19 @@ const frameXml = ({
  * §20.5.2.16 `xdr:graphicFrame` — a chart's.
  *
  * @param chart The frame.
- * @param n     Which of the sheet's charts it is, from 1.
+ * @param name  Its `xdr:cNvPr`.
  * @param relId What the chart's part goes by in the drawing's relationships.
- * @param id    The number the frame goes by in the drawing.
  * @returns The element.
  */
-export const chartFrameXml = (chart: SheetChartRef, n: number, relId: string, id: number): string =>
+export const chartFrameXml = (chart: SheetChartRef, name: string, relId: string): string =>
   '<xdr:graphicFrame macro="">' +
-  `<xdr:nvGraphicFramePr><xdr:cNvPr id="${id}" name="Chart ${n}"/>` +
-  '<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>' +
+  `<xdr:nvGraphicFramePr>${name}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
   `<xdr:xfrm>${frameXml(chart)}</xdr:xfrm>` +
   `<a:graphic><a:graphicData uri="${CHART_NS}"><c:chart xmlns:c="${CHART_NS}" r:id="${relId}"/>` +
   '</a:graphicData></a:graphic></xdr:graphicFrame>';
 
 /**
- * §20.1.2.2.8 `xdr:cNvPr` — the name of a picture or a shape, what it shows in
- * words, and where a click on it leads.
+ * §20.1.2.2.8 `xdr:cNvPr` — the name of a drawing, what it shows in words, and where a click on it leads.
  *
  * @param id     The number it goes by in the drawing.
  * @param name   Its name.

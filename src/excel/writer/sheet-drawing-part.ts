@@ -104,7 +104,11 @@ class SheetDrawing {
     const xml = chartSpaceXml(withValuesOf(chart, cells), cells, keepsTheme);
     const target = parts.add('xl/charts/chart1.xml', CT_CHART, xml);
     const relId = this.lead({ kind: 'chart', target });
-    this.objects.push({ place: ref, xml: (id) => chartFrameXml(ref, n, relId, id) });
+    const linkId = this.linkId(ref.link);
+    this.objects.push({
+      place: ref,
+      xml: (id) => chartFrameXml(ref, nameXml(id, `Chart ${n}`, ref.altText, linkId), relId),
+    });
   }
 
   addPicture(image: SheetImageRef, n: number): void {

@@ -2577,6 +2577,17 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Open:** commentTest.xlsx, B8: `visibility:visible` without `<x:Visible/>`. LibreOffice
   shows the note, we do not; Excel was not asked.
 
+### A chart on a sheet keeps its description and its link — 2026-12-24, reamkit 1.40.0 (v1 after d33e28e)
+
+- **Change:** the name of a chart's frame (`cNvPr`: `descr` or `title`, `a:hlinkClick`) is read as that of a picture and a
+  shape is (`SheetChartRef.altText`, `link`), goes back into a written `.xlsx` and reaches the pages: the description of the
+  figure in PDF and HTML, in place of the chart's title, and a click (`ChartBlock.link`). They went without a word.
+- **Corpus:** 3 of the 33 workbooks with charts have either. chart_hyperlink.xlsx has a link to an address in its PDF and HTML;
+  one to a place in the workbook and one to a file on a disk are written and are no links on a page. 64450.xlsx and
+  simple-monthly-budget.xlsx have their descriptions in HTML. No page looks other than before.
+- **Open:** a slide has the same (`FRAME_LINK_LOSS` in `slide-parser.ts`); a chart could take its link now.
+- **Checks:** `tests/xlsx-writer-drawings.test.ts`, "the charts of a written sheet".
+
 ### The shapes of a sheet are written — 2026-12-24, reamkit 1.40.0 (v1 after d33e28e)
 
 - A written `.xlsx` had no shape: 42 of 654 workbooks lost 228 of them, and none does now; 33 of
