@@ -2319,8 +2319,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **In the code** `src/core/drawingml/shape-formulas.ts` works a geometry out at a size, and `paintedParts` takes a
   shape apart into the plain ones it is painted as, so that the PDF, SVG, HTML and PDF/A-1's dots share one rule. A
   cube with a gradient has its faces shaded by it.
-- **Open:** arrowheads are smaller than Office's, and turn along the chord of a curve;
-  handles and connection sites are not kept in a written .docx; a VML path with arcs or formulas falls back to its
+- **Open:** handles and connection sites are not kept in a written .docx; a VML path with arcs or formulas falls back to its
   shape type; the outlines of a PDF are filled nonzero, and Word fills them even-odd once they are in a .docx.
 - **Skills, docs:** `scope.md`, graphics.
 - **Checks:** `tests/custom-geometry.test.ts` (new, eighteen tests) with the prints' numbers. Of 496 corpus decks
@@ -2328,6 +2327,32 @@ the leaning italic (cs1). The builder that repeats a row by language is
   a wave that was filled; tdf169088; tdf114848 slide 6, a can's lid; ArtisticEffectSample; tdf165261), of 1133 Word
   files three (tdf123435, tdf134902, groupshape-fontname), of 654 workbooks none; the other 48 only in their bytes.
   All 60 pass veraPDF as PDF/A-1b and PDF/A-2b.
+
+### The heads a line ends in — 2026-12-23, reamkit 1.40.0 (v1 after d57a4f2)
+
+- **Change:** the heads of a line (`a:headEnd` §20.1.8.38, `a:tailEnd` §20.1.8.57, the VML and the legacy ones too) have
+  Office's sizes and shapes, and the line stops where they begin. They were 3, 4.5 and 6 widths of a line taken as one
+  point thick at least, a line ran to the tip of its head and out at the sides of it, and an open `arrow` was a filled triangle.
+- **Measured** in Excel for Mac's print of our probe cg2 (28 lines, 0.25 to 6 pt, every kind and size). The pen is the
+  line's width, two points at the least; all sizes are in pens, for `sm`, `med` and `lg`:
+  - `triangle`, `stealth`, `diamond`, `oval`: 2, 3, 5 long, and as wide. The back of a stealth head is cut in to 1, 2, 3
+    from its tip. A diamond and an oval have their middle on the end of the line, half of them beyond it.
+  - `arrow`: two strokes as thick as the line, mitred at the tip and round at their ends. They go back 2, 3, 4.5 and end
+    2.5, 3.5, 5 apart; the mitre's point is the end of the line.
+  - The line begins half a pen inside the back of a triangle, at the notch of a stealth head, where the two strokes of an
+    arrow meet; under a diamond and an oval it runs to its end. Dashes are counted from where it begins.
+  - On a curve a head lies on the chord from its tip to where the line is as far from it as the head is long.
+  - The first open path has the head and the last one the tail; one path of two open pieces has both on each. A path that
+    ends where it began has none, closed or not.
+- **LibreOffice** has the same sizes and the same least pen (70 hundredths of a millimetre). Its open arrow has thinner
+  strokes cut square, and each stealth head is cut in to three fifths. Both profiles draw Office's.
+- **In the code** `src/core/drawingml/line-ends.ts` gives the paths and the heads for the PDF, SVG and HTML alike. A shape
+  that is filled keeps its fill whole. Every corner of the 28 lines is within 0.015 pt of Excel's.
+- **Inferred:** that PowerPoint and Word draw them so (one drawing engine; Word's print of cg2 has the same outlines), that a
+  line drawn see-through stops at the back of a triangle and not inside it, and which way a diamond is turned on a curve.
+- **Counted:** 46 corpus files have such a line and 39 change, none by more than 0.2% of a page: 18 decks, 3 .ppt and 18 Word
+  files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
+- **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
 ### Shadows a slide's shapes have from the theme — 2026-12-23, reamkit 1.40.0 (v1 after d57a4f2)
 

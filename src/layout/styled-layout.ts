@@ -135,6 +135,7 @@ import type { PlacedBox } from '@/layout/placed-boxes';
 import type { LineReach } from '@/layout/box-cut';
 import type { CellLean } from '@/core/document-model/leaned-row';
 import type { TurnedLine } from '@/layout/turned-cell';
+import type { EndedLine } from '@/core/drawingml/line-ends';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
@@ -286,7 +287,7 @@ import {
   withWordDefaultFontOfEach,
   withWordDefaultFontOfRun,
 } from '@/core/style-cascade';
-import { PathBuilder, filledPaths, flipTransform, strokedPaths } from '@/core/vector';
+import { PathBuilder, filledPaths, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
@@ -295,6 +296,7 @@ import { TYPED_FOR } from '@/core/document-model/math-text';
 import { layoutMathPieces, mathGlyphs, shiftItems, variantStyle } from '@/layout/math-layout';
 import { rectPath } from '@/core/drawingml/preset-geometry';
 import { followsPath, textWarpBands, warpPaths } from '@/core/drawingml/text-warp';
+import { endedLine } from '@/core/drawingml/line-ends';
 import { drawnGradient } from '@/core/drawingml/office-shade';
 import {
   DEFAULT_INSET_LR_PT,
@@ -303,7 +305,6 @@ import {
   buildShapeTransform,
   buildStroke,
   gradientToSolid,
-  lineEndPaths,
   paintedParts,
   quarterTurns,
   shapeTextRect,
@@ -1455,11 +1456,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
     readonly yPt: number;
   }>;
   readonly paths: ReadonlyArray<VectorPath>;
-  /**
-   * §20.1.8.24 / §20.1.8.42 — the arrowheads at the line's ends, drawn FILLED
-   * in the stroke's own colour (they are shapes, not part of the stroke).
-   */
-  readonly markerPaths?: ReadonlyArray<VectorPath>;
+  /** The paths with the line cut back for the heads it ends in, and those heads. */
+  readonly ended?: EndedLine;
   readonly fillColorHex?: string;
   readonly fillGradient?: ShapeGradient;
   /** §20.1.2.3.1 — the fill's opacity, when it is not opaque. */
@@ -8716,7 +8714,7 @@ function layoutShapeBlock(
         }
       : undefined;
   const paths = buildShapePaths(shape.geometry, widthPt, heightPt);
-  const markerPaths = lineEndPaths(strokedPaths(paths), shape.line, stroke?.widthPt ?? 0);
+  const ended = endedLine(paths, shape.line, stroke, shape.fill.kind !== 'none');
 
   // §20.5.2.17 — a group's members ride the same clamp its box did, so the
   // group keeps its shape when the page is narrower than the drawing.
@@ -8741,7 +8739,7 @@ function layoutShapeBlock(
     heightPt,
     ...(children.length > 0 ? { children } : {}),
     paths,
-    ...(markerPaths.length > 0 ? { markerPaths } : {}),
+    ...(ended ? { ended } : {}),
     ...(fillImageResourceName ? { fillImageResourceName } : {}),
     ...(fillImageTile ? { fillImageTile } : {}),
     ...(fillImageTile && shape.fill.kind === 'picture' && shape.fill.tileFromCentre === true
@@ -10731,10 +10729,10 @@ function emitShapeParts(
     buildShapeTransform(x, bottomYUp, sh.widthPt, sh.heightPt, sh.rotation60k, sh.flipH, sh.flipV),
     pageHeight,
   );
-  const outline = { paths: sh.paths, transform, ...(sh.stroke ? { stroke: sh.stroke } : {}) };
-  const heads = sh.stroke && sh.markerPaths;
+  const { paths = sh.paths, heads } = sh.ended ?? {};
+  const outline = { paths, transform, ...(sh.stroke ? { stroke: sh.stroke } : {}) };
   const shadow = sh.shadow && {
-    ...castShadow(sh.shadow, outline, sh),
+    ...castShadow(sh.shadow, { ...outline, paths: sh.paths }, sh),
     ...(heads ? { heads } : {}),
   };
   const underPicture = sh.fillImageResourceName !== undefined && shadow !== undefined;
@@ -10821,7 +10819,7 @@ function emitShapeParts(
   }
   // The arrowheads ride the same placement as the shape, filled in the
   // stroke's own colour: a decoration is a shape, not a pen.
-  if (heads) {
+  if (heads && sh.stroke) {
     sink.push({
       type: 'shape',
       shape: {
@@ -10833,7 +10831,7 @@ function emitShapeParts(
       ...(figId !== undefined ? { structId: figId } : {}),
     });
   }
-  if (sh.paths.some((path) => path.segments.length > 0)) {
+  if (paths.some((path) => path.segments.length > 0)) {
     push(
       paintedParts({
         ...outline,

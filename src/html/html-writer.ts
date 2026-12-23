@@ -56,6 +56,7 @@ import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { toBase64 } from '@/core/bytes';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
+import { endedLine } from '@/core/drawingml/line-ends';
 import { drawnGradient } from '@/core/drawingml/office-shade';
 import {
   DEFAULT_INSET_LR_PT,
@@ -64,10 +65,9 @@ import {
   buildShapeTransform,
   buildStroke,
   gradientSvgDef,
-  lineEndPaths,
   paintedParts,
 } from '@/core/drawingml/shape-render';
-import { PathBuilder, flipTransform, strokedPaths, svgPathData } from '@/core/vector';
+import { PathBuilder, flipTransform, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
 import { gradientBoxOf, hasFadingStops } from '@/core/drawingml/gradient-axis';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
@@ -777,7 +777,15 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const solid = shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
   const strokeStyle = buildStroke(shape.line);
   const fillGradient = gradient ? { fillGradient: gradient } : {};
-  const outline = { paths, ...(strokeStyle ? { stroke: strokeStyle } : {}), transform: m };
+  const isFilled = solid !== undefined || gradient !== undefined;
+  // The line stops short of the heads it ends in; a note's line points at its cell with one.
+  const ended = endedLine(paths, shape.line, strokeStyle, isFilled);
+  const heads = ended?.heads ?? [];
+  const outline = {
+    paths: ended?.paths ?? paths,
+    ...(strokeStyle ? { stroke: strokeStyle } : {}),
+    transform: m,
+  };
   const parts = paintedParts({
     ...outline,
     ...fillGradient,
@@ -795,20 +803,13 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   // has an opacity of its own.
   const opacity = (alpha: number | undefined): string =>
     alpha !== undefined && alpha < 1 ? ` fill-opacity="${fmt(alpha)}"` : '';
-  const isFilled = solid !== undefined || gradient !== undefined;
   const fillAlpha = isFilled && !hasFadingStops(gradient) ? opacity(shape.fill.alpha) : '';
   const transform = ` transform="matrix(${m.map(fmt).join(' ')})"`;
   const svg: Array<string> = [svgOpen(w, h, shape.altText)];
   if (gradient) svg.push(`<defs>${gradDefs.join('')}</defs>`);
-  // §20.1.8.24 / §20.1.8.42 — the arrowheads the line ends in, solid in its
-  // colour, as the paginated layout draws them. A note's line points at its
-  // cell with one, and here it pointed at nothing.
-  const heads = strokeStyle
-    ? lineEndPaths(strokedPaths(paths), shape.line, strokeStyle.widthPt)
-    : [];
   // §20.1.8.45 — the drop shadow, under all of it.
   if (shape.shadow) {
-    const shadow = { ...castShadow(shape.shadow, outline, t ?? {}), heads };
+    const shadow = { ...castShadow(shape.shadow, { ...outline, paths }, t ?? {}), heads };
     const alpha = shape.fill.alpha !== undefined ? { fillAlpha: shape.fill.alpha } : {};
     const cast = shadowParts({ ...outline, ...fillGradient, ...alpha, shadow }, isFilled);
     svg.push(...cast.map((part, i) => shadowSvg(part, `${id}s${String(i)}`, fmt)));

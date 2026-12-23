@@ -2345,14 +2345,14 @@ export interface ShapeLine {
   readonly fill?: 'solid' | 'none'; // a:ln/a:noFill ⇒ no visible stroke
   /** §20.1.2.3.1 `a:alpha` on the line's colour — how opaque the stroke is, `0..1`. */
   readonly alpha?: number;
-  /** §20.1.8.24 `a:headEnd` — the decoration at the line's first point. */
+  /** §20.1.8.38 `a:headEnd` — the decoration at the line's first point. */
   readonly headEnd?: LineEnd;
-  /** §20.1.8.42 `a:tailEnd` — the decoration at the line's last point. */
+  /** §20.1.8.57 `a:tailEnd` — the decoration at the line's last point. */
   readonly tailEnd?: LineEnd;
 }
 
 /**
- * §20.1.8.24 / §20.1.8.42 — an arrowhead (or other decoration) at one end of a
+ * §20.1.8.38 / §20.1.8.57 — an arrowhead (or other decoration) at one end of a
  * line: its shape plus the width and length steps `ST_LineEndWidth` /
  * `ST_LineEndLength` name.
  */

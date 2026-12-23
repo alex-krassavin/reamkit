@@ -909,7 +909,8 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Connectors and lines** (`p:cxnSp`) — read as the shapes they are, a
   horizontal or vertical line with them; an outline that states only its width
   takes its colour from the layout or master shape that states one, and with
-  none to take draws nothing.
+  none to take draws nothing. The arrowheads, diamonds and dots a line ends in
+  are as large as Office draws them, here and in every other format.
 - **Shadows** — a shape's own, else the one its style names in the theme
   (`a:effectRef`), else its layout or master shape's. A glow, a reflection, a
   soft edge, an inner shadow, a bevel and a 3-D camera are not drawn: each is

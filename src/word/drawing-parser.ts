@@ -3467,7 +3467,7 @@ const LINE_END_TYPES = new Set(['triangle', 'stealth', 'diamond', 'oval', 'arrow
 const LINE_END_SIZES = new Set(['sm', 'med', 'lg']);
 
 /**
- * §20.1.8.24 / §20.1.8.42 — one end decoration: `@type` plus the `@w`/`@len`
+ * §20.1.8.38 / §20.1.8.57 — one end decoration: `@type` plus the `@w`/`@len`
  * size steps. `none` (and an unknown type) leaves the end bare.
  *
  * @param node The `a:headEnd` / `a:tailEnd` node.
