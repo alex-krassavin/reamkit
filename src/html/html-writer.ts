@@ -60,6 +60,7 @@ import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
 import type { PictureColors } from '@/core/drawingml/picture-colors';
 import type { PictureLoss } from '@/core/web-picture';
 import type { SvgKit } from '@/html/metafile-svg';
+import type { AskedColumn } from '@/layout/word-table-columns';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 
 import { toBase64 } from '@/core/bytes';
@@ -100,6 +101,7 @@ import { areaFillAttrs } from '@/html/chart-fills';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { shapePicture } from '@/html/shape-picture';
 import { sanitizeHref } from '@/core/links';
+import { askedColumns } from '@/layout/word-table-columns';
 import { FEATURES, pt } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
 import { NoteCount, noteFormatsOf, noteNumberingsOf, substituteNoteNumber } from '@/core/numbering';
@@ -166,7 +168,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
   const slides = flow.typesetBy === 'powerpoint' || flow.markersStand === false;
   const ctx: EmitCtx = {
     ...(slides ? { slides } : {}),
-    ...(flow.typesetBy === 'word' ? { marginsOverHeights: true } : {}),
+    ...(flow.typesetBy === 'word' ? { isWord: true } : {}),
     resources: flow.resources,
     losses,
     notes,
@@ -383,8 +385,11 @@ interface EmitCtx {
   readonly back: { of?: ShapeBlock | undefined };
   /** The text is a deck's, kerned only where a run asks for it (SLIDES_CSS). */
   readonly slides?: true;
-  /** A Word document's rows: their cells' margins stand on top of their heights. */
-  readonly marginsOverHeights?: true;
+  /**
+   * A Word document: a row's height is without the margins of its cells, and an autofit
+   * table's columns are what its cells ask for, not what its grid says.
+   */
+  readonly isWord?: true;
 }
 
 /**
@@ -1382,17 +1387,20 @@ function textHtml(text: string): string {
 function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
   const css: Array<string> = [];
   const fixed = table.properties.layout === 'fixed';
+  const columns = ctx.isWord ? askedColumns(table) : table.grid.map((widthPt) => ({ widthPt }));
   // §17.4.63 — Word writes an automatic width as one of 0: the table is then as wide as
   // its columns, and not squeezed to the longest word of each.
   const { widthPt: statedPt = 0, widthFraction = 0, widthType = 'dxa' } = table.properties;
   if (widthType === 'dxa' && statedPt > 0) css.push(`width:${fmt(statedPt)}pt`);
   else if (widthType === 'pct' && widthFraction > 0) css.push(`width:${fmt(widthFraction * 100)}%`);
   else if (fixed && table.grid.length > 0) {
-    // A fixed table is as wide as its grid. CSS lays a table out by its
+    // A fixed table is as wide as its columns. CSS lays a table out by its
     // columns only when the table has a width of its own (CSS 2.1 §17.5.2.1):
     // left `auto`, `table-layout:fixed` is ignored and the browser sizes the
     // columns to their content — a sheet's column widths are the author's.
-    css.push(`width:${fmt(table.grid.reduce((sum, w) => sum + w, 0))}pt`);
+    const widthOf = (c: AskedColumn | undefined, i: number): number =>
+      c && 'widthPt' in c ? c.widthPt : (table.grid[i] ?? 0);
+    css.push(`width:${fmt(sumOf(columns.map(widthOf)))}pt`);
   }
   if (fixed) css.push('table-layout:fixed');
   // A line is no lower than the font of its paragraph, though every letter in it
@@ -1410,9 +1418,12 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
   else if ((alignment === 'right') !== (rightToLeft === true)) css.push('margin-left:auto');
   out.push(`<table${css.length > 0 ? ` style="${css.join(';')}"` : ''}>`);
 
-  if (table.grid.length > 0) {
+  if (columns.length > 0) {
     out.push('<colgroup>');
-    for (const w of table.grid) out.push(`<col style="width:${fmt(w)}pt"/>`);
+    for (const c of columns) {
+      const width = c && ('widthPt' in c ? `${fmt(c.widthPt)}pt` : `${fmt(c.share * 100)}%`);
+      out.push(width === undefined ? '<col/>' : `<col style="width:${width}"/>`);
+    }
     out.push('</colgroup>');
   }
 
@@ -1457,8 +1468,7 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
     // spreadsheet row is always given one, and its default is not a browser's
     // line — Calibri 11's row is 15pt where the text needs about 13.
     const { height, heightRule } = row.properties;
-    const besidePt =
-      ctx.marginsOverHeights && height !== undefined ? marginsBesideHeight(row, table) : 0;
+    const besidePt = ctx.isWord && height !== undefined ? marginsBesideHeight(row, table) : 0;
     out.push(
       height !== undefined && heightRule !== 'auto'
         ? `<tr style="height:${fmt(height + besidePt)}pt">`

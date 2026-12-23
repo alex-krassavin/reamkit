@@ -233,6 +233,67 @@ export function tableContentWidths(table: Table, ctx: WordColumnsContext): CellC
 }
 
 /**
+ * A spanning cell whose columns all but one are sized sizes that one too:
+ * 2in across two columns, one of them 1in, makes the other 1in.
+ */
+function sizeLastOfSpans(cols: ReadonlyArray<Column>, spans: ReadonlyArray<Span>): void {
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const s of spans) {
+      if (s.declared?.kind !== 'abs') continue;
+      let known = 0;
+      const open: Array<number> = [];
+      let share = false; // a share is settled with the table's width, later
+      for (let i = s.start; i < s.end; i++) {
+        const c = cols[i]!;
+        if (c.pct > 0) share = true;
+        else if (c.abs > 0) known += c.abs;
+        else open.push(i);
+      }
+      if (share || open.length !== 1 || s.declared.widthPt - known <= 0) continue;
+      cols[open[0]!]!.abs = s.declared.widthPt - known;
+      changed = true;
+    }
+  }
+}
+
+/** What a column of a Word table is asked to be: a width in points, or a share of the table. */
+export type AskedColumn = { readonly widthPt: number } | { readonly share: number };
+
+/**
+ * What each column of a Word table is asked to be, for a reader that fits the text of
+ * an autofit table itself, as a browser does.
+ *
+ * @param table The table.
+ * @returns The grid's widths, where they are what the cells ask for. Else by column what
+ *          its cells ask for; the grid's width in a fixed table and where no cell starts;
+ *          and `undefined` for a column as wide as its text.
+ */
+export function askedColumns(table: Table): Array<AskedColumn | undefined> {
+  const used = table.rows.map(({ cells, properties }) =>
+    cells.reduce(
+      (at, c) => at + Math.max(1, c.properties.colSpan ?? 1),
+      properties.gridBefore ?? 0,
+    ),
+  );
+  const { live, cols, spans, claims } = readColumns(table, {
+    colCount: Math.max(table.grid.length, ...used),
+    availablePt: 0,
+    padding: () => ({ left: 0, right: 0 }),
+    content: () => ({ minPt: 0, maxPt: 0 }),
+  });
+  if (gridIsDeclared(claims, live, table)) return table.grid.map((widthPt) => ({ widthPt }));
+  sizeLastOfSpans(cols, spans);
+  return cols.map((c, i) => {
+    if (c.pct > 0) return { share: c.pct };
+    if (c.abs > 0) return { widthPt: c.abs };
+    const isOfText = table.properties.layout !== 'fixed' && (c.owned || c.spanned);
+    const gridPt = table.grid[i] ?? 0;
+    return isOfText || gridPt <= 0 ? undefined : { widthPt: gridPt };
+  });
+}
+
+/**
  * The column widths of a Word table, by Word's rules for its layout mode.
  *
  * @param table The table.
@@ -255,26 +316,7 @@ export function wordColumnWidths(table: Table, ctx: WordColumnsContext): Array<n
   const holds = stated !== undefined || gridPt <= limitPt + 0.5;
   if (!fixed && holds && gridIsDeclared(claims, live, table)) return undefined;
 
-  // A spanning cell whose columns all but one are sized sizes that one too:
-  // 2in across two columns, one of them 1in, makes the other 1in.
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const s of spans) {
-      if (s.declared?.kind !== 'abs') continue;
-      let known = 0;
-      const open: Array<number> = [];
-      let share = false; // a share is settled with the table's width, later
-      for (let i = s.start; i < s.end; i++) {
-        const c = cols[i]!;
-        if (c.pct > 0) share = true;
-        else if (c.abs > 0) known += c.abs;
-        else open.push(i);
-      }
-      if (share || open.length !== 1 || s.declared.widthPt - known <= 0) continue;
-      cols[open[0]!]!.abs = s.declared.widthPt - known;
-      changed = true;
-    }
-  }
+  sizeLastOfSpans(cols, spans);
 
   // Past the grid's end a fixed table has no column to size, and a cell there
   // no width of its own: a .doc row's trailing cells beyond its last edge

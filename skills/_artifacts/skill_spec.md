@@ -1727,6 +1727,21 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A Word table's columns are what its cells ask for in HTML — 2026-12-23, reamkit 1.40.1 (v1 after the automatic width in HTML)
+
+- **Change:** the `<col>`s of a Word document's table are as wide as its cells ask (§17.4.72 `w:tcW`), as on the page and in Word,
+  and no longer what the saved grid says. A share is written as a share. A column no cell gives a width has none in an autofit
+  table, where the browser fits it to its text, and the grid's in a fixed one, whose own width is the sum of its columns.
+- **How:** `askedColumns` (src/layout/word-table-columns.ts) stands beside `wordColumnWidths` and reads the cells with the same
+  functions; it stops where the text would have to be measured. A grid that agrees with its cells stands, as on the page.
+- **Corpus**, measured as below: 53 files' HTML changes, in 40 tables of 19 files something moves. 11 tables come nearer to the
+  page by over 2 pt (fdo76586, 322 pt off, and n780645, 194, now stand right), 2 go farther: table-position-15 by 11 pt, whose
+  indented table the page makes narrower to fit, and FDO76312, three of whose four columns ask for nothing and share a stated
+  width otherwise in a browser than on the page (35 pt).
+- **Not followed:** the 'libreoffice' profile's grid; HTML knows no profile.
+- **Skills, docs:** `scope.md` says already that columns are laid out from the cells and not the grid.
+- **Checks:** tests/html-word-tables.test.ts, the four on columns; three fail on the code before.
+
 ### A Word table of an automatic width is as wide as its columns in HTML — 2026-12-23, reamkit 1.40.1 (v1 after ee57978)
 
 - **Change:** a table's width of 0, which is how Word writes an automatic one (`<w:tblW w:w="0" w:type="auto"/>`), is no width in

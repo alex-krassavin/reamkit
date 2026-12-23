@@ -63,3 +63,46 @@ describe("a Word table's width in HTML (§17.4.63)", () => {
     expect(tag).toBe('<table style="width:300pt;table-layout:fixed">');
   });
 });
+
+describe("a Word table's columns in HTML (§17.4.72)", () => {
+  const auto = '<w:tblW w:w="0" w:type="auto"/>';
+  const fixed = `${auto}<w:tblLayout w:type="fixed"/>`;
+
+  it('are as wide as the cells ask, whatever the grid says', async () => {
+    const row = cell(tcW(1440)) + cell(tcW(4320));
+    expect((await drawn(table(auto, [100, 100], row))).columns).toEqual(['72pt', '216pt']);
+    const { tag, columns } = await drawn(table(fixed, [100, 100], row));
+    expect(columns).toEqual(['72pt', '216pt']);
+    expect(tag).toBe('<table style="width:288pt;table-layout:fixed">');
+  });
+
+  it('are as wide as their text where no cell asks, and the grid of a fixed table', async () => {
+    const row = cell(tcW(1440)) + cell(tcW(0, 'auto')) + cell('');
+    expect((await drawn(table(auto, [2000, 3000, 4000], row))).columns).toEqual(['72pt', '', '']);
+    expect((await drawn(table(fixed, [2000, 3000, 4000], row))).columns).toEqual([
+      '72pt',
+      '150pt',
+      '200pt',
+    ]);
+  });
+
+  it('take a share as a share, and the rest of a cell across them', async () => {
+    const shares = cell(tcW(1250, 'pct')) + cell(tcW(3750, 'pct'));
+    expect((await drawn(table(auto, [100, 100], shares))).columns).toEqual(['25%', '75%']);
+    const across = cell(`${tcW(5760)}<w:gridSpan w:val="2"/>`);
+    const under = cell(tcW(1440)) + cell('');
+    expect((await drawn(table(auto, [100, 100], across, under))).columns).toEqual([
+      '72pt',
+      '216pt',
+    ]);
+  });
+
+  it('are the grid where the cells ask for the same', async () => {
+    const across = cell(`${tcW(6000)}<w:gridSpan w:val="2"/>`);
+    const under = cell(tcW(2010)) + cell(tcW(3990));
+    expect((await drawn(table(auto, [2000, 4000], across, under))).columns).toEqual([
+      '100pt',
+      '200pt',
+    ]);
+  });
+});
