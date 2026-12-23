@@ -10,6 +10,7 @@ import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
 
+import { effectsOfWords } from '@/core/drawingml/shape-effects';
 import { resolveColorNode } from '@/core/drawingml/colors';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { hanFaceOfLang } from '@/core/fonts/scripts';
@@ -168,6 +169,7 @@ export function rPrToRunProps(
   const underlineColorHex = uFill ? solidFillColor(uFill, colors) : undefined;
   const underline = u === undefined ? undefined : drawingUnderline(u);
   const script = drawingScript(poAttr(rPr, 'baseline'));
+  const undrawnEffects = effectsOfWords(rPr, colors);
   return {
     ...(b !== undefined ? { bold: b } : {}),
     ...(i !== undefined ? { italic: i } : {}),
@@ -189,6 +191,7 @@ export function rPrToRunProps(
     ...(Object.keys(fontFamily).length > 0 ? { fontFamily } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...capsOf(poAttr(rPr, 'cap')),
+    ...(undrawnEffects ? { undrawnEffects } : {}),
   };
 }
 

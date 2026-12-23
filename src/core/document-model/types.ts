@@ -314,6 +314,8 @@ export interface RunProperties {
    * drawn by their {@link textOutline} alone. Absent, they are solid.
    */
   readonly textAlpha?: number;
+  /** §21.1.2.3.9 `a:rPr/a:effectLst` — what is asked of the letters and not drawn; none, by an empty one. */
+  readonly undrawnEffects?: ReadonlyArray<UndrawnEffect>;
 }
 
 /** The colour a run has but for its text effects (see {@link RunProperties.plainColor}). */
@@ -2328,6 +2330,8 @@ export type ShapeFillKind = 'none' | 'solid' | 'gradient' | 'picture';
 export interface ShapeFill {
   readonly kind: ShapeFillKind;
   readonly colorHex?: string; // resolved 6-hex (kind==='solid')
+  /** §20.1.8.47 `a:pattFill` — a hatch, of which {@link colorHex} is the tint it comes to. */
+  readonly ofPattern?: true;
   readonly gradient?: ShapeGradient; // kind==='gradient' (a:gradFill, EP16)
   /**
    * §14.1.2.5 `@type="tile"` — the picture REPEATS at its own size rather than
@@ -2436,6 +2440,10 @@ export interface ShapeLine {
   readonly customDash?: ReadonlyArray<number>;
   readonly cap?: 'flat' | 'round' | 'square'; // a:ln @cap (flat=butt)
   readonly fill?: 'solid' | 'none'; // a:ln/a:noFill ⇒ no visible stroke
+  /** §20.1.10.15 `a:ln @cmpd` — lines side by side in its width, of which one of that width is drawn. */
+  readonly compound?: 'dbl' | 'thickThin' | 'thinThick' | 'tri';
+  /** `a:ln/a:gradFill`, `a:ln/a:pattFill` — what it is painted with, {@link colorHex} being the mean. */
+  readonly painted?: 'gradient' | 'pattern';
   /** §20.1.2.3.1 `a:alpha` on the line's colour — how opaque the stroke is, `0..1`. */
   readonly alpha?: number;
   /** §20.1.8.38 `a:headEnd` — the decoration at the line's first point. */
@@ -2677,7 +2685,7 @@ export interface ShapeGroupChild {
   readonly yPt: Pt;
 }
 
-/** §20.1.8, §20.1.5 — an effect of a shape that is read and not drawn, in plain words. */
+/** §20.1.8, §20.1.5 — an effect of a shape or of its words that is read and not drawn, in plain words. */
 export type UndrawnEffect =
   | 'glow'
   | 'reflection'
@@ -2687,7 +2695,8 @@ export type UndrawnEffect =
   | 'blur'
   | 'fill overlay'
   | 'bevel'
-  | '3-D camera';
+  | '3-D camera'
+  | 'shadow';
 
 export interface ShapeBlock {
   /** §20.4.2.3 — present when the drawing is anchored (floating). */

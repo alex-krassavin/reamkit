@@ -43,6 +43,7 @@ import type { SlicerCacheDef, SlicerDef } from '@/excel/slicer-parser';
 import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { ChartHost } from '@/core/drawingml/chart-parser';
 import type { BulletPictures } from '@/core/drawingml/picture-bullet';
+import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { detectImageFormat } from '@/core/images';
 import { metafileOf } from '@/core/metafile/read';
@@ -61,6 +62,7 @@ import { parseChartShapes } from '@/excel/chart-shape-parser';
 import { langOfCharset } from '@/core/fonts/scripts';
 import { OLD_THEME_RULE_GREY } from '@/core/drawingml/chart-parser';
 import { noDiagramOverrideLoss } from '@/pptx/slide-parser';
+import { tellOnce } from '@/core/drawingml/shape-losses';
 import { unreadChartLoss } from '@/core/drawingml/chart-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import { bulletPictures } from '@/core/drawingml/picture-bullet';
@@ -780,15 +782,18 @@ function imagesOf(
   };
 }
 
-/** The pictures a drawing part's shapes are filled with, and those of their text's bullets. */
+/**
+ * The pictures a drawing part's shapes are filled with, those of their text's
+ * bullets, and who is told of what the text does not get.
+ */
 function picturesOf(
   pkg: OpcPackage,
   partPath: string,
   resources: ResourceStore,
   losses: Array<Loss>,
-): [(relId: string) => ResourceId | undefined, BulletPictures] {
+): [(relId: string) => ResourceId | undefined, BulletPictures, TellUndrawn] {
   const images = imagesOf(pkg, partPath, resources);
-  return [images, bulletPictures(images, resources, (loss) => losses.push(loss))];
+  return [images, bulletPictures(images, resources, (loss) => losses.push(loss)), tellOnce(losses)];
 }
 
 // Theme palette: the workbook's theme part merged over the built-in Office

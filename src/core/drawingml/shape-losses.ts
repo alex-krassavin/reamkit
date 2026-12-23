@@ -1,4 +1,4 @@
-import type { BodyElement, ShapeBlock, UndrawnEffect } from '@/core/document-model';
+import type { BodyElement, ShapeBlock } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss } from '@/core/ir';
 import { FEATURES } from '@/core/ir';
@@ -6,26 +6,62 @@ import { isKnownPreset } from '@/core/drawingml/preset-geometry';
 import { buildStroke } from '@/core/drawingml/shape-render';
 import { forEachElementInFlow } from '@/core/ir/walk-flow';
 
+/** Tells of something a file asks of its drawings that is not drawn as asked, in plain words. */
+export type TellUndrawn = (severity: Loss['severity'], feature: string, detail: string) => void;
+
+/**
+ * Tells each thing once, however many shapes ask for it.
+ *
+ * @param losses Where what is told is kept.
+ * @param where  The place told with it.
+ */
+export const tellOnce =
+  (losses: Array<Loss>, where?: string): TellUndrawn =>
+  (severity, feature, detail) => {
+    if (losses.some((loss) => loss.detail === detail)) return;
+    losses.push({ severity, feature, detail, ...(where !== undefined ? { where } : {}) });
+  };
+
 /**
  * What of a document's shapes is not drawn as the file has it: an outline that
  * goes by a name §20.1.10.55 does not have is drawn as the box it fills, and the
  * shadow words cast where the shape has neither a fill nor a line is left out, as
- * are the effects Ream does not draw.
+ * are the effects Ream does not draw; a hatch, a gradient line and a line of
+ * several are drawn in one colour and as one.
  *
  * @param flow The parsed document.
- * @returns One loss for each such name and each such effect, and one for the shadows.
+ * @returns One loss for each such name, effect and manner of drawing.
  */
 export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
   const names = new Set<string>();
-  const effects = new Set<UndrawnEffect>();
-  let castByWords = 0;
-  forEachElementInFlow(flow, (element) => {
+  const losses: Array<Loss> = [];
+  const tell = tellOnce(losses);
+  const seen = (element: BodyElement): void => {
     if (element.kind !== 'shape') return;
-    const { preset } = element.shape.geometry;
+    const { shape } = element;
+    const { preset } = shape.geometry;
     if (preset !== undefined) names.add(preset);
-    for (const effect of element.shape.undrawnEffects ?? []) effects.add(effect);
-    if (wordsCastShadow(element.shape)) castByWords++;
-  });
+    for (const effect of shape.undrawnEffects ?? []) {
+      tell('dropped', FEATURES.shapes, `the ${effect} of a shape`);
+    }
+    if (wordsCastShadow(shape)) {
+      const words = 'the shadow the words of a shape cast that has no fill and no line';
+      tell('dropped', FEATURES.shapes, words);
+    }
+    if (shape.fill.ofPattern) {
+      tell('degraded', FEATURES.shapes, 'a hatch in a shape is drawn as the tint it comes to');
+    }
+    const { line } = shape;
+    if (!line || line.alpha === 0 || !buildStroke(line)) return;
+    if (line.painted) {
+      const detail = `a line painted with a ${line.painted} is drawn in one colour`;
+      tell('degraded', FEATURES.shapes, detail);
+    }
+    if (line.compound) {
+      tell('degraded', FEATURES.shapes, 'a line of several side by side is drawn as one');
+    }
+  };
+  forEachElementInFlow(flow, seen);
   const unknown = [...names].filter((name) => !isKnownPreset(name));
   return [
     ...unknown.map((name) => ({
@@ -33,20 +69,7 @@ export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
       feature: FEATURES.shapes,
       detail: `a shape named "${name}" is not one we know: it is drawn as its box`,
     })),
-    ...[...effects].map((effect) => ({
-      severity: 'dropped' as const,
-      feature: FEATURES.shapes,
-      detail: `the ${effect} of a shape`,
-    })),
-    ...(castByWords > 0
-      ? [
-          {
-            severity: 'dropped' as const,
-            feature: FEATURES.shapes,
-            detail: 'the shadow the words of a shape cast that has no fill and no line',
-          },
-        ]
-      : []),
+    ...losses,
   ];
 }
 

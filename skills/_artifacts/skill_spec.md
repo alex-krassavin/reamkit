@@ -3125,6 +3125,26 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### What a deck asks for and does not get is a loss — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
+
+- **Change:** each kind of thing the slide readers skip is told once a deck, with the first slide that has it: of words, a
+  shadow, glow, reflection, inner shadow, bevel or camera of their own, letters one under another (`wordArtVert`),
+  `fontAlgn` other than the baseline where sizes differ, a fill of more than one colour, no fill, a line round the letters,
+  a line through them and a wavy underline; of shapes, a hatch, a compound line and a line in a gradient or a hatch
+  (drawn in the colour it comes to, where it was the theme's or black); of pictures, the recolourings, the fill behind,
+  the line round, the effects, a negative crop, and one the file only links to or lacks; of tables, a cell's gradient,
+  hatch or picture, its diagonals and bevel, and the table's effects; and a graphic of a kind Ream does not know.
+- **No loss** for a glow, a soft edge or a blur of radius 0, nor for an effect in a colour of alpha 0: nothing of it shows.
+- **In the code** `src/core/drawingml/undrawn.ts` has what each reader tells; `tellOnce` (`shape-losses.ts`) keeps one of a
+  kind. The words of a sheet's shapes go through the same; a hatch and the lines are told of a .docx as well.
+- **Not told, no file or no difference found:** `spcFirstLastPara` (3 decks), `vertOverflow`, the joins of a line (13 decks
+  say round), a gradient's `tileRect` and `flip`, `algn="in"` of a line, a group's own effects, a cell's `anchorCtr`.
+- **Counted by reading the 2259 Office files of the corpus:** 35 decks and 5 Word files that told of no loss tell of one now
+  (`strict` refuses those), 43 decks tell of a new one, and shape-blur-effect.pptx no longer tells of a glow that states no radius.
+  The most frequent: the shadow of words (12 decks), a line in a gradient, the line round a picture and the fill
+  behind one (6 each).
+- **Checks:** `tests/undrawn-losses.test.ts` (new, 24 tests).
+
 ### What a slide's autofit takes off its lines — 2026-12-23, reamkit 1.40.0 (v1 after 05d0fd6)
 
 - **Change:** `a:normAutofit @lnSpcReduction` is subtracted from a spacing stated in percent and leaves one in points
@@ -3209,7 +3229,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   `strict` refuses those now. A bevel of no width and a camera turned by nothing are none.
 - **In the code** `src/core/drawingml/shape-effects.ts` reads the effects of a shape for the three formats;
   `ShapeBlock.undrawnEffects` holds what is not drawn.
-- **Open:** a group's own `a:effectLst` (`p:grpSpPr`) is not read. The effects of letters (`a:rPr`) are not told.
+- **Open:** a group's own `a:effectLst` (`p:grpSpPr`) is not read.
 - **Counted:** 19 decks have such a shape and ten of them change, all to the eye: keyframes.pptx (28 slides), customGeo.pptx
   (36), 54542_cropped_bitmap, tdf114848, tdf114845_rotateShape, lineStyle, tdf154858, tdf152335, pptx2svg and tdf123684.
   Every new shadow stands where LibreOffice has one. No Word file and no workbook changes.

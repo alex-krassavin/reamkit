@@ -2943,7 +2943,8 @@ function lineXml(l: ShapeLine): string {
       ? `<${tag} type="${e.type}"${e.width ? ` w="${e.width}"` : ''}${e.length ? ` len="${e.length}"` : ''}/>`
       : '';
   inner.push(end('a:headEnd', l.headEnd), end('a:tailEnd', l.tailEnd));
-  return `<a:ln${w}${cap}>${inner.join('')}</a:ln>`;
+  const cmpd = l.compound ? ` cmpd="${l.compound}"` : '';
+  return `<a:ln${w}${cap}${cmpd}>${inner.join('')}</a:ln>`;
 }
 
 function txbxXml(

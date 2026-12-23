@@ -53,7 +53,10 @@ export function shapeEffects(
   const cast = childOf(list, 'a:outerShdw');
   const shadow = from && cast ? shadowOf(cast, from.colors) : undefined;
   const has3d = spPr && poChildren(spPr).some((c) => poIs(c, 'a:sp3d') || poIs(c, 'a:scene3d'));
-  const undrawnEffects = [...undrawnIn(list), ...undrawn3d(has3d ? spPr : named?.node)];
+  const undrawnEffects = [
+    ...undrawnIn(list ?? childOf(from?.node, 'a:effectDag'), from?.colors ?? colors),
+    ...undrawn3d(has3d ? spPr : named?.node),
+  ];
   return {
     ...(shadow ? { shadow } : {}),
     ...(undrawnEffects.length > 0 ? { undrawnEffects } : {}),
@@ -95,15 +98,47 @@ const UNDRAWN: ReadonlyArray<readonly [tag: string, effect: UndrawnEffect]> = [
   ['a:fillOverlay', 'fill overlay'],
 ];
 
-const undrawnIn = (list: PoNode | undefined): Array<UndrawnEffect> =>
-  UNDRAWN.filter(([tag]) => childOf(list, tag) !== undefined).map(([, effect]) => effect);
+function undrawnIn(list: PoNode | undefined, colors: ColorResolver): Array<UndrawnEffect> {
+  return UNDRAWN.filter(([tag]) => {
+    const effect = childOf(list, tag);
+    return effect !== undefined && isSeen(effect, colors);
+  }).map(([, effect]) => effect);
+}
+
+// A glow, a soft edge or a blur of no size and a colour that is clear leave the
+// shape as it is: croppedTo0.pptx states several of them.
+function isSeen(effect: PoNode, colors: ColorResolver): boolean {
+  if (['a:glow', 'a:softEdge', 'a:blur'].some((tag) => poIs(effect, tag))) {
+    if ((poIntAttr(effect, 'rad') ?? 0) <= 0) return false;
+  }
+  const color = poChildren(effect).find((c) => resolveColorNode(c, colors) !== undefined);
+  const alpha = color && readColorMods(color).find((m) => m.kind === 'alpha');
+  return alpha === undefined || alpha.val > 0;
+}
+
+/**
+ * What a run's `a:effectLst` asks of its letters, none of which is drawn.
+ *
+ * @param rPr    The run's properties, `a:rPr` or a level's `a:defRPr`.
+ * @param colors The colours the names of a scheme stand for.
+ * @returns The effects, none where the list is empty; `undefined` where there is no list.
+ */
+export function effectsOfWords(
+  rPr: PoNode,
+  colors: ColorResolver,
+): ReadonlyArray<UndrawnEffect> | undefined {
+  const list = childOf(rPr, 'a:effectLst') ?? childOf(rPr, 'a:effectDag');
+  if (!list) return undefined;
+  const cast = childOf(list, 'a:outerShdw');
+  return [...(cast && isSeen(cast, colors) ? ['shadow' as const] : []), ...undrawnIn(list, colors)];
+}
 
 const isAskew = (rot: PoNode | undefined): boolean =>
   rot !== undefined && ['lat', 'lon', 'rev'].some((axis) => (poIntAttr(rot, axis) ?? 0) !== 0);
 
 // §20.1.5.12 `a:sp3d`, §20.1.5.5 `a:scene3d` — a shape with a depth, a bevel or an
 // edge of its own, and one looked at from the side.
-function undrawn3d(node: PoNode | undefined): Array<UndrawnEffect> {
+export function undrawn3d(node: PoNode | undefined): Array<UndrawnEffect> {
   const solid = childOf(node, 'a:sp3d');
   const isDeep = ['extrusionH', 'contourW'].some((key) => (solid ? poIntAttr(solid, key) : 0));
   const isBevelled = ['a:bevelT', 'a:bevelB'].some((tag) => {

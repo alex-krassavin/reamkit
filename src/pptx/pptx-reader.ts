@@ -17,6 +17,7 @@ import type { PoNode } from '@/core/po-helpers';
 import type { Relationship } from '@/core/opc';
 import type { ChartSurroundings } from '@/core/drawingml/chart-part';
 import type { BulletPictures } from '@/core/drawingml/picture-bullet';
+import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PlaceholderCascade } from '@/pptx/placeholder-cascade';
 import type { ResolvedDiagram, SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
@@ -29,7 +30,7 @@ import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
 import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
-import { shapeLosses } from '@/core/drawingml/shape-losses';
+import { shapeLosses, tellOnce } from '@/core/drawingml/shape-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import { parseChartShapes } from '@/excel/chart-shape-parser';
 import { bulletPictures } from '@/core/drawingml/picture-bullet';
@@ -232,6 +233,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
       const onLoss = (loss: Loss): void => {
         losses.push(loss.where ? loss : { ...loss, where: `slide ${i + 1}` });
       };
+      const undrawn = tellOnce(losses, `slide ${i + 1}`);
       const styles = slideStylesFor(
         pkg,
         part.path,
@@ -241,6 +243,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
         onLoss,
         defaultTextStyle,
         { widthPt: pageW, heightPt: pageH },
+        undrawn,
         overrideAlias(slideTree, 'p:sld'),
       );
       const ctx: SlideContext = {
@@ -267,6 +270,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
         resolveOlePreview: makeOlePreviewResolver(pkg, part.path, resources),
         resolveTableStyle: tableStyles,
         onLoss,
+        undrawn,
       };
       // The deck's own decoration goes under the slide's content, over its
       // background — unless this slide says it shows none (§19.3.1.38).
@@ -697,6 +701,7 @@ function slideStylesFor(
   onLoss: (loss: Loss) => void,
   deckDefaultTextStyle: PoNode | undefined,
   slideSize: { readonly widthPt: Pt; readonly heightPt: Pt },
+  undrawn: TellUndrawn,
   slideAlias?: SchemeAliases,
 ): SlideStyles {
   const layoutRel = pkg
@@ -783,6 +788,7 @@ function slideStylesFor(
     resources,
     charts,
     onLoss,
+    undrawn,
     slideSize,
     // The words of a plain box take the deck's defaults on a master as they do
     // on a slide, in the colours the master itself is drawn with.
@@ -854,6 +860,7 @@ function partShapes(
     resolveHyperlink: makeHyperlinkResolver(pkg, path),
     resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources, deps.onLoss),
     onLoss: deps.onLoss,
+    undrawn: deps.undrawn,
   };
   return parseSlideShapes(spTree, ctx, undefined, true);
 }
@@ -875,6 +882,7 @@ interface PartDeps {
   readonly resources: ResourceStore;
   readonly charts: Map<string, Chart>;
   readonly onLoss: (loss: Loss) => void;
+  readonly undrawn: TellUndrawn;
 }
 
 /**

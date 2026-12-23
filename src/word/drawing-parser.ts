@@ -38,15 +38,17 @@ import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import type { OutlineSpace } from '@/core/ole/outline-pen';
 import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
-import type { ShapeGradient } from '@/core/vector';
+import type { GradientStop, ShapeGradient } from '@/core/vector';
 import {
   colorFromContainer,
   containerAlpha,
   fillFromNode,
   parseFill,
+  parseGradient,
   parseSrcRect,
   scaledOf,
 } from '@/core/drawingml/fill-parser';
+import { meanOfStops } from '@/core/drawingml/flat-fill';
 import { buildStroke, overWhite } from '@/core/drawingml/shape-render';
 import {
   placeholderColors,
@@ -3193,6 +3195,8 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
   const ln = poChildren(spPr).find((c) => poIs(c, 'a:ln'));
   if (!ln) return undefined;
   const widthEmu = poIntAttr(ln, 'w');
+  const cmpd = poAttr(ln, 'cmpd');
+  const compound = COMPOUND_LINES.find((name) => name === cmpd);
   // a:ln @cap: flat | rnd | sq (§20.1.10.31).
   const capRaw = poAttr(ln, 'cap');
   const cap: ShapeLine['cap'] | undefined =
@@ -3206,6 +3210,7 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
   let noFill = false;
   let colorHex: string | undefined;
   let alpha: number | undefined;
+  let painted: ShapeLine['painted'];
   let dash: ShapeDash | undefined;
   // §20.1.8.21 — the author's own pattern, each length a percentage of the
   // line's width. dashed_line_custdash_percentage.docx rules a dash-dot-dot
@@ -3222,6 +3227,9 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
       alpha = containerAlpha(c);
       const hex = colorFromContainer(c, resolveColor);
       colorHex = hex !== undefined && alpha !== undefined ? unblendWhite(hex, alpha) : hex;
+    } else if (poIs(c, 'a:gradFill') || poIs(c, 'a:pattFill')) {
+      painted = poIs(c, 'a:gradFill') ? 'gradient' : 'pattern';
+      ({ colorHex, alpha } = meanPaint(c, resolveColor) ?? {});
     } else if (poIs(c, 'a:prstDash')) dash = normalizeDash(poAttr(c, 'val'));
     else if (poIs(c, 'a:custDash')) customDash = parseCustDash(c);
     else if (poIs(c, 'a:headEnd')) headEnd = parseLineEnd(c);
@@ -3234,10 +3242,44 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
     ...(customDash && customDash.length > 0 ? { customDash } : {}),
     ...(cap ? { cap } : {}),
     ...(noFill ? { fill: 'none' as const } : {}),
+    ...(compound ? { compound } : {}),
+    ...(painted && colorHex ? { painted } : {}),
     ...(alpha !== undefined && alpha < 1 ? { alpha } : {}),
     ...(headEnd ? { headEnd } : {}),
     ...(tailEnd ? { tailEnd } : {}),
   };
+}
+
+const COMPOUND_LINES = ['dbl', 'thickThin', 'thinThick', 'tri'] as const;
+
+/**
+ * The one colour a gradient or a pattern comes to, for what cannot itself be
+ * painted with one.
+ *
+ * @param fill         An `a:gradFill` or `a:pattFill` node.
+ * @param resolveColor Resolver for theme/scheme colours.
+ * @returns The colour, 6-hex, and how opaque it is on the whole where a stop
+ *   lets something through; `undefined` where the node names none.
+ */
+export function meanPaint(
+  fill: PoNode,
+  resolveColor: ColorResolver,
+): { readonly colorHex: string; readonly alpha?: number } | undefined {
+  if (!poIs(fill, 'a:gradFill')) {
+    const own = fillFromNode(fill, resolveColor);
+    return own?.kind === 'solid' && own.colorHex ? { colorHex: own.colorHex } : undefined;
+  }
+  const stops = parseGradient(fill, resolveColor)?.stops ?? [];
+  // A stop counts as far as it is seen, so what is averaged is each on white,
+  // and the opacity by what is left of the white under black at the same ones:
+  // tdf149588_transparentSolidFill.pptx sweeps between two that are not there.
+  const mean = (of: (stop: GradientStop) => string): string | undefined =>
+    meanOfStops(stops.map((stop) => ({ at: stop.offset, colorHex: of(stop) })));
+  const seen = mean((stop) => overWhite(stop.colorHex, stop.alpha ?? 1));
+  const paper = mean((stop) => overWhite('000000', stop.alpha ?? 1));
+  if (seen === undefined || paper === undefined) return undefined;
+  const alpha = 1 - parseInt(paper.slice(0, 2), 16) / 255;
+  return alpha < 1 ? { colorHex: unblendWhite(seen, alpha), alpha } : { colorHex: seen };
 }
 
 /**

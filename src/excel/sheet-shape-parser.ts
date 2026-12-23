@@ -18,6 +18,7 @@ import type {
 import type { Loss, ResourceId } from '@/core/ir';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { BulletPictures } from '@/core/drawingml/picture-bullet';
+import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
 import type { PoNode } from '@/core/po-helpers';
@@ -96,6 +97,7 @@ const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnc
  * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
  * @param resolveImage      The pictures shapes are filled with.
  * @param bulletPicture     The pictures of its text's bullets.
+ * @param undrawn           Told of what its text asks for and does not get.
  * @returns The shape, floating at its box's corner.
  */
 export function buildShape(
@@ -110,6 +112,7 @@ export function buildShape(
   themeFonts?: ThemeFonts,
   resolveImage?: ImageResolver,
   bulletPicture?: BulletPictures,
+  undrawn?: TellUndrawn,
 ): ShapeBlock | undefined {
   // xdr:spPr wraps the same a: children (a:xfrm/a:prstGeom/a:solidFill/a:ln) the
   // shared readers expect; xdr:txBody holds a:bodyPr + a:p like a slide shape.
@@ -122,7 +125,7 @@ export function buildShape(
         undefined,
         undefined,
         colors,
-        bulletPicture ? { bulletPicture } : undefined,
+        { ...(bulletPicture ? { bulletPicture } : {}), ...(undrawn ? { undrawn } : {}) },
         undefined,
         themeFonts,
       )
@@ -238,6 +241,7 @@ export function buildShape(
  * @param resolveImage The pictures the shapes are filled with, by the drawing
  *                   part's own relationships.
  * @param bulletPicture The pictures of their text's bullets, by the same.
+ * @param undrawn       Told of what their text asks for and does not get.
  */
 export function parseSheetShapes(
   drawingXml: Uint8Array,
@@ -252,6 +256,7 @@ export function parseSheetShapes(
   themeFonts?: ThemeFonts,
   resolveImage?: ImageResolver,
   bulletPicture?: BulletPictures,
+  undrawn?: TellUndrawn,
 ): Array<ShapeBlock> {
   const tree = parseXml(drawingXml);
   const wsDr = tree.find((n) => poIs(n, 'xdr:wsDr'));
@@ -301,6 +306,7 @@ export function parseSheetShapes(
         themeFonts,
         resolveImage,
         bulletPicture,
+        undrawn,
       );
       if (!shape) continue;
       shapes.push({ shape, order: place, screenOnly: !printing });
@@ -375,6 +381,7 @@ export function parseDiagramFrames(
  * @param resolveImage      The pictures the shapes are filled with, by the drawing
  *                          part's own relationships.
  * @param bulletPicture     The pictures of their text's bullets, by the same.
+ * @param undrawn           Told of what their text asks for and does not get.
  * @returns The shapes, in the order the diagram stacks them.
  */
 export function parseDiagramShapes(
@@ -387,6 +394,7 @@ export function parseDiagramShapes(
   themeFonts?: ThemeFonts,
   resolveImage?: ImageResolver,
   bulletPicture?: BulletPictures,
+  undrawn?: TellUndrawn,
 ): Array<ShapeBlock> {
   const tree = parseXml(diagramXml);
   const drawing = tree.find((n) => poIs(n, 'dsp:drawing'));
@@ -409,6 +417,7 @@ export function parseDiagramShapes(
       themeFonts,
       resolveImage,
       bulletPicture,
+      undrawn,
     );
     if (!shape) continue;
     // A diagram gives the LABEL its own rectangle: `dsp:txXfrm` is where the

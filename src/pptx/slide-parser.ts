@@ -36,6 +36,7 @@ import type {
 } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { BulletPictures } from '@/core/drawingml/picture-bullet';
+import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
@@ -53,6 +54,14 @@ import { withComplexScriptFaces } from '@/core/drawingml/complex-script-text';
 import { pictureBulletRuns } from '@/core/drawingml/picture-bullet';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { followsPath, textWarp } from '@/core/drawingml/text-warp';
+import {
+  tellOfBody,
+  tellOfCell,
+  tellOfLetters,
+  tellOfParagraph,
+  tellOfPicture,
+  tellOfTable,
+} from '@/core/drawingml/undrawn';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { FEATURES, emuToPt, pt } from '@/core/ir';
@@ -178,6 +187,8 @@ export interface SlideContext {
    * {@link Loss} here rather than vanishing without a trace.
    */
   readonly onLoss?: (loss: Loss) => void;
+  /** Told of what a shape, a picture or a text asks for and does not get, each kind once a deck. */
+  readonly undrawn?: TellUndrawn;
 }
 
 /** What a text names by the relationships of the part it stands in. */
@@ -186,10 +197,13 @@ export interface TextRefs {
   readonly hyperlink?: (relId: string) => string | undefined;
   /** `a:buBlip/a:blip @r:embed` → the picture of a bullet. */
   readonly bulletPicture?: BulletPictures;
+  /** Told of what the text asks for and does not get, in plain words. */
+  readonly undrawn?: TellUndrawn;
 }
 
 /** What the text of a slide's own shapes names. */
 const textRefs = (ctx: SlideContext): TextRefs => ({
+  ...(ctx.undrawn ? { undrawn: ctx.undrawn } : {}),
   ...(ctx.resolveHyperlink ? { hyperlink: ctx.resolveHyperlink } : {}),
   ...(ctx.bulletPicture ? { bulletPicture: ctx.bulletPicture } : {}),
 });
@@ -568,7 +582,10 @@ function parseGraphicFrame(
         ...(ctx.themeFonts ? { fonts: ctx.themeFonts } : {}),
       },
       ctx.cascade,
-      ctx.bulletPicture,
+      {
+        ...(ctx.bulletPicture ? { bulletPicture: ctx.bulletPicture } : {}),
+        ...(ctx.undrawn ? { undrawn: ctx.undrawn } : {}),
+      },
     );
     return [
       {
@@ -646,6 +663,11 @@ function parseGraphicFrame(
     if (drawn.length === 0) ctx.onLoss?.(noDiagramOverrideLoss());
     return drawn.map((shape) => ({ kind: 'shape', shape }));
   }
+  ctx.undrawn?.(
+    'dropped',
+    FEATURES.shapes,
+    `a graphic of a kind that is not drawn: ${uri ?? 'none'}`,
+  );
   return [];
 }
 
@@ -1108,9 +1130,11 @@ function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): ImageBlock
   const blip = blipFill ? poChildren(blipFill).find((c) => poIs(c, 'a:blip')) : undefined;
   const relId = blip ? poAttr(blip, 'embed') : undefined;
   const resource = relId !== undefined ? ctx.resolveImage?.(relId) : undefined;
+  const colors = ctx.colors ?? defaultColorResolver;
+  if (ctx.undrawn) tellOfPicture(blipFill, spPr, resource !== undefined, colors, ctx.undrawn);
   // §20.1.8.16 — a picture may declare one of its colours away, which is how a
   // logo drawn on white sits on a dark slide.
-  const colorChange = blip ? colorChangeOf(blip, ctx.colors ?? defaultColorResolver) : undefined;
+  const colorChange = blip ? colorChangeOf(blip, colors) : undefined;
   // §20.1.8.4 `a:alphaModFix` — how opaque the picture is DRAWN. A layout that
   // lays a photograph behind its title sets it low (ArtisticEffectSample's
   // cover shows one at 52%), and drawn full-strength the words are unreadable.
@@ -1291,6 +1315,7 @@ export function parseTxBody(
     v === 'vert270' ? 'vert270' : v !== undefined && v !== 'horz' ? 'vert' : undefined;
   // §20.1.10.55 — the words stay level however far the shape is turned.
   const upright = bodyPr ? poAttr(bodyPr, 'upright') === '1' : false;
+  if (refs?.undrawn) tellOfBody(bodyPr, refs.undrawn);
   const anchorCtr = ['1', 'true'].includes((bodyPr && poAttr(bodyPr, 'anchorCtr')) ?? '');
   const rotation60k = ((bodyPr && poIntAttr(bodyPr, 'rot')) ?? 0) % FULL_TURN_60K;
   // A placeholder that states no anchor of its own sits where its prototype
@@ -1502,6 +1527,7 @@ function parseSlideParagraph(
     : (runs[runs.length - 1]?.properties ?? marks.previous ?? defaults);
   marks.previous = mark;
   const empty = runs.length === 0;
+  if (refs?.undrawn) tellOfParagraph(pPr, runs, refs.undrawn);
 
   // §21.1.2.2.7 — marL is the text's left margin, @indent the first-line/hang.
   // Absent, the level's own says it, and a level that names none sets the
@@ -1718,6 +1744,7 @@ function parseSlideRun(
   const text = t ? poText(t) : '';
   if (text.length === 0) return [];
   const rPr = poChildren(node).find((c) => poIs(c, 'a:rPr'));
+  if (refs?.undrawn && text.trim() !== '') tellOfLetters(rPr, refs.undrawn);
   const hlink = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:hlinkClick')) : undefined;
   const linkId = hlink ? poAttr(hlink, 'id') : undefined; // r:id
   const href = linkId !== undefined ? refs?.hyperlink?.(linkId) : undefined;
@@ -1744,7 +1771,7 @@ function parseTable(
   resolveTableStyle?: (styleId: string | undefined) => PoNode | undefined,
   theme?: TableStyleTheme,
   cascade?: PlaceholderCascade,
-  bulletPicture?: BulletPictures,
+  refs?: TextRefs,
 ): Table {
   const grid: Array<Pt> = [];
   const tblGrid = poChildren(tbl).find((c) => poIs(c, 'a:tblGrid'));
@@ -1756,6 +1783,7 @@ function parseTable(
   // §20.1.4.2.24 — almost everything a table LOOKS like is in the style it
   // names: the header's fill, the banding, the rules between the cells.
   const tblPr = poChildren(tbl).find((c) => poIs(c, 'a:tblPr'));
+  if (refs?.undrawn) tellOfTable(tblPr, colors, refs.undrawn);
   const style = resolveTableStyle?.(tableStyleId(tblPr));
   const flags = tableStyleFlags(tblPr);
   // The table's own fill lies under all its cells: a cell that has none, of
@@ -1815,7 +1843,7 @@ function parseTable(
         cascade?.tableCells,
         part ? { ...tableFace, ...cellTextProps(part) } : tableFace,
         theme?.fonts,
-        bulletPicture ? { bulletPicture } : undefined,
+        refs,
       );
       const cell =
         read.properties.merge === 'middle' && mergeEnds.has(`${r}:${at.col}`)
@@ -1875,6 +1903,7 @@ function parseTableCell(
         ? 'middle'
         : undefined;
   const tcPr = poChildren(tc).find((c) => poIs(c, 'a:tcPr'));
+  if (refs?.undrawn) tellOfCell(tcPr, refs.undrawn);
   // §21.1.3.17 `@marL`/`@marR`/`@marT`/`@marB` — the cell's margins, a tenth of
   // an inch at the sides and half that above and below when it states none:
   // PowerPoint reads 7.2 and 3.6 pt back on every cell of probe i6a. Left to

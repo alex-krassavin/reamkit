@@ -139,6 +139,7 @@ export function fillFromNode(
       return {
         kind: 'solid',
         colorHex: blendHex(fgHex, bgHex ?? 'FFFFFF', patternCoverage(poAttr(child, 'prst'))),
+        ofPattern: true,
       };
     }
     if (poIs(child, 'a:gradFill')) {
