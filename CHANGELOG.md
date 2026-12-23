@@ -3,6 +3,58 @@
 All notable changes to **Ream** (`reamkit`) are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## 1.40.1
+
+A patch about what a slide deck looks like as a Word document, and about two
+faults beside it: links a written document should not have, and WordArt that
+was a blot in SVG. All five faults are in 1.40.0. The PDF, HTML, Markdown and
+`.xlsx` output does not change.
+
+Word was not run for this release. The rules the first three follow were
+measured in it earlier, on files of our own, and the pages named here are
+Ream's own of the written documents.
+
+### Fixed
+
+- **A slide's table stays on its slide** when a deck is written as `.docx`.
+  Word hangs a floating table off the paragraph after it, and after the last
+  table of a slide that is the one that opens the next page: the table came
+  out a slide late. It has a paragraph of its own now, one point high.
+
+- **…and keeps its columns' widths.** Only the grid was written, which Word
+  does not go by: it gave each column the room its words ask for, and a wide
+  table ran off the slide. The layout is written as fixed.
+
+- **Centred words stand in the middle of their box** in a deck or a sheet
+  written as `.docx`, where the box does not wrap its text (`wrap="none"`).
+  Word makes such a box as wide as its longest line and leaves its left side
+  where it is, so a centred title moved to the left and its coloured box ended
+  with the words. Where every line surely fits, the box is now written as one
+  that wraps, which looks the same. One whose words may be wider than it is
+  written as before.
+
+- **A written `.docx` has no link that would run something.** A link kept
+  whatever target its file had, `javascript:` and `ms-msdt:` too. Web and mail
+  addresses, files, `ftp:`, `ftps:`, `tel:` and addresses beside the document
+  are kept. Any other link is written as plain words and told as a loss
+  (`hyperlinks`), so `strict: true` now refuses such a file. PDF, SVG, HTML
+  and Markdown have always left them out.
+
+- **WordArt with a line round its letters** was a blot in SVG: the line was
+  stretched with the letters, and at 1 pt grew as wide as a letter is tall.
+  It is as wide as the file states. The PDF had it right.
+
+Over the 484 `.pptx` test decks this changes the `.docx` of 78. In those and
+three old `.ppt` files, 727 of 23 771 words were not on their slide's page or
+lay off the paper, and 76 are now; 3 700 more stood well off their place, and
+1 799 do now.
+
+### Internals
+
+- The tools Ream is built and checked with were updated for security
+  advisories, and `@tanstack/config` gave way to its two current packages.
+  None of them is part of the library, whose own dependencies are the same.
+
 ## 1.40.0
 
 A release about what stands on a page beside its running text. Word's own

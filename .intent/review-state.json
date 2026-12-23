@@ -3,61 +3,61 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "2461f1fdf6e95e83be5c6c42e47d3b49e73fed0dbcaa078f6032508845acb07f",
+      "fingerprint": "5bee9def50dab23a277fea754f5f4794034a88604b411c6040234f7e94c9c920",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
-        "skills/convert-documents/SKILL.md": "c0bf782fd93b57a7fe45f9852e273876d590f9a87803f44da9e1930746849766",
+        "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "src/core/converter/ream.ts": "0743e3669cce461461544cc1629bc57da390f68858a3ea2f24cb2ee98d353144",
         "src/core/crypto/offcrypto.ts": "113a937e99df7982342ec9894ca340b1eb86fda82d3705b98334c467dfafef1e",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "19d3cde16744d050d35ffd4a16bb82e19c05c1d5",
+      "head": "1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac",
       "outcome": "updated",
-      "reason": "Rebased onto v1 without a conflict in the code; the guidance written with each commit stands",
+      "reason": "Main with release 1.40.1 merged into v1: library_version of the four skills and the planning records goes to 1.40.1; no skill's guidance changes.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts"
+        "Changed: skills/convert-documents/SKILL.md at 1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "ed4640047bb23165050f7640670c25417298273e3a9a786880378deaba8dc0b1",
+      "fingerprint": "e94bc294e79e93672d758eecf9f4bc68cde7612895b0f50a8d11e8b613d02afc",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
-        "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
+        "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
         "src/core/converter/ream.ts": "0743e3669cce461461544cc1629bc57da390f68858a3ea2f24cb2ee98d353144",
         "src/markdown/markdown-writer.ts": "69720a38a19e7bfedfccf2db5638c78f842db2215f1789aec4e46e7d5bbd37f8"
       },
-      "head": "9618bc9da327cb9068777e98e7d5867c2c29cb49",
+      "head": "1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac",
       "outcome": "updated",
-      "reason": "The spec records which pictures HTML and Markdown leave out and that each kind is a loss now. scope.md says it. The skills name no single loss, so none changes.",
+      "reason": "Main with release 1.40.1 merged into v1: library_version of the four skills and the planning records goes to 1.40.1; no skill's guidance changes.",
       "evidence": [
-        "Changed: src/markdown/markdown-writer.ts at 9618bc9da327cb9068777e98e7d5867c2c29cb49"
+        "Changed: skills/documents-to-markdown/SKILL.md at 1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "96d8bafa5fb06cc32968ffb20a93c22c3348f349731bf706b5a174d95636611c",
+      "fingerprint": "c1677687a6a334cf552c0ec8b846f72e12100841fafc80007c1be6e5ff7a3181",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
-        "skills/pdf-compliance/SKILL.md": "187e24f1dcc2ec5741042d4da76fa3b1e8c57e057e3455cae7fa2d1f0eb3e52c",
+        "skills/pdf-compliance/SKILL.md": "0a1c3d8fc750bf4565fd88299539ed75be42d2d510fe227ca0975648fb0560b8",
         "src/core/converter/ream.ts": "0743e3669cce461461544cc1629bc57da390f68858a3ea2f24cb2ee98d353144",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "19d3cde16744d050d35ffd4a16bb82e19c05c1d5",
+      "head": "1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac",
       "outcome": "updated",
-      "reason": "Rebased onto v1 without a conflict in the code; the guidance written with each commit stands",
+      "reason": "Main with release 1.40.1 merged into v1: library_version of the four skills and the planning records goes to 1.40.1; no skill's guidance changes.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts"
+        "Changed: skills/pdf-compliance/SKILL.md at 1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "2c5e0ed00a565f69ced919fb0445e5b83c25eaa4fa4ae7bbfefd2085219a8964",
+      "fingerprint": "5eca13b5107d0a6c85354fe1c687f36343c780c9d9c9490b4219ce38a972b61f",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "3b06c82aab251d20375e41b1e6c20868bb260a6a624fa463a08719fc4e81c866",
+        "skills/supply-fonts/SKILL.md": "866e56976c98e72d19fbc0ab324620badfd1a2ebe1ba4c7879b219abcc9c472e",
         "src/core/converter/facade.ts": "eda7b0c1f1d0621868a2d340c160928a9ada893897ef7965ae9b92561cf9bad3",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
         "src/core/converter/ream.ts": "0743e3669cce461461544cc1629bc57da390f68858a3ea2f24cb2ee98d353144",
@@ -69,26 +69,26 @@
         "src/core/style-cascade/word-default-font.ts": "3a07597a3390862965d8237be169d220c34b27989c77a16f5abe66dc4b173ffd",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "b9d88130d122acd5d8bd32cb597f7cf7b7de4b69",
-      "outcome": "no-change",
-      "reason": "The letters and pictures of slides and shapes: the spec entries say what is drawn and what is a loss; no public option changed.",
+      "head": "1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac",
+      "outcome": "updated",
+      "reason": "Main with release 1.40.1 merged into v1: library_version of the four skills and the planning records goes to 1.40.1; no skill's guidance changes.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at b9d88130d122acd5d8bd32cb597f7cf7b7de4b69"
+        "Changed: skills/supply-fonts/SKILL.md at 1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "1c839c711c449b2a5f2a16c753ae897746e41f484da7461624a92deb670d76e2",
+      "fingerprint": "2aced52ad6a5d095b5816f52ba1860ed63781579f97e08589e3ce66a9233fe85",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
-        "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "263145a26cdaa92fb862149bb656356f2d614f19a8e0327e8530ed2347e00f5e",
-        "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
-        "skills/convert-documents/SKILL.md": "c0bf782fd93b57a7fe45f9852e273876d590f9a87803f44da9e1930746849766",
-        "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
-        "skills/pdf-compliance/SKILL.md": "187e24f1dcc2ec5741042d4da76fa3b1e8c57e057e3455cae7fa2d1f0eb3e52c",
-        "skills/supply-fonts/SKILL.md": "3b06c82aab251d20375e41b1e6c20868bb260a6a624fa463a08719fc4e81c866",
+        "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
+        "skills/_artifacts/skill_spec.md": "7e12f62a78713a17871c6f55080cdeaf2e405578f7675e5936c8a4778c8e9e0d",
+        "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
+        "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
+        "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
+        "skills/pdf-compliance/SKILL.md": "0a1c3d8fc750bf4565fd88299539ed75be42d2d510fe227ca0975648fb0560b8",
+        "skills/supply-fonts/SKILL.md": "866e56976c98e72d19fbc0ab324620badfd1a2ebe1ba4c7879b219abcc9c472e",
         "src/core/converter/facade.ts": "eda7b0c1f1d0621868a2d340c160928a9ada893897ef7965ae9b92561cf9bad3",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
         "src/core/converter/ream.ts": "0743e3669cce461461544cc1629bc57da390f68858a3ea2f24cb2ee98d353144",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "76f8a2f3d656f84b2dc734997e21693b7425bb40",
+      "head": "1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac",
       "outcome": "updated",
-      "reason": "Put on top of 27a2074 as reviewed in 0c71c04; its spec entry is unchanged and no skill guidance is affected.",
+      "reason": "Main with release 1.40.1 merged into v1: library_version of the four skills and the planning records goes to 1.40.1; no skill's guidance changes.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 76f8a2f3d656f84b2dc734997e21693b7425bb40"
+        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac"
       ]
     }
   }
