@@ -2719,7 +2719,8 @@ export function resolveCellText(
 ): string {
   if (cell.type === 'inlineStr') return cell.inlineText ?? '';
   if (cell.type === 's') {
-    const idx = Number(cell.rawValue);
+    // (One without a value holds nothing, and not the first string.)
+    const idx = cell.rawValue === '' ? Number.NaN : Number(cell.rawValue);
     if (Number.isInteger(idx) && idx >= 0 && idx < sharedStrings.length) {
       return sharedStrings[idx]!;
     }
@@ -3263,7 +3264,7 @@ function collectSeriesValues(
   for (const c of cells) {
     if (c.row < area.startRow || c.row > area.endRow) continue;
     if (c.column < area.startColumn || c.column > area.endColumn) continue;
-    if (c.type !== 'n') continue;
+    if (c.type !== 'n' || c.rawValue === '') continue;
     const v = Number(c.rawValue);
     if (Number.isFinite(v)) byKey.set(key(c.row, c.column), v);
   }

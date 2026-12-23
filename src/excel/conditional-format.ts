@@ -136,7 +136,9 @@ export type CellConditionalFormatter = (
    * The cell holds nothing. It still COMPARES as zero — Excel and Calc both
    * colour an empty cell for a rule written `cellIs equal 0`, which is how
    * 48539.xlsx paints its whole Pass/Fail column red — but it is not a value
-   * that can repeat, so duplicate/uniqueValues must pass it over.
+   * that can repeat, so duplicate/uniqueValues must pass it over, nor one that
+   * has a place among others: no colour of a scale, no bar, no icon, and no part
+   * in the top ten or the average.
    */
   blank?: boolean,
 ) => CfOverride | undefined;
@@ -325,6 +327,7 @@ export function buildConditionalFormatter(
       return undefined;
     }
     const dupKey = blank === true ? undefined : dupKeyOf(value, text);
+    const ranked = blank === true ? undefined : value;
     let textFmt: CfOverride | undefined;
     let textClaimed = false;
     let bar: CfOverride['dataBar'];
@@ -362,20 +365,20 @@ export function buildConditionalFormatter(
           break;
         }
         case 'colorScale':
-          if (!textClaimed && value !== undefined && scale) {
-            textFmt = { fillHex: rgbHex(colorScaleColor(scale, value)) };
+          if (!textClaimed && ranked !== undefined && scale) {
+            textFmt = { fillHex: rgbHex(colorScaleColor(scale, ranked)) };
             textClaimed = true;
           }
           break;
         case 'dataBar':
-          if (!bar && value !== undefined && resolved) {
-            bar = dataBarBar(resolved, value);
+          if (!bar && ranked !== undefined && resolved) {
+            bar = dataBarBar(resolved, ranked);
             if (rule.showValue === false) hideValue = true;
           }
           break;
         case 'iconSet':
-          if (!icon && value !== undefined && iconThresholds) {
-            const bucket = iconBucket(iconThresholds, value);
+          if (!icon && ranked !== undefined && iconThresholds) {
+            const bucket = iconBucket(iconThresholds, ranked);
             icon = iconToCell(rule.iconSet, iconThresholds.length, bucket, rule.reverse ?? false);
             if (rule.showValue === false) hideValue = true;
           }
@@ -384,9 +387,9 @@ export function buildConditionalFormatter(
         case 'aboveAverage':
           if (
             !textClaimed &&
-            value !== undefined &&
+            ranked !== undefined &&
             threshold &&
-            thresholdMatches(threshold, value)
+            thresholdMatches(threshold, ranked)
           ) {
             claim(rule);
           }
@@ -583,12 +586,17 @@ function buildEvalContext(
 
 // A stored worksheet cell → a formula scalar (its cached value). Strings resolve
 // through `resolveText` (shared strings / inline / number format); without a
-// resolver a shared-string cell falls back to its raw text. A non-finite number
-// or an empty non-string cell is treated as blank.
+// resolver a shared-string cell falls back to its raw text. A cell that holds
+// nothing but its format is blank, whatever type it states: §18.3.1.4 types it
+// "n" by default, and as the number 0 it had LEN(B6)>0 strike through every item
+// of xssf-enum.xltx.xlsx's list. A formula with no result kept is not blank.
 function cellToScalar(
   cell: WorksheetCell,
   resolveText: ((cell: WorksheetCell) => string) | undefined,
 ): Scalar {
+  const holdsNothing =
+    cell.rawValue === '' && cell.inlineText === undefined && cell.uncalculated !== true;
+  if (holdsNothing && cell.type !== 'str') return BLANK;
   switch (cell.type) {
     case 'n': {
       const n = Number(cell.rawValue);
@@ -762,14 +770,15 @@ function dxfToOverride(dxf: Dxf | undefined): CfOverride | undefined {
 // Gather the numeric values within a colorScale's range(s). Iterates the sheet's
 // actual (sparse) cells — bounded by real data — rather than the range box, so a
 // whole-column scale (A:A) costs O(cells), not O(rows). Mirrors the cellIs value
-// rule: only `n` cells holding a finite number contribute to the extent.
+// rule: only `n` cells holding a finite number contribute to the extent, and one
+// that holds nothing is no number.
 function collectRangeValues(
   cells: ReadonlyArray<WorksheetCell>,
   ranges: ReadonlyArray<MergedRange>,
 ): Array<number> {
   const out: Array<number> = [];
   for (const cell of cells) {
-    if (cell.type !== 'n') continue;
+    if (cell.type !== 'n' || cell.rawValue === '') continue;
     const n = Number(cell.rawValue);
     if (!Number.isFinite(n)) continue;
     if (coversCell(ranges, cell.row, cell.column)) out.push(n);

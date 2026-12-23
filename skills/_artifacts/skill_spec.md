@@ -1415,6 +1415,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A cell that holds nothing but its format is blank — 2026-12-23, reamkit 1.40.0 (v1 after 98a0cea)
+
+- **Change:** a cell with a format and no value (`<c r="B6" s="1"/>`, or `<v/>`; a BLANK or MULBLANK record of an .xls) was
+  the number 0 in four places, since §18.3.1.4 gives a cell without a type the type "n". It is blank now:
+  - to the formula of a conditional format (`cellToScalar`, `src/excel/conditional-format.ts`): `LEN(B6)>0` is false,
+    `ISBLANK(B6)` and `B6=""` are true, `COUNTA` passes it over. `B6=0` stays true, as of every blank;
+  - among the numbers of a range: it has no part in the stops of a colour scale, bar or icon set, in the mean or in the
+    top and bottom ten, and gets no colour, bar or icon itself;
+  - in a sparkline, where it is a gap and not a 0;
+  - and a cell typed `t="s"` without a value shows nothing. It showed the first shared string.
+- **Kept:** a rule `cellIs` still compares a blank as 0 (48539.xlsx). A formula with no stored result is not blank, and is
+  read as 0 as before.
+- **Evidence:** LibreOffice's print of xssf-enum.xltx.xlsx (it strikes through the items with an X, we struck every one)
+  and of 64508.xlsx and 64667.xlsx (the first heading stood in the empty cell of every order). That Excel leaves blanks
+  out of a scale, the top ten and the average is assumed: no print of ours has such a sheet.
+- **Open:** a classic conditional format of an .xls whose condition is a formula (CF record, ct 2) is not read, and that is
+  not reported. None of the twelve .xls files of the corpus has one.
+- **Skills, docs:** `scope.md` says what a blank cell is to a rule.
+- **Checks:** `tests/blank-cells.test.ts`, all six cases failing on the code before. Of 654 workbooks four change:
+  xssf-enum.xltx.xlsx, 64508.xlsx, 64667.xlsx and tdf171828_fail_to_import_file.xlsx.
+
 ### Which row grows for a merged cell, and where its words stand — 2026-12-23, reamkit 1.40.0 (v1 after bc2499d)
 
 - **Change, Word tables:** what a cell merged down needs more than its rows add up to goes to the LAST of them. Where that

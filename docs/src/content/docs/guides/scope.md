@@ -768,7 +768,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   applies on top. Rules the 2009 extension carries in `<extLst>` (`x14:cfRule` —
   a child `<xm:sqref>`, `<xm:f>` formulas and an inline `<x14:dxf>`) are read
   beside the ones the base schema declares; a `cellIs` operand may be text as
-  well as a number.
+  well as a number. A cell with a format and no value is blank to a formula, and
+  counts for nothing in a scale, a bar, an icon set, an average or a top ten;
+  only `cellIs` compares it as 0.
 - **Sparklines** — per-cell line / column / win-loss mini charts, including
   cross-sheet data ranges and blank-cell gaps.
 - **Excel tables** (`xl/tables`) — drawn in the style they name: the sixty styles Excel
