@@ -24,6 +24,7 @@ import type {
   FloatAnchor,
   ImageBlock,
   LinkTarget,
+  Paragraph,
   ParagraphProperties,
   Run,
   RunProperties,
@@ -341,9 +342,15 @@ function flowParagraph(para: PptParagraph, pictures: BulletReader): BodyElement 
         ...(mark && Object.keys(mark).length > 0 ? { runProperties: mark } : {}),
       },
       runs: text.length === 0 ? [] : bulletedRuns(para, pictures),
-      ...(para.number !== undefined ? { listNumber: para.number } : {}),
+      ...listPlace(para),
     },
   };
+}
+
+// The place in its list of a paragraph, where that is not a bullet of the outer level.
+function listPlace({ level = 0, number }: PptParagraph): Partial<Pick<Paragraph, 'listPlace'>> {
+  if (level === 0 && number === undefined) return {};
+  return { listPlace: { level, ...(number !== undefined ? { number } : {}) } };
 }
 
 // §2.9.20 — a bulleted paragraph draws its bullet before its words. Stated as a

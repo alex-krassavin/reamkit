@@ -1746,7 +1746,9 @@ function parseSlideParagraph(
       ...(markProps && markProps.fontSizePt !== undefined ? { runProperties: markProps } : {}),
     },
     runs,
-    ...(number !== undefined ? { listNumber: number } : {}),
+    ...(level > 0 || number !== undefined
+      ? { listPlace: { level, ...(number !== undefined ? { number } : {}) } }
+      : {}),
   };
 }
 

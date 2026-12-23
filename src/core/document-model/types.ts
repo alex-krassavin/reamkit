@@ -1165,10 +1165,11 @@ export interface Paragraph {
    */
   readonly runInHeading?: { readonly title: string; readonly level: number };
   /**
-   * The number a slide's paragraph is led by, in whatever numerals its marker writes it,
-   * for a format that numbers its lists itself. A slide has no numbering definitions.
+   * The place in its list of a slide's paragraph, for a format that sets lists itself: its
+   * level, the outer 0, and the number that leads it, in whatever numerals its marker
+   * writes it. A slide has no numbering definitions.
    */
-  readonly listNumber?: number;
+  readonly listPlace?: { readonly level: number; readonly number?: number };
 }
 
 /**

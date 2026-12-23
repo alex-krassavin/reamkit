@@ -180,6 +180,9 @@ interface ListLevel {
   readonly indent: number;
   markerWidth: number;
   counter: number;
+  /** The number of its last item, where that has one, and the mark after it. */
+  last?: number | undefined;
+  mark: '.' | ')';
 }
 
 /** Record a loss unless an identical one was recorded already. */
@@ -363,7 +366,7 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
     // the second, whose shape Markdown cannot draw, the third read 2.
     const { numId = '', ilvl = 0 } = resolved.numbering ?? {};
     if (!empty || isOrdered(marker, numberingLevel(numId, ilvl, ctx.numbering))) {
-      emitListItem(out, resolved, marker, empty ? '' : inline, ctx, p.listNumber);
+      emitListItem(out, resolved, marker, empty ? '' : inline, ctx, p.listPlace);
     }
     return;
   }
@@ -440,32 +443,46 @@ function emitListItem(
   marker: string,
   inline: string,
   ctx: EmitCtx,
-  number?: number,
+  place?: Paragraph['listPlace'],
 ): void {
   const ref = resolved.numbering;
   const numId = ref?.numId ?? '';
-  const ilvl = ref?.ilvl ?? 0;
+  const ilvl = ref?.ilvl ?? place?.level ?? 0;
+  const number = place?.number;
   const stack = ctx.list;
   const wasOpen = stack.length > 0;
 
-  while (stack.length > 0 && stack[stack.length - 1]!.ilvl > ilvl) stack.pop();
+  let closed: ListLevel | undefined;
+  while (stack.length > 0 && stack[stack.length - 1]!.ilvl > ilvl) closed = stack.pop();
   let top = stack[stack.length - 1];
   if (!top || top.ilvl < ilvl) {
-    const parent = top;
+    const indent = top ? top.indent + top.markerWidth : 0;
+    // A list that began below its first level goes on, for a reader, in the items of the
+    // level above that stand in its column.
+    const before = closed?.indent === indent ? closed : undefined;
     top = {
       ilvl,
-      indent: parent ? parent.indent + parent.markerWidth : 0,
+      indent,
       markerWidth: 2,
       counter: 0,
+      last: before?.last,
+      mark: before?.mark ?? '.',
     };
     stack.push(top);
   }
   top.counter += 1;
 
-  const bullet =
+  const at =
     number !== undefined
       ? slideNumber(marker, number, ctx)
-      : listBullet(marker, numId, ilvl, top.counter, ctx);
+      : listNumber(marker, numId, ilvl, top.counter, ctx);
+  // CommonMark counts a list on from its first number, whatever the others say. Items with
+  // another mark are a list of their own, which begins at the number they state.
+  if (at !== undefined && top.last !== undefined && at !== top.last + 1) {
+    top.mark = top.mark === '.' ? ')' : '.';
+  }
+  top.last = at;
+  const bullet = at === undefined ? '-' : `${at}${top.mark}`;
   top.markerWidth = bullet.length + 1;
   const pad = ' '.repeat(top.indent);
   const cont = ' '.repeat(top.indent + top.markerWidth);
@@ -481,20 +498,20 @@ function emitListItem(
 }
 
 /**
- * The markdown marker for an item: `-` for a bullet, `N.` for an ordered list.
+ * The number markdown gives an item, or none for a bullet.
  * Ordered lists keep their real number — the one the source's own marker states,
  * so a list starting at 5 (§17.9.28 `w:startOverride`) still starts at 5 —
  * falling back to this level's running count when the marker states no digits.
  */
-function listBullet(
+function listNumber(
   marker: string,
   numId: string,
   ilvl: number,
   counter: number,
   ctx: EmitCtx,
-): string {
+): number | undefined {
   const level = numberingLevel(numId, ilvl, ctx.numbering);
-  if (!isOrdered(marker, level)) return '-';
+  if (!isOrdered(marker, level)) return undefined;
   if (level && level.format !== 'decimal' && level.format !== 'decimalZero') {
     lose(ctx, 'degraded', FEATURES.lists, `${level.format} list markers render as decimal`);
   }
@@ -504,15 +521,15 @@ function listBullet(
   if (marker.replace(/\D+/g, '').length > (digits?.length ?? 0)) {
     lose(ctx, 'degraded', FEATURES.lists, 'multi-level list marker flattened to one number');
   }
-  return `${digits !== undefined ? Number(digits) : counter}.`;
+  return digits !== undefined ? Number(digits) : counter;
 }
 
-/** The markdown marker of a line PowerPoint numbers: "b.", "II." and "②" are all `2.`. */
-function slideNumber(marker: string, number: number, ctx: EmitCtx): string {
+/** The number of a line PowerPoint numbers: "b.", "II." and "②" are all 2. */
+function slideNumber(marker: string, number: number, ctx: EmitCtx): number {
   if (!/\d/.test(marker)) {
     lose(ctx, 'degraded', FEATURES.lists, 'numbers of a list not in digits render as decimal');
   }
-  return `${number}.`;
+  return number;
 }
 
 /** Whether a list counts at a level, or by an item's marker where the level is not known. */

@@ -59,7 +59,8 @@ For encrypted input, pass `{ password }` to `Ream.parse` and catch
 - **Excel (`.xlsx`, `.xls`)**: one `# <tab name>` heading per sheet, then its
   grid as a table, each cell's text in its own column.
   `{ sheetNames: false }` leaves out the headings.
-- **PowerPoint (`.pptx`, `.ppt`)**: each slide's text in order. Slides are
+- **PowerPoint (`.pptx`, `.ppt`)**: each slide's text in order, its lists with
+  their numbers and nesting. Slides are
   separated only when `pageBreaks: 'rule'` asks for a `---` between them; by
   default the breaks are dropped and the slides run together.
 - **PDF**: a tagged PDF is read from its structure tree, an untagged one from

@@ -4133,6 +4133,19 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### Lists in Markdown: a slide's levels, and one that begins again — 2026-12-24, reamkit 1.40.1 (v1 after the numbers)
+
+- **Before:** all the lines of a slide's list stood in one column, a point and the points under it alike. And a list that begins
+  again right under another (3. 4. 1. 2.) was read as one: CommonMark counts from a list's first number on, whatever the
+  others say, so a reader saw 3 to 6.
+- **Now:** a slide's paragraph carries its level (`Paragraph.listPlace`), and Markdown nests by it as it does by `w:ilvl`. Where
+  a number does not follow the one before it, the items take the other of CommonMark's two marks, `1)` for `1.`, which begins a
+  list of its own (its section on lists: "changing the bullet or ordered list delimiter starts a new list").
+- **Counted:** 30 of 2280 files change, all read: 21 decks, each with its points under the line they belong to; 8 .docx, whose
+  second list has its own numbers now (ComplexNumberedLists, tdf128245, bug65649); WithTextBox2.xlsx.
+- **Skills:** `documents-to-markdown` says that a slide's lists have their numbers and nesting. **Docs:** `scope.md`.
+- **Checks:** 4 cases in `tests/auto-numbers.test.ts` and 1 in `tests/markdown-writer.test.ts`, all failing on the code before.
+
 ### The numbers of a slide's list — 2026-12-24, reamkit 1.40.1 (v1 after refused links)
 
 - **Before:** `a:buAutoNum` was written in digits whatever its scheme ("a." and "II." as "1." and "2."), "(1)" as "1)", and

@@ -11,13 +11,18 @@ import { Ream } from '@/core/converter/ream';
 // TextAutoNumberScheme). How they count is read off the thumbnails PowerPoint left in
 // NumberedList-12ab-ab-34.pptx and n90255.pptx.
 
-/** A line: its level, its scheme and start (or none), and its words. */
-type Line = readonly [level: number, scheme: string, startAt?: number, words?: string];
+/** A line: its level, its scheme and start (or a bullet, or nothing), and its words. */
+type Line = readonly [level: number, scheme: string, startAt?: number | undefined, words?: string];
 
 const deck = (lines: ReadonlyArray<Line>): Uint8Array => {
   const paragraphs = lines.map(([level, scheme, startAt, words = 'words']) => {
     const start = startAt === undefined ? '' : ` startAt="${startAt}"`;
-    const bullet = scheme === '' ? '<a:buNone/>' : `<a:buAutoNum type="${scheme}"${start}/>`;
+    const bullet =
+      scheme === ''
+        ? '<a:buNone/>'
+        : scheme === '•'
+          ? '<a:buChar char="•"/>'
+          : `<a:buAutoNum type="${scheme}"${start}/>`;
     const run = words === '' ? '' : `<a:r><a:rPr/><a:t>${words}</a:t></a:r>`;
     return `<a:p><a:pPr marL="342900" indent="-342900" lvl="${level}">${bullet}</a:pPr>${run}</a:p>`;
   });
@@ -175,6 +180,50 @@ describe('the numbers of a slide’s list', () => {
     expect((await digits.convertWithReport('md')).losses.map((l) => l.detail)).not.toContain(
       LETTERS,
     );
+  });
+});
+
+describe('the levels of a slide’s list in Markdown', () => {
+  const markdown = async (bytes: Uint8Array): Promise<string> =>
+    strFromU8(await Ream.parse(bytes).convert('md')).trim();
+  const lines: ReadonlyArray<Line> = [
+    [0, 'arabicPeriod', undefined, 'One'],
+    [1, '•', undefined, 'under one'],
+    [2, '•', undefined, 'under that'],
+    [0, 'arabicPeriod', undefined, 'Two'],
+    [1, 'alphaLcPeriod', undefined, 'first'],
+    [1, 'alphaLcPeriod', undefined, 'second'],
+  ];
+
+  it('stand under the line they belong to', async () => {
+    expect(await markdown(deck(lines))).toBe(
+      '1. One\n   - under one\n     - under that\n2. Two\n   1. first\n   2. second',
+    );
+  });
+
+  it('do so in a .ppt', async () => {
+    const text = 'One\runder one\rTwo';
+    const paraRuns = [4, 10, 4].map((length, i) => ({
+      length,
+      level: i % 2,
+      hasBullet: true,
+      bulletChar: 0x2022,
+    }));
+    const anchor = { x: 1, y: 1, w: 6, h: 4 };
+    const bytes = buildPpt([{ boxes: [{ anchor, text, paraRuns }] }]);
+    expect(await markdown(bytes)).toBe('- One\n  - under one\n- Two');
+  });
+
+  it('are a list of their own where the count begins afresh', async () => {
+    const roman: Line = [0, 'romanUcPeriod', 2];
+    const afresh = await markdown(deck([...lines.slice(0, 1), roman, roman, lines[0]!]));
+    expect(afresh).toBe('1. One\n2. words\n3. words\n1) One');
+  });
+
+  it('go on in one column where a list began below its first level', async () => {
+    const inner: Line = [1, 'alphaLcPeriod', undefined, 'in'];
+    const outer: Line = [0, 'arabicPeriod', undefined, 'out'];
+    expect(await markdown(deck([inner, inner, outer]))).toBe('1. in\n2. in\n1) out');
   });
 });
 

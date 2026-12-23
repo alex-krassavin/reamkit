@@ -201,6 +201,18 @@ describe('markdown writer — lists', () => {
     expect(out).toBe('1. a\n2. b\n3. c\n');
   });
 
+  it('marks a list that begins again under another apart from it', () => {
+    // CommonMark counts a list from its first number on: 3. 4. 1. 2. would read 3 to 6.
+    const two =
+      '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="3"/>' +
+      '<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>' +
+      '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>' +
+      '<w:num w:numId="2"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0">' +
+      '<w:startOverride w:val="1"/></w:lvlOverride></w:num>';
+    const lines = [item('a'), item('b'), item('c', 0, '2'), item('d', 0, '2')];
+    expect(md(lines.join(''), { numberingXml: two })).toBe('3. a\n4. b\n1) c\n2) d\n');
+  });
+
   it('a plain paragraph closes the list', () => {
     const out = md(item('one') + p(t('prose')) + item('two'), {
       numberingXml: numbering([{ ilvl: 0, format: 'bullet', text: '' }]),

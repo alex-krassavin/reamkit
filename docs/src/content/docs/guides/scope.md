@@ -355,7 +355,8 @@ HTML: no pagination, no layout, no fonts, zero I/O. It keeps what a document
 *says* and drops how it *looks*. Kept: headings (Word's built-in Heading styles
 known by their name, as Word knows them, and `w:outlineLvl`, falling back to a
 `Heading N` / `Title` style id), bold, italic, strikethrough, ordered
-and bullet lists with their real numbers and nesting, tables as GFM pipe tables
+and bullet lists with their real numbers and nesting (one that begins again right under
+another is marked `1)` for `1.`, or it would be read as going on), tables as GFM pipe tables
 with per-column alignment, hyperlinks (through the same scheme allowlist the
 HTML writer uses), pictures, footnotes and endnotes as GFM footnotes, review
 comments as footnotes attributed to their author, bookmarks as inline anchors,
