@@ -1554,6 +1554,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A cropped picture is cropped in HTML too — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
+
+- **Change:** HTML shows the part of a picture its crop leaves, for every format that
+  has pictures: `a:srcRect` (§20.1.8.55) and the `cropFrom…` of the binary ones
+  ([MS-ODRAW] §2.3.23.1–.4). It was the whole picture, squeezed into its frame, and
+  no loss said so. PDF, SVG and .docx had it right.
+- **How:** `imgHtml` (src/html/html-writer.ts): the picture as large as its whole is at
+  the scale the frame gives it, in a `<span>` of the frame's size that hides the rest.
+  What a slide's picture has behind it (`backCss`) goes on a second `<span>` round that.
+  Where nothing is cut the `<img>` is what it was, to the letter.
+- **Not `object-view-box`**, which not every browser has.
+- **Open:** the bytes of the hidden part are in the file, as they are in a PDF. The
+  picture's turn, mirror and opacity are still not drawn in HTML. Nor is a
+  metafile (tdf149206.pptx) or a picture that fills a shape (crop-position.pptx), and
+  no loss tells of either.
+- **Skills, docs:** scope.md says it.
+- **Checks:** tests/html-picture-crop.test.ts, 6 cases, 5 failing on the code before.
+  Corpus: 22 of the 50 files that state a crop anywhere change in HTML (4 .docx, 14
+  .pptx, 2 .xlsx, one .ppt, one .xls), 69 pictures in all; up to three of each were
+  looked at in headless Chrome before and after, and each shows its part.
+
 ### How high Excel for Mac prints a row — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
 
 - **Change:** none. Ream sets a row as high as the file says, on every page.
@@ -3475,7 +3496,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   tells them apart under `'libreoffice'`.
 - **The shadow of a see-through picture** is that of what is seen of it: tdf128596.pptx's ticks cast one each, as in
   LibreOffice. PDF has it as a soft mask, SVG as a filter over the picture.
-- **HTML** writes the frame as the picture's own border, ground and shadow; it shows a picture whole and uncoloured, as before.
+- **HTML** writes the frame as the picture's own border, ground and shadow; it shows a picture whole and uncoloured, as before
+  (cropped since, see the entry on crops in HTML).
   **A .docx** has them on the one `pic:pic`. Written as a shape and a picture, LibreOffice laid the shape over some pictures
   (60810.pptx's tenth slide), though the picture stood above it in `relativeHeight`.
 - **SVG** left out every bitmap a metafile holds (tdf149206.pptx was an empty page).
@@ -3487,7 +3509,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   on a photograph (JPEG).
 - **In the code** `src/pptx/picture-back.ts` makes the shape behind a picture (`ShapeBlock.behindPicture`),
   `src/core/drawingml/picture-frame.ts` says where in its frame a picture stands, `picture-colors.ts` recolours a metafile.
-- **Open:** Word's own inline and floating pictures keep the reader they had; HTML has no crop; a compound line round a picture is
+- **Open:** Word's own inline and floating pictures keep the reader they had; a compound line round a picture is
   drawn single. LibreOffice lays some panels over the pictures of a .docx made from 23884_defense.ppt (slides 2 and 18),
   as it did before.
 - **Checks:** `tests/slide-pictures.test.ts` (new, 25 tests, 23 of which fail before).

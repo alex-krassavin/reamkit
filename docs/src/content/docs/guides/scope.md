@@ -552,7 +552,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   picture's **washout**
   and any other brightness and contrast (`@gain`/`@blacklevel`, `a:lum`) change
   its colours in PDF and SVG by the rule Word prints them by; for a JPEG in PDF/A-2
-  and -3, and for a JPEG 2000, a white or black veil stands in. HTML shows the picture plain.
+  and -3, and for a JPEG 2000, a white or black veil stands in. HTML shows the picture
+  plain, in its own colours and unturned, but cropped as it is in the file.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
   the sheet's parity.
@@ -953,8 +954,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   `a:grayscl`, `a:lum`, `a:clrChange`, `a:alphaModFix`), the fill behind them, the line
   round them, their shadow and the outline they are cut to, their own or their layout's.
   A crop (`a:srcRect`) cuts an EMF or a WMF as it does a photograph, and one that goes
-  past the picture's edge leaves that room free. HTML has the frame and the shadow, and
-  shows the picture whole and in its own colours. A `.docx` has the frame on the picture
+  past the picture's edge leaves that room free. HTML has the frame, the crop
+  and the shadow, and shows the picture in its own colours. A `.docx` has the frame on the picture
   itself. Shapes with geometry/fill/stroke/gradient, and embedded charts (`c:chart`).
 - **Connectors and lines** (`p:cxnSp`) — read as the shapes they are, a
   horizontal or vertical line with them; an outline that states only its width

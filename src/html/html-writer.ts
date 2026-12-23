@@ -1097,7 +1097,7 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
     const img = run.inlineImage;
     const src = dataUri(img.resource, ctx.resources);
     if (!src) return '';
-    return `<img src="${src}" style="width:${fmt(img.width)}pt;height:${fmt(img.height)}pt" alt="${escapeAttr(img.altText ?? '')}"/>`;
+    return imgHtml(src, img);
   }
   // §18.8.31 — a number format's fill and blanks (CELL_PIECES_CSS), in the
   // run's own font: that is what their width is measured in.
@@ -2000,6 +2000,35 @@ function backCss(back: ShapeBlock): Array<string> {
   return css;
 }
 
+/**
+ * A picture in its frame. One that is cropped (§20.1.8.55) is set as large as the
+ * part its crop leaves asks for, behind a window of the frame's size.
+ *
+ * @param look What stands behind the picture, as {@link backCss} has it.
+ */
+function imgHtml(
+  src: string,
+  image: Pick<ImageBlock, 'width' | 'height' | 'altText' | 'crop'>,
+  look: ReadonlyArray<string> = [],
+): string {
+  const { width, height, crop } = image;
+  const alt = escapeAttr(image.altText ?? '');
+  const size = (w: number, h: number): string => `width:${fmt(w)}pt;height:${fmt(h)}pt`;
+  const [across, down] = crop ? [1 - crop.left - crop.right, 1 - crop.top - crop.bottom] : [1, 1];
+  if (!crop || across <= 0 || down <= 0) {
+    return `<img src="${src}" style="${[size(width, height), ...look].join(';')}" alt="${alt}"/>`;
+  }
+  const [w, h] = [width / across, height / down];
+  const margins = `margin:${fmt(-crop.top * h)}pt 0 0 ${fmt(-crop.left * w)}pt`;
+  const display = look.length > 0 ? 'block' : 'inline-block';
+  const part =
+    `<span style="display:${display};overflow:hidden;${size(width, height)}">` +
+    `<img src="${src}" style="display:block;max-width:none;${size(w, h)};${margins}" alt="${alt}"/></span>`;
+  return look.length > 0
+    ? `<span style="display:inline-block;${look.join(';')}">${part}</span>`
+    : part;
+}
+
 function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): void {
   const back = ctx.back.of;
   ctx.back.of = undefined;
@@ -2015,12 +2044,9 @@ function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): vo
   if (pp.spacingAfter !== undefined && pp.spacingAfter > 0) {
     css.push(`margin-bottom:${fmt(pp.spacingAfter)}pt`);
   }
-  const alt = image.altText ?? '';
-  const size = [`width:${fmt(image.width)}pt`, `height:${fmt(image.height)}pt`];
-  const look = [...size, ...(back ? backCss(back) : [])];
   out.push(
     `<figure${css.length > 0 ? ` style="${css.join(';')}"` : ''}>` +
-      `<img src="${src}" style="${look.join(';')}" alt="${escapeAttr(alt)}"/>` +
+      imgHtml(src, image, back ? backCss(back) : []) +
       `</figure>`,
   );
 }
