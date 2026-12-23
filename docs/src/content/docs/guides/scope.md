@@ -362,7 +362,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   cell margins beat its style's, side by side. A default paragraph style that says
   left and 12pt gives way to a table style's alignment and size, or to the document
   defaults', up to compatibility mode 14 or where the document says so
-  (`overrideTableStyleFontSizeAndJustification`), as in Word. A table in a text box
+  (`overrideTableStyleFontSizeAndJustification`), as in Word. A table stands where
+  Word stands it: its rules at the column's edge in compatibility mode 15, its
+  cells' text there up to mode 14, where it or its style states an indent. One of
+  an automatic width ends at the column's other edge, one in a cell takes the outer
+  table's layout, and one read from right to left (`w:bidiVisual`) begins at the
+  right. A table in a text box
   paints its shading and rules over the box's fill. A row of exact height keeps
   it on every page and is never split. An "at least" row breaks only where its
   minimum fits, and its border takes room on top of that height, as in Word.
@@ -375,9 +380,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   Automatic text colour turns white over a dark background, as Word turns it:
   the run's, the paragraph's or the cell's shading, or the text box's fill, at
   Rec. 601 luma below 59.77 of 255.
-- Lists and numbering (`abstractNum`, level overrides), multi-level. A bullet
-  set in a symbol face — Symbol, Wingdings — is the character the face draws;
-  items that ask for contextual spacing (§17.3.1.9 `w:contextualSpacing`) stand
+- Lists and numbering (`abstractNum`, level overrides, lists that link to a list
+  style), multi-level. A bullet set in a symbol face — Symbol, Wingdings — is the
+  character the face draws; a level starts again where `w:lvlRestart` says
+  (§17.9.11), and where that names the level just before it, itself or a deeper
+  one, Word prints no number and Ream keeps it; items that ask for contextual spacing (§17.3.1.9 `w:contextualSpacing`) stand
   line to line in the body, a table cell, a header or a footnote alike; and the
   tab after a marker, like any tab past a paragraph's own stops, falls on the
   document's grid (§17.15.1.25 `w:defaultTabStop`).
@@ -448,6 +455,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   where a note the page cannot hold whole takes the rest of it below the
   least body that keeps its line, and the endnotes stand apart under the
   body's balanced columns.
+- **Text effects** — the fill of a run's letters (`w14:textFill`), over its text
+  colour, with its transparency, and the line round them (`w14:textOutline`), as
+  Word prints them; letters may have the line alone. A gradient is drawn in its
+  mean colour and a dashed line solid. Glow, shadow, reflection and 3-D are not
+  drawn.
 - **Review comments** (`w:commentReference`) — a bracketed superscript marker in the
   text and a "Comments" section after the body with each comment's author, date and
   content (PDF and HTML). Reply threads and resolved state come from
@@ -487,23 +499,48 @@ yourself, or `{ images: 'drop' }` to omit them.
   page, where `layoutInCell` is off), on the page its paragraph is on where the row
   breaks; a picture, a chart, a shape or a group alone in its paragraph there is as
   tall a line of the cell, and goes to the next page whole. A picture's **washout**
-  (`@gain`/`@blacklevel`) prints as the contrast and brightness it asks for.
+  and any other brightness and contrast (`@gain`/`@blacklevel`, `a:lum`) change
+  its colours in PDF and SVG by the rule Word prints them by; in PDF/A, and for a
+  JPEG 2000, a white or black veil stands in. HTML shows the picture plain.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
   the sheet's parity.
+- **WordArt and text watermarks** — of the old kind (VML `v:textpath`, which
+  Word's own Design > Watermark still writes) and of DrawingML
+  (`a:prstTxWarp`): the letters stretched until they fill the shape, one line or
+  several at one scale, in the shape's place, behind the text or in front, turned
+  and mirrored, in every type of header, with the fill, the opacity and the
+  outline the shape states. An old one's gradient is drawn in its mean colour,
+  and a picture its letters are filled with in black, as Word prints them. An old
+  shape type is bent as the DrawingML preset of its name. The arches, circles and
+  buttons (`textArchUp` and its like, `o:spt` 144 to 151) are set straight.
 - **Metafiles** — EMF (MS-EMF) and WMF (MS-WMF), the format Word writes for
   anything it draws itself: an embedded workbook's preview, a legacy clipart,
   an ActiveX control's face, an equation. The records are played through their
   own device context — pen, brush, font, current point, window/viewport and
-  world transform — and drawn as paths and text: lines, polygons, polylines,
+  world transform — and what an EMF's frame takes in fills the picture's box, whatever
+  part of it is drawn on. They are drawn as paths and text: lines, polygons, polylines,
   Béziers, rectangles, ellipses, path brackets, brush blits and both text
   records, and the bitmaps blitted into them — a mask alone as its AND leaves it,
   and the mask-then-picture pairs (AND with OR, or AND with XOR as an icon is
-  drawn) as one picture with the mask's transparency. In the flow, floating, in
+  drawn) as one picture with the mask's transparency. Its words are set in the font the
+  metafile names, or its substitute, as far apart as its records say and as wide as the
+  picture is stretched. In the flow, floating, in
   a header, inside a cell, or inline in a line of text.
 - **Text boxes chained** with `wps:linkedTxbx`: what overruns one box continues
-  in the next of its chain.
-- Tracked changes (`w:ins` / `w:del`).
+  in the next of its chain. Any other box **cuts text it has no room for**, as Word
+  does, between its top and bottom insets and at its sides. The words stay in the
+  PDF behind the cut, and in Markdown, HTML and .docx they stand whole; lines that
+  can no longer be read are reported as a loss. Text in a font that Ream has
+  neither a face nor a metric twin for is left whole, since the letters that stand
+  in may take more room than the font's own. A box that does not wrap its text is as
+  wide as its longest line. A box sized as a share of the page or its margins takes
+  that size, and a locked canvas is drawn as one picture, its words at the scale of
+  its shapes and apart from the document's styles. A legacy VML box keeps its
+  insets, its anchor, its vertical text and the size it is fitted to.
+- Tracked changes (`w:ins` / `w:del`), read as accepted: what was inserted is text
+  like any other, what was deleted is left out, a table row too, and nothing is
+  reported. A paragraph whose mark was deleted still ends where it did.
 - Reads both **Transitional and Strict** (ISO 29500) packages; block-level
   content controls (`w:sdt`) flow through.
 - **Legacy `.doc`** (Word 97–2003, and Word 6.0/95) — the binary `WordDocument` stream inside the
@@ -558,10 +595,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   set in the paragraph mark's font with the level's own over it, and indented
   where the level puts them (its indents over the style's, the paragraph's own
   over both); a markdown list nests by their levels.
-  So an old `.doc`
-  renders to PDF/SVG/HTML and re-writes to `.docx`. Comments, WordArt, a
-  shape's adjust handles, shadow and 3-D, a path built from shape formulas and
-  Mac PICT pictures are not read (re-save as `.docx` for full fidelity) — the
+  **Tracked changes** are read as accepted, as in a `.docx`: deleted text
+  (`sprmCFRMarkDel`) and deleted table rows are left out. So an old `.doc`
+  renders to PDF/SVG/HTML and re-writes to `.docx`. Its WordArt and its text and
+  picture watermarks are drawn as a `.docx`'s are. Comments, a shape's adjust
+  handles, shadow and 3-D, a path built from shape formulas and Mac PICT pictures
+  are not read (re-save as `.docx` for full fidelity) — the
   drawn objects left out are counted in the loss report; an
   encrypted `.doc` yields no text — the binary formats lock themselves with the
   older RC4 scheme, which is not the OOXML one above. A **Word 6.0 / Word 95**
@@ -754,13 +793,22 @@ yourself, or `{ images: 'drop' }` to omit them.
   checked/value, group). A control persisted only to its binary `.bin`
   (MS-OFORMS) renders as its type without the caption — reading that property bag
   from the OLE/CFB stream is the remaining piece.
+- **Embedded objects** — a file embedded in a sheet or linked to it (`<oleObject>`)
+  shows the picture its program left of it, an icon with a caption or a page of the
+  file, on the cells the object names and among the sheet's drawings, with the ground
+  and the line its shape states. One the workbook keeps no picture of, or a picture
+  that cannot be read, is reported as a loss. A hidden one is left out, and one that
+  does not print is drawn in a window only.
 
 **PresentationML (§19)**
 - Each slide is a page at the deck size (`p:sldSz`); shapes are floating content
   positioned from their `a:xfrm`, turned and mirrored by its `@rot`/`@flip`.
 - Text boxes (`p:sp`) — runs (size, bold/italic/underline stated either way,
   colour, latin font, `cap`), paragraph alignment, the body vertical anchor,
-  bullets and per-level indents.
+  bullets and per-level indents. Raised and lowered text (`baseline`) stands as far
+  off the line as the run says. A symbol font's characters, by `a:sym` or in the
+  run's own font, are read as what they show (Wingdings' arrows, Symbol's Greek);
+  a shape on a sheet and a legacy `.ppt` have both as well.
 - **The style a deck states once** — the presentation's `p:defaultTextStyle`, the
   master's three text families (`p:txStyles`) and each prototype's own
   `a:lstStyle`, in that order, under the slide's own runs. Placeholders inherit
@@ -818,9 +866,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   into the deck's font collection, so a deck set in Times is measured in Times. A
   bullet is a character, translated out of the symbol face that states it, and it
   **hangs** on the margins the paragraph or its master states — the body indent, the
-  first-line indent and the space set around each paragraph. The three furniture
-  placeholders — **date, footer and slide number** — take their text from the deck's
-  own header/footer record rather than from the shape, which holds none of it.
+  first-line indent and the space set around each paragraph. A **slide number, a date or
+  a footer** in any text shows the slide's number, counted from the one the deck starts at,
+  and the words the deck states; the day the file is opened is not in the file and is left
+  empty. The master's own three boxes for them show where the deck says so, and not on a
+  title slide when it says that.
 
   The slide is drawn on **the background it states** — a solid colour, a shade, or a
   picture — or on its master's, when its flags say to follow it, and under **the
@@ -835,7 +885,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   preset of its **shape type** — arrows, braces, connectors, flowchart symbols,
   callouts — **turned and mirrored** as its anchor and flags say, a shade still
   running across the slide the way the file states it; the binary trapezoid
-  stands on its short side, as PowerPoint draws it. A freeform carries its **exact custom
+  stands on its short side, as PowerPoint draws it. **Lines, arrows and outlines** have
+  the colour, the width, the dashes, the caps and the arrowheads the shape states, and
+  a shape that says nothing of its fill or its line has the format's own: white, and a
+  black line of three quarters of a point. What a slide holds is painted in the order
+  the file has it in. A freeform carries its **exact custom
   geometry** (the `pVertices` / `pSegmentInfo` arrays), and a piece of **WordArt** is
   drawn as the word it is rather than as the rectangle its shape type would give.
   A picture shows the part of itself the shape **crops** to, and drops the colour
@@ -885,10 +939,17 @@ yourself, or `{ images: 'drop' }` to omit them.
   axis not at all; a plot its author sized fills that box, and a title or a legend
   its author placed (`c:manualLayout`) stands there, an axis title turned or level
   as stated.
-- OfficeMath — fractions, scripts, radicals, n-ary operators, functions, limits,
-  delimiters, matrices, accents; inline and display.
+- OfficeMath — fractions (stacked, slanted and on the line), scripts, radicals, n-ary
+  operators, functions, limits, brackets of every kind, matrices, equation arrays and
+  their points of alignment, accents, braces and arrows over a text, frames and phantoms,
+  the mathematical alphabets. A formula in a line of text and one on a line of its own are
+  set as Word sets each, at Word's sizes and spacing, and a long one goes on in the next
+  line, an inch in where there is room for it. The letters come from the font that stands in for Cambria Math. A formula in the
+  text of a slide, of a shape on a sheet or of a SmartArt node is set the same way; where
+  PowerPoint keeps a picture of the shape, it is that picture that is drawn.
 
 **Typography**
+
 - Type0 + CIDFontType2 embedding with subsetting.
 - Knuth–Plass line breaking, Liang hyphenation (en / ru). A paragraph whose every
   breaking leaves a line with nothing to stretch breaks first-fit, as PowerPoint and
@@ -1007,8 +1068,6 @@ yourself, or `{ images: 'drop' }` to omit them.
   bubble chart is drawn as a scatter, a 3-D line or area chart flat, a 3-D bar that is
   a cylinder or a cone as a box, and a logarithmic axis linear. The loss report names
   each.
-- **A formula in a drawing's text** (`a14:m`) is drawn from the picture its shape falls
-  back to; one with no such picture, as in a SmartArt node, is left out and reported.
 - **Inside a metafile**, a gradient fill and a flood fill are not drawn;
   everything else the file draws is — the arcs, pies and chords, the clipping
   region it limits its records to, and the rasters it blits. Each omission is

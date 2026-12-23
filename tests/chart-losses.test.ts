@@ -266,34 +266,6 @@ describe('a chart whose part cannot be read', () => {
   });
 });
 
-describe('a formula in the text of a drawing', () => {
-  const formula =
-    '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">' +
-    '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath></a14:m>';
-  const shape = (inside: string) =>
-    '<p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm></p:spPr>' +
-    `<p:txBody><a:bodyPr/><a:p>${inside}</a:p></p:txBody></p:sp>`;
-
-  it('is reported on a slide', () => {
-    expect(Ream.parse(buildPptx([shape(formula)])).losses).toEqual([
-      {
-        severity: 'dropped',
-        feature: 'math',
-        detail: '1 formula(s) in the text of a drawing left out',
-        where: 'slide 1',
-      },
-    ]);
-  });
-
-  it('is not where its fallback stands for it', () => {
-    const offered =
-      '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
-      `<mc:Choice Requires="a14">${shape(formula)}</mc:Choice>` +
-      `<mc:Fallback>${shape('<a:r><a:t>x</a:t></a:r>')}</mc:Fallback></mc:AlternateContent>`;
-    expect(Ream.parse(buildPptx([offered])).losses).toEqual([]);
-  });
-});
-
 describe("what a workbook's pages leave out", () => {
   const book = FILES.xlsx(chartXml(group('bubbleChart')));
   const LOST = 'dropped: a bubble chart is left out: its frame is empty';

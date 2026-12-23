@@ -1937,30 +1937,44 @@ describe('what a Word document states is on its copy', () => {
   it('keeps two tables one after the other apart, by a style (§17.4.62)', () => {
     const styles =
       `${DEFAULTS}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/></w:style>` +
-      '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style>';
+      '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/></w:style>' +
+      '<w:style w:type="table" w:styleId="Own"><w:name w:val="Own"/></w:style>' +
+      '<w:style w:type="table" w:styleId="Own2"><w:name w:val="Own2"/></w:style>';
     const tbl = (style = ''): string =>
       `<w:tbl><w:tblPr>${style && `<w:tblStyle w:val="${style}"/>`}<w:tblW w:w="3000" w:type="dxa"/></w:tblPr>` +
       '<w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>' +
       `${p('cell')}</w:tc></w:tr></w:tbl>`;
-    /** Whether each table of the copy names the style. */
-    const named = (body: string, wordSet = true): Array<boolean> => {
+    /** The style each table of the copy names. */
+    const named = (body: string, wordSet = true): Array<string | undefined> => {
       const { typesetBy, ...rest } = readDocx(buildDocxFromBody(body, { stylesXml: styles })).doc;
       const { bytes } = writeDocx(wordSet && typesetBy ? { ...rest, typesetBy } : rest);
       const tables = part(bytes, 'document.xml').split('<w:tbl>').slice(1);
-      const out = tables.map((t) => t.startsWith('<w:tblPr><w:tblStyle w:val="TableApart"/>'));
+      const out = tables.map((t) => /^<w:tblPr><w:tblStyle w:val="([^"]*)"/.exec(t)?.[1]);
       const sheet = part(bytes, 'styles.xml');
-      expect(sheet.includes('w:styleId="TableApart"')).toBe(out.includes(true));
-      // Based on Normal Table it would give the table that style's indent of 0.
-      expect(sheet).not.toMatch(/"TableApart">(?:(?!<\/w:style>).)*<w:(?:basedOn|tblInd)/);
+      const has = [...sheet.matchAll(/w:styleId="(Table(?!Normal)[^"]*)"/g)].map((m) => m[1]);
+      expect(has.sort()).toEqual([...new Set(out.filter((id) => id !== undefined))].sort());
+      // Under a style that states no indent Word 2010 and earlier keep a table in the column.
+      const indented = [...sheet.matchAll(/w:styleId="([^"]*)">(?:(?!<\/w:style>).)*<w:tblInd/g)];
+      expect(indented.map((m) => m[1]).filter((id) => id!.includes('Inset'))).toEqual([]);
+      if (out.includes('TableApart')) expect(indented.map((m) => m[1])).toContain('TableApart');
       return out;
     };
+    const none = undefined;
     // tdf104061_tableSectionColumns.docx: LibreOffice made one table of the three.
-    expect(named(tbl() + tbl('TableGrid') + tbl() + p('x'))).toEqual([false, true, false]);
+    expect(named(tbl() + tbl('TableGrid') + tbl() + p('x'))).toEqual([none, 'TableApart', none]);
     // One style, and Word itself takes them for one table.
-    expect(named(tbl('TableGrid') + tbl('TableGrid') + p('x'))).toEqual([false, false]);
-    expect(named(tbl() + p('x') + tbl('TableGrid') + p('x'))).toEqual([false, false]);
+    expect(named(tbl('TableGrid') + tbl('TableGrid') + p('x'))).toEqual([none, none]);
+    expect(named(tbl() + p('x') + tbl('TableGrid') + p('x'))).toEqual([none, none]);
     // Tables of any other source stood apart.
-    expect(named(tbl() + tbl() + p('x'), false)).toEqual([false, true]);
+    expect(named(tbl() + tbl() + p('x'), false)).toEqual([none, 'TableApart']);
+    // One that Word keeps in the column, beside those that stand out of it.
+    expect(named(tbl() + tbl('Own') + tbl('Own2') + p('x'))).toEqual([
+      none,
+      'TableInsetApart',
+      'TableInset',
+    ]);
+    // …and in a document of no others, with no Normal Table to stand it out.
+    expect(named(tbl('Own') + p('x') + tbl('Own2') + p('x'))).toEqual([none, none]);
   });
 
   it('keeps the columns a row leaves empty after it, and its own alignment (§17.4.15)', () => {
@@ -2337,7 +2351,8 @@ describe('what a Word document states is on its copy', () => {
     expect(sum!.runs[0]!.math).toBeDefined();
     expect(sum!.runs[0]!.properties.fontSizePt).toBe(20);
     expect(part(bytes, 'document.xml')).toContain(
-      '<m:f><m:fPr><m:ctrlPr><w:rPr><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></m:ctrlPr></m:fPr>',
+      '<m:f><m:fPr><m:ctrlPr><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>' +
+        '<w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></m:ctrlPr></m:fPr>',
     );
   });
 });
@@ -2643,7 +2658,7 @@ describe('what a drawing states is on its copy', () => {
           shape({ children: [member(round), member(rect)] }),
           shape({ text: { content: said('first'), chain: { id: '3', seq: 0 } } }),
           shape({ text: { content: [], chain: { id: '3', seq: 1 } } }),
-          shape({ text: { content: said('ART'), fitToBox: true } }),
+          shape({ text: { content: said('ART'), warp: { preset: 'textPlain' } } }),
         ),
       ),
     );
@@ -2655,7 +2670,7 @@ describe('what a drawing states is on its copy', () => {
       { id: '3', seq: 1 },
       undefined,
     ]);
-    expect(copy[3]!.text!.fitToBox).toBe(true);
+    expect(copy[3]!.text!.warp).toEqual({ preset: 'textPlain' });
   });
 
   it('bends its text through the curve it names, and lets it run past the box', () => {

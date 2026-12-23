@@ -70,7 +70,14 @@ function turnItem(item: PageItem, sheetWidth: number): PageItem {
         originX: pt(sheetWidth - item.baselineY),
         baselineY: pt(item.originX),
         ...(turned !== 0 ? { rotationDeg: turned } : {}),
-        ...(clip ? { clip: box(clip.x, clip.y, clip.width, clip.height) } : {}),
+        ...(clip
+          ? {
+              clip: {
+                ...box(clip.x, clip.y, clip.width, clip.height),
+                ...(clip.turnDeg !== undefined ? { turnDeg: clip.turnDeg } : {}),
+              },
+            }
+          : {}),
       };
     }
     case 'image': {
@@ -92,8 +99,10 @@ function turnItem(item: PageItem, sheetWidth: number): PageItem {
     }
     case 'shape': {
       const shadow = item.shape.shadow;
+      const { clip } = item;
       return {
         ...item,
+        ...(clip ? { clip: box(clip.x, clip.y, clip.width, clip.height) } : {}),
         shape: {
           ...item.shape,
           transform: turnMatrix(item.shape.transform, sheetWidth),

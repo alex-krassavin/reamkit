@@ -3,7 +3,9 @@
 // Numbering is a two-level indirection:
 //   abstractNum (defines levels: numFmt, lvlText, start, indent, …)
 //   num         (instance binding a numId → abstractNumId, with optional
-//                per-level overrides — overrides not yet implemented).
+//                per-level overrides).
+// …and a third one where the list is a list STYLE: the abstractNum then holds no
+// levels, only the style's name (see `linkedLevels`).
 // A paragraph references a list via <w:numPr> { numId, ilvl } in its pPr.
 
 import { XMLParser } from 'fast-xml-parser';
@@ -166,10 +168,12 @@ export const EMPTY_NUMBERING: Numbering = {
  * Parse `word/numbering.xml` (ECMA-376 Part 1 §17.9) into a {@link Numbering}:
  * the abstract numbering definitions (each level's format, start, text template
  * and indent/run properties) plus the num instances that bind a `numId` to an
- * `abstractNumId`. `basedOn` inheritance and per-level overrides are not resolved
- * here; an unparseable format defaults to `decimal`.
+ * `abstractNumId`. A definition that only links to a numbering style is given that
+ * style's levels; an unparseable format defaults to `decimal`.
  *
- * @param data The raw `numbering.xml` bytes.
+ * @param data         The raw `numbering.xml` bytes.
+ * @param resolveImage The picture a relationship of the part names.
+ * @param themeFonts   The theme's faces.
  * @returns The parsed numbering, or {@link EMPTY_NUMBERING} when the root is absent.
  */
 export function parseNumbering(
@@ -185,7 +189,7 @@ export function parseNumbering(
   // §17.9.21 — the picture bullets, by id, before the levels that name them.
   const picBullets = parsePicBullets(root, resolveImage);
 
-  const abstractNums = new Map<string, AbstractNumbering>();
+  const stated = new Map<string, StatedDefinition>();
   for (const a of asArray(root['w:abstractNum'])) {
     const el = asElement(a);
     if (!el) continue;
@@ -196,7 +200,13 @@ export function parseNumbering(
       const lvl = parseLevel(lvlNode, picBullets, themeFonts);
       if (lvl) levels.set(lvl.ilvl, lvl);
     }
-    abstractNums.set(id, { id, levels });
+    const link = getValVal(el['w:numStyleLink']);
+    const base = getValVal(el['w:styleLink']);
+    stated.set(id, {
+      levels,
+      ...(link !== undefined ? { numStyleLink: link } : {}),
+      ...(base !== undefined ? { styleLink: base } : {}),
+    });
   }
 
   const numInstances = new Map<string, NumberingInstance>();
@@ -234,7 +244,41 @@ export function parseNumbering(
     });
   }
 
+  const abstractNums = new Map<string, AbstractNumbering>();
+  for (const [id, own] of stated) {
+    abstractNums.set(id, { id, levels: linkedLevels(own, stated) });
+  }
   return { abstractNums, numInstances };
+}
+
+/** A `w:abstractNum` as it is written: its levels, or the style they are with. */
+interface StatedDefinition {
+  readonly levels: ReadonlyMap<number, NumberingLevel>;
+  /** §17.9.22 `w:numStyleLink` — the numbering style whose list this one is. */
+  readonly numStyleLink?: string;
+  /** §17.9.28 `w:styleLink` — the numbering style this is the definition of. */
+  readonly styleLink?: string;
+}
+
+/**
+ * The levels a definition numbers by. A list of a list style is written as a definition with
+ * no levels, only the style's name (§17.9.22), and they are with the definition that says it
+ * is the style's (§17.9.28). Both lists of tdf128245.docx are such, and every one came out
+ * without its numbers and its indents.
+ *
+ * Word for Mac, our probe num1 (22.12): that is all it goes by. It takes no part of the
+ * `w:num` the style itself names, neither another definition nor a level it redefines; a
+ * linked definition's own levels give way; it counts on its own, apart from the style's
+ * definition and from another linked to the same style; and one that finds no definition
+ * prints no number. There a definition that has levels all the same keeps them (not measured).
+ */
+function linkedLevels(
+  own: StatedDefinition,
+  stated: ReadonlyMap<string, StatedDefinition>,
+): ReadonlyMap<number, NumberingLevel> {
+  if (own.numStyleLink === undefined) return own.levels;
+  const base = [...stated.values()].find((of) => of.styleLink === own.numStyleLink);
+  return base && base.levels.size > 0 ? base.levels : own.levels;
 }
 
 // §17.9.6 `w:lvl` — one level of a list: where it starts, how it counts, the
@@ -260,10 +304,13 @@ function parseLevel(
   const lvlText = getValVal(lvlEl['w:lvlText']) ?? '';
   const picId = getValVal(lvlEl['w:lvlPicBulletId']);
   const picBullet = picId !== undefined ? picBullets.get(picId) : undefined;
-  // §17.9.10 `w:isLgl` — legal numbering: every level of this level's marker
+  // §17.9.4 `w:isLgl` — legal numbering: every level of this level's marker
   // prints in decimal. listWithLgl.docx numbers its chapters in Roman and its
   // sections "Sect 1.01"; we wrote "Sect I.01".
   const isLegal = 'w:isLgl' in lvlEl && getValVal(lvlEl['w:isLgl']) !== '0';
+  // §17.9.11 `w:lvlRestart` — the levels after whose items this one starts again.
+  const restart = Number(getValVal(lvlEl['w:lvlRestart']) ?? NaN);
+  const restartAfter = Number.isInteger(restart) && restart >= 0 ? restart : undefined;
   // §17.9.29 `w:suff` — a tab follows the marker unless the level says a
   // space or nothing; the tab, and anything else, is left unstated.
   const suff = getValVal(lvlEl['w:suff']);
@@ -275,6 +322,7 @@ function parseLevel(
     format,
     lvlText,
     ...(isLegal ? { isLegal: true } : {}),
+    ...(restartAfter !== undefined ? { restartAfter } : {}),
     ...(suffix ? { suffix } : {}),
     ...(picBullet ? { picBullet } : {}),
     paragraphProperties: parseParagraphProperties(lvlEl['w:pPr'], themeFonts),

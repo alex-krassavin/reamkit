@@ -12,8 +12,12 @@ import type {
   ImageCrop,
   InlineImage,
   LineEnd,
+  Paragraph,
+  ParagraphProperties,
   PictureOutline,
   RelativeSize,
+  RunProperties,
+  ShapeBlock,
   ShapeDash,
   ShapeFill,
   ShapeGeometry,
@@ -27,7 +31,7 @@ import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
 import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
-import { blendHex, patternCoverage } from '@/core/drawingml/flat-fill';
+import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
 import { buildStroke } from '@/core/drawingml/shape-render';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { emuToPt, pt } from '@/core/ir';
@@ -35,6 +39,8 @@ import { chartFrame } from '@/core/document-model/chart-frame';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
 import { textWarp } from '@/core/drawingml/text-warp';
+import { connectorBends, isLineShapeType, turnAfterFlips } from '@/core/ole/office-art';
+import { textPathBody } from '@/word/word-art';
 import {
   poAttr,
   poAttrLocal,
@@ -96,6 +102,8 @@ export interface ShapeData {
   readonly relativeSize?: RelativeSize;
   /** The shape's text body (a `wps:txbx`), when it carries one. */
   readonly text?: ShapeTextBody;
+  /** §14.1 — the shape is a VML one (see {@link ShapeBlock.vml}). */
+  readonly vml?: true;
 }
 
 /**
@@ -677,7 +685,7 @@ export function parseVmlPicture(node: PoNode, parseBody?: ParseBody): DrawingCon
   const drawn = poChildren(node).find((c) => VML_SHAPE_TAGS.has(poTag(c) ?? ''));
   if (isHiddenVmlStyle(poAttr(drawn, 'style'))) return null;
   const imagedata = grouped ? undefined : poFindDescendant(node, 'v:imagedata');
-  if (!imagedata) return parseVmlWordArt(node) ?? parseVmlShape(node, parseBody);
+  if (!imagedata) return parseVmlShape(node, parseBody);
   // @r:id binds the embedded picture. An external @o:href/@r:href link we do
   // not embed, and an empty placeholder frame (a <v:shape> with no imagedata),
   // both leave this undefined and are skipped.
@@ -735,6 +743,18 @@ export function parseVmlPicture(node: PoNode, parseBody?: ParseBody): DrawingCon
 }
 
 /**
+ * §14.1.2.19 `position:absolute` — whether a `w:pict` / `w:object` holds a
+ * drawing that states its place, and so takes no line of its paragraph.
+ *
+ * @param node The `w:pict` / `w:object` node.
+ * @returns Whether its shape is placed.
+ */
+export function isPlacedVml(node: PoNode): boolean {
+  const shape = poChildren(node).find((c) => VML_SHAPE_TAGS.has(poTag(c) ?? ''));
+  return shape !== undefined && vmlFloat(poAttr(shape, 'style') ?? '', undefined) !== undefined;
+}
+
+/**
  * §14.1.2 — a legacy VML shape drawn as the DrawingML one it corresponds to:
  * `v:rect`, `v:roundrect`, `v:oval`, `v:line` and a `v:shape` we cannot resolve
  * a path for (drawn as its box). 113 corpus documents still hold one — older
@@ -768,19 +788,18 @@ function parseVmlShape(node: PoNode, parseBody?: ParseBody): DrawingContent | nu
   // A line states its ends rather than a box; everything else needs one.
   const from = tag === 'v:line' ? vmlPoint(poAttr(shape, 'from')) : undefined;
   const to = tag === 'v:line' ? vmlPoint(poAttr(shape, 'to')) : undefined;
-  const boxW = width ?? (from && to ? Math.abs(to.x - from.x) : undefined);
-  const boxH = height ?? (from && to ? Math.abs(to.y - from.y) : undefined);
+  const shapeTypes = vmlShapeTypes(node);
+  // …and a level arrow written as a `v:shape` states a height of nothing.
+  const none = (side: 'width' | 'height'): 0 | undefined =>
+    vmlStyleNumber(shape, side) === 0 && isVmlLine(shape, tag, shapeTypes) ? 0 : undefined;
+  const boxW = width ?? (from && to ? Math.abs(to.x - from.x) : none('width'));
+  const boxH = height ?? (from && to ? Math.abs(to.y - from.y) : none('height'));
   if (boxW === undefined || boxH === undefined) return null;
 
-  const data = vmlShapeData(
-    shape,
-    tag,
-    pt(Math.max(1, boxW)),
-    pt(Math.max(1, boxH)),
-    parseBody,
-    vmlShapeTypes(node),
-  );
+  const [w, h] = vmlBox(shape, tag, boxW, boxH, shapeTypes);
+  const data = vmlShapeData(shape, tag, w, h, parseBody, shapeTypes);
   if (!data) return null;
+  const relativeSize = vmlRelativeSize(shape);
   const float = vmlFloat(style, poIntAttr(shape, 'z-index'), shape);
   // §14.1.2.13 — a LINE states its ends, and those ends are where it is: its
   // style carries no `left`/`top` to place it by. tdf129888vml.docx rules a
@@ -789,9 +808,56 @@ function parseVmlShape(node: PoNode, parseBody?: ParseBody): DrawingContent | nu
   const placed = float && from && to ? vmlLinePlaced(float, from, to) : float;
   return {
     kind: 'shape',
-    data,
+    data: relativeSize ? { ...data, relativeSize, vml: true } : data,
     ...(placed ? { float: placed } : {}),
     ...(poAttr(shape, 'alt')?.trim() ? { altText: poAttr(shape, 'alt')!.trim() } : {}),
+  };
+}
+
+/**
+ * §14.1.2.19 `mso-width-percent` / `mso-height-percent` — a VML shape's size as
+ * a share, in tenths of a percent, of what `mso-width-relative` and
+ * `mso-height-relative` name: the paper where they name nothing, unlike the
+ * margins a DrawingML size falls back to. Word for Mac draws a box of
+ * `width:527pt;mso-width-percent:915` 559 pt wide on a Letter page and 427 with
+ * `mso-width-relative:margin` (our probes tbw 1 and 3), and one of 400 and 200
+ * thousandths a fifth of the paper high (tbx 20–22); a share of 0 states none
+ * (23). It comes out up to 1.4 pt under the share, by no rule we found.
+ *
+ * @param shape The VML shape.
+ * @returns The relative size, or `undefined` when the style states none.
+ */
+function vmlRelativeSize(shape: PoNode): RelativeSize | undefined {
+  const share = (prop: string): number | undefined => {
+    const v = vmlStyleNumber(shape, prop);
+    return v !== undefined && v > 0 ? v / 1000 : undefined;
+  };
+  const widthPct = share('mso-width-percent');
+  const heightPct = share('mso-height-percent');
+  if (widthPct === undefined && heightPct === undefined) return undefined;
+  const from = (prop: string): string =>
+    (vmlStyleValue(shape, prop) ?? 'page').toLowerCase().replace(/-margin-area$/u, 'Margin');
+  return {
+    ...(widthPct !== undefined
+      ? {
+          widthPct,
+          widthFrom: relFromH(
+            from('mso-width-relative')
+              .replace(/^inner/u, 'inside')
+              .replace(/^outer/u, 'outside'),
+          ),
+        }
+      : {}),
+    ...(heightPct !== undefined
+      ? {
+          heightPct,
+          heightFrom: relFromV(
+            from('mso-height-relative')
+              .replace(/^inner/u, 'inside')
+              .replace(/^outer/u, 'outside'),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -848,6 +914,41 @@ function vmlShapeTypes(node: PoNode): ReadonlyMap<string, PoNode> {
   return out;
 }
 
+// The `v:shapetype` a shape names, if the document declares it.
+function vmlTypeOf(
+  shape: PoNode,
+  shapeTypes: ReadonlyMap<string, PoNode> | undefined,
+): PoNode | undefined {
+  const typeRef = poAttr(shape, 'type')?.replace(/^#/u, '');
+  return typeRef !== undefined ? shapeTypes?.get(typeRef) : undefined;
+}
+
+// Whether a shape is a line, an arc or a connector rather than an area.
+function isVmlLine(
+  shape: PoNode,
+  tag: string,
+  shapeTypes: ReadonlyMap<string, PoNode> | undefined,
+): boolean {
+  const type = vmlTypeOf(shape, shapeTypes);
+  return tag === 'v:line' || isLineShapeType(Number(type ? poAttrLocal(type, 'spt') : 0));
+}
+
+// The box a shape is drawn in, in points: at least one each way, but for a line,
+// an arc or a connector. A level line has no height, and given one it slants; a
+// connector a twentieth of a point wide in dml-textshape.docx bends 360 of its
+// widths out, 18pt, and given a whole point it went off the page.
+function vmlBox(
+  shape: PoNode,
+  tag: string,
+  width: number,
+  height: number,
+  shapeTypes: ReadonlyMap<string, PoNode> | undefined,
+): [Pt, Pt] {
+  return isVmlLine(shape, tag, shapeTypes) && (width > 0 || height > 0)
+    ? [pt(Math.max(0, width)), pt(Math.max(0, height))]
+    : [pt(Math.max(1, width)), pt(Math.max(1, height))];
+}
+
 function vmlShapeData(
   shape: PoNode,
   tag: string,
@@ -856,13 +957,10 @@ function vmlShapeData(
   parseBody?: ParseBody,
   shapeTypes?: ReadonlyMap<string, PoNode>,
 ): ShapeData | null {
-  const typeRef = poAttr(shape, 'type')?.replace(/^#/u, '');
-  const shapeType = typeRef !== undefined ? shapeTypes?.get(typeRef) : undefined;
+  const shapeType = vmlTypeOf(shape, shapeTypes);
   const fill = vmlFill(shape, shapeType);
   const line = vmlLine(shape, shapeType);
   const text = parseBody ? vmlTextBox(shape, parseBody) : undefined;
-  // Nothing to draw and nothing to say: a spacer, not a shape.
-  if (fill.kind === 'none' && !line && !text) return null;
   // §14.1.2.19 `style="rotation:N"` — VML turns a shape in whole degrees,
   // clockwise, the way `a:xfrm @rot` does in sixtieths of a thousandth.
   // fdo70838.docx stacks four rectangles at 75°, 105°, 255° and 285°, and
@@ -875,7 +973,12 @@ function vmlShapeData(
   const flip = vmlStyleValue(shape, 'flip')?.toLowerCase() ?? '';
   const flipH = flip.includes('x');
   const flipV = flip.includes('y');
-  const spun = rotationDeg !== undefined && rotationDeg % 360 !== 0 ? rotationDeg : undefined;
+  // Mirrored about one axis, it is turned the other way. Word prints it so
+  // (probes wash15 and wmk15), and so does LibreOffice.
+  const spun =
+    rotationDeg !== undefined && rotationDeg % 360 !== 0
+      ? turnAfterFlips(rotationDeg, flipH, flipV)
+      : undefined;
   const transform =
     spun !== undefined || flipH || flipV
       ? {
@@ -888,7 +991,7 @@ function vmlShapeData(
   // words are what it draws, not the box they were written in. FDO78590.docx
   // puts two inside its landscape group and we filled two black rectangles
   // over the picture.
-  const wordArt = vmlWordArtBody(shape, width, height);
+  const wordArt = vmlWordArtBody(shape, fill, line, width, height);
   if (wordArt) {
     return {
       width,
@@ -896,14 +999,18 @@ function vmlShapeData(
       geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
       fill: { kind: 'none' },
       text: wordArt,
+      vml: true,
       ...(transform ? { transform } : {}),
     };
   }
+  // Nothing to draw and nothing to say: a spacer, not a shape.
+  if (fill.kind === 'none' && !line && !text) return null;
   // §14.1.4 — the shape may state its OUTLINE outright, as a `@path` of plain
   // coordinates in its `@coordsize` space. FDO78590.docx draws a whole
   // landscape as 97 such shapes, and every one of them came out as the black
   // rectangle an unrecognised shape degrades to.
   const custom = vmlCustomGeometry(shape, shapeType);
+  const spt = (shapeType && poAttrLocal(shapeType, 'spt')) ?? '';
   return {
     width,
     height,
@@ -913,16 +1020,13 @@ function vmlShapeData(
       // connector (`o:spt="32"`) is a LINE, and drawn as the rectangle every
       // other `v:shape` degrades to, fdo67737.docx's arrow came out as a long
       // thin box with the arrowhead on the wrong corner.
-      preset:
-        (shapeType && VML_SPT_PRESETS[poAttrLocal(shapeType, 'spt') ?? '']) ??
-        VML_PRESETS[tag] ??
-        'rect',
-      adjust: new Map(),
+      preset: VML_SPT_PRESETS[spt] ?? VML_PRESETS[tag] ?? 'rect',
+      adjust: connectorBends(Number(spt), vmlAdjust(shape)),
     },
     fill,
     ...(line ? { line } : {}),
     ...(transform ? { transform } : {}),
-    ...(text ? { text } : {}),
+    ...(text ? { text, vml: true as const } : {}),
   };
 }
 
@@ -949,6 +1053,15 @@ function vmlCustomGeometry(shape: PoNode, shapeType?: PoNode): ShapeGeometry | u
   const commands = vmlPathCommands(raw, ox, oy);
   if (commands === undefined || commands.length === 0) return undefined;
   return { kind: 'custom', custom: { pathWidth: sx, pathHeight: sy, commands } };
+}
+
+// §14.1.2.19 `@adj` — the adjust values, comma separated; one left out has its default.
+function vmlAdjust(shape: PoNode): (index: number) => number | undefined {
+  const values = (poAttr(shape, 'adj') ?? '').split(',').map((v) => v.trim());
+  return (index) => {
+    const value = values[index];
+    return value !== undefined && /^-?\d+$/u.test(value) ? Number(value) : undefined;
+  };
 }
 
 // "x,y" (or "x y") → the pair, or undefined.
@@ -1118,8 +1231,7 @@ function parseVmlGroup(
         : vmlShapeData(
             child,
             tag,
-            pt(Math.max(1, w * sx)),
-            pt(Math.max(1, h * sy)),
+            ...vmlBox(child, tag, w * sx, h * sy, shapeTypes),
             parseBody,
             shapeTypes,
           );
@@ -1151,21 +1263,42 @@ function vmlPair(raw: string | undefined): { x: number; y: number } | undefined 
   return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
 }
 
-/** A unitless `@style` number (a child inside a group is in coord units). */
-/** §14.1.2.19 — a CSS-like `@style` property's raw value ("flip:xy" → "xy"). */
-function vmlStyleValue(shape: PoNode, prop: string): string | undefined {
-  const style = poAttr(shape, 'style');
-  if (style === undefined) return undefined;
-  const m = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'iu').exec(style);
-  return m?.[1]?.trim();
+/**
+ * §14.1.2.19 — a CSS-like `@style` property's raw value ("flip:xy" → "xy"). Of
+ * two of a name the last holds, as in CSS: Word for Mac and LibreOffice place a
+ * shape of `margin-top:0;…;margin-top:90pt` 90 pt down (our probe tby 14).
+ *
+ * @param style The `@style`.
+ * @param prop  The property's name, in lower case.
+ * @returns Its value, or `undefined` when the style does not state it.
+ */
+function styleValue(style: string | undefined, prop: string): string | undefined {
+  let value: string | undefined;
+  for (const part of (style ?? '').split(';')) {
+    const colon = part.indexOf(':');
+    if (colon > 0 && part.slice(0, colon).trim().toLowerCase() === prop) {
+      value = part.slice(colon + 1).trim();
+    }
+  }
+  return value === '' ? undefined : value;
 }
 
-function vmlStyleNumber(shape: PoNode, prop: string): number | undefined {
-  const style = poAttr(shape, 'style');
-  if (style === undefined) return undefined;
-  const m = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*(-?[0-9.]+)`, 'iu').exec(style);
+const vmlStyleValue = (shape: PoNode, prop: string): string | undefined =>
+  styleValue(poAttr(shape, 'style'), prop);
+
+/** A CSS length in points. A bare number is a count of pixels, as VML takes it. */
+function vmlLength(raw: string | undefined): number | undefined {
+  const m = /^(-?[0-9.]+)(pt|in|px|cm|mm|pc)?/iu.exec(raw ?? '');
   if (!m) return undefined;
-  const v = Number.parseFloat(m[1]!);
+  const v = Number.parseFloat(m[1]!) * VML_UNIT_TO_PT[(m[2] ?? 'px').toLowerCase()]!;
+  return Number.isFinite(v) ? v : undefined;
+}
+
+/** A unitless `@style` number (a child inside a group is in coord units). */
+function vmlStyleNumber(shape: PoNode, prop: string): number | undefined {
+  const m = /^-?[0-9.]+/u.exec(vmlStyleValue(shape, prop) ?? '');
+  if (!m) return undefined;
+  const v = Number.parseFloat(m[0]);
   return Number.isFinite(v) ? v : undefined;
 }
 
@@ -1402,7 +1535,7 @@ function vmlFocusStops(
 }
 
 // §14.1.2.10 `@gain`/`@blacklevel` — the contrast and brightness a picture is
-// drawn through, as `out = (in - 0.5) * gain + 0.5 + black`.
+// drawn through (see `washLine`).
 function vmlWash(imagedata: PoNode): { gain: number; black: number } | undefined {
   const gain = vmlFraction(poAttr(imagedata, 'gain'));
   const black = vmlFraction(poAttr(imagedata, 'blacklevel'));
@@ -1436,7 +1569,7 @@ function vmlFraction(raw: string | undefined): number | undefined {
   const pct = t.endsWith('%');
   const n = Number.parseFloat(pct ? t.slice(0, -1) : t.replace(/f$/iu, ''));
   if (!Number.isFinite(n)) return undefined;
-  return pct ? n / 100 : Math.abs(n) > 1 ? n / 65536 : n;
+  return pct ? n / 100 : /f$/iu.test(t) ? n / 65536 : n;
 }
 
 // §14.1.2.5 `@opacity` — "0.5" or "50%" or the 1/65536ths Word writes.
@@ -1531,45 +1664,66 @@ const VML_ARROW_SIZES: ReadonlyMap<string, 'sm' | 'med' | 'lg'> = new Map([
   ['long', 'lg'],
 ]);
 
-// §14.1.2.22 — the WordArt body a shape's `v:textpath` describes: the string
-// it carries, set at the size that fills the box (the layout does the fitting,
-// which is where the font metrics are). Undefined when the shape has no
-// textpath string of its own.
-function vmlWordArtBody(shape: PoNode, width: Pt, height: Pt): ShapeTextBody | undefined {
+/**
+ * §14.1.2.22 `v:textpath` — the words a piece of WordArt draws. The string is in
+ * an attribute and not in the document's body (see {@link textPathBody});
+ * `@fitpath` changes nothing.
+ *
+ * Only a `v:shape` is WordArt: of a `v:rect` with a text path Word shows the box
+ * and the words of its `v:textbox`, as LibreOffice does (wag 21 and 22).
+ *
+ * @param shape The VML shape.
+ * @param fill  Its fill, which is the letters' own: white where it names none.
+ *              Word runs a gradient through them, and we take its mean; letters
+ *              filled with a picture it prints black (wag 13 to 17).
+ * @param line  Its outline, which goes round each letter: black and 0.75 pt wide
+ *              where the shape states none (wars 13 to 15).
+ * @param width  The shape's width.
+ * @param height Its height.
+ * @returns The text, or `undefined` when the shape holds no string.
+ */
+function vmlWordArtBody(
+  shape: PoNode,
+  fill: ShapeFill,
+  line: ShapeLine | undefined,
+  width: Pt,
+  height: Pt,
+): ShapeTextBody | undefined {
+  if (!poIs(shape, 'v:shape')) return undefined;
   const textpath = poChildren(shape).find((c) => poIs(c, 'v:textpath'));
-  const string = textpath ? poAttr(textpath, 'string') : undefined;
-  if (string === undefined || string === '') return undefined;
-  const fill = poAttr(shape, 'fillcolor');
-  const colorHex =
-    fill && /^#?[0-9A-Fa-f]{6}$/u.test(fill) ? fill.replace('#', '').toUpperCase() : undefined;
-  const lines = string.split(/\r\n|[\r\n]/u);
-  const fontSizePt = pt(Math.max(1, height / lines.length));
-  return {
-    content: lines.map((line) => ({
-      kind: 'paragraph' as const,
-      paragraph: {
-        // WordArt is glyphs in a box: no paragraph spacing above or below, and
-        // single line spacing, or the fit measures the box against a line
-        // taller than the letters it holds.
-        properties: {
-          alignment: 'center' as const,
-          spacingBefore: pt(0),
-          spacingAfter: pt(0),
-          spacingLine: pt(12),
-          spacingLineRule: 'auto' as const,
-        },
-        runs: [
-          { text: line, properties: { fontSizePt, bold: true, ...(colorHex ? { colorHex } : {}) } },
-        ],
-      },
-    })),
-    anchor: 'ctr' as const,
-    fitToBox: true,
-    insetLeft: pt(0),
-    insetRight: pt(0),
-    insetTop: pt(0),
-    insetBottom: pt(0),
-  };
+  if (textpath === undefined) return undefined;
+  const style = poAttr(textpath, 'style') ?? '';
+  const family = styleValue(style, 'font-family')?.replace(/^["']|["']$/gu, '');
+  const weight = styleValue(style, 'font-weight')?.toLowerCase();
+  const fillEl = poChildren(shape).find((c) => poIs(c, 'v:fill'));
+  const fillType = poAttr(fillEl, 'type');
+  const byPicture =
+    (fillType === 'frame' || fillType === 'tile') && poAttr(fillEl, 'r:id') !== undefined;
+  const colorHex = byPicture
+    ? '000000'
+    : fill.gradient
+      ? meanOfStops(fill.gradient.stops.map((s) => ({ at: s.offset, colorHex: s.colorHex })))
+      : (fill.colorHex ?? vmlColor(poAttr(shape, 'fillcolor')));
+  const alpha = fill.kind === 'none' ? 0 : fill.alpha;
+  const trim = poAttr(textpath, 'trim');
+  const spt = /_t(\d+)$/u.exec(poAttr(shape, 'type') ?? '')?.[1];
+  return textPathBody(
+    {
+      string: poAttr(textpath, 'string') ?? '',
+      ...(family ? { fontFamily: family } : {}),
+      bold: weight === 'bold' || weight === '700',
+      italic: styleValue(style, 'font-style')?.toLowerCase() === 'italic',
+      trimmed: trim === 't' || trim === 'true',
+      ...(spt !== undefined ? { shapeType: Number(spt) } : {}),
+    },
+    {
+      ...(colorHex ? { colorHex } : {}),
+      ...(alpha !== undefined ? { alpha } : {}),
+      ...(line ? { line } : {}),
+    },
+    width,
+    height,
+  );
 }
 
 // §14.1.2.20 `v:textbox` — the shape's own words, in a `w:txbxContent`.
@@ -1579,13 +1733,73 @@ function vmlTextBox(shape: PoNode, parseBody: ParseBody): ShapeTextBody | undefi
   if (!content) return undefined;
   const blocks = parseBody(poChildren(content));
   if (blocks.length === 0) return undefined;
-  // §14.1.2.19 — a VML `style="rotation:N"` turns the FRAME, and its words are
-  // left level: TextFrameRotation.docx turns a frame a quarter and sets
-  // `layout-flow:vertical` on the textbox so the two cancel, which is the
-  // idiom. Reading the frame's turn without the flow stood the words on their
-  // heads. The flow itself is not read — the frames that set it land where no
-  // reference draws them, so there is nothing to check a reading against.
-  return { content: blocks, upright: true };
+  // §14.1.2.19 — a VML `style="rotation:N"` turns the FRAME, and its words stay
+  // as they stand on the page, level or down it (see vmlTextFlow).
+  const anchor =
+    VML_TEXT_ANCHORS[(vmlStyleValue(shape, 'v-text-anchor') ?? '').replace(/-center$/u, '')];
+  const style = poAttr(box, 'style') ?? '';
+  const fits = /mso-fit-shape-to-text\s*:\s*t/iu.test(style);
+  // §14.1.2.19 `mso-wrap-style`, which is the shape's own.
+  const noWrap = vmlStyleValue(shape, 'mso-wrap-style')?.toLowerCase() === 'none';
+  const vertical = vmlTextFlow(style);
+  return {
+    content: blocks,
+    upright: true,
+    ...(vertical ? { vertical } : {}),
+    ...vmlInsets(poAttr(box, 'inset')),
+    ...(anchor ? { anchor } : {}),
+    ...(fits ? { autoFit: true } : {}),
+    ...(noWrap ? { noWrap: true } : {}),
+  };
+}
+
+/**
+ * §14.1.2.22 `layout-flow` in a `v:textbox`'s style — the way its text runs:
+ * down the box for `vertical` and `vertical-ideographic`, and up it where
+ * `mso-layout-flow-alt` says `bottom-to-top`, with `layout-flow` or alone (Word
+ * for Mac, our probe tbz 15–20). `top-to-bottom` there runs down the box as
+ * well, but its lines follow each other from the left, which nothing here
+ * draws: it is read as `vertical`.
+ */
+function vmlTextFlow(style: string): ShapeTextBody['vertical'] {
+  if (styleValue(style, 'mso-layout-flow-alt') === 'bottom-to-top') return 'vert270';
+  return styleValue(style, 'layout-flow')?.startsWith('vertical') ? 'vert' : undefined;
+}
+
+// §14.1.2.19 `v-text-anchor` — where the text stands in its box. Its `-center`
+// kinds (`top-center`, `middle-center`, …) stand where the plain ones do, their
+// lines at the left: Word for Mac centres none across (our probes tby 11–13).
+const VML_TEXT_ANCHORS: Readonly<Record<string, 'ctr' | 'b' | undefined>> = {
+  middle: 'ctr',
+  bottom: 'b',
+};
+
+/**
+ * §14.1.2.22 `v:textbox @inset` — the room between a VML box and its text, as
+ * `left,top,right,bottom`. A side left out keeps its default, 0.1 in across and
+ * 0.05 in down, and so do the sides after a list that ends early: `1in,7.2pt`,
+ * `,,11mm` and `0` all occur. A number without a unit is in EMU, none to speak
+ * of (our probes tbx 11–16, which LibreOffice sets the same).
+ *
+ * @param raw The attribute's value.
+ * @returns The insets it states.
+ */
+function vmlInsets(
+  raw: string | undefined,
+): Pick<ShapeTextBody, 'insetLeft' | 'insetTop' | 'insetRight' | 'insetBottom'> {
+  const sides = (raw ?? '').split(',').map((part): Pt | undefined => {
+    const m = /^(-?[0-9.]+)(pt|in|px|cm|mm|pc)?$/iu.exec(part.trim());
+    const v = m ? Number.parseFloat(m[1]!) : Number.NaN;
+    if (!m || !Number.isFinite(v)) return undefined;
+    return pt(v * (m[2] === undefined ? 1 / 12700 : VML_UNIT_TO_PT[m[2].toLowerCase()]!));
+  });
+  const [left, top, right, bottom] = sides;
+  return {
+    ...(left !== undefined ? { insetLeft: left } : {}),
+    ...(top !== undefined ? { insetTop: top } : {}),
+    ...(right !== undefined ? { insetRight: right } : {}),
+    ...(bottom !== undefined ? { insetBottom: bottom } : {}),
+  };
 }
 
 /**
@@ -1620,14 +1834,7 @@ function vmlFloat(
   shape?: PoNode,
 ): FloatAnchor | undefined {
   if (!/position\s*:\s*absolute/iu.test(style)) return undefined;
-  const prop = (name: string): number | undefined => {
-    const m = new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*(-?[0-9.]+)(pt|in|px|cm|mm|pc)?`, 'iu').exec(
-      style,
-    );
-    if (!m) return undefined;
-    const v = Number.parseFloat(m[1]!) * (VML_UNIT_TO_PT[(m[2] ?? 'px').toLowerCase()] ?? 1);
-    return Number.isFinite(v) ? v : undefined;
-  };
+  const prop = (name: string): number | undefined => vmlLength(styleValue(style, name));
   const rel = (name: string): string | undefined =>
     new RegExp(`mso-position-${name}-relative\\s*:\\s*([a-z-]+)`, 'iu').exec(style)?.[1];
   const hRaw = rel('horizontal');
@@ -1696,81 +1903,6 @@ function vmlFloat(
   };
 }
 
-/**
- * §14.1.2.22 `v:textpath` — legacy WordArt: text bent along a preset path, whose
- * STRING lives in an attribute rather than in the document body. The path is a
- * `v:shapetype` of formulas we do not evaluate, so the words are set flat in
- * the shape's box — which is the whole of what the page says. Read nowhere,
- * WordArt.docx printed an empty page.
- *
- * @param node The `w:pict` / `w:object` node.
- * @returns The shape, or `null` when there is no textpath or no usable size.
- */
-function parseVmlWordArt(node: PoNode): DrawingContent | null {
-  // The `v:shapetype` template beside the shape carries a `v:textpath` of its
-  // own, with no string on it — the words live on the SHAPE's.
-  const shape = poFindDescendant(node, 'v:shape');
-  const textpath = shape ? poFindDescendant(shape, 'v:textpath') : undefined;
-  const string = textpath ? poAttr(textpath, 'string') : undefined;
-  if (string === undefined || string === '') return null;
-  const width = vmlStyleLength(shape, 'width');
-  const height = vmlStyleLength(shape, 'height');
-  if (width === undefined || height === undefined) return null;
-  const fill = poAttr(shape, 'fillcolor');
-  const colorHex =
-    fill && /^#?[0-9A-Fa-f]{6}$/u.test(fill) ? fill.replace('#', '').toUpperCase() : undefined;
-  // §14.1.2.22 `@fitshape` — WordArt is set at whatever size FILLS its box.
-  // The parser has no font metrics, so it states a size in the right order of
-  // magnitude and marks the body `fitToBox`; the layout, which has the metrics,
-  // scales it to the box it measured. Left to the parser's own guess,
-  // fdo78300.docx's title came out at half the size both references draw.
-  const lines = string.split(/\r\n|[\r\n]/u);
-  const fontSizePt = pt(Math.max(1, height / lines.length));
-  return {
-    kind: 'shape',
-    data: {
-      width,
-      height,
-      geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
-      fill: { kind: 'none' },
-      text: {
-        content: lines.map((line) => ({
-          kind: 'paragraph' as const,
-          paragraph: {
-            // WordArt is glyphs in a box: no paragraph spacing above or below,
-            // and single line spacing, or the fit measures the box against a
-            // line taller than the letters it holds.
-            properties: {
-              alignment: 'center' as const,
-              spacingBefore: pt(0),
-              spacingAfter: pt(0),
-              spacingLine: pt(12),
-              spacingLineRule: 'auto' as const,
-            },
-            runs: [
-              {
-                text: line,
-                properties: {
-                  fontSizePt,
-                  bold: true,
-                  ...(colorHex ? { colorHex } : {}),
-                },
-              },
-            ],
-          },
-        })),
-        anchor: 'ctr' as const,
-        fitToBox: true,
-        insetLeft: pt(0),
-        insetRight: pt(0),
-        insetTop: pt(0),
-        insetBottom: pt(0),
-      },
-    },
-    ...(poAttr(shape, 'alt')?.trim() ? { altText: poAttr(shape, 'alt')!.trim() } : {}),
-  };
-}
-
 // A VML @style length, normalised to points. VML inherits CSS units; Word
 // emits pt, but in/px/cm/mm/pc all occur in the wild, and a bare number is a
 // pixel count (the VML default).
@@ -1783,15 +1915,8 @@ const VML_UNIT_TO_PT: Readonly<Record<string, number>> = {
   pc: 12,
 };
 function vmlStyleLength(shape: PoNode | undefined, prop: 'width' | 'height'): Pt | undefined {
-  const style = shape ? poAttr(shape, 'style') : undefined;
-  if (style === undefined) return undefined;
-  const m = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*(-?[0-9.]+)(pt|in|px|cm|mm|pc)?`, 'i').exec(
-    style,
-  );
-  if (!m) return undefined;
-  const value = Number.parseFloat(m[1]!);
-  if (!Number.isFinite(value) || value <= 0) return undefined;
-  return pt(value * (VML_UNIT_TO_PT[(m[2] ?? 'px').toLowerCase()] ?? 1));
+  const value = shape ? vmlLength(vmlStyleValue(shape, prop)) : undefined;
+  return value === undefined || value <= 0 ? undefined : pt(value);
 }
 
 /**
@@ -1854,7 +1979,12 @@ function parseLockedCanvas(
   const size = canvasSize(canvas);
   let children: Array<ShapeGroupChild>;
   if (size) {
-    children = groupChildren(canvas, reading, { x: extentCx / size.cx, y: extentCy / size.cy });
+    const by = { x: extentCx / size.cx, y: extentCy / size.cy };
+    // Word draws the canvas as one picture, and what is in it shrinks with it.
+    children = groupChildren(canvas, reading, by).map((c) => ({
+      ...c,
+      shape: shrunkMember(c.shape, Math.min(by.x, by.y)),
+    }));
   } else {
     // The members keep the offsets of the document they were copied from, and
     // a canvas that states no child space is drawn from its OWN corner: what
@@ -1870,6 +2000,75 @@ function parseLockedCanvas(
     ...(children.length > 0 ? { children } : {}),
     geometry: { kind: 'custom', custom: EMPTY_GEOMETRY },
     fill: { kind: 'none' },
+  };
+}
+
+/**
+ * A locked canvas's member with its words, their insets and its rule at the
+ * scale the canvas is drawn at. Word for Mac draws a canvas as one picture, so
+ * at half its size 20 pt letters print at 10 (our probe lcv 2), and
+ * fdo76249.docx's 66 pt "ATHENA" stands at 11 beside its statue. LibreOffice
+ * keeps the letters' size and sets them one a line.
+ *
+ * @param shape The member, its box already at the canvas's scale.
+ * @param k     The scale.
+ */
+function shrunkMember(shape: ShapeBlock, k: number): ShapeBlock {
+  if (Math.abs(k - 1) < 1e-3) return shape;
+  const by = (v: Pt | undefined, unstated: number): Pt => pt((v ?? unstated) * k);
+  const { text, line, children } = shape;
+  return {
+    ...shape,
+    ...(line ? { line: { ...line, width: by(line.width, 0.75) } } : {}),
+    ...(text
+      ? {
+          text: {
+            ...text,
+            content: text.content.map((el) =>
+              el.kind === 'paragraph' ? { ...el, paragraph: shrunkParagraph(el.paragraph, k) } : el,
+            ),
+            // §21.1.2.1.1 — 0.1" at the sides and 0.05" above and below, unstated.
+            insetLeft: by(text.insetLeft, 7.2),
+            insetTop: by(text.insetTop, 3.6),
+            insetRight: by(text.insetRight, 7.2),
+            insetBottom: by(text.insetBottom, 3.6),
+          },
+        }
+      : {}),
+    ...(children
+      ? { children: children.map((c) => ({ ...c, shape: shrunkMember(c.shape, k) })) }
+      : {}),
+  };
+}
+
+/** A paragraph of drawing text at a scale: its letters, its spacing and its indents. */
+function shrunkParagraph(paragraph: Paragraph, k: number): Paragraph {
+  const { properties, runs } = paragraph;
+  const lengths = [
+    'spacingBefore',
+    'spacingAfter',
+    'indentLeft',
+    'indentRight',
+    'indentFirstLine',
+  ] as const;
+  const sized = <T extends { readonly fontSizePt?: Pt }>(p: T): T =>
+    p.fontSizePt === undefined ? p : { ...p, fontSizePt: pt(p.fontSizePt * k) };
+  return {
+    ...paragraph,
+    properties: {
+      ...properties,
+      ...Object.fromEntries(
+        lengths.flatMap((key) => {
+          const v = properties[key];
+          return v === undefined ? [] : [[key, pt(v * k)]];
+        }),
+      ),
+      ...(properties.spacingLine !== undefined && properties.spacingLineRule !== 'auto'
+        ? { spacingLine: pt(properties.spacingLine * k) }
+        : {}),
+      ...(properties.runProperties ? { runProperties: sized(properties.runProperties) } : {}),
+    },
+    runs: runs.map((run) => ({ ...run, properties: sized(run.properties) })),
   };
 }
 
@@ -2283,7 +2482,8 @@ function parseWspNode(
   // its own runs name none — on a gallery-drawn shape that is where the colour
   // IS. LineStyle_DashType.docx asks for `lt1` on seven blue rectangles and we
   // drew black on blue.
-  const styled = style && text ? withStyleFontColor(text, style, resolveColor) : text;
+  const coloured = style && text ? withStyleFontColor(text, style, resolveColor) : text;
+  const styled = coloured?.insetFromEdge === true ? apartFromDocument(coloured) : coloured;
   // §20.1.8.40 — the shadow the shape casts: its own `a:effectLst`, or the one
   // the gallery style names through `a:effectRef` (§20.1.4.2.8). Word draws it
   // under every shape that asks; we read neither, so imgshadow.docx and
@@ -2302,6 +2502,59 @@ function parseWspNode(
     ...(shadow ? { shadow } : {}),
     ...(transform ? { transform } : {}),
     ...(styled ? { text: styled } : {}),
+  };
+}
+
+// §21.1.2 — what DrawingML's text is where it states nothing.
+const DRAWING_PARAGRAPH: ParagraphProperties = {
+  spacingBefore: pt(0),
+  spacingAfter: pt(0),
+  spacingLine: pt(12),
+  spacingLineRule: 'auto',
+  indentLeft: pt(0),
+  indentRight: pt(0),
+  indentFirstLine: pt(0),
+};
+const DRAWING_RUN: RunProperties = {
+  bold: false,
+  italic: false,
+  underline: 'none',
+  strike: false,
+  caps: false,
+  smallCaps: false,
+  letterSpacingPt: pt(0),
+  fontSizePt: pt(18),
+  colorHex: '000000',
+};
+
+/**
+ * The text of a locked canvas (§20.3) with DrawingML's defaults stated outright.
+ * It takes nothing of the document's: Word prints one alike, to the pixel, under
+ * defaults and a Normal style of bold red italic, set right with space around it
+ * and a double line (our probe lcv14s). Left unsaid, a property would be the
+ * document's, and fdo78658.docx's labels stood above the middle of their boxes
+ * by the space after its paragraphs.
+ */
+function apartFromDocument(text: ShapeTextBody): ShapeTextBody {
+  return {
+    ...text,
+    content: text.content.map((block) => {
+      if (block.kind !== 'paragraph') return block;
+      const { properties, runs } = block.paragraph;
+      return {
+        ...block,
+        paragraph: {
+          ...block.paragraph,
+          properties: {
+            ...DRAWING_PARAGRAPH,
+            ...(properties.bidi === true ? {} : { alignment: 'left' as const }),
+            ...properties,
+            runProperties: { ...DRAWING_RUN, ...properties.runProperties },
+          },
+          runs: runs.map((run) => ({ ...run, properties: { ...DRAWING_RUN, ...run.properties } })),
+        },
+      };
+    }),
   };
 }
 
@@ -2535,18 +2788,14 @@ function parseTextBox(wsp: PoNode, parseBody: ParseBody): ShapeTextBody | undefi
 
   // §20.1.10.28 — the shape follows its text rather than the stated box.
   const autoFit = bodyPr !== undefined && poChildren(bodyPr).some((c) => poIs(c, 'a:spAutoFit'));
-  // §20.1.9.19 — WordArt that is bent through no curve, only stretched over its
-  // box: what VML's `v:textpath @fitshape` is.
-  const bent = bodyPr ? poChildren(bodyPr).find((c) => poIs(c, 'a:prstTxWarp')) : undefined;
-  const fitToBox = bent !== undefined && poAttr(bent, 'prst') === 'textPlain';
-  // …and through one of its curves.
-  const warp = bodyPr && !fitToBox ? textWarp(bodyPr) : undefined;
+  // §20.1.9.19 — WordArt: the curve it is bent through, `textPlain` being none
+  // but the stretch over its box (wars 10 and 11).
+  const warp = bodyPr ? textWarp(bodyPr) : undefined;
   // §21.1.2.1.1 `@wrap` — a line as long as its text, however narrow the box.
   const noWrap = bodyPr !== undefined && poAttr(bodyPr, 'wrap') === 'none';
 
   return {
     content,
-    ...(fitToBox ? { fitToBox: true } : {}),
     ...(warp ? { warp } : {}),
     ...(noWrap ? { noWrap: true } : {}),
     ...(chain ? { chain } : {}),

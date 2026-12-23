@@ -753,10 +753,6 @@ describe('a gallery-styled shape', () => {
   });
 });
 
-// §14.1.2.22 `v:textpath` — legacy WordArt, whose words live in an attribute
-// rather than in the document body. Read nowhere, WordArt.docx printed an empty
-// page. The preset path is a shapetype of formulas we do not evaluate, so the
-// words are set flat in the shape's box — which is the whole of what it says.
 describe('a legacy VML shape (§14.1.2)', () => {
   const pictOf = (inner: string): string =>
     asLatin1(
@@ -797,70 +793,6 @@ describe('a legacy VML shape (§14.1.2)', () => {
     // Half the group's box, at its centre: a 100×50pt rectangle.
     expect(text).toMatch(/100 0 l/u);
     expect(text).toContain('0 1 0 rg');
-  });
-});
-
-describe('VML WordArt', () => {
-  const pict = (shapeXml: string): string =>
-    asLatin1(
-      convertDocxToPdfSync(
-        buildDocxFromBody(`<w:p><w:r><w:pict>${shapeXml}</w:pict></w:r></w:p>`),
-        {
-          fonts: FONTS,
-        },
-      ),
-    );
-  // The shapetype template beside the shape carries a textpath of its own, with
-  // no string on it — the words are on the SHAPE's.
-  const SHAPETYPE =
-    '<v:shapetype id="_x0000_t144" o:spt="144"><v:textpath on="t" fitpath="t"/></v:shapetype>';
-
-  it('sets the string the textpath carries', () => {
-    const text = pict(
-      `${SHAPETYPE}<v:shape id="s" type="#_x0000_t144" style="width:286.45pt;height:134.8pt" fillcolor="black">` +
-        '<v:textpath style="font-family:&quot;Arial Black&quot;" string="WORD-ART"/></v:shape>',
-    );
-    const parsed = parseTtf(FONTS.regular);
-    expect(text).toMatch(showPattern(parsed, 'WORD-ART'));
-  });
-
-  it('sizes it to the box it is given, width included', () => {
-    // Half the height per line is close for a line of capitals, but a size
-    // that overflows the width wraps: "WORD-ART" came out as "WORD-A / RT".
-    const text = pict(
-      `${SHAPETYPE}<v:shape id="s" type="#_x0000_t144" style="width:286.45pt;height:134.8pt">` +
-        '<v:textpath string="WORD-ART"/></v:shape>',
-    );
-    const size = /\/F\d+ ([\d.]+) Tf/u.exec(text);
-    expect(size).not.toBeNull();
-    // 286.45 / (8 × 0.62) = 57.8pt, under the 67.4pt the height alone allows.
-    expect(Number(size![1])).toBeCloseTo(57.75, 0);
-  });
-
-  it('sets each of its lines on one line, spaces and hyphens and all', () => {
-    // Broken at the box's width while its size was sought, "The Space Race"
-    // was drawn on two lines, and "WORD-ART" at some widths.
-    const heights = (string: string, width: number): number => {
-      const text = pict(
-        `${SHAPETYPE}<v:shape id="s" style="width:${String(width)}pt;height:134.8pt">` +
-          `<v:textpath string="${string}"/></v:shape>`,
-      );
-      return new Set([...text.matchAll(/1 0 0 1 [\d.]+ ([\d.]+) Tm/gu)].map((m) => m[1])).size;
-    };
-    for (const width of [180.7, 184, 221.1, 286.45, 400]) {
-      expect([width, heights('WORD-ART', width)]).toEqual([width, 1]);
-      expect([width, heights('The Space Race', width)]).toEqual([width, 1]);
-    }
-    expect(heights('two&#10;lines', 400)).toBe(2);
-  });
-
-  it('ignores a shape that names no string or no size', () => {
-    expect(pict(`${SHAPETYPE}<v:shape id="s" style="width:100pt;height:50pt"/>`)).not.toContain(
-      ' Tj',
-    );
-    expect(pict(`${SHAPETYPE}<v:shape id="s"><v:textpath string="X"/></v:shape>`)).not.toContain(
-      ' Tj',
-    );
   });
 });
 
@@ -1009,9 +941,10 @@ describe('a floating drawing and the text column', () => {
       '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
       '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>';
     const text = asLatin1(convertDocxToPdfSync(buildDocxFromBody(relative), { fonts: FONTS }));
-    // Half of the 468pt column, and the height follows to keep the shape square.
+    // Half of the 468pt column, and the height as it is stated: Word for Mac and
+    // LibreOffice set each side on its own (our probes tct 5 and tcv 5).
     expect(text).toMatch(/234 0 l/u);
-    expect(text).toMatch(/234 117 l/u);
+    expect(text).toMatch(/234 36 l/u);
   });
 
   it('keeps the width it states, past the column', () => {

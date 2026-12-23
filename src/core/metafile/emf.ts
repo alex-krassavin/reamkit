@@ -10,12 +10,19 @@
 //
 // Coordinates come out in DEVICE units: the window→viewport mapping (§2.3.11)
 // is applied as the records go by, so the picture's box is the header's own
-// `rclBounds` and nothing downstream needs the mapping again.
+// Frame and nothing downstream needs the mapping again.
 
 import type { PathSegment, StrokeStyle, VectorPath } from '@/core/vector';
-import type { DeviceContext, MetaObject, MetaPicture, PicturePrim } from '@/core/metafile/picture';
+import type {
+  DeviceContext,
+  MetaObject,
+  MetaPicture,
+  PicturePrim,
+  TextRun,
+} from '@/core/metafile/picture';
 import { PathBuilder } from '@/core/vector';
 import {
+  advancePen,
   applyTransform,
   clippedAway,
   cloneDc,
@@ -23,10 +30,14 @@ import {
   intersectClip,
   newDeviceContext,
   primBounds,
+  textRunOf,
 } from '@/core/metafile/picture';
 import { cropDib, fadedDib, readDib } from '@/core/metafile/dib';
 import { makeBlitter } from '@/core/metafile/blit';
 import { fromSymbolFont } from '@/core/metafile/symbol-fonts';
+
+/** §2.1.11 — the spacing has a distance down beside each one across. */
+const ETO_PDY = 0x2000;
 
 /** Whether the bytes open with an EMF header (MS-EMF §2.3.4.2: type 1 + " EMF"). */
 export function isEmf(bytes: Uint8Array): boolean {
@@ -60,12 +71,7 @@ const RECORD_NAMES: ReadonlyMap<number, string> = new Map([
 export function readEmf(bytes: Uint8Array): MetaPicture {
   if (!isEmf(bytes)) throw new Error('EMF: not an enhanced metafile');
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const bounds = {
-    left: v.getInt32(8, true),
-    top: v.getInt32(12, true),
-    right: v.getInt32(16, true),
-    bottom: v.getInt32(20, true),
-  };
+  const box = pictureBox(v);
 
   const prims: Array<PicturePrim> = [];
   const skipped = new Set<string>();
@@ -377,6 +383,7 @@ export function readEmf(bytes: Uint8Array): MetaPicture {
           const f = u(8);
           dc.alignH = (f & 6) === 6 ? 'center' : (f & 2) === 2 ? 'right' : 'left';
           dc.alignBaseline = (f & 24) === 24;
+          dc.alignCurrent = (f & 1) !== 0;
         }
         break;
       case 24: // EMR_SETTEXTCOLOR
@@ -449,7 +456,18 @@ export function readEmf(bytes: Uint8Array): MetaPicture {
         // ellipse. A pie closes through that centre and a chord straight
         // across; an arc is only the curve, so it is stroked and never filled.
         paint(
-          arcSegments(px, at(8), at(12), at(16), at(20), at(24), at(28), at(32), at(36), type),
+          arcSegments(
+            px,
+            at(8),
+            at(12),
+            at(16),
+            at(20),
+            at(24),
+            at(28),
+            at(32),
+            at(36),
+            type === 47 ? 'pie' : type === 46 ? 'chord' : 'arc',
+          ),
           type !== 45,
           true,
         );
@@ -511,12 +529,16 @@ export function readEmf(bytes: Uint8Array): MetaPicture {
         {
           // §2.3.5.7 — the EMRTEXT follows the record's own fields; its string
           // offset is measured from the START of the record.
-          const refX = at(36);
-          const refY = at(40);
+          const refX = dc.alignCurrent ? dc.x : at(36);
+          const refY = dc.alignCurrent ? dc.y : at(40);
           const chars = u(44);
           const offString = u(48);
           const wide = type === 84;
           const text = readString(bytes, off + offString, chars, wide);
+          const offDx = u(72);
+          const run =
+            offDx > 0 ? runOf(v, off + offDx, text.length, (u(52) & ETO_PDY) !== 0) : undefined;
+          advancePen(dc, run?.advance);
           if (text.trim() !== '') {
             const p = px(refX, refY);
             const font = dc.font;
@@ -529,6 +551,12 @@ export function readEmf(bytes: Uint8Array): MetaPicture {
               alignH: dc.alignH,
               alignBaseline: dc.alignBaseline,
               sizeLu: Math.abs(font?.heightLu ?? 12) * Math.abs(sy()),
+              ...(run && {
+                runLu: {
+                  lastAt: run.lastAt * Math.abs(sx()),
+                  advance: run.advance * Math.abs(sx()),
+                },
+              }),
               colorHex: dc.textColorHex,
               ...(font?.family ? { fontFamily: font.family } : {}),
               ...(font?.bold ? { bold: true } : {}),
@@ -638,13 +666,58 @@ export function readEmf(bytes: Uint8Array): MetaPicture {
   }
 
   return {
-    left: bounds.left,
-    top: bounds.top,
-    width: Math.max(1, bounds.right - bounds.left),
-    height: Math.max(1, bounds.bottom - bounds.top),
+    left: box.left,
+    top: box.top,
+    width: Math.max(1, box.right - box.left),
+    height: Math.max(1, box.bottom - box.top),
     prims,
     skipped: [...skipped],
   };
+}
+
+/**
+ * §2.2.9 — what of the device a metafile is the picture of: its header's Frame,
+ * in hundredths of a millimetre, which is what is mapped onto the box it is
+ * played into (PlayEnhMetaFile). The Bounds beside it are only what is drawn,
+ * and an icon with a line of text under it reaches neither side of its frame:
+ * mapped by them, bug64512_embed.xlsx's stood a quarter larger than the box is.
+ */
+function pictureBox(v: DataView): {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+} {
+  const four = (at: number): [number, number, number, number] => [
+    v.getInt32(at, true),
+    v.getInt32(at + 4, true),
+    v.getInt32(at + 8, true),
+    v.getInt32(at + 12, true),
+  ];
+  const headerSize = v.getUint32(4, true);
+  const perMm = (axis: 0 | 1): number => {
+    if (v.byteLength < 88) return 0;
+    const mm = v.getInt32(80 + axis * 4, true);
+    // §2.2.11 — the same size to the micrometre, in the longer header.
+    const exact =
+      headerSize >= 108 && v.byteLength >= 108 ? v.getInt32(100 + axis * 4, true) / 1000 : 0;
+    const size = Math.abs(exact - mm) <= 1 ? exact : mm;
+    return size > 0 ? v.getInt32(72 + axis * 4, true) / size : 0;
+  };
+  const [x, y] = [perMm(0) / 100, perMm(1) / 100];
+  const [left, top, right, bottom] = four(24);
+  if (x > 0 && y > 0 && right > left && bottom > top) {
+    return { left: left * x, top: top * y, right: right * x, bottom: bottom * y };
+  }
+  const bounds = four(8);
+  return { left: bounds[0], top: bounds[1], right: bounds[2], bottom: bounds[3] };
+}
+
+/** How a text is spaced by its record (EmrText's output spacing), where it says. */
+function runOf(v: DataView, at: number, count: number, pairs: boolean): TextRun | undefined {
+  const step = pairs ? 8 : 4;
+  if (at + count * step > v.byteLength) return undefined;
+  return textRunOf(Array.from({ length: count }, (_, i) => v.getInt32(at + i * step, true)));
 }
 
 function xform(v: DataView, at: number): DeviceContext['transform'] {
@@ -811,7 +884,7 @@ const KAPPA = 0.5522847498307936;
 
 /**
  * §2.3.5.2/.4/.13 — the wedge, chord or bare curve an `EMR_ARC`, `EMR_CHORD` or
- * `EMR_PIE` draws.
+ * `EMR_PIE` draws, and their WMF siblings (MS-WMF §2.3.3.1/.2/.13).
  *
  * All three state the same thing: an ellipse inscribed in a box, and two points
  * naming RAYS from its centre. The arc runs from where the first ray crosses
@@ -827,10 +900,10 @@ const KAPPA = 0.5522847498307936;
  * @param l,t,r,b    The box the ellipse is inscribed in.
  * @param sx,sy      The point naming the ray the arc starts at.
  * @param ex,ey      The point naming the ray it ends at.
- * @param type       The record type, which decides how the figure closes.
+ * @param figure     How the figure closes.
  * @returns The path segments, in page coordinates.
  */
-function arcSegments(
+export function arcSegments(
   map: Mapper,
   l: number,
   t: number,
@@ -840,7 +913,7 @@ function arcSegments(
   sy: number,
   ex: number,
   ey: number,
-  type: number,
+  figure: 'pie' | 'chord' | 'arc',
 ): Array<PathSegment> {
   const cx = (l + r) / 2;
   const cy = (t + b) / 2;
@@ -859,7 +932,7 @@ function arcSegments(
     map(cx + rx * Math.cos(a), cy + ry * Math.sin(a));
   const segs: Array<PathSegment> = [];
   const from = point(start);
-  if (type === 47) {
+  if (figure === 'pie') {
     // A pie opens at the centre and runs out to the arc.
     const c = map(cx, cy);
     segs.push({ op: 'move', x: c.x, y: c.y }, { op: 'line', x: from.x, y: from.y });
@@ -886,7 +959,7 @@ function arcSegments(
     const to = point(a1);
     segs.push({ op: 'cubic', x1: t0.x, y1: t0.y, x2: t1.x, y2: t1.y, x: to.x, y: to.y });
   }
-  if (type !== 45) segs.push({ op: 'close' });
+  if (figure !== 'arc') segs.push({ op: 'close' });
   return segs;
 }
 

@@ -5,6 +5,7 @@ export {
   fetchScriptFont,
   isFamilyKey,
   isScriptKey,
+  hasMetricTwin,
   knowsFamily,
   resolveFamilyKey,
   resolveFamilyStyle,

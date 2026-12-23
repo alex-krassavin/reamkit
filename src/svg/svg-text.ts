@@ -28,12 +28,14 @@ import type { ImageCrop } from '@/core/document-model';
 import type { VectorShape } from '@/core/vector';
 import type { PathSeg } from '@/pdf-reader/content';
 import type { OutlineSource } from '@/pdf-reader/glyf-outline';
+import { pt } from '@/core/ir';
 import { reverseByCodePoint } from '@/core/bidi';
 import { formatControlGlyphs } from '@/core/font';
 import { warpGlyphMatrix, warpGlyphRun } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
+import { metafileItems } from '@/layout/page-doc';
 import {
   computeJustifyExtra,
   italicShear,
@@ -158,7 +160,11 @@ export function emitSvgLine(out: Array<string>, item: TextLineItem, ctx: SvgLine
     const id = `clip${String(ctx.ids.n++)}`;
     out.push(
       `<clipPath id="${id}"><rect x="${fmt(clip.x)}" y="${fmt(clip.y)}" ` +
-        `width="${fmt(clip.width)}" height="${fmt(clip.height)}"/></clipPath>`,
+        `width="${fmt(clip.width)}" height="${fmt(clip.height)}"` +
+        (clip.turnDeg !== undefined
+          ? ` transform="rotate(${fmt(-clip.turnDeg)} ${fmt(clip.x + clip.width / 2)} ${fmt(clip.y + clip.height / 2)})"`
+          : '') +
+        `/></clipPath>`,
       `<g clip-path="url(#${id})">`,
     );
   }
@@ -340,7 +346,7 @@ function emitTextToken(
   // baseline lifted by the run's rise.
   const group =
     `<g transform="matrix(${fmt(size * scale)} 0 ${fmt(slant * size)} ${fmt(-size)} ` +
-    `${fmt(x)} ${fmt(baseline - rise)})" fill="#${tok.resolvedRun.colorHex}"${stroke}>` +
+    `${fmt(x)} ${fmt(baseline - rise)})"${fillOf(tok)}${stroke}>` +
     `${uses.join('')}</g>`;
   const href = tok.href !== undefined ? sanitizeHref(tok.href) : undefined;
   out.push(href !== undefined ? `<a href="${escapeXml(href)}">${group}</a>` : group);
@@ -440,25 +446,35 @@ function emitImageToken(
   const height = b?.heightPt ?? tok.heightPt;
   const meta = tok.metafile;
   if (meta) {
-    for (const img of meta.images ?? []) {
-      if (img.resourceName === '') continue;
-      ctx.image(out, {
-        resourceName: img.resourceName,
-        x: left + img.x,
-        y: bottom - img.y - img.height,
-        width: img.width,
-        height: img.height,
-        ...(img.rotationDeg !== undefined ? { rotationDeg: img.rotationDeg } : {}),
-      });
-    }
     // The metafile's frame is y-up from the box's bottom-left corner.
-    for (const sh of meta.shapes) {
-      ctx.shape(out, { ...sh, transform: [1, 0, 0, -1, left, bottom] });
-    }
-    for (const t of meta.texts) {
-      const first = t.line.tokens.find((k) => k.kind === 'text');
-      if (first?.kind !== 'text') continue;
-      emitTextToken(out, first, left + t.x, bottom - t.y, ctx);
+    for (const item of metafileItems(meta)) {
+      if ('image' in item) {
+        const { image } = item;
+        if (image.resourceName === '') continue;
+        ctx.image(out, {
+          resourceName: image.resourceName,
+          x: left + image.x,
+          y: bottom - image.y - image.height,
+          width: image.width,
+          height: image.height,
+          ...(image.rotationDeg !== undefined ? { rotationDeg: image.rotationDeg } : {}),
+        });
+      } else if ('shape' in item) {
+        ctx.shape(out, { ...item.shape, transform: [1, 0, 0, -1, left, bottom] });
+      } else {
+        const { line, x: dx, y: dy, rotationDeg } = item.text;
+        emitSvgLine(
+          out,
+          {
+            type: 'line',
+            line,
+            originX: pt(left + dx),
+            baselineY: pt(bottom - dy),
+            ...(rotationDeg ? { rotationDeg } : {}),
+          },
+          ctx,
+        );
+      }
     }
     return;
   }
@@ -523,20 +539,20 @@ function emitMathToken(
       if (uses.length > 0) {
         out.push(
           `<g transform="matrix(${fmt(it.sizePt)} 0 0 ${fmt(-it.sizePt)} ` +
-            `${fmt(x + it.x)} ${fmt(baseline - it.y)})" fill="#000000">${uses.join('')}</g>`,
+            `${fmt(x + it.x)} ${fmt(baseline - it.y)})" fill="#${tok.colorHex}">${uses.join('')}</g>`,
         );
       }
     } else if (it.kind === 'rule') {
       out.push(
         `<rect x="${fmt(x + it.x)}" y="${fmt(baseline - it.y - it.h)}" width="${fmt(it.w)}" ` +
-          `height="${fmt(it.h)}" fill="#000000"/>`,
+          `height="${fmt(it.h)}" fill="#${tok.colorHex}"/>`,
       );
     } else {
       ctx.shape(out, {
         paths: [{ segments: it.segments }],
-        ...(it.fill === true ? { fillColorHex: '000000' } : {}),
+        ...(it.fill === true ? { fillColorHex: tok.colorHex } : {}),
         ...(it.strokeWidthPt !== undefined
-          ? { stroke: { colorHex: '000000', widthPt: it.strokeWidthPt } }
+          ? { stroke: { colorHex: tok.colorHex, widthPt: it.strokeWidthPt } }
           : {}),
         transform: [1, 0, 0, -1, x, baseline],
       });
@@ -558,6 +574,13 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
       continue;
     }
     const size = tok.fontSizePt;
+    // The line round the letters is as wide as it is stated, however far they
+    // are stretched (ISO 32000-1 §9.3.6 has it in the page's units).
+    const { textOutline } = tok.resolvedRun;
+    const outlined = textOutline
+      ? ` stroke="#${textOutline.colorHex}" stroke-width="${fmt(textOutline.widthPt)}"`
+      : '';
+    const steady = textOutline ? ' vector-effect="non-scaling-stroke"' : '';
     // The warp's matrix maps the glyph's text space (y up) into the page's
     // top-left frame; the em is the size.
     const group = (
@@ -566,7 +589,7 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
       hex = tok.resolvedRun.colorHex,
     ) =>
       `<g transform="matrix(${fmt(m[0] * size)} ${fmt(m[1] * size)} ${fmt(m[2] * size)} ` +
-      `${fmt(m[3] * size)} ${fmt(m[4])} ${fmt(m[5])})" fill="#${hex}">` +
+      `${fmt(m[3] * size)} ${fmt(m[4])} ${fmt(m[5])})"${fillOf(tok, hex)}${outlined}>` +
       `${uses}</g>`;
     // The scripts of India go onto the curve as the shaper set them, glyph by
     // glyph in its order, a mark lifted off the baseline in its own matrix.
@@ -585,7 +608,7 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
       for (const g of glyphs) {
         const id = ctx.glyphs.use(tok.font, g.gid);
         const hex = sources ? colours?.[sources[g.index]!] : undefined;
-        if (id) out.push(group(g.matrix, `<use href="#${id}"/>`, hex));
+        if (id) out.push(group(g.matrix, `<use href="#${id}"${steady}/>`, hex));
       }
       cursor += tok.widthPt;
       continue;
@@ -605,13 +628,20 @@ function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): vo
       let pen = 0;
       for (let g = 0; g < run.gids.length; g++) {
         const id = ctx.glyphs.use(tok.font, run.gids[g]!);
-        if (id) uses.push(`<use href="#${id}"${pen !== 0 ? ` x="${fmtEm(pen)}"` : ''}/>`);
+        if (id) uses.push(`<use href="#${id}"${pen !== 0 ? ` x="${fmtEm(pen)}"` : ''}${steady}/>`);
         pen += (run.advances[g] ?? 0) / upem;
       }
       if (uses.length === 0) continue;
       out.push(group(m, uses.join('')));
     }
   }
+}
+
+/** How a token's letters are filled: in a colour, one the page shows through, or not at all. */
+function fillOf(tok: TextToken, hex = tok.resolvedRun.colorHex): string {
+  const alpha = tok.resolvedRun.textAlpha ?? 1;
+  if (alpha <= 0) return ' fill="none"';
+  return ` fill="#${hex}"${alpha < 1 ? ` fill-opacity="${String(Math.round(alpha * 1000) / 1000)}"` : ''}`;
 }
 
 function escapeXml(s: string): string {

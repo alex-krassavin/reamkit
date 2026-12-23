@@ -392,8 +392,30 @@ function makeFiller(
     return out;
   };
 
+  // Of a run's text effects LibreOffice draws one, how far the page shows
+  // through it, and that in its `w:color`: neither the fill's colour nor the
+  // line round the letters, nor letters without a fill as such (our probe tof15
+  // in LibreOffice 26.8). WordArt it does draw by them.
+  let inWordArt = false;
+  const plainRuns = new WeakMap<RunProperties, RunProperties>();
+  const plainRun = (props: RunProperties): RunProperties => {
+    const { textOutline, textAlpha, plainColor, ...rest } = props;
+    if (textOutline === undefined && textAlpha === undefined && plainColor === undefined) {
+      return props;
+    }
+    const hit = plainRuns.get(props);
+    if (hit) return hit;
+    const out: RunProperties = {
+      ...rest,
+      ...(textAlpha !== undefined && textAlpha > 0 ? { textAlpha } : {}),
+      ...plainColor,
+    };
+    plainRuns.set(props, out);
+    return out;
+  };
+
   const fillRun = (props: RunProperties): RunProperties => {
-    if (codesOnly) return props;
+    if (codesOnly) return libreOffice && !inWordArt ? plainRun(props) : props;
     const hit = filledRuns.get(props);
     if (hit) return hit;
     const family = filledFamily(props.fontFamily);
@@ -586,16 +608,43 @@ function makeFiller(
     return rows === table.rows ? table : { ...table, rows };
   }
 
+  // Whether words of a box name a font Word would set in another.
+  function namesLackingFont(content: ReadonlyArray<BodyElement>): boolean {
+    return content.some((el) => {
+      if (el.kind === 'table') {
+        return el.table.rows.some((row) => row.cells.some((c) => namesLackingFont(c.content)));
+      }
+      if (el.kind !== 'paragraph') return false;
+      return el.paragraph.runs.some((r) => {
+        const { ascii, hAnsi } = r.properties.fontFamily ?? {};
+        return (
+          r.text.trim() !== '' &&
+          [ascii, hAnsi].some((name) => named(name) && substitute?.(name) !== undefined)
+        );
+      });
+    });
+  }
+
   function visitShape(shape: ShapeBlock): ShapeBlock {
     const text = shape.text;
+    const outer = inWordArt;
+    inWordArt = text?.warp !== undefined;
     const content = text ? body(text.content) : undefined;
+    inWordArt = outer;
     const children = shape.children
       ? mapShared(shape.children, (child) => {
           const next = visitShape(child.shape);
           return next === child.shape ? child : { ...child, shape: next };
         })
       : undefined;
-    const newText = text && content && content !== text.content ? { ...text, content } : undefined;
+    const newText =
+      text && content && content !== text.content
+        ? {
+            ...text,
+            content,
+            ...(namesLackingFont(text.content) ? { inStandInFace: true as const } : {}),
+          }
+        : undefined;
     const newChildren = children !== shape.children ? children : undefined;
     if (!newText && !newChildren) return shape;
     return {

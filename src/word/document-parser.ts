@@ -36,12 +36,17 @@ import type { DrawingContent, ParseDrawingText, ThemeStyles } from '@/word/drawi
 import type { PageFieldCode } from '@/core/numbering/page-fields';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
-import { formulaLosses } from '@/core/drawingml/formula-losses';
-import { parseOMath } from '@/word/omml-parser';
+import { mathParaSide, parseMathRuns } from '@/word/omml-parser';
 import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
-import { expandMcChildren, parseDrawing, parseVmlPicture, vmlFill } from '@/word/drawing-parser';
+import {
+  expandMcChildren,
+  isPlacedVml,
+  parseDrawing,
+  parseVmlPicture,
+  vmlFill,
+} from '@/word/drawing-parser';
 import {
   diagramTransform,
   noDiagramOverrideLoss,
@@ -717,7 +722,7 @@ export function parseBodyElements(
         pendingPageBreak = false;
         // The floats first: each places itself against the paragraph it hangs
         // off, and one emitted after it would hang off whatever follows.
-        out.push(...anchored, { kind: 'paragraph', paragraph });
+        out.push(...openingThePage(anchored, paragraph));
         mark(anchored.length + 1);
         pendingBookmarks = undefined;
       }
@@ -776,7 +781,8 @@ interface LoneDrawingScan {
    * keeping only the first dropped the other six on the floor.
    */
   drawings: Array<PoNode>;
-  vml?: PoNode;
+  /** And every legacy VML picture or WordArt, in order. */
+  vml: Array<PoNode>;
   /** The runs those stand in. */
   runs: Array<PoNode>;
   hasOther: boolean;
@@ -801,11 +807,10 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
           // is ignored, so a paragraph that pairs a picture run with a control
           // run still collapses on the picture.
           if (
-            !acc.vml &&
             (poFindDescendant(rc, 'v:imagedata') ?? poFindDescendant(rc, 'v:textpath')) !==
-              undefined
+            undefined
           ) {
-            acc.vml = rc;
+            acc.vml.push(rc);
             acc.runs.push(child);
           }
         } else if (poIs(rc, 'w:t') && poText(rc).length > 0) {
@@ -844,10 +849,15 @@ function scanForLoneDrawing(container: PoNode, acc: LoneDrawingScan): void {
 }
 
 function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<BodyElement> | null {
-  const scan: LoneDrawingScan = { hasOther: false, drawings: [], runs: [] };
+  const scan: LoneDrawingScan = { hasOther: false, drawings: [], vml: [], runs: [] };
   scanForLoneDrawing(p, scan);
   const { drawings, vml } = scan;
-  if (scan.hasOther || (drawings.length === 0 && !vml)) return null;
+  if (scan.hasOther || (drawings.length === 0 && vml.length === 0)) return null;
+  // Several drawings, one of them VML: they share the paragraph's line, or hang
+  // off it each in its place, and the paragraph's own runs carry both.
+  // Collapsed to the first, tdf119200.docx kept one of the seven formulas of
+  // its line, and fdo78659.docx its header's picture without its watermark.
+  if (vml.length > 0 && vml.length + drawings.length > 1) return null;
   // §20.4.2.3 — an ANCHORED drawing leaves the flow; the paragraph it hangs
   // off does not. Its mark still stands on a line of its own, so a paragraph
   // that holds nothing else is an EMPTY line with a drawing beside it — which
@@ -855,7 +865,10 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   // number in the footer that way and the band, measured as nothing, sat a
   // line lower than the footer margin puts it. An INLINE drawing still
   // collapses: it IS the line, and the writer re-emits it as one.
-  if (!vml && drawings.every((d) => poChildren(d).some((c) => poIs(c, 'wp:anchor')))) return null;
+  if (vml.length === 0 && drawings.every((d) => poChildren(d).some((c) => poIs(c, 'wp:anchor'))))
+    return null;
+  // §14.1.2.19 — the same of a VML drawing that states its place.
+  if (vml.some(isPlacedVml)) return null;
 
   // Inject parseBodyElements (bound to this context) so a shape's text box is
   // parsed without a module cycle. A modern <w:drawing> takes precedence over a
@@ -878,7 +891,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   if (scan.runs.some((r) => isHiddenRun(runPropertiesOf(r, ctx), runCtx))) return null;
 
   if (drawings.length === 0) {
-    const content = parseVmlPicture(vml!, parseBody);
+    const content = parseVmlPicture(vml[0]!, parseBody);
     if (!content) return null;
     // A dangling VML <v:imagedata r:id> (referenced media absent from the
     // package) carries nothing to render; skip it so the paragraph stays empty
@@ -986,7 +999,6 @@ function blocksForDrawing(
       ctx.onLoss?.(noDiagramOverrideLoss());
       return null;
     }
-    for (const loss of formulaLosses(diagram.spTree)) ctx.onLoss?.(loss);
     const frame = { x: 0, y: 0, cx: content.widthEmu, cy: content.heightEmu };
     const nodes = parseDiagramNodes(
       diagram.spTree,
@@ -1069,11 +1081,8 @@ function parseParagraph(
   // explicit alignment of its own.
   const mathPara = poChildren(p).find((c) => poIs(c, 'm:oMathPara'));
   if (mathPara && properties.alignment === undefined) {
-    const paraPr = poChildren(mathPara).find((c) => poIs(c, 'm:oMathParaPr'));
-    const jcNode = paraPr ? poChildren(paraPr).find((c) => poIs(c, 'm:jc')) : undefined;
-    const jcVal = poAttr(jcNode, 'val');
-    const alignment = jcVal === 'left' ? 'left' : jcVal === 'right' ? 'right' : 'center';
-    properties = { ...properties, alignment };
+    const side = mathParaSide(mathPara);
+    properties = { ...properties, alignment: side === 'centerGroup' ? 'center' : side };
   }
   // §17.3.3.15 — every `w:ptab` in the paragraph becomes a stop of its own, in
   // the order they appear: the tab that reaches it is an ordinary one, and the
@@ -1368,16 +1377,9 @@ function collectRuns(
     }
     // OfficeMath: an inline equation (m:oMath) or a display paragraph
     // (m:oMathPara, holding one or more m:oMath) → math runs.
-    if (poIs(child, 'm:oMath')) {
-      out.push({ run: mathRun(child) });
-      continue;
-    }
-    if (poIs(child, 'm:oMathPara')) {
-      for (const om of poChildren(child)) {
-        if (poIs(om, 'm:oMath')) {
-          out.push({ run: mathRun(om) });
-        }
-      }
+    const formulas = parseMathRuns(child, mathRunProperties);
+    if (formulas.length > 0) {
+      out.push(...formulas.map((run) => ({ run })));
       continue;
     }
     const tag = elementTag(child);
@@ -1428,30 +1430,10 @@ function collectRuns(
   }
 }
 
-/**
- * An `m:oMath` as a run: hidden (§17.3.2.41) where every run in it is, and in
- * the size its runs state (§22.1.2.87 lets each carry a `w:rPr`) where they all
- * state one.
- */
-function mathRun(oMath: PoNode): Run {
-  const stated = poDescendants(oMath, 'm:r').map((r) => {
-    const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
-    return rPr ? parseRunProperties(poElementToFlat(rPr)) : {};
-  });
-  const first = stated[0];
-  const hidden = first !== undefined && stated.every((r) => r.hidden === true);
-  const size = first?.fontSizePt;
-  const sized = size !== undefined && stated.every((r) => r.fontSizePt === size);
-  return {
-    text: '',
-    properties: { ...(hidden ? { hidden: true } : {}), ...(sized ? { fontSizePt: size } : {}) },
-    math: parseOMath(oMath),
-  };
-}
-
-/** Every element of a tag under a node, however deep, in document order. */
-function poDescendants(node: PoNode, tag: string): Array<PoNode> {
-  return poChildren(node).flatMap((c) => [...(poIs(c, tag) ? [c] : []), ...poDescendants(c, tag)]);
+/** What the `w:rPr` of an `m:r` states. */
+function mathRunProperties(r: PoNode): RunProperties {
+  const rPr = poChildren(r).find((c) => poIs(c, 'w:rPr'));
+  return rPr ? parseRunProperties(poElementToFlat(rPr)) : {};
 }
 
 /** A `w:r`'s own properties. */
@@ -1541,14 +1523,63 @@ function symbolChar(font: string | undefined, char: string | undefined): string 
 // §17.3.3.29 — the character a `w:softHyphen` reads as, and one typed in `w:t` is.
 const SOFT_HYPHEN = '\u00AD';
 
-// What a shape or a chart lifted out of a line keeps of a paragraph: the space
-// around the paragraph is the paragraph's, and stands once.
-const IN_LINE: ParagraphProperties = {
-  spacingBefore: pt(0),
-  spacingAfter: pt(0),
-  spacingLine: pt(12),
-  spacingLineRule: 'auto',
-};
+/**
+ * What a shape or a chart lifted out of a line keeps of its paragraph. The space
+ * around the paragraph is the paragraph's, and stands once. The side its line
+ * goes to is the drawing's too: fdo77727.docx centres a WordArt that a page break
+ * follows in its line, and it stood at the left margin.
+ *
+ * @param paragraph The paragraph's own properties.
+ * @returns The properties of the block the drawing becomes.
+ */
+function inLineProperties(paragraph: ParagraphProperties | undefined): ParagraphProperties {
+  const side = paragraph?.alignment;
+  return {
+    spacingBefore: pt(0),
+    spacingAfter: pt(0),
+    spacingLine: pt(12),
+    spacingLineRule: 'auto',
+    ...(side === 'center' || (side === 'right' && paragraph?.bidi !== true)
+      ? { alignment: side }
+      : {}),
+  };
+}
+
+/**
+ * A paragraph's drawings and the paragraph. One lifted out of its line stands
+ * above it, so the page the paragraph opens is opened by the drawing: left
+ * behind, it was drawn at the foot of the page before (wart14 6).
+ *
+ * @param drawings  The paragraph's drawings, floats and lifted ones, in order.
+ * @param paragraph The paragraph as read.
+ * @returns The blocks, in order.
+ */
+function openingThePage(
+  drawings: ReadonlyArray<BodyElement>,
+  paragraph: Paragraph,
+): ReadonlyArray<BodyElement> {
+  const own: BodyElement = { kind: 'paragraph', paragraph };
+  if (paragraph.properties.pageBreakBefore !== true) return [...drawings, own];
+  const opens = <T extends { readonly paragraphProperties: ParagraphProperties }>(block: T): T => ({
+    ...block,
+    paragraphProperties: { ...block.paragraphProperties, pageBreakBefore: true },
+  });
+  const first = drawings.findIndex(
+    (d) => (d.kind === 'shape' && !d.shape.float) || (d.kind === 'chart' && !d.chart.float),
+  );
+  if (first < 0) return [...drawings, own];
+  return [
+    ...drawings.map((d, i) => {
+      if (i !== first) return d;
+      if (d.kind === 'shape') return { ...d, shape: opens(d.shape) };
+      return d.kind === 'chart' ? { ...d, chart: opens(d.chart) } : d;
+    }),
+    {
+      kind: 'paragraph',
+      paragraph: { ...paragraph, properties: { ...paragraph.properties, pageBreakBefore: false } },
+    },
+  ];
+}
 
 function parseRun(
   r: PoNode,
@@ -1839,12 +1870,15 @@ function parseRun(
         // there. A SmartArt diagram is block-sized in exactly the same way:
         // strict.docx writes its diagram beside "And this is a smart-art:" and
         // we printed the sentence alone.
-        const lifted = blocksOf(content, IN_LINE);
+        const lifted = blocksOf(content, inLineProperties(ctx.paragraph));
         if (liftedDrawing && cuts) cut(false);
         anchored.push(...lifted);
         liftedDrawing = lifted.length > 0;
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
+        // A run of its own: a run that carries a picture draws nothing else,
+        // so the words beside it in one `w:r`, or a second picture, were lost.
+        if (cuts) cut(false);
         inlineImage = {
           ...(resource ? { resource } : {}),
           ...(content.outline ? { outline: content.outline } : {}),
@@ -1858,6 +1892,7 @@ function parseRun(
           ...(content.flipV ? { flipV: true } : {}),
           ...(content.effectExtent ? { effectExtent: content.effectExtent } : {}),
         };
+        if (cuts) cut(false);
       }
     } else if (poIs(child, 'w:pict') || poIs(child, 'w:object')) {
       // §14 legacy VML picture (and OLE-object image previews). Modern
@@ -1876,6 +1911,7 @@ function parseRun(
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
         if (resource) {
+          if (cuts) cut(false);
           inlineImage = {
             resource,
             ...(content.outline ? { outline: content.outline } : {}),
@@ -1884,12 +1920,13 @@ function parseRun(
             width: content.width,
             height: content.height,
           };
+          if (cuts) cut(false);
         }
       } else if (content && anchored) {
         // §14.1.2 — a drawn VML shape in a run of text: a block of its own,
         // the way an anchored drawing is. drawinglayer-pic-pos.docx frames its
         // title in one beside the paragraph's text.
-        const lifted = blocksOf(content, IN_LINE);
+        const lifted = blocksOf(content, inLineProperties(ctx.paragraph));
         if (liftedDrawing && cuts) cut(false);
         anchored.push(...lifted);
         liftedDrawing = lifted.length > 0;

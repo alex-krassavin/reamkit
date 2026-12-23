@@ -144,6 +144,9 @@ describe('how the glyphs are painted, if at all (§9.3.6)', () => {
     const runs = run('BT /F1 12 Tf 0 0 1 RG 4 w 0 0 Td 2 Tr (out) Tj ET');
     expect(runs[0]!.outlineHex).toBe('0000FF');
     expect(runs[0]!.outlineWidthPt).toBeCloseTo(4, 5);
+    // §8.4.3.2 — a pen of no width is the thinnest line there is, not none.
+    const [thin] = run('BT /F1 12 Tf 0 0 1 RG 0 w 0 0 Td 1 Tr (thin) Tj ET');
+    expect(thin!.outlineWidthPt).toBeGreaterThan(0);
   });
 
   it('leaves an ordinary filled run with no line round it', () => {

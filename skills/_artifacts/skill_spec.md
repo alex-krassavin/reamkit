@@ -1415,6 +1415,690 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Text a tracked change deleted, in a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 3f5f1bb)
+
+- **Change:** it is left out: a run with `sprmCFRMarkDel` (0x0800, [MS-DOC] §2.6.1; sprm 65 in a
+  Word 6.0/95 file) printed as live text. 53446.doc, a contract, had "13,44430,000" in its table
+  for "30,000", and "09/1728/99" at its foot for "09/28/99". What a change inserted
+  (`sprmCFRMarkIns`) stays, as plain text.
+- **Where:** the text, tables, headers and footers, notes, text boxes; a picture, a drawing, a
+  note's reference (the note goes with it), a field or the part of its result an update replaced.
+  A field's marks go together, by its first mark: one left open would hide the text after it.
+- **Rows:** a table row goes with its own mark (the TTP's), or with every mark in it, and a table
+  with its last row. 53446.doc's deleted table carries the change on every mark, the TTPs' too;
+  LibreOffice leaves its empty grid.
+- **As the .docx reader does** with `w:del`, in both: nothing is reported, and a paragraph whose
+  mark was deleted still ends where it did, so one deleted whole leaves an empty paragraph, with
+  its number in a list. Word joins it to the next: open for both readers.
+- **Compared:** 1 of the 12 corpus .doc files changes. 53446.doc's words against LibreOffice's,
+  the whole document: one paragraph more in ours, "This proposal contemplates…", which carries no
+  deletion in the file, before the deleted table; "(1st)" and "(20th)" are one word in ours; the
+  tables break across pages elsewhere. No other word differs.
+- **Checks:** `tests/doc-deletions.test.ts`, 14 cases, all failing without the change.
+- **Not confirmed in Office:** nothing was printed for this change.
+
+### The fill and the outline of letters (w14:textFill, w14:textOutline) — 2026-12-23, reamkit 1.39.0 (v1 after 6d3a71c)
+
+- **Change:** both are read. Ream wrote them and did not read them, so a copy of a watermark
+  drawn by its outline alone (tdf114308.docx) came back blank.
+- **Measured in Word for Mac** (probes tof15, tof14 and tof12, 25 cases each: alike in
+  compatibility modes 15, 14 and 12):
+  - The fill is drawn over the run's `w:color`; underlines take it too. A `w:color` nearer the
+    run than the fill's style wins over it, and then the letters are solid.
+  - `w14:alpha` is how much shows through. `w14:noFill` draws no letters, only their outline.
+  - An outline of no `w14:w`, of 0 or of `w14:noFill` is none, and turns a style's off. One that
+    names no fill is black. A `w:color` leaves a style's outline standing.
+- **'libreoffice'** draws as LibreOffice 26.8 does on the same probe, all 25 alike: no outline,
+  the letters in `w:color`, and of the fill only how much shows through. WordArt it draws by both.
+- **Differs from Word:** a gradient is drawn in its mean colour, a dashed outline solid, and an
+  outline the page shows through in the paler colour it has on white, also in a written copy.
+- **White letters with a shadow or a glow** show by that alone in Word (tofs15). Ream draws
+  neither, so they get an edge 0.4 pt wide in its colour; the width is Ream's own.
+- **INFERRED:** that a nearer `w:color` makes letters solid was measured over a solid fill only,
+  not over a transparent one or none.
+- **Not read:** `w14:glow` and `w14:shadow` but for that edge, `w14:reflection`, `w14:props3d`.
+- **A PDF's** text outline of width 0 is the thinnest line there is, and is kept 0.1 pt wide.
+- **Checks:** `tests/text-effects.test.ts`, 12 cases.
+- **Counted:** 8 of 1156 corpus files change under 'word' and 'ream', 2 under 'libreoffice';
+  none has a new loss. bib-chernigovka's title is orange now, as the file says; it was black.
+
+### WordArt and watermarks of a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 6d3a71c)
+
+- **Change:** a shape of a .doc that is a text path ([MS-ODRAW] §2.3.22) is drawn as VML's is:
+  the watermark of Word's Design > Watermark in each type of header, and WordArt on the page.
+  It was left out and reported as a loss. One reading serves both formats (`word-art.ts`).
+- **What is read:** the words, their face, bold and italic, whether the ink fills the box
+  (`gtextFShrinkFit`, VML's `trim`), the shape's fill, opacity and line, and the curve of its
+  type. A flag counts where its "use" bit is set; without one, types 136 to 175 are text paths.
+- **Pictures** of a .doc keep their contrast and brightness, so a picture watermark is as pale
+  as it says (`wash`).
+- **Measured in Word for Mac** (wmk15 and wart14 as .doc by LibreOffice, and wmkf1, the same with
+  its flags patched): place, size, turn, mirroring, colours and washout are the .docx's on every
+  page. A shape stored at 30 degrees and mirrored left to right prints 30 degrees the other
+  way (wmk15d page 9), as 47b69d3 has it; no other turn with a flip was printed from a .doc.
+- **Differs from Word:** with `gtextAlign` at 5, "word justify", Word sets the letters thin and
+  far apart. LibreOffice writes that value for all WordArt and draws the letters full, and so
+  does Ream. With 0, 1 and 2 Word draws them full too, whatever the other flags say.
+- **A shape beside its paragraph's words** no longer opens a second page where that paragraph
+  opens one (wart14 6).
+- **INFERRED:** WordArt that stands in its line with no SHAPE field round it is read from its
+  picture record (PICF, [MS-DOC] §2.9.192). No file of ours by Word holds one.
+- **Not done:** `gtextAlign`, letter spacing, vertical letters; a .doc's cropped pictures.
+- **Counted:** none of the corpus's 21 .doc files and none of the 25 .docx files with WordArt
+  changes; no .doc there holds any. **Checks:** `tests/doc-reader.test.ts`, 6 cases more, and
+  its fixture `F23-lo-watermarks.doc`.
+
+### Windows, clips and pies of a WMF picture — 2026-12-23, reamkit 1.39.0 (v1 after 47b69d3)
+
+- **Clip:** a clip stays where it is on the page when the window moves on; it was held against the
+  new window. The words of three of four coloured bands of 41246-2.ppt slide 3 were gone.
+- **Clip lifted:** `META_SELECTCLIPREGION` takes the place of the clip so far. Regions are not
+  modelled, so what is under one is drawn whole. The record was passed over, and a file that cuts
+  to an empty rectangle and lifts the cut lost what followed: the figure of
+  ae.ac.uaeu.faculty_nafaachbili_GeomLec1.pptx slide 10, the axis words of tdf133448.docx, the
+  legend and the points of 23884_defense_FINAL_OOimport_edit.ppt slide 25.
+- **Window:** `META_SAVEDC` keeps the window with the rest ([MS-WMF] §2.3.5.11 and §3.1.5), and
+  `META_SCALEVIEWPORTEXT` (§2.3.5.12) gives a window a share of the picture: 37625.ppt slide 16 is
+  two charts inside one picture. All is told in the units of the window the first thing was drawn
+  through, and that window is the picture's box. A placeable header's box is used only where no
+  window is stated, since it counts in a unit of its own.
+- **Pie, chord, arc:** drawn (§2.3.3.13, §2.3.3.2, §2.3.3.1). The table had a wrong number for the
+  pie, 0x0922 for 0x081A, so it was not even noted as skipped.
+- **Counted:** 5 of the 162 corpus files that hold a metafile or are a .ppt change, each on one
+  page, all as LibreOffice has them. No page of Office was printed.
+- **Not done:** `META_EXCLUDECLIPRECT` and regions; a viewport set outright (three thumbnails, not
+  drawn); a pen of no width is drawn as one unit wide, thicker than LibreOffice's.
+- **Checks:** `tests/metafile.test.ts`, five new cases, which fail without the change.
+
+### The words of a slide with an empty placeholder, .ppt — 2026-12-23, reamkit 1.39.0 (v1 after 47b69d3)
+
+- **Change:** a placeholder's words are found where an empty one stands before it. A shape names
+  its words by the place of their header in the slide's list ([MS-PPT] §2.9.78 and §2.9.41), and
+  an empty text has a header alone; we counted the texts. Slide 1 of
+  2cade576206d5bf9a89479446973deeda5a9b549.ppt has an empty title and lost its list of five lines.
+- **Counted:** 1 of 12 .ppt changes, as LibreOffice has it.
+- **Checks:** a case of `tests/ppt-reader.test.ts`, which fails without the change. LibreOffice's
+  pages of 11 decks (it has none of the twelfth) were searched for words ours lack: what is left
+  are words of a metafile, two charts and WordArt, and other line ends.
+
+### Slide numbers, dates and footers of a .ppt — 2026-12-22, reamkit 1.39.0 (v1 after 47b69d3)
+
+- **Change:** a field in the text of a slide or a master shows what it stands for. The file keeps
+  a "*" in its place and an atom after the text that names the place and the kind ([MS-PPT]
+  §2.9.47 to §2.9.52); the "*" was printed. 23884_defense_FINAL_OOimport_edit.ppt had one at the
+  foot of all 30 slides, 2cade576206d5bf9a89479446973deeda5a9b549.ppt "Page *" on all 11.
+- **The number** counts from the deck's `firstSlideNumber` (§2.4.2). All 12 corpus decks have 1.
+- **The date** (`GenericDateMCAtom`) is the words the deck states (`fHasUserDate`, §2.4.15.2), and
+  the footer likewise. The day the file is opened (`fHasTodayDate`, `DateTimeMCAtom`,
+  `RTFDateTimeMCAtom`) is not in the file: such a field is left empty, as the date box was left
+  out before. `Ream.convert` has a `now`, which only sheets use; a .ppt does not take it yet.
+  A slide has no header, so that field is empty too.
+- **The master's number, date and footer boxes** keep the words round their field ("Page *").
+  Where the deck keeps them off the title slide (`fOmitTitlePlace`, §2.4.2), no slide with the
+  title slide's layout (§2.13.25) has them, the last one of 37625.ppt too, as in LibreOffice.
+- **A "*" with no atom** is the file's own: 42474-2.ppt slide 8 has it as a multiplication sign.
+- **Counted:** 3 of 12 .ppt change. All 41 slides of the first two show their own number; two of
+  each, slide 29 of 37625.ppt and slide 8 of 42474-2.ppt were looked at beside LibreOffice's.
+- **Checks:** `tests/ppt-fields.test.ts`; eight of its nine cases fail without the change.
+- **Not confirmed in PowerPoint:** no print of a .ppt from it has been looked at.
+- **Not done:** `now` for a .ppt, which needs the date formats by language of §2.9.50. No corpus
+  deck has such a date on a slide.
+
+### A Word text box: what it shows of its text, and how large it is — 2026-12-22, reamkit 1.39.0 (v1 after where a table stands)
+
+- **Change, measured in Word for Mac** (22.12, our probes tbx, tby, tbz, tch, tci,
+  tcj, tct, tcu, tcv, rrs, lcv, wrn, wrl and wrc, modes 14 and 15 alike; LibreOffice's PDFs of
+  the same):
+  - **Text with no room is cut**: down between the top and bottom insets, across at
+    the box's sides or its preset's text rectangle, outward to whole points; in
+    vertical text and in a turned box likewise. Tall text begins at the top
+    whatever the anchor. A picture wider than the text ends at the right inset.
+  - **The words stay in the PDF behind the clip**, as Word's own PDF keeps them, so
+    a search and a reader's text layer still have them. `.md`, `.html` and `.docx`
+    hold the whole text. A line that cannot be read, its letters' feet or the
+    middle of a word past the cut, is a `dropped` loss, one a page (feature "text
+    box", with the first line quoted), so a strict conversion stops. Lines that
+    lose their tails are not counted.
+  - **In a font no face is had for the text is not cut.** Only a metric twin
+    (Calibri, Cambria, Arial, Times New Roman, Courier New) or the document's or
+    caller's own face is as wide and as tall as the font; another stand-in may
+    take a line more than Word does, and that line must not vanish. A choice, not
+    Word's rule.
+  - **The first paragraph's space before** is kept, at any anchor and in a box that
+    grows; an automatic one is none.
+  - **A word wider than the box is broken by letters**, as on the page. It was only
+    with six letters on either side. Text the drawing engine sets keeps that floor.
+  - **A box that does not wrap its text** (`wrap="none"`, VML
+    `mso-wrap-style:none`) is as wide as its longest line with the indents and the
+    insets, narrower or wider than it states, and is placed and turned by that
+    width; its height stays. A line is broken where the column or the cell it is
+    anchored in ends, and vertical text, whose height goes by the text, where the
+    page's text does. It takes no share of the page. Such a box holds the page
+    number of many a footer, centred: it stood at the left of the stated width
+    (tdf131594.docx).
+  - **A share of the page** (`wp14:sizeRelH/V`, `mso-width-percent`): each side is
+    taken on its own, and the other stays as stated, where it was scaled along. No
+    picture takes one. A box of vertical text takes none of its width.
+  - **A locked canvas** (§20.3) is one picture: its words, insets, indents and rules
+    shrink with it. fdo76249.docx's logo reads "Proyecto ATHENA" at 11 pt beside
+    its statue, where 66 pt letters ran across the page. Its text takes nothing of
+    the document's styles: ten canvases print alike to the pixel under a Normal of
+    bold red italic, set right, with space around it and double lines (lcv14s). The
+    labels of fdo78658.docx stood over the middle of their boxes by the space after
+    its paragraphs. A text box of Word's is cut and narrowed where a canvas's is not,
+    so a .docx copy, which has text boxes for it, leaves out `wrap="none"` and the
+    insets that give the text no place.
+- **VML boxes**: `inset` side by side with its defaults, `v-text-anchor`,
+  `mso-fit-shape-to-text` shrinking and growing, the last of a property stated
+  twice, and vertical text: `layout-flow:vertical` runs down from the right, with
+  `mso-layout-flow-alt:bottom-to-top` up from the left. Its insets are the box's
+  physical sides, its anchor goes across the width, and a fit sets the width. In a
+  box turned the way its text runs the copy says neither `vert` nor `upright`,
+  which is the same line to DrawingML.
+- **`'libreoffice'`** takes no share of a VML box's size, reads no
+  `v-text-anchor` and no VML wrap style, keeps a box's width and lets text that does
+  not wrap run on past it, widening the box only where it is fitted to its text, only
+  grows a VML box, turns a vertical text's insets with it,
+  and shares the width of a DrawingML box of vertical text.
+- **Skills:** `convert-documents`' strict conversion has one more reason to stop; the
+  loss says what it is. `scope.md` says what is cut and what is left whole.
+- **Checks:** `tests/text-box-cut.test.ts`, 17 cases, `tests/text-box-unwrapped.test.ts`,
+  8, `tests/vml-text-box.test.ts`, 11, and `tests/word-drawing-scale.test.ts`, 6. Word's
+  PDFs: nothing off in tbx, tch, tci, tcj, tct, tcu, tcv, rrs, wrn, wrl and wrc, but
+  for a box of one space. Of the copies of the 145 files that change with this commit
+  or the one before it, laid out against their originals, 142 stand within half a
+  point and the furthest 1.3 points off (fdo78658.docx, a locked canvas).
+- **Corpus:** of 1156 files 78 change under `'word'` (21 nearer to LibreOffice's pages, 5
+  further), 79 under `'ream'`, 73 under `'libreoffice'` (25 nearer, 4 further). Text
+  is newly cut, and `strict` refuses the file, in date_field_in_shape.docx,
+  fdo74605.docx and groupshape-child-rotation.docx, and under `'libreoffice'` in
+  groupshape-sdt.docx, whose box is off the page.
+- **Open:** a box that does not wrap keeps its stated width in a chain of boxes. Word
+  fits a canvas's shapes, and the words that spill out of them, to the frame; Ream fits the canvas's stated space. A canvas scaled unevenly
+  stretches its letters in Word. LibreOffice keeps a canvas's letters at their
+  size, cuts nothing in a VML group and turns no box of vertical text;
+  `'libreoffice'` follows Word there. `layout-flow:vertical` with
+  `mso-layout-flow-alt:top-to-bottom` is set as vertical and Word sets it level
+  (tbz 20). A VML share of the size is 0.6 to 1.4 pt too much.
+
+### Where a Word table stands and how wide it is — 2026-12-22, reamkit 1.39.0 (v1 after the drawings lifted out of their lines)
+
+- **Change, measured in Word for Mac** (22.12, our probes nst, nsb, nsc, nsd,
+  tbw, tbz, tca to tcg and tck to tcn, modes 14 and 15; LibreOffice's PDFs of the
+  same). In mode 15 a table's edges are its rules' outer sides, up to mode 14 its
+  cells' text:
+  - **Up to mode 14 a table hangs out of the column by its first cell's margin
+    only where it, or the style that applies to it, states an indent**, 0
+    included, as Word's own "Normal Table" does. It was wherever a default style
+    was. A `w:tblStyle` that names no style of the file is the default one.
+  - **Alignment.** A centred or right-aligned table has no indent. One wider than
+    its room spills on both sides, a right-aligned one to the left. In a cell, a
+    text box and a header the same as on the page; nothing hangs out there.
+  - **`w:bidiVisual`** begins at the right and counts its indent from there.
+    LibreOffice does not turn the table round.
+  - **Room of an automatic width:** from where the table begins to the column's
+    right edge, up to mode 14 a last cell's margin past it, both margins where it
+    is centred, right-aligned or floats. The saved grid gives way to that.
+  - **100 %** is the column in mode 15 and the column and both margins up to 14,
+    whatever the alignment; an indent moves the table and takes nothing off it.
+    In a cell it is the cell's inner width.
+  - **A table in a cell takes the outer one's layout:** in a fixed one its cells'
+    widths, else its grid, past the cell if they are wider; in an autofit one its
+    text decides within the cell, even where it says it is fixed. Only a stated
+    width or a long word makes the outer cell wider.
+  - **A floating table (`w:tblpPr`):** up to mode 14 its cells' text stands in the
+    box it is placed by and an indent adds to `tblpX`; in 15 its rules do and the
+    indent is not read. Its own `w:jc` centre or right goes before `tblpX` and
+    `tblpXSpec`. `inside` and `outside` go by the page's parity. In a cell it is
+    placed within the cell's text. Text fills both sides of it, and a word wider
+    than the room goes below.
+  - **The empty paragraph that ends a cell after a table** has no height; a space,
+    a break, a hidden run or an anchored drawing in it keeps it. A
+    `w:pageBreakBefore` on the first paragraph of a table that opens a cell breaks
+    before the row.
+- **`'libreoffice'`**: the saved grid stays, percentages are of the column alone, a
+  floating table's own alignment and indent are not read, `inside` and `outside`
+  are the left, and the text's distance stands between a floating table and the
+  edge it is placed by.
+- **Written:** a `.docx` copy keeps `w:bidiVisual`, and states the margins and the
+  indent of a table whose style states none (`TableApart`, `TableInset`,
+  `TableInsetApart`). HTML gives such a table `dir="rtl"`.
+- **Skills:** none. `scope.md` says where a table stands and what holds its width.
+- **Checks:** `tests/word-table-stand.test.ts`, 16 cases, and
+  `tests/word-table-room.test.ts`, 11, on Word's own numbers. Against Word's PDFs
+  nothing is off in those probes but nsd 10, 11 and 21 and tbz 20.
+- **Corpus:** of 1156 files 72 change under `'word'` (41 nearer to LibreOffice's pages, 11
+  further) and `'ream'`, 124 under `'libreoffice'` (82 nearer, 12 further). The
+  further ones of `'word'` were looked at: Word's rule there is another than
+  LibreOffice's. None is newly refused by `strict`.
+- **Open:** a float's `tblpXSpec="right"` stands 0.7 pt short in a cell, and a
+  right-to-left table in a text box 0.7 pt too far right. LibreOffice cuts a
+  nested table at its cell; `'libreoffice'` does not. `w:gridBefore` and
+  `w:gridAfter` of a right-to-left table are not swapped. A `.doc`'s table
+  alignment (sprmTJc) and direction (sprmTFBiDi) are not read.
+
+### Turned, mirrored and bent shapes of .ppt, .doc and VML — 2026-12-22, reamkit 1.39.0 (v1 after 14329fa)
+
+- **Change, the turn:** a shape of a .ppt or a .doc that is mirrored on one axis turns the
+  other way than its number says, as one of VML does (the watermark entry below); mirrored on
+  both or on none it turns as stated. The orbits of 23884_defense_FINAL_OOimport_edit.ppt lay
+  across each other. One helper has the rule for the three, `turnAfterFlips` of `office-art.ts`.
+- **What shows the rule:** for VML, Word's prints (wash15, wmk15), and files that hold one shape
+  twice, in DrawingML and in VML: 90° with
+  `flipH` is `rotation:-90;flip:x` in rot90-fliph.docx, 270° with `flipV` is `rotation:90;flip:y`
+  in rot270-flipv.docx, and 90° with both flips stays 90 in fdo74605.docx. [MS-ODRAW] §2.3.18.5
+  says only that a positive value is clockwise. That a .ppt counts as VML does is borne out by
+  LibreOffice's pages of 23884 alone, and no corpus .doc has such a shape.
+- **Change, the bends:** an elbow or curved connector (types 34 to 36, 38 to 40) bends where the
+  shape says: `adjustValue`, `adjust2Value`, `adjust3Value` (§2.3.6.10 to §2.3.6.12), in VML
+  `adj` (§14.1.2.19), in 21600ths of its box. All bent in the middle: the square waves of 23884
+  slide 29 were not square. The adjust values of other types are still not read.
+- **Change, flat lines of VML:** a line, an arc or a connector keeps the box it states. Each side
+  was made a point at least, so a level line slanted by a point (tdf129888vml.docx,
+  groupshape-line.docx, form_footnotes.docx), and a connector a twentieth of a point wide in
+  dml-textshape.docx, which bends 360 widths out, would now go off the page. A level arrow
+  written as a `v:shape` of no height was not drawn at all (n751117.docx). A flat shape that is
+  no line keeps the point.
+- **Counted:** of 1133 Word files 8 change, all .docx and by the bends and the flat lines, and of
+  12 .ppt 4. Eight of the 12 look different; each of their changed pages was looked at, and each
+  is as LibreOffice has it.
+- **Checks:** `tests/turned-shapes.test.ts`: 8 of its 22 cases fail without the change. A case
+  of `tests/doc-reader.test.ts` and one of `tests/ppt-reader.test.ts` held the old turn of a
+  mirrored shape; they hold the new one. The shading of a mirrored and turned bar in the second
+  runs the same way on the slide as before.
+- **Not confirmed in Office:** the turn of a .ppt's and a .doc's shapes, the bends, and the flat
+  lines: nothing was printed for this change.
+- **Not done:** the words of a turned shape mirrored top to bottom are not turned over in a .ppt;
+  a picture inside a .doc's group and a floating picture of a .doc ignore their turn; a .ppt
+  group's own turn is not checked.
+
+### A drawing lifted out of its line keeps the paragraph's side and page — 2026-12-22, reamkit 1.39.0 (v1 after the wash)
+
+- **Change:** a shape or a chart in a line that holds something else too stands above that line,
+  as before, but now where the paragraph sends the line, centred or right, and on the page the
+  paragraph opens (`w:pageBreakBefore`). It stood at the left margin (fdo77727.docx,
+  fdo74110.docx), and at the foot of the page before (wart14 6).
+- **Written .docx:** the drawing goes back into its line, and the paragraph states the break.
+- **Not done:** the side and the break are taken from the paragraph itself, not from its style,
+  and a page break run ahead of the drawing in the same line leaves it on the page before.
+- **Counted:** 2 of 1156 corpus files change (fdo77727.docx, fdo74110.docx), the same under each profile,
+  both nearer to LibreOffice's pages. The page break changes none.
+- **Checks:** `tests/vml-word-art.test.ts`; Word's print of wart14.
+
+### A picture's brightness and contrast — 2026-12-22, reamkit 1.39.0 (v1 after the WordArt)
+
+- **Change:** a picture's `@gain` and `@blacklevel`, and DrawingML's `a:lum`, change each colour
+  as Word prints it: `out = (in - 0.5 + black) * gain + 0.5 + black`, `black` being half the
+  brightness. They were a white or black veil over the picture, right for Word's own washout
+  only on average: a picture watermark was too dark, its shadows grey instead of nearly white.
+- **Measured** in Word for Mac with 25 pairs of brightness and contrast on patches of known
+  colour, VML and DrawingML alike.
+- **How it is written:** in a PDF the picture's colour space is a `/DeviceN` with a calculator
+  function, since Apple's Quartz inverts a `/Decode` that runs beyond 0 to 1. The picture is
+  held once, however often it is drawn. An SVG has a filter.
+- **Not changed:** PDF/A and JPEG 2000 pictures keep the veil, and HTML shows the picture plain.
+- **LibreOffice** draws a VML picture plain at any pair but the exact one of Word's washout.
+- **Counted:** 2 of 1156 corpus files change (msobrightnesscontrast.docx, pictureWatermark.docx),
+  the same under each profile, and both look like LibreOffice's pages now.
+- **Checks:** `tests/picture-wash.test.ts`. Quartz and poppler show such a picture right,
+  `mutool draw` only with `-M 0`.
+
+### WordArt of the old kind, and text watermarks — 2026-12-22, reamkit 1.39.0 (v1 after 1ef08e0)
+
+- **Change:** a VML text path (`v:textpath`), which is what Word's Design > Watermark writes, is
+  a drawing. It stands where its shape says, behind the text or in front, turned and mirrored,
+  takes no room, and its letters fill the shape. It was read as words of the line it is
+  anchored in, in black at the font's size: tdf114308.docx's DRAFT stood over the page's first
+  line, and fdo78659.docx's was missing, as it is beside a picture.
+- **The letters** (measured in Word for Mac, probes wart14, wars14, wmk15 and wag15):
+  - With `trim="t"` the ink fills the box, across and down. Without it the box is less a text
+    box's insets, 7.2 pt at the sides and 3.6 above and below; `fitpath` changes nothing.
+    LibreOffice has no such insets.
+  - Several lines have one scale, each centred. An empty line takes no room.
+  - What the shape does not state is a white fill and a black line of 0.75 pt. A gradient runs
+    through the letters in Word; here they have its mean colour. A picture fill with a type
+    prints black; one without a type counts for nothing.
+  - `visibility:hidden` draws nothing. `flip:x` or `flip:y` alone turns the shape the other way.
+  - Only a `v:shape` is WordArt: a `v:rect` with a text path is a box with its own words
+    (wrp15; drawinglayer-pic-pos.docx).
+- **In documents without VML too:**
+  - `textPlain` WordArt of a .docx is stretched both ways inside its insets. A line too long for
+    its box is broken first, at the size it states.
+  - `textDeflateInflate` and `textDeflateInflateDeflate` deal their lines out to two and three
+    bands, the tallest band's scale for all.
+  - WordArt in a turned shape is turned with it, on a slide as well.
+- **Written .docx:** the watermark goes out as DrawingML WordArt, with its place, turn, fill,
+  opacity (`w14:textFill`) and outline (`w14:textOutline`). Word prints the copies as it prints
+  the originals (wmkd15, wartd14, warsd14).
+- **INFERRED:** the curve of an old shape type (`o:spt` 137 to 143 and 152 to 175) is that of the
+  DrawingML preset of its name. Word for Mac draws no letters for these: it prints the shape's
+  bare path.
+- **Not done:**
+  - `textArchUp`, `textArchDown`, `textCircle`, `textButton` and their `Pour` forms, which are
+    the old types 144 to 151, are set straight.
+  - A type's `adj` is not read.
+  - WordArt in a line of words stands above them, as every shape in a line does.
+- **Counted:** 25 of 1156 corpus files change, the same under each profile. 15 look different,
+  each looked at beside LibreOffice's page; no file is refused by `strict` that was not before.
+  LibreOffice sets untrimmed letters 9 to 12 % taller. Of the 8 decks with bent text none
+  changes to the eye.
+- **Checks:** `tests/vml-word-art.test.ts`, `tests/text-warp.test.ts`.
+- **Found on the way, not done:** a drawing in front of the text does not cover it in a Word
+  document, only on a sheet. Word hides the words under a filled box (wrp15 3, 4). A picture
+  that fills a VML shape is not drawn.
+
+### Lines, arrows and outlines of a .ppt — 2026-12-22, reamkit 1.39.0 (v1 after f0b5585)
+
+- **Change, what was missing:** an upright or a level line outside a group (its anchor has no
+  width or no height, and was refused), the lines of a group that has no width, and every
+  line, arrow, outline and white or black part whose colour the file leaves out. In
+  42474-2.ppt all arrows of a wiring diagram were missing, and three of four on the next slide.
+- **Change, how they look:** the width, dashes, cap and arrowheads the shape states
+  ([MS-ODRAW] §2.3.8.14, §2.3.8.17, §2.3.8.20 to §2.3.8.27). A .ppt had each line thin and
+  plain; a .doc had all but the cap. Both formats read them by the same code now,
+  `readOfficeArtLine` of `office-art.ts`, and `fillOpacity` (§2.3.7.3) too.
+- **What a shape leaves out is the format's:** a white fill (§2.3.7.2) and a black line
+  (§2.3.8.1) 9525 EMU wide (§2.3.8.14), both drawn. It is not the drawing group's:
+  `drawingPrimaryOptions` (§2.2.12) reads as if it were ("the default properties for all
+  drawing objects"), but the nine decks that name PowerPoint as their program show the
+  reverse. Of the 1603 line colours their shapes state, placeholders apart, none is black and
+  of 430 widths none is 9525, as those are left out; the group's own line colour is stated
+  1366 times. Placeholders do state black, 46 times in 41246-1.ppt: they would else have the
+  master's. Read by the group, all thin lines of 23884_defense_FINAL_OOimport_edit.ppt, whose
+  program is not named, were 2.25 pt wide.
+- **A placeholder** that names a master's shape (`hspMaster`, §2.3.2.1) takes from it what it
+  leaves out. That is not read: such a fill or line stays undrawn, as it was.
+- **Unfilled by their type:** lines, arcs, connectors (as Word's own VML shape types have it,
+  `filled="f"`), and brackets and braces, which is LibreOffice's reading and not confirmed in
+  PowerPoint or Word.
+- **Order:** a slide's drawing is painted in the file's order, whatever kind each part is, as a
+  .pptx's is. Pictures came after everything else and hid the arrows into them.
+- **WordArt** keeps to a colour it states: its outline is not drawn, so white by default would
+  be lost on a white slide.
+- **Counted:** 8 of 12 .ppt change, two of them with no visible difference; every changed page
+  looked at, nearly all beside LibreOffice's. None of 12 .doc changes.
+- **Checks:** `tests/ppt-lines.test.ts`; nine of its eleven cases fail without the change, the
+  other two hold what stays undrawn. One case in `tests/doc-reader.test.ts`. Two cases of
+  `tests/ppt-reader.test.ts` held that a shape without a colour is not drawn, and a third that
+  one with no property is not; they hold the format's colours now.
+- **Not confirmed in PowerPoint:** no print of a .ppt from it has been looked at.
+- **Found on the way, not done:** a turned shape mirrored on one axis turned the wrong way, in
+  .ppt, .doc and VML (done, the entry above); a see-through fill fades its outline in PDF;
+  heads of thick lines are
+  larger than LibreOffice's and an open arrow is drawn filled; braces are drawn with straight
+  corners; flowchart and other presets we do not know are rectangles; a patterned line
+  (`lineType`) is drawn solid; the two pie charts of 37625.ppt slide 16 are missing.
+
+### Symbol characters and raised text of a slide — 2026-12-22, reamkit 1.39.0 (v1 after 2b073cf)
+
+- **Change, symbols:** a character U+F020 to U+F0FF of a run is read through the symbol font
+  the run names for it: `symbolFontRef` of a .ppt run ([MS-PPT] §2.9.14), `a:sym` in a .pptx and
+  in a shape on a sheet (§21.1.2.3.10). A run whose own font is a symbol font has its letters
+  read so too: Symbol `a` is α, Wingdings `ü` a tick. The field was skipped and each letter was
+  an empty box: "ε8 = 4.0" of 42474-2.ppt said "□8 = 4.0".
+- **Change, raised text:** a .ppt run's `position` and DrawingML's `a:rPr@baseline` (§21.1.2.3.9)
+  raise or lower a run by that share of its size. Neither was read, so a deck's CO₂ said CO2.
+  A `baseline="0"` puts a run back on the line, and a bullet stays on it before a raised word.
+- **Assumed:** PowerPoint draws such text at two thirds of its size, as Excel does. PowerPoint's
+  own pages have not been looked at; it waits for the next probe.
+- **Fonts:** the tables of `symbol-fonts.ts` (Symbol, Wingdings, Wingdings 2 and 3, Webdings,
+  Monotype Sorts, Zapf Dingbats). A code of any other font, or with no font named, stays as it
+  was. In Symbol, characters past Latin-1 are left alone: Word reads them by code page, and
+  what PowerPoint does is not measured.
+- **Other targets:** HTML and Markdown have the character and `<sub>`/`<sup>`. A .docx gets
+  `w:sym` with the font and its own code, and `w:vertAlign` (without the exact distance).
+- **Counted:** 14 of 496 decks change, all looked at beside LibreOffice's pages, none of 1133
+  Word files and 654 workbooks.
+- **Checks:** `tests/drawing-symbols.test.ts`; nine of its ten cases fail without the change, the
+  tenth holds that a code with no known font stays.
+- **Found on the way, not done:** a cell set in Wingdings shows the letter (`ü`) and not the tick.
+
+### The previews of a sheet's embedded objects — 2026-12-22, reamkit 1.39.0 (v1 after 81fc5a8)
+
+- **Change:** a file embedded in a sheet or linked to it (§18.3.1.59 `oleObject`) shows the
+  picture its program left of it. Nothing was drawn, and in WithEmbeded.xlsx a table of
+  numbers was missing from the page. The picture is the VML shape's own (§14.1.2.11
+  `v:imagedata`), else the part §18.3.1.56 `objectPr` names.
+- **Place:** the cells `objectPr`'s own `anchor` names, else the VML shape's `x:Anchor`.
+  Its offsets are pixels of the screen the file was saved on. That of bug64512_embed.xlsx had
+  240 to the inch, so read at 96 they come out 2.5 times too large; `anchor` has them right.
+- **Order:** with the hidden stand-in the drawing part keeps for the object (`xdr:sp` with
+  `a14:compatExt`), mostly inside an `mc:AlternateContent` round the whole anchor.
+- **Ground and line:** only as the VML shape states them. All nine objects of the corpus
+  state white and a black line of 0.75 pt. LibreOffice draws neither. This is the file's own
+  word, not confirmed in Excel.
+- **Losses:** an object without a picture, or with one that cannot be read, is still reported
+  as dropped, so `strict` refuses it. A hidden one is left out and not reported, as other hidden
+  drawings are. One that does not print (`print="0"`, `x:PrintObject` False) shows in HTML and
+  SVG only.
+- **Counted:** 4 of 654 workbooks change: WithEmbeded.xlsx, 58325_db.xlsx, 58325_lt.xlsx and
+  bug64512_embed.xlsx, all pages looked at. `strict` refused these four for their objects
+  alone and now takes them. It newly refuses none.
+- **Checks:** `tests/embedded-objects.test.ts`; seven of its eight cases fail without the change.
+- **Not checked:** .xls. No file of the corpus holds an embedded object there.
+- **Found on the way, not done:** form controls and shown notes still take `x:Anchor`'s offsets
+  as pixels at 96 to the inch, so a file saved on a finer screen has them in the wrong place.
+  A metafile that draws past its box is not cut there: the caption of 58325_db.xlsx's third
+  object runs on below it.
+
+### Several pictures in one paragraph, and words beside one in a run — 2026-12-22, reamkit 1.39.0 (v1 after 20e98b0)
+
+- **Change:** a paragraph of a .docx that holds nothing but several pictures, one of them an
+  old-style one (`w:pict`, `w:object`), keeps them all, each in the line or hung off the
+  paragraph as it says. It was read as its first alone: tdf119200.docx showed one of the
+  seven formulas of its line, and nothing said so.
+- **Also:** a picture is a run of its own. A `w:r` that holds words and a picture, or two
+  pictures, gave the last picture and lost the rest, in the output and without a word. No
+  corpus file has such a run; the schema allows it.
+- **Not touched:** WordArt (`v:textpath`) beside a picture is still left out. It is read
+  without its place, and Word's own text watermark is such a one (fdo78659.docx).
+- **Counted:** 2 of 1133 corpus files change, both looked at beside LibreOffice's pages:
+  tdf119200.docx has its seven formulas and activex_option_button_group.docx its second button.
+- **Checks:** `tests/pictures-in-a-line.test.ts`; four of its five cases fail without the
+  change, the fifth holds what a lone picture was read as before.
+- **Found on the way, not done:** a picture in the line does not follow its run's
+  `w:position`. Equation Editor lowers its formulas with it to stand on the line's baseline.
+
+### What a metafile is the picture of, and its words — 2026-12-22, reamkit 1.39.0 (v1 after 8de60da)
+
+- **Change:** six faults of one player (`src/core/metafile`), in every format that holds an
+  EMF or a WMF.
+  - **The box.** An EMF fills the box its drawing gives it with its header's Frame
+    (MS-EMF §2.2.9), not with the Bounds of what is drawn. An icon with a line of text under
+    it reaches neither side of its frame, so it came out larger than it is: in fdo80522.docx
+    16 times as wide and twice as tall. The Bounds are read where the header has no frame, or no size of
+    the device.
+  - **The face.** Words are set in the font the metafile names, or its substitute, and that
+    font and any script face they need are asked for. They were set in the base face, and
+    a Chinese caption was boxes (tika-3388.docx).
+  - **The spacing.** A record says how far each character stands from the next, by the
+    original face's widths. Ours is spaced so that the last character begins where the
+    record has it. The distance after the last one is not counted: MathType writes a filler.
+  - **The width.** A picture stretched by its document takes its letters with it:
+    ole-anchor.docx squeezes a formula to a third of its width.
+  - **The pen.** Under TA_UPDATECP a text stands at the current position and moves it. The
+    formula of tdf169088.pptx names (0, 0) in every record, and was one heap.
+  - **Inline.** Every face of an inline metafile's words is drawn, not only the first, at
+    its own spacing and turn, and in the metafile's own order.
+- **Also:** the line a document puts round a metafile picture is drawn, as round a raster.
+- **From the specification**, not from a print: PlayEnhMetaFile maps "the picture frame" onto
+  the rectangle. LibreOffice draws all these pictures so too, the ones included whose frame
+  is far larger than what is drawn (fdo80410, fdo80522, fdo80898, ole.pptx).
+- **Counted:** the 162 corpus files that hold a metafile, or may (the old formats): 62
+  change, on 92 pages. 69 of them, at least one from every file with such a page, were looked
+  at beside LibreOffice's, and each is nearer to it or as near.
+- **Checks:** `tests/metafile-text.test.ts`, all but the fallback to the Bounds, and the case
+  of a squeezed picture in `tests/text-state-after-graphics.test.ts` fail without the change.
+- **Found on the way, not done:** a picture on a slide has
+  neither its own ground nor its own line (`p:pic` `p:spPr`: 6 decks have a ground);
+  a metafile picture's crop is not read, so the table on slide 2 of
+  23884_defense_FINAL_OOimport_edit.ppt fills three quarters of its place (3 newer files crop one);
+  the brackets a formula builds of Symbol and MT Extra pieces do not join
+  (23884_defense_FINAL_OOimport_edit.ppt, in LibreOffice neither).
+
+### The later lines of a formula — 2026-12-22, reamkit 1.38.0 (v1 after 58dbb78)
+
+- **Change:** a formula on a line of its own that is broken has its later lines an inch in,
+  or, where one of them has no room for it, none of them. In a narrow text they began
+  whatever was left beside the widest.
+- **Measured** in Word for Mac, our probe fml3: 26 formulas at 24 pt in cells of 60 to 260 pt.
+  - The inch is on every later line or on none. "abcd+efgh+kmnp+abcd" has it at 160 pt,
+    where "+kmnp" ends 3 pt short of the edge, and not at 150, where "+abcd" would still fit.
+  - Without it a line ends before a relation in it: at 130 and 150 pt "abc=efgh+kmnp" is
+    "abc", "=efgh", "+kmnp", though "abc=efgh" fits. With it a line takes what fits: at 170
+    "abc=efgh", "+kmnp". Which of several relations it is was not asked; ours is the last.
+  - A formula that states no side is centred as one. One that states `left`, `center` or
+    `right` has its first line there, and its later ones count from the left of the text.
+- **In PowerPoint:** tdf131553.pptx holds PowerPoint's own picture of its formula
+  (`ppt/media/image1.png`), the only one of a broken formula in the corpus. "A = πr²" at
+  60 pt has no room for the inch there either, and both lines begin at the left of the text;
+  Word's would stand in the middle. So a slide's do now. What PowerPoint does where the inch
+  fits is not known, and is taken from Word; so is all of it in a shape on a sheet.
+- **Counted:** 1 of the 30 corpus files with a formula changes, tdf131553.pptx, looked at
+  beside that picture. The words of fml1 and fml2 stay where they were.
+- **Checks:** three cases in `tests/math-setting.test.ts` and one in
+  `tests/drawing-formula.test.ts`; all four fail without the change.
+
+### When a level of a list starts again — 2026-12-22, reamkit 1.38.0 (v1 after 34742f5)
+
+- **Change:** a list level that says after which levels it starts again (`w:lvlRestart`,
+  §17.9.11) is counted so. It was not read, in any version: such a level started again after
+  every item further out. A `.doc` says the same in its `LVLF` (`fNoRestart`,
+  `ilvlRestartLim`), and that is read too.
+- **Measured** in Word for Mac, our probe num2 (124 items in 11 lists):
+  - 0: the level never starts again. 1 on the third level: it starts again after an item of
+    the first level, and not of the second.
+  - The definition's own word holds. What the level of a `w:lvlOverride` says, or leaves
+    out, changes nothing; MS-OI29500 has it so too. `w:startOverride` still sets the count
+    once, which then goes on from there.
+  - **A deliberate difference:** a level that names the level just before it, itself or a
+    deeper one gets no number in Word. Its items stand at the margin, and a deeper level that
+    prints the number has nothing in its place ("d1..1"). Our probe num3 says the same with
+    that value alone in a plain list of two levels, and in one of nine. Yet the first of
+    these is what holds when nothing is stated, and the standard has a level past the item's
+    own say nothing. Ream numbers such a level as if it said nothing, in every
+    `layoutProfile`: a lost number is worse than one Word does not print.
+- **By the specification, not measured:** the `.doc` fields ([MS-DOC] LVLF). For a level an
+  LFO redefines we go by the list's own word there too, as in a `.docx`; [MS-DOC] would have
+  the redefined level's.
+- **Written:** a `.docx` copy states the value, of a `.docx` and of a `.doc`.
+- **Counted:** 0 of 1133 corpus files change. 8 `.docx` say 0 somewhere, and
+  NumberingWOverrides.docx and tdf124604.docx name a level, but in none does an item stand
+  where it would show. None has a value Word drops the number for.
+- **Checks:** `tests/list-restart.test.ts`, 9 cases, of which 7 fail without the change.
+
+### A list that links to a list style — 2026-12-22, reamkit 1.38.0 (v1 after 2ff6bcf)
+
+- **Change:** a list of a list style has its numbers, its bullets and its indents. Word
+  writes it as a `w:abstractNum` with no levels, only the style's name
+  (`w:numStyleLink`, §17.9.22); the levels are with the definition that says it is the
+  style's (`w:styleLink`, §17.9.28). Neither was read, in any version, so its items came out
+  as plain paragraphs at the margin, and nothing reported it.
+- **Measured** in Word for Mac, our probe num1 (54 items in 12 lists; every one as Word has it):
+  - Word goes by `w:styleLink` alone. The numbering style need not be in the document, and
+    the `w:num` it names counts for nothing: neither another definition that one names, nor
+    a level it redefines or a start it states.
+  - Two `w:num` of one linked definition count on together. Two definitions linked to the
+    same style count apart, and apart from the style's own.
+  - `w:startOverride` and `w:lvlOverride` of a `w:num` on a linked definition hold as on any
+    other. Levels a linked definition states beside its link give way to the style's.
+  - A link that finds no definition of the style numbers nothing, though the style names a
+    list.
+- **Not measured:** a definition with levels of its own whose link finds nothing, or leads
+  back to itself, keeps them. No `.doc` of the corpus has a list style of its own, so
+  whether Word fills the levels of such a list there is open; Ream reads the levels the file
+  has.
+- **Written:** a `.docx` copy has the levels in each definition, and so the same numbers; it
+  does not keep the link to the style.
+- **Counted:** 3 of 1133 corpus files change. tdf120394.docx and tdf128245.docx now have the
+  numbers and indents of LibreOffice's pages, looked at side by side. 2120112713.docx looks
+  as before: its level is hidden text (`w:vanish`), and LibreOffice prints its "(1)".
+- **Checks:** `tests/list-style.test.ts`, 10 cases, of which 9 fail without the change.
+
+### A formula in the text of a drawing — 2026-12-22, reamkit 1.38.0 (v1 after how a formula is set)
+
+- **Change:** a formula among the runs of a drawing's text (`a14:m`) is read and set as a
+  document's is: on a slide, in a shape on a sheet, in the drawing PowerPoint caches of a
+  SmartArt and in one we lay out. It was left out, and reported.
+  - Its runs state size, colour and face in an `a:rPr`; what they do not state is the
+    text's own. A node we lay out gives it the node's size and colour. It shrinks with the
+    text of its box.
+  - One on a line of its own stands where its `m:jc` says, centred by default, unless the
+    paragraph states a side.
+  - Where the file offers a picture in its place (`mc:Fallback`), that is still what is
+    drawn: PowerPoint made it. Its words are then in no HTML and no Markdown.
+  - How it is broken in a narrow box is in the entry on the later lines of a formula.
+- **Not measured:** all of this is Word's setting and the reading of the files. No formula
+  was printed from PowerPoint or Excel by us; tdf131553.pptx holds a picture PowerPoint made
+  of one.
+- **Losses:** the reader's "formula(s) in the text of a drawing left out" is gone. HTML and
+  Markdown still report a formula they cannot write; a `.docx` keeps it, valid against
+  shared-math.xsd.
+- **Counted:** 1 of 1735 corpus files changes, tdf131553.pptx: "A = πr²" in white, on two
+  lines, in a hexagon that was empty; looked at beside LibreOffice's page, which has it in
+  black and squeezed into one line. The other deck with a formula, tdf129372.pptx, has a
+  picture in its place.
+- **Checks:** `tests/drawing-formula.test.ts`, 10 cases, of which 9 fail without the change. `tests/chart-losses.test.ts` no
+  longer expects the loss.
+
+### How a formula is set — 2026-12-22, reamkit 1.38.0 (v1 after the table's style)
+
+- **Change:** an OfficeMath formula is set as Word sets it, and not with proportions of our
+  own. What a file says and we did not read changed what a formula said: every bracket but
+  `(`, `[` and `{` was drawn as a bar, so ⌊x⌋ and ⟨x⟩ read as |x|; integrals but ∫ and ∮,
+  and the letters of a named alphabet, as an empty box or a plain letter.
+  - **Characters:** a typed hyphen is a minus, an apostrophe a prime, an asterisk ∗
+    (Unicode Technical Note 28, 3.12 and 4.1), but not in `m:nor` text. `m:sty` and `m:scr`
+    say which letters slant, are bold or of another alphabet (`m:rPr`, §22.1.2.91).
+  - **Signs:** each pair of brackets has its own path, and so has each accent, arrow, brace
+    and integral. One with no path is its own glyph, and never a bar.
+  - **Read for the first time:** `m:borderBox`, `m:phant`, a fraction's `lin` and `skw`, a
+    group character on the line (`m:vertJc`), `&` in an equation array, `m:oMathPara` and
+    its `m:jc`, the formula's colour, size and face from its runs.
+  - **A long formula** is broken into lines; it ran off the page.
+- **Measured** in Word for Mac, Cambria Math at 24 pt, probes fml1 and fml2 (180 and 109
+  formulas); in ems of the formula. All sizes scale with it, which was not tested at another.
+  - Room is Note 28's: 4/18 about an operator, 5/18 about a relation, 3/18 after a comma and
+    between a function and its argument, none in scripts and in a fraction within a line.
+    Beside the note: × has an operator's room, `/ | ¬` none, `!` 3/18 before a letter, a
+    fraction and dots 3/18 beside a letter.
+  - Scripts are 0.73 of the size, theirs 0.58. In a line of text so are a fraction's parts,
+    and limits stand beside ∑ whatever `m:limLoc` says; on a line of its own ∑ and ∫ are
+    twice as tall, and a fraction's parts are full size with ordinary signs in them.
+  - The axis is 0.287, a rule 0.06. A superscript stands 0.37 up (0.30 under a root), a
+    subscript 0.20 down; at a tall base 0.217 within its top and 0.157 past its foot. A
+    fraction's parts +0.59/−0.50, and +0.76/−0.67 on a line of its own.
+  - Brackets are as tall as nine tenths of the text, or all of it but half an em: 0.925,
+    1.21 or 1.645 where a twelfth more would do, and then as asked; angles 1.15 of that.
+    Roots 0.96, 1.245, 2.23 and 3.335.
+  - Lines of a matrix and an array are 1.1724 apart, columns an em. A part left empty keeps
+    0.918 and prints nothing.
+  - A line is as tall as the ink and 0.1465 over it, where that is more than the face's own;
+    a spacing of more lines adds lines of the face alone.
+  - In a text a line ends after an operator. On a line of its own the next begins with it,
+    an inch in, and the whole is centred as one.
+- **Not measured, and so marked in the code:** a stack without a rule, ∏ and the other
+  operators on a line of their own; less rise in a denominator (The TeXbook's); a root
+  taller than 3.335; other sizes and faces than Cambria Math 24.
+- **As drawn:** letters come from the family that stands in for Cambria Math and signs from
+  our paths, so a formula is some percent narrower than Word's, and a long one may take a
+  line less. No widths of Cambria Math's glyphs are kept. Of the 81 lines of both probes 80
+  stand within 2.2 pt of Word's down the page, on the same pages; the last comes after two
+  long formulas that are a line shorter here each.
+- **LibreOffice's profile:** it sets every formula as on a line of its own, and so do we.
+- **Written `.docx`:** `m:sPre` had its base before the scripts, which the schema does not
+  allow (all versions so far); alphabets, `m:nor`, slanted fractions, frames, phantoms,
+  `m:oMathPara`, face and colour are kept. The 369 formulas of the corpus and of both probes,
+  written back, are valid against shared-math.xsd.
+- **Checks:** `tests/math-setting.test.ts`, 107 cases, one a pair of brackets; the reading,
+  the writing and what is measured above.
+- **Corpus:** of 1735 files the 28 `.docx` with a formula change, all looked at beside
+  LibreOffice's pages; pages and errors stay.
+- **Open:** the document's `m:mathPr` (`m:brkBin`, `m:wrapIndent`, `m:naryLim`, `m:intLim`),
+  a matrix's own gaps and alignment, `m:argSz` and `m:grow` off are not read; `lim` without
+  `m:sty` slants, as the file has it, where LibreOffice sets it upright by its name; several
+  `m:oMath` of one `m:oMathPara` are written each in its own.
+
 ### A table's style against the default paragraph style — 2026-12-22, reamkit 1.38.0 (v1 after the rooms beside a drawing)
 
 - **Change, measured in Word for Mac** (22.12, our probes tjs, 30 documents, and
@@ -6567,5 +7251,14 @@ what was done:
   by commit in the entries above. The scope guide now says of a `nextColumn`
   section what b224134 measured: the next column in every mode. No skill says
   otherwise, so none changes with the bump.
+- **Checks:** the gate on the release commit, `tests/skills` among it, and
+  `intent maintainer check`.
+
+### Release 1.40.0 — 2026-12-23
+
+- **Change:** `metadata.library_version` of all four skills, and the library
+  version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.39.0 to
+  1.40.0. The guidance the release changes was reviewed and recorded commit
+  by commit in the entries above. No skill changes with the bump.
 - **Checks:** the gate on the release commit, `tests/skills` among it, and
   `intent maintainer check`.

@@ -3,13 +3,20 @@ import { readFileSync } from 'node:fs';
 import { unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import type { MetaPicture, PictureImage, PicturePath, PictureText } from '@/core/metafile/picture';
+import type {
+  MetaPicture,
+  PictureImage,
+  PicturePath,
+  PicturePrim,
+  PictureText,
+} from '@/core/metafile/picture';
 import { FontRegistry } from '@/core/font';
 import { ResourceStore, pt } from '@/core/ir';
 import { paintPlan } from '@/layout/page-doc';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { isEmf, readEmf } from '@/core/metafile/emf';
 import { readDib } from '@/core/metafile/dib';
+import { primBounds } from '@/core/metafile/picture';
 import { isWmf, readWmf } from '@/core/metafile/wmf';
 
 // A metafile is a list of records over a device context, so the tests build the
@@ -401,7 +408,7 @@ describe('WMF (MS-WMF)', () => {
   });
 
   it('re-expresses what follows a moved window origin in the first frame', () => {
-    // §2.3.5.13 — SETWINDOWORG moves the frame the records AFTER it are drawn
+    // §2.3.5.31 — SETWINDOWORG moves the frame the records AFTER it are drawn
     // in, and a metafile may move it many times. The picture's box can describe
     // only one frame; kept as the LAST origin, 41246-2's coloured bands were
     // laid out against an origin set long after they were drawn and came off
@@ -429,6 +436,128 @@ describe('WMF (MS-WMF)', () => {
     ]);
   });
 
+  // Records of the cases below, in the order a file states their numbers in.
+  const words = (...n: Array<number>): Uint8Array =>
+    n.reduce((b, value) => b.i16(value), new Bytes()).build();
+  const ORG = (x: number, y: number) => meta(0x020b, words(y, x));
+  const EXT = (cx: number, cy: number) => meta(0x020c, words(cy, cx));
+  const CLIP = (l: number, t: number, r: number, b: number) => meta(0x0416, words(b, r, t, l));
+  const RECT = (l: number, t: number, r: number, b: number) => meta(0x041b, words(b, r, t, l));
+  const SAVE = meta(0x001e, words());
+  const RESTORE = meta(0x0127, words(-1));
+  const wordAt = (x: number, y: number, text: string) =>
+    meta(
+      0x0a32,
+      concat(
+        words(y, x, text.length, 0),
+        new TextEncoder().encode(text.padEnd((text.length + 1) & ~1, ' ')),
+      ),
+    );
+  const boxOf = (prim: PicturePrim): Array<number> => {
+    const b = primBounds(prim);
+    return [b.left, b.top, b.right, b.bottom].map((n) => Math.round(n * 100) / 100);
+  };
+  const wordsOf = (pic: MetaPicture): Array<string> =>
+    pic.prims.flatMap((pr) => (pr.kind === 'text' ? [pr.text] : []));
+
+  it('keeps a clip where it is on the page when the window moves on', () => {
+    // 41246-2.ppt's third slide clips to a coloured band and then states an
+    // origin for each line of words in it; three of the four bands were empty.
+    const pic = readWmf(
+      wmf([
+        ORG(0, 0),
+        EXT(1000, 1000),
+        CLIP(100, 500, 900, 700),
+        ORG(-100, -500),
+        wordAt(20, 50, 'in the band'),
+        wordAt(20, 550, 'under it'),
+      ]),
+    );
+    expect(wordsOf(pic)).toEqual(['in the band']);
+  });
+
+  it('lifts a clip when no region is selected in its place', () => {
+    // GeomLec1.pptx cuts to an empty rectangle and lifts the cut before each of
+    // its labels, and all of its figure but one arc was gone.
+    const pic = readWmf(
+      wmf([
+        ORG(0, 0),
+        EXT(100, 100),
+        CLIP(0, 0, 0, 0),
+        wordAt(20, 50, 'hidden'),
+        meta(0x012c, words(0)), // SELECTCLIPREGION of none
+        wordAt(20, 50, 'shown'),
+      ]),
+    );
+    expect(wordsOf(pic)).toEqual(['shown']);
+  });
+
+  it('draws the pictures inside a picture each in its own share of it', () => {
+    // 37625.ppt's sixteenth slide: two charts, each with a window of its own in
+    // a viewport scaled to a half, and the old window put back after each. The
+    // second one's origin is a whole window to the left, which puts it beside
+    // the first.
+    const pic = readWmf(
+      wmf([
+        ORG(492, 1248),
+        EXT(4000, 2000),
+        SAVE,
+        meta(0x0412, words(2000, 1000, 4000, 2000)), // SCALEVIEWPORTEXT, a half each way
+        ORG(0, 0),
+        EXT(400, 200),
+        RECT(100, 50, 200, 100),
+        RESTORE,
+        SAVE,
+        meta(0x0412, words(1, 1, 4000, 2000)), // …and a half of the width alone
+        ORG(-200, 0),
+        EXT(200, 200),
+        meta(0x02fb, concat(words(-20, 0, 0, 0, 400), new Uint8Array(8 + 32))),
+        meta(0x012d, words(0)),
+        RECT(100, 50, 200, 100),
+        wordAt(100, 50, 'Delhi'),
+        RESTORE,
+      ]),
+    );
+    // Told in the first chart's units, of which the picture is 800 by 400.
+    expect([pic.left, pic.top, pic.width, pic.height]).toEqual([0, 0, 800, 400]);
+    expect(boxOf(pic.prims[0]!)).toEqual([100, 50, 200, 100]);
+    expect(boxOf(pic.prims[1]!)).toEqual([600, 100, 800, 200]);
+    const text = pic.prims[2]!;
+    expect(text).toMatchObject({ kind: 'text', x: 600, y: 100, sizeLu: 40 });
+  });
+
+  it('takes the window things were drawn through for the box, not the last one', () => {
+    // 15556.xls states its window after a SAVEDC and restores at its end.
+    const pic = readWmf(wmf([SAVE, ORG(0, 5), EXT(200, 100), RECT(10, 10, 20, 20), RESTORE]));
+    expect([pic.left, pic.top, pic.width, pic.height]).toEqual([0, 5, 200, 100]);
+    // …and a placeable header's box is in a unit of its own (fdo74792.docx).
+    const placed = readWmf(wmf([ORG(0, 0), EXT(1600, 550), RECT(1, 1, 9, 9)], [-90, -28, 86, 32]));
+    expect([placed.left, placed.top, placed.width, placed.height]).toEqual([0, 0, 1600, 550]);
+  });
+
+  it('draws a pie, a chord and an arc', () => {
+    // From the ray to the right to the ray straight up, anticlockwise: a quarter.
+    const arc = (fn: number) => meta(fn, words(0, 50, 50, 100, 100, 100, 0, 0));
+    const pic = readWmf(
+      wmf([
+        EXT(100, 100),
+        meta(0x02fc, new Bytes().u16(0).u32(0x0000ff).u16(0).build()),
+        meta(0x012d, words(0)),
+        arc(0x081a),
+        arc(0x0830),
+        arc(0x0817),
+      ]),
+    );
+    const drawn = pic.prims.filter((pr): pr is PicturePath => pr.kind === 'path');
+    expect(drawn.map((pr) => pr.paths[0]!.segments.map((sg) => sg.op).join(' '))).toEqual([
+      'move line cubic close',
+      'move cubic close',
+      'move cubic',
+    ]);
+    expect(drawn.map((pr) => pr.fillColorHex)).toEqual(['FF0000', 'FF0000', undefined]);
+    expect(boxOf(drawn[1]!)).toEqual([50, 0, 100, 50]);
+  });
+
   it('knows a metafile placeable or bare', () => {
     expect(isWmf(wmf([], [0, 0, 100, 50]))).toBe(true);
     expect(isWmf(wmf([]))).toBe(true);
@@ -451,7 +580,7 @@ describe('WMF (MS-WMF)', () => {
   });
 
   it('turns a window whose extent is NEGATIVE the right way up', () => {
-    // §2.3.5.12 — a negative extent inverts that axis: the origin then names
+    // §2.3.5.30 — a negative extent inverts that axis: the origin then names
     // the far corner and logical y grows UPWARD. 38256.ppt's clipart sets the
     // origin at (-1031, 945) with an extent of (2000, -1838), so its top edge
     // is at -893. Read as a top, the drawing was laid out a full height above

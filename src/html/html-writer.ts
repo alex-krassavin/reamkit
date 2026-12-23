@@ -1021,7 +1021,14 @@ function runCss(r: ResolvedRunProperties): string {
     const style = underlined ? decorationStyle(r.underline) : undefined;
     if (style) css.push(`text-decoration-style:${style}`);
   }
-  if (r.colorHex !== '000000') css.push(`color:#${r.colorHex}`);
+  // Letters the page shows through, or that have an outline and no fill.
+  const alpha = Math.round(Math.max(0, r.textAlpha ?? 1) * 255);
+  if (alpha < 255) {
+    css.push(`color:#${r.colorHex}${alpha.toString(16).padStart(2, '0')}`);
+  } else if (r.colorHex !== '000000') css.push(`color:#${r.colorHex}`);
+  if (r.textOutline) {
+    css.push(`-webkit-text-stroke:${fmt(r.textOutline.widthPt)}pt #${r.textOutline.colorHex}`);
+  }
   // §17.3.2.32 / §17.3.2.15 — the run's own background, its shading or its
   // highlight, which the page draws and this did not.
   const behind = runBackgroundHex(r);
@@ -1107,8 +1114,10 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
     css.push(`width:${fmt(table.grid.reduce((sum, w) => sum + w, 0))}pt`);
   }
   if (fixed) css.push('table-layout:fixed');
-  if (table.properties.alignment === 'center') css.push('margin-left:auto;margin-right:auto');
-  else if (table.properties.alignment === 'right') css.push('margin-left:auto');
+  // §17.4.1 — a table that reads from right to left begins at the right.
+  const { alignment, rightToLeft } = table.properties;
+  if (alignment === 'center') css.push('margin-left:auto;margin-right:auto');
+  else if ((alignment === 'right') !== (rightToLeft === true)) css.push('margin-left:auto');
   out.push(`<table${css.length > 0 ? ` style="${css.join(';')}"` : ''}>`);
 
   if (table.grid.length > 0) {

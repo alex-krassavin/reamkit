@@ -86,7 +86,7 @@ import type {
   ChartRect,
   ChartWedge,
 } from '@/core/drawingml/chart-geometry';
-import type { MathDrawItem, MathVariant, MeasureMath } from '@/layout/math-layout';
+import type { MathCtx, MathDrawItem, MathVariant, MeasureMath } from '@/layout/math-layout';
 import type {
   BidiStretch,
   BorderItem,
@@ -96,6 +96,7 @@ import type {
   LaidOutDocument,
   LaidOutPage,
   Line,
+  MathToken,
   MetafileDrawing,
   OutlineSeed,
   PageItem,
@@ -111,9 +112,9 @@ import type { SignaturePlaceholder } from '@/pdf/signature';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
 import type { StructNode, StructType } from '@/pdf/struct-tree';
 
-import type { MetaPicture } from '@/core/metafile/picture';
+import type { MetaPicture, PictureText, TextRun } from '@/core/metafile/picture';
 import type { Sheet } from '@/layout/turned-section';
-import type { FloatFrame } from '@/layout/float-position';
+import type { FloatFrame, PlacedFloat } from '@/layout/float-position';
 import type { CellContentWidths } from '@/layout/word-table-columns';
 import type { NoteFormats, NoteLabels, NoteNumberings } from '@/core/numbering';
 import type { PageFieldPlace } from '@/core/numbering/page-fields';
@@ -152,6 +153,7 @@ import {
 import {
   companionOf,
   companionScale,
+  hasMetricTwin,
   resolveFamilyStyle,
   scriptFaceWidthScale,
   scriptWidthScale,
@@ -210,8 +212,7 @@ import {
   scriptForCodepoint,
 } from '@/core/fonts/scripts';
 import { prepareImage } from '@/core/images';
-import { isEmf, readEmf } from '@/core/metafile/emf';
-import { isWmf, readWmf } from '@/core/metafile/wmf';
+import { isMetafile, metafileOf } from '@/core/metafile/read';
 import { isSymbolFace } from '@/core/metafile/symbol-fonts';
 import {
   analyzeString,
@@ -269,8 +270,10 @@ import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-strings';
-import { layoutMath, mathGlyphSegments, variantStyle } from '@/layout/math-layout';
+import { TYPED_FOR } from '@/core/document-model/math-text';
+import { layoutMathPieces, mathGlyphs, shiftItems, variantStyle } from '@/layout/math-layout';
 import { presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
+import { textWarpBands } from '@/core/drawingml/text-warp';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
@@ -284,8 +287,9 @@ import {
 import { StructTreeBuilder } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnOntoSheet } from '@/layout/turned-section';
 import { BAND_PAGE_INSET_PT, floatTopYUpIn, floatXIn } from '@/layout/float-position';
-import { undrawnLoss } from '@/layout/undrawn';
-import { wordColumnWidths } from '@/layout/word-table-columns';
+import { cutAwayLoss, undrawnLoss } from '@/layout/undrawn';
+import { cutToBox } from '@/layout/box-cut';
+import { tableContentWidths, wordColumnWidths } from '@/layout/word-table-columns';
 
 /**
  * PDF/A conformance string: part 1 (ISO 19005-1, PDF 1.4) / 2 (ISO 19005-2) / 3
@@ -482,7 +486,7 @@ const NO_WORD_BREAKING: WordBreaking = {
  * the line before cutting it.
  *
  * PowerPoint cuts a shape's words the same way (i8s), but a shape keeps Ream's
- * rule for now, as a Word text box does (see `wordBreakingOf`): a diagram's
+ * rule for now, as a Word drawing's does (see `wordBreakingOf`): a diagram's
  * text is not shrunk as PowerPoint shrinks it, and cut instead it came apart a
  * letter a line — customGeo.pptx's "Topi / c" and "Languag / e".
  */
@@ -504,26 +508,27 @@ export const WORD_SPACE_SHRINK = 0.25;
 /**
  * The Word breaking rules a paragraph is laid out by (see {@link WordBreaking}).
  *
- * A shape's text keeps Ream's floor under a cut word. Word cuts there as well
- * (a 30pt text box sets "Communityyy" as «Comm / unityy / y»), but the box we
- * set it in is not always the line Word sets it on: a VML frame's
- * `layout-flow` is not read, so "Vertical Text" stands across a 57pt frame
- * Word sets it along; a locked canvas is drawn smaller without its text; a
- * diagram's boxes laid out from its layout part are not shrunk to fit as
- * Word's are. Cut to those boxes, the words of tbrl-frame-vml.docx,
- * fdo76249.docx and fdo79822.docx came apart a letter or two a line.
+ * A text box's words are cut as the page's are: a box of 30pt sets
+ * "Communityyy" as «Comm / unityy / y», one with room for 9pt a letter a line
+ * (our probe tct 5). Text the drawing engine sets keeps Ream's floor under a
+ * cut word. Word cuts there as well (probe lcv), but a diagram's boxes laid out
+ * from its layout part are not shrunk to fit as Word's are, and cut to them
+ * fdo79822.docx's words came apart a letter or two a line.
  *
  * @param options The layout options.
- * @param inShape Whether the paragraph is a shape's text.
+ * @param inShape What the paragraph is the text of, when it is a shape's.
  * @returns The rules.
  */
-function wordBreakingOf(options: StyledRenderOptions, inShape: boolean): WordBreaking {
+function wordBreakingOf(
+  options: StyledRenderOptions,
+  inShape: 'text box' | 'drawing' | undefined,
+): WordBreaking {
   if (options.typesetBy === 'powerpoint' && (options.layoutProfile ?? 'ream') === 'ream') {
     return inShape ? NO_WORD_BREAKING : POWERPOINT_BREAKING;
   }
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
   return {
-    cutAnyWord: !inShape,
+    cutAnyWord: inShape !== 'drawing',
     shrinkJustified: (options.compatibilityMode ?? 0) >= 15,
     softHyphenByDirection: true,
   };
@@ -1095,7 +1100,7 @@ export interface StyledRenderOptions {
   /**
    * [MS-DOCX] `compatibilityMode` — the version of Word whose layout the
    * document asks for; a Word document that states none is an older Word's
-   * (see {@link legacyTableOutdent}).
+   * (see {@link tableXOffset}).
    */
   readonly compatibilityMode?: number;
   /**
@@ -1364,6 +1369,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
     readonly adjust?: number;
     readonly inkAbovePt: number;
     readonly inkBelowPt: number;
+    /** How far in from the block's left and right edges its ink stands, where the warp counts from there. */
+    readonly inkSides?: { readonly left: number; readonly right: number };
   };
   /**
    * A chart inside the text box, by the index of the (token-less) line that
@@ -1409,6 +1416,13 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly textChain?: { readonly id: string; readonly seq: number };
   /** What the box cuts its lines at (ShapeTextBody.overflowClip). */
   readonly textClip?: { readonly vertical: boolean; readonly horizontal: boolean };
+  /**
+   * A Word text box shows nothing of its text past its insets above and below
+   * and past the edges of its text rectangle at the sides: how far in from the
+   * box's edges those stand, and where a picture wider than the text ends (see
+   * cutToBox).
+   */
+  readonly textCut?: BoxSides & { readonly pictureRightPt: number };
   readonly insetLeftPt: number;
   readonly insetRightPt: number;
   readonly insetTopPt: number;
@@ -1425,6 +1439,11 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly vertical?: 'vert' | 'vert270';
   /** §20.1.10.55 — the words stay level however far the box is turned. */
   readonly upright?: boolean;
+  /**
+   * {@link vertical} text of an {@link upright} box runs down the page, or up
+   * it, in the text rectangle as the box is turned: a VML box's (tch 1–12).
+   */
+  readonly verticalTurnsUpright?: true;
   /**
    * §20.1.7.6 — the words turn as Word turns them in a flipped box: half a
    * turn more where it is flipped top to bottom, none for a flip side to
@@ -1692,7 +1711,7 @@ interface OverlayLaidOut {
 interface TableBlock {
   readonly kind: 'table';
   /** §17.4.58 `w:tblpPr` — present when the table floats at an anchor. */
-  readonly float?: FloatAnchor;
+  readonly float?: PlacedFloat;
   readonly rows: ReadonlyArray<RowLayout>;
   readonly heightPt: number;
   readonly totalWidthPt: number;
@@ -4025,6 +4044,8 @@ function layoutOnce(
   if (options.losses) {
     const undrawn = undrawnLoss(pages);
     if (undrawn) options.losses.push(undrawn);
+    const cutAway = cutAwayLoss(pages);
+    if (cutAway) options.losses.push(cutAway);
   }
 
   return {
@@ -7008,9 +7029,8 @@ function layoutBodyElement(
             fontResources,
             contentWidth,
             maxHeight,
-            box,
           )
-        : layoutImageBlock(el.image, imageResources, contentWidth, maxHeight, box, options),
+        : layoutImageBlock(el.image, imageResources, contentWidth, maxHeight, options),
       el.image,
       options,
     );
@@ -7109,17 +7129,14 @@ function layoutImageBlock(
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
   contentWidth: number,
   maxHeight?: number,
-  box?: RelativeBox,
   // The options the paragraph under the picture resolves against, for what its
   // line spacing adds (see pictureLineExtra); absent for a picture out of the flow.
   options?: StyledRenderOptions,
 ): ImageBlockLaidOut {
-  let widthPt: number = relativeWidth(image.relativeSize, contentWidth, box) ?? image.width;
-  let heightPt: number =
-    relativeHeight(image.relativeSize, maxHeight, box) ??
-    (image.relativeSize?.widthPct && image.width > 0
-      ? image.height * (widthPt / image.width)
-      : image.height);
+  // [MS-ODRAWXML] `wp14:sizeRelH/V` — Word for Mac sets no picture by a share of
+  // the page, and neither does LibreOffice (our probe tcv 1–4).
+  let widthPt: number = image.width;
+  let heightPt: number = image.height;
   // A picture is set at the size it states, in the flow or out of it, even
   // where that is wider than the column: Word for Mac and LibreOffice set a
   // 600×200pt inline picture in a 468pt column 200pt tall, its right side in
@@ -7259,6 +7276,60 @@ function endInEllipsis(line: Line): Line {
   return { ...line, tokens, contentWidthPt: width() };
 }
 
+/** A width no line of a text box reaches, small enough to subtract from without loss. */
+const UNWRAPPED_PT = 1e6;
+
+/**
+ * §20.1.10.84 `wrap="none"`, VML's `mso-wrap-style:none` — a box whose text does
+ * not wrap, at the size its text gives it.
+ *
+ * Word for Mac draws one as wide as its longest line and the insets, smaller or
+ * larger than the width it states, with that line's indents, in DrawingML, VML
+ * and a group alike; a share of the page's width counts for nothing. A line
+ * longer than the column, or the cell, the drawing is anchored in is broken at
+ * that. Text that stands gives the box its height instead, up to the page's.
+ * The insets of a preset's text rectangle are those at the size it states, and
+ * its text is broken anew in the rectangle of the box that makes. A box with no
+ * words is as wide as its paragraph mark, which we take for half its size (our
+ * probes wrn, wrl and wrc, modes 14 and 15 alike).
+ *
+ * LibreOffice keeps the width, and its words run on past the box, from its left
+ * whatever their alignment; only a box that also fits its text is widened to
+ * them, never made narrower (its PDFs of the same).
+ *
+ * @param shape The shape as it is stated.
+ * @param text  Its text.
+ * @param size  How long its longest line is, no longer than there is room for,
+ *              the insets at its two ends together, whether that is down the
+ *              box, how wide the box is, and whether LibreOffice's way is asked.
+ * @returns The shape at its size, its text to be wrapped in it.
+ */
+function unwrappedShape(
+  shape: ShapeBlock,
+  text: ShapeTextBody,
+  size: {
+    readonly along: number;
+    readonly insetsPt: number;
+    readonly sideways: boolean;
+    readonly boxPt: number;
+    readonly byLibreOffice: boolean;
+  },
+): ShapeBlock {
+  // A hair more, for the sum to leave the line the room it was measured at.
+  const needed = size.along + size.insetsPt + 1e-6;
+  const wrapped = { ...text, noWrap: false };
+  if (size.byLibreOffice) {
+    if (needed <= size.boxPt) return { ...shape, text: wrapped };
+    if (text.autoFit === true) return { ...shape, width: pt(needed), text: wrapped };
+    const stated = text.insetRight ?? DEFAULT_INSET_LR_PT;
+    return { ...shape, text: { ...wrapped, insetRight: pt(stated - (needed - size.boxPt)) } };
+  }
+  if (size.sideways) return { ...shape, height: pt(needed), text: wrapped };
+  const { relativeSize, ...rest } = shape;
+  const { widthPct: _share, ...down } = relativeSize ?? {};
+  return { ...rest, relativeSize: down, width: pt(needed), text: wrapped };
+}
+
 function layoutShapeBlock(
   shape: ShapeBlock,
   documentOptions: StyledRenderOptions,
@@ -7277,13 +7348,18 @@ function layoutShapeBlock(
     documentOptions.typesetBy === 'excel' && documentOptions.excelShapeText !== true
       ? { ...documentOptions, excelShapeText: true }
       : documentOptions;
-  let widthPt: number = relativeWidth(shape.relativeSize, contentWidth, box) ?? shape.width;
-  let heightPt: number =
-    relativeHeight(shape.relativeSize, maxHeight, box) ??
-    (shape.relativeSize?.widthPct && shape.width > 0
-      ? // Only the width is stated: the shape keeps its proportions.
-        shape.height * (widthPt / shape.width)
-      : shape.height);
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  // LibreOffice keeps the size a VML box states beside a share of the page.
+  const relativeSize = byLibreOffice && shape.vml === true ? undefined : shape.relativeSize;
+  // Each side is stated on its own, and a share of one leaves the other as it is.
+  // Word takes no share of the width for a box whose text stands, DrawingML or
+  // VML, smaller or larger than the width beside it, and LibreOffice does (our
+  // probes tct, tcu and tcv).
+  let widthPt: number =
+    (shape.text?.vertical === undefined || byLibreOffice
+      ? relativeWidth(relativeSize, contentWidth, box)
+      : undefined) ?? shape.width;
+  let heightPt: number = relativeHeight(relativeSize, maxHeight, box) ?? shape.height;
   // Clamp width to the content area like images, scaling height to keep aspect.
   // §20.4.2.3 — a FLOATING drawing is not in the text column and may hang past
   // it into the margins, which is what both references draw:
@@ -7381,12 +7457,34 @@ function layoutShapeBlock(
           bottom: t.flipV === true ? presetRect.top : presetRect.bottom,
         }
       : presetRect;
-  const insetLeftPt = (text?.insetLeft ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.left ?? 0);
-  const insetRightPt =
-    (text?.insetRight ?? DEFAULT_INSET_LR_PT) + outlineIn + (textRect?.right ?? 0);
-  const insetTopPt = (text?.insetTop ?? DEFAULT_INSET_TB_PT) + outlineIn + (textRect?.top ?? 0);
-  const insetBottomPt =
-    (text?.insetBottom ?? DEFAULT_INSET_TB_PT) + outlineIn + (textRect?.bottom ?? 0);
+  const statedInsets: BoxSides = {
+    leftPt: text?.insetLeft ?? DEFAULT_INSET_LR_PT,
+    topPt: text?.insetTop ?? DEFAULT_INSET_TB_PT,
+    rightPt: text?.insetRight ?? DEFAULT_INSET_LR_PT,
+    bottomPt: text?.insetBottom ?? DEFAULT_INSET_TB_PT,
+  };
+  // Neither does it set WordArt in from its box where Word, for one that does
+  // not trim its letters, keeps a text box's insets (wars 2 and 3).
+  //
+  // LibreOffice counts the top inset of standing text from where its lines
+  // begin across the box, and the left and right ones from the box's top and
+  // its foot, in VML and DrawingML alike (lvi 1–3); in Word each keeps its side
+  // (our probes tbz 23 and 24, tch 13–18).
+  const insets =
+    byLibreOffice && shape.vml === true && text?.warp
+      ? { leftPt: 0, topPt: 0, rightPt: 0, bottomPt: 0 }
+      : byLibreOffice && text?.vertical
+        ? {
+            leftPt: text.vertical === 'vert' ? statedInsets.bottomPt : statedInsets.topPt,
+            topPt: statedInsets.leftPt,
+            rightPt: text.vertical === 'vert' ? statedInsets.topPt : statedInsets.bottomPt,
+            bottomPt: statedInsets.rightPt,
+          }
+        : statedInsets;
+  const insetLeftPt = insets.leftPt + outlineIn + (textRect?.left ?? 0);
+  const insetRightPt = insets.rightPt + outlineIn + (textRect?.right ?? 0);
+  const insetTopPt = insets.topPt + outlineIn + (textRect?.top ?? 0);
+  const insetBottomPt = insets.bottomPt + outlineIn + (textRect?.bottom ?? 0);
   const textLines: Array<Line> = [];
   const textCharts = new Map<number, ChartBlockLaidOut>();
   const textShapes = new Map<number, ShapeBlockLaidOut>();
@@ -7410,23 +7508,42 @@ function layoutShapeBlock(
   const upright = text?.upright;
   // §20.1.10.55 — upright words in a box turned toward an odd quarter stand in
   // the text rectangle turned that quarter, so they wrap to the box's height
-  // (see emitShapeText).
+  // (see emitShapeText). A VML box's turned text does too: it runs down the
+  // page there, or up it, as in a level box (tch 1–12).
   const crosswise =
     upright === true &&
-    !vertical &&
+    (!vertical || shape.vml === true) &&
     text.warp === undefined &&
     quarterTurns(t?.rotation60k ?? 0) % 2 === 1;
   // §20.1.9.10 — WordArt is one bent line per paragraph, stretched to the box:
   // it never wraps, whatever the box's width, and it is not shrunk to fit
   // either. Broken at the box's width first, tdf114848's "Text Wave 1" came out
   // as three stacked lines that the warp then bent as a block.
+  //
+  // Word does break one at the size it states, a word by its letters, and then
+  // stretches the lines (copies of our probes wart, wars and wmk); VML's states
+  // no size of its own there. LibreOffice sets it on one line.
   const warp = text?.warp;
+  const sideways = (vertical !== undefined) !== crosswise;
+  // A box whose text does not wrap is laid out twice in a document: here on one
+  // line, for its length, and then at the size that gives it (unwrappedShape).
+  // LibreOffice wraps VML's all the same, and text that stands.
+  const unwrapped =
+    text?.noWrap === true &&
+    options.typesetBy === 'word' &&
+    text.insetFromEdge !== true &&
+    text.chain === undefined &&
+    !(byLibreOffice && (shape.vml === true || sideways || warp !== undefined));
+  const unbroken =
+    (text?.noWrap === true && options.typesetBy !== 'word') ||
+    (warp !== undefined && (options.typesetBy !== 'word' || shape.vml === true || byLibreOffice));
   if (text && text.content.length > 0) {
     // …and neither does a box told not to (§20.1.2.1.1 `@wrap="none"`).
-    const innerWidth =
-      warp || text.noWrap === true || text.fitToBox === true
+    const innerWidth = unwrapped
+      ? UNWRAPPED_PT
+      : unbroken
         ? Number.MAX_SAFE_INTEGER
-        : vertical || crosswise
+        : sideways
           ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
           : Math.max(1, widthPt - insetLeftPt - insetRightPt);
     const spacing = new SpacingStack(collapsesSpacing(options));
@@ -7444,7 +7561,7 @@ function layoutShapeBlock(
             innerWidth,
             undefined,
             false,
-            true,
+            text.insetFromEdge === true ? 'drawing' : 'text box',
           )
         : undefined,
     );
@@ -7569,7 +7686,14 @@ function layoutShapeBlock(
       // holding one table. Skipped, tdf102466.docx's whole first page — its
       // title, its subtitle and its logo — came out blank.
       if (el.kind === 'table') {
-        const laid = layoutTableBlock(el.table, options, fontResources, imageResources, innerWidth);
+        const laid = layoutTableBlock(
+          el.table,
+          options,
+          fontResources,
+          imageResources,
+          innerWidth,
+          'box',
+        );
         const line: Line = {
           tokens: [],
           contentWidthPt: laid.totalWidthPt,
@@ -7599,9 +7723,17 @@ function layoutShapeBlock(
       // where both references space them out.
       // §17.3.1.24 — a bordered paragraph's box takes its rules' room above
       // its first line and under its last, past its spacing; over the box's
-      // first line too, where its spacing before goes (xE).
+      // first line too (xE).
       const opened = spacing.open(blk.spacingBeforePt);
-      const before = (textLines.length > 0 ? opened : 0) + (box?.topPt ?? 0);
+      // Word keeps the space before a box's first paragraph too, at every
+      // anchor, down the side of vertical text and in the height a box is
+      // fitted to (tcj 1–14), and so does LibreOffice.
+      // An automatic one is none there (tcj 15).
+      const keepsFirst =
+        options.typesetBy === 'word' &&
+        text.warp === undefined &&
+        blk.resolved.spacingBeforeAuto === undefined;
+      const before = (textLines.length > 0 || keepsFirst ? opened : 0) + (box?.topPt ?? 0);
       if (before > 0) {
         const last = textLines.length - 1;
         if (last < 0) textLeadPt += before;
@@ -7628,12 +7760,48 @@ function layoutShapeBlock(
     }
   }
 
+  if (text && unwrapped) {
+    const across = sideways ? insetTopPt + insetBottomPt : insetLeftPt + insetRightPt;
+    const longest = Math.max(
+      0,
+      ...textLines.map((l) =>
+        l.contentWidthPt > 0
+          ? l.contentWidthPt + UNWRAPPED_PT - l.availableWidthPt
+          : l.maxFontSizePt / 2,
+      ),
+    );
+    const room = sideways ? (maxHeight ?? Number.POSITIVE_INFINITY) : contentWidth;
+    return layoutShapeBlock(
+      unwrappedShape(shape, text, {
+        along: Math.min(longest, room),
+        insetsPt: across,
+        sideways,
+        boxPt: widthPt,
+        byLibreOffice,
+      }),
+      options,
+      fontResources,
+      imageResources,
+      contentWidth,
+      maxHeight,
+      box,
+      fitPass + 1,
+    );
+  }
+
   // §20.1.10.28 `a:spAutoFit` — the shape follows its text: the box it states
   // is a starting size, and the height is whatever the text needs. Ignored,
   // autofit.docx drew its one-line box as tall as the box beside it. The
   // geometry is built after, so the outline follows the height it settles on.
-  if (text?.autoFit && !vertical && !crosswise && textLines.length > 0) {
-    heightPt = textHeightPt + insetTopPt + insetBottomPt;
+  if (text?.autoFit && shape.vml === true && vertical && !crosswise && textLines.length > 0) {
+    // Lines that stack across the box set its width: one of 100 pt goes to 27.8
+    // around a line and to 53.1 around three (tch 19–22). LibreOffice leaves it.
+    if (!byLibreOffice) widthPt = textHeightPt + insetLeftPt + insetRightPt;
+  } else if (text?.autoFit && !vertical && !crosswise && textLines.length > 0) {
+    const grown = textHeightPt + insetTopPt + insetBottomPt;
+    // §14.1.2.22 `mso-fit-shape-to-text` — Word shrinks a VML box to its text
+    // too, and LibreOffice only grows one (our probes tbx 17 and 18).
+    heightPt = byLibreOffice && shape.vml === true ? Math.max(heightPt, grown) : grown;
     // §20.1.9.22 — in a preset with a text rectangle Word for Mac grows the box
     // by the rectangle's insets at the height it states, and then sets the
     // text in the rectangle of the box it grew: a diamond stated 216 pt tall
@@ -7662,7 +7830,6 @@ function layoutShapeBlock(
   // the factor is never above 1 the passes settle downwards.
   if (
     text?.shrinkToFit === true &&
-    text.fitToBox !== true &&
     warp === undefined &&
     textLines.length > 0 &&
     fitPass < MAX_FIT_PASSES
@@ -7673,32 +7840,6 @@ function layoutShapeBlock(
     const widest = textLines.reduce((a, l) => Math.max(a, l.contentWidthPt), 0);
     const k = Math.min(1, innerW / Math.max(1, widest), innerH / Math.max(1, textHeightPt));
     if (Number.isFinite(k) && k > 0.05 && k < 0.98) {
-      return layoutShapeBlock(
-        { ...shape, text: scaleTextBody(text, k) },
-        options,
-        fontResources,
-        imageResources,
-        contentWidth,
-        maxHeight,
-        box,
-        fitPass + 1,
-      );
-    }
-  }
-  // §14.1.2.22 `@fitshape` — the other way round: the TEXT follows the shape.
-  // Legacy WordArt states a size the parser guessed without metrics; now that
-  // the lines are measured, the size that FILLS the box is known, so the body
-  // is laid out once more at it.
-  if (text?.fitToBox === true && textLines.length > 0 && fitPass < MAX_FIT_PASSES) {
-    const innerW = Math.max(1, widthPt - insetLeftPt - insetRightPt);
-    const innerH = Math.max(1, heightPt - insetTopPt - insetBottomPt);
-    // WordArt does not wrap: each source line is one line, however wide, and
-    // is laid out as one. Broken at the box's width first, a line with a space
-    // in it was measured without the space, came out too wide for ever, and
-    // was drawn on two lines.
-    const widest = textLines.reduce((w, l) => Math.max(w, l.contentWidthPt), 1);
-    const k = Math.min(innerW / widest, innerH / Math.max(1, textHeightPt));
-    if (Number.isFinite(k) && k > 0.05 && k < 20 && Math.abs(k - 1) > 0.02) {
       return layoutShapeBlock(
         { ...shape, text: scaleTextBody(text, k) },
         options,
@@ -7740,6 +7881,35 @@ function layoutShapeBlock(
       reach = foot + (textLineGaps.get(i) ?? 0);
     }
   }
+  // Word cuts what a text box has no room for: at its insets above and below, at
+  // its sides at the edges of its text rectangle, and a picture wider than the
+  // text at the right inset (at the box's edge in LibreOffice). Of six lines in
+  // a box 40 pt tall it shows two and the upper half of the third, whatever the
+  // anchor, in VML and DrawingML, in a group, in an ellipse, vertical or turned
+  // (our probes tbx and tby, modes 14 and 15 alike). Text the drawing engine
+  // sets runs on past its box, WordArt has no lines to cut, and a text frame has
+  // a cut of its own (clipTextFrameItems). In a font that no face is had for,
+  // the stand-in's wider letters may take a line more than the box was drawn
+  // for: that text is left whole, as Word may well show it.
+  const textCut =
+    options.typesetBy === 'word' &&
+    text &&
+    setInItsOwnFaces(text, options) &&
+    text.insetFromEdge !== true &&
+    warp === undefined &&
+    shape.float?.textFrame !== true &&
+    !shape.float?.dropCap
+      ? {
+          leftPt: textRect?.left ?? 0,
+          topPt: textRect?.top ?? 0,
+          // Unwrapped text runs on past the box in LibreOffice (unwrappedShape).
+          rightPt: byLibreOffice
+            ? Math.min(textRect?.right ?? 0, insetRightPt)
+            : (textRect?.right ?? 0),
+          bottomPt: textRect?.bottom ?? 0,
+          pictureRightPt: byLibreOffice ? (textRect?.right ?? 0) : insetRightPt,
+        }
+      : undefined;
   // §20.1.9.10 — how far the block's ink reaches past its outer baselines. The
   // warp stretches what is DRAWN onto the box, so the line box is the wrong
   // measure: "Can Up" is capitals only and would come out a third too small if
@@ -7749,6 +7919,9 @@ function layoutShapeBlock(
       ? {
           above: lineInk(textLines[0]!).above,
           below: lineInk(textLines[textLines.length - 1]!).below,
+          // Word and LibreOffice stretch the letters from side to side too, up
+          // to the box's edges and not to their own bearings (wart 1, wars 1–3).
+          ...(options.typesetBy === 'word' ? { sides: blockInkSides(textLines) } : {}),
         }
       : undefined;
   const paths = buildShapePaths(shape.geometry, widthPt, heightPt);
@@ -7814,6 +7987,7 @@ function layoutShapeBlock(
             ...(warp.adjust !== undefined ? { adjust: warp.adjust } : {}),
             inkAbovePt: warpInk.above,
             inkBelowPt: warpInk.below,
+            ...(warpInk.sides ? { inkSides: warpInk.sides } : {}),
           },
         }
       : {}),
@@ -7829,14 +8003,17 @@ function layoutShapeBlock(
       : {}),
     ...(text?.chain ? { textChain: text.chain } : {}),
     ...(textClip ? { textClip } : {}),
+    ...(textCut ? { textCut } : {}),
     insetLeftPt,
     insetRightPt,
     insetTopPt,
     insetBottomPt,
     ...(outlineIn > 0 ? { outlineInPt: outlineIn } : {}),
-    anchor: text?.anchor ?? 't',
+    // §14.1.2.19 — LibreOffice reads no `v-text-anchor` (our probes tbx 26, 27).
+    anchor: byLibreOffice && shape.vml === true ? 't' : (text?.anchor ?? 't'),
     ...(text?.anchorCtr === true ? { anchorCtr: true as const } : {}),
     ...(upright ? { upright } : {}),
+    ...(upright && vertical && shape.vml === true ? { verticalTurnsUpright: true } : {}),
     ...(options.typesetBy === 'word' ? { flipVTurnsText: true } : {}),
     ...(vertical ? { vertical } : {}),
     ...(shape.altText ? { altText: shape.altText } : {}),
@@ -7864,13 +8041,28 @@ function layoutMetafileBlock(
   fontResources: ReadonlyMap<string, FontResource>,
   contentWidth: number,
   maxHeight?: number,
-  box?: RelativeBox,
 ): ChartBlockLaidOut {
-  const placed = layoutImageBlock(image, undefined, contentWidth, maxHeight, box);
+  const placed = layoutImageBlock(image, undefined, contentWidth, maxHeight);
   const widthPt = placed.widthPt;
   const heightPt = placed.heightPt;
+  const drawing = metafileDrawing(
+    pic,
+    widthPt,
+    heightPt,
+    options,
+    fontResources,
+    image.colorChange,
+    blitted,
+  );
+  // §20.1.2.2.24 — the drawing's own frame goes round it, over what it draws.
+  const { outline } = image;
+  const frame: ChartShapePrim | undefined = outline && {
+    seq: pic.prims.length,
+    paths: [rectPath(widthPt, heightPt)],
+    stroke: { colorHex: outline.colorHex, widthPt: outline.widthPt },
+  };
   const layout = rotateDrawing(
-    metafileDrawing(pic, widthPt, heightPt, options, fontResources, image.colorChange, blitted),
+    frame ? { ...drawing, shapes: [...drawing.shapes, frame] } : drawing,
     // §20.1.7.6 `a:xfrm @rot` — the drawing's own turn, clockwise. A chart
     // block has no rotation of its own, so the primitives take it: tdf103001
     // .docx leans two of its three cliparts and we stood all three upright.
@@ -7947,6 +8139,13 @@ function rotateDrawing(layout: ChartLayout, deg: number, cx: number, cy: number)
   };
 }
 
+/** The face a metafile sets a text in: found as a chart's is (see {@link chartSpans}). */
+const metafileFont = ({ fontFamily, bold, italic }: PictureText): ChartFont => ({
+  ...(fontFamily ? { family: fontFamily, eastAsia: fontFamily } : {}),
+  ...(bold ? { bold } : {}),
+  ...(italic ? { italic } : {}),
+});
+
 /**
  * A metafile's primitives, scaled from its own logical box into a `widthPt` ×
  * `heightPt` one and turned y-up about its bottom-left corner — the frame both
@@ -7980,6 +8179,8 @@ function metafileDrawing(
   const shapes: Array<ChartShapePrim> = [];
   const texts: Array<ChartTextPrim> = [];
   const images: Array<ChartImagePrim> = [];
+  const base = options.registry.resolveByStyle(false, false).variant;
+  const piecesOf = chartPieces(options, fontResources, fontResources.get(base));
   // The picture's own order, kept so the page can paint it back (a label the
   // drawing buries under a later panel must stay buried).
   let seq = 0;
@@ -8046,16 +8247,30 @@ function metafileDrawing(
       });
       continue;
     }
-    const { variant } = options.registry.resolveByStyle(prim.bold === true, prim.italic === true);
-    const font = fontResources.get(variant);
-    if (!font) continue;
-    const sizePt = Math.max(1, prim.sizeLu * sy);
+    if (!piecesOf) continue;
+    // A picture drawn wider or narrower than it is tall takes its letters with
+    // it: ole-anchor.docx squeezes a formula to a third of its width.
+    const turn = ((prim.escapement ?? 0) / 10) * (Math.PI / 180);
+    const along = Math.hypot(Math.cos(turn) * sx, Math.sin(turn) * sy);
+    const sizePt = Math.max(1, prim.sizeLu * Math.hypot(Math.sin(turn) * sx, Math.cos(turn) * sy));
     const textHex = recolour(prim.colorHex);
     if (textHex === null) {
       seq++;
       continue;
     }
-    const line = makeChartLabelLine([{ text: prim.text, font }], sizePt, textHex ?? prim.colorHex);
+    // The distances between its characters are the original face's: ours is
+    // spaced to run as far, or a caption runs out of its box.
+    const line = makeChartLabelLine(
+      piecesOf(prim.text, metafileFont(prim)),
+      sizePt,
+      textHex ?? prim.colorHex,
+      {
+        widthScale: (along * prim.sizeLu) / sizePt,
+        ...(prim.runLu && {
+          run: { lastAt: prim.runLu.lastAt * along, advance: prim.runLu.advance * along },
+        }),
+      },
+    );
     const shift =
       prim.alignH === 'center'
         ? -line.contentWidthPt / 2
@@ -8562,16 +8777,34 @@ function labelPrim(l: ChartLabel, pieces: ReadonlyArray<ChartPiece>): ChartTextP
   return { line, x: l.x + shift, y: l.y };
 }
 
+/** What each character of a text takes on for its last to begin `lastAtPt` from its first. */
+function runSpacing(pieces: ReadonlyArray<ChartPiece>, sizePt: number, lastAtPt: number): number {
+  const last = pieces.at(-1);
+  const before = pieces.reduce((sum, { text }) => sum + [...text].length, 0) - 1;
+  if (!last || before < 1) return 0;
+  const rest = { ...last, text: [...last.text].slice(0, -1).join('') };
+  const natural = [...pieces.slice(0, -1), rest].reduce(
+    (sum, piece) => sum + pieceWidth(piece, sizePt),
+    0,
+  );
+  return (lastAtPt - natural) / before;
+}
+
 /** The width of a stretch of a chart's text at a size. */
 const pieceWidth = ({ text, font, synthetic }: ChartPiece, sizePt: number): number =>
   font.measure.textWidthPt(text, sizePt) * (synthetic?.widthScale ?? 1);
 
-// A minimal Line for a positioned chart label, one token to each face in it.
+// A minimal Line for a positioned chart label, one token to each face in it;
+// a metafile sets its letters wider or narrower than the face has them, and
+// says how far apart.
 function makeChartLabelLine(
   pieces: ReadonlyArray<ChartPiece>,
   sizePt: number,
   colorHex: string,
+  { widthScale = 1, run }: { readonly widthScale?: number; readonly run?: TextRun } = {},
 ): Line {
+  const spacing = run ? runSpacing(pieces, sizePt * widthScale, run.lastAt) : 0;
+  const scaled = Math.abs(widthScale - 1) > 0.005;
   const tokens = pieces.map(
     (piece): TextToken => ({
       kind: 'text',
@@ -8581,15 +8814,17 @@ function makeChartLabelLine(
         ...DEFAULT_RESOLVED_RUN,
         colorHex,
         fontSizePt: halfPtToPt(Math.round(sizePt * 2)),
+        ...(spacing === 0 ? {} : { letterSpacingPt: pt(spacing) }),
+        ...(scaled ? { widthScale } : {}),
       },
       font: piece.font,
       fontSizePt: sizePt,
-      widthPt: pieceWidth(piece, sizePt),
+      widthPt: pieceWidth(piece, sizePt * widthScale) + spacing * [...piece.text].length,
       bidiLevel: 0,
       ...(piece.synthetic ? { synthetic: piece.synthetic } : {}),
     }),
   );
-  const widthPt = tokens.reduce((sum, token) => sum + token.widthPt, 0);
+  const widthPt = run?.advance ?? tokens.reduce((sum, token) => sum + token.widthPt, 0);
   return {
     tokens,
     contentWidthPt: widthPt,
@@ -8690,38 +8925,36 @@ function collectImageResources(
     // MS-EMF / MS-WMF — a drawing program, not a raster. It is read here into
     // the primitives the layout draws; nothing embeds it, so it takes no
     // resource name.
-    if (isEmf(bytes) || isWmf(bytes)) {
-      try {
-        const metafile = isEmf(bytes) ? readEmf(bytes) : readWmf(bytes);
-        // §2.3.1 — except for the bitmaps it BLITS, which are rasters like any
-        // other: each is entered as a resource of its own, so everything
-        // downstream embeds and names it without a nested channel of its own.
-        const metafileImages: Array<string> = [];
-        for (const prim of metafile.prims) {
-          if (prim.kind !== 'image') continue;
-          let blitted: PreparedImage;
-          try {
-            blitted = prepareImage(prim.png, { flattenAlpha });
-          } catch {
-            metafileImages.push('');
-            continue;
-          }
-          counter++;
-          const name = `Im${counter}`;
-          metafileImages.push(name);
-          out.set(`${resourceId}#${String(metafileImages.length)}` as ResourceId, {
-            resourceName: name,
-            prepared: blitted,
-          });
+    if (isMetafile(bytes)) {
+      const metafile = metafileOf(bytes);
+      // A malformed metafile is one that draws nothing.
+      if (!metafile) continue;
+      // §2.3.1 — except for the bitmaps it BLITS, which are rasters like any
+      // other: each is entered as a resource of its own, so everything
+      // downstream embeds and names it without a nested channel of its own.
+      const metafileImages: Array<string> = [];
+      for (const prim of metafile.prims) {
+        if (prim.kind !== 'image') continue;
+        let blitted: PreparedImage;
+        try {
+          blitted = prepareImage(prim.png, { flattenAlpha });
+        } catch {
+          metafileImages.push('');
+          continue;
         }
-        out.set(resourceId, {
-          resourceName: '',
-          metafile,
-          ...(metafileImages.length > 0 ? { metafileImages } : {}),
+        counter++;
+        const name = `Im${counter}`;
+        metafileImages.push(name);
+        out.set(`${resourceId}#${String(metafileImages.length)}` as ResourceId, {
+          resourceName: name,
+          prepared: blitted,
         });
-      } catch {
-        // A malformed metafile is one that draws nothing, as before.
       }
+      out.set(resourceId, {
+        resourceName: '',
+        metafile,
+        ...(metafileImages.length > 0 ? { metafileImages } : {}),
+      });
       continue;
     }
     let prepared: PreparedImage;
@@ -8857,11 +9090,24 @@ function emitShapeText(
   // 7.2 pt down, and eight to a line at 0°, 30° and 44° (po xA–xH); Excel sets
   // them across the anchor at every turn (xr2).
   const quarter =
-    sh.upright === true && !sh.vertical && !sh.textWarp ? quarterTurns(sh.rotation60k) : 0;
+    sh.upright === true && (!sh.vertical || sh.verticalTurnsUpright === true) && !sh.textWarp
+      ? quarterTurns(sh.rotation60k)
+      : 0;
   if (quarter !== 0) {
-    const [l, t, r, b] = [sh.insetLeftPt, sh.insetTopPt, sh.insetRightPt, sh.insetBottomPt];
-    const [left, top, right, bottom] =
-      quarter === 1 ? [b, l, t, r] : quarter === 2 ? [r, b, l, t] : [t, r, b, l];
+    const {
+      leftPt: left,
+      topPt: top,
+      rightPt: right,
+      bottomPt: bottom,
+    } = turnedSides(
+      {
+        leftPt: sh.insetLeftPt,
+        topPt: sh.insetTopPt,
+        rightPt: sh.insetRightPt,
+        bottomPt: sh.insetBottomPt,
+      },
+      quarter,
+    );
     const odd = quarter !== 2;
     const w = odd ? sh.heightPt : sh.widthPt;
     const h = odd ? sh.widthPt : sh.heightPt;
@@ -8874,6 +9120,9 @@ function emitShapeText(
         insetTopPt: top,
         insetRightPt: right,
         insetBottomPt: bottom,
+        ...(sh.textCut
+          ? { textCut: { ...turnedSides(sh.textCut, quarter), pictureRightPt: right } }
+          : {}),
         rotation60k: 0,
       },
       x + (sh.widthPt - w) / 2,
@@ -8905,6 +9154,95 @@ function emitShapeText(
   const turnDeg = level ? 0 : -(turn >= 360 ? turn - 360 : turn);
   const centreX = x + sh.widthPt / 2;
   const centreY = bottomYUp + sh.heightPt / 2;
+  const from = sink.length;
+  setShapeText(sh, x, bottomYUp, sink, pageHeight, figId, { turnDeg, centreX, centreY });
+  const cut = sh.textCut;
+  if (!cut) return;
+  // Vertical lines stack across the box, so it is its left and right insets
+  // that end the stack.
+  const sideways = sh.vertical !== undefined;
+  const whole = turnDeg === 0 ? { out: Math.floor, in: Math.ceil } : undefined;
+  const top = pageHeight - bottomYUp - sh.heightPt;
+  // The rules of a bordered paragraph stand out past the box, and Word's cut
+  // goes out by as much: 94–411 for a box at 108–396 with rules at 101.52 and
+  // 402.48, insets or none (fn-bdr2 xA, xC, xF; the box's own edges in xB,
+  // which has a top rule alone).
+  const rulesOut = (side: 'left' | 'right'): number => {
+    let out = 0;
+    for (const i of sh.textLineBoxes?.keys() ?? []) {
+      const rule = ruledSides(sh.textLines[i]?.resolved.borders)[side];
+      if (rule) out = Math.max(out, boxRuleOut(rule) + borderWeight(rule));
+    }
+    return out;
+  };
+  const edges = {
+    x0: x + (sideways ? sh.insetLeftPt : cut.leftPt - rulesOut('left')),
+    y0: top + (sideways ? cut.topPt : sh.insetTopPt),
+    x1: x + sh.widthPt - (sideways ? sh.insetRightPt : cut.rightPt - rulesOut('right')),
+    y1: top + sh.heightPt - (sideways ? cut.bottomPt : sh.insetBottomPt),
+  };
+  // Word's cut is in whole points, the first at or past the edge.
+  cutToBox(
+    sink,
+    from,
+    {
+      x0: whole ? whole.out(edges.x0 + 1e-6) : edges.x0,
+      y0: whole ? whole.out(edges.y0 + 1e-6) : edges.y0,
+      x1: whole ? whole.in(edges.x1 - 1e-6) : edges.x1,
+      y1: whole ? whole.in(edges.y1 - 1e-6) : edges.y1,
+      pictureX1: x + sh.widthPt - cut.pictureRightPt,
+      turnDeg,
+      centreX,
+      centreY: pageHeight - centreY,
+    },
+    (line) => {
+      const h = computeLineHeight(line, line.resolved);
+      const below = lineBaselineOffset(line, line.resolved);
+      const size = line.maxFontSizePt;
+      // A line of an exact height may be lower than its letters.
+      return { above: Math.max(h - below, 0.9 * size), below: Math.max(below, 0.2 * size) };
+    },
+  );
+}
+
+/** How far in from a box's four sides something stands. */
+interface BoxSides {
+  readonly leftPt: number;
+  readonly topPt: number;
+  readonly rightPt: number;
+  readonly bottomPt: number;
+}
+
+/** What stood on each side of a box, moved on to the next side round, a quarter at a time. */
+function turnedSides(sides: BoxSides, quarter: number): BoxSides {
+  const { leftPt: l, topPt: t, rightPt: r, bottomPt: b } = sides;
+  const [leftPt, topPt, rightPt, bottomPt] =
+    quarter === 1
+      ? ([b, l, t, r] as const)
+      : quarter === 2
+        ? ([r, b, l, t] as const)
+        : ([t, r, b, l] as const);
+  return { leftPt, topPt, rightPt, bottomPt };
+}
+
+/**
+ * Sets a box's lines where {@link emitShapeText} has found that they stand:
+ * level, vertical or bent, in the box as it is turned.
+ */
+function setShapeText(
+  sh: ShapeBlockLaidOut,
+  x: number,
+  bottomYUp: number,
+  sink: Array<PageItem>,
+  pageHeight: number,
+  figId: number | undefined,
+  turn: { readonly turnDeg: number; readonly centreX: number; readonly centreY: number },
+): void {
+  const { turnDeg, centreX, centreY } = turn;
+  // Text its box has no room for begins at its top, whatever its anchor, where
+  // the box cuts it (our probes tbx 2, 3 and 28, tby 22).
+  const overflows = (room: number, height: number): boolean =>
+    sh.textCut !== undefined && height > room + 0.01;
   // §20.1.10.83 — vertical text runs along the box's height and its lines
   // stack across its width. A quarter turn puts each line's local +x on
   // the page's +y (`vert270`, bottom-to-top) or -y (`vert`). A box that TURNS
@@ -8913,14 +9251,21 @@ function emitShapeText(
   if (sh.vertical) {
     const up = sh.vertical === 'vert270';
     const innerHeight = Math.max(1, sh.heightPt - sh.insetTopPt - sh.insetBottomPt);
-    // Where the stack of lines begins across the width, by the same
-    // anchor rule the horizontal case uses along the height.
+    // Where the stack of lines begins across the width, by the same anchor
+    // rule the horizontal case uses along the height: from the left inset for
+    // `vert270` and from the right one for `vert`, or in the middle of the room
+    // between the two (tch 13–18, insets of 2 and 14 pt).
+    const [near, far] = up ? [sh.insetLeftPt, sh.insetRightPt] : [sh.insetRightPt, sh.insetLeftPt];
+    const room = sh.widthPt - near - far;
+    const anchor = overflows(room, sh.textHeightPt) ? 't' : sh.anchor;
     let across =
-      sh.anchor === 'b'
-        ? sh.widthPt - sh.insetRightPt - sh.textHeightPt
-        : sh.anchor === 'ctr'
-          ? (sh.widthPt - sh.textHeightPt) / 2
-          : sh.insetLeftPt;
+      near +
+      (anchor === 'b'
+        ? room - sh.textHeightPt
+        : anchor === 'ctr'
+          ? (room - sh.textHeightPt) / 2
+          : 0) +
+      (sh.textLeadPt ?? 0);
     for (const line of sh.textLines) {
       const h = computeLineHeight(line, line.resolved);
       const lineOffset = turnedLineStart(line, innerHeight);
@@ -8958,7 +9303,7 @@ function emitShapeText(
   // decide, not the anchor's. The lines are placed in the block's own frame
   // and the emitter maps that frame through the curve.
   if (sh.textWarp) {
-    emitWarpedText(sh, sh.textWarp, x, bottomYUp, sink, pageHeight, figId);
+    emitWarpedText(sh, sh.textWarp, x, bottomYUp, sink, pageHeight, figId, turnDeg);
     return;
   }
   const shapeTop = bottomYUp + sh.heightPt;
@@ -8983,9 +9328,12 @@ function emitShapeText(
   const boundsLeft = sh.insetLeftPt + (innerWidth - alignWidth) / 2;
   let textY: number;
   const anchoredHeight = sh.textHeightPt - (sh.textTrailPt ?? 0);
-  if (sh.anchor === 'b') {
+  const anchor = overflows(sh.heightPt - sh.insetTopPt - sh.insetBottomPt, anchoredHeight)
+    ? 't'
+    : sh.anchor;
+  if (anchor === 'b') {
     textY = bottomYUp + sh.insetBottomPt + anchoredHeight;
-  } else if (sh.anchor === 'ctr') {
+  } else if (anchor === 'ctr') {
     // §20.1.10.59 — centred between the insets, not in the whole box: Word
     // for Mac centres three lines in a box inset 0 at the top and 72 pt at
     // the foot 36 pt above its middle, and a triangle's lines in the half
@@ -9214,6 +9562,7 @@ function spinAboutCentre(
  * @param sink       Where the line items are pushed.
  * @param pageHeight The page's height, for the y-up ⇄ top-left conversion.
  * @param figId      The tagged-PDF Figure this text belongs to, when it has one.
+ * @param turnDeg    How far the box is turned, counter-clockwise.
  */
 function emitWarpedText(
   sh: ShapeBlockLaidOut,
@@ -9223,6 +9572,7 @@ function emitWarpedText(
   sink: Array<PageItem>,
   pageHeight: number,
   figId: number | undefined,
+  turnDeg: number,
 ): void {
   const boxX = x + sh.insetLeftPt;
   const boxY = pageHeight - (bottomYUp + sh.heightPt) + sh.insetTopPt;
@@ -9230,7 +9580,9 @@ function emitWarpedText(
   const boxHeight = Math.max(1, sh.heightPt - sh.insetTopPt - sh.insetBottomPt);
   // The block is as wide as its widest line; a shorter one sits inside it by
   // its own alignment, so a centred second line stays centred once bent.
-  const srcWidth = Math.max(1, ...sh.textLines.map((l) => l.contentWidthPt));
+  const blockWidth = Math.max(1, ...sh.textLines.map((l) => l.contentWidthPt));
+  const inkLeft = warp.inkSides?.left ?? 0;
+  const srcWidth = Math.max(1, blockWidth - inkLeft - (warp.inkSides?.right ?? 0));
   // Walk the lines down the block, then shift the whole stack so its ink — not
   // its first line box — begins at the box's top edge.
   const baselines: Array<number> = [];
@@ -9240,11 +9592,17 @@ function emitWarpedText(
     baselines.push(top + h - lineBaselineOffset(line, line.resolved));
     top += h + (sh.textLineGaps?.get(i) ?? 0);
   });
-  const first = baselines[0] ?? 0;
-  const last = baselines[baselines.length - 1] ?? 0;
+  // Each band of a stack holds a block of its own. All are drawn at the scale
+  // of the tallest, and a shorter one stands in the middle of its band.
+  const bands = textWarpBands(warp.preset, baselines.length);
+  const reach = (nth: number): number =>
+    (baselines[bands.lastIndexOf(nth)] ?? 0) - (baselines[bands.indexOf(nth)] ?? 0);
+  const tallest = Math.max(0, ...bands.map(reach));
   const srcTop = boxY;
-  const srcHeight = Math.max(1, last - first + warp.inkAbovePt + warp.inkBelowPt);
-  const shift = srcTop + warp.inkAbovePt - first;
+  const srcHeight = Math.max(1, tallest + warp.inkAbovePt + warp.inkBelowPt);
+  const shifts = bands.map(
+    (nth) => srcTop + warp.inkAbovePt - baselines[bands.indexOf(nth)]! + (tallest - reach(nth)) / 2,
+  );
   sh.textLines.forEach((line, i) => {
     // A warped line holds words and nothing else: a chart, a nested drawing or
     // a table inside a WordArt body has no glyphs for the curve to bend, and
@@ -9254,8 +9612,8 @@ function emitWarpedText(
     sink.push({
       type: 'line',
       line,
-      originX: pt(boxX + alignmentOffset(lineAlignment(line), line.contentWidthPt, srcWidth)),
-      baselineY: pt(baselines[i]! + shift),
+      originX: pt(boxX + alignmentOffset(lineAlignment(line), line.contentWidthPt, blockWidth)),
+      baselineY: pt(baselines[i]! + shifts[i]!),
       warp: {
         preset: warp.preset,
         ...(warp.adjust !== undefined ? { adjust: warp.adjust } : {}),
@@ -9263,10 +9621,20 @@ function emitWarpedText(
         boxY: pt(boxY),
         boxWidth: pt(boxWidth),
         boxHeight: pt(boxHeight),
-        srcX: pt(boxX),
+        srcX: pt(boxX + inkLeft),
         srcWidth: pt(srcWidth),
         srcTop: pt(srcTop),
         srcHeight: pt(srcHeight),
+        ...(bands[i]! > 0 ? { band: bands[i]! } : {}),
+        ...(turnDeg !== 0
+          ? {
+              turn: {
+                deg: -turnDeg,
+                x: x + sh.widthPt / 2,
+                y: pageHeight - bottomYUp - sh.heightPt / 2,
+              },
+            }
+          : {}),
       },
       ...(figId !== undefined ? { structId: figId } : {}),
     });
@@ -10803,6 +11171,36 @@ function hasOwnFace(options: StyledRenderOptions, family: string): boolean {
 }
 
 /**
+ * Whether a box's words are set in the fonts they name: a face of the
+ * document's own or the caller's, or a metric twin, whose lines break and stand
+ * as the font's own do.
+ *
+ * @param text    The box's text.
+ * @param options The render options (the loaded faces).
+ */
+function setInItsOwnFaces(text: ShapeTextBody, options: StyledRenderOptions): boolean {
+  const measured = (name: string | undefined): boolean =>
+    name === undefined ||
+    name.trim() === '' ||
+    hasMetricTwin(name) ||
+    options.embeddedFonts?.has(name.trim().toLowerCase()) === true;
+  const all = (content: ReadonlyArray<BodyElement>): boolean =>
+    content.every((el) => {
+      if (el.kind === 'table') {
+        return el.table.rows.every((row) => row.cells.every((c) => all(c.content)));
+      }
+      if (el.kind !== 'paragraph') return true;
+      return el.paragraph.runs.every(
+        (run) =>
+          run.text.trim() === '' ||
+          (measured(run.properties.fontFamily?.ascii) &&
+            measured(run.properties.fontFamily?.hAnsi)),
+      );
+    });
+  return text.inStandInFace !== true && all(text.content);
+}
+
+/**
  * §17.3.2.26 — the faces a run's other slots name, where one is on hand and is
  * not the face its ascii slot names.
  *
@@ -11617,41 +12015,36 @@ function collectFontResources(
     }
   };
 
-  // Inline math glyphs go to the variant the layout engine will use (italic for
-  // letters, etc.) so the correct subset is embedded.
-  const addMath = (node: MathNode) => {
-    for (const seg of mathGlyphSegments(node)) {
-      const { bold, italic } = variantStyle(seg.variant);
-      const { variant, parsed } = options.registry.resolveByStyle(bold, italic);
-      let bucket = used.get(variant);
-      if (!bucket) {
-        bucket = { parsed, gids: new Set<number>() };
-        used.set(variant, bucket);
+  // Inline math glyphs go to the faces the layout engine will draw them in
+  // (italic for letters, another where the formula's own lacks one: mathSpans).
+  const addMath = (node: MathNode, ascii: string | undefined) => {
+    for (const glyph of mathGlyphs(node)) {
+      for (const span of mathSpans(options, ascii, glyph.variant, glyph.text)) {
+        let bucket = used.get(span.fontKey);
+        if (!bucket) {
+          bucket = { parsed: span.parsed, gids: new Set<number>() };
+          used.set(span.fontKey, bucket);
+        }
+        for (const ch of span.text) {
+          bucket.gids.add(span.parsed.glyphForCodepoint(ch.codePointAt(0)!));
+        }
       }
-      for (const ch of seg.text) bucket.gids.add(parsed.glyphForCodepoint(ch.codePointAt(0)!));
     }
+  };
+
+  // A chart's string, in the faces it is measured and drawn in (chartSpans).
+  const reserveChartText = (font: ChartFont | undefined, text: string): void => {
+    for (const span of chartSpans(options, font, text)) reserveShaped(span, span.text);
   };
 
   // MS-EMF / MS-WMF — the metafile's own words. Left out of the walk they were
   // drawn with glyph ids the subset never reserved, which is to say not drawn
   // at all: embedded-xlsx.docx's preview lost every label and mathtype.docx
   // its whole equation.
-  // A chart's string, in the faces it is measured and drawn in (chartSpans).
-  const reserveChartText = (font: ChartFont | undefined, text: string): void => {
-    for (const span of chartSpans(options, font, text)) reserveShaped(span, span.text);
-  };
-
   const addMetafile = (resource: string | undefined): void => {
     const pic = resource ? imageResources.get(resource)?.metafile : undefined;
     for (const prim of pic?.prims ?? []) {
-      if (prim.kind !== 'text') continue;
-      const reg = options.registry.resolveByStyle(prim.bold === true, prim.italic === true);
-      let bucket = used.get(reg.variant);
-      if (!bucket) {
-        bucket = { parsed: reg.parsed, gids: new Set<number>() };
-        used.set(reg.variant, bucket);
-      }
-      for (const ch of prim.text) bucket.gids.add(reg.parsed.glyphForCodepoint(ch.codePointAt(0)!));
+      if (prim.kind === 'text') reserveChartText(metafileFont(prim), prim.text);
     }
   };
 
@@ -11665,7 +12058,12 @@ function collectFontResources(
         // of a subset that had only the lower-case letters in it.
         for (const run of displayCapsRuns(el.paragraph, options)) {
           if (run.math) {
-            addMath(run.math);
+            const { fontFamily } = resolveRunProperties(
+              run.properties,
+              el.paragraph.properties,
+              options.styles,
+            );
+            addMath(run.math, fontFamily.ascii);
             continue;
           }
           // Skip runs that carry an inline image only (no text glyphs needed).
@@ -12194,8 +12592,8 @@ function layoutParagraphBlock(
   // or a note it breaks nothing, and Word sets the words on either side of it
   // on one line: "Latin", a break and "Second" in a cell read "LatinSecond".
   pageFlow = false,
-  // Whether the paragraph is a shape's text (see `wordBreakingOf`).
-  inShape = false,
+  // What the paragraph is the text of, when it is a shape's (see `wordBreakingOf`).
+  inShape?: 'text box' | 'drawing',
 ): ParagraphBlock {
   const cascaded = resolveParagraphProperties(paragraph.properties, options.styles);
   // §17.6.5 / §17.3.1.32 — the section's grid, carried onto the paragraph so
@@ -12255,9 +12653,13 @@ function layoutParagraphBlock(
     contentWidth,
     baseDir,
   );
-  const tokens = pageFlow ? all : all.filter((t) => !(t.kind === 'text' && t.pageBreak));
   const firstLineWidth = paragraphMaxWidth(resolved, contentWidth, true);
   const otherWidth = paragraphMaxWidth(resolved, contentWidth, false);
+  const tokens = ownFormulaLines(
+    pageFlow ? all : all.filter((t) => !(t.kind === 'text' && t.pageBreak)),
+    otherWidth,
+    options.typesetBy === 'powerpoint',
+  );
   const leading = paragraphLeading(paragraph.properties, options);
   // Measured in Word only (docx and .doc alike): what a slide's or a cell's
   // trailing break leaves is its own application's business.
@@ -12357,6 +12759,8 @@ function layoutParagraphBlock(
 /**
  * A super/subscript at about two thirds of the base size, raised a third of it
  * or dropped a sixth, as Excel draws one, and Ream outside Word's line model.
+ * A slide's or a shape's text states its own distance (`Run.scriptRise`); that
+ * PowerPoint draws it at the same two thirds is assumed.
  * The base line height does not change: a superscript inside a line of body
  * text must not open the leading. Word's own sizes and offsets are its faces'
  * (see {@link wordScript}).
@@ -12421,12 +12825,8 @@ interface RunPlan {
   readonly imageFlipV?: boolean;
   /** §20.4.2.6 — the picture's own rect inside the reserved (effect-extended) box. */
   readonly imageDrawBox?: ImageToken['drawBox'];
-  readonly math?: {
-    readonly items: ReadonlyArray<ResolvedMathItem>;
-    readonly widthPt: number;
-    readonly ascentPt: number;
-    readonly descentPt: number;
-  };
+  /** The formula, in the stretches it may be broken into and the room between them. */
+  readonly math?: ReadonlyArray<Omit<MathToken, 'bidiLevel' | 'bidiStretch'>>;
   /**
    * §17.16.5.20 — the run is a form checkbox Word draws itself, in a cell this
    * wide (see {@link formCheckBoxToken}).
@@ -12438,29 +12838,193 @@ interface RunPlan {
 // the emit phase needs no font lookup.
 function resolveMathItems(
   items: ReadonlyArray<MathDrawItem>,
-  fontFor: (v: MathVariant) => FontResource,
+  pieces: MathPieces,
 ): Array<ResolvedMathItem> {
-  return items.map((it): ResolvedMathItem => {
+  return items.flatMap((it): Array<ResolvedMathItem> => {
     if (it.kind === 'glyph') {
-      return {
-        kind: 'glyph',
-        x: it.x,
-        y: it.y,
-        text: it.text,
-        font: fontFor(it.variant),
-        sizePt: it.sizePt,
-      };
+      let { x } = it;
+      return pieces(it.text, it.variant).map((piece) => {
+        const at = x;
+        x += piece.font.measure.textWidthPt(piece.text, it.sizePt);
+        return { kind: 'glyph', x: at, y: it.y, ...piece, sizePt: it.sizePt };
+      });
     }
     if (it.kind === 'rule') {
-      return { kind: 'rule', x: it.x, y: it.y, w: it.w, h: it.h };
+      return [{ kind: 'rule', x: it.x, y: it.y, w: it.w, h: it.h }];
     }
-    return {
-      kind: 'path',
-      segments: it.segments,
-      ...(it.strokeWidthPt !== undefined ? { strokeWidthPt: it.strokeWidthPt } : {}),
-      ...(it.fill ? { fill: true } : {}),
-    };
+    return [
+      {
+        kind: 'path',
+        segments: it.segments,
+        ...(it.strokeWidthPt !== undefined ? { strokeWidthPt: it.strokeWidthPt } : {}),
+        ...(it.fill ? { fill: true } : {}),
+      },
+    ];
   });
+}
+
+/** What reaches over the baseline and under it where nothing is drawn. */
+const BLANK_REACH = { ascentPt: 0, descentPt: 0 };
+
+type FormulaPiece = NonNullable<RunPlan['math']>[number];
+
+/** Stretches of a formula set one after the other, as one, `indentPt` in from its left. */
+function joinedFormula(pieces: ReadonlyArray<FormulaPiece>, indentPt = 0): FormulaPiece {
+  let x = indentPt;
+  const items = pieces.flatMap((piece) => {
+    const at = x;
+    x += piece.widthPt;
+    return piece.items.map((it) => movedMathItem(it, at));
+  });
+  return {
+    ...pieces[0]!,
+    items,
+    widthPt: x,
+    ascentPt: Math.max(...pieces.map((p) => p.ascentPt)),
+    descentPt: Math.max(...pieces.map((p) => p.descentPt)),
+  };
+}
+
+function movedMathItem(it: ResolvedMathItem, dx: number): ResolvedMathItem {
+  if (it.kind !== 'path') return { ...it, x: it.x + dx };
+  const [moved] = shiftItems([{ kind: 'path', segments: it.segments }], dx, 0);
+  return moved?.kind === 'path' ? { ...it, segments: moved.segments } : it;
+}
+
+/** How far in the second and later lines of a formula begin, where they have the room. */
+const FORMULA_WRAP_INDENT_PT = 72;
+
+/**
+ * The formulas on lines of their own, broken where they are wider than the line. Each
+ * line takes as many stretches as fit, the later ones an inch in. Where one of those does
+ * not fit with the inch, none is indented, and a line that is broken ends before the last
+ * relation in it, if it has one. (Word for Mac, our probe fml3: a formula of four names
+ * in cells of 80 to 260 pt, equations in cells of 60 to 200.)
+ *
+ * A formula that states no side is set as one: its lines are as wide as the widest with
+ * its indent, and the paragraph centres them together. One that states a side has its
+ * first line there, and the later ones count their inch from the left of the text (fml3).
+ *
+ * @param tokens  The paragraph's tokens.
+ * @param widthPt The width of its lines.
+ * @param onSlide Whether PowerPoint sets them. The lines that have no room for the inch
+ *                then stand at the left of the text, and not in its middle: so they do in
+ *                the picture of tdf131553.pptx, the one print of PowerPoint's there is.
+ */
+function ownFormulaLines(
+  tokens: ReadonlyArray<Token>,
+  widthPt: number,
+  onSlide: boolean,
+): ReadonlyArray<Token> {
+  if (!tokens.some((t) => t.kind === 'math' && t.own)) return tokens;
+  const out: Array<Token> = [];
+  let formula: Array<MathToken> = [];
+  const flush = (): void => {
+    if (formula.length === 0) return;
+    const { own: side, bidiLevel } = formula[0]!;
+    let indent = FORMULA_WRAP_INDENT_PT;
+    let lines = brokenFormula(formula, widthPt, indent);
+    if (lines.slice(1).some((line) => stretchPt(line) > widthPt - indent + 0.01)) {
+      indent = 0;
+      lines = brokenFormula(formula, widthPt);
+    }
+    const whole = side === 'left' || side === 'right' || side === 'center';
+    const set = lines.map((line, k) => {
+      const free = Math.max(0, widthPt - stretchPt(line));
+      const first = side === 'right' ? free : side === 'center' ? free / 2 : 0;
+      return joinedFormula(line, k > 0 ? indent : lines.length > 1 ? first : 0);
+    });
+    const spans = lines.length > 1 && (whole || (onSlide && indent === 0));
+    const group = Math.max(spans ? widthPt : 0, ...set.map((line) => line.widthPt));
+    set.forEach((line, k) => {
+      const breakBefore = k > 0 ? { breakBefore: true as const } : {};
+      out.push({ ...line, widthPt: group, bidiLevel, ...breakBefore });
+    });
+    formula = [];
+  };
+  for (const t of tokens) {
+    if (t.kind === 'math' && t.own) formula.push(t);
+    else {
+      flush();
+      out.push(t);
+    }
+  }
+  flush();
+  return out;
+}
+
+const stretchPt = (line: ReadonlyArray<MathToken>): number =>
+  line.reduce((sum, piece) => sum + piece.widthPt, 0);
+
+/**
+ * The stretches of a formula in lines: as many in each as fit, the later lines `indentPt`
+ * in; without an indent a line that is broken ends before the last relation in it.
+ */
+function brokenFormula(
+  formula: ReadonlyArray<MathToken>,
+  widthPt: number,
+  indentPt?: number,
+): ReadonlyArray<ReadonlyArray<MathToken>> {
+  const lines: Array<ReadonlyArray<MathToken>> = [];
+  let rest = formula;
+  while (rest.length > 0) {
+    const room = widthPt - (lines.length > 0 ? (indentPt ?? 0) : 0) + 0.01;
+    let x = 0;
+    let end = 0;
+    for (const piece of rest) {
+      if (end > 0 && !piece.isSpace && x + piece.widthPt > room) break;
+      x += piece.widthPt;
+      end++;
+    }
+    if (indentPt === undefined && end < rest.length) {
+      for (let k = end; k > 0; k--) {
+        if (!rest[k]!.relation) continue;
+        end = k;
+        break;
+      }
+    }
+    const last = rest[end - 1]!.isSpace && end > 1 ? end - 1 : end;
+    lines.push(rest.slice(0, last));
+    rest = rest.slice(end);
+  }
+  return lines;
+}
+
+/** A text of a formula cut into the stretches one face each draws. */
+type MathPieces = (
+  text: string,
+  variant: MathVariant,
+) => ReadonlyArray<{ readonly text: string; readonly font: FontResource }>;
+
+/**
+ * The faces a formula's text is drawn in: the family the formula names, in the
+ * weight and slant of the text, and for a character it lacks whichever face a
+ * run's falls to ({@link runFaces}). The same decision for the subset, the
+ * measure and the page. A slant or a weight the family has no face of is not
+ * made up: a formula's glyphs are drawn as their face has them.
+ */
+function mathSpans(
+  options: StyledRenderOptions,
+  ascii: string | undefined,
+  variant: MathVariant,
+  text: string,
+): ReadonlyArray<KeyedFace & { readonly text: string }> {
+  const { bold, italic } = variantStyle(variant);
+  const resolved: ResolvedRunProperties = {
+    ...DEFAULT_RESOLVED_RUN,
+    fontFamily: ascii === undefined ? {} : { ascii, hAnsi: ascii },
+    bold,
+    italic,
+  };
+  const { synthetic: _drawnPlain, ...primary } = runFontKeyAndParsed(options, ascii, bold, italic);
+  // A minus, a prime or an asterisk no face at hand has is drawn as it was typed.
+  const face = runFaces(options, resolved, primary, text);
+  const at = (ch: string): string => {
+    const typed = TYPED_FOR.get(ch);
+    if (typed === undefined) return ch;
+    return faceSpans(face, ch)[0]!.parsed.glyphForCodepoint(ch.codePointAt(0)!) === 0 ? typed : ch;
+  };
+  return faceSpans(face, [...text].map(at).join(''));
 }
 
 /**
@@ -12961,17 +13525,29 @@ function tokenizeParagraph(
         options.styles,
       );
       const sizePt = resolvedRun.fontSizePt;
-      const fontFor = (v: MathVariant): FontResource => {
-        const { bold, italic } = variantStyle(v);
-        const r = options.registry.resolveByStyle(bold, italic);
-        return (
-          fontResources.get(r.variant) ??
-          fontResources.get(options.registry.resolveByStyle(false, false).variant)!
-        );
+      const pieces: MathPieces = (text, v) =>
+        mathSpans(options, resolvedRun.fontFamily.ascii, v, text).map((span) => ({
+          text: span.text,
+          font: lookupFont(fontResources, span.fontKey),
+        }));
+      const measure: MeasureMath = (text, sz, v) =>
+        pieces(text, v).reduce((sum, p) => sum + p.font.measure.textWidthPt(p.text, sz), 0);
+      // LibreOffice sets every formula as one on a line of its own.
+      const own = run.mathPara;
+      const ctx: MathCtx = {
+        sizePt,
+        own: own !== undefined || options.layoutProfile === 'libreoffice',
       };
-      const measure: MeasureMath = (text, sz, v) => fontFor(v).measure.textWidthPt(text, sz);
-      const box = layoutMath(run.math, { sizePt }, measure);
+      const { ascii } = resolvedRun.fontFamily;
       const { variant } = options.registry.resolveByStyle(resolvedRun.bold, resolvedRun.italic);
+      const token = {
+        kind: 'math' as const,
+        colorHex: resolvedRun.colorHex,
+        font: pieces('x', 'regular')[0]!.font,
+        fontSizePt: sizePt,
+        ...(ascii === undefined ? {} : { family: ascii }),
+        ...(own ? { own } : {}),
+      };
       return {
         run,
         resolvedRun,
@@ -12981,12 +13557,21 @@ function tokenizeParagraph(
         imageWidthPt: 0,
         imageHeightPt: 0,
         imageResourceName: '',
-        math: {
-          items: resolveMathItems(box.items, fontFor),
-          widthPt: box.width,
-          ascentPt: box.ascent,
-          descentPt: box.descent,
-        },
+        math: layoutMathPieces(run.math, ctx, measure).flatMap((piece) => {
+          const { width, ascent, descent, roomAfter, relation } = piece;
+          const set = {
+            ...token,
+            items: resolveMathItems(piece.items, pieces),
+            widthPt: width,
+            ascentPt: ascent,
+            descentPt: descent,
+            isSpace: false,
+            ...(relation ? { relation } : {}),
+          };
+          return roomAfter > 0
+            ? [set, { ...token, ...BLANK_REACH, items: [], widthPt: roomAfter, isSpace: true }]
+            : [set];
+        }),
       };
     }
     const resolvedRun = resolveRunProperties(run.properties, paragraph.properties, options.styles);
@@ -13031,7 +13616,7 @@ function tokenizeParagraph(
             }
           : {
               sizePt: resolvedRun.fontSizePt * SCRIPT_SCALE,
-              risePt: resolvedRun.fontSizePt * script,
+              risePt: resolvedRun.fontSizePt * (resolvedRun.scriptRise ?? script),
             };
     const ownFaces = runFaces(
       options,
@@ -13299,15 +13884,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
       continue;
     }
     if (plan.math) {
-      tokens.push({
-        kind: 'math',
-        items: plan.math.items,
-        widthPt: plan.math.widthPt,
-        ascentPt: plan.math.ascentPt,
-        descentPt: plan.math.descentPt,
-        isSpace: false,
-        bidiLevel: 0,
-      });
+      for (const piece of plan.math) tokens.push({ ...piece, bidiLevel: 0 });
       continue;
     }
     if (plan.checkBox !== undefined) {
@@ -13621,16 +14198,9 @@ function tokenizePlansBidi(
       continue;
     }
     if (plan.math) {
-      tokens.push({
-        kind: 'math',
-        items: plan.math.items,
-        widthPt: plan.math.widthPt,
-        ascentPt: plan.math.ascentPt,
-        descentPt: plan.math.descentPt,
-        isSpace: false,
-        bidiLevel: realLevels[realIdx] ?? 0,
-        ...inStretch,
-      });
+      // Beside right-to-left words it goes as one: its stretches run left to right.
+      const bidiLevel = realLevels[realIdx] ?? 0;
+      tokens.push({ ...joinedFormula(plan.math), bidiLevel, ...inStretch });
       realIdx++;
       continue;
     }
@@ -14496,7 +15066,8 @@ function paragraphItemStream(
     // of them inside its table cells and every paragraph in there ran on with
     // a pair of them mid-sentence. The pair below — stretchy glue, then a
     // forced penalty — is the same one that ends a paragraph.
-    const breaks = tok.isSpace ? (tok.text.match(/\r\n|[\r\n]/gu)?.length ?? 0) : 0;
+    const breaks =
+      tok.isSpace && tok.kind === 'text' ? (tok.text.match(/\r\n|[\r\n]/gu)?.length ?? 0) : 0;
     if (breaks > 0) {
       // One break per newline, so the two the author typed leave the blank
       // line between paragraphs that they asked for.
@@ -14527,21 +15098,30 @@ function paragraphItemStream(
           token: null,
         });
       }
+      if (tok.kind === 'math' && tok.breakBefore) {
+        entries.push({
+          item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+          token: null,
+        });
+      }
       prevWasImage = tok.kind === 'image';
+      // The room within a formula is the same on every line.
+      const rigid = tok.kind === 'math';
       // Spaces are glue; images and math boxes are atomic (un-hyphenatable) boxes.
       entries.push({
         item: tok.isSpace
           ? {
               type: 'glue',
               width: tok.widthPt,
-              stretch: tok.widthPt * 0.6,
+              stretch: rigid ? 0 : tok.widthPt * 0.6,
               // A tab is a box, above, so Word squeezes only the spaces
               // between words.
-              shrink: !squeeze
-                ? 0
-                : breaking.shrinkJustified
-                  ? tok.widthPt * WORD_SPACE_SHRINK
-                  : tok.widthPt * GLUE_SHRINK_RATIO,
+              shrink:
+                !squeeze || rigid
+                  ? 0
+                  : breaking.shrinkJustified
+                    ? tok.widthPt * WORD_SPACE_SHRINK
+                    : tok.widthPt * GLUE_SHRINK_RATIO,
             }
           : { type: 'box', width: tok.widthPt },
         token: tok,
@@ -15123,7 +15703,11 @@ function lineFromRange(
   }
 
   const tokenLineSize = (t: Token): number =>
-    t.kind === 'text' ? (t.lineSizePt ?? t.fontSizePt) : t.kind === 'image' ? t.heightPt : 0;
+    t.kind === 'text'
+      ? (t.lineSizePt ?? t.fontSizePt)
+      : t.kind === 'image'
+        ? t.heightPt
+        : t.fontSizePt;
   let contentWidth = 0;
   let maxSize = 0;
   let mathAscent = 0;
@@ -15169,6 +15753,7 @@ function lineFromRange(
   const blank = (t: Token): boolean =>
     t.isSpace &&
     !(
+      t.kind === 'text' &&
       leading.blanksStand === true &&
       [...t.text].some((ch) => WORD_LINE_BLANKS.has(ch.codePointAt(0)!))
     );
@@ -15182,8 +15767,28 @@ function lineFromRange(
     const sz = markerLess && isMarker(t) ? 0 : tokenLineSize(t);
     if (sz > maxSize) maxSize = sz;
     if (t.kind === 'math') {
-      mathAscent = Math.max(mathAscent, t.ascentPt);
+      mathAscent = Math.max(mathAscent, t.ascentPt + MATH_LEADING * t.fontSizePt);
       mathDescent = Math.max(mathDescent, t.descentPt);
+      if (useMetric) {
+        // A formula stands on the line of its face; what of it is taller adds to that.
+        const { parsed } = t.font;
+        const own = t.family !== undefined && leading.ownFace?.(t.family, parsed) === true;
+        const { family } = t;
+        const drawn =
+          family === undefined || leading.drawsFamily?.(family, parsed, false, false) !== false;
+        const m = fontLeadingPt(
+          parsed,
+          t.fontSizePt,
+          leading.model,
+          family,
+          own,
+          false,
+          false,
+          drawn,
+        );
+        textAscent = Math.max(textAscent, m.ascentPt + m.lineGapPt);
+        textDescent = Math.max(textDescent, m.descentPt);
+      }
     } else if (useMetric && t.kind === 'text') {
       // A character Word draws in Cambria Math stands on Cambria Math's line,
       // not on the run's family's, nor on its stand-in's, a third taller; an
@@ -15254,8 +15859,9 @@ function lineFromRange(
       : {}),
     ...(hasMetric
       ? {
-          metricHeightPt: Math.max(ascent, pictureHeight) + descent,
-          metricDescentPt: descent,
+          metricHeightPt:
+            Math.max(ascent, pictureHeight, mathAscent) + Math.max(descent, mathDescent),
+          metricDescentPt: Math.max(descent, mathDescent),
           metricTextHeightPt: textLine,
         }
       : {}),
@@ -16118,15 +16724,28 @@ function computeLineHeight(line: Line, p: ResolvedParagraphProperties): number {
   return natural;
 }
 
+/**
+ * What Word leaves over a formula taller than its line, in ems of it: a line of a fraction
+ * or of a sum with its limits begins that far over their ink, in a text and on a line of
+ * its own alike (Word for Mac, Cambria Math of 24pt, probes fml1 and fml2). Under it there
+ * is none, and a spacing of more lines adds lines of the text alone.
+ */
+const MATH_LEADING = 0.1465;
+
 function naturalLineHeight(line: Line, p: ResolvedParagraphProperties): number {
   const fontSize = line.maxFontSizePt || 12;
   // Natural single-line height: the faces' own line where the model reads
   // them, else Ream's flat 1.2×. The spacing rules below scale it.
   const natural = line.metricHeightPt ?? fontSize * 1.2;
-  // A math box straddles the baseline; the line must be at least tall enough to
-  // hold its full ascent+descent (plus a little leading).
-  const mathH = (line.mathAscentPt ?? 0) + (line.mathDescentPt ?? 0);
-  const mathNeed = mathH > 0 ? mathH * 1.05 : 0;
+  // A formula reaches over the baseline and under it, and the line with it, further than
+  // its text or not (the faces' own line, where the model reads them, counts it already).
+  const [mathAscent, mathDescent] = [line.mathAscentPt ?? 0, line.mathDescentPt ?? 0];
+  const mathNeed = mathAscent + mathDescent;
+  const flat = line.metricHeightPt === undefined && mathNeed > 0;
+  const grown = flat
+    ? Math.max(0, mathAscent - (natural - fontSize * 0.2)) +
+      Math.max(0, mathDescent - fontSize * 0.2)
+    : 0;
   // §17.3.1.33 — "exact" means exactly that, zero included: a line told to be
   // no tall is no tall. (Absent spacing resolves to 'auto', so this reads only
   // a height the document actually declared.)
@@ -16134,7 +16753,7 @@ function naturalLineHeight(line: Line, p: ResolvedParagraphProperties): number {
     return Math.max(p.spacingLine, mathNeed);
   }
   if (p.spacingLineRule === 'atLeast' && p.spacingLine > 0) {
-    return Math.max(natural, p.spacingLine, mathNeed);
+    return Math.max(natural + grown, p.spacingLine);
   }
   // "Multiple" spacing is defined in 240ths (240 twips = single). Recover the
   // integer twips before dividing — historically this divided the raw int, and
@@ -16148,7 +16767,7 @@ function naturalLineHeight(line: Line, p: ResolvedParagraphProperties): number {
     line.metricTextHeightPt === undefined
       ? natural * multiple
       : natural + (multiple - 1) * line.metricTextHeightPt;
-  return Math.max(scaled, mathNeed);
+  return scaled + grown;
 }
 
 function lineDescent(line: Line): number {
@@ -16235,6 +16854,33 @@ function lineAlignment(line: Line): ResolvedParagraphProperties['alignment'] {
   const { alignment, bidi } = line.resolved;
   if (bidi !== true || (alignment !== 'both' && alignment !== 'distribute')) return alignment;
   return computeJustifyExtra(line) === 0 ? 'right' : alignment;
+}
+
+/**
+ * How far in from the edges of a block of centred lines its ink stands: the
+ * least that any line's first mark is in from the left, and its last from the
+ * right, of the block's widest line.
+ *
+ * @param lines The block's lines.
+ * @returns Points in from the block's left edge and from its right.
+ */
+function blockInkSides(lines: ReadonlyArray<Line>): { left: number; right: number } {
+  const width = Math.max(...lines.map((l) => l.contentWidthPt));
+  let left = Infinity;
+  let right = Infinity;
+  for (const line of lines) {
+    const at = alignmentOffset(lineAlignment(line), line.contentWidthPt, width);
+    let pen = at;
+    for (const tok of line.tokens) {
+      if (tok.kind === 'text' && !tok.isSpace) {
+        const ink = tok.font.measure.textInkPt(tok.text, tok.fontSizePt);
+        left = Math.min(left, pen + ink.left);
+        right = Math.min(right, width - (pen + tok.widthPt - ink.right));
+      }
+      pen += tok.widthPt;
+    }
+  }
+  return Number.isFinite(left) && Number.isFinite(right) ? { left, right } : { left: 0, right: 0 };
 }
 
 /**
@@ -16347,14 +16993,33 @@ function mergedStatedHeights(
   );
 }
 
+/**
+ * §17.4.52 `w:tblLayout` — a table in a cell of another is laid out as that one
+ * is, whatever it states: Word for Mac, our probe tcc in modes 14 and 15. In a
+ * `fixed` one its cells' widths stand, else its grid, past the cell's edge and
+ * through the words in them; in an autofit one a `fixed` table of 290 pt drew
+ * 239.3 in a cell of as much.
+ */
+function laidOutAs(table: Table, outer: TableProperties): Table {
+  const { layout, ...properties } = table.properties;
+  if (layout === outer.layout) return table;
+  return {
+    ...table,
+    properties: { ...properties, ...(outer.layout ? { layout: outer.layout } : {}) },
+  };
+}
+
 function layoutTableBlock(
   table: Table,
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
   contentWidth: number,
+  stands: TableStand = 'page',
+  outer?: TableProperties,
 ): TableBlock {
-  const columnWidthsPt = computeColumnWidths(table, options, fontResources, contentWidth);
+  if (outer) table = laidOutAs(table, outer);
+  const columnWidthsPt = computeColumnWidths(table, options, fontResources, contentWidth, stands);
   // Vertical-merge roles are resolved by the readers (CellProperties.merge);
   // standalone cells carry no marker.
   const mergeRoles: Array<Array<MergeRole>> = table.rows.map((r) =>
@@ -16413,19 +17078,13 @@ function layoutTableBlock(
   growRowsForMerges(rows);
   const heightPt = rows.reduce((s, r) => s + r.heightPt, 0);
   const totalWidthPt = columnWidthsPt.reduce((s, w) => s + w, 0);
-  // §17.4.65 — the table's own indent from the text margin, before the slack a
-  // narrow table's alignment shares out.
-  const xOffsetPt =
-    (table.properties.indentPt ?? 0) +
-    tableXOffset(table.properties.alignment, contentWidth, totalWidthPt) -
-    legacyTableOutdent(table, rows, options) +
-    tableBorderShift(table, rows, options);
+  const xOffsetPt = tableXOffset(table, rows, contentWidth, totalWidthPt, options, stands);
   const overlay = table.overlay
     ? layoutOverlay(table.overlay, options, fontResources, imageResources, contentWidth)
     : undefined;
   return {
     kind: 'table',
-    ...(table.properties.float ? { float: table.properties.float } : {}),
+    ...(table.properties.float ? { float: tableFloat(table, rows, options) } : {}),
     rows,
     heightPt,
     totalWidthPt,
@@ -16441,9 +17100,10 @@ function layoutTableBlock(
  * first cell opens with states `w:pageBreakBefore`, itself or by its style.
  * Word for Mac, in mode 14 and 15: the row goes on to the next page, under the
  * heading rows repeated there, whichever row of the table it is; stated by a
- * later paragraph of the cell, by another cell's first or inside a nested
- * table, it breaks nothing (our probe tpb, 22.12). LibreOffice breaks before
- * the table's first row alone.
+ * later paragraph of the cell, by another cell's first or by a table after the
+ * cell's first paragraph, it breaks nothing (our probe tpb). A table that opens
+ * the cell opens the row with its own first paragraph (nst 25–27, tbx 8–10).
+ * LibreOffice breaks before the table's first row alone.
  *
  * @param row     The row.
  * @param index   Its index in the table.
@@ -16455,6 +17115,10 @@ function rowOpensPage(row: TableRow, index: number, options: StyledRenderOptions
   if (index > 0 && options.layoutProfile === 'libreoffice') return false;
   // A drawing anchored in the paragraph stands before it in the model.
   const first = row.cells[0]?.content.find((el) => !isAnchoredElement(el));
+  if (first?.kind === 'table') {
+    const inner = first.table.rows[0];
+    return inner !== undefined && rowOpensPage(inner, 0, options);
+  }
   return (
     first?.kind === 'paragraph' &&
     resolveParagraphProperties(first.paragraph.properties, options.styles).pageBreakBefore
@@ -16593,63 +17257,209 @@ function growRowsForMerges(rows: Array<RowLayout>): void {
   }
 }
 
+/** Where a table stands: in the page's own column, in a text box, or in a cell of another table. */
+type TableStand = 'page' | 'box' | 'cell';
+
 /**
- * [MS-DOCX] `compatibilityMode` — how far a table stands out past its indent
- * in a document laid out as Word 2010 and earlier lay it out. There the
- * indent places the first cell's TEXT, not the table's edge, so the table
- * stands out by that cell's left margin. Measured in Word for Mac: with
- * first-cell margins of 5.4, 15 and 20pt, the text stands at the margin in a
- * document of mode 14 and in one that states no mode, and 5.4, 15 and 20pt in
- * at mode 15. A 36pt `w:tblInd` puts the text 36pt in, not 41.4. A centred
- * table does not move. Only a Word document's table moves; a spreadsheet has
- * no such history. The text stands its inset in, half its border where that
- * is more than its margin (borderedCellInset): with no margins and a 3 pt
- * edge the table stands out 1.5pt, its rule at 69–72 (fn-brm).
+ * §17.4.28 `w:jc` and §17.4.51 `w:tblInd` — how far in from the left edge of
+ * its room a table stands. Of a table that is not a Word document's, the indent
+ * and what the alignment takes of the room it leaves. A Word document's is
+ * placed as Word for Mac places it (our probes nst, nsb and nsc, 88 cases in
+ * modes 14 and 15 each, and fn-cm, fn-brm):
+ *
+ * - Its indent counts from the side it begins at, and only where it is aligned
+ *   to that side: a centred or right-aligned table has none. In a cell an
+ *   indent out of the cell is none too.
+ * - One wider than its room is centred on it all the same, and hangs out of it
+ *   on both sides, or on the left alone where it is right-aligned.
+ *   n780563.docx centres one of 20 in on a box of 559 pt.
+ * - `w:bidiVisual` turns it round: it begins at the right, and `right` stands
+ *   it at the left.
+ * - In a document of Word 2010 and earlier the side's edge is where its cells'
+ *   TEXT stands, so the table hangs out of the page, or of a box, by the
+ *   margin of its first cell: 5.4, 15 and 20 pt for margins of as much. A
+ *   36 pt indent puts the text 36 pt in, not 41.4. It does where it states an
+ *   indent, be it 0, or its style does, as Word's Normal Table always has;
+ *   under a style that states none, or under none at all, it stays in the
+ *   column (tcl, tcm, tcn, tck).
+ *   Right-aligned it hangs out of the page by the margin of its last cell,
+ *   whatever the styles, but not out of a box.
+ * - From mode 15 the edge is where the border's outer side stands, so the
+ *   table moves in by half its first cell's border: a 0.5 pt edge is drawn at
+ *   72–72.48 and a 3 pt one at 72–74.88 on a 72 pt margin. Right-aligned it
+ *   moves in by half its last cell's on the page and in a cell, but not in a
+ *   box. In a cell a table does that in every mode, and never hangs out. One
+ *   that begins at the right goes half a border further left on the page.
+ *
+ * LibreOffice goes by the same rules but for four: it does not turn a
+ * `w:bidiVisual` table round, a right-aligned table neither hangs out nor moves
+ * in, and that holds in a cell too; and what lets a table stand out is an
+ * indent, its own or that of a style it names itself, be it 0. One with neither
+ * hangs out by half its first cell's border (tcg 7–14).
  *
  * @param table   The table.
- * @param rows    Its laid-out rows, the first cell's margin resolved.
- * @param options Render options: whose document, and which mode.
- * @returns The points to move the table left by, 0 where it stays.
+ * @param rows    Its laid-out rows, the first cell's margin and borders resolved.
+ * @param roomPt  The width of the column, the box or the cell it stands in.
+ * @param widthPt The table's width.
+ * @param options Render options: whose document, which mode, and how it is laid out.
+ * @param stands  Where the table stands.
+ * @returns The points from the left edge of the room to the table's.
  */
-function legacyTableOutdent(
+function tableXOffset(
   table: Table,
   rows: ReadonlyArray<RowLayout>,
+  roomPt: number,
+  widthPt: number,
   options: StyledRenderOptions,
+  stands: TableStand,
 ): number {
-  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) >= 15) return 0;
-  if (table.properties.legacyOutdent === false) return 0;
-  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return 0;
-  const first = rows[0];
-  // A row that starts some columns in (§17.4.14 `w:gridBefore`) has no cell
-  // at the table's edge to line up.
-  if (!first || first.columnXOffsets[0] !== 0) return 0;
-  return first.cells[0]?.padLeftPt ?? 0;
+  const slackPt = roomPt - widthPt;
+  const { alignment = 'left', indentPt, float } = table.properties;
+  if (options.typesetBy === 'word' && float) {
+    // In a cell a floating table goes across it as its place says. On the page
+    // it stands at its anchor, and this counts for nothing (see tableFloat).
+    if (stands !== 'cell') return 0;
+    const at = tableFloat(table, rows, options, stands);
+    return floatXIn(roomFrame(roomPt), at, widthPt);
+  }
+  if (options.typesetBy !== 'word') {
+    const slack = Math.max(0, slackPt);
+    return (
+      (indentPt ?? 0) + (alignment === 'left' ? 0 : alignment === 'center' ? slack / 2 : slack)
+    );
+  }
+  if (alignment === 'center') return slackPt / 2;
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const turned = table.properties.rightToLeft === true && !byLibreOffice;
+  const inMode15 = (options.compatibilityMode ?? 0) >= 15;
+  const begins = alignment === 'left';
+  const cell = edgeCell(rows[0], begins === turned ? widthPt : 0);
+  const halfRule = borderWeight(begins === turned ? cell?.borders.right : cell?.borders.left) / 2;
+  const margin = (begins === turned ? cell?.padRightPt : cell?.padLeftPt) ?? 0;
+  let inPt: number;
+  if (begins) {
+    const states =
+      indentPt !== undefined || (!byLibreOffice && table.properties.legacyOutdent !== false);
+    inPt =
+      stands === 'cell'
+        ? Math.max(0, indentPt ?? 0) + halfRule
+        : (indentPt ?? 0) +
+          (inMode15 ? halfRule : states ? -margin : byLibreOffice ? -halfRule : 0);
+  } else if (byLibreOffice || stands === 'box') {
+    inPt = 0;
+  } else if (inMode15) {
+    inPt = halfRule;
+  } else {
+    inPt = stands === 'page' ? -margin : 0;
+  }
+  const fromRight = begins === turned;
+  const further = turned && inMode15 && stands === 'page' ? halfRule : 0;
+  return (fromRight ? slackPt - inPt : inPt) - further;
 }
 
 /**
- * [MS-DOCX] `compatibilityMode` 15 — how far right a table stands of its
- * indent in a document laid out as Word 2013 and later lay it out: by half its
- * first cell's left border, so that the border's outer edge, not its middle,
- * stands at the indent. Word for Mac draws a 0.5 pt edge at 72–72.48 and a
- * 3 pt one at 72–74.88 on a 72 pt margin, every vertical edge of the table
- * moved with it (fn-cm cA, cJ, cK); in a document of mode 14 or none it draws
- * them about the grid line (cF, cL).
+ * §17.4.58 `w:tblpPr` — the anchor of a floating table, with what the table
+ * stands past the boxes the anchor names. Word for Mac, our probes tce, tcf
+ * and tcd 16–22, modes 14 and 15:
  *
- * @param table   The table.
- * @param rows    Its laid-out rows, the first cell's borders resolved.
- * @param options Render options: whose document, and which mode.
- * @returns The points to move the table right by, 0 where it stays.
+ * - A table aligned right or in the middle (§17.4.28) is so aligned in the box
+ *   its anchor names, whatever `w:tblpX` or `w:tblpXSpec` says.
+ * - In a document of Word 2010 and earlier it is its cells' text that stands in
+ *   the box, as on the page: the table hangs out of it by the margin of its
+ *   first cell at the left, whether offset or aligned there, and of its last at
+ *   the right. An indent moves one that is offset. From mode 15 its rules'
+ *   outer sides stand in the box, and an indent does nothing.
+ * - In a cell of another table the box is the cell's text, in every mode, and
+ *   the table hangs out of nothing.
+ * - One that runs from the right (`w:bidiVisual`) hangs out at the right alone,
+ *   and aligned right it stands at the left.
+ *
+ * LibreOffice reads neither the alignment nor the indent. It hangs an offset
+ * table out as Word does, in a cell too, and by half its rule where it has one;
+ * one aligned to a side keeps to it by the distance text keeps from it there,
+ * `inside` and `outside` standing it at the left.
+ *
+ * @param table   The table, floating.
+ * @param rows    Its laid-out rows.
+ * @param options Render options: whose document, which mode, and how it is laid out.
+ * @param stands  Whether it stands in a cell of another table.
  */
-function tableBorderShift(
+function tableFloat(
   table: Table,
   rows: ReadonlyArray<RowLayout>,
   options: StyledRenderOptions,
-): number {
-  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) < 15) return 0;
-  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return 0;
-  const first = rows[0];
-  if (!first || first.columnXOffsets[0] !== 0) return 0;
-  return borderWeight(first.cells[0]?.borders.left) / 2;
+  stands: TableStand = 'page',
+): PlacedFloat {
+  const { alignment, indentPt, rightToLeft } = table.properties;
+  const float = table.properties.float!;
+  if (options.typesetBy !== 'word') return float;
+  const inMode15 = (options.compatibilityMode ?? 0) >= 15;
+  const head = rows[0]?.cells[0];
+  const tail = rows[0]?.cells[rows[0].cells.length - 1];
+  const [halfLeft, halfRight] = [
+    borderWeight(head?.borders.left) / 2,
+    borderWeight(tail?.borders.right) / 2,
+  ];
+  const [padLeft, padRight] = [head?.padLeftPt ?? 0, tail?.padRightPt ?? 0];
+  if (options.layoutProfile === 'libreoffice') {
+    const { leftPt = 0, rightPt = 0 } = float.wrapDist ?? {};
+    const { align: side, relativeFrom = 'column' } = float.posH ?? {};
+    if (side === 'center') return float;
+    if (side !== undefined) {
+      const posH = { relativeFrom, align: side === 'right' ? side : ('left' as const) };
+      return { ...float, posH, past: { leftPt: -leftPt, rightPt: -rightPt } };
+    }
+    return { ...float, past: { leftPt: halfLeft + (inMode15 ? 0 : padLeft), rightPt: 0 } };
+  }
+  const side: 'left' | 'center' | 'right' | undefined =
+    alignment !== 'center' && alignment !== 'right'
+      ? undefined
+      : alignment === 'right' && rightToLeft
+        ? 'left'
+        : alignment;
+  const posH: FloatAnchor['posH'] = side
+    ? { relativeFrom: float.posH?.relativeFrom ?? 'column', align: side }
+    : !inMode15 && indentPt !== undefined && float.posH?.offsetPt !== undefined
+      ? { ...float.posH, offsetPt: pt(float.posH.offsetPt + indentPt) }
+      : float.posH;
+  const past = inMode15
+    ? { leftPt: -halfLeft, rightPt: -halfRight }
+    : stands === 'cell'
+      ? { leftPt: 0, rightPt: 0 }
+      : { leftPt: rightToLeft ? 0 : padLeft, rightPt: padRight };
+  return { ...float, ...(posH ? { posH } : {}), past };
+}
+
+/** A cell's text area as the only box an anchor in it can name, across. */
+function roomFrame(widthPt: number): FloatFrame {
+  return {
+    pageLeft: 0,
+    pageWidth: widthPt,
+    pageTopYUp: 0,
+    pageBottomYUp: 0,
+    marginLeft: 0,
+    contentWidth: widthPt,
+    marginTopYUp: 0,
+    marginBottomYUp: 0,
+    columnLeft: 0,
+    columnWidth: widthPt,
+    anchorY: 0,
+  };
+}
+
+/**
+ * The cell of a table's first row that stands at one of the table's edges. A
+ * row that starts some columns in, or ends some short (§17.4.15 `w:gridBefore`,
+ * §17.4.14 `w:gridAfter`), has none there to line up.
+ *
+ * @param first  The row.
+ * @param edgePt The edge, from the table's left one: 0, or its width.
+ */
+function edgeCell(first: RowLayout | undefined, edgePt: number): CellLayout | undefined {
+  return first?.cells.find((cell, i) => {
+    const left = first.columnXOffsets[i] ?? 0;
+    return Math.abs((edgePt === 0 ? left : left + cell.widthPt) - edgePt) < 0.01;
+  });
 }
 
 /**
@@ -16659,10 +17469,10 @@ function tableBorderShift(
  * 0.5 pt alike (fn-cm cJ, cK); a 0.5 pt edge keeps text its 0.5 pt margin in
  * (cA), and 0.25 pt with none (cG); margins of 5.4 and 10 pt are 5.4 and 10 pt
  * (cB, cE). On both sides, and below mode 15 too, where the rules stand about
- * the grid lines (see tableBorderShift): with no margins a 3 pt edge keeps
+ * the grid lines (see tableXOffset): with no margins a 3 pt edge keeps
  * text 1.5 pt in and a 0.75 pt one 0.375 pt, in mode 14 and with no mode
  * alike (fn-brm), and a table that stands out stands out by that much
- * (legacyTableOutdent).
+ * (tableXOffset).
  *
  * @param marginPt The cell's margin on that side.
  * @param border   The border on that edge.
@@ -16678,18 +17488,6 @@ function borderedCellInset(
   return Math.max(marginPt, borderWeight(border) / 2);
 }
 
-// ECMA-376 §17.4.27 (w:jc) — horizontal placement of a table narrower than the
-// content width. Left (default) ⇒ 0; center ⇒ half the slack; right ⇒ all of it.
-function tableXOffset(
-  alignment: TableProperties['alignment'],
-  contentWidth: number,
-  totalWidthPt: number,
-): number {
-  const slack = contentWidth - totalWidthPt;
-  if (slack <= 0 || !alignment || alignment === 'left') return 0;
-  return alignment === 'center' ? slack / 2 : slack;
-}
-
 // ECMA-376 Part 1 §17.4.20 — tblLayout.
 //   "fixed"     → use tblGrid widths verbatim (scaled to tblW if set)
 //   "auto"|absent → auto-fit: column widths derived from cell content widths;
@@ -16699,13 +17497,9 @@ function computeColumnWidths(
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   contentWidth: number,
+  stands: TableStand,
 ): Array<number> {
-  let colCount = table.grid.length;
-  for (const row of table.rows) {
-    let rowCols = row.properties.gridBefore ?? 0;
-    for (const cell of row.cells) rowCols += Math.max(1, cell.properties.colSpan ?? 1);
-    if (rowCols > colCount) colCount = rowCols;
-  }
+  const colCount = tableColumnCount(table);
   if (colCount === 0) return [];
 
   // A Word document's table is laid out as Word lays it out on opening the
@@ -16713,20 +17507,23 @@ function computeColumnWidths(
   // grid standing only where it is what the cells declare (see
   // word-table-columns).
   if (options.typesetBy === 'word') {
-    const reach = legacyCellReach(table, options);
-    const availablePt = contentWidth + reach.left + reach.right;
+    const room = wordTableRoom(table, contentWidth, options, stands);
+    // LibreOffice lays a table out at the grid it reads, whatever its cells ask
+    // for, as long as the rows use as many columns (tcc, tca 10–13 and 23).
+    if (
+      options.layoutProfile === 'libreoffice' &&
+      table.grid.length === colCount &&
+      table.grid.every((w) => w > 0)
+    ) {
+      return gridWidthsScaled(table, room.availablePt, colCount);
+    }
     return (
       wordColumnWidths(table, {
         colCount,
-        availablePt,
-        // A table that does not stand out by its first cell's margin (no
-        // default table style) reaches past the column by the last's alone.
-        ...(table.properties.legacyOutdent === false && reach.left > 0
-          ? { limitPt: availablePt - reach.left }
-          : {}),
+        ...room,
         padding: (cell) => cellPadding(table, cell),
         content: (cell) => cellContentWidths(cell, options, fontResources, contentWidth),
-      }) ?? gridWidthsScaled(table, availablePt, colCount)
+      }) ?? gridWidthsScaled(table, room.availablePt, colCount)
     );
   }
 
@@ -16786,40 +17583,61 @@ function computeColumnWidths(
 }
 
 /**
- * [MS-DOCX] `compatibilityMode` — how much wider than the text column a table
- * may be in a document laid out as Word 2010 and earlier lay it out. There the
- * cells' TEXT spans the column: the table stands out by its first cell's left
- * margin (see {@link legacyTableOutdent}) and reaches past the right one by
- * its last cell's right margin. Measured in Word for Mac, modes 14 and none
- * alike: a 100% table was 534.1pt on a 523.3pt column with 5.4pt margins, a
- * 50% one 267.05pt; with 20pt and 40pt margins at the two ends 583.3pt and
- * 291.65pt; an autofit table of 5in+5in stopped at 534.1pt. A table stated in
- * points did not change. At mode 15 every one of them measured the column
- * alone. With no default table style, where the table does not stand out
- * (see legacyTableOutdent), a percentage still measures both margins past
- * the column, but an autofit table stops where it would have: its right edge
- * the column's plus the last margin (fn-reach: 100% of a 468pt column with
- * 20pt and 40pt margins drew 528pt at 72–600 with no style and at 52–580
- * under Normal Table; an autofit one 508pt at 72–580 and 528pt at 52–580).
+ * [MS-DOCX] `compatibilityMode` — the width a Word table's percentages are
+ * shares of, and the most a table of no stated width takes, in the room it
+ * stands in: Word for Mac, our probes fn-reach, tca, tcb and tcd.
+ *
+ * In a document of Word 2010 and earlier the cells' TEXT spans the column, so
+ * both measure the margins of the first and the last cell past it: a 100 %
+ * table was 534.1 pt on a column of 523.3 with margins of 5.4, and 583.3 with
+ * margins of 20 and 40, whatever its alignment, floating or not, on the page
+ * and in a box. From mode 15 they measure the column alone, and in a cell of
+ * another table they do in every mode.
+ *
+ * A table of no stated width ends where the column does (its last cell's text
+ * does, up to mode 14; the outer side of its rules, from 15), and so takes the
+ * less the further in it is indented, and the more it is indented out. Its
+ * saved grid gives way to that: one of 508 pt, 40 pt wider than the column,
+ * drew 468 in mode 15, 432 behind an indent of 36, 488 with one of −20 and
+ * 465 between rules of 3 pt. Where no default table style lets it stand out
+ * (see {@link tableXOffset}) it begins at the column and is that much less.
+ *
+ * LibreOffice keeps the grid it reads, however wide.
  *
  * @param table   The table.
- * @param options Render options: whose document, and which mode.
- * @returns The points a percentage and the page's limit measure past the
- *          column on each side, 0 where the table stands at it.
+ * @param roomPt  The width of the column, the box or the cell it stands in.
+ * @param options Render options: which mode, and how it is laid out.
+ * @param stands  Where the table stands.
  */
-function legacyCellReach(
+function wordTableRoom(
   table: Table,
+  roomPt: number,
   options: StyledRenderOptions,
-): { readonly left: number; readonly right: number } {
-  const none = { left: 0, right: 0 };
-  if (options.typesetBy !== 'word' || (options.compatibilityMode ?? 0) >= 15) return none;
-  if ((table.properties.alignment ?? 'left') !== 'left' || table.properties.float) return none;
+  stands: TableStand,
+): { readonly availablePt: number; readonly limitPt: number } {
+  const { alignment = 'left', float, indentPt, legacyOutdent } = table.properties;
+  const inMode15 = (options.compatibilityMode ?? 0) >= 15;
   const first = table.rows[0];
-  if (!first || (first.properties.gridBefore ?? 0) > 0) return none;
-  const head = first.cells[0];
-  const tail = first.cells[first.cells.length - 1];
-  if (!head || !tail) return none;
-  return { left: cellPadding(table, head).left, right: cellPadding(table, tail).right };
+  const head = first?.cells[0];
+  const tail = first?.cells[first.cells.length - 1];
+  const begins = alignment === 'left';
+  const indent = !begins || (float && inMode15) ? 0 : (indentPt ?? 0);
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const limit = (most: number): number => (byLibreOffice ? Infinity : Math.max(0, most));
+  if (stands === 'cell' || inMode15 || !head || !tail || (first.properties.gridBefore ?? 0) > 0) {
+    const rules = !inMode15
+      ? 0
+      : (borderWeight(head?.properties.borders?.left ?? table.properties.borders?.left) +
+          borderWeight(tail?.properties.borders?.right ?? table.properties.borders?.right)) /
+        2;
+    const inPt = stands === 'cell' ? Math.max(0, indent) : indent;
+    return { availablePt: roomPt, limitPt: limit(roomPt - rules - inPt) };
+  }
+  const [left, right] = [cellPadding(table, head).left, cellPadding(table, tail).right];
+  // LibreOffice measures the column alone (tcd 1–11).
+  const availablePt = byLibreOffice ? roomPt : roomPt + left + right;
+  const stays = begins && !float && legacyOutdent === false && indentPt === undefined;
+  return { availablePt, limitPt: limit(availablePt - (stays ? left : 0) - indent) };
 }
 
 /** A cell's left and right margins: its own, else the table's, else Word's 0.08in. */
@@ -16834,6 +17652,34 @@ function cellPadding(table: Table, cell: TableCell): { left: number; right: numb
       table.properties.defaultCellMargins?.right ??
       DEFAULT_CELL_PADDING_TWIPS * TWIP_TO_PT,
   };
+}
+
+/**
+ * Whether an element of a Word table's cell is the empty paragraph that only
+ * closes the cell after a table in it: §17.4.65 `w:tc` has to end in one. It
+ * takes no height in Word for Mac, modes 14 and 15 alike, whatever spacing,
+ * size, exact line, borders, shading or number it states. One with a space, a
+ * break or a hidden word in it, one a drawing is anchored in, and one after
+ * another empty paragraph have their line, and so has one that closes a text
+ * box (our probe nsd). LibreOffice does the same, but keeps a numbered one.
+ *
+ * @param content The cell's content.
+ * @param index   The element's index in it.
+ * @param options The layout's options.
+ */
+function closesAfterTable(
+  content: TableCell['content'],
+  index: number,
+  options: StyledRenderOptions,
+): boolean {
+  if (options.typesetBy !== 'word' || index === 0 || index !== content.length - 1) return false;
+  const el = content[index]!;
+  return (
+    content[index - 1]!.kind === 'table' &&
+    el.kind === 'paragraph' &&
+    el.paragraph.runs.length === 0 &&
+    !(options.layoutProfile === 'libreoffice' && el.paragraph.properties.numbering !== undefined)
+  );
 }
 
 /**
@@ -16864,7 +17710,12 @@ function cellContentWidths(
     if (el.kind === 'paragraph') {
       ({ minPt: lo, maxPt: hi } = paragraphContentWidths(el.paragraph, options, fontResources));
     } else if (el.kind === 'table') {
-      lo = hi = nestedTableWidth(el.table, options, fontResources, contentWidth);
+      ({ minPt: lo, maxPt: hi } = nestedTableWidths(
+        el.table,
+        options,
+        fontResources,
+        contentWidth,
+      ));
     } else {
       const block = el.kind === 'image' ? el.image : el.kind === 'shape' ? el.shape : el.chart;
       if (!block.float) lo = hi = block.width;
@@ -16994,29 +17845,56 @@ function hyphenPieces(text: string): Array<{ text: string; breakAfter: boolean }
 // Nested tables measured for the autofit of the table they stand in, per
 // layout (the font resources are one layout's), so a deep nest is not
 // re-measured at every level.
-const nestedWidths = new WeakMap<ReadonlyMap<string, FontResource>, WeakMap<Table, number>>();
+const nestedWidths = new WeakMap<
+  ReadonlyMap<string, FontResource>,
+  WeakMap<Table, CellContentWidths>
+>();
 
 /**
- * How much of a cell a table nested in it takes: the width of its columns
- * plus its indent. A table sized as a share of its cell fits whatever it gets,
- * so it asks for nothing (Word: a 2in fixed table in an autofit cell made the
- * column 2in and its margins).
+ * How much of an autofit table's cell a table nested in it takes, its indent
+ * too: one of a stated width that width, and one of none from the narrowest its
+ * own words allow to what its cells ask for. Word gave a cell of 5000 twips no
+ * more for a table of 5800 in it, nor for one whose words run on past it, but
+ * grew it to hold one stated 5800 wide, and one whose longest word would not
+ * fit (tcc 12–17). A table sized as a share of its cell fits whatever it gets,
+ * so it asks for nothing.
  */
-function nestedTableWidth(
+function nestedTableWidths(
   table: Table,
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   contentWidth: number,
-): number {
-  if (table.properties.float || table.properties.widthType === 'pct') return 0;
+): CellContentWidths {
+  if (table.properties.float || table.properties.widthType === 'pct') return { minPt: 0, maxPt: 0 };
   let cache = nestedWidths.get(fontResources);
   if (!cache) nestedWidths.set(fontResources, (cache = new WeakMap()));
   const hit = cache.get(table);
   if (hit !== undefined) return hit;
-  const widths = computeColumnWidths(table, options, fontResources, contentWidth);
-  const w = widths.reduce((s, v) => s + v, 0) + Math.max(0, table.properties.indentPt ?? 0);
-  cache.set(table, w);
-  return w;
+  const { layout: _layout, ...properties } = table.properties;
+  const fitted: Table = { ...table, properties };
+  const columns = tableColumnCount(table);
+  const { minPt, maxPt } = tableContentWidths(fitted, {
+    colCount: columns,
+    availablePt: contentWidth,
+    limitPt: Infinity,
+    padding: (cell) => cellPadding(table, cell),
+    content: (cell) => cellContentWidths(cell, options, fontResources, contentWidth),
+  });
+  const indent = Math.max(0, table.properties.indentPt ?? 0);
+  const widths = { minPt: minPt + indent, maxPt: maxPt + indent };
+  cache.set(table, widths);
+  return widths;
+}
+
+/** How many columns a table's rows use, at least its grid's. */
+function tableColumnCount(table: Table): number {
+  let count = table.grid.length;
+  for (const row of table.rows) {
+    let columns = row.properties.gridBefore ?? 0;
+    for (const cell of row.cells) columns += Math.max(1, cell.properties.colSpan ?? 1);
+    if (columns > count) count = columns;
+  }
+  return count;
 }
 
 // Recover the integer twips behind a Pt grid column. Grid ratios and sums were
@@ -17763,6 +18641,7 @@ function layoutTableCell(
     );
     const boxes = borderBoxes(paraBlocks);
     for (const [elIdx, el] of cell.content.entries()) {
+      if (closesAfterTable(cell.content, elIdx, options)) break;
       const above = abovePara;
       abovePara = undefined;
       if (el.kind === 'paragraph') {
@@ -17849,6 +18728,8 @@ function layoutTableCell(
           fontResources,
           imageResources,
           innerWidth,
+          'cell',
+          options.typesetBy === 'word' ? tableProps : undefined,
         );
         // Where it sits among the cell's lines: fdo53985.docx opens a cell
         // with a nested table and follows it with a paragraph, and drawing
@@ -18864,6 +19745,8 @@ class PageAssembler {
     clears?: boolean;
     /** The text hugs its outline (see {@link hugsText}). */
     hugged?: boolean;
+    /** A floating table's. */
+    table?: boolean;
   }> = [];
   /**
    * §17.3.1.11 — the drop caps on this page, each with the items its letter
@@ -18927,7 +19810,14 @@ class PageAssembler {
    * Claim the area a side-wrapping float keeps to itself: its own box grown by
    * the §20.4.2.3 `distT/B/L/R` stand-off the anchor asks for.
    */
-  excludeFloat = (f: FloatAnchor, x: number, topYUp: number, w: number, h: number): void => {
+  excludeFloat = (
+    f: FloatAnchor,
+    x: number,
+    topYUp: number,
+    w: number,
+    h: number,
+    table = false,
+  ): void => {
     const d = f.wrapDist;
     // §17.18.104 `notBeside` — the band is the whole COLUMN, however narrow the
     // frame is: what the mode forbids is text beside it, not text near it.
@@ -18946,6 +19836,7 @@ class PageAssembler {
       ...(f.textFrame ? { textFrame: true } : {}),
       ...(clearsText(f) ? { clears: true } : {}),
       ...(hugsText(f) ? { hugged: true } : {}),
+      ...(table ? { table } : {}),
     });
   };
   /**
@@ -19348,6 +20239,7 @@ class PageAssembler {
         textFrame?: boolean;
         clears?: boolean;
         hugged?: boolean;
+        table?: boolean;
       }
     | undefined => {
     const cl = this.colLeft();
@@ -19523,10 +20415,14 @@ class PageAssembler {
 
   /**
    * Whether a line beside drawings is broken inside a word too wide for the
-   * room: Word up to mode 14, unless the text hugs one of them.
+   * room: Word up to mode 14, unless the text hugs one of them or it is a
+   * floating table (tcd 16: the word goes below that one).
    */
-  cutsWords = (beside: ReadonlyArray<{ readonly hugged?: boolean }>): boolean =>
-    this.sectionRules.cutsWordsBeside === true && !beside.some((e) => e.hugged === true);
+  cutsWords = (
+    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly table?: boolean }>,
+  ): boolean =>
+    this.sectionRules.cutsWordsBeside === true &&
+    !beside.some((e) => e.hugged === true || e.table === true);
 
   /**
    * Whether a line may stand in a room beside drawings: one wider than the
@@ -19534,7 +20430,7 @@ class PageAssembler {
    */
   roomFits = (
     room: { readonly width: number; readonly xOffset: number },
-    beside: ReadonlyArray<{ readonly hugged?: boolean }>,
+    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly table?: boolean }>,
   ): boolean => {
     const { emptySidePt = EMPTY_SIDE_PT, drawingsUpTo2010 } = this.sectionRules;
     const hugged = drawingsUpTo2010 === true && beside.some((e) => e.hugged === true);
@@ -22360,7 +23256,7 @@ function paginateSections(
           asm.placeNotes(asm.rowFootnotes(row));
         }
         if (block.float.wrap !== 'none') {
-          asm.excludeFloat(block.float, fx, fy, block.totalWidthPt, block.heightPt);
+          asm.excludeFloat(block.float, fx, fy, block.totalWidthPt, block.heightPt, true);
         }
         continue;
       }
@@ -23186,7 +24082,7 @@ function emitRowChunk(
           emitRowChunk(
             out,
             nrow,
-            nestedX,
+            nestedX + nt.block.xOffsetPt,
             textY,
             pageHeight,
             nt.block.colCount,

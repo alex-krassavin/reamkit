@@ -82,6 +82,15 @@ export interface FloatFrame {
  */
 export const BAND_PAGE_INSET_PT = 18;
 
+/**
+ * An anchor whose drawing stands past the boxes it names: a table's, which is
+ * placed by its cells' text or by its rules (see tableFloat).
+ */
+export interface PlacedFloat extends FloatAnchor {
+  /** How far past the box's left edge, and past its right one, the drawing may stand. */
+  readonly past?: { readonly leftPt: number; readonly rightPt: number };
+}
+
 /** A box across the page: its left edge and its width. */
 type Span = readonly [left: number, width: number];
 
@@ -105,7 +114,7 @@ type Span = readonly [left: number, width: number];
  * @param widthPt The drawing's width.
  * @returns The left edge, in page points.
  */
-export function floatXIn(frame: FloatFrame, f: FloatAnchor, widthPt: number): number {
+export function floatXIn(frame: FloatFrame, f: PlacedFloat, widthPt: number): number {
   const h = f.posH;
   if (!h) return frame.columnLeft;
   const even = frame.evenPage === true;
@@ -113,7 +122,7 @@ export function floatXIn(frame: FloatFrame, f: FloatAnchor, widthPt: number): nu
   const pageRight = frame.pageLeft + frame.pageWidth;
   const leftBand: Span = [frame.pageLeft, frame.marginLeft - frame.pageLeft];
   const rightBand: Span = [textRight, pageRight - textRight];
-  const [base, span]: Span =
+  const [boxLeft, boxWidth]: Span =
     h.relativeFrom === 'page'
       ? [frame.pageLeft, frame.pageWidth]
       : h.relativeFrom === 'column'
@@ -133,6 +142,9 @@ export function floatXIn(frame: FloatFrame, f: FloatAnchor, widthPt: number): nu
                     ? leftBand
                     : rightBand
                   : [frame.marginLeft, frame.contentWidth];
+  const [base, span]: Span = f.past
+    ? [boxLeft - f.past.leftPt, boxWidth + f.past.leftPt + f.past.rightPt]
+    : [boxLeft, boxWidth];
   const align =
     h.align === 'inside'
       ? even

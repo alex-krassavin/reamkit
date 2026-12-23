@@ -27,7 +27,6 @@ import type {
   RunProperties,
   ShapeBlock,
   ShapeFill,
-  ShapeLine,
   UnderlineStyle,
 } from '@/core/document-model';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
@@ -46,7 +45,10 @@ import type {
 } from '@/pptx/ppt/ppt-text';
 
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
+import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
+import { inPaintOrder } from '@/pptx/paint-order';
+import { textScript } from '@/pptx/sp-helpers';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
   customGeometryOf,
@@ -55,6 +57,7 @@ import {
   presetOfShapeType,
   shadeAngleInShape,
   shadeStops,
+  shapeLineOf,
   textAnchorCentred,
   textAnchorOf,
 } from '@/core/ole/office-art';
@@ -201,7 +204,7 @@ function buildBody(
       }
     }
     // In-flow text reads before in-flow pictures (a slide's outline then its media).
-    pushSlide(body, [...inFlowParas, ...inFlowImages], floats, slideIndex > 0);
+    pushSlide(body, [...inFlowParas, ...inFlowImages], inPaintOrder(floats), slideIndex > 0);
   });
   if (body.length === 0) body.push(anchorParagraph(false));
   return body;
@@ -264,9 +267,16 @@ function flowParagraph(para: PptParagraph): BodyElement {
 // character rather than a list, it goes in front as one, which is what every
 // reader shows and what the outline levels are indented for.
 function bulletedRuns(para: PptParagraph): Array<Run> {
-  const runs = para.runs.map(toRun);
+  const runs = para.runs.flatMap((r) => withSymbolsRead(toRun(r), r.symbolFontFamily));
   if (para.bullet === undefined) return runs;
-  const { bold: _b, italic: _i, ...first } = runs[0]?.properties ?? {};
+  // …and not raised where its first word is.
+  const {
+    bold: _b,
+    italic: _i,
+    verticalAlign: _align,
+    scriptRise: _rise,
+    ...first
+  } = runs[0]?.properties ?? {};
   // …in the face its bulletFontRef names, where that is no symbol face, and at
   // the size its bulletSize states: a percentage of the first run's, or points.
   const textSize = first.fontSizePt;
@@ -482,22 +492,25 @@ function positionedAutoShape(
                 },
           }
         : auto.fillColorHex
-          ? { kind: 'solid', colorHex: auto.fillColorHex }
+          ? {
+              kind: 'solid',
+              colorHex: auto.fillColorHex,
+              ...(auto.fillAlpha !== undefined ? { alpha: auto.fillAlpha } : {}),
+            }
           : { kind: 'none' };
-  const stroke: ShapeLine | undefined = auto.lineColorHex
-    ? { colorHex: auto.lineColorHex, fill: 'solid' }
-    : line
-      ? { fill: 'solid' }
-      : undefined;
   const shape: ShapeBlock = {
     float: floatAt(rect),
     width: pt(rect.w),
     height: pt(rect.h),
     geometry: auto.geometry
       ? { kind: 'custom', custom: customGeometryOf(auto.geometry) }
-      : { kind: 'preset', preset: presetOfShapeType(auto.shapeType) ?? 'rect', adjust: new Map() },
+      : {
+          kind: 'preset',
+          preset: presetOfShapeType(auto.shapeType) ?? 'rect',
+          adjust: auto.adjust ?? new Map(),
+        },
     fill,
-    ...(stroke ? { line: stroke } : {}),
+    ...(auto.line ? { line: shapeLineOf(auto.line) } : {}),
     ...(rotation60k !== 0 || auto.flipH || auto.flipV
       ? {
           transform: {
@@ -610,6 +623,7 @@ function toRun(r: PptRun): Run {
       : {}),
     ...(r.colorHex ? { colorHex: r.colorHex } : {}),
     ...(r.eastAsianLang ? { eastAsianLang: r.eastAsianLang } : {}),
+    ...(r.positionPct !== undefined ? textScript(r.positionPct / 100) : {}),
   };
   return { text: r.text, properties };
 }

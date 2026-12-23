@@ -32,12 +32,14 @@ function ser(node: MathNode, rPr: string): string {
       return node.children.map((c) => ser(c, rPr)).join('');
     case 'run':
       return `<m:r>${runPr(node)}${rPr}<m:t xml:space="preserve">${esc(node.text)}</m:t></m:r>`;
-    case 'fraction':
+    case 'fraction': {
+      const type = node.barless ? 'noBar' : node.slanted;
       return (
         '<m:f>' +
-        prXml('fPr', node.barless ? '<m:type m:val="noBar"/>' : '', rPr) +
+        prXml('fPr', type ? `<m:type m:val="${type}"/>` : '', rPr) +
         `<m:num>${ser(node.num, rPr)}</m:num><m:den>${ser(node.den, rPr)}</m:den></m:f>`
       );
+    }
     case 'script':
       return scriptXml(node, rPr);
     case 'radical':
@@ -102,11 +104,32 @@ function ser(node: MathNode, rPr: string): string {
         '<m:groupChr>' +
         prXml(
           'groupChrPr',
-          `<m:chr m:val="${attr(node.char)}"/><m:pos m:val="${node.pos}"/>`,
+          `<m:chr m:val="${attr(node.char)}"/><m:pos m:val="${node.pos}"/>` +
+            `<m:vertJc m:val="${(node.pos === 'top') === (node.onChar === true) ? 'top' : 'bot'}"/>`,
           rPr,
         ) +
         `<m:e>${ser(node.base, rPr)}</m:e></m:groupChr>`
       );
+    case 'borderBox': {
+      const pr =
+        (['top', 'bot', 'left', 'right'] as const)
+          .filter((side) => node.open?.includes(side))
+          .map((side) => `<m:hide${side[0]!.toUpperCase()}${side.slice(1)} m:val="1"/>`)
+          .join('') +
+        (['h', 'v', 'bltr', 'tlbr'] as const)
+          .filter((stroke) => node.strikes?.includes(stroke))
+          .map((stroke) => `<m:strike${stroke.toUpperCase()} m:val="1"/>`)
+          .join('');
+      return `<m:borderBox>${prXml('borderBoxPr', pr, rPr)}<m:e>${ser(node.base, rPr)}</m:e></m:borderBox>`;
+    }
+    case 'phantom': {
+      const pr =
+        (node.hidden ? '<m:show m:val="0"/>' : '') +
+        (node.zero?.includes('width') ? '<m:zeroWid m:val="1"/>' : '') +
+        (node.zero?.includes('ascent') ? '<m:zeroAsc m:val="1"/>' : '') +
+        (node.zero?.includes('descent') ? '<m:zeroDesc m:val="1"/>' : '');
+      return `<m:phant>${prXml('phantPr', pr, rPr)}<m:e>${ser(node.base, rPr)}</m:e></m:phant>`;
+    }
     case 'eqArr':
       return `<m:eqArr>${prXml('eqArrPr', '', rPr)}${node.rows.map((r) => `<m:e>${ser(r, rPr)}</m:e>`).join('')}</m:eqArr>`;
   }
@@ -118,7 +141,8 @@ function scriptXml(node: Extract<MathNode, { type: 'script' }>, rPr: string): st
   const base = `<m:e>${ser(node.base, rPr)}</m:e>`;
   const sub = `<m:sub>${node.sub ? ser(node.sub, rPr) : ''}</m:sub>`;
   const sup = `<m:sup>${node.sup ? ser(node.sup, rPr) : ''}</m:sup>`;
-  if (node.pre) return `<m:sPre>${prXml('sPrePr', '', rPr)}${base}${sub}${sup}</m:sPre>`;
+  // CT_SPre has its scripts before the base.
+  if (node.pre) return `<m:sPre>${prXml('sPrePr', '', rPr)}${sub}${sup}${base}</m:sPre>`;
   if (node.sub && node.sup)
     return `<m:sSubSup>${prXml('sSubSupPr', '', rPr)}${base}${sub}${sup}</m:sSubSup>`;
   if (node.sub) return `<m:sSub>${prXml('sSubPr', '', rPr)}${base}${sub}</m:sSub>`;
@@ -126,14 +150,15 @@ function scriptXml(node: Extract<MathNode, { type: 'script' }>, rPr: string): st
   return ser(node.base, rPr); // a script with neither degrades to the base
 }
 
-// m:rPr/m:sty — p (upright/nor) | b | i | bi; absent lets letters auto-italicise.
+// m:rPr — m:nor for ordinary text; m:sty p (upright) | b | bi, absent for
+// letters that slant.
 function runPr(run: Extract<MathNode, { type: 'run' }>): string {
-  let sty: string | undefined;
-  if (run.bold && run.italic) sty = 'bi';
-  else if (run.bold) sty = 'b';
-  else if (run.italic) sty = 'i';
-  else if (run.nor) sty = 'p';
-  return sty ? `<m:rPr><m:sty m:val="${sty}"/></m:rPr>` : '';
+  if (run.nor) return '<m:rPr><m:nor/></m:rPr>';
+  const upright = run.italic === false;
+  const sty = run.bold ? (upright ? 'b' : 'bi') : upright ? 'p' : undefined;
+  const pr =
+    (run.script ? `<m:scr m:val="${run.script}"/>` : '') + (sty ? `<m:sty m:val="${sty}"/>` : '');
+  return pr ? `<m:rPr>${pr}</m:rPr>` : '';
 }
 
 function esc(s: string): string {

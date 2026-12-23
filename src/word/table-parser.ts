@@ -65,8 +65,10 @@ function parseTablePosition(tblpPr: PoNode): FloatAnchor {
   const y = poIntAttr(tblpPr, 'tblpY');
   const dist = (name: string): Pt => twipsToPt(poIntAttr(tblpPr, name) ?? 0);
   return {
-    // A floating table always has text beside it — `w:tblpPr` IS the wrap.
+    // A floating table always has text beside it — `w:tblpPr` IS the wrap — and
+    // on both sides of it (Word and LibreOffice, our probe tcg 1–6).
     wrap: 'square',
+    wrapSide: 'bothSides',
     posH: { relativeFrom: hRel, ...(align ? { align } : { offsetPt: twipsToPt(x ?? 0) }) },
     posV: { relativeFrom: vRel, ...(alignV ? { align: alignV } : { offsetPt: twipsToPt(y ?? 0) }) },
     wrapDist: {
@@ -114,7 +116,7 @@ export function parseTable(tbl: PoNode, ctx: ParseContext = DEFAULT_PARSE_CONTEX
   // table-rtl.docx's B column stands where the reference puts it, first.
   if (poFirstChild(poFirstChild(tbl, 'w:tblPr'), 'w:bidiVisual')) {
     return {
-      properties,
+      properties: { ...properties, rightToLeft: true },
       grid: [...grid].reverse(),
       rows: rows.map((row) => ({ ...row, cells: [...row.cells].reverse() })),
     };

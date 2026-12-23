@@ -178,6 +178,11 @@ export interface PreparedImage {
   readonly bitsPerComponent?: number;
   /** The PDF stream filter the `data` bytes are encoded with. */
   readonly filter: 'DCTDecode' | 'FlateDecode' | 'JPXDecode';
+  /**
+   * The straight line each channel is drawn through, `out = in * slope +
+   * offset` cut off at 0 and 1: a picture washed out, brighter or darker.
+   */
+  readonly line?: { readonly slope: number; readonly offset: number };
   readonly data: Uint8Array;
   /** PNG alpha channel, already FlateDecode-compressed (DeviceGray, 8 bpc). */
   readonly smaskData?: Uint8Array;

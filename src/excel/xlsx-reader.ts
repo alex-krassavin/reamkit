@@ -35,15 +35,14 @@ import type {
   XlsxStyles,
 } from '@/core/spreadsheet-model';
 import type { TableFilterColumn } from '@/excel/table-parser';
-import type { VmlAnchor, VmlNote, VmlShapeBox } from '@/excel/vml-drawing';
+import type { VmlAnchor, VmlNote, VmlPicture, VmlShapeBox } from '@/excel/vml-drawing';
 import type { SlicerCacheDef, SlicerDef } from '@/excel/slicer-parser';
 
 import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { ChartHost } from '@/core/drawingml/chart-parser';
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { detectImageFormat } from '@/core/images';
-import { isEmf, readEmf } from '@/core/metafile/emf';
-import { isWmf, readWmf } from '@/core/metafile/wmf';
+import { metafileOf } from '@/core/metafile/read';
 import { OpcPackage, isOoxmlRel, parseCoreProperties } from '@/core/opc';
 import {
   EMPTY_XLSX_STYLES,
@@ -68,7 +67,13 @@ import {
   parseThemeFonts,
   parseThemeLineWidths,
 } from '@/core/drawingml/theme-parser';
-import { makeColWidthPt, makeRowHeightPt, parseSheetDrawing } from '@/excel/sheet-drawing';
+import {
+  anchorBox,
+  legacyShapePlaces,
+  makeColWidthPt,
+  makeRowHeightPt,
+  parseSheetDrawing,
+} from '@/excel/sheet-drawing';
 import { parseCellRef } from '@/excel/cell-reference';
 import { parseTablePartFull } from '@/excel/table-parser';
 import { parsePivotTablePart } from '@/excel/pivot-table-parser';
@@ -89,7 +94,6 @@ import {
   parseDiagramFrames,
   parseDiagramShapes,
   parseSheetShapes,
-  sheetFormulaLosses,
 } from '@/excel/sheet-shape-parser';
 
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
@@ -286,6 +290,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
     const charts: Array<SheetChartRef> = [];
     const images: Array<SheetImageRef> = [];
     let shapes: Array<ShapeBlock> | undefined;
+    let legacyPlaces: ReadonlyMap<string, number> = new Map();
     const screenOnlyShapes = new Set<ShapeBlock>();
     const shapeOrders = new Map<ShapeBlock, number>();
     if (worksheet.drawingRelId) {
@@ -294,6 +299,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
       const drawing = drawingRel ? pkg.resolveRelatedPart(resolved.path, drawingRel) : undefined;
       if (drawing) {
         losses.push(...unreadOf(pkg, drawing, `sheet "${sheet.name}"`));
+        if (worksheet.oleObjects) legacyPlaces = legacyShapePlaces(drawing.data);
         const { charts: chartRefs, pictures } = parseSheetDrawing(
           drawing.data,
           drawing.path,
@@ -371,7 +377,6 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
               losses.push(noDiagramOverrideLoss(`sheet "${sheet.name}"`));
               return;
             }
-            losses.push(...sheetFormulaLosses(part.data, `sheet "${sheet.name}"`));
             const drawn = parseDiagramShapes(
               part.data,
               frame,
@@ -574,20 +579,53 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
       formControls = [...(formControls ?? []), ...legacyVml.controls];
     }
 
-    // §18.3.* ActiveX / OLE controls (W10): resolve each oleObject's relId to its
-    // activeX part (progId → type + the property bag's visible state). Listed
-    // after the grid, like form controls.
+    // §18.3.1.59 ActiveX controls (W10) and embedded files. A control's relId
+    // leads to its activeX part (progId → type + the property bag's visible
+    // state), and it is listed after the grid, like form controls.
     if (worksheet.oleObjects && worksheet.oleObjects.length > 0) {
       for (const ole of worksheet.oleObjects) {
-        // §18.3.* — `<oleObjects>` holds two different things. A Forms control
-        // resolves to an activeX XML part with a property bag; an EMBEDDED FILE
-        // ("Package", "Word.Document", …) resolves to the file's own bytes, and
-        // reading those as XML threw the whole conversion away on
-        // bug64512_embed.xlsx's two attachments. Excel and Calc draw such an
-        // object as its icon and caption, both of which live in a metafile we
-        // do not decode; the object is reported rather than drawn.
+        // `<oleObjects>` holds two different things. A Forms control resolves to
+        // an activeX XML part with a property bag; an EMBEDDED FILE ("Package",
+        // "Word.Document", …) resolves to the file's own bytes, and reading
+        // those as XML threw the whole conversion away on bug64512_embed.xlsx's
+        // two attachments. What Excel shows of it is the picture its program
+        // left, an icon with a caption or a page of it (WithEmbeded.xlsx's is a
+        // table of numbers), and its legacy shape has that.
         if (!/^Forms\./i.test(ole.progId ?? '')) {
-          embeddedObjects++;
+          const id = ole.shapeId ?? '';
+          if (legacyVml.hidden.has(id)) continue;
+          const picture = legacyVml.pictures.get(id);
+          // The sheet's own word for the box before the legacy shape's, whose
+          // offsets are in the pixels of the screen it was saved on:
+          // bug64512_embed.xlsx's are of 240 to the inch.
+          const box =
+            (ole.anchor &&
+              anchorBox(
+                ole.anchor,
+                makeColWidthPt(worksheet, colUnit),
+                makeRowHeightPt(worksheet),
+              )) ??
+            legacyVml.anchoredBoxes.get(id) ??
+            legacyVml.boxes.get(id);
+          const previewRel = wsRels.find((r) => r.id === ole.previewRelId);
+          const bytes =
+            (picture && legacyVml.partOf(picture.relId)) ??
+            (previewRel && pkg.resolveRelatedPart(resolved.path, previewRel)?.data);
+          if (!box || !bytes) {
+            embeddedObjects++;
+            continue;
+          }
+          if (detectImageFormat(bytes) === null && !isPlayable(bytes)) metafilePictures++;
+          const { fillHex, line, screenOnly } = picture ?? {};
+          images.push({
+            resourceId: resources.put(bytes),
+            ...box,
+            ...(fillHex ? { fillHex } : {}),
+            ...(line ? { outline: line } : {}),
+            ...(screenOnly || ole.print === false ? { screenOnly: true as const } : {}),
+            // With no place of its own, under what the sheet draws over it.
+            order: legacyPlaces.get(id) ?? -1,
+          });
           continue;
         }
         const rel = wsRels.find((r) => r.id === ole.relId);
@@ -817,6 +855,10 @@ function readLegacyVml(
   boxes: ReadonlyMap<string, VmlShapeBox>;
   anchoredBoxes: ReadonlyMap<string, VmlShapeBox>;
   nonPrinting: ReadonlySet<string>;
+  hidden: ReadonlySet<string>;
+  pictures: ReadonlyMap<string, VmlPicture>;
+  /** The bytes a relationship of the drawing part leads to. */
+  partOf: (relId: string) => Uint8Array | undefined;
 } {
   const empty = {
     controls: [],
@@ -824,6 +866,9 @@ function readLegacyVml(
     boxes: new Map<string, VmlShapeBox>(),
     anchoredBoxes: new Map<string, VmlShapeBox>(),
     nonPrinting: new Set<string>(),
+    hidden: new Set<string>(),
+    pictures: new Map<string, VmlPicture>(),
+    partOf: () => undefined,
   };
   const relId = worksheet.legacyDrawingRelId;
   if (relId === undefined) return empty;
@@ -874,6 +919,12 @@ function readLegacyVml(
     boxes: drawing.boxes,
     anchoredBoxes,
     nonPrinting: drawing.nonPrinting,
+    hidden: drawing.hidden,
+    pictures: drawing.pictures,
+    partOf: (id) => {
+      const to = pkg.getPartRelationships(part.path).find((r) => r.id === id);
+      return to && pkg.resolveRelatedPart(part.path, to)?.data;
+    },
   };
 }
 
@@ -1285,12 +1336,7 @@ export const xlsxReader: DocumentReader<SheetDoc> = {
 
 /** Whether a picture is a metafile (EMF, WMF) that says something when it is played. */
 function isPlayable(bytes: Uint8Array): boolean {
-  try {
-    if (isEmf(bytes)) return readEmf(bytes).prims.length > 0;
-    return isWmf(bytes) && readWmf(bytes).prims.length > 0;
-  } catch {
-    return false;
-  }
+  return (metafileOf(bytes)?.prims.length ?? 0) > 0;
 }
 
 /**
@@ -1315,7 +1361,6 @@ function unreadOf(
         where,
       }),
     ),
-    ...sheetFormulaLosses(drawing.data, where),
   ];
 }
 

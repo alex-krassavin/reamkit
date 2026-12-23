@@ -24,8 +24,9 @@
 
 import type { NoteSeparatorKind, PageField } from '@/core/document-model/types';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
-import type { OfficeArtGeometry } from '@/core/ole/office-art';
+import type { OfficeArtGeometry, OfficeArtLine } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
+import type { TextPath } from '@/word/word-art';
 import { pageFieldCode } from '@/core/numbering/page-fields';
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { isWmf } from '@/core/metafile/wmf';
@@ -33,11 +34,19 @@ import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/sy
 import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
+  PROP_ADJUST_VALUE,
+  connectorBends,
+  isFilledByDefault,
   isKnownShapeType,
   isQuarterTurned,
+  optComplex,
+  readFillAlpha,
   readFreeformGeometry,
+  readOfficeArtLine,
   shapeTypeGeometry,
+  turnAfterFlips,
 } from '@/core/ole/office-art';
+import { isTextPathType } from '@/word/word-art';
 import { shadingFillHex } from '@/word/shading';
 import {
   DEFAULT_CHARSET,
@@ -114,6 +123,7 @@ const CR = 0x0d; // paragraph mark
 
 // sprm opcodes (§2.6.1). Operand size is `SPRA_LEN[sprm >> 13]`; spra 6 is
 // variable (length-prefixed); other sprms are skipped by that size.
+const SPRM_C_FRMARK_DEL = 0x0800; // text a tracked change deleted (w:del)
 const SPRM_C_FBOLD = 0x0835;
 const SPRM_C_FITALIC = 0x0836;
 const SPRM_C_FSTRIKE = 0x0837; // struck through, a toggle
@@ -397,6 +407,11 @@ export interface DocCharProps {
   readonly color?: string;
   /** `sprmCHighlight` — the highlighter's colour, a 6-hex RGB, or `'none'`. */
   readonly highlight?: string;
+  /**
+   * `sprmCFRMarkDel` — deleted by a tracked change (`w:del`). Such text is left
+   * out as the text is read; on a table row's mark it deletes the row.
+   */
+  readonly deleted?: boolean;
   /** `sprmCFStrike` — struck through. */
   readonly strike?: boolean;
   /** `sprmCFCaps` — shown in capitals, whatever the text stores. */
@@ -475,6 +490,8 @@ export interface DocPicture {
   readonly heightTwips: number;
   /** Set when the picture floats: a drawn object anchored at a 0x08 character. */
   readonly float?: DocFloat;
+  /** The contrast and brightness it is drawn through; a watermark's washout. */
+  readonly wash?: { readonly gain: number; readonly black: number };
 }
 
 /**
@@ -490,8 +507,12 @@ export interface DocShape {
   readonly shapeType: number;
   /** A freeform's own path (pVertices and pSegmentInfo), in its geometry box. */
   readonly path?: OfficeArtGeometry;
+  /** Where a connector bends, as its preset's guides, when the shape says. */
+  readonly adjust?: ReadonlyMap<string, number>;
   /** The fill colour as 6-hex; absent when the shape is not filled. */
   readonly fillHex?: string;
+  /** How opaque that colour is, `0..1`; absent, it is opaque. */
+  readonly fillAlpha?: number;
   /** The picture the shape is filled with, or is (a picture in a group). */
   readonly picture?: Uint8Array;
   /** The picture fill repeats at its own size (a texture) rather than stretching. */
@@ -509,7 +530,7 @@ export interface DocShape {
     readonly focusPct?: number;
   };
   /** The outline; absent when the shape has none. */
-  readonly line?: DocShapeLine;
+  readonly line?: OfficeArtLine;
   /** FSP fFlipH — mirrored left to right. */
   readonly flipH?: boolean;
   /** FSP fFlipV — mirrored top to bottom. */
@@ -518,6 +539,8 @@ export interface DocShape {
   readonly rotationDeg?: number;
   /** A text box's words. */
   readonly text?: DocShapeText;
+  /** The words the shape IS, where it is WordArt, a text watermark among it. */
+  readonly textPath?: TextPath;
   /** A group's members, each at its offset (twips) inside the group's box. */
   readonly children?: ReadonlyArray<{
     readonly shape: DocShape;
@@ -526,25 +549,6 @@ export interface DocShape {
   }>;
   /** Where the shape floats: set on the shape an anchor names, not on a group's members. */
   readonly float?: DocFloat;
-}
-
-/** A shape's outline: its colour, width, dashes and arrowheads. */
-export interface DocShapeLine {
-  readonly colorHex: string;
-  readonly widthEmu: number;
-  /** MSOLINEDASHING — 0 solid. */
-  readonly dashing: number;
-  /** The arrowhead at the line's first point. */
-  readonly startArrow?: DocArrow;
-  /** The arrowhead at the line's last point. */
-  readonly endArrow?: DocArrow;
-}
-
-/** An arrowhead: its MSOLINEEND (1 to 5) and its width and length, 0 to 2 (narrow to wide). */
-export interface DocArrow {
-  readonly type: number;
-  readonly width: number;
-  readonly length: number;
 }
 
 /** A text box's words, how far in from the box's edges they are set, and how. */
@@ -1002,6 +1006,11 @@ export interface DocLvl {
   readonly chars?: DocCharProps;
   /** `LVLF.fLegal` — the levels above this one are numbered in arabic digits. */
   readonly legal?: boolean;
+  /**
+   * `LVLF.ilvlRestartLim` where `fNoRestart` is set — the level starts again only after an
+   * item of a level under this one, counted from 0; at 0 it never does.
+   */
+  readonly restartAfter?: number;
 }
 
 /**
@@ -1093,8 +1102,8 @@ export interface DocContent {
   readonly word6?: true;
 }
 
-// The inline picture whose PICF stands at a Data-stream offset.
-type PictureSource = (fcPic: number) => DocPicture | undefined;
+// The inline picture, or shape, whose PICF stands at a Data-stream offset.
+type PictureSource = (fcPic: number) => DocAnchored | undefined;
 
 interface Piece {
   readonly cpStart: number;
@@ -2192,8 +2201,8 @@ function readLfos(wd: Uint8Array, table: Uint8Array, fonts: ReadonlyArray<string
 }
 
 // One LVL = LVLF (28 bytes: iStartAt i32 @0, nfc u8 @4, the jc/fLegal/… bits
-// @5, ixchFollow u8 @15, cbGrpprlChpx @24, cbGrpprlPapx @25) + grpprlPapx +
-// grpprlChpx + the Xst number-text template (u16 cch then cch UTF-16LE code
+// @5, ixchFollow u8 @15, cbGrpprlChpx @24, cbGrpprlPapx @25, ilvlRestartLim @26)
+// + grpprlPapx + grpprlChpx + the Xst number-text template (u16 cch then cch UTF-16LE code
 // units). Returns the level + the next offset.
 function readLvl(
   d: Uint8Array,
@@ -2204,6 +2213,7 @@ function readLvl(
   const iStartAt = u32(d, off) | 0;
   const nfc = d[off + 4]!;
   const legal = (d[off + 5]! & 0x04) !== 0;
+  const noRestart = (d[off + 5]! & 0x08) !== 0;
   const follow = d[off + 15]!;
   const cbChpx = d[off + 24]!;
   const cbPapx = d[off + 25]!;
@@ -2232,6 +2242,7 @@ function readLvl(
       ...(Object.keys(para).length > 0 ? { para } : {}),
       ...(Object.keys(chars).length > 0 ? { chars } : {}),
       ...(legal ? { legal } : {}),
+      ...(noRestart ? { restartAfter: d[off + 26]! } : {}),
     },
     next: p,
   };
@@ -2802,6 +2813,7 @@ function decodeChpxGrpprl(
   style: DocCharProps = {},
   fonts: ReadonlyArray<string> = [],
 ): DocCharProps {
+  let deleted: boolean | undefined;
   let bold: boolean | undefined;
   let italic: boolean | undefined;
   let strike: boolean | undefined;
@@ -2854,6 +2866,9 @@ function decodeChpxGrpprl(
         break;
       case SPRM_C_FSTRIKE:
         strike = toggleBool(d[s.op]!, style.strike);
+        break;
+      case SPRM_C_FRMARK_DEL:
+        deleted = toggleBool(d[s.op]!, style.deleted);
         break;
       case SPRM_C_FCAPS:
         caps = toggleBool(d[s.op]!, style.caps);
@@ -2977,6 +2992,7 @@ function decodeChpxGrpprl(
   const lid = lid0 ?? lid0Of97;
   const lidEastAsia = lid1 ?? lid1Of97;
   return {
+    ...(deleted !== undefined ? { deleted } : {}),
     ...(bold !== undefined ? { bold } : {}),
     ...(italic !== undefined ? { italic } : {}),
     ...(strike !== undefined ? { strike } : {}),
@@ -3542,7 +3558,9 @@ function blipBytes(d: Uint8Array, rec: ArtRecord): Uint8Array | undefined {
   return readEscherBlip(rec.type, rec.inst, d.subarray(rec.body, rec.end));
 }
 
-function extractPicture(data: Uint8Array, fcPic: number): DocPicture | undefined {
+// An inline picture, or the WordArt that stands in a line with no picture of it:
+// the PICF's shape is then a text path, drawn as one that floats is.
+function extractPicture(data: Uint8Array, fcPic: number): DocAnchored | undefined {
   if (fcPic < 0 || fcPic + 0x24 > data.length) return undefined;
   const lcb = u32(data, fcPic);
   const cbHeader = u16(data, fcPic + 4);
@@ -3551,13 +3569,29 @@ function extractPicture(data: Uint8Array, fcPic: number): DocPicture | undefined
   const dyaGoal = u16(data, fcPic + 0x1e);
   const mx = u16(data, fcPic + 0x20) || 1000;
   const my = u16(data, fcPic + 0x22) || 1000;
-  const bytes = pictureBytes(data.subarray(fcPic + cbHeader, fcPic + lcb), u16(data, fcPic + 6));
-  if (!bytes) return undefined;
-  return {
-    bytes,
-    widthTwips: Math.round((dxaGoal * mx) / 1000),
-    heightTwips: Math.round((dyaGoal * my) / 1000),
-  };
+  const widthTwips = Math.round((dxaGoal * mx) / 1000);
+  const heightTwips = Math.round((dyaGoal * my) / 1000);
+  const region = data.subarray(fcPic + cbHeader, fcPic + lcb);
+  const mm = u16(data, fcPic + 6);
+  const container =
+    mm === MM_SHAPE || mm === MM_SHAPEFILE
+      ? artRecords(region, 0, region.length).next().value
+      : undefined;
+  const art =
+    container?.type === ART_SP_CONTAINER ? artShape(region, container, 0)?.shape : undefined;
+  const bytes = pictureBytes(region, mm);
+  if (bytes) {
+    const wash = art ? pictureWash(art.props) : undefined;
+    return { picture: { bytes, widthTwips, heightTwips, ...(wash ? { wash } : {}) } };
+  }
+  if (!art || !textPathOf(art)) return undefined;
+  const shape = docShape(art, widthTwips, heightTwips, 0, {
+    art: { shapes: new Map(), blips: [] },
+    story: () => undefined,
+    chained: new Set(),
+    notRead: { textBoxes: 0, shapes: 0, pictures: 0 },
+  });
+  return shape ? { shape } : undefined;
 }
 
 const IMAGE_MAGICS: ReadonlyArray<ReadonlyArray<number>> = [
@@ -3626,6 +3660,15 @@ const OPT_WRAP_TEXT = 0x0085; // 2: the lines do not wrap
 const WRAP_TEXT_NONE = 2;
 const OPT_ANCHOR_TEXT = 0x0087;
 const OPT_TEXT_FLOW = 0x0088; // txflTextFlow
+const OPT_GTEXT_STRING = 0x00c0; // a text path's words (gtextUNICODE)
+const OPT_GTEXT_FONT = 0x00c5; // …and the face they are in
+const OPT_GTEXT_BOOLS = 0x00ff; // its values below, each stated by a flag 16 bits up
+const GTEXT_ON = 0x4000; // fGtext: the shape is a text path
+const GTEXT_TRIMMED = 0x0200; // gtextFShrinkFit: its box is that of the letters' ink
+const GTEXT_BOLD = 0x0020;
+const GTEXT_ITALIC = 0x0010;
+const OPT_PICTURE_CONTRAST = 0x0108; // 16.16, 1 as it is
+const OPT_PICTURE_BRIGHTNESS = 0x0109; // 1/65536ths of the whole range, signed
 const OPT_VERTICES = 0x0145; // a freeform's pVertices
 const OPT_FILL_TYPE = 0x0180;
 const OPT_FILL_COLOR = 0x0181;
@@ -3641,18 +3684,9 @@ const FILL_USE_FILLED = 0x00100000; // fUsefFilled: fFilled is stated
 const FILL_TEXTURE = 2; // msofillTexture: a picture tiled at its own size
 const FILL_PICTURE = 3; // msofillPicture: a picture stretched over the shape
 const OPT_LINE_COLOR = 0x01c0;
-const OPT_LINE_WIDTH = 0x01cb; // EMUs
-const OPT_LINE_DASHING = 0x01ce; // MSOLINEDASHING
-const OPT_LINE_START_ARROW = 0x01d0; // MSOLINEEND at the line's first point …
-const OPT_LINE_END_ARROW = 0x01d1; // … and at its last
-const OPT_LINE_START_WIDTH = 0x01d2; // MSOLINEENDWIDTH / MSOLINEENDLENGTH: 0–2
-const OPT_LINE_START_LENGTH = 0x01d3;
-const OPT_LINE_END_WIDTH = 0x01d4;
-const OPT_LINE_END_LENGTH = 0x01d5;
 const OPT_LINE_BOOLS = 0x01ff;
 const LINE_LINE = 0x0008; // fLine
 const LINE_USE_LINE = 0x00080000; // fUsefLine: fLine is stated
-const DEFAULT_LINE_EMU = 9525; // three quarters of a point
 const TEXT_INSET_SIDE_EMU = 91440; // a tenth of an inch, a text box's default side inset
 const TEXT_INSET_EDGE_EMU = 45720; // and a twentieth above and below
 const WRAP_SIDE_EMU = 114300; // an eighth of an inch, the default beside a picture
@@ -3742,59 +3776,11 @@ function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
       } else blips.push(undefined);
     }
   };
-  const rect = (rec: ArtRecord): ArtRect | undefined =>
-    rec.end - rec.body >= 16
-      ? [
-          i32(content, rec.body),
-          i32(content, rec.body + 4),
-          i32(content, rec.body + 8),
-          i32(content, rec.body + 12),
-        ]
-      : undefined;
   const readShape = (rec: ArtRecord, drawing: number): number | undefined => {
-    let spid: number | undefined;
-    let type = 0;
-    let flags = 0;
-    let opt: ArtShape['opt'];
-    let groupBox: ArtRect | undefined;
-    let childAnchor: ArtRect | undefined;
-    const props = new Map<number, number>();
-    for (const child of artRecords(content, rec.body, rec.end)) {
-      if (child.type === ART_FSP && child.end - child.body >= 8) {
-        spid = u32(content, child.body);
-        flags = u32(content, child.body + 4);
-        type = child.inst;
-      } else if (child.type === ART_FSPGR) {
-        groupBox = rect(child);
-      } else if (child.type === ART_CHILD_ANCHOR) {
-        childAnchor = rect(child);
-      } else if (
-        child.type === ART_FOPT ||
-        child.type === ART_SECONDARY_FOPT ||
-        child.type === ART_TERTIARY_FOPT
-      ) {
-        // recInstance properties of 6 bytes each: the id (complex and blip
-        // flags in its top bits) and the value; complex data follows them.
-        if (child.type === ART_FOPT) {
-          opt = { data: content.subarray(child.body, child.end), count: child.inst };
-        }
-        for (let k = 0; k < child.inst && child.body + k * 6 + 6 <= child.end; k++) {
-          const at = child.body + k * 6;
-          props.set(u16(content, at) & 0x3fff, u32(content, at + 2));
-        }
-      }
-    }
-    if (spid === undefined || shapes.has(spid) || (flags & FSP_DELETED) !== 0) return undefined;
-    shapes.set(spid, {
-      type,
-      flags,
-      props,
-      ...(opt ? { opt } : {}),
-      drawing,
-      ...(groupBox ? { groupBox } : {}),
-      ...(childAnchor ? { childAnchor } : {}),
-    });
-    return spid;
+    const read = artShape(content, rec, drawing);
+    if (!read || shapes.has(read.spid) || (read.shape.flags & FSP_DELETED) !== 0) return undefined;
+    shapes.set(read.spid, read.shape);
+    return read.spid;
   };
   // The spids of the shapes and groups laid end to end in [start, end), a
   // group by its own shape's.
@@ -3831,6 +3817,69 @@ function readOfficeArt(content: Uint8Array, wd: Uint8Array): OfficeArt {
     p = rec.end;
   }
   return { shapes, blips };
+}
+
+// One OfficeArtSpContainer: the shape in it, and the id it goes by.
+function artShape(
+  content: Uint8Array,
+  rec: ArtRecord,
+  drawing: number,
+): { readonly spid: number; readonly shape: ArtShape } | undefined {
+  let spid: number | undefined;
+  let type = 0;
+  let flags = 0;
+  let opt: ArtShape['opt'];
+  let groupBox: ArtRect | undefined;
+  let childAnchor: ArtRect | undefined;
+  const props = new Map<number, number>();
+  for (const child of artRecords(content, rec.body, rec.end)) {
+    if (child.type === ART_FSP && child.end - child.body >= 8) {
+      spid = u32(content, child.body);
+      flags = u32(content, child.body + 4);
+      type = child.inst;
+    } else if (child.type === ART_FSPGR) {
+      groupBox = artRect(content, child);
+    } else if (child.type === ART_CHILD_ANCHOR) {
+      childAnchor = artRect(content, child);
+    } else if (
+      child.type === ART_FOPT ||
+      child.type === ART_SECONDARY_FOPT ||
+      child.type === ART_TERTIARY_FOPT
+    ) {
+      // recInstance properties of 6 bytes each: the id (complex and blip
+      // flags in its top bits) and the value; complex data follows them.
+      if (child.type === ART_FOPT) {
+        opt = { data: content.subarray(child.body, child.end), count: child.inst };
+      }
+      for (let k = 0; k < child.inst && child.body + k * 6 + 6 <= child.end; k++) {
+        const at = child.body + k * 6;
+        props.set(u16(content, at) & 0x3fff, u32(content, at + 2));
+      }
+    }
+  }
+  if (spid === undefined) return undefined;
+  return {
+    spid,
+    shape: {
+      type,
+      flags,
+      props,
+      ...(opt ? { opt } : {}),
+      drawing,
+      ...(groupBox ? { groupBox } : {}),
+      ...(childAnchor ? { childAnchor } : {}),
+    },
+  };
+}
+
+function artRect(content: Uint8Array, rec: ArtRecord): ArtRect | undefined {
+  if (rec.end - rec.body < 16) return undefined;
+  return [
+    i32(content, rec.body),
+    i32(content, rec.body + 4),
+    i32(content, rec.body + 8),
+    i32(content, rec.body + 12),
+  ];
 }
 
 // §2.8.24 PlcftxbxTxt — n+1 CPs and n 22-byte FTXBXS: story i runs from CP i
@@ -3948,7 +3997,16 @@ function readDrawings(
         notRead.pictures++; // a picture whose bytes are not there, or a PICT
         continue;
       }
-      floats.set(cp, { picture: { bytes, widthTwips: width, heightTwips: height, float } });
+      const wash = pictureWash(props);
+      floats.set(cp, {
+        picture: {
+          bytes,
+          widthTwips: width,
+          heightTwips: height,
+          float,
+          ...(wash ? { wash } : {}),
+        },
+      });
       continue;
     }
     // A shape turned through a quarter (45° to 135°, or 225° to 315°) is
@@ -4006,7 +4064,7 @@ function docShape(
   const flipH = (s.flags & FSP_FLIP_H) !== 0;
   const flipV = (s.flags & FSP_FLIP_V) !== 0;
   const rotation = props.get(OPT_ROTATION);
-  const rotationDeg = rotation !== undefined ? (rotation | 0) / 65536 : 0;
+  const rotationDeg = turnAfterFlips(((rotation ?? 0) | 0) / 65536, flipH, flipV);
   const placed = {
     widthTwips,
     heightTwips,
@@ -4067,9 +4125,13 @@ function docShape(
   const text = txid !== undefined ? textBoxText(s, txid, ctx) : undefined;
   if (txid !== undefined && !text) ctx.notRead.textBoxes++;
   const known = isKnownShapeType(s.type);
-  if (!path && !known && txid === undefined) return undefined;
+  const textPath = textPathOf(s);
+  if (!path && !known && txid === undefined && !textPath) return undefined;
   const fillBools = props.get(OPT_FILL_BOOLS) ?? 0;
-  const filled = (fillBools & FILL_USE_FILLED) === 0 || (fillBools & FILL_FILLED) !== 0;
+  const filled =
+    (fillBools & FILL_USE_FILLED) === 0
+      ? isFilledByDefault(s.type)
+      : (fillBools & FILL_FILLED) !== 0;
   const lineBools = props.get(OPT_LINE_BOOLS) ?? 0;
   const lined = (lineBools & LINE_USE_LINE) === 0 || (lineBools & LINE_LINE) !== 0;
   const fillPib = props.get(OPT_FILL_BLIP);
@@ -4081,6 +4143,8 @@ function docShape(
   // §2.3.7.1 — a shaded fill is two colours and a direction: fillBackColor
   // white unless it says otherwise, the angle downwards unless it is stated.
   const fromHex = artColor(props.get(OPT_FILL_COLOR), 'FFFFFF');
+  const fillAlpha = readFillAlpha((id) => props.get(id));
+  const adjust = connectorBends(s.type, (i) => props.get(PROP_ADJUST_VALUE + i));
   const angle = props.get(OPT_FILL_ANGLE);
   const focus = props.get(OPT_FILL_FOCUS);
   const focusPct = focus === undefined ? 0 : ((focus | 0) << 16) >> 16;
@@ -4094,35 +4158,67 @@ function docShape(
           ...(focusPct !== 0 ? { focusPct } : {}),
         }
       : undefined;
-  const arrow = (type: number, width: number, length: number): DocArrow | undefined => {
-    const t = props.get(type);
-    return t !== undefined && t > 0
-      ? { type: t, width: props.get(width) ?? 1, length: props.get(length) ?? 1 }
-      : undefined;
-  };
-  const startArrow = arrow(OPT_LINE_START_ARROW, OPT_LINE_START_WIDTH, OPT_LINE_START_LENGTH);
-  const endArrow = arrow(OPT_LINE_END_ARROW, OPT_LINE_END_WIDTH, OPT_LINE_END_LENGTH);
   return {
     ...placed,
     ...(path ? { path } : {}),
+    ...(adjust.size > 0 ? { adjust } : {}),
     ...(filled ? { fillHex: fromHex } : {}),
+    ...(filled && fillAlpha !== undefined ? { fillAlpha } : {}),
     ...(gradient ? { gradient } : {}),
     ...(fillPicture
       ? { picture: fillPicture, ...(fillType === FILL_TEXTURE ? { tiled: true } : {}) }
       : {}),
     ...(lined
       ? {
-          line: {
-            colorHex: artColor(props.get(OPT_LINE_COLOR), '000000'),
-            widthEmu: props.get(OPT_LINE_WIDTH) ?? DEFAULT_LINE_EMU,
-            dashing: props.get(OPT_LINE_DASHING) ?? 0,
-            ...(startArrow ? { startArrow } : {}),
-            ...(endArrow ? { endArrow } : {}),
-          },
+          line: readOfficeArtLine(
+            (id) => props.get(id),
+            artColor(props.get(OPT_LINE_COLOR), '000000'),
+          ),
         }
       : {}),
     ...(text ? { text } : {}),
+    ...(textPath ? { textPath } : {}),
   };
+}
+
+// [MS-ODRAW] §2.3.22 — the words of a shape that is a text path: WordArt, and
+// the watermark Word's own Design > Watermark puts in a header. One says so by
+// fGtext or by its shape type, whose default that is.
+function textPathOf(s: ArtShape): TextPath | undefined {
+  if (!s.opt) return undefined;
+  const bools = s.props.get(OPT_GTEXT_BOOLS) ?? 0;
+  const flag = (bit: number): boolean | undefined =>
+    (bools & (bit << 16)) === 0 ? undefined : (bools & bit) !== 0;
+  if (!(flag(GTEXT_ON) ?? isTextPathType(s.type))) return undefined;
+  const string = utf16Text(optComplex(s.opt.data, s.opt.count, OPT_GTEXT_STRING));
+  if (string.trim() === '') return undefined;
+  const fontFamily = utf16Text(optComplex(s.opt.data, s.opt.count, OPT_GTEXT_FONT));
+  return {
+    string,
+    ...(fontFamily !== '' ? { fontFamily } : {}),
+    bold: flag(GTEXT_BOLD) ?? false,
+    italic: flag(GTEXT_ITALIC) ?? false,
+    trimmed: flag(GTEXT_TRIMMED) ?? false,
+    shapeType: s.type,
+  };
+}
+
+/** A property's UTF-16 string, up to its NUL; empty where it has none. */
+function utf16Text(blob: Uint8Array | undefined): string {
+  let out = '';
+  for (let i = 0; blob && i + 1 < blob.length; i += 2) {
+    const unit = u16(blob, i);
+    if (unit === 0) break;
+    out += String.fromCharCode(unit);
+  }
+  return out;
+}
+
+/** The contrast and brightness a picture is drawn through, as VML's gain and black level. */
+function pictureWash(props: ReadonlyMap<number, number>): DocPicture['wash'] {
+  const gain = (props.get(OPT_PICTURE_CONTRAST) ?? 0x10000) / 65536;
+  const black = ((props.get(OPT_PICTURE_BRIGHTNESS) ?? 0) | 0) / 65536;
+  return Math.abs(gain - 1) < 0.01 && Math.abs(black) < 0.01 ? undefined : { gain, black };
 }
 
 // A text box's words: the story its lTxid names (the story in its high word,
@@ -4207,6 +4303,15 @@ function buildParagraphs(
   // Where the first letter of that code stands: a page field prints its number
   // in the formatting of it (see `pageFieldCode`).
   let codeFc: number | undefined;
+  // Whether each field open at this point was deleted, the outermost first.
+  const fieldGone: Array<boolean> = [];
+  // Whether a tracked change deleted the character at an FC. One CHPX covers
+  // many characters: the last one found is asked first.
+  let near: BteRun<DocCharProps> | undefined;
+  const deletedAt = (fc: number): boolean => {
+    if (!near || fc < near.fcStart || fc >= near.fcEnd) near = lookupRun(chpx, fc);
+    return near?.props.deleted === true;
+  };
   // The page field whose result is being read: its code, how deep it is, and
   // the paragraph and run its result starts at.
   let page:
@@ -4356,6 +4461,17 @@ function buildParagraphs(
           ? byteCode(wd, fc)
           : unitCode(wd, fc);
       if (code < 0) continue;
+      // What a tracked change deleted is left out, as a .docx's `w:del` is, and
+      // what one inserted is text like any other: read as live, 53446.doc's
+      // table set "13,444", deleted, before the "30,000" that replaced it, and
+      // printed "13,44430,000". It is the text and all that stands in it, a
+      // picture, a note's reference, a field. A field's marks go together, by
+      // its first: one left open would hide what follows. A mark that ends a
+      // paragraph ends it all the same, as a .docx's does.
+      let gone = deletedAt(fc);
+      if (code === FIELD_BEGIN) fieldGone.push(gone);
+      else if (code === FIELD_SEPARATOR) gone = fieldGone.at(-1) ?? false;
+      else if (code === FIELD_END) gone = fieldGone.pop() ?? false;
       // A CR ends a paragraph; a cell mark (0x07) ends a table cell (and, on the
       // TTP, a row); a section mark ends the section's last paragraph — all three
       // terminate the current paragraph. Word's PAPX runs end at a section mark,
@@ -4365,6 +4481,7 @@ function buildParagraphs(
         endParagraph(fc, code === CELL_MARK, sectionEnd);
         continue;
       }
+      if (gone) continue;
       // Field delimiters: enter the code, reach the separator (the result
       // follows), or end the field. The markers themselves are dropped.
       if (code === FIELD_BEGIN) {
@@ -4481,7 +4598,7 @@ function buildParagraphs(
           props.fSpec && props.picOffset !== undefined ? picture(props.picOffset) : undefined;
         if (pic) {
           flushRun();
-          push({ text: '', props: {}, picture: pic }, lookupRun(chpx, fc));
+          push({ text: '', props: {}, ...pic }, lookupRun(chpx, fc));
         }
         continue; // the 0x01 placeholder itself is not text
       }

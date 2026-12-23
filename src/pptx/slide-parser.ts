@@ -43,11 +43,11 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
+import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { textWarp } from '@/core/drawingml/text-warp';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { FEATURES, emuToPt, pt } from '@/core/ir';
-import { formulaLosses } from '@/core/drawingml/formula-losses';
 import {
   poAttr,
   poChildren,
@@ -73,6 +73,7 @@ import {
   styleRefLine,
   withStatedDirection,
 } from '@/word/drawing-parser';
+import { drawingFormulas, formulaSide } from '@/pptx/drawing-formula';
 import {
   lineSpacing,
   mergeBullet,
@@ -586,7 +587,6 @@ function parseGraphicFrame(
     // A drawing override that holds no shapes is a stub — the producer left the
     // layout to the reader, which is the same position as having none at all.
     if (drawn.length === 0) ctx.onLoss?.(noDiagramOverrideLoss());
-    for (const loss of formulaLosses(diagram.spTree)) ctx.onLoss?.(loss);
     return drawn.map((shape) => ({ kind: 'shape', shape }));
   }
   return [];
@@ -1289,7 +1289,7 @@ interface ParagraphMarks {
 // a:p → Paragraph. The outline level (a:pPr @lvl) selects the placeholder's
 // default run formatting; @algn sets the alignment; @marL/@indent (else the
 // level's) the indent; a:buChar/a:buAutoNum a materialized list marker
-// run (PX6). Runs come from a:r and a:fld (a text field's cached a:t).
+// run (PX6). Runs come from a:r, a:fld (a text field's cached a:t) and a14:m.
 function parseSlideParagraph(
   aP: PoNode,
   ph: PlaceholderRef | undefined,
@@ -1313,7 +1313,12 @@ function parseSlideParagraph(
   // — the paragraph's own pPr states only where it differs.
   const inherited: ParagraphProperties = cascade ? cascade.paragraphDefaultsFor(ph, level) : {};
   const algn = pPr ? poAttr(pPr, 'algn') : undefined;
-  const side = (algn !== undefined ? ALGN_TO_ALIGNMENT[algn] : undefined) ?? inherited.alignment;
+  // A formula on a line of its own says where it stands where the paragraph does not, as
+  // in a document (not measured in PowerPoint).
+  const side =
+    (algn !== undefined ? ALGN_TO_ALIGNMENT[algn] : undefined) ??
+    formulaSide(aP) ??
+    inherited.alignment;
   // §21.1.2.2.7 `@rtl` — the paragraph reads right to left only when it, or
   // the level it inherits from, says so. PowerPoint never guesses: Hebrew
   // without rtl="1" runs left to right, flush left (probe rd2). `algn` names a
@@ -1333,12 +1338,16 @@ function parseSlideParagraph(
     // where every reader has "Max size / (65 pt)".
     if (poIs(child, 'a:br')) {
       const last = runs[runs.length - 1];
-      if (last) runs[runs.length - 1] = { ...last, text: `${last.text}\n` };
+      if (last?.math) runs.push({ text: '\n', properties: defaults });
+      else if (last) runs[runs.length - 1] = { ...last, text: `${last.text}\n` };
+      continue;
+    }
+    if (poIs(child, 'a14:m')) {
+      runs.push(...drawingFormulas(child, defaults, colors, themeFonts));
       continue;
     }
     if (poIs(child, 'a:r') || poIs(child, 'a:fld')) {
-      const run = parseSlideRun(child, defaults, colors, resolveLink, themeFonts);
-      if (run) runs.push(run);
+      runs.push(...parseSlideRun(child, defaults, colors, resolveLink, themeFonts));
     }
   }
   // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK, over
@@ -1487,8 +1496,10 @@ function bulletProps(
     (bullet.sizePct !== undefined && base.fontSizePt !== undefined
       ? base.fontSizePt * bullet.sizePct
       : undefined);
+  // A raised first word raises no bullet.
+  const { verticalAlign: _align, scriptRise: _rise, ...onLine } = base;
   return {
-    ...base,
+    ...onLine,
     ...(sizePt !== undefined ? { fontSizePt: pt(sizePt) } : {}),
     ...(bullet.colorHex !== undefined ? { colorHex: bullet.colorHex } : {}),
     ...(ownFace ? { fontFamily: { ...base.fontFamily, ascii: face, hAnsi: face } } : {}),
@@ -1543,19 +1554,24 @@ function parseSlideRun(
   colors: ColorResolver,
   resolveLink: LinkResolver,
   themeFonts?: ThemeFonts,
-): Run | undefined {
+): Array<Run> {
   const t = poChildren(node).find((c) => poIs(c, 'a:t'));
   const text = t ? poText(t) : '';
-  if (text.length === 0) return undefined;
+  if (text.length === 0) return [];
   const rPr = poChildren(node).find((c) => poIs(c, 'a:rPr'));
   const hlink = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:hlinkClick')) : undefined;
   const linkId = hlink ? poAttr(hlink, 'id') : undefined; // r:id
   const href = linkId !== undefined ? resolveLink?.(linkId) : undefined;
-  return {
+  const run: Run = {
     text,
     properties: settleRunProps(layerRunProps(defaults, rPrToRunProps(rPr, colors, themeFonts))),
     ...(href ? { href } : {}),
   };
+  const sym = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:sym')) : undefined;
+  return withSymbolsRead(
+    run,
+    sym ? resolveThemeFont(poAttr(sym, 'typeface')?.trim(), themeFonts) : undefined,
+  );
 }
 
 // §21.1.3 a:tbl → a FlowDoc Table: grid column widths (a:tblGrid/a:gridCol @w),

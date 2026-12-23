@@ -159,6 +159,7 @@ export function rPrToRunProps(
   const uFill = poChildren(rPr).find((c) => poIs(c, 'a:uFill'));
   const underlineColorHex = uFill ? solidFillColor(uFill, colors) : undefined;
   const underline = u === undefined ? undefined : drawingUnderline(u);
+  const script = drawingScript(poAttr(rPr, 'baseline'));
   return {
     ...(b !== undefined ? { bold: b } : {}),
     ...(i !== undefined ? { italic: i } : {}),
@@ -168,6 +169,7 @@ export function rPrToRunProps(
       : {}),
     ...(sz !== undefined ? { fontSizePt: pt(sz / 100) } : {}),
     ...(spc !== undefined ? { letterSpacingPt: pt(spc / 100) } : {}),
+    ...(script !== undefined ? textScript(script) : {}),
     ...(colorHex ? { colorHex } : {}),
     ...(highlightColorHex ? { highlightColorHex } : {}),
     // §21.1.2.3.7 — `a:latin` is the font of everything neither East Asian nor
@@ -179,6 +181,29 @@ export function rPrToRunProps(
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     ...capsOf(poAttr(rPr, 'cap')),
   };
+}
+
+// §21.1.2.3.9 `a:rPr@baseline` as a share of the run's size: thousandths of a
+// percent, or a percentage with its sign as the strict schema writes it.
+function drawingScript(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const stated = value.trim();
+  const share = stated.endsWith('%') ? Number(stated.slice(0, -1)) / 100 : Number(stated) / 100000;
+  return stated !== '' && Number.isFinite(share) ? share : undefined;
+}
+
+/**
+ * Text set off its line: `a:rPr@baseline` of a slide or a shape, or a .ppt
+ * run's `position`. Above the line it is a superscript and below it a
+ * subscript, and on it neither, over what the layers under the run say. Unread,
+ * a deck's H₂O said H2O.
+ *
+ * @param share How far above the line, as a share of the run's size.
+ * @returns The run properties that say so.
+ */
+export function textScript(share: number): Pick<RunProperties, 'verticalAlign' | 'scriptRise'> {
+  if (share === 0) return { verticalAlign: 'baseline' };
+  return { verticalAlign: share > 0 ? 'superscript' : 'subscript', scriptRise: share };
 }
 
 /**

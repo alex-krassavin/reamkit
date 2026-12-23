@@ -1,4 +1,4 @@
-export { NumberingState, formatLevelMarker } from '@/core/numbering/state';
+export { NumberingState, formatLevelMarker, startsAgain } from '@/core/numbering/state';
 export { formatCounter } from '@/core/numbering/formats';
 export {
   applyNumbering,

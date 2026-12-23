@@ -171,12 +171,19 @@ export class DiagramData {
           lines.push(line);
           line = '';
         } else if (poIs(r, 'a:r')) line += poText(poChildren(r).find((c) => poIs(c, 'a:t')));
+        else if (poIs(r, 'a14:m')) line += formulaText(r);
       }
       lines.push(line);
     }
     return lines.join('\n');
   }
 }
+
+/** The characters of a formula, in the order it states them. */
+const formulaText = (node: PoNode): string =>
+  poChildren(node)
+    .map((c) => (poIs(c, 'm:t') ? poText(c) : formulaText(c)))
+    .join('');
 
 const boxKey = (id: string, name: string): string => `${id}\n${name}`;
 

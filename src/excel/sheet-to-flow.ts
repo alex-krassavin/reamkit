@@ -421,15 +421,42 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // bytes live in sheet.resources). Like charts, placement collapses to inline.
     for (const img of ws.images ?? []) {
       if (img.screenOnly && !screen) continue;
+      const scale = scaleSink.value;
+      const frame = {
+        ...anchorFloat(img.xPt, img.yPt, scale),
+        width: pt(img.widthPt * scale),
+        height: pt(img.heightPt * scale),
+      };
+      // An embedded object lies on a ground of its own, and hides the cells.
+      if (img.fillHex) {
+        ownDrawings.push({
+          order: img.order,
+          drawing: {
+            kind: 'shape',
+            shape: {
+              ...frame,
+              geometry: { kind: 'preset', preset: 'rect' },
+              fill: { kind: 'solid', colorHex: img.fillHex },
+              paragraphProperties: {},
+            },
+          },
+        });
+      }
       ownDrawings.push({
         order: img.order,
         drawing: {
           kind: 'image',
           image: {
-            ...anchorFloat(img.xPt, img.yPt, scaleSink.value),
+            ...frame,
             resource: img.resourceId,
-            width: pt(img.widthPt * scaleSink.value),
-            height: pt(img.heightPt * scaleSink.value),
+            ...(img.outline
+              ? {
+                  outline: {
+                    colorHex: img.outline.colorHex,
+                    widthPt: pt(img.outline.widthPt * scale),
+                  },
+                }
+              : {}),
             ...(img.rotation60k !== undefined ? { rotation60k: img.rotation60k } : {}),
             ...(img.flipH ? { flipH: true } : {}),
             ...(img.flipV ? { flipV: true } : {}),
@@ -600,14 +627,13 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
   // Section i covers body[sections[i-1].endIndex .. sections[i].endIndex). A
   // single-sheet workbook keeps `sections` empty so the render path stays on
   // the FlowDoc.section fallback it has always used, byte for byte.
-  // §18.3.* — an embedded file draws as an icon and a caption, and both live in
-  // a metafile we do not decode. Saying so beats a page that quietly lost two
-  // attachments (bug64512_embed.xlsx).
+  // §18.3.1.59 — what an embedded file shows is the picture its program left of
+  // it. One the workbook keeps no such picture of draws as nothing.
   if (sheet.embeddedObjects) {
     options.losses?.push({
       severity: 'dropped',
       feature: 'shapes',
-      detail: `${String(sheet.embeddedObjects)} embedded object(s) not rendered — an OLE embedding draws as an icon from a metafile preview`,
+      detail: `${String(sheet.embeddedObjects)} embedded object(s) not rendered — the workbook has no picture of them`,
     });
   }
   // …and a picture we know no way to draw leaves its frame empty.

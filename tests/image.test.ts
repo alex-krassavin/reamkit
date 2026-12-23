@@ -704,9 +704,10 @@ describe('a GIF picture', () => {
 
 describe('a washed picture (§14.1.2.10 @gain/@blacklevel)', () => {
   const png = buildTinyPng(2, 2, [0, 0, 255, 255]);
-  // Word's "Washout": 30% contrast lifted 35%, written as 1/65536ths. Read as
-  // brightness/contrast about mid grey, `out = (in - 0.5) * 0.3 + 0.5 + 0.35`,
-  // which is white painted at 70% — the veil the emitter lays over the picture.
+  // Word's "Washout": 30% contrast lifted 35%, written as 1/65536ths. A PDF
+  // states it in the picture's colour space (tests/picture-wash.test.ts), and
+  // one of PDF/A, where each ink of such a space must be described, lays a veil
+  // over the picture instead: as white as white gets, at 70%.
   const washed = (attrs: string): string =>
     asLatin1(
       convertDocxToPdfSync(
@@ -716,7 +717,7 @@ describe('a washed picture (§14.1.2.10 @gain/@blacklevel)', () => {
             `<v:imagedata r:id="rId20" ${attrs}/></v:shape></w:pict></w:r></w:p>`,
           { images: { rId20: { contentType: 'image/png', bytes: png, extension: 'png' } } },
         ),
-        { fonts: FONTS },
+        { fonts: FONTS, pdfA: 'PDF/A-2b' },
       ),
     );
 

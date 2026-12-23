@@ -12,6 +12,7 @@
 // come out in whatever the default is — a sans where LibreOffice sets Carlito,
 // which is a wider line, a different break and a different page.
 
+import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFontSlot, ThemeFontSlots, ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { ThemeFontLanguages } from '@/word/settings-parser';
 import { isThemeFontToken, resolveThemeFont } from '@/core/drawingml/theme-parser';
@@ -109,6 +110,8 @@ export function rFontsSlotFont(
  */
 export interface WordThemeFonts extends ThemeFonts {
   readonly tokenFaces?: ReadonlyMap<string, string>;
+  /** The theme's colours, which a run's text effects are stated in. */
+  readonly resolveColor?: ColorResolver;
 }
 
 /**

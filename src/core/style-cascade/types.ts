@@ -11,6 +11,7 @@ import type {
   LatinForm,
   Ligatures,
   NumberingReference,
+  PlainColor,
   RunProperties,
   ScriptType,
   TabStop,
@@ -49,6 +50,8 @@ export interface ResolvedRunProperties {
   readonly colorHex: string;
   /** §17.3.2.6 — `colorHex` is the automatic colour, which no layer of the cascade named. */
   readonly colorAuto?: boolean;
+  /** What `colorHex` would be but for a `w14:textFill` (see `RunProperties.plainColor`). */
+  readonly plainColor?: PlainColor;
   readonly fontFamily: FontFamilyMap;
   /**
    * §17.3.2.26 — the eastAsia slot was stated by a pointer at a theme font the
@@ -67,6 +70,8 @@ export interface ResolvedRunProperties {
    */
   readonly fontHint?: 'eastAsia' | 'cs';
   readonly verticalAlign: VerticalAlign;
+  /** How far a super- or subscript stands off the line, of its size (see `RunProperties.scriptRise`). */
+  readonly scriptRise?: number;
   /** §17.3.2.24 `w:position` — the text raised (lowered where negative); absent, none. */
   readonly raisePt?: Pt;
   readonly rtl: boolean;
@@ -119,6 +124,8 @@ export interface ResolvedRunProperties {
   readonly ligatures?: Ligatures;
   /** §21.1.2.3.9 — a line drawn round the glyphs themselves. */
   readonly textOutline?: TextOutline;
+  /** How opaque the letters' own fill is, `0..1`: 0 leaves their outline alone. */
+  readonly textAlpha?: number;
 }
 
 /**

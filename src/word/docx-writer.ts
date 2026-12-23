@@ -345,8 +345,10 @@ interface WriteState {
   readonly styles: ReadonlyMap<string, WrittenStyle>;
   // The table written last, and whether it names a style (see `standsApart`).
   tableBefore?: { readonly xml: string; readonly table: Table; readonly styled: boolean };
-  // Some table names one.
-  tablesApart: boolean;
+  // Whether the package gets Word's "Normal Table", and the styles written
+  // beside it that some table names (see `WRITTEN_TABLE_STYLES`).
+  readonly normalTable: boolean;
+  readonly tableStyles: Set<WrittenTableStyle>;
   // The kinds of note whose own numbers name a character style.
   readonly noteMarks: Set<'footnote' | 'endnote'>;
 }
@@ -451,7 +453,8 @@ export function writeDocx(flow: FlowDoc): WriteResult {
       paragraph: flow.styles.wordTemplate?.paragraph !== undefined,
     },
     styles,
-    tablesApart: false,
+    normalTable: hasNormalTable(flow),
+    tableStyles: new Set(),
     noteMarks: new Set(),
   };
   const docScope = newScope();
@@ -1055,14 +1058,44 @@ const NORMAL_TABLE_STYLE =
   `<w:tblPr><w:tblInd w:w="0" w:type="dxa"/>${NORMAL_TABLE_MARGINS}</w:tblPr></w:style>`;
 
 /**
- * A table style for a table to stand apart from the one before (`standsApart`).
- * It repeats "Normal Table"'s margins instead of being based on it: LibreOffice
- * sets the text of a table whose style has an indent of 0 at the margin in a
- * document of Word 2010 and earlier, and the table may be one that had none.
+ * The table styles written beside "Normal Table", each with the name it has:
+ *
+ * - "Table Apart" is for a table to stand apart from the one before
+ *   (`standsApart`), and is as Normal Table, or empty where there is none.
+ * - "Table Inset" is for one that Word keeps within the column in a document of
+ *   Word 2010 and earlier (`legacyOutdent`), where Normal Table's stand out of
+ *   it. It states no indent, which is what tells the two apart, and the second
+ *   is for such a table that has to stand apart too.
  */
-const tableApartStyle = (asNormal: boolean): string =>
-  '<w:style w:type="table" w:customStyle="1" w:styleId="TableApart"><w:name w:val="Table Apart"/>' +
-  `<w:uiPriority w:val="99"/>${asNormal ? `<w:tblPr>${NORMAL_TABLE_MARGINS}</w:tblPr>` : ''}</w:style>`;
+const WRITTEN_TABLE_STYLES = {
+  TableApart: 'Table Apart',
+  TableInset: 'Table Inset',
+  TableInsetApart: 'Table Inset Apart',
+} as const;
+type WrittenTableStyle = keyof typeof WRITTEN_TABLE_STYLES;
+
+const writtenTableStyleXml = (id: WrittenTableStyle, asNormal: boolean): string =>
+  `<w:style w:type="table" w:customStyle="1" w:styleId="${id}">` +
+  `<w:name w:val="${WRITTEN_TABLE_STYLES[id]}"/><w:uiPriority w:val="99"/>` +
+  (asNormal && id === 'TableApart'
+    ? `<w:tblPr><w:tblInd w:w="0" w:type="dxa"/>${NORMAL_TABLE_MARGINS}</w:tblPr>`
+    : '') +
+  '</w:style>';
+
+/**
+ * Whether the package gets Word's "Normal Table": not where every table of the
+ * document stays within the column (`legacyOutdent`), as in a package that has
+ * no such style.
+ */
+function hasNormalTable(flow: FlowDoc): boolean {
+  const tables = (stays: boolean) => (v: object) => {
+    const { rows, grid, properties } = v as Partial<Table>;
+    return (
+      Array.isArray(rows) && Array.isArray(grid) && (properties?.legacyOutdent === false) === stays
+    );
+  };
+  return someWithin(flow, tables(false)) || !someWithin(flow, tables(true));
+}
 
 /**
  * §17.7.2 `w:styles` — what a property the document states nowhere IS: the
@@ -1092,7 +1125,8 @@ function stylesXml(
     | 'normal'
     | 'template'
     | 'styles'
-    | 'tablesApart'
+    | 'normalTable'
+    | 'tableStyles'
     | 'noteMarks'
   >,
   flow: FlowDoc,
@@ -1142,10 +1176,6 @@ function stylesXml(
         `${run ? `<w:rPr>${styleRunXml(run)}</w:rPr>` : ''}</w:style>`,
     )
     .join('');
-  const noNormalTable = someWithin(
-    flow,
-    (v) => (v as { legacyOutdent?: unknown }).legacyOutdent === false,
-  );
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
@@ -1157,10 +1187,8 @@ function stylesXml(
     named +
     [...state.noteMarks].map(noteMarkStyleXml).join('') +
     lineNumberStyleXml(flow) +
-    // …but a document whose own package has no such style: Word sets its tables
-    // without it, and says so in the model (`legacyOutdent`).
-    (noNormalTable ? '' : NORMAL_TABLE_STYLE) +
-    (state.tablesApart ? tableApartStyle(!noNormalTable) : '') +
+    (state.normalTable ? NORMAL_TABLE_STYLE : '') +
+    [...state.tableStyles].map((id) => writtenTableStyleXml(id, state.normalTable)).join('') +
     '</w:styles>'
   );
 }
@@ -1824,6 +1852,12 @@ function liftedOutOfParagraph(el: BodyElement): boolean {
   return own !== undefined && Object.values(own).every((v) => v === undefined);
 }
 
+/** The paragraph a shape or a chart states for itself. */
+function drawingProperties(el: BodyElement): ParagraphProperties | undefined {
+  if (el.kind === 'shape') return el.shape.paragraphProperties;
+  return el.kind === 'chart' ? el.chart.paragraphProperties : undefined;
+}
+
 /** A shape or a chart that takes room in the text's flow: in a line, or by itself. */
 function standsInLine(el: BodyElement): boolean {
   return (
@@ -1838,6 +1872,8 @@ interface HungRuns {
   readonly ahead: ReadonlyArray<string>;
   /** Those that stood in its lines, in order, one for each `liftedDrawing` run. */
   readonly inLine: ReadonlyArray<string>;
+  /** One of those opens a page, as the paragraph did it was lifted from. */
+  readonly opensPage: boolean;
 }
 
 /** The runs of the drawings a paragraph takes back. */
@@ -1851,12 +1887,15 @@ function hungRuns(
   if (drawings === undefined) return undefined;
   const ahead: Array<string> = [];
   const inLine: Array<string> = [];
+  let opensPage = false;
   for (const i of drawings) {
     const el = blocks[i]!;
-    if (standsInLine(el)) inLine.push(drawingRun(el, losses, state, scope) ?? '');
-    else ahead.push(floatingDrawingRun(el, losses, state, scope) ?? '');
+    if (standsInLine(el)) {
+      inLine.push(drawingRun(el, losses, state, scope) ?? '');
+      opensPage ||= drawingProperties(el)?.pageBreakBefore === true;
+    } else ahead.push(floatingDrawingRun(el, losses, state, scope) ?? '');
   }
-  return { ahead, inLine };
+  return { ahead, inLine, opensPage };
 }
 
 /** §17.3.2.41 — the properties of the run a drawing goes in, where that run is hidden. */
@@ -1930,7 +1969,14 @@ function emitBlock(
   hung?: HungRuns,
 ): void {
   if (el.kind === 'paragraph') {
-    out.push(paragraphXml(el.paragraph, state, scope, closingSectPr, hung));
+    const paragraph =
+      hung?.opensPage === true
+        ? {
+            ...el.paragraph,
+            properties: { ...el.paragraph.properties, pageBreakBefore: true },
+          }
+        : el.paragraph;
+    out.push(paragraphXml(paragraph, state, scope, closingSectPr, hung));
     return;
   }
   if (el.kind === 'table') {
@@ -1938,8 +1984,16 @@ function emitBlock(
     // is nothing to draw, and no table Word writes.
     if (el.table.rows.length > 0) {
       const styled = standsApart(out, el.table, state);
-      state.tablesApart ||= styled;
-      const xml = tableXml(el.table, losses, state, scope, styled);
+      const inset = state.normalTable && el.table.properties.legacyOutdent === false;
+      const style = inset
+        ? styled
+          ? 'TableInsetApart'
+          : 'TableInset'
+        : styled
+          ? 'TableApart'
+          : undefined;
+      if (style) state.tableStyles.add(style);
+      const xml = tableXml(el.table, losses, state, scope, style);
       state.tableBefore = { xml, table: el.table, styled };
       out.push(xml);
     }
@@ -2424,7 +2478,7 @@ function wspXml(
     '<wps:cNvSpPr/>' +
     spPr +
     txbx +
-    bodyPrXml(shape.text) +
+    bodyPrXml(boxTextOf(shape)) +
     '</wps:wsp>'
   );
 }
@@ -2788,12 +2842,43 @@ function txbxXml(
   return `<wps:txbx${id}><w:txbxContent>${inner.join('')}</w:txbxContent></wps:txbx>`;
 }
 
+// A shape's text as a `wps:bodyPr` says it, where that says a thing otherwise
+// than the document the shape was read from.
+function boxTextOf(shape: ShapeBlock): ShapeTextBody | undefined {
+  const { text } = shape;
+  if (text === undefined) return undefined;
+  // VML's text runs up or down the PAGE however its box is turned. In a box
+  // turned the same way, DrawingML's level text does.
+  const turned = (((shape.transform?.rotation60k ?? 0) / 60000) % 360) + 360;
+  const along = text.vertical === undefined ? undefined : text.vertical === 'vert270' ? 270 : 90;
+  if (shape.vml === true && turned % 360 === along && shape.transform?.flipV !== true) {
+    const { vertical: _vertical, upright: _upright, ...level } = text;
+    return level;
+  }
+  if (text.insetFromEdge !== true || text.autoFit === true) return text;
+  // Text the drawing engine sets is not cut at its insets, and Word cuts a text
+  // box's: the copy keeps only as much of them as gives the text its place.
+  const top = text.insetTop ?? DEFAULT_INSET_TB_PT;
+  const bottom = text.insetBottom ?? DEFAULT_INSET_TB_PT;
+  const both = text.anchor === 'ctr' ? Math.min(top, bottom) : undefined;
+  return {
+    ...text,
+    insetTop: pt(both !== undefined ? top - both : text.anchor === 'b' ? 0 : top),
+    insetBottom: pt(both !== undefined ? bottom - both : text.anchor === 'b' ? bottom : 0),
+  };
+}
+
+// §21.1.2.1.1 `@tIns`/`@bIns` — what they are where the text states none.
+const DEFAULT_INSET_TB_PT = 3.6;
+
 function bodyPrXml(text: ShapeTextBody | undefined): string {
   if (!text) return '<wps:bodyPr/>';
   const ins = (v: number | undefined, name: string): string =>
     v !== undefined ? ` ${name}="${Math.round(v * EMU_PER_PT)}"` : '';
   const anchor = text.anchor ? ` anchor="${text.anchor}"` : '';
-  const wrap = text.noWrap === true ? ' wrap="none"' : '';
+  // Word makes a box that does not wrap as wide as its longest line. A locked
+  // canvas's text leaves its box as wide as it states, and so must its copy.
+  const wrap = text.noWrap === true && text.insetFromEdge !== true ? ' wrap="none"' : '';
   // §20.1.10.83 — the reader keeps 'vert270' and reads every other stacked
   // mode as 'vert'; §20.1.10.55 upright text; §20.1.10.28 a box that grows to
   // its text, which went back a box of its stated height.
@@ -2806,12 +2891,11 @@ function bodyPrXml(text: ShapeTextBody | undefined): string {
     (clip?.vertical === true || clip?.ellipsis === true
       ? ` vertOverflow="${clip.ellipsis === true ? 'ellipsis' : 'clip'}"`
       : '') + (clip?.horizontal === true ? ' horzOverflow="clip"' : '');
-  // §20.1.9.19 — WordArt: the curve its text is bent through, or, for VML's
-  // that fills its box, the one that only stretches it.
+  // §20.1.9.19 — WordArt: the curve its text is bent through.
   const { warp } = text;
   const adjust =
     warp?.adjust !== undefined ? `<a:gd name="adj" fmla="val ${String(warp.adjust)}"/>` : '';
-  const preset = warp?.preset ?? (text.fitToBox === true ? 'textPlain' : undefined);
+  const preset = warp?.preset;
   const inner =
     (preset !== undefined
       ? `<a:prstTxWarp prst="${escapeAttr(preset)}"><a:avLst>${adjust}</a:avLst></a:prstTxWarp>`
@@ -2864,7 +2948,7 @@ function mediaRelId(resource: ResourceId, state: WriteState, scope: PartScope): 
 }
 
 /**
- * Whether the table to write names the style {@link tableApartStyle} writes. Two `w:tbl` one
+ * Whether the table to write names a style to stand apart ({@link WRITTEN_TABLE_STYLES}). Two `w:tbl` one
  * right after the other are one table to Word and to LibreOffice, unless their
  * styles differ ([MS-DOC] 2.4.3). The styles themselves are not written: what
  * they give is on the cells. So of tables that stood apart every second names an
@@ -2889,11 +2973,20 @@ function tableXml(
   losses: Array<Loss>,
   state: WriteState,
   scope: PartScope,
-  styled = false,
+  style?: WrittenTableStyle,
 ): string {
+  // §17.4.1 — of a table that reads from right to left the file holds the cell
+  // drawn rightmost first, the model the leftmost.
+  if (table.properties.rightToLeft) {
+    table = {
+      ...table,
+      grid: [...table.grid].reverse(),
+      rows: table.rows.map((row) => ({ ...row, cells: [...row.cells].reverse() })),
+    };
+  }
   const grid = table.grid.map((w) => `<w:gridCol w:w="${twips(w)}"/>`).join('');
   const rows = table.rows.map((row) => rowXml(row, table.grid, losses, state, scope)).join('');
-  return `<w:tbl>${tblPrXml(table.properties, styled)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  return `<w:tbl>${tblPrXml(table.properties, style)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 /**
@@ -2906,10 +2999,11 @@ function tableXml(
  * an alignment). One reconstructed from a PDF's glyph positions carries none of
  * it, so `Ream.parse(pdf).convert('docx')` wrote a document Word turned away.
  */
-function tblPrXml(p: TableProperties, styled = false): string {
+function tblPrXml(p: TableProperties, style?: WrittenTableStyle): string {
   const out: Array<string> = [];
-  if (styled) out.push('<w:tblStyle w:val="TableApart"/>');
+  if (style) out.push(`<w:tblStyle w:val="${style}"/>`);
   if (p.float) out.push(tblpPrXml(p.float));
+  if (p.rightToLeft) out.push('<w:bidiVisual/>');
   if (p.widthType !== undefined) {
     const w =
       p.widthType === 'pct'
@@ -3295,17 +3389,29 @@ function runXml(
   ptabs: Array<string | undefined> = [],
 ): string {
   // §22 — a math run is an <m:oMath> (the m: namespace declared here), not a
-  // w:r: hidden (§17.3.2.41) and its size are said by each run in it.
+  // w:r: hidden (§17.3.2.41), its face, colour and size are said by each run in it.
   if (run.math !== undefined) {
     const { hidden, fontSizePt, fontSizeDefault } = run.properties as ResolvedRunProperties;
+    // A band's run comes with what it states alone, and may state no colour.
+    const { fontFamily, colorAuto, colorHex } = run.properties;
+    const face = fontFamily?.ascii ?? 'Cambria Math';
     const nowhere = state.sizeStatedNowhere;
     const sized = nowhere ? fontSizeDefault !== true : fontSizePt !== DEFAULT_RUN.fontSizePt;
     const half = Math.round(fontSizePt * 2);
     const inner =
+      rFontsXml({ ascii: face, hAnsi: face }, state) +
       (hidden === true ? '<w:vanish/>' : '') +
+      (colorHex === undefined || colorAuto === true || colorHex === DEFAULT_RUN.colorHex
+        ? ''
+        : `<w:color w:val="${colorHex}"/>`) +
       (sized && stated(half) ? `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>` : '');
     const math = omathXml(run.math, inner !== '' ? `<w:rPr>${inner}</w:rPr>` : '');
-    return `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${math}</m:oMath>`;
+    const ns = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+    if (run.mathPara === undefined) return `<m:oMath ${ns}>${math}</m:oMath>`;
+    return (
+      `<m:oMathPara ${ns}><m:oMathParaPr><m:jc m:val="${run.mathPara}"/></m:oMathParaPr>` +
+      `<m:oMath>${math}</m:oMath></m:oMathPara>`
+    );
   }
   const rPr = rPrXml(run.properties as ResolvedRunProperties, state);
   if (run.inlineImage !== undefined) {
@@ -3570,12 +3676,25 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // §17.3.2.36 — the style separator's mark, after the language.
   if (r.specVanish === true) out.push('<w:specVanish/>');
   // [MS-DOCX] `w14:textOutline` — a line drawn round the glyphs themselves.
-  if (r.textOutline !== undefined) {
+  if (r.textOutline?.widthPt === 0) {
+    out.push('<w14:textOutline w14:w="0"><w14:noFill/></w14:textOutline>');
+  } else if (r.textOutline !== undefined) {
     const { colorHex, widthPt } = r.textOutline;
     out.push(
       `<w14:textOutline w14:w="${String(Math.round(widthPt * EMU_PER_PT))}" w14:cap="flat" w14:cmpd="sng" w14:algn="ctr">` +
         `<w14:solidFill><w14:srgbClr w14:val="${colorHex}"/></w14:solidFill>` +
         '<w14:prstDash w14:val="solid"/><w14:round/></w14:textOutline>',
+    );
+  }
+  // [MS-DOCX] `w14:textFill` — letters that let the page through, or are not
+  // filled at all. `w14:alpha` says how much shows through, not how much covers.
+  if (r.textAlpha !== undefined && r.textAlpha < 1) {
+    const through = String(Math.round((1 - r.textAlpha) * 100000));
+    out.push(
+      r.textAlpha <= 0
+        ? '<w14:textFill><w14:noFill/></w14:textFill>'
+        : `<w14:textFill><w14:solidFill><w14:srgbClr w14:val="${r.colorHex}">` +
+            `<w14:alpha w14:val="${through}"/></w14:srgbClr></w14:solidFill></w14:textFill>`,
     );
   }
   // [MS-DOCX] `w14:ligatures` — Word 2010's own, after every element of the
@@ -4060,8 +4179,11 @@ function noteNumFmtXml(format: NumberingFormat): string {
 
 function levelXml(level: NumberingLevel, bulletId: number | undefined): string {
   const inner: Array<string> = [`<w:start w:val="${level.start}"/>`, numFmtXml(level.format)];
-  // §17.9.10 — legal numbering, after `w:numFmt` (and the `w:lvlRestart` and
-  // `w:pStyle` not written) in the schema's order.
+  // §17.9.11, then §17.9.4 legal numbering: after `w:numFmt` (and before and after the `w:pStyle`
+  // not written) in the schema's order.
+  if (level.restartAfter !== undefined) {
+    inner.push(`<w:lvlRestart w:val="${String(level.restartAfter)}"/>`);
+  }
   if (level.isLegal === true) inner.push('<w:isLgl/>');
   // §17.9.29 — between `w:numFmt` and `w:lvlText` in the schema's order; left
   // out, the marker re-reads with the default tab after it.

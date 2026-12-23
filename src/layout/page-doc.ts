@@ -10,7 +10,13 @@
 // boxes inside a Line) and styling magnitudes (font/stroke sizes) stay plain
 // numbers — they are not page-frame coordinates.
 
-import type { BorderStyle, ImageCrop, PictureOutline, ShapeShadow } from '@/core/document-model';
+import type {
+  BorderStyle,
+  ImageCrop,
+  PictureOutline,
+  Run,
+  ShapeShadow,
+} from '@/core/document-model';
 import type { Pt, ResourceId, ResourceStore } from '@/core/ir';
 import type { FontMeasure, ParsedTtf } from '@/core/font';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
@@ -343,10 +349,27 @@ export type ResolvedMathItem =
 export interface MathToken {
   readonly kind: 'math';
   readonly items: ReadonlyArray<ResolvedMathItem>;
+  /** The colour it is all drawn in, `RRGGBB`. */
+  readonly colorHex: string;
   readonly widthPt: number;
+  /** What it reaches over the baseline and under it. */
   readonly ascentPt: number;
   readonly descentPt: number;
-  readonly isSpace: false;
+  /** The face the formula names, whose line it stands on, and the formula's size. */
+  readonly font: FontResource;
+  readonly fontSizePt: number;
+  readonly family?: string;
+  /** Whether it is the room between two stretches of a formula, gone at a line's ends. */
+  readonly isSpace: boolean;
+  /**
+   * The side a formula on a line of its own asks to stand at; it is broken into
+   * lines as a whole (see `ownFormulaLines`).
+   */
+  readonly own?: NonNullable<Run['mathPara']>;
+  /** Whether the stretch begins with a relation: `=`, `<`, an arrow. */
+  readonly relation?: true;
+  /** Whether a line may begin with it though nothing blank stands before it. */
+  readonly breakBefore?: true;
   readonly bidiLevel: number;
   /** See {@link TextToken.bidiStretch}. */
   readonly bidiStretch?: BidiStretch;
@@ -484,11 +507,14 @@ export interface OutlineSeed {
  */
 export interface MetafileDrawing {
   readonly shapes: ReadonlyArray<{
+    /** Its place among everything the picture draws, as in the two below. */
+    readonly seq?: number;
     readonly paths: ReadonlyArray<VectorPath>;
     readonly fillColorHex?: string;
     readonly stroke?: StrokeStyle;
   }>;
   readonly texts: ReadonlyArray<{
+    readonly seq?: number;
     readonly line: Line;
     readonly x: number;
     readonly y: number;
@@ -500,6 +526,7 @@ export interface MetafileDrawing {
    * same local frame as the shapes.
    */
   readonly images?: ReadonlyArray<{
+    readonly seq?: number;
     readonly resourceName: string;
     readonly x: number;
     readonly y: number;
@@ -507,6 +534,28 @@ export interface MetafileDrawing {
     readonly height: number;
     readonly rotationDeg?: number;
   }>;
+}
+
+/** One thing a metafile draws: a bitmap, a path or a line of words. */
+type MetafileItem =
+  | { readonly image: NonNullable<MetafileDrawing['images']>[number] }
+  | { readonly shape: MetafileDrawing['shapes'][number] }
+  | { readonly text: MetafileDrawing['texts'][number] };
+
+/**
+ * What an inline metafile draws, in the order it draws it: a label a later
+ * panel buries stays buried.
+ */
+export function metafileItems(drawing: MetafileDrawing): ReadonlyArray<MetafileItem> {
+  const { images = [], shapes, texts } = drawing;
+  const at = ({ seq = Infinity }: { readonly seq?: number }): number => seq;
+  return [
+    ...images.map((image) => ({ at: at(image), item: { image } })),
+    ...shapes.map((shape) => ({ at: at(shape), item: { shape } })),
+    ...texts.map((text) => ({ at: at(text), item: { text } })),
+  ]
+    .sort((a, b) => a.at - b.at)
+    .map(({ item }) => item);
 }
 
 export interface ImageResource {
@@ -587,6 +636,11 @@ export interface PageItemBase {
    */
   readonly pictureId?: number;
   /**
+   * The text box the item belongs to is too small for it, and its cut hides
+   * the item, or words of it, from the reader (see cutToBox).
+   */
+  readonly cutAway?: boolean;
+  /**
    * Tagged PDF: explicitly mark this item as a pagination artifact (running
    * header/footer, §14.8.2.2.2). Distinguishes header/footer text from
    * not-yet-tagged body content so it is typed `/Artifact /Pagination`, never a P.
@@ -609,7 +663,12 @@ export interface TextLineItem extends PageItemBase {
   readonly originX: Pt;
   /** Distance from the page TOP down to the text baseline. */
   readonly baselineY: Pt;
-  readonly clip?: { readonly x: Pt; readonly y: Pt; readonly width: Pt; readonly height: Pt };
+  /**
+   * The part of the page the line shows in, when it is cut off: a rectangle, and
+   * how far that is turned about its own centre, counter-clockwise, where the
+   * text box it belongs to stands askew.
+   */
+  readonly clip?: PageWindow & { readonly turnDeg?: number };
   /**
    * Counter-clockwise rotation about `(originX, baselineY)`, in degrees. A
    * value-axis title reads bottom-to-top in every reader (§21.2.2.216
@@ -644,6 +703,10 @@ export interface TextLineWarp {
   /** The un-warped block's ink top and total ink height. */
   readonly srcTop: Pt;
   readonly srcHeight: Pt;
+  /** Which band of a stack the line stands in, from the top. */
+  readonly band?: number;
+  /** How far the shape is turned, in degrees clockwise, and the point it turns about. */
+  readonly turn?: { readonly deg: number; readonly x: number; readonly y: number };
 }
 
 /** One edge of a table-cell frame; `(x, y)` is the cell box's top-left corner. */
@@ -744,6 +807,8 @@ export interface ImageItem extends PageItemBase {
 export interface ShapeItem extends PageItemBase {
   readonly type: 'shape';
   readonly shape: VectorShape;
+  /** The part of the page the shape shows in, when the text box it stands in cuts it off. */
+  readonly clip?: PageWindow;
 }
 
 /** A positioned item on a laid-out page: a text line, border, fill, image, or vector shape. */
@@ -979,6 +1044,23 @@ export function pageLayers(
   return out;
 }
 
+/** The box a line's clip lies in, turned or not, top-left frame. */
+export function clipBounds(clip: NonNullable<TextLineItem['clip']>): {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+} {
+  const rad = ((clip.turnDeg ?? 0) * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const halfW = (clip.width * cos + clip.height * sin) / 2;
+  const halfH = (clip.width * sin + clip.height * cos) / 2;
+  const cx = clip.x + clip.width / 2;
+  const cy = clip.y + clip.height / 2;
+  return { x0: cx - halfW, y0: cy - halfH, x1: cx + halfW, y1: cy + halfH };
+}
+
 /**
  * The part of the page an item can paint, top-left frame — generous where it
  * cannot be exact (a turned line, a turned picture), so that what falls
@@ -1015,17 +1097,14 @@ export function pageItemBounds(item: PageItem): {
       return { x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r };
     }
     case 'line': {
-      if (item.clip) {
-        return {
-          x0: item.clip.x,
-          y0: item.clip.y,
-          x1: item.clip.x + item.clip.width,
-          y1: item.clip.y + item.clip.height,
-        };
+      if (item.clip) return clipBounds(item.clip);
+      if (item.warp) {
+        const { boxX: x, boxY: y, boxWidth: width, boxHeight: height, turn } = item.warp;
+        return clipBounds({ x, y, width, height, ...(turn ? { turnDeg: turn.deg } : {}) });
       }
       const size = item.line.maxFontSizePt;
       const width = item.line.contentWidthPt;
-      if (item.rotationDeg || item.warp) {
+      if (item.rotationDeg) {
         const r = width + size;
         return {
           x0: item.originX - r,

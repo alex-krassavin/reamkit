@@ -5,6 +5,7 @@
 import type { LaidOutDocument, LaidOutPage, PageItem } from '@/layout/page-doc';
 import type { VectorShape } from '@/core/vector';
 
+import { clipBounds } from '@/layout/page-doc';
 import { pt } from '@/core/ir';
 
 /**
@@ -51,7 +52,8 @@ function reachOf(item: PageItem): { right: number; bottom: number } {
     case 'line': {
       // A line cut to its cell paints no further than the cut.
       if (item.clip) {
-        return { right: item.clip.x + item.clip.width, bottom: item.clip.y + item.clip.height };
+        const cut = clipBounds(item.clip);
+        return { right: cut.x1, bottom: cut.y1 };
       }
       const descent = item.line.metricDescentPt ?? item.line.maxFontSizePt * 0.25;
       return {

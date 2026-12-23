@@ -18,6 +18,9 @@ import type { LaidOutPage, Line } from '@/layout/page-doc';
 /** How many of the characters a loss names before it only counts the rest. */
 const NAMED = 8;
 
+/** How many letters of the first line cut off a loss quotes. */
+const QUOTED = 40;
+
 /**
  * The characters the pages draw with no glyph, each once, in the order they
  * first appear.
@@ -83,6 +86,41 @@ export function undrawnLoss(pages: ReadonlyArray<LaidOutPage>): Loss | undefined
       `no available font has a glyph for ${named}${rest}; ` +
       'they are drawn as empty boxes and are missing from the text layer',
     where: `page ${undrawn.get(cps[0]!)}`,
+  };
+}
+
+/**
+ * The loss for what the pages' text boxes cut off, or `undefined` when they
+ * show all their words (see cutToBox). The words stand in a PDF behind the cut,
+ * where a search finds them, but no reader sees them; Word shows none of them
+ * either.
+ *
+ * @param pages The laid-out pages.
+ * @returns One loss that counts the lines and quotes the first, at its page.
+ */
+export function cutAwayLoss(pages: ReadonlyArray<LaidOutPage>): Loss | undefined {
+  let count = 0;
+  let first: { readonly page: number; readonly words: string } | undefined;
+  for (const [i, page] of pages.entries()) {
+    for (const item of page.commands) {
+      if (item.cutAway !== true) continue;
+      count++;
+      const words =
+        item.type === 'line'
+          ? item.line.tokens.map((t) => (t.kind === 'text' ? t.text : '')).join('')
+          : '';
+      first ??= { page: i + 1, words: words.trim().slice(0, QUOTED) };
+    }
+  }
+  if (!first) return undefined;
+  return {
+    severity: 'dropped',
+    feature: 'text box',
+    detail:
+      `${count} line${count === 1 ? '' : 's'} or drawing${count === 1 ? '' : 's'} in text boxes ` +
+      `too small for them ${count === 1 ? 'is' : 'are'} cut off, as Word cuts them` +
+      (first.words === '' ? '' : `; the first is "${first.words}"`),
+    where: `page ${first.page}`,
   };
 }
 

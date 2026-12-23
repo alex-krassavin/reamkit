@@ -7,14 +7,16 @@
 import type { DiagramColors } from '@/core/drawingml/diagram/colors';
 import type { LaidNode } from '@/core/drawingml/diagram/layout-engine';
 import type { PoNode } from '@/core/po-helpers';
-import { poAttr, poChildren, poIs, poText } from '@/core/po-helpers';
+import { poAttr, poAttrs, poChildren, poIs, poTag, poText } from '@/core/po-helpers';
 import { pointPaint } from '@/core/drawingml/diagram/colors';
 import { EMU_PER_PT } from '@/core/drawingml/shape-render';
 
 const NS =
   'xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" ' +
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
-  'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+  'xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" ' +
+  'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
 
 /**
  * A `dsp:drawing` for boxes the engine laid out.
@@ -91,10 +93,68 @@ export function diagramDrawingXml(
 <dsp:drawing ${NS}><dsp:spTree>${grp}${panel}${shapes}</dsp:spTree></dsp:drawing>`;
 }
 
+/**
+ * A formula of a node's text as it was written, its runs (§22.1.2.87 `m:r`) in the size and
+ * colour `runPr` gives a run of text there.
+ */
+function formulaXml(node: PoNode, runPr: (stated: PoNode | undefined) => string): string {
+  const tag = poTag(node);
+  // `m:ctrlPr` says how a sign of the formula is edited, and draws nothing.
+  if (tag === undefined || tag === 'm:ctrlPr') return '';
+  if (tag === 'm:t') return `<m:t>${esc(poText(node))}</m:t>`;
+  const attrs = poAttrs(node)
+    .filter(([name]) => !name.startsWith('xmlns'))
+    .map(([name, value]) => ` ${name}="${esc(value)}"`)
+    .join('');
+  const children = poChildren(node);
+  if (tag !== 'm:r')
+    return `<${tag}${attrs}>${children.map((c) => formulaXml(c, runPr)).join('')}</${tag}>`;
+  const properties = children.filter((c) => poIs(c, 'm:rPr'));
+  const texts = children.filter((c) => poIs(c, 'm:t'));
+  return (
+    '<m:r>' +
+    properties.map((c) => formulaXml(c, runPr)).join('') +
+    runPr(children.find((c) => poIs(c, 'a:rPr'))) +
+    texts.map((c) => formulaXml(c, runPr)).join('') +
+    '</m:r>'
+  );
+}
+
 // The node's own text, re-emitted as the drawing part spells it. Only the runs'
 // text is carried: the size and colour a diagram's text takes come from the
 // style, not from the data part's runs.
 function bodyXml(node: LaidNode, textFill?: string): string {
+  const runPr = (src: PoNode | undefined): string => {
+    // §21.4.3 — the layout states a point size (`primFontSz` for a node's
+    // own label, `secFontSz` for its descendants'), and it is a large one:
+    // a diagram's text fills its box rather than sitting at the deck's
+    // default. But it is only where the size starts when the RUN does not
+    // state one of its own, and the run usually does. The drawings
+    // PowerPoint itself cached prove it: customGeo.pptx writes `3600` in its
+    // data and PowerPoint kept 3600 where it fitted and wrote 2500 and 3100
+    // where it did not, while the files whose data names no size at all are
+    // the ones it filled with 36pt to 65pt. Imposing 65 on every run set a
+    // 16pt label three times over.
+    const stated = poAttr(src, 'sz');
+    const sz =
+      stated !== undefined
+        ? ` sz="${esc(stated)}"`
+        : node.fontSizePt === undefined
+          ? ''
+          : ` sz="${Math.round(node.fontSizePt * 100)}"`;
+    // Bold and italic are the author's own emphasis in the same way —
+    // smartart-missing-bullet sets `b="1"` on its heading and nothing else
+    // in the file says so.
+    const emph = (['b', 'i', 'u'] as const)
+      .map((a) => {
+        const v = poAttr(src, a);
+        return v === undefined ? '' : ` ${a}="${esc(v)}"`;
+      })
+      .join('');
+    return textFill === undefined
+      ? `<a:rPr lang="en-US"${sz}${emph}/>`
+      : `<a:rPr lang="en-US"${sz}${emph}>${textFill}</a:rPr>`;
+  };
   const paragraphs: Array<string> = [];
   for (const p of node.point.text ? poChildren(node.point.text) : []) {
     if (!poIs(p, 'a:p')) continue;
@@ -107,40 +167,16 @@ function bodyXml(node: LaidNode, textFill?: string): string {
         runs += '<a:br/>';
         continue;
       }
+      if (poIs(r, 'a14:m')) {
+        runs += `<a14:m>${poChildren(r)
+          .map((c) => formulaXml(c, runPr))
+          .join('')}</a14:m>`;
+        continue;
+      }
       if (!poIs(r, 'a:r')) continue;
       const text = poText(poChildren(r).find((c) => poIs(c, 'a:t')));
       if (text !== '') {
-        const src = poChildren(r).find((c) => poIs(c, 'a:rPr'));
-        // §21.4.3 — the layout states a point size (`primFontSz` for a node's
-        // own label, `secFontSz` for its descendants'), and it is a large one:
-        // a diagram's text fills its box rather than sitting at the deck's
-        // default. But it is only where the size starts when the RUN does not
-        // state one of its own, and the run usually does. The drawings
-        // PowerPoint itself cached prove it: customGeo.pptx writes `3600` in its
-        // data and PowerPoint kept 3600 where it fitted and wrote 2500 and 3100
-        // where it did not, while the files whose data names no size at all are
-        // the ones it filled with 36pt to 65pt. Imposing 65 on every run set a
-        // 16pt label three times over.
-        const stated = poAttr(src, 'sz');
-        const sz =
-          stated !== undefined
-            ? ` sz="${esc(stated)}"`
-            : node.fontSizePt === undefined
-              ? ''
-              : ` sz="${Math.round(node.fontSizePt * 100)}"`;
-        // Bold and italic are the author's own emphasis in the same way —
-        // smartart-missing-bullet sets `b="1"` on its heading and nothing else
-        // in the file says so.
-        const emph = (['b', 'i', 'u'] as const)
-          .map((a) => {
-            const v = poAttr(src, a);
-            return v === undefined ? '' : ` ${a}="${esc(v)}"`;
-          })
-          .join('');
-        const rPr =
-          textFill === undefined
-            ? `<a:rPr lang="en-US"${sz}${emph}/>`
-            : `<a:rPr lang="en-US"${sz}${emph}>${textFill}</a:rPr>`;
+        const rPr = runPr(poChildren(r).find((c) => poIs(c, 'a:rPr')));
         runs += `<a:r>${rPr}<a:t>${esc(text)}</a:t></a:r>`;
       }
     }

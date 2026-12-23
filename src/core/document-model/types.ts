@@ -155,6 +155,12 @@ export interface RunProperties {
    * `resolveAutoTextColors`); a stated 000000 stays black whatever is behind.
    */
   readonly colorAuto?: boolean;
+  /**
+   * §17.3.2.6 `w:color`, where `w14:textFill` ([MS-DOCX]) fills the letters in
+   * another: Word draws them in the fill, which is `colorHex` then, and
+   * LibreOffice in this. Empty where the layer states no `w:color`.
+   */
+  readonly plainColor?: PlainColor;
   readonly fontFamily?: FontFamilyMap;
   /**
    * §17.3.2.26 — the eastAsia slot was stated by a pointer at a theme font the
@@ -168,6 +174,14 @@ export interface RunProperties {
    */
   readonly fontHint?: 'default' | 'eastAsia' | 'cs';
   readonly verticalAlign?: VerticalAlign;
+  /**
+   * How far a super- or subscript of a slide or a sheet's shape stands off the
+   * line, as a share of the run's size: DrawingML's `a:rPr@baseline` (0.3 for
+   * PowerPoint's superscript, -0.25 for its subscript) and a .ppt run's
+   * `position`. Absent, the layout's own distance; read only beside a
+   * {@link verticalAlign} that is one of the two.
+   */
+  readonly scriptRise?: number;
   /**
    * §17.3.2.24 `w:position` — how far the run's text is raised off the
    * baseline (lowered where negative), at the size it has: a drop cap's
@@ -294,9 +308,24 @@ export interface RunProperties {
    * that strokes as well as fills.
    */
   readonly textOutline?: TextOutline;
+  /**
+   * §14.1.2.5 `v:fill @opacity`, [MS-DOCX] `w14:textFill` — how opaque the
+   * letters' own fill is, `0..1`: half for a Word watermark, and 0 for letters
+   * drawn by their {@link textOutline} alone. Absent, they are solid.
+   */
+  readonly textAlpha?: number;
 }
 
-/** A line drawn round a run's glyphs: its colour and how wide the pen is. */
+/** The colour a run has but for its text effects (see {@link RunProperties.plainColor}). */
+export interface PlainColor {
+  readonly colorHex?: string;
+  readonly colorAuto?: boolean;
+}
+
+/**
+ * A line drawn round a run's glyphs: its colour and how wide the pen is. One of
+ * no width is no line, which is how a run turns its style's off.
+ */
 export interface TextOutline {
   readonly colorHex: string;
   readonly widthPt: Pt;
@@ -604,6 +633,8 @@ export type MathNode =
   | MathAccent
   | MathBar
   | MathGroupChr
+  | MathBorderBox
+  | MathPhantom
   | MathEqArray;
 
 /** A sequence of sibling nodes (`m:oMath`, `m:e`, `m:num`, `m:den`, `m:fName` …). */
@@ -619,9 +650,13 @@ export interface MathRow {
 export interface MathRun {
   readonly type: 'run';
   readonly text: string;
+  /** `false` ⇒ its letters stand upright (`m:sty` p or b); absent, they slant. */
   readonly italic?: boolean;
   readonly bold?: boolean;
+  /** `m:nor` — ordinary text: upright, its signs as typed, no room of an operator's. */
   readonly nor?: boolean;
+  /** `m:scr` — the alphabet its letters are of; absent, the ordinary one. */
+  readonly script?: 'script' | 'fraktur' | 'double-struck' | 'sans-serif' | 'monospace';
 }
 
 /** `m:f` — fraction. `barless` = `m:fPr/m:type val="noBar"`. */
@@ -630,6 +665,8 @@ export interface MathFraction {
   readonly num: MathNode;
   readonly den: MathNode;
   readonly barless?: boolean;
+  /** `m:type` lin: both parts on the line, a solidus between; skw: the first raised, the second lowered. */
+  readonly slanted?: 'lin' | 'skw';
 }
 
 /** `m:sSup` / `m:sSub` / `m:sSubSup` / `m:sPre` (pre-scripts). */
@@ -708,6 +745,28 @@ export interface MathGroupChr {
   readonly char: string;
   readonly base: MathNode;
   readonly pos: 'top' | 'bot';
+  /** `m:vertJc` on the character's own side: the character, not the base, is on the line. */
+  readonly onChar?: boolean;
+}
+
+/** `m:borderBox` — a frame about the base, and strokes through it. */
+export interface MathBorderBox {
+  readonly type: 'borderBox';
+  readonly base: MathNode;
+  /** The sides without a rule; absent, all four have one. */
+  readonly open?: ReadonlyArray<'top' | 'bot' | 'left' | 'right'>;
+  /** The strokes: across, upright, and from the foot or the top on the left to the right. */
+  readonly strikes?: ReadonlyArray<'h' | 'v' | 'bltr' | 'tlbr'>;
+}
+
+/** `m:phant` — a base that takes its room and may not be drawn, or the reverse. */
+export interface MathPhantom {
+  readonly type: 'phantom';
+  readonly base: MathNode;
+  /** `m:show` 0 — the base is not drawn. */
+  readonly hidden?: boolean;
+  /** The measures counted as nothing (`m:zeroWid`, `m:zeroAsc`, `m:zeroDesc`). */
+  readonly zero?: ReadonlyArray<'width' | 'ascent' | 'descent'>;
 }
 
 /**
@@ -957,6 +1016,12 @@ export interface Run {
   /** When set, the run is an inline OfficeMath object; `text` is ignored. */
   readonly math?: MathNode;
   /**
+   * The formula stands on a line of its own (`m:oMathPara`), at the side its
+   * `m:jc` states: `centerGroup` where it states none. Absent, it is set among
+   * the words of its line.
+   */
+  readonly mathPara?: 'left' | 'right' | 'center' | 'centerGroup';
+  /**
    * ECMA-376 Part 1 §17.3.3.1 — `w:br w:type="page"`. A forced page break: the
    * paragraph's following content starts on a new page.
    */
@@ -1184,11 +1249,19 @@ export interface NumberingLevel {
    */
   readonly picBullet?: PictureBullet;
   /**
-   * §17.9.10 `w:isLgl` — every level of this level's marker is printed in
+   * §17.9.4 `w:isLgl` — every level of this level's marker is printed in
    * DECIMAL, whatever format the level it names asks for. Word calls it legal
    * numbering: "Sect I.01" becomes "Sect 1.01".
    */
   readonly isLegal?: boolean;
+  /**
+   * §17.9.11 `w:lvlRestart` — after which level this one starts again: a number `n` means
+   * after an item of the first `n` levels, and 0 that it counts on through the whole list.
+   * Unstated, it starts again after an item of any level further out; so it does at a
+   * number past those, which says nothing. A level an instance redefines
+   * (`levelOverrides`) may state one too, but the count goes by the definition's own.
+   */
+  readonly restartAfter?: number;
   /**
    * §17.9.29 `w:suff` — what separates the marker from the paragraph's text:
    * a tab (the default, and what an absent value means), one space, or
@@ -1762,9 +1835,10 @@ export interface TableProperties {
   readonly layout?: 'auto' | 'fixed';
   readonly defaultCellMargins?: CellMargins;
   /**
-   * `false` where Word lays a table out without its first cell's margin
-   * standing out past the indent even in a document of Word 2010 and earlier:
-   * one whose package has no default table style to fall under.
+   * `false` where Word keeps a table that states no indent within the column
+   * even in a document of Word 2010 and earlier, where others stand out of it
+   * by their first cell's margin: one whose style, or the package's default
+   * one, states no indent either, not even 0, or that falls under none.
    */
   readonly legacyOutdent?: boolean;
   readonly borders?: CellBorders;
@@ -1781,6 +1855,13 @@ export interface TableProperties {
    * Centers or right-aligns a table narrower than the content width; absent ⇒ left.
    */
   readonly alignment?: 'left' | 'center' | 'right';
+  /**
+   * §17.4.1 `w:bidiVisual` — the table reads from right to left. Its rows hold
+   * the cells as they are drawn, the leftmost first, whatever this says; it
+   * tells which side the table begins at: Word stands it at the right, takes
+   * {@link indentPt} from there, and turns {@link alignment} round.
+   */
+  readonly rightToLeft?: boolean;
   /**
    * §17.4.65 `w:tblInd` — how far the table's leading edge stands in from the
    * text margin. Distinct from {@link alignment}, which shares out the slack a
@@ -1912,7 +1993,10 @@ export interface ImageBlock {
   /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
   readonly flipH?: boolean;
   readonly flipV?: boolean;
-  /** `wp14:sizeRelH/V` — a size stated as a share of the page or margins. */
+  /**
+   * `wp14:sizeRelH/V` — a size stated as a share of the page or margins. Kept for
+   * the writer: neither Word nor LibreOffice sets a picture by it.
+   */
   readonly relativeSize?: RelativeSize;
   /** §20.4.2.6 `wp:effectExtent` — space reserved around the picture (see {@link InlineImage}). */
   readonly effectExtent?: InlineImage['effectExtent'];
@@ -2172,13 +2256,14 @@ export interface ShapeTextBody {
    */
   readonly insetFromEdge?: boolean;
   /**
-   * §14.1.2.22 `v:textpath @fitshape` — the TEXT follows the shape: legacy
-   * WordArt is set at whatever size fills the box it was drawn in.
+   * Set by the layout, never by a reader: the text names a font no face is had
+   * for, and is set in another whose letters may be wider.
    */
-  readonly fitToBox?: boolean;
+  readonly inStandInFace?: true;
   /**
-   * §20.1.9.10 `a:prstTxWarp` — DrawingML WordArt: the preset curve the text is
-   * bent through, and the `a:avLst` `adj` guide when the file states one. The
+   * §20.1.9.10 `a:prstTxWarp`, §14.1.2.22 `v:textpath` — WordArt: the preset
+   * curve the text is bent through (`textPlain` only stretches it), and the
+   * `a:avLst` `adj` guide when the file states one. The
    * warped text does not wrap and is stretched to fill the shape's box, so the
    * size its runs state stops deciding how large it is drawn. `textNoShape` is
    * not carried: it is the enumeration's "no warp" member, and a body under it
@@ -2265,6 +2350,12 @@ export interface ShapeBlock {
   /** `wp14:sizeRelH/V` — a size stated as a share of the page or margins. */
   readonly relativeSize?: RelativeSize;
   readonly text?: ShapeTextBody;
+  /**
+   * §14.1 — the box was written in VML. LibreOffice reads less of one than Word
+   * does: it keeps the size stated beside a share of the page, sets the text at
+   * the top whatever its anchor, and only ever grows a box to its text.
+   */
+  readonly vml?: true;
   /** §20.1.8.40 — the shape's drop shadow, direct or from its style reference. */
   readonly shadow?: ShapeShadow;
   readonly paragraphProperties: ParagraphProperties;

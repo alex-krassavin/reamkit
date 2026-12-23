@@ -30,7 +30,6 @@ import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
 import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
-import { formulaLosses } from '@/core/drawingml/formula-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import {
   DEFAULT_SCHEME_ALIAS,
@@ -52,6 +51,7 @@ import { presetTableStyle } from '@/pptx/preset-table-styles';
 import { powerPointTextStyle } from '@/pptx/powerpoint-text-styles';
 import { resolveAlternateContent } from '@/core/opc/alternate-content';
 import { poAttr, poChildren, poFindDescendant, poIntAttr, poIs, poText } from '@/core/po-helpers';
+import { inPaintOrder } from '@/pptx/paint-order';
 import { parsePh } from '@/pptx/sp-helpers';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildPlaceholderCascade, parseLevelStyles } from '@/pptx/placeholder-cascade';
@@ -372,53 +372,9 @@ function parseSlide(
   // The deck's decoration paints UNDER everything the slide itself puts on the
   // page, whatever KIND each of them is (§19.3.1).
   out.push(...inheritedShapes.map(asBackdrop));
-  if (spTree) {
-    out.push(...parseSlideShapes(spTree, shapeCtx));
-    for (const loss of formulaLosses(spTree)) ctx.onLoss?.(loss);
-  }
+  if (spTree) out.push(...parseSlideShapes(spTree, shapeCtx));
   out.push(...parseSlideControls(cSld, shapeCtx));
   return inPaintOrder(out);
-}
-
-/**
- * §19.3.1 — a slide's shape tree IS its z-order: what stands later in it is
- * drawn over what stands earlier, whatever KIND either of them is.
- *
- * The page otherwise paints kind by kind — every image, then every shape — and
- * on a slide that is simply wrong. 54542_cropped_bitmap.pptx is six logos each
- * standing on its own coloured panel, written panel-then-logo six times over,
- * and painted by kind all six logos went down first and all six panels covered
- * them.
- *
- * @param elements The slide's elements, in the order the tree gives them.
- * @returns The same elements, each float carrying its place in that order.
- */
-function inPaintOrder(elements: ReadonlyArray<BodyElement>): Array<BodyElement> {
-  return elements.map((el, z) => {
-    if (el.kind === 'shape') return { ...el, shape: withZ(el.shape, z) };
-    if (el.kind === 'image') return { ...el, image: withZ(el.image, z) };
-    if (el.kind === 'table') {
-      const anchor = el.table.properties.float;
-      return anchor
-        ? {
-            ...el,
-            table: {
-              ...el.table,
-              properties: { ...el.table.properties, float: { ...anchor, zOrder: z } },
-            },
-          }
-        : el;
-    }
-    return el;
-  });
-}
-
-/** The same block with its float carrying `z`, when it floats at all. */
-function withZ<T extends { readonly float?: { readonly zOrder?: number } }>(
-  block: T,
-  z: number,
-): T {
-  return block.float ? { ...block, float: { ...block.float, zOrder: z } } : block;
 }
 
 /**
@@ -902,7 +858,6 @@ function partShapes(
     resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources),
     onLoss: deps.onLoss,
   };
-  for (const loss of formulaLosses(spTree)) deps.onLoss(loss);
   return parseSlideShapes(spTree, ctx, undefined, true);
 }
 

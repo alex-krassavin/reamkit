@@ -107,6 +107,10 @@ export interface PptStyleRun {
   readonly fontRef?: number;
   // The face of the run's East Asian text (oldEAFontRef), by the same index.
   readonly eastAsianFontRef?: number;
+  // The face of the run's symbol characters (symbolFontRef), by the same index.
+  readonly symbolFontRef?: number;
+  /** §2.9.14 position: hundredths above the line, below it where negative. */
+  readonly position?: number;
 }
 
 // A paragraph run in a StyleTextPropAtom, over `length` characters.
@@ -144,7 +148,8 @@ export interface PptSlideInput {
   readonly outline?: string;
   // Several outline texts, each with its TextHeaderAtom text type — what a shape's
   // OutlineTextRefAtom indexes into.
-  readonly outlineTexts?: ReadonlyArray<{ readonly textType: number; readonly text: string }>;
+  // One of no text is its header alone, as PowerPoint writes an empty placeholder's.
+  readonly outlineTexts?: ReadonlyArray<{ readonly textType: number; readonly text?: string }>;
   // Wrap the inline text in a PPDrawing container, to exercise recursive descent.
   readonly nested?: boolean;
   // A StyleTextPropAtom for the inline text: character runs and/or paragraph runs.
@@ -178,6 +183,8 @@ export interface PptSlideInput {
   // background rather than the one it holds of its own (PPT-12).
   readonly followMasterBackground?: boolean;
   readonly masterIndex?: number;
+  /** §2.13.25 SlideLayoutType: 0 a title slide, 1 (the default) a title and a body. */
+  readonly layout?: number;
 }
 
 // A positioned drawing shape for the fixture.
@@ -189,6 +196,8 @@ export interface PptBoxInput {
     readonly h: number;
   };
   readonly text?: string; // a client text box (UTF-16), paragraphs split by '\r'
+  /** The field atoms after the text: a record type, and the character it stands for. */
+  readonly fields?: ReadonlyArray<{ readonly type: number; readonly at: number }>;
   // A StyleTextPropAtom after the box's text, as for a slide's inline text:
   // lengths sum to the text's, the builder adds the phantom terminator.
   readonly charRuns?: ReadonlyArray<PptStyleRun>;
@@ -306,7 +315,10 @@ export interface BuildPptOptions {
   readonly omitCurrentUser?: boolean;
   // Deck images, stored in the Pictures stream and referenced by slide imageRef.
   readonly images?: ReadonlyArray<Uint8Array>;
-  // §2.4.15 — the deck-wide HeadersFootersContainer for slides (recInstance 3):
+  /** §2.4.2 firstSlideNumber (1) and fOmitTitlePlace. */
+  readonly firstSlideNumber?: number;
+  readonly omitOnTitleSlide?: boolean;
+  // §2.4.15.1 — the deck-wide HeadersFootersContainer for slides (recInstance 3):
   // which parts are shown, plus the date and footer strings.
   readonly headersFooters?: {
     readonly mask: number;
@@ -502,10 +514,13 @@ function buildStyleTextProp(
     if (r.colorHex || r.colorSchemeIndex !== undefined) mask |= 0x00040000; // color bit
     if (r.fontRef !== undefined) mask |= 0x00010000; // typeface bit
     if (r.eastAsianFontRef !== undefined) mask |= 0x00200000; // oldEATypeface bit
+    if (r.symbolFontRef !== undefined) mask |= 0x00800000; // symbolTypeface bit
+    if (r.position !== undefined) mask |= 0x00080000; // position bit
     u32(mask);
     if (hasStyle) u16(style); // fontStyle (CFStyle)
     if (r.fontRef !== undefined) u16(r.fontRef); // fontRef, before the size
     if (r.eastAsianFontRef !== undefined) u16(r.eastAsianFontRef); // oldEAFontRef, after it
+    if (r.symbolFontRef !== undefined) u16(r.symbolFontRef);
     if (r.sizePt) u16(r.sizePt); // fontSize (points)
     if (r.colorHex) {
       const hex = r.colorHex;
@@ -516,6 +531,7 @@ function buildStyleTextProp(
     } else if (r.colorSchemeIndex !== undefined) {
       out.push(0, 0, 0, r.colorSchemeIndex); // index 0–7 = a scheme slot
     }
+    if (r.position !== undefined) u16(r.position & 0xffff); // last of the fields
   });
 
   return Uint8Array.from(out);
@@ -531,6 +547,8 @@ export function buildPpt(
   const inches = opts.slideSizeInches ?? { w: 10, h: 7.5 };
   dav.setInt32(0, Math.round(inches.w * MASTER_UNITS_PER_INCH), true);
   dav.setInt32(4, Math.round(inches.h * MASTER_UNITS_PER_INCH), true);
+  dav.setUint16(32, opts.firstSlideNumber ?? 1, true);
+  docAtomData[37] = opts.omitOnTitleSlide ? 1 : 0; // fOmitTitlePlace
   const docAtom = rec(RT_DOCUMENT_ATOM, 0, false, docAtomData);
 
   // --- SlideListWithText (instance 0): per slide, a SlidePersistAtom (its
@@ -551,7 +569,9 @@ export function buildPpt(
       const header = new Uint8Array(4);
       new DataView(header.buffer).setUint32(0, entry.textType, true);
       slwtParts.push(rec(RT_TEXT_HEADER_ATOM, 0, false, header));
-      slwtParts.push(rec(RT_TEXT_CHARS_ATOM, 0, false, encodeUtf16(entry.text)));
+      if (entry.text !== undefined) {
+        slwtParts.push(rec(RT_TEXT_CHARS_ATOM, 0, false, encodeUtf16(entry.text)));
+      }
     }
   });
   const slwt = rec(RT_SLIDE_LIST_WITH_TEXT, 0, true, concat(slwtParts));
@@ -622,7 +642,7 @@ export function buildPpt(
         (slide.followMasterScheme ? SLIDE_FLAG_MASTER_SCHEME : 0) |
         (slide.followMasterObjects ? SLIDE_FLAG_MASTER_OBJECTS : 0) |
         (slide.followMasterBackground ? SLIDE_FLAG_MASTER_BACKGROUND : 0);
-      parts.push(slideAtom(masterPersistIds[slide.masterIndex ?? 0] ?? 0, flags));
+      parts.push(slideAtom(masterPersistIds[slide.masterIndex ?? 0] ?? 0, flags, slide.layout));
     }
     const block = slideTextBlock(slide);
     if (block) parts.push(slide.nested ? rec(RT_PP_DRAWING, 0, true, block) : block);
@@ -948,7 +968,12 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
         FBT_CLIENT_TEXTBOX,
         0,
         true,
-        concat([chars, ...(style ? [style] : []), ...(ruler ? [ruler] : [])]),
+        concat([
+          chars,
+          ...(style ? [style] : []),
+          ...(box.fields ?? []).map((f) => fieldAtom(f.type, f.at)),
+          ...(ruler ? [ruler] : []),
+        ]),
       ),
     );
   }
@@ -1122,12 +1147,21 @@ function textRulerAtom(
   return rec(RT_TEXT_RULER_ATOM, 0, false, d);
 }
 
-function slideAtom(masterIdRef: number, flags = SLIDE_FLAG_MASTER_SCHEME): Uint8Array {
+function slideAtom(masterIdRef: number, flags = SLIDE_FLAG_MASTER_SCHEME, layout = 1): Uint8Array {
   const d = new Uint8Array(24);
   const dv = new DataView(d.buffer);
+  dv.setUint32(0, layout, true); // geom
   dv.setUint32(12, masterIdRef, true); // masterIdRef
   dv.setUint16(20, flags, true); // slideFlags
   return rec(RT_SLIDE_ATOM, 0, false, d);
+}
+
+// A metacharacter atom (§2.9.47 to §2.9.52): its character's place, then for a
+// DateTimeMCAtom the format's number and for an RTFDateTimeMCAtom 64 characters.
+function fieldAtom(type: number, at: number): Uint8Array {
+  const body = new Uint8Array(type === 0x0ff7 ? 8 : type === 0x1015 ? 132 : 4);
+  new DataView(body.buffer).setInt32(0, at, true);
+  return rec(type, 0, false, body);
 }
 
 // A SlideSchemeColorSchemeAtom (recInstance 1): 8 ColorStruct entries (red, green,

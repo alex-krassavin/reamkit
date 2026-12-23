@@ -27,7 +27,7 @@
 // failure — structural doubt yields missing content, never wrong content —
 // mirroring the `.doc`/`.xls` readers.
 
-import type { OfficeArtGeometry, OfficeArtPathCmd } from '@/core/ole/office-art';
+import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
@@ -37,11 +37,18 @@ import { lcidTag } from '@/word/doc/lcid';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
+  PROP_ADJUST_VALUE,
+  connectorBends,
+  isFilledByDefault,
+  isLineShapeType,
   optComplex,
   optProperty,
+  readFillAlpha,
   readFreeformGeometry,
+  readOfficeArtLine,
   shapeTypeGeometry,
   signedLong,
+  turnAfterFlips,
 } from '@/core/ole/office-art';
 
 // --- [MS-PPT] §2.13.24 record types (the ones the `.ppt` reader needs) --------
@@ -86,24 +93,36 @@ const FBT_SPGR_CONTAINER = 0xf003; // a group: its own shape first, then its chi
 const FBT_SPGR = 0xf009; // the group's coordinate space, which its children live in
 const FBT_CHILD_ANCHOR = 0xf00f; // a grouped shape's rectangle, in that space
 const RT_PLACEHOLDER_ATOM = 0x0bc3; // PlaceholderAtom — this shape is a placeholder
-const RT_HEADERS_FOOTERS = 0x0fd9; // HeadersFootersContainer (§2.4.15)
+// The atoms that make one character of the text before them a field ([MS-PPT]
+// §2.9.47 to §2.9.52), and what it shows.
+const FIELD_ATOMS: ReadonlyMap<number, PptField> = new Map([
+  [0x0fd8, 'slideNumber'], // SlideNumberMCAtom
+  [0x0ff7, 'today'], // DateTimeMCAtom
+  [0x0ff8, 'date'], // GenericDateMCAtom
+  [0x0ff9, 'header'], // HeaderMCAtom
+  [0x0ffa, 'footer'], // FooterMCAtom
+  [0x1015, 'today'], // RTFDateTimeMCAtom
+]);
+type PptField = 'slideNumber' | 'today' | 'date' | 'header' | 'footer';
+const RT_HEADERS_FOOTERS = 0x0fd9; // SlideHeadersFootersContainer (§2.4.15.1)
 const RT_HEADERS_FOOTERS_ATOM = 0x0fda; // HeadersFootersAtom — which parts are shown
 const RT_CSTRING = 0x0fba; // CString — one of the strings that container holds
-// §2.4.15 `rh.recInstance`: 0x000 on a slide's own container, 0x003 on the
+// §2.4.15.1 `rh.recInstance`: 0x000 on a slide's own container (§2.5.16), 0x003 on the
 // deck-wide one for slides, 0x004 for notes pages.
 const HF_INSTANCE_PER_SLIDE = 0x000;
 const HF_INSTANCE_SLIDES = 0x003;
-// §2.4.16 HeadersFootersAtom.formatAndFlags.
+// §2.4.15.2 HeadersFootersAtom — its flags.
 const HF_HAS_DATE = 0x0001;
 const HF_HAS_USER_DATE = 0x0004;
 const HF_HAS_SLIDE_NUMBER = 0x0008;
 const HF_HAS_FOOTER = 0x0020;
-// §2.13.24 PlaceholderEnum — the three a master keeps for the slide's furniture.
+// §2.13.21 PlaceholderEnum — the three a master keeps for the slide's furniture.
 const PLACEHOLDER_DATE = 7;
 const PLACEHOLDER_SLIDE_NUMBER = 8;
 const PLACEHOLDER_FOOTER = 9;
 // §2.12.2 SlideSchemeColorSchemeAtom — slot 1 is "text and lines".
 const SCHEME_TEXT_AND_LINES = 1;
+const SL_TITLE_SLIDE = 0x0000_0000; // §2.13.25 SlideLayoutType
 const PROP_PIB = 0x0104; // OPT property (low 14 bits): 1-based index into the FBSE store
 // §2.3.23 — how much of each edge of the SOURCE picture is cut away before it
 // is fitted to the shape, as a 16.16 signed fraction of the source. A negative
@@ -142,11 +161,15 @@ const PROP_FILL_WIDTH = 0x0189;
 const PROP_FILL_HEIGHT = 0x018a;
 const EMU_PER_POINT = 12700;
 const PROP_LINE_COLOR = 0x01c0; // OPT lineColor (PPT-5)
-// §2.3.7.43 / §2.3.8.44 — the boolean sets that say whether the colours above are
+// §2.3.7.43 / §2.3.8.38 — the boolean sets that say whether the colours above are
 // USED. Each holds sixteen flags in its low half and, in its high half, a bit per
 // flag saying the shape states it.
 const PROP_FILL_BOOLS = 0x01bf;
 const PROP_LINE_BOOLS = 0x01ff;
+const DEFAULT_FILL_HEX = 'FFFFFF';
+const DEFAULT_LINE_HEX = '000000';
+// §2.3.2.1 hspMaster: the master's shape a placeholder takes what it leaves out from.
+const PROP_MASTER_SHAPE = 0x0301;
 const FILL_F_FILLED = 0x0010;
 const LINE_F_LINE = 0x0008;
 // The colour scheme is the slideSchemeColorSchemeAtom — recInstance 1 (recInstance
@@ -200,6 +223,10 @@ export interface PptRun {
   readonly colorHex?: string;
   /** The language the run's East Asian text is in, from its TextSpecialInfoAtom. */
   readonly eastAsianLang?: string;
+  /** The face of the run's symbol characters, U+F020 to U+F0FF (its `symbolFontRef`). */
+  readonly symbolFontFamily?: string;
+  /** How far the run is set above the line, or below it, in hundredths of its size (`position`). */
+  readonly positionPct?: number;
 }
 
 /**
@@ -216,6 +243,8 @@ export interface PptParagraph {
    * where it states none. An empty paragraph's line is as tall as its mark.
    */
   readonly mark?: PptRun;
+  /** It holds a field — a slide number, a date, a footer — already in words. */
+  readonly hasField?: true;
   /** The raw PowerPoint TextAlignmentEnum (mapped to a document-model alignment by the reader). */
   readonly align?: number;
   /** The 0-based outline/indent level. */
@@ -300,8 +329,10 @@ export interface PptAutoShape {
   readonly shapeType: number;
   /** The resolved fill colour as 6-hex RGB, when present. */
   readonly fillColorHex?: string;
-  /** The resolved line colour as 6-hex RGB, when present. */
-  readonly lineColorHex?: string;
+  /** §2.3.7.3 `fillOpacity` — how opaque the fill is, `0..1`; absent, it is opaque. */
+  readonly fillAlpha?: number;
+  /** The outline, when the shape has one. */
+  readonly line?: OfficeArtLine;
   /**
    * MS-ODRAW §2.3.7.1 — the two-colour sweep a `fillType` of 4..8 asks for.
    * `fillColor` is one end and `fillBackColor` the other; `fillAngle` is where
@@ -335,6 +366,8 @@ export interface PptAutoShape {
    */
   readonly tileSizePt?: { readonly widthPt: number; readonly heightPt: number };
   readonly geometry?: PptCustomGeometry;
+  /** Where a connector bends, as its preset's guides, when the shape says. */
+  readonly adjust?: ReadonlyMap<string, number>;
   /**
    * §2.2.40 FSP `fFlipH` / `fFlipV` — the shape mirrored in its box. A
    * connector is drawn from one corner of its box to the other, and which
@@ -651,14 +684,18 @@ function readSlideList(
   if (!slwt) return [];
 
   const slides: Array<PptSlide> = [];
-  // One entry per text atom, in list order: an OutlineTextRefAtom on a shape
-  // indexes into this, so the entries must stay separate and keep their places.
-  // Each keeps its TextHeaderAtom type, which decides the master style it takes.
+  // One entry per TextHeaderAtom, in list order: an OutlineTextRefAtom on a shape
+  // names one of them (§2.9.78), so the entries must stay separate and keep their
+  // places, that of an empty text too, whose header no text follows. The type the
+  // header states decides the master style its text takes.
   let outline: Array<{
     textType: number;
-    rec: PptRecord;
-    style: Uint8Array | undefined;
-    special: Uint8Array | undefined;
+    text?: {
+      rec: PptRecord;
+      fields: TextFields | undefined;
+      style: Uint8Array | undefined;
+      special: Uint8Array | undefined;
+    };
   }> = [];
   let pendingRef: number | undefined;
   const masters: MasterContext = {
@@ -670,6 +707,7 @@ function readSlideList(
   };
 
   const deckFurniture = headersFooters(docData, HF_INSTANCE_SLIDES);
+  const numbering = readSlideNumbering(docData);
 
   const flush = (): void => {
     if (pendingRef === undefined) return;
@@ -677,15 +715,31 @@ function readSlideList(
     const slideRec = slideOff !== undefined ? recordAt(stream, slideOff) : undefined;
     const isSlide = slideRec !== undefined && slideRec.type === RT_SLIDE;
     const scheme = isSlide ? resolveScheme(slideRec.data, masters) : undefined;
+    // §2.4.15 — the date, number and footer the slide shows. A slide may state
+    // its own; otherwise it takes the deck's, which is the usual case.
+    const number = numbering.first + slides.length;
+    const own = isSlide ? headersFooters(slideRec.data, HF_INSTANCE_PER_SLIDE) : undefined;
+    const stated = own ?? deckFurniture;
+    const fieldText: SlideFurniture = { mask: 0, ...stated, number };
     const env: TextEnv = {
+      fieldText,
       ...(scheme ? { scheme } : {}),
       ...(fonts.length > 0 ? { fonts } : {}),
       ...(languages ? { languages } : {}),
     };
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
     const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
-    const texts = outline.map((e) =>
-      styledParagraphs(e.rec, e.style, levelStyles(defaults, e.textType), env, e.special),
+    const texts = outline.map(({ text, textType }) =>
+      text
+        ? styledParagraphs(
+            text.rec,
+            text.style,
+            levelStyles(defaults, textType),
+            env,
+            text.special,
+            text.fields,
+          )
+        : [],
     );
     const flat = texts.flat();
     const content: DrawingContent = isSlide
@@ -697,19 +751,10 @@ function readSlideList(
     const background = isSlide
       ? (masterBackground(slideRec.data, masters, img) ?? content.background)
       : undefined;
-    // §2.4.15 — the date, number and footer the slide shows. A slide may state
-    // its own; otherwise it takes the deck's, which is the usual case.
-    const own = isSlide ? headersFooters(slideRec.data, HF_INSTANCE_PER_SLIDE) : undefined;
-    const furniture: SlideFurniture | undefined =
-      (own ?? deckFurniture)
-        ? {
-            ...((own ?? deckFurniture) as Omit<SlideFurniture, 'number'>),
-            number: slides.length + 1,
-          }
-        : undefined;
     // The master's decoration goes under everything the slide draws itself.
+    const boxesShown = stated !== undefined && !(numbering.notOnTitle && isTitleSlide(slideRec));
     const decoration = isSlide
-      ? masterShapes(slideRec.data, masters, img, furniture, defaults)
+      ? masterShapes(slideRec.data, masters, img, fieldText, boxesShown, defaults)
       : [];
     // A placeholder that states no anchorText stands its lines where its
     // master's placeholder of the same kind does.
@@ -733,20 +778,23 @@ function readSlideList(
   };
 
   const recs = [...records(slwt)];
-  let textType = TEXT_TYPE_OTHER;
   for (let i = 0; i < recs.length; i++) {
     const rec = recs[i]!;
     if (rec.type === RT_SLIDE_PERSIST_ATOM) {
       flush(); // close the previous slide before starting the next
       pendingRef = rec.data.length >= 4 ? u32(rec.data, 0) : undefined;
     } else if (rec.type === RT_TEXT_HEADER_ATOM) {
-      textType = rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER;
+      outline.push({ textType: rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER });
     } else if (rec.type === RT_TEXT_CHARS_ATOM || rec.type === RT_TEXT_BYTES_ATOM) {
+      const headed = outline.at(-1)?.text === undefined ? outline.pop() : undefined;
       outline.push({
-        textType,
-        rec,
-        style: findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
-        special: findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+        textType: headed?.textType ?? TEXT_TYPE_OTHER,
+        text: {
+          rec,
+          style: findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
+          special: findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+          fields: fieldsFollowing(recs, i),
+        },
       });
     }
   }
@@ -779,6 +827,7 @@ function collectParagraphs(
           levelStyles(defaults, textType),
           env,
           findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
+          fieldsFollowing(recs, i),
         ),
       );
     } else if (rec.isContainer) {
@@ -817,14 +866,54 @@ function findFollowing(
   return undefined;
 }
 
-// A text atom (+ its optional StyleTextPropAtom and TextSpecialInfoAtom) →
-// formatted paragraphs.
+/** Which characters of a text are fields, by their place in it. */
+type TextFields = ReadonlyMap<number, PptField>;
+
+// The fields of the text atom at index `i`: the atoms that follow it before the
+// next text begins, each naming the place of its character (§2.2.30 TextPosition).
+function fieldsFollowing(recs: ReadonlyArray<PptRecord>, i: number): TextFields | undefined {
+  const fields = new Map<number, PptField>();
+  for (let j = i + 1; j < recs.length; j++) {
+    const { type, data } = recs[j]!;
+    if (
+      type === RT_TEXT_CHARS_ATOM ||
+      type === RT_TEXT_BYTES_ATOM ||
+      type === RT_TEXT_HEADER_ATOM
+    ) {
+      break;
+    }
+    const field = FIELD_ATOMS.get(type);
+    if (field !== undefined && data.length >= 4) fields.set(i32(data, 0), field);
+  }
+  return fields.size > 0 ? fields : undefined;
+}
+
+// What a field shows on a slide. PowerPoint keeps a "*" in its place, no result.
+// The day the file is opened is not in the file, so such a date is left empty,
+// as `furnitureText` leaves out its box; a slide has no header (§2.9.48).
+function fieldResult(field: PptField, shown: SlideFurniture): string {
+  switch (field) {
+    case 'slideNumber':
+      return String(shown.number);
+    case 'date':
+      return (shown.mask & HF_HAS_USER_DATE) !== 0 ? (shown.userDate ?? '') : '';
+    case 'footer':
+      return shown.footer ?? '';
+    case 'today':
+    case 'header':
+      return '';
+  }
+}
+
+// A text atom (+ its optional StyleTextPropAtom and TextSpecialInfoAtom, and the
+// fields in it) → formatted paragraphs.
 function styledParagraphs(
   textRec: PptRecord,
   styleData: Uint8Array | undefined,
   defaults?: (level: number) => LevelStyle | undefined,
   env?: TextEnv,
   specialData?: Uint8Array,
+  fields?: TextFields,
 ): Array<PptParagraph> {
   const text =
     textRec.type === RT_TEXT_CHARS_ATOM ? decodeUtf16(textRec.data) : decodeCp1252(textRec.data);
@@ -832,7 +921,7 @@ function styledParagraphs(
     specialData !== undefined || env?.languages !== undefined
       ? eastAsianLangs(specialData, text.length + 1, env?.languages)
       : undefined;
-  return buildStyledParagraphs(text, styleData, defaults, env, langs);
+  return buildStyledParagraphs(text, styleData, defaults, env, langs, fields);
 }
 
 // MS-PPT TextSpecialInfoAtom: runs of TextSIRun, each a character count and a
@@ -930,7 +1019,8 @@ function collectSlides(
   for (const rec of records(d)) {
     if (rec.type === RT_SLIDE) {
       const scheme = resolveScheme(rec.data);
-      const content = slideShapes(rec.data, img, [], scheme ? { scheme } : {});
+      const fieldText = { mask: 0, number: out.length + 1 };
+      const content = slideShapes(rec.data, img, [], { fieldText, ...(scheme ? { scheme } : {}) });
       out.push({
         shapes: content.shapes,
         ...(content.background ? { background: content.background } : {}),
@@ -987,6 +1077,20 @@ function readSlideSize(
   // page; the reader defaults to a standard 10"×7.5" deck otherwise.
   if (w < 216 || w > 4320 || h < 216 || h > 4320) return undefined;
   return { slideWidthPt: w, slideHeightPt: h };
+}
+
+// §2.4.2 DocumentAtom — the number the first slide has, and whether the date, the
+// number and the footer stay off the title slide.
+function readSlideNumbering(docData: Uint8Array): { first: number; notOnTitle: boolean } {
+  const atom = findChild(docData, (r) => r.type === RT_DOCUMENT_ATOM);
+  if (!atom || atom.length < 38) return { first: 1, notOnTitle: false };
+  return { first: u16(atom, 32), notOnTitle: atom[37] !== 0 };
+}
+
+// §2.5.10 SlideAtom — whether a slide has the title slide's layout (§2.13.25).
+function isTitleSlide(slide: PptRecord | undefined): boolean {
+  const atom = slide && findChild(slide.data, (r) => r.type === RT_SLIDE_ATOM);
+  return atom !== undefined && atom.length >= 4 && u32(atom, 0) === SL_TITLE_SLIDE;
 }
 
 // === Shapes: placement + pictures (PPT-3..4) =================================
@@ -1098,9 +1202,11 @@ function collectShapeContainers(
       let fspFlags = 0;
       let fillColorHex: string | undefined;
       let backColorHex: string | undefined;
-      let lineColorHex: string | undefined;
+      let fillAlpha: number | undefined;
+      let line: OfficeArtLine | undefined;
       let gradient: PptAutoShape['gradient'];
       let geometry: PptCustomGeometry | undefined;
+      let adjust: PptAutoShape['adjust'];
       let fillType: number | undefined;
       let fillBlip: number | undefined;
       let inlineFill: Uint8Array | undefined;
@@ -1115,7 +1221,7 @@ function collectShapeContainers(
       let textInsetsPt: PptShape['textInsetsPt'];
       let noWrap = false;
       let textAnchor: number | undefined;
-      for (const child of records(r.data)) {
+      for (const child of shapeRecords(r.data)) {
         if (child.type === FBT_FSP) {
           shapeType = child.instance;
           fspFlags = child.data.length >= 8 ? u32(child.data, 4) : 0;
@@ -1139,23 +1245,31 @@ function collectShapeContainers(
           // A shape states a fill colour whether or not it is filled, and a line
           // colour whether or not it is drawn — 37625's chart states a red fill
           // on the outline every reader leaves hollow. The boolean set decides.
-          fillColorHex = stated(child.data, child.instance, PROP_FILL_BOOLS, FILL_F_FILLED)
-            ? optColor(child.data, child.instance, PROP_FILL_COLOR, scheme)
+          const props = shapeProperties(child.data, child.instance, scheme);
+          const background = (fspFlags & FSP_FLAG_BACKGROUND) !== 0;
+          fillColorHex = props.on(PROP_FILL_BOOLS, FILL_F_FILLED, isFilledByDefault(shapeType))
+            ? props.color(PROP_FILL_COLOR, background ? undefined : DEFAULT_FILL_HEX)
             : undefined;
-          lineColorHex = stated(child.data, child.instance, PROP_LINE_BOOLS, LINE_F_LINE)
-            ? optColor(child.data, child.instance, PROP_LINE_COLOR, scheme)
-            : undefined;
+          fillAlpha = readFillAlpha(props.get);
+          line = shapeLine(props, shapeType);
           gradient = parseFillGradient(child.data, child.instance, fillColorHex, scheme);
           geometry =
             readFreeformGeometry(child.data, child.instance) ??
             shapeTypeGeometry(shapeType, { data: child.data, count: child.instance });
+          adjust = connectorBends(shapeType, (i) => props.get(PROP_ADJUST_VALUE + i));
           fillType = optProperty(child.data, child.instance, PROP_FILL_TYPE);
           fillBlip = optProperty(child.data, child.instance, PROP_FILL_BLIP);
           // §2.3.7.3 — the OTHER colour: the far end of a shade, and the
           // background a pattern's clear bits show through to. White by default.
           backColorHex = optColor(child.data, child.instance, PROP_FILL_BACK_COLOR, scheme);
           tileSizePt = parseTileSize(child.data, child.instance);
-          gtext = parseWordArt(child.data, child.instance, fillColorHex);
+          // …and WordArt in the colour it states alone: its outline is not drawn, and
+          // white words without one are lost on a white slide.
+          gtext = parseWordArt(
+            child.data,
+            child.instance,
+            props.get(PROP_FILL_COLOR) !== undefined ? fillColorHex : undefined,
+          );
           // A blip property may name a store entry OR carry the picture itself
           // as its complex data. 119877 has no Pictures stream at all: every
           // one of its table cells holds its own 73 KB blip inline.
@@ -1220,6 +1334,9 @@ function collectShapeContainers(
             ? [gtext]
             : paragraphs
           : undefined;
+      const flipH = (fspFlags & FSP_FLAG_FLIP_H) !== 0;
+      const flipV = (fspFlags & FSP_FLAG_FLIP_V) !== 0;
+      const rotationDeg = turnAfterFlips(((rotation ?? 0) | 0) / 65536, flipH, flipV);
       // A decorative autoshape: an anchored shape with a preset type (or its own
       // freeform geometry — PPT-7), a literal fill or line colour, and no
       // text/picture — and not a group / patriarch / background shape.
@@ -1233,21 +1350,21 @@ function collectShapeContainers(
         rectPt &&
         (shapeType > 0 || geometry) &&
         decorative &&
-        (fillColorHex || lineColorHex || fillImage)
+        (fillColorHex || line || fillImage)
           ? {
               shapeType,
               ...(fillColorHex ? { fillColorHex } : {}),
-              ...(lineColorHex ? { lineColorHex } : {}),
+              ...(fillAlpha !== undefined ? { fillAlpha } : {}),
+              ...(line ? { line } : {}),
               ...(gradient ? { gradient } : {}),
               ...(fillImage ? { image: fillImage } : {}),
               ...(fillImage && tiled ? { imageTiled: true } : {}),
               ...(fillImage && tiled && tileSizePt ? { tileSizePt } : {}),
               ...(geometry ? { geometry } : {}),
-              ...((fspFlags & FSP_FLAG_FLIP_H) !== 0 ? { flipH: true } : {}),
-              ...((fspFlags & FSP_FLAG_FLIP_V) !== 0 ? { flipV: true } : {}),
-              ...(rotation !== undefined && (rotation | 0) !== 0
-                ? { rotationDeg: (rotation | 0) / 65536 }
-                : {}),
+              ...(adjust?.size ? { adjust } : {}),
+              ...(flipH ? { flipH } : {}),
+              ...(flipV ? { flipV } : {}),
+              ...(rotationDeg !== 0 ? { rotationDeg } : {}),
             }
           : undefined;
       // A furniture placeholder is kept even with nothing in it: its words are
@@ -1267,9 +1384,7 @@ function collectShapeContainers(
           ...(textInsetsPt ? { textInsetsPt } : {}),
           ...(noWrap ? { noWrap: true } : {}),
           ...(textAnchor !== undefined ? { textAnchor } : {}),
-          ...(rotation !== undefined && (rotation | 0) !== 0
-            ? { rotationDeg: (rotation | 0) / 65536 }
-            : {}),
+          ...(rotationDeg !== 0 ? { rotationDeg } : {}),
           ...(textParas ? { paragraphs: textParas } : {}),
           ...(image ? { image } : {}),
           ...(autoShape ? { autoShape } : {}),
@@ -1607,7 +1722,8 @@ function masterShapes(
   slideData: Uint8Array,
   ctx: MasterContext,
   img: ImageContext,
-  furniture?: SlideFurniture,
+  fieldText: SlideFurniture,
+  boxesShown: boolean,
   defaults?: MasterDefaults,
 ): Array<PptShape> {
   if (!slideFlag(slideData, SLIDE_FLAG_MASTER_OBJECTS)) return [];
@@ -1621,7 +1737,7 @@ function masterShapes(
   const shapes = collectShapes(
     master.data,
     img,
-    scheme ? { scheme } : {},
+    { fieldText, ...(scheme ? { scheme } : {}) },
     [],
     defaults,
   ).shapes.filter((s) => s.rectPt !== undefined);
@@ -1632,10 +1748,10 @@ function masterShapes(
     // …except the three that hold the slide's furniture. Their text is not in
     // the shape at all: the box is the master's and the words are the deck's
     // (§2.4.15), which is why reading one without the other draws nothing.
-    const text = furniture ? furnitureText(s.placeholderId, furniture) : undefined;
+    const text = boxesShown ? furnitureText(s.placeholderId, fieldText) : undefined;
     return text === undefined
       ? []
-      : [{ ...s, paragraphs: [furnitureParagraph(s, text, scheme?.[SCHEME_TEXT_AND_LINES])] }];
+      : [{ ...s, paragraphs: furnitureParagraphs(s, text, scheme?.[SCHEME_TEXT_AND_LINES]) }];
   });
 }
 
@@ -1700,7 +1816,7 @@ interface SlideFurniture {
 }
 
 /**
- * §2.4.15/§2.4.16 — the string one furniture placeholder shows, or `undefined`
+ * §2.4.15.1/§2.4.15.2 — the string one furniture placeholder shows, or `undefined`
  * when this deck does not show that one at all.
  *
  * A date box is only drawn when the deck states the date ITSELF: `fHasTodayDate`
@@ -1724,31 +1840,37 @@ function furnitureText(id: number | undefined, hf: SlideFurniture): string | und
 /**
  * The furniture's words, in the formatting the master's own box carries.
  *
- * A `.ppt` master keeps no prompt text in these boxes, so there is usually no
- * run to copy from and the paragraph takes the master's defaults; where one IS
- * there, its size, colour and alignment are what PowerPoint draws the footer in.
+ * The box holds a field, alone or among words ("Page *"), and then its own text is
+ * what stands there. Where it holds none, the words take the formatting of what it
+ * does hold, or the master's defaults.
  */
-function furnitureParagraph(
+function furnitureParagraphs(
   shape: PptShape,
   text: string,
   textColorHex: string | undefined,
-): PptParagraph {
+): Array<PptParagraph> {
+  const colour = textColorHex !== undefined ? { colorHex: textColorHex } : {};
+  if (shape.paragraphs?.some((p) => p.hasField)) {
+    return shape.paragraphs.map((p) => ({
+      ...p,
+      runs: p.runs.map((r) => ({ ...colour, ...r })),
+    }));
+  }
   const model = shape.paragraphs?.find((p) => p.runs.length > 0);
   const first = model?.runs[0];
-  return {
+  const paragraph: PptParagraph = {
     ...(model ? { ...model } : {}),
     // §2.12.2 — slot 1 of a colour scheme IS "text and lines", and it is what
     // text that states no colour of its own is drawn in. The master's furniture
     // boxes state a size and an alignment and stop there, so left to the
     // default they came out black on a deck whose every other word is navy.
-    runs: [
-      { ...(textColorHex !== undefined ? { colorHex: textColorHex } : {}), ...(first ?? {}), text },
-    ],
+    runs: [{ ...colour, ...(first ?? {}), text }],
   };
+  return [paragraph];
 }
 
 /**
- * §2.4.15 `HeadersFootersContainer` — the strings a deck shows on every slide,
+ * §2.4.15.1 `SlideHeadersFootersContainer` — the strings a deck shows on every slide,
  * and which of them it shows.
  *
  * They live nowhere near the boxes that draw them: the geometry is a
@@ -1922,7 +2044,7 @@ function groupFrame(spgrData: Uint8Array, parent?: GroupFrame): GroupFrame | und
       rect = childRect(child.data, parent);
     }
   }
-  if (!box || !rect || box.w <= 0 || box.h <= 0) return undefined;
+  if (!box || !rect || box.w < 0 || box.h < 0) return undefined;
   return { rect, ...box };
 }
 
@@ -1930,10 +2052,13 @@ function groupFrame(spgrData: Uint8Array, parent?: GroupFrame): GroupFrame | und
 // rectangle they work out to.
 function childRect(d: Uint8Array, g: GroupFrame): PptRect | undefined {
   if (d.length < 16) return undefined;
-  const x1 = g.rect.x + ((i32(d, 0) - g.x) / g.w) * g.rect.w;
-  const y1 = g.rect.y + ((i32(d, 4) - g.y) / g.h) * g.rect.h;
-  const x2 = g.rect.x + ((i32(d, 8) - g.x) / g.w) * g.rect.w;
-  const y2 = g.rect.y + ((i32(d, 12) - g.y) / g.h) * g.rect.h;
+  // A group of upright lines, one above the other, has no width of its own.
+  const across = g.w > 0 ? g.rect.w / g.w : 0;
+  const down = g.h > 0 ? g.rect.h / g.h : 0;
+  const x1 = g.rect.x + (i32(d, 0) - g.x) * across;
+  const y1 = g.rect.y + (i32(d, 4) - g.y) * down;
+  const x2 = g.rect.x + (i32(d, 8) - g.x) * across;
+  const y2 = g.rect.y + (i32(d, 12) - g.y) * down;
   const w = x2 - x1;
   const h = y2 - y1;
   // A RULE has no area: a vertical one is zero wide and a horizontal one zero
@@ -1948,7 +2073,7 @@ function childRect(d: Uint8Array, g: GroupFrame): PptRect | undefined {
 // The text of an OfficeArtClientTextbox. A placeholder normally holds its text
 // right there, but PowerPoint stores TITLE AND BODY TEXT IN THE OUTLINE — the
 // document's SlideListWithText — and leaves the shape an OutlineTextRefAtom
-// (§2.9.86) whose `index` is the 0-based place of that text among the slide's
+// (§2.9.78) whose `index` is the 0-based place of that text among the slide's
 // entries in the list. Following it is what puts a title in its own rectangle
 // instead of in a heap at the top-left corner: without it every such deck read
 // as one un-anchored blob of reading-order text.
@@ -2177,20 +2302,73 @@ function parseAnchor(data: Uint8Array): PptRect | undefined {
   const w = (right - left) / 8;
   const h = (bottom - top) / 8;
   // Bound to a plausible on-slide rectangle; a misread can't fling content off-page.
-  if (!(w > 0 && h > 0) || w > 5000 || h > 5000 || Math.abs(x) > 5000 || Math.abs(y) > 5000) {
-    return undefined;
-  }
+  // An upright line has no width and a level one no height.
+  if (w < 0 || h < 0 || (w === 0 && h === 0)) return undefined;
+  if (w > 5000 || h > 5000 || Math.abs(x) > 5000 || Math.abs(y) > 5000) return undefined;
   return { x, y, w, h };
 }
 
-// Whether a boolean property's flag is on. Absent, or stated as absent by the
-// usage bit in the high half, the flag's DEFAULT holds — and both `fFilled` and
-// `fLine` default to true, which is why a shape that says nothing is drawn.
-function stated(d: Uint8Array, count: number, propId: number, flag: number): boolean {
-  const bools = optProperty(d, count, propId);
-  if (bools === undefined) return true;
-  const used = (bools & (flag << 16)) !== 0;
-  return used ? (bools & flag) !== 0 : true;
+// A shape's records. One with no property table states nothing, which is not the same
+// as being nothing: 42474-2.ppt has such an ellipse. It is given an empty table.
+function* shapeRecords(d: Uint8Array): Generator<PptRecord> {
+  let table = false;
+  for (const child of records(d)) {
+    table ||= child.type === FBT_OPT;
+    yield child;
+  }
+  if (!table) yield { type: FBT_OPT, instance: 0, isContainer: false, data: new Uint8Array(0) };
+}
+
+// A shape's properties. What it leaves out has the FORMAT's default: a white fill
+// and a black line three quarters of a point wide, both of them drawn. The drawing
+// group states defaults of its own (§2.2.12 drawingPrimaryOptions), and they are not
+// these: they are what a shape drawn next will be given, and it then states them.
+// The corpus' nine decks by PowerPoint say so: of the 1603 line colours their shapes
+// state, placeholders apart, none is black and of 430 widths none is 9525, for those
+// are left out, while the deck's own line colour is stated 1366 times.
+interface ShapeProperties {
+  readonly get: (id: number) => number | undefined;
+  /**
+   * Whether a boolean property's flag is on. Absent, or stated as absent by the usage
+   * bit in the high half, it is on, but where the shape's type leaves it off.
+   */
+  readonly on: (id: number, flag: number, byType?: boolean) => boolean;
+  /**
+   * A colour as 6-hex RGB, `byFormat` where the shape states none. A placeholder has
+   * what it leaves out from the master's shape it names, which is not read here.
+   */
+  readonly color: (id: number, byFormat: string | undefined) => string | undefined;
+}
+
+function shapeProperties(
+  d: Uint8Array,
+  count: number,
+  scheme: SchemeColors | undefined,
+): ShapeProperties {
+  const get = (id: number): number | undefined => optProperty(d, count, id);
+  const inherits = get(PROP_MASTER_SHAPE) !== undefined;
+  return {
+    get,
+    on: (id, flag, byType = true) => {
+      const flags = get(id) ?? 0;
+      return (flags & (flag << 16)) !== 0 ? (flags & flag) !== 0 : byType;
+    },
+    color: (id, byFormat) => {
+      const stated = get(id);
+      if (stated === undefined) return inherits ? undefined : byFormat;
+      return colorOf(stated, scheme);
+    },
+  };
+}
+
+// The outline a shape is drawn with. A colour we cannot resolve leaves an area
+// without one, never in a wrong one; a line is all outline, and is drawn black.
+function shapeLine(props: ShapeProperties, shapeType: number): OfficeArtLine | undefined {
+  if (!props.on(PROP_LINE_BOOLS, LINE_F_LINE)) return undefined;
+  const colorHex =
+    props.color(PROP_LINE_COLOR, DEFAULT_LINE_HEX) ??
+    (isLineShapeType(shapeType) ? DEFAULT_LINE_HEX : undefined);
+  return colorHex !== undefined ? readOfficeArtLine(props.get, colorHex) : undefined;
 }
 
 /**
@@ -2291,7 +2469,11 @@ function optColor(
   wantId: number,
   scheme: SchemeColors | undefined,
 ): string | undefined {
-  const v = optProperty(d, count, wantId);
+  return colorOf(optProperty(d, count, wantId), scheme);
+}
+
+// An OfficeArtCOLORREF's value → 6-hex RGB, by the rules above.
+function colorOf(v: number | undefined, scheme: SchemeColors | undefined): string | undefined {
   if (v === undefined) return undefined;
   const flags = v >>> 24;
   if (flags === 0) return `${hex2(v & 0xff)}${hex2((v >> 8) & 0xff)}${hex2((v >> 16) & 0xff)}`;
@@ -2312,6 +2494,8 @@ function optColor(
 interface TextEnv {
   readonly scheme?: SchemeColors;
   readonly fonts?: ReadonlyArray<string>;
+  /** What the fields of a slide show: its number, the deck's date and footer. */
+  readonly fieldText?: SlideFurniture;
   /** The deck's languages, for text that states none (see `deckLanguages`). */
   readonly languages?: TextLanguages;
 }
@@ -2397,6 +2581,10 @@ interface CharProps {
   colorHex?: string;
   /** The East Asian language of the run's TextSpecialInfoAtom (see `eastAsianLangs`). */
   eastAsianLang?: string;
+  /** The face of the run's symbol characters, by its `symbolFontRef`. */
+  symbolFontFamily?: string;
+  /** The run's `position`: hundredths of its size above the line, below it where negative. */
+  positionPct?: number;
 }
 interface CharRun extends CharProps {
   count: number;
@@ -2439,6 +2627,7 @@ function buildStyledParagraphs(
   defaults?: (level: number) => LevelStyle | undefined,
   env?: TextEnv,
   langs?: ReadonlyArray<string | undefined>,
+  fields?: TextFields,
 ): Array<PptParagraph> {
   const style = styleData ? parseStyleTextProp(styleData, text.length, env) : undefined;
   const styled = style ? expandCharProps(style.charRuns, text.length + 1) : undefined;
@@ -2463,6 +2652,7 @@ function buildStyledParagraphs(
   let cur = '';
   let curProps: CharRun | undefined;
   let paraStart = 0;
+  let hasField = false;
 
   const pushRun = (): void => {
     if (cur.length > 0) runs.push(toRun(cur, curProps));
@@ -2528,6 +2718,7 @@ function buildStyledParagraphs(
     paras.push({
       runs: lvl ? runs.map((r) => inherit(r, lvl)) : runs,
       mark: lvl && !trailing ? inherit(mark, lvl) : mark,
+      ...(hasField ? { hasField } : {}),
       ...(align !== undefined ? { align } : {}),
       ...(rtl !== undefined ? { rtl } : {}),
       ...(meta?.level !== undefined ? { level: meta.level } : {}),
@@ -2543,6 +2734,7 @@ function buildStyledParagraphs(
       ...(spaceAfterPt !== undefined ? { spaceAfterPt } : {}),
     });
     runs = [];
+    hasField = false;
     paraStart = end + 1;
   };
 
@@ -2555,7 +2747,11 @@ function buildStyledParagraphs(
     const props = charProps?.[i];
     if (cur.length > 0 && !sameProps(props, curProps)) pushRun();
     if (cur.length === 0) curProps = props;
-    if (c === 0x0b || c === 0x0a || c === 0x09) cur += ' ';
+    const field = env?.fieldText && fields?.get(i);
+    if (field) {
+      cur += fieldResult(field, env.fieldText);
+      hasField = true;
+    } else if (c === 0x0b || c === 0x0a || c === 0x09) cur += ' ';
     else if (c !== 0xfeff && c >= 0x20) cur += text[i];
   }
   // A CR that ends the text leaves an empty paragraph after it, as PowerPoint
@@ -2571,8 +2767,10 @@ function inherit(run: PptRun, lvl: LevelStyle): PptRun {
   const colorHex = run.colorHex ?? lvl.colorHex;
   const fontFamily = run.fontFamily ?? lvl.fontFamily;
   const eastAsianFontFamily = run.eastAsianFontFamily ?? lvl.eastAsianFontFamily;
+  const symbolFontFamily = run.symbolFontFamily ?? lvl.symbolFontFamily;
   return {
     ...run,
+    ...(symbolFontFamily !== undefined ? { symbolFontFamily } : {}),
     ...(sizePt !== undefined ? { sizePt } : {}),
     ...(colorHex !== undefined ? { colorHex } : {}),
     ...(fontFamily !== undefined ? { fontFamily } : {}),
@@ -2592,6 +2790,8 @@ function toRun(text: string, props: CharRun | undefined): PptRun {
     ...(props.fontFamily ? { fontFamily: props.fontFamily } : {}),
     ...(props.eastAsianFontFamily ? { eastAsianFontFamily: props.eastAsianFontFamily } : {}),
     ...(props.eastAsianLang ? { eastAsianLang: props.eastAsianLang } : {}),
+    ...(props.symbolFontFamily ? { symbolFontFamily: props.symbolFontFamily } : {}),
+    ...(props.positionPct !== undefined ? { positionPct: props.positionPct } : {}),
   };
 }
 
@@ -2606,7 +2806,9 @@ function sameProps(a: CharRun | undefined, b: CharRun | undefined): boolean {
     a.colorHex === b.colorHex &&
     a.fontFamily === b.fontFamily &&
     a.eastAsianFontFamily === b.eastAsianFontFamily &&
-    a.eastAsianLang === b.eastAsianLang
+    a.eastAsianLang === b.eastAsianLang &&
+    a.symbolFontFamily === b.symbolFontFamily &&
+    (a.positionPct ?? 0) === (b.positionPct ?? 0)
   );
 }
 
@@ -2678,7 +2880,7 @@ function parseStyleTextProp(
     if (count <= 0) break;
   }
 
-  // --- character runs (§2.9.11 TextCFException) ---
+  // --- character runs (§2.9.14 TextCFException) ---
   const charRuns: Array<CharRun> = [];
   consumed = 0;
   while (consumed < target && off + 8 <= data.length) {
@@ -2865,8 +3067,9 @@ function bulletCharacterIn(
   return bulletCharacter(code);
 }
 
-// §2.9.11 TextCFException, read the same way: the mask, then its fields in byte
-// order. Keeps bold / italic / underline / size / explicit colour.
+// §2.9.14 TextCFException, read the same way: the mask, then its fields in byte
+// order. Keeps bold / italic / underline / size / explicit colour, the faces of
+// its Latin, East Asian and symbol text, and how far it stands off the line.
 function readCfException(
   data: Uint8Array,
   start: number,
@@ -2899,7 +3102,13 @@ function readCfException(
     off += 2;
   }
   if ((mask & 0x00400000) !== 0) off += 2; // ansiFontRef
-  if ((mask & 0x00800000) !== 0) off += 2; // symbolFontRef
+  // symbolFontRef, the face of the characters U+F020 to U+F0FF among the run's
+  // words. Unread, 42474-2's "ε8 = 4.0" began with an empty box.
+  let symbolRef: number | undefined;
+  if ((mask & 0x00800000) !== 0) {
+    symbolRef = u16(data, off);
+    off += 2;
+  }
   if ((mask & 0x00020000) !== 0) {
     const sz = u16(data, off); // fontSize (points)
     off += 2;
@@ -2922,7 +3131,12 @@ function readCfException(
     }
     off += 4;
   }
-  if ((mask & 0x00080000) !== 0) off += 2; // position
+  if ((mask & 0x00080000) !== 0) {
+    // position: hundredths, 30 a superscript and -25 a subscript.
+    const position = off + 2 <= data.length ? (u16(data, off) << 16) >> 16 : 0;
+    off += 2;
+    if (position >= -100 && position <= 100) props.positionPct = position;
+  }
   if (props.fontRef !== undefined) {
     const name = fonts?.[props.fontRef];
     if (name !== undefined && name.length > 0) props.fontFamily = name;
@@ -2930,6 +3144,10 @@ function readCfException(
   if (eastAsianRef !== undefined) {
     const name = fonts?.[eastAsianRef];
     if (name !== undefined && name.length > 0) props.eastAsianFontFamily = name;
+  }
+  if (symbolRef !== undefined) {
+    const name = fonts?.[symbolRef];
+    if (name !== undefined && name.length > 0) props.symbolFontFamily = name;
   }
   return { off, props };
 }

@@ -18,6 +18,7 @@ import type {
   LaidOutDocument,
   LaidOutPage,
   PageItem,
+  ShapeItem,
 } from '@/layout/page-doc';
 import type { PathSegment, VectorShape } from '@/core/vector';
 import type { PlacedImage, SvgLineCtx } from '@/svg/svg-text';
@@ -26,7 +27,7 @@ import { svgPathData } from '@/core/vector';
 import { FEATURES } from '@/core/ir';
 import { toBase64 } from '@/core/bytes';
 import { gradientSvgDef, pathFillColor } from '@/core/drawingml/shape-render';
-import { BORDER_DASHES, ruleDashPhase, washVeil } from '@/layout/line-paint';
+import { BORDER_DASHES, ruleDashPhase, washLine } from '@/layout/line-paint';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { SvgGlyphs, emitSvgLine } from '@/svg/svg-text';
 
@@ -137,9 +138,7 @@ function emitLayer(out: Array<string>, commands: ReadonlyArray<PageItem>, ctx: S
 
   for (const b of plan.borders) out.push(borderSvg(b));
 
-  for (const sh of plan.shapes) {
-    emitShape(out, sh.shape, ctx.ids);
-  }
+  for (const sh of plan.shapes) emitShapeItem(out, sh, ctx);
 
   // A picture paints as one thing, in its own order: a metafile buries a label
   // under a panel it draws afterwards, and the passes above would lift it out.
@@ -227,8 +226,7 @@ function emitImage(out: Array<string>, img: ImageItem, ctx: SvgLineCtx): void {
  * A picture in its box, as the PDF places one: turned about the box's centre
  * (clockwise, as DrawingML measures), mirrored about it, and — cropped by
  * `a:srcRect` (§20.1.8.55) — drawn larger than the box with the box as its clip,
- * so the part that was kept fills it. A wash (§14.1.2.10) is the veil laid over
- * it.
+ * so the part that was kept fills it. A wash (§14.1.2.10) is a filter over it.
  */
 function emitPlaced(
   out: Array<string>,
@@ -253,6 +251,17 @@ function emitPlaced(
     );
   }
   const open = turns.length > 0 ? `<g transform="${turns.join(' ')}">` : '';
+  if (wash) {
+    const id = `wash${String(ids.n++)}`;
+    const { slope, offset } = washLine(wash);
+    const share = (n: number): string => String(Math.round(n * 10000) / 10000);
+    const line = `type="linear" slope="${share(slope)}" intercept="${share(offset)}"`;
+    out.push(
+      `<filter id="${id}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feComponentTransfer>` +
+        `<feFuncR ${line}/><feFuncG ${line}/><feFuncB ${line}/></feComponentTransfer></filter>`,
+      `<g filter="url(#${id})">`,
+    );
+  }
   if (open) out.push(open);
   const crop = placed.crop;
   let clipId: string | undefined;
@@ -276,16 +285,8 @@ function emitPlaced(
     `<image x="${fmt(drawn.x)}" y="${fmt(drawn.y)}" width="${fmt(drawn.width)}" height="${fmt(drawn.height)}" href="${href}" preserveAspectRatio="none"` +
       `${clipId ? ` clip-path="url(#${clipId})"` : ''}${filter ? ` filter="url(#${filter})"` : ''}${alpha}/>`,
   );
-  const veil = washVeil(wash);
-  if (veil) {
-    const grey = Math.round(veil.grey * 255)
-      .toString(16)
-      .padStart(2, '0');
-    out.push(
-      `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(width)}" height="${fmt(height)}" fill="#${grey}${grey}${grey}" opacity="${fmt(veil.alpha)}"/>`,
-    );
-  }
   if (open) out.push('</g>');
+  if (wash) out.push('</g>');
 }
 
 /**
@@ -299,7 +300,7 @@ function emitPlaced(
  */
 function emitPageItem(out: Array<string>, item: PageItem, ctx: SvgLineCtx): void {
   if (item.type === 'shape') {
-    emitShape(out, item.shape, ctx.ids);
+    emitShapeItem(out, item, ctx);
     return;
   }
   if (item.type === 'line') {
@@ -318,6 +319,22 @@ function emitPageItem(out: Array<string>, item: PageItem, ctx: SvgLineCtx): void
   }
   // A rule inside a picture — a text box's own table (issue #136).
   out.push(borderSvg(item));
+}
+
+/** A vector shape, behind the cut of the text box it stands in where that has one. */
+function emitShapeItem(out: Array<string>, item: ShapeItem, ctx: SvgLineCtx): void {
+  const w = item.clip;
+  if (!w) {
+    emitShape(out, item.shape, ctx.ids);
+    return;
+  }
+  const id = `cut${String(ctx.ids.n++)}`;
+  out.push(
+    `<clipPath id="${id}"><rect x="${fmt(w.x)}" y="${fmt(w.y)}" width="${fmt(w.width)}" height="${fmt(w.height)}"/></clipPath>`,
+    `<g clip-path="url(#${id})">`,
+  );
+  emitShape(out, item.shape, ctx.ids);
+  out.push('</g>');
 }
 
 /**
