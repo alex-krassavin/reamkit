@@ -4027,9 +4027,10 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   .docx `a:hlinkClick` in `wp:docPr`, a slide as `Target="#slide3"`, the way Word writes a bookmark (tdf127339.docx).
   LibreOffice follows such a picture in our .docx; for a shape it writes no link into its PDF.
 - **What is told** to a reader who does not see it: the alternative text, else the words, else where it leads.
-- **A group's link** is that of each member without one of its own (inferred: no deck of the corpus has one). One on a chart, a
+- **A group's link** is that of each member without one of its own, in a .ppt too since the entry below (inferred: no deck of
+  the corpus has one). One on a chart, a
   table or a diagram as a whole is left out and told as a loss (none in the corpus). A shape with no fill, no line and no
-  words is not drawn and is no link; one with a fill that is all see-through is. A .ppt's group is not asked for its link.
+  words is not drawn and is no link; one with a fill that is all see-through is.
 - **By LibreOffice's PDFs:** the same boxes and the same slides in tdf144616 and tdf141704.pptx. It differs in two: the slide
   before the first is its first, where we lead nowhere, and it makes a link to slide 2 of a macro on words
   (keyframes.pptx, pages 16 to 19), where we make none.
@@ -4041,6 +4042,18 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   customGeo 14, tdf141704 6, tdf144616 5); none is dead and none is lost. Every page of the 17 looks as it did, and the PDF
   and the HTML of the other decks are the same bytes.
 - **Checks:** `tests/drawing-links.test.ts` (new, 28 tests; 24 fail on the code before, four hold what is no link).
+
+### The link of a group in a .ppt — 2026-12-23, reamkit 1.40.1 (v1 after the TIFFs in HTML)
+
+- **Change:** a click on a group of a .ppt leads where the group's own shape says: the MouseClickInteractiveInfoContainer in the
+  client data of the first shape of its container ([MS-ODRAW] §2.2.16 has a group's own shape first). Each member without a
+  link of its own is a link to there, that of a group within it too, as in a .pptx. A member with one keeps it; the mouse over
+  a group, and a click that does nothing, are no link.
+- **Counted:** none of the 602 groups in the corpus's 12 .ppt has one, so no file changes; the rule for members is inferred, as
+  for a .pptx.
+- **Skills, docs:** neither speaks of a group's link.
+- **Checks:** one new in `tests/drawing-links.test.ts`, which fails on the code before; `clicks` of a group in
+  `tests/fixtures/build-ppt.ts`.
 
 ### Jumps from slide to slide, on words — 2026-12-23, reamkit 1.40.1 (v1 after f787297)
 

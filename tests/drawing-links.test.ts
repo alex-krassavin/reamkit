@@ -7,7 +7,7 @@ import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
 import { buildWmf, meta, u16 } from './fixtures/build-wmf';
-import type { PptBoxInput } from './fixtures/build-ppt';
+import type { PptBoxInput, PptGroupInput } from './fixtures/build-ppt';
 import type { LinkTarget } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import { forEachElementInFlow } from '@/core/ir/walk-flow';
@@ -241,6 +241,33 @@ describe('a .ppt shape that is a link', () => {
     ['no macro', { ...red, clicks: [{ action: 1, jump: 1, linkTo: 0 }] }, ['-']],
   ])('is %s', (_what, box, links) => {
     expect(linksOf(on(box))).toEqual(links);
+  });
+
+  it('is one of a group with a link: where the group leads, but for a link of its own', () => {
+    const member = { shapeType: 1, fillColorHex: 'ff0000', childAnchor: [0, 0, 50, 50] } as const;
+    const box = [0, 0, 100, 100] as const;
+    const web = { clicks: [{ id: 3 }] };
+    const inGroup = (...clicks: ReadonlyArray<PptGroupInput['clicks']>): ReadonlyArray<string> => {
+      const [own, nested] = clicks;
+      const group = {
+        ...{ anchor, box, boxes: [member, { ...member, ...web }] },
+        ...(own ? { clicks: own } : {}),
+        nested: {
+          ...{ childAnchor: [50, 50, 100, 100] as const, box, boxes: [member] },
+          ...(nested ? { clicks: nested } : {}),
+        },
+      };
+      const slides = [{ boxes: [red], groups: [group] }, { boxes: [{ anchor, text: 'two' }] }];
+      const hyperlinks = [{ id: 3, target: 'https://a.b/' }];
+      return linksOf(Ream.parse(buildPpt(slides, { hyperlinks })));
+    };
+    expect(inGroup()).toEqual(['-', '-', 'https://a.b/', '-']);
+    expect(inGroup([next])).toEqual(['-', '#slide2', 'https://a.b/', '#slide2']);
+    expect(inGroup([next], [{ id: 3 }])).toEqual(['-', '#slide2', 'https://a.b/', 'https://a.b/']);
+    // The mouse over the group, and a click that does nothing, are no link.
+    expect(inGroup([{ ...next, over: true }], [{ action: 0, linkTo: 0xff }])).toEqual([
+      ...['-', '-', 'https://a.b/', '-'],
+    ]);
   });
 
   it('is one in a PDF', async () => {

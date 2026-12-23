@@ -1025,6 +1025,21 @@ function clickIn(info: PptRecord): PptClick | undefined {
   return { linkId: u32(atom, 4), action: atom[8]!, jump: atom[10]!, to: atom[12]! };
 }
 
+// What a click on a shape does, by its client data, and not what the mouse over it does.
+function clickOn(clientData: Uint8Array): PptClick | undefined {
+  const info = [...records(clientData)].find(
+    (c) => c.type === RT_INTERACTIVE_INFO && c.instance === 0,
+  );
+  return info && clickIn(info);
+}
+
+// …and on a group, which its own shape says, the first in it.
+function clickOnGroup(spgrData: Uint8Array): PptClick | undefined {
+  const own = findChild(spgrData, (c) => c.type === FBT_SP_CONTAINER);
+  const clientData = own && findChild(own, (c) => c.type === FBT_CLIENT_DATA);
+  return clientData && clickOn(clientData);
+}
+
 // The links of the text atom at index `i`: a container that says what a click
 // (or the mouse over it) does, and behind it the atom that says on which words.
 // One that does nothing is no link: 23884_defense's, in the text's own look in
@@ -1444,6 +1459,8 @@ function collectShapeContainers(
   defaults?: MasterDefaults,
   group?: ArtGroup,
   boxDefaults?: MasterDefaults,
+  // Where a click on a member without a link of its own leads: the group's link.
+  groupLink?: LinkTarget,
 ): void {
   const scheme = env.scheme;
   if (depth > MAX_DEPTH) return;
@@ -1455,6 +1472,7 @@ function collectShapeContainers(
       // child's rectangle is in the group's coordinate space. A `.ppt` table IS
       // a group of cell rectangles, so without this the five cells of 119877's
       // tables were five un-anchored words in the corner.
+      const click = clickOnGroup(r.data);
       collectShapeContainers(
         r.data,
         img,
@@ -1465,6 +1483,7 @@ function collectShapeContainers(
         defaults,
         groupFrame(r.data, group) ?? group,
         boxDefaults,
+        click ? env.targetOf?.(click) : groupLink,
       );
       continue;
     }
@@ -1498,7 +1517,7 @@ function collectShapeContainers(
       let textInsetsPt: PptShape['textInsetsPt'];
       let noWrap = false;
       let textAnchor: number | undefined;
-      let link: LinkTarget | undefined;
+      let link = groupLink;
       for (const child of shapeRecords(r.data)) {
         if (child.type === FBT_FSP) {
           shapeType = child.instance;
@@ -1510,12 +1529,8 @@ function collectShapeContainers(
           placeholder = ph !== undefined;
           placeholderId = ph !== undefined && ph.length > 4 ? ph[4] : undefined;
           props9 = findChild(pp9Records(child.data), (c) => c.type === RT_STYLE_TEXT_PROP9_ATOM);
-          // …with what a click on the shape does, and what the mouse over it does behind that.
-          const info = [...records(child.data)].find(
-            (c) => c.type === RT_INTERACTIVE_INFO && c.instance === 0,
-          );
-          const click = info && clickIn(info);
-          link = click && env.targetOf?.(click);
+          const click = clickOn(child.data);
+          if (click) link = env.targetOf?.(click);
         } else if (child.type === FBT_CLIENT_TEXTBOX) textbox = child.data;
         else if (child.type === FBT_OPT) {
           pib = optProperty(child.data, child.instance, PROP_PIB);
@@ -1695,6 +1710,7 @@ function collectShapeContainers(
         defaults,
         group,
         boxDefaults,
+        groupLink,
       );
     }
   }

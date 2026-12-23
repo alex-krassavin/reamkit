@@ -351,12 +351,15 @@ export interface PptGroupInput {
   readonly boxes: ReadonlyArray<PptBoxInput>;
   // Simple FOPT properties of the group's own shape, as [id, value].
   readonly props?: ReadonlyArray<readonly [number, number]>;
+  /** What a click on the group does, in the client data of its own shape. */
+  readonly clicks?: PptBoxInput['clicks'];
   // A group INSIDE this one. It carries a ChildAnchor in this group's space
   // rather than a client anchor of its own, which is how PowerPoint nests them.
   readonly nested?: PptNestedGroupInput;
 }
 
 export interface PptNestedGroupInput {
+  readonly clicks?: PptBoxInput['clicks'];
   readonly childAnchor: readonly [number, number, number, number];
   readonly box: readonly [number, number, number, number];
   readonly boxes: ReadonlyArray<PptBoxInput>;
@@ -977,6 +980,9 @@ function imageShapeContainer(pib: number): Uint8Array {
 // A positioned shape: an SpContainer carrying (in order) an FSP (shape type, for
 // an autoshape), an FOPT (pib / fill / line properties), an OfficeArtClientAnchor
 // (the rectangle, point coords → master units) and a client text box (PPT-4..5).
+const groupClicks = ({ clicks }: Pick<PptGroupInput, 'clicks'>): Array<Uint8Array> =>
+  clicks ? [rec(FBT_CLIENT_DATA, 0, true, concat(clicks.map(interactiveInfo)))] : [];
+
 // An SpgrContainer: the group's own SpContainer (FSPGR + client anchor) then its
 // children, each carrying a ChildAnchor instead of a client anchor (PPT-15).
 function buildGroupContainer(group: PptGroupInput): Uint8Array {
@@ -992,6 +998,7 @@ function buildGroupContainer(group: PptGroupInput): Uint8Array {
       rec(FBT_FSP, 0, false, new Uint8Array(8)),
       ...(group.props ? [simpleOptRec(group.props)] : []),
       clientAnchorRec(group.anchor),
+      ...groupClicks(group),
     ]),
   );
   const nested = group.nested ? [buildNestedGroupContainer(group.nested)] : [];
@@ -1021,6 +1028,7 @@ function buildNestedGroupContainer(group: PptNestedGroupInput): Uint8Array {
       rec(FBT_SPGR, 1, false, box),
       rec(FBT_FSP, 0, false, new Uint8Array(8)),
       rec(FBT_CHILD_ANCHOR, 0, false, anchor),
+      ...groupClicks(group),
     ]),
   );
   return rec(FBT_SPGR_CONTAINER, 0, true, concat([head, ...group.boxes.map(buildShapeContainer)]));
