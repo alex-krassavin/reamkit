@@ -81,4 +81,20 @@ describe('what a chart leaves unsaid', () => {
     expect(in2007.valAxisMarks).toEqual({ major: 'out' });
     expect(in2007.catAxisMarks).toEqual({ major: 'out' });
   });
+
+  it('is a legend over the plot, and beside it in one of Office 2007 and for LibreOffice', () => {
+    const legend = '<c:legend><c:legendPos val="r"/></c:legend>';
+    const [today, in2007] = both({ after: legend });
+    const right = (chart: Chart, byLibreOffice = false): number =>
+      Math.max(...columnsOf(chart, byLibreOffice).map((r) => r.x + r.w));
+    expect(today.overlaid).toEqual({ legend: true });
+    expect(in2007.overlaid).toBeUndefined();
+    const [bare] = both({});
+    expect(right(today)).toBeCloseTo(right(bare), 6);
+    expect(right(in2007)).toBeLessThan(right(bare) - 10);
+    expect(right(today, true)).toBeLessThan(right(bare, true) - 10);
+    // One that says so lies over the plot in either.
+    const [said] = both({ after: legend.replace('</c:legend>', '<c:overlay/></c:legend>') });
+    expect(right(said, true)).toBeCloseTo(right(bare, true), 6);
+  });
 });

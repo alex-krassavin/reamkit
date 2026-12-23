@@ -746,15 +746,22 @@ function titleLines(chart: Chart, wPt: number, measure: MeasureText): Array<stri
  */
 type LaidChart = Chart & { readonly byLibreOffice?: true };
 
-/** …and what LibreOffice reads otherwise: bars below zero are as the others, whatever is said of them. */
+/**
+ * …and what LibreOffice reads otherwise: bars below zero are as the others
+ * whatever the chart says of them, and where it says nothing its legend is beside
+ * the plot.
+ */
 function asLibreOfficeReads(chart: Chart): LaidChart {
+  const legendOver = chart.automatic?.legendOver;
   const upright = (series: ChartSeries): ChartSeries => {
     if (!series.invertsNegative && !series.pointInverts) return series;
     const { invertsNegative: _all, pointInverts: _points, ...plain } = series;
     return plain;
   };
+  const { legend, ...others } = chart.overlaid ?? {};
   return {
     ...chart,
+    overlaid: { ...others, ...(legend && !legendOver ? { legend } : {}) },
     series: chart.series.map(upright),
     byLibreOffice: true,
   };

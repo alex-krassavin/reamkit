@@ -680,7 +680,9 @@ export function parseChart(
       return box ? [[part, box] as const] : [];
     }),
   );
-  const [overTitle, overLegend] = [titleNode, legend].map(isOverlaid);
+  const overTitle = overlayOf(titleNode) === true;
+  // Unsaid, a legend lies over the plot, but in a chart of Office 2007.
+  const overLegend = legend !== undefined && (overlayOf(legend) ?? !by2007);
   const upright = barDir === 'bar' ? 'cat' : 'val';
   const placed: ChartPlacements = {
     ...withPlace('title', placementOf(titleNode)),
@@ -743,6 +745,7 @@ export function parseChart(
         )
       : {}),
     ...(Object.keys(formats).length > 0 ? { formats } : {}),
+    ...(overLegend && overlayOf(legend) === undefined ? { legendOver: true } : {}),
   };
 
   return {
@@ -1833,11 +1836,9 @@ function boxOf(
   return { ...box, ...withShadow(chartShadowOf(spPr, resolveColor)) };
 }
 
-/** §21.2.2.132 — whether a title or a legend lies over the plot; one that says nothing does not. */
-function isOverlaid(node: PoNode | undefined): boolean {
-  const overlay = node && poChildren(node).find((c) => poIs(c, 'c:overlay'));
-  return overlay !== undefined && poToggle(overlay) === true;
-}
+/** §21.2.2.132 — whether a title or a legend says it lies over the plot. */
+const overlayOf = (node: PoNode | undefined): boolean | undefined =>
+  poToggle(node && poChildren(node).find((c) => poIs(c, 'c:overlay')));
 
 /** §21.2.2.94 — the entries of a legend that are deleted, or set in a face of their own. */
 function legendEntriesOf(

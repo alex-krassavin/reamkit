@@ -6198,6 +6198,8 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
   45540_classic_Header.xlsx and _Footer.xlsx are tilted discs now, and the columns of chart-prop.docx and of slide 5 of 5864.pptx boxes seen from the side, all as in LibreOffice.
 - **Tick marks** (`c:majorTickMark`, `c:minorTickMark`): the major ones outside and no minor ones in a file of 2007, both across the axis elsewhere. Measured in `ch12`. Ten corpus files change, all
   of 2007, each to what LibreOffice draws: 47813, 60255_extra_drawingparts, WithChart, WithChartSheet, WithThreeCharts, WithTwoCharts, chart_sheet (.xlsx), 5864 and the cooper deck (.pptx), chart-prop.docx.
+- **A legend** (`c:overlay`, §21.2.2.132) lies over the plot where it does not say, and beside it in a file of 2007. Measured in `ch12`. LibreOffice has it beside in both, and so has its profile. One corpus
+  file changes, clone_sheet.xlsx, which names no version: its two legends cover the right end of the plot now. A title without the element stays beside the plot until `ch13` tells.
 - **Skills:** none speaks of what a chart leaves unsaid.
 - **Checks:** `tests/chart-unsaid.test.ts`, a case for each element, the same chart read as a file of 2007 and as one of today.
 

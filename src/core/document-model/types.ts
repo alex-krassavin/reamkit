@@ -3825,6 +3825,11 @@ export interface ChartAutomatic {
   readonly text?: ChartTextStyle;
   /** …and what every text is where the chart says nothing either. */
   readonly plainText?: ChartTextStyle;
+  /**
+   * Whether its legend lies over the plot because it does not say (§21.2.2.132), in a
+   * file that Office 2007 did not write. LibreOffice has it beside the plot.
+   */
+  readonly legendOver?: true;
   /** The number format of an axis that is linked to its cells, theirs. */
   readonly formats?: {
     readonly valAxis?: string;
