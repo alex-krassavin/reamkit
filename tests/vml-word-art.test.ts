@@ -303,9 +303,10 @@ describe('the look of a VML WordArt', () => {
   });
 
   it('takes the mean of a gradient, and black for a picture', () => {
-    // White to #aaa: its white end alone would leave nothing to read.
+    // White to #aaa, mixed as Word mixes them: its white end alone would leave
+    // nothing to read.
     expect(look('stroked="f"', '<v:fill color2="#aaa" type="gradient"/>')).toContain(
-      '0.835 0.835 0.835 rg',
+      '0.886 0.886 0.886 rg',
     );
     const docx = buildDocxFromBody(
       p(

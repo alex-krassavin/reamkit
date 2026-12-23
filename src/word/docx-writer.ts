@@ -84,6 +84,7 @@ import { framedChart } from '@/core/document-model/chart-frame';
 
 import { FEATURES, pt } from '@/core/ir';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
+import { mixedFrom } from '@/core/drawingml/office-shade';
 import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { CUSTOM_FORMATS } from '@/word/numbering-parser';
@@ -816,30 +817,28 @@ function backgroundXml(
 }
 
 /**
- * §14.1.2.5 `v:fill` — a gradient as VML states it: from the first colour to
- * the second, or through the second and back where the first closes it
- * (`focus`), its other colours in `colors`; its angle a quarter turn off the
- * model's, and a radial one's centre by the corner `angle` names.
+ * §14.1.2.5 `v:fill` — a gradient as VML states it, read back by the rule of
+ * {@link officeGradient}: from the shape's own colour to `color2`, which stands
+ * at `focus`. Two colours mixed as Office mixes them are named alone; the stops
+ * of any other gradient are listed in `colors`, which are mixed evenly. The
+ * angle is counted from downwards, against the clock, and is never negative,
+ * since that would change the colours round. A sweep names the point it starts
+ * from.
  */
 function vmlGradientXml(g: ShapeGradient): string {
   const { stops } = g;
-  const [a, b, c] = stops;
-  const last = stops[stops.length - 1]!;
-  const axial = stops.length === 3 && c!.colorHex === a!.colorHex;
-  const plain = stops.length === 2 || axial;
-  const color2 = axial ? b! : last;
-  const colors = plain
+  const mixed = mixedFrom(stops);
+  const colors = mixed
     ? ''
     : ` colors="${stops.map((s) => `${String(Math.round(s.offset * 65536))}f #${s.colorHex}`).join(';')}"`;
-  const signed = (deg: number): number => ((((deg + 180) % 360) + 360) % 360) - 180;
-  const cornered = g.kind === 'radial' && g.center !== undefined;
-  const angle = cornered
-    ? Math.round((Math.atan2(g.center.x * 2 - 1, g.center.y * 2 - 1) * 180) / Math.PI)
-    : signed((g.angle ?? 90) - 90);
-  const focus = cornered ? 100 : axial ? Math.round(b!.offset * 100) : 0;
+  const toHex = mixed?.toHex ?? stops[stops.length - 1]!.colorHex;
+  const angle = g.kind === 'radial' ? 0 : Math.round((((90 - (g.angle ?? 0)) % 360) + 360) % 360);
+  const from = g.center ?? { x: 0.5, y: 0.5 };
+  const point = [from.x, from.y].map((v) => `${String(Math.round(v * 65536))}f`).join(',');
   return (
-    `<v:fill color2="#${color2.colorHex}"${angle !== 0 ? ` angle="${String(angle)}"` : ''}${colors}` +
-    `${focus !== 0 ? ` focus="${String(focus)}%"` : ''}` +
+    `<v:fill color2="#${toHex}"${angle !== 0 ? ` angle="${String(angle)}"` : ''}${colors}` +
+    `${g.kind === 'radial' ? ` focusposition="${point}"` : ''}` +
+    ` focus="${String(Math.round(mixed?.focusPct ?? 100))}%"` +
     ` type="${g.kind === 'radial' ? 'gradientRadial' : 'gradient'}"/>`
   );
 }

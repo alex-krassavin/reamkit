@@ -1415,6 +1415,32 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Gradients in VML — 2026-12-23, reamkit 1.39.0 (v1 after db3aaef)
+
+- **Change:** the gradient of a VML shape or of a page's background (`v:fill`, §14.1.2.5) is read by the rule of
+  the entry below, which was measured on VML. A fill that states no `focus` begins with `color2`, and began with
+  the shape's own colour; a list of colours changes round under a negative angle; `angle` counts against the
+  clock, and counted with it; a shape's turn leaves the shade where the page has it unless `rotate="t"`; a sweep
+  starts from `focusposition` (the top left corner where none is stated), and from the corner `angle` named
+  before; it grows in ellipses in a round shape, but for `o:fill type="gradientCenter"`.
+- **`color2`** may be made of the shape's own colours: `fill darken(118)`, `line lighten(51)`. Word follows
+  darken, lighten, add, subtract and invert, and takes the named colour as it is for `reversesubtract`,
+  `blackwhite` and `gray` (grd15b). None, or `none`, is white. Such a fill was drawn flat.
+- **Written back:** a page's background goes into a .docx by the same rule turned round. It was written with no
+  `focus`, which Word draws from the last colour to the first. Two colours mixed on Office's curve are named
+  alone; any other gradient is listed in `colors`, which Word mixes evenly (measured on lists of three and more,
+  taken for two).
+- **Not measured, or left:** Word for Mac prints such a fill opaque whatever `opacity` and `o:opacity2` say, as
+  Ream does. A positive `focussize`, which leaves a box of the first colour in the middle, is drawn from its
+  middle; no corpus file has one. WordArt still takes one colour, the mean of its gradient; that mean goes by
+  the curve now.
+- **DrawingML is untouched:** Word prints two stops of an `a:gradFill` on the same curve (probe grd16), and
+  PowerPoint does; Ream mixes them evenly there. Open.
+- **Skills, docs:** `scope.md`, text boxes of a .docx.
+- **Checks:** `tests/vml-gradient.test.ts` (new, six tests, all fail before), `tests/vml-word-art.test.ts` (the
+  mean). Of 1133 corpus Word files six change; the two of tdf126533 now run the way LibreOffice's do. None of the
+  106 sample workbooks changes.
+
 ### The shaded fills of old decks and documents — 2026-12-23, reamkit 1.39.0 (v1 after 334cd44)
 
 - **Change:** a shaded fill of a .ppt or a .doc runs the way Office draws it. 41246-2.ppt's title slide went

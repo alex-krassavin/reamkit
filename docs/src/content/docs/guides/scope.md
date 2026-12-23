@@ -566,7 +566,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   wide as its longest line. A box sized as a share of the page or its margins takes
   that size, and a locked canvas is drawn as one picture, its words at the scale of
   its shapes and apart from the document's styles. A legacy VML box keeps its
-  insets, its anchor, its vertical text and the size it is fitted to.
+  insets, its anchor, its vertical text and the size it is fitted to, and its gradient
+  runs as Word prints it.
 - Tracked changes (`w:ins` / `w:del`), read as accepted: what was inserted is text
   like any other, what was deleted is left out, a table row too, and nothing is
   reported. A paragraph whose mark was deleted runs into the next one, whose

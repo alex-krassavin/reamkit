@@ -28,18 +28,25 @@ import type {
   ShapeTransform,
 } from '@/core/document-model';
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
+import type { ShapeTurn } from '@/core/drawingml/office-shade';
 import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
 import { buildStroke, overWhite } from '@/core/drawingml/shape-render';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
+import { changedColor, officeGradient } from '@/core/drawingml/office-shade';
 import { emuToPt, pt } from '@/core/ir';
 import { chartFrame } from '@/core/document-model/chart-frame';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
 import { textWarp } from '@/core/drawingml/text-warp';
-import { connectorBends, isLineShapeType, turnAfterFlips } from '@/core/ole/office-art';
+import {
+  connectorBends,
+  isLineShapeType,
+  isRoundShapeType,
+  turnAfterFlips,
+} from '@/core/ole/office-art';
 import { textPathBody } from '@/word/word-art';
 import {
   poAttr,
@@ -975,7 +982,6 @@ function vmlShapeData(
   shapeTypes?: ReadonlyMap<string, PoNode>,
 ): ShapeData | null {
   const shapeType = vmlTypeOf(shape, shapeTypes);
-  const fill = vmlFill(shape, shapeType);
   const line = vmlLine(shape, shapeType);
   const text = parseBody ? vmlTextBox(shape, parseBody) : undefined;
   // §14.1.2.19 `style="rotation:N"` — VML turns a shape in whole degrees,
@@ -1004,6 +1010,7 @@ function vmlShapeData(
           ...(flipV ? { flipV: true } : {}),
         }
       : undefined;
+  const fill = vmlFill(shape, shapeType, undefined, { rotationDeg: spun, flipH, flipV });
   // §14.1.2.22 — a shape with a `v:textpath` is WordArt, wherever it sits: its
   // words are what it draws, not the box they were written in. FDO78590.docx
   // puts two inside its landscape group and we filled two black rectangles
@@ -1435,12 +1442,14 @@ const VML_NAMED_COLORS: Readonly<Record<string, string>> = {
  * @param shape       The VML element carrying the fill.
  * @param shapeType   Its `v:shapetype`, for the attributes it does not state.
  * @param resolveImage Resolver for a `v:fill` that paints a PICTURE (`@r:id`).
+ * @param turn        How the shape stands, for a shade held against the page.
  * @returns The fill.
  */
 export function vmlFill(
   shape: PoNode,
   shapeType?: PoNode,
   resolveImage?: (id: string) => ResourceId | undefined,
+  turn: ShapeTurn = {},
 ): ShapeFill {
   const filled = poAttr(shape, 'filled') ?? (shapeType ? poAttr(shapeType, 'filled') : undefined);
   if (filled === 'f' || filled === 'false') {
@@ -1459,8 +1468,8 @@ export function vmlFill(
   // every unstated box let the yellow through.
   const base = colorHex ?? 'FFFFFF';
   // §14.1.2.5 `@type` — the fill may be a GRADIENT between `fillcolor` and the
-  // fill's own `@color2`, running top to bottom unless `@angle` says otherwise.
-  // fdo76016.docx shades its arrow that way, and we painted it flat.
+  // fill's own `@color2`: fdo76016.docx shades its arrow that way, and we
+  // painted it flat.
   // §14.1.2.5 `@type="frame"` — the fill is a PICTURE stretched over the box,
   // named by the relationship on the fill itself. tdf126533_pageBitmap.docx
   // papers its page with one and we painted the flat fallback colour.
@@ -1480,7 +1489,7 @@ export function vmlFill(
       ...(fillType === 'tile' ? { tiled: true } : {}),
     };
   }
-  const gradient = fillEl ? vmlGradient(fillEl, base) : undefined;
+  const gradient = fillEl ? vmlGradient(shape, shapeType, fillEl, base, turn) : undefined;
   if (gradient) return { kind: 'gradient', gradient };
   // §14.1.2.5 `@opacity` — VML's own transparency, written as a fraction or a
   // percentage.
@@ -1490,75 +1499,89 @@ export function vmlFill(
   return { kind: 'solid', colorHex: base, ...(opacity !== undefined ? { alpha: opacity } : {}) };
 }
 
-// §14.1.2.5 — a `v:fill` of type `gradient` / `gradientRadial`. VML measures
-// `@angle` in degrees from the vertical, so an absent one is the top-to-bottom
-// sweep Word writes by default; our own angle counts clockwise from left-to-
-// right, which is that same sweep at 90.
-function vmlGradient(fillEl: PoNode, base: string): ShapeGradient | undefined {
-  const type = poAttr(fillEl, 'type');
-  if (type !== 'gradient' && type !== 'gradientRadial') return undefined;
-  const color2 = vmlColor(poAttr(fillEl, 'color2'));
-  if (color2 === undefined) return undefined;
-  const raw = Number.parseFloat(poAttr(fillEl, 'angle') ?? '');
-  const angle = (90 + (Number.isFinite(raw) ? raw : 0)) % 360;
-  const center =
-    type === 'gradientRadial' ? vmlRadialCenter(raw, poAttr(fillEl, 'focus')) : undefined;
-  return {
-    kind: type === 'gradientRadial' ? 'radial' : 'linear',
-    // §14.1.2.5 — VML's radial sweep grows RECTANGLES out to the box, not
-    // circles: fill.docx's corner sweep reads as a square-cornered wash in
-    // both references and we drew a disc.
-    ...(type === 'gradientRadial' ? { sweep: 'rect' as const } : { angle }),
-    ...(center ? { center } : {}),
-    stops:
-      vmlStops(poAttr(fillEl, 'colors')) ?? vmlFocusStops(poAttr(fillEl, 'focus'), base, color2),
-  };
-}
-
-// §14.1.2.5 — a RADIAL fill at full focus starts in a CORNER, not the middle:
-// `@angle` says which one, counting clockwise from twelve o'clock. fill.docx
-// sweeps out of its top-left corner (-135°) and, centred, our page ran navy
-// through the middle where both references keep it in that corner alone.
-function vmlRadialCenter(
-  angleRaw: number,
-  focus: string | undefined,
-): { x: number; y: number } | undefined {
-  const pct = Number.parseFloat((focus ?? '').replace('%', ''));
-  if (!Number.isFinite(pct) || Math.abs(pct) < 99) return undefined;
-  const deg = Number.isFinite(angleRaw) ? angleRaw : 0;
-  const rad = (deg * Math.PI) / 180;
-  // Clockwise from up, in the box's own y-DOWN fractions: at 0° the sweep
-  // starts at the top edge, at 180° at the bottom.
-  const dx = Math.sin(rad);
-  const dy = Math.cos(rad);
-  const snap = (v: number): number => (v > 0.5 ? 1 : v < -0.5 ? 0 : 0.5);
-  return { x: snap(dx), y: snap(dy) };
-}
-
-// §14.1.2.5 `@focus` — where the SECOND colour sits along the sweep. At 0 the
-// gradient runs plainly from one colour to the other; anywhere between, the
-// second colour is a band inside and the first stands at BOTH ends, which is
-// the axial gradient Word's own dialog calls it. tdf126533_axialAngle.docx
-// asks for 50% — fuchsia, lime, fuchsia — and we drew a plain fuchsia→lime
-// sweep with no way back.
-function vmlFocusStops(
-  raw: string | undefined,
+/**
+ * §14.1.2.5 — the shade of a `v:fill` of type `gradient` or `gradientRadial`,
+ * drawn as Word draws it ({@link officeGradient}). A sweep starts from
+ * `@focusposition`, the top left corner where nothing is stated, and
+ * from its middle where `@focussize` makes a box of it; its outlines are a round
+ * shape's own but where `o:fill` says it runs from the centre.
+ *
+ * @param shape     The shape it fills.
+ * @param shapeType Its `v:shapetype`.
+ * @param fillEl    The `v:fill`.
+ * @param base      The shape's own colour, 6-hex.
+ * @param turn      How the shape stands.
+ * @returns The gradient, or `undefined` for another kind of fill.
+ */
+function vmlGradient(
+  shape: PoNode,
+  shapeType: PoNode | undefined,
+  fillEl: PoNode,
   base: string,
-  color2: string,
-): ShapeGradient['stops'] {
-  const pct = Number.parseFloat((raw ?? '').replace('%', ''));
-  const f = Number.isFinite(pct) ? Math.abs(pct) / 100 : 0;
-  if (f <= 0.01 || f >= 0.99) {
-    return [
-      { offset: 0, colorHex: base },
-      { offset: 1, colorHex: color2 },
-    ];
+  turn: ShapeTurn,
+): ShapeGradient | undefined {
+  const type = poAttr(fillEl, 'type')?.toLowerCase();
+  if (type !== 'gradient' && type !== 'gradientradial') return undefined;
+  const number = (name: string): number => Number.parseFloat(poAttr(fillEl, name) ?? '') || 0;
+  const colors = vmlStops(poAttr(fillEl, 'colors'));
+  const pair = (name: string): [number, number] => {
+    const [x, y] = (poAttr(fillEl, name) ?? '').split(',');
+    return [vmlFraction(x) ?? 0, vmlFraction(y) ?? 0];
+  };
+  const within = (v: number): number => Math.max(0, Math.min(1, v));
+  const [left, top] = pair('focusposition');
+  const [wide, high] = pair('focussize');
+  const fromCentre = poChildren(fillEl).some(
+    (c) => poIs(c, 'o:fill') && poAttr(c, 'type')?.toLowerCase() === 'gradientcenter',
+  );
+  const round =
+    poIs(shape, 'v:oval') ||
+    isRoundShapeType(Number(shapeType ? poAttrLocal(shapeType, 'spt') : 0));
+  return officeGradient(
+    {
+      fromHex: base,
+      toHex: vmlSecondColor(shape, poAttr(fillEl, 'color2'), base),
+      ...(colors ? { colors } : {}),
+      angleDeg: number('angle'),
+      focusPct: number('focus'),
+      turnsWithShape: /^t(?:rue)?$/iu.test(poAttr(fillEl, 'rotate') ?? ''),
+      ...(type === 'gradientradial'
+        ? {
+            centre: { x: within(left + wide / 2), y: within(top + high / 2) },
+            contour: round && !fromCentre ? ('oval' as const) : ('rect' as const),
+          }
+        : {}),
+    },
+    turn,
+  );
+}
+
+/**
+ * §14.1.2.5 `@color2` — a shade's last colour, white where none is stated. It
+ * may be made of the shape's own: `fill darken(118)`, `line lighten(51)`. Word
+ * follows those that darken, lighten, add, subtract and invert, and takes the
+ * named colour as it is for the rest (probe grd15b).
+ *
+ * @param shape The shape.
+ * @param raw   The attribute.
+ * @param base  The shape's fill colour, 6-hex.
+ * @returns The colour, 6-hex.
+ */
+function vmlSecondColor(shape: PoNode, raw: string | undefined, base: string): string {
+  const made = /^(fill|line)\b\s*(?:([a-z]+)\s*(?:\(\s*(\d+)\s*\))?)?/iu.exec(raw?.trim() ?? '');
+  if (!made) return vmlColor(raw) ?? 'FFFFFF';
+  const own = made[1]!.toLowerCase() === 'line' ? vmlColor(poAttr(shape, 'strokecolor')) : base;
+  const change = made[2]?.toLowerCase();
+  switch (change) {
+    case 'darken':
+    case 'lighten':
+    case 'add':
+    case 'subtract':
+    case 'invert':
+      return changedColor(own ?? '000000', change, Number(made[3] ?? 0));
+    default:
+      return own ?? '000000';
   }
-  return [
-    { offset: 0, colorHex: base },
-    { offset: f, colorHex: color2 },
-    { offset: 1, colorHex: base },
-  ];
 }
 
 // §14.1.2.10 `@gain`/`@blacklevel` — the contrast and brightness a picture is

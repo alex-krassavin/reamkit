@@ -769,6 +769,14 @@ export function turnAfterFlips(deg: number, flipH: boolean, flipV: boolean): num
 const ROUND_SHAPES = new Set([3, 23, 57, 95, 96, 120, 183, 184]);
 
 /**
+ * Whether a shade that sweeps out of a point grows in a shape's own ellipses.
+ *
+ * @param type The shape's type, an MSOSPT.
+ * @returns True for one that is round.
+ */
+export const isRoundShapeType = (type: number): boolean => ROUND_SHAPES.has(type);
+
+/**
  * The shaded fill a shape's properties ask for (§2.3.7): its two colours, the
  * way it runs, where on it the last colour stands, and whether it turns with the
  * shape. `fillShadeType` is not read: the pictures PowerPoint and Word make of a
@@ -804,7 +812,7 @@ export function readShade(
             x: middle(PROP_FILL_TO_LEFT, PROP_FILL_TO_RIGHT),
             y: middle(PROP_FILL_TO_TOP, PROP_FILL_TO_BOTTOM),
           },
-          contour: type === FILL_SHADE_SHAPE && ROUND_SHAPES.has(shapeType) ? 'oval' : 'rect',
+          contour: type === FILL_SHADE_SHAPE && isRoundShapeType(shapeType) ? 'oval' : 'rect',
         }
       : {}),
   };

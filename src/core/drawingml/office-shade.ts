@@ -158,6 +158,38 @@ function mixedWay(fromHex: string, toHex: string): Array<GradientStop> {
   });
 }
 
+/**
+ * The two colours and the focus stops were mixed from, for a writer to state as
+ * a file does: Office mixes them anew.
+ *
+ * @param stops A gradient's stops, in order.
+ * @returns The two and the last one's place, 0…100, or `undefined` for stops
+ *          that are no such mix.
+ */
+export function mixedFrom(
+  stops: ReadonlyArray<GradientStop>,
+): { readonly fromHex: string; readonly toHex: string; readonly focusPct: number } | undefined {
+  const [first, last] = [stops[0], stops.at(-1)];
+  if (!first || !last) return undefined;
+  const fold = stops[(stops.length - 1) / 2];
+  for (const to of [last, ...(fold ? [fold] : [])]) {
+    const focusPct = to.offset * 100;
+    const mixed = foldedWay(mixedWay(first.colorHex, to.colorHex), focusPct);
+    const same =
+      mixed.length === stops.length &&
+      mixed.every((s, i) => {
+        const stop = stops[i]!;
+        return (
+          s.colorHex === stop.colorHex &&
+          stop.alpha === undefined &&
+          Math.abs(s.offset - stop.offset) < 1e-4
+        );
+      });
+    if (same) return { fromHex: first.colorHex, toHex: to.colorHex, focusPct };
+  }
+  return undefined;
+}
+
 const bytesOf = (hex: string): ReadonlyArray<number> =>
   [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 
