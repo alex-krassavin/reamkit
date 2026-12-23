@@ -3151,6 +3151,21 @@ export interface ChartTitlePlacement extends ChartPlacement {
   readonly alongAxis?: number;
 }
 
+/** The box a chart's title or legend stands in, as its `c:spPr` paints it. */
+export interface ChartBox extends ChartSurface {
+  readonly shadow?: ShapeShadow;
+}
+
+/** §21.2.2.94 `c:legendEntry` — what one entry of a legend has of its own. */
+export interface ChartLegendEntry {
+  /** Which entry it is, counted in the order of the series, or of the points where those have the keys. */
+  readonly idx: number;
+  /** `c:delete` — the legend does without it. */
+  readonly deleted?: true;
+  /** `c:txPr` — what it is set in; absent, as the others. */
+  readonly text?: ChartTextStyle;
+}
+
 /** What of a chart its author put somewhere of their own. */
 export interface ChartPlacements {
   readonly title?: ChartPlacement;
@@ -3325,6 +3340,12 @@ export interface Chart {
   readonly series: ReadonlyArray<ChartSeries>;
   readonly hasLegend: boolean;
   readonly legendPos?: 'r' | 'l' | 't' | 'b';
+  /** The entries of its legend that differ from the others; absent, none. */
+  readonly legendEntries?: ReadonlyArray<ChartLegendEntry>;
+  /** What its titles and its legend stand on; absent, on nothing of their own. */
+  readonly boxes?: { readonly [TPart in keyof ChartPlacements]?: ChartBox };
+  /** §21.2.2.132 `c:overlay` — what lies over the plot, which leaves it no room. */
+  readonly overlaid?: { readonly title?: true; readonly legend?: true };
   readonly barDir?: 'col' | 'bar'; // c:barDir (bar charts)
   readonly grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard';
   readonly doughnut?: boolean; // c:doughnutChart (a pie with a central hole)

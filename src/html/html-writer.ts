@@ -42,6 +42,7 @@ import type {
   ChartPolyline,
   ChartRect,
   ChartWedge,
+  ScenePieces,
 } from '@/core/drawingml/chart-geometry';
 import type { PathBox, StrokeStyle, VectorPath } from '@/core/vector';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
@@ -711,7 +712,7 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
     );
   };
   const polygon = (p: ChartPolygon): void => {
-    const rule = chartStroke(p.strokeHex, p.widthPt, undefined);
+    const rule = chartStroke(p.strokeHex, p.widthPt, p.strokeDash);
     svg.push(
       cast(p, () => polygonOutline(p), rule),
       polygonSvg(p, fillOf),
@@ -721,23 +722,27 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   if (scene.plotBackground) rect(scene.plotBackground);
   for (const w of scene.walls ?? []) polygon(w);
   for (const g of scene.gridlines ?? []) svg.push(polylineSvg(g));
-  for (const pg of scene.polygons ?? []) polygon(pg);
-  for (const r of scene.rects) rect(r);
-  for (const pl of scene.polylines) {
-    const rule = chartStroke(pl.strokeHex, pl.widthPt, pl.strokeDash);
-    svg.push(
-      cast(pl, () => polylineOutline(pl), rule),
-      polylineSvg(pl),
-    );
-  }
-  for (const m of scene.marks ?? []) polygon(m);
   // A figure shows what runs past its edges, but a chart nothing: a viewport of its own cuts it.
   const cuts = `<svg width="${fmt(w)}" height="${fmt(h)}" overflow="hidden">`;
-  for (const wd of scene.wedges) {
-    const rule = chartStroke(wd.strokeHex, wd.strokeWidthPt, undefined);
-    const disc = cast(wd, () => wedgeOutline(wd), rule) + wedgeSvg(wd, fillOf);
-    svg.push(wd.cut ? `${cuts}${disc}</svg>` : disc);
-  }
+  const draw = ({ polygons = [], rects, polylines, marks = [], wedges }: ScenePieces): void => {
+    for (const pg of polygons) polygon(pg);
+    for (const r of rects) rect(r);
+    for (const pl of polylines) {
+      const rule = chartStroke(pl.strokeHex, pl.widthPt, pl.strokeDash);
+      svg.push(
+        cast(pl, () => polylineOutline(pl), rule),
+        polylineSvg(pl),
+      );
+    }
+    for (const m of marks) polygon(m);
+    for (const wd of wedges) {
+      const rule = chartStroke(wd.strokeHex, wd.strokeWidthPt, undefined);
+      const disc = cast(wd, () => wedgeOutline(wd), rule) + wedgeSvg(wd, fillOf);
+      svg.push(wd.cut ? `${cuts}${disc}</svg>` : disc);
+    }
+  };
+  draw(scene);
+  for (const { ground } of scene.labels) if (ground) draw(ground);
   svg.push('</g>');
   const anchor = { left: 'start', center: 'middle', right: 'end' } as const;
   for (const l of scene.labels) svg.push(labelSvg(l, h, anchor[l.align]));
@@ -806,10 +811,11 @@ function polylineSvg(p: ChartPolyline): string {
 }
 
 function polygonSvg(p: ChartPolygon, fillOf: AreaFill): string {
-  const stroke = p.strokeHex
+  const plain = p.strokeHex
     ? ` stroke="#${p.strokeHex}" stroke-width="${fmt(p.widthPt ?? 1)}"` +
       (p.join ? ` stroke-linejoin="${p.join}"` : '')
     : '';
+  const stroke = p.strokeDash ? chartStrokeAttrs(p.strokeHex, p.widthPt, p.strokeDash) : plain;
   const xs = p.points.map(([x]) => x);
   const ys = p.points.map(([, y]) => y);
   const box = p.fill && {

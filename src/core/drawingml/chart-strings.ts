@@ -36,8 +36,13 @@ const FORMAT_SAMPLES: ReadonlyArray<number> = [
 /** Every style a chart's text is set in: each of its parts', and its labels' own. */
 export function chartTextStylesOf(chart: Chart): Array<ChartTextStyle> {
   const roles = Object.values(chart.text ?? {}) as Array<ChartTextStyle | undefined>;
-  return [...roles, ...labelStylesOf(chart)].filter((style) => style !== undefined);
+  const styles = [...roles, ...entryStylesOf(chart), ...labelStylesOf(chart)];
+  return styles.filter((style) => style !== undefined);
 }
+
+/** What the entries of its legend set otherwise than the legend are set in. */
+const entryStylesOf = (chart: Chart): Array<ChartTextStyle | undefined> =>
+  (chart.legendEntries ?? []).map((entry) => entry.text);
 
 /** What the labels set otherwise than the chart's are set in. */
 const labelStylesOf = (chart: Chart): Array<ChartTextStyle | undefined> =>
@@ -72,16 +77,25 @@ export function forEachChartText(
   read: (text: string, style: ChartTextStyle | undefined) => void,
 ): void {
   // Which face a text is drawn in is all that is asked of its style here.
-  const labelStyles = [
+  const ofEachFace = (
+    styles: ReadonlyArray<ChartTextStyle | undefined>,
+  ): ReadonlyArray<ChartTextStyle | undefined> => [
     ...new Map(
-      [chart.text?.dataLabels, ...labelStylesOf(chart)].map((style) => [
+      styles.map((style) => [
         [style?.family, style?.eastAsia, style?.eastAsianLang].join('|'),
         style,
       ]),
     ).values(),
   ];
+  const several: { readonly [TRole in keyof ChartTextStyles]?: ReturnType<typeof ofEachFace> } = {
+    dataLabels: ofEachFace([chart.text?.dataLabels, ...labelStylesOf(chart)]),
+    legend: ofEachFace([
+      chart.text?.legend,
+      ...entryStylesOf(chart).filter((style) => style !== undefined),
+    ]),
+  };
   const say = (role: keyof ChartTextStyles, ...texts: ReadonlyArray<string | undefined>): void => {
-    const styles = role === 'dataLabels' ? labelStyles : [chart.text?.[role]];
+    const styles = several[role] ?? [chart.text?.[role]];
     for (const text of texts) if (text) for (const style of styles) read(text, style);
   };
   const format = (role: keyof ChartTextStyles, code: string | undefined): void => {

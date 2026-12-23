@@ -5238,6 +5238,32 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none, no guide names them.
 - **Checks:** `tests/chart-scale.test.ts` (4 cases); none passes on the code before.
 
+### Boxes, overlays and entries of a chart's legend and titles — 2026-12-23, reamkit 1.40.0 (v1 after the charts at a print scale)
+
+- **Change:** the `c:spPr` of a legend, a chart's title and its axes' titles was not read, nor were `c:overlay`
+  (§21.2.2.132) and `c:legendEntry` (§21.2.2.94). A title and a legend now stand on the box they state, with its fill of any
+  kind, its rule and its shadow; one that lies over the plot takes no room from it and is drawn after its data; an entry its
+  author deleted is not listed and takes no room, and one with a `c:txPr` is set in that. `.xls` says the boxes in the Frame
+  of its Legend and Text records, an automatic one white under a hairline, and the deleted entries in LegendException
+  (§2.4.153). All of it is written back.
+- **Where:** `Chart.boxes`, `overlaid` and `legendEntries`; `boxPaint`, `grounded` and `layoutLegend` in `chart-geometry.ts`.
+  What lies under a label and over the plot hangs on the label (`ChartLabel.ground`), so a chart without any of these is
+  drawn as before, byte for byte.
+- **An entry's `c:idx`** counts the series in their order, or the points where those have the keys, whatever way round the
+  legend lists them: LibreOffice reads it so, and leaves out the same entries of our probe `ch10-legend2.xlsx`.
+- **From Excel:** the box is 3 pt from the keys and 3.5 pt from the longest name (probe x9l, a legend at the right).
+- **Inferred, not seen in Office:** those distances for a legend at the other sides; that the rows of a legend are as high as
+  its largest entry asks, and its keys as large; that a legend at the top stands below a title that lies over the plot, as in
+  LibreOffice. `ch10-legend2.xlsx` (24 charts) asks Excel. LibreOffice leaves room for a title whatever its `c:overlay`
+  says, and sets no entry in a face of its own.
+- **Counted:** 71 corpus files hold a chart, three change, none for the worse: the legends of WithChartSheet.xlsx and
+  clone_sheet.xlsx get their black rule, as in LibreOffice, and that of the pie in tdf128207.docx its half-clear white. None
+  states an overlay, a deleted entry or a box round a title.
+- **Not read:** an overlay in an `.xls` (CrtMlFrt), the size, weight and colour of an `.xls` chart's text, the `vert` of a
+  title, a box round data labels.
+- **Skills:** none speaks of a chart's legend. `scope.md` does, and says so now.
+- **Checks:** `tests/chart-boxes.test.ts` (16) and two cases of `tests/xls-chart-format.test.ts`; 16 of the 18 fail without it.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

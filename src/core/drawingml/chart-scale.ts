@@ -8,6 +8,7 @@ import type {
   ChartRect,
   ChartScene,
   ChartWedge,
+  ScenePieces,
 } from '@/core/drawingml/chart-geometry';
 
 type Points = ChartPolyline['points'];
@@ -69,19 +70,24 @@ export function sceneAtScale(scene: ChartScene, k: number): ChartScene {
       ...(strokeWidthPt === undefined ? {} : { strokeWidthPt }),
     };
   };
+  const pieces = <TPieces extends ScenePieces>(own: TPieces): TPieces => ({
+    ...own,
+    rects: own.rects.map(rect),
+    polylines: own.polylines.map(line),
+    wedges: own.wedges.map(wedge),
+    ...(own.polygons ? { polygons: own.polygons.map(polygon) } : {}),
+    ...(own.marks ? { marks: own.marks.map(polygon) } : {}),
+  });
   const label = (l: ChartLabel): ChartLabel => ({
     ...l,
     x: l.x * k,
     y: l.y * k,
     sizePt: l.sizePt * k,
+    ...(l.ground ? { ground: pieces(l.ground) } : {}),
   });
   return {
-    rects: scene.rects.map(rect),
-    polylines: scene.polylines.map(line),
-    wedges: scene.wedges.map(wedge),
+    ...pieces(scene),
     labels: scene.labels.map(label),
-    ...(scene.polygons ? { polygons: scene.polygons.map(polygon) } : {}),
-    ...(scene.marks ? { marks: scene.marks.map(polygon) } : {}),
     ...(scene.background ? { background: rect(scene.background) } : {}),
     ...(scene.plotBackground ? { plotBackground: rect(scene.plotBackground) } : {}),
     ...(scene.walls ? { walls: scene.walls.map(polygon) } : {}),

@@ -131,6 +131,23 @@ export function seriesLabelStyles(
   return { all, points };
 }
 
+/**
+ * What one entry of a legend is set in: its own `c:txPr` over the legend's.
+ *
+ * @param entry  The `c:legendEntry`.
+ * @param legend What the legend is set in.
+ * @returns The entry's style, `undefined` where it says nothing of its own.
+ */
+export function legendEntryStyle(
+  entry: PoNode,
+  legend: ChartTextStyle | undefined,
+  readFill: ChartFillReader,
+  defaults: ChartTextDefaults,
+): ChartTextStyle | undefined {
+  const own = bodyStyle(child(entry, 'c:txPr'), { readFill, fonts: defaults.themeFonts });
+  return Object.keys(own).length > 0 ? { ...legend, ...own } : undefined;
+}
+
 /** What stands under every text of a chart: its own over the host's defaults. */
 function spaceStyle(
   chartSpace: PoNode | undefined,

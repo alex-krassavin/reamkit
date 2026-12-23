@@ -51,10 +51,15 @@ export function seriesShadows(
   return { ...withShadow(own), ...(pointShadows.length > 0 ? { pointShadows } : {}) };
 }
 
-/** The parts whose shadow is drawn: a chart's frame, its plot, its series, their points and markers. */
+/**
+ * The parts whose shadow is drawn: a chart's frame, its plot, its titles, its
+ * legend, its series, their points and markers.
+ */
 const CASTING: ReadonlySet<string> = new Set([
   'c:chartSpace',
   'c:plotArea',
+  'c:title',
+  'c:legend',
   'c:ser',
   'c:dPt',
   'c:marker',
@@ -63,7 +68,7 @@ const CASTING: ReadonlySet<string> = new Set([
 /**
  * Whether a chart asks for an effect that is not drawn: anything but a shadow,
  * and the shadow of a part that casts none here — its words, its axes and grid
- * lines, its legend, its labels, the parts of a 3-D chart.
+ * lines, its labels, the parts of a 3-D chart.
  *
  * @param chartSpace The part's root.
  * @param flat       Whether the chart is one without a depth.

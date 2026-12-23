@@ -678,6 +678,42 @@ describe('one point’s own formats in an .xls chart', () => {
   });
 });
 
+describe('the boxes and the entries of an .xls chart', () => {
+  const legend = (...body: ReadonlyArray<Rec>): Array<Rec> =>
+    block(rec(0x1015, new Uint8Array(20)), body);
+  const exception = (iss: number, flags = 1): Rec => rec(0x1043, Uint8Array.of(...u16(iss, flags)));
+
+  it('stands its legend and its titles in the Frames they hold, automatic ones white and ruled', () => {
+    const titled = (what: number, ...body: ReadonlyArray<Rec>): Array<Rec> =>
+      block(rec(0x1025, new Uint8Array(32)), [
+        rec(0x100d, Uint8Array.of(0, 0, 1, 0, 0x41)),
+        rec(0x1027, Uint8Array.of(...u16(what, 0, 0))),
+        ...body,
+      ]);
+    const { boxes } = chartOf({
+      group: legend(...frame(AUTO_LINE, AUTO_AREA)),
+      chart: titled(1, ...frame(lineFormat({ we: 1, icv: 0x0a }), areaFormat(0x2a, 0))),
+      axes: [...titled(2, ...frame(NO_LINE, areaFormat(0x2a, 0))), ...titled(3)],
+    });
+    expect(boxes).toEqual({
+      legend: { fillHex: 'FFFFFF', line: { colorHex: '000000', widthPt: 0.25 } },
+      title: { line: { colorHex: 'FF0000', widthPt: 2 } },
+    });
+    expect(chartOf({ group: legend() }).boxes).toBeUndefined();
+  });
+
+  it('leaves out of its legend what a LegendException deletes (§2.4.153)', () => {
+    const whole = chartOf({
+      group: legend(),
+      series: [[], [exception(0xffff)], [exception(0xffff, 2)]],
+    });
+    expect(whole.legendEntries).toEqual([{ idx: 1, deleted: true }]);
+    const pie = chartOf({ kind: 'pie', varied: true, group: legend(), series: [[exception(2)]] });
+    expect(pie.legendEntries).toEqual([{ idx: 2, deleted: true }]);
+    expect(chartOf({ group: legend() }).legendEntries).toBeUndefined();
+  });
+});
+
 describe('the outlines a chart draws', () => {
   const measure = (text: string, sizePt: number): number => text.length * sizePt * 0.5;
   const series = (line: NonNullable<Chart['series'][number]['line']>): Chart['series'] => [

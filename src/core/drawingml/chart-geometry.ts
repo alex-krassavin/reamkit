@@ -8,6 +8,7 @@
 import type {
   Chart,
   ChartAxisMarks,
+  ChartBox,
   ChartDataLabels,
   ChartLabelField,
   ChartLabelPosition,
@@ -106,6 +107,8 @@ export interface ChartPolygon {
   readonly shadow?: ShapeShadow;
   readonly strokeHex?: string;
   readonly widthPt?: number;
+  /** §20.1.10.49 — the rule's preset dash, when it names one. */
+  readonly strokeDash?: ShapeDash;
   /** How its rule turns a corner; absent, to a point. */
   readonly join?: 'round';
 }
@@ -149,7 +152,23 @@ export interface ChartLabel extends ChartFont {
    * reading direction.
    */
   readonly rotationDeg?: number;
+  /**
+   * What lies under it and over the plot and its data: the box a title stands
+   * in; and, with a legend's first name, the legend's box and its keys, where it
+   * has a box or lies over the plot.
+   */
+  readonly ground?: ChartGround;
 }
+/** Pieces of a chart that are drawn together, in this order: as a {@link ChartScene}'s. */
+export interface ChartGround {
+  readonly polygons: ReadonlyArray<ChartPolygon>;
+  readonly rects: ReadonlyArray<ChartRect>;
+  readonly polylines: ReadonlyArray<ChartPolyline>;
+  readonly marks: ReadonlyArray<ChartPolygon>;
+  readonly wedges: ReadonlyArray<ChartWedge>;
+}
+/** What of a {@link ChartScene} or a {@link ChartGround} is drawn piece by piece, in one order for both. */
+export type ScenePieces = Pick<ChartScene, 'polygons' | 'rects' | 'polylines' | 'marks' | 'wedges'>;
 /**
  * The fully laid-out chart: rectangles, polylines, wedges and labels (plus
  * optional filled polygons) in a local y-up frame, origin bottom-left. The
@@ -719,9 +738,13 @@ function titleLines(chart: Chart, wPt: number, measure: MeasureText): Array<stri
   return lines;
 }
 
-/** The band a title of `lines` takes at the top of the chart. */
-const titleHeight = (lines: ReadonlyArray<string>, chart: Chart): number =>
+/** The band a title of `lines` stands in at the top of the chart. */
+const titleBand = (lines: ReadonlyArray<string>, chart: Chart): number =>
   lines.length === 0 ? 0 : faceOf(chart, 'title').sizePt * (1.6 + 1.2 * (lines.length - 1));
+
+/** …and what of it the rest leaves it: nothing where it lies over the plot. */
+const titleHeight = (lines: ReadonlyArray<string>, chart: Chart): number =>
+  chart.overlaid?.title ? 0 : titleBand(lines, chart);
 
 function pushChartTitle(
   labels: Array<ChartLabel>,
@@ -741,7 +764,8 @@ function pushChartTitle(
       align: 'center',
     }),
   );
-  labels.push(...movedText(title, chart.placements?.title, wPt, hPt, measure));
+  const moved = movedText(title, chart.placements?.title, wPt, hPt, measure);
+  labels.push(...grounded(moved, chart.boxes?.title, measure));
 }
 
 /**
@@ -859,7 +883,7 @@ function pushAxisTitle(
   const moved = (lines: ReadonlyArray<ChartLabel>, to: ChartPlacement | undefined) =>
     movedText(lines, to, wPt, hPt, measure);
   if (!place || along === undefined) {
-    labels.push(...moved([title], place));
+    labels.push(...grounded(moved([title], place), chart.boxes?.[role], measure));
     return;
   }
   // Moved along its axis it is kept inside the chart, and across it stands where
@@ -870,8 +894,60 @@ function pushAxisTitle(
     ...(!upright && top !== undefined ? { y: top } : {}),
     ...(edge ? { edge } : {}),
   };
-  labels.push(...moved(moved([title], { x: 0, y: 0 }), across));
+  const inside = moved(moved([title], { x: 0, y: 0 }), across);
+  labels.push(...grounded(inside, chart.boxes?.[role], measure));
 }
+
+/** What a box paints; undefined where that is nothing. */
+function boxPaint(box: ChartBox | undefined): Omit<ChartPolygon, 'points'> | undefined {
+  if (!box) return undefined;
+  const { fillHex, fill, line, shadow } = box;
+  return {
+    ...(fillHex ? { fillHex } : {}),
+    ...withFill(fill),
+    ...withShadow(shadow),
+    ...(line?.colorHex
+      ? {
+          strokeHex: line.colorHex,
+          widthPt: line.widthPt ?? 0.75,
+          ...(line.dash ? { strokeDash: line.dash } : {}),
+        }
+      : {}),
+  };
+}
+
+/** The lines of a title on the box it states, which is turned as they are. */
+function grounded(
+  lines: ReadonlyArray<ChartLabel>,
+  box: ChartBox | undefined,
+  measure: MeasureText,
+): ReadonlyArray<ChartLabel> {
+  const [first, ...others] = lines;
+  const paint = boxPaint(box);
+  if (!first || !paint) return lines;
+  // Measured about the first line's own point and level, then turned with it.
+  const turn = ((first.rotationDeg ?? 0) * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const level = lines.map((line): ChartLabel => {
+    const [dx, dy] = [line.x - first.x, line.y - first.y];
+    return { ...line, x: dx * cos + dy * sin, y: dy * cos - dx * sin, rotationDeg: 0 };
+  });
+  const points = cornersOf(textBox(level, measure)).map(
+    ([x, y]) => [first.x + x * cos - y * sin, first.y + x * sin + y * cos] as const,
+  );
+  const ground = { ...NO_GROUND, polygons: [{ points, ...paint }] };
+  return [{ ...first, ground }, ...others];
+}
+
+const NO_GROUND: ChartGround = { polygons: [], rects: [], polylines: [], marks: [], wedges: [] };
+
+/** The corners of a box, from its top left. */
+const cornersOf = ({ left, top, width, height }: PlacedBox): ChartPolygon['points'] => [
+  [left, top],
+  [left + width, top],
+  [left + width, top - height],
+  [left, top - height],
+];
 
 /** The key of a series in the legend. */
 function seriesKey(chart: Chart, s: ChartSeries, i: number): LegendEntry {
@@ -948,15 +1024,16 @@ function buildLegendBlock(
   const stacked = chart.grouping === 'stacked' || chart.grouping === 'percentStacked';
   const isStack = upright && stacked && chart.series.every((s) => s.type === undefined);
   return layoutLegend(
-    isStack && (pos === 'r' || pos === 'l') ? legendEntries.reverse() : legendEntries,
-    chart.hasLegend,
-    pos,
+    legendEntries,
+    chart,
+    {
+      pos,
+      lastFirst: isStack && (pos === 'r' || pos === 'l'),
+      under: titleBand(titleLines(chart, wPt, measure), chart),
+    },
     wPt,
     hPt,
     measure,
-    faceOf(chart, 'legend'),
-    titleHeight(titleLines(chart, wPt, measure), chart),
-    chart.placements?.legend,
   );
 }
 
@@ -3763,14 +3840,11 @@ function pieFrame(
   }));
   const legend = layoutLegend(
     legendEntries,
-    chart.hasLegend,
-    chart.legendPos ?? 'r',
+    chart,
+    { pos: chart.legendPos ?? 'r', under: titleBand(title, chart) },
     wPt,
     hPt,
     measure,
-    faceOf(chart, 'legend'),
-    titleHeight(title, chart),
-    chart.placements?.legend,
   );
   const top = 4 + titleHeight(title, chart) + legend.topHeight;
 
@@ -5028,6 +5102,8 @@ interface LegendEntry {
   readonly line?: Pick<ChartPolyline, 'widthPt' | 'strokeDash'> | 'none';
   /** The rule round a filled box: the series' own. */
   readonly outline?: Partial<ChartRect>;
+  /** What its name is set in where the legend's other names are not. */
+  readonly face?: TextFace;
   /** Stamps the series' marker at the key's centre, no larger than `mostPt`. */
   readonly mark?: (sink: MarkerSink, x: number, y: number, mostPt: number) => void;
 }
@@ -5059,23 +5135,54 @@ const KEY_GAP = 0.24;
 const KEY_RISE = 0.028;
 const KEY_RULE_MOST = 0.4;
 
+/** How far a legend's keys and names stand from the box round them (probe x9l, Excel's own .xls of it). */
+const BOX_TO_KEY_PT = 3;
+const NAME_TO_BOX_PT = 3.5;
+
 // Generic legend over (name, colour) entries — series for bar/line, categories
 // (slices) for pie. Reserves a column at the right or the left, or a row at the
-// foot or, under a title `titleBand` high, at the top.
+// foot or, under the title, at the top; nothing where it lies over the plot. The entries its author deleted are not listed.
 function layoutLegend(
-  entries: ReadonlyArray<LegendEntry>,
-  hasLegend: boolean,
-  pos: 'r' | 'l' | 't' | 'b',
+  all: ReadonlyArray<LegendEntry>,
+  chart: Chart,
+  {
+    pos,
+    lastFirst = false,
+    under,
+  }: {
+    readonly pos: 'r' | 'l' | 't' | 'b';
+    /** The entries are listed from the last. */
+    readonly lastFirst?: boolean;
+    /** The height of the title that one at the top stands below. */
+    readonly under: number;
+  },
   wPt: number,
   hPt: number,
   measure: MeasureText,
-  face: TextFace,
-  titleBand = 0,
-  place?: ChartPlacement,
 ): LegendLayout {
   const nowhere = { rightWidth: 0, leftWidth: 0, topHeight: 0, bottomHeight: 0 };
-  if (!hasLegend || entries.length === 0) return { ...nowhere, emit: () => {} };
-  const sw = face.sizePt; // key height reference
+  const face = faceOf(chart, 'legend');
+  const place = chart.placements?.legend;
+  const entries = all.flatMap((e, idx): ReadonlyArray<LegendEntry> => {
+    const own = chart.legendEntries?.find((entry) => entry.idx === idx);
+    if (own?.deleted) return [];
+    return [own?.text ? { ...e, face: faceIn(own.text, face.sizePt, face.colorHex) } : e];
+  });
+  if (lastFirst) entries.reverse();
+  if (!chart.hasLegend || entries.length === 0) return { ...nowhere, emit: () => {} };
+  // Its rows and keys are of the size of its largest name.
+  const sw = entries.reduce((most, e) => Math.max(most, e.face?.sizePt ?? 0), face.sizePt);
+  const paint = boxPaint(chart.boxes?.legend);
+  // One with a box of its own, or over the plot, is drawn after all the plot holds.
+  const inBox = (ink: LegendInk, box: PlacedBox, draw: (into: LegendInk) => void): void => {
+    if (!paint && !chart.overlaid?.legend) return draw(ink);
+    const own: LegendInk = { rects: [], polylines: [], marks: [], wedges: [], labels: [] };
+    draw(own);
+    const { labels, ...keys } = own;
+    const [first, ...others] = labels;
+    const polygons = paint ? [{ points: cornersOf(box), ...paint }] : [];
+    if (first) ink.labels.push({ ...first, ground: { polygons, ...keys } }, ...others);
+  };
   const gap = 4;
   // Beside a line's key every key is as wide as the line's: 57362.xlsx, bars and
   // a line, has them 20 x 4.5pt against a 9pt label. Among filled ones alone a
@@ -5108,7 +5215,14 @@ function layoutLegend(
     }
     e.mark?.(ink, x + keyW / 2, mid, sw * KEY_MARKER_SHARE);
   };
-  const entryW = (e: LegendEntry): number => nameX + widthIn(measure, e.name, face) + gap * 2;
+  const entryW = (e: LegendEntry): number =>
+    nameX + widthIn(measure, e.name, e.face ?? face) + gap * 2;
+  /** An entry's key and its name. */
+  const list = (ink: LegendInk, x: number, y: number, e: LegendEntry): void => {
+    key(ink, x, y, e);
+    const { name: text } = e;
+    ink.labels.push({ text, x: x + nameX, y: y + 1, ...(e.face ?? face), align: 'left' });
+  };
   const beside = pos === 'r' || pos === 'l';
   const colW = entries.reduce((w, e) => Math.max(w, entryW(e)), 0);
   const totalW = entries.reduce((acc, e) => acc + entryW(e), 0);
@@ -5132,62 +5246,68 @@ function layoutLegend(
     const pitch = Math.max(height / rows, lineHeight(sw));
     const box: PlacedBox = {
       left: pos === 'r' ? wPt - autoW : pos === 'l' ? 0 : (wPt - autoW) / 2,
-      top: beside ? (hPt + autoH) / 2 : pos === 't' ? hPt - 4 - titleBand : row,
+      top: beside ? (hPt + autoH) / 2 : pos === 't' ? hPt - 4 - under : row,
       width: Math.max(width, colW),
       height: Math.max(height, pitch * rows),
     };
     const { dx, dy } = moveOf(at, box, wPt, hPt);
     const cell = width / columns;
     const inset = Math.max(0, (cell - colW) / 2) + gap;
-    entries.forEach((e, i) => {
-      const lx = box.left + dx + (i % columns) * cell + inset;
-      const middle = box.top + dy - (Math.floor(i / columns) + 0.5) * pitch;
-      const ly = middle - (lineAscent(sw) - lineHeight(sw) / 2) - 1;
-      key(ink, lx, ly, e);
-      ink.labels.push({ text: e.name, x: lx + nameX, y: ly + 1, ...face, align: 'left' });
+    const own = { left: box.left + dx, top: box.top + dy, width, height };
+    inBox(ink, own, (into) => {
+      entries.forEach((e, i) => {
+        const lx = own.left + (i % columns) * cell + inset;
+        const middle = own.top - (Math.floor(i / columns) + 0.5) * pitch;
+        list(into, lx, middle - (lineAscent(sw) - lineHeight(sw) / 2) - 1, e);
+      });
     });
   };
 
+  // The box round entries that start at `x` and are `width` wide with the gaps
+  // beside them: as far from them as a box an author placed is.
+  const boxFrom = (x: number, width: number, top: number, height: number): PlacedBox => ({
+    left: x - BOX_TO_KEY_PT,
+    top,
+    width: width - 2 * gap + BOX_TO_KEY_PT + NAME_TO_BOX_PT,
+    height,
+  });
+  const roomOf = (room: Partial<typeof nowhere>): typeof nowhere =>
+    chart.overlaid?.legend ? nowhere : { ...nowhere, ...room };
+
   if (beside) {
     return {
-      ...nowhere,
-      ...(pos === 'r' ? { rightWidth: colW } : { leftWidth: colW }),
+      ...roomOf(pos === 'r' ? { rightWidth: colW } : { leftWidth: colW }),
       emit: (ink) => {
         if (place) return emitPlaced(ink, place);
         const lx = pos === 'r' ? wPt - colW + gap : gap;
-        let ly = hPt / 2 + (entries.length * (sw + 4)) / 2 - sw;
-        for (const e of entries) {
-          key(ink, lx, ly, e);
-          ink.labels.push({
-            text: e.name,
-            x: lx + nameX,
-            y: ly + 1,
-            ...face,
-            align: 'left',
-          });
-          ly -= sw + 4;
-        }
+        const height = entries.length * (sw + 4);
+        const top = hPt / 2 + height / 2;
+        // Its rows are as far from the box's top as from its foot.
+        const over = 1 - sw + lineAscent(sw) - lineHeight(sw) / 2 + (sw + 4) / 2;
+        inBox(ink, boxFrom(lx, colW, top + over, height), (into) => {
+          entries.forEach((e, i) => list(into, lx, top - sw - i * (sw + 4), e));
+        });
       },
     };
   }
   return {
-    ...nowhere,
-    ...(pos === 't' ? { topHeight: row } : { bottomHeight: row }),
+    ...roomOf(
+      pos === 't'
+        ? { topHeight: row + (chart.overlaid?.title ? under : 0) }
+        : { bottomHeight: row },
+    ),
     emit: (ink) => {
       if (place) return emitPlaced(ink, place);
       let lx = (wPt - totalW) / 2 + gap;
-      const ly = pos === 't' ? hPt - 4 - titleBand - row + 2 : 2;
-      for (const e of entries) {
-        key(ink, lx, ly, e);
-        ink.labels.push({
-          text: e.name,
-          x: lx + nameX,
-          y: ly + 1,
-          ...face,
-          align: 'left',
-        });
-        lx += entryW(e);
-      }
+      const ly = pos === 't' ? hPt - 4 - under - row + 2 : 2;
+      const foot = Math.max(1, ly + 1 + lineAscent(sw) - lineHeight(sw) - 1);
+      const top = ly + 1 + lineAscent(sw) + 1;
+      inBox(ink, boxFrom(lx, totalW, top, top - foot), (into) => {
+        for (const e of entries) {
+          list(into, lx, ly, e);
+          lx += entryW(e);
+        }
+      });
     },
   };
 }
@@ -5291,15 +5411,12 @@ function buildSurfaceScene(
     };
   });
   const legend = layoutLegend(
-    pos === 'r' || pos === 'l' ? entries.reverse() : entries,
-    chart.hasLegend,
-    pos,
+    entries,
+    chart,
+    { pos, lastFirst: pos === 'r' || pos === 'l', under: titleBand(title, chart) },
     wPt,
     hPt,
     measure,
-    faceOf(chart, 'legend'),
-    titleHeight(title, chart),
-    chart.placements?.legend,
   );
 
   // The room beside the title, the legend and the axes' own titles: a box the

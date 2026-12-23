@@ -11,13 +11,16 @@
 import type {
   Chart,
   ChartAxisMarks,
+  ChartBox,
   ChartBubbles,
   ChartDataPoint,
   ChartDateAxis,
+  ChartLegendEntry,
   ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
   ChartOfPie,
+  ChartPlacements,
   ChartSeries,
   ChartSeriesAxis,
   ChartSurface,
@@ -208,6 +211,7 @@ const REC_NUMBER = 0x0203;
 const REC_BEGIN = 0x1033;
 const REC_END = 0x1034;
 const REC_FRAME = 0x1032;
+const REC_LEGENDEXCEPTION = 0x1043;
 const REC_PLOTAREA = 0x1035;
 const REC_DATAFORMAT = 0x1006;
 const REC_CRTLAYOUT12 = 0x089d;
@@ -498,6 +502,18 @@ export function parseBiffChart(
       legendNode,
       arrangementOf(main?.typeRecord).barDir === 'bar',
     ),
+    ...boxesOf(
+      {
+        title: titleNode(chart, TITLE_OF_CHART),
+        legend: legendNode,
+        catAxisTitle: titleNode(primary, TITLE_OF_CATEGORIES),
+        valAxisTitle: titleNode(primary, TITLE_OF_VALUES),
+        secondaryValAxisTitle: titleNode(secondary ?? [], TITLE_OF_VALUES),
+        seriesAxisTitle: titleNode(primary, TITLE_OF_SERIES_AXIS),
+      },
+      formats,
+    ),
+    ...deletedEntries(plotted.map((s) => seriesNodes[s.index]!)),
     ...frameOf(chart, formats),
     ...plotAreaOf(primary, formats),
     ...axesOf(primary, type, formats, linked),
@@ -1178,36 +1194,77 @@ const isSame = (a: object, b: object): boolean => JSON.stringify(a) === JSON.str
 
 const FRAME_WHITE = 'FFFFFF';
 
-/** The chart area: its fill and its rule, neither where it writes no Frame. */
-function frameOf(chart: ReadonlyArray<ChartNode>, host: FormatHost): Partial<Chart> {
-  const frame = chart.find((n) => n.type === REC_FRAME);
-  if (!frame) return {};
+/**
+ * What a Frame record paints: the box of a part of a chart (MS-XLS §2.4.130).
+ * An automatic one is white under a hairline.
+ */
+function boxOf(frame: ChartNode | undefined, host: FormatHost): ChartBox | undefined {
+  if (frame?.type !== REC_FRAME) return undefined;
   const f = formatRecords(frame.kids);
-  const fill = fillOf(f, FRAME_WHITE, host);
-  const more = areaFillOf(f, host);
+  const fillHex = fillOf(f, FRAME_WHITE, host);
+  const fill = areaFillOf(f, host);
   const line = lineOf(f, autoRule(host.theme), host);
   return {
-    ...(fill !== 'none' ? { frameFillHex: fill } : {}),
-    ...(more && fill !== 'none' ? { frameFill: more } : {}),
-    ...(line.colorHex ? { frameLineHex: line.colorHex } : {}),
-    ...(line.widthPt !== undefined ? { frameLineWidthPt: line.widthPt } : {}),
-    ...(line.dash ? { frameLineDash: line.dash } : {}),
+    ...(fillHex !== 'none' ? { fillHex } : {}),
+    ...(fill && fillHex !== 'none' ? { fill } : {}),
+    line,
   };
+}
+
+/** The Frame among a part's records. */
+const frameIn = (nodes: ReadonlyArray<ChartNode> | undefined): ChartNode | undefined =>
+  nodes?.find((n) => n.type === REC_FRAME);
+
+/** The chart area: its fill and its rule, neither where it writes no Frame. */
+function frameOf(chart: ReadonlyArray<ChartNode>, host: FormatHost): Partial<Chart> {
+  const { fillHex, fill, line } = boxOf(frameIn(chart), host) ?? {};
+  return {
+    ...(fillHex ? { frameFillHex: fillHex } : {}),
+    ...(fill ? { frameFill: fill } : {}),
+    ...(line?.colorHex ? { frameLineHex: line.colorHex } : {}),
+    ...(line?.widthPt !== undefined ? { frameLineWidthPt: line.widthPt } : {}),
+    ...(line?.dash ? { frameLineDash: line.dash } : {}),
+  };
+}
+
+/** The boxes its titles and its legend stand in, of those whose Frame paints something. */
+function boxesOf(
+  parts: { readonly [TPart in keyof ChartPlacements]?: ChartNode | undefined },
+  host: FormatHost,
+): Pick<Chart, 'boxes'> {
+  const boxes = Object.entries(parts).flatMap(([part, node]) => {
+    const box = boxOf(frameIn(node?.kids), host);
+    return box?.fillHex || box?.line?.colorHex ? [[part, box] as const] : [];
+  });
+  return boxes.length > 0 ? { boxes: Object.fromEntries(boxes) } : {};
+}
+
+/**
+ * MS-XLS §2.4.153 LegendException — the entries its author took out of the
+ * legend. Each stands with a series, and is that series' entry, or where the
+ * points have the entries one of theirs.
+ */
+function deletedEntries(
+  seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
+): Pick<Chart, 'legendEntries'> {
+  const legendEntries = seriesNodes.flatMap((nodes, order) =>
+    nodes.flatMap((n): ReadonlyArray<ChartLegendEntry> => {
+      if (n.type !== REC_LEGENDEXCEPTION || (u16(n.data, 2) & 1) === 0) return [];
+      const point = u16(n.data, 0);
+      return [{ idx: point === WHOLE_SERIES ? order : point, deleted: true }];
+    }),
+  );
+  return legendEntries.length > 0 ? { legendEntries } : {};
 }
 
 /** The plot area: the Frame that stands after its PlotArea record. */
 function plotAreaOf(axisGroup: ReadonlyArray<ChartNode>, host: FormatHost): Partial<Chart> {
   const at = axisGroup.findIndex((n) => n.type === REC_PLOTAREA);
-  const frame = at < 0 ? undefined : axisGroup[at + 1];
-  if (frame?.type !== REC_FRAME) return {};
-  const f = formatRecords(frame.kids);
-  const fill = fillOf(f, FRAME_WHITE, host);
-  const more = areaFillOf(f, host);
-  const line = lineOf(f, autoRule(host.theme), host);
+  const { fillHex, fill, line } = (at < 0 ? undefined : boxOf(axisGroup[at + 1], host)) ?? {};
   return {
-    ...(fill !== 'none' ? { plotFillHex: fill } : {}),
-    ...(more && fill !== 'none' ? { plotFill: more } : {}),
-    ...(line.none ? {} : { plotLine: line }),
+    ...(fillHex ? { plotFillHex: fillHex } : {}),
+    ...(fill ? { plotFill: fill } : {}),
+    ...(!line || line.none ? {} : { plotLine: line }),
   };
 }
 

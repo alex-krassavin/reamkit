@@ -96,6 +96,7 @@ import type {
   ChartPolyline,
   ChartRect,
   ChartWedge,
+  ScenePieces,
 } from '@/core/drawingml/chart-geometry';
 import type { MathCtx, MathDrawItem, MathVariant, MeasureMath } from '@/layout/math-layout';
 import type {
@@ -9537,11 +9538,15 @@ function buildChartLayout(
   if (scene.plotBackground) shapes.push(rectPrim(scene.plotBackground, fillOf));
   for (const w of scene.walls ?? []) shapes.push(polygonPrim(w, fillOf));
   for (const g of scene.gridlines ?? []) shapes.push(polylinePrim(g));
-  for (const pg of scene.polygons ?? []) shapes.push(polygonPrim(pg, fillOf));
-  for (const r of scene.rects) shapes.push(rectPrim(r, fillOf));
-  for (const p of scene.polylines) shapes.push(polylinePrim(p));
-  for (const m of scene.marks ?? []) shapes.push(polygonPrim(m, fillOf));
-  for (const w of scene.wedges) shapes.push(wedgePrim(w, fillOf));
+  const draw = ({ polygons = [], rects, polylines, marks = [], wedges }: ScenePieces): void => {
+    for (const pg of polygons) shapes.push(polygonPrim(pg, fillOf));
+    for (const r of rects) shapes.push(rectPrim(r, fillOf));
+    for (const p of polylines) shapes.push(polylinePrim(p));
+    for (const m of marks) shapes.push(polygonPrim(m, fillOf));
+    for (const w of wedges) shapes.push(wedgePrim(w, fillOf));
+  };
+  draw(scene);
+  for (const { ground } of scene.labels) if (ground) draw(ground);
   const texts: Array<ChartTextPrim> = scene.labels.map((l) => labelPrim(l, pieces(l.text, l)));
   return { shapes, texts };
 }
@@ -9800,7 +9805,8 @@ function polygonPrim(p: ChartPolygon, fillOf: FillLayout): ChartShapePrim {
     paths: [polygonOutline(p)],
     ...areaFill(p, fillOf),
     ...withShadow(p.shadow),
-    ...(p.strokeHex
+    ...(p.strokeDash ? chartStroke(p.strokeHex, p.widthPt, p.strokeDash) : {}),
+    ...(p.strokeHex && !p.strokeDash
       ? {
           stroke: {
             colorHex: p.strokeHex,

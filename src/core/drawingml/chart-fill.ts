@@ -79,6 +79,7 @@ export function chartFills(chart: Chart): ReadonlyArray<ShapeFill> {
     chart.floor?.fill,
     chart.sideWall?.fill,
     chart.backWall?.fill,
+    ...Object.values(chart.boxes ?? {}).map((box) => box.fill),
     ...(chart.lineGroups ?? []).flatMap(({ upDownBars: b }) => [b?.up.fill, b?.down.fill]),
     ...chart.series.flatMap(ofSeries),
   ].filter((fill) => fill !== undefined);

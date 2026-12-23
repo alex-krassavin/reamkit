@@ -12,13 +12,16 @@
 import type {
   Chart,
   ChartAxisMarks,
+  ChartBox,
   ChartDataLabels,
   ChartDateAxis,
   ChartLabelPosition,
+  ChartLegendEntry,
   ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
   ChartOfPie,
+  ChartPlacements,
   ChartSeries,
   ChartSurface,
   ChartTextStyle,
@@ -142,14 +145,15 @@ export function chartSpaceXml(chart: Chart, cells?: ChartCellSource): string {
     (cells?.date1904 || chart.dateAxis?.date1904 ? '<c:date1904 val="1"/>' : '') +
     '<c:roundedCorners val="0"/>' +
     '<c:chart>' +
-    titleXml(chart.title, chart.text?.title, chart.placements?.title) +
+    titleXml(chart.title, partOf(chart, 'title'), 0, chart.overlaid?.title) +
     `<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/>` +
     viewXml(chart) +
     `<c:plotArea>${plot}</c:plotArea>` +
     (chart.hasLegend
       ? `<c:legend><c:legendPos val="${chart.legendPos ?? (chart.type === 'pie' ? 'r' : 'b')}"/>` +
-        `${placementXml(chart.placements?.legend)}<c:overlay val="0"/>` +
-        `${textXml(chart.text?.legend)}</c:legend>`
+        (chart.legendEntries ?? []).map(legendEntryXml).join('') +
+        `${placementXml(chart.placements?.legend)}${overlayXml(chart.overlaid?.legend)}` +
+        `${boxXml(chart.boxes?.legend)}${textXml(chart.text?.legend)}</c:legend>`
       : '') +
     `<c:plotVisOnly val="${chart.plotsHiddenCells ? 0 : 1}"/>` +
     `<c:dispBlanksAs val="${chart.dispBlanksAs ?? 'zero'}"/>` +
@@ -631,8 +635,7 @@ interface AxisXml {
   /** Its gridlines; `undefined`, none. */
   readonly grid?: ChartLineStyle | undefined;
   readonly title?: string | undefined;
-  readonly titleText?: ChartTextStyle | undefined;
-  readonly titlePlace?: ChartTitlePlacement | undefined;
+  readonly titlePart?: ChartPart;
   readonly numberFormat?: string | undefined;
   /** Whether a number format it does not state is its cells'. */
   readonly linked?: boolean;
@@ -681,7 +684,7 @@ function axisXml(ax: AxisXml): string {
     (minorGrid && !minorGrid.none
       ? `<c:minorGridlines>${shapeXml(undefined, { ...MINOR_GRID_RULE, ...minorGrid }, false)}</c:minorGridlines>`
       : '') +
-    titleXml(ax.title, ax.titleText, ax.titlePlace, titleTurn(upright)) +
+    titleXml(ax.title, ax.titlePart, titleTurn(upright)) +
     `<c:numFmt formatCode="${esc(ax.numberFormat ?? ax.dates?.numberFormat ?? 'General')}" sourceLinked="${ax.linked && !ax.numberFormat ? 1 : 0}"/>` +
     // An axis that says nothing of its ticks has them cross it.
     `<c:majorTickMark val="${marks?.major ?? 'none'}"/>` +
@@ -739,8 +742,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
     deleted: chart.catAxisDeleted,
     grid: scatter ? (chart.xGridLine ?? {}) : chart.catGridLine,
     title: chart.catAxisTitle,
-    titleText: text?.catAxisTitle,
-    titlePlace: chart.placements?.catAxisTitle,
+    titlePart: partOf(chart, 'catAxisTitle'),
     labels: chart.catTickLabelPos,
     line: chart.catAxisLine,
     marks: chart.catAxisMarks,
@@ -776,8 +778,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
     deleted: chart.valAxisDeleted,
     grid: chart.gridLine ?? {},
     title: chart.valAxisTitle,
-    titleText: text?.valAxisTitle,
-    titlePlace: chart.placements?.valAxisTitle,
+    titlePart: partOf(chart, 'valAxisTitle'),
     numberFormat: chart.numberFormat,
     labels: chart.valTickLabelPos,
     reversed: chart.valAxisReversed,
@@ -803,8 +804,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
         deleted: seriesAxis.deleted,
         grid: seriesAxis.gridLine,
         title: seriesAxis.title,
-        titleText: text?.seriesAxisTitle,
-        titlePlace: chart.placements?.seriesAxisTitle,
+        titlePart: partOf(chart, 'seriesAxisTitle'),
         labels: seriesAxis.tickLabelPos,
         line: seriesAxis.line,
         marks: seriesAxis.majorMark ? { major: seriesAxis.majorMark } : undefined,
@@ -827,8 +827,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
       step: chart.secondaryValAxisMajorUnit,
       deleted: chart.secondaryValAxisDeleted,
       title: chart.secondaryValAxisTitle,
-      titleText: text?.secondaryValAxisTitle,
-      titlePlace: chart.placements?.secondaryValAxisTitle,
+      titlePart: partOf(chart, 'secondaryValAxisTitle'),
       numberFormat: chart.secondaryNumberFormat,
       line: chart.secondaryValAxisLine,
       marks: chart.secondaryValAxisMarks,
@@ -1006,19 +1005,46 @@ const richXml = (text: string, style: ChartTextStyle | undefined, body = '<a:bod
     .join('') +
   '</c:rich></c:tx>';
 
+/** What a title is set in, where it stands and what it stands on. */
+interface ChartPart {
+  readonly text?: ChartTextStyle | undefined;
+  readonly place?: ChartTitlePlacement | undefined;
+  readonly box?: ChartBox | undefined;
+}
+
+const partOf = ({ text, placements, boxes }: Chart, part: keyof ChartPlacements): ChartPart => ({
+  text: text?.[part],
+  place: placements?.[part],
+  box: boxes?.[part],
+});
+
 function titleXml(
   title: string | undefined,
-  style: ChartTextStyle | undefined,
-  place: ChartTitlePlacement | undefined,
+  { text, place, box }: ChartPart = {},
   turnDeg = 0,
+  isOver = false,
 ): string {
   if (!title) return '';
   const angle = place?.rotationDeg ?? turnDeg;
   // A title that lies level against its axis says so: silent, it is turned.
   const stated = angle !== 0 || place?.rotationDeg !== undefined;
   const body = stated ? bodyXml(angle) : '<a:bodyPr/>';
-  return `<c:title>${richXml(title, style, body)}${placementXml(place)}<c:overlay val="0"/></c:title>`;
+  return (
+    `<c:title>${richXml(title, text, body)}${placementXml(place)}` +
+    `${overlayXml(isOver)}${boxXml(box)}</c:title>`
+  );
 }
+
+const overlayXml = (isOver = false): string => `<c:overlay val="${isOver ? 1 : 0}"/>`;
+
+/** The box a title or a legend stands in. */
+const boxXml = (box: ChartBox | undefined): string =>
+  box ? shapeXml(box.fillHex, box.line, true, box.fill, box.shadow) : '';
+
+/** §21.2.2.94 — an entry of a legend that is not as the others. */
+const legendEntryXml = ({ idx, deleted, text }: ChartLegendEntry): string =>
+  `<c:legendEntry><c:idx val="${idx}"/>` +
+  `${deleted ? '<c:delete val="1"/>' : textXml(text)}</c:legendEntry>`;
 
 /** A number as the schema's integer types take it: whole, and between their ends. */
 const whole = (n: number, least: number, most: number): number =>

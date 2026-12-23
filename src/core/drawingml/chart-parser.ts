@@ -11,11 +11,13 @@ import type {
   Chart,
   ChartAxisMarks,
   ChartBand,
+  ChartBox,
   ChartBubbles,
   ChartDataLabels,
   ChartDataPoint,
   ChartLabelField,
   ChartLabelPosition,
+  ChartLegendEntry,
   ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
@@ -27,6 +29,7 @@ import type {
   ChartSeriesAxis,
   ChartSurface,
   ChartSurfaceSheet,
+  ChartTextStyle,
   ChartTickMark,
   ChartTimeUnit,
   ChartTitlePlacement,
@@ -58,7 +61,7 @@ import {
 } from '@/core/drawingml/chart-effects';
 import { chartFillOf, withFill } from '@/core/drawingml/chart-fill';
 import { placementOf, titlePlacementOf } from '@/core/drawingml/chart-placement';
-import { chartTextStyles, seriesLabelStyles } from '@/core/drawingml/chart-text';
+import { chartTextStyles, legendEntryStyle, seriesLabelStyles } from '@/core/drawingml/chart-text';
 import { applyColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
 import {
@@ -624,9 +627,34 @@ export function parseChart(
   }
 
   const title = chartTitle(chart, series);
+  const titleNode = poChildren(chart).find((c) => poIs(c, 'c:title'));
+  const legendEntries = legendEntriesOf(legend, (entry) =>
+    textDefaults
+      ? legendEntryStyle(
+          entry,
+          textStyles.legend,
+          (fill) => colorFromSolidFill(fill, resolveColor),
+          hostText,
+        )
+      : undefined,
+  );
+  const boxes = Object.fromEntries(
+    Object.entries({
+      title: titleNode,
+      legend,
+      catAxisTitle: titleOf(catRoleAx),
+      valAxisTitle: titleOf(valRoleAx),
+      secondaryValAxisTitle: secondaryTitleNode,
+      seriesAxisTitle: titleOf(serAxNode),
+    } satisfies Record<keyof ChartPlacements, PoNode | undefined>).flatMap(([part, node]) => {
+      const box = boxOf(node, resolveColor, resolveImage);
+      return box ? [[part, box] as const] : [];
+    }),
+  );
+  const [overTitle, overLegend] = [titleNode, legend].map(isOverlaid);
   const upright = barDir === 'bar' ? 'cat' : 'val';
   const placed: ChartPlacements = {
-    ...withPlace('title', placementOf(poChildren(chart).find((c) => poIs(c, 'c:title')))),
+    ...withPlace('title', placementOf(titleNode)),
     ...withPlace('legend', placementOf(legend)),
     ...withPlace('catAxisTitle', titlePlacementOf(titleOf(catRoleAx), upright === 'cat')),
     ...withPlace('valAxisTitle', titlePlacementOf(titleOf(valRoleAx), upright === 'val')),
@@ -681,6 +709,16 @@ export function parseChart(
     ...(plotsHiddenCells ? { plotsHiddenCells: true } : {}),
     hasLegend: legend !== undefined,
     ...(isLegendPos(legendPos) ? { legendPos } : {}),
+    ...(legendEntries.length > 0 ? { legendEntries } : {}),
+    ...(Object.keys(boxes).length > 0 ? { boxes } : {}),
+    ...(overTitle || overLegend
+      ? {
+          overlaid: {
+            ...(overTitle ? { title: true } : {}),
+            ...(overLegend ? { legend: true } : {}),
+          },
+        }
+      : {}),
     ...(barDir === 'col' || barDir === 'bar' ? { barDir } : {}),
     ...(isGrouping(grouping) ? { grouping } : {}),
     ...(doughnut ? { doughnut: true } : {}),
@@ -1695,6 +1733,44 @@ function surfaceOf(
   const line = lineStyleOf(node, resolveColor);
   const fill = chartFillOf(spPr, resolveColor, resolveImage);
   return { ...(fillHex ? { fillHex } : {}), ...withFill(fill), ...(line ? { line } : {}) };
+}
+
+/** What a title or a legend stands on: nothing, unless its `c:spPr` paints something. */
+function boxOf(
+  node: PoNode | undefined,
+  resolveColor: ColorResolver,
+  resolveImage?: ChartImageResolver,
+): ChartBox | undefined {
+  const box = surfaceOf(node, resolveColor, resolveImage);
+  if (!box || !(box.fillHex || (box.fill && box.fill.kind !== 'none') || box.line?.colorHex)) {
+    return undefined;
+  }
+  const spPr = poChildren(node).find((c) => poIs(c, 'c:spPr'));
+  return { ...box, ...withShadow(chartShadowOf(spPr, resolveColor)) };
+}
+
+/** §21.2.2.132 — whether a title or a legend lies over the plot; one that says nothing does not. */
+function isOverlaid(node: PoNode | undefined): boolean {
+  const overlay = node && poChildren(node).find((c) => poIs(c, 'c:overlay'));
+  return overlay !== undefined && poToggle(overlay) === true;
+}
+
+/** §21.2.2.94 — the entries of a legend that are deleted, or set in a face of their own. */
+function legendEntriesOf(
+  legend: PoNode | undefined,
+  styleOf: (entry: PoNode) => ChartTextStyle | undefined,
+): ReadonlyArray<ChartLegendEntry> {
+  return (legend ? poChildren(legend) : []).flatMap((entry): ReadonlyArray<ChartLegendEntry> => {
+    if (!poIs(entry, 'c:legendEntry')) return [];
+    const own = (tag: string): PoNode | undefined => poChildren(entry).find((c) => poIs(c, tag));
+    const at = own('c:idx');
+    const idx = at && poIntAttr(at, 'val');
+    if (idx === undefined) return [];
+    const deleted = own('c:delete');
+    if (deleted && poToggle(deleted) === true) return [{ idx, deleted: true }];
+    const text = styleOf(entry);
+    return text ? [{ idx, text }] : [];
+  });
 }
 
 /** §21.2.2.204, §21.2.2.203 — what a surface chart says beyond its series. */

@@ -1075,7 +1075,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   `c:overlap` leave them; gridlines are drawn only where an axis has them, a deleted
   axis not at all; a plot its author sized fills that box, and a title or a legend
   its author placed (`c:manualLayout`) stands there, an axis title turned or level
-  as stated.
+  as stated. A title or a legend stands on the box it states, filled, ruled and with its
+  shadow, and over the plot where the chart says so (`c:overlay`); a legend leaves out the
+  entries its author deleted and sets the others in the text they state.
 - OfficeMath — fractions (stacked, slanted and on the line), scripts, radicals, n-ary
   operators, functions, limits, brackets of every kind, matrices, equation arrays and
   their points of alignment, accents, braces and arrows over a text, frames and phantoms,
