@@ -307,7 +307,7 @@ describe('a .doc frame ([MS-DOC] §2.6.2 sprmPPc, sprmPDxaAbs … sprmPDcs)', ()
   // Word 16 for Mac saving its frames and drop caps as Word 97 (probes fn-fr,
   // fn-dc, 2026-12-16) writes these sprms, and reads the .doc back as the same
   // frames: its PDFs of the .doc and of the .docx set every line alike.
-  const framesOf = (flow: FlowDoc): Array<FrameProperties | undefined> =>
+  const framesOf = (flow: Pick<FlowDoc, 'body'>): Array<FrameProperties | undefined> =>
     flow.body.map((el: BodyElement) =>
       el.kind === 'paragraph' ? el.paragraph.properties.frame : undefined,
     );
@@ -399,11 +399,17 @@ describe('a .doc frame ([MS-DOC] §2.6.2 sprmPPc, sprmPDxaAbs … sprmPDcs)', ()
       yAlign: 'bottom',
       vAnchor: 'margin',
     });
-    // Nothing sized or placed — as `<w:framePr w:wrap="around"/>` — is no frame.
-    expect(one({ pc: 0x60, wr: 2 })).toBeUndefined();
+    // One neither sized nor placed is a frame by its wrap or its anchors (our
+    // probe tfs); none by the page as the vertical one, or a distance.
+    expect(one({ pc: 0x60, wr: 2 })).toEqual({
+      hAnchor: 'margin',
+      vAnchor: 'text',
+      wrap: 'around',
+    });
+    expect(one({ pc: 0x10, wr: 0, hSpaceTwips: 288 })).toBeUndefined();
   });
 
-  it("leaves a floating table's cells unframed", () => {
+  it("reads the frame of a floating table's paragraphs", () => {
     // Word 97 wrote a positioned table as frame sprms on its cells' paragraphs.
     const doc = readDoc(
       buildDoc([{ text: 'a\x07b\x07\x07After\r', compressed: true }], {
@@ -421,8 +427,10 @@ describe('a .doc frame ([MS-DOC] §2.6.2 sprmPPc, sprmPDxaAbs … sprmPDcs)', ()
         ],
       }),
     ).doc;
-    expect(doc.body[0]!.kind).toBe('table');
-    expect(JSON.stringify(doc.body)).not.toContain('"frame"');
+    const [table] = doc.body;
+    const cells = table?.kind === 'table' ? table.table.rows[0]!.cells : [];
+    const frame = { widthPt: 144, hAnchor: 'margin', vAnchor: 'text', wrap: 'around' };
+    expect(cells.map((c) => framesOf({ body: c.content }))).toEqual([[frame], [frame]]);
   });
 
   it('reads Word 6 frame sprms as the Word 97 ones', () => {

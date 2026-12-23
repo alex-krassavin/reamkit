@@ -28,6 +28,11 @@ const RULES = ['top', 'left', 'bottom', 'right']
   .map((s) => `<w:${s} w:val="single" w:sz="8" w:space="0" w:color="000000"/>`)
   .join('');
 
+/** Up to mode 14 a side of less than an inch stays blank (see framed-tables.test.ts). */
+const MODE_15 =
+  '<w:compat><w:compatSetting w:name="compatibilityMode" ' +
+  'w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>';
+
 interface Frame {
   readonly x?: number;
   readonly w?: number;
@@ -57,7 +62,7 @@ interface LineAt {
 }
 
 function linesOf(body: string): Array<LineAt> {
-  const flow = Ream.parse(buildDocxFromBody(body + SECT)).flow;
+  const flow = Ream.parse(buildDocxFromBody(body + SECT, { settingsXml: MODE_15 })).flow;
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
@@ -109,7 +114,7 @@ describe('the text beside a frame (§17.3.1.11 w:framePr)', () => {
     expect(all[0]!.map((l) => l.x)).toEqual([expect.closeTo(230.4, 2)]);
   });
 
-  it('fills a side only where it is wider than a quarter inch', () => {
+  it('fills a side only where it is a quarter inch or more', () => {
     // Word left a side of 360 tw blank and filled one of 361 (probes fZ,
     // fZ1), the text right of the frame a twip inside its edge in both.
     const blank = rows(linesOf(frame({ x: 360 }) + text(many('i'))));

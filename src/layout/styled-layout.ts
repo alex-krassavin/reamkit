@@ -319,6 +319,7 @@ import {
   reachInLine,
   standOff,
 } from '@/layout/float-position';
+import { frameOf, sameFrame, withFramedTables } from '@/layout/framed-tables';
 import { blockOf, bodyInLines, drawingsInLines, lineDrawingOf } from '@/layout/line-drawings';
 import { outOfSight } from '@/layout/out-of-sight';
 import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
@@ -2088,11 +2089,14 @@ function widestWordOf(lines: ReadonlyArray<Line>): number {
   return widest;
 }
 
-// §17.3.1.11 — beside a text frame Word fills a side wider than a quarter inch
-// and leaves one of a quarter inch or less blank: probes fZ/fZ1 (Word for Mac,
-// one-letter words beside a frame 0 or 288 tw off the text) filled a side of
-// 361 tw and left one of 360 empty.
+// §17.3.1.11 — beside a text frame Word fills a side of a quarter inch and leaves
+// a narrower one blank: probes fZ/fZ1 (Word for Mac, one-letter words beside a
+// frame 0 or 288 tw off the text) filled the side of one at `w:x="361"`, which
+// Word sets at 360 (see `frameFloat`), and left that of one at 360 empty.
 const FRAME_MIN_SIDE_PT = 18;
+// …and up to mode 14 leaves one under an inch blank, whatever wrap the frame
+// states: 71 pt, and not 73 (our probe tfw, 26 cases).
+const FRAME_MIN_SIDE_2010_PT = 72;
 
 /**
  * A paragraph's line widths beside a float, one per line, the last reused.
@@ -3891,6 +3895,25 @@ function withDrawingsInLines(parts: DocumentParts): DocumentParts {
   };
 }
 
+/** A document with each table that stands in a frame of its own put there (see {@link withFramedTables}). */
+function withTablesInFrames(parts: DocumentParts): DocumentParts {
+  const { sections, headersFooters, options } = parts;
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const { body, ends } = withFramedTables(
+    parts.body,
+    sections.map((s) => s.endIndex),
+    byLibreOffice,
+  );
+  return {
+    ...parts,
+    body,
+    sections: sections.map((s, i) => ({ ...s, endIndex: ends[i]! })),
+    headersFooters: new Map(
+      [...headersFooters].map(([id, band]) => [id, withFramedTables(band, [], byLibreOffice).body]),
+    ),
+  };
+}
+
 /**
  * One layout of a document as it stands, its page fields' texts included.
  * Drives the whole pass — numbering and note numbering, per-section geometry,
@@ -3951,7 +3974,7 @@ function layoutOnce(
     sections: sectionList,
     headersFooters: numberedHeadersFooters,
     options,
-  } = withDrawingsInLines(held);
+  } = withTablesInFrames(withDrawingsInLines(held));
 
   // Pre-compute per-section render context (geometry + header/footer bands).
   const sectionCtxs: Array<SectionRenderCtx> = sectionsLaidOut(sectionList, options).map(
@@ -3971,7 +3994,7 @@ function layoutOnce(
 
   // Layout each body block within its owning section's content width.
   let sectionIdx = 0;
-  const bodyFrames = frameGroups(numberedBody);
+  const bodyFrames = frameGroups(numberedBody, options);
   const blocks: Array<LaidOutBlock> = numberedBody.map((el, idx) => {
     while (sectionIdx < sectionCtxs.length - 1 && idx >= sectionCtxs[sectionIdx]!.endIndex) {
       sectionIdx++;
@@ -5412,42 +5435,50 @@ function bandForPage(
   return 'default';
 }
 
+/** What stands in one text frame: the frame, and its paragraphs and tables. */
+interface FrameGroup {
+  readonly frame: FrameProperties;
+  readonly content: ReadonlyArray<BodyElement>;
+}
+
 /**
- * §17.3.1.11 — the runs of consecutive paragraphs that carry the SAME frame.
- * Word treats them as one floating text frame, so they lay out together in one
- * box; the entries after the first become empty blocks, which keeps every
- * caller's element indexing (and its section bounds) intact.
+ * §17.3.1.11 — the runs of consecutive paragraphs, and tables (see
+ * `withFramedTables`), that carry the SAME frame. Word treats them as one
+ * floating text frame, so they lay out together in one box; the entries after
+ * the first become empty blocks, which keeps every caller's element indexing
+ * (and its section bounds) intact.
  *
  * @param elements The body elements, in order.
- * @returns `starts`: the index each frame begins at → its paragraphs;
+ * @param options  The layout's options.
+ * @returns `starts`: the index each frame begins at → what is in it;
  *          `continued`: the indices swallowed by a frame that began earlier.
  */
-function frameGroups(elements: ReadonlyArray<BodyElement>): {
-  starts: Map<number, ReadonlyArray<Paragraph>>;
+function frameGroups(
+  elements: ReadonlyArray<BodyElement>,
+  options: StyledRenderOptions,
+): {
+  starts: Map<number, FrameGroup>;
   continued: Set<number>;
 } {
-  const starts = new Map<number, ReadonlyArray<Paragraph>>();
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const starts = new Map<number, FrameGroup>();
   const continued = new Set<number>();
-  const key = (p: Paragraph): string | undefined =>
-    p.properties.frame ? JSON.stringify(p.properties.frame) : undefined;
   let i = 0;
   while (i < elements.length) {
     const el = elements[i]!;
-    const k = el.kind === 'paragraph' ? key(el.paragraph) : undefined;
-    if (k === undefined) {
+    const frame = frameOf(el, byLibreOffice);
+    if (frame === undefined) {
       i++;
       continue;
     }
-    const members: Array<Paragraph> = [(el as { paragraph: Paragraph }).paragraph];
+    const content: Array<BodyElement> = [el];
     let j = i + 1;
-    while (j < elements.length) {
-      const next = elements[j]!;
-      if (next.kind !== 'paragraph' || key(next.paragraph) !== k) break;
-      members.push(next.paragraph);
+    while (j < elements.length && sameFrame(frameOf(elements[j]!, byLibreOffice), frame)) {
+      content.push(elements[j]!);
       continued.add(j);
       j++;
     }
-    starts.set(i, members);
+    starts.set(i, { frame, content });
     i = j;
   }
   return { starts, continued };
@@ -5585,7 +5616,17 @@ function emptyBlock(options: StyledRenderOptions): ParagraphBlock {
  * the frame's width, the box takes the height the frame states or the text
  * needs, and the body flows past it as its `w:wrap` says.
  *
- * @param paragraphs   The frame's paragraphs, in order.
+ * A table stands in it as in the text, its indent and all, and the frame is as
+ * wide as it states, else as the table it begins with. Up to mode 14 that is
+ * the table less the margin of its last cell, and the text keeps off the frame
+ * by the margins and half the rules of the table's outer cells; from mode 15
+ * the frame holds the rules whole. The text keeps half a point off it, or a
+ * wider `w:hSpace` (our probes tfv, 24 cases in modes 14 and 15, and tey, 18 in
+ * mode 14). One alone
+ * in a frame of no stated size floats as a table with a `w:tblpPr` does, and
+ * may go on over the page's foot.
+ *
+ * @param group        The frame, and its paragraphs and tables in order.
  * @param options      Render options.
  * @param fontResources Fonts by variant.
  * @param imageResources Images by resource id.
@@ -5593,18 +5634,28 @@ function emptyBlock(options: StyledRenderOptions): ParagraphBlock {
  * @returns The laid-out frame.
  */
 function layoutFrameBlock(
-  paragraphs: ReadonlyArray<Paragraph>,
+  group: FrameGroup,
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
   imageResources: ReadonlyMap<ResourceId, ImageResource> | undefined,
   contentWidth: number,
 ): LaidOutBlock {
-  const frame = paragraphs[0]!.properties.frame!;
+  const { frame, content } = group;
+  const lead = content[0]!;
+  const width = frame.widthPt === 0 ? undefined : frame.widthPt;
+  const tabled = content.find((el) => el.kind === 'table');
+  const held =
+    tabled &&
+    tableInFrame(tabled.table, group, options, (table) =>
+      layoutTableBlock(table, options, fontResources, imageResources, contentWidth),
+    );
+  if (held && content.length === 1 && !width && !frame.heightPt) return held.alone;
   const exact = frame.heightRule === 'exact' && frame.heightPt !== undefined;
-  const chrome = frameChrome(frame, paragraphs[0]!.properties);
+  const chrome =
+    lead.kind === 'paragraph' ? frameChrome(frame, lead.paragraph.properties) : undefined;
   const raw = (widthPt: number, pin: boolean): LaidOutBlock => {
     const laid = layoutShapeBlock(
-      frameShape(frame, paragraphs, widthPt, pin),
+      frameShape(group, options, widthPt, pin, held?.beside),
       options,
       fontResources,
       imageResources,
@@ -5622,7 +5673,10 @@ function layoutFrameBlock(
     const laid = raw(widthPt, exact);
     return laid.kind === 'shape' && atLeast > laid.heightPt ? raw(widthPt, true) : laid;
   };
-  if (frame.widthPt !== undefined) return build(frame.widthPt);
+  if (width !== undefined) return build(width);
+  // With a table in it the frame is as wide as the table it begins with, or as
+  // the column under a paragraph (our probe tfr, 26 to 29).
+  if (held) return build(lead.kind === 'table' ? held.widthPt : contentWidth);
   // A frame that states no width is as wide as its text needs (§17.3.1.11):
   // laid out at the full width, CT-with-frame.docx's four-digit marginal note
   // excluded the whole column and pushed the paragraph beside it off the page.
@@ -5632,6 +5686,46 @@ function layoutFrameBlock(
       ? Math.max(1, ...measured.textLines.map((l) => l.contentWidthPt))
       : contentWidth;
   return build(Math.min(contentWidth, natural));
+}
+
+/** How far the text keeps off a frame with a table in it at the least, whatever `w:hSpace` it states. */
+const TABLE_GAP_PT = 0.5;
+
+/**
+ * §17.3.1.11 — a table in a text frame (see {@link layoutFrameBlock}): the
+ * width it gives a frame that states none, how far past the frame's sides it
+ * keeps the text, and the table floating where it is all the frame holds.
+ */
+function tableInFrame(
+  table: Table,
+  { frame }: FrameGroup,
+  options: StyledRenderOptions,
+  layout: (table: Table) => TableBlock,
+): {
+  readonly widthPt: number;
+  readonly beside: { readonly left: number; readonly right: number };
+  readonly alone: TableBlock;
+} {
+  // A frame as wide as its table leaves it nothing to be aligned in.
+  const { alignment: _none, ...properties } = table.properties;
+  const laid = layout({ ...table, properties });
+  const inMode15 = (options.compatibilityMode ?? 0) >= 15;
+  const first = laid.rows[0]?.cells;
+  const [head, tail] = [first?.[0], first?.at(-1)];
+  const halfLeft = borderWeight(head?.borders.left) / 2;
+  const halfRight = borderWeight(tail?.borders.right) / 2;
+  const padRight = tail?.padRightPt ?? 0;
+  const gap = Math.max(0, TABLE_GAP_PT - (frame.hSpacePt ?? 0));
+  const inPt = laid.xOffsetPt;
+  const past = { leftPt: -inPt, rightPt: inMode15 ? -halfRight : padRight };
+  const left = gap + (inMode15 ? 0 : (head?.padLeftPt ?? 0) + halfLeft);
+  const right = gap + (inMode15 ? 0 : padRight + halfRight);
+  const float = frameFloat(frame, 0, options, { left: left + inPt, right: halfRight + gap });
+  return {
+    widthPt: laid.totalWidthPt - past.leftPt - past.rightPt,
+    beside: { left, right },
+    alone: { ...laid, xOffsetPt: 0, float: { ...float, past } },
+  };
 }
 
 // Word's 1/300 inch, the grid it sets a drop cap's clip on (see clipDropCapItems).
@@ -7006,16 +7100,18 @@ function scaleTextBody(text: ShapeTextBody, k: number): ShapeTextBody {
 const frameTexts = new WeakSet<ShapeTextBody>();
 
 function frameShape(
-  frame: FrameProperties,
-  paragraphs: ReadonlyArray<Paragraph>,
+  { frame, content }: FrameGroup,
+  options: StyledRenderOptions,
   widthPt: number,
   exact: boolean,
+  // How much farther than its sides it keeps the text for a table in it.
+  beside: { readonly left: number; readonly right: number } = { left: 0, right: 0 },
 ): ShapeBlock {
   // §17.3.1.31/24/41 — a frame is a box, and what its FIRST paragraph says
   // about the box is the box's: the shading behind it, the rule around it, and
   // the direction its lines run. fdo76979.docx's side tab is one paragraph of
   // white-on-black reading bottom-to-top, and we drew it flat and unshaded.
-  const lead = paragraphs[0]?.properties;
+  const lead = content[0]?.kind === 'paragraph' ? content[0].paragraph.properties : undefined;
   const vertical =
     lead?.textDirection === 'btLr'
       ? 'vert270'
@@ -7036,16 +7132,13 @@ function frameShape(
   const text: ShapeTextBody = {
     // The box paints the shading its paragraphs share with the first, once
     // (Word for Mac, probe sF: one fill, the box's).
-    content: paragraphs.map((paragraph) => ({
-      kind: 'paragraph' as const,
-      paragraph:
-        shade && paragraph.properties.shading?.colorHex === shade.colorHex
-          ? {
-              ...paragraph,
-              properties: { ...paragraph.properties, shading: { colorHex: 'auto' } },
-            }
-          : paragraph,
-    })),
+    content: content.map((el) => {
+      if (el.kind !== 'paragraph') return el;
+      const { paragraph } = el;
+      if (!shade || paragraph.properties.shading?.colorHex !== shade.colorHex) return el;
+      const properties = { ...paragraph.properties, shading: { colorHex: 'auto' } };
+      return { ...el, paragraph: { ...paragraph, properties } };
+    }),
     // A frame has no inset at its sides: its text starts at its own edge.
     insetLeft: pt(0),
     insetRight: pt(0),
@@ -7062,7 +7155,10 @@ function frameShape(
     // size it settles on (`frameChrome`).
     geometry: { kind: 'custom', custom: { pathWidth: 0, pathHeight: 0, commands: [] } },
     fill: { kind: 'none' },
-    float: frameFloat(frame, widthPt, { left: reach(left), right: reach(right) }),
+    float: frameFloat(frame, widthPt, options, {
+      left: reach(left) + beside.left,
+      right: reach(right) + beside.right,
+    }),
     paragraphProperties: {},
     text,
   };
@@ -7182,6 +7278,7 @@ function rebuildBoxLines(
 function frameFloat(
   frame: FrameProperties,
   widthPt: number,
+  options: StyledRenderOptions,
   rulePt: { readonly left: number; readonly right: number } = { left: 0, right: 0 },
 ): FloatAnchor {
   if (frame.dropCap) return dropCapFloat(frame, widthPt);
@@ -7196,16 +7293,29 @@ function frameFloat(
   // below, and takes no room in it: Word for Mac sets two such frames in a row
   // at the same place (probes gC, gD), and the lines they push down are what
   // can come between them (FramePins).
-  const wrap: FloatAnchor['wrap'] =
-    frame.wrap === 'none' ? 'none' : frame.wrap === 'notBeside' ? 'notBeside' : 'square';
+  // LibreOffice sets no text beside one either that names no wrap, or `tight`
+  // or `through` (our probe tfs).
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const alone =
+    frame.wrap === 'notBeside' ||
+    (byLibreOffice && frame.wrap !== 'auto' && frame.wrap !== 'around');
+  const wrap: FloatAnchor['wrap'] = frame.wrap === 'none' ? 'none' : alone ? 'notBeside' : 'square';
   const hRel = frame.hAnchor === 'page' ? 'page' : frame.hAnchor === 'margin' ? 'margin' : 'column';
   // §17.3.1.11 `w:vAnchor` — a frame that names none hangs off the MARGIN, as
   // Word places it: one with `w:y="1440"` and no anchor stands 72pt below the
   // top margin, wherever its paragraph is, and one with neither sits on the
   // margin's top edge. Read as text-anchored, such a frame stood 72pt below
   // its paragraph instead — ten lines down the page, 120pt lower than Word.
-  const vRel =
-    frame.vAnchor === 'page' ? 'page' : frame.vAnchor === 'text' ? 'paragraph' : 'margin';
+  // One that states no `w:y` either (0 is none) stands at its paragraph up to
+  // mode 14, whatever its anchor, and in LibreOffice where it names none (our
+  // probes tfr, tfs and tfu).
+  const vAlign = frame.yAlign === 'inline' ? undefined : frame.yAlign;
+  const adrift = vAlign === undefined && !frame.yPt;
+  const atParagraph =
+    frame.vAnchor === 'text' ||
+    (adrift &&
+      (byLibreOffice ? frame.vAnchor === undefined : (options.compatibilityMode ?? 0) < 15));
+  const vRel = atParagraph ? 'paragraph' : frame.vAnchor === 'page' ? 'page' : 'margin';
   // §17.3.1.11 `w:xAlign`/`w:yAlign` — a KEYWORD instead of an offset, and the
   // vertical one is what tells a frame to sit at the top of the page rather
   // than where its paragraph happens to stand. Ignored, tdf104394_lostTextbox
@@ -7217,7 +7327,6 @@ function frameFloat(
   // alignment, CT-with-frame.docx's line number, `outside` the page, stood on
   // the page's left edge; Word sets that frame on the right of an odd page.
   const align = frame.xAlign;
-  const vAlign = frame.yAlign;
   // §17.3.1.11 `w:hSpace`/`w:vSpace` — how far the text keeps off the frame:
   // the one beside it, the other above and below it. Word for Mac (probes
   // fn-fr, a frame 2880 × 1440 tw over Arial 11) starts the lines beside a
@@ -7231,14 +7340,22 @@ function frameFloat(
   const hLeft = hSpace + rulePt.left;
   const hRight = hSpace + rulePt.right;
   const v = frame.vSpacePt ?? 0;
+  // An offset is written a twip past the distance, as a floating table's is
+  // (see tableFloat), but one down from the text.
+  const apart = (offset: Pt | undefined, kept = byLibreOffice): Pt =>
+    pt(offset && !kept ? offset - 1 / 20 : (offset ?? 0));
   return {
     wrap,
-    posH: { relativeFrom: hRel, ...(align ? { align } : { offsetPt: frame.xPt ?? pt(0) }) },
+    posH: { relativeFrom: hRel, ...(align ? { align } : { offsetPt: apart(frame.xPt) }) },
     posV: {
       relativeFrom: vRel,
-      ...(vAlign ? { align: vAlign } : { offsetPt: frame.yPt ?? pt(0) }),
+      ...(vAlign
+        ? { align: vAlign }
+        : { offsetPt: apart(frame.yPt, byLibreOffice || atParagraph) }),
     },
-    ...(wrap === 'square' ? { wrapSide: 'bothSides' as const } : {}),
+    ...(wrap === 'square'
+      ? { wrapSide: byLibreOffice && frame.wrap === 'auto' ? 'largest' : 'bothSides' }
+      : {}),
     ...(hLeft > 0 || hRight > 0 || v > 0
       ? { wrapDist: { topPt: pt(v), bottomPt: pt(v), leftPt: pt(hLeft), rightPt: pt(hRight) } }
       : {}),
@@ -7340,7 +7457,7 @@ function laidOutBlocksFor(
   // fdo78957.docx sizes its header backdrop against the whole page.
   box?: RelativeBox,
 ): Array<LaidOutBlock> {
-  const frames = frameGroups(elements);
+  const frames = frameGroups(elements, options);
   const blocks = elements.map((el, idx) => {
     const group = frames.starts.get(idx);
     if (group) return layoutFrameBlock(group, options, fontResources, imageResources, contentWidth);
@@ -8286,7 +8403,7 @@ function layoutShapeBlock(
           fontResources,
           imageResources,
           innerWidth,
-          'box',
+          frameTexts.has(shape.text) ? 'page' : 'box',
         );
         const line: Line = {
           tokens: [],
@@ -21438,16 +21555,18 @@ abstract class RoomFlow {
         : { ...widest[0], tooWide: this.cutsWords(several) ? 'cut' : 'below' };
     }
     const leftRoom = e.x0 - cl;
-    // Right of a text frame that stands in from the column's left edge, Word
-    // starts the text a twip early: at 215.95 beside a frame whose stand-off
-    // ends at 216 (probes fE, fJ, fS–fW), and at 230.4 beside one flush with
-    // the margin (fB, fD).
-    const rightRoom = cl + full - e.x1 + (e.textFrame === true && leftRoom > 0 ? 0.05 : 0);
+    const rightRoom = cl + full - e.x1;
     // A side text may fill.
     const left = { width: leftRoom, xOffset: 0 };
     const right = { width: rightRoom, xOffset: full - rightRoom };
     const fills = (room: typeof left): boolean =>
-      e.textFrame === true ? room.width > FRAME_MIN_SIDE_PT + 1e-6 : this.roomFits(room, [e]);
+      e.textFrame !== true
+        ? this.roomFits(room, [e])
+        : room.width >
+          (this.sectionRules.drawingsUpTo2010 === true
+            ? FRAME_MIN_SIDE_2010_PT
+            : FRAME_MIN_SIDE_PT) -
+            1e-6;
     let fillsLeft = e.side !== 'right' && fills(left);
     let fillsRight = e.side !== 'left' && fills(right);
     if (!fillsLeft && !fillsRight && this.sectionRules.drawingsUpTo2010 === true) {
@@ -24564,6 +24683,13 @@ function paginateSections(
       const many = count >= 4 && behind && widths >= asm.colWidth();
       return rises && (sections.byWord === true || blocked || many);
     };
+    // Whether the lines set before it go round it too, or below it: a text
+    // frame's that is anchored to the page or the margin as well (our probes
+    // tfr, tfs and tfu).
+    const movesLinesSet = (float: FloatAnchor): boolean =>
+      clearsText(float) ||
+      (typesetByWord &&
+        (wrapsAtSides(float) || (float.textFrame === true && !textAnchored(float))));
     // An anchored drawing: where it stands, and the layer it is drawn in.
     const placeAtAnchor = (drawing: DrawingBlock, float: FloatAnchor) => {
       // One an earlier pass pinned stands there (see FramePins), its room
@@ -24590,8 +24716,7 @@ function paginateSections(
         asm.advanceColumn();
         pin = pinOf();
       }
-      const wraps = clearsText(float) || (typesetByWord && wrapsAtSides(float));
-      if (!pin && wraps && asm.framePins?.pinned.has(drawing) === true) {
+      if (!pin && movesLinesSet(float) && asm.framePins?.pinned.has(drawing) === true) {
         asm.framePins.strays.add(drawing);
       }
       const x = asm.floatX(float, drawing.widthPt);
@@ -24840,8 +24965,7 @@ function paginateSections(
       // around it (see FramePins).
       const foot = asm.lastLineFootYUp;
       const reach = at.topYUp + standOff(float).topPt;
-      const wraps = clearsText(float) || (typesetByWord && wrapsAtSides(float));
-      const reaches = wraps
+      const reaches = movesLinesSet(float)
         ? asm.reachesLinesSet(float, at.x, at.topYUp, widthPt, heightPt)
         : textAnchored(float) && foot !== undefined && foot < reach - 0.01;
       if (asm.framePins && reaches && !asm.framePins.loose.has(drawing)) {

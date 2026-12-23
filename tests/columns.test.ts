@@ -228,8 +228,8 @@ describe('a text frame (§17.3.1.11 w:framePr)', () => {
     const xs = lineXs(laid.pages[0]!.commands);
     const idx = texts.indexOf('Name');
     expect(idx).toBeGreaterThanOrEqual(0);
-    // 6561 twips = 328.05pt from the page's left edge.
-    expect(xs[idx]).toBeCloseTo(328.05, 1);
+    // 6561 twips from the page's left edge, a twip past the 328 pt Word sets.
+    expect(xs[idx]).toBeCloseTo(328, 2);
     // …and the two body paragraphs sit together at the text margin.
     expect(xs[texts.indexOf('first')]).toBeCloseTo(68.3, 1);
     expect(xs[texts.indexOf('last')]).toBeCloseTo(68.3, 1);
@@ -299,9 +299,9 @@ describe('a text frame (§17.3.1.11 w:framePr)', () => {
     );
     const at = (t: string) =>
       lines.find((l) => l.line.tokens.map((k) => k.text ?? '').join('') === t)!;
-    // 1815 and 4815 twips from the page's left edge.
-    expect(at('one').originX).toBeCloseTo(90.75, 1);
-    expect(at('two').originX).toBeCloseTo(240.75, 1);
+    // 1815 and 4815 twips from the page's left edge, each a twip past the place.
+    expect(at('one').originX).toBeCloseTo(90.7, 2);
+    expect(at('two').originX).toBeCloseTo(240.7, 2);
     expect(at('two').baselineY).toBeCloseTo(at('one').baselineY, 1);
   });
 

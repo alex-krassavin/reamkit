@@ -99,6 +99,7 @@ import {
 } from '@/core/ole/office-art';
 import { legacyGeometry } from '@/core/ole/legacy-shapes';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
+import { isTextFrame } from '@/core/style-cascade/text-frame';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 import { lcidTag } from '@/word/doc/lcid';
 import { textPathBody, textPathPaint } from '@/word/word-art';
@@ -1782,11 +1783,10 @@ const WR: ReadonlyArray<FrameProperties['wrap']> = [
  * `sprmPDxaWidth`, `sprmPWHeightAbs` (bit 15: at least), `sprmPWr`,
  * `sprmPDxaFromText`/`sprmPDyaFromText` and, for a drop cap, `sprmPDcs`
  * (fdct 1 drop, 2 margin; then the lines) — and reads it back as the same
- * frame. A paragraph of a table is not framed by these: Word 97 put them on
- * the cells of a table that floats.
+ * frame. Those of a table's paragraphs are the table's: Word 97 floated one so
+ * (see `withFramedTables`).
  */
 function withFrame(p: DocParaProps): { frame?: FrameProperties } {
-  if (p.inTable) return {};
   const dcs = p.frameDcs ?? 0;
   const dropCap = (dcs & 7) === 1 ? 'drop' : (dcs & 7) === 2 ? 'margin' : undefined;
   const pc = p.framePc;
@@ -1811,11 +1811,8 @@ function withFrame(p: DocParaProps): { frame?: FrameProperties } {
     ...(dropCap ? { dropCap } : {}),
     ...(dropCap && dcs >> 3 > 0 ? { lines: dcs >> 3 } : {}),
   };
-  // As the .docx reader takes a `w:framePr`: a drop cap, or a box with a
-  // size, or one placed somewhere other than where it stands.
-  const sized = (p.frameWidthTwips ?? 0) > 0 || heightTwips > 0;
-  const placed = xAlign !== undefined || yAlign !== undefined || xas !== 0 || yas !== 0;
-  return dropCap || sized || placed ? { frame } : {};
+  // Each paragraph of a frame says all of it, so one that makes none is none.
+  return isTextFrame(frame) ? { frame } : {};
 }
 
 // [MS-DOC] TabJC → the stop's alignment. A bar tab (4) draws a rule and places

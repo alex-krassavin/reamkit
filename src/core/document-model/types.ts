@@ -380,7 +380,7 @@ export interface FrameProperties {
   readonly yPt?: Pt;
   /** `w:xAlign`/`w:yAlign` — an alignment instead of an offset. */
   readonly xAlign?: 'left' | 'center' | 'right' | 'inside' | 'outside';
-  readonly yAlign?: 'top' | 'center' | 'bottom' | 'inside' | 'outside';
+  readonly yAlign?: 'inline' | 'top' | 'center' | 'bottom' | 'inside' | 'outside';
   readonly hAnchor?: 'text' | 'margin' | 'page';
   readonly vAnchor?: 'text' | 'margin' | 'page';
   /** §17.18.104 ST_Wrap — how the body text runs past the frame. */
@@ -396,6 +396,11 @@ export interface FrameProperties {
   readonly dropCap?: 'drop' | 'margin';
   /** `w:lines` — the lines of the next paragraph a drop cap stands beside. */
   readonly lines?: number;
+  /**
+   * The paragraph states no `w:framePr` of its own: this is its style's. Word
+   * frames it all the same, LibreOffice does not.
+   */
+  readonly fromStyle?: true;
 }
 
 export interface ParagraphProperties {

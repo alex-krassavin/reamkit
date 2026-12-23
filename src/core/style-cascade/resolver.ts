@@ -14,6 +14,7 @@
 import type {
   BodyElement,
   FontFamilyMap,
+  FrameProperties,
   LatinForm,
   Paragraph,
   ParagraphProperties,
@@ -29,6 +30,7 @@ import type {
   ResolvedParagraphProperties,
   ResolvedRunProperties,
 } from '@/core/style-cascade/types';
+import { isTextFrame } from '@/core/style-cascade/text-frame';
 import {
   DEFAULT_RESOLVED_PARAGRAPH,
   DEFAULT_RESOLVED_RUN,
@@ -346,8 +348,18 @@ function computeParagraphProperties(
   const merged = mergePar(acc, paragraphDirect);
   // §17.3.1.31 — a layer whose shading paints nothing took the style's away;
   // what it leaves is no shading at all.
-  const resolved: ResolvedParagraphProperties =
+  const shaded: ResolvedParagraphProperties =
     merged.shading?.colorHex === 'auto' ? withoutShading(merged) : merged;
+  // §17.3.1.11 — nor is a frame that makes none, whichever way it is read.
+  const { frame, ...unframed } = shaded;
+  const resolved: ResolvedParagraphProperties =
+    frame === undefined || paragraphDirect.frame !== undefined
+      ? frame && !isTextFrame(frame) && !isTextFrame(frame, true)
+        ? unframed
+        : shaded
+      : isTextFrame(frame)
+        ? { ...shaded, frame: { ...frame, fromStyle: true } }
+        : unframed;
   // A built-in heading style fixes the level of every paragraph written in it
   // (see `Style.builtInOutlineLevel`): Word reads a Heading 2 paragraph whose
   // own `w:outlineLvl` says body text as level 2 all the same.
@@ -355,6 +367,32 @@ function computeParagraphProperties(
   return fixed !== undefined && resolved.outlineLevel !== fixed
     ? { ...resolved, outlineLevel: fixed }
     : resolved;
+}
+
+/**
+ * §17.3.1.11 — a `w:framePr` over the one it inherits: Word takes each attribute
+ * by itself, a place (`w:x` or `w:xAlign`, `w:y` or `w:yAlign`) and a height
+ * with its rule as one (for Mac, our probe tez, 19 cases in modes 14 and 15).
+ * So does LibreOffice.
+ */
+function mergedFrame(
+  base: FrameProperties | undefined,
+  over: FrameProperties | undefined,
+): FrameProperties | undefined {
+  if (!base || !over) return over ?? base;
+  const { xPt, xAlign, yPt, yAlign, heightPt, heightRule, ...rest } = base;
+  const across = over.xPt === undefined && over.xAlign === undefined;
+  const down = over.yPt === undefined && over.yAlign === undefined;
+  return {
+    ...rest,
+    ...(across && xPt !== undefined ? { xPt } : {}),
+    ...(across && xAlign !== undefined ? { xAlign } : {}),
+    ...(down && yPt !== undefined ? { yPt } : {}),
+    ...(down && yAlign !== undefined ? { yAlign } : {}),
+    ...(over.heightPt === undefined && heightPt !== undefined ? { heightPt } : {}),
+    ...(over.heightPt === undefined && heightRule !== undefined ? { heightRule } : {}),
+    ...over,
+  };
 }
 
 /** `p` with no shading (see `ParagraphProperties.shading`). */
@@ -595,7 +633,7 @@ function mergePar(
   // The paragraph mark's own formatting: the higher-priority one wins whole,
   // the way a paragraph's tabs do.
   const runProperties = override.runProperties ?? base.runProperties;
-  const frame = override.frame ?? base.frame;
+  const frame = mergedFrame(base.frame, override.frame);
   const sectionBreak = override.sectionBreak ?? base.sectionBreak;
   const textDirection = override.textDirection ?? base.textDirection;
   const snapToGrid = override.snapToGrid ?? base.snapToGrid;

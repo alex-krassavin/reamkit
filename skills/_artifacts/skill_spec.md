@@ -1415,6 +1415,58 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Tables in text frames, and what a frame is — 2026-12-23, reamkit 1.40.0 (v1 after c63e48e)
+
+- **Change:** a table whose paragraphs state a `w:framePr` (§17.3.1.11) floats where the frame says, in a header too,
+  and the text goes round it. It stood in the text. A `.doc`'s does as well: Word 97 floated its tables so.
+- **Measured** in Word for Mac (our probes tfr 41 cases, tfs 46, tfu 18, tfv 24, tfw 26, tey 30, tez 19 and tgb 12, in modes
+  14 and 15, and tfu without one, which is as 14):
+  - **What makes a frame** (`isTextFrame`) is any one thing that is not a paragraph's own: a width or a height, an
+    offset, an alignment other than `left` or `inline`, a wrap other than `auto`, the page or the margin as the
+    horizontal anchor, the text as the vertical one. `w:hSpace`, zeros and the page or the margin as the vertical
+    anchor alone make none.
+  - A paragraph's `w:framePr` goes over its style's attribute by attribute; one took the other's place whole. An
+    offset takes the place of an alignment, and the other way round.
+  - A table floats row by row, by the row's first paragraph: that of a table its first cell begins with, where it
+    does, and of the rightmost cell of a table that runs from the right. Rows, tables and paragraphs that follow
+    each other with the same frame are in one. A merged cell parted so shows its words in each part. `w:tblpPr` beats
+    the frame.
+  - The frame is as wide as it states, else as the table with its indent, less its last cell's margin up to mode 14
+    and with its outer rules from mode 15; under a paragraph, as the column. A height stated exactly hides the rows
+    below it.
+  - The text keeps off by `w:hSpace` or half a point, whichever is more, and up to mode 14 by the outer cells' margins
+    and half their rules besides.
+  - An offset from the page or the margin is written a twip long, as a floating table's is, and one across from the
+    text also. This takes the place of the twip the text right of a frame had been given.
+  - Without a `w:y` the frame stands at its own place up to mode 14, and at the top of its anchor from mode 15.
+  - Up to mode 14 a side of the frame of less than an inch stays blank, from mode 15 one of less than 18 pt.
+  - The lines set before a frame that is anchored to the page or the margin go round it too. It was printed over them.
+- **LibreOffice** (its own prints of the same files), under `'libreoffice'`: no table floats by its frames, and the
+  paragraphs of the same frame above and below one stay in the text. A style's frame alone makes none, nor does an
+  `inline` one; `w:wrap="auto"` or any vertical anchor alone does. No text stands beside one that states no wrap, or
+  `tight` or `through`.
+- **Where Ream does not agree with Word** (1 case of 41, 4 of 46, 1 of 18, 3 of 12; the others agree throughout):
+  - tfr 40, tfs 17 and 22: a frame anchored to the page's side with no `w:x`, or aligned `left`, is printed 11.3 pt in,
+    at the printer's margin. Ream sets it on the edge.
+  - tfs 36: beside two frames of different widths at one place Word keeps the text off both; Ream's first line goes by
+    the first.
+  - tfu 4, and tfs 34 in mode 15: Word leaves out the words of a cell or row that the frame cuts off. Ream draws them
+    under the clip: they show nowhere, but are in the text layer.
+  - tgb 1 in mode 15: Word prints nothing at all of a table that runs from the right and is framed by its first cell.
+    Ream sets it as in mode 14. tgb 9: a frame with `w:hRule="exact"` and no height keeps three lines off in Word, two
+    in Ream. tgb 11: as tfs 36.
+- **Inferred, not measured:** a table alone in a frame of no stated size goes on over the foot of the page, as one with
+  `w:tblpPr` does; one paragraph's height rule over another's height; and the whole of the `.doc`'s, for no file of the
+  corpus has such a table. LibreOffice gives cells without stated margins 5.4 pt where the document has no table style;
+  Ream 0, which is most of the difference left in the probes.
+- **Open:** the room beside a table with `w:tblpPr` is half a rule and half a point too wide (tfv 19 to 21).
+- **Counted:** of the 1156 corpus files 19 change under `'word'` and `'ream'`, 13 of them to the eye, and three under
+  `'libreoffice'`; no text comes or goes. Against LibreOffice's pages tdf104394_lostTextbox comes 7.5 points nearer
+  and fdo60957-2 4.1. special_styles moves 30.1 away and is right: its text goes round the frame now, as in both, and
+  its last line turns the page.
+- **Skills, docs:** none names the old behaviour.
+- **Checks:** `tests/framed-tables.test.ts`, 23 tests; 54 changes to the code tried, each of which a test catches
+
 ### Which lines are numbered, and how — 2026-12-23, reamkit 1.40.0 (v1 after f27e385)
 
 - **Change:** where a section numbers its lines (`w:lnNumType`, §17.6.8):
@@ -1920,7 +1972,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Counted:** Word agrees on all 156 cases of mode 15 and on 206 of 210 of mode 14. Of 1,156 corpus files two change,
   a page or two each. checkboxes.docx has its table beside a frame it had run across; LibreOffice draws that frame wider
   and has the table under it. tdf104394_lostTextbox.docx has its table on page 2, where LibreOffice has it on page 1:
-  the table's paragraphs belong to a frame (`w:framePr`) we do not read.
+  the table's paragraphs belong to a frame (`w:framePr`), read since 1.40.0 (see "Tables in text frames").
 - **Checks:** `tests/tables-beside-drawings.test.ts`, 27 cases; of 48 breaks of the rule 45 fail one. One of the others
   changes nothing, and two are of what is inferred.
 - **Not done, on purpose:** in the four cases left (cwm 20 and 21, cwq 15 and 16) a narrowed table runs on to the next

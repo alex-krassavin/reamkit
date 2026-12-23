@@ -47,7 +47,7 @@ function autospacing(node: unknown, name: string): Pt | false | undefined {
 }
 
 const X_ALIGNS = new Set(['left', 'center', 'right', 'inside', 'outside']);
-const Y_ALIGNS = new Set(['top', 'center', 'bottom', 'inside', 'outside']);
+const Y_ALIGNS = new Set(['inline', 'top', 'center', 'bottom', 'inside', 'outside']);
 const ANCHORS = new Set(['text', 'margin', 'page']);
 const WRAPS = new Set(['auto', 'around', 'none', 'notBeside', 'tight', 'through']);
 
@@ -57,7 +57,7 @@ const WRAPS = new Set(['auto', 'around', 'none', 'notBeside', 'tight', 'through'
  * name a value the spec defines.
  *
  * @param node The `w:framePr` element in flat shape.
- * @returns The frame, or `undefined` when the element says nothing usable.
+ * @returns What it says; undefined where there is none.
  */
 function parseFramePr(node: unknown): FrameProperties | undefined {
   const el = asElement(node);
@@ -99,18 +99,9 @@ function parseFramePr(node: unknown): FrameProperties | undefined {
   const lines = parseIntAttr(node, 'lines');
   if (dropCap === 'drop' || dropCap === 'margin') out.dropCap = dropCap;
   if (lines !== undefined && lines > 0) out.lines = lines;
-  // A drop cap is a frame that states neither size nor place: its letter
-  // gives both.
-  if (out.dropCap) return out;
-  // §17.3.1.11 — a frame is a BOX, and one of zero width and zero height is
-  // not a frame at all. fdo70812.docx writes exactly that in its document
-  // defaults (`w:w="0" w:h="0" w:hRule="exact"`), which every paragraph then
-  // inherited: each was laid out as a frame with no room in it, and "Sample
-  // pages document." came out one word per line.
-  const sized = (w !== undefined && w > 0) || (h !== undefined && h > 0);
-  const placed = x !== undefined || y !== undefined || xAlign !== undefined || yAlign !== undefined;
-  if (!sized && !(placed && (x ?? 0) + (y ?? 0) !== 0)) return undefined;
-  return Object.keys(out).length > 0 ? out : undefined;
+  // One that makes no frame (see `isTextFrame`) may still undo its style's, and
+  // one that says nothing is still the paragraph's own.
+  return out;
 }
 
 /**
