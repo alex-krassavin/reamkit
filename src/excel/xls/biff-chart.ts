@@ -52,6 +52,7 @@ import {
   isDeletedAxisLine,
   lineOf,
   markerOf,
+  rgbAt,
   undrawnFill,
 } from '@/excel/xls/biff-chart-format';
 import { categoryLevels, nameOfCells } from '@/core/drawingml/chart-caches';
@@ -474,7 +475,7 @@ export function parseBiffChart(
     type,
     ...(undrawn.length > 0 ? { undrawn } : {}),
     ...(title ? { title } : {}),
-    ...textOf(chart, primary, secondary, legendNode, host.fonts ?? []),
+    ...textOf(chart, primary, secondary, legendNode, host.fonts ?? [], formats),
     categories,
     ...(categoriesRef && type !== 'scatter' ? { categoriesRef } : {}),
     ...(catNumberFormat && type !== 'scatter' ? { catNumberFormat } : {}),
@@ -1025,10 +1026,10 @@ function placementsOf(
 }
 
 /**
- * The East Asian face and language of each part of a chart's text: of the font
- * its FontX names (MS-XLS §2.4.123), else of the chart's default text's, else of
- * the workbook's first. A Font record states the character set it is for:
- * 12843-1.xls sets its charts in fonts of 136, Big5.
+ * What each part of a chart's text is set in: the font its FontX names (MS-XLS
+ * §2.4.123), else the chart's default text's, else the workbook's first, in the
+ * colour of its Text (§2.4.324) or, on an axis, its Tick (§2.4.327). A Font record
+ * states the character set it is for: 12843-1.xls sets its charts in fonts of 136, Big5.
  */
 function textOf(
   chart: ReadonlyArray<ChartNode>,
@@ -1036,6 +1037,7 @@ function textOf(
   secondary: ReadonlyArray<ChartNode> | undefined,
   legend: ChartNode | undefined,
   fonts: ReadonlyArray<XlsxFont>,
+  host: FormatHost,
 ): Pick<Chart, 'text'> {
   const fontOf = (node: ChartNode | undefined): XlsxFont | undefined => {
     const fontX = node?.kids.find((k) => k.type === REC_FONTX);
@@ -1061,18 +1063,31 @@ function textOf(
     dataLabels: undefined,
     dataTable: tableLegend(chart)?.kids.find((n) => n.type === REC_TEXT),
   };
-  const styles = Object.entries(nodes).flatMap(([role, node]) => {
+  const styles = Object.entries(nodes).map(([role, node]) => {
     const font = fontOf(node) ?? base;
+    const colorHex = textColorOf(node ?? defaults, host);
     const eastAsia = hanFaceOfName(font?.name) ? font?.name : undefined;
     const eastAsianLang = langOfCharset(font?.charset);
-    if (eastAsia === undefined && eastAsianLang === undefined) return [];
     const style: ChartTextStyle = {
+      ...(font?.name ? { family: font.name } : {}),
+      ...(font?.sizePt ? { sizePt: font.sizePt } : {}),
+      ...(font?.bold ? { bold: true } : {}),
+      ...(font?.italic ? { italic: true } : {}),
+      colorHex,
       ...(eastAsia !== undefined ? { eastAsia } : {}),
       ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     };
-    return [[role, style] as const];
+    return [role, style] as const;
   });
-  return styles.length > 0 ? { text: Object.fromEntries(styles) } : {};
+  return { text: Object.fromEntries(styles) };
+}
+
+/** The colour of a Text or, on an axis, of its Tick: black where it is left to the application. */
+function textColorOf(node: ChartNode | undefined, host: FormatHost): string {
+  // An axis of 12843-1.xls has no Tick.
+  const said = node?.type === REC_AXIS ? node.kids.find((n) => n.type === REC_TICK) : node;
+  if (!said || said.data.length < 28 || (u16(said.data, 24) & 1) !== 0) return '000000';
+  return host.color(u16(said.data, 26)) ?? rgbAt(said.data, 4);
 }
 
 /** The records as a tree: each Begin opens the block of the record before it. */

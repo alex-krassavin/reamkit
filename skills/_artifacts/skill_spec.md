@@ -6509,6 +6509,16 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Skills:** none. `scope.md` says it now.
 - **Checks:** `tests/chart-data-table.test.ts` (12); `tests/xls-chart-format.test.ts` and `tests/chart-losses.test.ts` say the new rule.
 
+### What the text of an .xls chart is set in — 2026-12-23, after reamkit 1.40.1
+
+- **Change:** the title, the axes and their titles, the legend and the data table of an .xls chart are set in the face, size, weight and slant of the Font their FontX names ([MS-XLS] §2.4.123), in the colour of their Text (§2.4.324) or, on an axis, their Tick (§2.4.327): black where that says automatic, or there is no such record.
+  A part without a FontX takes the chart's default text's, else the workbook's first font, as its East Asian face did before. Every text was 9 pt in our grey, a title 14, and only its East Asian face was read.
+- **Seen** in 12843-1.xls: titles of 18 pt bold, axes of 10 pt, tables of 8 and 6. LibreOffice 26.8 sets its axes in 10 pt black as well.
+- **Not read:** a chart's data labels and the runs of a text in fonts of their own; the scale of a font in a chart whose size changed since (Fbi), the Font record being taken as it stands.
+- **Counted** in the 71 corpus files with charts: 12843-1.xls changes, in both profiles; no other .xls of the corpus holds a chart.
+- **Skills:** none speaks of it.
+- **Checks:** `tests/xls-chart-format.test.ts`, one case more.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

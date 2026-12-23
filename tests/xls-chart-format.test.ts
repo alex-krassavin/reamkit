@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { chartRecords, rec } from './fixtures/build-xls';
 import type { Chart } from '@/core/document-model';
+import type { XlsxFont } from '@/core/spreadsheet-model';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
 
@@ -86,6 +87,8 @@ interface Parts {
   readonly after?: ReadonlyArray<Rec>;
   /** The number format of its cells. */
   readonly cellFormat?: string;
+  /** The workbook's fonts. */
+  readonly fonts?: ReadonlyArray<XlsxFont>;
 }
 const TYPES = {
   bar: 0x1017,
@@ -125,6 +128,7 @@ const chartOf = (parts: Parts): Chart => {
   }));
   return parseBiffChart(records, { cells }, [], {
     ...(parts.cellFormat ? { cellFormat: () => parts.cellFormat } : {}),
+    ...(parts.fonts ? { fonts: parts.fonts } : {}),
   })!;
 };
 const dataFormat = (
@@ -732,6 +736,48 @@ describe('one point’s own formats in an .xls chart', () => {
     }).series[0]!;
     expect(pie.pointExplosions).toEqual([{ idx: 2, percent: 20 }]);
     expect(pie.pointLines).toBeUndefined();
+  });
+
+  it('sets each text in the size, the weight, the face and the colour of its records', () => {
+    const fonts = [
+      { name: 'Arial', sizePt: 10 },
+      { name: 'Verdana', sizePt: 14, bold: true, italic: true },
+      { name: 'Arial', sizePt: 8 },
+    ];
+    // A Text or a Tick: its colour, whether that is automatic, and its place in the palette.
+    const said = (type: number, length: number, auto: number, icv: number): Rec => {
+      const data = new Uint8Array(length);
+      data.set([auto, 0, ...u16(icv)], 24);
+      return rec(type, data);
+    };
+    const inFont = (index: number): Rec => rec(0x1026, Uint8Array.of(...u16(index)));
+    const chart = chartOf({
+      fonts,
+      axes: [
+        ...block(rec(0x101d, Uint8Array.of(...u16(0), ...new Array<number>(16).fill(0))), [
+          said(0x101e, 30, 0, 0x0b),
+          inFont(2),
+        ]),
+        ...block(rec(0x101d, Uint8Array.of(...u16(1), ...new Array<number>(16).fill(0))), []),
+      ],
+      after: [
+        ...block(said(0x1025, 32, 1, 0x0b), [
+          inFont(1),
+          rec(0x100d, Uint8Array.of(0, 0, 1, 0, 0x54)),
+          rec(0x1027, Uint8Array.of(1, 0, 0, 0, 0, 0)),
+        ]),
+      ],
+    });
+    expect(chart.text?.title).toEqual({
+      family: 'Verdana',
+      sizePt: 14,
+      bold: true,
+      italic: true,
+      colorHex: '000000',
+    });
+    expect(chart.text?.catAxis).toEqual({ family: 'Arial', sizePt: 8, colorHex: '00FF00' });
+    // Nothing said: the workbook's first font, black.
+    expect(chart.text?.valAxis).toEqual({ family: 'Arial', sizePt: 10, colorHex: '000000' });
   });
 
   it('has the data table of its Dat, and no legend for it', () => {

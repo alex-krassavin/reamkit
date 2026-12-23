@@ -461,7 +461,8 @@ function blended(colorHex: string, share: number): string {
   return hex(over((n >> 16) & 0xff), over((n >> 8) & 0xff), over(n & 0xff));
 }
 
-const rgbAt = (d: Uint8Array, at: number): string => hex(d[at]!, d[at + 1]!, d[at + 2]!);
+/** A LongRGB, as RRGGBB. */
+export const rgbAt = (d: Uint8Array, at: number): string => hex(d[at]!, d[at + 1]!, d[at + 2]!);
 
 const hex = (...rgb: ReadonlyArray<number>): string =>
   rgb.map((n) => n.toString(16).padStart(2, '0').toUpperCase()).join('');
