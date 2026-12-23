@@ -746,6 +746,20 @@ function titleLines(chart: Chart, wPt: number, measure: MeasureText): Array<stri
  */
 type LaidChart = Chart & { readonly byLibreOffice?: true };
 
+/** …and what LibreOffice reads otherwise: bars below zero are as the others, whatever is said of them. */
+function asLibreOfficeReads(chart: Chart): LaidChart {
+  const upright = (series: ChartSeries): ChartSeries => {
+    if (!series.invertsNegative && !series.pointInverts) return series;
+    const { invertsNegative: _all, pointInverts: _points, ...plain } = series;
+    return plain;
+  };
+  return {
+    ...chart,
+    series: chart.series.map(upright),
+    byLibreOffice: true,
+  };
+}
+
 /** How far the plot stands from the chart's edge on a side (see {@link sideMargin}). */
 const marginOf = (chart: LaidChart): typeof sideMargin =>
   chart.byLibreOffice
@@ -2616,10 +2630,9 @@ export function buildBarScene(
         const o1 = f.valueOffset(top);
         const lo = Math.min(o0, o1);
         const span = Math.abs(o1 - o0);
-        const paint = barPaint(chart, series, s, c);
-        const outline = barOutline(series, c);
-        if (horizontal) put({ x: f.x0 + lo, y: along, w: span, h: barW, ...paint, ...outline });
-        else put({ x: along, y: f.y0 + lo, w: barW, h: span, ...paint, ...outline });
+        const look = barLook(chart, series, s, c);
+        if (horizontal) put({ x: f.x0 + lo, y: along, w: span, h: barW, ...look });
+        else put({ x: along, y: f.y0 + lo, w: barW, h: span, ...look });
         // A label the chart sets itself is left out of a bar too thin for it.
         const own =
           atPoint(series.pointLabels, c) !== undefined ||
@@ -2651,15 +2664,14 @@ export function buildBarScene(
         if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
         const len = f.valueOffset(series.values[c] ?? 0) - f.zeroOffset; // signed from zero line
-        const paint = barPaint(chart, series, s, c);
+        const look = barLook(chart, series, s, c);
         const along = slotStart + b * pitch;
-        const outline = barOutline(series, c);
         if (horizontal) {
           const bx = f.x0 + f.zeroOffset + Math.min(0, len);
-          put({ x: bx, y: along, w: Math.abs(len), h: barW, ...paint, ...outline });
+          put({ x: bx, y: along, w: Math.abs(len), h: barW, ...look });
         } else {
           const by = f.y0 + f.zeroOffset + Math.min(0, len);
-          put({ x: along, y: by, w: barW, h: Math.abs(len), ...paint, ...outline });
+          put({ x: along, y: by, w: barW, h: Math.abs(len), ...look });
         }
         if (!labelled) continue;
         const base = (horizontal ? f.x0 : f.y0) + f.zeroOffset;
@@ -5127,22 +5139,37 @@ function areaPaint(chart: Chart, series: ChartSeries, order: number, idx?: numbe
   return painted(color, series.fill, shadow);
 }
 
+/** The rule Excel puts round a bar it has turned white (our probe ch7a), whatever its theme's. */
+const WHITE_BAR_RULE = { strokeHex: '000000', strokeWidthPt: 0.75 };
+
 /**
- * …a bar: turned round where it lies below zero and its series or itself says so
- * (§21.2.2.86), which is white, or the colour stated for it, for a colour, and
- * the other way along for a gradient. A picture or nothing stays as it is.
+ * …a bar with its rule: turned round where it lies below zero and its series or
+ * itself says so (§21.2.2.86), which is white, or the colour stated for it, for a
+ * colour, and the other way along for a gradient. A picture or nothing stays as it
+ * is. A white one whose series says nothing of a rule has a black one.
  */
-function barPaint(chart: Chart, series: ChartSeries, order: number, idx: number): ChartPaint {
+function barLook(
+  chart: Chart,
+  series: ChartSeries,
+  order: number,
+  idx: number,
+): ChartPaint & Partial<ChartRect> {
   const paint = areaPaint(chart, series, order, idx);
+  const outline = barOutline(series, idx);
   const turns = atPoint(series.pointInverts, idx)?.inverts ?? series.invertsNegative;
-  if (!turns || (series.values[idx] ?? 0) >= 0) return paint;
   const { fill } = paint;
+  if (!turns || (series.values[idx] ?? 0) >= 0) return { ...paint, ...outline };
   if (fill?.gradient) {
     const stops = fill.gradient.stops.map((stop) => ({ ...stop, offset: 1 - stop.offset }));
-    return { ...paint, fill: { ...fill, gradient: { ...fill.gradient, stops: stops.reverse() } } };
+    const turned = { ...fill, gradient: { ...fill.gradient, stops: stops.reverse() } };
+    return { ...paint, fill: turned, ...outline };
   }
-  if (fill && fill.kind !== 'solid') return paint;
-  return painted(series.negativeHex ?? 'FFFFFF', undefined, paint.shadow);
+  if (fill && fill.kind !== 'solid') return { ...paint, ...outline };
+  const isWhite = series.negativeHex === undefined && !lineAt(series, idx);
+  return {
+    ...painted(series.negativeHex ?? 'FFFFFF', undefined, paint.shadow),
+    ...(isWhite ? WHITE_BAR_RULE : outline),
+  };
 }
 
 /** …a slice: its own, or its turn's of the colours. */
@@ -6336,7 +6363,7 @@ export function buildChartScene(
   // A radar's run round it, and it turns them the other way itself.
   const reversed = chart.catAxisReversed && chart.type !== 'radar';
   const ordered = reversed ? withReversedCategories(chart) : chart;
-  const plotted: LaidChart = byLibreOffice ? { ...ordered, byLibreOffice } : ordered;
+  const plotted = byLibreOffice ? asLibreOfficeReads(ordered) : ordered;
   const scene = chart.series.some((s) => s.values.length > 0)
     ? buildTypedScene(plotted, wPt, hPt, measure)
     : EMPTY_SCENE;

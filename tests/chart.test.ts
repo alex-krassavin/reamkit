@@ -54,7 +54,7 @@ const BAR_CHART = `<c:chartSpace ${C_NS}>
       <c:catAx><c:axId val="111"/></c:catAx>
       <c:valAx><c:axId val="222"/></c:valAx>
     </c:plotArea>
-    <c:legend><c:legendPos val="b"/></c:legend>
+    <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
     <c:plotVisOnly val="1"/>
   </c:chart>
 </c:chartSpace>`;
@@ -441,7 +441,7 @@ describe('parseChart', () => {
   it('reads data labels (showVal) and axis titles', () => {
     const withExtras = `<c:chartSpace ${C_NS}><c:chart><c:plotArea><c:barChart>
       <c:barDir val="col"/><c:grouping val="clustered"/>
-      <c:dLbls><c:showVal val="1"/></c:dLbls>
+      <c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>
       <c:ser><c:idx val="0"/>
         <c:val><c:numRef><c:numCache><c:ptCount val="2"/>
           <c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>7</c:v></c:pt>
@@ -463,7 +463,7 @@ describe('parseChart', () => {
     // where every other reader shows $0/$1,000/$2,000 and $3,750.
     const money = `<c:chartSpace ${C_NS}><c:chart><c:plotArea><c:barChart>
       <c:barDir val="col"/><c:grouping val="clustered"/>
-      <c:dLbls><c:showVal val="1"/></c:dLbls>
+      <c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>
       <c:ser><c:idx val="0"/>
         <c:val><c:numRef><c:numCache><c:ptCount val="2"/>
           <c:pt idx="0"><c:v>3750</c:v></c:pt><c:pt idx="1"><c:v>2336</c:v></c:pt>
@@ -501,7 +501,7 @@ describe('parseChart', () => {
       <c:ser><c:idx val="0"/>
         <c:dLbls>
           <c:dLbl><c:idx val="0"/><c:tx><c:rich><a:p><a:r><a:t>Big slice; 60%</a:t></a:r></a:p></c:rich></c:tx></c:dLbl>
-          <c:showVal val="1"/>
+          <c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>
         </c:dLbls>
         <c:val><c:numRef><c:numCache><c:ptCount val="2"/>
           <c:pt idx="0"><c:v>60</c:v></c:pt><c:pt idx="1"><c:v>40</c:v></c:pt>
@@ -538,13 +538,19 @@ describe('parseChart', () => {
         240,
         (t, sz) => t.length * sz * 0.5,
       )!.labels.map((l) => l.text);
-    expect(drawn('<c:dLbls><c:showVal val="1"/></c:dLbls>')).toEqual(
-      expect.arrayContaining(['4', '6']),
-    );
+    expect(
+      drawn(
+        '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>',
+      ),
+    ).toEqual(expect.arrayContaining(['4', '6']));
     // §21.2.2.49 — a pie whose labels show nothing, or that has none, shows
     // nothing: Excel's PDF of such a pie carries no text at all (2026-10-02).
     expect(drawn('')).toEqual([]);
-    expect(drawn('<c:dLbls><c:showVal val="0"/><c:showPercent val="0"/></c:dLbls>')).toEqual([]);
+    expect(
+      drawn(
+        '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>',
+      ),
+    ).toEqual([]);
     expect(drawn('<c:dLbls><c:delete val="1"/></c:dLbls>')).toEqual([]);
   });
 
@@ -570,21 +576,25 @@ describe('parseChart', () => {
         240,
         (t, sz) => t.length * sz * 0.5,
       )!.labels.map((l) => l.text);
-    expect(drawn('<c:dLbls><c:showPercent val="1"/></c:dLbls>')).toEqual(['22%', '45%', '33%']);
     expect(
       drawn(
-        '<c:dLbls><c:showCatName val="1"/><c:showPercent val="1"/><c:separator>\n</c:separator></c:dLbls>',
+        '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/></c:dLbls>',
+      ),
+    ).toEqual(['22%', '45%', '33%']);
+    expect(
+      drawn(
+        '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/><c:separator>\n</c:separator></c:dLbls>',
       ),
     ).toEqual(['Alpha', '22%', 'Beta', '45%', 'Gamma', '33%']);
-    expect(drawn('<c:dLbls><c:showVal val="1"/><c:showPercent val="1"/></c:dLbls>')).toEqual([
-      '10, 22%',
-      '20, 45%',
-      '15, 33%',
-    ]);
+    expect(
+      drawn(
+        '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/></c:dLbls>',
+      ),
+    ).toEqual(['10, 22%', '20, 45%', '15, 33%']);
     // The labels' own format is the share's where only the share is shown.
     expect(
       drawn(
-        '<c:dLbls><c:numFmt formatCode="0.0%" sourceLinked="0"/><c:showPercent val="1"/></c:dLbls>',
+        '<c:dLbls><c:numFmt formatCode="0.0%" sourceLinked="0"/><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/></c:dLbls>',
       ),
     ).toEqual(['22.2%', '44.4%', '33.3%']);
   });
@@ -595,7 +605,7 @@ describe('parseChart', () => {
     const pie = (dLblsExtra: string, dLbl = ''): string =>
       `<c:chartSpace ${C_NS}><c:chart><c:plotArea><c:pieChart>
       <c:ser><c:idx val="0"/>
-        <c:dLbls>${dLbl}<c:showCatName val="1"/><c:showLeaderLines val="1"/>${dLblsExtra}</c:dLbls>
+        <c:dLbls>${dLbl}<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/><c:showLeaderLines val="1"/>${dLblsExtra}</c:dLbls>
         <c:cat><c:strRef><c:strCache><c:ptCount val="2"/>
           <c:pt idx="0"><c:v>Big</c:v></c:pt><c:pt idx="1"><c:v>A rather long name for a thin slice</c:v></c:pt>
         </c:strCache></c:strRef></c:cat>
@@ -624,7 +634,7 @@ describe('parseChart', () => {
       pie(
         '',
         '<c:dLbl><c:idx val="1"/><c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/>' +
-          '<c:x val="0.05"/><c:y val="0.1"/></c:manualLayout></c:layout><c:showCatName val="1"/></c:dLbl>',
+          '<c:x val="0.05"/><c:y val="0.1"/></c:manualLayout></c:layout><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbl>',
       ),
     );
     const moved = placed.labels.find((l) => l.text.startsWith('A rather'))!;
@@ -821,7 +831,7 @@ describe('line chart', () => {
     `<c:pt idx="2"><c:v>2</c:v></c:pt><c:pt idx="3"><c:v>6</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>` +
     `<c:marker val="${mark}"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>` +
     `<c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx>` +
-    `</c:plotArea><c:legend><c:legendPos val="r"/></c:legend><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`;
+    `</c:plotArea><c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`;
   const bars =
     `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/>` +
     `<c:val><c:numRef><c:numCache><c:ptCount val="5"/><c:pt idx="0"><c:v>5</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt>` +
@@ -916,7 +926,7 @@ describe('line chart', () => {
         `<c:chartSpace ${C_NS} xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart">${style}` +
           `<c:chart><c:plotArea><c:lineChart><c:grouping val="standard"/>${sers}<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>${extra}` +
           `<c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx>` +
-          `</c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>`,
+          `</c:plotArea><c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend></c:chart></c:chartSpace>`,
       );
     const read = (xml: Uint8Array, widths?: ReadonlyArray<number>) =>
       parseChart(
@@ -1057,7 +1067,7 @@ const PIE_CHART = `<c:chartSpace ${C_NS}><c:chart>
       </c:ser>
     </c:pieChart>
   </c:plotArea>
-  <c:legend><c:legendPos val="r"/></c:legend>
+  <c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend>
 </c:chart></c:chartSpace>`;
 
 describe('pie chart', () => {

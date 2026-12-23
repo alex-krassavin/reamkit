@@ -126,8 +126,8 @@ describe('byte gate: xlsx feature surface (E-SHEET SA0)', () => {
   const BAR_CHART =
     '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ' +
     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea>' +
-    '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/>' +
-    '<c:order val="0"/><c:val><c:numRef><c:numCache><c:ptCount val="2"/>' +
+    '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>' +
+    '<c:ser><c:idx val="0"/><c:order val="0"/><c:invertIfNegative val="0"/><c:val><c:numRef><c:numCache><c:ptCount val="2"/>' +
     '<c:pt idx="0"><c:v>4</c:v></c:pt><c:pt idx="1"><c:v>9</c:v></c:pt></c:numCache></c:numRef>' +
     '</c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>';
 

@@ -299,7 +299,8 @@ describe('a surface seen from above', () => {
   });
 
   it('names its bands in the legend, the highest on top, and in a row from the lowest', () => {
-    const legend = (pos: string): string => `<c:legend><c:legendPos val="${pos}"/></c:legend>`;
+    const legend = (pos: string): string =>
+      `<c:legend><c:legendPos val="${pos}"/><c:overlay val="0"/></c:legend>`;
     const names = (pos: string): Array<string> =>
       sceneOf({ legend: legend(pos) })
         .labels.filter((l) => /^\d+-\d+$/.test(l.text))
@@ -315,10 +316,12 @@ describe('a surface seen from above', () => {
     const scene = sceneOf({
       valText: '<c:numFmt formatCode="0.0&quot; m&quot;" sourceLinked="0"/>',
       valAx: '<c:majorUnit val="8"/>',
-      legend: '<c:legend><c:legendPos val="b"/></c:legend>',
+      legend: '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>',
     });
     expect(scene.labels.map((l) => l.text)).toContain('0.0 m-8.0 m');
-    const fixed = read(xmlOf({ legend: '<c:legend><c:legendPos val="b"/></c:legend>' }));
+    const fixed = read(
+      xmlOf({ legend: '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>' }),
+    );
     const names = drawn({ ...fixed, valAxisMin: 0, valAxisMax: 12 }).labels.map((l) => l.text);
     expect(names).toEqual(expect.arrayContaining(['0-5', '5-10', '10-12']));
     expect(names).not.toContain('10-15');
@@ -550,7 +553,7 @@ describe('what a surface chart prints', () => {
     const chart = read(
       xmlOf({
         valText: '<c:numFmt formatCode="0&quot; Ω&quot;" sourceLinked="0"/>',
-        legend: '<c:legend/>',
+        legend: '<c:legend><c:overlay val="0"/></c:legend>',
         serAx:
           '<c:axPos val="b"/><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Qxj</a:t></a:r></a:p></c:rich></c:tx></c:title>',
       }),

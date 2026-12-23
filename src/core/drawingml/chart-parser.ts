@@ -244,8 +244,9 @@ export function parseChart(
     groups.reduce((n, g) => n + poChildren(g).filter((c) => poIs(c, 'c:ser')).length, 0),
   );
   const autoLinePt = host.themeLineWidths?.[0];
+  const by2007 = host.office2007 === true;
   // Office 2010's style came with grey rules, which are Office 2007's as well.
-  const greyRules = host.office2007 === true || styleNodes(tree).some((c) => poIs(c, 'c14:style'));
+  const greyRules = by2007 || styleNodes(tree).some((c) => poIs(c, 'c14:style'));
   const autoRules =
     autoLinePt !== undefined ? automaticRules(host, autoLinePt, greyRules) : undefined;
   const style = chartStyle(tree);
@@ -276,6 +277,8 @@ export function parseChart(
     if (lines) lineGroups.push(lines);
     const sers = poChildren(g).filter((c) => poIs(c, 'c:ser'));
     const varies = varyColorsOf(g, sers.length);
+    // §21.2.2.86 — unsaid, a bar below zero is turned round, but in a chart of Office 2007.
+    const invertsUnsaid = !by2007 && (groupType === 'bar' || poIs(g, 'c:bubbleChart'));
     const isFilled = !['line', 'scatter', 'radar'].includes(groupType) || poIs(g, 'c:bubbleChart');
     for (const s of sers) {
       serNodes.push(s);
@@ -283,7 +286,7 @@ export function parseChart(
       const turn = turnIn(s) ?? series.length;
       series.push({
         ...(isFilled && autoOutline ? { line: autoOutline } : {}),
-        ...parseSeries(s, resolveColor, most, turn, autoSeriesLinePt, resolveImage),
+        ...parseSeries(s, resolveColor, most, turn, autoSeriesLinePt, invertsUnsaid, resolveImage),
         ...(isDeep(g) ? {} : seriesShadows(s, resolveColor)),
         ...(turn !== series.length ? { turn } : {}),
         ...(groupType === type ? {} : { type: groupType }),
@@ -1102,6 +1105,7 @@ function parseSeries(
   most: number,
   index: number,
   autoSeriesLinePt: number | undefined,
+  invertsUnsaid: boolean,
   resolveImage?: ChartImageResolver,
 ): ChartSeries {
   // Category charts carry values in c:val; scatter carries them in c:yVal with
@@ -1114,7 +1118,7 @@ function parseSeries(
   const sizeNode = poChildren(ser).find((c) => poIs(c, 'c:bubbleSize'));
   const bubbleSizes = sizeNode ? denseNumbers(sizeNode, most) : undefined;
   const bubbleSizesRef = refFormula(sizeNode);
-  const invertsNegative = inverts(ser) === true;
+  const invertsNegative = inverts(ser) ?? invertsUnsaid;
   const pointInverts = poChildren(ser).flatMap((dPt) => {
     const own = poIs(dPt, 'c:dPt') ? inverts(dPt) : undefined;
     const idx = poIntAttr(
@@ -2669,7 +2673,10 @@ const ACCENT_SLOTS: ReadonlyArray<string> = [
 export interface ChartHost {
   /** The theme's `a:lnStyleLst` widths, in points. */
   readonly themeLineWidths?: ReadonlyArray<number>;
-  /** Whether Office 2007 wrote it: its charts' automatic rules are all grey. */
+  /**
+   * Whether Office 2007 wrote it: its charts' automatic rules are all grey, and what
+   * they leave unsaid is off, where a chart of any other file has it on.
+   */
   readonly office2007?: boolean;
   /** The grey of its charts' automatic rules, where it is not 898989. */
   readonly autoRuleGrey?: string;
@@ -2685,10 +2692,15 @@ const AUTO_RULE_GREY = '898989';
 /** The same in a workbook made with Excel 2010's default theme or an older one. */
 export const OLD_THEME_RULE_GREY = '868686';
 
+/** Whether Office 2007 wrote a file, by its extended properties: `AppVersion` 12. */
+export function isOfOffice2007(pkg: OpcPackage): boolean {
+  const app = pkg.getPart('docProps/app.xml');
+  return app !== undefined && /<AppVersion>\s*12\./.test(decoder.decode(app));
+}
+
 /**
  * What a document or a deck says of the rules its charts leave automatic: the
- * widths of its theme's lines, and whether Office 2007 wrote it (`AppVersion`
- * 12 in its extended properties; a workbook says so in its `fileVersion`).
+ * widths of its theme's lines, and whether Office 2007 wrote it.
  *
  * @param pkg             The document's package.
  * @param themeLineWidths The theme's `a:lnStyleLst` widths, in points.
@@ -2700,11 +2712,9 @@ export function chartHostOf(
   themeLineWidths: ReadonlyArray<number> | undefined,
   eastAsianLang?: string,
 ): ChartHost {
-  const app = pkg.getPart('docProps/app.xml');
-  const by2007 = app !== undefined && /<AppVersion>\s*12\./.test(decoder.decode(app));
   return {
     ...(themeLineWidths ? { themeLineWidths } : {}),
-    office2007: by2007,
+    office2007: isOfOffice2007(pkg),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
   };
 }

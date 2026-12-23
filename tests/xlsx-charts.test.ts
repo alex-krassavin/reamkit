@@ -145,6 +145,20 @@ describe('charts on xlsx sheets (§20.5 SpreadsheetDrawingML)', () => {
     expect(chart).toMatchObject({ frameLineHex: frame, frameLineWidthPt: 1 });
   });
 
+  it('is a chart of Office 2007 by the version of the application alone', () => {
+    // As Excel for Mac prints our probes ch12, which say nothing in the workbook part.
+    const bar = BAR_CHART.replace(/<c:invertIfNegative[^>]*>/, '').replace('<c:v>4<', '<c:v>-4<');
+    const chartOf = (version: string) => {
+      const parts = unzipSync(buildXlsx({ rows: ROWS, sheetChart: { chartXml: bar } }));
+      parts['docProps/app.xml'] = new TextEncoder().encode(
+        `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><AppVersion>${version}</AppVersion></Properties>`,
+      );
+      return Ream.parse(zipSync(parts)).flow.charts?.get('xl/charts/chart1.xml');
+    };
+    expect(chartOf('12.0000')?.series[0]!.invertsNegative).toBeUndefined();
+    expect(chartOf('16.0300')?.series[0]!.invertsNegative).toBe(true);
+  });
+
   it('sheets without drawings are untouched', () => {
     const xlsx = buildXlsx({ rows: ROWS });
     const flow = Ream.parse(xlsx).flow;

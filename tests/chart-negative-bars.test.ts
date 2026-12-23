@@ -38,17 +38,20 @@ const xmlOf = (own: string, { after = '', deep = false, stacked = false } = {}):
   const kind = deep ? 'bar3DChart' : 'barChart';
   return (
     `<c:chartSpace xmlns:c="${C}" xmlns:a="${A}"><c:chart>${deep ? '<c:view3D><c:rotX val="15"/><c:rotY val="20"/></c:view3D>' : ''}<c:plotArea><c:${kind}><c:barDir val="col"/>` +
-    `<c:grouping val="${stacked ? 'stacked' : 'clustered'}"/><c:ser><c:idx val="0"/><c:order val="0"/>${own}` +
+    `<c:grouping val="${stacked ? 'stacked' : 'clustered'}"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/>${own}` +
     `<c:val><c:numLit><c:ptCount val="4"/>${points}</c:numLit></c:val>${after}</c:ser>` +
     `<c:axId val="1"/><c:axId val="2"/></c:${kind}>` +
     '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
     '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>' +
-    '</c:plotArea><c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>'
+    '</c:plotArea><c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend></c:chart></c:chartSpace>'
   );
 };
-const parse = (xml: string): Chart => parseChart(strToU8(xml), defaultColorResolver)!;
-const drawn = (chart: Chart): ChartScene =>
-  buildChartScene(chart, 400, 300, (text, sizePt) => text.length * sizePt * 0.5)!;
+const parse = (xml: string, office2007 = false): Chart =>
+  parseChart(strToU8(xml), defaultColorResolver, undefined, undefined, { office2007 })!;
+const drawn = (chart: Chart, byLibreOffice = false): ChartScene =>
+  buildChartScene(chart, 400, 300, (text, sizePt) => text.length * sizePt * 0.5, {
+    byLibreOffice,
+  })!;
 /** The colours of the four bars; the key of the legend comes before or after them. */
 const barsOf = (chart: Chart) => drawn(chart).rects.filter((r) => r.h > 15);
 const colorsOf = (own: string, more = {}) => barsOf(parse(xmlOf(own, more))).map((r) => r.fillHex);
@@ -64,9 +67,34 @@ describe('the bars below zero of a series that inverts them', () => {
     expect(key.map((r) => r.fillHex)).toEqual(['70AD47']);
   });
 
-  it('are as the others where it does not, or does not say', () => {
+  it('are as the others where it does not', () => {
     expect(colorsOf(GREEN + invert(0))).toEqual(new Array(4).fill('70AD47'));
-    expect(colorsOf(GREEN)).toEqual(new Array(4).fill('70AD47'));
+  });
+
+  it('are white where it does not say, but in a chart of Office 2007', () => {
+    expect(colorsOf(GREEN)).toEqual(WHITE);
+    const { series } = parse(xmlOf(GREEN), true);
+    expect(series[0]!.invertsNegative).toBeUndefined();
+  });
+
+  it('are as the others whatever it says where LibreOffice draws them', () => {
+    for (const own of [GREEN, GREEN + invert(1), GREEN + invert(0) + dPt(1, invert(1))]) {
+      const { rects } = drawn(parse(xmlOf(own)), true);
+      expect(new Set(rects.map((r) => r.fillHex))).toEqual(new Set(['70AD47']));
+    }
+  });
+
+  it('have a black rule of 0.75 pt where the series says nothing of one', () => {
+    const rules = (own: string, more = {}) =>
+      barsOf(parse(xmlOf(own, more))).map((r) => [r.strokeHex, r.strokeWidthPt]);
+    const BLACK = ['000000', 0.75];
+    const NONE = [undefined, undefined];
+    expect(rules(GREEN + invert(1))).toEqual([NONE, BLACK, NONE, BLACK]);
+    const bare = spPr(`${solid('70AD47')}<a:ln><a:noFill/></a:ln>`) + invert(1);
+    expect(rules(bare)).toEqual(new Array(4).fill(NONE));
+    // Not those of a colour stated for them, nor a gradient turned round.
+    expect(rules(GREEN + invert(1), { after: ext('C00000') })).toEqual(new Array(4).fill(NONE));
+    expect(rules(SHADED + invert(1))).toEqual(new Array(4).fill(NONE));
   });
 
   it('keep their outline', () => {

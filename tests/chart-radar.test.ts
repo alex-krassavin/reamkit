@@ -65,7 +65,7 @@ const radar = (asked: Asked = {}): Chart => {
       `<c:catAx><c:axId val="1"/>${catAxis}<c:axPos val="b"/>${catGrid}<c:crossAx val="2"/></c:catAx>` +
       `<c:valAx><c:axId val="2"/>${valAxis}<c:axPos val="l"/><c:majorGridlines/>` +
       `<c:majorTickMark val="${marks}"/><c:minorTickMark val="none"/>${valLine}<c:crossAx val="1"/></c:valAx></c:plotArea>` +
-      `${asked.legend ? '<c:legend><c:legendPos val="r"/></c:legend>' : ''}` +
+      `${asked.legend ? '<c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend>' : ''}` +
       `<c:dispBlanksAs val="${blanksAs}"/></c:chart>` +
       (asked.textPt
         ? `<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="${asked.textPt * 100}"/></a:pPr></a:p></c:txPr>`
@@ -424,7 +424,8 @@ describe('a radar chart', () => {
   });
 
   it('labels its points away from the middle', () => {
-    const shown = '<c:dLbls><c:showVal val="1"/></c:dLbls>';
+    const shown =
+      '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>';
     const { labels } = sceneOf(radar({ series: [[31, 46, 61, 91]], more: shown }));
     const at = (text: string) => labels.find((l) => l.text === text)!;
     // Its middle a fifth of the radius further out (rad1).

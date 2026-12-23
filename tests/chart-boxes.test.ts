@@ -48,7 +48,7 @@ const points = (values: ReadonlyArray<number | string>): string =>
 const titled = (text: string, more: string, turn = ''): string =>
   `<c:title><c:tx><c:rich><a:bodyPr${turn}/><a:lstStyle/><a:p><a:r><a:t>${text}</a:t></a:r></a:p></c:rich></c:tx>${more}</c:title>`;
 const legendOf = (more = '', side = 'r'): string =>
-  `<c:legend><c:legendPos val="${side}"/>${more}</c:legend>`;
+  `<c:legend><c:legendPos val="${side}"/>${more}${more.includes('c:overlay') ? '' : over('0')}</c:legend>`;
 const over = (val = ''): string => `<c:overlay${val && ` val="${val}"`}/>`;
 const without = (...ids: ReadonlyArray<number>): string =>
   ids.map((i) => `<c:legendEntry><c:idx val="${i}"/><c:delete val="1"/></c:legendEntry>`).join('');
@@ -188,7 +188,6 @@ describe('a legend and a title over the plot (§21.2.2.132)', () => {
   it('do so where the element says nothing, and not where there is none', () => {
     expect(read({ legend: legendOf(over()) }).overlaid).toEqual({ legend: true });
     expect(read({ legend: legendOf(over('0')) }).overlaid).toBeUndefined();
-    expect(read({ legend: legendOf() }).overlaid).toBeUndefined();
     expect(read({ title: titled('Sales', over('true')) }).overlaid).toEqual({ title: true });
   });
 

@@ -61,11 +61,11 @@ const xmlOf = (look: Look): string => {
   const round = kind.startsWith('pie');
   const ids = round ? '' : '<c:axId val="1"/><c:axId val="2"/>';
   return (
-    `<c:chartSpace xmlns:c="${C}" xmlns:a="${A}" xmlns:r="${R}"><c:chart>${before}<c:plotArea><c:${kind}>${head}` +
+    `<c:chartSpace xmlns:c="${C}" xmlns:a="${A}" xmlns:r="${R}"><c:chart>${before}<c:plotArea><c:${kind}>${head}${round ? '' : '<c:varyColors val="0"/>'}` +
     `<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>One</c:v></c:tx>${spPr(ser)}${marker}${dPts}` +
     `<c:cat><c:strLit>${points(['A', 'B'])}</c:strLit></c:cat><c:val><c:numLit>${points([4, 6])}</c:numLit></c:val></c:ser>` +
     `${group}${ids}</c:${kind}>${round ? '' : AXES.replace('<c:axPos val="l"/>', `<c:axPos val="l"/>${axis}`)}${spPr(plot)}</c:plotArea>` +
-    `${legend ? '<c:legend><c:legendPos val="r"/></c:legend>' : ''}</c:chart>${spPr(frame)}</c:chartSpace>`
+    `${legend ? '<c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend>' : ''}</c:chart>${spPr(frame)}</c:chartSpace>`
   );
 };
 const dPt = (idx: number, fill: string): string =>

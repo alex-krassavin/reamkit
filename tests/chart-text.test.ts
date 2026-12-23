@@ -55,7 +55,7 @@ const chartXml = (p: Parts = {}): string =>
   `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr>${p.titleDef ?? ''}</a:defRPr></a:pPr>` +
   `<a:r><a:rPr lang="en-US"${p.titleRun ?? ''}/><a:t>Quarterly Sales</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` +
   '<c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>' +
-  '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/>' +
+  '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/>' +
   '<c:tx><c:v>Series</c:v></c:tx>' +
   '<c:cat><c:strRef><c:strCache><c:ptCount val="2"/><c:pt idx="0"><c:v>Alpha</c:v></c:pt><c:pt idx="1"><c:v>Beta</c:v></c:pt></c:strCache></c:strRef></c:cat>' +
   '<c:val><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20</c:v></c:pt></c:numCache></c:numRef></c:val>' +

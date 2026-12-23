@@ -61,7 +61,7 @@ interface ChartParts {
 
 const chartXml = (p: ChartParts): string =>
   `<c:chartSpace xmlns:c="${CHART_NS}" xmlns:a="${A_NS}" xmlns:r="${REL_NS}">${p.space ?? ''}<c:chart>${p.title ?? ''}` +
-  `<c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:idx val="0"/><c:order val="0"/>` +
+  `<c:plotArea><c:barChart><c:barDir val="col"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/>` +
   `<c:tx><c:strRef><c:f>S!A1</c:f>${strCache([p.name ?? 'S'])}</c:strRef></c:tx>${p.dLbls ?? ''}` +
   `<c:cat>${p.cat}</c:cat><c:val><c:numRef><c:f>S!B1</c:f><c:numCache><c:ptCount val="${p.points ?? 1}"/>` +
   Array.from(
@@ -136,7 +136,7 @@ const MIXED = chartXml({
   cat: `<c:strRef><c:f>S!A2</c:f>${strCache(['漢字'])}</c:strRef>`,
   catAx: titled('字は漢', 'ja-JP') + inLang('ja-JP'),
   valAx: titled('是中文', 'zh-CN'),
-  legend: `<c:legend><c:legendPos val="b"/>${inLang('ja-JP')}</c:legend>`,
+  legend: `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${inLang('ja-JP')}</c:legend>`,
 });
 
 describe('East Asian text of a chart', () => {
@@ -160,7 +160,7 @@ describe('East Asian text of a chart', () => {
     const pie =
       `<c:chartSpace xmlns:c="${CHART_NS}" xmlns:a="${A_NS}"><c:chart><c:plotArea><c:pieChart><c:ser><c:idx val="0"/>` +
       `<c:dLbls><c:dLbl><c:idx val="1"/><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>あれ</a:t></a:r></a:p></c:rich></c:tx></c:dLbl>` +
-      `${inLang('ja-JP')}<c:showCatName val="1"/></c:dLbls>` +
+      `${inLang('ja-JP')}<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>` +
       `<c:cat><c:strRef><c:f>S!A1:A2</c:f>${strCache(['漢字', '中文'])}</c:strRef></c:cat>` +
       `<c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>5</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>` +
       `</c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>`;

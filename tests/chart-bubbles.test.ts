@@ -35,7 +35,7 @@ const axis = (id: number, cross: number, pos: string, fixed = ''): string =>
 const read = (series: ReadonlyArray<Series>, { group = '', legend = '', fixed = '' } = {}): Chart =>
   parseChart(
     new TextEncoder().encode(
-      `<c:chartSpace ${NS}><c:chart><c:plotArea><c:bubbleChart>${series.map(seriesXml).join('')}${group}` +
+      `<c:chartSpace ${NS}><c:chart><c:plotArea><c:bubbleChart><c:varyColors val="0"/>${series.map(seriesXml).join('')}${group}` +
         `<c:axId val="1"/><c:axId val="2"/></c:bubbleChart>${axis(1, 2, 'b')}${axis(2, 1, 'l', fixed)}` +
         `</c:plotArea>${legend}</c:chart></c:chartSpace>`,
     ),
@@ -123,7 +123,7 @@ describe('the bubbles of a chart', () => {
 
   it('are keyed in the legend by a disc', () => {
     const chart = read([{ sizes }], {
-      legend: '<c:legend><c:legendPos val="b"/></c:legend>',
+      legend: '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>',
     });
     const scene = drawn(chart);
     expect(scene.wedges).toHaveLength(4);
@@ -156,14 +156,24 @@ describe('the label of a bubble', () => {
       .map((l) => l.text);
 
   it('shows the size, after what else it shows', () => {
-    expect(texts(labelled('<c:showBubbleSize val="1"/>'))).toEqual(['16', '4', '1']);
+    expect(
+      texts(
+        labelled(
+          '<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="1"/>',
+        ),
+      ),
+    ).toEqual(['16', '4', '1']);
     const all =
-      '<c:showVal val="1"/><c:showCatName val="1"/><c:showSerName val="1"/><c:showBubbleSize val="1"/>';
+      '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="1"/><c:showSerName val="1"/><c:showPercent val="0"/><c:showBubbleSize val="1"/>';
     expect(texts(labelled(all))[1]).toBe('S1, 2, 20, 4');
   });
 
   it('stands clear of the bubble, whatever its size', () => {
-    const scene = drawn(labelled('<c:showVal val="1"/>'));
+    const scene = drawn(
+      labelled(
+        '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>',
+      ),
+    );
     const gaps = scene.labels
       .slice(-3)
       .map((l, i) => l.x - scene.wedges[i]!.cx - scene.wedges[i]!.r);
@@ -176,7 +186,7 @@ describe('a bubble chart written again', () => {
   it('is read as it was', () => {
     const own = '<c:invertIfNegative val="1"/>';
     const group =
-      '<c:dLbls><c:showBubbleSize val="1"/></c:dLbls><c:bubbleScale val="150"/><c:showNegBubbles val="1"/><c:sizeRepresents val="w"/>';
+      '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="1"/></c:dLbls><c:bubbleScale val="150"/><c:showNegBubbles val="1"/><c:sizeRepresents val="w"/>';
     const chart = read([{ sizes: [16, -4, 1], own }], { group });
     expect(chart.bubbles).toEqual({ scalePercent: 150, showNegative: true, byWidth: true });
     const xml = chartSpaceXml(chart);

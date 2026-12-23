@@ -1131,12 +1131,14 @@ yourself, or `{ images: 'drop' }` to omit them.
   the text style of their series or their own, and stand where Excel sets them or
   where they were moved to, tied back where the chart asks for it: a pie's in or
   beside its slices, a bar's past its end, a point's at its side; bars are as wide as `gapWidth` and
-  `c:overlap` leave them, and below zero in the fill `c:invertIfNegative` turns theirs to; gridlines are drawn only where an axis has them, a deleted
+  `c:overlap` leave them, and below zero in the fill `c:invertIfNegative` turns theirs to, white under a black rule where nothing is stated; gridlines are drawn only where an axis has them, a deleted
   axis not at all; a plot its author sized fills that box, and a title or a legend
   its author placed (`c:manualLayout`) stands there, an axis title turned or level
   as stated. A title or a legend stands on the box it states, filled, ruled and with its
   shadow, and over the plot where the chart says so (`c:overlay`); a legend leaves out the
-  entries its author deleted and sets the others in the text they state.
+  entries its author deleted and sets the others in the text they state. What a chart
+  does not say is read as Excel reads it: as on in a file of today, as off in one that
+  Office 2007 wrote.
 - OfficeMath — fractions (stacked, slanted and on the line), scripts, radicals, n-ary
   operators, functions, limits, brackets of every kind, matrices, equation arrays and
   their points of alignment, accents, braces and arrows over a text, frames and phantoms,

@@ -25,7 +25,8 @@ const encode = (s: string) => new TextEncoder().encode(s);
 const ser = (more = '') =>
   `<c:ser><c:idx val="0"/><c:order val="0"/>${more}<c:val><c:numLit><c:ptCount val="1"/>` +
   '<c:pt idx="0"><c:v>5</c:v></c:pt></c:numLit></c:val></c:ser>';
-const group = (kind: string, inside = ser()) => `<c:${kind}>${inside}</c:${kind}>`;
+const group = (kind: string, inside = ser()) =>
+  `<c:${kind}>${/^s/.test(kind) ? '' : '<c:varyColors val="0"/>'}${inside}</c:${kind}>`;
 const chartXml = (plot: string) =>
   `<c:chartSpace xmlns:c="${C}" xmlns:a="${A}"><c:chart><c:plotArea>${plot}</c:plotArea></c:chart></c:chartSpace>`;
 

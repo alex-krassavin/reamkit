@@ -6107,10 +6107,8 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   ([MS-XLS] §2.4.3). Written back the same.
 - **Bubbles** below zero are white whatever the element says: Office always turns them round ([MS-OI29500] on §21.2.2.86). An
   earlier entry had it follow the element.
-- **Inferred, not seen in Excel:** that a series without the element does not turn round: Office 2007 wrote none where the
-  option was off (47813.xlsx and 5864.pptx hold bars below zero and none), and 2010 and after always write one; python-pptx
-  takes its absence as true. That a gradient runs the other way, that a picture stays. The first six charts of
-  `ch7-rest.xlsx` ask Excel. LibreOffice 26.8 does not read the element.
+- **Unsaid:** Excel's print of `ch7a-rest.xlsx` settled it: a series without the element does turn round, but in a file of Office
+  2007 (47813.xlsx and 5864.pptx hold bars below zero and none). See the entry on absent elements. Inferred, not seen: that a picture stays.
 - **Counted:** 36 corpus charts write the element, each as 0, and none asks for it: no page of
   the 71 files with charts changes.
 - **Skills:** none. `scope.md` says so now.
@@ -6184,6 +6182,19 @@ Excel for Mac crashed on 23 December at a probe of ours, 21 bubble charts by han
 - A series whose file names no sizes had no `c:bubbleSize` in its copy; it has a list of ones now, one for each point, as Excel gives such a series (from memory, not measured here), and as Ream draws it.
 - A size of 0 is written as 0 and a blank one is left out of the points that are counted, the usual form of a cache; `c:bubbleScale` 0 stays, for Microsoft's `ChartGroup.BubbleScale` takes 0 to 300. `c:sizeRepresents` is written only for widths, `area` being its default (§21.2.2.193).
 - Not opened in Excel. `.git/wip-charts/probes/ch14-ream-bubble.xlsx` is one chart by Ream's own writer, for the user to decide on.
+
+### What an absent element of a chart means, by the Office that wrote it — 2026-12-23, after reamkit 1.40.0
+
+The standard gives most of a chart's switches the default `true`. Office 2007 leaves out a switch that is off all the same, and today's Office reads its files so.
+Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml` says `AppVersion` 12 and from one that says 16.03 (our probes `ch12-app12` and
+`ch12-app16`): what they leave out is off in the first and on in the second. A book that names no version is read as the second (`ch7a-rest`).
+
+- **Where:** `isOfOffice2007` in `chart-parser.ts` asks the file, `ChartHost.office2007` carries it, and each reader of an element asks for its own default.
+- **Bars below zero** (`c:invertIfNegative`, §21.2.2.86) are turned round where nothing is said. Measured on `ch7a-rest`: absent, without a `val` and with 1 alike, white
+  with a black rule of 0.75 pt, whatever the theme's rules are; a gradient runs the other way and has no such rule. Inferred: that a bar whose series states a rule keeps it, and
+  that a colour of `c14:invertSolidFillFmt` has none. LibreOffice 26.8 never turns a bar, not even for 1, so under its profile none is. No page of the 71 corpus files with charts changes.
+- **Skills:** none speaks of what a chart leaves unsaid.
+- **Checks:** `tests/chart-unsaid.test.ts`, a case for each element, the same chart read as a file of 2007 and as one of today.
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 

@@ -41,7 +41,7 @@ const xmlOf = (said: Said = {}): string =>
   '<c:axId val="1"/><c:axId val="2"/></c:barChart>' +
   '<c:catAx><c:axId val="1"/><c:scaling/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
   `<c:valAx><c:axId val="2"/><c:scaling/><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:minorGridlines/>${said.valAxis ?? '<c:numFmt formatCode="0.0" sourceLinked="1"/>'}<c:crossAx val="1"/></c:valAx>` +
-  `${said.plot ?? ''}</c:plotArea><c:legend><c:legendPos val="r"/>${said.legend ?? ''}</c:legend><c:plotVisOnly val="1"/></c:chart>${said.foot ?? ''}</c:chartSpace>`;
+  `${said.plot ?? ''}</c:plotArea><c:legend><c:legendPos val="r"/><c:overlay val="0"/>${said.legend ?? ''}</c:legend><c:plotVisOnly val="1"/></c:chart>${said.foot ?? ''}</c:chartSpace>`;
 
 const HOST: ChartHost = { themeLineWidths: [0.5] };
 const read = (xml: string, host = HOST): Chart =>

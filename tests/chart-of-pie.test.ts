@@ -135,7 +135,7 @@ describe('the plots of a chart of 250 by 220 points', () => {
 
   it('leave the labels that may stand outside them a sixteenth of its width', () => {
     const radius = (position: string, kind = 'pie'): number => {
-      const labels = `<c:dLbls>${position}<c:showPercent val="1"/></c:dLbls>`;
+      const labels = `<c:dLbls>${position}<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/></c:dLbls>`;
       return drawn(read(xmlOf('', { kind, labels })), 250, 220).wedges[0]!.r;
     };
     expect(radius('')).toBeCloseTo(43.72, 2);
@@ -259,7 +259,8 @@ describe('the series lines', () => {
 });
 
 describe('the labels of a pie of pie', () => {
-  const shown = '<c:showCatName val="1"/><c:showPercent val="1"/><c:separator> </c:separator>';
+  const shown =
+    '<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/><c:separator> </c:separator>';
   const labels = (position: string) =>
     `<c:dLbls>${position && `<c:dLblPos val="${position}"/>`}${shown}</c:dLbls>`;
 
@@ -289,7 +290,7 @@ describe('the labels of a pie of pie', () => {
     const said = labels('ctr').replace(/<c:separator>.*<\/c:separator>/, '');
     const texts = sceneOf('', { labels: said }).labels.map((l) => l.text);
     expect(texts.slice(0, 4)).toEqual(['A', '40%', 'B', '25%']);
-    const valued = said.replace('<c:showCatName', '<c:showVal val="1"/><c:showCatName');
+    const valued = said.replace('<c:showVal val="0"/>', '<c:showVal val="1"/>');
     expect(sceneOf('', { labels: valued }).labels[0]!.text).toBe('A, 40, 40%');
   });
 
@@ -319,7 +320,7 @@ describe('the labels of a pie of pie', () => {
   });
 
   it('leave the legend its points alone', () => {
-    const legend = '<c:legend><c:legendPos val="b"/></c:legend>';
+    const legend = '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>';
     const texts = sceneOf('', { legend }).labels.map((l) => l.text);
     expect(texts).toEqual(['A', 'B', 'C', 'D', 'E', 'F']);
   });
@@ -332,7 +333,7 @@ describe('the labels of a plain pie', () => {
     const xml = xmlOf('', {
       values,
       labels:
-        '<c:dLbls><c:dLblPos val="outEnd"/><c:showCatName val="1"/><c:showPercent val="1"/><c:separator>, share of the whole: </c:separator><c:showLeaderLines val="1"/></c:dLbls>',
+        '<c:dLbls><c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/><c:separator>, share of the whole: </c:separator><c:showLeaderLines val="1"/></c:dLbls>',
     }).replace(/<c:ofPieType[^>]*>/, '');
     const { labels, polylines, wedges } = drawn(read(xml.replaceAll('ofPieChart', 'pieChart')));
     const { cx, cy, r } = wedges[0]!;

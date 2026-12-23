@@ -62,7 +62,7 @@ const xmlOf = (kind: string, { vary, own = [''], group = '' }: Look = {}): strin
   return (
     `<c:chartSpace ${NS}><c:chart><c:plotArea><c:${kind}Chart>${HEAD[kind] ?? ''}${said}${series.join('')}` +
     `${group}${ids}</c:${kind}Chart>${axes}</c:plotArea>` +
-    '<c:legend><c:legendPos val="r"/></c:legend></c:chart></c:chartSpace>'
+    '<c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend></c:chart></c:chartSpace>'
   );
 };
 const read = (xml: string): Chart =>
@@ -117,15 +117,12 @@ describe('the points of a chart that vary their colours', () => {
     }
   });
 
-  it('do not where another series stands beside theirs, or the chart does not say so', () => {
+  it('do not where another series stands beside theirs, or the chart says they do not', () => {
     const two = coloursOf(chartOf('bar', { vary: 1, own: ['', ''] }));
     expect(two.keys).toEqual([FIRST, SECOND]);
     expect(new Set(two.parts)).toEqual(new Set([FIRST, SECOND]));
-    // A file of Office 2007 leaves the element out where its bars do not vary.
-    for (const look of [{ vary: 0 as const }, {}]) {
-      expect(coloursOf(chartOf('bar', look)).parts).toEqual([FIRST, FIRST, FIRST]);
-      expect(coloursOf(chartOf('bubble', look)).keys).toEqual([FIRST]);
-    }
+    expect(coloursOf(chartOf('bar', { vary: 0 })).parts).toEqual([FIRST, FIRST, FIRST]);
+    expect(coloursOf(chartOf('bubble', { vary: 0 })).keys).toEqual([FIRST]);
   });
 
   it('do not in a pie that says so: every slice is in the first colour', () => {
@@ -200,8 +197,8 @@ describe('a bubble chart of an .xls that varies its colours', () => {
 });
 
 describe('a bubble that runs past the frame of its chart', () => {
-  const big = xmlOf('bubble', { group: '<c:bubbleScale val="300"/>' });
-  const small = xmlOf('bubble', { group: '<c:bubbleScale val="50"/>' });
+  const big = xmlOf('bubble', { vary: 0, group: '<c:bubbleScale val="300"/>' });
+  const small = xmlOf('bubble', { vary: 0, group: '<c:bubbleScale val="50"/>' });
 
   it('is marked, and no other', () => {
     const cut = (xml: string) => sceneOf(read(xml)).wedges.map((w) => w.cut === true);

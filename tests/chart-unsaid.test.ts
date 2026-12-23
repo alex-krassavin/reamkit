@@ -1,0 +1,66 @@
+// What a chart's part leaves out. Office 2007 writes no element whose value is its own
+// default, off or out of the way; an absent one is on in a file of any other version, as
+// Excel for Mac prints the same charts in a book of either (our probes ch12 and ch7a).
+
+import { strToU8 } from 'fflate';
+import { describe, expect, it } from 'vitest';
+
+import type { Chart } from '@/core/document-model';
+import { buildChartScene } from '@/core/drawingml/chart-geometry';
+import { parseChart } from '@/core/drawingml/chart-parser';
+import { defaultColorResolver } from '@/core/drawingml/colors';
+
+const NS =
+  'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ' +
+  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+const points = (values: ReadonlyArray<number | string>): string =>
+  `<c:ptCount val="${values.length}"/>` +
+  values.map((v, i) => (v === '' ? '' : `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`)).join('');
+interface Look {
+  readonly kind?: string;
+  readonly head?: string;
+  readonly values?: ReadonlyArray<ReadonlyArray<number | string>>;
+  readonly labels?: string;
+  readonly before?: string;
+  readonly after?: string;
+}
+const xmlOf = (look: Look): string => {
+  const { kind = 'barChart', head = '<c:barDir val="col"/>', values = [[4, 3, 2]] } = look;
+  const { labels = '', before = '', after = '' } = look;
+  const round = kind.startsWith('pie');
+  const series = values.map(
+    (own, i) =>
+      `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:v>S${i + 1}</c:v></c:tx>` +
+      `<c:cat><c:strLit>${points(['a', 'b', 'c'])}</c:strLit></c:cat><c:val><c:numLit>${points(own)}</c:numLit></c:val></c:ser>`,
+  );
+  const axes =
+    '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+    '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
+  return (
+    `<c:chartSpace ${NS}><c:chart>${before}<c:plotArea><c:${kind}>${round ? '' : head}${series.join('')}${labels}` +
+    `${round ? '' : '<c:axId val="1"/><c:axId val="2"/>'}</c:${kind}>${round ? '' : axes}</c:plotArea>${after}</c:chart></c:chartSpace>`
+  );
+};
+const read = (look: Look, office2007: boolean): Chart =>
+  parseChart(strToU8(xmlOf(look)), defaultColorResolver, undefined, undefined, { office2007 })!;
+/** The same chart as a file of today has it, and one of Office 2007. */
+const both = (look: Look): readonly [today: Chart, in2007: Chart] => [
+  read(look, false),
+  read(look, true),
+];
+const sceneOf = (chart: Chart, byLibreOffice = false) =>
+  buildChartScene(chart, 400, 300, (text, sizePt) => text.length * sizePt * 0.5, {
+    byLibreOffice,
+  })!;
+/** The columns, which begin where the axis is; keys of the legend are smaller. */
+const columnsOf = (chart: Chart, byLibreOffice = false) =>
+  sceneOf(chart, byLibreOffice).rects.filter((r) => r.h > 15);
+
+describe('what a chart leaves unsaid', () => {
+  it('is that its bars turn white below zero, but not in Office 2007', () => {
+    const colours = (chart: Chart) => columnsOf(chart).map((r) => r.fillHex);
+    const [today, in2007] = both({ values: [[4, -3, 2], [1, 2, -3]] }); // prettier-ignore
+    expect(colours(today).filter((hex) => hex === 'FFFFFF')).toHaveLength(2);
+    expect(colours(in2007)).not.toContain('FFFFFF');
+  });
+});

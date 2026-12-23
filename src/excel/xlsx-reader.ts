@@ -62,7 +62,7 @@ import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { parseChartShapes } from '@/excel/chart-shape-parser';
 import { DEFAULT_WORKBOOK_COLORS } from '@/excel/styles-parser';
 import { langOfCharset } from '@/core/fonts/scripts';
-import { OLD_THEME_RULE_GREY } from '@/core/drawingml/chart-parser';
+import { OLD_THEME_RULE_GREY, isOfOffice2007 } from '@/core/drawingml/chart-parser';
 import { noDiagramOverrideLoss } from '@/pptx/slide-parser';
 import { tellOnce } from '@/core/drawingml/shape-losses';
 import { unreadChartLoss } from '@/core/drawingml/chart-losses';
@@ -246,7 +246,8 @@ export function readXlsxToSheetDoc(
   const chartHost: ChartHost = {
     themeLineWidths: themeLineWidths.length > 0 ? themeLineWidths : OFFICE_2023_LINE_WIDTHS,
     ...(bookLang !== undefined ? { eastAsianLang: bookLang } : {}),
-    office2007,
+    // A book that says nothing of it is 2007's by its application's version (our probe ch12).
+    office2007: office2007 || isOfOffice2007(pkg),
     ...(themeVersion !== undefined && themeVersion <= OFFICE_2010_THEME_VERSION
       ? { autoRuleGrey: OLD_THEME_RULE_GREY }
       : {}),

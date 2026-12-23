@@ -253,7 +253,11 @@ describe('which cells an .xlsx chart names', () => {
 
   // x9x and x9aa: a frame, and no axis, title or legend in it.
   it('draws nothing in the frame of a chart whose every value is hidden', () => {
-    const chart = plotted({ val: 'Data!$A$1:$A$3', tail: '<c:legend/>' }, {}, { column: 1 });
+    const chart = plotted(
+      { val: 'Data!$A$1:$A$3', tail: '<c:legend><c:overlay val="0"/></c:legend>' },
+      {},
+      { column: 1 },
+    );
     const scene = buildChartScene(chart, 300, 200, measure);
     expect(scene).not.toBeNull();
     expect(scene).toMatchObject({ labels: [], polylines: [], rects: [] });
@@ -312,7 +316,8 @@ describe('the formats of the cells an .xlsx chart plots', () => {
   });
 
   it('prints each point’s label in its own cell’s format, not in the axis’', () => {
-    const labels = '<c:dLbls><c:showVal val="1"/></c:dLbls>';
+    const labels =
+      '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>';
     const texts = printed(chartIn(bookOf(rows, { ...spec, labels, valAxis: stated })));
     expect(texts).toEqual(expect.arrayContaining(['$1,250', '50%', '0.00']));
   });
