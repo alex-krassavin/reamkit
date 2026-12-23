@@ -1415,6 +1415,19 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The rule under a sheet's title rows, on every page — 2026-12-23, reamkit 1.40.0 (v1 after 5b58775)
+
+- **Change:** where a page repeats a sheet's title rows (`_xlnm.Print_Titles`), the rule the last of them ends in stands under
+  them, as on the first page. Before, no page but the first had it: a rule between two rows is the lower one's to draw, and
+  the lower row was not on the page (`underTitles`, `src/layout/styled-layout.ts`).
+- **How:** the row that opens the page draws, on each piece of the edge, the heavier of its own rule and the titles', as
+  between any two rows of a sheet. A merge that goes on under the titles has none there.
+- **Assumed, and not asked of Excel:** that it prints the titles with their rule. LibreOffice does. The rule of the row that
+  ended the page before is still drawn over the row that opens the next, under the titles too, as it was.
+- **Skills, docs:** none needed.
+- **Checks:** `tests/title-rows-rule.test.ts`, four cases, all failing on the code before. With the 17 .xlsx that have title
+  rows and the 12 .xls printed, three change: tdf113271.xlsx, tdf171828_fail_to_import_file.xlsx and CVLKRA-KYC_Download_File_Structure_V3.1.xlsx.
+
 ### Text and merged cells over a page's edge — 2026-12-23, reamkit 1.40.0 (v1 after 8520343)
 
 - **Change:** a sheet on paper is laid out whole and then cut into pages. Words that run on over a page's side go on on the
@@ -1445,8 +1458,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Open:** words past the last used column still end there where Excel prints more pages for them (run2: 17, ours 9).
   Words that run into a print area from a cell outside it: LibreOffice shows them where they come from the right, ours
   does not. A row taller than its page keeps the older way. Title columns (`_xlnm.Print_Titles` with a column range)
-  are not repeated, and that is not reported. The rule under the last title row is missing on every page but the first,
-  merged or not, as before.
+  are not repeated, and that is not reported.
 - **Corrects** "Open" of the entry on text over empty cells and "Not yet right" of the one on merged cells, both below.
 - **Skills, docs:** the scope guide says it.
 - **Checks:** `tests/sheet-page-edge.test.ts`, seventeen cases, sixteen failing on the code before; each word of a cut sheet

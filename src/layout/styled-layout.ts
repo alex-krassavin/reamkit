@@ -26587,7 +26587,9 @@ function paginateSections(
           const piece =
             typesetByWord && (opensPage || partedAt)
               ? withVerticalsOnPage(rowOnCarriedPage(chunk, underHeader), underHeader, colCount)
-              : chunk;
+              : underHeader
+                ? underTitles(chunk, underHeader)
+                : chunk;
           if (typesetByWord && partedAt && lastPiece) {
             const { x, yUp } = partedAt;
             emitPageBottomEdge(asm.current, lastPiece, x, yUp, asm.ctx.pageHeight);
@@ -29423,6 +29425,67 @@ function headerBottomOver(header: RowLayout, cell: CellLayout): Border | undefin
     if (heavierBorder(bottom, b) === b) bottom = b;
   }
   return bottom;
+}
+
+/**
+ * A sheet's row under the title rows a page repeats, with the rules the last of
+ * them ends in: a rule between two rows is the lower one's to draw
+ * (emitCellBorders), and that row stands on the first page alone. On each piece
+ * of an edge the heavier of the two rules stands, as between any two rows.
+ *
+ * @param row    The row, or the piece of it, that opens the page.
+ * @param titles The last title row repeated over it.
+ * @returns The row with the tops it draws there.
+ */
+function underTitles(row: RowLayout, titles: RowLayout): RowLayout {
+  if (titles.cells.every((c) => borderWeight(c.borders.bottom) === 0)) return row;
+  const xOf = new Map<number, number>();
+  for (const { cells, columnXOffsets } of [titles, row]) {
+    for (const [i, c] of cells.entries()) {
+      const x = columnXOffsets[i] ?? 0;
+      xOf.set(c.colStart + c.colSpan, xOf.get(c.colStart + c.colSpan) ?? x + c.widthPt);
+    }
+    for (const [i, c] of cells.entries()) xOf.set(c.colStart, columnXOffsets[i] ?? 0);
+  }
+  const cells = row.cells.map((c): CellLayout => {
+    const end = c.colStart + c.colSpan;
+    const own = c.topSegments ?? [{ fromEdge: c.colStart, toEdge: end, border: c.borders.top }];
+    const over = titles.cells.filter(
+      (t) => t.colStart < end && t.colStart + t.colSpan > c.colStart,
+    );
+    const edges = new Set([c.colStart, end]);
+    for (const { fromEdge } of own) edges.add(fromEdge);
+    for (const { colStart, colSpan } of over) {
+      edges.add(Math.max(colStart, c.colStart));
+      edges.add(Math.min(colStart + colSpan, end));
+    }
+    const at = [...edges].sort((a, b) => a - b);
+    const left = xOf.get(c.colStart) ?? 0;
+    const pieces = at.slice(1).map((toEdge, i): TopSegment => {
+      const fromEdge = at[i]!;
+      const title = over.find((t) => t.colStart <= fromEdge && t.colStart + t.colSpan >= toEdge);
+      const border = heavierBorder(
+        own.find((o) => o.fromEdge <= fromEdge && o.toEdge >= toEdge)?.border,
+        title?.borders.bottom,
+      );
+      const x = xOf.get(fromEdge) ?? 0;
+      return {
+        offsetPt: x - left,
+        widthPt: (xOf.get(toEdge) ?? x) - x,
+        fromEdge,
+        toEdge,
+        ...(border ? { border } : {}),
+      };
+    });
+    const { top: _top, ...rest } = c.borders;
+    const top = pieces.reduce<Border | undefined>((b, p) => heavierBorder(b, p.border), undefined);
+    return {
+      ...withoutTopSegments(c),
+      borders: top ? { ...rest, top } : rest,
+      ...(pieces.length > 1 ? { topSegments: pieces } : {}),
+    };
+  });
+  return { ...row, cells };
 }
 
 /**
