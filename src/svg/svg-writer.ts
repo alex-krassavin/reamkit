@@ -29,8 +29,9 @@ import { FEATURES } from '@/core/ir';
 import { toBase64 } from '@/core/bytes';
 import { gradientBoxOf, hasFadingStops } from '@/core/drawingml/gradient-axis';
 import { gradientSvgDef } from '@/core/drawingml/shape-render';
+import { pictureFilter } from '@/core/drawingml/picture-filter';
 import { shadowSvg, strokeShapeSvg } from '@/core/drawingml/shadow-svg';
-import { BORDER_DASHES, ruleDashPhase, washLine } from '@/layout/line-paint';
+import { BORDER_DASHES, ruleDashPhase } from '@/layout/line-paint';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { SvgGlyphs, emitSvgLine, windowSvg } from '@/svg/svg-text';
 
@@ -155,34 +156,14 @@ function emitLayer(out: Array<string>, commands: ReadonlyArray<PageItem>, ctx: S
 }
 
 /**
- * One picture item, its placement and its effects: §20.1.8.23 `a:duotone`
- * recolours it between its dark end and its light end — luminance into every
- * channel, then a two-entry transfer table per channel — and a picture FILL
- * (§20.1.8.14) is clipped to the outline of the shape it fills.
+ * One picture item, its placement and its effects: a picture FILL (§20.1.8.14)
+ * is clipped to the outline of the shape it fills.
  *
  * @param out  The SVG fragment sink.
  * @param img  The image item.
  * @param ctx  The document, its id counter, its drawing.
  */
 function emitImage(out: Array<string>, img: ImageItem, ctx: SvgLineCtx): void {
-  let filter: string | undefined;
-  if (img.duotone) {
-    const id = `duo${String(ctx.ids.n++)}`;
-    const chan = (hex: string, at: number): number => parseInt(hex.slice(at, at + 2), 16) / 255;
-    const table = (at: number): string =>
-      `${fmt(chan(img.duotone!.shadowHex, at))} ${fmt(chan(img.duotone!.highlightHex, at))}`;
-    out.push(
-      `<filter id="${id}" color-interpolation-filters="sRGB">` +
-        `<feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 0 0 0 1 0"/>` +
-        (img.duotone.threshold === undefined ? '' : stepSvg(img.duotone.threshold)) +
-        `<feComponentTransfer>` +
-        `<feFuncR type="table" tableValues="${table(0)}"/>` +
-        `<feFuncG type="table" tableValues="${table(2)}"/>` +
-        `<feFuncB type="table" tableValues="${table(4)}"/>` +
-        `</feComponentTransfer></filter>`,
-    );
-    filter = id;
-  }
   let clipped = false;
   if (img.clip) {
     const id = `pic${String(ctx.ids.n++)}`;
@@ -213,35 +194,26 @@ function emitImage(out: Array<string>, img: ImageItem, ctx: SvgLineCtx): void {
       ...(img.flipH === true ? { flipH: true } : {}),
       ...(img.flipV === true ? { flipV: true } : {}),
       ...(img.alpha !== undefined ? { alpha: img.alpha } : {}),
+      ...(img.wash ? { wash: img.wash } : {}),
+      ...(img.duotone ? { duotone: img.duotone } : {}),
     },
     ctx.laid,
     ctx.ids,
-    filter,
-    img.wash,
   );
   if (clipped) out.push('</g>');
-}
-
-/** §20.1.8.11 — what is lighter than the threshold white, and the rest black. */
-function stepSvg(threshold: number): string {
-  // Two greys next to each other are 1/255 apart.
-  const line = `type="linear" slope="1000" intercept="${String(0.5 - threshold * 1000)}"`;
-  return `<feComponentTransfer><feFuncR ${line}/><feFuncG ${line}/><feFuncB ${line}/></feComponentTransfer>`;
 }
 
 /**
  * A picture in its box, as the PDF places one: turned about the box's centre
  * (clockwise, as DrawingML measures), mirrored about it, and — cropped by
  * `a:srcRect` (§20.1.8.55) — drawn larger than the box with the box as its clip,
- * so the part that was kept fills it. A wash (§14.1.2.10) is a filter over it.
+ * so the part that was kept fills it. The colours it is given are a filter over it.
  */
 function emitPlaced(
   out: Array<string>,
   placed: PlacedImage,
   laid: LaidOutDocument,
   ids: { n: number },
-  filter?: string,
-  wash?: { readonly gain: number; readonly black: number },
 ): void {
   const href = imageHref(placed.resourceName, laid);
   if (!href) return;
@@ -258,16 +230,11 @@ function emitPlaced(
     );
   }
   const open = turns.length > 0 ? `<g transform="${turns.join(' ')}">` : '';
-  if (wash) {
-    const id = `wash${String(ids.n++)}`;
-    const { slope, offset } = washLine(wash);
-    const share = (n: number): string => String(Math.round(n * 10000) / 10000);
-    const line = `type="linear" slope="${share(slope)}" intercept="${share(offset)}"`;
-    out.push(
-      `<filter id="${id}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feComponentTransfer>` +
-        `<feFuncR ${line}/><feFuncG ${line}/><feFuncB ${line}/></feComponentTransfer></filter>`,
-      `<g filter="url(#${id})">`,
-    );
+  const filterId = `tint${String(ids.n)}`;
+  const filter = pictureFilter(filterId, placed);
+  if (filter) {
+    ids.n++;
+    out.push(filter);
   }
   if (open) out.push(open);
   const crop = placed.crop;
@@ -290,10 +257,9 @@ function emitPlaced(
     placed.alpha !== undefined && placed.alpha < 1 ? ` opacity="${fmt(placed.alpha)}"` : '';
   out.push(
     `<image x="${fmt(drawn.x)}" y="${fmt(drawn.y)}" width="${fmt(drawn.width)}" height="${fmt(drawn.height)}" href="${href}" preserveAspectRatio="none"` +
-      `${clipId ? ` clip-path="url(#${clipId})"` : ''}${filter ? ` filter="url(#${filter})"` : ''}${alpha}/>`,
+      `${clipId ? ` clip-path="url(#${clipId})"` : ''}${filter ? ` filter="url(#${filterId})"` : ''}${alpha}/>`,
   );
   if (open) out.push('</g>');
-  if (wash) out.push('</g>');
 }
 
 /**

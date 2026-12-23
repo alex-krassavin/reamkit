@@ -99,12 +99,14 @@ function inOneColour(hex: string): string {
  * @param picture The picture and where it lies in the frame of the shape's paths.
  * @param box     The box of those paths, all of which one that lies once is to fill.
  * @param hrefOf  Where the picture is to be had.
+ * @param filter  The name of the filter its colours go through, if they do.
  */
 export function pictureSvgDef(
   id: string,
   { resourceName, map, repeats, flip, crop, alpha = 1 }: ShadowPicture,
   box: PathBox | undefined,
   hrefOf: ((resourceName: string) => string | undefined) | undefined,
+  filter?: string,
 ): string {
   const href = hrefOf?.(resourceName);
   if (!href || !box) return '';
@@ -127,7 +129,8 @@ export function pictureSvgDef(
   const corner = [map[4] + sx * x0, map[5] + sy * y0] as const;
   const { left, top, right, bottom } = crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
   const [fullW, fullH] = [w / (1 - left - right), h / (1 - top - bottom)];
-  const faint = alpha < 1 ? ` opacity="${n(alpha)}"` : '';
+  const look =
+    (filter ? ` filter="url(#${filter})"` : '') + (alpha < 1 ? ` opacity="${n(alpha)}"` : '');
   // A cell of tiles that are mirrored by turns holds one of each.
   const mirrored = (dx: number, dy: number): string => {
     const place = [dx, 0, 0, dy, dx < 0 ? 2 * w : 0, dy < 0 ? 2 * h : 0];
@@ -138,7 +141,7 @@ export function pictureSvgDef(
     `patternTransform="matrix(${[sx, 0, 0, sy, ...corner].map(n).join(' ')})">` +
     `<svg${flip ? ` id="${id}t"` : ''} ${area(-x0, -y0, w, h)}>` +
     `<image ${area(-left * fullW, -top * fullH, fullW, fullH)} ` +
-    `href="${href}" preserveAspectRatio="none"${faint}/></svg>` +
+    `href="${href}" preserveAspectRatio="none"${look}/></svg>` +
     (across ? mirrored(-1, 1) : '') +
     (down ? mirrored(1, -1) : '') +
     (across && down ? mirrored(-1, -1) : '') +

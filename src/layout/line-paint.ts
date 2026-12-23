@@ -6,8 +6,10 @@
 
 import type { BorderStyle } from '@/core/document-model';
 import type { BidiStretch, BorderItem, Line, SyntheticFace } from '@/layout/page-doc';
+import type { PictureWash } from '@/core/drawingml/picture-colors';
 import { reorderVisual } from '@/core/bidi';
 import { runBackgroundHex } from '@/core/style-cascade';
+import { washLine } from '@/core/drawingml/picture-colors';
 
 /** The slant of a faked italic — tan(12°), the angle a text italic leans at. */
 export const FAUX_ITALIC_SHEAR = 0.2126;
@@ -266,28 +268,6 @@ export function settableInOneMatrix(line: Line): boolean {
         !t.resolvedRun.strike,
     )
   );
-}
-
-/** The contrast and brightness a picture is drawn through (§14.1.2.10, §20.1.8.42). */
-export interface PictureWash {
-  /** `@gain` — the contrast: 1 leaves the picture as it is. */
-  readonly gain: number;
-  /** `@blacklevel` — half the brightness: 0 leaves the picture as it is. */
-  readonly black: number;
-}
-
-/**
- * §14.1.2.10 / §20.1.8.42 — a wash as the straight line it puts each channel
- * through, cut off at 0 and 1. Half the brightness goes on before the contrast
- * and half after: `out = (in - 0.5 + black) * gain + 0.5 + black`. Word for Mac
- * prints a grey ramp so at 25 pairs of the two, and LibreOffice does for an
- * `a:lum` (our probe wash15).
- *
- * @param wash The picture's wash.
- * @returns The line: `out = in * slope + offset`.
- */
-export function washLine(wash: PictureWash): { slope: number; offset: number } {
-  return { slope: wash.gain, offset: 0.5 * (1 - wash.gain) + wash.black * (1 + wash.gain) };
 }
 
 /**

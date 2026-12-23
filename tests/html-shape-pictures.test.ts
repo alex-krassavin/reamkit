@@ -122,6 +122,14 @@ describe('a picture that fills a shape in HTML', () => {
     expect(shown(page)[0]).toContain('opacity="0.4"');
   });
 
+  it('has the colours the file gives it', async () => {
+    const grey = '<a:blip r:embed="rId7"><a:grayscl/></a:blip>';
+    const { page, told } = await html(deck(shape(blipFill(STRETCH, grey))));
+    const [, name] = / filter="url\(#(\w+)\)"/.exec(shown(page)[0]!) ?? [];
+    expect(page).toContain(`<filter id="${name!}"`);
+    expect(told).toEqual([]);
+  });
+
   it('casts the shadow of what is seen of it', async () => {
     const shadow =
       '<a:effectLst><a:outerShdw dist="38100"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>';
@@ -136,10 +144,6 @@ describe('a picture that fills a shape in HTML', () => {
     const metafile = await html(deck(shape(blipFill()) + shape(blipFill()), buildWmf(), 'wmf'));
     expect(metafile.told).toEqual(['dropped an EMF or WMF picture is left out']);
     expect(shown(metafile.page)).toEqual([]);
-    const grey = '<a:blip r:embed="rId7"><a:grayscl/></a:blip>';
-    expect((await html(deck(shape(blipFill(STRETCH, grey))))).told).toEqual([
-      'degraded a picture that fills a shape is shown in its own colours',
-    ]);
     const level = shape(blipFill(STRETCH, undefined, ' rotWithShape="0"'), '', ' rot="2700000"');
     expect((await html(deck(level))).told).toEqual([
       'degraded a picture held level in a turned shape is turned with it',

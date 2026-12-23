@@ -2,6 +2,28 @@
 // made of lines and words: each of them goes the way the pixels of a photograph do.
 import type { ImageBlock } from '@/core/document-model';
 
+/** The contrast and brightness a picture is drawn through (§14.1.2.10, §20.1.8.42). */
+export interface PictureWash {
+  /** `@gain` — the contrast: 1 leaves the picture as it is. */
+  readonly gain: number;
+  /** `@blacklevel` — half the brightness: 0 leaves the picture as it is. */
+  readonly black: number;
+}
+
+/**
+ * §14.1.2.10 / §20.1.8.42 — a wash as the straight line it puts each channel
+ * through, cut off at 0 and 1. Half the brightness goes on before the contrast
+ * and half after: `out = (in - 0.5 + black) * gain + 0.5 + black`. Word for Mac
+ * prints a grey ramp so at 25 pairs of the two, and LibreOffice does for an
+ * `a:lum` (our probe wash15).
+ *
+ * @param wash The picture's wash.
+ * @returns The line: `out = in * slope + offset`.
+ */
+export function washLine(wash: PictureWash): { slope: number; offset: number } {
+  return { slope: wash.gain, offset: 0.5 * (1 - wash.gain) + wash.black * (1 + wash.gain) };
+}
+
 /** What a picture's colours go through, in this order. */
 export type PictureColors = Pick<ImageBlock, 'colorChange' | 'wash' | 'duotone'>;
 
@@ -24,8 +46,8 @@ export function drawnColor(hex: string, colors: PictureColors): string | null {
   if (!wash && !duotone) return drawn;
   let rgb = rgbOf(drawn);
   if (wash) {
-    const offset = 0.5 * (1 - wash.gain) + wash.black * (1 + wash.gain);
-    rgb = rgb.map((v) => within(v * wash.gain + offset * 255));
+    const { slope, offset } = washLine(wash);
+    rgb = rgb.map((v) => within(v * slope + offset * 255));
   }
   if (duotone) {
     // ISO 32000-1 §10.3.2 — the grey of a colour.

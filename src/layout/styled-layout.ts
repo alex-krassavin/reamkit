@@ -161,8 +161,7 @@ import type {
 } from '@/layout/wrap-outline';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import type { PartOfFrame } from '@/core/drawingml/picture-frame';
-import type { PictureColors } from '@/core/drawingml/picture-colors';
-import type { PictureWash } from '@/layout/line-paint';
+import type { PictureColors, PictureWash } from '@/core/drawingml/picture-colors';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { scaledShape } from '@/core/document-model/scaled-shape';
 import { scaledText } from '@/core/metafile/text-size';

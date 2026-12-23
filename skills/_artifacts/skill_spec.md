@@ -1738,7 +1738,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   shapes (tiles from three anchors, mirrored each way, insets, a mirrored shape) and dml-shape-fillbitmapcrop.docx.
 - **The shadow of a mirrored tile** is mirrored with it, in PDF, SVG and HTML.
 - **Losses,** `images`, `degraded`: a picture shown in its own colours that the file recolours (tdf123684, themes,
-  greysscale-graphic, tdf112209.pptx), and one held level in a turned shape, which turns with it (no corpus file). An EMF
+  greysscale-graphic, tdf112209.pptx; overtaken the same day, see *A picture in HTML has the colours the file gives it*),
+  and one held level in a turned shape, which turns with it (no corpus file). An EMF
   or WMF is told of as everywhere in HTML.
 - **Skills:** `convert-documents` read anew, says nothing of it. **Docs:** `scope.md`.
 - **Counted:** 57 of 2283 corpus files show more pictures in HTML (41 .pptx, 3 .ppt, 13 .docx; 256 pictures), none fewer. 24 of them
@@ -1808,8 +1809,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   Where nothing is cut the `<img>` is what it was, to the letter.
 - **Not `object-view-box`**, which not every browser has.
 - **Open:** the bytes of the hidden part are in the file, as they are in a PDF. The
-  picture's turn, mirror and opacity are still not drawn in HTML. Nor is a
-  metafile (tdf149206.pptx).
+  picture's turn and mirror are still not drawn in HTML.
 - **Skills, docs:** scope.md says it.
 - **Checks:** tests/html-picture-crop.test.ts, 6 cases, 5 failing on the code before.
   Corpus: 22 of the 50 files that state a crop anywhere change in HTML (4 .docx, 14
@@ -3800,6 +3800,35 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### A picture in HTML has the colours the file gives it — 2026-12-23, reamkit 1.40.1 (v1 after the links on shapes)
+
+- **Change:** HTML draws a photograph in two tones (`a:duotone`, §20.1.8.23), in greys (`a:grayscl`, §20.1.8.34), in black and
+  white (`a:biLevel`, §20.1.8.11), washed out or of another brightness and contrast (`a:lum`, §20.1.8.42; VML `@gain` and
+  `@blacklevel`), and as see-through as `a:alphaModFix` (§20.1.8.6) says, for every format that states one. It showed the
+  picture as it is in the file. That was told of only where the picture fills a shape, which is no loss any more.
+- **How:** one filter for HTML and SVG, `pictureFilter` (src/core/drawingml/picture-filter.ts): first the line of the
+  wash, then the two tones by how light the picture is, the order `drawnColor` has for the lines of an EMF and the PDF
+  writer for its pixels. In HTML a plain `<img>` names it in its CSS and the filter stands beside it in an `<svg>` of no
+  size; in a shape it is on the `<image>` of the pattern. What stands behind a picture is on a window round it, so the
+  filter and the opacity do not reach it.
+- **In SVG** the light of a colour was weighed by 0.2126, 0.7152 and 0.0722, in PDF by 0.3, 0.59 and 0.11 (ISO 32000-1
+  §10.3.2); it is the PDF's now, so that a colour near a threshold falls on the same side in both. A washed-out picture in a
+  line of words was drawn plain in SVG, and is washed out.
+- **`washLine`** and `PictureWash` moved from src/layout/line-paint.ts to src/core/drawingml/picture-colors.ts, beside the
+  other colours of a picture. No PDF changes by a byte.
+- **Open:** one colour changed for another (`a:clrChange`; tdf113163.pptx) a photograph keeps in every format, and the loss
+  says so. A picture in HTML is neither turned nor mirrored. A picture that fills a part of a chart keeps its colours and tells.
+- **Skills:** none speaks of a picture's colours. **Docs:** `scope.md`.
+- **Counted:** 9 of 2283 corpus files change in HTML (eight .pptx, msobrightnesscontrast.docx), 8 in SVG of the 22 that recolour a
+  picture or let the page through one, none in PDF. Eight looked at in headless Chrome beside our PDF or LibreOffice's (the ninth,
+  ArtisticEffectSample.pptx, fades a TIFF, which Chrome does not show and the page tells of): the grey
+  grounds of two slides of themes.pptx are yellow and brown as there, the photograph of greysscale-graphic.pptx is grey, one
+  square of tdf89928 is black and one white, the logo of msobrightnesscontrast.docx pale.
+- **Seen on the way:** the .docx reader takes `a:lum` of a picture and none of its other colours, and tells nothing:
+  picture-with-schemecolor.docx is blue and picture_colormode_grayscale.docx grey in LibreOffice.
+- **Checks:** `tests/picture-filter.test.ts` (eleven; the filter is worked out for eight colours and seven looks and held
+  against `drawnColor`), one in `tests/html-shape-pictures.test.ts`.
+
 ### Links on a slide's shapes and pictures — 2026-12-23, reamkit 1.40.1 (v1 after f787297)
 
 - **Change, .pptx and .ppt:** a shape, a connector or a picture with a link of its own (`a:hlinkClick`, §21.1.2.3.5, in its
@@ -5505,7 +5534,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **How it is written:** in a PDF the picture's colour space is a `/DeviceN` with a calculator
   function, since Apple's Quartz inverts a `/Decode` that runs beyond 0 to 1. The picture is
   held once, however often it is drawn. An SVG has a filter.
-- **Not changed:** JPEG pictures in PDF/A and JPEG 2000 pictures keep the veil, and HTML shows the picture plain.
+- **Not changed:** JPEG pictures in PDF/A and JPEG 2000 pictures keep the veil, and HTML shows the picture plain
+  (overtaken on 2026-12-23: see *A picture in HTML has the colours the file gives it*).
 - **LibreOffice** draws a VML picture plain at any pair but the exact one of Word's washout.
 - **Counted:** 2 of 1156 corpus files change (msobrightnesscontrast.docx, pictureWatermark.docx),
   the same under each profile, and both look like LibreOffice's pages now.

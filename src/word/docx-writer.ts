@@ -4508,7 +4508,6 @@ function pPrBody(
   //
   // The header and footer path hands this raw properties rather than resolved
   // ones, so the field the type promises may not be there.
-
   const tabs = tabsXml(withAutomaticStops(p), level?.tabs, columnPt);
   if (tabs) out.push(tabs);
   // A drawing's carrier and a band's lines come with RAW properties, where a

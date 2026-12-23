@@ -8,7 +8,8 @@ import { convertDocxToPdfSync } from '@/core/converter';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
-import { washLine, washVeil } from '@/layout/line-paint';
+import { washLine } from '@/core/drawingml/picture-colors';
+import { washVeil } from '@/layout/line-paint';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { writeSvg } from '@/svg/svg-writer';
 
@@ -82,7 +83,7 @@ describe('a picture’s brightness and contrast', () => {
     });
     const svg = new TextDecoder().decode(writeSvg(laid).bytes);
     expect(svg).toMatch(/<feFuncR type="linear" slope="0\.3" intercept="0\.80[45]\d*"\/>/u);
-    expect(svg).toMatch(/<g filter="url\(#wash\d+\)">\s*<image /u);
+    expect(svg).toMatch(/<image [^>]*filter="url\(#tint\d+\)"/u);
   });
 
   it('are a veil over a picture whose samples stay as they are', () => {

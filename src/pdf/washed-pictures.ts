@@ -13,8 +13,8 @@ import type {
   TextLineItem,
 } from '@/layout/page-doc';
 import type { ResourceId } from '@/core/ir';
-import type { PictureWash } from '@/layout/line-paint';
-import { washLine } from '@/layout/line-paint';
+import type { PictureWash } from '@/core/drawingml/picture-colors';
+import { washLine } from '@/core/drawingml/picture-colors';
 import { toneSteps, washStep, withSteps } from '@/pdf/flat-pictures';
 
 /** What a picture is drawn through. */

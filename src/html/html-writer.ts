@@ -27,6 +27,7 @@ import type {
   ChartBlock,
   Comment,
   ImageBlock,
+  ImageCrop,
   LinkTarget,
   Paragraph,
   ParagraphProperties,
@@ -80,6 +81,7 @@ import { metafileSvg } from '@/html/metafile-svg';
 import { BEHIND_THE_PAGES, webPicture } from '@/core/web-picture';
 import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
+import { pictureFilter } from '@/core/drawingml/picture-filter';
 import { pictureSvgDef, shadowSvg } from '@/core/drawingml/shadow-svg';
 import { languageTag } from '@/core/language-tag';
 import { chartShapesAt } from '@/core/document-model/chart-frame';
@@ -957,7 +959,15 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   }
   if (picture) {
     const box = { minX: 0, minY: 0, maxX: w, maxY: h };
-    svg.push(`<defs>${pictureSvgDef(`${id}p`, picture.paint, box, (uri) => uri)}</defs>`);
+    const filter = pictureFilter(`${id}c`, shape.fill);
+    const paint = pictureSvgDef(
+      `${id}p`,
+      picture.paint,
+      box,
+      (uri) => uri,
+      filter ? `${id}c` : undefined,
+    );
+    svg.push(`<defs>${filter}${paint}</defs>`);
     for (const path of filledPaths(paths)) {
       const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
       svg.push(
@@ -1036,9 +1046,6 @@ function pictureOf(shape: ShapeBlock, ctx: EmitCtx): ShapePicture | undefined {
   const degraded = (detail: string): void => {
     losePicture(ctx, { severity: 'degraded', detail });
   };
-  if (fill.duotone || fill.wash) {
-    degraded('a picture that fills a shape is shown in its own colours');
-  }
   if (fill.imageHeldToPage && transform?.rotation60k) {
     degraded('a picture held level in a turned shape is turned with it');
   }
@@ -2069,30 +2076,38 @@ function backCss(back: ShapeBlock): Array<string> {
   return css;
 }
 
+const NO_CROP: ImageCrop = { left: 0, top: 0, right: 0, bottom: 0 };
+
 /**
  * A picture in its frame. One that is cropped (§20.1.8.55) is set as large as the
  * part its crop leaves asks for, behind a window of the frame's size.
  *
- * @param look What stands behind the picture, as {@link backCss} has it.
+ * @param look  What stands behind the picture, as {@link backCss} has it.
+ * @param drawn How the picture itself is drawn, and what stands behind it is not.
  */
 function imgHtml(
   src: string,
   image: Pick<ImageBlock, 'width' | 'height' | 'altText' | 'crop'>,
-  look: ReadonlyArray<string> = [],
+  look: ReadonlyArray<string>,
+  drawn: ReadonlyArray<string>,
 ): string {
-  const { width, height, crop } = image;
+  const { width, height } = image;
+  // A crop that leaves nothing is none.
+  const { left, top, right, bottom } = image.crop ?? NO_CROP;
+  const crop = image.crop && left + right < 1 && top + bottom < 1 ? image.crop : NO_CROP;
   const alt = escapeAttr(image.altText ?? '');
   const size = (w: number, h: number): string => `width:${fmt(w)}pt;height:${fmt(h)}pt`;
-  const [across, down] = crop ? [1 - crop.left - crop.right, 1 - crop.top - crop.bottom] : [1, 1];
-  if (!crop || across <= 0 || down <= 0) {
-    return `<img src="${src}" style="${[size(width, height), ...look].join(';')}" alt="${alt}"/>`;
+  const [across, down] = [1 - crop.left - crop.right, 1 - crop.top - crop.bottom];
+  if (crop === NO_CROP && (look.length === 0 || drawn.length === 0)) {
+    const css = [size(width, height), ...look, ...drawn];
+    return `<img src="${src}" style="${css.join(';')}" alt="${alt}"/>`;
   }
   const [w, h] = [width / across, height / down];
   const margins = `margin:${fmt(-crop.top * h)}pt 0 0 ${fmt(-crop.left * w)}pt`;
   const display = look.length > 0 ? 'block' : 'inline-block';
   const part =
     `<span style="display:${display};overflow:hidden;${size(width, height)}">` +
-    `<img src="${src}" style="display:block;max-width:none;${size(w, h)};${margins}" alt="${alt}"/></span>`;
+    `<img src="${src}" style="${['display:block;max-width:none', size(w, h), margins, ...drawn].join(';')}" alt="${alt}"/></span>`;
   return look.length > 0
     ? `<span style="display:inline-block;${look.join(';')}">${part}</span>`
     : part;
@@ -2119,15 +2134,27 @@ function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): vo
 }
 
 /** What of a picture is shown, alone in its paragraph or in a line. */
-type FramedPicture = Pick<ImageBlock, 'width' | 'height' | 'altText' | 'crop' | 'resource'> &
+type FramedPicture = Pick<
+  ImageBlock,
+  'width' | 'height' | 'altText' | 'crop' | 'resource' | 'alpha'
+> &
   PictureColors;
 
 /** A picture of the document in its frame, or nothing where the page cannot show it. */
 function pictureHtml(image: FramedPicture, ctx: EmitCtx, look: ReadonlyArray<string> = []): string {
-  const drawn = metafileHtml(image, ctx, look);
-  if (drawn !== undefined) return drawn;
+  const lines = metafileHtml(image, ctx, look);
+  if (lines !== undefined) return lines;
   const src = pictureSrc(image.resource, ctx);
-  return src ? imgHtml(src, image, look) : '';
+  if (!src) return '';
+  const id = `picture${String(ctx.ids.n)}`;
+  const filter = pictureFilter(id, image);
+  if (filter) ctx.ids.n++;
+  const drawn: Array<string> = [];
+  if (filter) drawn.push(`filter:url(#${id})`);
+  if (image.alpha !== undefined && image.alpha < 1) drawn.push(`opacity:${fmt(image.alpha)}`);
+  // A filter is of no size and out of the way of what stands beside the picture.
+  const kept = filter && `<svg style="position:absolute;width:0;height:0">${filter}</svg>`;
+  return kept + imgHtml(src, image, look, drawn);
 }
 
 /** A metafile the page holds: the id it is named by, and the size it was drawn at. */
@@ -2147,7 +2174,7 @@ function metafileHtml(
   ctx: EmitCtx,
   look: ReadonlyArray<string>,
 ): string | undefined {
-  const { width, height, resource, colorChange, wash, duotone } = image;
+  const { width, height, resource, colorChange, wash, duotone, alpha = 1 } = image;
   const bytes = resource === undefined ? undefined : ctx.resources.get(resource);
   const pic = bytes && metafileOf(bytes);
   if (!pic || !(pic.width > 0 && pic.height > 0)) return undefined;
@@ -2179,7 +2206,8 @@ function metafileHtml(
   const style = [`width:${fmt(width)}pt;height:${fmt(height)}pt`, ...look].join(';');
   return (
     `<svg viewBox="${view.join(' ')}" preserveAspectRatio="none" style="${style}" ` +
-    `overflow="${image.crop ? 'hidden' : 'visible'}" role="img"${label}>${inside}</svg>`
+    `overflow="${image.crop ? 'hidden' : 'visible'}" role="img"${label}>` +
+    `${alpha < 1 ? `<g opacity="${fmt(alpha)}">${inside}</g>` : inside}</svg>`
   );
 }
 

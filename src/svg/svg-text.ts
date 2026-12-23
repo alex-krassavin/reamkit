@@ -29,6 +29,7 @@ import type { VectorShape } from '@/core/vector';
 import type { PathSeg } from '@/pdf-reader/content';
 import type { OutlineSource } from '@/pdf-reader/glyf-outline';
 import type { TextSweep } from '@/layout/text-sweep';
+import type { PictureColors } from '@/core/drawingml/picture-colors';
 import { pt } from '@/core/ir';
 import { reverseByCodePoint } from '@/core/bidi';
 import { formatControlGlyphs } from '@/core/font';
@@ -148,7 +149,7 @@ export interface SvgLineCtx {
 }
 
 /** A picture placed in a box on the page — its top-left corner and size, in points. */
-export interface PlacedImage {
+export interface PlacedImage extends Pick<PictureColors, 'wash' | 'duotone'> {
   readonly resourceName: string;
   readonly x: number;
   readonly y: number;
@@ -552,6 +553,7 @@ function emitImageToken(
     ...(tok.rotationDeg !== undefined ? { rotationDeg: tok.rotationDeg } : {}),
     ...(tok.flipH === true ? { flipH: true } : {}),
     ...(tok.flipV === true ? { flipV: true } : {}),
+    ...(tok.wash ? { wash: tok.wash } : {}),
   });
   // §20.1.2.2.24 — the picture's own frame.
   const frame = tok.outline;

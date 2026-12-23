@@ -4,12 +4,12 @@
 import { unzlibSync, zlibSync } from 'fflate';
 import type { ColourStep, PreparedImage } from '@/core/images';
 import type { PictureTones } from '@/core/document-model';
-import type { PictureWash } from '@/layout/line-paint';
+import type { PictureWash } from '@/core/drawingml/picture-colors';
 import type { PictureLook, Rgb } from '@/pdf/page-ground';
 
 import { DOT_PT, dotMask } from '@/pdf/dot-screen';
 import { decodeJpeg } from '@/core/jpeg';
-import { washLine } from '@/layout/line-paint';
+import { washLine } from '@/core/drawingml/picture-colors';
 import { rgbOf } from '@/pdf/page-ground';
 
 /** The step a wash is (§14.1.2.10, §20.1.8.42): one straight line for every channel. */
