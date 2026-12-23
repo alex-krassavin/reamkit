@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildXls, msoDrawingGroupRec, msoDrawingRec, numberRec } from './fixtures/build-xls';
 import { sheetDrawings } from './fixtures/sheet-drawings';
-import { parseBlipStore, parseSheetPictures } from '@/excel/xls/escher';
+import { parseBlipStore, parseSheetShapes } from '@/excel/xls/escher';
 import { readXlsToSheetDoc } from '@/excel/xls/biff-reader';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { Ream } from '@/core/converter/ream';
@@ -32,7 +32,8 @@ describe('Escher drawing parser (XLS-5)', () => {
   });
 
   it('reads picture shapes (BLIP index + anchor) from a sheet drawing', () => {
-    const pics = parseSheetPictures(escherOf(msoDrawingRec([{ blipIndex: 1, col2: 4, row2: 6 }])));
+    const drawing = escherOf(msoDrawingRec([{ blipIndex: 1, col2: 4, row2: 6 }]));
+    const pics = parseSheetShapes(drawing, () => ({ x: 0, y: 0, w: 1, h: 1 }));
     expect(pics).toHaveLength(1);
     expect(pics[0]?.blipIndex).toBe(1);
     expect(pics[0]?.anchor).toMatchObject({ col1: 0, row1: 0, col2: 4, row2: 6 });

@@ -1415,6 +1415,42 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Where the drawings of an .xls stand — 2026-12-23, reamkit 1.39.0 (v1 after 15cb22a)
+
+- **Change:** the drawings of an .xls stand where Excel puts them, and none goes missing without a word. Before, a drawing
+  stood up to three quarters of a row too high, sheets with a default row height or column width of their own were laid
+  out with ours, a turned or mirrored shape lay as if it were neither, a freeform was not drawn at all, and on a sheet
+  with charts or long drawings the shapes after a certain place were lost: probe grp2 kept 8 of its 11 drawings, xp1
+  16 of 25 on each sheet.
+- **The rules** ([MS-XLS]): an anchor counts a column in 1024ths of its width and a row in 256ths of its height
+  (§2.5.193). The sheet's own default is DefaultRowHeight (§2.4.87) and DefColWidth (§2.4.89) or DxGCol (§2.4.98). The
+  drawing is cut at every shape with an object or words of its own (§2.1.7.20.6), and once it is long it goes on in
+  CONTINUE records, after an Obj, a chart or a TxO as well: those begin with an OfficeArt record, an object's or a text's
+  own do not. A text object's words may take several CONTINUEs (§2.4.329). Turning, mirroring and groups follow the
+  rules a .ppt has (`src/core/ole/art-place.ts`, shared by both).
+- **Measured** with Excel for Mac on our own workbooks (xp1, grp2, grp3, cg1, shd2, prs1), each saved as .xls: the place
+  of every drawing in the .xls, read by Ream, against the place in the .xlsx it was saved from. All 100 of xp1 and all 11
+  of grp2 are found, in the same order, turned and mirrored the same way; all but 8 stand within half a point, and those
+  8 belong to a turned group, up to 2.2 pt off, because they were turned on Excel for Mac's wider columns. grp3 agrees
+  with Excel's own .xlsx copy in number, order and turn. Three of these sheets are kept in `tests/fixtures/xls`.
+- **Excel for Mac counts a digit of Calibri 11 as 6 pt**, Excel for Windows and Ream as 7 px (5.25 pt): a drawing goes with
+  its cells, so on a Mac it stands farther right than in ours.
+- **A stated default row height is taken as it stands.** Excel for Mac writes 16 pt for a sheet that states none and lays
+  it out with 15 on opening it again; the drawings were counted with the 16, and so are Ream's.
+- **Its print is no reference for rows:** it sets the rows of such a sheet 14 pt high for shapes without words only.
+- **Reported, by sheet:** a drawing that breaks off, a picture whose image cannot be read, a chart without a series, what
+  is drawn inside a chart, and a form control without words, as dropped; a cropped picture (shown whole), a control with
+  words (drawn as its words), a drawing without a place, as degraded. A freeform with arcs in its path is not drawn and is
+  reported.
+- **Open:** arcs in a freeform's path (10 of cg1's 48 shapes); a picture's crop; colours by palette number, the line's
+  width, dashes and ends, the format's default fill and line; the fonts, sizes and alignment of a shape's words; shapes
+  that are not to be printed.
+- **Skills, docs:** `scope.md`: Excel, .xls.
+- **Checks:** `tests/xls-drawing-places.test.ts` (new). Of the 12 .xls of the corpus seven change, of the 12 .ppt none.
+  12843-1.xls goes from 75 pages to 79 (LibreOffice 78), 12843-2.xls from 11 to 15 (LibreOffice 16): their rows are as
+  high as they state. In 15556.xls the pictures stand in the size and place LibreOffice gives them; 15228.xls,
+  12561-1.xls, 12561-2.xls and 15375.xls change by the height of their rows.
+
 ### Drawings in a line — 2026-12-23, reamkit 1.39.0 (v1 after 81e6ae3)
 
 - **Change:** a shape, a group or a chart inserted in line with the text (`wp:inline`, §20.4.2.8, and a VML shape that
@@ -1501,8 +1537,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   Ream draws it, as `downArrow` upside down. A gradient with no direction (tdf104788.pptx) runs from left to right in
   Excel's print (probe shd1), as in Ream.
 - **Open:** the paths and formulas a VML type or a freeform brings with it (`v:formulas`, `pGuides`) are not
-  evaluated: the number decides. For an .xls: a shape's turn and mirroring are not read, a row offset is counted in
-  1024ths of the row where the file has 256ths, and drawings after the first text box of a large sheet can be missing.
+  evaluated: the number decides. What was open here for an .xls is done:
+  see the entry on where its drawings stand.
   A second Word probe (spt2: types the document defines, `arcsize`, 23, 57 and 93 with moved values, words in 20
   types) is out to be printed. PowerPoint was not asked.
 - **Skills, docs:** `scope.md`: Word, .doc, .xls, .ppt, graphics.

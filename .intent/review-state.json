@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "a40d869b34511ad04b0dc33b61ab592374d3fa9c2ca6390b5492f41e224675d5",
+      "fingerprint": "f278e8ab226e038e87716240502181ab0b08cf62d99ba4598f10242f92f241ba",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "ea01d3f6dfc3a46ff4b4dc6a43a71dfbb53faab796760cc69dc56beb74962b4c",
+        "skills/_artifacts/skill_spec.md": "20ea9a6bc52fec09cfee9f8f0f82c009cb22155cafcd47409dfde37046155e9a",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "c25d09b5a209a1ea52c131e5881f9773afb8373d",
+      "head": "b9536cced4bc910d21a98fd2c054fc7c60891090",
       "outcome": "updated",
-      "reason": "Drawings in a line of text: spec entry with Word's and LibreOffice's rules, what is not measured, two older entries corrected; scope.md graphics",
+      "reason": "The spec and the scope guide say where an .xls's drawings stand and what of them is reported; no skill names .xls drawings.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, src/core/style-cascade/word-default-font.ts at c25d09b5a209a1ea52c131e5881f9773afb8373d"
+        "Changed: skills/_artifacts/skill_spec.md at b9536cced4bc910d21a98fd2c054fc7c60891090"
       ]
     }
   }

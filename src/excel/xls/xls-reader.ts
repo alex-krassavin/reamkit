@@ -46,12 +46,16 @@ const XLS_LOSSES: ReadonlyArray<Loss> = [
  * The legacy `.xls` {@link DocumentReader} (XLS-3): sniffs a BIFF8 OLE2/CFB
  * workbook and reads it into the same {@link SheetDoc} the OOXML xlsx reader
  * produces, so the whole render pipeline works on a 1997–2003 `.xls`. Reports a
- * single degraded {@link Loss} for the unread Excel-tables / autofilter feature.
+ * degraded {@link Loss} for the unread Excel-tables / autofilter feature, and what
+ * of a sheet's drawings does not come through.
  */
 export const xlsReader: DocumentReader<SheetDoc> = {
   id: 'xls',
   produces: 'sheet',
   supports: new Set([FEATURES.text, FEATURES.tables]),
   sniff: looksLikeXls,
-  read: (bytes) => ({ doc: readXlsToSheetDoc(bytes), losses: XLS_LOSSES }),
+  read: (bytes) => {
+    const losses = [...XLS_LOSSES];
+    return { doc: readXlsToSheetDoc(bytes, (loss) => losses.push(loss)), losses };
+  },
 };

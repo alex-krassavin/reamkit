@@ -704,9 +704,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   BIFF chart substream, plotted from the worksheet cells its AI records reference)
   and **drawing shapes** (autoshapes + text boxes, from the Escher shape records and
   their TXO text) are read — drawn by their shape type and the values it is adjusted to,
-  or by a freeform's own path, each placed and sized on the sheet's own columns and
-  rows, since a `.xls` drawing anchors to cells, and a grouped shape through the
-  group that anchors it — plus **cell hyperlinks** (the HLINK record's URL moniker), the **page-setup
+  or by a freeform's own path, turned and mirrored as the file says, each placed and
+  sized on the sheet's own columns and rows, since a `.xls` drawing anchors to cells,
+  and a grouped shape through the group that anchors it. The loss report names, sheet by
+  sheet, what is not drawn: form controls, drawings inside a chart, a picture whose
+  image cannot be read or that is cropped, a freeform with arcs in its path — plus **cell hyperlinks** (the HLINK record's URL moniker), the **page-setup
   print model** (orientation, scale, fit-to-page, margins, gridlines, centering,
   header/footer and manual page breaks), **defined names** (named ranges plus the
   print area and repeated titles, from the NAME records), **cell comments** (the

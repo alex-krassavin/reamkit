@@ -29,9 +29,8 @@
 
 import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
-import type { ShapeTransform } from '@/core/document-model';
+import type { ArtGroup, ArtRect } from '@/core/ole/art-place';
 
-import { carriedByGroup, isTurned, turnWithin } from '@/core/drawingml/group-turn';
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { decodeBmp, isBmp } from '@/core/bmp';
 import { encodePng } from '@/core/png-encode';
@@ -46,7 +45,6 @@ import {
   PROP_ADJUST_VALUE,
   isFilledByDefault,
   isLineShapeType,
-  isQuarterTurned,
   optComplex,
   optProperty,
   readFillAlpha,
@@ -55,8 +53,8 @@ import {
   readShade,
   readShapeColor,
   signedLong,
-  turnAfterFlips,
 } from '@/core/ole/office-art';
+import { artGroup, artTransform, childRect, inTurnedGroup } from '@/core/ole/art-place';
 import { binaryArc, statedAdjust } from '@/core/ole/legacy-shapes';
 
 // --- [MS-PPT] §2.13.24 record types (the ones the `.ppt` reader needs) --------
@@ -221,9 +219,6 @@ const FBSE_FODELAY_OFFSET = 28; // foDelay in the FBSE data (record offset 36 �
 const FSP_FLAG_GROUP = 0x0001;
 const FSP_FLAG_PATRIARCH = 0x0004;
 const FSP_FLAG_BACKGROUND = 0x0400;
-// [MS-ODRAW] §2.2.40 FSP — the shape is mirrored left to right, top to bottom.
-const FSP_FLAG_FLIP_H = 0x0040;
-const FSP_FLAG_FLIP_V = 0x0080;
 // §2.3.18.5 `rotation` — clockwise, in 16.16 fixed-point degrees.
 const PROP_ROTATION = 0x0004;
 
@@ -364,12 +359,7 @@ export interface PptImage {
   readonly transparentHex?: string;
 }
 /** A shape's rectangle on the slide, in points (from the OfficeArtClientAnchor). */
-export interface PptRect {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
+export type PptRect = ArtRect;
 /** A freeform path command (PPT-7) — {@link OfficeArtPathCmd}. */
 export type PptPathCmd = OfficeArtPathCmd;
 /** A shape's exact custom geometry (PPT-7) — {@link OfficeArtGeometry}. */
@@ -1274,7 +1264,7 @@ function collectShapeContainers(
   env: TextEnv,
   outline: ReadonlyArray<ReadonlyArray<PptParagraph>>,
   defaults?: MasterDefaults,
-  group?: GroupFrame,
+  group?: ArtGroup,
   boxDefaults?: MasterDefaults,
 ): void {
   const scheme = env.scheme;
@@ -1333,7 +1323,7 @@ function collectShapeContainers(
           shapeType = child.instance;
           fspFlags = child.data.length >= 8 ? u32(child.data, 4) : 0;
         } else if (child.type === FBT_CLIENT_ANCHOR) rectPt = parseAnchor(child.data);
-        else if (child.type === FBT_CHILD_ANCHOR && group) rectPt = childRect(child.data, group);
+        else if (child.type === FBT_CHILD_ANCHOR && group) rectPt = memberRect(child.data, group);
         else if (child.type === FBT_CLIENT_DATA) {
           const ph = findChild(child.data, (c) => c.type === RT_PLACEHOLDER_ATOM);
           placeholder = ph !== undefined;
@@ -1445,7 +1435,7 @@ function collectShapeContainers(
           : undefined;
       const own = artTransform(rotation, fspFlags);
       const placed = rectPt && group ? inTurnedGroup(rectPt, own, group) : undefined;
-      if (placed) ({ rectPt } = placed);
+      if (placed) rectPt = placed.rect;
       const { flipH = false, flipV = false, rotation60k = 0 } = placed?.transform ?? own;
       const rotationDeg = rotation60k / 60000;
       // A decorative autoshape: an anchored shape with a preset type (or its own
@@ -2056,18 +2046,6 @@ interface MasterContext {
   readonly documentStyles: Map<number, Array<LevelStyle>>;
 }
 
-// Where a group sits on the slide as it lies unturned about its centre, how it
-// and the groups round it are turned, and the coordinate space its children's
-// ChildAnchors are measured in.
-interface GroupFrame {
-  readonly rect: PptRect;
-  readonly transform: ShapeTransform;
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-
 // Whether a shape's container, or a group's, hides what it holds: a group's
 // first shape is its own, the one that states the space the others are in
 // (§2.2.38), and says so for all of them.
@@ -2086,19 +2064,16 @@ function isHiddenContainer(r: PptRecord): boolean {
 // A group container's first SpContainer is the group shape itself: its FSPGR
 // (§2.2.38) states the coordinate space, its client anchor where that space
 // lands on the slide.
-function groupFrame(spgrData: Uint8Array, parent?: GroupFrame): GroupFrame | undefined {
+function groupFrame(spgrData: Uint8Array, parent?: ArtGroup): ArtGroup | undefined {
   const sp = [...records(spgrData)].find((r) => r.type === FBT_SP_CONTAINER);
   if (!sp) return undefined;
-  let box: { x: number; y: number; w: number; h: number } | undefined;
+  let space: Uint8Array | undefined;
   let rect: PptRect | undefined;
   let rotation: number | undefined;
   let flags = 0;
   for (const child of records(sp.data)) {
-    if (child.type === FBT_SPGR && child.data.length >= 16) {
-      const x = i32(child.data, 0);
-      const y = i32(child.data, 4);
-      box = { x, y, w: i32(child.data, 8) - x, h: i32(child.data, 12) - y };
-    } else if (child.type === FBT_CLIENT_ANCHOR) rect = parseAnchor(child.data);
+    if (child.type === FBT_SPGR) space = child.data;
+    else if (child.type === FBT_CLIENT_ANCHOR) rect = parseAnchor(child.data);
     // A group INSIDE a group is anchored the way any other child is — by a
     // ChildAnchor in the enclosing group's space, not by a client anchor. Read
     // only the client one, a nested group had no frame of its own and its
@@ -2106,91 +2081,19 @@ function groupFrame(spgrData: Uint8Array, parent?: GroupFrame): GroupFrame | und
     // 37625.ppt nests its grid two groups deep, and its rules came out at a
     // fraction of their spacing and running off the slide.
     else if (child.type === FBT_CHILD_ANCHOR && parent !== undefined && rect === undefined) {
-      rect = childRect(child.data, parent);
+      rect = memberRect(child.data, parent);
     } else if (child.type === FBT_FSP && child.data.length >= 8) flags = u32(child.data, 4);
     else if (child.type === FBT_OPT) {
       rotation = optProperty(child.data, child.instance, PROP_ROTATION);
     }
   }
-  if (!box || !rect || box.w < 0 || box.h < 0) return undefined;
-  const own = artTransform(rotation, flags);
-  const placed = parent ? inTurnedGroup(rect, own, parent) : undefined;
-  const transform = placed?.transform ?? own;
-  return { rect: turnedBox(placed?.rectPt ?? rect, transform), transform, ...box };
+  return space && rect ? artGroup(space, rect, artTransform(rotation, flags), parent) : undefined;
 }
 
-// How a shape is mirrored and turned, as DrawingML counts it.
-function artTransform(rotation: number | undefined, fspFlags: number): ShapeTransform {
-  const flipH = (fspFlags & FSP_FLAG_FLIP_H) !== 0;
-  const flipV = (fspFlags & FSP_FLAG_FLIP_V) !== 0;
-  const degrees = turnAfterFlips(((rotation ?? 0) | 0) / 65536, flipH, flipV);
-  return {
-    ...(degrees !== 0 ? { rotation60k: degrees * 60000 } : {}),
-    ...(flipH ? { flipH } : {}),
-    ...(flipV ? { flipV } : {}),
-  };
-}
-
-/**
- * [MS-ODRAW] §2.3.18.5 — a shape turned nearer to a quarter than to none is
- * anchored by its box as it lies on its side: that box's own is the anchor with
- * its width and height swapped about the centre, and the other way round.
- *
- * @param rect      The anchor, or the box.
- * @param transform How the shape is turned.
- * @returns The one of the two that was not given.
- */
-export function turnedBox(rect: PptRect, transform: ShapeTransform): PptRect {
-  if (!isQuarterTurned(Math.round(((transform.rotation60k ?? 0) / 60000) * 65536))) return rect;
-  return {
-    x: rect.x + (rect.w - rect.h) / 2,
-    y: rect.y + (rect.h - rect.w) / 2,
-    w: rect.h,
-    h: rect.w,
-  };
-}
-
-// A member of a group that is turned or mirrored: it goes round the group's
-// centre and is turned with it. The satellites of 23884's slide 8 are groups
-// turned a few degrees each, and lay level. Nothing where the group is neither.
-function inTurnedGroup(
-  anchor: PptRect,
-  own: ShapeTransform,
-  group: GroupFrame,
-): { readonly rectPt: PptRect; readonly transform: ShapeTransform } | undefined {
-  if (!isTurned(group.transform)) return undefined;
-  const box = turnedBox(anchor, own);
-  const { rect } = group;
-  const centre = carriedByGroup(
-    group.transform,
-    { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 },
-    { x: box.x + box.w / 2, y: box.y + box.h / 2 },
-  );
-  const transform = turnWithin(group.transform, own);
-  const moved = { x: centre.x - box.w / 2, y: centre.y - box.h / 2, w: box.w, h: box.h };
-  return { rectPt: turnedBox(moved, transform), transform };
-}
-
-// §2.2.39 OfficeArtChildAnchor — four LONGs in the group's space → the slide
-// rectangle they work out to.
-function childRect(d: Uint8Array, g: GroupFrame): PptRect | undefined {
-  if (d.length < 16) return undefined;
-  // A group of upright lines, one above the other, has no width of its own.
-  const across = g.w > 0 ? g.rect.w / g.w : 0;
-  const down = g.h > 0 ? g.rect.h / g.h : 0;
-  const x1 = g.rect.x + (i32(d, 0) - g.x) * across;
-  const y1 = g.rect.y + (i32(d, 4) - g.y) * down;
-  const x2 = g.rect.x + (i32(d, 8) - g.x) * across;
-  const y2 = g.rect.y + (i32(d, 12) - g.y) * down;
-  const w = x2 - x1;
-  const h = y2 - y1;
-  // A RULE has no area: a vertical one is zero wide and a horizontal one zero
-  // tall, and both are perfectly good shapes. Demanding area of every child
-  // rectangle threw out all hundred-odd rules the master of 37625.ppt draws its
-  // pale blue grid with, on all twenty-nine slides.
-  return (w > 0 || h > 0) && w >= 0 && h >= 0 && Math.abs(x1) < 5000 && Math.abs(y1) < 5000
-    ? { x: x1, y: y1, w, h }
-    : undefined;
+// A member's place on the slide, nothing for one that is nowhere near it.
+function memberRect(d: Uint8Array, group: ArtGroup): PptRect | undefined {
+  const rect = childRect(d, group);
+  return rect && Math.abs(rect.x) < 5000 && Math.abs(rect.y) < 5000 ? rect : undefined;
 }
 
 // The text of an OfficeArtClientTextbox. A placeholder normally holds its text

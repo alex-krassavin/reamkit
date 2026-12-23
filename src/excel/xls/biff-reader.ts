@@ -49,24 +49,21 @@ import type {
   XlsxPageSetup,
   XlsxPrintOptions,
 } from '@/core/spreadsheet-model';
+import type { ArtRect } from '@/core/ole/art-place';
 import type { EscherAnchor, EscherShape } from '@/excel/xls/escher';
 
 import type { BiffChartHost } from '@/excel/xls/biff-chart';
 import type { ChartSheet } from '@/excel/chart-cells';
-import { ResourceStore, pt } from '@/core/ir';
+import type { Feature, Loss, LossSeverity, ResourceId } from '@/core/ir';
+import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { customGeometryOf } from '@/core/ole/office-art';
 import { legacyGeometry } from '@/core/ole/legacy-shapes';
-import { resolveCellText } from '@/excel/print-model';
+import { columnUnitTwips, resolveCellText } from '@/excel/print-model';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
-import { makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
-import {
-  parseBlipStore,
-  parseSheetPictures,
-  parseSheetShapes,
-  shapeBefore,
-} from '@/excel/xls/escher';
+import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
+import { isWholeDrawing, parseBlipStore, parseSheetShapes } from '@/excel/xls/escher';
 import { numberFormatCode } from '@/core/number-format';
 import { openCfb } from '@/core/ole/cfb';
 
@@ -90,6 +87,9 @@ const REC = {
   STRING: 0x0207,
   MERGECELLS: 0x00e5,
   COLINFO: 0x007d,
+  DEFCOLWIDTH: 0x0055, // §2.4.89 the characters a default column holds
+  DXGCOL: 0x0099, // §2.4.98 the default column's width, in 256ths of a character
+  DEFAULTROWHEIGHT: 0x0225, // §2.4.87 the height of a row that has no record
   ROW: 0x0208, // per-row record — carries the custom row height (XLS-VIEW)
   WINDOW2: 0x023e, // sheet window options — the frozen-pane flag (XLS-VIEW)
   PANE: 0x0041, // pane split / freeze position (XLS-VIEW)
@@ -152,12 +152,13 @@ interface BiffRecord {
  * store) and each worksheet substream's cells, styling and overlays.
  *
  * @param xls The `.xls` bytes (an OLE2/CFB container holding a `Workbook` stream).
+ * @param onLoss Told what of the workbook's drawings does not come through.
  * @returns The parsed spreadsheet IR tree.
  * @throws Error on a non-OLE / non-BIFF8 input or a workbook with no worksheets
  *   (the reader's sniff keeps malformed inputs away); a structurally odd record
  *   is skipped, never fatal.
  */
-export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
+export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void): SheetDoc {
   const cfb = openCfb(xls);
   const wb = cfb.readStream('Workbook') ?? cfb.readStream('Book');
   if (!wb) throw new Error('not an .xls: no Workbook/Book stream');
@@ -258,6 +259,18 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
     },
     date1904,
   };
+  const drawings: DrawingContext = {
+    blips,
+    resources,
+    sharedStrings,
+    chartData,
+    chartHost,
+    unitTwips: columnUnitTwips(baseStyles),
+  };
+  const loseOn =
+    (name: string): SheetLoss =>
+    (severity, feature, detail) =>
+      onLoss?.({ severity, feature, detail, where: `sheet "${name}"` });
   const placed: Array<{ readonly tab: number; readonly sheet: Sheet }> = [];
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_WORKSHEET) continue; // macro sheets and modules never print
@@ -267,14 +280,7 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
   for (const [tab, sheet] of read) {
     const bs = boundSheets[tab]!;
     const { grid, hyperlinks, comments } = sheet;
-    const { images, charts, shapes, shapeOrder } = readDrawings(
-      sheet,
-      blips,
-      resources,
-      sharedStrings,
-      chartData,
-      chartHost,
-    );
+    const { images, charts, shapes, shapeOrder } = readDrawings(sheet, drawings, loseOn(bs.name));
     placed.push({
       tab,
       sheet: {
@@ -293,7 +299,15 @@ export function readXlsToSheetDoc(xls: Uint8Array): SheetDoc {
   // nothing else, and reads its series from the sheets its ranges name.
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_CHART || bs.offset + 4 > wb.length) continue;
-    const sheet = readChartSheet(wb, view, bs, sharedStrings, chartData, chartHost);
+    const sheet = readChartSheet(
+      wb,
+      view,
+      bs,
+      sharedStrings,
+      chartData,
+      chartHost,
+      loseOn(bs.name),
+    );
     if (sheet) placed.push({ tab, sheet });
   }
   placed.sort((a, b) => a.tab - b.tab);
@@ -334,28 +348,48 @@ function gatherDrawing(recs: ReadonlyArray<BiffRecord>, type: number): Uint8Arra
 }
 
 /**
- * How many bytes of `type` records (with the CONTINUE records that carry them
- * on) {@link gatherDrawing} has gathered from the records before `end`.
+ * The pieces of a sheet's drawing, in the order the sheet writes them, each
+ * with the record it stands in.
  *
- * @param recs The sheet's records.
- * @param end  The index of the record to stop before.
- * @returns The byte count.
+ * Its records part the drawing at every shape that has an object or words of its
+ * own (§2.1.7.20.6), and once it is too long for one record Excel goes on with
+ * it in CONTINUE records: after another piece of it, and after an Obj, the chart
+ * that follows an Obj or a TxO as well. An object's or a text's own CONTINUEs
+ * look the same from outside; the drawing's begin with an OfficeArt record.
+ * Read without those, our probe grp2 lost 3 of its 11 drawings.
+ *
+ * @param recs The sheet's records, without the charts nested in them.
+ * @returns Each piece's bytes and its record's index.
  */
-function drawingBytesBefore(recs: ReadonlyArray<BiffRecord>, end: number): number {
-  let n = 0;
-  let inside = false;
-  for (const [i, rec] of recs.entries()) {
-    if (i >= end) break;
-    if (rec.type === REC.MSODRAWING) {
-      n += rec.data.length;
-      inside = true;
-    } else if (rec.type === REC.CONTINUE && inside) {
-      n += rec.data.length;
+function* drawingParts(
+  recs: ReadonlyArray<BiffRecord>,
+): Generator<{ readonly data: Uint8Array; readonly at: number }> {
+  let inside: 'drawing' | 'object' | undefined;
+  for (let i = 0; i < recs.length; i++) {
+    const { type, data } = recs[i]!;
+    if (type === REC.MSODRAWING) {
+      yield { data, at: i };
+      inside = 'drawing';
+    } else if (type === REC.OBJ) {
+      inside = 'object';
+    } else if (type === REC.TXO) {
+      i = textObject(recs, i).last;
+      inside = 'object';
+    } else if (type === REC.CONTINUE && inside !== undefined) {
+      if (inside === 'drawing' || startsArtRecord(data)) {
+        yield { data, at: i };
+        inside = 'drawing';
+      }
     } else {
-      inside = false;
+      inside = undefined;
     }
   }
-  return n;
+}
+
+// Whether bytes begin with an OfficeArt record's header (§2.2.1 of [MS-ODRAW]):
+// its types are F000 to F122.
+function startsArtRecord(d: Uint8Array): boolean {
+  return d.length >= 8 && readU16(d, 2) >= 0xf000 && readU16(d, 2) <= 0xf122;
 }
 
 function concatBytes(parts: ReadonlyArray<Uint8Array>): Uint8Array {
@@ -450,10 +484,15 @@ function readChartSheet(
   sharedStrings: ReadonlyArray<string>,
   chartData: Map<string, Chart>,
   chartHost: BiffChartHost,
+  lose: SheetLoss,
 ): Sheet | undefined {
   const records = readSubstream(wb, view, bs.offset);
   const chart = parseBiffChart(records, { cells: [] }, sharedStrings, chartHost);
-  if (!chart) return undefined;
+  if (!chart) {
+    lose('dropped', FEATURES.charts, 'a chart sheet without a series that can be read is left out');
+    return undefined;
+  }
+  loseChartDrawings(records, lose);
   const chartPartPath = `xls-chart-${chartData.size}`;
   chartData.set(chartPartPath, chart);
   // §2.4.45 Chart — x, y, dx, dy as FixedPoint (16.16) points.
@@ -497,6 +536,14 @@ function parseBoundSheet(data: Uint8Array): {
   return { name, offset, type, hidden };
 }
 
+/** The size of the columns and the rows a sheet says nothing about. */
+type SheetDefaults = Partial<
+  Pick<
+    ParsedWorksheet,
+    'defaultRowHeightPt' | 'defaultRowHeightCustom' | 'defaultColWidthChars' | 'baseColWidthChars'
+  >
+>;
+
 /** A worksheet as {@link readSheet} leaves it: its drawings still in its records. */
 interface ReadSheet {
   /** The sheet's own records, and the chart substreams nested in it. */
@@ -530,6 +577,7 @@ function readSheet(
   let showGrid = true; // Window2 fDspGrid — the window draws the gridlines.
   let rightToLeft = false; // Window2 fRightToLeft — column A at the right.
   let paneSplit: { cols: number; rows: number } | undefined;
+  const defaults: { -readonly [K in keyof SheetDefaults]: SheetDefaults[K] } = {};
   let maxRow = -1;
   let maxColumn = -1;
   const add = (cell: WorksheetCell): void => {
@@ -620,18 +668,38 @@ function readSheet(
         });
         break;
       }
+      case REC.DEFCOLWIDTH:
+        // §2.4.89 — how many characters a column of the default width holds.
+        if (readU16(d, 0) > 0) defaults.baseColWidthChars = readU16(d, 0);
+        break;
+      case REC.DXGCOL:
+        // §2.4.98 — or that width itself, where the author has set one.
+        if (readU16(d, 0) > 0) defaults.defaultColWidthChars = readU16(d, 0) / 256;
+        break;
+      case REC.DEFAULTROWHEIGHT:
+        // §2.4.87 — the height of every row without a record, whether the author
+        // set it (fUnsynced) or it is the font's. With empty rows hidden (fDyZero)
+        // it is the one a row would take when shown again, and is left out.
+        if (d.length >= 4 && (readU16(d, 0) & 0x02) === 0 && readU16(d, 2) > 0) {
+          defaults.defaultRowHeightPt = readU16(d, 2) / 20;
+          if ((readU16(d, 0) & 0x01) !== 0) defaults.defaultRowHeightCustom = true;
+        }
+        break;
       case REC.ROW: {
         // §2.4.221 Row: miyRw (low 15 bits) is the height in twips; option-flag bit
         // 0x40 (fUnsynced) marks a row whose height was set, not auto-fit, and 0x20
-        // (fDyZero) a hidden one, which is not printed. Only such rows are
-        // recorded — a default-height row keeps the sheet default.
+        // (fDyZero) a hidden one, which is not printed. A row of the sheet's
+        // default height is not recorded, one its words have made taller is: a
+        // drawing below it is anchored past that height.
         if (d.length >= 14 && rowHeights.length < MAX_ROW_HEIGHTS) {
           const customHeight = (readU16(d, 12) & 0x40) !== 0;
           const hidden = (readU16(d, 12) & 0x20) !== 0;
-          if (customHeight || hidden) {
+          const heightPt = (readU16(d, 6) & 0x7fff) / 20;
+          const usual = defaults.defaultRowHeightPt ?? heightPt;
+          if (customHeight || hidden || heightPt !== usual) {
             rowHeights.push({
               row: readU16(d, 0),
-              heightPt: (readU16(d, 6) & 0x7fff) / 20,
+              heightPt,
               customHeight,
               ...(hidden ? { hidden } : {}),
             });
@@ -679,6 +747,7 @@ function readSheet(
     columns,
     merges,
     rowHeights,
+    ...defaults,
     ...parsePrintModel(records),
     ...(dataValidations.length > 0 ? { dataValidations } : {}),
     ...(conditionalFormats.length > 0 ? { conditionalFormats } : {}),
@@ -689,75 +758,173 @@ function readSheet(
   return { records, nested, grid, hyperlinks, comments: parseComments(records) };
 }
 
+/** What the drawings of every sheet are read with, and into. */
+interface DrawingContext {
+  readonly blips: ReadonlyArray<Uint8Array | undefined>;
+  readonly resources: ResourceStore;
+  readonly sharedStrings: ReadonlyArray<string>;
+  readonly chartData: Map<string, Chart>;
+  readonly chartHost: BiffChartHost;
+  /** The width of a digit of the workbook's Normal font, in twips. */
+  readonly unitTwips: number;
+}
+
+/** Says what of a sheet does not come through. */
+type SheetLoss = (severity: LossSeverity, feature: Feature, detail: string) => void;
+
 // A sheet's drawings: its pictures, its charts and its shapes, from its
 // MSODrawing (Escher), which references the workbook's BLIP store.
 function readDrawings(
   { records, nested, grid }: ReadSheet,
-  blips: ReadonlyArray<Uint8Array | undefined>,
-  resources: ResourceStore,
-  sharedStrings: ReadonlyArray<string>,
-  chartData: Map<string, Chart>,
-  chartHost: BiffChartHost,
+  { blips, resources, sharedStrings, chartData, chartHost, unitTwips }: DrawingContext,
+  lose: SheetLoss,
 ): {
   images: Array<SheetImageRef>;
   charts: Array<SheetChartRef>;
   shapes: Array<ShapeBlock>;
   shapeOrder: Array<number>;
 } {
-  const drawing = gatherDrawing(records, REC.MSODRAWING);
+  const parts = [...drawingParts(records)];
+  const drawing = concatBytes(parts.map((p) => p.data));
+  if (!isWholeDrawing(drawing)) {
+    lose('dropped', FEATURES.shapes, 'the drawing breaks off: what stood after that is not drawn');
+  }
   // Drawings are placed on the sheet's OWN grid: a cell anchor means nothing
   // without the column widths and row heights it counts.
-  const place = anchorPlacer(grid);
-  const images =
-    drawing.length > 0 && blips.length > 0 ? buildImages(drawing, blips, resources, place) : [];
+  const tracks = sheetTracks(grid, unitTwips);
+  const all = parseSheetShapes(drawing, tracks.rectOf);
+  const texts = gatherTxoTexts(records);
+  const kinds = records.flatMap((r) => (r.type === REC.OBJ ? [objectKind(r.data)] : []));
+  // The sheet's texts and its objects follow the shapes that hold them, in the
+  // shapes' order, the hidden ones' and the groups' among them.
+  const drawn = all
+    .map((shape) => ({
+      shape,
+      text: shape.hasText ? (texts.shift() ?? '') : '',
+      kind: shape.hasObject ? kinds.shift() : undefined,
+    }))
+    .filter(({ shape }) => shape.isGroup !== true);
 
   // Embedded charts: a nested chart substream (BOF dt=0x20 … EOF) is plotted from
   // the sheet's own cells (XLS-6).
   const charts: Array<SheetChartRef> = [];
-  const chartHosts = new Set<number>();
+  const chartHosts = new Set<EscherShape>();
   for (const { records: sub, at: chartAt } of nested) {
     if (readU16(sub[0]!.data, 2) !== 0x0020) continue;
+    // The chart's host shape is the container written just before its
+    // substream: its anchor places the chart, and its place among the
+    // drawing's containers is when Excel paints it. Placed nowhere, x8f's
+    // chart was set 360 × 240 pt wherever the flow reached.
+    const before = parts.reduce((n, p) => (p.at < chartAt ? n + p.data.length : n), 0);
+    const host = drawn.filter((d) => d.shape.offset < before).at(-1)?.shape;
+    if (host) chartHosts.add(host);
+    if (host?.hidden === true) continue;
     const chart = parseBiffChart(sub, grid, sharedStrings, chartHost);
-    if (chart) {
-      // The chart's host shape is the container written just before its
-      // substream: its anchor places the chart, and its place among the
-      // drawing's containers is when Excel paints it. Placed nowhere, x8f's
-      // chart was set 360 × 240 pt wherever the flow reached.
-      const host = shapeBefore(drawing, drawingBytesBefore(records, chartAt));
-      if (host) chartHosts.add(host.order);
-      if (host?.hidden === true) continue;
-      const path = `xls-chart-${chartData.size}`;
-      chartData.set(path, chart);
-      const box = host?.anchor ? place(host.anchor) : undefined;
-      charts.push({
-        chartPartPath: path,
-        widthPt: box?.widthPt ?? 360,
-        heightPt: box?.heightPt ?? 240,
-        ...(box ? { xPt: box.xPt, yPt: box.yPt, anchor: box.cells } : {}),
-        ...(host ? { order: host.order } : {}),
-      });
+    if (!chart) {
+      lose('dropped', FEATURES.charts, 'a chart without a series that can be read is not drawn');
+      continue;
     }
+    loseChartDrawings(sub, lose);
+    const path = `xls-chart-${chartData.size}`;
+    chartData.set(path, chart);
+    const box = host?.rect;
+    const cells = box && tracks.cellsOf(box, host.anchor);
+    charts.push({
+      chartPartPath: path,
+      widthPt: box ? Math.max(1, box.w) : 360,
+      heightPt: box ? Math.max(1, box.h) : 240,
+      ...(box ? { xPt: box.x, yPt: box.y, ...(cells ? { anchor: cells } : {}) } : {}),
+      ...(host ? { order: host.order } : {}),
+    });
   }
 
-  // Drawing shapes (autoshapes, text boxes): the Escher non-picture shapes, with
-  // each text box's text from its TXO record, associated by order (XLS-7).
-  const escherShapes = drawing.length > 0 ? parseSheetShapes(drawing) : [];
-  const built = buildShapes(escherShapes, gatherTxoTexts(records), place);
-  // A chart's host shape draws nothing of its own: the chart stands in it. And a
-  // shape that says it is hidden draws nothing at all: a cell's note is one
-  // until it is pointed at. It is left out here, not where the drawing is read,
-  // because its words count among the sheet's texts.
-  const kept = escherShapes.flatMap((s, i) =>
-    chartHosts.has(s.order) || s.hidden === true ? [] : [i],
-  );
-  const shapes = kept.map((i) => built[i]!);
-  // A sheet's drawings are painted in the order its MSODrawing writes their
-  // containers, whatever their kind: Excel for Mac paints the BIFF8 it saves
-  // from our probe x8f shape, picture, shape, picture, chart, as it paints the
-  // xlsx, where we painted every picture under every shape.
-  const shapeOrder = kept.map((i) => escherShapes[i]!.order);
-
+  // The pictures and the other shapes. A chart's host draws nothing of its own:
+  // the chart stands in it. And a shape that says it is hidden draws nothing at
+  // all: a cell's note is one until it is pointed at. A sheet's drawings are
+  // painted in the order its MSODrawing writes their containers, whatever their
+  // kind: Excel for Mac paints the BIFF8 it saves from our probe x8f shape,
+  // picture, shape, picture, chart, as it paints the xlsx, where we painted every
+  // picture under every shape.
+  const images: Array<SheetImageRef> = [];
+  const shapes: Array<ShapeBlock> = [];
+  const shapeOrder: Array<number> = [];
+  for (const { shape, text, kind } of drawn) {
+    if (shape.hidden === true || chartHosts.has(shape)) continue;
+    if (!shape.rect && isDrawn(shape)) {
+      lose(
+        'degraded',
+        FEATURES.shapes,
+        'a drawing without a place of its own stands in the corner',
+      );
+    }
+    if (shape.blipIndex !== undefined) {
+      const bytes = blips[shape.blipIndex - 1];
+      if (bytes) images.push(pictureOf(shape, resources.put(bytes)));
+      if (bytes && shape.isCropped)
+        lose('degraded', FEATURES.images, 'a cropped picture is shown whole');
+      if (!bytes)
+        lose('dropped', FEATURES.images, 'a picture whose image cannot be read is not drawn');
+      continue;
+    }
+    const control = kind === undefined ? undefined : CONTROL_KINDS.get(kind);
+    if (control !== undefined) {
+      if (text.length > 0) lose('degraded', FEATURES.shapes, `${control} is drawn as its words`);
+      else lose('dropped', FEATURES.shapes, `${control} is not drawn`);
+    }
+    if (shape.unreadPath) {
+      const instead = isDrawn(shape)
+        ? (['degraded', 'drawn as a box'] as const)
+        : (['dropped', 'not drawn'] as const);
+      lose(instead[0], FEATURES.shapes, `a freeform with arcs in its path is ${instead[1]}`);
+    }
+    if (!isDrawn(shape)) continue;
+    shapes.push(shapeBlockOf(shape, text));
+    shapeOrder.push(shape.order);
+  }
   return { images, charts, shapes, shapeOrder };
+}
+
+// Whether a shape has anything to draw. Type 0 is no preset: a freeform, which is
+// what its path draws. Excel for Mac writes every path of our probe cg1 so.
+function isDrawn(shape: EscherShape): boolean {
+  return (
+    shape.shapeType !== 0 ||
+    shape.path !== undefined ||
+    shape.hasText ||
+    shape.blipIndex !== undefined
+  );
+}
+
+// §2.5.143 FtCmo — the kind of object an Obj record is for, which its first part
+// says: the part's type and length, then the object's.
+function objectKind(obj: Uint8Array): number | undefined {
+  return obj.length >= 6 && readU16(obj, 0) === 0x0015 ? readU16(obj, 4) : undefined;
+}
+
+// …the kinds of it that are a form's controls, which a shape only holds the room of.
+const CONTROL_KINDS: ReadonlyMap<number, string> = new Map([
+  [0x07, 'a button'],
+  [0x0b, 'a check box'],
+  [0x0c, 'a radio button'],
+  [0x0d, 'an edit box'],
+  [0x0e, 'a label'],
+  [0x10, 'a spin control'],
+  [0x11, 'a scroll bar'],
+  [0x12, 'a list'],
+  [0x13, 'a group box'],
+  [0x14, 'a drop-down list'],
+]);
+
+// What has been drawn into a chart, by its author's hand, is not read.
+function loseChartDrawings(records: ReadonlyArray<BiffRecord>, lose: SheetLoss): void {
+  const drawing = concatBytes([...drawingParts(records)].map((p) => p.data));
+  const nowhere = { x: 0, y: 0, w: 0, h: 0 };
+  const count = parseSheetShapes(drawing, () => nowhere).filter(
+    (s) => s.isGroup !== true && s.hidden !== true && isDrawn(s),
+  ).length;
+  if (count > 0) {
+    lose('dropped', FEATURES.shapes, `${count} drawing(s) inside a chart are not drawn`);
+  }
 }
 
 // HLink flags (the hlink object's hlinkFlags, [MS-OSHARED] §2.3.7.1).
@@ -1691,21 +1858,48 @@ function parseConditionalFormats12(
   return out;
 }
 
-// A sheet's TXO (text-object) record texts, in order — the cch is in the TXO
-// record, the characters in the immediately-following CONTINUE record.
-function gatherTxoTexts(recs: ReadonlyArray<BiffRecord>): Array<string> {
-  const out: Array<string> = [];
-  for (let i = 0; i < recs.length; i++) {
-    if (recs[i]!.type !== REC.TXO) continue;
-    const cch = readU16(recs[i]!.data, 10);
-    const next = recs[i + 1];
-    if (cch > 0 && next && next.type === REC.CONTINUE && next.data.length > 0) {
-      out.push(decodeChars(next.data, 1, cch, (next.data[0]! & 0x01) !== 0));
-    } else {
-      out.push('');
-    }
+/**
+ * §2.4.329 TxO — the words of a text object. The record says how many characters
+ * there are and how many bytes of formatting; both follow in CONTINUE records,
+ * the characters in as many as they need, each begun by a byte that says how
+ * wide its characters are.
+ *
+ * @param recs The sheet's records.
+ * @param at   The TxO's index.
+ * @returns The words, and the index of the last record that belongs to them.
+ */
+function textObject(
+  recs: ReadonlyArray<BiffRecord>,
+  at: number,
+): { readonly text: string; readonly last: number } {
+  const { data } = recs[at]!;
+  let left = readU16(data, 10);
+  let runs = left > 0 ? readU16(data, 12) : 0;
+  let text = '';
+  let last = at;
+  while (left > 0 && recs[last + 1]?.type === REC.CONTINUE) {
+    const { data: d } = recs[last + 1]!;
+    if (d.length === 0) break;
+    const wide = (d[0]! & 0x01) !== 0;
+    const count = Math.min(left, wide ? (d.length - 1) >> 1 : d.length - 1);
+    text += decodeChars(d, 1, count, wide);
+    left -= count;
+    last++;
+    if (count === 0) break;
   }
-  return out;
+  while (runs > 0 && recs[last + 1]?.type === REC.CONTINUE) {
+    const { data: d } = recs[last + 1]!;
+    if (startsArtRecord(d)) break;
+    runs -= d.length;
+    last++;
+    if (d.length === 0) break;
+  }
+  return { text, last };
+}
+
+// The words of a sheet's text objects, in order.
+function gatherTxoTexts(recs: ReadonlyArray<BiffRecord>): Array<string> {
+  return recs.flatMap((r, i) => (r.type === REC.TXO ? [textObject(recs, i).text] : []));
 }
 
 // Cell comments (XLS-11): a Note (0x1C) gives the cell + author + idObj; its text
@@ -1727,14 +1921,7 @@ function parseComments(records: ReadonlyArray<BiffRecord>): Array<SheetComment> 
           ? readU16(d, 6)
           : undefined;
     } else if (r.type === REC.TXO && pendingObjId !== undefined) {
-      const cch = readU16(d, 10);
-      const next = records[i + 1];
-      textByObj.set(
-        pendingObjId,
-        cch > 0 && next && next.type === REC.CONTINUE && next.data.length > 0
-          ? decodeChars(next.data, 1, cch, (next.data[0]! & 0x01) !== 0)
-          : '',
-      );
+      textByObj.set(pendingObjId, textObject(records, i).text);
       pendingObjId = undefined;
     } else if (r.type === REC.NOTE && d.length >= 11) {
       const cchAuthor = readU16(d, 8);
@@ -1761,97 +1948,78 @@ function parseComments(records: ReadonlyArray<BiffRecord>): Array<SheetComment> 
   return out;
 }
 
-// Escher shapes → ShapeBlocks: preset geometry from the shape type, the
-// best-effort fill/line colours, the anchor size, and the text box's text (from
-// the matching TXO, by order). Text-bearing shapes consume the TXO texts in turn.
-function buildShapes(
-  escherShapes: ReadonlyArray<EscherShape>,
-  txoTexts: ReadonlyArray<string>,
-  place: AnchorPlacer,
-): Array<ShapeBlock> {
-  const out: Array<ShapeBlock> = [];
-  let textIdx = 0;
-  for (const s of escherShapes) {
-    const text = s.hasText ? (txoTexts[textIdx++] ?? '') : '';
-    const { xPt, yPt, widthPt, heightPt } = place(s.anchor);
-    out.push({
-      float: {
-        wrap: 'none' as const,
-        posH: { relativeFrom: 'margin' as const, offsetPt: pt(xPt) },
-        posV: { relativeFrom: 'margin' as const, offsetPt: pt(yPt) },
-      },
-      width: pt(widthPt),
-      height: pt(heightPt),
-      // A type with no geometry of its own is drawn as the box it stands in.
-      geometry: s.path
-        ? customGeometryOf(s.path)
-        : (legacyGeometry(s.shapeType, widthPt, heightPt, s.adjust) ?? {
-            kind: 'preset',
-            preset: 'rect',
-          }),
-      fill: s.fillColorHex ? { kind: 'solid', colorHex: s.fillColorHex } : { kind: 'none' },
-      ...(s.lineColorHex ? { line: { colorHex: s.lineColorHex } } : {}),
-      ...(text.length > 0
-        ? {
-            text: {
-              content: [
-                {
-                  kind: 'paragraph',
-                  paragraph: { properties: {}, runs: [{ text, properties: {} }] },
-                },
-              ] satisfies Array<BodyElement>,
-            },
-          }
-        : {}),
-      paragraphProperties: {},
-    });
-  }
-  return out;
+// A shape of the drawing → a ShapeBlock: the geometry of its type, the
+// best-effort fill and line colours, its box, and its text object's words.
+function shapeBlockOf(s: EscherShape, text: string): ShapeBlock {
+  const { x, y, w, h } = s.rect ?? UNPLACED;
+  return {
+    float: {
+      wrap: 'none' as const,
+      posH: { relativeFrom: 'margin' as const, offsetPt: pt(x) },
+      posV: { relativeFrom: 'margin' as const, offsetPt: pt(y) },
+    },
+    width: pt(w),
+    height: pt(h),
+    ...(Object.keys(s.transform).length > 0 ? { transform: s.transform } : {}),
+    // A type with no geometry of its own is drawn as the box it stands in.
+    geometry: s.path
+      ? customGeometryOf(s.path)
+      : (legacyGeometry(s.shapeType, w, h, s.adjust) ?? { kind: 'preset', preset: 'rect' }),
+    fill: s.fillColorHex ? { kind: 'solid', colorHex: s.fillColorHex } : { kind: 'none' },
+    ...(s.lineColorHex ? { line: { colorHex: s.lineColorHex } } : {}),
+    ...(text.length > 0
+      ? {
+          text: {
+            content: [
+              {
+                kind: 'paragraph',
+                paragraph: { properties: {}, runs: [{ text, properties: {} }] },
+              },
+            ] satisfies Array<BodyElement>,
+          },
+        }
+      : {}),
+    paragraphProperties: {},
+  };
 }
 
-// Escher picture shapes → SheetImageRefs: pull each shape's BLIP bytes into the
-// shared resource store and size it from its cell anchor (approximate — the
-// projection inlines the placement anyway).
-function buildImages(
-  drawing: Uint8Array,
-  blips: ReadonlyArray<Uint8Array | undefined>,
-  resources: ResourceStore,
-  place: AnchorPlacer,
-): Array<SheetImageRef> {
-  const out: Array<SheetImageRef> = [];
-  for (const pic of parseSheetPictures(drawing)) {
-    const bytes = blips[pic.blipIndex - 1];
-    if (!bytes) continue;
-    const { xPt, yPt, widthPt, heightPt } = place(pic.anchor);
-    out.push({
-      resourceId: resources.put(bytes),
-      widthPt,
-      heightPt,
-      xPt,
-      yPt,
-      order: pic.order,
-    });
-  }
-  return out;
+// A picture shape → the image it shows, in its box.
+function pictureOf(s: EscherShape, resourceId: ResourceId): SheetImageRef {
+  const { x, y, w, h } = s.rect ?? UNPLACED;
+  const { rotation60k, flipH, flipV } = s.transform;
+  return {
+    resourceId,
+    widthPt: Math.max(1, w),
+    heightPt: Math.max(1, h),
+    xPt: x,
+    yPt: y,
+    ...(rotation60k !== undefined ? { rotation60k } : {}),
+    ...(flipH === true ? { flipH } : {}),
+    ...(flipV === true ? { flipV } : {}),
+    order: s.order,
+  };
 }
 
-/** A cell anchor → the rectangle it names on the sheet, in points. */
-type AnchorPlacer = (anchor: EscherAnchor | undefined) => {
-  xPt: number;
-  yPt: number;
-  widthPt: number;
-  heightPt: number;
-  /** The same, by the cells it names; none where there is no anchor. */
-  cells?: SheetCellAnchor;
-};
+// Where a drawing stands that says of no place on the sheet.
+const UNPLACED: ArtRect = { x: 0, y: 0, w: 96, h: 72 };
+
+/** A sheet's columns and rows, as its drawings count them. */
+interface SheetTracks {
+  /** The rectangle a cell anchor names on the sheet, in points. */
+  readonly rectOf: (anchor: EscherAnchor) => ArtRect;
+  /** The cells a rectangle reaches from and to: those it is anchored to, or lies on. */
+  readonly cellsOf: (rect: ArtRect, anchor?: EscherAnchor) => SheetCellAnchor | undefined;
+}
 
 // A drawing's anchor counts CELLS — a column index plus an offset in 1024ths of
-// that column's width (§2.5.193). Measured against a made-up 48pt column, as it
-// was, every shape on a sheet of 6pt columns came out eight times too wide, and
-// none of them was placed at all: forty of them flowed one below the next and
-// turned a two-page drawing into fourteen.
-function anchorPlacer(grid: ParsedWorksheet): AnchorPlacer {
-  const colPt = makeColWidthPt(grid);
+// that column's width, a row index plus one in 256ths of that row's height
+// (§2.5.193). Measured against a made-up 48pt column, as it was, every shape on a
+// sheet of 6pt columns came out eight times too wide, and none of them was placed
+// at all: forty of them flowed one below the next and turned a two-page drawing
+// into fourteen. And with the row's offset taken for 1024ths too, a drawing stood
+// up to three quarters of a row too high.
+function sheetTracks(grid: ParsedWorksheet, unitTwips: number): SheetTracks {
+  const colPt = makeColWidthPt(grid, unitTwips);
   const rowPt = makeRowHeightPt(grid);
   const before = (track: (i: number) => number): ((index: number) => number) => {
     const sums = [0];
@@ -1863,36 +2031,38 @@ function anchorPlacer(grid: ParsedWorksheet): AnchorPlacer {
   };
   const beforeCol = before(colPt);
   const beforeRow = before(rowPt);
-  const at = (
-    index: number,
-    off: number,
-    start: (i: number) => number,
-    track: (i: number) => number,
-  ): number => start(index) + (off / 1024) * track(index);
   const cell = (col: number, dx: number, row: number, dy: number): SheetCellPoint => ({
     col,
-    colOffPt: (dx / 1024) * colPt(col),
+    colOffPt: (dx / COL_PARTS) * colPt(col),
     row,
-    rowOffPt: (dy / 1024) * rowPt(row),
+    rowOffPt: (dy / ROW_PARTS) * rowPt(row),
   });
-  return (anchor) => {
-    if (!anchor) return { xPt: 0, yPt: 0, widthPt: 96, heightPt: 72 };
-    const x1 = at(anchor.col1, anchor.dx1, beforeCol, colPt);
-    const x2 = at(anchor.col2, anchor.dx2, beforeCol, colPt);
-    const y1 = at(anchor.row1, anchor.dy1, beforeRow, rowPt);
-    const y2 = at(anchor.row2, anchor.dy2, beforeRow, rowPt);
-    return {
-      xPt: x1,
-      yPt: y1,
-      widthPt: Math.max(1, x2 - x1),
-      heightPt: Math.max(1, y2 - y1),
-      cells: {
-        from: cell(anchor.col1, anchor.dx1, anchor.row1, anchor.dy1),
-        to: cell(anchor.col2, anchor.dx2, anchor.row2, anchor.dy2),
-      },
-    };
+  const ends = (a: EscherAnchor): { from: SheetCellPoint; to: SheetCellPoint } => ({
+    from: cell(a.col1, a.dx1, a.row1, a.dy1),
+    to: cell(a.col2, a.dx2, a.row2, a.dy2),
+  });
+  return {
+    rectOf: (anchor) => {
+      const { from, to } = ends(anchor);
+      const x = beforeCol(from.col) + from.colOffPt;
+      const y = beforeRow(from.row) + from.rowOffPt;
+      return {
+        x,
+        y,
+        w: Math.max(0, beforeCol(to.col) + to.colOffPt - x),
+        h: Math.max(0, beforeRow(to.row) + to.rowOffPt - y),
+      };
+    },
+    cellsOf: (rect, anchor) =>
+      anchor
+        ? ends(anchor)
+        : cellsUnder({ xPt: rect.x, yPt: rect.y, widthPt: rect.w, heightPt: rect.h }, colPt, rowPt),
   };
 }
+
+// §2.5.193 — the parts an anchor counts a column's width in, and a row's height.
+const COL_PARTS = 1024;
+const ROW_PARTS = 256;
 
 // A bogus anchor index cannot be allowed to walk a million rows per shape.
 const MAX_ANCHOR_TRACKS = 65536;

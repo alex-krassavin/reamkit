@@ -71,7 +71,8 @@ import { legacyGeometry } from '@/core/ole/legacy-shapes';
 import { isEmf } from '@/core/metafile/emf';
 import { isWmf } from '@/core/metafile/wmf';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
-import { extractPptContent, paragraphText, turnedBox } from '@/pptx/ppt/ppt-text';
+import { extractPptContent, paragraphText } from '@/pptx/ppt/ppt-text';
+import { turnedBox } from '@/core/ole/art-place';
 
 const ZERO_WIDTH_SPACE = '​';
 
