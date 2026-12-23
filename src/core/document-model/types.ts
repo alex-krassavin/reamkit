@@ -2019,6 +2019,11 @@ export interface RowProperties {
    * table's end it is not there where none of them come so far.
    */
   readonly ifReached?: true;
+  /**
+   * The sheet's title columns, repeated beside this page's own, hold something
+   * in the row: it prints wherever the page does, its own columns empty or not.
+   */
+  readonly holdsTitles?: true;
 }
 
 /**

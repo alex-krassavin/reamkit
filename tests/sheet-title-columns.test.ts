@@ -186,18 +186,30 @@ describe('the title columns of a sheet', () => {
     expect(seen[1]![0]).toBeLessThan(80);
   });
 
-  it('hold no page for their own words', () => {
+  it('stand in all of their rows, whatever the page has beside them', () => {
+    // As Excel prints them (our probe mrg1): the later pages have one row of their own.
+    const rows = [GRID[0]!, ['A2', 'B2'], [null, 'B3'], [], ['A5'], []];
+    const pages = pagesOf({ rows, titles: 'S!$A:$B' });
+    expect(pages.map((page) => [0, 1, 2, 3].map((line) => says(page, line)))).toEqual([
+      ['A1 B1 C1 D1 E1 F1', 'A2 B2', 'B3', 'A5'],
+      ['A1 B1 G1 H1 I1 J1', 'A2 B2', 'B3', 'A5'],
+      ['A1 B1 K1 L1', 'A2 B2', 'B3', 'A5'],
+    ]);
+  });
+
+  it('do so beside words that run on over the page, and hold no page themselves', () => {
     const words = (count: number): string =>
       Array.from({ length: count }, (_, i) => `w${String(i + 1)}`).join(' ');
+    const linesOf = (rows: ReadonlyArray<ReadonlyArray<string | null>>): Array<number> =>
+      pagesOf({ rows, titles: 'S!$A:$A' }).map(
+        (page) => new Set(page.flatMap((i) => (i.type === 'line' ? [i.baselineY] : []))).size,
+      );
     // Those of the last row run out of the titles, but no further than the first page.
-    const rows = [['a', null, null, null, words(36)], ['b'], ['c'], [words(19)]];
-    const pages = pagesOf({ rows, titles: 'S!$A:$A' });
-    const lines = pages.map(
-      (page) => new Set(page.flatMap((i) => (i.type === 'line' ? [i.baselineY] : []))).size,
-    );
-    expect(lines[0]).toBe(4);
-    // The row of the words that run on, and nothing under it.
-    expect(new Set(lines.slice(1))).toEqual(new Set([1]));
+    const under = [['b'], ['c'], [words(19)]];
+    const running = linesOf([['a', null, null, null, words(36)], ...under]);
+    expect(running.length).toBeGreaterThan(1);
+    expect(new Set(running)).toEqual(new Set([4]));
+    expect(linesOf([['a'], ...under])).toEqual([4]);
   });
 
   it('stand at the right on a sheet that reads from the right', () => {

@@ -57,20 +57,26 @@ export function asReached(
     unused++;
   }
   if (unused + titleColumns === grid.length) return parts.map(() => undefined);
+  // The rows the title columns hold something in stay where the page does.
+  const stays = parts.some((part, i) => withoutBlankEnd(part.rows, own[i] ?? [], false).length > 0);
   const out: Array<Table | undefined> = [];
   let isLast = true;
   for (let i = parts.length - 1; i >= 0; i--) {
-    const rows = isLast ? withoutBlankEnd(parts[i]!.rows, own[i] ?? []) : parts[i]!.rows;
+    const rows = isLast ? withoutBlankEnd(parts[i]!.rows, own[i] ?? [], stays) : parts[i]!.rows;
     if (rows.length > 0) isLast = false;
     out[i] = rows.length > 0 ? withColumns({ ...parts[i]!, rows }, unused, atStart) : undefined;
   }
   return out;
 }
 
-/** Rows without the last ones that are there only for words, where none come. */
+/**
+ * Rows without the last ones that are there only for words, where none come: and
+ * without those that only the title columns hold something in, unless they count.
+ */
 function withoutBlankEnd(
   rows: ReadonlyArray<TableRow>,
   shown: ReadonlyArray<WordsShown>,
+  countsTitles: boolean,
 ): ReadonlyArray<TableRow> {
   if (rows[rows.length - 1]?.properties.ifReached !== true) return rows;
   const places = new Set(shown.map((w) => `${String(w.row)}:${String(w.column)}`));
@@ -79,7 +85,8 @@ function withoutBlankEnd(
   const merged = new Set<number>();
   let count = 0;
   for (const [r, { cells, properties }] of rows.entries()) {
-    let isThere = properties.ifReached !== true;
+    let isThere =
+      properties.ifReached !== true || (countsTitles && properties.holdsTitles === true);
     let column = 0;
     for (const { properties: p } of cells) {
       const hasWords = places.has(`${String(r)}:${String(column)}`);

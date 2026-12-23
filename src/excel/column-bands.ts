@@ -307,16 +307,26 @@ export function bandedTables(
     const hostsDrawing = bandLeft < drawingReachTwips;
     const drawsSomething = (row: TableRow): boolean =>
       row.cells.some((cell) => cellDrawsSomething(cell, cutter?.isBare(cell) !== true));
+    // What the title columns repeat in each row beside the band's own columns.
+    const titleCells = titles
+      ? rows.map(({ cells }) => titleCutter?.partOf(cells, titles) ?? sliceRowCells(cells, titles))
+      : [];
+    const titlesDraw = (rowIndex: number): boolean =>
+      titleCells[rowIndex]?.some((cell) =>
+        cellDrawsSomething(cell, titleCutter?.isBare(cell) !== true),
+      ) === true;
     if (bandIndex > 0 && !hostsDrawing && !bandRows.some(drawsSomething)) return [];
     // Trailing rows that draw nothing IN THIS BAND still paginate, and a band
     // whose columns hold a couple of values near the top otherwise carries the
     // sheet's whole row count as blank pages: tdf171828.xlsx's second band has
     // three cells in row 30 and ran to twelve pages, eleven of them empty. The
     // used range already ends at the last row with content, so on the first
-    // band — which spans it — this trims nothing.
+    // band — which spans it — this trims nothing. A row with something in the
+    // title columns prints on every page across, as in Excel (our probe mrg1).
     while (
       bandRows.length > 1 &&
       !drawsSomething(bandRows[bandRows.length - 1]!) &&
+      !titlesDraw(bandRows.length - 1) &&
       !underDrawing(bandRows[bandRows.length - 1]!)
     ) {
       bandRows.pop();
@@ -355,20 +365,23 @@ export function bandedTables(
             },
           }
         : {};
-    const marked = (row: TableRow): TableRow =>
-      mayGo && !isCertain(row)
-        ? { ...row, properties: { ...row.properties, ifReached: true } }
-        : row;
-    if (isGuess) for (const part of parts) part.rows = part.rows.map(marked);
-    // The titles go in front last: what the band prints hangs on its own cells.
+    if (isGuess) {
+      let at = 0;
+      const marked = (row: TableRow): TableRow => {
+        const holdsTitles = titlesDraw(at++);
+        if (!mayGo || isCertain(row)) return row;
+        const guessed = { ifReached: true, ...(holdsTitles ? { holdsTitles } : {}) } as const;
+        return { ...row, properties: { ...row.properties, ...guessed } };
+      };
+      for (const part of parts) part.rows = part.rows.map(marked);
+    }
+    // The titles go in front last: whether the band prints hangs on its own cells.
     if (titles) {
-      const titlesOf = ({ cells }: TableRow): Array<TableCell> =>
-        titleCutter?.partOf(cells, titles) ?? sliceRowCells(cells, titles);
       let at = 0;
       for (const part of parts) {
         part.rows = part.rows.map((row) => ({
           ...row,
-          cells: [...titlesOf(rows[at++]!), ...row.cells],
+          cells: [...titleCells[at++]!, ...row.cells],
         }));
       }
     }

@@ -1554,6 +1554,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### The rows of the title columns on every page across — 2026-12-23, reamkit 1.40.0 (v1 after 226732e)
+
+- **Change:** a page further right that repeats title columns has every row they
+  hold something in, whether its own columns do or not. It ended with its own
+  last row, so the titles' words under that were missing from it.
+- **Measured** in Excel for Mac 16.118 (our probe mrg1, 23.12), title columns A
+  and B: on the last strip, with one row of its own, all rows of the titles
+  stand. It also settles what the entry on title columns below had open: words
+  that run out of the titles are cut at their edge on a later page, a word in
+  the column beside them on the first page notwithstanding.
+- **How:** `bandedTables` (src/excel/column-bands.ts) keeps the rows the titles
+  draw something in; `RowProperties.holdsTitles` tells the layout's cut
+  (`asReached`, src/layout/table-reach.ts) that such a row goes only with its
+  page. A strip with nothing of its own still prints no page for the titles.
+- **Outputs:** the PDF, and .docx from a workbook.
+- **Skills, docs:** none; scope.md says the titles stand on every page.
+- **Checks:** tests/sheet-title-columns.test.ts, two cases more, both failing on
+  the code before. Corpus: none of 654 workbooks changes.
+
 ### A cropped picture on a sheet shows the part its crop leaves — 2026-12-23, reamkit 1.40.0 (v1 after 226732e)
 
 - **Change:** a picture on a sheet is cut by the crop its file states: `a:srcRect`
