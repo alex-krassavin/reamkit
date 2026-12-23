@@ -1415,6 +1415,44 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Text round what a header or a footer holds — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
+
+- **Change:** the text of a page goes round the drawings, the frames and the floating tables of its header
+  and its footer, or below them, wherever on the page they stand. It had run under them or over them. The
+  header's own text goes round them by the compatibility mode.
+- **Measured in Word** (Word for Mac, our probes cwh, cwi and cwj, 48 cases in modes 14 and 15):
+  - The page's text goes round them in either mode, one behind the text too, on each page that shows them,
+    and round a drawing of its own beside them.
+  - The header's and the footer's text goes round them from mode 15 on, by the rules of the body's, and such a
+    drawing stands where it says, past the paper too. Up to mode 14 the text runs on under them all, one
+    wrapped top and bottom as well, and a drawing in front hides it. Such a drawing is held on the paper.
+    Round one in a cell of its table the cell's text goes in either.
+  - A header is as tall as its text reaches, and so is a footer, which rises by it.
+  - A table of the page goes below one, whole in mode 15 and row by row in mode 14. **Not done here.**
+- **LibreOffice** (its own prints of the same probes) takes the header's text round frames and floating tables
+  alone, and that from mode 15 on. It prints the words over the drawings, and holds a drawing on the paper in
+  any mode. The page's text goes round them all. The profile 'libreoffice' follows it.
+- **A paragraph that goes on to another page or column** is broken anew there, round what that one shows. It
+  kept the lines the page before had given it: special_styles.docx broke "line number" in two for a frame it
+  had left behind, and its three pages are LibreOffice's now.
+- **Inferred, not measured:** what leaves a page no line an inch wide is passed over, and so is what stands
+  wholly outside the text area. Word was not asked: a page that never ends could hold it up.
+- **Counted:** Word agrees on 24 of 24, 13 of 14 and 10 of 10 pages of the three probes in both modes. Of 1,156
+  corpus files three change to the eye, each on one page or two and each towards LibreOffice's:
+  special_styles.docx, floattable-anchorpos.docx and tdf124600b.docx.
+- **Checks:** `tests/wrap-in-bands.test.ts`, 22 cases; of 40 breaks of the rule 39 fail one, and the last is a
+  call that changes nothing where the page is already the section's.
+- **Not done:** two drawings of a header that may not overlap (tdf124600b.docx, `allowOverlap="0"`) do.
+
+### A table in a header takes its table style — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
+
+- **Change:** a table in a header or a footer takes the table style it names, or the document's default one, as
+  one in the body does. It took none: its rules, its shading and its cell margins were missing.
+- **Measured in Word:** probes cwh 17, cwj 2 and 6. With no such style in the document its cells have no margin.
+- **Counted:** 20 corpus files have a table in a header or a footer and 6 of them name a style. Two change to the
+  eye, FDO76312.docx and tdf105688.docx, whose blue bar is as tall as LibreOffice's now.
+- **Checks:** a case in `tests/table-default-cell-margins.test.ts`.
+
 ### Text round a drawing in a table's cell — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
 
 - **Change:** the text of a Word table's cell goes round a drawing anchored in it (`wp:wrapSquare`,
@@ -2363,10 +2401,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
   Ream cannot tell that it does: three more files hid words at first, by a misplacement of ours (the
   entry below mended them). A word counts by its middle, under a fill no light comes through; a
   picture in the line is no word, a formula is one.
-- **Not hidden, on purpose:** text under a drawing it should go round (`wp:wrapSquare`, `wrapTight`,
-  `wrapThrough`) in a table cell, a header or a footer. Ream takes no text round a drawing's sides
-  there and Word does, so the words are left to be read. 7 corpus files have such a drawing in a cell
-  and 8 in a header or footer.
+- **Text under a drawing it should go round** (`wp:wrapSquare`, `wrapTight`, `wrapThrough`) in a table
+  cell, a header or a footer was left to be read, since no text went round a drawing there. It does now
+  (see "Text round a drawing in a table's cell" and "Text round what a header or a footer holds"). Up
+  to mode 14 the words of a header or a footer do not go round it in Word, which hides them (cwh14 1).
 - **Found on the way:** a page colour (`w:background`) was painted over everything that stands
   behind the text. It is painted first now.
 - **Compared:** 1156 Word files, 226 change (220 under 'libreoffice'), nearly all in the order of painting
@@ -2414,7 +2452,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/turned-drawings.test.ts`, 14 cases; each of 25 breaks of the rule fails one.
 - **Not done:** a turned DrawingML group (`wpg:grpSpPr/a:xfrm @rot`) is drawn unturned; text beside a
   tight-wrapped drawing goes by its bounds, not along its outline (4 corpus files have an outline that
-  is no box); text goes round no drawing's sides in a table cell, a header or a footer.
+  is no box).
 
 ### The picture of a slide's embedded object, by its shape's number — 2026-12-23, reamkit 1.39.0 (v1 after 330ab7c)
 
@@ -3556,8 +3594,8 @@ what was done:
     and one in LibreOffice, whose own test asks for one. Word does as `'word'`
     (our probe tdh; see "Rooms beside a drawing", above).
 - **Open:**
-  - In a table's cell, a header or a footer the lines before a drawing are not
-    set around it. Not measured.
+  - In a table's cell, a header or a footer the lines before a drawing were not set
+    around it. They are now, as measured (probes cwc to cwj, the entries of 23.12).
 
 ### A VML shape whose wrap names no type — 2026-12-22, reamkit 1.38.0 (v1 after 0729e8b)
 

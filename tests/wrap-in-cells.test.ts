@@ -1,9 +1,21 @@
-import { readFileSync } from 'node:fs';
-
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
-import { buildTinyPng } from './fixtures/build-png';
+import {
+  FONTS,
+  PAGE,
+  PNG,
+  lines,
+  modeXml,
+  p,
+  pagesOf,
+  picture,
+  row,
+  t,
+  topOf,
+  words,
+} from './fixtures/wrapped-text';
+import type { Picture, Profile } from './fixtures/wrapped-text';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -11,136 +23,9 @@ import { layoutStyledDocument } from '@/layout/styled-layout';
 
 // §20.4.2.17/18/20 — the text of a table's cell round the drawings anchored in it,
 // as Word for Mac and LibreOffice set it (probes cwc, cwd and cwe in
-// .git/wip-wsym/cw, 87 cases in compatibility modes 14 and 15). Lines are exact
-// 20 pt here, a word of five letters is about 33 pt and a blank 3, and the table
-// begins at the margins: x 72, y 72, its first cell 200 pt wide.
+// .git/wip-wsym/cw, 87 cases in compatibility modes 14 and 15). The table
+// begins at the margins, its first cell 200 pt wide (see ./fixtures/wrapped-text).
 
-const FONTS = {
-  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
-  bold: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Bold.ttf')),
-};
-const PNG = {
-  contentType: 'image/png',
-  bytes: buildTinyPng(4, 4, [48, 112, 208, 255]),
-  extension: 'png' as const,
-};
-const PAGE =
-  '<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>';
-const emu = (n: number): string => String(Math.round(n * 12700));
-
-interface Picture {
-  readonly w?: number;
-  readonly h?: number;
-  readonly x?: number | 'right' | 'bottom' | 'top';
-  readonly y?: number;
-  readonly from?: 'column' | 'margin' | 'page';
-  readonly wrap?: 'Square' | 'TopAndBottom' | 'None';
-  /** The stand-off at the foot. */
-  readonly under?: number;
-  readonly inCell?: 0 | 1;
-}
-const picture = (f: Picture = {}): string => {
-  const { w = 60, h = 50, x = 0, y = 0, from = 'column', wrap = 'Square', under = 0 } = f;
-  const { inCell = 1 } = f;
-  const across =
-    typeof x === 'number' ? `<wp:posOffset>${emu(x)}</wp:posOffset>` : `<wp:align>${x}</wp:align>`;
-  const down = from === 'column' ? 'paragraph' : from;
-  return (
-    `<w:r><w:drawing><wp:anchor distT="0" distB="${emu(under)}" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="${String(inCell)}" allowOverlap="1">` +
-    `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${from}">${across}</wp:positionH>` +
-    `<wp:positionV relativeFrom="${down}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>` +
-    `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:wrap${wrap}${wrap === 'Square' ? ' wrapText="bothSides"' : ''}/><wp:docPr id="1" name="P1"/>` +
-    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
-    '<pic:nvPicPr><pic:cNvPr id="1" name="p.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
-    '<pic:blipFill><a:blip r:embed="rIdP"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
-    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr>` +
-    '</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'
-  );
-};
-const t = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
-const p = (inner: string, before = 0, after = 0): string =>
-  `<w:p><w:pPr><w:spacing w:before="${String(before * 20)}" w:after="${String(after * 20)}" w:line="400" w:lineRule="exact"/></w:pPr>${inner}</w:p>`;
-const lines = (key: string, n: number): string =>
-  Array.from({ length: n }, (_, i) => p(t(`${key}${String(i + 1)}`))).join('');
-const words = (n: number): string => Array.from({ length: n }, () => 'nnnnn').join(' ');
-
-interface Row {
-  readonly height?: number;
-  readonly exact?: boolean;
-  readonly align?: 'center' | 'bottom';
-  readonly margin?: number;
-}
-/** A table of one row and two cells, 200 and 100 pt wide. */
-const row = (first: string, second = p(t('two')), f: Row = {}): string => {
-  const { height, exact = false, align, margin = 0 } = f;
-  const mar = `<w:tblCellMar><w:left w:w="${String(margin * 20)}" w:type="dxa"/><w:right w:w="${String(margin * 20)}" w:type="dxa"/></w:tblCellMar>`;
-  const cell = (w: number, content: string): string =>
-    `<w:tc><w:tcPr><w:tcW w:w="${String(w * 20)}" w:type="dxa"/>${align ? `<w:vAlign w:val="${align}"/>` : ''}</w:tcPr>${content}</w:tc>`;
-  const trPr =
-    height === undefined
-      ? ''
-      : `<w:trPr><w:trHeight w:val="${String(height * 20)}" w:hRule="${exact ? 'exact' : 'atLeast'}"/></w:trPr>`;
-  return (
-    `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/>${mar}</w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
-    `<w:tr>${trPr}${cell(200, first)}${cell(100, second)}</w:tr></w:tbl>`
-  );
-};
-
-type Profile = 'word' | 'libreoffice';
-const modeXml = (mode: 14 | 15): string =>
-  `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(mode)}"/></w:compat>`;
-
-const BASELINE: Record<Profile, number> = { word: 0, libreoffice: 0 };
-beforeAll(() => {
-  for (const profile of ['word', 'libreoffice'] as const) {
-    BASELINE[profile] = topOf(pagesOf(p(t('a')), 15, profile)[0]![0]!) - 72;
-  }
-});
-const topOf = (item: string): number => Number(item.split(' ').at(-1));
-
-/** What each page shows, down it: `n*3 132 72` for three words at x and y, `[pic] 72 72`. */
-function pagesOf(
-  body: string,
-  mode: 14 | 15 = 15,
-  layoutProfile: Profile = 'word',
-  { header, right = 72 }: { readonly header?: string; readonly right?: number } = {},
-) {
-  const refs = header ? '<w:headerReference w:type="default" r:id="rId10"/>' : '';
-  const size = PAGE.replace('w:right="1440"', `w:right="${String(right * 20)}"`);
-  const { flow } = Ream.parse(
-    buildDocxFromBody(`${body}<w:sectPr>${refs}${size}</w:sectPr>`, {
-      images: { rIdP: PNG },
-      settingsXml: modeXml(mode),
-      ...(header ? { headerXml: header, headerImages: { rIdP: PNG } } : {}),
-    }),
-  );
-  const laid = layoutStyledDocument(flow.body, {
-    registry: FontRegistry.fromBytes(FONTS),
-    ...flowRenderOptions(flow),
-    layoutProfile,
-  });
-  const at = (n: number): string => String(Math.round(n));
-  return laid.pages.map((page) =>
-    page.commands
-      .flatMap((c): Array<{ x: number; y: number; s: string }> => {
-        if (c.type === 'image') {
-          return [{ x: c.x, y: c.y, s: `[pic] ${at(c.x)} ${at(c.y)}` }];
-        }
-        if (c.type !== 'line') return [];
-        const text = c.line.tokens
-          .map((k) => (k.kind === 'text' ? k.text : ''))
-          .join('')
-          .trim();
-        if (!text) return [];
-        const y = c.baselineY - BASELINE[layoutProfile];
-        const n = text.split(' ').length;
-        const said = /^(nnnnn ?)+$/.test(text) ? `n*${String(n)}` : text;
-        return [{ x: c.originX, y, s: `${said} ${at(c.originX)} ${at(y)}` }];
-      })
-      .sort((a, b) => Math.round(a.y) - Math.round(b.y) || a.x - b.x)
-      .map((r) => r.s),
-  );
-}
 const page = (body: string, mode?: 14 | 15, profile?: Profile): Array<string> =>
   pagesOf(body, mode, profile)[0]!;
 /** …without the row's second cell. */

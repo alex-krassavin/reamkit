@@ -200,12 +200,40 @@ describe('a drawing the text should go round', () => {
     }
   });
 
-  it('hides none in a turned cell or a header, where Ream does not take it round', async () => {
+  it('hides none in a turned cell, where Ream does not take it round', async () => {
     const turned = docx(cell(box({ y: 0, wrap }), '<w:textDirection w:val="btLr"/>'));
     expect((await painted(turned)).find(Boolean)).toBe('box');
     expect(await covered(turned)).toEqual([]);
-    const headed = docx(p('body') + HEADED, { headerXml: p('head', box({ h: 30, wrap })) });
-    expect(await covered(headed)).toEqual([]);
+  });
+
+  it('leaves a header’s stamp over the paper behind its words', async () => {
+    // tdf120760_ZOrderInHeader.docx: the paper is written last.
+    const paper = box({ y: 0, h: 200, behind: true, fill: YELLOW.replace('FFFF99', 'AADDEE') });
+    // The first covers the header's word, the other stands clear of it.
+    for (const y of [65, 120]) {
+      const headerXml = p('head', box({ y, h: 30 }) + paper);
+      const svg = new TextDecoder().decode(
+        await Ream.parse(docx(p('body') + HEADED, { headerXml })).convert('svg', {
+          fonts: FONTS,
+          layoutProfile: 'word',
+        }),
+      );
+      expect(svg.search(/fill="#AADDEE"/i)).toBeGreaterThan(-1);
+      expect(svg.search(/fill="#FFFF99"/i)).toBeGreaterThan(svg.search(/fill="#AADDEE"/i));
+    }
+  });
+
+  it('hides a header’s up to mode 14, where Word does not take it round', async () => {
+    for (const [mode, profile, words] of [
+      ['14', 'word', 1],
+      ['15', 'word', 0],
+      ['14', 'libreoffice', 0],
+    ] as const) {
+      const settingsXml = `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${mode}"/></w:compat>`;
+      const headerXml = p('head', box({ y: 65, h: 30, wrap }));
+      const headed = docx(p('body') + HEADED, { headerXml, settingsXml });
+      expect(await covered(headed, 'pdf', profile)).toHaveLength(words);
+    }
   });
 });
 

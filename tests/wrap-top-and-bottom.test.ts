@@ -250,11 +250,6 @@ describe('a drawing wrapped top and bottom (§20.4.2.20)', () => {
     expect(at('right')).toBe('[pic] 232 72');
   });
 
-  it('sends the text of a header below it', () => {
-    const [page] = pagesOf(p(t('body')), p(picture({ x: 200 }) + t('h')));
-    expect(page!.slice(0, 2)).toEqual(['[pic] 272 36', 'h 76']);
-  });
-
   it('leaves the page break of the cell paragraph it is anchored in standing', () => {
     const body =
       p(t('a')) + table(p(picture({ w: 40 }) + t('b'), '<w:pageBreakBefore/>')) + p(t('c'));

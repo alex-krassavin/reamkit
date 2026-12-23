@@ -2062,6 +2062,26 @@ interface TabOrigin {
   readonly fromPt: number;
 }
 
+/**
+ * The widths the first `count` lines of a paragraph were broken to: `widths`, or
+ * their own where it was broken to the column's.
+ */
+function widthsPlaced(block: ParagraphBlock, count: number, widths?: LineWidths): LineWidths {
+  const last = block.lines[count - 1];
+  const n = (last?.widthIdx ?? count - 1) + 1;
+  const own = block.lines.slice(0, n).map((line) => line.availableWidthPt);
+  const { sides, tabs, cutOver } = widths ?? {};
+  const at = (i: number): number => widths?.[Math.min(i, widths.length - 1)] ?? own[i] ?? 1;
+  return Object.assign(
+    Array.from({ length: n }, (_, i) => at(i)),
+    {
+      tabs: Array.from({ length: n }, (_, i) => tabs?.[i] ?? { shiftPt: 0, fromPt: 0 }),
+      ...(sides ? { sides: new Map([...sides].filter(([i]) => i < n)) } : {}),
+      ...(cutOver !== undefined ? { cutOver } : {}),
+    },
+  );
+}
+
 /** The widths from the `n`th on, for what follows a break in the paragraph. */
 function widthsFrom(widths: LineWidths | undefined, n: number): LineWidths | undefined {
   if (widths === undefined || n === 0) return widths;
@@ -2110,6 +2130,18 @@ function wrappedInFlow(f: FloatAnchor): boolean {
 /** Whether the text follows the drawing's own outline (§20.4.2.18/19). */
 function hugsText(f: FloatAnchor): boolean {
   return f.wrap === 'tight' || f.wrap === 'through';
+}
+
+/** Whether a drawing is anchored in a cell of a table, or of one inside it. */
+function hangsInCell(block: LaidOutBlock): boolean {
+  if (block.kind !== 'table') return false;
+  return block.rows.some((row) =>
+    row.cells.some(
+      (cell) =>
+        cell.floats !== undefined ||
+        cell.nestedTables?.some((nested) => hangsInCell(nested.block)) === true,
+    ),
+  );
 }
 
 /** Whether a block of the body stands at its own anchor on the page, out of the text's flow. */
@@ -4715,6 +4747,8 @@ interface HfBandEntry {
   readonly commands: Array<PageItem>;
   /** The band as `page` shows it. Absent ⇒ `commands`, the same on every page. */
   readonly drawFor?: (page: BandPage) => Array<PageItem>;
+  /** What of it the body of `page` goes round or below. Absent ⇒ nothing. */
+  readonly roomsFor?: (page: BandPage) => RoomFlow['exclusions'];
   readonly renderDynamic?: (place: PageFieldPlace, page?: BandPage) => Array<PageItem>;
   /** Laid-out height of the band, so the body can be kept clear of it. */
   readonly heightPt?: number;
@@ -4813,19 +4847,39 @@ function layoutBandSet(
         imageResources,
         relativeBox,
       );
-    const draw = (blocks: ReadonlyArray<LaidOutBlock>, page: BandPage): Array<PageItem> => {
+    const text: BandText = {
+      reflow: (paragraph, widths) =>
+        layoutParagraphBlock(
+          paragraph,
+          options,
+          fontResources,
+          imageResources,
+          geometry.contentWidth,
+          widths,
+        ),
+      rules: sectionRules(options),
+      upTo2010: (options.compatibilityMode ?? 0) < 15,
+      // LibreOffice sets a header's own words over its drawings (frt15 c10).
+      drawingsCover:
+        options.floatsOverText === 'drawings' && options.layoutProfile !== 'libreoffice',
+    };
+    const compose = (blocks: ReadonlyArray<LaidOutBlock>, page: BandPage): BandOnPage => {
       // §17.6.11 — a header hangs its distance down from the page's top edge.
       // A footer's `w:pgMar @w:footer` is the distance up from the page edge
       // to the BOTTOM of the band, so the band's own height is what puts its
       // top. An anchored drawing adds nothing to that height (blocksHeight):
       // counted, fdo80895.docx's footer ellipse lifted the whole band 26pt off
       // the floor.
-      const startY =
-        edge === 'header'
-          ? geometry.pageHeight - geometry.offsetPt
-          : geometry.offsetPt + blocksHeight(blocks, collapse);
-      return markPagination(
-        drawBlocksSequentially(
+      // …and neither does one wrapped top and bottom: a band is as tall as its
+      // text reaches (Word for Mac, our probes cwh, cwi and cwj, 23.12), and that
+      // is where what it goes round sends it. A footer's top moves with it.
+      let heightPt = blocksHeight(blocks, collapse);
+      for (let guard = 0; ; guard++) {
+        const startY =
+          edge === 'header'
+            ? geometry.pageHeight - geometry.offsetPt
+            : geometry.offsetPt + heightPt;
+        const laid = setBand(
           blocks,
           geometry.marginLeft,
           startY,
@@ -4834,49 +4888,52 @@ function layoutBandSet(
           undefined,
           bandFloatFrame(geometry, page),
           collapse,
-          (paragraph, widths) =>
-            layoutParagraphBlock(
-              paragraph,
-              options,
-              fontResources,
-              imageResources,
-              geometry.contentWidth,
-              widths,
-            ),
-          // LibreOffice sets a header's own words over its drawings (frt15 c10).
-          options.floatsOverText === 'drawings' && options.layoutProfile !== 'libreoffice',
-        ),
-      );
+          text,
+        );
+        const reachPt = startY - laid.footYUp;
+        const settled = edge === 'header' || Math.abs(reachPt - heightPt) < 0.01 || guard === 8;
+        if (settled) return { ...laid, items: markPagination(laid.items), heightPt: reachPt };
+        heightPt = reachPt;
+      }
     };
+    /** Something of the band once for each page that shows it differently. */
+    const perPage = <T>(ask: (page: BandPage) => T): ((page: BandPage) => T) => {
+      const asked = new Map<string, T>();
+      return (page) => {
+        const key = `${String(page.evenPage)}|${String(page.margins.top)}|${String(page.margins.bottom)}`;
+        const known = asked.get(key);
+        if (known !== undefined) return known;
+        const answer = ask(page);
+        asked.set(key, answer);
+        return answer;
+      };
+    };
+    // Only an anchored drawing moves with the page it is drawn on; a band of
+    // text alone is the same on every page and keeps its one set of commands.
+    const anchored = (blocks: ReadonlyArray<LaidOutBlock>): boolean =>
+      blocks.some((b) => b.kind !== 'paragraph' && (b.float !== undefined || hangsInCell(b)));
     if (hasPageField(content)) {
       // Measure once with placeholder values so the height is known before the
       // first page is composed; the per-page render replaces the commands.
+      const blocks = layout(bandAt(content, FIRST_PLACE, options));
       return {
         commands: [],
-        heightPt: blocksHeight(layout(bandAt(content, FIRST_PLACE, options)), collapse),
+        heightPt: compose(blocks, firstPage).heightPt,
         renderDynamic: (place, page = firstPage) =>
-          draw(layout(bandAt(content, place, options)), page),
+          compose(layout(bandAt(content, place, options)), page).items,
+        ...(anchored(blocks) ? { roomsFor: perPage((page) => compose(blocks, page).rooms) } : {}),
       };
     }
     const blocks = layout(content);
-    const commands = draw(blocks, firstPage);
-    const heightPt = blocksHeight(blocks, collapse);
-    // Only an anchored drawing moves with the page it is drawn on; a band of
-    // text alone is the same on every page and keeps its one set of commands.
-    const anchored = (b: LaidOutBlock): boolean =>
-      (b as { readonly float?: FloatAnchor }).float !== undefined;
-    if (!blocks.some(anchored)) return { commands, heightPt };
-    const drawn = new Map<string, Array<PageItem>>();
-    const drawFor = (page: BandPage): Array<PageItem> => {
-      const key = `${String(page.evenPage)}|${String(page.margins.top)}|${String(page.margins.bottom)}`;
-      let cmds = drawn.get(key);
-      if (!cmds) {
-        cmds = draw(blocks, page);
-        drawn.set(key, cmds);
-      }
-      return cmds;
+    const { items: commands, heightPt } = compose(blocks, firstPage);
+    if (!anchored(blocks)) return { commands, heightPt };
+    const composed = perPage((page) => compose(blocks, page));
+    return {
+      commands,
+      drawFor: (page) => composed(page).items,
+      roomsFor: (page) => composed(page).rooms,
+      heightPt,
     };
-    return { commands, drawFor, heightPt };
   };
   return { default: band('default'), first: band('first'), even: band('even') };
 }
@@ -10334,9 +10391,47 @@ function coversText(item: PageItem): boolean {
   return item.z !== undefined && item.over !== false;
 }
 
-// `startY` is in the internal y-up frame the band math works in; the emitted
-// items carry top-left coordinates like everything else on a page.
-function drawBlocksSequentially(
+/** How the text of a header or a footer stands among the drawings anchored in it. */
+interface BandText {
+  /** Breaks a paragraph again, to the widths given. */
+  readonly reflow: (paragraph: Paragraph, widths: LineWidths) => ParagraphBlock;
+  /** The rules its document is laid out by. */
+  readonly rules: SectionRules;
+  /** [MS-DOCX] `compatibilityMode` — whether it is a document of Word 2010 or before. */
+  readonly upTo2010: boolean;
+  /** Whether a drawing in front of its words covers them (`floatsOverText`). */
+  readonly drawingsCover: boolean;
+}
+
+/** Blocks set down one after another on a page: a header, a footer, a note. */
+interface BandLaid {
+  readonly items: Array<PageItem>;
+  /** Where the last of the text ends, y-up. */
+  readonly footYUp: number;
+  /** The rooms those keep to themselves, which the text of the page goes round. */
+  readonly rooms: RoomFlow['exclusions'];
+}
+
+/** A header or a footer as a page shows it. */
+interface BandOnPage extends BandLaid {
+  /** The height of its text: a header's down from its top, a footer's up from its foot. */
+  readonly heightPt: number;
+}
+
+/**
+ * Blocks set down one after another from `startY`, on one page.
+ *
+ * Word for Mac, our probes cwh, cwi and cwj in modes 14 and 15 (23.12): the text
+ * of a header or a footer goes round the drawings, the frames and the floating
+ * tables anchored in it from mode 15 on, by the rules of the body's; up to mode 14
+ * it runs on under them all, and they are held on the paper. LibreOffice has it as
+ * Word's mode 14 in any mode, but from mode 15 on for the frames and the tables,
+ * which it goes round. The body's text goes round them all in either.
+ *
+ * `startY` is in the internal y-up frame the band math works in; the emitted
+ * items carry top-left coordinates like everything else on a page.
+ */
+function setBand(
   blocks: ReadonlyArray<LaidOutBlock>,
   startX: number,
   startY: number,
@@ -10350,334 +10445,356 @@ function drawBlocksSequentially(
   frame: BandFloatFrame,
   // Whether paragraph spacing stacks as Word stacks it (see SpacingStack).
   collapse = false,
-  // §17.3.1.11 — a paragraph laid out again at per-line widths: given, the
-  // lines beside a drop cap in the band stand beside it, as in the body.
-  reflow?: (paragraph: Paragraph, widths: ReadonlyArray<number>) => ParagraphBlock,
-  // Whether a drawing in front of the band's words covers them (floatsOverText).
-  drawingsCover = false,
-): Array<PageItem> {
-  const out: Array<PageItem> = [];
-  // The items of the drawings in front of the band's words, by their z-order.
-  const front = new Map<PageItem, number>();
-  let cursorY = startY;
-  const spacing = new SpacingStack(collapse);
-  // §17.3.1.24 — where the box of the paragraph above ended, when it goes on
-  // into the next (see BorderBox).
-  let boxEnd: number | undefined;
-  // §17.3.1.11 — the drop caps in the band: the letter's items, its box (y-up)
-  // and how far down it is cut, as the body keeps them (PageAssembler.dropCaps).
-  const caps: Array<{
-    readonly items: Array<PageItem>;
-    readonly from: number;
-    readonly to: number;
-    readonly x0: number;
-    readonly x1: number;
-    readonly topYUp: number;
-    readonly bottomYUp: number;
-    readonly heightPt: number;
-    footYUp: number;
-  }> = [];
-  // The drop cap a line from `yTop` down `h` stands beside, and how far its
-  // start moves for it: to the frame's edge, or the paragraph's indent where
-  // that is further (see PageAssembler.lineGeometryAt).
-  const besideCap = (yTop: number, h: number, indentPt: number) => {
-    for (const cap of caps) {
-      if (cap.x1 <= startX + 1e-6 || cap.x0 >= startX + contentWidth) continue;
-      if (yTop - h >= cap.topYUp || !startsAboveDropCapFoot(yTop, h, cap)) continue;
-      return { cap, shift: Math.max(0, cap.x1 - startX - Math.max(0, indentPt)) };
-    }
-    return undefined;
-  };
-  // §20.4.2.20 — the drawings in the band no text may stand beside: a line that
-  // would touch one goes below it.
-  const cleared: Array<{ readonly topYUp: number; readonly bottomYUp: number }> = [];
-  const clearOf = (yTop: number, h: number): number => {
-    let y = yTop;
-    for (let guard = 0; guard < 8; guard++) {
-      const under = cleared.find((c) => y - h < c.topYUp && y > c.bottomYUp);
-      if (!under) break;
-      y = under.bottomYUp;
-    }
-    return y;
-  };
-  const claim = (float: PlacedFloat | undefined, x: number, top: number, b: DrawingBlock): void => {
-    if (!float || !clearsText(float)) return;
-    const { topPt, bottomPt, leftPt, rightPt } = standOff(float);
-    if (x + b.widthPt + rightPt <= startX || x - leftPt >= startX + contentWidth) return;
-    cleared.push({ topYUp: top + topPt, bottomYUp: top - b.heightPt - bottomPt });
-  };
-  // An anchored drawing hangs off the paragraph the band's cursor has reached,
-  // and its band has one column, its own text area. Its left edge and top, on
-  // the page; undefined when the block is not anchored and flows instead.
-  const anchoredAt = (
-    float: PlacedFloat | undefined,
-    widthPt: number,
-    heightPt: number,
-  ): { readonly x: number; readonly top: number } | undefined => {
-    if (!float) return undefined;
-    const at: FloatFrame = {
-      ...frame,
-      columnLeft: startX,
-      columnWidth: contentWidth,
-      anchorY: cursorY,
-    };
-    return { x: floatXIn(at, float, widthPt), top: floatTopYUpIn(at, float, heightPt) };
-  };
-  // §20.4.2.3 `@behindDoc` — a drawing that sits BEHIND the text sits behind
-  // everything else in the band too, whatever order it was written in. Such a
-  // drawing is out of the flow, so drawing it first costs the cursor nothing.
-  // tdf120760_ZOrderInHeader.docx papers its header with one and hangs a red
-  // stamp above it; taken in document order the paper covered the stamp.
-  const isBehind = (b: LaidOutBlock): boolean =>
-    'float' in b && (b as { readonly float?: FloatAnchor }).float?.behind === true;
-  const ordered = blocks.some(isBehind)
-    ? [...blocks.filter(isBehind), ...blocks.filter((b) => !isBehind(b))]
-    : blocks;
-  // The band's text does not go round a drawing at its sides, as Word's does, so
-  // one that has it go round covers none of it.
-  const inFrontFrom = (from: number, float: FloatAnchor | undefined): void => {
-    if (!drawingsCover || float?.zOrder === undefined || float.behind === true) return;
-    if (float.wrap !== 'none') return;
-    for (const item of out.slice(from)) front.set(item, float.zOrder);
-  };
-  for (const block of ordered) {
-    // A header is not only paragraphs. A letterhead is very often ONE TABLE —
-    // logo in the left cell, institute in the right — and the band drew
-    // paragraphs alone, so such a document lost its header and its footer
-    // whole: 090716_Studentische_Arbeit_VWS.docx prints a green crest and two
-    // rules across every one of its six pages and we printed none of it.
-    // No pagination here and no tagging: a band is one page's worth by
-    // construction, and its contents are artifacts.
-    if (block.kind === 'table') {
-      // §17.4.58 — a floating table in a BAND stands at its anchor like any
-      // other float, and takes no room in the band's flow. Drawn in flow, the
-      // banner tdf105688.docx pins across the top of its page sat inside the
-      // margins and 78pt too low, because a `w:tblpPr` was read everywhere but
-      // here.
-      const anchored = isOutOfFlowFloat(block.float)
-        ? anchoredAt(block.float, block.totalWidthPt, block.heightPt)
-        : undefined;
-      if (anchored !== undefined) {
-        let rowY = anchored.top;
-        for (const row of block.rows) {
-          emitRowChunk(out, row, anchored.x, rowY, pageHeight, block.colCount);
-          rowY -= row.heightPt;
-        }
-        continue;
-      }
-      const tableX = startX + block.xOffsetPt;
-      for (const row of block.rows) {
-        emitRowChunk(out, row, tableX, cursorY, pageHeight, block.colCount);
-        cursorY -= row.heightPt;
-      }
-      spacing.close(0);
-      continue;
-    }
-    // A chart is a band's content too: chart-in-footer.docx puts one in its
-    // footer and we printed an empty page. Its primitives live in a local y-up
-    // frame, the same one the body's pagination places.
-    if (block.kind === 'chart') {
-      cursorY -= spacing.open(block.spacingBeforePt) + block.heightPt;
-      const offset = alignmentOffset(block.resolvedAlignment, block.widthPt, contentWidth);
-      out.push(...chartPageItems(block, startX + offset, cursorY, pageHeight, structId));
-      cursorY -= block.spacingAfterPt;
-      spacing.close(sharedAfter(block));
-      continue;
-    }
-    // …and a first-page header is very often nothing BUT the crest.
-    if (block.kind === 'image') {
-      if (block.float) cursorY -= block.spacingBeforePt;
-      else cursorY -= spacing.open(block.spacingBeforePt);
-      const anchored = anchoredAt(block.float, block.widthPt, block.heightPt);
-      const x =
-        anchored?.x ??
-        startX + alignmentOffset(block.resolvedAlignment, block.widthPt, contentWidth);
-      const top = anchored?.top ?? cursorY;
-      const from = out.length;
-      out.push({
-        type: 'image',
-        x: pt(x),
-        y: pt(pageHeight - top),
-        width: pt(block.widthPt),
-        height: pt(block.heightPt),
-        imageResourceName: block.resourceName,
-        ...(block.crop ? { crop: block.crop } : {}),
-        ...(block.wash ? { wash: block.wash } : {}),
-        ...(block.alpha !== undefined ? { alpha: block.alpha } : {}),
-        ...(block.rotationDeg ? { rotationDeg: block.rotationDeg } : {}),
-        ...(block.flipH ? { flipH: true } : {}),
-        ...(block.flipV ? { flipV: true } : {}),
-      });
-      if (block.outline) {
-        out.push(
-          ...pictureOutlineItems(
-            block.outline,
-            x,
-            pageHeight - top,
-            block.widthPt,
-            block.heightPt,
-            structId,
-          ),
-        );
-      }
-      inFrontFrom(from, block.float);
-      claim(block.float, x, top, block);
-      // An ANCHORED drawing is out of the flow: it takes no band height, or the
-      // two logos FDO78292.docx anchors side by side in its footer stack up
-      // instead, each pushing the other off the bottom of the page.
-      if (anchored === undefined) cursorY -= block.heightPt;
-      cursorY -= block.spacingAfterPt;
-      if (anchored === undefined) spacing.close(sharedAfter(block));
-      continue;
-    }
-    // A shape — in a band that is nearly always §17.3.1.11's framed paragraph,
-    // the page number Word parks at one edge of the header. Placed at its own
-    // anchor across the band's width, since that is the whole point of the
-    // frame: FDO73546 numbers its pages this way and we numbered none.
-    if (block.kind === 'shape') {
-      if (block.float) cursorY -= block.spacingBeforePt;
-      else cursorY -= spacing.open(block.spacingBeforePt);
-      const anchored = anchoredAt(block.float, block.widthPt, block.heightPt);
-      const x =
-        anchored?.x ??
-        startX + alignmentOffset(block.resolvedAlignment, block.widthPt, contentWidth);
-      const top = anchored?.top ?? cursorY;
-      const from = out.length;
-      emitShapeItems(block, x, top - block.heightPt, out, pageHeight, structId);
-      inFrontFrom(from, block.float);
-      claim(block.float, x, top, block);
-      if (anchored !== undefined && block.float?.dropCap && reflow) {
-        const gap = block.float.wrapDist?.rightPt ?? 0;
-        const bottomYUp = top - block.heightPt;
-        caps.push({
-          items: out,
-          from,
-          to: out.length,
-          x0: x - gap,
-          x1: x + block.widthPt + gap,
-          topYUp: top,
-          bottomYUp,
-          heightPt: block.heightPt,
-          footYUp: bottomYUp,
-        });
-      } else if (block.float?.textFrame === true && !block.float.dropCap) {
-        clipTextFrameItems(out, from, x, top, block, pageHeight);
-      }
-      if (anchored === undefined) cursorY -= block.heightPt;
-      cursorY -= block.spacingAfterPt;
-      if (anchored === undefined) spacing.close(sharedAfter(block));
-      continue;
-    }
-    const before = spacing.open(block.spacingBeforePt);
-    cursorY -= before;
-    if (cleared.length > 0 && block.lines[0]) {
-      const clear = clearOf(cursorY, computeLineHeight(block.lines[0], block.resolved));
-      if (clear !== cursorY) cursorY = clear - before;
-    }
-    // §17.3.1.24 — the box its rules make (see BorderBox): the top rule and its
-    // space take their room above the first line; a box that goes on from the
-    // paragraph above runs up to where that one's ended.
-    const box = block.borderBox;
-    const boxTopY = box?.joinsAbove === true && boxEnd !== undefined ? boxEnd : cursorY;
-    boxEnd = undefined;
-    cursorY -= box?.topPt ?? 0;
-    // §17.3.1.11 — beside a drop cap the lines are narrowed to the room it
-    // leaves them, as in the body (PageAssembler.lineWidthsFor): Word for Mac
-    // sets the three lines of a header and of a footer beside a W three lines
-    // deep from the W's edge (probes fn-hf hC–hF).
-    const pb = caps.length > 0 && reflow && block.source ? besideCaps(block, cursorY) : block;
-    // §17.3.1.24/31 — a band's paragraphs are framed and shaded like any
-    // other. SdtContent.docx keeps its whole page in a header whose one
-    // paragraph is ruled off underneath, and we drew the words alone.
-    const bandTopY = cursorY;
-    for (const line of pb.lines) {
-      const h = computeLineHeight(line, pb.resolved);
-      const beside = caps.length > 0 ? besideCap(cursorY, h, pb.resolved.indentLeft) : undefined;
-      // The letter is cut no higher than the foot of the last line beside it.
-      if (beside && cursorY - h < beside.cap.footYUp) beside.cap.footYUp = cursorY - h;
-      if (cleared.length > 0) cursorY = clearOf(cursorY, h);
-      cursorY -= h;
-      const indentLeft = lineLeftPt(pb.resolved, line.firstLine);
-      const offset = alignmentOffset(
-        lineAlignment(line),
-        line.contentWidthPt,
-        line.availableWidthPt,
-      );
-      out.push({
-        type: 'line',
-        line,
-        originX: pt(startX + indentLeft + offset + (beside?.shift ?? 0)),
-        baselineY: pt(pageHeight - (cursorY + lineBaselineOffset(line, pb.resolved))),
-        ...(structId !== undefined ? { structId } : {}),
-      });
-    }
-    if (box) {
-      const part = boxPartItems(
-        pb.resolved,
-        box,
-        {
-          left: startX,
-          right: startX + contentWidth,
-          topY: boxTopY,
-          textFootY: cursorY,
-          first: true,
-          last: true,
-        },
-        pageHeight,
-      );
-      out.push(...part.items);
-      cursorY = part.endY;
-      if (box.joinsBelow) boxEnd = part.endY;
-    } else {
-      out.push(
-        ...paragraphDecoration(
-          pb.resolved,
-          startX + pb.resolved.indentLeft,
-          startX + contentWidth - pb.resolved.indentRight,
-          bandTopY,
-          cursorY,
-          pageHeight,
-        ),
-      );
-    }
-    cursorY -= pb.spacingAfterPt;
-    spacing.close(pb.spacingAfterPt);
+  // …and how its text stands among them: a note's runs on past them.
+  text?: BandText,
+): BandLaid {
+  const rules = text?.rules ?? {};
+  const upTo2010 = text?.upTo2010 !== false;
+  const goesRound = (float: FloatAnchor, isTable: boolean): boolean =>
+    !upTo2010 && (rules.byWord === true || isTable || float.textFrame === true);
+  // What a drawing that reaches up to text set before it stands at: the band is
+  // laid again from its top round it (as the body is, see FramePins).
+  const pins = new Map<LaidOutBlock, FloatPin>();
+  for (;;) {
+    const laid = lay();
+    if (laid) return laid;
   }
-  for (const cap of caps) clipDropCapItems(cap, pageHeight);
-  return front.size > 0 ? underItsDrawings(out, front) : out;
 
-  /**
-   * The paragraph broken again to the room the drop caps leave its lines, from
-   * `topY` down at its first line's height; itself where none stands beside it.
-   */
-  function besideCaps(block: ParagraphBlock, topY: number): ParagraphBlock {
-    const p = block.resolved;
-    const lead = block.lines[0];
-    const h0 = lead ? computeLineHeight(lead, p) : 0;
-    const lowest = Math.min(...caps.map((c) => c.bottomYUp));
-    if (h0 <= 0 || !block.source || !reflow) return block;
-    const widths: Array<number> = [];
-    let narrowed = false;
-    for (let y = topY; widths.length < 200 && y + DROP_CAP_FOOT_PT > lowest; y -= h0) {
-      const beside = besideCap(y, h0, p.indentLeft);
-      const first = widths.length === 0;
-      if (!beside) {
-        if (narrowed) break;
-        widths.push(
-          Math.max(
-            1,
-            contentWidth - p.indentRight - p.indentLeft - (first ? p.indentFirstLine : 0),
-          ),
-        );
+  function lay(): BandLaid | undefined {
+    const out: Array<PageItem> = [];
+    // §20.4.2.3 `@behindDoc` — a drawing that sits BEHIND the text sits behind
+    // everything else in the band too, whatever order it was written in.
+    // tdf120760_ZOrderInHeader.docx papers its header with one and hangs a red
+    // stamp above it; taken in document order the paper covered the stamp.
+    const behind: Array<PageItem> = [];
+    // The items of the drawings in front of the band's words, by their z-order.
+    const front = new Map<PageItem, number>();
+    let cursorY = startY;
+    const spacing = new SpacingStack(collapse);
+    // §17.3.1.24 — where the box of the paragraph above ended, when it goes on
+    // into the next (see BorderBox).
+    let boxEnd: number | undefined;
+    // What the band's lines go round: the drop caps in it, and the rest where it
+    // does (see above). `rooms` holds the rest, for the body.
+    const flow = new BoxFlow(
+      { left: startX, width: contentWidth, paperTopYUp: pageHeight },
+      (anchorY) => ({ ...frame, columnLeft: startX, columnWidth: contentWidth, anchorY }),
+      rules,
+    );
+    if (rules.byLibreOffice || (rules.byWord && upTo2010)) flow.holdsWrapped = 'paper';
+    flow.cursorY = flow.colStartY = startY;
+    const rooms: RoomFlow['exclusions'] = [];
+    /** Keep the room of what stands at `(x, topYUp)`; false where the band is to be laid again. */
+    const claim = (
+      block: DrawingBlock | TableBlock,
+      float: PlacedFloat,
+      { x, topYUp }: FloatPin,
+      widthPt: number,
+    ): boolean => {
+      if (!text || float.wrap === 'none') return true;
+      const own = float.dropCap !== undefined;
+      const round = goesRound(float, block.kind === 'table');
+      if (round && !own && !pins.has(block)) {
+        if (flow.reachesLinesSet(float, x, topYUp, widthPt, block.heightPt)) {
+          pins.set(block, { x, topYUp });
+          return false;
+        }
+      }
+      if (pins.has(block)) return true;
+      flow.excludeFloat(float, x, topYUp, widthPt, block.heightPt, block.kind === 'table');
+      if (own) return true;
+      rooms.push(flow.exclusions[flow.exclusions.length - 1]!);
+      if (!round) flow.exclusions.pop();
+      return true;
+    };
+    for (const [block, { x, topYUp }] of pins) {
+      if (block.kind === 'paragraph' || !block.float) continue;
+      const isTable = block.kind === 'table';
+      const widthPt = isTable ? block.totalWidthPt : block.widthPt;
+      flow.excludeFloat(block.float, x, topYUp, widthPt, block.heightPt, isTable);
+      rooms.push(flow.exclusions[flow.exclusions.length - 1]!);
+    }
+    // An anchored drawing hangs off the paragraph the band's cursor has reached,
+    // and its band has one column, its own text area. Its left edge and top, on
+    // the page; undefined when the block is not anchored and flows instead.
+    const anchoredAt = (
+      block: DrawingBlock | TableBlock,
+      widthPt: number,
+    ): FloatPin | undefined => {
+      if (!block.float) return undefined;
+      const pin = pins.get(block);
+      if (pin) return pin;
+      flow.cursorY = cursorY;
+      return {
+        x: flow.floatX(block.float, widthPt),
+        topYUp: flow.floatTopYUp(block.float, block.heightPt),
+      };
+    };
+    const layerOf = (float: FloatAnchor | undefined): Array<PageItem> =>
+      float?.behind === true ? behind : out;
+    const inFrontFrom = (from: number, float: FloatAnchor | undefined): void => {
+      if (text?.drawingsCover !== true || float?.zOrder === undefined || float.behind) return;
+      for (const item of out.slice(from)) front.set(item, float.zOrder);
+    };
+    // A table's rows, the drawings anchored in its cells by the page's boxes too.
+    const drawRows = (
+      table: TableBlock,
+      x: number,
+      topYUp: number,
+      into: Array<PageItem>,
+    ): number => {
+      let rowY = topYUp;
+      for (const row of table.rows) {
+        const layers: Array<{ items: Array<PageItem>; float: FloatAnchor }> = [];
+        emitRowChunk(into, row, x, rowY, pageHeight, table.colCount, undefined, undefined, {
+          sink: (isBehind, zOrder) => {
+            const items: Array<PageItem> = [];
+            layers.push({
+              items,
+              float: {
+                wrap: 'none',
+                behind: isBehind,
+                ...(zOrder !== undefined ? { zOrder } : {}),
+              },
+            });
+            return items;
+          },
+          frame: { ...frame, columnLeft: startX, columnWidth: contentWidth, anchorY: rowY },
+          exclude: (float, atX, atTopYUp, widthPt, heightPt) => {
+            flow.excludeFloat(float, atX, atTopYUp, widthPt, heightPt);
+            rooms.push(flow.exclusions.pop()!);
+          },
+          pageHeight,
+          inCellAlways: !upTo2010,
+        });
+        for (const { items, float } of layers) {
+          const from = out.length;
+          layerOf(float).push(...items);
+          inFrontFrom(from, float);
+        }
+        rowY -= row.heightPt;
+      }
+      return rowY;
+    };
+    for (const block of blocks) {
+      // A header is not only paragraphs. A letterhead is very often ONE TABLE —
+      // logo in the left cell, institute in the right — and the band drew
+      // paragraphs alone, so such a document lost its header and its footer
+      // whole: 090716_Studentische_Arbeit_VWS.docx prints a green crest and two
+      // rules across every one of its six pages and we printed none of it.
+      // No pagination here and no tagging: a band is one page's worth by
+      // construction, and its contents are artifacts.
+      if (block.kind === 'table') {
+        // §17.4.58 — a floating table in a BAND stands at its anchor like any
+        // other float, and takes no room in the band's flow. Drawn in flow, the
+        // banner tdf105688.docx pins across the top of its page sat inside the
+        // margins and 78pt too low, because a `w:tblpPr` was read everywhere but
+        // here.
+        const { float, totalWidthPt } = block;
+        const anchored = isOutOfFlowFloat(float) ? anchoredAt(block, totalWidthPt) : undefined;
+        if (float && anchored) {
+          drawRows(block, anchored.x, anchored.topYUp, layerOf(float));
+          if (!claim(block, float, anchored, totalWidthPt)) return undefined;
+          continue;
+        }
+        const tableX = startX + block.xOffsetPt;
+        const clear = flow.tableClear(cursorY, block.heightPt, tableX, totalWidthPt);
+        cursorY = drawRows(block, clear.x, clear.yTop, out);
+        flow.footAt(cursorY);
+        spacing.close(0);
         continue;
       }
-      narrowed = true;
-      const room = contentWidth - beside.shift;
-      widths.push(
-        Math.max(1, room - p.indentRight - p.indentLeft - (first ? p.indentFirstLine : 0)),
-      );
+      // A chart is a band's content too: chart-in-footer.docx puts one in its
+      // footer and we printed an empty page. Its primitives live in a local y-up
+      // frame, the same one the body's pagination places.
+      if (block.kind === 'chart') {
+        cursorY -= spacing.open(block.spacingBeforePt) + block.heightPt;
+        const offset = alignmentOffset(block.resolvedAlignment, block.widthPt, contentWidth);
+        out.push(...chartPageItems(block, startX + offset, cursorY, pageHeight, structId));
+        cursorY -= block.spacingAfterPt;
+        spacing.close(sharedAfter(block));
+        continue;
+      }
+      // …and a first-page header is very often nothing BUT the crest.
+      if (block.kind === 'image') {
+        if (block.float) cursorY -= block.spacingBeforePt;
+        else cursorY -= spacing.open(block.spacingBeforePt);
+        const anchored = anchoredAt(block, block.widthPt);
+        const x =
+          anchored?.x ??
+          startX + alignmentOffset(block.resolvedAlignment, block.widthPt, contentWidth);
+        const top = anchored?.topYUp ?? cursorY;
+        const layer = layerOf(block.float);
+        const from = out.length;
+        layer.push({
+          type: 'image',
+          x: pt(x),
+          y: pt(pageHeight - top),
+          width: pt(block.widthPt),
+          height: pt(block.heightPt),
+          imageResourceName: block.resourceName,
+          ...(block.crop ? { crop: block.crop } : {}),
+          ...(block.wash ? { wash: block.wash } : {}),
+          ...(block.alpha !== undefined ? { alpha: block.alpha } : {}),
+          ...(block.rotationDeg ? { rotationDeg: block.rotationDeg } : {}),
+          ...(block.flipH ? { flipH: true } : {}),
+          ...(block.flipV ? { flipV: true } : {}),
+        });
+        if (block.outline) {
+          layer.push(
+            ...pictureOutlineItems(
+              block.outline,
+              x,
+              pageHeight - top,
+              block.widthPt,
+              block.heightPt,
+              structId,
+            ),
+          );
+        }
+        inFrontFrom(from, block.float);
+        if (block.float && anchored && !claim(block, block.float, anchored, block.widthPt)) {
+          return undefined;
+        }
+        // An ANCHORED drawing is out of the flow: it takes no band height, or the
+        // two logos FDO78292.docx anchors side by side in its footer stack up
+        // instead, each pushing the other off the bottom of the page.
+        if (anchored === undefined) cursorY -= block.heightPt;
+        cursorY -= block.spacingAfterPt;
+        if (anchored === undefined) spacing.close(sharedAfter(block));
+        continue;
+      }
+      // A shape — in a band that is nearly always §17.3.1.11's framed paragraph,
+      // the page number Word parks at one edge of the header. Placed at its own
+      // anchor across the band's width, since that is the whole point of the
+      // frame: FDO73546 numbers its pages this way and we numbered none.
+      if (block.kind === 'shape') {
+        if (block.float) cursorY -= block.spacingBeforePt;
+        else cursorY -= spacing.open(block.spacingBeforePt);
+        const anchored = anchoredAt(block, block.widthPt);
+        const x =
+          anchored?.x ??
+          startX + alignmentOffset(block.resolvedAlignment, block.widthPt, contentWidth);
+        const top = anchored?.topYUp ?? cursorY;
+        const layer = layerOf(block.float);
+        const from = layer.length;
+        emitShapeItems(block, x, top - block.heightPt, layer, pageHeight, structId);
+        inFrontFrom(from, block.float);
+        if (block.float && anchored && !claim(block, block.float, anchored, block.widthPt)) {
+          return undefined;
+        }
+        if (anchored !== undefined && block.float?.dropCap && text) {
+          const gap = block.float.wrapDist?.rightPt ?? 0;
+          const bottomYUp = top - block.heightPt;
+          flow.dropCaps.push({
+            items: layer,
+            from,
+            to: layer.length,
+            x0: x - gap,
+            x1: x + block.widthPt + gap,
+            topYUp: top,
+            bottomYUp,
+            heightPt: block.heightPt,
+            footYUp: bottomYUp,
+          });
+        } else if (block.float?.textFrame === true && !block.float.dropCap) {
+          clipTextFrameItems(layer, from, x, top, block, pageHeight);
+        }
+        if (anchored === undefined) cursorY -= block.heightPt;
+        cursorY -= block.spacingAfterPt;
+        if (anchored === undefined) spacing.close(sharedAfter(block));
+        continue;
+      }
+      const before = spacing.open(block.spacingBeforePt);
+      cursorY -= before;
+      const lead = block.lines[0];
+      const { source } = block;
+      const beside = text && source && lead && flow.exclusions.length > 0 ? text : undefined;
+      if (beside && lead) {
+        const clear = flow.clearOf(cursorY, computeLineHeight(lead, block.resolved), 0);
+        if (clear !== cursorY) cursorY = clear - before;
+      }
+      // §17.3.1.24 — the box its rules make (see BorderBox): the top rule and its
+      // space take their room above the first line; a box that goes on from the
+      // paragraph above runs up to where that one's ended.
+      const box = block.borderBox;
+      const boxTopY = box?.joinsAbove === true && boxEnd !== undefined ? boxEnd : cursorY;
+      boxEnd = undefined;
+      cursorY -= box?.topPt ?? 0;
+      // §17.3.1.24/31 — a band's paragraphs are framed and shaded like any
+      // other. SdtContent.docx keeps its whole page in a header whose one
+      // paragraph is ruled off underneath, and we drew the words alone.
+      const bandTopY = cursorY;
+      const p = block.resolved;
+      // §17.3.1.11 — beside a drop cap the lines are narrowed to the room it
+      // leaves them, as in the body: Word for Mac sets the three lines of a header
+      // and of a footer beside a W three lines deep from the W's edge (probes fn-hf
+      // hC–hF). So are they beside what else the band's text goes round.
+      flow.cursorY = cursorY;
+      const lines: ReadonlyArray<LineInRoom> =
+        beside && source
+          ? setInRooms(flow, block, (widths) => beside.reflow(source, widths))
+          : block.lines.map((line) => ({
+              line,
+              startPt: lineLeftPt(p, line.firstLine),
+              gapPt: 0,
+              besideLast: false,
+            }));
+      for (const { line, startPt, gapPt, besideLast } of lines) {
+        if (!besideLast) cursorY -= gapPt + computeLineHeight(line, p);
+        const offset = alignmentOffset(
+          lineAlignment(line),
+          line.contentWidthPt,
+          line.availableWidthPt,
+        );
+        out.push({
+          type: 'line',
+          line,
+          originX: pt(startX + startPt + offset),
+          baselineY: pt(pageHeight - (cursorY + lineBaselineOffset(line, p))),
+          ...(structId !== undefined ? { structId } : {}),
+        });
+      }
+      flow.footAt(cursorY);
+      if (box) {
+        const part = boxPartItems(
+          p,
+          box,
+          {
+            left: startX,
+            right: startX + contentWidth,
+            topY: boxTopY,
+            textFootY: cursorY,
+            first: true,
+            last: true,
+          },
+          pageHeight,
+        );
+        out.push(...part.items);
+        cursorY = part.endY;
+        if (box.joinsBelow) boxEnd = part.endY;
+      } else {
+        out.push(
+          ...paragraphDecoration(
+            p,
+            startX + p.indentLeft,
+            startX + contentWidth - p.indentRight,
+            bandTopY,
+            cursorY,
+            pageHeight,
+          ),
+        );
+      }
+      cursorY -= block.spacingAfterPt;
+      spacing.close(block.spacingAfterPt);
     }
-    return narrowed ? reflow(block.source, widths) : block;
+    for (const cap of flow.dropCaps) clipDropCapItems(cap, pageHeight);
+    const all = behind.length > 0 ? [...behind, ...out] : out;
+    return {
+      items: front.size > 0 ? underItsDrawings(all, front) : all,
+      footYUp: cursorY,
+      rooms,
+    };
   }
 }
 
@@ -20646,7 +20763,8 @@ abstract class RoomFlow {
    * while lines (estimated at the first line's height) overlap an exclusion, then
    * one full width Knuth-Plass reuses for the tail. `undefined` when nothing
    * overlaps — the caller keeps the original block. The lines from `afterFrom`
-   * on have `after` under them (see {@link exclusionAt}).
+   * on have `after` under them (see {@link exclusionAt}). Where the lines at the
+   * widths `placed` stand already, on a page before, `startY` is the next one's.
    */
   lineWidthsFor = (
     block: { readonly lines: ReadonlyArray<Line>; readonly resolved: ResolvedParagraphProperties },
@@ -20657,8 +20775,10 @@ abstract class RoomFlow {
     // wide for its room needs, by the line's place among these widths.
     widestWord = 0,
     words?: ReadonlyMap<number, number>,
+    placed?: LineWidths,
   ): LineWidths | undefined => {
-    if (this.exclusions.length === 0 || block.lines.length === 0) return undefined;
+    if (this.exclusions.length === 0 && !placed) return undefined;
+    if (block.lines.length === 0) return undefined;
     const h0 = computeLineHeight(block.lines[0]!, block.resolved);
     if (h0 <= 0) return undefined;
     // What a line holds is the room beside the float less what the paragraph's
@@ -20666,11 +20786,11 @@ abstract class RoomFlow {
     // tdf60351.docx's first line, indented 18pt, 18pt into the picture.
     const p = block.resolved;
     const full = this.colWidth();
-    const widths: Array<number> = [];
+    const widths: Array<number> = [...(placed ?? [])];
     // The lines that may stay blank, and those a word is cut on.
-    const sides = new Map<number, 'near' | 'far' | 'only'>();
-    let cutOver = Infinity;
-    const tabs: Array<TabOrigin> = [];
+    const sides = new Map(placed?.sides);
+    let cutOver = placed?.cutOver ?? Infinity;
+    const tabs: Array<TabOrigin> = [...(placed?.tabs ?? [])];
     // The paragraph's first line is the second of these where the side of a
     // drawing it would open on stays blank.
     const firstAt = block.lines[0]!.widthIdx ?? 0;
@@ -20740,7 +20860,7 @@ abstract class RoomFlow {
       else if (narrowed) break;
       y -= h0;
     }
-    if (!narrowed) return undefined;
+    if (!narrowed && !placed) return undefined;
     return Object.assign(widths, {
       tabs,
       ...(sides.size > 0 ? { sides, refused: new Map<number, number>() } : {}),
@@ -20756,6 +20876,7 @@ abstract class RoomFlow {
    * @param reflow    Breaks it to the widths given.
    * @param after     The space after it a drawing may reach into, if one does.
    * @param afterFrom The first line that space is under.
+   * @param placed    The widths of the lines that stand already.
    * @returns The paragraph as it stands, and its widths; undefined where no
    *          drawing narrows it.
    */
@@ -20764,13 +20885,15 @@ abstract class RoomFlow {
     reflow: (widths: LineWidths) => ParagraphBlock,
     after = 0,
     afterFrom = Infinity,
+    placed?: LineWidths,
   ): { block: ParagraphBlock; widths: LineWidths } | undefined => {
     const widest = widestWordOf(block.lines);
     const words = new Map<number, number>();
     let out: { block: ParagraphBlock; widths: LineWidths } | undefined;
     for (let pass = 0; pass < 60; pass++) {
       const from = out?.block ?? block;
-      const widths = this.lineWidthsFor(from, this.cursorY, after, afterFrom, widest, words);
+      const { cursorY } = this;
+      const widths = this.lineWidthsFor(from, cursorY, after, afterFrom, widest, words, placed);
       // Every line of it below: it stands there as it was.
       if (!widths) return undefined;
       const last = out?.widths;
@@ -20961,6 +21084,9 @@ function setInRooms(
   }
   return out;
 }
+
+/** The room a page has to have left for its text: a line an inch wide. */
+const LEAST_PAGE_ROOM = { heightPt: 12, widthPt: 72 };
 
 /**
  * A9 (oop-design §4.3): the page-assembly state machine, extracted verbatim from
@@ -21407,6 +21533,7 @@ class PageAssembler extends RoomFlow {
       this.pageStartCtx = next;
       this.pageInSection = this.sectionRules.pagesByStyle ? 1 : 0;
       if (untouched) this.cursorY = this.pageTopY();
+      this.claimBandRooms();
     }
     this.restartPageNumbers(next, !opensPage && this.sectionRules.pagesByStyle === true);
     this.colIdx = 0;
@@ -21643,6 +21770,54 @@ class PageAssembler extends RoomFlow {
       if (pin.page === this.pages.length) this.exclusions.push({ ...pin.room });
     }
     this.framePins?.starts.delete(this.pages.length);
+  };
+  /** The rooms among this page's that its header and its footer keep (see {@link claimBandRooms}). */
+  bandRooms: typeof this.exclusions = [];
+  /**
+   * §20.4.2.3 — keep the text of the page in hand out of the drawings, the frames
+   * and the floating tables its header and its footer hold: it goes round them, or
+   * below them, wherever on the page they stand, behind the text too (Word for Mac
+   * in modes 14 and 15 and LibreOffice, our probes cwh, cwi and cwj, 23.12). Those
+   * that leave a page's text no room at all are passed over; Word has not been
+   * asked what it does with them.
+   */
+  claimBandRooms = (): void => {
+    const last = this.bandRooms;
+    if (last.length > 0) this.exclusions = this.exclusions.filter((e) => !last.includes(e));
+    const { headerSet, footerSet, sheet } = this.pageStartCtx;
+    const margins = this.pageMargins();
+    const page: BandPage = { evenPage: this.globalPageIdx % 2 === 1, margins };
+    const band = this.pageBand();
+    const rooms = [headerSet, footerSet].flatMap(
+      (set) => pickBand(set, band).roomsFor?.(page) ?? [],
+    );
+    // A page number at the page's foot is beside none of its text, and asks
+    // nothing of it: 53379.doc's lines are kept from standing alone over one.
+    const top = this.pageTopY();
+    const reaching = rooms.filter(
+      (room) => room.bottomYUp < top - 0.01 && room.topYUp > margins.bottom + 0.01,
+    );
+    this.bandRooms = sheet ? [] : reaching.map((room) => ({ ...room }));
+    if (this.bandRooms.length === 0) return;
+    if (this.holdsText(this.bandRooms, top, margins.bottom)) {
+      this.exclusions = [...this.exclusions, ...this.bandRooms];
+    } else this.bandRooms = [];
+  };
+  /** Whether a line has room in the column among these, between two heights of the page. */
+  holdsText = (among: typeof this.exclusions, topYUp: number, bottomYUp: number): boolean => {
+    const [left, right] = [this.colLeft(), this.colLeft() + this.colWidth()];
+    const { heightPt, widthPt } = LEAST_PAGE_ROOM;
+    return [topYUp, ...among.map((e) => e.bottomYUp)].some((y) => {
+      if (y > topYUp || y - heightPt < bottomYUp) return false;
+      const beside = among.filter((e) => e.topYUp > y - heightPt && e.bottomYUp < y);
+      if (beside.some((e) => e.clears === true && e.x1 > left && e.x0 < right)) return false;
+      let from = left;
+      for (const e of beside.sort((a, b) => a.x0 - b.x0)) {
+        if (e.x0 - from >= widthPt) return true;
+        from = Math.max(from, e.x1);
+      }
+      return right - from >= Math.min(widthPt, right - left);
+    });
   };
   /**
    * Note what this page begins with, if nothing did before. The frames pinned
@@ -22431,7 +22606,7 @@ class PageAssembler extends RoomFlow {
     if (sep) {
       if (sep.drawn) {
         out.push(
-          ...drawBlocksSequentially(
+          ...setBand(
             sep.blocks,
             left,
             top,
@@ -22440,7 +22615,7 @@ class PageAssembler extends RoomFlow {
             undefined,
             this.floatFrame(),
             this.collapseSpacing,
-          ),
+          ).items,
         );
       }
       for (const rule of sep.rules) {
@@ -22469,7 +22644,7 @@ class PageAssembler extends RoomFlow {
           structId = this.builder.create('P', noteNode).id;
         }
         out.push(
-          ...drawBlocksSequentially(
+          ...setBand(
             note.blocks,
             x,
             cursor,
@@ -22478,7 +22653,7 @@ class PageAssembler extends RoomFlow {
             structId,
             this.floatFrame(),
             this.collapseSpacing,
-          ),
+          ).items,
         );
         cursor -= note.heightPt;
       }
@@ -22631,6 +22806,7 @@ class PageAssembler extends RoomFlow {
     this.bandBeforePt = 0;
     this.balanceCheck = true;
     this.bodyClosed = false;
+    this.claimBandRooms();
     this.openCarriedBand();
     this.openNoteLead();
   };
@@ -22654,7 +22830,7 @@ class PageAssembler extends RoomFlow {
     const left = this.colLeft();
     if (lead.drawn) {
       this.current.push(
-        ...drawBlocksSequentially(
+        ...setBand(
           lead.blocks,
           left,
           top,
@@ -22663,7 +22839,7 @@ class PageAssembler extends RoomFlow {
           undefined,
           this.floatFrame(),
           this.collapseSpacing,
-        ),
+        ).items,
       );
     }
     for (const rule of lead.rules) {
@@ -23246,6 +23422,7 @@ function paginateSections(
   asm.leadTakesNoRoom = (compatibilityMode ?? 0) >= 15;
   if (typesetByWord) asm.holdsWrapped = (compatibilityMode ?? 0) >= 15 ? 'text' : 'paper';
   asm.sectionRules = sections;
+  asm.claimBandRooms();
   asm.noteFit = noteFit;
   asm.noteFloor = noteFit?.floors.get(0) ?? 0;
 
@@ -23414,6 +23591,7 @@ function paginateSections(
       asm.cursorY = asm.pageTopY();
       asm.colStartY = asm.cursorY;
       asm.bandTopY = asm.cursorY;
+      asm.claimBandRooms();
       asm.sectionStart = true;
       balanceIfEndsContinuous(blockIdx);
       asm.balanceCheck = false;
@@ -23969,24 +24147,51 @@ function paginateSections(
         return `${String(blockIdx)}:${String(i)}:${words.join('')}`;
       };
       asm.beginsWith(() => lineOf(0));
-      if (reflowParagraph && pb.source && asm.exclusions.length > 0) {
+      const acrossColumn = pb;
+      let brokenTo: LineWidths | undefined;
+      const lineText = (l: Line | undefined): string =>
+        l?.tokens.map((k) => (k.kind === 'text' ? k.text : ' ')).join('') ?? '';
+      /**
+       * Break the paragraph anew, from its line `from` on, round what stands in
+       * the column the cursor is in: Word does as a page turns (our probe cwe 4),
+       * and what a header holds stands on each page.
+       */
+      const goRound = (from: number): void => {
         const { source } = pb;
+        if (!reflowParagraph || !source) return;
+        const { resolved } = acrossColumn;
+        const across = (line: Line): number =>
+          asm.lineIn({ width: asm.colWidth(), xOffset: 0 }, resolved, line.firstLine !== false)
+            .width;
+        const narrow = (line: Line): boolean => line.availableWidthPt < across(line) - 0.01;
+        if (asm.exclusions.length === 0 && !(brokenTo && pb.lines.slice(from).some(narrow))) return;
         const reflow = (widths: LineWidths): ParagraphBlock =>
           reflowParagraph(source, colW, widths);
-        const beside = asm.brokenBeside(pb, reflow);
-        if (beside) pb = beside.block;
+        const before = from > 0 ? pb : acrossColumn;
+        const placed = from > 0 ? widthsPlaced(before, from, brokenTo) : undefined;
+        const beside = asm.brokenBeside(before, reflow, 0, Infinity, placed);
+        let now = beside?.block ?? before;
+        let widths = beside?.widths;
+        let met: number | undefined;
         // …and once more where a drawing reaches into the space after it, which
         // is of its last line.
-        const last = pb.lines.length - 1;
+        const last = now.lines.length - 1;
         if (afterMet > 0) {
-          const at = pb.lines[last]?.widthIdx ?? last;
-          const under = asm.brokenBeside(pb, reflow, afterMet, at);
-          if (under && under.widths[at] !== beside?.widths[at]) {
-            pb = under.block;
-            afterFrom = last;
+          const at = now.lines[last]?.widthIdx ?? last;
+          const under = asm.brokenBeside(now, reflow, afterMet, at, placed);
+          if (under && under.widths[at] !== widths?.[at]) {
+            now = under.block;
+            widths = under.widths;
+            met = last;
           }
         }
-      }
+        const stand = pb.lines.slice(0, from);
+        if (stand.some((line, i) => lineText(line) !== lineText(now.lines[i]))) return;
+        pb = now;
+        brokenTo = widths;
+        afterFrom = met;
+      };
+      goRound(0);
       // Tagged PDF: a plain paragraph → one P (or heading) element; a list item
       // → an L/LI/LBody/P built on the nesting stack. Its lines all reference
       // the resulting leaf by MCID.
@@ -24095,14 +24300,21 @@ function paginateSections(
       };
       const keptColumnEnd = (from: number): number | undefined =>
         asm.keptColumnEnd(pb, from, asm.cursorY);
-      // The next column, for a line not placed yet: the paragraph's rules move
-      // with its first line.
-      const advanceBefore = (lineIdx: number): void => {
+      // Another page or column, for a line not placed yet: the paragraph's rules
+      // move with its first line, and it goes round what stands there.
+      const goOn = (lineIdx: number, turn: () => void): void => {
         openedHere = undefined;
         shadePart();
-        asm.advanceColumn();
-        if (lineIdx === 0 && keepsBefore) asm.cursorY -= asm.openBefore(beforePt, true);
+        turn();
         openPart();
+        goRound(lineIdx);
+        columnEnd = keptColumnEnd(lineIdx);
+      };
+      const advanceBefore = (lineIdx: number): void => {
+        goOn(lineIdx, () => {
+          asm.advanceColumn();
+          if (lineIdx === 0 && keepsBefore) asm.cursorY -= asm.openBefore(beforePt, true);
+        });
       };
       // Whether the paragraph's first line in this column opened it, and the
       // line before which the lines widow control holds under one whose note
@@ -24143,44 +24355,43 @@ function paginateSections(
       // The x of the far side of a float, when the line before this one filled
       // the near side of it and left this one its other half.
       let pairPending: Parameters<typeof asm.lineIn>[0] | undefined;
-      for (const [lineIdx, line] of pb.lines.entries()) {
+      for (let lineIdx = 0; lineIdx < pb.lines.length; lineIdx++) {
         // §17.3.3.1 — the line after a page break starts the next page, from
         // whichever column of this one the break stands in…
         if (pb.pageBreakLines?.has(lineIdx) && asm.pageHasContent()) {
-          shadePart();
-          asm.flushPage();
-          openPart();
-          openedHere = undefined;
-          columnEnd = keptColumnEnd(lineIdx);
+          goOn(lineIdx, () => {
+            asm.flushPage();
+          });
         }
         // …and the line after a column break the next column, even when this
         // one has room to spare.
         if (pb.columnBreakLines?.has(lineIdx) && asm.colHasContent()) {
           advanceBefore(lineIdx);
-          columnEnd = keptColumnEnd(lineIdx);
         }
         // §17.3.1.44 — …and so does the line the column has to end before, so
         // that the paragraph's first or last line does not stand alone.
         if (lineIdx === columnEnd && asm.mayLeaveColumn()) {
           advanceBefore(lineIdx);
-          columnEnd = keptColumnEnd(lineIdx);
         }
-        const h = computeLineHeight(line, pb.resolved);
-        // The baselines above it no word fits beside the drawings.
-        if (line.blankAbove !== undefined && asm.exclusions.length > 0) {
-          asm.cursorY -= line.blankAbove * h;
-        }
-        const metAfter = lineIdx >= (afterFrom ?? pb.lines.length - 1) ? afterMet : 0;
-        let newNotes = asm.lineFootnotes(line);
+        // The line in hand, as the page or the column it stands in breaks it.
+        const inHand = () => {
+          const line = pb.lines[lineIdx]!;
+          const h = computeLineHeight(line, pb.resolved);
+          // The baselines above it no word fits beside the drawings.
+          if (line.blankAbove !== undefined && asm.exclusions.length > 0) {
+            asm.cursorY -= line.blankAbove * h;
+          }
+          const metAfter = lineIdx >= (afterFrom ?? pb.lines.length - 1) ? afterMet : 0;
+          return { line, h, metAfter, newNotes: asm.lineFootnotes(line) };
+        };
+        let { line, h, metAfter, newNotes } = inHand();
         // §17.11 — the line whose note the page could not make room for, once
         // the columns before it gave theirs, begins the next page (NoteFit).
         if (asm.breaksBefore(newNotes) && asm.pageHasContent()) {
-          shadePart();
-          asm.flushPage(false, true);
-          openPart();
-          openedHere = undefined;
-          newNotes = asm.lineFootnotes(line);
-          columnEnd = keptColumnEnd(lineIdx);
+          goOn(lineIdx, () => {
+            asm.flushPage(false, true);
+          });
+          ({ line, h, metAfter, newNotes } = inHand());
         }
         asm.beginsWith(() => lineOf(lineIdx));
         // On until a column holds it: a note carried on that fills the page it
@@ -24196,8 +24407,8 @@ function paginateSections(
         ) {
           advanceBefore(lineIdx);
           moved = true;
-          newNotes = asm.lineFootnotes(line); // reserve restarts on the fresh page
-          columnEnd = keptColumnEnd(lineIdx);
+          // The notes' reserve begins anew on the fresh page.
+          ({ line, h, metAfter, newNotes } = inHand());
         }
         // §17.6.4 — a page the paragraph goes on to evens the rest of a band
         // a continuous break ends (see balanceCheck).
@@ -24322,7 +24533,7 @@ function paginateSections(
           ? asm.lineIn(room, pb.resolved, line.firstLine !== false).start
           : lineLeftPt(pb.resolved, line.firstLine);
         const originX = asm.colLeft() + starts + offset;
-        if (markerLblId !== undefined && line === firstLine) {
+        if (markerLblId !== undefined && lineIdx === 0) {
           // Marker glyphs → Lbl, the rest of the line → P. Both segments keep
           // the original baseline; the body segment starts where the marker's
           // advance ends (left-aligned guard ⇒ offset is 0 for both).

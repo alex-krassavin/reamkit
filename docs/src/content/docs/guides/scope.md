@@ -519,8 +519,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   tables, notes, frames and the header; a header's own drawing stays under the
   body's text. A clear fill shows the words through it. The hidden words stay in the
   PDF, and whole in Markdown, HTML and .docx; those that can no longer be read are
-  reported as a loss. Text does not go round a drawing's sides in a header or a
-  footer: there such a drawing stands under the words. A drawing **anchored inside
+  reported as a loss. The text of the page goes round what is anchored in its
+  **header or footer** as well, wherever on the page that stands; the text of the
+  header goes round it from compatibility mode 15 on, and runs under it before, as
+  in Word (in LibreOffice, round frames and floating tables only). A drawing
+  **anchored inside
   a table cell** is placed against the cell (or against the page, where
   `layoutInCell` is off and the document is of Word 2010 or before), on the page its
   paragraph is on where the row breaks. The cell's text goes round it, and the row is
