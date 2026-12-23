@@ -1415,6 +1415,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A time of day is taken to the whole second — 2026-12-23, reamkit 1.40.0 (v1 after 2a05baf)
+
+- **Change:** a cell with a time in its number format shows the second nearest to its number, or the nearest tenth, hundredth
+  or thousandth where the format shows those, and the minute and the hour that second is in. `am/pm` and `a/p` are read in
+  small letters as well: `h:mm am/pm` shows AM and PM, `a/p` the small letter (`formatExcelDate`, `src/core/number-format.ts`).
+- **Before:** the fraction was cut off. 17:45 of a day in 2023 is stored as 45000.739583333336, a hair below the minute, and
+  `h:mm` read 17:44; so it was with 160 of the 1440 minutes of a day.
+- **Evidence:** DateFormatNumberTests.xlsx (Apache POI) keeps Excel's own result of `TEXT(…,"yyyy-mm-dd hh:mm:ss")` for 4 min
+  37.64 s: 00:04:38. DateFormatTests.xlsx keeps those of `am/pm`, `a/p` and `A/P`, 45 in all, each as ours now. The minutes
+  of 58747.xlsx are LibreOffice's: 13:45 and 16:00, where ours were 13:44 and 15:59.
+- **Inferred:** that `h:mm` takes the half second up as `ss` does. tdf76115.xlsx stores .36458, 8:44:59.7, and reads 08:45.
+- **LibreOffice** cuts whole seconds: 23:59:58.995 is 23:59:58 there and 23:59:59 here, in either layout profile, for a
+  sheet's texts are made before a profile is known.
+- **Open:** the first days of 1900: a 0 under a date's format reads 12/30/1899 as in LibreOffice, 1/0/1900 in Excel. `[=-10]`
+  met by no number leaves out the sign of one below 0.
+- **Skills, docs:** none needed.
+- **Checks:** `tests/number-format.test.ts`, two cases more, both failing on the code before; one has every minute of a day.
+  Of 654 workbooks five change, 57 cells: column-style-autofilter.xlsx, tdf155046.xlsx, tdf76115.xlsx, 54071.xlsx, 58747.xlsx.
+
 ### Formulas come to what Excel stores for them — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
 
 - **How it was found:** every formula of the 216 corpus workbooks that have any was worked out and compared with the result

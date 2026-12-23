@@ -122,6 +122,38 @@ describe('applyNumberFormat — dates', () => {
     expect(applyNumberFormat(sevenAm, 18, noCustom)).toBe('7:00 AM');
   });
 
+  it('takes the marker of the half day in any case, as Excel’s own TEXT writes it', () => {
+    // Stored results of DateFormatTests.xlsx, a workbook that counts from 1904.
+    const as = (code: string) =>
+      applyNumberFormat('17816.607951388887', 171, new Map([[171, code]]), true);
+    expect(as('hh:mm:ss a/p')).toBe('02:35:27 p');
+    expect(as('h:m:s.000 A/P')).toBe('2:35:27.000 P');
+    expect(as('hh:mm:ss.000 am/pm')).toBe('02:35:27.000 PM');
+    expect(as('dddd-mmmm-yyyy H:M:S am/pm')).toBe('Saturday-October-1952 2:35:27 PM');
+  });
+
+  it('takes a time to the whole second, as Excel does, and the minute with it', () => {
+    // 4 min 37.638 s: DateFormatNumberTests.xlsx stores 04:38.
+    const as = (code: string) =>
+      applyNumberFormat('1.0032134017094001', 171, new Map([[171, code]]), true);
+    expect(as('yyyy-mm-dd hh:mm:ss')).toBe('1904-01-02 00:04:38');
+    expect(as('[s]')).toBe('86678');
+    expect(as('h:mm')).toBe('0:04');
+    const minute = (code: string) =>
+      applyNumberFormat(String(1 + 59.9 / 86400), 171, new Map([[171, code]]));
+    expect(minute('h:mm:ss')).toBe('0:01:00');
+    expect(minute('h:mm')).toBe('0:01');
+    expect(applyNumberFormat('45000.99999', 14, new Map())).toBe('3/15/2023');
+    // Each minute of a day in 2023, as a workbook stores it: 160 of them came out
+    // a minute early.
+    const clock = (t: number): string => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    const minutes = Array.from({ length: 1440 }, (_, t) => t);
+    const shown = minutes.map((t) =>
+      applyNumberFormat(String(45000 + t / 1440), 20, new Map<number, string>()),
+    );
+    expect(shown).toEqual(minutes.map(clock));
+  });
+
   it('applies a custom date format dd.mm.yyyy', () => {
     const fmt = new Map<number, string>([[170, 'dd.mm.yyyy']]);
     expect(applyNumberFormat(JAN_1_2024, 170, fmt)).toBe('01.01.2024');

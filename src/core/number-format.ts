@@ -504,7 +504,9 @@ function onlyNegatives(c: { op: string; rhs: number }): boolean {
  * days from the 1900-epoch interpretation.
  */
 export function excelSerialToDate(serial: number, date1904: boolean): Date {
-  const ms = serial * 86400 * 1000;
+  // To the nearest millisecond: a time is stored a hair to either side of itself,
+  // and a Date cuts the fraction of one off.
+  const ms = Math.round(serial * 86_400_000);
   if (date1904) return new Date(Date.UTC(1904, 0, 1) + ms);
   return new Date(Date.UTC(1899, 11, 30) + ms);
 }
@@ -748,10 +750,12 @@ function tokenizeDateFormat(format: string): Array<DateToken> {
       else tokens.push({ kind: 'm', text: run });
       continue;
     }
-    if (format.startsWith('AM/PM', i) || format.startsWith('A/P', i)) {
-      const len = format.startsWith('AM/PM', i) ? 5 : 3;
-      tokens.push({ kind: 'ampm', text: format.substring(i, i + len) });
-      i += len;
+    // In any case: `h:mm am/pm` shows AM and PM as `h:mm AM/PM` does, and `a/p`
+    // the small letters it is written in (Excel's own TEXT, 2026-12-23).
+    const half = /^(?:am\/pm|a\/p)/i.exec(format.substring(i, i + 5));
+    if (half) {
+      tokens.push({ kind: 'ampm', text: half[0].length === 5 ? 'AM/PM' : half[0] });
+      i += half[0].length;
       continue;
     }
     tokens.push({ kind: 'lit', text: ch });
@@ -784,6 +788,16 @@ function resolveMonthVsMinute(tokens: Array<DateToken>): Array<DateToken> {
   return resolved;
 }
 
+/** The parts of a date format that are of the time of day. */
+const TIME_TOKENS: ReadonlySet<DateToken['kind']> = new Set<DateToken['kind']>([
+  'h',
+  'm',
+  's',
+  'elapsed-h',
+  'elapsed-m',
+  'elapsed-s',
+]);
+
 function formatExcelDate(rawValue: string, format: string, date1904: boolean): string {
   const serial = Number(rawValue);
   if (!Number.isFinite(serial)) return rawValue;
@@ -797,16 +811,18 @@ function formatExcelDate(rawValue: string, format: string, date1904: boolean): s
 
   const tokens = resolveMonthVsMinute(tokenizeDateFormat(format));
   // Elapsed h/m/s count from serial 0 rather than wrapping at the next unit, so
-  // they are read off the serial itself. Fractional seconds are rounded before
-  // the split so the two halves agree — 59.996 s under `.00` is 60.00, not 59
-  // with a ".00" tail. Only round when decimals are actually asked for; whole
-  // seconds keep truncating, as every other token here does.
+  // they are read off the serial itself. A time is taken to the whole second, or to
+  // the places of one that are shown, before the split, so the parts agree: 59.996 s
+  // under `.00` is 60.00, not 59 with a ".00" tail, and 4 min 37.64 s under `mm:ss`
+  // is 04:38, which is what Excel stores for it (DateFormatNumberTests.xlsx). Under
+  // `h:mm` too: 17:45 of a day is stored as 45000.739583333336, a hair before the
+  // minute, and cut there it read 17:44. What shows no time keeps its day.
+  const showsTime = tokens.some((t) => TIME_TOKENS.has(t.kind));
   const subsecDigits = tokens.find((t) => t.kind === 'subsec')?.text.length ?? 0;
   const scale = 10 ** subsecDigits;
-  const totalSeconds =
-    subsecDigits > 0 ? Math.round(serial * 86400 * scale) / scale : serial * 86400;
+  const totalSeconds = showsTime ? Math.round(serial * 86400 * scale) / scale : serial * 86400;
 
-  const date = excelSerialToDate(subsecDigits > 0 ? totalSeconds / 86400 : serial, date1904);
+  const date = excelSerialToDate(showsTime ? totalSeconds / 86400 : serial, date1904);
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth() + 1; // 1-12
   const day = date.getUTCDate();
