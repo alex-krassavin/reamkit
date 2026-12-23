@@ -1183,7 +1183,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   profile a document Word sets — a `.docx` or a `.doc` — stands its lines as Word
   does, from a table of the line Word gives each family it is known for; `'word'`
   stands every document's lines that way, and `'libreoffice'` takes each line from
-  the face in hand.
+  the face in hand. A chart's legend and title take the room Excel gives them, but for
+  `'libreoffice'`, where a legend lists every entry however many there are.
 
 **PDF / compliance**
 - PDF/A-1, -2, -3 at levels a / b / u — all formally **veraPDF-validated**.

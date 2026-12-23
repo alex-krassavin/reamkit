@@ -5490,14 +5490,20 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Inferred, not seen in Office:** that a line's key is as long at every size, since it was seen at 10 pt alone; that PowerPoint
   does as Excel and Word do, though the author's own shapes over the plot of tdf149985.pptx stand on the plot's column now.
 - **Open:** Excel prints the probe's titles in Arial, whose run names no face and whose paragraph has no `a:pPr/a:defRPr`; no
-  corpus title is so, and we set it in the chart's face. The distance of an axis' title. The size of a title that states none.
+  corpus title is so, and we set it in the chart's face. The distance of an axis' title. The size of a title that states none:
+  Excel 16 printed ours at the chart's own size (10 pt, and 14 under 14), Word 2007 shows 18 in fdo78474.docx's screenshot, and
+  LibreOffice draws 18, or 1.2 times a stated size. The probe `ch11-title` asks, for a book of Office 2007 and for one of today's.
 - **LibreOffice 26.8** sets the rows closer and lists every entry.
+- **Under layoutProfile `'libreoffice'`** all of this is as it was before: the legend in one column or one row with every entry, the
+  title's band and the plot's room (`layoutPlainLegend`, `marginOf`, `Chart` with `byLibreOffice` inside `chart-geometry.ts`). It is
+  what we drew, not measured in LibreOffice again. HTML has no profile and follows Excel. Rendered under that profile, all 71
+  corpus files with charts are what they were before the change (8197a9c), and by default what they were after it.
 - **Counted:** 57 of the 71 corpus files with charts change, 96 pages. All were looked at beside the state before, 12 of them beside
   LibreOffice's. The nine names at the foot of 12843-1.xls's charts ran out of both sides and stand in two rows now. fdo78474.docx
   loses an entry, as in Word. No other page is the worse for it.
 - **Skills:** none speaks of a chart's legend.
 - **Checks:** `tests/chart-legend-place.test.ts` (17, its numbers Excel's) and one case of `tests/xls-chart-format.test.ts`; all 18
-  fail without it.
+  fail without it. Eight more cases there hold the other profile.
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 

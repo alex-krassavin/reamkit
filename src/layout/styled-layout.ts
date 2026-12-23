@@ -9419,6 +9419,7 @@ function layoutChartBlock(
           pieces,
           (fill) => laidFill(fill, imageResources, isLibreOffice),
           scale,
+          { byLibreOffice: isLibreOffice },
         )
       : { shapes: [], texts: [] };
   // LibreOffice draws the shadow of no part of a chart.
@@ -9564,10 +9565,11 @@ function buildChartLayout(
   pieces: ChartPieces,
   fillOf: FillLayout,
   scale: number,
+  options: { readonly byLibreOffice: boolean },
 ): ChartLayout {
   const measure = (text: string, sizePt: number, font?: ChartFont): number =>
     pieces(text, font).reduce((sum, piece) => sum + pieceWidth(piece, sizePt), 0);
-  const own = buildChartScene(chart, widthPt / scale, heightPt / scale, measure);
+  const own = buildChartScene(chart, widthPt / scale, heightPt / scale, measure, options);
   const scene = own && sceneAtScale(own, scale);
   if (!scene) {
     return {

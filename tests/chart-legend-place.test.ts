@@ -3,14 +3,20 @@
 // unless they say otherwise, in Calibri at 10 pt. The numbers are the print's, in
 // points from the chart's left and top.
 
+import { readFileSync } from 'node:fs';
+
 import { strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
+import { buildPptx } from './fixtures/build-pptx';
 import type { ChartScene, MeasureText } from '@/core/drawingml/chart-geometry';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { parseChart } from '@/core/drawingml/chart-parser';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { defaultColorResolver } from '@/core/drawingml/colors';
+import { FontRegistry } from '@/core/font';
+import { Ream } from '@/index';
+import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 const C = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
@@ -81,12 +87,18 @@ const xmlOf = ({ names, legend, title = '', kind = 'bar' }: Asked): string => {
     `<c:plotArea>${plots[kind]}${axis}</c:plotArea>${legend}</c:chart></c:chartSpace>`
   );
 };
-const sceneOf = (asked: Asked, w = 250, h = 220): ChartScene =>
+const sceneOf = (
+  asked: Asked,
+  w = 250,
+  h = 220,
+  options: { byLibreOffice?: boolean } = {},
+): ChartScene =>
   buildChartScene(
     parseChart(strToU8(xmlOf(asked)), defaultColorResolver, undefined, {})!,
     w,
     h,
     measure,
+    options,
   )!;
 
 /** The keys' left and top edges, from the chart's top. */
@@ -316,4 +328,79 @@ it('a legend in the corner is written back there', () => {
   )!;
   expect(chart.legendPos).toBe('tr');
   expect(chartSpaceXml(chart)).toContain('<c:legendPos val="tr"/>');
+});
+
+// Kept as it was before Excel's print was measured: a legend of LibreOffice's lists
+// every entry, each name in one line, its rows closer than Excel's.
+describe("under layoutProfile 'libreoffice'", () => {
+  const plain = (asked: Asked, w?: number, h?: number): ChartScene =>
+    sceneOf(asked, w, h, { byLibreOffice: true });
+  const MANY = Array.from({ length: 20 }, (_, i) => `N${i + 1}`);
+  const listed = (scene: ChartScene, names: ReadonlyArray<string>): number =>
+    scene.labels.filter((l) => names.includes(l.text)).length;
+
+  it('a legend lists every entry, however many there are', () => {
+    const asked = { names: MANY, legend: legendOf('r') };
+    expect(listed(sceneOf(asked), MANY)).toBe(11);
+    expect(listed(plain(asked), MANY)).toBe(20);
+  });
+
+  it('a long name stays in one line, and its rows are 14 pt apart at 10', () => {
+    const scene = plain({ names: LONG, legend: legendOf('r') });
+    expect(listed(scene, LONG)).toBe(3);
+    const [first, second, third] = keysOf(scene).map(([, y]) => y);
+    expect(second! - first!).toBeCloseTo(14, 6);
+    expect(third! - second!).toBeCloseTo(14, 6);
+  });
+
+  it('the corner is the right side, as LibreOffice reads it', () => {
+    const at = (pos: string) => keysOf(plain({ names: ABC, legend: legendOf(pos) }));
+    expect(at('tr')).toEqual(at('r'));
+  });
+
+  it.each([
+    ['r', '', [28.46, 11.1, 224.32, 194.99], 232.32, 92.23],
+    ['b', TITLE, [28.46, 26.4, 239, 181.49], 96.89, 211.23],
+    ['t', TITLE, [28.46, 42.4, 239, 194.99], 96.89, 33.63],
+  ])(
+    'the legend at %s, the title and the plot stand where they stood',
+    (pos, title, plot, x, y) => {
+      const scene = plain({ names: ABC, legend: legendOf(pos), title });
+      plotOf(scene).forEach((at, i) => expect(at).toBeCloseTo(plot[i]!, 1));
+      const [left, top] = keysOf(scene)[0]!;
+      expect(left).toBeCloseTo(x, 1);
+      expect(top).toBeCloseTo(y, 1);
+      const at = scene.labels.find((l) => l.text === 'A title')?.y;
+      expect(at).toBe(title ? 220 - 18 : undefined);
+    },
+  );
+
+  it('says so to the chart on a slide', async () => {
+    const xml = xmlOf({ names: MANY, legend: legendOf('r') });
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const chart = `<c:chart xmlns:c="${C}" xmlns:r="${R}" r:id="rId8"/>`;
+    const deck = buildPptx(
+      [
+        `<p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="3175000" cy="2794000"/></p:xfrm><a:graphic xmlns:a="${A}"><a:graphicData uri="${C}">${chart}</a:graphicData></a:graphic></p:graphicFrame>`,
+      ],
+      {
+        media: { 'ppt/charts/chart1.xml': strToU8(xml) },
+        slideRels: [`<Relationship Id="rId8" Type="${R}/chart" Target="../charts/chart1.xml"/>`],
+      },
+    );
+    const regular = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf'));
+    const shapesIn = async (layoutProfile: 'ream' | 'libreoffice'): Promise<number> => {
+      const { flow } = Ream.parse(deck);
+      const registry = FontRegistry.fromBytes({ regular });
+      const doc = await layoutStyledDocument(flow.body, { ...flow, registry, layoutProfile });
+      return doc.pages[0]!.commands.filter((i) => i.type === 'shape').length;
+    };
+    // The keys that Excel leaves out.
+    expect((await shapesIn('libreoffice')) - (await shapesIn('ream'))).toBe(9);
+  });
+
+  it('a pie is a twentieth smaller than its room, 4 pt from the edge', () => {
+    const [slice] = plain({ names: ABC, legend: '', kind: 'pie' }).wedges;
+    expect(slice!.r).toBeCloseTo(0.95 * 106, 6);
+  });
 });
