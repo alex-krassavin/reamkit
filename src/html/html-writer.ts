@@ -963,12 +963,17 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const ir = text.insetRight ?? DEFAULT_INSET_LR_PT;
   const it = text.insetTop ?? DEFAULT_INSET_TB_PT;
   const ib = text.insetBottom ?? DEFAULT_INSET_TB_PT;
+  // §21.1.2.1.1 `@numCol` — columns fill one after another, so the text begins at the top.
+  const { columns } = text;
+  const flow = columns
+    ? `column-count:${String(columns.count)};column-gap:${fmt(columns.gap ?? 0)}pt;column-fill:auto`
+    : `display:flex;flex-direction:column;justify-content:${justify}`;
   out.push(
     `<figure${figureCss}>` +
       `<div style="position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt;max-width:100%">` +
       `<div style="position:absolute;left:0;top:0">${svg.join('')}</div>` +
       `<div style="position:absolute;left:${fmt(il)}pt;right:${fmt(ir)}pt;top:${fmt(it)}pt;bottom:${fmt(ib)}pt;` +
-      `display:flex;flex-direction:column;justify-content:${justify};overflow:hidden">`,
+      `${flow};overflow:hidden">`,
   );
   for (const child of text.content) emitBlock(out, child, ctx);
   out.push('</div></div></figure>');

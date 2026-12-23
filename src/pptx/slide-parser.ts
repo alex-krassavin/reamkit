@@ -86,6 +86,7 @@ import {
   parseBullet,
   spacingFractions,
   spacingFromLineFraction,
+  statedColumns,
   tabProps,
 } from '@/pptx/placeholder-cascade';
 import {
@@ -1295,8 +1296,20 @@ export function parseTxBody(
   // says: a master title anchored `ctr` centres the slide's title in its box.
   const anchor: ShapeTextBody['anchor'] | undefined =
     a === 'ctr' || a === 'b' || a === 't' ? a : ph && cascade ? cascade.anchorFor(ph) : undefined;
+  // …and columns its prototype says: multicol.pptx states them in its layout alone.
+  const columns = { ...(ph && cascade?.columnsFor(ph)), ...statedColumns(bodyPr) };
+  const { count = 1, gap, rightToLeft } = columns;
   return {
     content: fitted,
+    ...(count > 1
+      ? {
+          columns: {
+            count,
+            ...(gap !== undefined ? { gap } : {}),
+            ...(rightToLeft === true ? { rightToLeft } : {}),
+          },
+        }
+      : {}),
     ...(lIns !== undefined ? { insetLeft: emuToPt(lIns) } : {}),
     ...(tIns !== undefined ? { insetTop: emuToPt(tIns) } : {}),
     ...(rIns !== undefined ? { insetRight: emuToPt(rIns) } : {}),

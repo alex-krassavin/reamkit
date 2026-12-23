@@ -2481,6 +2481,19 @@ export interface ShapeTransform {
   readonly flipV?: boolean;
 }
 
+/**
+ * §21.1.2.1.1 `a:bodyPr @numCol`, `@spcCol` and `@rtlCol` — a shape's text in
+ * columns side by side, each filled down to the foot of the box before the next.
+ */
+export interface TextColumns {
+  /** How many, 2 to 16. */
+  readonly count: number;
+  /** The room between two of them, none where nothing states it. */
+  readonly gap?: Pt;
+  /** The first stands at the right. */
+  readonly rightToLeft?: boolean;
+}
+
 /** `wps:txbx` (`w:txbxContent`) + `wps:bodyPr` — text inside a shape. */
 export interface ShapeTextBody {
   readonly content: ReadonlyArray<BodyElement>;
@@ -2510,6 +2523,8 @@ export interface ShapeTextBody {
    * broke inside its one word.
    */
   readonly noWrap?: boolean;
+  /** The columns the text is set in, where it is more than one. */
+  readonly columns?: TextColumns;
   /**
    * §20.1.10.83 ST_TextVerticalType (`a:bodyPr @vert`) — text set along the
    * box's long axis rather than across it. `vert` reads top-to-bottom (turned a

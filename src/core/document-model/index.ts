@@ -144,6 +144,7 @@ export type {
   TableReach,
   TableProperties,
   TableStyleCondition,
+  TextColumns,
   TableStyleConditionType,
   TableStyleLayer,
   TableRow,

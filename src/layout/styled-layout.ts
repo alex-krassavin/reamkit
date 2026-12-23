@@ -1586,6 +1586,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly textLineBoxes?: ReadonlyMap<number, BorderBox>;
   /** The room over the first line: the top rule of a box the text opens with. */
   readonly textLeadPt?: number;
+  /** The columns its text is set in (see ShapeTextBody.columns). */
+  readonly textColumns?: TextColumnsLaidOut;
   readonly textHeightPt: number;
   /**
    * The space after the last paragraph that the anchor leaves out of
@@ -8498,15 +8500,21 @@ function layoutShapeBlock(
         shape.vml === true ||
         byLibreOffice ||
         followsPath(warp.preset)));
+  const acrossBoxPt = Math.max(1, widthPt - insetLeftPt - insetRightPt);
+  const downBoxPt = Math.max(1, heightPt - insetTopPt - insetBottomPt);
+  /** How long the box's lines may be, and how far they may stack. */
+  const [alongPt, stackPt] = sideways ? [downBoxPt, acrossBoxPt] : [acrossBoxPt, downBoxPt];
+  // §21.1.2.1.1 `@numCol` — text that does not wrap has no columns to be set in.
+  const columns = unwrapped || unbroken || warp ? undefined : text?.columns;
+  const columnWidthPt =
+    columns && Math.max(1, (alongPt - (columns.count - 1) * (columns.gap ?? 0)) / columns.count);
   if (text && text.content.length > 0) {
     // …and neither does a box told not to (§20.1.2.1.1 `@wrap="none"`).
     const innerWidth = unwrapped
       ? UNWRAPPED_PT
       : unbroken
         ? Number.MAX_SAFE_INTEGER
-        : sideways
-          ? Math.max(1, heightPt - insetTopPt - insetBottomPt)
-          : Math.max(1, widthPt - insetLeftPt - insetRightPt);
+        : (columnWidthPt ?? alongPt);
     const setting: TextSetting =
       setsSlides(options) && (sized || shrinks)
         ? 'fitted'
@@ -8732,6 +8740,20 @@ function layoutShapeBlock(
     }
   }
 
+  let textColumns: TextColumnsLaidOut | undefined;
+  if (columns && columnWidthPt !== undefined && textLines.length > 0) {
+    const { starts, depthPt } = fillColumns(textLines, textLineGaps, columns.count, stackPt);
+    textColumns = {
+      starts,
+      count: columns.count,
+      widthPt: columnWidthPt,
+      gapPt: columns.gap ?? 0,
+      ...(columns.rightToLeft === true ? { rightToLeft: true } : {}),
+    };
+    textHeightPt = depthPt;
+    trailingAfterPt = 0;
+  }
+
   if (text && unwrapped) {
     const across = sideways ? insetTopPt + insetBottomPt : insetLeftPt + insetRightPt;
     const longest = Math.max(
@@ -8769,7 +8791,7 @@ function layoutShapeBlock(
     // Lines that stack across the box set its width: one of 100 pt goes to 27.8
     // around a line and to 53.1 around three (tch 19–22). LibreOffice leaves it.
     if (!byLibreOffice) widthPt = textHeightPt + insetLeftPt + insetRightPt;
-  } else if (text?.autoFit && !vertical && !crosswise && textLines.length > 0) {
+  } else if (text?.autoFit && !columns && !vertical && !crosswise && textLines.length > 0) {
     const grown = textHeightPt + insetTopPt + insetBottomPt;
     // §14.1.2.22 `mso-fit-shape-to-text` — Word shrinks a VML box to its text
     // too, and LibreOffice only grows one (our probes tbx 17 and 18).
@@ -8800,9 +8822,8 @@ function layoutShapeBlock(
   // word too long to break is what leaves a line over the edge. The height is
   // the one just measured.
   if (text && shrinks && warp === undefined && textLines.length > 0) {
-    const acrossW = Math.max(1, widthPt - insetLeftPt - insetRightPt);
-    const acrossH = Math.max(1, heightPt - insetTopPt - insetBottomPt);
-    const [innerW, innerH] = crosswise ? [acrossH, acrossW] : [acrossW, acrossH];
+    const [boxW, innerH] = crosswise ? [downBoxPt, acrossBoxPt] : [acrossBoxPt, downBoxPt];
+    const innerW = columnWidthPt ?? boxW;
     /** How much smaller lines of this width and height would have to be to fit. */
     const roomFor = (lines: ReadonlyArray<Line>, high: number): number =>
       Math.min(
@@ -8874,12 +8895,15 @@ function layoutShapeBlock(
       : undefined;
   if (textClip?.vertical === true) {
     const room = heightPt - insetTopPt - insetBottomPt;
+    // Of columns it is the last that may run out of the box.
+    const opening = heightPt > 0 ? (textColumns?.starts.at(-1) ?? 0) : 0;
     let reach = textLeadPt;
     for (const [i, line] of textLines.entries()) {
+      if (i < opening) continue;
       const foot = reach + computeLineHeight(line, line.resolved);
-      if ((i > 0 && foot > room + 1e-6) || heightPt <= 0) {
+      if ((i > opening && foot > room + 1e-6) || heightPt <= 0) {
         textUnseen = textLines.splice(i);
-        textHeightPt = reach;
+        textHeightPt = opening > 0 ? Math.max(reach, Math.min(textHeightPt, room)) : reach;
         // …and under `ellipsis` ends the last it keeps in "…" (probe x8q).
         const last = textLines[i - 1];
         if (last && text?.overflowClip?.ellipsis === true) {
@@ -9021,6 +9045,7 @@ function layoutShapeBlock(
     ...(textLineGaps.size > 0 ? { textLineGaps } : {}),
     ...(textLineBoxes.size > 0 ? { textLineBoxes } : {}),
     ...(textLeadPt > 0 ? { textLeadPt } : {}),
+    ...(textColumns ? { textColumns } : {}),
     textHeightPt,
     ...(leavesTrailOut && trailingAfterPt > 0 ? { textTrailPt: trailingAfterPt } : {}),
     ...(text?.chain ? { textChain: text.chain } : {}),
@@ -10265,7 +10290,9 @@ function emitShapeText(
   const centreY = bottomYUp + sh.heightPt / 2;
   const from = sink.length;
   const placed = { turnDeg, centreX, centreY };
-  setShapeText(sh, x + shiftX, bottomYUp - shiftY, sink, pageHeight, figId, placed);
+  for (const column of textColumnsOf(sh)) {
+    setShapeText(column, x + shiftX, bottomYUp - shiftY, sink, pageHeight, figId, placed);
+  }
   if (sh.textUnseen) {
     // In a box that is turned, along the foot of the largest square that stands
     // in it at any angle.
@@ -10348,6 +10375,74 @@ function turnedSides(sides: BoxSides, quarter: number): BoxSides {
         ? ([r, b, l, t] as const)
         : ([t, r, b, l] as const);
   return { leftPt, topPt, rightPt, bottomPt };
+}
+
+/** The columns a box's text is set in, laid out (see ShapeTextBody.columns). */
+interface TextColumnsLaidOut {
+  /** The line each begins with, of the box's lines; fewer than `count` where the text ends sooner. */
+  readonly starts: ReadonlyArray<number>;
+  readonly count: number;
+  readonly widthPt: number;
+  readonly gapPt: number;
+  readonly rightToLeft?: true;
+}
+
+/**
+ * Shares a box's lines out among its columns: each takes those whose foot stands
+ * within the box, one at the least, and the last whatever is left. The space
+ * after the line that ends a column is not carried over.
+ *
+ * @param lines The box's lines.
+ * @param gaps  The space after each.
+ * @param count How many columns there are.
+ * @param room  How far the lines of one may stack.
+ * @returns The line each column begins with, and how deep the deepest is.
+ */
+function fillColumns(
+  lines: ReadonlyArray<Line>,
+  gaps: ReadonlyMap<number, number>,
+  count: number,
+  room: number,
+): { readonly starts: ReadonlyArray<number>; readonly depthPt: number } {
+  const starts = [0];
+  let depthPt = 0;
+  let reach = 0;
+  for (const [i, line] of lines.entries()) {
+    const height = computeLineHeight(line, line.resolved);
+    if (reach > 0 && starts.length < count && reach + height > room + 1e-6) {
+      starts.push(i);
+      reach = 0;
+    }
+    depthPt = Math.max(depthPt, reach + height);
+    reach += height + (gaps.get(i) ?? 0);
+  }
+  return { starts, depthPt };
+}
+
+/** A box's text a column at a time: each the box, with its lines alone and the insets it stands in. */
+function textColumnsOf(sh: ShapeBlockLaidOut): ReadonlyArray<ShapeBlockLaidOut> {
+  const { textColumns: columns } = sh;
+  if (!columns) return [sh];
+  const { starts, count, widthPt, gapPt, rightToLeft } = columns;
+  const lines = boxLines(sh);
+  return starts.map((start, i) => {
+    const before = (rightToLeft ? count - 1 - i : i) * (widthPt + gapPt);
+    const after = (count - 1) * (widthPt + gapPt) - before;
+    const [left, top, right, bottom] =
+      sh.vertical === 'vert'
+        ? [0, before, 0, after]
+        : sh.vertical === 'vert270'
+          ? [0, after, 0, before]
+          : [before, 0, after, 0];
+    return {
+      ...rebuildBoxLines(sh, lines.slice(start, starts[i + 1])),
+      textHeightPt: sh.textHeightPt,
+      insetLeftPt: sh.insetLeftPt + left,
+      insetTopPt: sh.insetTopPt + top,
+      insetRightPt: sh.insetRightPt + right,
+      insetBottomPt: sh.insetBottomPt + bottom,
+    };
+  });
 }
 
 /**

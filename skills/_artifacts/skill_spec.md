@@ -3125,6 +3125,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### The text of a shape in columns — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
+
+- **The question:** `a:bodyPr @numCol`, `@spcCol` and `@rtlCol` (§21.1.2.1.1) were not read, and nothing said so: the
+  text ran across the whole box and out at its foot.
+- **The rule** (`fillColumns` and `textColumnsOf` in `src/layout/styled-layout.ts`): the columns are of one width, what
+  `spcCol` leaves of the box between its insets; each takes the lines whose whole height stands above the foot of the
+  text area, and the last whatever is left. The space after a column's last line is not carried over. Measured in the
+  thumbnails PowerPoint saved in 3columns.pptx (three columns, 17 lines, 17 and 14: the 17th stands with 0.2 pt to
+  spare) and multicol.pptx; LibreOffice does the same.
+- **Where from:** the shape, then its layout's placeholder, then the master's, each attribute by itself. multicol and
+  tdf140852.pptx state them in the layout alone. A text box of a sheet has them by the same reader.
+- **Inferred, no file asks:** a box is anchored by its deepest column; a box that fits its text (`a:spAutoFit`) keeps
+  the height it states; text on its side has its columns along the box; text that does not wrap, WordArt and a chain
+  have none.
+- **To HTML** the browser fills CSS columns, from the top whatever the anchor. **To .docx** the attributes are written
+  and a loss told (`text`, `degraded`): Word has no such setting for a text box and is taken to set one column, as
+  LibreOffice does with what we write. A .docx that states them is read as one column, without a loss.
+- **Skills:** none; no option changes. **Docs:** scope.md.
+- **Counted:** the four corpus files that state columns, 3columns, multicol, tdf120028 and tdf140852.pptx; the last has
+  too little text for a second one. No old `.ppt`, `.doc` or `.xls` of the corpus states them.
+- **Open:** the columns of a `.ppt` (OfficeArt's `ccol` and `dzColMargin`), which no file here has.
+- **Checks:** `tests/text-columns.test.ts` (new, eight tests, all fail on the old code).
+
 ### Picture bullets of slides — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
 
 - **The question:** a paragraph led by a picture (`a:buBlip`, §21.1.2.4.2; its records in a `.ppt`) showed no bullet

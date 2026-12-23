@@ -17,7 +17,13 @@
 // trees; the slide parser consults it whenever a slide shape lacks its own
 // transform or formatting.
 
-import type { Alignment, ParagraphProperties, RunProperties, TabStop } from '@/core/document-model';
+import type {
+  Alignment,
+  ParagraphProperties,
+  RunProperties,
+  TabStop,
+  TextColumns,
+} from '@/core/document-model';
 import type { BulletPicture, BulletPictures } from '@/core/drawingml/picture-bullet';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
@@ -69,6 +75,8 @@ export interface PlaceholderCascade {
    * the layout's before the master's, for a shape that states none itself.
    */
   readonly anchorFor: (ph: PlaceholderRef) => 't' | 'ctr' | 'b' | undefined;
+  /** What the prototypes state of the columns of its text, each part by the nearest that does. */
+  readonly columnsFor: (ph: PlaceholderRef) => StatedColumns;
   /**
    * The prototypes' own `p:spPr`, nearest first — the layout's, then the
    * master's — for the properties a slide placeholder inherits rather than
@@ -299,6 +307,29 @@ export function parseBullet(
 
 type StyleCategory = 'title' | 'body' | 'other';
 
+/** What one `a:bodyPr` states of the columns of its text (see `TextColumns`). */
+export type StatedColumns = Partial<TextColumns>;
+
+/**
+ * Reads §21.1.2.1.1 `a:bodyPr @numCol`, `@spcCol` and `@rtlCol`.
+ *
+ * @param bodyPr The body's properties.
+ * @returns What they state, 1 for text in one column.
+ */
+export function statedColumns(bodyPr: PoNode | undefined): StatedColumns {
+  const count = poIntAttr(bodyPr, 'numCol');
+  const gap = poIntAttr(bodyPr, 'spcCol');
+  const rtl = poAttr(bodyPr, 'rtlCol');
+  return {
+    ...(count !== undefined ? { count: Math.min(Math.max(count, 1), MAX_COLUMNS) } : {}),
+    ...(gap !== undefined ? { gap: emuToPt(Math.max(gap, 0)) } : {}),
+    ...(rtl !== undefined ? { rightToLeft: rtl === '1' || rtl === 'true' } : {}),
+  };
+}
+
+/** The most ST_TextColumnCount has. */
+const MAX_COLUMNS = 16;
+
 interface ParsedPlaceholder {
   readonly ref: PlaceholderRef;
   readonly box?: ShapeBoxEmu;
@@ -308,6 +339,7 @@ interface ParsedPlaceholder {
   readonly levels: ReadonlyArray<LevelStyle>;
   /** `a:bodyPr@anchor` — where the text sits vertically in the box. */
   readonly anchor?: 't' | 'ctr' | 'b';
+  readonly columns: StatedColumns;
 }
 
 // §19.3.1.* — p:ph @type buckets onto one of the master's three text-style
@@ -399,6 +431,9 @@ export function buildPlaceholderCascade(
     },
     anchorFor(ph: PlaceholderRef) {
       return matchPlaceholder(layoutPhs, ph)?.anchor ?? masterOf(ph)?.anchor;
+    },
+    columnsFor(ph: PlaceholderRef) {
+      return { ...masterOf(ph)?.columns, ...matchPlaceholder(layoutPhs, ph)?.columns };
     },
     shapePropsFor(ph: PlaceholderRef) {
       const chain = [matchPlaceholder(layoutPhs, ph)?.spPr, masterOf(ph)?.spPr];
@@ -746,6 +781,7 @@ function collectPlaceholders(
       ...(spPr ? { spPr } : {}),
       levels: parseLevelStyles(lstStyle, colors, themeFonts, pictures),
       ...(anchor ? { anchor } : {}),
+      columns: statedColumns(bodyPr),
     });
   }
   return out;

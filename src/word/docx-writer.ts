@@ -2519,6 +2519,13 @@ function wspXml(
     `${shadowXml(shape.shadow)}</wps:spPr>`;
   if (scope.inTextBox) return canvasShapeXml(shape, spPr, member?.id ?? 0, losses);
   const txbx = shape.text ? txbxXml(shape.text, losses, state, scope) : '';
+  if (shape.text?.columns) {
+    losses.push({
+      severity: 'degraded',
+      feature: FEATURES.text,
+      detail: 'the columns the text of a shape is set in: Word sets a text box in one',
+    });
+  }
   return (
     `<wps:wsp xmlns:wps="${WPS_URI}">` +
     (member ? `<wps:cNvPr id="${member.id}" name="Shape ${member.id}"/>` : '') +
@@ -3004,6 +3011,11 @@ function bodyPrXml(text: ShapeTextBody | undefined, tag = 'wps:bodyPr'): string 
   const upright = text.upright === true ? ' upright="1"' : '';
   const centred = text.anchorCtr === true ? ' anchorCtr="1"' : '';
   const turned = text.rotation60k !== undefined ? ` rot="${String(text.rotation60k)}"` : '';
+  const columns = text.columns
+    ? ` numCol="${String(text.columns.count)}"` +
+      ins(text.columns.gap, 'spcCol') +
+      (text.columns.rightToLeft === true ? ' rtlCol="1"' : '')
+    : '';
   // `@vertOverflow` / `@horzOverflow` — the text that stops at its box.
   const clip = text.overflowClip;
   const clipped =
@@ -3034,6 +3046,7 @@ function bodyPrXml(text: ShapeTextBody | undefined, tag = 'wps:bodyPr'): string 
     ins(text.insetTop, 'tIns') +
     ins(text.insetRight, 'rIns') +
     ins(text.insetBottom, 'bIns') +
+    columns +
     anchor +
     centred +
     upright +

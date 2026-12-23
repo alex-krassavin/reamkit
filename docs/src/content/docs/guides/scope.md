@@ -905,7 +905,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   turn of their own it gives them (`a:bodyPr rot`); mirrored words there are none.
   They are set in the text area of the shape's own preset — inside an ellipse, in the
   lower half of a triangle, along an arrow's shaft — as on a sheet, in a `.ppt` and in Word;
-  a line too wide for it runs out on both sides when centred.
+  a line too wide for it runs out on both sides when centred. Text in **columns**
+  (`numCol`, `spcCol`, the shape's or its layout's) fills each to the foot of the box
+  before the next, in a sheet's text box too; a `.docx` made of it states them, and a
+  loss says that Word sets a text box in one.
 - Text boxes (`p:sp`) — runs (size, bold/italic/underline stated either way,
   colour, latin font, `cap`), paragraph alignment, the body vertical anchor,
   bullets and per-level indents. Raised and lowered text (`baseline`) stands as far
