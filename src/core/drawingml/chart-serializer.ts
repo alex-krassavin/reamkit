@@ -750,6 +750,8 @@ interface AxisXml {
   readonly min?: number | undefined;
   readonly max?: number | undefined;
   readonly step?: number | undefined;
+  /** The base of a logarithmic axis. */
+  readonly logBase?: number | undefined;
   readonly deleted?: boolean | undefined;
   /** Its gridlines; `undefined`, none. */
   readonly grid?: ChartLineStyle | undefined;
@@ -797,7 +799,7 @@ function axisXml(ax: AxisXml): string {
     shapeXml(undefined, unsaid ? lineOver(line, own) : { ...plain, ...line }, false);
   return (
     `<${ax.tag}><c:axId val="${ax.id}"/>` +
-    `<c:scaling><c:orientation val="${ax.reversed ? 'maxMin' : 'minMax'}"/>` +
+    `<c:scaling>${ax.logBase !== undefined ? `<c:logBase val="${ax.logBase}"/>` : ''}<c:orientation val="${ax.reversed ? 'maxMin' : 'minMax'}"/>` +
     (max !== undefined ? `<c:max val="${max}"/>` : '') +
     (min !== undefined ? `<c:min val="${min}"/>` : '') +
     '</c:scaling>' +
@@ -881,6 +883,7 @@ function axesXml(chart: Copied, secondary: boolean): string {
           min: chart.xAxisMin,
           max: chart.xAxisMax,
           step: chart.xAxisMajorUnit,
+          logBase: chart.xAxisLogBase,
           numberFormat: chart.xNumberFormat,
           between,
         }
@@ -903,6 +906,7 @@ function axesXml(chart: Copied, secondary: boolean): string {
     min: chart.valAxisMin,
     max: chart.valAxisMax,
     step: chart.valAxisMajorUnit,
+    logBase: chart.valAxisLogBase,
     deleted: chart.valAxisDeleted,
     grid: chart.gridLine ?? {},
     title: chart.valAxisTitle,
@@ -956,6 +960,7 @@ function axesXml(chart: Copied, secondary: boolean): string {
       min: chart.secondaryValAxisMin,
       max: chart.secondaryValAxisMax,
       step: chart.secondaryValAxisMajorUnit,
+      logBase: chart.secondaryValAxisLogBase,
       deleted: chart.secondaryValAxisDeleted,
       title: chart.secondaryValAxisTitle,
       titlePart: partOf(chart, 'secondaryValAxisTitle'),

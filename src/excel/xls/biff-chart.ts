@@ -645,10 +645,6 @@ function undrawnIn(
   };
   look(chart);
   if (chart.some((n) => n.type === REC_DAT)) found.add('dataTable');
-  const scales = axes.filter((n) => n.type === REC_AXIS).flatMap((n) => n.kids);
-  if (scales.some((n) => n.type === REC_VALUERANGE && (u16(n.data, 40) & SCALE_IS_LOG) !== 0)) {
-    found.add('logScale');
-  }
   return [...found];
 }
 
@@ -1308,6 +1304,8 @@ interface BiffAxis {
     readonly minorUnit?: number;
     readonly crossedAt?: 'max' | number;
     readonly reversed?: boolean;
+    /** The base of a logarithmic one, 10; one of another a file of 2007 states in a CrtMlFrt, which is not read. */
+    readonly logBase?: number;
   };
   /** Its tick marks and minor gridlines. */
   readonly marks?: ChartAxisMarks;
@@ -1438,16 +1436,17 @@ const LABELS_AT: Readonly<Record<number, 'none' | 'low' | 'high'>> = {
 const MARKS_AT: Readonly<Record<number, ChartTickMark>> = { 1: 'in', 2: 'out', 3: 'cross' };
 
 // §2.4.341 — five doubles (the ends, the steps, the crossing), then the flags of
-// those left automatic. A logarithmic axis (bit 5) states them as powers; we
-// draw it linear, over its data.
+// those left automatic. A logarithmic axis (bit 5) states them as powers of 10: so
+// LibreOffice writes and reads them, and the standard says nothing of it.
 function valueAxisRange(data: Uint8Array | undefined): BiffAxis['values'] {
   if (!data || data.length < 42) return undefined;
   const flags = u16(data, 40);
-  if ((flags & 0x20) !== 0) return undefined;
+  const logged = (flags & SCALE_IS_LOG) !== 0;
   const view = new DataView(data.buffer, data.byteOffset, data.length);
   const stated = (bit: number, at: number): number | undefined => {
     const n = view.getFloat64(at, true);
-    return (flags & bit) === 0 && Number.isFinite(n) ? n : undefined;
+    const v = logged ? 10 ** n : n;
+    return (flags & bit) === 0 && Number.isFinite(v) ? v : undefined;
   };
   const min = stated(0x01, 0);
   const max = stated(0x02, 8);
@@ -1461,6 +1460,7 @@ function valueAxisRange(data: Uint8Array | undefined): BiffAxis['values'] {
     ...(minorUnit !== undefined && minorUnit > 0 ? { minorUnit } : {}),
     ...(crossedAt !== undefined ? { crossedAt } : {}),
     ...((flags & 0x40) !== 0 ? { reversed: true } : {}),
+    ...(logged ? { logBase: 10 } : {}),
   };
 }
 
@@ -1485,10 +1485,12 @@ function axesOf(
     ...(ends?.min !== undefined ? { valAxisMin: ends.min } : {}),
     ...(ends?.max !== undefined ? { valAxisMax: ends.max } : {}),
     ...(ends?.majorUnit !== undefined ? { valAxisMajorUnit: ends.majorUnit } : {}),
+    ...(ends?.logBase !== undefined ? { valAxisLogBase: ends.logBase } : {}),
     ...(ends?.crossedAt !== undefined ? { catAxisCrosses: ends.crossedAt } : {}),
     ...(xEnds?.min !== undefined ? { xAxisMin: xEnds.min } : {}),
     ...(xEnds?.max !== undefined ? { xAxisMax: xEnds.max } : {}),
     ...(xEnds?.majorUnit !== undefined ? { xAxisMajorUnit: xEnds.majorUnit } : {}),
+    ...(xEnds?.logBase !== undefined ? { xAxisLogBase: xEnds.logBase } : {}),
     ...(format ? { numberFormat: format } : {}),
     ...(type === 'scatter' && xFormat ? { xNumberFormat: xFormat } : {}),
     ...(xEnds?.crossedAt !== undefined ? { valAxisCrosses: xEnds.crossedAt } : {}),
@@ -1526,7 +1528,7 @@ function secondaryAxisOf(
   if (!val) return {};
   const title = titleOf(axisGroup, TITLE_OF_VALUES);
   const format = val.ifmt === undefined ? formats.secondary : formats.formatCode(val.ifmt);
-  const { min, max, majorUnit } = val.values ?? {};
+  const { min, max, majorUnit, logBase } = val.values ?? {};
   return {
     secondaryValAxisLine: val.line,
     ...(val.marks ? { secondaryValAxisMarks: val.marks } : {}),
@@ -1535,6 +1537,7 @@ function secondaryAxisOf(
     ...(min !== undefined ? { secondaryValAxisMin: min } : {}),
     ...(max !== undefined ? { secondaryValAxisMax: max } : {}),
     ...(majorUnit !== undefined ? { secondaryValAxisMajorUnit: majorUnit } : {}),
+    ...(logBase !== undefined ? { secondaryValAxisLogBase: logBase } : {}),
     ...(format ? { secondaryNumberFormat: format } : {}),
   };
 }

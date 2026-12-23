@@ -2850,7 +2850,7 @@ export type ChartType =
 /**
  * What a chart holds and nothing draws: a part of one, a chart of another kind
  * beside it (`surfacePart`), or a look it is drawn without (`flatBubbles`, `flat`,
- * `unlitSurface`, `barShape`, `logScale`, `evenTone`, `stretchedPicture`).
+ * `unlitSurface`, `barShape`, `evenTone`, `stretchedPicture`).
  */
 export type ChartUndrawn =
   | 'surfacePart'
@@ -2869,8 +2869,7 @@ export type ChartUndrawn =
   | 'effects'
   | 'flat'
   | 'barShape'
-  | 'labelKeys'
-  | 'logScale';
+  | 'labelKeys';
 
 /** A per-point colour override (`c:dPt`) at series index `idx`. */
 export interface ChartDataPoint {
@@ -3707,12 +3706,18 @@ export interface Chart {
    */
   readonly valAxisMajorUnit?: number;
   /**
+   * §21.2.2.98 `c:valAx/c:scaling/c:logBase` — the base of a value axis that is
+   * logarithmic, 2 to 1000. Its major unit is then how many times as much each label is.
+   */
+  readonly valAxisLogBase?: number;
+  /**
    * The same of the secondary value axis: the ends and the step the author
    * fixed, its number format, and whether they deleted it (§21.2.2.40).
    */
   readonly secondaryValAxisMin?: number;
   readonly secondaryValAxisMax?: number;
   readonly secondaryValAxisMajorUnit?: number;
+  readonly secondaryValAxisLogBase?: number;
   readonly secondaryNumberFormat?: string;
   readonly secondaryValAxisDeleted?: boolean;
   /**
@@ -3724,6 +3729,7 @@ export interface Chart {
   readonly xAxisMin?: number;
   readonly xAxisMax?: number;
   readonly xAxisMajorUnit?: number;
+  readonly xAxisLogBase?: number;
   readonly xNumberFormat?: string;
   /**
    * §21.2.2.198 `c:chartSpace/c:spPr` — the frame around the whole chart: its

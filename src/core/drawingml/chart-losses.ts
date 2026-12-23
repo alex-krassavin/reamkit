@@ -67,7 +67,6 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
     severity: 'dropped',
     detail: 'the keys of the legend beside the data labels of a chart are left out',
   },
-  logScale: { severity: 'degraded', detail: 'a logarithmic axis of a chart is drawn linear' },
 };
 
 /**

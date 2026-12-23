@@ -362,6 +362,8 @@ export interface Scale {
   readonly min: number;
   readonly max: number;
   readonly step: number;
+  /** §21.2.2.98 — of a logarithmic axis, whose `step` counts in powers of it. */
+  readonly base?: number;
 }
 
 /**
@@ -459,6 +461,7 @@ function stepFor(lo: number, hi: number, maxIntervals: number): number {
 
 /** How many steps lie between a scale's ends — in halves where the span overflows. */
 function intervalsOf(s: Scale): number {
+  if (s.base) return powersIn(s.min, s.max, s.base) / s.step;
   const span = s.max - s.min;
   return Number.isFinite(span) ? span / s.step : (s.max / 2 - s.min / 2) / (s.step / 2);
 }
@@ -469,6 +472,7 @@ function intervalsOf(s: Scale): number {
  * out at ±1.7E+308.
  */
 function fractionOf(v: number, s: Scale): number {
+  if (s.base) return v > 0 ? powersIn(s.min, v, s.base) / powersIn(s.min, s.max, s.base) : 0;
   const span = s.max - s.min;
   const from = v - s.min;
   return Number.isFinite(span) && Number.isFinite(from)
@@ -514,6 +518,7 @@ export function formatTick(v: number): string {
  */
 const ticks = (s: Scale): Array<number> => {
   const count = Math.min(Math.floor(intervalsOf(s) + 1e-9), MOST_INTERVALS + 1);
+  if (s.base) return Array.from({ length: count + 1 }, (_, i) => raised(s, i * s.step));
   const out: Array<number> = [];
   for (let i = 0; i <= count; i++) {
     const sum = s.min + i * s.step;
@@ -526,11 +531,82 @@ const ticks = (s: Scale): Array<number> => {
   return out;
 };
 
+/** How many powers of `base` lie between two values, a rounding error off a whole number none. */
+function powersIn(from: number, to: number, base: number): number {
+  const powers = (Math.log(to) - Math.log(from)) / Math.log(base);
+  const whole = Math.round(powers);
+  return Math.abs(powers - whole) < 1e-9 ? whole : powers;
+}
+
+/** A whole power of a base, within what a double holds. */
+const powerOf = (base: number, n: number): number =>
+  Math.min(
+    Number.MAX_VALUE,
+    Math.max(Number.MIN_VALUE, base === 10 ? Number(`1e${n}`) : base ** n),
+  );
+
+/** The value `n` powers above the foot of a logarithmic scale. */
+function raised({ min, base = 10 }: Scale, n: number): number {
+  const foot = powersIn(1, min, base);
+  return Number.isInteger(foot) ? powerOf(base, foot + n) : min * powerOf(base, n);
+}
+
+/**
+ * The whole powers a logarithmic axis runs between over data from the power `lo`
+ * to `hi`. Excel's are its own rule for plain numbers ({@link paddedEnds}) put to
+ * the powers, without the padding: from 1 for data above it, and to 1 for data
+ * under it, unless they lie closer together than a sixth of the farther. 1…50000
+ * runs 1…100000 and 0.01…90 runs 0.01…100 (our probe ch7b), 8…12 runs 1…100.
+ */
+function powersOverData(lo: number, hi: number): readonly [number, number] {
+  const near = hi > lo && hi - lo < Math.max(hi, -lo) / 6;
+  if (lo >= 0) return [near ? Math.floor(lo - (hi - lo) / 2) : 0, Math.ceil(hi)];
+  if (hi <= 0) return [Math.floor(lo), near ? Math.ceil(hi + (hi - lo) / 2) : 0];
+  return [Math.floor(lo), Math.ceil(hi)];
+}
+
+/** …and LibreOffice's: from the power below the data, one lower where they begin on one over 1. */
+function powersByLibreOffice(lo: number, hi: number): readonly [number, number] {
+  const from = Math.floor(lo);
+  return [hi === lo || (from === lo && lo > 0) ? from - 1 : from, Math.ceil(hi)];
+}
+
+/**
+ * A logarithmic axis' {@link Scale} (§21.2.2.98): the author's ends where they fixed
+ * them above zero, whole powers of its base elsewhere, labelled every power, or as
+ * many as its major unit is the power of: 100 is two of 10. Too many for the axis
+ * are labelled every second, fifth or tenth, which no print of Excel's has shown.
+ */
+function logScale(axis: AxisEnds, base: number, lo: number, hi: number, most: number): Scale {
+  const powers = axis.byLibreOffice ? powersByLibreOffice : powersOverData;
+  const [from, to] =
+    lo > 0 && hi > 0 ? powers(powersIn(1, lo, base), powersIn(1, hi, base)) : [0, 1];
+  const fixed = (end: number | undefined): number | undefined =>
+    end !== undefined && end > 0 ? end : undefined;
+  let min = fixed(axis.valAxisMin) ?? powerOf(base, from);
+  let max = fixed(axis.valAxisMax) ?? powerOf(base, Math.max(to, from + 1));
+  if (max <= min) {
+    if (fixed(axis.valAxisMax) === undefined) max = min * base;
+    else min = max / base;
+  }
+  const unit = axis.valAxisMajorUnit ?? 0;
+  const step =
+    unit > 1 ? Math.round(powersIn(1, unit, base)) : stepFor(0, powersIn(min, max, base), most);
+  return { min, max, step: Math.max(1, step), base };
+}
+
 /** The ends and step an author fixed on a value axis, each absent where not. */
-type AxisEnds = Pick<Chart, 'valAxisMin' | 'valAxisMax' | 'valAxisMajorUnit'>;
+type AxisEnds = Pick<
+  LaidChart,
+  'valAxisMin' | 'valAxisMax' | 'valAxisMajorUnit' | 'valAxisLogBase' | 'byLibreOffice'
+>;
 
 /** The secondary value axis's, as {@link axisScale} reads a primary one's. */
-const secondaryEnds = (chart: Chart): AxisEnds => ({
+const secondaryEnds = (chart: LaidChart): AxisEnds => ({
+  ...(chart.byLibreOffice ? { byLibreOffice: true } : {}),
+  ...(chart.secondaryValAxisLogBase !== undefined
+    ? { valAxisLogBase: chart.secondaryValAxisLogBase }
+    : {}),
   ...(chart.secondaryValAxisMin !== undefined ? { valAxisMin: chart.secondaryValAxisMin } : {}),
   ...(chart.secondaryValAxisMax !== undefined ? { valAxisMax: chart.secondaryValAxisMax } : {}),
   ...(chart.secondaryValAxisMajorUnit !== undefined
@@ -570,6 +646,8 @@ function axisScale(
   intervals: number,
   pad = 0.05,
 ): Scale {
+  const { valAxisLogBase: base } = chart;
+  if (base !== undefined) return logScale(chart, base, dataMin, dataMax, intervals);
   const fixedMin = chart.valAxisMin;
   const fixedMax = chart.valAxisMax;
   const padded = paddedEnds(fixedMin ?? dataMin, fixedMax ?? dataMax, pad);
@@ -615,6 +693,8 @@ interface AxisFix {
   readonly min: number | undefined;
   readonly max: number | undefined;
   readonly unit: number | undefined;
+  readonly base: number | undefined;
+  readonly byLibreOffice: true | undefined;
 }
 
 /**
@@ -624,6 +704,15 @@ interface AxisFix {
  * {@link MOST_INTERVALS}, as a frame chart's value axis is not.
  */
 function scatterScale(lo: number, hi: number, maxIntervals: number, fix: AxisFix): Scale {
+  if (fix.base !== undefined) {
+    const axis: AxisEnds = {
+      ...(fix.min !== undefined ? { valAxisMin: fix.min } : {}),
+      ...(fix.max !== undefined ? { valAxisMax: fix.max } : {}),
+      ...(fix.unit !== undefined ? { valAxisMajorUnit: fix.unit } : {}),
+      ...(fix.byLibreOffice ? { byLibreOffice: true } : {}),
+    };
+    return logScale(axis, fix.base, lo, hi, maxIntervals);
+  }
   if (fix.min === undefined && fix.max === undefined && fix.unit === undefined) {
     return niceScale(lo, hi, maxIntervals);
   }
@@ -765,9 +854,10 @@ type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: tr
 
 /**
  * …and what LibreOffice reads otherwise: bars below zero are as the others
- * whatever the chart says of them, one smoothed line smooths all of its kind, no
- * frame is rounded, a title has a size of its own, and where the chart says nothing its legend is beside the plot and its points are of
- * one colour.
+ * whatever the chart says of them, a logarithmic axis is one of 10 and crossed at
+ * its foot, one smoothed line smooths all of its kind, no frame is rounded, a title
+ * has a size of its own, and where the chart says nothing its legend is beside the
+ * plot and its points are of one colour.
  */
 function asLibreOfficeReads(chart: Chart): LaidChart {
   const { legendOver, varied = [], titlesByLibreOffice } = chart.automatic ?? {};
@@ -783,6 +873,13 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
   const { roundedCorners: _rounded, ...square } = chart;
   return {
     ...square,
+    ...(chart.valAxisLogBase !== undefined
+      ? { valAxisLogBase: 10, catAxisCrosses: chart.catAxisCrosses ?? 'min' }
+      : {}),
+    ...(chart.xAxisLogBase !== undefined
+      ? { xAxisLogBase: 10, valAxisCrosses: chart.valAxisCrosses ?? 'min' }
+      : {}),
+    ...(chart.secondaryValAxisLogBase !== undefined ? { secondaryValAxisLogBase: 10 } : {}),
     ...(chart.text && titlesByLibreOffice
       ? { text: { ...chart.text, ...titlesByLibreOffice } }
       : {}),
@@ -1267,8 +1364,26 @@ function valueUnits(
   const step = marks?.minorUnit ?? scale.step / 5;
   const fine: Scale = { ...scale, step };
   const drawn = marks?.minor !== undefined || marks?.minorGridLine !== undefined;
+  if (scale.base) {
+    const major = ticks(scale).map(offset);
+    return { major, minor: drawn ? betweenPowers(scale).map(offset) : [] };
+  }
   const minor = drawn && intervalsOf(fine) <= MOST_MINOR_UNITS ? ticks(fine) : [];
   return { major: ticks(scale).map(offset), minor: minor.map(offset) };
+}
+
+/** Where a logarithmic axis has its minor marks, whatever minor unit it states: at 2, 3 … 9 times each power. */
+function betweenPowers(scale: Scale): Array<number> {
+  const { base = 10 } = scale;
+  const out: Array<number> = [];
+  for (let n = 0; out.length <= MOST_MINOR_UNITS; n++) {
+    const power = raised(scale, n);
+    if (!(power < scale.max)) break;
+    for (let times = 1; times < base; times++) {
+      if (power * times <= scale.max * (1 + 1e-9)) out.push(power * times);
+    }
+  }
+  return out;
 }
 
 /** The gridlines of one axis: a line across the plot from each of its places. */
@@ -1508,12 +1623,15 @@ function buildFrame(
   const allVals = primary.flatMap((s) => plottedValues(chart, s));
   // The data's own extent: whether the axis reaches down to zero is the
   // scale's decision (niceScale), not the data's.
-  const [dataMin, dataMax] = opts.dataRange ?? extentOf(allVals) ?? [0, 1];
+  const [dataLow, dataMax] = opts.dataRange ?? extentOf(allVals) ?? [0, 1];
+  // …on a logarithmic axis what is over zero of them, or of a whole's shares.
+  const logged = chart.valAxisLogBase !== undefined;
+  const dataMin = logged ? leastOf(opts.exactRange ? sharesOf(chart) : allVals) : dataLow;
   const valFace = faceOf(chart, 'valAxis');
   const val2Face = faceOf(chart, 'secondaryValAxis');
   const scaleOver = (axisPt: number): Scale => {
     const intervals = intervalsThatFit(axisPt, valFace.sizePt, horizontal);
-    return opts.exactRange
+    return opts.exactRange && !logged
       ? { min: dataMin, max: dataMax, step: stepFor(dataMin, dataMax, intervals) }
       : axisScale(chart, dataMin, dataMax, intervals, opts.unpadded ? 0 : 0.05);
   };
@@ -1544,7 +1662,11 @@ function buildFrame(
   const crosses = chart.catAxisCrosses;
   const crossValue = Math.min(
     Math.max(
-      crosses === 'min' ? scale.min : crosses === 'max' ? scale.max : (crosses ?? 0),
+      crosses === 'min'
+        ? scale.min
+        : crosses === 'max'
+          ? scale.max
+          : (crosses ?? (!logged ? 0 : opts.exactRange ? scale.min : 1)),
       scale.min,
     ),
     scale.max,
@@ -1771,7 +1893,9 @@ function buildFrame(
   const upright = depth && depth.dx < 0 ? depth : { dx: 0, dy: 0 };
   const edge = horizontal ? { dx: 0, dy: 0 } : upright;
 
-  const valueOffset = (v: number): number => fractionOf(v, scale) * (horizontal ? plotW : plotH);
+  const alongAxis = (v: number): number => fractionOf(v, scale) * (horizontal ? plotW : plotH);
+  // What stands on nothing begins, on a logarithmic axis, where the other axis crosses it.
+  const valueOffset = (v: number): number => alongAxis(logged && v <= 0 ? crossValue : v);
   // Bars grow from where the category axis crosses: zero, or the end of the
   // axis nearest it — bars over 93…97 grow up from 91, the bottom of their axis.
   const zeroOffset = valueOffset(crossValue);
@@ -2866,16 +2990,43 @@ export function legendSeriesName(series: ChartSeries, index: number): string {
  * one that is `#N/A` is passed by whatever it says; and past a series' last value
  * there is nothing: 12843-1.xls's lines end at their seventh month of twelve, and
  * our probe x9y's shorter series with its second point, under `zero` too.
+ * On a logarithmic axis what is not over zero has no place: a gap, as readers of
+ * Excel report it, and passed by LibreOffice's lines.
  */
-function pointPlots(chart: Chart, series: ChartSeries): (c: number) => 'value' | 'gap' | 'past' {
+function pointPlots(
+  chart: LaidChart,
+  series: ChartSeries,
+): (c: number) => 'value' | 'gap' | 'past' {
+  const logged = logBaseOf(chart, series) !== undefined;
+  const alongLog = chart.type === 'scatter' && chart.xAxisLogBase !== undefined;
+  const noPlace = chart.byLibreOffice ? 'past' : 'gap';
   const blank = new Set(chart.dispBlanksAs ? series.blanks : []);
   const notAvailable = new Set(series.notAvailable);
   return (c) => {
     if (c >= series.values.length) return 'gap';
     if (notAvailable.has(c)) return 'past';
     if (blank.has(c)) return chart.dispBlanksAs === 'span' ? 'past' : 'gap';
+    if (logged && !((series.values[c] ?? 0) > 0)) return noPlace;
+    if (alongLog && !(xOf(series, c) > 0)) return noPlace;
     return 'value';
   };
+}
+
+/** The base of the logarithmic axis a series is measured against. */
+const logBaseOf = (chart: Chart, series: ChartSeries): number | undefined =>
+  series.secondaryAxis ? chart.secondaryValAxisLogBase : chart.valAxisLogBase;
+
+/** The least of `values` over zero, or 1 where none is. */
+const leastOf = (values: ReadonlyArray<number>): number =>
+  extentOf(values.filter((v) => v > 0))?.[0] ?? 1;
+
+/** What each value is of its category's whole. */
+function sharesOf(chart: Chart): Array<number> {
+  const sizeAt = (s: ChartSeries, c: number): number => Math.abs(s.values[c] ?? 0);
+  return Array.from({ length: catCount(chart) }, (_, c) => {
+    const whole = chart.series.reduce((sum, s) => sum + sizeAt(s, c), 0) || 1;
+    return chart.series.map((s) => sizeAt(s, c) / whole);
+  }).flat();
 }
 
 /** A line's runs of plotted points, by category, in the order the categories stand in. */
@@ -3269,11 +3420,15 @@ function scatterScene(
       min: chart.xAxisMin,
       max: chart.xAxisMax,
       unit: chart.xAxisMajorUnit,
+      base: chart.xAxisLogBase,
+      byLibreOffice: chart.byLibreOffice,
     }),
     scatterScale(yLo, yHi, intervalsThatFit(upPt, yFace.sizePt, false), {
       min: chart.valAxisMin,
       max: chart.valAxisMax,
       unit: chart.valAxisMajorUnit,
+      base: chart.valAxisLogBase,
+      byLibreOffice: chart.byLibreOffice,
     }),
   ];
   const [xScale, yScale] = scalesOver(axesPt ?? [wPt, hPt]);
@@ -3534,7 +3689,7 @@ function cutTo([wPt, hPt]: readonly [number, number], disc: ChartWedge): ChartWe
 /** How far up a value axis' scale another axis crosses it: at zero, or its end nearest it. */
 function crossingShare(at: 'min' | 'max' | number | undefined, scale: Scale): number {
   if (at === 'min' || at === 'max') return at === 'min' ? 0 : 1;
-  return Math.min(1, Math.max(0, fractionOf(at ?? 0, scale)));
+  return Math.min(1, Math.max(0, fractionOf(at ?? (scale.base ? 1 : 0), scale)));
 }
 
 /** …and where along it the other's labels stand. */
@@ -5338,7 +5493,9 @@ function barLook(
   const outline = barOutline(series, idx);
   const turns = atPoint(series.pointInverts, idx)?.inverts ?? series.invertsNegative;
   const { fill } = paint;
-  if (!turns || (series.values[idx] ?? 0) >= 0) return { ...paint, ...outline };
+  // On a logarithmic axis 1 is what 0 is on a plain one (our probe ch7b).
+  const zero = logBaseOf(chart, series) === undefined ? 0 : 1;
+  if (!turns || (series.values[idx] ?? 0) >= zero) return { ...paint, ...outline };
   if (fill?.gradient) {
     const stops = fill.gradient.stops.map((stop) => ({ ...stop, offset: 1 - stop.offset }));
     const turned = { ...fill, gradient: { ...fill.gradient, stops: stops.reverse() } };
@@ -5932,7 +6089,7 @@ function buildSurfaceScene(
   };
   const scale = scaleOver(axisPt ?? hPt);
   const levels = ticks(scale);
-  if (scale.max - levels.at(-1)! > scale.step * 1e-6) levels.push(scale.max);
+  if (1 - fractionOf(levels.at(-1)!, scale) > 1e-6 / intervalsOf(scale)) levels.push(scale.max);
   const formatValue = formatterOf(chart.numberFormat) ?? formatTick;
 
   const bandAt = new Map((sheet.bands ?? []).map((band) => [band.idx, band]));

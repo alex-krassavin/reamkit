@@ -580,11 +580,22 @@ describe('the groups and axes of an .xls chart', () => {
       valAxisMajorUnit: 20,
       catAxisCrosses: 30,
     });
-    for (const flags of [0x011f, 0x0120]) {
-      expect(scaled(flags)).not.toHaveProperty('valAxisMin');
-      expect(scaled(flags)).not.toHaveProperty('valAxisMajorUnit');
-      expect(scaled(flags)).not.toHaveProperty('catAxisCrosses');
-    }
+    expect(scaled(0x011f)).not.toHaveProperty('valAxisMin');
+    expect(scaled(0x011f)).not.toHaveProperty('valAxisMajorUnit');
+    expect(scaled(0x011f)).not.toHaveProperty('catAxisCrosses');
+    expect(scaled(0x011f)).not.toHaveProperty('valAxisLogBase');
+    // A logarithmic axis states them as powers of ten.
+    const logged = (flags: number) =>
+      chartOf({ axes: axis(1, [valueRange([-1, 3, 2, 1, 1], flags)]) });
+    expect(logged(0x0120)).toMatchObject({
+      valAxisLogBase: 10,
+      valAxisMin: 0.1,
+      valAxisMax: 1000,
+      valAxisMajorUnit: 100,
+      catAxisCrosses: 10,
+    });
+    expect(logged(0x013f)).toMatchObject({ valAxisLogBase: 10 });
+    expect(logged(0x013f)).not.toHaveProperty('valAxisMin');
     expect(scaled(0x0190).catAxisCrosses).toBe('max');
     const categories = (flags: number, tlt: number) =>
       chartOf({

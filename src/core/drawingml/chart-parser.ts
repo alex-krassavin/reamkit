@@ -547,14 +547,17 @@ export function parseChart(
   const valAxisMin = axisScalingOf(valRoleAx, 'c:min');
   const valAxisMax = axisScalingOf(valRoleAx, 'c:max');
   const valAxisMajorUnit = majorUnitOfAxis(valRoleAx);
+  const valAxisLogBase = logBaseOf(valRoleAx);
   const secondaryValAxisMin = axisScalingOf(secondaryValAx, 'c:min');
   const secondaryValAxisMax = axisScalingOf(secondaryValAx, 'c:max');
   const secondaryValAxisMajorUnit = majorUnitOfAxis(secondaryValAx);
+  const secondaryValAxisLogBase = logBaseOf(secondaryValAx);
   const secondaryFormat = series.find((s) => s.secondaryAxis)?.numberFormat;
   const secondaryNumberFormat = formatCodeOf(secondaryValAx, secondaryFormat);
   const xAxisMin = isScatter ? axisScalingOf(bottomAxNode, 'c:min') : undefined;
   const xAxisMax = isScatter ? axisScalingOf(bottomAxNode, 'c:max') : undefined;
   const xAxisMajorUnit = isScatter ? majorUnitOfAxis(bottomAxNode) : undefined;
+  const xAxisLogBase = isScatter ? logBaseOf(bottomAxNode) : undefined;
   const xNumberFormat = isScatter
     ? formatCodeOf(bottomAxNode, cachedFormats(xValuesOf(serNodes[0]), 0).numberFormat)
     : undefined;
@@ -831,14 +834,17 @@ export function parseChart(
     ...(valAxisMin !== undefined ? { valAxisMin } : {}),
     ...(valAxisMax !== undefined ? { valAxisMax } : {}),
     ...(valAxisMajorUnit !== undefined ? { valAxisMajorUnit } : {}),
+    ...(valAxisLogBase !== undefined ? { valAxisLogBase } : {}),
     ...(secondaryValAxisMin !== undefined ? { secondaryValAxisMin } : {}),
     ...(secondaryValAxisMax !== undefined ? { secondaryValAxisMax } : {}),
     ...(secondaryValAxisMajorUnit !== undefined ? { secondaryValAxisMajorUnit } : {}),
+    ...(secondaryValAxisLogBase !== undefined ? { secondaryValAxisLogBase } : {}),
     ...(secondaryNumberFormat ? { secondaryNumberFormat } : {}),
     ...(secondaryDeleted ? { secondaryValAxisDeleted: true } : {}),
     ...(xAxisMin !== undefined ? { xAxisMin } : {}),
     ...(xAxisMax !== undefined ? { xAxisMax } : {}),
     ...(xAxisMajorUnit !== undefined ? { xAxisMajorUnit } : {}),
+    ...(xAxisLogBase !== undefined ? { xAxisLogBase } : {}),
     ...(xNumberFormat ? { xNumberFormat } : {}),
     ...(frameFillHex ? { frameFillHex } : {}),
     ...withFillOf('frameFill', frameFill),
@@ -927,8 +933,6 @@ function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndraw
   });
   for (const part of poChildren(plotArea)) {
     if (poIs(part, 'c:dTable')) found.add('dataTable');
-    const scaling = poChildren(part).find((c) => poIs(c, 'c:scaling'));
-    if (scaling && poChildren(scaling).some((c) => poIs(c, 'c:logBase'))) found.add('logScale');
     const tag = poTag(part) ?? '';
     const group = UNDRAWN_GROUPS[tag];
     if (group && !(TYPE_OF_TAG[tag] === 'surface' && beside)) found.add(group);
@@ -1806,11 +1810,20 @@ function majorUnitOfAxis(ax: PoNode | undefined): number | undefined {
   return Number.isFinite(v) && v > 0 ? v : undefined;
 }
 
-function axisScalingOf(ax: PoNode | undefined, tag: 'c:min' | 'c:max'): number | undefined {
+function axisScalingOf(
+  ax: PoNode | undefined,
+  tag: 'c:min' | 'c:max' | 'c:logBase',
+): number | undefined {
   const scaling = ax ? poChildren(ax).find((c) => poIs(c, 'c:scaling')) : undefined;
   const node = scaling ? poChildren(scaling).find((c) => poIs(c, tag)) : undefined;
   const v = node ? Number(poAttr(node, 'val')) : Number.NaN;
   return Number.isFinite(v) ? v : undefined;
+}
+
+/** §21.2.2.98 `c:scaling/c:logBase` — the base of a logarithmic axis, 2 to 1000 (§21.2.3.25). */
+function logBaseOf(ax: PoNode | undefined): number | undefined {
+  const base = axisScalingOf(ax, 'c:logBase');
+  return base !== undefined && base >= 2 && base <= 1000 ? base : undefined;
 }
 
 /**

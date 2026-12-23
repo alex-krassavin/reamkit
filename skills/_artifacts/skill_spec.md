@@ -6301,6 +6301,24 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Skills:** none. `scope.md` says it now.
 - **Checks:** `tests/chart-pie-labels.test.ts` (24, five of which fail on the rules before) and one in `tests/chart.test.ts`.
 
+### Logarithmic axes — 2026-12-23, after reamkit 1.40.0
+
+- **Change:** a value axis with §21.2.2.98 `c:logBase` is logarithmic, either axis of a scatter and the second one of a combination among them, in PDF, SVG and HTML, and from .xls; it was drawn linear and reported. The base
+  is kept (`Chart.valAxisLogBase`, `secondaryValAxisLogBase`, `xAxisLogBase`) and written back. The loss `logScale` is gone.
+- **Measured** in Excel for Mac 16.118's print of our probe `ch7b`, words within 0.4 pt: the ends are whole powers of the base, 1…50000 on 1…100000, 1…90 on 1…128 by twos, 0.01…90 on 0.01…100, without the room Excel leaves
+  over a linear axis. The category axis crosses at 1 though the file says `autoZero`, and columns under 1 hang from there, white with the black rule of bars below zero.
+- **Published:** 8…12 runs 1…100, a major unit of 100 is two powers, minor marks stand at 2 to 9 times each power whatever the minor unit, fixed ends need be no powers (8 is labelled 8 and 80), zeros "do not show up"
+  ([Peltier](https://peltiertech.com/logarithmic-axes-in-excel-charts/)); data all over 10 begin at 1 all the same (a newsgroup's report of 2001).
+- **Inferred:** hence the ends go by the rule of linear axes put to the powers: from 1, or to 1 for data under it, unless the data lie closer together than a sixth of the farther. That a value not over zero breaks a line; that too many
+  powers for the axis are labelled every second, fifth or tenth; that the shares of a whole stand on the foot of theirs. `ch15-log` (22 charts) asks Excel.
+- **LibreOffice 26.8** takes every base for 10, begins at the power below the data, one lower where they begin on a power over 1, crosses at the foot, turns no bar white and joins a line over a zero. Its profile follows it, but for a chart of
+  shares, which LibreOffice leaves empty, and a value under zero, which it draws as if over it.
+- **.xls** (§2.4.341 ValueRange's fLog): the ends, the major unit and the crossing are powers of 10. The standard does not say so; LibreOffice writes and reads them so. Another base stands in a CrtMlFrt (XmlTkLogBaseFrt), which is
+  not read: open.
+- **Counted** in the 71 corpus files with charts: tdf124398_groupshapeChart.docx changes, in both profiles: its frequencies, 10 kHz to 10 MHz, are spread by decades instead of crowding at the left. LibreOffice draws no chart in that group.
+- **Skills:** none. `scope.md` says it now.
+- **Checks:** `tests/chart-log-axis.test.ts` (13), one in `tests/xls-chart-format.test.ts`, two of `tests/chart-losses.test.ts` turned round.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`
@@ -6314,7 +6332,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
     the shapes drawn over a chart, where their part anchors any (drawn since 1.40.0).
   - **Degraded:** an .xls bubble chart drawn as a scatter (§2.4.243 Scatter's fBubbles), a
     3-D line or area chart drawn flat, bars that are cylinders, cones or pyramids drawn as
-    boxes (§2.4.47 Chart3DBarShape), a logarithmic axis drawn linear (§2.4.341 ValueRange's
+    boxes (§2.4.47 Chart3DBarShape), a logarithmic axis drawn linear (drawn since 1.40.0; §2.4.341 ValueRange's
     fLog).
   - **A frame whose part holds no chart we can read**, in a document, a deck or a sheet; on
     a sheet a chart of a kind Office 2016 brought too, and a diagram without a cached

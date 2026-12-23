@@ -143,9 +143,7 @@ describe('what is drawn over a chart, or how', () => {
 
   it('is reported where it is drawn plainer than it is', () => {
     const scale = '<c:valAx><c:scaling><c:logBase val="10"/></c:scaling></c:valAx>';
-    expect(inPlot(group('barChart') + scale)).toEqual([
-      'degraded: a logarithmic axis of a chart is drawn linear',
-    ]);
+    expect(inPlot(group('barChart') + scale)).toEqual([]);
     expect(inPlot(group('line3DChart'))).toEqual([
       'degraded: a 3-D line or area chart is drawn flat',
     ]);
@@ -230,7 +228,8 @@ describe('what is drawn over a chart, or how', () => {
     expect(undrawn({ group: [chart3d, ...bars(1, 0)] })).toEqual(['barShape']);
     expect(undrawn({ group: [chart3d, ...bars(0, 0)] })).toBeUndefined();
     expect(undrawn({ chart: [rec(0x1063, new Uint8Array(2))] })).toEqual(['dataTable']);
-    expect(undrawn({ axes: scale(0x20) })).toEqual(['logScale']);
+    // A logarithmic axis is drawn as one.
+    expect(undrawn({ axes: scale(0x20) })).toBeUndefined();
     expect(undrawn({ axes: scale(0x1f) })).toBeUndefined();
     // The shadow of a frame, and of the points of a group.
     const frame = (kind: number) => block(0x1032, Uint8Array.of(kind, 0, 3, 0), []);

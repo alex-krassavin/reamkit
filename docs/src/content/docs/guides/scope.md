@@ -1114,7 +1114,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   them and its long names wrapped and cut as there; tick marks and minor gridlines are drawn as
   stated, and so are a stock or line chart's high-low lines, drop lines and up/down bars; a smoothed line
   bends as Excel bends it; no step cuts the value axis into more than 500 intervals, and its labels are
-  General in nine characters, as Excel writes them; categories on several
+  General in nine characters, as Excel writes them; a logarithmic axis (`c:logBase`) runs between whole powers, crossed at 1; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system
   colours (`sysClr`) are read and transformed. The parts of a chart — its frame, plot and
   walls, its bars, areas, slices, bubbles and markers, and their keys in the legend — are
@@ -1285,8 +1285,7 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Parts of charts.** Trend lines, error bars, a data table under the plot and a stacked
   chart's series lines are left out, and so are the legend keys beside data labels; shapes drawn over a chart are drawn, but not written
   back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs, a 3-D surface in flat colours without light and shade, a 3-D line or area
-  chart flat, a 3-D bar that is a cylinder or a cone as a box, and a logarithmic axis
-  linear. A pattern that fills a part of a chart is its even tone, and so is a gradient along
+  chart flat, and a 3-D bar that is a cylinder or a cone as a box. A pattern that fills a part of a chart is its even tone, and so is a gradient along
   a line or over a band of a surface; a picture is not stacked up a bar nor put on the sides of a
   3-D one, and is left out of a chart written back. The shadows of a chart's frame, plot, series,
   points and markers are drawn; those of its words, its axes, a 3-D chart's parts and an `.xls`
