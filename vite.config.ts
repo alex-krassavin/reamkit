@@ -1,9 +1,9 @@
 import { existsSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { defineConfig, mergeConfig } from 'vite';
-import { tanstackViteConfig } from '@tanstack/config/vite';
+import { tanstackViteConfig } from '@tanstack/vite-config';
 
-// Library build via @tanstack/config. Produces ESM JS + .d.ts into dist/esm.
+// Library build via @tanstack/vite-config. Produces ESM JS + .d.ts into dist/esm.
 // Two entries: the public API and the typed document-model subpath. The
 // library is browser-pure (no node:* imports). fflate / fast-xml-parser stay
 // external (runtime deps).
