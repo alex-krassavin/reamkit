@@ -67,7 +67,7 @@ function chartXml(spec: ChartSpec): string {
     '</c:ser>';
   const ids = '<c:axId val="1"/><c:axId val="2"/>';
   const axis = (tag: string, id: number, at: string, over = ''): string =>
-    `<c:${tag}><c:axId val="${id}"/><c:axPos val="${at}"/>${over}<c:crossAx val="${3 - id}"/></c:${tag}>`;
+    `<c:${tag}><c:axId val="${id}"/><c:delete val="0"/><c:axPos val="${at}"/>${over}<c:crossAx val="${3 - id}"/></c:${tag}>`;
   const group = pie
     ? `<c:pieChart>${ser}</c:pieChart>`
     : (x

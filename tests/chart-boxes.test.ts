@@ -66,8 +66,8 @@ const xmlOf = ({ kind = 'bar', legend = '', title = '', axisTitle = '' }: Look):
     kind === 'pie'
       ? `<c:pieChart>${ser('One', 0)}</c:pieChart>`
       : `<c:barChart>${head}${NAMES.map(ser).join('')}${ids}</c:barChart>` +
-        '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-        `<c:valAx><c:axId val="2"/><c:axPos val="l"/>${axisTitle}<c:crossAx val="1"/></c:valAx>`;
+        '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+        `<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/>${axisTitle}<c:crossAx val="1"/></c:valAx>`;
   return (
     `<c:chartSpace xmlns:c="${C}" xmlns:a="${A}" xmlns:r="${R}"><c:chart>${title}` +
     `<c:plotArea>${plot}</c:plotArea>${legend}</c:chart></c:chartSpace>`

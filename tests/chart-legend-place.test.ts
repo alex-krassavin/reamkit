@@ -80,8 +80,8 @@ const xmlOf = ({ names, legend, title = '', kind = 'bar' }: Asked): string => {
   const axis =
     kind === 'pie'
       ? ''
-      : `<c:catAx><c:axId val="1"/><c:scaling/><c:axPos val="b"/><c:tickLblPos val="nextTo"/>${labels}<c:crossAx val="2"/></c:catAx>` +
-        `<c:valAx><c:axId val="2"/><c:scaling/><c:axPos val="l"/><c:majorGridlines/><c:tickLblPos val="nextTo"/>${labels}<c:crossAx val="1"/></c:valAx>`;
+      : `<c:catAx><c:axId val="1"/><c:scaling/><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/>${labels}<c:crossAx val="2"/></c:catAx>` +
+        `<c:valAx><c:axId val="2"/><c:scaling/><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:tickLblPos val="nextTo"/>${labels}<c:crossAx val="1"/></c:valAx>`;
   return (
     `<c:chartSpace xmlns:c="${C}" xmlns:a="${A}"><c:chart>${title}<c:autoTitleDeleted val="${title ? 0 : 1}"/>` +
     `<c:plotArea>${plots[kind]}${axis}</c:plotArea>${legend}</c:chart></c:chartSpace>`

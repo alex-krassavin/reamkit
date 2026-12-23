@@ -46,8 +46,8 @@ const numRef = (f: string, values: ReadonlyArray<string> = []): string =>
 const columnChart = (series: string, tail = ''): string =>
   `<c:chartSpace ${C} ${A}><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>` +
   `${series}<c:axId val="1"/><c:axId val="2"/></c:barChart>` +
-  '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-  `<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>${tail}</c:chart></c:chartSpace>`;
+  '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+  `<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>${tail}</c:chart></c:chartSpace>`;
 const ser = (name: string, cat: string, val: string): string =>
   `<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>${name}</c:f></c:strRef></c:tx>` +
   `<c:cat><c:strRef><c:f>${cat}</c:f></c:strRef></c:cat><c:val>${val}</c:val></c:ser>`;

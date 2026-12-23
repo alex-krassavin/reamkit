@@ -41,8 +41,8 @@ const xmlOf = (own: string, { after = '', deep = false, stacked = false } = {}):
     `<c:grouping val="${stacked ? 'stacked' : 'clustered'}"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/>${own}` +
     `<c:val><c:numLit><c:ptCount val="4"/>${points}</c:numLit></c:val>${after}</c:ser>` +
     `<c:axId val="1"/><c:axId val="2"/></c:${kind}>` +
-    '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-    '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>' +
+    '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+    '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>' +
     '</c:plotArea><c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend></c:chart></c:chartSpace>'
   );
 };

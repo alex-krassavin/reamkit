@@ -22,8 +22,8 @@ const chartOf = (own: string, vary: 0 | 1, orientation: string): Chart =>
         `<c:ser><c:idx val="0"/><c:order val="0"/>${own}` +
         `<c:cat><c:strLit>${points(['Oak', 'Elm', 'Ash'])}</c:strLit></c:cat><c:val><c:numLit>${points([4, -3, -2])}</c:numLit></c:val></c:ser>` +
         '<c:axId val="1"/><c:axId val="2"/></c:barChart>' +
-        `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="${orientation}"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>` +
-        '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>' +
+        `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="${orientation}"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>` +
+        '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>' +
         '<c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend></c:chart></c:chartSpace>',
     ),
     defaultColorResolver,

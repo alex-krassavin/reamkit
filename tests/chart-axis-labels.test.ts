@@ -179,9 +179,9 @@ describe('a turned name on the page', () => {
             '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:idx val="0"/><c:order val="0"/>' +
             `<c:cat><c:strLit><c:ptCount val="3"/>${names.map(pt).join('')}</c:strLit></c:cat>` +
             `<c:val><c:numLit><c:ptCount val="3"/>${[1, 2, 3].map(pt).join('')}</c:numLit></c:val></c:ser>` +
-            '<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:axPos val="b"/>' +
+            '<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/>' +
             `<c:txPr><a:bodyPr rot="${rot}"/><a:p/></c:txPr><c:crossAx val="2"/></c:catAx>` +
-            '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>',
+            '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>',
         },
       });
       const flow = Ream.parse(xlsx).flow;
@@ -213,9 +213,9 @@ describe('the angle and the step an author gave the names', () => {
       new TextEncoder().encode(
         `<c:chartSpace xmlns:c="${C}" xmlns:a="${A}"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/>` +
           '<c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>' +
-          '<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:axPos val="b"/>' +
+          '<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/>' +
           `<c:txPr>${body}<a:p/></c:txPr><c:crossAx val="2"/>${skip}</c:catAx>` +
-          '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>',
+          '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>',
       ),
       defaultColorResolver,
     )!;

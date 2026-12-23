@@ -226,7 +226,7 @@ const pts = VALUES.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join
 const barXml = (cat: string, val: string, dir = 'col'): string =>
   `<c:chartSpace ${NS}><c:chart><c:plotArea><c:barChart><c:barDir val="${dir}"/><c:ser><c:idx val="0"/>` +
   `<c:val><c:numLit><c:ptCount val="8"/>${pts}</c:numLit></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart>` +
-  `<c:catAx><c:axId val="1"/>${cat}<c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/>${val}<c:crossAx val="1"/></c:valAx>` +
+  `<c:catAx><c:axId val="1"/><c:delete val="0"/>${cat}<c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/>${val.includes('c:delete') ? '' : '<c:delete val="0"/>'}${val}<c:crossAx val="1"/></c:valAx>` +
   '</c:plotArea></c:chart></c:chartSpace>';
 const read = (xml: string, rules?: Parameters<typeof parseChart>[4]): Chart =>
   parseChart(new TextEncoder().encode(xml), defaultColorResolver, undefined, undefined, rules)!;

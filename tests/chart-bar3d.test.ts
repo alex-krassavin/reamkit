@@ -26,8 +26,8 @@ const BAR3D = (view: string, group = '', walls = ''): string =>
   '<c:val><c:numRef><c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>10</c:v></c:pt>' +
   '<c:pt idx="1"><c:v>20</c:v></c:pt><c:pt idx="2"><c:v>15</c:v></c:pt></c:numCache></c:numRef></c:val>' +
   `</c:ser>${group}<c:axId val="1"/><c:axId val="2"/><c:axId val="0"/></c:bar3DChart>` +
-  '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-  '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="1"/></c:valAx>' +
+  '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+  '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="1"/></c:valAx>' +
   '</c:plotArea></c:chart></c:chartSpace>';
 
 /** Excel's probe: three columns of one series, seen as `view` says. */

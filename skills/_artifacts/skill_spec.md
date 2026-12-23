@@ -6528,7 +6528,12 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
 - **The parts of a data label** (`c:showVal`, `c:showCatName`, `c:showSerName`, `c:showPercent`, `c:showLegendKey`) are shown where the labels do not name them, and are not in a file of 2007. Measured in `ch12`: "S1; a; 3; 15%"
   beside the key. The key is not drawn, a loss of its own (`labelKeys`). No corpus file changes.
 - **Blank cells** (`c:dispBlanksAs`, §21.2.2.42): a line that does not say breaks there in a file of 2007 and falls to zero elsewhere. Inferred for 2007 from LibreOffice; `ch13` asks. No corpus file changes.
-- **Not changed:** `c:delete` of an axis, `c:autoTitleDeleted` and `c:plotVisOnly`, which no print has settled yet.
+- **An axis** (`c:delete`, §21.2.2.40) that does not say it is there is deleted, line, labels and the room for them, its gridlines alone left; in a file of 2007 it is there. Until `ch13` was printed the axis was believed to be
+  there in every file. Measured in `ch13`. LibreOffice 26.8 draws it in both, and so does its profile (`ChartAutomatic.axes` keeps what it draws). `<c:delete/>` without a value is a yes, which was read as a no.
+  One corpus file changes, clone_sheet.xlsx, which names no version: its two charts lose their axes, as Excel deletes them. A title's c:overlay on an axis is not asked yet.
+- **Which files are of today:** all but those that state 12. A book whose `docProps/app.xml` names Excel and no version is printed as one of 16 (`ch15b`, its first two charts: the legends lie over the plot). LibreOffice's own
+  exports state every element of these but `c:dispBlanksAs` (one of three), and the two corpus books without an app.xml (64450, 65016) state their axes. No chart written by Google or Apache POI is in the corpus: not checked.
+- **Not changed:** `c:plotVisOnly`, which no print has settled yet.
 - **Rounded corners** (`c:roundedCorners`, §21.2.2.159): the frame of a chart that does not say has them, its fill with them, and that of a file of 2007 has none. Measured in `ch12`: quarters of a circle of 10 pt on a
   chart 250 by 220 pt. Inferred: that it is 10 pt at every size. LibreOffice draws none, and its profile neither. Three corpus files change, 64450, 65016 and clone_sheet (.xlsx). The element was not read, and was always written as 0.
 - **Skills:** none speaks of what a chart leaves unsaid.

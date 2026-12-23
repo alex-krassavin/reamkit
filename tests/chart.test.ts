@@ -51,8 +51,8 @@ const BAR_CHART = `<c:chartSpace ${C_NS}>
         </c:ser>
         <c:axId val="111"/><c:axId val="222"/>
       </c:barChart>
-      <c:catAx><c:axId val="111"/></c:catAx>
-      <c:valAx><c:axId val="222"/></c:valAx>
+      <c:catAx><c:axId val="111"/><c:delete val="0"/></c:catAx>
+      <c:valAx><c:axId val="222"/><c:delete val="0"/></c:valAx>
     </c:plotArea>
     <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
     <c:plotVisOnly val="1"/>
@@ -104,8 +104,8 @@ describe('parseChart', () => {
     // Scaling to the data drew shape-macro-ext-ref.xlsx's axis 0…1 where every
     // reader draws 0…300.
     const withScaling = BAR_CHART.replace(
-      '<c:valAx><c:axId val="222"/></c:valAx>',
-      '<c:valAx><c:axId val="222"/><c:scaling><c:orientation val="minMax"/><c:max val="300"/></c:scaling></c:valAx>',
+      '<c:valAx><c:axId val="222"/><c:delete val="0"/></c:valAx>',
+      '<c:valAx><c:axId val="222"/><c:scaling><c:orientation val="minMax"/><c:max val="300"/></c:scaling><c:delete val="0"/></c:valAx>',
     );
     const chart = parseChart(enc.encode(withScaling), defaultColorResolver);
     expect(chart!.valAxisMax).toBe(300);
@@ -141,8 +141,8 @@ describe('parseChart', () => {
       parseChart(
         enc.encode(
           BAR_CHART.replace(
-            '<c:catAx><c:axId val="111"/></c:catAx>',
-            `<c:catAx><c:axId val="111"/>${inner}</c:catAx>`,
+            '<c:catAx><c:axId val="111"/><c:delete val="0"/></c:catAx>',
+            `<c:catAx><c:axId val="111"/><c:delete val="0"/>${inner}</c:catAx>`,
           ),
         ),
         defaultColorResolver,
@@ -158,8 +158,8 @@ describe('parseChart', () => {
     const valMax = parseChart(
       enc.encode(
         BAR_CHART.replace(
-          '<c:valAx><c:axId val="222"/></c:valAx>',
-          '<c:valAx><c:axId val="222"/><c:crosses val="max"/></c:valAx>',
+          '<c:valAx><c:axId val="222"/><c:delete val="0"/></c:valAx>',
+          '<c:valAx><c:axId val="222"/><c:delete val="0"/><c:crosses val="max"/></c:valAx>',
         ),
       ),
       defaultColorResolver,
@@ -448,8 +448,8 @@ describe('parseChart', () => {
         </c:numCache></c:numRef></c:val>
       </c:ser>
       </c:barChart>
-      <c:catAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Quarter</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
-      <c:valAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Sales</a:t></a:r></a:p></c:rich></c:tx></c:valAx>
+      <c:catAx><c:delete val="0"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Quarter</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
+      <c:valAx><c:delete val="0"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Sales</a:t></a:r></a:p></c:rich></c:tx></c:valAx>
     </c:plotArea></c:chart></c:chartSpace>`;
     const chart = parseChart(enc.encode(withExtras), defaultColorResolver)!;
     expect(chart.showValues).toBe(true);
@@ -470,7 +470,7 @@ describe('parseChart', () => {
         </c:numCache></c:numRef></c:val>
       </c:ser>
       </c:barChart>
-      <c:valAx><c:numFmt formatCode="&quot;$&quot;#,##0" sourceLinked="0"/></c:valAx>
+      <c:valAx><c:delete val="0"/><c:numFmt formatCode="&quot;$&quot;#,##0" sourceLinked="0"/></c:valAx>
     </c:plotArea></c:chart></c:chartSpace>`;
     const chart = parseChart(enc.encode(money), defaultColorResolver)!;
     expect(chart.numberFormat).toBe('"$"#,##0');
@@ -717,7 +717,10 @@ describe('parseChart', () => {
       '<c:plotArea><c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/>' +
         '<c:yMode val="edge"/><c:x val="0.2"/><c:y val="0.1"/><c:w val="0.6"/><c:h val="0.5"/>' +
         '</c:manualLayout></c:layout>',
-    ).replace('<c:valAx><c:axId val="222"/>', '<c:valAx><c:axId val="222"/><c:majorGridlines/>');
+    ).replace(
+      '<c:valAx><c:axId val="222"/><c:delete val="0"/>',
+      '<c:valAx><c:axId val="222"/><c:delete val="0"/><c:majorGridlines/>',
+    );
     const chart = parseChart(enc.encode(withBox), defaultColorResolver)!;
     expect(chart.plotBox).toEqual({ x: 0.2, y: 0.1, w: 0.6, h: 0.5, inner: true });
     const scene = buildChartScene(chart, 400, 300, (t, sz) => t.length * sz * 0.5)!;
@@ -768,7 +771,7 @@ const LINE_CHART = `<c:chartSpace ${C_NS}><c:chart>
       </c:ser>
       <c:axId val="1"/><c:axId val="2"/>
     </c:lineChart>
-    <c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx>
+    <c:catAx><c:axId val="1"/><c:delete val="0"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/></c:valAx>
   </c:plotArea>
 </c:chart></c:chartSpace>`;
 
@@ -801,7 +804,7 @@ describe('line chart', () => {
     `<c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef><c:numCache><c:ptCount val="6"/>` +
     `<c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="2"><c:v>2</c:v></c:pt><c:pt idx="3"><c:v>6</c:v></c:pt>` +
     `</c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart>` +
-    `<c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx>` +
+    `<c:catAx><c:axId val="1"/><c:delete val="0"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:crossAx val="1"/></c:valAx>` +
     `</c:plotArea>${mode ? `<c:dispBlanksAs val="${mode}"/>` : ''}</c:chart></c:chartSpace>`;
 
   it('breaks a line at its empty points, or runs it past them, as c:dispBlanksAs says (§21.2.2.42)', () => {
@@ -834,7 +837,7 @@ describe('line chart', () => {
     `<c:val><c:numRef><c:numCache><c:ptCount val="5"/><c:pt idx="0"><c:v>3</c:v></c:pt>` +
     `<c:pt idx="2"><c:v>2</c:v></c:pt><c:pt idx="3"><c:v>6</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>` +
     `<c:marker val="${mark}"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>` +
-    `<c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx>` +
+    `<c:catAx><c:axId val="1"/><c:delete val="0"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:crossAx val="1"/></c:valAx>` +
     `</c:plotArea><c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`;
   const bars =
     `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/>` +
@@ -858,7 +861,7 @@ describe('line chart', () => {
               3,
               `<c:scaling><c:max val="0.85"/><c:min val="0.65"/></c:scaling><c:delete val="${deleted}"/><c:numFmt formatCode="0.0%" sourceLinked="0"/><c:majorUnit val="0.05"/>`,
             ) +
-            axis(2, 1, '<c:scaling><c:max val="9"/></c:scaling>') +
+            axis(2, 1, '<c:scaling><c:max val="9"/></c:scaling><c:delete val="0"/>') +
             `</c:plotArea></c:chart></c:chartSpace>`,
         ),
         defaultColorResolver,
@@ -929,7 +932,7 @@ describe('line chart', () => {
       enc.encode(
         `<c:chartSpace ${C_NS} xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart">${style}` +
           `<c:chart><c:plotArea><c:lineChart><c:grouping val="standard"/>${sers}<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>${extra}` +
-          `<c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx>` +
+          `<c:catAx><c:axId val="1"/><c:delete val="0"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:crossAx val="1"/></c:valAx>` +
           `</c:plotArea><c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend></c:chart></c:chartSpace>`,
       );
     const read = (xml: Uint8Array, widths?: ReadonlyArray<number>) =>
@@ -945,7 +948,7 @@ describe('line chart', () => {
       '<mc:AlternateContent><mc:Choice Requires="c14"><c14:style val="118"/></mc:Choice><mc:Fallback><c:style val="18"/></mc:Fallback></mc:AlternateContent>';
     const NO_MARKS = '<c:majorTickMark val="none"/><c:minorTickMark val="none"/>';
     const VAL_AX =
-      '<c:axId val="2"/><c:majorGridlines><c:spPr><a:ln><a:prstDash val="dash"/></a:ln></c:spPr></c:majorGridlines>' +
+      '<c:axId val="2"/><c:delete val="0"/><c:majorGridlines><c:spPr><a:ln><a:prstDash val="dash"/></a:ln></c:spPr></c:majorGridlines>' +
       NO_MARKS +
       '<c:spPr><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr><c:crossAx val="1"/></c:valAx>';
 
@@ -983,7 +986,7 @@ describe('line chart', () => {
     ])('rules automatic axes and gridlines where %s', (_, style, office2007, axis, frame) => {
       const xml = new TextDecoder()
         .decode(book(ser(0, [3, 5, 4]), style))
-        .replace('<c:axId val="2"/><c:crossAx val="1"/></c:valAx>', VAL_AX)
+        .replace('<c:axId val="2"/><c:delete val="0"/><c:crossAx val="1"/></c:valAx>', VAL_AX)
         .replace('<c:crossAx val="2"/>', `${NO_MARKS}<c:crossAx val="2"/>`);
       const chart = parseChart(enc.encode(xml), defaultColorResolver, undefined, undefined, {
         themeLineWidths: [0.5, 1, 1.5],
@@ -1049,7 +1052,7 @@ describe('line chart', () => {
     it('plots a line on the secondary axis against that axis', () => {
       const second =
         `<c:lineChart><c:grouping val="standard"/>${ser(1, [0.2, 0.8])}<c:axId val="3"/><c:axId val="4"/></c:lineChart>` +
-        '<c:catAx><c:axId val="3"/><c:delete val="1"/><c:crossAx val="4"/></c:catAx><c:valAx><c:axId val="4"/><c:crossAx val="3"/><c:crosses val="max"/></c:valAx>';
+        '<c:catAx><c:axId val="3"/><c:delete val="1"/><c:crossAx val="4"/></c:catAx><c:valAx><c:axId val="4"/><c:delete val="0"/><c:crossAx val="3"/><c:crosses val="max"/></c:valAx>';
       const chart = read(book(ser(0, [30, 90]), '', second));
       const lines = buildChartScene(chart, 400, 300, measure)!.polylines.filter(
         (p) => p.widthPt === 1.5 && p.points[0]![1] !== p.points[1]![1],

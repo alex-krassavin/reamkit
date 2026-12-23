@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "933b3276f991d9feeeb7b04ce51fbe8bf6c25f5b439e64d65dab9b36e72d318a",
+      "fingerprint": "5130603edcee281ab18bb3d339fe001cb4345125dc65fc65dcd77293a7748e67",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "5578d9e6399d5912da5f0bc1069e65359d0e24bce2ee9c3630b4816b865eedef",
+        "skills/_artifacts/skill_spec.md": "2b74bd34e35238f3e543e0329a2847cc43333afdb2ca0e0437730cc2d7ca2dd3",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "a7097a8d0a05dfb2bf96354e2b8b75cd1368c4ef",
+      "head": "82b9117e0bc6b88dc7fb5c0826e5398154a60d7e",
       "outcome": "updated",
-      "reason": "text on its side in a table's cell no longer makes its row higher: it is broken at the height the row has, as in Word. The row grew until the longest paragraph stood in one line. 6",
+      "reason": "Put on top of ed2651d as reviewed in 3579820; its spec entry is unchanged and no skill guidance is affected.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at a7097a8d0a05dfb2bf96354e2b8b75cd1368c4ef"
+        "Changed: skills/_artifacts/skill_spec.md at 82b9117e0bc6b88dc7fb5c0826e5398154a60d7e"
       ]
     }
   }

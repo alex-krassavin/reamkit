@@ -25,7 +25,7 @@ const BAR_CHART = `<c:chartSpace ${C_NS}>
         <c:val><c:numRef><c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>20</c:v></c:pt><c:pt idx="2"><c:v>15</c:v></c:pt></c:numCache></c:numRef></c:val>
       </c:ser>
       <c:axId val="111"/><c:axId val="222"/>
-    </c:barChart><c:catAx><c:axId val="111"/></c:catAx><c:valAx><c:axId val="222"/></c:valAx></c:plotArea>
+    </c:barChart><c:catAx><c:axId val="111"/><c:delete val="0"/></c:catAx><c:valAx><c:axId val="222"/><c:delete val="0"/></c:valAx></c:plotArea>
     <c:legend><c:legendPos val="b"/></c:legend>
   </c:chart>
 </c:chartSpace>`;

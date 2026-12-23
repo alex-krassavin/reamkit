@@ -291,9 +291,9 @@ const xmlOf = ({
   return (
     `<c:chartSpace xmlns:c="${C}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea><c:lineChart>` +
     `<c:ser><c:idx val="0"/><c:order val="0"/><c:cat>${cache(cats, code)}</c:cat><c:val>${cache([1, 2, 3], 'General')}</c:val></c:ser>` +
-    `<c:axId val="1"/><c:axId val="2"/></c:lineChart><${tag}><c:axId val="1"/>${body}<c:axPos val="b"/>` +
+    `<c:axId val="1"/><c:axId val="2"/></c:lineChart><${tag}><c:axId val="1"/>${body}<c:delete val="0"/><c:axPos val="b"/>` +
     `<c:numFmt formatCode="${code}" sourceLinked="1"/><c:crossAx val="2"/>${auto}${tail}</${tag}>` +
-    '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>'
+    '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>'
   );
 };
 

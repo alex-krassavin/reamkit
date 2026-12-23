@@ -19,8 +19,8 @@ const chartOf = (group: string, axes = ''): string =>
   `<c:chartSpace ${C_NS}><c:chart><c:plotArea>${group}${axes}</c:plotArea></c:chart></c:chartSpace>`;
 
 const AXES =
-  '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-  '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
+  '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+  '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
 
 describe('chart data written in the chart (§21.2.2.122, §21.2.2.200)', () => {
   it('reads category names from a c:strLit and values from a c:numLit', () => {

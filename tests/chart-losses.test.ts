@@ -144,7 +144,8 @@ describe('what is drawn over a chart, or how', () => {
   });
 
   it('is reported where it is drawn plainer than it is', () => {
-    const scale = '<c:valAx><c:scaling><c:logBase val="10"/></c:scaling></c:valAx>';
+    const scale =
+      '<c:valAx><c:scaling><c:logBase val="10"/></c:scaling><c:delete val="0"/></c:valAx>';
     expect(inPlot(group('barChart') + scale)).toEqual([]);
     expect(inPlot(group('line3DChart'))).toEqual([
       'degraded: a 3-D line or area chart is drawn flat',

@@ -44,8 +44,8 @@ const chartOf = ({ names = ['One'], legend = '', upright = '', lying = '', ...p 
         )
         .join('') +
       '<c:axId val="1"/><c:axId val="2"/></c:barChart>' +
-      `<c:catAx><c:axId val="1"/><c:axPos val="b"/>${lying}<c:crossAx val="2"/></c:catAx>` +
-      `<c:valAx><c:axId val="2"/><c:axPos val="l"/>${upright}<c:crossAx val="1"/></c:valAx>` +
+      `<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/>${lying}<c:crossAx val="2"/></c:catAx>` +
+      `<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/>${upright}<c:crossAx val="1"/></c:valAx>` +
       `</c:plotArea>${legend}</c:chart></c:chartSpace>`,
   );
 const legendAt = (pos: string, place: string): string =>

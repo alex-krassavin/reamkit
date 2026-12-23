@@ -10,6 +10,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type {
   Chart,
   ChartAutomatic,
+  ChartAxisLook,
   ChartAxisMarks,
   ChartBand,
   ChartBarShape,
@@ -341,8 +342,10 @@ export function parseChart(
           poChildren(c).some((k) => poIs(k, 'c:axId') && poAttr(k, 'val') === secondaryValAxId),
       )
     : undefined;
-  // §21.2.2.40 `c:delete` — an axis the author hid is not drawn.
-  const secondaryDeleted = isDeleted(secondaryValAx);
+  // §21.2.2.40 `c:delete` — an axis the author hid is not drawn, and neither is one
+  // that does not say, but in a file of Office 2007.
+  const isGone = (ax: PoNode | undefined): boolean => isAxisDeleted(ax, by2007);
+  const secondaryDeleted = isGone(secondaryValAx);
   const secondaryTitleNode =
     secondaryValAx && !secondaryDeleted
       ? poChildren(secondaryValAx).find((c) => poIs(c, 'c:title'))
@@ -427,7 +430,7 @@ export function parseChart(
       ? surfaceSheetOf(
           group,
           view3D,
-          seriesAxisOf(serAxNode, resolveColor, autoRules?.axis, by2007),
+          seriesAxisOf(serAxNode, resolveColor, autoRules?.axis, by2007, !isGone(serAxNode)),
           resolveColor,
           [plainRotX, plainRotY],
         )
@@ -512,20 +515,38 @@ export function parseChart(
   // §21.2.2.40 `c:delete` — an axis its author deleted draws neither its rule
   // nor its labels, and keeps no room for them: LIBRE_OFFICE-100610-0.pptx
   // deletes both axes of its five bar charts, and we labelled them all.
-  const catAxisDeleted = isDeleted(catRoleAx);
-  const valAxisDeleted = isDeleted(valRoleAx);
+  const catAxisDeleted = isGone(catRoleAx);
+  const valAxisDeleted = isGone(valRoleAx);
   // A rule that states no colour or no width takes the automatic one's.
   const ruled = (line: ChartLineStyle | undefined): ChartLineStyle | undefined =>
     line?.none || !autoRules ? line : { ...autoRules.axis, ...line };
   const ruleOf = (ax: PoNode | undefined): ChartLineStyle | undefined => {
     if (!ax) return undefined;
-    return isDeleted(ax) ? { none: true } : ruled(lineStyleOf(ax, resolveColor));
+    return isGone(ax) ? { none: true } : ruled(lineStyleOf(ax, resolveColor));
   };
   const catAxisLine = ruleOf(catRoleAx);
   const valAxisLine = ruleOf(valRoleAx);
   const secondaryValAxisLine = ruleOf(secondaryValAx);
-  const marksOf = (ax: PoNode | undefined): ChartAxisMarks | undefined =>
-    axisMarksOf(ax, resolveColor, autoRules?.minorGrid, by2007);
+  const marksOf = (ax: PoNode | undefined, isShown = !isGone(ax)): ChartAxisMarks | undefined =>
+    axisMarksOf(ax, resolveColor, autoRules?.minorGrid, by2007, isShown);
+  // …which LibreOffice draws where it does not say.
+  const unsaidOf = (ax: PoNode | undefined): ChartAxisLook | undefined =>
+    ax && isGone(ax) && !isDeleted(ax)
+      ? { line: ruled(lineStyleOf(ax, resolveColor)) ?? {}, marks: marksOf(ax, true) ?? {} }
+      : undefined;
+  const unsaidAxes = Object.fromEntries(
+    Object.entries({
+      catAxis: unsaidOf(catRoleAx),
+      valAxis: unsaidOf(valRoleAx),
+      secondaryValAxis: unsaidOf(secondaryValAx),
+      seriesAxis:
+        serAxNode && isGone(serAxNode) && !isDeleted(serAxNode)
+          ? seriesAxisOf(serAxNode, resolveColor, autoRules?.axis, by2007, true)
+          : undefined,
+    } satisfies Record<keyof NonNullable<ChartAutomatic['axes']>, unknown>).filter(
+      ([, look]) => look !== undefined,
+    ),
+  ) as NonNullable<ChartAutomatic['axes']>;
   const catAxisMarks = marksOf(catRoleAx);
   const valAxisMarks = marksOf(valRoleAx);
   const secondaryValAxisMarks = marksOf(secondaryValAx);
@@ -767,6 +788,7 @@ export function parseChart(
       : {}),
     ...(Object.keys(formats).length > 0 ? { formats } : {}),
     ...(overLegend && overlayOf(legend) === undefined ? { legendOver: true } : {}),
+    ...(Object.keys(unsaidAxes).length > 0 ? { axes: unsaidAxes } : {}),
     ...(variedUnsaid.length > 0 ? { varied: variedUnsaid } : {}),
     ...(type === 'pie' && dataLabels && dataLabels.showLeaderLines === undefined && !by2007
       ? { leaderLines: true }
@@ -1821,12 +1843,14 @@ function tickLabelPosOf(ax: PoNode | undefined): 'low' | 'high' | 'none' | undef
  * @param ax           The axis.
  * @param resolveColor Maps a DrawingML colour reference to 6-hex.
  * @param minorRule    The rule its minor gridlines take where they state none.
+ * @param isShown      Whether the axis is drawn: a deleted one is its gridlines alone.
  */
 function axisMarksOf(
   ax: PoNode | undefined,
   resolveColor: ColorResolver,
   minorRule: ChartLineStyle | undefined,
   by2007: boolean,
+  isShown: boolean,
 ): ChartAxisMarks | undefined {
   if (!ax) return undefined;
   const kids = poChildren(ax);
@@ -1839,10 +1863,8 @@ function axisMarksOf(
     const v = Number(valOf(tag));
     return Number.isFinite(v) && v > least ? v : undefined;
   };
-  // A deleted axis is its gridlines alone.
-  const shown = !isDeleted(ax);
-  const major = shown ? side('c:majorTickMark', 'out') : undefined;
-  const minor = shown ? side('c:minorTickMark', 'none') : undefined;
+  const major = isShown ? side('c:majorTickMark', 'out') : undefined;
+  const minor = isShown ? side('c:minorTickMark', 'none') : undefined;
   const minorUnit = above(0, 'c:minorUnit');
   const markSkip = above(1, 'c:tickMarkSkip');
   const grid = kids.find((c) => poIs(c, 'c:minorGridlines'));
@@ -2011,6 +2033,7 @@ function seriesAxisOf(
   resolveColor: ColorResolver,
   autoRule: ChartLineStyle | undefined,
   by2007: boolean,
+  isShown: boolean,
 ): ChartSeriesAxis | undefined {
   if (!ax) return undefined;
   // A rule that states no colour or no width takes the automatic one's.
@@ -2021,10 +2044,10 @@ function seriesAxisOf(
   const tickLabelPos = tickLabelPosOf(ax);
   const labelStep = labelStepOf(ax);
   const line = ruled(lineStyleOf(ax, resolveColor));
-  const marks = axisMarksOf(ax, resolveColor, undefined, by2007);
+  const marks = axisMarksOf(ax, resolveColor, undefined, by2007, isShown);
   const grid = poChildren(ax).some((c) => poIs(c, 'c:majorGridlines'));
   return {
-    ...(isDeleted(ax) ? { deleted: true as const } : {}),
+    ...(isShown ? {} : { deleted: true as const }),
     ...(axisOrientation(ax) === 'maxMin' ? { reversed: true as const } : {}),
     ...(title ? { title } : {}),
     ...(tickLabelPos ? { tickLabelPos } : {}),
@@ -2035,11 +2058,16 @@ function seriesAxisOf(
   };
 }
 
-/** §21.2.2.40 — whether the author deleted an axis or a data label. */
-function isDeleted(owner: PoNode | undefined): boolean {
-  const del = owner ? poVal(poChildren(owner).find((c) => poIs(c, 'c:delete'))) : undefined;
-  return del === '1' || del === 'true';
-}
+/** §21.2.2.40 `c:delete`, as an axis or a data label states it. */
+const deletedBy = (owner: PoNode | undefined): boolean | undefined =>
+  poToggle(owner && poChildren(owner).find((c) => poIs(c, 'c:delete')));
+
+/** …whether it says that it is deleted. */
+const isDeleted = (owner: PoNode | undefined): boolean => deletedBy(owner) === true;
+
+/** …and an axis, that is deleted where it does not say, but in a file of Office 2007. */
+const isAxisDeleted = (ax: PoNode | undefined, by2007: boolean): boolean =>
+  ax !== undefined && (deletedBy(ax) ?? !by2007);
 
 /**
  * §21.2.2.100 — an axis's major gridlines: their rule, the default one where

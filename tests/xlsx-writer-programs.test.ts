@@ -235,7 +235,7 @@ describe('a link of a workbook to another program (§18.14)', () => {
       book({
         links: [DDE_LINK],
         names: '<definedName name="Far">[1]!\'A0\'</definedName>',
-        chartXml: `<c:chartSpace xmlns:c="${c}"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${series(0, "[1]!'A0'")}${series(1, 'Sheet1!Far')}${series(2, "cmd|'/c calc'!A0")}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>`,
+        chartXml: `<c:chartSpace xmlns:c="${c}"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${series(0, "[1]!'A0'")}${series(1, 'Sheet1!Far')}${series(2, "cmd|'/c calc'!A0")}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>`,
       }),
     );
     const chart = parts['xl/charts/chart1.xml']!;

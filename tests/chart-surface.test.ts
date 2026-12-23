@@ -78,9 +78,9 @@ const xmlOf = ({
         `<c:val><c:numLit>${points(row)}</c:numLit></c:val></c:ser>`,
     )
     .join('')}${bands}<c:axId val="1"/><c:axId val="2"/><c:axId val="3"/></c:${tag}>` +
-  '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:crossAx val="2"/></c:catAx>' +
-  `<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:majorGridlines/>${valText}<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:crossAx val="1"/>${valAx}</c:valAx>` +
-  `<c:serAx><c:axId val="3"/>${serAx || '<c:axPos val="b"/><c:majorTickMark val="none"/>'}<c:crossAx val="1"/></c:serAx>` +
+  '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:crossAx val="2"/></c:catAx>' +
+  `<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/>${valText}<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:crossAx val="1"/>${valAx}</c:valAx>` +
+  `<c:serAx><c:axId val="3"/>${serAx || '<c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="none"/>'}<c:crossAx val="1"/></c:serAx>` +
   `</c:plotArea>${legend}</c:chart></c:chartSpace>`;
 const read = (xml: string): Chart =>
   parseChart(new TextEncoder().encode(xml), defaultColorResolver)!;
@@ -343,7 +343,8 @@ describe('a surface seen from above', () => {
 
   it('runs its series the other way where their axis does, and names none of a deleted one', () => {
     const turned = sceneOf({
-      serAx: '<c:scaling><c:orientation val="maxMin"/></c:scaling><c:axPos val="b"/>',
+      serAx:
+        '<c:scaling><c:orientation val="maxMin"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>',
     });
     expect(labelOf(turned, 'North 0').y).toBeGreaterThan(labelOf(turned, 'North 2').y);
     const box = boundsOf([turned.polygons![0]!.points]);
@@ -555,7 +556,7 @@ describe('what a surface chart prints', () => {
         valText: '<c:numFmt formatCode="0&quot; Ω&quot;" sourceLinked="0"/>',
         legend: '<c:legend><c:overlay val="0"/></c:legend>',
         serAx:
-          '<c:axPos val="b"/><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Qxj</a:t></a:r></a:p></c:rich></c:tx></c:title>',
+          '<c:delete val="0"/><c:axPos val="b"/><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Qxj</a:t></a:r></a:p></c:rich></c:tx></c:title>',
       }),
     );
     const named: Array<string> = [];

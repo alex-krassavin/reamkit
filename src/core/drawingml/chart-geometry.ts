@@ -874,10 +874,10 @@ type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: tr
  * whatever the chart says of them, a logarithmic axis is one of 10 and crossed at
  * its foot, one smoothed line smooths all of its kind, no frame is rounded, a title
  * has a size of its own, and where the chart says nothing its legend is beside the
- * plot and its points are of one colour.
+ * plot, its points are of one colour and its axes are there.
  */
 function asLibreOfficeReads(chart: Chart): LaidChart {
-  const { legendOver, varied = [], titlesByLibreOffice } = chart.automatic ?? {};
+  const { legendOver, varied = [], titlesByLibreOffice, axes = {} } = chart.automatic ?? {};
   const inOne = ({ varyColors, ...series }: ChartSeries): ChartSeries =>
     varyColors === undefined ? { ...series, varyColors: false } : series;
   const upright = (series: ChartSeries): ChartSeries => {
@@ -899,6 +899,22 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
     ...(chart.secondaryValAxisLogBase !== undefined ? { secondaryValAxisLogBase: 10 } : {}),
     ...(chart.text && titlesByLibreOffice
       ? { text: { ...chart.text, ...titlesByLibreOffice } }
+      : {}),
+    ...(axes.catAxis
+      ? { catAxisDeleted: false, catAxisLine: axes.catAxis.line, catAxisMarks: axes.catAxis.marks }
+      : {}),
+    ...(axes.valAxis
+      ? { valAxisDeleted: false, valAxisLine: axes.valAxis.line, valAxisMarks: axes.valAxis.marks }
+      : {}),
+    ...(axes.secondaryValAxis
+      ? {
+          secondaryValAxisDeleted: false,
+          secondaryValAxisLine: axes.secondaryValAxis.line,
+          secondaryValAxisMarks: axes.secondaryValAxis.marks,
+        }
+      : {}),
+    ...(chart.surface && axes.seriesAxis
+      ? { surface: { ...chart.surface, seriesAxis: axes.seriesAxis } }
       : {}),
     overlaid: { ...others, ...(legend && !legendOver ? { legend } : {}) },
     series: chart.series

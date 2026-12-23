@@ -28,6 +28,7 @@ export type {
   CellSweep,
   Chart,
   ChartAutomatic,
+  ChartAxisLook,
   ChartAxisMarks,
   ChartBlock,
   ChartBox,

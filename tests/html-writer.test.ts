@@ -488,8 +488,8 @@ describe('html writer (FlowDoc adapter)', () => {
     const ruled = BAR_CHART.replace(
       '</c:barChart></c:plotArea>',
       '<c:axId val="1"/><c:axId val="2"/></c:barChart>' +
-        '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-        '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:crossAx val="1"/></c:valAx>' +
+        '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+        '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:crossAx val="1"/></c:valAx>' +
         '<c:spPr><a:solidFill><a:srgbClr val="F2F2F2"/></a:solidFill></c:spPr></c:plotArea>',
     );
     const docx = buildDocxFromBody(chartDrawing('rId7'), { charts: { rId7: ruled } });
@@ -514,8 +514,8 @@ describe('html writer (FlowDoc adapter)', () => {
     ).replace(
       '</c:barChart></c:plotArea>',
       '<c:axId val="1"/><c:axId val="2"/><c:axId val="0"/></c:bar3DChart>' +
-        '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-        '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:crossAx val="1"/></c:valAx></c:plotArea>',
+        '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+        '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:crossAx val="1"/></c:valAx></c:plotArea>',
     );
     const docx = buildDocxFromBody(chartDrawing('rId8'), { charts: { rId8: boxed } });
     const html = decode(await Ream.parse(docx).convert('html'));

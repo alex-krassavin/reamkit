@@ -80,7 +80,7 @@ const xmlOf = (ends: ReadonlyArray<string>, kind = 'line', own = ''): string => 
   );
   const [first, second] = [
     xy ? 'val' : 'cat',
-    `<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`,
+    `<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`,
   ];
   return (
     `<c:chartSpace ${NS}><c:chart><c:plotArea><c:${kind}Chart>` +

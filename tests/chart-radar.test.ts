@@ -62,8 +62,8 @@ const radar = (asked: Asked = {}): Chart => {
   return read(
     `<c:chartSpace ${NS}><c:chart><c:plotArea>${layout}<c:radarChart><c:radarStyle val="${style}"/>` +
       `${sers.join('')}<c:axId val="1"/><c:axId val="2"/></c:radarChart>` +
-      `<c:catAx><c:axId val="1"/>${catAxis}<c:axPos val="b"/>${catGrid}<c:crossAx val="2"/></c:catAx>` +
-      `<c:valAx><c:axId val="2"/>${valAxis}<c:axPos val="l"/><c:majorGridlines/>` +
+      `<c:catAx><c:axId val="1"/>${catAxis}<c:delete val="0"/><c:axPos val="b"/>${catGrid}<c:crossAx val="2"/></c:catAx>` +
+      `<c:valAx><c:axId val="2"/>${valAxis}<c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/>` +
       `<c:majorTickMark val="${marks}"/><c:minorTickMark val="none"/>${valLine}<c:crossAx val="1"/></c:valAx></c:plotArea>` +
       `${asked.legend ? '<c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend>' : ''}` +
       `<c:dispBlanksAs val="${blanksAs}"/></c:chart>` +

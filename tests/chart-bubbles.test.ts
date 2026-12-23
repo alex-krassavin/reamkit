@@ -31,7 +31,7 @@ const seriesXml = ({ x = [1, 2, 3], y = [10, 20, 30], sizes, own = '' }: Series,
   (sizes ? `<c:bubbleSize>${numbers(sizes)}</c:bubbleSize>` : '') +
   '</c:ser>';
 const axis = (id: number, cross: number, pos: string, fixed = ''): string =>
-  `<c:valAx><c:axId val="${id}"/><c:scaling>${fixed}</c:scaling><c:axPos val="${pos}"/><c:crossAx val="${cross}"/></c:valAx>`;
+  `<c:valAx><c:axId val="${id}"/><c:scaling>${fixed}</c:scaling><c:delete val="0"/><c:axPos val="${pos}"/><c:crossAx val="${cross}"/></c:valAx>`;
 const read = (series: ReadonlyArray<Series>, { group = '', legend = '', fixed = '' } = {}): Chart =>
   parseChart(
     new TextEncoder().encode(

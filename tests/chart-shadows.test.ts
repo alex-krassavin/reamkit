@@ -40,8 +40,8 @@ const spPr = (inside: string): string => (inside ? `<c:spPr>${inside}</c:spPr>` 
 const STANDARD = '<c:grouping val="standard"/>';
 const MARKED = '<c:marker val="1"/>';
 const AXES =
-  '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-  '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
+  '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+  '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
 interface Look {
   readonly kind?: string;
   readonly head?: string;

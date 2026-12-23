@@ -3118,6 +3118,12 @@ export interface ChartAxisMarks {
   readonly markSkip?: number;
 }
 
+/** The rule and the marks an axis would have if it were drawn. */
+export interface ChartAxisLook {
+  readonly line: ChartLineStyle;
+  readonly marks: ChartAxisMarks;
+}
+
 /**
  * §21.2.2.196 `c:spPr/a:ln` on an axis or its gridlines — the rule the author
  * gave it. `none` is `<a:ln><a:noFill/>`, which means the axis draws no line at
@@ -3891,6 +3897,16 @@ export interface ChartAutomatic {
    * file that Office 2007 did not write. LibreOffice has it beside the plot.
    */
   readonly legendOver?: true;
+  /**
+   * The axes that are deleted because they do not say (§21.2.2.40), in such a file, and
+   * how LibreOffice draws them, which has them there.
+   */
+  readonly axes?: {
+    readonly catAxis?: ChartAxisLook;
+    readonly valAxis?: ChartAxisLook;
+    readonly secondaryValAxis?: ChartAxisLook;
+    readonly seriesAxis?: ChartSeriesAxis;
+  };
   /**
    * The series, by index, whose points take a colour each because their group does
    * not say (§21.2.2.227), in such a file. LibreOffice has them in one.

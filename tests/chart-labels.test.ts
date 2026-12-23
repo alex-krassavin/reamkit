@@ -66,8 +66,8 @@ const seriesXml = ({ name = 'One', values, labels, more = '' }: Series, k: numbe
       ) + points('val', values)) +
   `${more}</c:ser>`;
 const AXES =
-  '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-  '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
+  '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+  '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
 const group = (kind: string, head: string, series: ReadonlyArray<Series>, first = 0): string =>
   `<c:${kind}>${head}<c:varyColors val="0"/>${series.map((s, k) => seriesXml(s, first + k, kind === 'scatterChart')).join('')}` +
   `<c:axId val="1"/><c:axId val="2"/></c:${kind}>`;

@@ -32,8 +32,8 @@ const switches = (rows: number, columns: number, outline: number, keys: number):
   `<c:showHorzBorder val="${rows}"/><c:showVertBorder val="${columns}"/>` +
   `<c:showOutline val="${outline}"/><c:showKeys val="${keys}"/>`;
 const AXES =
-  '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:majorTickMark val="out"/><c:crossAx val="2"/></c:catAx>' +
-  '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
+  '<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="out"/><c:crossAx val="2"/></c:catAx>' +
+  '<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
 interface Ask {
   readonly table?: string;
   readonly tag?: string;

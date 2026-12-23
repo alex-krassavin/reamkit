@@ -23,10 +23,14 @@ interface Look {
   readonly labels?: string;
   readonly before?: string;
   readonly after?: string;
+  /** What its axes say of themselves beside where they stand. */
+  readonly axis?: string;
+  /** The axis of its series, a surface's. */
+  readonly series?: string;
 }
 const xmlOf = (look: Look): string => {
   const { kind = 'barChart', head = '<c:barDir val="col"/>', values = [[4, 3, 2]] } = look;
-  const { labels = '', before = '', after = '' } = look;
+  const { labels = '', before = '', after = '', axis = '<c:delete val="0"/>' } = look;
   const round = kind.startsWith('pie');
   const series = values.map(
     (own, i) =>
@@ -34,11 +38,11 @@ const xmlOf = (look: Look): string => {
       `<c:cat><c:strLit>${points(['a', 'b', 'c'])}</c:strLit></c:cat><c:val><c:numLit>${points(own)}</c:numLit></c:val></c:ser>`,
   );
   const axes =
-    '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
-    '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>';
+    `<c:catAx><c:axId val="1"/>${axis}<c:axPos val="b"/><c:crossAx val="2"/></c:catAx>` +
+    `<c:valAx><c:axId val="2"/>${axis}<c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`;
   return (
     `<c:chartSpace ${NS}><c:chart>${before}<c:plotArea><c:${kind}>${round ? '' : head}${series.join('')}${labels}` +
-    `${round ? '' : '<c:axId val="1"/><c:axId val="2"/>'}</c:${kind}>${round ? '' : axes}</c:plotArea>${after}</c:chart></c:chartSpace>`
+    `${round ? '' : '<c:axId val="1"/><c:axId val="2"/>'}${look.series ? '<c:axId val="3"/>' : ''}</c:${kind}>${round ? '' : axes}${look.series ?? ''}</c:plotArea>${after}</c:chart></c:chartSpace>`
   );
 };
 const read = (look: Look, office2007: boolean): Chart =>
@@ -57,6 +61,47 @@ const columnsOf = (chart: Chart, byLibreOffice = false) =>
   sceneOf(chart, byLibreOffice).rects.filter((r) => r.h > 15);
 
 describe('what a chart leaves unsaid', () => {
+  it('is that its axes are there, which are deleted in a file of any other version', () => {
+    const texts = (chart: Chart, byLibreOffice = false) =>
+      sceneOf(chart, byLibreOffice).labels.map((label) => label.text);
+    const [today, in2007] = both({ axis: '' });
+    const [said] = both({});
+    expect(today).toMatchObject({ catAxisDeleted: true, valAxisDeleted: true });
+    expect(texts(today)).toEqual([]);
+    // Its columns fill the plot, which keeps no room for labels.
+    const least = (chart: Chart) => Math.min(...columnsOf(chart).map((column) => column.x));
+    expect(least(today)).toBeLessThan(least(in2007));
+    expect(in2007).not.toHaveProperty('catAxisDeleted');
+    expect(texts(in2007)).toEqual(texts(said));
+    expect(texts(in2007)).toEqual(expect.arrayContaining(['a', 'b', 'c', '0']));
+  });
+
+  it('is that they are there for LibreOffice whatever the version', () => {
+    const [today] = both({ axis: '' });
+    const [said] = both({});
+    expect(sceneOf(today, true)).toEqual(sceneOf(said, true));
+    // …but not where they say that they are deleted, by a value or without one.
+    for (const axis of ['<c:delete val="1"/>', '<c:delete/>'])
+      expect(sceneOf(both({ axis })[0], true).labels).toEqual([]);
+  });
+
+  it('is read of the axis of the series of a surface too', () => {
+    const surface = (axis: string) =>
+      both({
+        kind: 'surface3DChart',
+        values: [[1, 2, 3], [2, 3, 4]], // prettier-ignore
+        head: '',
+        axis: `<c:delete val="0"/>`,
+        labels: '',
+        before: '<c:view3D><c:rotX val="15"/><c:rotY val="20"/><c:rAngAx val="0"/></c:view3D>',
+        series: `<c:serAx><c:axId val="3"/>${axis}<c:axPos val="b"/><c:crossAx val="1"/></c:serAx>`,
+      });
+    const [today, in2007] = surface('');
+    expect(today.surface?.seriesAxis?.deleted).toBe(true);
+    expect(in2007.surface?.seriesAxis?.deleted).toBeUndefined();
+    expect(sceneOf(today, true)).toEqual(sceneOf(surface('<c:delete val="0"/>')[0], true));
+  });
+
   it('is that its bars turn white below zero, but not in Office 2007', () => {
     const colours = (chart: Chart) => columnsOf(chart).map((r) => r.fillHex);
     const [today, in2007] = both({ values: [[4, -3, 2], [1, 2, -3]] }); // prettier-ignore

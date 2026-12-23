@@ -69,8 +69,8 @@ const chartXml = (p: ChartParts): string =>
     (_, i) => `<c:pt idx="${i}"><c:v>${i + 5}</c:v></c:pt>`,
   ).join('') +
   `</c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart>` +
-  `<c:catAx><c:axId val="1"/><c:axPos val="b"/>${p.catAx ?? ''}</c:catAx>` +
-  `<c:valAx><c:axId val="2"/><c:axPos val="l"/>${p.valAx ?? ''}</c:valAx></c:plotArea>` +
+  `<c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/>${p.catAx ?? ''}</c:catAx>` +
+  `<c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="l"/>${p.valAx ?? ''}</c:valAx></c:plotArea>` +
   `${p.legend ?? ''}</c:chart></c:chartSpace>`;
 
 const xlsxOf = (xml: string): Uint8Array =>
