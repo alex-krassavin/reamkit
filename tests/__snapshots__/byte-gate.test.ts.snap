@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`byte gate: images and PDF/A emit paths > images.docx (PDF/A-1a: tagged structure tree) 1`] = `"5d6475d7ee25918e58946c77b87fee75c83163202a8ab9f94e8acc6dce987488"`;
+exports[`byte gate: images and PDF/A emit paths > images.docx (PDF/A-1a: tagged structure tree) 1`] = `"15e70d69f433afb03d8086aa497728d21129976708215276f1abdb05dfc75927"`;
 
 exports[`byte gate: images and PDF/A emit paths > images.docx (PDF/A-1b: alpha flattened) 1`] = `"b990f4c20eceffdccdc575d756c9e9524241085e0d5f99be914a8e460332d7a8"`;
 

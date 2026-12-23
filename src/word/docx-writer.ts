@@ -3546,7 +3546,7 @@ function runXml(
       img.resource,
       img.width,
       img.height,
-      undefined,
+      img.altText,
       state,
       scope,
       undefined,

@@ -16,6 +16,7 @@ import type {
   ParagraphProperties,
   Run,
   RunProperties,
+  ShapeBlock,
   StyleSheet,
 } from '@/core/document-model';
 import { pt } from '@/core/ir';
@@ -38,8 +39,11 @@ const SOFT_HYPHEN = '­';
  * Apply list numbering to a body as a FlowDoc transform (§17.9): walk the
  * elements (recursing into table cells), advancing list counters and prepending
  * each numbered paragraph's resolved marker as a leading `listMarker` run, with
- * level-inherited indents. Shapes and charts do not advance counters. Returns the
- * body unchanged when there is no numbering.
+ * level-inherited indents. Shapes and charts do not advance counters. The lists in
+ * the text boxes count together, box after box as the document holds them, and apart
+ * from the body's: so LibreOffice prints our probe lsg (Word, whose boxes are a story
+ * of their own, is not asked yet). Returns the body unchanged when there is no
+ * numbering.
  *
  * @param body      The body elements to transform.
  * @param numbering The parsed numbering definitions, or `undefined`.
@@ -47,6 +51,7 @@ const SOFT_HYPHEN = '­';
  *                  its STYLE (§17.9.24) rather than its own `w:numPr`.
  * @param state     The counters to number with, when the body goes on from
  *                  another's count; a fresh count by default.
+ * @param boxes     The counters of its text boxes, likewise.
  * @returns A new body with markers materialized.
  */
 export function applyNumbering(
@@ -54,6 +59,7 @@ export function applyNumbering(
   numbering: Numbering | undefined,
   styles?: StyleSheet,
   state: NumberingState = new NumberingState(),
+  boxes: NumberingState = new NumberingState(),
 ): Array<BodyElement> {
   if (!numbering || numbering.abstractNums.size === 0) return body.map((b) => b);
 
@@ -73,8 +79,9 @@ export function applyNumbering(
     // §17.6.17 — a paragraph whose mark carries the `w:sectPr` and nothing else
     // IS the section break; it is not an item of the list its properties name.
     // Numbered anyway it also took a counter, so section_break_numbering.docx's
-    // one real item came out "2." where every reader numbers it 1.
-    if (p.properties.sectionBreak === true && p.runs.every((r) => r.text === '')) return p;
+    // one real item came out "2." where every reader numbers it 1. One that holds
+    // a drawing is an item like another: tdf118701.docx's picture is the second.
+    if (p.properties.sectionBreak === true && p.runs.every(isEmpty)) return p;
     const ref = numberingOf(p);
     if (!ref) return p;
     const instance = numbering.numInstances.get(ref.numId);
@@ -189,14 +196,28 @@ export function applyNumbering(
     };
   };
 
+  const inBox = (shape: ShapeBlock): ShapeBlock => ({
+    ...shape,
+    ...(shape.text
+      ? {
+          text: {
+            ...shape.text,
+            content: applyNumbering(shape.text.content, numbering, styles, boxes, boxes),
+          },
+        }
+      : {}),
+    ...(shape.children
+      ? { children: shape.children.map((member) => ({ ...member, shape: inBox(member.shape) })) }
+      : {}),
+  });
+
   const visit = (el: BodyElement): BodyElement => {
     if (el.kind === 'paragraph') {
       return { kind: 'paragraph', paragraph: transformParagraph(el.paragraph) };
     }
     if (el.kind === 'image') return el;
-    // Shapes don't advance list counters (a floating/inline shape isn't a list
-    // item). Numbered lists inside a shape's text box are out of scope for M5.
-    if (el.kind === 'shape') return el;
+    // A shape is no item of a list; the paragraphs of its text box may be.
+    if (el.kind === 'shape') return { ...el, shape: inBox(el.shape) };
     if (el.kind === 'chart') return el;
     return {
       kind: 'table',
@@ -211,6 +232,16 @@ export function applyNumbering(
   };
 
   return body.map(visit);
+}
+
+/** Whether a run puts nothing in its line. */
+function isEmpty(run: Run): boolean {
+  return (
+    run.text === '' &&
+    run.inlineImage === undefined &&
+    run.liftedDrawing !== true &&
+    run.math === undefined
+  );
 }
 
 /**
@@ -376,12 +407,12 @@ function inOneCount(
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> {
   if (!stories || stories.size === 0) return new Map();
   if (!numbering || numbering.abstractNums.size === 0) return stories;
-  const state = new NumberingState();
+  const [state, boxes] = [new NumberingState(), new NumberingState()];
   const numbered = new Map<string, ReadonlyArray<BodyElement>>();
   for (const key of [...order, ...stories.keys()]) {
     const value = stories.get(key);
     if (value && !numbered.has(key)) {
-      numbered.set(key, applyNumbering(value, numbering, styles, state));
+      numbered.set(key, applyNumbering(value, numbering, styles, state, boxes));
     }
   }
   return new Map([...stories.keys()].map((key) => [key, numbered.get(key)!]));

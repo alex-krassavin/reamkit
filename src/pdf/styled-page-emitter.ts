@@ -77,6 +77,7 @@ import { gradientField } from '@/pdf/page-ground';
 import { dict, name, ref, stream, textString, unicodeString } from '@/pdf/objects';
 import { addSignaturePlaceholder } from '@/pdf/signature';
 import { buildXmpPacket } from '@/pdf/xmp';
+import { createFigure } from '@/pdf/struct-tree';
 import { washPictures } from '@/pdf/washed-pictures';
 import { runBackgroundHex } from '@/core/style-cascade';
 import {
@@ -417,6 +418,8 @@ function assembleStyledPdf(
         assigned: false,
         record: (structId, mcid) => builder.addMcref(structId, pageIndex, mcid),
         tagFor: (structId) => builder.node(structId).type,
+        pictureIn: (structId, altText) =>
+          createFigure(builder, altText, 'Image', builder.node(structId)),
       };
     }
     const { content: contentBytes, links } = emitPageLayers(
@@ -2350,7 +2353,7 @@ function emitPageContent(
         const tok = line.tokens[order[oi]!]!;
         if (tok.kind === 'image') {
           flushLink();
-          emitImageToken(tok, x, baselineY);
+          emitPicture(tok, x, baselineY);
           x += tok.widthPt;
           continue;
         }
@@ -2422,6 +2425,33 @@ function emitPageContent(
     }
   };
 
+  // The structure element whose line the text pass is in, where it tags one.
+  let lineOwner: number | undefined;
+  const openContentOf = (tags: PageTagging, structId: number): void => {
+    const mcid = tags.next++;
+    tags.assigned = true;
+    tags.record(structId, mcid);
+    out.push(`/${tags.tagFor(structId)} <</MCID ${mcid}>> BDC`);
+  };
+  // A picture among a paragraph's words is a figure of its own in a tagged PDF: the
+  // words' content ends before it and goes on after it.
+  function emitPicture(tok: ImageToken, x: number, baselineY: number): void {
+    const owner = tok.altText !== undefined ? lineOwner : undefined;
+    if (!tagging || owner === undefined || (tok.imageResourceName === '' && !tok.metafile)) {
+      emitImageToken(tok, x, baselineY);
+      return;
+    }
+    if (inBT) {
+      out.push('ET');
+      inBT = false;
+    }
+    out.push('EMC');
+    openContentOf(tagging, tagging.pictureIn(owner, tok.altText ?? ''));
+    emitImageToken(tok, x, baselineY);
+    out.push('EMC');
+    openContentOf(tagging, owner);
+  }
+
   // The text pass, defined with the emitters above and RUN where it stood —
   // after everything that paints under it.
   const emitLinesPass = (): void => {
@@ -2438,12 +2468,9 @@ function emitPageContent(
           out.push('ET');
           inBT = false;
         }
-        const sid = cmd.structId;
-        if (sid !== undefined) {
-          const mcid = tagging.next++;
-          tagging.assigned = true;
-          tagging.record(sid, mcid);
-          out.push(`/${tagging.tagFor(sid)} <</MCID ${mcid}>> BDC`);
+        lineOwner = cmd.structId;
+        if (lineOwner !== undefined) {
+          openContentOf(tagging, lineOwner);
         } else if (cmd.artifact === 'pagination') {
           out.push('/Artifact <</Type /Pagination>> BDC');
         } else {
@@ -2457,6 +2484,7 @@ function emitPageContent(
         }
         out.push('EMC');
       }
+      lineOwner = undefined;
     } else {
       out.push('BT');
       inBT = true;
@@ -2920,4 +2948,6 @@ export interface PageTagging {
    * cell's paragraph `/P`, …), not a hardcoded `/P`.
    */
   tagFor: (structId: number) => string;
+  /** The `Figure` a picture is in a line of a structure node, made for it. */
+  pictureIn: (structId: number, altText: string) => number;
 }

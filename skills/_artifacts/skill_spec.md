@@ -1415,6 +1415,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A list item that is only a drawing — 2026-12-23, reamkit 1.39.0 (v1 after 15cb22a)
+
+- **Change:** a paragraph of a list (§17.9) that holds a drawing and nothing else has its number and is counted, whether
+  the drawing is a picture, a shape, a group, a chart or an old VML one, in the body, a cell, a header, a footer, a note
+  or a text box. The reader took such a paragraph for a block of its own, which has no number, so tdf118701.docx counted
+  1, 2, 3 where it has four items. `ParseContext.isListItem` keeps it a paragraph; a style's list counts too.
+- **Measured** in Word for Mac and LibreOffice (probes lsfa, lsfb and lsg, 89 lists, modes 14 and 15). Ream agrees with
+  Word in all but two, where Word prints an old VML picture wider than 262 pt cut off there:
+  - The number stands at the foot of the drawing's line, on its baseline, and in Word adds nothing under the drawing.
+    Drawings with a number are drawings alone: their line is as tall as they are, and as the number's line at least, up
+    to mode 14 with its descent and from mode 15 on without. LibreOffice has the number's descent under the drawing.
+  - A drawing with no room beside its number stays there in Word and hangs past the margin, be it wider than the
+    column. LibreOffice moves it to the next line and leaves the number on one of its own (`breakBelowMarker`).
+  - Lists in text boxes, and in a group's members, count in one count of their own, apart from the body's. In a header
+    or a footer as well, and in a `.doc` (these two INFERRED).
+- A paragraph that ends a section and holds a drawing or a formula is an item (INFERRED); an empty one still is none.
+- **Other formats:** Markdown and HTML write the number. Markdown keeps the place of a numbered item it can show nothing
+  of (`2.`), an empty bullet it still leaves out. A written .docx keeps the item and the picture's `descr`.
+- **Alternative text:** an inline picture's (`wp:docPr/@descr`, VML `alt`) was lost, and is now in HTML, Markdown and
+  .docx. In a tagged PDF a picture between words is a Figure of its own with it; it had been part of its paragraph's
+  words.
+- **Open:** LibreOffice starts the drawing it moves down at the first line's indent, where Ream takes the item's, and
+  moves it a fraction of a point sooner. A hidden drawing in an item is drawn under `'libreoffice'`, as before.
+- **Counted:** 4 of the 1156 corpus files change, in all profiles: tdf118701, chartex, 60316 (a list in text boxes) and
+  fdo87488, whose drawing is wider than its column. LibreOffice shows no number of fdo87488's list at all, and there
+  Ream moves off its page.
+- **Skills, docs:** none names the old behaviour.
+- **Checks:** `tests/line-drawings.test.ts`, two new groups, and one hash in `byte-gate` (the tagged file). Of 293
+  documents with inline pictures none looks different tagged and untagged but for two that did before.
+
 ### The words of a cell merged down over rows of a fixed height — 2026-12-23, reamkit 1.40.0 (v1 after 7793e39)
 
 - **Change:** a cell merged down over rows that all have a fixed height is cut at the foot of the last of them, not of the
@@ -1688,8 +1718,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   words still stands under them.
 - **Written .docx:** the drawing goes back into its line, with its run's properties and its `wp:effectExtent`.
 - **Not done:** HTML and Markdown set an inline shape above its paragraph. LibreOffice's box round a group with a
-  turned member. A line at 1.5, or exactly 40 pt, on a document grid, which LibreOffice does not round up. A picture
-  between words is no Figure in a tagged PDF, as before.
+  turned member. A line at 1.5, or exactly 40 pt, on a document grid, which LibreOffice does not round up.
 - **Counted:** of the 1156 corpus files 53 change under `'word'` and `'ream'`, 59 under `'libreoffice'`, 67 in all; no page
   count changes. Scored against LibreOffice's pages 32 and 44 of them come nearer (tdf118701, tdf103001, chartex and
   strict most), 12 and 6 move off. Those: drawing.docx (a gap of 371 pt there, 338 before, 368 now, which an older drift

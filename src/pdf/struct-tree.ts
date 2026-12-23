@@ -322,3 +322,24 @@ export class StructTreeBuilder {
     return rootRef;
   }
 }
+
+/**
+ * Create a `Figure` with an alternate text that is not empty, as PDF/A-1a asks of
+ * every one.
+ *
+ * @param builder  The document's structure tree.
+ * @param alt      What the drawing shows, in the document's words, if it says.
+ * @param fallback The kind of drawing it is, for one the document says nothing of.
+ * @param parent   The element it belongs to; the document itself by default.
+ * @returns The id of the new node.
+ */
+export function createFigure(
+  builder: StructTreeBuilder,
+  alt: string | undefined,
+  fallback: string,
+  parent: StructNode = builder.root,
+): number {
+  const node = builder.create('Figure', parent);
+  node.alt = alt && alt.trim().length > 0 ? alt : fallback;
+  return node.id;
+}

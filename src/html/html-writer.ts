@@ -978,7 +978,7 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
     const img = run.inlineImage;
     const src = dataUri(img.resource, ctx.resources);
     if (!src) return '';
-    return `<img src="${src}" style="width:${fmt(img.width)}pt;height:${fmt(img.height)}pt" alt=""/>`;
+    return `<img src="${src}" style="width:${fmt(img.width)}pt;height:${fmt(img.height)}pt" alt="${escapeAttr(img.altText ?? '')}"/>`;
   }
   // §18.8.31 — a number format's fill and blanks (CELL_PIECES_CSS), in the
   // run's own font: that is what their width is measured in.

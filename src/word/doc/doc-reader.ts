@@ -246,11 +246,20 @@ interface ListMarker {
 //
 // A number in words or an ordinal is spelled in the language of the item's
 // mark, as Word spells a .docx's (see `applyNumbering`).
-function createListMarkers(tables: DocListTables | undefined) {
+//
+// The lists in the text boxes of what it numbers count apart from it, together
+// (`boxes`), as a .docx's do.
+interface ListMarkers {
+  readonly marker: (ilfo: number, ilvl: number, lang?: string) => ListMarker | undefined;
+  readonly boxes: () => ListMarkers;
+}
+function createListMarkers(tables: DocListTables | undefined): ListMarkers {
+  let inBoxes: ListMarkers | undefined;
   const counters = new Map<number, Array<number | undefined>>();
   const restarted = new Set<string>();
   const resolve = (ilfo: number, ilvl: number) => listLevel(tables, ilfo, ilvl);
   return {
+    boxes: () => (inBoxes ??= createListMarkers(tables)),
     marker(ilfo: number, ilvl: number, lang?: string): ListMarker | undefined {
       const r = resolve(ilfo, ilvl);
       if (!r) return undefined;
@@ -305,7 +314,6 @@ function createListMarkers(tables: DocListTables | undefined) {
     return r?.ilvl === ilvl ? (r.startAt ?? r.lvl.iStartAt) : undefined;
   }
 }
-type ListMarkers = ReturnType<typeof createListMarkers>;
 
 /**
  * The document's lists as a .docx numbering (§17.9): every list (LSTF and its
@@ -1429,7 +1437,7 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
         content: groupTables(
           text.paragraphs,
           resources,
-          markers ?? createListMarkers(undefined),
+          markers?.boxes() ?? createListMarkers(undefined),
           [],
         ),
         insetLeft: pt(text.insetsEmu.left / EMU_PER_PT),

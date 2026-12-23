@@ -241,6 +241,12 @@ export interface ParseContext {
    * drawing, which leaves the run as a block of its own. Absent ⇒ its own alone.
    */
   readonly isHiddenRun?: (run: RunProperties, paragraph: ParagraphProperties) => boolean;
+  /**
+   * §17.9 — whether a paragraph is an item of a list, by its own `w:numPr` or its
+   * style's: one that holds a drawing and nothing else is still a paragraph, with
+   * its number, and no block. Absent ⇒ it is not.
+   */
+  readonly isListItem?: (paragraph: ParagraphProperties) => boolean;
   /** The properties of the paragraph whose runs are read, for {@link isHiddenRun}. */
   readonly paragraph?: ParagraphProperties;
 }
@@ -923,6 +929,10 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   const paragraphProperties = pPrNode
     ? parseParagraphProperties(poElementToFlat(pPrNode), ctx.themeFonts)
     : {};
+  // An item of a list has its number beside the drawing, and is counted. As a
+  // block it had none: tdf118701.docx's third page went on with "2." after a
+  // picture that is the second item.
+  if (ctx.isListItem?.(paragraphProperties)) return null;
   // §17.3.2.41 — a hidden drawing leaves its paragraph behind, a line as tall
   // as its mark, where the mark shows; and where the mark is hidden, the
   // paragraph runs on into the next, drawing and all.
@@ -1928,6 +1938,7 @@ function parseRun(
         if (cuts) cut(false);
         inlineImage = {
           ...(resource ? { resource } : {}),
+          ...(content.altText ? { altText: content.altText } : {}),
           ...(content.outline ? { outline: content.outline } : {}),
           ...(content.shadow ? { shadow: content.shadow } : {}),
           ...(content.wash ? { wash: content.wash } : {}),
@@ -1961,6 +1972,7 @@ function parseRun(
           if (cuts) cut(false);
           inlineImage = {
             resource,
+            ...(content.altText ? { altText: content.altText } : {}),
             ...(content.outline ? { outline: content.outline } : {}),
             ...(content.shadow ? { shadow: content.shadow } : {}),
             ...(content.wash ? { wash: content.wash } : {}),

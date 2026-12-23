@@ -37,6 +37,7 @@ import {
   resolveBodyStyles,
   resolveHeadersFootersStyles,
   resolveLineNumberRun,
+  resolveParagraphProperties,
   resolveRunProperties,
   resolveTableStyles,
 } from '@/core/style-cascade';
@@ -169,12 +170,22 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // §17.3.2.41 — hidden text may be so by a style, the run's or its paragraph's.
   const isHiddenRun: ParseContext['isHiddenRun'] = (run, paragraph) =>
     resolveRunProperties(run, paragraph, styles).hidden === true;
+  const numberingData = pkg.getPart(NUMBERING_PART);
+  // §17.9.21 — a picture bullet's image is a relationship of the NUMBERING part.
+  const numbering = numberingData
+    ? parseNumbering(numberingData, makeImageResolver(pkg, resources, NUMBERING_PART), themeFonts)
+    : EMPTY_NUMBERING;
+  const isListItem: ParseContext['isListItem'] = (paragraph) => {
+    const { numbering: ref } = resolveParagraphProperties(paragraph, styles);
+    return ref !== undefined && numbering.numInstances.has(ref.numId);
+  };
   // The parts of the charts a frame shows, which are fewer than the package has:
   // a chart of a kind Office 2016 brought is a part too, with a picture for a frame.
   const framed = new Set<string>();
   const ctx: ParseContext = {
     resolveColor,
     isHiddenRun,
+    isListItem,
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
     ...(themeStyles ? { themeStyles } : {}),
     ...(themeFonts ? { themeFonts } : {}),
@@ -199,17 +210,12 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     endIndex: bodyIndexForBlock(blocks, s.endIndex),
   }));
 
-  const numberingData = pkg.getPart(NUMBERING_PART);
-  // §17.9.21 — a picture bullet's image is a relationship of the NUMBERING part.
-  const numbering = numberingData
-    ? parseNumbering(numberingData, makeImageResolver(pkg, resources, NUMBERING_PART), themeFonts)
-    : EMPTY_NUMBERING;
-
   // §17.11 notes: parsed with per-part resolvers (their rels own their
   // images/links), then run through the same FlowDoc transforms as the body.
   const noteCtx = (part: string): ParseContext => ({
     resolveColor,
     isHiddenRun,
+    isListItem,
     ...(themeFonts ? { themeFonts } : {}),
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
     ...(themeStyles ? { themeStyles } : {}),
@@ -839,6 +845,7 @@ function loadHeadersFootersForSections(
     const hfCtx: ParseContext = {
       resolveColor: ctx.resolveColor,
       ...(ctx.isHiddenRun ? { isHiddenRun: ctx.isHiddenRun } : {}),
+      ...(ctx.isListItem ? { isListItem: ctx.isListItem } : {}),
       resolveImage: makeImageResolver(pkg, store, resolved.path),
       resolveHyperlink: makeHyperlinkResolver(pkg, resolved.path),
       resolveChartPart: makeChartResolver(pkg, resolved.path, framed),

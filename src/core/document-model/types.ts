@@ -567,6 +567,8 @@ export interface PictureOutline {
 }
 
 export interface InlineImage {
+  /** §20.4.2.5 `wp:docPr @descr` — what the picture shows, in words. */
+  readonly altText?: string;
   /**
    * Content-addressed bytes in the document's `ResourceStore`; absent when the
    * source relationship did not resolve (the layout box still reserves space).

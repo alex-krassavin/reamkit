@@ -300,6 +300,12 @@ export interface BidiStretch {
 export interface ImageToken {
   readonly kind: 'image';
   readonly imageResourceName: string;
+  /**
+   * §20.4.2.5 — what the picture shows, in words, for the figure it is in a tagged
+   * PDF: empty where the document does not say. Absent on a list's picture bullet,
+   * which is a marker and no figure.
+   */
+  readonly altText?: string;
   readonly widthPt: number;
   readonly heightPt: number;
   /** §20.1.2.2.24 — the frame the picture is drawn with, when it has one. */

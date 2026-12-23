@@ -307,7 +307,7 @@ import {
   quarterTurns,
   shapeTextRect,
 } from '@/core/drawingml/shape-render';
-import { StructTreeBuilder } from '@/pdf/struct-tree';
+import { StructTreeBuilder, createFigure } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnAboutCorner, turnOntoSheet } from '@/layout/turned-section';
 import { cutOutline, leanOf, placeTurned, turnedHeight, turnedMeasure } from '@/layout/turned-cell';
 import { leanedRow } from '@/core/document-model/leaned-row';
@@ -13636,6 +13636,8 @@ interface RunPlan {
   readonly imageResourceName: string;
   /** §20.1.2.2.24 — the frame the picture is drawn with, when it has one. */
   readonly imageOutline?: PictureOutline;
+  /** What the inline picture shows, in words (see `ImageToken.altText`). */
+  readonly imageAltText?: string;
   /** §20.1.8.40 — the shadow the inline picture casts. */
   readonly imageShadow?: ShapeShadow;
   /** §14.1.2.10 — the wash the inline picture is drawn through. */
@@ -14361,6 +14363,7 @@ function tokenizeParagraph(
               ),
             }
           : {}),
+        ...(run.listMarker ? {} : { imageAltText: run.inlineImage.altText ?? '' }),
         ...(run.inlineImage.outline ? { imageOutline: run.inlineImage.outline } : {}),
         ...(run.inlineImage.shadow ? { imageShadow: run.inlineImage.shadow } : {}),
         ...(run.inlineImage.wash ? { imageWash: run.inlineImage.wash } : {}),
@@ -14725,6 +14728,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
         imageResourceName: plan.imageResourceName,
         widthPt: plan.imageWidthPt,
         heightPt: plan.imageHeightPt,
+        ...(plan.imageAltText !== undefined ? { altText: plan.imageAltText } : {}),
         ...(plan.imageOutline ? { outline: plan.imageOutline } : {}),
         ...(plan.imageShadow ? { shadow: plan.imageShadow } : {}),
         ...(plan.imageWash ? { wash: plan.imageWash } : {}),
@@ -15096,6 +15100,7 @@ function tokenizePlansBidi(
         imageResourceName: plan.imageResourceName,
         widthPt: plan.imageWidthPt,
         heightPt: plan.imageHeightPt,
+        ...(plan.imageAltText !== undefined ? { altText: plan.imageAltText } : {}),
         ...(plan.imageOutline ? { outline: plan.imageOutline } : {}),
         ...(plan.imageShadow ? { shadow: plan.imageShadow } : {}),
         ...(plan.imageWash ? { wash: plan.imageWash } : {}),
@@ -16628,9 +16633,12 @@ function withWideUnitsCut(
       for (const piece of pieces) {
         const before = out[out.length - 1];
         const cling =
-          piece?.kind === 'text' &&
-          (clingsToPrevious([...piece.text][0] ?? '') ||
-            (piece.tab === true && piece.listMarker === true));
+          piece?.kind === 'text'
+            ? clingsToPrevious([...piece.text][0] ?? '') ||
+              (piece.tab === true && piece.listMarker === true)
+            : piece?.kind === 'image' &&
+              before?.token?.kind === 'text' &&
+              before.token.listMarker === true;
         if (out.length > start && before?.item.type === 'box' && !cling) {
           out.push({
             item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
@@ -16828,8 +16836,14 @@ function lineFromRange(
   const isMarker = (t: Token): boolean => t.kind === 'text' && t.listMarker === true;
   const markerLess =
     leading.markerStands === false && measured.some((t) => !isMarker(t) && !blank(t));
-  // Beside drawings alone, a tab counts for no more than the least its line may be.
-  const drawingsOnly = prints && measured.every((t) => t.kind === 'image' || blank(t));
+  // Beside drawings alone, a tab counts for no more than the least its line may be. Nor
+  // does the number of a list item in Word: a picture 30pt tall after one has a line of 30,
+  // and one 5pt tall the number's line, at whose foot both stand (our probe lsf, 23.12).
+  const { drawingsLine } = leading;
+  const uncounted = (t: Token): boolean =>
+    t.kind === 'image' || (isMarker(t) && leading.model === 'word');
+  const drawingsOnly =
+    measured.some((t) => t.kind === 'image') && measured.every((t) => uncounted(t) || blank(t));
   /** The line that a piece of text stands on. */
   const faceLine = (t: TextToken): ReturnType<typeof fontLeadingPt> => {
     // A character Word draws in Cambria Math stands on Cambria Math's line,
@@ -16897,7 +16911,9 @@ function lineFromRange(
       const above = m.ascentPt + m.lineGapPt + Math.max(0, lift);
       const below = m.descentPt + Math.max(0, -lift);
       if (drawingsOnly) {
-        leastLine = Math.max(leastLine, above + below);
+        // From mode 15 on, where there is no `drawingsLine`, a number has no depth there.
+        const depth = isMarker(t) && drawingsLine === undefined ? 0 : below;
+        leastLine = Math.max(leastLine, above + depth);
       } else if (t.listMarker === true) {
         markerAscent = Math.max(markerAscent, above);
         markerDescent = Math.max(markerDescent, below);
@@ -16912,8 +16928,7 @@ function lineFromRange(
       leastLine = Math.max(leastLine, t.runLinePt ?? 0);
     }
   }
-  const { drawingsLine } = leading;
-  if (drawingsLine && measured.length > 0 && measured.every((t) => t.kind === 'image')) {
+  if (drawingsLine && drawingsOnly && measured.every(uncounted)) {
     // Where the paragraph wraps after it, its mark is not on it, nor a break.
     const ends = entries[breakIdx]?.breakToken;
     const goesOn = entries
@@ -17204,6 +17219,40 @@ function tabbedLineWidth(
   };
 }
 
+/**
+ * In LibreOffice a drawing with no room beside the number of its list item goes to
+ * the next line, and leaves the number on one of its own (our probe lsf: 360pt of a
+ * 378pt column after an indent of 36). There it starts at the first line's indent,
+ * where ours takes the item's. Word never parts the two: the drawing hangs past the
+ * margin, be it wider than the whole column.
+ *
+ * @param entries  The paragraph's stream; the break goes into it.
+ * @param resolved The paragraph's properties.
+ * @param widths   The lines' widths.
+ */
+function breakBelowMarker(
+  entries: Array<StreamEntry>,
+  resolved: ResolvedParagraphProperties,
+  widths: LineWidths,
+): void {
+  const at = entries.findIndex(
+    ({ token }) => token !== null && !(token.kind === 'text' && token.listMarker === true),
+  );
+  if (at < 1 || entries[at]!.token?.kind !== 'image') return;
+  const beside =
+    tabbedLineWidth(entries, resolved, widths)?.(0, at + 1, 0) ??
+    entries.slice(0, at + 1).reduce((sum, { item }) => sum + item.width, 0);
+  if (beside <= widths[0]! + 0.01) return;
+  const [glue, end] = entries.slice(-2);
+  for (let i = at; i < entries.length; i++) {
+    const { unitStart } = entries[i]!;
+    if (unitStart !== undefined && unitStart >= at) {
+      entries[i] = { ...entries[i]!, unitStart: unitStart + 2 };
+    }
+  }
+  entries.splice(at, 0, glue!, end!);
+}
+
 function wrap(
   tokens: ReadonlyArray<Token>,
   firstLineWidth: number,
@@ -17245,6 +17294,7 @@ function wrap(
     breaking,
     resolved.bidi === true,
   );
+  if (sides === undefined && profile === 'libreoffice') breakBelowMarker(entries, resolved, widths);
   const items = entries.map((e) => e.item);
   // A tab's width depends on where its line starts, which is what the breaker
   // is deciding, so the breaker asks for it line by line. A tab that OPENS the
@@ -20566,20 +20616,6 @@ function dominantParagraphLang(lines: ReadonlyArray<Line>): string | undefined {
     }
   }
   return best;
-}
-
-// Create a Figure structure node under the document root with non-empty /Alt.
-// PDF/A-1a requires every Figure to carry alternate text; fall back to a generic
-// label when the drawing has no docPr description. Returns the node id.
-function createFigure(
-  builder: StructTreeBuilder,
-  alt: string | undefined,
-  fallback: string,
-  parent: StructNode = builder.root,
-): number {
-  const node = builder.create('Figure', parent);
-  node.alt = alt && alt.trim().length > 0 ? alt : fallback;
-  return node.id;
 }
 
 // One open list level on the nesting stack: its L element and the most recent

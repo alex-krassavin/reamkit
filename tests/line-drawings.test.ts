@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FONTS, PAGE, PNG, modeXml, picture, t } from './fixtures/wrapped-text';
+import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { BuildDocxOptions } from './fixtures/build-docx';
 import type { Profile } from './fixtures/wrapped-text';
@@ -10,11 +11,15 @@ import { convertDocxToPdfSync } from '@/core/converter';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
+import { OpcPackage } from '@/core/opc';
+import { writeHtml } from '@/html/html-writer';
+import { writeMarkdown } from '@/markdown/markdown-writer';
 import { pageItemBounds, paintPlan } from '@/layout/page-doc';
 import { drawingsInLines, lineDrawingOf } from '@/layout/line-drawings';
 import { tokenPlaces } from '@/layout/line-paint';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import { writeSvg } from '@/svg/svg-writer';
+import { readDoc } from '@/word/doc/doc-reader';
 import { writeDocx } from '@/word/docx-writer';
 
 // §20.4.2.8 `wp:inline` — a shape, a group and a chart stand in their line as a
@@ -97,7 +102,7 @@ const CHART =
 
 interface Asked extends BuildDocxOptions {
   readonly mode?: 14 | 15;
-  readonly profile?: Profile;
+  readonly profile?: Profile | 'ream';
   readonly section?: string;
   readonly grid?: string;
 }
@@ -113,7 +118,10 @@ const flowOf = (
       ...rest,
     }),
   ).flow;
-const pagesOf = (flow: FlowDoc, layoutProfile: Profile = 'word'): ReadonlyArray<LaidOutPage> =>
+const pagesOf = (
+  flow: FlowDoc,
+  layoutProfile: Profile | 'ream' = 'word',
+): ReadonlyArray<LaidOutPage> =>
   layoutStyledDocument(flow.body, {
     ...flowRenderOptions(flow),
     registry: FontRegistry.fromBytes(FONTS),
@@ -636,5 +644,336 @@ describe('a drawing in a line of text', () => {
         .toString('utf16le');
     };
     expect([named('shape'), named('picture')]).toEqual(['Shape', 'Image']);
+  });
+});
+
+// §17.9 — tdf118701.docx's second item is a picture and nothing else. The numbers
+// and the places are LibreOffice's (probes lsf and lsg in .git/wip-wsym/lsd, 23.12);
+// Word is not asked yet.
+describe('a drawing that is all an item of a list holds', () => {
+  const level = (format: string, text: string): string =>
+    `<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="${text}"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>`;
+  const num = (id: number): string =>
+    `<w:num w:numId="${String(id)}"><w:abstractNumId w:val="${String(id)}"/></w:num>`;
+  const lists = {
+    numberingXml:
+      `<w:abstractNum w:abstractNumId="1">${level('decimal', '%1.')}</w:abstractNum>` +
+      `<w:abstractNum w:abstractNumId="2">${level('bullet', '•')}</w:abstractNum>${num(1)}${num(2)}`,
+  };
+  /** A section that ends a page. */
+  const ends = `<w:sectPr><w:type w:val="nextPage"/>${PAGE}</w:sectPr></w:pPr>`;
+  const inList = (id = 1): string =>
+    `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${String(id)}"/></w:numPr>`;
+  const item = (inner: string, id?: number): string => p(inner, inList(id));
+  const round3 = (kind: Kind, look?: Look): string =>
+    item(t('a')) + item(draw(kind, 60, 30, look)) + item(t('c'));
+  /** The words of a page and where they stand, from the top. */
+  const words = (body: string, asked: Asked = {}): Array<string> =>
+    stands(body, { ...lists, ...asked })[0]!.filter((s) => !s.startsWith('[]'));
+
+  it('has its number at its foot, and is counted', () => {
+    const at = alike((kind) => round3(kind), lists);
+    expect(at).toEqual([
+      '1. 90 83',
+      '2. 90 117',
+      '3. 90 128',
+      '[] 108 87 60x30',
+      'a 108 83',
+      'c 108 128',
+    ]);
+    const numbers = words(round3('chart')).filter((s) => /^\d/u.test(s));
+    expect(numbers).toEqual(['1. 90 83', '2. 90 117', '3. 90 128']);
+    expect(words(item(t('a'), 2) + item(draw('chart', 60, 30), 2))).toEqual([
+      '• 90 83',
+      'a 108 83',
+      '• 90 117',
+    ]);
+  });
+
+  it('has a line as tall as its number at least, at whose foot both stand', () => {
+    // Probe lsf in Word, cases 32 and 33 and their twins of the other kinds: a number of 24pt
+    // beside a drawing of 5 has a line of 27.6 up to mode 14, and of its ascent alone from 15 on.
+    const large = lists.numberingXml.replaceAll('</w:pPr></w:lvl>', '</w:pPr>#</w:lvl>');
+    const at = (high: number, asked: Asked): Array<string> =>
+      alike((kind) => item(draw(kind, 60, high)) + p(t('z')), {
+        numberingXml: large.replaceAll('#', '<w:rPr><w:sz w:val="48"/></w:rPr>'),
+        ...asked,
+      });
+    expect(at(5, { mode: 14 })).toEqual(['1. 90 101', '[] 144 96 60x5', 'z 72 113']);
+    expect(at(5, { mode: 15 })).toEqual(['1. 90 95', '[] 144 90 60x5', 'z 72 106']);
+    for (const mode of [14, 15] as const) {
+      expect(at(30, { mode })).toEqual(['1. 90 102', '[] 144 72 60x30', 'z 72 113']);
+    }
+    // In LibreOffice the number has its depth under the drawing.
+    expect(at(30, { profile: 'libreoffice' })).toEqual([
+      '1. 90 102',
+      '[] 144 72 60x30',
+      'z 72 120',
+    ]);
+  });
+
+  it('stays beside its number where it is too wide, and goes below it in LibreOffice', () => {
+    // Probe lsf, cases 7, 13, 19, 27 and 28. The column is 468pt wide, the item's text 432.
+    for (const profile of ['word', 'ream', 'libreoffice'] as const) {
+      const below = profile === 'libreoffice';
+      const under = profile === 'ream' ? '114' : '113';
+      const at = (width: number, after = ''): Array<string> =>
+        alike((kind) => item(draw(kind, width, 30) + after) + item(t('c')), { ...lists, profile });
+      expect(at(430).slice(0, 2)).toEqual(['1. 90 102', below ? '2. 90 117' : `2. 90 ${under}`]);
+      for (const width of [434, 445, 500]) {
+        const [box, first, second] = below
+          ? [`[] 108 87 ${String(width)}x30`, '1. 90 84', '128']
+          : [`[] 108 72 ${String(width)}x30`, '1. 90 102', under];
+        expect(at(width)).toEqual([first, `2. 90 ${second}`, box, `c 108 ${second}`]);
+      }
+      // A word no line holds is cut under it as anywhere.
+      const long = at(445, t(` ${'x'.repeat(100)}`));
+      expect(long.filter((s) => s.startsWith('x')).length).toBeGreaterThan(1);
+      expect(long).toContain(`[] 108 ${below ? '87' : '72'} 445x30`);
+      // Words with no room beside the number are cut there, and stay.
+      const cut = words(item(t('x'.repeat(100))), { profile }).filter((s) =>
+        /^x+ 108 8[34]$/u.test(s),
+      );
+      expect(cut).toHaveLength(1);
+      if (!below) continue;
+      // With a wider line under it, a word that goes down whole starts one of its own.
+      const wide = item(draw('picture', 360, 30) + t(' yy') + t('x'.repeat(100))).replace(
+        '</w:pPr>',
+        '<w:ind w:left="0" w:firstLine="2000"/></w:pPr>',
+      );
+      const [page] = stands(wide, { ...lists, profile });
+      expect(page!.find((s) => s.startsWith('[]'))).toBe('[] 72 87 360x30');
+      expect(page!.filter((s) => / 117$/u.test(s))).toEqual([]);
+    }
+  });
+
+  it('is one by its style too, and none under a list there is not', () => {
+    const stylesXml = `<w:style w:type="paragraph" w:styleId="L"><w:name w:val="L"/><w:pPr>${inList()}</w:pPr></w:style>`;
+    const styled = (pr: string): FlowDoc =>
+      flowOf(p(draw('picture', 60, 30), `<w:pStyle w:val="L"/>${pr}`), { ...lists, stylesXml });
+    const kinds = (flow: FlowDoc): Array<string> => flow.body.map((el) => el.kind);
+    expect(kinds(styled(''))).toEqual(['paragraph']);
+    // §17.9.18 — numId 0 takes the number away; 7 names no list.
+    expect(kinds(styled(inList(0)))).toEqual(['image']);
+    expect(kinds(styled(inList(7)))).toEqual(['image']);
+  });
+
+  it('is counted where its paragraph ends a section', () => {
+    const formula = '<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>';
+    for (const only of [draw('picture', 60, 30), draw('shape', 60, 30), formula]) {
+      const last = item(only).replace('</w:pPr>', ends);
+      const [, second] = stands(item(t('a')) + last + item(t('c')), lists);
+      expect(second).toEqual(['3. 90 83', 'c 108 83']);
+    }
+    // An empty mark that only ends one is still no item.
+    const mark = item('').replace('</w:pPr>', ends);
+    const [, after] = stands(item(t('a')) + mark + item(t('c')), lists);
+    expect(after).toEqual(['2. 90 83', 'c 108 83']);
+  });
+
+  it('has its number in a cell, a header and a note', () => {
+    const cell = `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>${round3('shape')}</w:tc></w:tr></w:tbl>${p('')}`;
+    const numbers = (body: string, asked: Asked = {}): string =>
+      words(body, asked)
+        .map((s) => s.split(' ')[0]!)
+        .join(' ');
+    expect(numbers(cell)).toBe('1. a 2. 3. c');
+    const header = numbers(p(t('z')), {
+      headerXml: round3('shape'),
+      section: '<w:headerReference w:type="default" r:id="rId10"/>',
+    });
+    expect(header).toContain('1. a 2. 3. c');
+    const note = numbers(p('<w:r><w:footnoteReference w:id="2"/></w:r>'), {
+      footnotesXml: `<w:footnote w:id="2">${round3('group')}</w:footnote>`,
+    });
+    expect(note).toContain('1. a 2. 3. c');
+  });
+
+  it('is counted with the text boxes, whose lists count apart from the body', () => {
+    const box = (first: string): string =>
+      p(draw('shape', 200, 60, { text: item(t(first)) + item(draw('picture', 20, 5)) }));
+    const body = item(t('a')) + box('p') + item(t('b')) + box('q') + item(t('c'));
+    const at = words(body).map((s) => s.split(' ')[0]!);
+    const numberOf = (word: string): string => at[at.indexOf(word) - 1]!;
+    expect(['a', 'b', 'c', 'p', 'q'].map(numberOf)).toEqual(['1.', '2.', '3.', '1.', '3.']);
+    // So they do in a group.
+    const member = wsp(80, 40, { text: item(t('q')) });
+    const group = p(draw('group', 200, 60, { text: item(t('p')), over: member }));
+    const inGroup = words(item(t('a')) + group + item(t('b'))).map((s) => s.split(' ')[0]!);
+    expect(['a', 'b', 'p', 'q'].map((w) => inGroup[inGroup.indexOf(w) - 1])).toEqual([
+      '1.',
+      '2.',
+      '1.',
+      '2.',
+    ]);
+  });
+
+  it('is counted on from the text boxes of a header to those of the footer', () => {
+    const box = (word: string): string => p(draw('shape', 100, 30, { text: item(t(word)) }));
+    const at = words(p(t('z')), {
+      headerXml: item(t('a')) + box('p'),
+      footerXml: box('q') + item(t('b')),
+      section:
+        '<w:headerReference w:type="default" r:id="rId10"/><w:footerReference w:type="default" r:id="rId11"/>',
+    }).map((s) => s.split(' ')[0]!);
+    expect(['a', 'b', 'p', 'q'].map((w) => at[at.indexOf(w) - 1])).toEqual([
+      '1.',
+      '2.',
+      '1.',
+      '2.',
+    ]);
+  });
+
+  it('is counted apart in the text boxes of a .doc', () => {
+    const main = ['a', '\u0008b', '\u0008c', ''].join('\r');
+    const flow = readDoc(
+      buildDoc([{ text: main, compressed: false }], {
+        shapes: ['p\rq\r', 'r\r'].map((text, i) => ({
+          cp: 2 + 3 * i,
+          rectTwips: [0, 0, 5760, 1440] as const,
+          type: 202,
+          text,
+        })),
+        // The story of each box ends in a mark of its own, which is no item.
+        paraRuns: [2, 3, 3, 2, 2, 1, 2].map((length) => ({ length, listIlfo: 1, listIlvl: 0 })),
+        lists: {
+          lfos: [100],
+          lstfs: [{ lsid: 100, simple: true, levels: [{ nfc: 0, iStartAt: 1, xst: [0, 0x2e] }] }],
+        },
+      }),
+    ).doc;
+    const said = (blocks: FlowDoc['body']): Array<string> =>
+      blocks.flatMap((el) =>
+        el.kind === 'paragraph'
+          ? [el.paragraph.runs.map((run) => run.text).join('')]
+          : el.kind === 'shape'
+            ? said(el.shape.text?.content ?? [])
+            : [],
+      );
+    expect(said(flow.body).sort()).toEqual(['1.\ta', '1.\tp', '2.\tb', '2.\tq', '3.\tc', '3.\tr']);
+  });
+
+  it('is written back an item, with what its picture shows', () => {
+    for (const kind of ['picture', 'shape', 'group'] as const) {
+      const flow = flowOf(round3(kind, { alt: 'A red box' }), lists);
+      const { bytes } = writeDocx(flow);
+      const back = Ream.parse(bytes).flow;
+      expect(shown(pagesOf(back)[0]!)).toEqual(shown(pagesOf(flow)[0]!));
+      const xml = new TextDecoder().decode(OpcPackage.open(bytes).getPart('word/document.xml'));
+      expect(xml).toContain('descr="A red box"');
+    }
+  });
+
+  it('is said in HTML and in Markdown, where a number that goes shifts the rest', () => {
+    const written = (body: string, write: typeof writeHtml | typeof writeMarkdown): string =>
+      new TextDecoder().decode(write(flowOf(body, lists)).bytes);
+    const alt = { alt: 'A red box' };
+    expect(written(round3('picture', alt), writeHtml)).toContain('alt="A red box"');
+    const md = (body: string): string =>
+      written(body, writeMarkdown).replace(/\(data:[^)]*\)/gu, '(…)');
+    expect(md(round3('picture', alt))).toBe('1. a\n2. ![A red box](…)\n3. c\n');
+    // What Markdown cannot draw is not there, but its place in the list is.
+    expect(md(round3('shape'))).toBe('1. a\n2.\n3. c\n');
+    expect(md(round3('chart'))).toBe('1. a\n2.\n3. c\n');
+    expect(md(item(t('a')) + item('') + item(t('c')))).toBe('1. a\n2.\n3. c\n');
+    // A bullet has none to keep, and words between two items part the list.
+    const bullets = item(t('a'), 2) + item(draw('shape', 60, 30), 2) + item(t('c'), 2);
+    expect(md(bullets)).toBe('- a\n- c\n');
+    expect(md(round3('shape', { text: p(t('in the box')) }))).toBe(
+      '1. a\n\nin the box\n\n2.\n3. c\n',
+    );
+  });
+});
+
+// §14.8.4.5 — what a picture shows is said by a Figure, wherever the picture stands.
+describe('a picture among words in a tagged file', () => {
+  /** The structure elements of a type, and the content of the page. */
+  const taggedPdf = (body: string, asked: BuildDocxOptions = {}): string =>
+    Buffer.from(
+      convertDocxToPdfSync(buildDocxFromBody(body, { images: { rIdP: PNG }, ...asked }), {
+        fonts: FONTS,
+        tagged: true,
+      }),
+    ).toString('latin1');
+  const altOf = (words: string): string =>
+    `/Alt <FEFF${Buffer.from(words, 'utf16le').swap16().toString('hex').toUpperCase()}>`;
+
+  it('is a figure in its paragraph, and its words are not', () => {
+    const line = t('a ') + draw('picture', 60, 30, { alt: 'A red box' }) + t(' b');
+    const pdf = taggedPdf(p(line));
+    const figure = /\/S \/Figure[^\n]*/u.exec(pdf)!;
+    expect(figure[0]).toContain(altOf('A red box'));
+    const parent = /\/P (\d+) 0 R/u.exec(figure[0])![1]!;
+    expect(new RegExp(`\\n${parent} 0 obj\\s*<<[^>]*/S /P\\b`, 'u').test(pdf)).toBe(true);
+    // The words before it, the picture, the words after it: each content of its own.
+    const parts = [...pdf.matchAll(/\/(P|Figure) <<\/MCID (\d+)>> BDC([\s\S]*?)EMC/gu)];
+    expect(parts.map((m) => [m[1], m[2], m[3]!.includes(' Do')])).toEqual([
+      ['P', '0', false],
+      ['Figure', '1', true],
+      ['P', '2', false],
+    ]);
+    for (const part of parts) {
+      expect((part[3]!.match(/\bBT\b/gu) ?? []).length).toBe(
+        (part[3]!.match(/\bET\b/gu) ?? []).length,
+      );
+    }
+  });
+
+  it('is one in a line from right to left, and not in a header, which is no part of the text', () => {
+    const line = t('a ') + draw('picture', 60, 30, { alt: 'A red box' }) + t(' b');
+    expect(taggedPdf(p(line, '<w:bidi/>'))).toContain(altOf('A red box'));
+    const header = taggedPdf(
+      `${p(t('z'))}<w:sectPr><w:headerReference w:type="default" r:id="rId10"/></w:sectPr>`,
+      { headerXml: p(line), headerImages: { rIdP: PNG } },
+    );
+    expect(header).toContain(' Do');
+    expect(header).not.toContain('/S /Figure');
+  });
+
+  it('is painted as it is in a file that is not', () => {
+    const line = t('a ') + draw('picture', 60, 30, { shadow: true }) + t(' b');
+    const docx = buildDocxFromBody(p(line), { images: { rIdP: PNG } });
+    const painted = (tagged: boolean): Array<string> =>
+      Buffer.from(convertDocxToPdfSync(docx, { fonts: FONTS, tagged }))
+        .toString('latin1')
+        .split('\n')
+        .filter((op) => / (cm|re|rg|Tm|Do)$/u.test(op));
+    expect(painted(true)).toEqual(painted(false));
+  });
+
+  it('is one in the words VML says of it, and as a metafile', () => {
+    const vml =
+      '<w:r><w:pict><v:shape style="width:60pt;height:30pt" alt="A red box"><v:imagedata r:id="rIdP"/></v:shape></w:pict></w:r>';
+    expect(taggedPdf(p(t('a ') + vml))).toContain(altOf('A red box'));
+    // EMR_HEADER, one EMR_RECTANGLE and EMR_EOF.
+    const words = [1, 88, 0, 0, 100, 50, 0, 0, 0, 0, 0x464d4520, ...new Array<number>(11).fill(0)];
+    const bytes = new Uint8Array(
+      Int32Array.from([...words, 43, 24, 10, 10, 90, 40, 14, 20, 0, 0, 0]).buffer,
+    );
+    const images = { rIdP: { contentType: 'image/x-emf', bytes, extension: 'emf' } };
+    const line = t('a ') + draw('picture', 60, 30, { alt: 'A red box' });
+    expect(taggedPdf(p(line), { images })).toContain(altOf('A red box'));
+  });
+
+  it('is none where it cannot be drawn, nor as the bullet of a list', () => {
+    const images = {
+      rIdP: { contentType: 'image/png', bytes: new Uint8Array([1, 2, 3]), extension: 'png' },
+    };
+    const line = p(t('a ') + draw('picture', 60, 30, { alt: 'A red box' }));
+    expect(taggedPdf(line, { images })).not.toContain('/S /Figure');
+    const flow = flowOf(line);
+    const [el] = flow.body;
+    if (el?.kind !== 'paragraph') throw new Error('no line');
+    const said = (listMarker: boolean): ReadonlyArray<string | undefined> => {
+      const runs = el.paragraph.runs.map((run) => (listMarker ? { ...run, listMarker } : run));
+      const paragraph = { ...el.paragraph, runs };
+      const [page] = pagesOf({ ...flow, body: [{ kind: 'paragraph', paragraph }] });
+      return page!.commands.flatMap((item) =>
+        item.type === 'line'
+          ? item.line.tokens.flatMap((k) => (k.kind === 'image' ? [k.altText] : []))
+          : [],
+      );
+    };
+    expect([said(false), said(true)]).toEqual([['A red box'], [undefined]]);
   });
 });

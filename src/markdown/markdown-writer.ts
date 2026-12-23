@@ -241,8 +241,19 @@ function emitBlock(out: Array<string>, el: BodyElement, ctx: EmitCtx): void {
     emitParagraph(out, el.paragraph, ctx);
     return;
   }
-  // Any other block ends whatever list was running.
-  ctx.list.length = 0;
+  // Any other block ends whatever list was running, unless nothing of it is said:
+  // a shape or a chart that stands in an item of the list is no break in it.
+  const running = ctx.list.splice(0);
+  const before = out.length;
+  emitOtherBlock(out, el, ctx);
+  if (out.length === before) ctx.list.push(...running);
+}
+
+function emitOtherBlock(
+  out: Array<string>,
+  el: Exclude<BodyElement, { kind: 'paragraph' }>,
+  ctx: EmitCtx,
+): void {
   if (el.kind === 'table') {
     emitTable(out, el.table, ctx);
     // The drawings over a spreadsheet grid follow it — each once, however
@@ -317,11 +328,16 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   }
 
   if (marker !== undefined) {
-    // A marked paragraph with nothing in it is a BLANK LINE inside a text box,
+    // A bulleted paragraph with nothing in it is a BLANK LINE inside a text box,
     // which is how a deck spaces its bullets out; it is not an item of the
     // list, and drawn as one it is a bullet standing alone against no words.
-    // The list itself carries on around it.
-    if (!empty) emitListItem(out, resolved, marker, inline, ctx);
+    // The list itself carries on around it. A numbered one keeps its number: a
+    // reader counts the items on from the first (CommonMark §5.3), so without
+    // the second, whose shape Markdown cannot draw, the third read 2.
+    const { numId = '', ilvl = 0 } = resolved.numbering ?? {};
+    if (!empty || isOrdered(marker, numberingLevel(numId, ilvl, ctx.numbering))) {
+      emitListItem(out, resolved, marker, empty ? '' : inline, ctx);
+    }
     return;
   }
 
@@ -447,8 +463,7 @@ function listBullet(
   ctx: EmitCtx,
 ): string {
   const level = numberingLevel(numId, ilvl, ctx.numbering);
-  const ordered = level ? level.format !== 'bullet' && level.format !== 'none' : /\d/.test(marker);
-  if (!ordered) return '-';
+  if (!isOrdered(marker, level)) return '-';
   if (level && level.format !== 'decimal' && level.format !== 'decimalZero') {
     lose(ctx, 'degraded', FEATURES.lists, `${level.format} list markers render as decimal`);
   }
@@ -459,6 +474,11 @@ function listBullet(
     lose(ctx, 'degraded', FEATURES.lists, 'multi-level list marker flattened to one number');
   }
   return `${digits !== undefined ? Number(digits) : counter}.`;
+}
+
+/** Whether a list counts at a level, or by an item's marker where the level is not known. */
+function isOrdered(marker: string, level: NumberingLevel | undefined): boolean {
+  return level ? level.format !== 'bullet' && level.format !== 'none' : /\d/.test(marker);
 }
 
 /**
@@ -1089,7 +1109,8 @@ function literalRun(run: Run, ctx: EmitCtx): string | undefined {
     return '';
   }
   if (run.inlineImage !== undefined) {
-    return linkify(pictureMarkdown(run.inlineImage.resource, undefined, ctx), run, ctx);
+    const { resource, altText } = run.inlineImage;
+    return linkify(pictureMarkdown(resource, altText, ctx), run, ctx);
   }
   if (run.columnBreak === true || (run.pageBreak === true && ctx.pageBreaks === 'drop')) {
     lose(ctx, 'dropped', FEATURES.sections, 'page breaks have no markdown expression');
