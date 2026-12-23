@@ -3125,6 +3125,17 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### Whose line a slide's shape has — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
+
+- **Change:** the line comes as the fill does: what the shape states, then what its own style names (`a:lnRef`), then what
+  its layout or master shape states. The prototype's went before the style's, so a master's `a:noFill` left customGeo's
+  titles without their white line.
+- **Counted:** 5 decks have a placeholder with such a style and no line of its own, 4 change: customGeo.pptx (19 slides),
+  ShapeLineProperties, bnc904423 and aascu…cooper (one box each). Each has LibreOffice's line now, tdf160490 is as it was.
+- **The ids of gradients in HTML** were `grad0`… in every drawing of a page, so the second shape took the first one's; that
+  was put right with the shadows (5227d1f, `shape0g0`), and has a test now.
+- **Checks:** two tests in `tests/pptx-slide.test.ts`; the first fails before.
+
 ### What a deck asks for and does not get is a loss — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** each kind of thing the slide readers skip is told once a deck, with the first slide that has it: of words, a

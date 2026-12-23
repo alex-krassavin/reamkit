@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
-import type { Paragraph, ShapeFill } from '@/core/document-model';
+import type { Paragraph, ShapeFill, ShapeLine } from '@/core/document-model';
 import { FontRegistry } from '@/core/font';
 import { parseTtf } from '@/core/font/ttf-parser';
 import { paintPlan } from '@/layout/page-doc';
@@ -3163,6 +3163,48 @@ describe('a shape drawn from a gallery style (§20.1.4.2)', () => {
       c.kind === 'paragraph' ? c.paragraph.runs : [],
     )[0];
     expect(run?.properties.colorHex).toBe('FFFFFF');
+  });
+
+  it('takes the line its style names over the one its prototype states', () => {
+    // customGeo's titles name a white line, and the master's title says noFill.
+    const title = (own: string, idx: number): string =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="3" name="t"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>` +
+      `<p:spPr>${own}</p:spPr><p:style><a:lnRef idx="${idx}"><a:srgbClr val="223344"/></a:lnRef>` +
+      `<a:fillRef idx="0"/><a:effectRef idx="0"/><a:fontRef idx="minor"/></p:style>` +
+      `<p:txBody><a:bodyPr/><a:p><a:r><a:t>Hi</a:t></a:r></a:p></p:txBody></p:sp>`;
+    const lineOf = (sp: string, prototype: string): ShapeLine | undefined => {
+      const layoutSpTree =
+        `<p:sp><p:nvSpPr><p:cNvPr id="2" name="t"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>` +
+        `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm>${prototype}</p:spPr></p:sp>`;
+      const { flow } = Ream.parse(buildPptx([sp], { layoutMaster: { layoutSpTree } }));
+      return flow.body.flatMap((e) => (e.kind === 'shape' ? [e.shape] : []))[0]?.line;
+    };
+    const red = '<a:ln w="25400"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>';
+    expect(lineOf(title('', 1), '<a:ln><a:noFill/></a:ln>')).toMatchObject({
+      fill: 'solid',
+      colorHex: '223344',
+    });
+    expect(lineOf(title('', 1), red)?.colorHex).toBe('223344');
+    expect(lineOf(title('', 0), red)?.colorHex).toBe('FF0000');
+    expect(lineOf(title('<a:ln><a:noFill/></a:ln>', 1), red)?.fill).toBe('none');
+    // Its own width and dash, in the style's colour.
+    const dashed = lineOf(title('<a:ln w="38100"><a:prstDash val="dash"/></a:ln>', 1), red);
+    expect(dashed).toMatchObject({ width: 3, dash: 'dash', colorHex: '223344' });
+  });
+
+  it('has its gradient under an id no other shape of the page has', async () => {
+    const swept = (hex: string): string =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="3" name="g"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm>` +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:gradFill><a:gsLst>` +
+      `<a:gs pos="0"><a:srgbClr val="${hex}"/></a:gs><a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs>` +
+      `</a:gsLst><a:lin ang="0"/></a:gradFill></p:spPr></p:sp>`;
+    const deck = buildPptx([swept('112233') + swept('445566'), swept('778899')]);
+    const html = decoder.decode(await Ream.parse(deck).convert('html'));
+    const ids = [...html.matchAll(/<linearGradient id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(html).toContain(`fill="url(#${id})"`);
   });
 
   // §20.1.8.33 — a `a:gradFill` holding only a direction states no colours at

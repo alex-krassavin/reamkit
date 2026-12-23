@@ -502,9 +502,12 @@ function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock |
   // …and whichever of those it came from, a bare `a:gradFill` on the shape
   // turns it: the colours are the style's, the direction is the shape's.
   const styled = withStatedDirection(resolved, spPr);
-  const lineFrom = from((n) => poChildren(n).some((c) => poIs(c, 'a:ln')));
-  let line = lineFrom ? parseLine(lineFrom, colors) : undefined;
+  // Its line comes the way its fill does: what the shape states, then its style's,
+  // then the prototypes'. customGeo's titles name a white one and the master none.
+  const statesLine = (n: PoNode): boolean => poChildren(n).some((c) => poIs(c, 'a:ln'));
   const fromStyle = style ? styleRefLine(style, colors, ctx.themeLineWidths) : undefined;
+  const lineFrom = stated(statesLine) ?? (fromStyle ? undefined : lent(statesLine));
+  let line = lineFrom ? parseLine(lineFrom, colors) : undefined;
   if (fromStyle) {
     line = line ? { ...fromStyle, ...definedProps(line) } : fromStyle;
   } else if (line && lineFrom && !statesLineFill(lineFrom)) {
