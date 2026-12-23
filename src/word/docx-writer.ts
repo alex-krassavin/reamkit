@@ -331,6 +331,8 @@ interface WriteState {
   // drawings stand before the paragraph they are anchored in, a page-opening
   // one included (see `drawingsHungOff`).
   readonly typesetByWord: boolean;
+  // The text of the boxes is the drawing engine's, a deck's or a sheet's.
+  readonly drawnText: boolean;
   // A drawing turned through a quarter is placed by its extent on its side, as
   // Word places one from compatibility mode 14 on (see `anchorOfDrawing`).
   readonly boxesTurn: boolean;
@@ -452,6 +454,8 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     numbered: flow.numbering !== undefined,
     ...(flow.numbering ? { numbering: flow.numbering } : {}),
     typesetByWord: flow.typesetBy === 'word',
+    drawnText:
+      flow.typesetBy === 'powerpoint' || flow.typesetBy === 'excel' || flow.markersStand === false,
     sizeStatedNowhere,
     rootCsPt: !sizeStatedNowhere
       ? DEFAULT_RUN.fontSizePt
@@ -3133,7 +3137,11 @@ function tableXml(
   }
   const grid = table.grid.map((w) => `<w:gridCol w:w="${twips(w)}"/>`).join('');
   const rows = table.rows.map((row) => rowXml(row, table.grid, losses, state, scope)).join('');
-  return `<w:tbl>${tblPrXml(table.properties, style)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  // A slide's table keeps the widths of its grid, whatever its cells hold.
+  const properties: TableProperties = state.drawnText
+    ? { layout: 'fixed', ...table.properties }
+    : table.properties;
+  return `<w:tbl>${tblPrXml(properties, style)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 /**

@@ -2069,7 +2069,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - It stays on its slide's page. Word hangs a floating table off the paragraph after it and stands it on that
     paragraph's page; the one after a slide's last table opens the next slide's. Such a table gets a paragraph one point
     high of its own.
-- **Counted:** 7 tables in 5 corpus decks stood on the next slide's page.
+  - Its layout is written as fixed. With a grid alone the columns took their widths from the words in them, and a table
+    could run off the slide.
+- **Counted:** 7 tables in 5 corpus decks stood on the next slide's page; all 85 tables of the decks were written without
+  a layout. Of hbcu_leadershipsummit's 1248 words 380 were on the wrong slide or off the paper, and none is now.
 - **Skills, docs:** `guides/scope.md` says so of the `.docx` output; no skill speaks of it.
 - **Checks:** `tests/deck-to-docx.test.ts`.
 
