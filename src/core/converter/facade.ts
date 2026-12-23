@@ -14,6 +14,7 @@ import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { ConvertDocxOptions } from '@/word/docx-to-pdf';
 import { DEFAULT_READERS, toFlowDoc } from '@/core/converter/readers';
 import { Ream } from '@/core/converter/ream';
+import { isEncryptedPackage, openPackage } from '@/core/crypto/offcrypto';
 import { ConversionLossError } from '@/core/ir';
 import { writeXlsx } from '@/excel/xlsx-writer';
 import { writeHtml } from '@/html/html-writer';
@@ -35,6 +36,13 @@ export interface ConvertOptions extends ConvertDocxOptions {
    * recorded loss instead of returning it in the report.
    */
   readonly strict?: boolean;
+  /**
+   * The password an encrypted source is opened with: a PDF's (the user's or the
+   * owner's, ISO 32000 §7.6) or an Office package's (MS-OFFCRYPTO). A wrong one, or
+   * none where one is needed, throws `WrongPasswordError`. It opens the source and
+   * nothing else: the output is not encrypted, and a loss or an error never holds it.
+   */
+  readonly password?: string;
   /**
    * E-SHEET W9 — reference date for conditional-format `timePeriod` rules and
    * TODAY()/NOW() in `expression` rules (spreadsheet input), and for a date of a
@@ -71,12 +79,10 @@ export interface ConvertResult {
 }
 
 function readToFlow(
-  reader: DocumentReader<SourceDoc>,
-  bytes: Uint8Array,
+  read: ReadResult<SourceDoc>,
   options: ProjectSheetOptions = {},
   placesNothing = false,
 ): ReadResult<FlowDoc> {
-  const read = reader.read(bytes, options.now ? { now: options.now } : {});
   // A medium that places nothing reads a source kept as a page for marks it
   // drops anyway as the document it is without them (see ReadResult.flowing).
   const { doc, losses } = (placesNothing ? read.flowing?.() : undefined) ?? read;
@@ -92,9 +98,17 @@ function readToFlow(
 export interface Converter {
   /** The registered readers, in sniffing order. */
   readonly readers: ReadonlyArray<DocumentReader<SourceDoc>>;
-  /** Detect the input format by reader sniffing; undefined when unknown. */
+  /**
+   * Detect the input format by reader sniffing; undefined when unknown, and for an
+   * encrypted Office package, whose format shows once it is opened
+   * (`isEncryptedPackage` tells one).
+   */
   detect: (bytes: Uint8Array) => DocumentReader<SourceDoc> | undefined;
-  /** Read the bytes and convert them to the requested target (default `'pdf'`). */
+  /**
+   * Read the bytes and convert them to the requested target (default `'pdf'`).
+   * Rejects with `WrongPasswordError` where the source is encrypted and
+   * {@link ConvertOptions.password} does not open it.
+   */
   convert: (bytes: Uint8Array, options?: ConvertOptions) => Promise<ConvertResult>;
 }
 
@@ -121,17 +135,24 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
     bytes: Uint8Array,
     options: ConvertOptions = {},
   ): Promise<ConvertResult> => {
-    const { to = 'pdf', strict = false, fontProviders, ...rest } = options;
-    const reader = detect(bytes);
-    if (!reader) {
+    const { to = 'pdf', strict = false, fontProviders, password, ...rest } = options;
+    const known = (source: Uint8Array): DocumentReader<SourceDoc> => {
+      const reader = detect(source);
+      if (reader) return reader;
       throw new Error('Unrecognized input format (no registered reader sniffs these bytes)');
-    }
+    };
+    const read = (): ReadResult<SourceDoc> => {
+      const source = openPackage(bytes, password);
+      return known(source).read(source, {
+        ...(password !== undefined ? { password } : {}),
+        ...(rest.now ? { now: rest.now } : {}),
+      });
+    };
     const losses: Array<Loss> = [];
     if (to === 'docx') {
       // FlowDoc → docx writer directly: re-serialization, zero I/O.
       const { doc: flow, losses: readLosses } = readToFlow(
-        reader,
-        bytes,
+        read(),
         rest.now ? { now: rest.now } : undefined,
       );
       losses.push(...readLosses);
@@ -144,7 +165,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
     if (to === 'html') {
       // FlowDoc → html writer directly: no layout and no fonts — zero I/O. A
       // workbook is projected for the screen, as Ream.convert does.
-      const { doc: flow, losses: readLosses } = readToFlow(reader, bytes, {
+      const { doc: flow, losses: readLosses } = readToFlow(read(), {
         ...(rest.now ? { now: rest.now } : {}),
         screen: true,
       });
@@ -159,8 +180,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
       // FlowDoc → markdown writer directly: the same flow medium as html,
       // narrower — structure kept, geometry dropped and reported.
       const { doc: flow, losses: readLosses } = readToFlow(
-        reader,
-        bytes,
+        read(),
         // Each cell's text in its own column: markdown has no widths for it to
         // run on over (ProjectSheetOptions.spill).
         { ...(rest.now ? { now: rest.now } : {}), spill: false },
@@ -176,7 +196,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
     if (to === 'xlsx') {
       // SheetDoc → xlsx writer directly (E-SHEET SD1): the writer needs the
       // native grid, so a flow source (docx) cannot target xlsx. Zero I/O.
-      const { doc, losses: readLosses } = reader.read(bytes);
+      const { doc, losses: readLosses } = read();
       losses.push(...readLosses);
       if (doc.kind !== 'sheet') {
         throw new Error("to: 'xlsx' requires a spreadsheet input; a flow document has no grid");
@@ -190,9 +210,14 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
     // The page targets are laid out, and that way there is one: Ream's. The
     // facade had its own to PDF, which read whatever was no workbook as a .docx:
     // a deck came out as a blank page, a .doc, a .ppt and a PDF threw, and no
-    // loss of any reader was told.
+    // loss of any reader was told. Ream opens an encrypted package too, which
+    // takes a second or more and is not to be done twice.
+    if (!isEncryptedPackage(bytes)) known(bytes);
     const { losses: sink, ...laidOut } = rest;
-    const laid = await Ream.parse(bytes, { readers }).convertWithReport(to, {
+    const laid = await Ream.parse(bytes, {
+      readers,
+      ...(password !== undefined ? { password } : {}),
+    }).convertWithReport(to, {
       ...laidOut,
       ...(fontProviders ? { fontProviders } : {}),
     });

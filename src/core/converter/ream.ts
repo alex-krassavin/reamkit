@@ -41,8 +41,7 @@ import { companionsInFlow, scriptsInFlow } from '@/core/fonts/scripts';
 import { familiesInFlow } from '@/core/fonts/families';
 import { namesWithOwnFaces, resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { ConversionLossError } from '@/core/ir';
-import { decryptPackage, isEncryptedPackage } from '@/core/crypto/offcrypto';
-import { WrongPasswordError } from '@/core/crypto/password-error';
+import { openPackage } from '@/core/crypto/offcrypto';
 import { writeDocx } from '@/word/docx-writer';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { writeXlsx } from '@/excel/xlsx-writer';
@@ -63,7 +62,8 @@ export interface ReamParseOptions {
    * The password an encrypted source is opened with: a PDF's user password
    * (ISO 32000 §7.6) or an OOXML package's (ECMA-376 §2.3, MS-OFFCRYPTO).
    * Defaults to the empty string, which opens a PDF's common permissions-only
-   * encryption (EP14); an encrypted OOXML package always names a password.
+   * encryption (EP14) and a workbook locked with the password Excel tries by
+   * itself; any other encrypted package needs its own.
    */
   readonly password?: string;
   /**
@@ -240,16 +240,7 @@ export class Ream {
     // ECMA-376 §2.3 — an encrypted package is an OLE container holding the whole
     // OPC zip as ciphertext, which every reader correctly declines. Given the
     // password it opens here, and what comes out is an ordinary document.
-    let source = bytes;
-    if (isEncryptedPackage(bytes)) {
-      if (options.password === undefined) {
-        throw new WrongPasswordError(
-          'Password-protected OOXML document (ECMA-376 §2.3 EncryptedPackage) — ' +
-            'pass the password as `password`',
-        );
-      }
-      source = decryptPackage(bytes, options.password);
-    }
+    const source = openPackage(bytes, options.password);
     const reader = readers.find((r) => r.sniff(source));
     if (!reader) {
       throw new Error(

@@ -64,6 +64,8 @@ const doc = Ream.parse(bytes, { password: 'letmein' });
 const pdf = await doc.convert('pdf');
 ```
 
+`createConverter().convert(bytes, { to: 'pdf', password })` takes it too.
+
 Every scheme stores a verifier, so a wrong password is refused rather than
 producing rubbish — as `WrongPasswordError`, which you can catch by type and
 so tell apart from a corrupt file:

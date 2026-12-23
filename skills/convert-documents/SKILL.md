@@ -127,7 +127,8 @@ const html = new TextDecoder().decode(await doc.convert('html'));
 The same `password` option opens an encrypted Office package (both MS-OFFCRYPTO
 schemes) and a PDF (its user or owner password). A wrong password, or none where
 one is needed, throws `WrongPasswordError`. `isEncryptedPackage` answers from
-the bytes for an Office package only; a PDF has to be tried.
+the bytes for an Office package only; a PDF has to be tried. A workbook Excel opens
+without asking (it locks some with a password of its own) opens here without one too.
 
 ```ts
 import { Ream, WrongPasswordError, isEncryptedPackage } from 'reamkit';
@@ -148,7 +149,8 @@ async function open(bytes: Uint8Array): Promise<Ream> {
 }
 ```
 
-The output of `convert` is never encrypted, whatever the source was. To keep a
+`createConverter().convert(bytes, { to, password })` takes the password as well and
+throws the same class. The output of `convert` is never encrypted, whatever the source was. To keep a
 PDF protected, encrypt it on the way out with `encrypt` (see `pdf-compliance`).
 
 ### Read the loss report, or refuse lossy output

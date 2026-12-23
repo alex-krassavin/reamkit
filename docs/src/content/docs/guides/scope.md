@@ -352,8 +352,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 **Password-protected packages (ECMA-376 §2.3, MS-OFFCRYPTO)**
 - An encrypted `.docx` / `.xlsx` / `.pptx` is not a zip at all: the whole OPC
   package is ciphertext inside an OLE container. Given the password
-  (`Ream.parse(bytes, { password })`) it is decrypted and read like any other
-  document. Both schemes in the wild are supported — the **standard** one
+  (`Ream.parse(bytes, { password })`, or `password` beside `to` in
+  `createConverter().convert`) it is decrypted and read like any other
+  document. A workbook locked with the password Excel tries by itself opens without one. Both schemes in the wild are supported — the **standard** one
   (Office 2007 and LibreOffice: AES-ECB under a key spun from 50 000 SHA-1
   rounds) and the **agile** one (Office 2010 and later: an XML descriptor
   naming its own hash and cipher, the package cut into 4096-byte segments with

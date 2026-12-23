@@ -1415,6 +1415,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The converter takes a password — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
+
+- **Change:** `createConverter().convert(bytes, { to, password })` opens a protected `.docx`, `.xlsx`, `.pptx` or PDF for every target.
+  Before, it did not know an encrypted package for a document at all, and told the caller of a PDF to pass a `password` it had no
+  option for. A wrong password, and none where one is needed, throw `WrongPasswordError`, the second naming the option.
+- **How:** `openPackage` (`src/core/crypto/offcrypto.ts`) is now the one way in, for `Ream.parse` and the facade. To PDF and SVG the
+  facade leaves it to Ream, so that no package is decrypted twice: Office's 100,000 rounds take a second or more here.
+- **Change:** an encrypted package opened without a password is first tried with `VelvetSweatshop`, for both ways in. Excel locks
+  with it what nobody was to be kept from reading, and opens it unasked; so does LibreOffice, checked with 58616.xlsx, the one of
+  the corpus's eight encrypted packages that has it. It refused to open before. The empty string counts as none.
+- **Not logged, not kept:** neither error has the password, nor any loss or output (tested). It lives as long as the call, but for
+  a PDF whose `Ream` may read it a second time for Markdown.
+- **Not so:** the binary formats. A protected `.doc` or `.ppt` is told of as a loss, whatever the password; `.xls` see its own entry.
+  `convertDocxToPdf` and `convertXlsxToPdf` are internal and take none. `detect` cannot name the format of an encrypted package.
+- **Skills:** `convert-documents` read anew: says that the converter takes the password, and that such a workbook needs none.
+  **Docs:** `examples.md`, `getting-started.md`, `scope.md`, `README.md`.
+- **Checks:** `tests/facade-password.test.ts`, 14 cases, 12 failing on the code before. Its packages are locked by a fixture
+  with Node's ciphers, not ours, and LibreOffice opens one. No unprotected file of the corpus takes another way than before.
+
 ### Functions of worksheets in the formula engine — 2026-12-23, reamkit 1.40.0 (v1 after 2a05baf)
 
 - **Change:** the engine of the conditional formats has 195 functions, 37 more: `TEXT` and `FIXED`, `SUBTOTAL`, `MINIFS` and `MAXIFS`,
@@ -4603,7 +4622,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   twelve were looked at beside LibreOffice's: the families and the scripts are the change.
 - **Skills:** `convert-documents` counted `createConverter` among the exports that keep
   formats out of a bundle. It never did: it holds every reader and writer.
-- **Open:** the facade takes no `password`. A protected package is refused, as before.
+- **Closed since:** the facade takes a `password` ("The converter takes a password").
 - **Checks:** `tests/facade.test.ts` (one case a format, the losses, `strict`, the caller's
   sink and readers, an SVG without fonts), `tests/chart-losses.test.ts` (each target tells a
   loss once, PDF and SVG too) and `tests/font-provider.test.ts` (kana no face holds are told

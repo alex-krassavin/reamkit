@@ -199,7 +199,8 @@ overrides.
   writers consume (`docxWriter` works from the flow model, before layout).
 - `createConverter({ readers })` — a converter over a reader registry of your
   own: `detect` names the reader that recognises the bytes, and `convert` reads
-  and converts them in one call, returning `{ bytes, losses }`.
+  and converts them in one call, returning `{ bytes, losses }`. It takes a
+  protected source's `password` next to `to`.
 - `renderStyledPdf` drives the layout engine directly; the typed document
   model is on the `reamkit/document-model` subpath.
 

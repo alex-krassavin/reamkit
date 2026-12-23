@@ -3,64 +3,64 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "358e546b49f5f6f18b25dfdcfe1b1ded95a59335897125ca616767f879cc093a",
+      "fingerprint": "61c8fc7dec37730fa364e3fb32442f15ebd688594576d2f7d3fdaa1cdbcdc62f",
       "snapshot": {
-        "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
-        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
-        "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
-        "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
-        "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
+        "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
+        "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
+        "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
+        "skills/convert-documents/SKILL.md": "c0bf782fd93b57a7fe45f9852e273876d590f9a87803f44da9e1930746849766",
+        "src/core/converter/ream.ts": "5d1a76488f305b15e11347b00464fee5a34eb2e827029fc4c391ddf2c5fd98ea",
+        "src/core/crypto/offcrypto.ts": "113a937e99df7982342ec9894ca340b1eb86fda82d3705b98334c467dfafef1e",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "67a21a755d93abafaeec0be49b3a4d75cba21131",
+      "head": "e801322b9ae3e8d0a3c192bb2302fd2d693121fb",
       "outcome": "updated",
-      "reason": "Text over empty neighbours, centred selections and the empty cells of an .xls recorded in skill_spec.md with what Excel's print showed; no skill's guidance changes",
+      "reason": "Opening a protected file with its password and refusing a locked .xls: the guidance states both; rebased over chart fills and colours, which touch neither.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts at 67a21a755d93abafaeec0be49b3a4d75cba21131"
+        "Changed: README.md, docs/src/content/docs/guides/examples.md, docs/src/content/docs/guides/getting-started.md, skills/convert-documents/SKILL.md, src/core/converter/ream.ts, src/core/crypto/offcrypto.ts"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "629f075f10a499e4aca7757cded5a4516e926eef133b4562d35b7204005f6eeb",
+      "fingerprint": "7081316e186dbf4d6481670f842e28e38f078d96041d58ce7254dca72a45e410",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
+        "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
-        "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
+        "src/core/converter/ream.ts": "5d1a76488f305b15e11347b00464fee5a34eb2e827029fc4c391ddf2c5fd98ea",
         "src/markdown/markdown-writer.ts": "600ae818233bf91c1913c3b65dabc344235754d7a841bbc96ee1bf2f4e185927"
       },
-      "head": "6b2c98fd49423689bac8b5f240e8cf5b6d848866",
+      "head": "e801322b9ae3e8d0a3c192bb2302fd2d693121fb",
       "outcome": "updated",
-      "reason": "Framed tables, the text after frames that fill a page, floating tables' distances, document grid, line numbers, VML shape types and numbered drawings of .docx and .doc: spec entries added, no skill names the old behaviour",
+      "reason": "Opening a protected file with its password and refusing a locked .xls: the guidance states both; rebased over chart fills and colours, which touch neither.",
       "evidence": [
-        "Changed: src/markdown/markdown-writer.ts at 6b2c98fd49423689bac8b5f240e8cf5b6d848866"
+        "Changed: docs/src/content/docs/guides/examples.md, src/core/converter/ream.ts"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "3bf99fc52f85b3ab61c87c03836d862f5e153cb0650ca5141566c1b9d7f5af45",
+      "fingerprint": "754a35cb12c9a3535582b1d4b730e970cd339a79b5a42c5be64e69d2d8856ec2",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
+        "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "skills/pdf-compliance/SKILL.md": "187e24f1dcc2ec5741042d4da76fa3b1e8c57e057e3455cae7fa2d1f0eb3e52c",
-        "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
+        "src/core/converter/ream.ts": "5d1a76488f305b15e11347b00464fee5a34eb2e827029fc4c391ddf2c5fd98ea",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "67a21a755d93abafaeec0be49b3a4d75cba21131",
+      "head": "e801322b9ae3e8d0a3c192bb2302fd2d693121fb",
       "outcome": "updated",
-      "reason": "Text over empty neighbours, centred selections and the empty cells of an .xls recorded in skill_spec.md with what Excel's print showed; no skill's guidance changes",
+      "reason": "Opening a protected file with its password and refusing a locked .xls: the guidance states both; rebased over chart fills and colours, which touch neither.",
       "evidence": [
-        "Changed: src/core/converter/ream.ts at 67a21a755d93abafaeec0be49b3a4d75cba21131"
+        "Changed: docs/src/content/docs/guides/examples.md, src/core/converter/ream.ts"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "313784b684712a534018af89e458aa5ae1279137a38b2c0934e44a184af154e7",
+      "fingerprint": "8ec9d3fcf317a2df33c98d6c9e5a5ba8262ca98d990f47eda7869fa563d6c8a1",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "3b06c82aab251d20375e41b1e6c20868bb260a6a624fa463a08719fc4e81c866",
-        "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
+        "src/core/converter/facade.ts": "eda7b0c1f1d0621868a2d340c160928a9ada893897ef7965ae9b92561cf9bad3",
         "src/core/converter/project.ts": "94d94d15527c17d07cfd8a9c50290a938cf20e42dba5c60e60959af032359413",
-        "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
+        "src/core/converter/ream.ts": "5d1a76488f305b15e11347b00464fee5a34eb2e827029fc4c391ddf2c5fd98ea",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "478ab882c0be4f80d299232f558bf65b25f3f5e7faff3aa2833101f9f6ab85d5",
@@ -69,31 +69,31 @@
         "src/core/style-cascade/word-default-font.ts": "9b155c3a1816e9d548929d45d89eb4ebc9c4a3d56704efaebe7ce2ec90ea8637",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "05679b53078080e4f89452904e95bb522678d846",
+      "head": "e801322b9ae3e8d0a3c192bb2302fd2d693121fb",
       "outcome": "updated",
-      "reason": "Fixed paragraph spacing: the length stated stands for an automatic space under w:doNotUseHTMLParagraphAutoSpacing; scope.md names it, no skill speaks of spacing",
+      "reason": "Opening a protected file with its password and refusing a locked .xls: the guidance states both; rebased over chart fills and colours, which touch neither.",
       "evidence": [
-        "Changed: src/core/converter/project.ts at 05679b53078080e4f89452904e95bb522678d846"
+        "Changed: src/core/converter/facade.ts, src/core/converter/ream.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "f19385f21339d451dfc20573751c15dc3c4f097400419887450023e9c2b45005",
+      "fingerprint": "8230da03bfaa5b9802e022bed7a39af28340a7716c9ffc290946201e655a2938",
       "snapshot": {
-        "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
-        "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
-        "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
+        "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
+        "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
+        "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "8557881538b5a4aa35d0ee3c14f9cdf4d2376cb0088ebb8b7cb3901edb3e1826",
+        "skills/_artifacts/skill_spec.md": "b5b62c3bf123fc46ec07a8389022563882e23f529d2368b7d4005ba93fdb28d6",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
-        "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
+        "skills/convert-documents/SKILL.md": "c0bf782fd93b57a7fe45f9852e273876d590f9a87803f44da9e1930746849766",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
         "skills/pdf-compliance/SKILL.md": "187e24f1dcc2ec5741042d4da76fa3b1e8c57e057e3455cae7fa2d1f0eb3e52c",
         "skills/supply-fonts/SKILL.md": "3b06c82aab251d20375e41b1e6c20868bb260a6a624fa463a08719fc4e81c866",
-        "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
+        "src/core/converter/facade.ts": "eda7b0c1f1d0621868a2d340c160928a9ada893897ef7965ae9b92561cf9bad3",
         "src/core/converter/project.ts": "94d94d15527c17d07cfd8a9c50290a938cf20e42dba5c60e60959af032359413",
-        "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
+        "src/core/converter/ream.ts": "5d1a76488f305b15e11347b00464fee5a34eb2e827029fc4c391ddf2c5fd98ea",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
-        "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
+        "src/core/crypto/offcrypto.ts": "113a937e99df7982342ec9894ca340b1eb86fda82d3705b98334c467dfafef1e",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "478ab882c0be4f80d299232f558bf65b25f3f5e7faff3aa2833101f9f6ab85d5",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "23e9ac69a7cfca83df2bc5ca16921719045e70a6",
+      "head": "e801322b9ae3e8d0a3c192bb2302fd2d693121fb",
       "outcome": "updated",
-      "reason": "A pie of pie stands as Excel prints it; the spec entry gives the measures, no skill names it",
+      "reason": "Opening a protected file with its password and refusing a locked .xls: the guidance states both; rebased over chart fills and colours, which touch neither.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 23e9ac69a7cfca83df2bc5ca16921719045e70a6"
+        "Changed: README.md, docs/src/content/docs/guides/examples.md, docs/src/content/docs/guides/getting-started.md, skills/_artifacts/skill_spec.md, skills/convert-documents/SKILL.md, src/core/converter/facade.ts, src/core/converter/ream.ts, src/core/crypto/offcrypto.ts"
       ]
     }
   }

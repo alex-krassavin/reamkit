@@ -38,6 +38,35 @@ export function isEncryptedPackage(bytes: Uint8Array): boolean {
 }
 
 /**
+ * What Excel tries by itself on a workbook before it asks: the password it locks
+ * one with that nobody was to be kept from reading.
+ */
+const EXCEL_OWN_PASSWORD = 'VelvetSweatshop';
+
+/**
+ * The document of a file as a reader takes it: the package inside an encrypted
+ * one, and the bytes themselves of anything else.
+ *
+ * @param bytes    The file, encrypted or not.
+ * @param password The password to open it with, if the caller has one.
+ * @returns The bytes a reader sniffs.
+ * @throws WrongPasswordError when the password does not open the package, or none
+ * was given where one is needed.
+ */
+export function openPackage(bytes: Uint8Array, password = ''): Uint8Array {
+  if (!isEncryptedPackage(bytes)) return bytes;
+  if (password !== '') return decryptPackage(bytes, password);
+  try {
+    return decryptPackage(bytes, EXCEL_OWN_PASSWORD);
+  } catch (error) {
+    if (!(error instanceof WrongPasswordError)) throw error;
+    throw new WrongPasswordError(
+      'This Office document needs a password to open — pass it as `password`',
+    );
+  }
+}
+
+/**
  * Decrypt an encrypted OOXML package into the plain OPC zip inside it.
  *
  * @param bytes    The compound file (`EncryptionInfo` + `EncryptedPackage`).

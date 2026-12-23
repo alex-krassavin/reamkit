@@ -206,8 +206,21 @@ const password = isEncryptedPackage(bytes) ? await askTheUser() : undefined;
 const doc = Ream.parse(bytes, { password });
 ```
 
+One workbook needs no password though it is encrypted: Excel locks some with a
+password of its own, which it tries before it asks, and so does Ream.
+
+`createConverter` takes the same option next to the target, and throws the same
+class:
+
+```ts
+import { createConverter } from 'reamkit';
+
+const { convert } = createConverter();
+const { bytes: pdf, losses } = await convert(xlsxBytes, { to: 'pdf', password: 'letmein' });
+```
+
 Decryption only: Ream never writes an encrypted package, so `convert` output is
-always in the clear.
+always in the clear, and the password is in no output, loss or error.
 
 ## pdf → html / docx: read a PDF back
 
