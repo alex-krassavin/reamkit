@@ -115,8 +115,18 @@ export interface PlacedFloat extends FloatAnchor {
   readonly outer?: { readonly leftPt: number; readonly rightPt: number };
   /** What text that hugs the drawing goes round, from the extent's top left. */
   readonly outline?: WrapOutline;
+  /** Where it holds words (see {@link AnchoredDrawing.frames}). */
+  readonly frames?: ReadonlyArray<FrameArea>;
   /** How far from the place its offsets name the extent stands. */
   readonly shift?: { readonly leftPt: number; readonly topPt: number };
+}
+
+/** Where words stand in a drawing, from its extent's top left. */
+export interface FrameArea {
+  readonly leftPt: number;
+  readonly topPt: number;
+  readonly rightPt: number;
+  readonly bottomPt: number;
 }
 
 /** The drawing an anchor holds: its extent, unturned, and how it is turned. */
@@ -133,6 +143,12 @@ export interface AnchoredDrawing {
    * sets text that hugs a shape by it. Absent, it is the extent's rectangle.
    */
   readonly drawn?: () => OutlineRings;
+  /**
+   * The areas its words stand in, none for a drawing without. LibreOffice sets
+   * them in frames over the drawing, and a table keeps clear of frames alone.
+   * Absent, the drawing is one as a whole.
+   */
+  readonly frames?: () => ReadonlyArray<FrameArea> | undefined;
   /** Whether it is a picture; LibreOffice places one by rules of its own. */
   readonly picture?: boolean;
   /** Whether it is one in a line that throws a shadow, whose reach LibreOffice does read. */
@@ -181,7 +197,11 @@ export function anchorOfDrawing(
   const { byLibreOffice = false, compatibilityMode = 0 } = rules;
   const halfTurn = ((turnDeg % 180) + 180) % 180;
   const outline = hugsOutline(f) ? outlineOf(f, drawing, byLibreOffice) : undefined;
-  if (halfTurn === 0 && f.effectExtent === undefined && !outline) return f;
+  // LibreOffice reads a turned picture of a .docx as a drawing without words.
+  const drawnPicture = picture === true && turnDeg % 360 !== 0 && f.boxTurns !== true;
+  const words = drawnPicture ? [] : drawing.frames?.();
+  const frames = byLibreOffice && words ? { frames: words } : {};
+  if (halfTurn === 0 && f.effectExtent === undefined && !outline) return { ...f, ...frames };
   const cos = Math.abs(Math.cos((halfTurn * Math.PI) / 180));
   const sin = Math.abs(Math.sin((halfTurn * Math.PI) / 180));
   // How far the bounds of the turned drawing reach past the extent.
@@ -220,7 +240,7 @@ export function anchorOfDrawing(
       topPt: Math.max(box.topPt, turnedY),
       bottomPt: Math.max(box.bottomPt, turnedY),
     };
-    return { ...f, box: turned, room: hugged ?? room, ...goesRound };
+    return { ...f, box: turned, room: hugged ?? room, ...goesRound, ...frames };
   }
   const alignedH = f.posH?.align !== undefined;
   const alignedV = f.posV?.align !== undefined && f.posV.relativeFrom !== 'paragraph';

@@ -450,3 +450,94 @@ describe('a table in a cell, and one under a header’s drawing', () => {
     }
   });
 });
+
+/** A line `x` with a shape of 100 by 70 pt from its top on, of a preset or a turn, with words or none. */
+interface Shape {
+  readonly prst?: string;
+  readonly words?: boolean;
+  readonly turn?: number;
+  readonly side?: string;
+}
+const WPS = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape';
+const wsp = (id: number, { prst = 'rect', words: said = true, turn = 0 }: Shape = {}): string =>
+  `<wps:wsp xmlns:wps="${WPS}"><wps:cNvPr id="${String(id)}" name="S"/><wps:cNvSpPr/><wps:spPr>` +
+  `<a:xfrm${turn ? ` rot="${String(turn * 60000)}"` : ''}><a:off x="0" y="0"/><a:ext cx="1270000" cy="889000"/></a:xfrm>` +
+  `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom></wps:spPr>` +
+  (said ? `<wps:txbx><w:txbxContent>${p(t('in'))}</w:txbxContent></wps:txbx>` : '') +
+  '<wps:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/></wps:wsp>';
+const anchored = (uri: string, inner: string, side = 'bothSides'): string =>
+  p(
+    '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+      '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>' +
+      '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>' +
+      `<wp:extent cx="1270000" cy="889000"/><wp:wrapSquare wrapText="${side}"/><wp:docPr id="1" name="S"/>` +
+      `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="${uri}">${inner}</a:graphicData></a:graphic>` +
+      '</wp:anchor></w:drawing></w:r>' +
+      t('x'),
+  );
+const shape = (f?: Shape): string => anchored(WPS, wsp(2, f), f?.side);
+const vml = (name: string, inner: string, attrs = ''): string =>
+  p(
+    `<w:r><w:pict><v:${name} xmlns:v="urn:schemas-microsoft-com:vml" ${attrs}style="position:absolute;margin-left:0;margin-top:0;width:100pt;height:70pt">` +
+      `${inner}<w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word" type="square"/></v:${name}></w:pict></w:r>` +
+      t('x'),
+  );
+const SAID = `<v:textbox inset="0,0,0,0"><w:txbxContent>${p(t('in'))}</w:txbxContent></v:textbox>`;
+
+describe('a table beside a drawn shape in LibreOffice (probes twg to twn in .git/wip-wsym/twr)', () => {
+  /** The first row's height, the same in both modes; the table is 90 pt wide in its place. */
+  const top = (body: string, w = 90, profile: Profile = 'libreoffice'): number => {
+    const rows = ([14, 15] as const).map(
+      (mode) => rowsOf(body + table(w, 2), mode, profile).find((s) => /^72 /.test(s))!,
+    );
+    expect(rows[0]).toBe(rows[1]);
+    return Number(rows[0]!.split(' ')[1]);
+  };
+
+  it('runs under one without words, and goes below a picture', () => {
+    expect(top(shape({ words: false }))).toBe(92);
+    expect(top(shape({ words: false, prst: 'ellipse' }))).toBe(92);
+    expect(top(drawing())).toBe(142);
+    // Turned, a picture is a drawn shape to it.
+    expect(top(drawing({ turn: 30 }))).toBe(92);
+    expect(top(drawing({ turn: 180 }))).toBe(92);
+    // Word asks any of them.
+    expect(rowsOf(shape({ words: false }) + table(100, 1), 15)[0]).toBe('172 92');
+  });
+
+  it('goes below the words of one, and the 0.2 cm under them', () => {
+    expect(top(shape())).toBe(148);
+    // An ellipse holds them in the box inside it: 10 pt higher, and 15 pt in.
+    expect(top(shape({ prst: 'ellipse' }))).toBe(137);
+    expect(top(shape({ prst: 'ellipse' }), 14)).toBe(92);
+  });
+
+  it('goes below them whichever side the text takes, and under a picture with text at one side', () => {
+    for (const side of ['right', 'largest']) expect(top(shape({ side }))).toBe(148);
+    for (const side of ['right', 'largest'] as const) {
+      expect(top(drawing({ side }))).toBe(92);
+    }
+  });
+
+  it('asks each shape of a group', () => {
+    const wpg = 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup';
+    const group = (said: boolean): string =>
+      anchored(
+        wpg,
+        `<wpg:wgp xmlns:wpg="${wpg}"><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="889000"/>` +
+          '<a:chOff x="0" y="0"/><a:chExt cx="1270000" cy="1778000"/></a:xfrm></wpg:grpSpPr>' +
+          `${wsp(3, { words: said })}${wsp(4, { words: false })}</wpg:wgp>`,
+      );
+    // The first of the two fills the upper half: 35 pt, and what is left under it.
+    expect(top(group(true))).toBe(113);
+    expect(top(group(false))).toBe(92);
+  });
+
+  it('keeps clear of a VML box with words as of a frame, and of any other by its box', () => {
+    expect(top(vml('rect', ''))).toBe(92);
+    expect(top(vml('rect', SAID))).toBe(142);
+    expect(top(vml('shape', SAID, 'type="#_x0000_t202" '))).toBe(142);
+    expect(top(vml('oval', SAID))).toBe(148);
+    expect(top(vml('oval', ''))).toBe(92);
+  });
+});

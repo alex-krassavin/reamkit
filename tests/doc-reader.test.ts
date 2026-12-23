@@ -2010,6 +2010,22 @@ describe('doc reader: text boxes and autoshapes', () => {
     ]);
   });
 
+  it('tells the words of a text box from those of another shape', () => {
+    // LibreOffice makes a frame of the first alone (probes twi and twj as .doc).
+    const boxed = (cp: number, type: number): DocShapeInput => ({
+      cp,
+      rectTwips: [0, 0, 720, 720],
+      type,
+      text: 'in\r',
+    });
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN}${DRAWN}\r`, compressed: false }], {
+        shapes: [boxed(0, 202), boxed(1, 1)],
+      }),
+    );
+    expect(shapesOf(doc).map((s) => s.text?.frame)).toEqual(['box', 'none']);
+  });
+
   it('reads the outline that text hugs, in 21600ths of the drawing', () => {
     // pWrapPolygonVertices: a count, the count held, four bytes a point; then the points.
     const points = [10800, 0, 21600, 21600, -100, 21600];

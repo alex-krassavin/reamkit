@@ -2510,6 +2510,12 @@ export interface ShapeTextBody {
    */
   readonly insetFromEdge?: boolean;
   /**
+   * What LibreOffice makes of the words of a `.doc`'s shape: a frame of a text
+   * box, of the box's size, and none of any other shape. A table keeps clear of
+   * its frames alone.
+   */
+  readonly frame?: 'box' | 'none';
+  /**
    * Set by the layout, never by a reader: the text names a font no face is had
    * for, and is set in another whose letters may be wider.
    */

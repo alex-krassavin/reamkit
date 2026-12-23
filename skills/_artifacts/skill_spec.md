@@ -1643,6 +1643,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### A table beside a shape in LibreOffice — 2026-12-23, reamkit 1.40.0 (v1 after the spacing in lines)
+
+- **Change, under `'libreoffice'` alone:** a table keeps clear of what LibreOffice holds in a frame, and of nothing else that
+  is drawn. It went below every drawing with text at its sides.
+  - A picture is one, unless it is turned; one with text at one side only is passed over, as before.
+  - A shape without words is none: the table runs under it. So is a group's, each shape asked by itself.
+  - The words of a DrawingML shape are in one: the shape's text rectangle, and 0.2 cm (5.7 pt) under it, whatever side the
+    text takes.
+  - A VML box with words is one itself. Any other VML shape holds its words in one of its own size, with the 5.7 pt.
+  - In a `.doc` a text box is one and every other shape's words are not; a turned picture stays one.
+- **Measured** in LibreOffice (our probes twg, twh, twi, twj, twk and twn, 97 cases, each in modes 14 and 15): Ream
+  agrees on all but three, in both modes: a box with words turned a quarter or 30° (twj 8, 9), and a VML text box with text at its larger
+  side (twn 8). Of their `.doc` copies 60 of 61 agree.
+- **Word** is not touched: it asks any drawing.
+- **Counted:** one document of the corpus moves, and under 'libreoffice' alone: poi-docx/checkboxes.docx,
+  its table 5.7 pt lower, clear of the text box above it.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/tables-beside-drawings.test.ts`, `tests/doc-reader.test.ts`.
+
 ### Paragraph spacing in lines — 2026-12-23, reamkit 1.40.0 (v1 after the outlines of drawings)
 
 - **Change:** `w:beforeLines` and `w:afterLines` (§17.3.1.33) are read, laid out and written; they were ignored. In the

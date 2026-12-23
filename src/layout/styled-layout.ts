@@ -130,6 +130,7 @@ import type {
   AnchorRules,
   AnchoredDrawing,
   FloatFrame,
+  FrameArea,
   PlacedFloat,
   Reach,
 } from '@/layout/float-position';
@@ -7789,6 +7790,50 @@ function drawnRings(shape: ShapeBlock, widthPt: number, heightPt: number): Outli
   });
 }
 
+/** Whether what a shape draws is the rectangle of its extent. */
+function isWholeBox(rings: OutlineRings, widthPt: number, heightPt: number): boolean {
+  const atEdge = (v: number, size: number): boolean =>
+    Math.abs(v) < 0.01 || Math.abs(v - size) < 0.01;
+  return rings.every((ring) => ring.every(([x, y]) => atEdge(x, widthPt) && atEdge(y, heightPt)));
+}
+
+/** The space LibreOffice leaves under the frame it sets a shape's words in: 0.2 cm. */
+const WORD_FRAME_BELOW_PT = 5.7;
+
+/** Where a shape, or the shapes of a group, hold words (see {@link AnchoredDrawing.frames}). */
+function wordFrames(
+  shape: ShapeBlock,
+  widthPt: number,
+  heightPt: number,
+): ReadonlyArray<FrameArea> | undefined {
+  if (shape.children) {
+    return shape.children.flatMap(({ shape: child, xPt, yPt }) => {
+      const { width: rightPt, height: bottomPt } = child;
+      const whole = [{ leftPt: 0, topPt: 0, rightPt, bottomPt }];
+      return (wordFrames(child, rightPt, bottomPt) ?? whole).map((area) => ({
+        leftPt: area.leftPt + xPt,
+        topPt: area.topPt + yPt,
+        rightPt: area.rightPt + xPt,
+        bottomPt: area.bottomPt + yPt,
+      }));
+    });
+  }
+  const { text, geometry } = shape;
+  if (!text || text.warp || text.frame === 'none') return [];
+  // A VML rectangle with words is a frame itself; any other holds one of its size.
+  const isFrame = shape.vml && isWholeBox(drawnRings(shape, widthPt, heightPt), widthPt, heightPt);
+  if (isFrame || text.frame === 'box') return undefined;
+  const rect = shape.vml ? null : shapeTextRect(geometry, widthPt, heightPt);
+  return [
+    {
+      leftPt: rect?.left ?? 0,
+      topPt: rect?.top ?? 0,
+      rightPt: widthPt - (rect?.right ?? 0),
+      bottomPt: heightPt - (rect?.bottom ?? 0) + WORD_FRAME_BELOW_PT,
+    },
+  ];
+}
+
 /** The anchor of a drawing laid out, where it has one (see {@link anchorOfDrawing}). */
 function anchored(
   float: FloatAnchor | undefined,
@@ -8887,6 +8932,7 @@ function layoutShapeBlock(
         heightPt,
         ...turnOf(t),
         drawn: () => drawnRings(shape, widthPt, heightPt),
+        frames: () => wordFrames(shape, widthPt, heightPt),
       },
       options,
     ),
@@ -21336,6 +21382,13 @@ abstract class RoomFlow {
       readonly at: FloatPin;
       readonly keep: OutlineDistance;
     };
+    /** Where it holds words, y-up: LibreOffice keeps a table clear of these alone. */
+    frames?: ReadonlyArray<{
+      readonly x0: number;
+      readonly x1: number;
+      readonly topYUp: number;
+      readonly bottomYUp: number;
+    }>;
     /** A floating table's. */
     table?: boolean;
     /**
@@ -21445,6 +21498,16 @@ abstract class RoomFlow {
       ...(hugsText(f) ? { hugged: true } : {}),
       ...(f.outline
         ? { outline: { shape: f.outline, at: { x, topYUp }, keep: this.keepsOff(f) } }
+        : {}),
+      ...(f.frames && !clearsText(f)
+        ? {
+            frames: f.frames.map(({ leftPt, topPt, rightPt, bottomPt }) => ({
+              x0: x + leftPt,
+              x1: x + rightPt,
+              topYUp: topYUp - topPt,
+              bottomYUp: topYUp - bottomPt,
+            })),
+          }
         : {}),
       ...(table ? { table } : {}),
       ...(f.textFrame || table ? { passed: true } : {}),
@@ -21653,14 +21716,18 @@ abstract class RoomFlow {
    * The drawings, frames and floating tables a table would stand beside, `h` of
    * it from `yTop` down. Of a drawing the text hugs Word up to 2010 asks a row's
    * top alone: one that begins over it runs on beside it (our probe cwk 1–8).
-   * LibreOffice lets it run under a drawing with text at one side only, and
-   * knows no drop cap there (cwk 39, cwm 9 and 26).
+   * LibreOffice lets it run under a picture with text at one side only, and
+   * knows no drop cap there (cwk 39, cwm 9 and 26); of a drawn shape or a group
+   * it asks where the words stand, whatever its side (twi, twj, twk and twn).
    */
   besideTable = (yTop: number, h: number): typeof this.exclusions => {
     const { byLibreOffice, drawingsUpTo2010 } = this.sectionRules;
     const cl = this.colLeft();
-    return this.exclusions.filter((e) => {
-      const oneSided = e.side !== undefined || e.widerSide === true;
+    const parts = this.exclusions.flatMap((e) =>
+      e.frames ? e.frames.map((at) => ({ ...e, ...at })) : [e],
+    );
+    return parts.filter((e) => {
+      const oneSided = !e.frames && (e.side !== undefined || e.widerSide === true);
       if (byLibreOffice === true && (e.dropCap === true || oneSided)) return false;
       const foot = yTop - (drawingsUpTo2010 === true && e.hugged === true ? 0 : h);
       return (

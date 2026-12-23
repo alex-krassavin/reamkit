@@ -1456,6 +1456,7 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
             ? { vertical: 'vert' as const }
             : {}),
         ...(text.noWrap ? { noWrap: true } : {}),
+        frame: s.shapeType === TEXT_BOX ? 'box' : 'none',
         ...(text.chain
           ? {
               chain: {
@@ -1493,6 +1494,8 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
     paragraphProperties: {},
   };
 }
+
+const TEXT_BOX = 202; // msosptTextBox
 
 // FSPA wr → how text runs past the picture: 0 is "like 2", the square wrap.
 const WRAP_OF_WR: ReadonlyArray<FloatAnchor['wrap']> = [
