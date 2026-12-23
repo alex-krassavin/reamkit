@@ -1426,6 +1426,15 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills, docs:** `guides/scope.md` says so of the `.docx` output; no skill speaks of it.
 - **Checks:** `tests/deck-to-docx.test.ts`.
 
+### A written .docx leads to nothing that runs — 2026-12-23, reamkit 1.40.0 (for 1.40.1)
+
+- **Change:** the `.docx` writer keeps a link whose target is a web or mail address, `file:`, `ftp:`, `ftps:`, `tel:`, or has no
+  scheme (a file beside the document, a drive's path). Any other (`javascript:`, `data:`, `ms-msdt:`) is written as plain
+  words and told as a loss (`hyperlinks`, degraded), as in HTML. It wrote whatever it was given; HTML, SVG, Markdown and PDF
+  have had their own, narrower list all along (`sanitizeHref`). In the code: `keptHref` in `src/core/links.ts`.
+- **Skills, docs:** `guides/scope.md` says so of links; no skill speaks of a written document's.
+- **Checks:** `tests/links.test.ts`.
+
 ### Text a tracked change deleted, in a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 3f5f1bb)
 
 - **Change:** it is left out: a run with `sprmCFRMarkDel` (0x0800, [MS-DOC] §2.6.1; sprm 65 in a

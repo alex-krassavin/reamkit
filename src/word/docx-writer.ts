@@ -84,6 +84,7 @@ import { framedChart } from '@/core/document-model/chart-frame';
 import { FEATURES, pt } from '@/core/ir';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { detectImageFormat } from '@/core/images';
+import { keptHref } from '@/core/links';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { CUSTOM_FORMATS } from '@/word/numbering-parser';
 import { REL_CORE_PROPERTIES, buildOpcPackage } from '@/core/opc';
@@ -3393,11 +3394,20 @@ function paragraphXml(
 
 // w:hyperlink container: @r:id for an external target (allocates a rel),
 // @w:anchor for an internal bookmark reference.
-function hyperlinkXml(run: Run, inner: string, _state: WriteState, scope: PartScope): string {
-  if (run.href !== undefined) {
+function hyperlinkXml(run: Run, inner: string, state: WriteState, scope: PartScope): string {
+  const target = run.href === undefined ? undefined : keptHref(run.href);
+  if (target !== undefined) {
     const id = `rId${++scope.relSeq}`;
-    scope.rels.push({ id, type: REL_HYPERLINK, target: run.href, targetMode: 'External' });
+    scope.rels.push({ id, type: REL_HYPERLINK, target, targetMode: 'External' });
     return `<w:hyperlink r:id="${id}">${inner}</w:hyperlink>`;
+  }
+  if (run.href !== undefined) {
+    state.losses.push({
+      severity: 'degraded',
+      feature: FEATURES.hyperlinks,
+      detail: 'a link whose target has a disallowed scheme is written as plain text',
+    });
+    return inner;
   }
   return `<w:hyperlink w:anchor="${escapeAttr(run.anchor!)}">${inner}</w:hyperlink>`;
 }
