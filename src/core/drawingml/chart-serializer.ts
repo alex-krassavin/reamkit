@@ -352,6 +352,7 @@ function seriesXml(
       ...(lined ? [] : (s.pointShadows ?? []).map((p) => p.idx)),
       ...(lined ? (s.pointMarkers ?? []).map((p) => p.idx) : []),
       ...(type === 'pie' ? (s.pointExplosions ?? []).map((p) => p.idx) : []),
+      ...(type === 'bar' ? (s.pointInverts ?? []).map((p) => p.idx) : []),
       // Each slice takes its turn too, and each bar or bubble that varies.
       ...(type === 'pie' || varies ? s.values.map((_, i) => i) : []),
       // …and so does the one of all the second plot's points.
@@ -372,7 +373,7 @@ function seriesXml(
       return (
         `<c:dPt><c:idx val="${idx}"/>` +
         (type === 'bar' || bubbles
-          ? `<c:invertIfNegative val="${bubbles && s.invertsNegative ? 1 : 0}"/>`
+          ? invertXml(s.pointInverts?.find((p) => p.idx === idx)?.inverts ?? s.invertsNegative)
           : '') +
         (lined && ownMark ? markerXml(markOf(markedAt(s, idx))) : '') +
         '<c:bubble3D val="0"/>' +
@@ -400,9 +401,7 @@ function seriesXml(
     (lined
       ? shapeXml(undefined, ruled, false, undefined, s.shadow)
       : shapeXml(color, s.line, false, s.fill, s.shadow)) +
-    (type === 'bar' || bubbles
-      ? `<c:invertIfNegative val="${bubbles && s.invertsNegative ? 1 : 0}"/>`
-      : '') +
+    (type === 'bar' || bubbles ? invertXml(s.invertsNegative) : '') +
     (lined ? markerXml(markOf(s)) : '') +
     (type === 'pie' && s.explosion !== undefined
       ? `<c:explosion val="${whole(s.explosion, 0, 400)}"/>`
@@ -423,9 +422,18 @@ function seriesXml(
     (lined && type !== 'radar'
       ? `<c:smooth val="${scatter && /^smooth/.test(chart.scatterStyle ?? '') ? 1 : 0}"/>`
       : '') +
+    (type === 'bar' && s.negativeHex ? negativeColorXml(s.negativeHex) : '') +
     '</c:ser>'
   );
 }
+
+const invertXml = (inverts = false): string => `<c:invertIfNegative val="${inverts ? 1 : 0}"/>`;
+
+/** The colour of the bars below zero, where Office 2010 and after keep it. */
+const negativeColorXml = (hex: string): string =>
+  '<c:extLst><c:ext uri="{6F2FDCE9-48DA-4B69-8628-5D25D57E5C99}" ' +
+  'xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart"><c14:invertSolidFillFmt>' +
+  `<c14:spPr>${solidXml(hex)}</c14:spPr></c14:invertSolidFillFmt></c:ext></c:extLst>`;
 
 // ── where the data stands ──────────────────────────────────────────────────
 

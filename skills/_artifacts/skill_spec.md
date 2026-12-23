@@ -5264,6 +5264,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none speaks of a chart's legend. `scope.md` does, and says so now.
 - **Checks:** `tests/chart-boxes.test.ts` (16) and two cases of `tests/xls-chart-format.test.ts`; 16 of the 18 fail without it.
 
+### Bars below zero in a fill of their own — 2026-12-23, reamkit 1.40.0 (v1 after the boxes of legends and titles)
+
+- **Change:** `c:invertIfNegative` (§21.2.2.86) was read for bubbles alone, and a bar below zero was filled as the others. It
+  is turned round now where its series, or its `c:dPt`, says so: white for a colour, or the colour of
+  `c14:invertSolidFillFmt` ([MS-ODRAWXML]), which Office 2010 and after keep beside it; a gradient from its other end. The
+  outline and the key in the legend stay. `.xls` says it in AreaFormat's fInvertNeg, which swaps the fill's two colours
+  ([MS-XLS] §2.4.3). Written back the same.
+- **Bubbles** below zero are white whatever the element says: Office always turns them round ([MS-OI29500] on §21.2.2.86). An
+  earlier entry had it follow the element.
+- **Inferred, not seen in Excel:** that a series without the element does not turn round: Office 2007 wrote none where the
+  option was off (47813.xlsx and 5864.pptx hold bars below zero and none), and 2010 and after always write one; python-pptx
+  takes its absence as true. That a gradient runs the other way, that a picture stays. The first six charts of
+  `ch7-rest.xlsx` ask Excel. LibreOffice 26.8 does not read the element.
+- **Counted:** 36 corpus charts write the element, each as 0, and none asks for it: no page of
+  the 71 files with charts changes.
+- **Skills:** none. `scope.md` says so now.
+- **Checks:** `tests/chart-negative-bars.test.ts` (8), one case each of `tests/xls-chart-format.test.ts` and
+  `tests/chart-bubbles.test.ts`.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

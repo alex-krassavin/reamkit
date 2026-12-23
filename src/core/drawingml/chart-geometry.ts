@@ -2568,7 +2568,7 @@ export function buildBarScene(
         const o1 = f.valueOffset(top);
         const lo = Math.min(o0, o1);
         const span = Math.abs(o1 - o0);
-        const paint = areaPaint(chart, series, s, c);
+        const paint = barPaint(chart, series, s, c);
         const outline = barOutline(series, c);
         if (horizontal) put({ x: f.x0 + lo, y: along, w: span, h: barW, ...paint, ...outline });
         else put({ x: along, y: f.y0 + lo, w: barW, h: span, ...paint, ...outline });
@@ -2603,7 +2603,7 @@ export function buildBarScene(
         if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
         const len = f.valueOffset(series.values[c] ?? 0) - f.zeroOffset; // signed from zero line
-        const paint = areaPaint(chart, series, s, c);
+        const paint = barPaint(chart, series, s, c);
         const along = slotStart + b * pitch;
         const outline = barOutline(series, c);
         if (horizontal) {
@@ -3408,7 +3408,7 @@ function bubbleDisc(
     r,
     startRad: 0,
     sweepRad: -2 * Math.PI,
-    ...(isNegative && series.invertsNegative ? { fillHex: 'FFFFFF' } : paint),
+    ...(isNegative ? { ...paint, ...painted('FFFFFF', undefined, paint.shadow) } : paint),
     ...(strokeHex ? { strokeHex, strokeWidthPt: strokeWidthPt ?? 0.75 } : {}),
   };
 }
@@ -5047,6 +5047,24 @@ function areaPaint(chart: Chart, series: ChartSeries, order: number, idx?: numbe
       ? turnColor(idx ?? 0, series.values.length, chart.seriesColorCycle)
       : seriesColor(chart, series, order);
   return painted(color, series.fill, shadow);
+}
+
+/**
+ * …a bar: turned round where it lies below zero and its series or itself says so
+ * (§21.2.2.86), which is white, or the colour stated for it, for a colour, and
+ * the other way along for a gradient. A picture or nothing stays as it is.
+ */
+function barPaint(chart: Chart, series: ChartSeries, order: number, idx: number): ChartPaint {
+  const paint = areaPaint(chart, series, order, idx);
+  const turns = atPoint(series.pointInverts, idx)?.inverts ?? series.invertsNegative;
+  if (!turns || (series.values[idx] ?? 0) >= 0) return paint;
+  const { fill } = paint;
+  if (fill?.gradient) {
+    const stops = fill.gradient.stops.map((stop) => ({ ...stop, offset: 1 - stop.offset }));
+    return { ...paint, fill: { ...fill, gradient: { ...fill.gradient, stops: stops.reverse() } } };
+  }
+  if (fill && fill.kind !== 'solid') return paint;
+  return painted(series.negativeHex ?? 'FFFFFF', undefined, paint.shadow);
 }
 
 /** …a slice: its own, or its turn's of the colours. */

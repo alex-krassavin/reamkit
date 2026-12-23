@@ -1033,6 +1033,20 @@ function turnIn(node: PoNode): number | undefined {
   return idx !== undefined && idx >= 0 ? idx : undefined;
 }
 
+/** §21.2.2.86 — whether a series or a point says its fill is turned round below zero. */
+const inverts = (node: PoNode): boolean | undefined =>
+  poToggle(poChildren(node).find((c) => poIs(c, 'c:invertIfNegative')));
+
+/** [MS-ODRAWXML] `c14:invertSolidFillFmt` — the colour a series gives its bars below zero. */
+function invertedColor(ser: PoNode, resolveColor: ColorResolver): string | undefined {
+  const within = (node: PoNode | undefined, tag: string): ReadonlyArray<PoNode> =>
+    (node ? poChildren(node) : []).filter((c) => poIs(c, tag));
+  const [format] = within(within(ser, 'c:extLst')[0], 'c:ext').flatMap((ext) =>
+    within(ext, 'c14:invertSolidFillFmt'),
+  );
+  return frameFillOf(within(format, 'c14:spPr')[0], resolveColor);
+}
+
 function parseSeries(
   ser: PoNode,
   resolveColor: ColorResolver,
@@ -1051,8 +1065,18 @@ function parseSeries(
   const sizeNode = poChildren(ser).find((c) => poIs(c, 'c:bubbleSize'));
   const bubbleSizes = sizeNode ? denseNumbers(sizeNode, most) : undefined;
   const bubbleSizesRef = refFormula(sizeNode);
-  const invertsNegative =
-    sizeNode && poToggle(poChildren(ser).find((c) => poIs(c, 'c:invertIfNegative'))) === true;
+  const invertsNegative = inverts(ser) === true;
+  const pointInverts = poChildren(ser).flatMap((dPt) => {
+    const own = poIs(dPt, 'c:dPt') ? inverts(dPt) : undefined;
+    const idx = poIntAttr(
+      poChildren(dPt).find((c) => poIs(c, 'c:idx')),
+      'val',
+    );
+    return own === undefined || idx === undefined || own === invertsNegative
+      ? []
+      : [{ idx, inverts: own }];
+  });
+  const negativeHex = invertedColor(ser, resolveColor);
   const name = seriesName(ser);
   const spPr = poChildren(ser).find((c) => poIs(c, 'c:spPr'));
   const colorHex = fillColorOf(spPr, resolveColor);
@@ -1097,6 +1121,8 @@ function parseSeries(
     ...(bubbleSizes ? { bubbleSizes } : {}),
     ...(bubbleSizesRef ? { bubbleSizesRef } : {}),
     ...(invertsNegative ? { invertsNegative } : {}),
+    ...(pointInverts.length > 0 ? { pointInverts } : {}),
+    ...(negativeHex && negativeHex !== 'FFFFFF' ? { negativeHex } : {}),
     ...(name ? { name } : {}),
     ...(colorHex ? { colorHex } : {}),
     ...withFill(fill),

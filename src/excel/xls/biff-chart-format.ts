@@ -196,6 +196,7 @@ export type BiffFill = 'none' | string;
 // MS-XLS §2.4.3 AreaFormat: fls 0 fills nothing, grbit's lowest bit is fAuto.
 const FILL_NONE = 0;
 const FILL_AUTO = 0x0001;
+const FILL_INVERTS = 0x0002;
 // MS-ODRAW fillType (0x0180) and fillColor (0x0181), in GelFrame's OPT1.
 const PROP_FILL_TYPE = 0x0180;
 const PROP_FILL_COLOR = 0x0181;
@@ -245,6 +246,21 @@ export function areaFillOf(f: FormatRecords, host: FormatHost): ShapeFill | unde
   const to = gelColor(prop?.(PROP_FILL_BACK_COLOR)) ?? host.color(u16(d, 14)) ?? rgbAt(d, 4);
   const shade = prop && readShade(prop, SHAPE_RECTANGLE, from, to);
   return shade && { kind: 'gradient', gradient: officeGradient(shade) };
+}
+
+/**
+ * The colour a fill turns to where it is turned round below zero: AreaFormat's
+ * fInvertNeg swaps its two colours (MS-XLS §2.4.3).
+ *
+ * @param f    The formats of the block.
+ * @param host The palette and the theme.
+ * @returns The colour, `undefined` where the fill is not turned round.
+ */
+export function invertedFillOf(f: FormatRecords, host: FormatHost): string | undefined {
+  const d = f.area;
+  if (!d || (u16(d, 10) & FILL_INVERTS) === 0) return undefined;
+  const prop = gelProperties(f.gel);
+  return gelColor(prop?.(PROP_FILL_BACK_COLOR)) ?? host.color(u16(d, 14)) ?? rgbAt(d, 4);
 }
 
 // MS-ODRAW §2.4.11 MSOFILLTYPE.

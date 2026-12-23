@@ -2820,8 +2820,16 @@ export interface ChartSeries {
    * else; a bar and a bubble do where the only series of a group says `true`.
    */
   readonly varyColors?: boolean;
-  /** §21.2.2.86 `c:invertIfNegative` — its negative bubbles are white, not its own colour. */
+  /**
+   * §21.2.2.86 `c:invertIfNegative` — its bars below zero have their fill turned
+   * round: {@link ChartSeries.negativeHex} for a colour, a gradient from its
+   * other end. Bubbles are white below zero whatever it says ([MS-OI29500]).
+   */
   readonly invertsNegative?: boolean;
+  /** The points that say otherwise than their series whether they are turned round. */
+  readonly pointInverts?: ReadonlyArray<{ readonly idx: number; readonly inverts: boolean }>;
+  /** `c14:invertSolidFillFmt` — the colour of its bars that are; absent, white. */
+  readonly negativeHex?: string;
   readonly colorHex?: string; // c:spPr solidFill
   /**
    * §21.2.2.197 `c:spPr` — what the series' bars, areas or bubbles are filled

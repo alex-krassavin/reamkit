@@ -41,8 +41,8 @@ const MODELS: Readonly<Record<string, string>> = {
   scatterChart: 'scatterStyle varyColors? ser* dLbls? axId axId',
   bubbleChart:
     'varyColors? ser* dLbls? bubble3D? bubbleScale? showNegBubbles? sizeRepresents? axId axId',
-  'barChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape?`,
-  'bar3DChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape?`,
+  'barChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape? extLst?`,
+  'bar3DChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape? extLst?`,
   'lineChart/ser': `${SER} marker? dPt* dLbls? trendline* errBars? cat? val? smooth?`,
   'areaChart/ser': `${SER} pictureOptions? dPt* dLbls? trendline* errBars* cat? val?`,
   ofPieChart:

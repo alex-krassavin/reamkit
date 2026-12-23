@@ -47,6 +47,7 @@ import {
   explosionOf,
   fillOf,
   formatRecords,
+  invertedFillOf,
   isDeletedAxisLine,
   lineOf,
   markerOf,
@@ -1151,16 +1152,32 @@ function paintOf(
     ...(pointColors.length > 0 ? { pointColors } : {}),
     line,
     ...pointLinesOf(points, line, AUTO_BAR_OUTLINE, host),
-    ...(type === 'scatter' && whole.area && (u16(whole.area, 10) & AREA_INVERTS) !== 0
-      ? { invertsNegative: true }
-      : {}),
+    ...(type === 'bar' ? invertsOf(whole, points, host) : {}),
     ...(type === 'pie' && explosion > 0 ? { explosion } : {}),
     ...(type === 'pie' && pointExplosions.length > 0 ? { pointExplosions } : {}),
   };
 }
 
-// MS-XLS §2.4.3 AreaFormat's fInvertNeg.
-const AREA_INVERTS = 2;
+/** Whether the bars of a series, and which of its points otherwise, are turned round below zero. */
+function invertsOf(
+  whole: FormatRecords,
+  points: ReadonlyMap<number, FormatRecords>,
+  host: FormatHost,
+): Pick<ChartSeries, 'invertsNegative' | 'pointInverts' | 'negativeHex'> {
+  const own = [...points].map(([idx, f]) => ({ idx, hex: f.area && invertedFillOf(f, host) }));
+  const all = invertedFillOf(whole, host);
+  const pointInverts = own.flatMap(({ idx, hex }) =>
+    (hex === undefined) === (all === undefined) || !points.get(idx)?.area
+      ? []
+      : [{ idx, inverts: hex !== undefined }],
+  );
+  const negativeHex = all ?? own.find((p) => p.hex !== undefined)?.hex;
+  return {
+    ...(all !== undefined ? { invertsNegative: true } : {}),
+    ...(pointInverts.length > 0 ? { pointInverts } : {}),
+    ...(negativeHex !== undefined && negativeHex !== 'FFFFFF' ? { negativeHex } : {}),
+  };
+}
 
 // The points whose own rule or marker is not their series': a pie's every slice
 // has a DataFormat, most of them restating the series'.

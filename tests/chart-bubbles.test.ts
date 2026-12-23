@@ -90,11 +90,12 @@ describe('a bubble of a negative size', () => {
     expect(shares(shown)).toEqual([1, 0.5, 0.25]);
   });
 
-  it('is white where its series inverts such points', () => {
-    const own =
-      '<c:spPr><a:solidFill><a:srgbClr val="112233"/></a:solidFill></c:spPr><c:invertIfNegative val="1"/>';
-    const chart = read([{ sizes: NEGATIVE, own }], { group: '<c:showNegBubbles/>' });
-    expect(drawn(chart).wedges.map((w) => w.fillHex)).toEqual(['112233', 'FFFFFF', '112233']);
+  it('is white, whether its series says that such points are inverted or not', () => {
+    const own = '<c:spPr><a:solidFill><a:srgbClr val="112233"/></a:solidFill></c:spPr>';
+    for (const said of ['', '<c:invertIfNegative val="0"/>', '<c:invertIfNegative val="1"/>']) {
+      const chart = read([{ sizes: NEGATIVE, own: own + said }], { group: '<c:showNegBubbles/>' });
+      expect(drawn(chart).wedges.map((w) => w.fillHex)).toEqual(['112233', 'FFFFFF', '112233']);
+    }
   });
 });
 

@@ -678,6 +678,29 @@ describe('one point’s own formats in an .xls chart', () => {
   });
 });
 
+describe('the bars below zero of an .xls chart', () => {
+  it('are turned round where their AreaFormat says so, to its second colour', () => {
+    const inverted = (back: number) =>
+      rec(0x100a, Uint8Array.of(...new Array<number>(8).fill(0), ...u16(1, 2, 0x0a, back)));
+    const white = formatted('bar', AUTO_LINE, inverted(9));
+    expect(white.invertsNegative).toBe(true);
+    expect(white.negativeHex).toBeUndefined();
+    const green = formatted('bar', AUTO_LINE, inverted(0x0b));
+    expect(green.negativeHex).toBe('00FF00');
+    expect(formatted('bar', AUTO_LINE, areaFormat(0x0a)).invertsNegative).toBeUndefined();
+    const point = chartOf({
+      series: [
+        [
+          ...dataFormat([AUTO_LINE, areaFormat(0x0a)]),
+          ...dataFormat([AUTO_LINE, inverted(9)], { xi: 1 }),
+        ],
+      ],
+    }).series[0]!;
+    expect(point.invertsNegative).toBeUndefined();
+    expect(point.pointInverts).toEqual([{ idx: 1, inverts: true }]);
+  });
+});
+
 describe('the boxes and the entries of an .xls chart', () => {
   const legend = (...body: ReadonlyArray<Rec>): Array<Rec> =>
     block(rec(0x1015, new Uint8Array(20)), body);
