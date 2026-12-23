@@ -897,6 +897,8 @@ export function cfRec(opts: {
   readonly operator?: number; // cp 1..8 (default 5 = greaterThan)
   readonly intValue?: number; // formula1 (PtgInt)
   readonly secondIntValue?: number; // formula2 (PtgInt, for between/notBetween)
+  readonly rgce1?: Uint8Array; // formula1 as its own tokens
+  readonly rgce2?: Uint8Array; // formula2 as its own tokens
   readonly fillFgIcv?: number; // dxf pattern foreground palette index
 }): Uint8Array {
   const ptgInt = (val: number): Uint8Array => {
@@ -905,8 +907,10 @@ export function cfRec(opts: {
     new DataView(a.buffer).setUint16(1, val, true);
     return a;
   };
-  const rgce1 = opts.intValue !== undefined ? ptgInt(opts.intValue) : new Uint8Array(0);
-  const rgce2 = opts.secondIntValue !== undefined ? ptgInt(opts.secondIntValue) : new Uint8Array(0);
+  const operand = (tokens: Uint8Array | undefined, value: number | undefined): Uint8Array =>
+    tokens ?? (value !== undefined ? ptgInt(value) : new Uint8Array(0));
+  const rgce1 = operand(opts.rgce1, opts.intValue);
+  const rgce2 = operand(opts.rgce2, opts.secondIntValue);
 
   const dxfParts: Array<Uint8Array> = [];
   const header = new Uint8Array(6); // options dword (+ 2-byte word)

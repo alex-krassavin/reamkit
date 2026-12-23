@@ -719,11 +719,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   header/footer and manual page breaks), **defined names** (named ranges plus the
   print area and repeated titles, from the NAME records), **cell comments** (the
   Note record's author + the text-box text), **data validation** (the rule type,
-  ranges and a `list` rule's in-cell dropdown) and **conditional formatting** — both
-  the classic `cellIs` / `expression` rules (with their differential fill / font
-  colour) and the 2007 **colour-scale / data-bar / icon-set** extensions (the CF12
-  records, present only in a `.xls` re-saved by Excel 2007+); only a graphical rule
-  whose colour is theme-relative rather than a literal value degrades gracefully.
+  ranges and a `list` rule's in-cell dropdown) and **conditional formatting** — the
+  classic rules that compare a cell with a number or a text (with their differential
+  fill / font colour) and the 2007 **colour-scale / data-bar / icon-set** extensions
+  (the CF12 records, present only in a `.xls` re-saved by Excel 2007+). A rule whose
+  condition or operand is a formula, a top or bottom ten, and one coloured from the
+  theme are not read, and the loss report counts them.
 - The print model — gridline suppression, print area, fit-to-page scaling, repeated
   print titles, manual page breaks, horizontal/vertical centering, and **column-band
   pagination**: a sheet wider than the page (and not fit-to-width) splits across

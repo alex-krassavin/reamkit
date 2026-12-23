@@ -27,7 +27,6 @@ import type {
   CfRuleCellIs,
   CfRuleColorScale,
   CfRuleDataBar,
-  CfRuleExpression,
   CfRuleIconSet,
   Cfvo,
   CfvoType,
@@ -299,7 +298,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_WORKSHEET) continue; // macro sheets and modules never print
     if (bs.offset + 4 > wb.length) continue;
-    read.set(tab, readSheet(wb, view, bs.offset, dxfs, cfColor));
+    read.set(tab, readSheet(wb, view, bs.offset, dxfs, cfColor, loseOn(bs.name)));
   }
   for (const [tab, sheet] of read) {
     const bs = boundSheets[tab]!;
@@ -586,6 +585,7 @@ function readSheet(
   start: number,
   dxfs: Array<Dxf>,
   cfColor: (icv: number) => string | undefined,
+  lose: SheetLoss,
 ): ReadSheet {
   // The sheet's own records, without the chart substreams nested in it: a
   // chart's records describe the chart, and read as the sheet's its SETUP set
@@ -782,6 +782,7 @@ function readSheet(
     ...parseConditionalFormats(records, dxfs, cfColor),
     ...parseConditionalFormats12(records, cfColor),
   ];
+  loseUnreadRules(records, conditionalFormats, lose);
   // A frozen pane only when Window2 set fFrozen and the Pane split is non-zero.
   const pane: SheetPane | undefined =
     frozen && paneSplit && (paneSplit.rows > 0 || paneSplit.cols > 0)
@@ -1534,6 +1535,9 @@ function readXlStringEnd(d: Uint8Array, off: number): { value: string; next: num
 
 // === Conditional formatting (CondFmt + CF) — XLS-13 ==========================
 
+// §2.4.42 CF.ct — a rule that compares the cell's value; the other kind is a formula.
+const CF_CELL_IS = 0x01;
+
 // CF.cp (comparison operator) → the model's CfOperator (cellIs only).
 const CF_OPERATORS: ReadonlyArray<CfOperator | undefined> = [
   undefined, // 0x00 no comparison
@@ -1555,8 +1559,7 @@ const DXF_BORDER = 0x10000000;
 const DXF_PATTERN = 0x20000000;
 const DXF_PROT = 0x40000000;
 
-// A sheet's CondFmt + CF runs → ConditionalFormat[] (classic cellIs / expression
-// rules; the CF12 colorScale/dataBar/iconSet extensions ride a separate record set
+// A sheet's CondFmt + CF runs → ConditionalFormat[] (classic cellIs rules; the CF12 colorScale/dataBar/iconSet extensions ride a separate record set
 // read by parseConditionalFormats12). Each CondFmt (0x1B0) gives the sqref ranges
 // and a count of CF (0x1B1) records that follow; each CF appends its dxf to the
 // workbook `dxfs` array
@@ -1585,9 +1588,9 @@ function parseConditionalFormats(
       });
     }
     // The next `ccf` records of type CF carry this group's rules.
-    const rules: Array<CfRuleCellIs | CfRuleExpression> = [];
+    const rules: Array<CfRuleCellIs> = [];
     let priority = 1;
-    for (let j = i + 1; j < records.length && rules.length < ccf; j++) {
+    for (let j = i + 1; j <= i + ccf && j < records.length; j++) {
       if (records[j]!.type !== REC.CF) break;
       const rule = parseCfRule(records[j]!.data, dxfs, color, priority++);
       if (rule) rules.push(rule);
@@ -1597,36 +1600,54 @@ function parseConditionalFormats(
   return out;
 }
 
-// One CF record (§2.4.40) → a cellIs / expression rule. Its dxf (fill/font colour)
-// is appended to `dxfs`; the operand formulas are located from the record tail
-// (recLen − cce2 − cce1) so a miscomputed DXFN size can't corrupt them.
+// What of a sheet's rules is not read: each is a CF or a CF12 record, and what
+// they are becomes a rule or is said to be lost.
+function loseUnreadRules(
+  records: ReadonlyArray<BiffRecord>,
+  read: ReadonlyArray<ConditionalFormat>,
+  lose: SheetLoss,
+): void {
+  const held = records.filter((r) => r.type === REC.CF || r.type === REC.CF12).length;
+  const unread = held - read.reduce((n, cf) => n + cf.rules.length, 0);
+  if (unread > 0) {
+    lose(
+      'dropped',
+      FEATURES.cellFormatting,
+      `${unread} conditional format rule(s) are not read: one whose condition or operand is a formula, a top or bottom ten, or a colour of the theme`,
+    );
+  }
+}
+
+// One CF record (§2.4.42) → a cellIs rule. Its dxf (fill/font colour) is appended
+// to `dxfs`; the operand formulas are located from the record tail (recLen − cce2
+// − cce1) so a miscomputed DXFN size can't corrupt them. A rule whose condition or
+// operand is a formula is not read (see loseUnreadRules).
 function parseCfRule(
   d: Uint8Array,
   dxfs: Array<Dxf>,
   color: (icv: number) => string | undefined,
   priority: number,
-): CfRuleCellIs | CfRuleExpression | undefined {
-  if (d.length < 6) return undefined;
-  const ct = d[0]!;
-  if (ct !== 0x01 && ct !== 0x02) return undefined; // classic cellIs / expression only
+): CfRuleCellIs | undefined {
+  if (d.length < 6 || d[0] !== CF_CELL_IS) return undefined;
   const cce1 = readU16(d, 2);
   const cce2 = readU16(d, 4);
   const rgce1Start = d.length - cce2 - cce1;
   if (rgce1Start < 6) return undefined;
 
-  const dxfId = dxfs.length;
-  dxfs.push(parseCfDxf(d, rgce1Start, color));
-
-  if (ct === 0x02) return { type: 'expression', priority, formula: '(formula)', dxfId };
   const operator = CF_OPERATORS[d[1]!];
   if (operator === undefined) return undefined;
   const formulas: Array<string> = [];
   const f1 = cfConstant(d.subarray(rgce1Start, d.length - cce2));
-  if (f1 !== undefined) formulas.push(f1);
+  if (f1 === undefined) return undefined;
+  formulas.push(f1);
   if (cce2 > 0) {
     const f2 = cfConstant(d.subarray(d.length - cce2));
-    if (f2 !== undefined) formulas.push(f2);
+    if (f2 === undefined) return undefined;
+    formulas.push(f2);
   }
+
+  const dxfId = dxfs.length;
+  dxfs.push(parseCfDxf(d, rgce1Start, color));
   return { type: 'cellIs', priority, operator, formulas, dxfId };
 }
 

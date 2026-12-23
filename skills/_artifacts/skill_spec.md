@@ -1415,6 +1415,19 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The rules of an .xls that are not read are reported — 2026-12-23, reamkit 1.40.0 (v1 after 8520343)
+
+- **Change:** a sheet of an .xls says how many of its conditional format rules are not read (`loseUnreadRules`,
+  `src/excel/xls/biff-reader.ts`; `dropped`, `cellFormatting`): one whose condition is a formula (CF record, ct 2), one
+  that compares with a cell or an expression, a CF12 record that is no scale, bar or icon set, and one of those in a
+  colour of the theme. Every one was dropped without a word. A formula rule was kept as the formula `(formula)`, which
+  the .xlsx writer wrote out; it is kept no more.
+- **Kept:** the place of a rule among those of its record: the second of two is still the second when the first is not read.
+- **Open:** reading them, which is next.
+- **Skills:** none needed. **Docs:** `scope.md` said the formula rules are read, and says now what is not.
+- **Checks:** `tests/xls-rules.test.ts`, three of its four cases failing on the code before. None of the twelve .xls files
+  of the corpus has such a rule.
+
 ### A sheet's words in a stand-in's wider letters — 2026-12-23, reamkit 1.40.0 (v1 after e9c5a94)
 
 - **Change:** where a sheet's cell would have a word cut inside, or a line its row has no room for, and its words are in a
