@@ -28,7 +28,9 @@ import type {
   CellIcon,
   CellNoteFlag,
   CellProperties,
+  CellShading,
   CellSparkline,
+  CellSweep,
   Chart,
   ChartBlock,
   Comment,
@@ -1783,6 +1785,8 @@ interface CellLayout {
    */
   readonly topSegments?: ReadonlyArray<TopSegment>;
   readonly shadingColorHex?: string;
+  /** The sweep of colours the cell shows in place of that one. */
+  readonly shadingSweep?: CellSweep;
   readonly dataBar?: CellDataBar;
   readonly icon?: CellIcon;
   readonly sparkline?: CellSparkline;
@@ -1968,6 +1972,12 @@ interface RowLayout {
    * filling it.
    */
   readonly borderBands?: { readonly topPt: number; readonly bottomPt: number };
+  /** The table round it, where a cell shows its part of a sweep over all of that (CellSweep). */
+  readonly inTable?: {
+    readonly abovePt: number;
+    readonly heightPt: number;
+    readonly widthPt: number;
+  };
   /**
    * The vertical rule at each grid edge of the row above, undefined where
    * none stands, for a row with {@link borderBands}: its top rule reaches
@@ -10474,7 +10484,12 @@ function emitShapeText(
       x: dx * Math.cos(rad) + dy * Math.sin(rad),
       y: dy * Math.cos(rad) - dx * Math.sin(rad),
     };
-    set(sink, anticlockwise(boxTurn + wordTurn + byCamera), shiftX + back.x - dx, shiftY + back.y - dy);
+    set(
+      sink,
+      anticlockwise(boxTurn + wordTurn + byCamera),
+      shiftX + back.x - dx,
+      shiftY + back.y - dy,
+    );
   }
   if (sh.textUnseen) {
     // In a box that is turned, along the foot of the largest square that stands
@@ -19342,7 +19357,7 @@ function layoutTableBlock(
     kind: 'table',
     ...(table.properties.float ? { float: tableFloat(table, rows, options) } : {}),
     placing,
-    rows,
+    rows: withSweptTable(rows, heightPt, totalWidthPt),
     heightPt,
     totalWidthPt,
     colCount,
@@ -21643,9 +21658,7 @@ function layoutTableCell(
     ...(yieldsEdges ? { yieldsEdges: true } : {}),
     ...(pageTop ? { pageTop } : {}),
     ...(pageBottom ? { pageBottom } : {}),
-    ...(cell.properties.shading?.colorHex
-      ? { shadingColorHex: cell.properties.shading.colorHex }
-      : {}),
+    ...cellGround(cell.properties.shading, options.layoutProfile === 'libreoffice'),
     ...(cell.properties.dataBar ? { dataBar: cell.properties.dataBar } : {}),
     ...(cell.properties.icon ? { icon: cell.properties.icon } : {}),
     ...(cell.properties.sparkline ? { sparkline: cell.properties.sparkline } : {}),
@@ -28759,6 +28772,76 @@ function emitWordsInPart(
   }
 }
 
+/** What a cell is painted with: one colour, or a sweep of them and the colour that stands for it. */
+function cellGround(
+  shading: CellShading | undefined,
+  byLibreOffice: boolean,
+): Pick<CellLayout, 'shadingColorHex' | 'shadingSweep'> {
+  if (!shading?.colorHex) return {};
+  const { colorHex, sweep } = shading;
+  const sole = byLibreOffice ? sweep?.libreOffice : undefined;
+  if (sole !== undefined) return sole === 'none' ? {} : { shadingColorHex: sole };
+  return {
+    shadingColorHex: colorHex,
+    ...(sweep
+      ? { shadingSweep: { ...sweep, gradient: drawnGradient(sweep.gradient, byLibreOffice) } }
+      : {}),
+  };
+}
+
+/** The rows of a table, each knowing where it stands in it if a cell shows a part of the whole. */
+function withSweptTable(
+  rows: Array<RowLayout>,
+  heightPt: number,
+  widthPt: number,
+): ReadonlyArray<RowLayout> {
+  if (!rows.some((row) => row.cells.some((cell) => cell.shadingSweep?.overTable))) return rows;
+  let abovePt = 0;
+  return rows.map((row) => {
+    const inTable = { abovePt, heightPt, widthPt };
+    abovePt += row.heightPt;
+    return { ...row, inTable };
+  });
+}
+
+/**
+ * The ground of a cell filled with a sweep of colours, laid over the cell or
+ * over the whole table. It paints before the cells of one colour and before the
+ * rules, behind them all: among the page's shapes it would cover the rules.
+ */
+function sweptGround(
+  row: RowLayout,
+  index: number,
+  marginLeft: number,
+  rowTopYUp: number,
+  pageHeight: number,
+  mergedHeightPt: number | undefined,
+): PageItem | undefined {
+  const cell = row.cells[index]!;
+  const { gradient, overTable } = cell.shadingSweep!;
+  // The first cell of a merge paints all of it.
+  if (cell.mergeRole === 'middle' || cell.mergeRole === 'end') return undefined;
+  const width = cell.paintWidthPt ?? cell.widthPt;
+  const height = Math.max(row.heightPt, mergedHeightPt ?? 0);
+  const left = (row.columnXOffsets[index] ?? 0) + (cell.paintOffsetPt ?? 0);
+  // The frame stands on the cell's own foot, its upward axis up the page.
+  const table = overTable ? row.inTable : undefined;
+  const top = height + (table?.abovePt ?? 0);
+  return {
+    type: 'shape',
+    behind: true,
+    shape: {
+      paths: [rectAtPath(0, -FILL_SEAM_PT, width, height + FILL_SEAM_PT)],
+      fillColorHex: cell.shadingColorHex!,
+      fillGradient: gradient,
+      gradientBox: table
+        ? { minX: -left, minY: top - table.heightPt, maxX: table.widthPt - left, maxY: top }
+        : { minX: 0, minY: 0, maxX: width, maxY: height },
+      transform: flipTransform([1, 0, 0, 1, marginLeft + left, rowTopYUp - height], pageHeight),
+    },
+  };
+}
+
 function emitRowChunk(
   out: Array<PageItem>,
   row: RowLayout,
@@ -28798,13 +28881,19 @@ function emitRowChunk(
         i++;
         continue;
       }
+      if (cell.shadingSweep) {
+        const ground = sweptGround(row, i, marginLeft, rowTop, pageHeight, mergedHeights?.[i]);
+        if (ground) out.push(ground);
+        i++;
+        continue;
+      }
       // A text-overflow span is wider than the cell's own paint box.
       let width = cell.paintWidthPt ?? cell.widthPt;
       let j = i + 1;
       while (j < row.cells.length && cell.paintWidthPt === undefined) {
         const next = row.cells[j]!;
         if (next.mergeRole === 'middle' || next.mergeRole === 'end') break;
-        if (next.shadingColorHex !== cell.shadingColorHex) break;
+        if (next.shadingColorHex !== cell.shadingColorHex || next.shadingSweep) break;
         width += next.paintWidthPt ?? next.widthPt;
         j++;
       }

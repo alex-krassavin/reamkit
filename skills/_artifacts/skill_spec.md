@@ -3256,6 +3256,31 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### Gradients in a slide's table — 2026-12-23, reamkit 1.40.0 (v1 after 8b0f470)
+
+- **Change, .pptx:** a sweep of colours (`a:gradFill`, §20.1.8.33) is drawn in a table wherever one can be stated: in a cell
+  (`a:tcPr`), in a part of the table's style, on the ground of that style (`a:tblBg`, §20.1.4.2.25, by `a:fill` or by the
+  theme's fill that `a:fillRef` names) and on the table itself (`a:tblPr`). A cell's was not drawn at all and told as a loss,
+  a style's ground was one flat colour, and `a:tblBg/a:fill` was not read, not even a solid one.
+- **Over the cell or over the table:** the ground is "a shape the size of the whole table" in SDK's words, so its sweep runs
+  once over all of it, and PowerPoint draws it so: the thumbnail it left in bnc480256.pptx, whose two styles name the
+  theme's second and third fill, has both tables darkest at their foot, and ours is the same row for row. A band that lets
+  the ground through is that sweep, each colour of it mixed with the band's. A cell's own runs over the cell, with every row
+  and column it spans, as LibreOffice draws it.
+- **Under 'libreoffice'** (our decks `tg/cells` and `tg/dirs`): a cell's and a style part's own sweeps are drawn; the ground is
+  one colour, the second of three stops or more, else the first (we took the last, and bnc480256 was two shades off); a
+  part that names the theme's sweep, and a table that states one, are left bare.
+- **Inferred for Office:** that a style part's sweep runs over each cell, and a table's own over the whole of it.
+- **In the code** `CellShading.sweep`. Such a cell is a shape behind the page's content, so it paints before the cells of one
+  colour and before the rules; among the slide's shapes it covered them. HTML has a cell's own as a CSS gradient and the
+  mean colour for one over the table, a `.docx` the mean for both.
+- **Losses:** a hatch in a cell is drawn as the tint it comes to, as in a shape, and told as that; a picture in a cell is
+  still not drawn; the shadow a style's ground casts (`a:effectRef` in `a:tblBg`, bnc480256.pptx) is told now.
+- **Counted:** of 496 decks, 654 workbooks and 1133 Word files two decks change to the eye: bnc480256.pptx, 19.5 % of its
+  page, has the sweeps of PowerPoint's thumbnail; tdf150770.pptx, a cell's own, 0.03 %; none is worse.
+- **Checks:** `tests/slide-table-gradient.test.ts` (new, eight tests, all of which fail on the code before) and two more in
+  `tests/undrawn-losses.test.ts`.
+
 ### Words turned by the camera that looks at them — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
 
 - **Change, .pptx and .xlsx** (`a:bodyPr/a:scene3d/a:camera`, §20.1.5.5, with its `a:rot`, §20.1.5.11): the camera
@@ -3274,7 +3299,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   is that of a shape itself (`p:spPr/a:scene3d`). The .docx reader does not read a text's camera; whether Word turns words by
   it is unknown (LibreOffice leaves them level in a .docx, those we write from a deck among them). Unwrapped `vert="vert"`
   words stand 3.6 pt from LibreOffice's, as before.
-- **Counted:** 5 decks of the corpus state a text's camera; 4 change, and none is worse.
+- **Counted:** of 496 decks, 654 workbooks and 1133 Word files six decks change to the eye: the four thumbnails' by the
+  camera, 0.7 % of a page at the most, …HowWeRefactor.pptx (p. 10, 1.1 %, the words of its bars) and
+  tdf165732.pptx by the insets, each now where LibreOffice has the words. None is worse.
 - **Checks:** `tests/slide-text-camera.test.ts` (new, five tests, all of which fail on the code before).
 
 ### A picture on a slide: its frame, its crop, its colours and its shadow — 2026-12-23, reamkit 1.40.0 (v1 after fd9b0ed)
@@ -3330,6 +3357,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   descent; letters side by side with equal gradients share one; a line round letters with no `w` is 0.75 pt, as a shape's is.
 - **Seen in PowerPoint's thumbnails:** `a:noFill` letters are not there (tdf118776.pptx) but for the line round them
   (keyframes.pptx), and an `a:ln` that names no fill draws no line (tdf114848.pptx).
+- **Differences from LibreOffice kept on purpose** (the maintainer's decision, 23.12): letters with `a:noFill` and a line are
+  hollow, where it paints them in the line's colour (keyframes.pptx, slide 28), and the line is as wide as the file says on
+  small letters too, where it draws none (tdf114848.pptx, slide 2).
 - **Under 'libreoffice'** letters outside WordArt have one colour and no line round them: the line's colour where it is less
   see-through than they are (keyframes.pptx, HowWeRefactor), else the fill's; of a gradient the first stop, or the second
   where there are more than two (tdf114848.pptx). LibreOffice draws WordArt with both its gradient and its line, and so do we.

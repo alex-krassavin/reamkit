@@ -974,7 +974,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   by anything but their baseline, a line through them drawn twice, a hatch, a line
   of two or in a gradient, another hue for a picture, a mirrored EMF or WMF and the
   shadow of one, a picture repeated in its frame, a picture the
-  deck only links to, a cell's gradient, bevel and diagonals, and a graphic of a kind
+  deck only links to, a picture, a bevel or a diagonal in a cell, and a graphic of a kind
   Ream does not know, such as a sunburst or a map chart. What changes nothing on the
   page, a glow of no size or in a clear colour, is not.
 - **WordArt** (`a:prstTxWarp`) — the text bent through the preset curve its body
@@ -985,7 +985,10 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Tables** (`a:tbl`) — the style the table names in `tableStyles.xml` with the
   parts it switches on (header row, banding, first/last column), composed under
   the cell's own `a:tcPr` fill, `a:noFill` and four rules; row heights from
-  `a:tr@h`.
+  `a:tr@h`. A sweep of colours (`a:gradFill`) runs over the cell, or over the whole
+  table where the style's ground (`a:tblBg`) or the table itself has it. HTML draws a
+  cell's own, and gives the colour it comes to for one over the table; a `.docx` has
+  that colour for both.
 - **Embedded objects** (`p:oleObj`) — the snapshot the producer wrote beside the
   object, in either the modern (`p:pic`) or the legacy (VML drawing) spelling.
 - **SmartArt** — the pre-rendered drawing (`dsp:spTree`) where the deck caches

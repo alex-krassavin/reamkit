@@ -15,15 +15,20 @@ import type {
   Border,
   BorderStyle,
   CellBorders,
+  CellShading,
+  CellSweep,
   RunProperties,
   TableCell,
 } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
+import type { ShapeGradient } from '@/core/vector';
 
 import { pt } from '@/core/ir';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
+import { fillFromNode } from '@/core/drawingml/fill-parser';
+import { drawnGradient, meanOfGradient } from '@/core/drawingml/office-shade';
 import { resolveThemeFont } from '@/core/drawingml/theme-parser';
 import { poAttr, poChildren, poIntAttr, poIs, poTag, poText } from '@/core/po-helpers';
 
@@ -40,6 +45,8 @@ export interface TableStyleFlags {
 /** What one part of a table style says about a cell. */
 export interface TableStylePart {
   readonly shadingHex?: string;
+  /** The sweep of colours the part is filled with, `shadingHex` its mean. */
+  readonly shadingSweep?: CellSweep;
   /**
    * §20.1.2.3.1 — how opaque that shading is, when the part asks for less than
    * all of it. A cell's fill is a layer over the table's background, not over
@@ -100,6 +107,8 @@ export interface TableStyleTheme {
   readonly lineWidths?: ReadonlyArray<number>;
   /** The theme's two faces, which a part's `a:fontRef` names by `major`/`minor`. */
   readonly fonts?: ThemeFonts;
+  /** The effects an `a:effectRef` indexes. */
+  readonly effects?: ReadonlyArray<PoNode>;
 }
 
 /**
@@ -167,14 +176,21 @@ export function cellStyle(
     // A cell has one fill, the last part's that states one, over the table's
     // background alone: i9w's band at half strength reads back as itself, not
     // laid over the band or the whole table's fill beneath it.
-    const { shadingHex: _under, shadingAlpha: _alpha, clearsFill: _clear, ...kept } = out;
+    const {
+      shadingHex: _under,
+      shadingSweep: _sweep,
+      shadingAlpha: _alpha,
+      clearsFill: _clear,
+      ...kept
+    } = out;
     const under = next.clearsFill ? background : next.shadingHex !== undefined ? {} : out;
     out = {
       ...kept,
       ...(under.shadingHex !== undefined ? { shadingHex: under.shadingHex } : {}),
+      ...(under.shadingSweep ? { shadingSweep: under.shadingSweep } : {}),
       ...next,
       ...borders,
-      ...overFill(background.shadingHex, next),
+      ...overFill(background, next),
     };
   }
   const { shadingAlpha: _drop, clearsFill: _cleared, ...flat } = out;
@@ -224,15 +240,28 @@ function sidesOfCell(borders: CellBorders, name: string, at: CellPosition): Cell
  * at 40% over a background the theme's gradient makes pale, and taken against
  * white instead it came out as the flat accent with every second row white.
  */
-function overFill(under: string | undefined, part: TableStylePart): TableStylePart {
+function overFill(ground: TableStylePart, part: TableStylePart): TableStylePart {
   const a = part.shadingAlpha;
-  if (a === undefined || a >= 1 || part.shadingHex === undefined || under === undefined) return {};
-  const flat = rgb(part.shadingHex);
-  const back = rgb(under);
-  if (!flat || !back) return {};
-  // `flat = c·a + 1·(1 − a)`, so over `back` it is `flat − (1 − a)·(1 − back)`.
-  const mix = flat.map((v, i) => v - (1 - a) * (1 - (back[i] ?? 1)));
-  return { shadingHex: toHex(mix) };
+  const flat = rgb(part.shadingHex ?? '');
+  if (a === undefined || a >= 1 || !flat || part.shadingSweep) return {};
+  const over = (under: string): string => {
+    const back = rgb(under);
+    // `flat = c·a + 1·(1 − a)`, so over `back` it is `flat − (1 − a)·(1 − back)`.
+    return back ? toHex(flat.map((v, i) => v - (1 - a) * (1 - back[i]!))) : under;
+  };
+  const { shadingHex, shadingSweep: sweep } = ground;
+  if (!sweep) return shadingHex === undefined ? {} : { shadingHex: over(shadingHex) };
+  // Over a sweep of colours it is one itself: each of them seen through the part.
+  const gradient = drawnGradient(sweep.gradient);
+  const stops = gradient.stops.map((stop) => ({ ...stop, colorHex: over(stop.colorHex) }));
+  return {
+    shadingHex: over(shadingHex ?? 'FFFFFF'),
+    shadingSweep: {
+      ...sweep,
+      gradient: { ...gradient, stops },
+      ...(sweep.libreOffice !== undefined ? { libreOffice: over(sweep.libreOffice) } : {}),
+    },
+  };
 }
 
 // §20.1.2.3.1 — the opacity a fill's colour asks for, 1 when it asks for none.
@@ -267,45 +296,90 @@ function toHex(v: ReadonlyArray<number>): string {
     .join('');
 }
 
-// The table's background fill, as a cell shading. `a:fillRef` points into the
-// theme's fill style list; a fill written out in place is read as it stands.
+/**
+ * §20.1.4.2.25 `a:tblBg` — the fill of the ground a table stands on, `a:fill` or
+ * the theme's one that `a:fillRef` names. The ground is as large as the table,
+ * and so is a sweep of colours on it: the thumbnail PowerPoint left in
+ * bnc480256.pptx. LibreOffice paints one of the colours.
+ */
 function tableBackground(
   style: PoNode,
   colors: ColorResolver,
   theme?: TableStyleTheme,
 ): TableStylePart {
   const bg = poChildren(style).find((c) => poIs(c, 'a:tblBg'));
-  if (!bg) return {};
-  const solid = poChildren(bg).find((c) => poIs(c, 'a:solidFill'));
-  const own = solid ? colorOf(solid, colors) : undefined;
-  const hex =
-    own ??
-    refFillColor(
-      poChildren(bg).find((c) => poIs(c, 'a:fillRef')),
-      colors,
-      theme,
-    );
-  return hex ? { shadingHex: hex } : {};
+  const child = (tag: string): PoNode | undefined => poChildren(bg).find((c) => poIs(c, tag));
+  const ground =
+    bg && (cellFill(child('a:fill'), colors) ?? refFill(child('a:fillRef'), colors, theme));
+  if (!ground) return {};
+  const { shadingHex, shadingSweep: sweep } = ground;
+  return {
+    ...(shadingHex !== undefined ? { shadingHex } : {}),
+    ...(sweep
+      ? { shadingSweep: { ...sweep, overTable: true, libreOffice: soleColor(sweep.gradient) } }
+      : {}),
+  };
 }
 
 /**
- * §20.1.4.1.16 `a:fillRef` — a fill named by its place in the theme's list,
- * with the colour to put wherever that fill says `phClr`.
- *
- * Only its COLOUR is taken: a slot may be a gradient or a picture, and a cell's
- * shading is one colour. The first solid colour the slot names, or the
- * reference's own, is the nearest true answer.
+ * The colour LibreOffice takes of a gradient it does not draw: the second of
+ * three stops or more, the first of two (our decks of 2, 3 and 5 stops, and
+ * bnc480256.pptx).
  */
-function refFillColor(
+const soleColor = ({ stops }: ShapeGradient): string =>
+  (stops.length > 2 ? stops[1]! : stops[0]!).colorHex;
+
+/** What a cell is filled with, before the parts of its style are laid together. */
+type CellFill = Pick<TableStylePart, 'shadingHex' | 'shadingAlpha' | 'shadingSweep'>;
+
+/**
+ * The fill a cell, a part of a style or a table states in place.
+ *
+ * @param node   What holds the fill: `a:tcPr`, `a:tblPr` or a style's `a:fill`.
+ * @param colors The deck's colour resolver.
+ * @returns The fill, `undefined` where none is stated that can be drawn.
+ */
+export function cellFill(node: PoNode | undefined, colors: ColorResolver): CellFill | undefined {
+  for (const child of node ? poChildren(node) : []) {
+    const fill = fillOf(child, colors);
+    if (fill) return fill;
+  }
+  return undefined;
+}
+
+/** One colour, a sweep of them, or a pattern, which comes to the one colour its ink makes. */
+function fillOf(stated: PoNode, colors: ColorResolver): CellFill | undefined {
+  if (poIs(stated, 'a:solidFill')) {
+    const shadingHex = colorOf(stated, colors);
+    const alpha = alphaOf(stated);
+    return shadingHex === undefined
+      ? undefined
+      : { shadingHex, ...(alpha < 1 ? { shadingAlpha: alpha } : {}) };
+  }
+  const { gradient, colorHex } = fillFromNode(stated, colors) ?? {};
+  if (!gradient) return colorHex === undefined ? undefined : { shadingHex: colorHex };
+  return {
+    shadingHex: meanOfGradient(gradient) ?? gradient.stops[0]!.colorHex,
+    shadingSweep: { gradient },
+  };
+}
+
+/**
+ * `a:fillRef` — a fill named by its place in the theme's list, with the colour
+ * to put wherever that fill says `phClr`. A picture there is not drawn: the
+ * reference's own colour stands for it.
+ */
+function refFill(
   ref: PoNode | undefined,
   colors: ColorResolver,
   theme?: TableStyleTheme,
-): string | undefined {
+): CellFill | undefined {
   if (!ref) return undefined;
   const own = colorOf(ref, colors);
+  const bare = own === undefined ? undefined : { shadingHex: own };
   const idx = poIntAttr(ref, 'idx');
   const slot = idx !== undefined && idx > 0 ? theme?.fills?.[idx - 1] : undefined;
-  if (!slot) return own;
+  if (!slot) return bare;
   // A slot writes its colours as `phClr`, the placeholder the reference fills
   // in, and it carries its OWN transforms over that: the Office theme's second
   // and third slots are gradients of `tint`/`shade` and `satMod`, and read as
@@ -313,17 +387,7 @@ function refFillColor(
   // accent where both references draw a wash of it.
   const named = own === undefined ? colors : placeholderColors(colors, own);
   // The slot IS the fill, not a wrapper round one.
-  const solid = poIs(slot, 'a:solidFill') ? slot : undefined;
-  if (solid) return colorOf(solid, named) ?? own;
-  // A gradient is many colours and a cell's shading is one. The last stop is
-  // the one these slots build their body from — the first is the highlight at
-  // the very edge — and it is what LibreOffice's own rendering of bnc480256
-  // matches to the byte.
-  const grad = poIs(slot, 'a:gradFill') ? slot : undefined;
-  const list = grad ? poChildren(grad).find((c) => poIs(c, 'a:gsLst')) : undefined;
-  const stops = list ? poChildren(list).filter((c) => poIs(c, 'a:gs')) : [];
-  const last = stops[stops.length - 1];
-  return (last ? colorOf(last, named) : undefined) ?? own;
+  return fillOf(slot, named) ?? bare;
 }
 
 // Bands count from the first row/column that is NOT an edge one, so a table
@@ -337,14 +401,17 @@ function partStyle(part: PoNode, colors: ColorResolver, theme?: TableStyleTheme)
   const tcStyle = poChildren(part).find((c) => poIs(c, 'a:tcStyle'));
   const txStyle = poChildren(part).find((c) => poIs(c, 'a:tcTxStyle'));
   const fill = tcStyle ? poChildren(tcStyle).find((c) => poIs(c, 'a:fill')) : undefined;
-  const solid = fill ? poChildren(fill).find((c) => poIs(c, 'a:solidFill')) : undefined;
   // A part names its fill in place or by its slot in the theme, as the table's
   // background does: the header of Light Style 2 says `<a:fillRef idx="1">`
   // with its accent, and read only in place it came out white under the
   // style's white text.
   const ref = tcStyle && !fill ? poChildren(tcStyle).find((c) => poIs(c, 'a:fillRef')) : undefined;
-  const shadingHex = solid ? colorOf(solid, colors) : refFillColor(ref, colors, theme);
-  const shadingAlpha = solid ? alphaOf(solid) : undefined;
+  // LibreOffice leaves bare what a part fills with the theme's sweep of colours.
+  const named = refFill(ref, colors, theme);
+  const shading =
+    named?.shadingSweep === undefined
+      ? (cellFill(fill, colors) ?? named)
+      : { ...named, shadingSweep: { ...named.shadingSweep, libreOffice: 'none' } };
   const clearsFill = fill !== undefined && poChildren(fill).some((c) => poIs(c, 'a:noFill'));
   const bdr = tcStyle ? poChildren(tcStyle).find((c) => poIs(c, 'a:tcBdr')) : undefined;
   const borders = bdr ? partBorders(bdr, colors, theme) : undefined;
@@ -352,8 +419,7 @@ function partStyle(part: PoNode, colors: ColorResolver, theme?: TableStyleTheme)
   const colorHex = txStyle ? textColor(txStyle, colors) : undefined;
   const typeface = txStyle ? textFace(txStyle, theme?.fonts) : undefined;
   return {
-    ...(shadingHex ? { shadingHex } : {}),
-    ...(shadingAlpha !== undefined && shadingAlpha < 1 ? { shadingAlpha } : {}),
+    ...shading,
     ...(clearsFill ? { clearsFill: true as const } : {}),
     ...(borders ? { borders } : {}),
     ...(txStyle && on('b') ? { bold: true } : {}),
@@ -528,7 +594,7 @@ function isTransparent(ln: PoNode): boolean {
 
 /** The same part with the style's fill dropped, for a cell that says `a:noFill`. */
 export function withoutFill(part: TableStylePart): TableStylePart {
-  const { shadingHex: _fill, ...rest } = part;
+  const { shadingHex: _fill, shadingSweep: _sweep, ...rest } = part;
   return rest;
 }
 
@@ -544,6 +610,14 @@ function colorOf(node: PoNode, colors: ColorResolver): string | undefined {
   return undefined;
 }
 
+/** What a cell is filled with, as the document has it. */
+export const cellShading = (
+  fill: Pick<TableStylePart, 'shadingHex' | 'shadingSweep'>,
+): CellShading => ({
+  colorHex: fill.shadingHex ?? 'FFFFFF',
+  ...(fill.shadingSweep ? { sweep: fill.shadingSweep } : {}),
+});
+
 /**
  * A cell with the style's fill and borders filled in under its own. Its text
  * takes the style's run properties as it is read (see {@link cellTextProps}).
@@ -558,7 +632,7 @@ export function withCellStyle(cell: TableCell, part: TableStylePart): TableCell 
   return {
     ...cell,
     properties: {
-      ...(part.shadingHex !== undefined ? { shading: { colorHex: part.shadingHex } } : {}),
+      ...(part.shadingHex !== undefined ? { shading: cellShading(part) } : {}),
       ...cell.properties,
       ...(borders ? { borders } : {}),
     },

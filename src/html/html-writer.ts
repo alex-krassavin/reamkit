@@ -1188,23 +1188,32 @@ const hexByte = (n: number): string => n.toString(16).padStart(2, '0');
  * cut to its letters, and on each line anew, as PowerPoint draws it. A run on a
  * ground of its own keeps the one colour, since that would be cut as well.
  */
-function sweptCss(gradient: ShapeGradient, alpha: number): Array<string> {
+const sweptCss = (gradient: ShapeGradient, alpha: number): Array<string> => [
+  `background-image:${gradientCss(gradient, alpha)}`,
+  '-webkit-background-clip:text;background-clip:text',
+  '-webkit-box-decoration-break:clone;box-decoration-break:clone',
+  'color:transparent',
+];
+
+/**
+ * A sweep of colours over a box, as CSS states one.
+ *
+ * @param gradient The sweep.
+ * @param alpha    How opaque it is on the whole, 0..255; left out, each stop's own.
+ */
+function gradientCss(gradient: ShapeGradient, alpha?: number): string {
   const { kind, angle = 0, center = { x: 0.5, y: 0.5 }, sweep, stops } = drawnGradient(gradient);
-  const list = stops.map(
-    (s) => `#${s.colorHex}${alpha < 255 ? hexByte(alpha) : ''} ${fmt(s.offset * 100)}%`,
-  );
+  const list = stops.map((s) => {
+    const opacity = alpha ?? Math.round((s.alpha ?? 1) * 255);
+    return `#${s.colorHex}${opacity < 255 ? hexByte(opacity) : ''} ${fmt(s.offset * 100)}%`;
+  });
   const form = sweep === undefined || sweep === 'circle' ? 'circle' : 'ellipse';
   // CSS counts its angles from straight up, DrawingML from the left to the right.
   const laid =
     kind === 'linear'
       ? `linear-gradient(${fmt(angle + 90)}deg`
       : `radial-gradient(${form} farthest-corner at ${fmt(center.x * 100)}% ${fmt(center.y * 100)}%`;
-  return [
-    `background-image:${laid},${list.join(',')})`,
-    '-webkit-background-clip:text;background-clip:text',
-    '-webkit-box-decoration-break:clone;box-decoration-break:clone',
-    'color:transparent',
-  ];
+  return `${laid},${list.join(',')})`;
 }
 
 /**
@@ -1619,7 +1628,13 @@ function emitCell(
   pushBorder(css, 'left', c?.left ?? (pos.firstCol ? t?.left : t?.insideV) ?? gridOn('left'));
   pushBorder(css, 'right', c?.right ?? (pos.lastCol ? t?.right : t?.insideV) ?? gridOn('right'));
   const sticks = pos.stickyTop !== undefined || pos.stickyLeft !== undefined;
-  const ground = cell.properties.shading && `background-color:#${cell.properties.shading.colorHex}`;
+  const { shading } = cell.properties;
+  // A sweep over the whole table is the one colour it comes to.
+  const ground =
+    shading &&
+    (shading.sweep && !shading.sweep.overTable
+      ? `background-image:${gradientCss(shading.sweep.gradient)}`
+      : `background-color:#${shading.colorHex}`);
   const isGroundBehind = ground !== undefined && pos.byLeaned === true && !sticks;
   if (ground !== undefined && !isGroundBehind) css.push(ground);
   // Where the content sits in a box taller than itself: the top unless the

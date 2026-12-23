@@ -1636,6 +1636,23 @@ export interface CellMargins {
 /** §17.4.33 `w:shd` — a cell's solid background fill (6-hex). */
 export interface CellShading {
   readonly colorHex: string;
+  /** A slide's cell filled with a sweep of colours, of which `colorHex` is the mean. */
+  readonly sweep?: CellSweep;
+}
+
+/** §20.1.8.33 `a:gradFill` — the sweep of colours a cell of a slide's table shows. */
+export interface CellSweep {
+  readonly gradient: ShapeGradient;
+  /**
+   * It runs once over the whole table, and the cell shows the part it stands on.
+   * Left out, it runs over the cell, with every row and column that one spans.
+   */
+  readonly overTable?: true;
+  /**
+   * What LibreOffice paints the cell in instead: one colour, or `'none'` where
+   * it leaves it bare. Left out, it draws the sweep.
+   */
+  readonly libreOffice?: string;
 }
 
 /**

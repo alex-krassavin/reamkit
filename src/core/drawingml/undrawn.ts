@@ -5,7 +5,12 @@ import type { ColorResolver } from '@/core/drawingml/colors';
 import type { Run } from '@/core/document-model';
 import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 import type { PoNode } from '@/core/po-helpers';
-import { cameraTurn, effectsOfWords, shapeEffects, undrawn3d } from '@/core/drawingml/shape-effects';
+import {
+  cameraTurn,
+  effectsOfWords,
+  shapeEffects,
+  undrawn3d,
+} from '@/core/drawingml/shape-effects';
 import { FEATURES } from '@/core/ir';
 import { poAttr, poAttrLocal, poChildren, poIs, poPercentAttr } from '@/core/po-helpers';
 
@@ -180,8 +185,11 @@ export function tellOfFrame(
  * @param tell Told of each.
  */
 export function tellOfCell(tcPr: PoNode | undefined, tell: TellUndrawn): void {
-  if (childOf(tcPr, 'a:gradFill', 'a:pattFill', 'a:blipFill')) {
-    tell('dropped', FEATURES.tables, 'a fill of more than one colour in a table’s cell');
+  if (childOf(tcPr, 'a:blipFill')) {
+    tell('dropped', FEATURES.tables, 'a picture a table’s cell is filled with');
+  }
+  if (childOf(tcPr, 'a:pattFill')) {
+    tell('degraded', FEATURES.tables, 'a hatch in a table’s cell is drawn as the tint it comes to');
   }
   if (['a:lnTlToBr', 'a:lnBlToTr'].some((tag) => isPainted(childOf(tcPr, tag)))) {
     tell('dropped', FEATURES.tables, 'a line across a table’s cell from corner to corner');
@@ -190,18 +198,30 @@ export function tellOfCell(tcPr: PoNode | undefined, tell: TellUndrawn): void {
 }
 
 /**
- * `a:tblPr` — the effects of a whole table.
+ * The effects of a whole table: those it states itself, or else those of the
+ * ground its style stands it on.
  *
- * @param tblPr  The table's properties.
- * @param colors The colours the names of a scheme stand for.
- * @param tell   Told of each.
+ * @param table         What the table is made of.
+ * @param table.tblPr   Its properties, `a:tblPr`.
+ * @param table.ground  The `a:tblBg` of its style.
+ * @param table.effects The theme's effect styles, which an `a:effectRef` names.
+ * @param colors        The colours the names of a scheme stand for.
+ * @param tell          Told of each.
  */
 export function tellOfTable(
-  tblPr: PoNode | undefined,
+  table: {
+    readonly tblPr: PoNode | undefined;
+    readonly ground: PoNode | undefined;
+    readonly effects: ReadonlyArray<PoNode> | undefined;
+  },
   colors: ColorResolver,
   tell: TellUndrawn,
 ): void {
-  for (const effect of (tblPr && effectsOfWords(tblPr, colors)) ?? []) {
-    tell('dropped', FEATURES.tables, `the ${effect} of a table`);
-  }
+  const { tblPr, ground, effects } = table;
+  const stated = childOf(ground, 'a:effect');
+  const own =
+    (tblPr && effectsOfWords(tblPr, colors)) ?? (stated && effectsOfWords(stated, colors));
+  const named = shapeEffects(undefined, ground, colors, effects);
+  const lent = [...(named.shadow ? ['shadow'] : []), ...(named.undrawnEffects ?? [])];
+  for (const effect of own ?? lent) tell('dropped', FEATURES.tables, `the ${effect} of a table`);
 }

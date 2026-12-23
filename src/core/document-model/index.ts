@@ -24,6 +24,7 @@ export type {
   CellNoteFlag,
   CellIconShape,
   CellSparkline,
+  CellSweep,
   Chart,
   ChartAutomatic,
   ChartAxisMarks,

@@ -18,6 +18,7 @@ import type {
   Border,
   CellBorders,
   CellMerge,
+  CellShading,
   ChartBlock,
   FloatAnchor,
   ImageBlock,
@@ -55,7 +56,13 @@ import {
   parseSrcRect,
   srcRectBox,
 } from '@/core/drawingml/fill-parser';
-import { FULL_TURN_60K, carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/group-turn';
+import {
+  FULL_TURN_60K,
+  carriedByGroup,
+  isTurned,
+  scaleOf,
+  turnWithin,
+} from '@/core/drawingml/group-turn';
 import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { cameraTurn, shapeEffects, statesEffects } from '@/core/drawingml/shape-effects';
@@ -119,6 +126,8 @@ import {
   settleRunProps,
 } from '@/pptx/sp-helpers';
 import {
+  cellFill,
+  cellShading,
   cellStyle,
   cellTextProps,
   lineBorder,
@@ -641,6 +650,7 @@ function parseGraphicFrame(
         ...(ctx.themeFills ? { fills: ctx.themeFills.fills } : {}),
         ...(ctx.themeLineWidths ? { lineWidths: ctx.themeLineWidths } : {}),
         ...(ctx.themeFonts ? { fonts: ctx.themeFonts } : {}),
+        ...(ctx.themeEffects ? { effects: ctx.themeEffects } : {}),
       },
       ctx.cascade,
       {
@@ -1863,17 +1873,20 @@ function parseTable(
   // §20.1.4.2.24 — almost everything a table LOOKS like is in the style it
   // names: the header's fill, the banding, the rules between the cells.
   const tblPr = poChildren(tbl).find((c) => poIs(c, 'a:tblPr'));
-  if (refs?.undrawn) tellOfTable(tblPr, colors, refs.undrawn);
   const style = resolveTableStyle?.(tableStyleId(tblPr));
+  if (refs?.undrawn) {
+    const ground = style && poChildren(style).find((c) => poIs(c, 'a:tblBg'));
+    tellOfTable({ tblPr, ground, effects: theme?.effects }, colors, refs.undrawn);
+  }
   const flags = tableStyleFlags(tblPr);
   // The table's own fill lies under all its cells: a cell that has none, of
   // its own or from the style, shows it. tdf127237 says `a:noFill` on every
   // cell over a blue table, and drew white under the style's white text.
-  const tableFill = tblPr ? cellFillHex(tblPr, colors) : undefined;
+  const tableFill = tableOwnFill(tblPr, colors);
   const onTable = (cell: TableCell): TableCell =>
     tableFill === undefined || cell.properties.shading
       ? cell
-      : { ...cell, properties: { ...cell.properties, shading: { colorHex: tableFill } } };
+      : { ...cell, properties: { ...cell.properties, shading: tableFill } };
   const trs = poChildren(tbl).filter((tr) => poIs(tr, 'a:tr'));
   // A table sets its text in the theme's minor font wherever its style names
   // no face, and where it has no style at all: over the master's otherStyle,
@@ -1998,7 +2011,7 @@ function parseTableCell(
     top: mar('marT', 45720),
     bottom: mar('marB', 45720),
   };
-  const shadingHex = tcPr ? cellFillHex(tcPr, colors) : undefined;
+  const fill = cellFill(tcPr, colors);
   const borders = tcPr ? cellOwnBorders(tcPr, colors) : undefined;
   // §21.1.3.17 `@vert` — the cell's text turned a quarter. `eaVert` is the East
   // Asian spelling of the same clockwise turn; `wordArtVert` stacks upright
@@ -2029,7 +2042,7 @@ function parseTableCell(
     properties: {
       ...(gridSpan !== undefined && gridSpan > 1 ? { colSpan: gridSpan } : {}),
       ...(merge ? { merge } : {}),
-      ...(shadingHex ? { shading: { colorHex: shadingHex } } : {}),
+      ...(fill ? { shading: cellShading(fill) } : {}),
       ...(borders ? { borders } : {}),
       margins,
       ...(verticalAlign ? { verticalAlign } : {}),
@@ -2072,14 +2085,14 @@ function cellSaysNoFill(tc: PoNode): boolean {
   return tcPr !== undefined && poChildren(tcPr).some((c) => poIs(c, 'a:noFill'));
 }
 
-// a:tcPr/a:solidFill (or a table's a:tblPr/a:solidFill) → the background hex
-// (srgb or theme scheme colour).
-function cellFillHex(tcPr: PoNode, colors: ColorResolver): string | undefined {
-  const solidFill = poChildren(tcPr).find((c) => poIs(c, 'a:solidFill'));
-  if (!solidFill) return undefined;
-  for (const c of poChildren(solidFill)) {
-    const hex = resolveColorNode(c, colors);
-    if (hex) return hex;
-  }
-  return undefined;
+/**
+ * `a:tblPr` — the table's own fill. A sweep of colours runs over the
+ * whole table, as that of its style's `a:tblBg` does; LibreOffice does not draw it.
+ */
+function tableOwnFill(tblPr: PoNode | undefined, colors: ColorResolver): CellShading | undefined {
+  const fill = cellFill(tblPr, colors);
+  const shading = fill && cellShading(fill);
+  return shading?.sweep
+    ? { ...shading, sweep: { ...shading.sweep, overTable: true, libreOffice: 'none' } }
+    : shading;
 }

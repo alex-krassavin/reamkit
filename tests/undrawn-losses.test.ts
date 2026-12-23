@@ -115,9 +115,14 @@ describe('what a slide asks for and does not get', () => {
       'dropped: the glow of a picture',
     ],
     [
-      'a cell filled with a sweep',
-      table(SWEEP),
-      'dropped: a fill of more than one colour in a table’s cell',
+      'a cell filled with a hatch',
+      table(HATCH),
+      'degraded: a hatch in a table’s cell is drawn as the tint it comes to',
+    ],
+    [
+      'a cell filled with a picture',
+      table('<a:blipFill><a:blip r:embed="rId9"/></a:blipFill>'),
+      'dropped: a picture a table’s cell is filled with',
     ],
     [
       'a line across a cell',
