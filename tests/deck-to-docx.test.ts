@@ -36,6 +36,12 @@ describe('a deck written as a Word document', () => {
     );
   });
 
+  it('keeps the widths of a table’s columns, whatever their words', async () => {
+    const xml = await documentOf(table([paragraph('one'), paragraph('two')]));
+    expect(xml).toContain('<w:tblLayout w:type="fixed"/>');
+    expect(xml).toContain('<w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>');
+  });
+
   it('hangs a table that something follows on its slide off that', async () => {
     const xml = await documentOf(table([paragraph('one')]) + box(paragraph('two')), box(''));
     expect(xml.slice(xml.indexOf('</w:tbl>'))).toMatch(/^<\/w:tbl><w:p><w:r><w:drawing>/u);
