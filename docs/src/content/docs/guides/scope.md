@@ -810,10 +810,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   standard deviations), `duplicateValues` / `uniqueValues` (value frequency across
   the range, numbers by value and text case-insensitively) and the text tests
   (`containsText` / `notContainsText` / `beginsWith` / `endsWith`); plus the
-  visual encodings `colorScale` (2/3-stop gradients), `dataBar` (in-cell bars,
-  with a zero axis so negative values run the other way) and `iconSet` — traffic
-  lights, arrows, signs, symbols (check / exclamation / cross), flags, ratings (a
-  bar meter) and quarters (a clock pie). The cross-cell rules resolve against the
+  visual encodings `colorScale` (2/3-stop gradients), `dataBar` (in-cell bars, with
+  the axis, border and colours below zero Office 2010 gave them) and `iconSet` — all
+  twenty sets, drawn in Ream's own shapes: traffic lights, arrows, signs, symbols,
+  flags, ratings, quarters, stars, triangles and boxes, and icons picked one by one.
+  The cross-cell rules resolve against the
   range's value extent. Also `expression` — an arbitrary formula evaluated per cell
   by a built-in formula engine against the workbook's cached values (no
   recalculation): over 180 functions (logic / info incl. `IFS`/`SWITCH`/`XOR` and the

@@ -1689,6 +1689,14 @@ export interface CellDataBar {
   readonly negative?: boolean;
   /** The bar is one solid colour, not faded from the axis (`<x14:dataBar gradient="0">`). */
   readonly solid?: boolean;
+  /** The line round the bar. */
+  readonly borderColorHex?: string;
+  /** The line at the bars' axis: how far across the cell it stands, `0..1`, and its colour. */
+  readonly axis?: { readonly at: number; readonly colorHex: string };
+  /** The rule states the side its bars begin at: a sheet that reads from the right leaves them so. */
+  readonly keepsSide?: true;
+  /** A value below zero under a rule of Office 2007, which knows no colour of its own for one. */
+  readonly unmarkedBelowZero?: true;
 }
 
 /**
@@ -1715,20 +1723,33 @@ export type CellIconShape =
   | 'triangleUp'
   | 'triangleDown'
   | 'triangleRight'
+  // The middle one of 3Triangles.
+  | 'dash'
+  | 'arrowUp'
+  | 'arrowUpRight'
+  | 'arrowRight'
+  | 'arrowDownRight'
+  | 'arrowDown'
+  | 'flag'
   // Symbols families (3Symbols / 3Symbols2): a check / exclamation / cross mark.
   | 'check'
   | 'cross'
   | 'exclamation'
   // Meter families: ratings (a signal-strength bar histogram) and quarters (a
-  // clock-fill pie). Both read `fill` for how many units are coloured in.
+  // clock-fill pie), a star that may be half full, and four boxes. All read
+  // `fill` for how many units are coloured in.
   | 'bars'
-  | 'pie';
+  | 'pie'
+  | 'star'
+  | 'boxes';
 /** One resolved conditional-format icon: its {@link CellIconShape}, colour and fill level. */
 export interface CellIcon {
   readonly shape: CellIconShape;
   readonly colorHex: string;
+  /** What it stands on: white on a `disc` of its colour, or in a dark `frame`. */
+  readonly on?: 'disc' | 'frame';
   /**
-   * Meter glyphs (`bars` / `pie`): how many of `levels` units are filled with
+   * Meter glyphs (`bars` / `pie` / `star` / `boxes`): how many of `levels` units are filled with
    * `colorHex`; the rest are drawn in a neutral grey. Absent for single glyphs.
    */
   readonly fill?: { readonly filled: number; readonly levels: number };

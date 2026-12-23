@@ -11,6 +11,7 @@ import {
   boolRec,
   buildXls,
   cf12DataBarRec,
+  cf12IconSetRec,
   cf12Rec,
   cfExRec,
   cfRec,
@@ -206,6 +207,30 @@ describe('the rules of an .xls', () => {
     ]);
     expect(rules).toMatchObject([{ type: 'dataBar' }, { type: 'dataBar', showValue: false }]);
     expect(rules[0]).not.toHaveProperty('showValue');
+  });
+
+  it('reads which thresholds of its icons a value equal to them does not pass', () => {
+    const { rules } = read([
+      condFmt12Rec({ numcf: 1, ranges: A1_A3 }),
+      cf12IconSetRec({
+        setId: 0,
+        thresholds: [
+          { type: 4, value: 0 },
+          { type: 1, value: 3, excludesEqual: true },
+          { type: 1, value: 5 },
+        ],
+      }),
+    ]);
+    expect(rules).toMatchObject([
+      {
+        type: 'iconSet',
+        cfvos: [
+          { type: 'percent', val: '0' },
+          { type: 'num', val: '3', gte: false },
+          { type: 'num', val: '5' },
+        ],
+      },
+    ]);
   });
 
   it('reads a bar in a colour of the theme', () => {

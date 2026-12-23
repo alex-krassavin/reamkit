@@ -1033,6 +1033,8 @@ export function cfRec(opts: {
 export interface Cf12Cfvo {
   readonly type: number;
   readonly value?: number; // present (and read) only when type is not min/max
+  /** CFMStateItem.fEqual 0: a value that equals the threshold does not pass it. */
+  readonly excludesEqual?: boolean;
 }
 
 // A Threshold (CFVO): type(1), cce(2)=0, then value(8) when there is a value, then
@@ -1220,7 +1222,7 @@ export function cf12DataBarRec(opts: {
 }
 
 // CF12 (0x087A) — an icon-set rule: the icon-set id, options (bit 2 reverses), and
-// one CFVO threshold per icon (each + a 5-byte equals/reserved trailer).
+// one CFVO threshold per icon (each + a 5-byte trailer: fEqual, then 4 unused).
 export function cf12IconSetRec(opts: {
   readonly priority?: number;
   readonly setId: number;
@@ -1231,7 +1233,12 @@ export function cf12IconSetRec(opts: {
   sub[3] = opts.thresholds.length; // num
   sub[4] = opts.setId; // set
   sub[5] = opts.reverse ? 0x04 : 0; // options (REVERSED)
-  const struct = concat([sub, ...opts.thresholds.map((t) => cf12Cfvo(t, 5))]);
+  const states = opts.thresholds.map((t) => {
+    const d = cf12Cfvo(t, 5);
+    d[d.length - 5] = t.excludesEqual ? 0 : 1;
+    return d;
+  });
+  const struct = concat([sub, ...states]);
   return rec(0x087a, concat([cf12Head(6, opts.priority ?? 1, 0x04), struct]));
 }
 

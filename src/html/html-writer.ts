@@ -20,6 +20,7 @@
 import type {
   BodyElement,
   Border,
+  CellDataBar,
   CellIcon,
   CellNoteFlag,
   CellSparkline,
@@ -76,6 +77,7 @@ import {
   paintedParts,
 } from '@/core/drawingml/shape-render';
 import { filledPaths, flipTransform, svgPathData } from '@/core/vector';
+import { cellIconPrims } from '@/core/drawingml/cell-icon';
 import { isUnplayed, metafileOf } from '@/core/metafile/read';
 import { metafileSvg } from '@/html/metafile-svg';
 import { BEHIND_THE_PAGES, webPicture } from '@/core/web-picture';
@@ -1777,22 +1779,7 @@ function emitCell(
   // Conditional-format data bar (E-SHEET SC1c): a gradient stop paints the bar
   // over the background colour and under the cell text. startFraction offsets it
   // for axis (mixed-sign) bars (tail TC4).
-  if (cell.properties.dataBar) {
-    const db = cell.properties.dataBar;
-    const clamp = (n: number): number => Math.max(0, Math.min(1, n));
-    const start = (clamp(db.startFraction ?? 0) * 100).toFixed(2);
-    const end = (clamp((db.startFraction ?? 0) + db.fraction) * 100).toFixed(2);
-    const c = db.colorHex;
-    // Faded from the axis the bar grows out of, unless it is solid; and kept
-    // 2px inside the cell on every side, as Excel keeps it.
-    const [from, to] = db.solid ? [c, c] : db.negative ? ['FFFFFF', c] : [c, 'FFFFFF'];
-    css.push(
-      `background-image:linear-gradient(to right,transparent ${start}%,#${from} ${start}%,#${to} ${end}%,transparent ${end}%)`,
-      'background-repeat:no-repeat',
-      'background-size:calc(100% - 3pt) calc(100% - 3pt)',
-      'background-position:1.5pt 1.5pt',
-    );
-  }
+  if (cell.properties.dataBar) css.push(...dataBarCss(cell.properties.dataBar));
   // Side by side, as the page layout reads them: a cell that states only its
   // left margin keeps the table's right one. Word's default cell padding (108
   // twips = 5.4pt left/right) keeps text off the rules even when the document
@@ -1969,97 +1956,69 @@ function cellDropdownSvg(roomPt = Infinity): string {
   );
 }
 
-// A small inline-SVG glyph for a conditional-format icon, matching the PDF
-// vector shapes drawn in styled-layout. Single-glyph families are one element;
-// the meter families (bars / pie) layer a coloured part over a grey base.
-const ICON_EMPTY_HEX = 'BFBFBF';
+/**
+ * A data bar as the grounds of its cell, the foremost first: the line at its axis,
+ * the line round it, the bar. Each lies 1.5pt inside the cell, where Excel keeps a
+ * bar, and is clear outside the stretch it colours.
+ */
+function dataBarCss(bar: CellDataBar): ReadonlyArray<string> {
+  const share = (n: number): string => (Math.max(0, Math.min(1, n)) * 100).toFixed(2);
+  const start = `${share(bar.startFraction ?? 0)}%`;
+  const end = `${share((bar.startFraction ?? 0) + bar.fraction)}%`;
+  const across = (from: string, to: string, ...colors: ReadonlyArray<string>): string =>
+    `linear-gradient(to right,transparent ${from},#${colors[0]} ${from},` +
+    `#${colors.at(-1)} ${to},transparent ${to})`;
+  const layers: Array<{ readonly image: string; readonly height?: string; readonly at?: string }> =
+    [];
+  if (bar.axis) {
+    const at = `${share(bar.axis.at)}%`;
+    layers.push({ image: across(at, `calc(${at} + 0.75pt)`, bar.axis.colorHex), height: '100%' });
+  }
+  if (bar.fraction > 0) {
+    const line = bar.borderColorHex;
+    if (line !== undefined) {
+      const edge = across(start, end, line);
+      layers.push(
+        { image: edge, height: '0.75pt' },
+        { image: edge, height: '0.75pt', at: 'calc(100% - 1.5pt)' },
+        { image: across(start, `calc(${start} + 0.75pt)`, line) },
+        { image: across(`calc(${end} - 0.75pt)`, end, line) },
+      );
+    }
+    // Faded from the axis the bar grows out of, unless it is solid.
+    const c = bar.colorHex;
+    layers.push({
+      image: across(
+        start,
+        end,
+        ...(bar.solid ? [c] : bar.negative ? ['FFFFFF', c] : [c, 'FFFFFF']),
+      ),
+    });
+  }
+  if (layers.length === 0) return [];
+  const isWhole = (height: string | undefined): boolean => height === '100%';
+  return [
+    `background-image:${layers.map((l) => l.image).join(',')}`,
+    'background-repeat:no-repeat',
+    `background-size:${layers.map((l) => `calc(100% - 3pt) ${l.height ?? 'calc(100% - 3pt)'}`).join(',')}`,
+    `background-position:${layers.map((l) => `1.5pt ${l.at ?? (isWhole(l.height) ? '0' : '1.5pt')}`).join(',')}`,
+  ];
+}
 
+/** A conditional format's icon, as the page draws it, at the left of its cell. */
 function cellIconSvg(icon: CellIcon): string {
-  const fill = `#${icon.colorHex}`;
-  let body: string;
-  switch (icon.shape) {
-    case 'square':
-      body = `<rect x="1" y="1" width="8" height="8" fill="${fill}"/>`;
-      break;
-    case 'diamond':
-      body = `<polygon points="5,1 9,5 5,9 1,5" fill="${fill}"/>`;
-      break;
-    case 'triangleUp':
-      body = `<polygon points="5,1 9,9 1,9" fill="${fill}"/>`;
-      break;
-    case 'triangleDown':
-      body = `<polygon points="1,1 9,1 5,9" fill="${fill}"/>`;
-      break;
-    case 'triangleRight':
-      body = `<polygon points="9,5 1,1 1,9" fill="${fill}"/>`;
-      break;
-    case 'check':
-      body = `<polyline points="1.6,5 4,7.4 8.4,2.6" fill="none" stroke="${fill}" stroke-width="1.6"/>`;
-      break;
-    case 'cross':
-      body = `<path d="M2.4 2.4 L7.6 7.6 M2.4 7.6 L7.6 2.4" fill="none" stroke="${fill}" stroke-width="1.6"/>`;
-      break;
-    case 'exclamation':
-      body =
-        `<rect x="4.1" y="1" width="1.8" height="5.6" fill="${fill}"/>` +
-        `<rect x="4.1" y="7.4" width="1.8" height="1.6" fill="${fill}"/>`;
-      break;
-    case 'bars':
-      body = barsIconSvg(icon.fill, fill, `#${ICON_EMPTY_HEX}`);
-      break;
-    case 'pie':
-      body = pieIconSvg(icon.fill, fill, `#${ICON_EMPTY_HEX}`);
-      break;
-    case 'circle':
-      body = `<circle cx="5" cy="5" r="4" fill="${fill}"/>`;
-      break;
-  }
+  const size = 10;
+  const parts = cellIconPrims(icon, size).map((prim) => {
+    const d = prim.paths.map((p) => svgPathData(p.segments, fmt)).join(' ');
+    return prim.stroke
+      ? `<path d="${d}" fill="none" stroke="#${prim.stroke.colorHex}" stroke-width="${fmt(prim.stroke.widthPt)}"/>`
+      : `<path d="${d}" fill="#${prim.fillColorHex}"/>`;
+  });
   return (
-    `<svg width="10" height="10" viewBox="0 0 10 10" ` +
-    `style="float:left;margin:2px 3px 0 0">${body}</svg>`
+    `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" ` +
+    `style="float:left;margin:2px 3px 0 0">` +
+    `<g transform="matrix(1 0 0 -1 0 ${size})">${parts.join('')}</g></svg>`
   );
-}
-
-const round2 = (n: number): string => (Math.round(n * 100) / 100).toString();
-
-// Ratings (4/5): `levels` ascending bars, the first `filled` coloured. y-down.
-function barsIconSvg(fill: CellIcon['fill'], color: string, empty: string): string {
-  const n = Math.max(1, fill?.levels ?? 4);
-  const filled = fill?.filled ?? 0;
-  const gap = 10 * 0.12;
-  const bw = (10 - gap * (n - 1)) / n;
-  let out = '';
-  for (let i = 0; i < n; i++) {
-    const h = 10 * (0.32 + (0.68 * (i + 1)) / n);
-    out +=
-      `<rect x="${round2(i * (bw + gap))}" y="${round2(10 - h)}" ` +
-      `width="${round2(bw)}" height="${round2(h)}" fill="${i < filled ? color : empty}"/>`;
-  }
-  return out;
-}
-
-// Quarters (5): a clock pie — `filled` of `levels` slices coloured clockwise from
-// the top over a grey base circle (bucket 0 = empty, full = a solid disc). y-down.
-function pieIconSvg(fill: CellIcon['fill'], color: string, empty: string): string {
-  const cx = 5;
-  const cy = 5;
-  const r = 4.4;
-  const levels = Math.max(1, fill?.levels ?? 4);
-  const filled = Math.max(0, Math.min(levels, fill?.filled ?? 0));
-  let out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${empty}"/>`;
-  if (filled >= levels) {
-    out += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}"/>`;
-  } else if (filled > 0) {
-    const frac = filled / levels;
-    const ang = -Math.PI / 2 + frac * 2 * Math.PI; // y-down: clockwise from top
-    const ex = cx + r * Math.cos(ang);
-    const ey = cy + r * Math.sin(ang);
-    const large = frac > 0.5 ? 1 : 0;
-    out +=
-      `<path d="M${cx} ${cy} L${cx} ${round2(cy - r)} ` +
-      `A${r} ${r} 0 ${large} 1 ${round2(ex)} ${round2(ey)} Z" fill="${color}"/>`;
-  }
-  return out;
 }
 
 /** The largest letters of a worksheet cell's text, in points. */

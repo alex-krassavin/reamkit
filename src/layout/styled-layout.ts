@@ -327,7 +327,7 @@ import {
 } from '@/core/style-cascade';
 import { PathBuilder, filledPaths, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
-import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
+import { cellIconPrims } from '@/core/drawingml/cell-icon';
 import { chartPictures } from '@/core/drawingml/chart-fill';
 import { withShadow } from '@/core/drawingml/chart-effects';
 import { sceneAtScale } from '@/core/drawingml/chart-scale';
@@ -9591,15 +9591,88 @@ function rectAtPath(x: number, y: number, w: number, h: number): VectorPath {
 // --- Conditional-format icons (E-SHEET SC1c) -------------------------------
 // A glyph drawn in the cell's left gutter (CF_ICON_GUTTER_PT wide), sized to
 // CF_ICON_SIZE_PT and vertically centred in the row. Built in a local y-up
-// [0,size]² frame; emitRowChunk composes the page-flip transform. Single-glyph
-// families (lights, arrows, signs, flags, symbols) draw one prim; the meter
-// families — ratings (a bar histogram) and quarters (a clock pie) — draw several.
+// [0,size]² frame (cell-icon.ts); emitRowChunk composes the page-flip transform.
 const CF_ICON_SIZE_PT = 9;
 /** How far inside its cell Excel keeps a data bar, on every side — 2px. */
 const DATA_BAR_INSET_PT = 1.5;
 const CF_ICON_GUTTER_PT = 12;
-// The unfilled portion of a meter glyph (ratings bars / quarter pie).
-const CF_ICON_EMPTY_HEX = 'BFBFBF';
+
+/** The dashes of the line at a data bar's axis, on and off. */
+const DATA_BAR_AXIS_DASH: ReadonlyArray<number> = [2.25, 1.5];
+
+/**
+ * A data bar as the layout profile draws it. LibreOffice rules no line round a
+ * bar, and none at the axis of a cell whose bar has no length; the bar of a value
+ * below zero is red where the rule is one of Office 2007.
+ */
+function drawnDataBar(bar: CellDataBar, byLibreOffice: boolean): CellDataBar {
+  if (!byLibreOffice) return bar;
+  const { borderColorHex: _border, axis, ...rest } = bar;
+  return {
+    ...rest,
+    ...(axis && bar.fraction > 0 ? { axis } : {}),
+    ...(bar.unmarkedBelowZero ? { colorHex: 'FF0000' } : {}),
+  };
+}
+
+/**
+ * The shapes of a data bar (§18.3.1.28) in a cell's own frame, y up. Excel keeps
+ * a bar 2px inside its cell on every side, and measures its length across what is
+ * left: 2336 of 3750 is 97pt of the 155 inside a 159pt merge in its own PDF. The
+ * axis runs through the whole height, so that of a column of cells is one line.
+ */
+function dataBarShapes(
+  bar: CellDataBar,
+  widthPt: number,
+  heightPt: number,
+): ReadonlyArray<Omit<VectorShape, 'transform'>> {
+  const out: Array<Omit<VectorShape, 'transform'>> = [];
+  const inner = Math.max(0, widthPt - 2 * DATA_BAR_INSET_PT);
+  const within = (part: number): number => Math.max(0, Math.min(1, part));
+  const start = within(bar.startFraction ?? 0);
+  const barWidth = inner * Math.min(1 - start, within(bar.fraction));
+  if (barWidth > 0) {
+    // Excel paints a data bar as a GRADIENT that fades away from the axis the bar
+    // grows out of: solid at the axis end, white at the tip. Drawn flat,
+    // databar.xlsx's five gauges read as blocks where both references read as
+    // bars. A negative bar grows leftwards, so its solid end is its right one —
+    // and a bar the 2009 extension makes solid (`gradient="0"`) is one colour
+    // throughout.
+    const box = rectAtPath(
+      DATA_BAR_INSET_PT + inner * start,
+      DATA_BAR_INSET_PT,
+      barWidth,
+      Math.max(0, heightPt - 2 * DATA_BAR_INSET_PT),
+    );
+    out.push({
+      paths: [box],
+      // The solid approximation writers without gradients paint is the bar's own
+      // colour.
+      fillColorHex: bar.colorHex,
+      ...(bar.solid
+        ? {}
+        : {
+            fillGradient: {
+              kind: 'linear' as const,
+              angle: bar.negative ? 180 : 0,
+              stops: [
+                { offset: 0, colorHex: bar.colorHex },
+                { offset: 1, colorHex: 'FFFFFF' },
+              ],
+            },
+          }),
+      ...(bar.borderColorHex ? { stroke: { colorHex: bar.borderColorHex, widthPt: 0.75 } } : {}),
+    });
+  }
+  if (bar.axis) {
+    const x = DATA_BAR_INSET_PT + inner * within(bar.axis.at);
+    out.push({
+      paths: [new PathBuilder().moveTo(x, heightPt).lineTo(x, 0).build()],
+      stroke: { colorHex: bar.axis.colorHex, widthPt: 0.75, dash: DATA_BAR_AXIS_DASH },
+    });
+  }
+  return out;
+}
 
 // The flag a window puts in the corner of a cell carrying a note: Excel's six
 // pixels, red for a note and purple for a threaded comment.
@@ -9634,157 +9707,8 @@ function buildDropdownPrims(s: number): ReadonlyArray<ChartShapePrim> {
   ];
 }
 
-type FilledIconShape =
-  | 'circle'
-  | 'square'
-  | 'diamond'
-  | 'triangleUp'
-  | 'triangleDown'
-  | 'triangleRight';
-
-function buildCellIconShape(icon: CellIcon, s: number): ReadonlyArray<ChartShapePrim> {
-  const color = icon.colorHex;
-  switch (icon.shape) {
-    case 'bars':
-      return barsIconPrims(s, color, icon.fill);
-    case 'pie':
-      return pieIconPrims(s, color, icon.fill);
-    case 'check':
-      return [{ paths: [checkPath(s)], stroke: { colorHex: color, widthPt: s * 0.16 } }];
-    case 'cross':
-      return [{ paths: crossPaths(s), stroke: { colorHex: color, widthPt: s * 0.16 } }];
-    case 'exclamation':
-      return [
-        {
-          paths: [
-            rectAtPath(s * 0.41, s * 0.34, s * 0.18, s * 0.56),
-            rectAtPath(s * 0.41, s * 0.1, s * 0.18, s * 0.16),
-          ],
-          fillColorHex: color,
-        },
-      ];
-    default:
-      return [{ paths: [cellIconPath(icon.shape, s)], fillColorHex: color }];
-  }
-}
-
-function cellIconPath(shape: FilledIconShape, s: number): VectorPath {
-  switch (shape) {
-    case 'square':
-      return rectAtPath(s * 0.12, s * 0.12, s * 0.76, s * 0.76);
-    case 'diamond':
-      return new PathBuilder()
-        .moveTo(s / 2, s * 0.92)
-        .lineTo(s * 0.92, s / 2)
-        .lineTo(s / 2, s * 0.08)
-        .lineTo(s * 0.08, s / 2)
-        .close()
-        .build();
-    case 'triangleUp':
-      return trianglePath([s / 2, s * 0.9], [s * 0.1, s * 0.12], [s * 0.9, s * 0.12]);
-    case 'triangleDown':
-      return trianglePath([s / 2, s * 0.1], [s * 0.1, s * 0.88], [s * 0.9, s * 0.88]);
-    case 'triangleRight':
-      return trianglePath([s * 0.9, s / 2], [s * 0.12, s * 0.1], [s * 0.12, s * 0.9]);
-    case 'circle':
-      return circlePath(s / 2, s / 2, s * 0.42);
-  }
-}
-
-// Ratings (4/5): `levels` ascending bars left→right, the first `filled` coloured.
-function barsIconPrims(
-  s: number,
-  color: string,
-  fill: CellIcon['fill'],
-): ReadonlyArray<ChartShapePrim> {
-  const n = Math.max(1, fill?.levels ?? 4);
-  const filled = fill?.filled ?? 0;
-  const gap = s * 0.12;
-  const bw = (s - gap * (n - 1)) / n;
-  const prims: Array<ChartShapePrim> = [];
-  for (let i = 0; i < n; i++) {
-    const h = s * (0.32 + (0.68 * (i + 1)) / n);
-    prims.push({
-      paths: [rectAtPath(i * (bw + gap), 0, bw, h)],
-      fillColorHex: i < filled ? color : CF_ICON_EMPTY_HEX,
-    });
-  }
-  return prims;
-}
-
-// Quarters (5): a clock pie — `filled` of `levels` slices coloured clockwise from
-// the top over a grey base circle (bucket 0 = empty, full = a solid disc).
-function pieIconPrims(
-  s: number,
-  color: string,
-  fill: CellIcon['fill'],
-): ReadonlyArray<ChartShapePrim> {
-  const cx = s / 2;
-  const cy = s / 2;
-  const r = s * 0.46;
-  const levels = Math.max(1, fill?.levels ?? 4);
-  const filled = Math.max(0, Math.min(levels, fill?.filled ?? 0));
-  const prims: Array<ChartShapePrim> = [
-    { paths: [circlePath(cx, cy, r)], fillColorHex: CF_ICON_EMPTY_HEX },
-  ];
-  if (filled >= levels) {
-    prims.push({ paths: [circlePath(cx, cy, r)], fillColorHex: color });
-  } else if (filled > 0) {
-    const start = Math.PI / 2; // 12 o'clock in the y-up frame
-    const sweep = -(filled / levels) * 2 * Math.PI; // clockwise
-    const [sx, sy] = arcPoint(cx, cy, r, r, start);
-    prims.push({
-      paths: [
-        new PathBuilder()
-          .moveTo(cx, cy)
-          .lineTo(sx, sy)
-          .append(arcToBeziers(cx, cy, r, r, start, sweep))
-          .close()
-          .build(),
-      ],
-      fillColorHex: color,
-    });
-  }
-  return prims;
-}
-
-// Symbols: a check mark (✓) and a cross (✗) as stroked polylines.
-function checkPath(s: number): VectorPath {
-  return new PathBuilder()
-    .moveTo(s * 0.16, s * 0.5)
-    .lineTo(s * 0.4, s * 0.26)
-    .lineTo(s * 0.84, s * 0.78)
-    .build();
-}
-
-function crossPaths(s: number): ReadonlyArray<VectorPath> {
-  return [
-    new PathBuilder()
-      .moveTo(s * 0.24, s * 0.24)
-      .lineTo(s * 0.76, s * 0.76)
-      .build(),
-    new PathBuilder()
-      .moveTo(s * 0.24, s * 0.76)
-      .lineTo(s * 0.76, s * 0.24)
-      .build(),
-  ];
-}
-
 function trianglePath(a: [number, number], b: [number, number], c: [number, number]): VectorPath {
   return new PathBuilder().moveTo(a[0], a[1]).lineTo(b[0], b[1]).lineTo(c[0], c[1]).close().build();
-}
-
-// Four cubic Béziers approximating a circle (kappa = 4/3·(√2 − 1)).
-function circlePath(cx: number, cy: number, r: number): VectorPath {
-  const k = 0.5522847498307936 * r;
-  return new PathBuilder()
-    .moveTo(cx + r, cy)
-    .cubicTo(cx + r, cy + k, cx + k, cy + r, cx, cy + r)
-    .cubicTo(cx - k, cy + r, cx - r, cy + k, cx - r, cy)
-    .cubicTo(cx - r, cy - k, cx - k, cy - r, cx, cy - r)
-    .cubicTo(cx + k, cy - r, cx + r, cy - k, cx + r, cy)
-    .close()
-    .build();
 }
 
 // A rect's outline or a line, as the stroke a prim carries: the chart model
@@ -21836,7 +21760,9 @@ function layoutTableCell(
     ...(pageTop ? { pageTop } : {}),
     ...(pageBottom ? { pageBottom } : {}),
     ...cellGround(cell.properties.shading, options.layoutProfile === 'libreoffice'),
-    ...(cell.properties.dataBar ? { dataBar: cell.properties.dataBar } : {}),
+    ...(cell.properties.dataBar
+      ? { dataBar: drawnDataBar(cell.properties.dataBar, options.layoutProfile === 'libreoffice') }
+      : {}),
     ...(cell.properties.icon ? { icon: cell.properties.icon } : {}),
     ...(cell.properties.sparkline ? { sparkline: cell.properties.sparkline } : {}),
     ...(cell.properties.noteFlag ? { noteFlag: cell.properties.noteFlag } : {}),
@@ -29134,48 +29060,14 @@ function emitRowChunk(
     // Conditional-format data bar (E-SHEET SC1c): a fraction-width fill over the
     // shading, under the text. Pushed after the shading fill so it paints on top.
     if (cell.dataBar && cell.mergeRole !== 'middle' && cell.mergeRole !== 'end') {
-      const start = Math.max(0, Math.min(1, cell.dataBar.startFraction ?? 0));
-      // Excel keeps a bar 2px inside its cell on every side, and measures its
-      // length across what is left: 2336 of 3750 is 97pt of the 155 inside a
-      // 159pt merge in its own PDF.
-      const inner = Math.max(0, cell.widthPt - 2 * DATA_BAR_INSET_PT);
-      const barWidth = inner * Math.max(0, Math.min(1, cell.dataBar.fraction));
-      if (barWidth > 0) {
-        // §18.3.1.28 — Excel paints a data bar as a GRADIENT that fades away
-        // from the axis the bar grows out of: solid at the axis end, white at
-        // the tip. Drawn flat, databar.xlsx's five gauges read as blocks where
-        // both references read as bars. A negative bar grows leftwards, so its
-        // solid end is its right one — and a bar the 2009 extension makes
-        // solid (`gradient="0"`) is one colour throughout.
-        const barX = cellX + DATA_BAR_INSET_PT + inner * start;
-        // A merged cell's bar fills the merge, down through every row of it:
-        // simple-monthly-budget.xlsx's gauge spans E4:G5, and drawn one row
-        // tall it filled the top half of its box.
-        const boxHeightPt = Math.max(row.heightPt, mergedHeights?.[i] ?? row.heightPt);
-        const barHeightPt = Math.max(0, boxHeightPt - 2 * DATA_BAR_INSET_PT);
-        const barBottomYUp = rowBottom + row.heightPt - boxHeightPt + DATA_BAR_INSET_PT;
-        out.push({
-          type: 'shape',
-          shape: {
-            paths: [rectAtPath(0, 0, barWidth, barHeightPt)],
-            // The solid approximation writers without gradients paint is the
-            // bar's own colour.
-            fillColorHex: cell.dataBar.colorHex,
-            ...(cell.dataBar.solid
-              ? {}
-              : {
-                  fillGradient: {
-                    kind: 'linear' as const,
-                    angle: cell.dataBar.negative ? 180 : 0,
-                    stops: [
-                      { offset: 0, colorHex: cell.dataBar.colorHex },
-                      { offset: 1, colorHex: 'FFFFFF' },
-                    ],
-                  },
-                }),
-            transform: flipTransform([1, 0, 0, 1, barX, barBottomYUp], pageHeight),
-          },
-        });
+      // A merged cell's bar fills the merge, down through every row of it:
+      // simple-monthly-budget.xlsx's gauge spans E4:G5, and drawn one row
+      // tall it filled the top half of its box.
+      const boxHeightPt = Math.max(row.heightPt, mergedHeights?.[i] ?? row.heightPt);
+      const bottomYUp = rowBottom + row.heightPt - boxHeightPt;
+      for (const shape of dataBarShapes(cell.dataBar, cell.widthPt, boxHeightPt)) {
+        const transform = flipTransform([1, 0, 0, 1, cellX, bottomYUp], pageHeight);
+        out.push({ type: 'shape', shape: { ...shape, transform } });
       }
     }
     // Conditional-format icon (E-SHEET SC1c): a vector glyph in the left gutter,
@@ -29187,7 +29079,7 @@ function emitRowChunk(
         const iconX = cellX + (CF_ICON_GUTTER_PT - iconSize) / 2;
         const iconBottomYUp = rowBottom + (row.heightPt - iconSize) / 2;
         const iconTransform = flipTransform([1, 0, 0, 1, iconX, iconBottomYUp], pageHeight);
-        for (const prim of buildCellIconShape(cell.icon, iconSize)) {
+        for (const prim of cellIconPrims(cell.icon, iconSize)) {
           out.push({
             type: 'shape',
             shape: {

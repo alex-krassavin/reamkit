@@ -14,7 +14,7 @@
 // values) and `timePeriod` (a clock-relative date window against an injected
 // reference day) — both deterministic, no recalculation, no wall clock.
 
-import type { CellIcon, CellIconShape } from '@/core/document-model';
+import type { CellDataBar, CellIcon } from '@/core/document-model';
 import type {
   CfOperator,
   CfRuleAboveAverage,
@@ -66,16 +66,21 @@ interface ResolvedColorScale {
 }
 
 // A dataBar resolved against its range's extent: the lower/upper value the bar
-// scale spans, its positive/negative fill colours, and the min/max bar length
-// (0..1 of cell width).
+// scale spans, the min/max bar length (0..1 of cell width), and where across the
+// cell its axis stands, if it has one.
 interface ResolvedDataBar {
+  readonly rule: CfRuleDataBar;
   readonly lower: number;
   readonly upper: number;
-  readonly colorHex: string;
-  readonly negativeColorHex: string;
   readonly minLen: number;
   readonly maxLen: number;
-  readonly solid: boolean;
+  readonly axisAt?: number;
+}
+
+/** A threshold of an icon set, and whether a value that equals it reaches it. */
+interface IconThreshold {
+  readonly at: number;
+  readonly orEqual: boolean;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -102,13 +107,7 @@ export interface CfOverride {
   /** §18.4.13 — the rule underlines the cell's text, or takes its line away. */
   readonly underline?: boolean;
   /** An in-cell data bar: its fraction of the cell width, colour, and optional left offset. */
-  readonly dataBar?: {
-    readonly fraction: number;
-    readonly colorHex: string;
-    readonly startFraction?: number;
-    readonly negative?: boolean;
-    readonly solid?: boolean;
-  };
+  readonly dataBar?: CellDataBar;
   readonly icon?: CellIcon;
   /**
    * §18.3.1.28 `<dataBar showValue="0">` — the cell shows its BAR and not its
@@ -158,7 +157,7 @@ interface FlatRule {
   // range values (gradient stops, bar bounds, or icon bucket thresholds).
   readonly scale?: ResolvedColorScale | undefined;
   readonly bar?: ResolvedDataBar | undefined;
-  readonly iconThresholds?: ReadonlyArray<number> | undefined;
+  readonly iconThresholds?: ReadonlyArray<IconThreshold> | undefined;
   // top10 / aboveAverage: the value threshold resolved from the range (W5).
   readonly threshold?: ResolvedThreshold | undefined;
   // duplicate/uniqueValues: the set of value keys that qualify (W5).
@@ -360,6 +359,7 @@ export function buildConditionalFormatter(
     let bar: CfOverride['dataBar'];
     let hideValue = false;
     let icon: CfOverride['icon'];
+    let iconClaimed = false;
     // The 2009 extension writes the format inside the rule, where `dxfId`
     // names nothing — see CfRuleCellIs.dxf.
     const claim = (r: { readonly dxfId: number; readonly dxf?: Dxf }): void => {
@@ -402,14 +402,14 @@ export function buildConditionalFormatter(
           break;
         case 'dataBar':
           if (!bar && ranked !== undefined && resolved) {
-            bar = dataBarBar(resolved, ranked);
+            bar = dataBarOf(resolved, ranked);
             if (rule.showValue === false) hideValue = true;
           }
           break;
         case 'iconSet':
-          if (!icon && ranked !== undefined && iconThresholds) {
-            const bucket = iconBucket(iconThresholds, ranked);
-            icon = iconToCell(rule.iconSet, iconThresholds.length, bucket, rule.reverse ?? false);
+          if (!iconClaimed && ranked !== undefined && iconThresholds) {
+            iconClaimed = true;
+            icon = iconOfRule(rule, iconBucket(iconThresholds, ranked));
             if (rule.showValue === false) hideValue = true;
           }
           break;
@@ -458,7 +458,7 @@ export function buildConditionalFormatter(
           break;
       }
     }
-    if (!bar && !icon) return textFmt;
+    if (!bar && !icon && !hideValue) return textFmt;
     return {
       ...(textFmt ?? {}),
       ...(bar ? { dataBar: bar } : {}),
@@ -818,7 +818,9 @@ function resolveColorScale(
 type StopValue = (formula: string) => number | undefined;
 
 // §18.3.1.11 — a cfvo stop's numeric threshold given the range's extent + sorted
-// values. min/max take the extent; num/formula a literal — or, where `val` is a
+// values. min/max take the extent, and a bar's autoMin/autoMax too, but zero where
+// all the values are on one side of it ([MS-XLSX] ST_CfvoType: "the smaller of zero
+// or the minimum value"); num/formula a literal — or, where `val` is a
 // formula rather than a number, what it evaluates to; percent positions
 // linearly in [min,max]; percentile interpolates the value distribution.
 function resolveCfvo(
@@ -837,11 +839,13 @@ function resolveCfvo(
   };
   switch (cfvo.type) {
     case 'min':
-    case 'autoMin':
       return vmin;
+    case 'autoMin':
+      return Math.min(0, vmin);
     case 'max':
-    case 'autoMax':
       return vmax;
+    case 'autoMax':
+      return Math.max(0, vmax);
     case 'num':
       return given();
     // §18.3.1.11 — a `formula` stop is an expression, and one we cannot
@@ -929,63 +933,115 @@ function resolveDataBar(
   const lower = resolveCfvo(rule.cfvos[0]!, vmin, vmax, sorted, false, stop);
   const upper = resolveCfvo(rule.cfvos[1]!, vmin, vmax, sorted, true, stop);
   if (lower === undefined || upper === undefined) return undefined;
+  const axisAt = dataBarAxis(rule.axis, lower, upper);
   return {
+    rule,
     lower,
     upper,
-    colorHex: rule.colorHex,
-    negativeColorHex: 'FF0000', // Excel's default negative bar colour
     // §18.3.1.28 — a bar is 10% long at its lower stop and 90% at its upper
     // unless the rule says otherwise: Excel draws a quarter of the way up
     // 0…4000 as 30% of the cell, not 25%.
     minLen: (rule.minLength ?? 10) / 100,
     maxLen: (rule.maxLength ?? 90) / 100,
-    solid: rule.gradient === false,
+    ...(axisAt !== undefined ? { axisAt } : {}),
   };
 }
 
-// The bar for a value: width (0..1 of cell) + optional start offset + colour.
-// A mixed-sign extent (lower<0<upper) puts an axis at zero inside the cell —
-// positives run right of it, negatives run left in the negative colour (tail
-// TC4). A single-sign extent fills from the left edge (the common case).
-function dataBarBar(
-  bar: ResolvedDataBar,
-  value: number,
-): {
-  fraction: number;
-  colorHex: string;
-  startFraction?: number;
-  negative?: boolean;
-  solid?: boolean;
-} {
-  const solid = bar.solid ? { solid: true } : {};
-  if (bar.lower < 0 && bar.upper > 0) {
-    const axis = -bar.lower / (bar.upper - bar.lower); // zero's position in [0,1]
-    if (value >= 0) {
-      const w = (value / bar.upper) * (1 - axis);
-      return { fraction: w, colorHex: bar.colorHex, startFraction: axis, ...solid };
-    }
-    const w = (Math.abs(value) / Math.abs(bar.lower)) * axis;
-    return {
-      fraction: w,
-      colorHex: bar.negativeColorHex,
-      startFraction: axis - w,
-      negative: true,
-      ...solid,
-    };
-  }
-  return { fraction: dataBarFraction(bar, value), colorHex: bar.colorHex, ...solid };
+// Where zero stands across the cell ([MS-XLSX] ST_DataBarAxisPosition). By itself
+// it stands between the values below it and those above, in their proportion, and
+// at the end of the cell where there are none above; with none below it the bars
+// begin where a cell does, and there is no axis.
+function dataBarAxis(
+  axis: CfRuleDataBar['axis'],
+  lower: number,
+  upper: number,
+): number | undefined {
+  if (axis === 'middle') return 0.5;
+  if (axis === undefined || lower >= 0) return undefined;
+  return upper > 0 ? -lower / (upper - lower) : 1;
 }
 
-// Bar length (0..1 of cell width) for a value: its position in [lower,upper]
-// scaled into [minLen,maxLen]. A degenerate extent (upper≤lower) → full at/above.
-function dataBarFraction(bar: ResolvedDataBar, value: number): number {
-  const t =
-    bar.upper > bar.lower
-      ? Math.min(1, Math.max(0, (value - bar.lower) / (bar.upper - bar.lower)))
-      : value >= bar.upper
-        ? 1
-        : 0;
-  return bar.minLen + t * (bar.maxLen - bar.minLen);
+/** Whether a bar says what only Office 2010 has a place for, the extension's half of the rule. */
+export function isBarOf2010(rule: CfRuleDataBar): boolean {
+  return (
+    rule.gradient === false ||
+    rule.axis !== undefined ||
+    rule.negativeColorHex !== undefined ||
+    rule.borderColorHex !== undefined ||
+    rule.direction !== undefined ||
+    rule.cfvos.some((c) => c.type === 'autoMin' || c.type === 'autoMax')
+  );
+}
+
+/** The bar of a value: how long, from where, in which colours. */
+function dataBarOf(bar: ResolvedDataBar, value: number): CellDataBar {
+  const { rule, axisAt } = bar;
+  const isBelow = value < 0;
+  const border =
+    (isBelow ? rule.negativeBorderColorHex : undefined) ?? rule.borderColorHex ?? undefined;
+  const look = {
+    colorHex: (isBelow ? rule.negativeColorHex : undefined) ?? rule.colorHex,
+    ...(rule.gradient === false ? { solid: true } : {}),
+    ...(border !== undefined ? { borderColorHex: border } : {}),
+    ...(rule.direction ? { keepsSide: true as const } : {}),
+    ...(isBelow && !isBarOf2010(rule) ? { unmarkedBelowZero: true as const } : {}),
+  };
+  const drawn = axisAt === undefined ? fromTheStart(bar, value) : fromTheAxis(bar, axisAt, value);
+  const placed: CellDataBar = { ...look, ...drawn };
+  return rule.direction === 'rightToLeft' ? mirroredDataBar(placed) : placed;
+}
+
+// No axis: a value's place in [lower,upper], scaled into [minLen,maxLen]. A
+// degenerate extent (upper≤lower) → full at/above.
+function fromTheStart(bar: ResolvedDataBar, value: number): Pick<CellDataBar, 'fraction'> {
+  const { lower, upper, minLen, maxLen } = bar;
+  const part = upper > lower ? within01((value - lower) / (upper - lower)) : value >= upper ? 1 : 0;
+  return { fraction: minLen + part * (maxLen - minLen) };
+}
+
+// An axis: the bars of values above zero run right of it and those below left of
+// it (tail TC4), each across its own side of the cell — in the middle both sides
+// to one scale, that of the value farthest from zero.
+function fromTheAxis(
+  { rule, lower, upper, minLen, maxLen }: ResolvedDataBar,
+  axisAt: number,
+  value: number,
+): Pick<CellDataBar, 'fraction' | 'startFraction' | 'negative' | 'axis'> {
+  const axis =
+    axisAt > 0 && axisAt < 1
+      ? { axis: { at: axisAt, colorHex: rule.axisColorHex ?? '000000' } }
+      : {};
+  const farthest = Math.max(Math.abs(lower), Math.abs(upper));
+  const share = (from: number, to: number): number =>
+    rule.axis === 'middle'
+      ? within01(Math.abs(value) / farthest)
+      : within01((value - from) / (to - from));
+  if (value < 0) {
+    const fraction = share(Math.min(0, upper), lower) * maxLen * axisAt;
+    return { fraction, startFraction: axisAt - fraction, negative: true, ...axis };
+  }
+  const length = minLen + share(Math.max(0, lower), upper) * (maxLen - minLen);
+  return { fraction: length * (1 - axisAt), startFraction: axisAt, ...axis };
+}
+
+// Not a number is a share of nothing: a scale of no length.
+const within01 = (n: number): number => (n > 0 ? Math.min(1, n) : 0);
+
+/**
+ * A data bar seen from the other side: it grows from the cell's other edge, and
+ * so fades the other way.
+ *
+ * @param bar The bar.
+ * @returns The bar turned over.
+ */
+export function mirroredDataBar(bar: CellDataBar): CellDataBar {
+  const start = bar.startFraction ?? 0;
+  return {
+    ...bar,
+    startFraction: Math.max(0, 1 - start - bar.fraction),
+    negative: !bar.negative,
+    ...(bar.axis ? { axis: { ...bar.axis, at: 1 - bar.axis.at } } : {}),
+  };
 }
 
 // --- iconSet (E-SHEET SC1c) -------------------------------------------------
@@ -996,87 +1052,106 @@ function resolveIconThresholds(
   ranges: ReadonlyArray<MergedRange>,
   cells: ReadonlyArray<WorksheetCell>,
   stop?: StopValue,
-): Array<number> | undefined {
+): Array<IconThreshold> | undefined {
   const vals = collectRangeValues(cells, ranges);
   if (vals.length === 0) return undefined;
   const sorted = [...vals].sort((a, b) => a - b);
   const vmin = sorted[0]!;
   const vmax = sorted[sorted.length - 1]!;
-  const out: Array<number> = [];
+  const out: Array<IconThreshold> = [];
   for (const cfvo of rule.cfvos) {
     const t = resolveCfvo(cfvo, vmin, vmax, sorted, false, stop);
     if (t === undefined) return undefined;
-    out.push(t);
+    out.push({ at: t, orEqual: cfvo.gte !== false });
   }
   return out;
 }
 
 // The icon bucket for a value: how many thresholds (past the floor) it reaches.
 // thresholds[0] is the floor (bucket 0); each later threshold met bumps the bucket.
-function iconBucket(thresholds: ReadonlyArray<number>, value: number): number {
+function iconBucket(thresholds: ReadonlyArray<IconThreshold>, value: number): number {
   let idx = 0;
-  for (let i = 1; i < thresholds.length; i++) {
-    if (value >= thresholds[i]!) idx++;
+  for (const { at, orEqual } of thresholds.slice(1)) {
+    if (value > at || (orEqual && value === at)) idx++;
   }
   return idx;
 }
 
-// Map Excel's named icon family + bucket onto a format-neutral shape + colour.
-// `reverse` flips the bucket so the highest value takes the first icon. The
-// `*Gray` families are monochrome (only the direction/shape carries meaning).
-function iconToCell(setName: string, count: number, index: number, reverse: boolean): CellIcon {
-  const e = reverse ? count - 1 - index : index;
-  // Meter families are monochrome — only the amount filled carries meaning, so
-  // they bypass the red→green ramp. Ratings light bucket+1 of `count` bars; a
-  // quarter pie fills `e` of its `count-1` slices (bucket 0 = empty circle).
-  if (/Rating/i.test(setName)) {
-    return { shape: 'bars', colorHex: METER_HEX, fill: { filled: e + 1, levels: count } };
+/** The icon of a value's bucket: of the rule's set, or the one picked for the bucket. */
+function iconOfRule(rule: CfRuleIconSet, bucket: number): CellIcon | undefined {
+  if (rule.icons) {
+    const own = rule.icons[bucket];
+    return own ? iconOf(own.iconSet, own.iconId) : undefined;
   }
-  if (/Quarters/i.test(setName)) {
-    return { shape: 'pie', colorHex: METER_HEX, fill: { filled: e, levels: count - 1 } };
-  }
-  const colorHex = /Gray/i.test(setName) ? GRAY_HEX : iconColor(count, e);
-  return { shape: iconShape(setName, e, count), colorHex };
+  return iconOf(rule.iconSet, rule.reverse ? rule.cfvos.length - 1 - bucket : bucket);
 }
 
+const RED = 'FF0000';
+const YELLOW = 'FFC000';
+const GREEN = '00B050';
 const GRAY_HEX = '808080';
+const BLACK_HEX = '262626';
 // Excel's rating/quarter glyphs are drawn near-black, not on the colour ramp.
 const METER_HEX = '595959';
+const BOX_HEX = '5B9BD5';
 
-function iconShape(setName: string, e: number, count: number): CellIconShape {
-  if (setName.includes('Arrows')) {
-    if (e <= 0) return 'triangleDown';
-    if (e >= count - 1) return 'triangleUp';
-    return 'triangleRight';
-  }
-  if (setName.includes('Symbols')) {
-    // 3 Symbols: red cross (low), yellow exclamation (mid), green check (high).
-    if (e <= 0) return 'cross';
-    if (e >= count - 1) return 'check';
-    return 'exclamation';
-  }
-  if (setName.includes('Signs')) {
-    // 3 Signs: red diamond (low), yellow triangle (mid), green circle (high).
-    if (e <= 0) return 'diamond';
-    if (e >= count - 1) return 'circle';
-    return 'triangleUp';
-  }
-  if (setName.includes('Flags')) return 'square';
-  return 'circle';
-}
+const icons = (
+  shapes: ReadonlyArray<CellIcon['shape']>,
+  colors: ReadonlyArray<string>,
+  on?: CellIcon['on'],
+): ReadonlyArray<CellIcon> =>
+  shapes.map((shape, i) => ({
+    shape,
+    colorHex: colors[i] ?? colors[0]!,
+    ...(on ? { on } : {}),
+  }));
+const meters = (
+  shape: CellIcon['shape'],
+  colorHex: string,
+  levels: number,
+  from = 0,
+): ReadonlyArray<CellIcon> =>
+  Array.from({ length: levels + 1 - from }, (_, i) => ({
+    shape,
+    colorHex,
+    fill: { filled: from + i, levels },
+  }));
 
-// A red→green ramp per icon count, used by the shape families (lights, arrows,
-// signs, symbols, flags). The meter families above are monochrome. e is the bucket.
-const ICON_RAMPS: Readonly<Record<number, ReadonlyArray<string>>> = {
-  3: ['FF0000', 'FFC000', '00B050'],
-  4: ['FF0000', 'FF8C00', 'FFC000', '00B050'],
-  5: ['FF0000', 'FF8C00', 'FFC000', '92D050', '00B050'],
-};
+const ARROWS_3 = ['arrowDown', 'arrowRight', 'arrowUp'] as const;
+const ARROWS_4 = ['arrowDown', 'arrowDownRight', 'arrowUpRight', 'arrowUp'] as const;
+const ARROWS_5 = ['arrowDown', 'arrowDownRight', 'arrowRight', 'arrowUpRight', 'arrowUp'] as const;
+const LIGHTS = ['circle', 'circle', 'circle'] as const;
 
-function iconColor(count: number, e: number): string {
-  const ramp = ICON_RAMPS[count] ?? ICON_RAMPS[3]!;
-  return ramp[Math.max(0, Math.min(ramp.length - 1, e))]!;
-}
+/**
+ * The icons of each set ([MS-XLSX] ST_IconSetType, which pictures them; §18.18.42
+ * has the names Office 2007 knew), the one of the lowest values first.
+ */
+const ICON_SETS: ReadonlyMap<string, ReadonlyArray<CellIcon>> = new Map([
+  ['3Arrows', icons(ARROWS_3, [RED, YELLOW, GREEN])],
+  ['3ArrowsGray', icons(ARROWS_3, [GRAY_HEX])],
+  ['3Flags', icons(['flag', 'flag', 'flag'], [RED, YELLOW, GREEN])],
+  ['3TrafficLights1', icons(LIGHTS, [RED, YELLOW, GREEN])],
+  ['3TrafficLights2', icons(LIGHTS, [RED, YELLOW, GREEN], 'frame')],
+  ['3Signs', icons(['diamond', 'triangleUp', 'circle'], [RED, YELLOW, GREEN])],
+  ['3Symbols', icons(['cross', 'exclamation', 'check'], [RED, YELLOW, GREEN], 'disc')],
+  ['3Symbols2', icons(['cross', 'exclamation', 'check'], [RED, YELLOW, GREEN])],
+  ['4Arrows', icons(ARROWS_4, [RED, YELLOW, YELLOW, GREEN])],
+  ['4ArrowsGray', icons(ARROWS_4, [GRAY_HEX])],
+  ['4RedToBlack', icons([...LIGHTS, 'circle'], [BLACK_HEX, 'A6A6A6', 'F4A09C', RED])],
+  ['4Rating', meters('bars', METER_HEX, 4, 1)],
+  ['4TrafficLights', icons([...LIGHTS, 'circle'], [BLACK_HEX, RED, YELLOW, GREEN])],
+  ['5Arrows', icons(ARROWS_5, [RED, YELLOW, YELLOW, YELLOW, GREEN])],
+  ['5ArrowsGray', icons(ARROWS_5, [GRAY_HEX])],
+  ['5Rating', meters('bars', METER_HEX, 4)],
+  ['5Quarters', meters('pie', METER_HEX, 4)],
+  ['3Stars', meters('star', YELLOW, 2)],
+  ['3Triangles', icons(['triangleDown', 'dash', 'triangleUp'], [RED, YELLOW, GREEN])],
+  ['5Boxes', meters('boxes', BOX_HEX, 4)],
+]);
+
+/** An icon of a set; `NoIcons` has none, and neither has a set no one named. */
+const iconOf = (iconSet: string, iconId: number): CellIcon | undefined =>
+  ICON_SETS.get(iconSet)?.[iconId];
 
 // --- top10 / aboveAverage / duplicate-unique (E-SHEET W5) -------------------
 

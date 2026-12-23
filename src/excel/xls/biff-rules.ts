@@ -488,9 +488,16 @@ function readIconSet(c: Reader, book: RuleBook): Read {
   const [count, set, flags] = [c.u8(), c.u8(), c.u8()];
   const iconSet = ICON_SETS[set];
   if (iconSet === undefined || count < 3 || count > 5) return BROKEN;
-  const cfvos = readCfvos(c, count, 5, book);
+  const cfvos: Array<Cfvo> = [];
+  for (let i = 0; i < count; i++) {
+    // CFMStateItem: the threshold, whether a value that equals it passes, 4 unused.
+    const cfvo = readCfvo(c, 0, book);
+    const passesEqual = c.u8() !== 0;
+    c.skip(4);
+    if (!cfvo) return c.over ? BROKEN : NO_FORMULA;
+    cfvos.push(passesEqual ? cfvo : { ...cfvo, gte: false });
+  }
   if (c.over) return BROKEN;
-  if (!cfvos) return NO_FORMULA;
   const rule: CfRuleIconSet = {
     type: 'iconSet',
     priority: 0,

@@ -89,7 +89,7 @@ import {
   withHeadingBand,
   wordsFromBeside,
 } from '@/excel/column-bands';
-import { buildConditionalFormatter } from '@/excel/conditional-format';
+import { buildConditionalFormatter, mirroredDataBar } from '@/excel/conditional-format';
 
 /**
  * Excel "character width" → twips: the default font's Maximum Digit Width,
@@ -4717,8 +4717,7 @@ function mirrorBorders(b: CellBorders): CellBorders {
 // A data bar grows from the cell's start, which is its right edge here — and
 // so it fades the other way.
 function mirrorDataBar(bar: CellDataBar): CellDataBar {
-  const start = bar.startFraction ?? 0;
-  return { ...bar, startFraction: Math.max(0, 1 - start - bar.fraction), negative: !bar.negative };
+  return bar.keepsSide ? bar : mirroredDataBar(bar);
 }
 
 /**

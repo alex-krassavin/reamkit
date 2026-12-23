@@ -4,6 +4,7 @@
 
 import type {
   CfRule,
+  CfRuleColorScale,
   CfRuleDataBar,
   CfRuleIconSet,
   Cfvo,
@@ -13,6 +14,7 @@ import type {
 } from '@/core/spreadsheet-model';
 import type { WorkbookColors } from '@/excel/styles-parser';
 
+import { isBarOf2010 } from '@/excel/conditional-format';
 import { dxfXml } from '@/excel/writer/styles-xml';
 import { X14_NS, XM_NS, escapeAttr, escapeText, rangeRef } from '@/excel/writer/xml';
 
@@ -66,14 +68,19 @@ export function rulesXml(
     const extended: Array<string> = [];
     for (const rule of rules) {
       const id = (): string => ruleId(tables.nextId());
+      const isApart = formulasOf(rule).some(readsAnotherSheet);
       if (rule.type === 'dataBar') {
-        const half = extendedBar(rule) ? id() : undefined;
-        own.push(dataBarXml(rule, half));
-        if (half) extended.push(extendedBarXml(rule, half));
+        // A rule Office 2007 has no room for stands in the extension by itself.
+        const half = isApart || isBarOf2010(rule) ? id() : undefined;
+        if (!isApart) own.push(dataBarXml(rule, half));
+        if (half) extended.push(extendedBarXml(rule, half, isApart));
       } else if (rule.type === 'iconSet') {
-        if (NEWER_ICON_SETS.has(rule.iconSet)) extended.push(extendedIconSetXml(rule, id()));
-        else own.push(iconSetXml(rule));
-      } else if (formulasOf(rule).some(readsAnotherSheet)) {
+        if (isApart || rule.icons || NEWER_ICON_SETS.has(rule.iconSet)) {
+          extended.push(extendedIconSetXml(rule, id()));
+        } else own.push(iconSetXml(rule));
+      } else if (isApart && rule.type === 'colorScale') {
+        extended.push(extendedScaleXml(rule, id()));
+      } else if (isApart) {
         extended.push(extendedRuleXml(rule, id(), tables));
       } else {
         own.push(ruleXml(rule, tables));
@@ -104,6 +111,7 @@ const ruleId = (n: number): string =>
 
 function formulasOf(rule: CfRule): ReadonlyArray<string> {
   if ('formulas' in rule) return rule.formulas;
+  if ('cfvos' in rule) return rule.cfvos.flatMap((c) => c.val ?? []);
   return 'formula' in rule ? [rule.formula] : [];
 }
 
@@ -179,30 +187,36 @@ function extendedRuleXml(rule: CfRule, id: string, tables: RuleTables): string {
 /** A stop of Office 2007's; its bars know no `autoMin`, only the least value itself. */
 function cfvoXml(cfvo: Cfvo): string {
   const type = cfvo.type === 'autoMin' ? 'min' : cfvo.type === 'autoMax' ? 'max' : cfvo.type;
-  return `<cfvo type="${type}"${cfvo.val !== undefined ? ` val="${escapeAttr(cfvo.val)}"` : ''}/>`;
+  const val = cfvo.val !== undefined ? ` val="${escapeAttr(cfvo.val)}"` : '';
+  return `<cfvo type="${type}"${val}${gteXml(cfvo)}/>`;
 }
 
+const gteXml = (cfvo: Cfvo): string => (cfvo.gte === false ? ' gte="0"' : '');
+
+/** [MS-XLSX] CT_Cfvo: an end of the values has no formula, and a file that gives it one is refused. */
 function extendedCfvoXml(cfvo: Cfvo): string {
-  return cfvo.val === undefined
-    ? `<x14:cfvo type="${cfvo.type}"/>`
-    : `<x14:cfvo type="${cfvo.type}"><xm:f>${escapeText(cfvo.val)}</xm:f></x14:cfvo>`;
+  const isAnEnd = /^(auto)?(min|max)$/i.test(cfvo.type);
+  const start = `<x14:cfvo type="${cfvo.type}"${gteXml(cfvo)}`;
+  return cfvo.val === undefined || isAnEnd
+    ? `${start}/>`
+    : `${start}><xm:f>${escapeText(cfvo.val)}</xm:f></x14:cfvo>`;
 }
 
 /** Whether a bar says something only Office 2010's half of it can. */
-function extendedBar(rule: CfRuleDataBar): boolean {
-  return (
-    rule.gradient === false || rule.cfvos.some((c) => c.type === 'autoMin' || c.type === 'autoMax')
-  );
-}
-
 const lengthsXml = (rule: CfRuleDataBar): string =>
   (rule.minLength !== undefined ? ` minLength="${rule.minLength}"` : '') +
-  (rule.maxLength !== undefined ? ` maxLength="${rule.maxLength}"` : '') +
-  (rule.showValue === false ? ' showValue="0"' : '');
+  (rule.maxLength !== undefined ? ` maxLength="${rule.maxLength}"` : '');
+
+const valueXml = (rule: CfRuleDataBar): string =>
+  rule.showValue === false ? ' showValue="0"' : '';
 
 function dataBarXml(rule: CfRuleDataBar, half: string | undefined): string {
+  // [MS-XLSX] CT_DataBar: beside a half of 0 and 100 percent, the lengths here
+  // MUST be 10 and 90, the ones that stand for a rule that says none.
+  const isWhole = half !== undefined && rule.minLength === 0 && rule.maxLength === 100;
   return (
-    `<cfRule type="dataBar" priority="${rule.priority}"><dataBar${lengthsXml(rule)}>` +
+    `<cfRule type="dataBar" priority="${rule.priority}">` +
+    `<dataBar${isWhole ? '' : lengthsXml(rule)}${valueXml(rule)}>` +
     rule.cfvos.map(cfvoXml).join('') +
     `<color rgb="FF${rule.colorHex}"/></dataBar>` +
     (half
@@ -213,15 +227,38 @@ function dataBarXml(rule: CfRuleDataBar, half: string | undefined): string {
   );
 }
 
-// The colours of the bars below zero and of the axis are Excel's own for a new
-// bar: the tree has none for them.
-function extendedBarXml(rule: CfRuleDataBar, id: string): string {
+// Each colour stands there if what it colours does, and only then: a rule that
+// breaks this makes the workbook one Excel offers to repair.
+function extendedBarXml(rule: CfRuleDataBar, id: string, isApart: boolean): string {
+  const color = (name: string, hex: string | undefined): string =>
+    hex !== undefined ? `<x14:${name} rgb="FF${hex}"/>` : '';
+  const { axis, borderColorHex: border, negativeColorHex: negative } = rule;
+  const negativeBorder = border !== undefined ? rule.negativeBorderColorHex : undefined;
   return (
-    `<x14:cfRule type="dataBar" id="${id}"><x14:dataBar${lengthsXml(rule)}` +
-    `${rule.gradient === false ? ' gradient="0"' : ''}>` +
-    rule.cfvos.map(extendedCfvoXml).join('') +
-    '<x14:negativeFillColor rgb="FFFF0000"/><x14:axisColor rgb="FF000000"/>' +
+    `<x14:cfRule type="dataBar"${isApart ? ` priority="${rule.priority}"` : ''} id="${id}">` +
+    `<x14:dataBar${lengthsXml(rule)}${valueXml(rule)}` +
+    (border !== undefined ? ' border="1"' : '') +
+    (rule.gradient === false ? ' gradient="0"' : '') +
+    (rule.direction ? ` direction="${rule.direction}"` : '') +
+    (negative === undefined ? ' negativeBarColorSameAsPositive="1"' : '') +
+    (negativeBorder !== undefined ? ' negativeBarBorderColorSameAsPositive="0"' : '') +
+    (axis === 'automatic' ? '' : ` axisPosition="${axis ?? 'none'}"`) +
+    `>${rule.cfvos.map(extendedCfvoXml).join('')}` +
+    color('fillColor', isApart ? rule.colorHex : undefined) +
+    color('borderColor', border) +
+    color('negativeFillColor', negative) +
+    color('negativeBorderColor', negativeBorder) +
+    color('axisColor', axis ? (rule.axisColorHex ?? '000000') : undefined) +
     '</x14:dataBar></x14:cfRule>'
+  );
+}
+
+function extendedScaleXml(rule: CfRuleColorScale, id: string): string {
+  return (
+    `<x14:cfRule type="colorScale" priority="${rule.priority}" id="${id}"><x14:colorScale>` +
+    rule.cfvos.map(extendedCfvoXml).join('') +
+    rule.colorsHex.map((c) => `<x14:color rgb="FF${c}"/>`).join('') +
+    '</x14:colorScale></x14:cfRule>'
   );
 }
 
@@ -239,8 +276,12 @@ function iconSetXml(rule: CfRuleIconSet): string {
 function extendedIconSetXml(rule: CfRuleIconSet, id: string): string {
   return (
     `<x14:cfRule type="iconSet" priority="${rule.priority}" id="${id}">` +
-    `<x14:iconSet${iconsXml(rule)}>${rule.cfvos.map(extendedCfvoXml).join('')}</x14:iconSet>` +
-    '</x14:cfRule>'
+    `<x14:iconSet${iconsXml(rule)}${rule.icons ? ' custom="1"' : ''}>` +
+    rule.cfvos.map(extendedCfvoXml).join('') +
+    (rule.icons ?? [])
+      .map((icon) => `<x14:cfIcon iconSet="${escapeAttr(icon.iconSet)}" iconId="${icon.iconId}"/>`)
+      .join('') +
+    '</x14:iconSet></x14:cfRule>'
   );
 }
 

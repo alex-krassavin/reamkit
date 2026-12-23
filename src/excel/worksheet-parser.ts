@@ -7,6 +7,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type {
   CellFormula,
   CellType,
+  CfIcon,
   CfOperator,
   CfRule,
   CfRuleAboveAverage,
@@ -131,19 +132,12 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     legacyNode && typeof legacyNode === 'object'
       ? strAttr(legacyNode as Record<string, unknown>, 'id')
       : undefined;
+  // The workbook's indexed table is not in reach here, and a rule naming an
+  // indexed colour a workbook has REPLACED is rarer than the default is right.
+  const ruleColors: WorkbookColors = { ...(theme ? { theme } : {}), indexed: INDEXED_COLORS };
   const conditionalFormats = [
-    ...parseConditionalFormatting(
-      wsObj,
-      { ...(theme ? { theme } : {}), indexed: INDEXED_COLORS },
-      x14DataBars(wsObj),
-    ),
-    // The 2009 extension's rules resolve their own colours; the workbook's
-    // indexed table is not in reach here, and a `<x14:dxf>` naming an indexed
-    // colour a workbook has REPLACED is rarer than the default is right.
-    ...parseX14ConditionalFormatting(wsObj, {
-      ...(theme ? { theme } : {}),
-      indexed: INDEXED_COLORS,
-    }),
+    ...parseConditionalFormatting(wsObj, ruleColors, x14DataBars(wsObj, ruleColors)),
+    ...parseX14ConditionalFormatting(wsObj, ruleColors),
   ];
   const dataValidations = parseDataValidations(asObjectNode(wsObj['dataValidations']));
   const extendedValidations = parseExtendedValidations(wsObj);
@@ -564,18 +558,17 @@ function parseMerges(ws: Record<string, unknown>): Array<MergedRange> {
 // owning <cfRule>s. Reads the value/text-driven families: `cellIs`, `colorScale`,
 // `dataBar`, `iconSet`, `top10`, `aboveAverage`, `duplicate/uniqueValues`, the
 // text tests (`containsText`/`beginsWith`/…), plus `expression` (formula, run by
-// the W9 engine) and `timePeriod` (a clock-relative date window). Only the 2010+
-// extension variants (`dataBar2010`, `iconSet2010`, …) remain unparsed.
+// the W9 engine) and `timePeriod` (a clock-relative date window).
 /**
  * The 2009 extension's half of each data bar (`<x14:cfRule type="dataBar"
  * id>`): what the 2006 rule of the same id cannot say — whether the bar is
- * faded or solid. Excel writes the two halves of one rule apart, the 2006
- * one pointing at this by `<x14:id>`.
+ * faded or solid, its border, its axis, the bars below zero. Excel writes the two
+ * halves of one rule apart, the 2006 one pointing at this by `<x14:id>`.
  *
  * @param ws The worksheet element.
  * @returns The extension's options by rule id.
  */
-function x14DataBars(ws: Record<string, unknown>): Map<string, X14DataBar> {
+function x14DataBars(ws: Record<string, unknown>, colors: WorkbookColors): Map<string, X14DataBar> {
   const out = new Map<string, X14DataBar>();
   for (const ext of toArray(asObjectNode(ws['extLst'])?.['ext'])) {
     const group = asObjectNode(asObjectNode(ext)?.['conditionalFormattings']);
@@ -584,15 +577,7 @@ function x14DataBars(ws: Record<string, unknown>): Map<string, X14DataBar> {
         const node = asObjectNode(rn);
         const bar = asObjectNode(node?.['dataBar']);
         const id = node ? strAttr(node, 'id') : undefined;
-        if (!bar || id === undefined) continue;
-        const gradient = strAttr(bar, 'gradient');
-        const minLength = parseNumericAttr(bar, 'minLength');
-        const maxLength = parseNumericAttr(bar, 'maxLength');
-        out.set(id, {
-          ...(gradient === '0' || gradient === 'false' ? { gradient: false } : {}),
-          ...(minLength !== undefined ? { minLength } : {}),
-          ...(maxLength !== undefined ? { maxLength } : {}),
-        });
+        if (bar && id !== undefined) out.set(id, x14DataBar(bar, colors));
       }
     }
   }
@@ -600,10 +585,55 @@ function x14DataBars(ws: Record<string, unknown>): Map<string, X14DataBar> {
 }
 
 /** What the 2009 half of a data bar says that its 2006 half cannot. */
-interface X14DataBar {
-  readonly gradient?: false;
-  readonly minLength?: number;
-  readonly maxLength?: number;
+interface X14DataBar extends Partial<
+  Omit<CfRuleDataBar, 'type' | 'priority' | 'cfvos' | 'colorHex' | 'showValue'>
+> {
+  /** Its stops, a kind at a time; one without the value it needs is the 2006 half's. */
+  readonly stops: ReadonlyArray<Cfvo>;
+}
+
+const isFalse = (raw: string | undefined): boolean => raw === '0' || raw === 'false';
+
+/** [MS-XLSX] CT_DataBar: what it leaves out has its own default there. */
+function x14DataBar(bar: Record<string, unknown>, colors: WorkbookColors): X14DataBar {
+  const minLength = parseNumericAttr(bar, 'minLength');
+  const maxLength = parseNumericAttr(bar, 'maxLength');
+  const axisPosition = strAttr(bar, 'axisPosition') ?? 'automatic';
+  const direction = strAttr(bar, 'direction');
+  const color = (name: string): string | undefined => workbookColorHex(bar[name], colors);
+  const axis = axisPosition === 'automatic' || axisPosition === 'middle' ? axisPosition : undefined;
+  const axisColorHex = color('axisColor');
+  const negativeColorHex = boolAttr(bar, 'negativeBarColorSameAsPositive')
+    ? undefined
+    : color('negativeFillColor');
+  const borderColorHex = boolAttr(bar, 'border') ? color('borderColor') : undefined;
+  const negativeBorderColorHex =
+    borderColorHex !== undefined && isFalse(strAttr(bar, 'negativeBarBorderColorSameAsPositive'))
+      ? color('negativeBorderColor')
+      : undefined;
+  return {
+    stops: parseCfvos(bar['cfvo']),
+    ...(isFalse(strAttr(bar, 'gradient')) ? { gradient: false } : {}),
+    ...(minLength !== undefined ? { minLength } : {}),
+    ...(maxLength !== undefined ? { maxLength } : {}),
+    ...(axis ? { axis } : {}),
+    ...(axis && axisColorHex !== undefined ? { axisColorHex } : {}),
+    ...(negativeColorHex !== undefined ? { negativeColorHex } : {}),
+    ...(borderColorHex !== undefined ? { borderColorHex } : {}),
+    ...(negativeBorderColorHex !== undefined ? { negativeBorderColorHex } : {}),
+    ...(direction === 'leftToRight' || direction === 'rightToLeft' ? { direction } : {}),
+  };
+}
+
+const NEEDS_NO_VALUE: ReadonlySet<CfvoType> = new Set(['min', 'max', 'autoMin', 'autoMax']);
+
+/** A bar's two halves as the one rule they are. */
+function withX14Half(rule: CfRuleDataBar, { stops, ...half }: X14DataBar): CfRuleDataBar {
+  const cfvos = rule.cfvos.map((own, i) => {
+    const stop = stops[i];
+    return stop && (NEEDS_NO_VALUE.has(stop.type) || stop.val !== undefined) ? stop : own;
+  });
+  return { ...rule, ...half, cfvos };
 }
 
 /** A 2006 rule's `<extLst><ext><x14:id>` — the id of its 2009 half, if any. */
@@ -683,6 +713,10 @@ function parseX14ConditionalFormatting(
         if (!node) continue;
         const rule = parseCfRule(asBaseCfRule(node), colors);
         if (!rule) continue;
+        if (rule.type === 'dataBar') {
+          rules.push(withX14Half(rule, x14DataBar(asObjectNode(node['dataBar']) ?? {}, colors)));
+          continue;
+        }
         // colorScale/dataBar/iconSet colour themselves; the rest take a dxf.
         const dxf = parseDxf(node['dxf'], colors);
         rules.push('dxfId' in rule && Object.keys(dxf).length > 0 ? { ...rule, dxf } : rule);
@@ -881,10 +915,10 @@ function parseCfRule(
     case 'dataBar': {
       const rule = parseDataBarRule(obj, priority, colors);
       const id = x14IdOf(obj);
-      const ext = id !== undefined ? x14Bars?.get(id) : undefined;
+      const half = id !== undefined ? x14Bars?.get(id) : undefined;
       // The extension's lengths win over the 2006 ones, whose defaults are
       // 10% and 90%: the budget gauge says 0 and 100 there, and reaches 62%.
-      return rule && ext ? { ...rule, ...ext } : rule;
+      return rule && half ? withX14Half(rule, half) : rule;
     }
     case 'iconSet':
       return parseIconSetRule(obj, priority);
@@ -911,7 +945,7 @@ function parseCfRule(
     case 'timePeriod':
       return parseTimePeriodRule(obj, priority);
     default:
-      return undefined; // dataBar2010 / iconSet2010 / etc. — skipped
+      return undefined;
   }
 }
 
@@ -1043,14 +1077,26 @@ function parseIconSetRule(
   const reverse = reverseRaw === '1' || reverseRaw === 'true';
   const showValueRaw = strAttr(isObj, 'showValue');
   const showValue = showValueRaw === '0' || showValueRaw === 'false' ? false : undefined;
+  const icons = boolAttr(isObj, 'custom') ? pickedIcons(isObj['cfIcon']) : [];
   return {
     type: 'iconSet',
     priority,
     iconSet,
     cfvos,
     ...(reverse ? { reverse } : {}),
+    ...(icons.length === cfvos.length ? { icons } : {}),
     ...(showValue === false ? { showValue } : {}),
   };
+}
+
+/** [MS-XLSX] CT_CfIcon — the icons of an icon set put together by hand, one for each stop. */
+function pickedIcons(raw: unknown): Array<CfIcon> {
+  return toArray(raw).flatMap((it) => {
+    const node = asObjectNode(it);
+    const iconSet = node && strAttr(node, 'iconSet');
+    const iconId = node && parseNumericAttr(node, 'iconId');
+    return iconSet !== undefined && iconId !== undefined ? [{ iconSet, iconId }] : [];
+  });
 }
 
 // §18.3.1.28 <dataBar> — 2 cfvo stops (lower/upper) + a fill <color>; optional
@@ -1068,7 +1114,8 @@ function parseDataBarRule(
   // §18.3.1.15 — a theme colour as much as an rgb one: the bar of
   // simple-monthly-budget.xlsx is `<color theme="4"/>`, and read for rgb alone
   // the whole rule was dropped and its cell printed the figure it hides.
-  const colorHex = workbookColorHex(dbObj['color'], colors);
+  // The extension's rule has it as the bar's `fillColor` where it stands by itself.
+  const colorHex = workbookColorHex(dbObj['color'] ?? dbObj['fillColor'], colors);
   if (!colorHex) return undefined;
   const minLength = parseNumericAttr(dbObj, 'minLength');
   const maxLength = parseNumericAttr(dbObj, 'maxLength');
@@ -1138,8 +1185,13 @@ function parseCfvos(raw: unknown): Array<Cfvo> {
     const o = it as Record<string, unknown>;
     const type = strAttr(o, 'type');
     if (!type || !CFVO_TYPES.has(type)) return []; // unknown stop → drop the rule
-    const val = strAttr(o, 'val');
-    out.push(val !== undefined ? { type: type as CfvoType, val } : { type: type as CfvoType });
+    // The extension's stop says its value in an element, `<xm:f>`.
+    const val = strAttr(o, 'val') ?? formulaText(o['f']);
+    out.push({
+      type: type as CfvoType,
+      ...(val !== undefined ? { val } : {}),
+      ...(isFalse(strAttr(o, 'gte')) ? { gte: false } : {}),
+    });
   }
   return out;
 }

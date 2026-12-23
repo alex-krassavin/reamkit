@@ -34,6 +34,7 @@ export type {
   Cfvo,
   CfRuleColorScale,
   CfRuleDataBar,
+  CfIcon,
   CfRuleIconSet,
   CfRuleTop10,
   CfRuleAboveAverage,

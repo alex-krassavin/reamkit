@@ -755,9 +755,11 @@ export interface CfRuleCellIs {
 
 /**
  * §18.3.1.11 ST_CfvoType — how a `<cfvo>` stop's threshold is derived.
- * `min`/`max` (and the dataBar `autoMin`/`autoMax`) take the range's extent;
- * `num`/`formula` a literal; `percent`/`percentile` position within the value
- * distribution.
+ * `min`/`max` take the range's extent; `num`/`formula` a literal;
+ * `percent`/`percentile` position within the value distribution. The `autoMin`
+ * and `autoMax` of a data bar are Office 2010's ([MS-XLSX] ST_CfvoType): the
+ * extent again, but never short of zero, so a bar starts at zero where all the
+ * values are above it.
  */
 export type CfvoType =
   | 'num'
@@ -776,6 +778,11 @@ export type CfvoType =
 export interface Cfvo {
   readonly type: CfvoType;
   readonly val?: string;
+  /**
+   * §18.3.1.11 `gte` — false where a value that EQUALS the threshold of an icon
+   * does not reach it yet. Icon sets alone have it.
+   */
+  readonly gte?: false;
 }
 
 /**
@@ -816,6 +823,32 @@ export interface CfRuleDataBar {
    * one solid colour, where Excel's default fades it from the axis.
    */
   readonly gradient?: boolean;
+  /**
+   * Where the bars of Office 2010 begin ([MS-XLSX] ST_DataBarAxisPosition):
+   * `automatic` puts the axis at zero, between the bars below it and the bars
+   * above, and `middle` in the middle of the cell. Absent there is none, as in
+   * Office 2007: every bar begins at the start of the cell.
+   */
+  readonly axis?: 'automatic' | 'middle';
+  /** The line drawn at the axis; absent is black. */
+  readonly axisColorHex?: string;
+  /** The bars of values below zero; absent they are of the bar's own colour. */
+  readonly negativeColorHex?: string;
+  /** The line round a bar; absent there is none. */
+  readonly borderColorHex?: string;
+  /** The line round the bar of a value below zero; absent it is {@link borderColorHex}. */
+  readonly negativeBorderColorHex?: string;
+  /**
+   * The side the bars begin at, where the rule states one ([MS-XLSX]
+   * ST_DataBarDirection); absent it is the side the sheet begins at.
+   */
+  readonly direction?: 'leftToRight' | 'rightToLeft';
+}
+
+/** An icon a rule picks by itself: the set it is of, and which of its icons, the lowest first. */
+export interface CfIcon {
+  readonly iconSet: string;
+  readonly iconId: number;
 }
 
 /**
@@ -829,6 +862,11 @@ export interface CfRuleIconSet {
   readonly iconSet: string;
   readonly cfvos: ReadonlyArray<Cfvo>;
   readonly reverse?: boolean;
+  /**
+   * The icons picked one by one out of several sets (Office 2010, `custom`), one
+   * for each threshold, the lowest first; `NoIcons` leaves a value without one.
+   */
+  readonly icons?: ReadonlyArray<CfIcon>;
   /**
    * §18.3.1.49 `showValue` — false means the cell shows its ICON ONLY, as a
    * status column of ticks and crosses does: the figure is what the icon

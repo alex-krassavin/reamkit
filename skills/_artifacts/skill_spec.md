@@ -1431,6 +1431,41 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/xlsx-writer-texts.test.ts`, 8 cases, all failing on the code before.
 - **Open:** the readings of Japanese texts (`<rPh>`, 2 workbooks) are neither read nor told of; a run's double line is written single.
 
+### The data bars and icon sets of Office 2010 — 2026-12-23, reamkit 1.40.1 (v1 after a09e8cf)
+
+- **What the specification says** ([MS-XLSX] CT_DataBar, CT_Cfvo, CT_CfRule, CT_IconSet, CT_CfIcon, ST_CfvoType,
+  ST_DataBarAxisPosition, ST_IconSetType): `autoMin` is "the smaller of zero or the minimum value", `autoMax` the larger; a stop
+  says its value in `<xm:f>`; an icon set may pick each of its icons out of another set (`custom`, `cfIcon`, `NoIcons`); the
+  threshold of an icon may leave out the value that equals it (`gte="0"`, §18.3.1.11 too; `fEqual` of a CFMStateItem in an .xls).
+- **Change:** all of it is read (`x14DataBar`, `withX14Half`, `pickedIcons` in `src/excel/worksheet-parser.ts`). The stops of the
+  extension's icon sets were read without their values, so 3Stars, 3Triangles, 5Boxes and picked icons never appeared; an
+  automatic minimum was the lowest value, so the lowest bar had no length.
+- **Change:** a bar has its border, its colours below zero, its axis at zero or in the middle of the cell and the side it starts at
+  (`dataBarOf`, `src/excel/conditional-format.ts`). With all values below zero the bars hang from the end of the cell. A value
+  beyond a stop no longer makes a bar longer than its side of the cell.
+- **Change:** a bar with no half in the extension is one of Office 2007 and has no axis: the least value has the shortest bar,
+  also below zero, in the bar's own colour. It had an axis and red bars. **Inferred** from §18.3.1.28, which knows neither an axis
+  nor a second colour; Excel was not asked. 5 of the corpus's 25 bars are such, all in ConditionalFormattingSamples.xlsx, none
+  over a value below zero.
+- **Change:** each of the twenty sets has its own shapes (`src/core/drawingml/cell-icon.ts`, for pages and HTML): arrows in
+  five directions, flags, stars, boxes, signs on a disc (3Symbols) and lights in a frame (3TrafficLights2). Arrows were triangles
+  and flags squares; the lowest of 4TrafficLights and of 4RedToBlack is black; 5Rating has four bars, none lit at its lowest.
+  They are Ream's own drawings, without Excel's shading and outlines.
+- **Change:** all of it is written back (`src/excel/writer/rules-xml.ts`), within the conditions of CT_DataBar: the 2007 half has no
+  lengths beside one of 0 and 100 percent, a colour stands there only if what it colours does, `min` and `max` have no
+  formula. A bar, scale or icon set whose stop reads another sheet stands in the extension alone.
+- **Profiles:** under `libreoffice` a bar has no border, a cell whose bar has no length has no axis, and the bar of a 2007 rule is
+  red below zero, though it has no axis there either. Measured in LibreOffice's own prints: the first two in
+  NewStyleConditionalFormattings.xlsx and databar.xlsx, the last in a book of five values made for it.
+- **Not read:** `activePresent`, and a formula beside the bar, scale or icon set of a rule; none of the corpus's 27 such rules in the
+  extension has either.
+- **Skills:** none needed. **Docs:** `scope.md`.
+- **Checks:** `tests/conditional-format.test.ts`, `tests/xlsx-writer-rules.test.ts`, `tests/xls-rules.test.ts`; 33 of their 80 tests fail
+  on a09e8cf. Written again, the 62 .xlsx with rules read back as before or better, and their sheets fit the schema.
+- **Corpus:** of the 62 .xlsx with rules 10 have another PDF, one of them without another pixel at 100 dpi; of the twelve .xls none.
+  The 16 changed pages were looked at, those of eight books and one of ConditionalFormattingSamples.xlsx beside LibreOffice's;
+  none is worse. LibreOffice has 3Symbols2 on discs, which the standard calls the set without circles.
+
 ### What is protected stays protected in a written workbook — 2026-12-23, reamkit 1.40.0 (v1 after 8cf763e)
 
 - **What was lost:** every written `.xlsx` came out with its sheets open, and nothing said so: `sheetProtection` (25 books of the corpus), `protectedRanges`

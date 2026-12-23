@@ -6,6 +6,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
+import type { CellDataBar, CellIcon } from '@/core/document-model';
+import type { VectorShape } from '@/core/vector';
+
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { Ream } from '@/core/converter/ream';
 import { convertXlsxToPdfSync } from '@/core/converter';
@@ -430,13 +433,73 @@ const dataBar = (
 const barAt = (
   flow: ReturnType<typeof Ream.parse>['flow'],
   row: number,
-):
-  | { fraction: number; colorHex: string; startFraction?: number; negative?: boolean }
-  | undefined => {
+): CellDataBar | undefined => {
   const table = flow.body.find((el) => el.kind === 'table');
   if (table?.kind !== 'table') throw new Error('expected a table');
   return table.table.rows[row]?.cells[0]?.properties.dataBar;
 };
+
+/** A bar of Office 2010: a rule of 2007 and the extension's half of it ([MS-XLSX] CT_DataBar). */
+const bar2010 = (
+  sqref: string,
+  {
+    attrs = 'minLength="0" maxLength="100"',
+    stops = ['autoMin', 'autoMax'],
+    colors = '<x14:negativeFillColor rgb="FFFF0000"/><x14:axisColor rgb="FF000000"/>',
+  } = {},
+): { conditionalFormattingXml: string; extLstXml: string } => {
+  const id = '{11111111-2222-3333-4444-555555555555}';
+  const cfvos = stops.map((stop) => {
+    const [type, val] = stop.split(':');
+    return val === undefined
+      ? `<x14:cfvo type="${type}"/>`
+      : `<x14:cfvo type="${type}"><xm:f>${val}</xm:f></x14:cfvo>`;
+  });
+  return {
+    conditionalFormattingXml:
+      `<conditionalFormatting sqref="${sqref}"><cfRule type="dataBar" priority="1"><dataBar>` +
+      `<cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar>` +
+      `<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"><x14:id>${id}</x14:id></ext></extLst>` +
+      `</cfRule></conditionalFormatting>`,
+    extLstXml: rules2010(
+      sqref,
+      `<x14:cfRule type="dataBar" id="${id}"><x14:dataBar ${attrs}>${cfvos.join('')}${colors}</x14:dataBar></x14:cfRule>`,
+    ),
+  };
+};
+
+const rules2010 = (sqref: string, rules: string): string =>
+  `<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}"><x14:conditionalFormattings>` +
+  `<x14:conditionalFormatting>${rules}<xm:sqref>${sqref}</xm:sqref></x14:conditionalFormatting>` +
+  `</x14:conditionalFormattings></ext></extLst>`;
+
+const rowsOf = (...values: Array<number>): Array<Array<number>> => values.map((v) => [v]);
+
+/** What a workbook's pages draw beside their letters, as either profile lays them out. */
+function shapesOnPage(xlsx: Uint8Array, layoutProfile?: 'libreoffice'): Array<VectorShape> {
+  const flow = Ream.parse(xlsx).flow;
+  const { pages } = layoutStyledDocument(flow.body, {
+    registry: FontRegistry.fromBytes({
+      regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+    }),
+    ...flowRenderOptions(flow),
+    ...(layoutProfile ? { layoutProfile } : {}),
+  });
+  return pages.flatMap((page) =>
+    page.commands.flatMap((item) => (item.type === 'shape' ? [item.shape] : [])),
+  );
+}
+
+/** The bars a column of numbers gets, to three figures. */
+const barsOf = (
+  values: Array<number>,
+  rule: ReturnType<typeof bar2010>,
+): Array<CellDataBar | undefined> => {
+  const xlsx = buildXlsx({ rows: rowsOf(...values), stylesXml: PLAIN_STYLES, ...rule });
+  const { flow } = Ream.parse(xlsx);
+  return values.map((_, row) => barAt(flow, row));
+};
+const thousandths = (n: number | undefined): number => Math.round((n ?? 0) * 1000);
 
 describe('conditional formatting — dataBar (E-SHEET SC1c)', () => {
   it('sets a bar fraction from the value position in the range extent', () => {
@@ -496,14 +559,10 @@ describe('conditional formatting — dataBar (E-SHEET SC1c)', () => {
   });
 
   it('draws a mixed-sign data bar around a zero axis (Tail TC4)', () => {
-    // Extent [-10, 10] → the axis sits at 0.5; negatives run left in red.
-    const cf = `<conditionalFormatting sqref="A1:A3">${dataBar(1, '638EC6')}</conditionalFormatting>`;
+    // Extent [-10, 10] → the axis sits at 0.5; negatives run left in red. The
+    // axis and the red are Office 2010's: they stand in the extension's half.
     const flow = Ream.parse(
-      buildXlsx({
-        rows: [[-10], [0], [10]],
-        stylesXml: PLAIN_STYLES,
-        conditionalFormattingXml: cf,
-      }),
+      buildXlsx({ rows: [[-10], [0], [10]], stylesXml: PLAIN_STYLES, ...bar2010('A1:A3') }),
     ).flow;
     const neg = barAt(flow, 0);
     expect(neg?.colorHex).toBe('FF0000'); // negative → Excel's default red
@@ -519,12 +578,132 @@ describe('conditional formatting — dataBar (E-SHEET SC1c)', () => {
     expect(pos?.negative).toBeUndefined();
   });
 
+  it('gives a bar of Office 2007 no axis: the values below zero start where the others do', () => {
+    // §18.3.1.28 knows a shortest and a longest bar and no axis, no colour of
+    // the bars below zero ([MS-XLSX] ST_DataBarAxisPosition `none`).
+    const cf = `<conditionalFormatting sqref="A1:A3">${dataBar(1, '638EC6')}</conditionalFormatting>`;
+    const flow = Ream.parse(
+      buildXlsx({
+        rows: [[-10], [0], [10]],
+        stylesXml: PLAIN_STYLES,
+        conditionalFormattingXml: cf,
+      }),
+    ).flow;
+    const bars = [0, 1, 2].map((row) => barAt(flow, row));
+    expect(bars.map((b) => b?.fraction)).toEqual([0.1, 0.5, 0.9]);
+    expect(bars.map((b) => b?.colorHex)).toEqual(['638EC6', '638EC6', '638EC6']);
+    expect(bars.some((b) => b?.startFraction !== undefined || b?.axis)).toBe(false);
+  });
+
   it('keeps an all-positive data bar left-anchored (no axis)', () => {
     const cf = `<conditionalFormatting sqref="A1:A2">${dataBar(1, '638EC6', { min: 0, max: 100 })}</conditionalFormatting>`;
     const flow = Ream.parse(
       buildXlsx({ rows: [[5], [10]], stylesXml: PLAIN_STYLES, conditionalFormattingXml: cf }),
     ).flow;
     expect(barAt(flow, 1)?.startFraction).toBeUndefined();
+  });
+});
+
+describe('conditional formatting — the data bars of Office 2010', () => {
+  it('starts the bars at zero where the least is automatic', () => {
+    // [MS-XLSX] ST_CfvoType autoMin: "the smaller of zero or the minimum value".
+    const lengths = barsOf([1, 2, 3], bar2010('A1:A3')).map((b) => thousandths(b?.fraction));
+    expect(lengths).toEqual([333, 667, 1000]);
+  });
+
+  it('hangs the bars from the end of the cell where all the values are below zero', () => {
+    const bars = barsOf([-1, -2, -4], bar2010('A1:A3'));
+    expect(bars.map((b) => thousandths(b?.fraction))).toEqual([250, 500, 1000]);
+    expect(bars.map((b) => thousandths(b?.startFraction))).toEqual([750, 500, 0]);
+    expect(bars.every((b) => b?.negative && b.colorHex === 'FF0000' && !b.axis)).toBe(true);
+  });
+
+  it('puts the axis in the middle where the rule says so, both sides to one scale', () => {
+    const bars = barsOf(
+      [-2, 4],
+      bar2010('A1:A2', { attrs: 'minLength="0" maxLength="100" axisPosition="middle"' }),
+    );
+    expect(bars.map((b) => thousandths(b?.fraction))).toEqual([250, 500]);
+    expect(bars.map((b) => thousandths(b?.startFraction))).toEqual([250, 500]);
+    expect(bars[0]?.axis).toEqual({ at: 0.5, colorHex: '000000' });
+  });
+
+  it('draws the axis, the border and the colours the rule states', () => {
+    const rule = bar2010('A1:A2', {
+      attrs:
+        'minLength="0" maxLength="100" border="1" gradient="0" negativeBarBorderColorSameAsPositive="0"',
+      colors:
+        '<x14:borderColor rgb="FF112233"/><x14:negativeFillColor rgb="FFFFFF00"/>' +
+        '<x14:negativeBorderColor rgb="FF445566"/><x14:axisColor rgb="FF000080"/>',
+    });
+    expect(barsOf([-10, 10], rule)).toMatchObject([
+      { colorHex: 'FFFF00', borderColorHex: '445566', solid: true, axis: { at: 0.5 } },
+      { colorHex: '638EC6', borderColorHex: '112233', axis: { colorHex: '000080' } },
+    ]);
+  });
+
+  it('takes the colour of the others where the rule says the bars below zero have it', () => {
+    const rule = bar2010('A1:A2', {
+      attrs: 'minLength="0" maxLength="100" negativeBarColorSameAsPositive="1"',
+      colors: '<x14:axisColor rgb="FF000000"/>',
+    });
+    expect(barsOf([-10, 10], rule).map((b) => b?.colorHex)).toEqual(['638EC6', '638EC6']);
+  });
+
+  it('starts the bars at the side the rule names', () => {
+    const attrs = 'minLength="0" maxLength="100" direction="rightToLeft"';
+    const [bar] = barsOf([1, 4], bar2010('A1:A2', { attrs }));
+    expect(bar).toMatchObject({ fraction: 0.25, startFraction: 0.75, negative: true });
+  });
+
+  it('keeps a bar inside its cell where a value lies beyond the stops', () => {
+    const [below, above] = barsOf([-50, 50], bar2010('A1:A2', { stops: ['num:-10', 'num:10'] }));
+    expect([below?.fraction, below?.startFraction]).toEqual([0.5, 0]);
+    expect([above?.fraction, above?.startFraction]).toEqual([0.5, 0.5]);
+  });
+
+  it('reads a rule that only the extension has', () => {
+    const extLstXml = rules2010(
+      'A1:A2',
+      '<x14:cfRule type="dataBar" priority="1" id="{11111111-2222-3333-4444-555555555555}">' +
+        '<x14:dataBar minLength="0" maxLength="100"><x14:cfvo type="num"><xm:f>0</xm:f></x14:cfvo>' +
+        '<x14:cfvo type="num"><xm:f>Sheet1!$A$2</xm:f></x14:cfvo><x14:fillColor rgb="FF00B050"/>' +
+        '<x14:negativeFillColor rgb="FFFF0000"/><x14:axisColor rgb="FF000000"/>' +
+        '</x14:dataBar></x14:cfRule>',
+    );
+    const bars = barsOf([5, 20], { conditionalFormattingXml: '', extLstXml });
+    expect(bars.map((b) => [b?.fraction, b?.colorHex])).toEqual([
+      [0.25, '00B050'],
+      [1, '00B050'],
+    ]);
+  });
+
+  it('rules a line round a bar and at its axis on the page, and LibreOffice only at the axis', () => {
+    const attrs = 'minLength="0" maxLength="100" border="1"';
+    const colors =
+      '<x14:borderColor rgb="FF112233"/><x14:negativeFillColor rgb="FFFF0000"/><x14:axisColor rgb="FF000080"/>';
+    const xlsx = buildXlsx({
+      rows: rowsOf(-10, 0, 10),
+      stylesXml: PLAIN_STYLES,
+      ...bar2010('A1:A3', { attrs, colors }),
+    });
+    const lines = (profile?: 'libreoffice'): Array<string> =>
+      shapesOnPage(xlsx, profile).flatMap((shape) => (shape.stroke ? [shape.stroke.colorHex] : []));
+    expect(lines()).toEqual(['112233', '000080', '000080', '112233', '000080']);
+    // LibreOffice: no border, and no axis in the cell whose bar has no length.
+    expect(lines('libreoffice')).toEqual(['000080', '000080']);
+  });
+
+  it('draws a bar of Office 2007 below zero in its own colour, and red as LibreOffice does', () => {
+    const xlsx = buildXlsx({
+      rows: rowsOf(-10, 0, 10),
+      stylesXml: PLAIN_STYLES,
+      conditionalFormattingXml: `<conditionalFormatting sqref="A1:A3">${dataBar(1, '638EC6')}</conditionalFormatting>`,
+    });
+    const fills = (profile?: 'libreoffice'): Array<string | undefined> =>
+      shapesOnPage(xlsx, profile).map((shape) => shape.fillColorHex);
+    expect(fills()).toEqual(['638EC6', '638EC6', '638EC6']);
+    expect(fills('libreoffice')).toEqual(['FF0000', '638EC6', '638EC6']);
   });
 });
 
@@ -544,10 +723,7 @@ const iconSet = (name: string, cfvos: Array<string>, reverse = false): string =>
   );
 };
 
-const iconAt = (
-  flow: ReturnType<typeof Ream.parse>['flow'],
-  row: number,
-): { shape: string; colorHex: string; fill?: { filled: number; levels: number } } | undefined => {
+const iconAt = (flow: ReturnType<typeof Ream.parse>['flow'], row: number): CellIcon | undefined => {
   const table = flow.body.find((el) => el.kind === 'table');
   if (table?.kind !== 'table') throw new Error('expected a table');
   return table.table.rows[row]?.cells[0]?.properties.icon;
@@ -592,7 +768,7 @@ describe('conditional formatting — iconSet (E-SHEET SC1c)', () => {
         .map((b) => (b.kind === 'paragraph' ? b.paragraph.runs.map((r) => r.text).join('') : ''))
         .join('');
     expect([text(0), text(1)]).toEqual(['', '']);
-    expect(iconAt(flow, 1)?.shape).toBe('triangleUp');
+    expect(iconAt(flow, 1)?.shape).toBe('arrowUp');
   });
 
   it('maps 3Arrows to down/right/up triangles', () => {
@@ -604,9 +780,9 @@ describe('conditional formatting — iconSet (E-SHEET SC1c)', () => {
         conditionalFormattingXml: cf,
       }),
     ).flow;
-    expect(iconAt(flow, 0)?.shape).toBe('triangleDown'); // lowest bucket
-    expect(iconAt(flow, 1)?.shape).toBe('triangleRight');
-    expect(iconAt(flow, 2)?.shape).toBe('triangleUp'); // highest bucket
+    expect(iconAt(flow, 0)?.shape).toBe('arrowDown'); // lowest bucket
+    expect(iconAt(flow, 1)?.shape).toBe('arrowRight');
+    expect(iconAt(flow, 2)?.shape).toBe('arrowUp'); // highest bucket
   });
 
   it('reverse flips the icon order (low value → top icon)', () => {
@@ -642,9 +818,88 @@ describe('conditional formatting — iconSet (E-SHEET SC1c)', () => {
       }),
     ).flow;
     // All three arrows are grey; only the direction differs.
-    expect(iconAt(flow, 0)).toEqual({ shape: 'triangleDown', colorHex: '808080' });
-    expect(iconAt(flow, 1)).toEqual({ shape: 'triangleRight', colorHex: '808080' });
-    expect(iconAt(flow, 2)).toEqual({ shape: 'triangleUp', colorHex: '808080' });
+    expect(iconAt(flow, 0)).toEqual({ shape: 'arrowDown', colorHex: '808080' });
+    expect(iconAt(flow, 1)).toEqual({ shape: 'arrowRight', colorHex: '808080' });
+    expect(iconAt(flow, 2)).toEqual({ shape: 'arrowUp', colorHex: '808080' });
+  });
+
+  const iconsOf = (values: Array<number>, rule: string): Array<CellIcon | undefined> => {
+    const extLstXml = rules2010(
+      `A1:A${values.length}`,
+      `<x14:cfRule type="iconSet" priority="1" id="{0}">${rule}</x14:cfRule>`,
+    );
+    const xlsx = buildXlsx({ rows: rowsOf(...values), stylesXml: PLAIN_STYLES, extLstXml });
+    const { flow } = Ream.parse(xlsx);
+    return values.map((_, row) => iconAt(flow, row));
+  };
+  const stops2010 = (...stops: Array<string>): string =>
+    stops.map((v) => `<x14:cfvo type="num"><xm:f>${v}</xm:f></x14:cfvo>`).join('');
+
+  it('reads the sets of Office 2010, whose stops say their value in an element', () => {
+    const three = stops2010('0', '2', '3');
+    const shapes = (set: string): unknown =>
+      iconsOf([1, 2, 3], `<x14:iconSet iconSet="${set}">${three}</x14:iconSet>`).map((icon) => [
+        icon?.shape,
+        icon?.fill?.filled,
+      ]);
+    expect(shapes('3Stars')).toEqual([
+      ['star', 0],
+      ['star', 1],
+      ['star', 2],
+    ]);
+    expect(shapes('3Triangles')).toEqual([
+      ['triangleDown', undefined],
+      ['dash', undefined],
+      ['triangleUp', undefined],
+    ]);
+    const five = `<x14:iconSet iconSet="5Boxes">${stops2010('0', '2', '3', '4', '5')}</x14:iconSet>`;
+    expect(iconsOf([1, 2, 3, 4, 5], five).map((icon) => icon?.fill)).toEqual(
+      [0, 1, 2, 3, 4].map((filled) => ({ filled, levels: 4 })),
+    );
+  });
+
+  it('takes the icons a rule picked one by one, and none where it picked none', () => {
+    const rule =
+      `<x14:iconSet custom="1">${stops2010('0', '2', '3')}<x14:cfIcon iconSet="3Flags" iconId="0"/>` +
+      `<x14:cfIcon iconSet="NoIcons" iconId="0"/><x14:cfIcon iconSet="4RedToBlack" iconId="3"/></x14:iconSet>`;
+    expect(iconsOf([1, 2, 3], rule)).toEqual([
+      { shape: 'flag', colorHex: 'FF0000' },
+      undefined,
+      { shape: 'circle', colorHex: 'FF0000' },
+    ]);
+  });
+
+  it('does not count a value that equals a threshold with gte="0"', () => {
+    const cf = `<conditionalFormatting sqref="A1:A3">${iconSet('3TrafficLights1', ['percent:0', 'num:0', 'num:9'])}</conditionalFormatting>`;
+    const xlsx = buildXlsx({
+      rows: rowsOf(0, 9, 10),
+      stylesXml: PLAIN_STYLES,
+      conditionalFormattingXml: cf.replaceAll(/ val="(0|9)"\/>/g, ' val="$1" gte="0"/>'),
+    });
+    const { flow } = Ream.parse(xlsx);
+    expect([0, 1, 2].map((row) => iconAt(flow, row)?.colorHex)).toEqual([
+      'FF0000',
+      'FFC000',
+      '00B050',
+    ]);
+  });
+
+  it('draws the lowest of four lights black, and five ratings with four bars', () => {
+    const colorsOf = (set: string): Array<string | undefined> => {
+      const cf = `<conditionalFormatting sqref="A1:A4">${iconSet(set, ['num:0', 'num:2', 'num:3', 'num:4'])}</conditionalFormatting>`;
+      const rows = rowsOf(1, 2, 3, 4);
+      const { flow } = Ream.parse(
+        buildXlsx({ rows, stylesXml: PLAIN_STYLES, conditionalFormattingXml: cf }),
+      );
+      return [0, 1, 2, 3].map((row) => iconAt(flow, row)?.colorHex);
+    };
+    expect(colorsOf('4TrafficLights')).toEqual(['262626', 'FF0000', 'FFC000', '00B050']);
+    expect(colorsOf('4RedToBlack')[3]).toBe('FF0000');
+    const ratings = `<x14:iconSet iconSet="5Rating">${stops2010('0', '2', '3', '4', '5')}</x14:iconSet>`;
+    expect(iconsOf([1, 5], ratings).map((icon) => icon?.fill)).toEqual([
+      { filled: 0, levels: 4 },
+      { filled: 4, levels: 4 },
+    ]);
   });
 
   it('parses an iconSet rule onto the sheet', () => {
@@ -672,9 +927,9 @@ describe('conditional formatting — iconSet (E-SHEET SC1c)', () => {
         conditionalFormattingXml: cf,
       }),
     ).flow;
-    expect(iconAt(flow, 0)).toEqual({ shape: 'cross', colorHex: 'FF0000' }); // low
-    expect(iconAt(flow, 1)).toEqual({ shape: 'exclamation', colorHex: 'FFC000' }); // mid
-    expect(iconAt(flow, 2)).toEqual({ shape: 'check', colorHex: '00B050' }); // high
+    expect(iconAt(flow, 0)).toEqual({ shape: 'cross', colorHex: 'FF0000', on: 'disc' }); // low
+    expect(iconAt(flow, 1)).toEqual({ shape: 'exclamation', colorHex: 'FFC000', on: 'disc' }); // mid
+    expect(iconAt(flow, 2)).toEqual({ shape: 'check', colorHex: '00B050', on: 'disc' }); // high
   });
 
   it('maps 4Rating to a monochrome bars meter, filling bucket+1 of 4 (Tail TC5)', () => {
@@ -766,7 +1021,27 @@ describe('conditional formatting — render smoke (E-SHEET SC1c)', () => {
     const html = new TextDecoder().decode(await Ream.parse(xlsx).convert('html'));
     expect(html).toContain('#595959'); // meter colour (bars + pie)
     expect(html).toContain('#BFBFBF'); // unfilled bars / base circle
-    expect(html).toContain('A4.4 4.4 0'); // a quarter-pie arc
+    expect(html).toContain('M 5 5 L 5 9.6 C'); // a slice of the pie
+  });
+
+  it('draws a data bar in HTML with its border and its axis', async () => {
+    const rule = bar2010('A1:A2', {
+      attrs: 'minLength="0" maxLength="100" border="1" gradient="0"',
+      colors:
+        '<x14:borderColor rgb="FF112233"/><x14:negativeFillColor rgb="FFFF0000"/><x14:axisColor rgb="FF000080"/>',
+    });
+    const xlsx = buildXlsx({ rows: rowsOf(-10, 10), stylesXml: PLAIN_STYLES, ...rule });
+    const html = new TextDecoder().decode(await Ream.parse(xlsx).convert('html'));
+    const [below, above] = [...html.matchAll(/background-image:([^;]*);/g)].map((m) => m[1]!);
+    // Six grounds each: the axis, the four sides of the border, the bar.
+    expect(below?.split('linear-gradient(')).toHaveLength(7);
+    expect(below).toContain('transparent 50.00%,#000080 50.00%,#000080 calc(50.00% + 0.75pt)');
+    expect(below).toMatch(
+      /transparent 0\.00%,#FF0000 0\.00%,#FF0000 50\.00%,transparent 50\.00%\)$/,
+    );
+    expect(above).toMatch(
+      /transparent 50\.00%,#638EC6 50\.00%,#638EC6 100\.00%,transparent 100\.00%\)$/,
+    );
   });
 });
 
