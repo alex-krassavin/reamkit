@@ -77,6 +77,36 @@ describe('the margins of a table that names no style', () => {
   });
 });
 
+describe('a table in a header', () => {
+  /** Its first cell's text, from the page's left margin, and the rules it is drawn with. */
+  const inHeader = (tblPr: string, stylesXml: string) => {
+    const { flow } = Ream.parse(
+      buildDocxFromBody(
+        `${p('Body')}${SECT.replace('<w:pgSz', '<w:headerReference w:type="default" r:id="rId10"/><w:pgSz')}`,
+        { headerXml: table(tblPr), stylesXml, settingsXml: MODE15 },
+      ),
+    );
+    const { commands } = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+    }).pages[0]!;
+    const first = commands.find(
+      (c): c is TextLineItem =>
+        c.type === 'line' && c.line.tokens.some((k) => k.kind === 'text' && k.text === 'first'),
+    )!;
+    return { x: first.originX - 72, rules: commands.filter((c) => c.type === 'border').length };
+  };
+
+  it('has the margins and the rules of its style, named or the default', () => {
+    expect(inHeader('', NORMAL)).toEqual({ x: 0.5, rules: 0 });
+    expect(inHeader('', NORMAL + plainGrid(mar(200))).x).toBeCloseTo(10, 5);
+    const ruled = `${mar(300)}<w:tblBorders><w:top w:val="single" w:sz="4"/></w:tblBorders>`;
+    const named = inHeader('<w:tblStyle w:val="Plain"/>', NORMAL + plainGrid(ruled, false));
+    expect(named.x).toBeCloseTo(15, 5);
+    expect(named.rules).toBeGreaterThan(0);
+  });
+});
+
 describe('a table in a document of Word 2010 and earlier', () => {
   it('stays at its indent where the package has no default table style (cS, cM)', () => {
     expect(firstCellX(table(mar(108)), NORMAL, '')).toBeCloseTo(77.4, 2);

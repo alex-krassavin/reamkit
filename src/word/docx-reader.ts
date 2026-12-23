@@ -297,6 +297,9 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     main.path,
     framed,
   );
+  // A header's and a footer's tables are of the document's table styles, the
+  // default one too: Word's stand by it as the body's do (our probes cwh 17, cwj 2).
+  for (const content of headersFooters.values()) resolveTableStyles(content, styles);
   const chartHost = chartHostOf(pkg, themeLineWidths, styles.defaultRunProperties.eastAsianLang);
   // The text a chart leaves unsaid is in the theme's minor font, as Excel's
   // is; a document without a theme has Office 2023's (our probe wc2b).
