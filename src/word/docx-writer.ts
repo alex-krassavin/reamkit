@@ -1735,6 +1735,19 @@ function emitBody(
   blocks.forEach((el, idx) => {
     if (lifted.has(idx)) return;
     const closing = sectPrByClosingIndex.get(idx);
+    // A floating table hangs off the paragraph after it, and stands on the page
+    // that one opens. A slide's belongs to the page before: bug62513.pptx's
+    // accounts came out on the slide after their own. It gets a paragraph there.
+    const above = blocks[idx - 1];
+    if (
+      !state.typesetByWord &&
+      el.kind === 'paragraph' &&
+      el.paragraph.properties.pageBreakBefore === true &&
+      above?.kind === 'table' &&
+      above.table.properties.float
+    ) {
+      out.push(POINT_HIGH_PARAGRAPH);
+    }
     const anchored =
       closing === undefined ? floatingDrawingRun(el, losses, state, scope) : undefined;
     if (anchored !== undefined) {
@@ -3246,11 +3259,11 @@ function rowXml(
 function endInParagraph(content: Array<string>): void {
   const last = content.at(-1);
   if (last === undefined) content.push('<w:p/>');
-  else if (last.endsWith('</w:tbl>'))
-    content.push(
-      '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>',
-    );
+  else if (last.endsWith('</w:tbl>')) content.push(POINT_HIGH_PARAGRAPH);
 }
+
+const POINT_HIGH_PARAGRAPH =
+  '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>';
 
 function cellXml(
   cell: TableCell,

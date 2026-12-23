@@ -2063,6 +2063,16 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### A slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
+
+- **Change:** a table of a deck (or of a `.ppt`) is written so that Word draws it on its slide:
+  - It stays on its slide's page. Word hangs a floating table off the paragraph after it and stands it on that
+    paragraph's page; the one after a slide's last table opens the next slide's. Such a table gets a paragraph one point
+    high of its own.
+- **Counted:** 7 tables in 5 corpus decks stood on the next slide's page.
+- **Skills, docs:** `guides/scope.md` says so of the `.docx` output; no skill speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
 ### The words of a diagram and of a canvas in a Word document — 2026-12-23, reamkit 1.40.0 (v1 after 47bc6de)
 
 - **Change:** a SmartArt node's words, and a locked canvas's, stand where the drawing engine puts them:
