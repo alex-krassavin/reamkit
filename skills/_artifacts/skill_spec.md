@@ -1415,6 +1415,26 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A word too wide in a stand-in for its font, on a slide — 2026-12-23, reamkit 1.39.0 (v1 after da54a4f)
+
+- **Change:** a word on a slide that is set in a stand-in for its font may stand up to a tenth past its line
+  before it is cut. It is our face that does not fit then, not the author's. "9/10" of n862510_4.pptx, in Segoe
+  UI Light, is 1.6 % too wide in Arimo: the entry below cut it, and its "0" stood white on white under its black
+  box. A font that is given, or that we have at the same widths (a metric twin; Arimo squeezed to Arial Narrow;
+  Cousine to Consolas, Lucida Console and Lucida Sans Typewriter), is cut at its line as before. So is every
+  word under `'libreoffice'`: LibreOffice cuts by the face it has.
+- **The tenth is ours, not PowerPoint's.** It comes from how wide our stand-ins set the 6 329 words of the corpus'
+  decks against the 462 faces of a Mac with Office that have no metric twin (`.git/wip-fn-band` has the script,
+  `standin.mts`). Half of the faces come out wider in ours, 81 % by no more than a tenth. In the text faces the
+  decks name, 95 % of the words are wider by at most 7 % (Aptos, Tahoma), 9 % (Trebuchet MS, Segoe UI Symbol),
+  11 % (Franklin Gothic Book), 13 % (Corbel, Candara) and 19 % (Gill Sans MT).
+- **Cost:** in a font wider than its stand-in (Verdana's words are 13 % wider than Arimo's) a word may stand past
+  its line that PowerPoint cuts, as it did before the entry below.
+- **Skills, docs:** `scope.md`, typography.
+- **Checks:** `tests/slide-long-words.test.ts` (one new test, fails before). Of 496 corpus decks two change:
+  n862510_4.pptx, and keyframes.pptx, whose "Assalamu'alaikum…" is whole again in a stand-in for a brush script.
+  None of the 106 sample workbooks changes.
+
 ### A word wider than its line on a slide — 2026-12-23, reamkit 1.39.0 (v1 after 1a49e11)
 
 - **Change:** a word wider than its line is cut after the last character that fits, in a shape as in a table

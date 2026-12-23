@@ -55,7 +55,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "d8469279a62f330e24db2e8dfe50374b82286fbab1f300626f07046b70570edb",
+      "fingerprint": "061a5398fe59fa7e203945599bc332ce9e5d5bab0ab4fe4774a930da91b47386",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "c7c69217b96e840b9b39564726c6403d269cbecf6d89dcb49bd68baec1828dc1",
         "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
@@ -63,27 +63,27 @@
         "src/core/converter/ream.ts": "6f76ab8b114e9f2768f832ca0173ab0dd6f0cc4001ab3f150e70b9c5bb699f85",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "f7c1436054e75f76b9a6a2b083db60653358de494f1ccff862322c7ab77a7dc8",
+        "src/core/fonts/remote-fonts.ts": "926022b01998cd091afaa97d9bc51b9a3dee7cf9b292e32a930f5f55590ca336",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/style-cascade/word-default-font.ts": "6c34f60e799367f7961e5dde079e6235ff7e68e20226e63b1dc02997b255f9f0",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "e9fa88450e4e980c5970006f166ee2830852f4e9",
+      "head": "e48331d12788a1ddc0fcf7be2989639c6995b354",
       "outcome": "updated",
-      "reason": "The words a sheet's fixed row height cuts off are in the PDF's text layer; scope.md and the spec say so. No skill's task, API or option changes.",
+      "reason": "a word in a stand-in face: scope.md, spec entry",
       "evidence": [
-        "Changed: src/layout/undrawn.ts at e9fa88450e4e980c5970006f166ee2830852f4e9"
+        "Changed: src/core/fonts/remote-fonts.ts at e48331d12788a1ddc0fcf7be2989639c6995b354"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "960d6eb91307aa45c20d35dd0a2df510044fb0a7d697804e68ae25b612f18910",
+      "fingerprint": "735ccb3ce256499a55d4fb7953f9fcf8a0fe25ab269e0589b9c347b29cc50f91",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "9f7b4fe3fab619fa085c43b83172463f85a4f6138588f54c7c1228f3b74624c0",
-        "skills/_artifacts/skill_spec.md": "4a30c21b3b72d6aa247f834a053d24231bc3b9d368a61170dbf210f6bbf68624",
+        "skills/_artifacts/skill_spec.md": "2f316aa1978b72f56a9224dcf4767e3b9a02636d41464ad80717bcfcef248ee5",
         "skills/_artifacts/skill_tree.yaml": "4fffe048a7b44b0dae713f0336e471d9280b5b899675d1d130c11a208d7a78d5",
         "skills/convert-documents/SKILL.md": "05f0d11b1f02890d509a7d8efceaf2f7af278b7518f7edfe44ce948d6cbd751c",
         "skills/documents-to-markdown/SKILL.md": "849fd5db129e3a15aecd168579a8fc5073e273991f91c4e59390d13be6771108",
@@ -96,7 +96,7 @@
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "f7c1436054e75f76b9a6a2b083db60653358de494f1ccff862322c7ab77a7dc8",
+        "src/core/fonts/remote-fonts.ts": "926022b01998cd091afaa97d9bc51b9a3dee7cf9b292e32a930f5f55590ca336",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "596f3c07edeba32a3f58ab8171618a17601dd07c",
+      "head": "e48331d12788a1ddc0fcf7be2989639c6995b354",
       "outcome": "updated",
-      "reason": "The spec entry for a word wider than its line on a slide is new; no skill speaks of it",
+      "reason": "a word in a stand-in face: scope.md, spec entry",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 596f3c07edeba32a3f58ab8171618a17601dd07c"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/fonts/remote-fonts.ts at e48331d12788a1ddc0fcf7be2989639c6995b354"
       ]
     }
   }

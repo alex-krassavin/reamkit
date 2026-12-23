@@ -1007,7 +1007,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   A run of text no line can hold, whether one word or many pieces glued together (a
   word and the note references after it), goes to a line of its own and breaks
   between characters, a reference mark counting as one. On a slide every word wider
-  than its line is cut so, and in a diagram none is: its text is set smaller.
+  than its line is cut so, and in a diagram none is: its text is set smaller. In a
+  stand-in for a font Ream does not have, a word may first run a tenth past its line.
 - OpenType ligatures and kerning (GSUB/GPOS), mark positioning. A slide's text is
   kerned where the deck asks for it (`a:rPr@kern`, stated or inherited) and from the
   size it names; a `.ppt` never asks, and `layoutProfile: 'libreoffice'` kerns every

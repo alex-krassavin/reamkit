@@ -797,9 +797,18 @@ export function knowsFamily(name: string | undefined): boolean {
 /** The twins themselves, by their own names. */
 const TWIN_NAMES: ReadonlySet<string> = new Set(Object.values(EXACT));
 
+/** The families one factor brings to their own widths, letter for letter: the fixed-pitch ones. */
+const EXACTLY_SCALED: ReadonlySet<string> = new Set([
+  'consolas',
+  'lucida console',
+  'lucida sans typewriter',
+]);
+
 /**
  * Whether text named in a family is measured as in the face itself: a metric
- * twin stands in for it, or the name is the twin's own.
+ * twin stands in for it, or the name is the twin's own, or the stand-in is
+ * squeezed to the face's widths letter for letter, as Arimo is to Arial
+ * Narrow's.
  *
  * @param name The referenced family or face name.
  * @returns `false` for a name whose stand-in's letters are of other widths.
@@ -807,7 +816,8 @@ const TWIN_NAMES: ReadonlySet<string> = new Set(Object.values(EXACT));
 export function hasMetricTwin(name: string): boolean {
   const { words, narrow } = readName(name);
   const whole = words.join(' ');
-  return !narrow && (Object.hasOwn(EXACT, whole) || TWIN_NAMES.has(whole));
+  if (narrow) return EXACT[whole] === 'arimo';
+  return Object.hasOwn(EXACT, whole) || TWIN_NAMES.has(whole) || EXACTLY_SCALED.has(whole);
 }
 
 /** A name's family words, with the face words that ended it taken off and read. */

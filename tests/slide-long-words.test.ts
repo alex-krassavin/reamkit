@@ -43,10 +43,15 @@ const REGISTRY = FontRegistry.fromBytes({
 });
 
 /** The lines a slide's words stand on, with the size of each. */
-function linesOf(flow: FlowDoc, layoutProfile: LayoutProfile = 'ream') {
+function linesOf(
+  flow: FlowDoc,
+  layoutProfile: LayoutProfile = 'ream',
+  embeddedFonts: ReadonlyMap<string, FontRegistry> = new Map(),
+) {
   const laid = layoutStyledDocument(flow.body, {
     ...flowRenderOptions(flow),
     registry: REGISTRY,
+    embeddedFonts,
     layoutProfile,
   });
   return laid.pages[0]!.commands.flatMap((c) => (c.type === 'line' ? [c.line.tokens] : []))
@@ -60,15 +65,16 @@ function linesOf(flow: FlowDoc, layoutProfile: LayoutProfile = 'ream') {
     .filter((l) => l.text !== '');
 }
 
-/** A 10 pt text in a box `innerPt` wide inside its insets. */
-const deck = (text: string, innerPt: number): FlowDoc => {
+/** A 10 pt text in a box `innerPt` wide inside its insets, in the deck's own font or `face`. */
+const deck = (text: string, innerPt: number, face?: string): FlowDoc => {
   const cx = Math.round((innerPt + 14.4) * 12700);
   return Ream.parse(
     buildPptx([
       `<p:sp><p:nvSpPr><p:cNvPr id="4" name="Box"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
         `<p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="${cx}" cy="2540000"/></a:xfrm>` +
         `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap="square"/>` +
-        `<a:p><a:r><a:rPr lang="en" sz="1000"/><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`,
+        `<a:p><a:r><a:rPr lang="en" sz="1000">${face ? `<a:latin typeface="${face}"/>` : ''}</a:rPr>` +
+        `<a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`,
     ]),
   ).flow;
 };
@@ -84,8 +90,11 @@ const withText = (flow: FlowDoc, extra: Partial<ShapeTextBody>): FlowDoc => ({
   ),
 });
 
-const words = (flow: FlowDoc, profile?: LayoutProfile): Array<string> =>
-  linesOf(flow, profile).map((l) => l.text);
+const words = (
+  flow: FlowDoc,
+  profile?: LayoutProfile,
+  own?: ReadonlyMap<string, FontRegistry>,
+): Array<string> => linesOf(flow, profile, own).map((l) => l.text);
 
 describe('a word wider than its line on a slide', () => {
   it("cuts a shape's word after the last letter that fits, in every profile", () => {
@@ -135,5 +144,27 @@ describe('a word wider than its line on a slide', () => {
     expect(words(node(59.5))).toEqual(['abcdefghi', 'j']);
     // LibreOffice cuts it there as anywhere else.
     expect(words(node(59.8), 'libreoffice')).toEqual(['abcdefghi', 'j']);
+  });
+
+  it('leaves a word whole that is a tenth too wide in a stand-in for its font', () => {
+    // Arimo's widths are not Segoe UI Light's; they are Arial's, and Arial Narrow's once squeezed.
+    expect(words(deck('abcdefghij', 55, 'Segoe UI Light'))).toEqual(['abcdefghij']);
+    expect(words(deck('xy abcdefghij', 55, 'Segoe UI Light'))).toEqual(['xy', 'abcdefghij']);
+    expect(words(deck('abcdefghij', 54, 'Segoe UI Light'))).toEqual(['abcdefghi', 'j']);
+    for (const face of ['Arial', 'Calibri Light']) {
+      expect(words(deck('abcdefghij', 55, face))).toEqual(['abcdefghi', 'j']);
+    }
+    // 4.92 pt a letter, which PowerPoint's eighths of a point make 4.875.
+    expect(words(deck('abcdefghij', 48.6, 'Arial Narrow'))).toEqual(['abcdefghi', 'j']);
+    // A face of the caller's own is the font itself; LibreOffice cuts by the face it has.
+    const own = new Map([['segoe ui light', REGISTRY]]);
+    expect(words(deck('abcdefghij', 55, 'Segoe UI Light'), 'ream', own)).toEqual([
+      'abcdefghi',
+      'j',
+    ]);
+    expect(words(deck('abcdefghij', 55, 'Segoe UI Light'), 'libreoffice')).toEqual([
+      'abcdefghi',
+      'j',
+    ]);
   });
 });

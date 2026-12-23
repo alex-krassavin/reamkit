@@ -470,6 +470,12 @@ interface WordBreaking {
   /** How far past its line a word may stand before it is cut, as a share of the line. */
   readonly headroom: number;
   /**
+   * Whether a word is measured in a stand-in for its font whose letters are of
+   * other widths: it may stand {@link STAND_IN_HEADROOM} past its line. Absent
+   * where such a word is cut as any other.
+   */
+  readonly standsIn?: (word: Token) => boolean;
+  /**
    * [MS-DOCX] `compatibilityMode` 15 — a justified line takes one more word
    * when squeezing its spaces by up to {@link WORD_SPACE_SHRINK} makes it fit.
    */
@@ -541,9 +547,31 @@ export const WORD_SPACE_SHRINK = 0.25;
  */
 type TextSetting = 'text box' | 'drawing' | 'fitted';
 
-/** The widest a word may be on a line before it is cut, in points. */
-const mostBefore = (breaking: WordBreaking, linePt: number): number =>
-  linePt * (1 + breaking.headroom) + (breaking.cutAnyWord ? 0.01 : 0);
+/**
+ * How much wider than its line a word may be that is set in a stand-in for its
+ * font: it is our face that does not fit, not the author's. "9/10" on
+ * n862510_4.pptx's slide, in Segoe UI Light, is 1.6 % too wide in Arimo, and cut
+ * it left its "0" on a line of its own.
+ *
+ * A tenth, by how wide our stand-ins set the 6 329 words of the corpus' decks
+ * against the 462 faces of a Mac with Office that have no metric twin: half the
+ * faces come out wider in ours, four in five by no more than a tenth, and in the
+ * text faces those decks name 95 % of the words by at most 7 % (Aptos, Tahoma),
+ * 9 % (Trebuchet MS, Segoe UI's symbol cut), 11 % (Franklin Gothic Book) and
+ * 13 % (Corbel, Candara). PowerPoint's own limit is its line.
+ */
+const STAND_IN_HEADROOM = 0.1;
+
+/**
+ * The widest a word may be on a line before it is cut, in points.
+ *
+ * @param breaking The rules.
+ * @param linePt   The line's width.
+ * @param standIn  The word is measured in a stand-in of other widths.
+ */
+const mostBefore = (breaking: WordBreaking, linePt: number, standIn = false): number =>
+  linePt * (1 + Math.max(breaking.headroom, standIn ? STAND_IN_HEADROOM : 0)) +
+  (breaking.cutAnyWord ? 0.01 : 0);
 
 /**
  * The Word breaking rules a paragraph is laid out by (see {@link WordBreaking}).
@@ -565,10 +593,14 @@ function wordBreakingOf(
 ): WordBreaking {
   if (setsSlides(options)) {
     if (inShape === 'fitted') return FITTED_BREAKING;
-    // LibreOffice cuts a diagram's words as it does any other.
-    return inShape === 'drawing' && options.layoutProfile !== 'libreoffice'
-      ? DIAGRAM_BREAKING
-      : POWERPOINT_BREAKING;
+    // LibreOffice cuts a diagram's words as it does any other, and a word by the
+    // face it has itself.
+    if (options.layoutProfile === 'libreoffice') return POWERPOINT_BREAKING;
+    return {
+      ...(inShape === 'drawing' ? DIAGRAM_BREAKING : POWERPOINT_BREAKING),
+      standsIn: (word) =>
+        word.kind === 'text' && !measuredAsItself(options, word.resolvedRun.fontFamily.ascii),
+    };
   }
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
   const cutAnyWord = inShape !== 'drawing' && inShape !== 'fitted';
@@ -11431,19 +11463,31 @@ function hasOwnFace(options: StyledRenderOptions, family: string): boolean {
 }
 
 /**
- * Whether a box's words are set in the fonts they name: a face of the
- * document's own or the caller's, or a metric twin, whose lines break and stand
- * as the font's own do.
+ * Whether text in a font is measured at the font's own widths: in a face of the
+ * document's own or the caller's, or in a metric twin. Text that names no font
+ * is measured in the face it is meant for.
+ *
+ * @param options The render options (the loaded faces).
+ * @param name    The font's name.
+ */
+function measuredAsItself(options: StyledRenderOptions, name: string | undefined): boolean {
+  return (
+    name === undefined ||
+    name.trim() === '' ||
+    hasMetricTwin(name) ||
+    options.embeddedFonts?.has(name.trim().toLowerCase()) === true
+  );
+}
+
+/**
+ * Whether a box's words are set in the fonts they name (see
+ * {@link measuredAsItself}), so that its lines break and stand as the font's own
+ * do.
  *
  * @param text    The box's text.
  * @param options The render options (the loaded faces).
  */
 function setInItsOwnFaces(text: ShapeTextBody, options: StyledRenderOptions): boolean {
-  const measured = (name: string | undefined): boolean =>
-    name === undefined ||
-    name.trim() === '' ||
-    hasMetricTwin(name) ||
-    options.embeddedFonts?.has(name.trim().toLowerCase()) === true;
   const all = (content: ReadonlyArray<BodyElement>): boolean =>
     content.every((el) => {
       if (el.kind === 'table') {
@@ -11453,8 +11497,8 @@ function setInItsOwnFaces(text: ShapeTextBody, options: StyledRenderOptions): bo
       return el.paragraph.runs.every(
         (run) =>
           run.text.trim() === '' ||
-          (measured(run.properties.fontFamily?.ascii) &&
-            measured(run.properties.fontFamily?.hAnsi)),
+          (measuredAsItself(options, run.properties.fontFamily?.ascii) &&
+            measuredAsItself(options, run.properties.fontFamily?.hAnsi)),
       );
     });
   return text.inStandInFace !== true && all(text.content);
@@ -15357,7 +15401,7 @@ function paragraphItemStream(
       }
       const glued = entries.length > 0 && entries[entries.length - 1]!.item.type === 'box';
       const chunks =
-        widest > 0 && tok.widthPt > mostBefore(breaking, widest)
+        widest > 0 && tok.widthPt > mostBefore(breaking, widest, breaking.standsIn?.(tok))
           ? glued
             ? splitToCharacters(tok, lineWidthsPt!.narrowest, cutAnyWord)
             : (splitToWidth(tok, lineWidthsPt!.narrowest, cutAnyWord) ??
@@ -15920,7 +15964,6 @@ function withWideUnitsCut(
   breaking: WordBreaking,
 ): Array<StreamEntry> {
   const { cutAnyWord } = breaking;
-  const limit = mostBefore(breaking, lineWidthsPt.widest);
   const inUnit = (e: StreamEntry): boolean => e.item.type === 'box' || e.unitStart !== undefined;
   const out: Array<StreamEntry> = [];
   for (let i = 0; i < entries.length; ) {
@@ -15928,9 +15971,11 @@ function withWideUnitsCut(
     let width = 0;
     let boxes = 0;
     let chars = 0;
+    let standIn = false;
     while (j < entries.length && inUnit(entries[j]!)) {
       const { item, token } = entries[j]!;
       if (item.type === 'box') {
+        standIn ||= token !== null && breaking.standsIn?.(token) === true;
         width += item.width;
         boxes++;
         chars += token?.kind === 'text' && token.noteMark !== true ? [...token.text].length : 1;
@@ -15943,6 +15988,7 @@ function withWideUnitsCut(
       continue;
     }
     const start = out.length;
+    const limit = mostBefore(breaking, lineWidthsPt.widest, standIn);
     if (boxes < 2 || width <= limit || (!cutAnyWord && chars < 2 * MIN_SPLIT_CHARS)) {
       for (let k = i; k < j; k++) {
         const e = entries[k]!;
