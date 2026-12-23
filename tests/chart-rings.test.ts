@@ -69,13 +69,21 @@ describe('the rings of a doughnut', () => {
     expect(new Set(wedges.map((w) => w.fillHex)).size).toBe(4);
   });
 
-  it('makes the hole as large as it is stated, and half where nothing is', () => {
+  // Excel and Word for Mac print a pie where nothing is stated: our probes ch13 and chw.
+  it('makes the hole as large as it is stated, and none where nothing is', () => {
     expectRings(ringsOf(chartOf([FALLING], 75)), [[0.75, 1]]);
     expectRings(ringsOf(chartOf([FALLING, RISING], 10)), [
       [0.1, 0.55],
       [0.55, 1],
     ]);
-    expectRings(ringsOf(chartOf([FALLING])), [[0.5, 1]]);
+    expectRings(ringsOf(chartOf([FALLING])), [[0, 1]]);
+    expectRings(ringsOf(chartOf([FALLING, RISING])), [
+      [0, 0.5],
+      [0.5, 1],
+    ]);
+    // A chart made without a file says half.
+    const { holePercent: _, ...made } = chartOf([FALLING]);
+    expectRings(ringsOf(made), [[0.5, 1]]);
   });
 
   it('leaves the hole the width of a ring under LibreOffice', () => {
@@ -84,6 +92,7 @@ describe('the rings of a doughnut', () => {
       [2 / 3, 1],
     ]);
     expectRings(ringsOf(chartOf([FALLING], 75), true), [[0.5, 1]]);
+    expectRings(ringsOf(chartOf([FALLING]), true), [[0.5, 1]]);
   });
 
   it('has no white disc over what lies behind it', () => {
@@ -132,8 +141,12 @@ describe('the rings of a doughnut', () => {
   it('is written back with its hole', () => {
     const again = (chart: Chart) => read(chartSpaceXml(chart));
     expect(again(chartOf([FALLING, RISING], 10)).holePercent).toBe(10);
-    // Office wants one stated ([MS-OI29500], §21.2.2.50).
-    expect(chartSpaceXml(chartOf([FALLING]))).toContain('<c:holeSize val="50"/>');
+    // What its file does not say its copy does not either; one made without a file says half.
+    const unsaid = chartOf([FALLING]);
+    expect(chartSpaceXml(unsaid)).not.toContain('c:holeSize');
+    expect(again(unsaid).holePercent).toBe(0);
+    const { holePercent: _, ...made } = unsaid;
+    expect(chartSpaceXml(made)).toContain('<c:holeSize val="50"/>');
     expect(chartOf([FALLING], 95).holePercent).toBe(90);
   });
 });

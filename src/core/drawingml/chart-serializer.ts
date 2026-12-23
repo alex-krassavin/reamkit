@@ -306,8 +306,11 @@ function groupXml(
       return `<c:ofPieChart><c:ofPieType val="${chart.ofPie.asBar ? 'bar' : 'pie'}"/>${varied}${series}${labels}${pies}</c:ofPieChart>`;
     }
     const angle = `<c:firstSliceAng val="${whole(chart.firstSliceAngle ?? 0, 0, 360)}"/>`;
+    // A ring without a hole is one that says nothing of it: the least it can say is 1 %.
+    const hole =
+      chart.holePercent === 0 ? '' : `<c:holeSize val="${whole(chart.holePercent ?? 50, 1, 90)}"/>`;
     return first && chart.doughnut
-      ? `<c:doughnutChart>${varied}${series}${labels}${angle}<c:holeSize val="${whole(chart.holePercent ?? 50, 1, 90)}"/></c:doughnutChart>`
+      ? `<c:doughnutChart>${varied}${series}${labels}${angle}${hole}</c:doughnutChart>`
       : `<c:pieChart>${varied}${series}${labels}${angle}</c:pieChart>`;
   }
   if (type === 'scatter' && chart.bubbles) {

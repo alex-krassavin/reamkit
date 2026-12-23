@@ -6831,7 +6831,7 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
   a line, a scatter and a radar stay in one colour, a loss (`oneColorLine`), told now for a silent group too. A stock chart and a surface have no such element. No corpus file changes.
 - **The parts of a data label** (`c:showVal`, `c:showCatName`, `c:showSerName`, `c:showPercent`, `c:showLegendKey`) are shown where the labels do not name them, and are not in a file of 2007. Measured in `ch12`: "S1; a; 3; 15%"
   beside the key. The key is not drawn, a loss of its own (`labelKeys`). No corpus file changes.
-- **Blank cells** (`c:dispBlanksAs`, §21.2.2.42): a line that does not say breaks there in a file of 2007 and falls to zero elsewhere. Inferred for 2007 from LibreOffice; `ch13` asks. No corpus file changes.
+- **Blank cells** (`c:dispBlanksAs`, §21.2.2.42): a line that does not say breaks there in a file of 2007 and falls to zero elsewhere. Measured in `ch13` for both, and in Word for a file of today (`chw-16`). No corpus file changes.
 - **An axis** (`c:delete`, §21.2.2.40) that does not say it is there is deleted, line, labels and the room for them, its gridlines alone left; in a file of 2007 it is there. Until `ch13` was printed the axis was believed to be
   there in every file. Measured in `ch13`. LibreOffice 26.8 draws it in both, and so does its profile (`ChartAutomatic.axes` keeps what it draws). `<c:delete/>` without a value is a yes, which was read as a no.
   One corpus file changes, clone_sheet.xlsx, which names no version: its two charts lose their axes, as Excel deletes them. A title's c:overlay on an axis is not asked yet.
@@ -6945,8 +6945,9 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Change:** a §21.2.2.50 `c:doughnutChart` draws a ring a series, the first inside, as wide as each other between the hole and the rim, and the hole is as large as §21.2.2.82 `c:holeSize` says (`Chart.holePercent`; an .xls' Pie.pcDonut).
   Only the first series was drawn, nothing said so, and every hole was half: a white disc over what lay behind it. A slice is its part of the ring now (`ChartWedge.innerR`).
 - **Measured** in Excel for Mac 16.118's print of our probe `ch7b` (two and three series; holes of 10, 50 and 75 %): rims at the hole plus even shares of the rest, each series by its own values in the colours of the categories.
+- **A hole that is not stated is none:** Excel prints a pie for `ch13`, with an AppVersion of 12 and of 16, and Word one for `chw-16` (`Chart.holePercent` 0). We drew half. The copy leaves the element out again; a chart made without a file still states half, as Office wants the element ([MS-OI29500] on §21.2.2.50). PowerPoint is taken for the same.
 - **LibreOffice 26.8** leaves the hole a ring's width (a half, a third, a quarter) whatever the file states; its profile follows it.
-- **Inferred:** only the outer ring's slices stand out by their explosion; a ring's labels stand in its middle; a hole that is not stated is half (Office wants the element, [MS-OI29500] on §21.2.2.50, so the writer always states it; our probe `ch13` asks). 1 to 90 %
+- **Inferred:** only the outer ring's slices stand out by their explosion; a ring's labels stand in its middle. 1 to 90 %
   is what Office takes ([MS-OI29500] 2.1.1586).
 - **Counted** in the 71 corpus files with charts: chart_pt_color_bg1.pptx changes in both profiles: its moved slice keeps its inner rim. None has two rings.
 - **Skills:** none. `scope.md` says it now.

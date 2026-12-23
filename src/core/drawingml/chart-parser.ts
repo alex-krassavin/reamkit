@@ -1484,9 +1484,13 @@ function dataTableOf(
   };
 }
 
-/** §21.2.2.82 `c:holeSize` — 1 to 90 %, as Office reads it ([MS-OI29500] 2.1.1586). */
+/**
+ * §21.2.2.82 `c:holeSize` — 1 to 90 %, as Office reads it ([MS-OI29500] 2.1.1586). A ring
+ * that does not say has none: Excel and Word print a pie (our probes ch13 and chw).
+ */
 function holeOf(group: PoNode | undefined): Pick<Chart, 'holePercent'> {
   const part = group && poChildren(group).find((c) => poIs(c, 'c:holeSize'));
+  if (!part) return { holePercent: 0 };
   const size = poPercentAttr(part, 'val', 1);
   return size === undefined ? {} : { holePercent: Math.min(90, Math.max(1, size)) };
 }
