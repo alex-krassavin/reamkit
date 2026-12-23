@@ -2387,14 +2387,26 @@ the leaning italic (cs1). The builder that repeats a row by language is
     last too. Two inner spaces that add up are written as one, after the first paragraph, since Word takes the larger.
     In a deck's cells only the inner ones, for there the outer ones count.
   - Insets are written less half the outline, from whose inner edge Word counts them.
+  - A slide's line is written as the multiple of the face's own that comes to PowerPoint's 1.2 times the size, or to the
+    share of it that `a:spcPct` states (250 of 240 in Arial, 187 in Lucida Sans Unicode). Word counts the share of the
+    face's own line, and the words of a box drifted up line by line. Known for the faces Word's line is known of
+    (`wordLineOf`); any other keeps the share.
+  - A bullet counts for nothing in a slide's line. In Word it makes its line higher where it is larger or of a taller face
+    (a ➤ in Arial comes from Segoe UI Symbol), and that much is taken off the space above its paragraph. A picture for a
+    bullet counts with its own height, not with the size of its run.
+  - A bullet with no indent stands right before its words, without the two blanks a text format shows there, and so does a
+    picture as wide as its indent: Word's tab after it goes to the next stop.
   - Of the insets above and below, a deck's or a sheet's box keeps what gives its words their place, as a diagram's did:
     Word cuts words at them and a slide does not. Not where the words run down the box.
 - **Counted** on our own pages of the copies: the words of fdo77718, smartart, strict-smartart, strict and fdo87488 stand
   where the originals have them (they were 4 to 6 pt higher). In 24 decks with spaces between paragraphs the words are 4.9 pt off
   on the average (9.4 before, the tables included).
 - **Open:**
-  - The rest is mostly the line: 1.2 times the size in a deck, the face's own in Word (Lucida Sans Unicode's is half as
-    high again: GeomLec1.pptx p. 3).
+  - In Arial a box's words stand 0.06 of their size higher than on the slide, the first line as much as the last.
+  - A character for a bullet that is wider than its hanging indent has a tab after it that goes to Word's next stop. The
+    writer does not know how wide it is.
+  - What a bullet adds to the first line of its box has no space above it to come off, nor does what is more than that
+    space: such lines stand up to 4 pt low.
   - Words that run over their box are cut in the copy, as Word cuts them (group.pptx p. 2, with_japanese.pptx). The
     writer does not know how high the words are.
   - A diagram never breaks a word that is too long for its box, and Word does (fdo79822's "Community").

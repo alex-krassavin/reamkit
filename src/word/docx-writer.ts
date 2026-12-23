@@ -101,6 +101,8 @@ import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
 import { stBorderName, stBorderSz } from '@/word/st-border';
 import { WORD_THEME_MINOR_FACE } from '@/word/styles-parser';
+import { wordLineOf } from '@/core/fonts/word-face-lines';
+import { wordFaceLacksSymbol, wordSymbolFallbackOf } from '@/core/fonts/word-symbol-fallback';
 import { REL_THEME, THEME_CONTENT_TYPE, THEME_PART, themeXml } from '@/word/theme-writer';
 import { escapeAttr, escapeXml } from '@/word/xml-escape';
 import {
@@ -339,6 +341,8 @@ interface WriteState {
   // `boxContentOf`).
   readonly drawnText: boolean;
   readonly typesetByPowerPoint: boolean;
+  // The text is a slide's, of either format: a .ppt's is not `typesetByPowerPoint`.
+  readonly onSlides: boolean;
   // A drawing turned through a quarter is placed by its extent on its side, as
   // Word places one from compatibility mode 14 on (see `anchorOfDrawing`).
   readonly boxesTurn: boolean;
@@ -464,6 +468,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     drawnText:
       flow.typesetBy === 'powerpoint' || flow.typesetBy === 'excel' || flow.markersStand === false,
     typesetByPowerPoint: flow.typesetBy === 'powerpoint',
+    onSlides: flow.typesetBy === 'powerpoint' || flow.markersStand === false,
     sizeStatedNowhere,
     rootCsPt: !sizeStatedNowhere
       ? DEFAULT_RUN.fontSizePt
@@ -3091,7 +3096,7 @@ function txbxXml(
  */
 function boxContentOf(text: ShapeTextBody, state: WriteState): ReadonlyArray<BodyElement> {
   if (!setByDrawingEngine(text, state)) return text.content;
-  const blocks = [...spacesAddedUp(text.content)];
+  const blocks = [...spacesAddedUp(slideBlocks(text.content, state))];
   const first = blocks[0];
   if (first?.kind === 'paragraph') blocks[0] = respaced(first, { spacingBefore: pt(0) });
   const last = blocks.at(-1);
@@ -3100,6 +3105,110 @@ function boxContentOf(text: ShapeTextBody, state: WriteState): ReadonlyArray<Bod
     blocks[blocks.length - 1] = respaced(last, { spacingAfter: pt(0) });
   }
   return blocks;
+}
+
+/**
+ * A slide's blocks as Word is to be told of them: their lines as high as
+ * PowerPoint sets them, and a bullet that fills its indent, or has none, right
+ * before its words. The blanks the run of one with no indent ends in part the
+ * two where nothing is laid out, and Word's tab after one that fills its indent
+ * goes to the next stop. How wide a bullet is is known of a picture alone.
+ */
+function slideBlocks(
+  blocks: ReadonlyArray<BodyElement>,
+  state: WriteState,
+): ReadonlyArray<BodyElement> {
+  if (!state.onSlides) return blocks;
+  return blocks.map((el) => {
+    if (el.kind !== 'paragraph') return el;
+    const { paragraph } = el;
+    const runs = paragraph.runs.map((run, i) => {
+      const room = run.listMarker === true ? run.listMarkerIndentPt : undefined;
+      const picture = paragraph.runs[i - 1]?.inlineImage;
+      return room !== undefined && room <= (picture?.width ?? 0)
+        ? { ...run, text: run.text.trimEnd() }
+        : run;
+    });
+    return { ...el, paragraph: { ...paragraph, properties: slideLine(paragraph), runs } };
+  });
+}
+
+/** How high PowerPoint sets a line of any face, in shares of its size. */
+const SLIDE_LINE = 1.2;
+
+/**
+ * A slide's paragraph, its lines stated so that Word sets them as high as
+ * PowerPoint: 1.2 times the size of the words whatever their face, or the share
+ * of that `a:spcPct` states. Word counts the share of the face's own line, 1.15
+ * of the size in Arial and 1.54 in Lucida Sans Unicode, so what is written is
+ * the multiple of it that comes to the slide's. A paragraph whose faces Word's
+ * line is not known of keeps the share.
+ *
+ * The bullet counts for nothing on a slide. In Word it makes its line higher
+ * where it is larger or of a taller face, as a ➤ is that Arial lacks: that much
+ * is taken off the space above.
+ */
+function slideLine({ properties, runs }: Paragraph): Paragraph['properties'] {
+  if (properties.spacingLineRule !== 'auto') return properties;
+  const bullets = runs.filter((run) => run.listMarker === true);
+  const words = runs.filter((run) => run.listMarker !== true).map((run) => run.properties);
+  const line = singleLineInWord(words.length > 0 ? words : [properties.runProperties]);
+  if (!line) return properties;
+  const share = properties.spacingLine ?? DEFAULT_PARA.spacingLine;
+  const multiple = (share * SLIDE_LINE * line.size) / (line.above + line.below);
+  let [above, below, picture] = [line.above, line.below, 0];
+  for (const { text, properties: own, inlineImage } of bullets) {
+    picture = Math.max(picture, inlineImage?.height ?? 0);
+    // The tab after a bullet, or its blanks, make no line higher.
+    const shown = [...text.trim()];
+    const bullet = shown.length > 0 ? singleLineInWord([own], shown) : undefined;
+    above = Math.max(above, bullet?.above ?? 0);
+    below = Math.max(below, bullet?.below ?? 0);
+  }
+  // More lines than one are more lines of the text, not of a picture in it.
+  const added =
+    (multiple / DEFAULT_PARA.spacingLine) * (above + below - line.above - line.below) +
+    Math.max(0, picture - above);
+  return {
+    ...properties,
+    spacingLine: pt(multiple),
+    ...(properties.spacingBefore !== undefined && {
+      spacingBefore: pt(Math.max(0, properties.spacingBefore - added)),
+    }),
+  };
+}
+
+/**
+ * How high Word sets a line of text of these properties, in points above the
+ * baseline and below it, and the size of the largest.
+ *
+ * @param texts   The properties of the runs on the line.
+ * @param symbols Characters among them. One a face lacks stands on the line of
+ *   the face Word draws it in.
+ * @returns The line, or `undefined` where Word's is known of no face of them.
+ */
+function singleLineInWord(
+  texts: ReadonlyArray<RunProperties | undefined>,
+  symbols: ReadonlyArray<string> = [],
+): { readonly size: number; readonly above: number; readonly below: number } | undefined {
+  let [size, above, below] = [0, 0, 0];
+  for (const text of texts) {
+    const face = text?.fontFamily?.ascii;
+    if (face === undefined || text?.fontSizePt === undefined) continue;
+    const faces: Array<string | undefined> = [face];
+    for (const symbol of symbols) {
+      const cp = symbol.codePointAt(0)!;
+      if (wordFaceLacksSymbol(face, cp) === true) faces.push(wordSymbolFallbackOf(cp));
+    }
+    for (const name of faces) {
+      const line = name === undefined ? undefined : wordLineOf(name, text.bold, text.italic);
+      if (!line) continue;
+      size = Math.max(size, text.fontSizePt);
+      above = Math.max(above, line.above * text.fontSizePt);
+      below = Math.max(below, line.below * text.fontSizePt);
+    }
+  }
+  return size > 0 ? { size, above, below } : undefined;
 }
 
 /**
@@ -3504,7 +3613,7 @@ function cellXml(
   const content: Array<string> = [];
   const { columnPt } = scope;
   scope.columnPt = undefined;
-  const blocks = state.drawnText ? spacesAddedUp(cell.content) : cell.content;
+  const blocks = state.drawnText ? spacesAddedUp(slideBlocks(cell.content, state)) : cell.content;
   emitBlocks(content, blocks, losses, state, scope);
   scope.columnPt = columnPt;
   endInParagraph(content);

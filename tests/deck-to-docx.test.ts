@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 
+import { buildTinyPng } from './fixtures/build-png';
+import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
 
 import { Ream } from '@/index';
+import { writeDocx } from '@/word/docx-writer';
 
 // §21.1.2.1.1 — the drawing engine sets a slide's words by rules of its own. A
 // deck written as a Word document states them so that Word sets them in place.
@@ -28,8 +31,24 @@ const table = (cells: ReadonlyArray<string>, margins = ''): string =>
     .join('') +
   `</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 
-const documentOf = async (...slides: ReadonlyArray<string>): Promise<string> =>
-  strFromU8(unzipSync(await Ream.parse(buildPptx(slides)).convert('docx'))['word/document.xml']!);
+const writtenFrom = async (deck: Uint8Array): Promise<string> =>
+  strFromU8(unzipSync(await Ream.parse(deck).convert('docx'))['word/document.xml']!);
+const documentOf = (...slides: ReadonlyArray<string>): Promise<string> =>
+  writtenFrom(buildPptx(slides));
+/** A slide with a square picture among its parts, as `rId9`. */
+const withDot = (slide: string): Uint8Array =>
+  buildPptx([slide], {
+    media: { 'ppt/media/dot.png': buildTinyPng(10, 10, [0, 0, 0, 255]) },
+    slideRels: [
+      '<Relationship Id="rId9" Target="../media/dot.png" ' +
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>',
+    ],
+  });
+/** The first line height a document states, and its rule. */
+const lineOf = (xml: string): string => {
+  const [, height, rule] = /w:line="(\d+)" w:lineRule="(\w+)"/u.exec(xml) ?? [];
+  return `${height ?? '-'} ${rule ?? '-'}`;
+};
 /** The spaces before and after the paragraphs that hold words, in points. */
 const spacesOf = (xml: string): string =>
   [...xml.matchAll(/<w:p>(?:(?!<\/?w:p>).)*?<w:t xml:space="preserve">[a-z]+<\/w:t>/gu)]
@@ -45,6 +64,103 @@ describe('a deck written as a Word document', () => {
     const three = paragraph('one', 10, 6) + paragraph('two', 8, 0) + paragraph('three', 5, 12);
     // 6 after and 8 before are 14 on a slide and would be 8 in Word.
     expect(spacesOf(await documentOf(box(three)))).toBe('0/14 0/0 5/0');
+  });
+
+  it('states a line as the multiple of its face’s own that comes to PowerPoint’s', async () => {
+    const run = (face: string, size: number, more = ''): string =>
+      `<a:r><a:rPr lang="en-US" sz="${size * 100}"${more}><a:latin typeface="${face}"/></a:rPr><a:t>word</a:t></a:r>`;
+    const line = async (runs: string, pPr = ''): Promise<string> =>
+      lineOf(await documentOf(box(`<a:p><a:pPr>${pPr}</a:pPr>${runs}</a:p>`)));
+    // 1.2 of the size: of Arial's 2355 of 2048, and of Lucida Sans Unicode's 3147.
+    expect(await line(run('Arial', 18))).toBe('250 auto');
+    expect(await line(run('Lucida Sans Unicode', 18))).toBe('187 auto');
+    const pct = (value: number): string => `<a:lnSpc><a:spcPct val="${value * 1000}"/></a:lnSpc>`;
+    expect(await line(run('Arial', 18), pct(90))).toBe('225 auto');
+    // The larger text sets the line, whose face's it is then a multiple of.
+    expect(await line(run('Lucida Sans Unicode', 10) + run('Arial', 40))).toBe('250 auto');
+    expect(await line(run('Arial', 40) + run('LUCIDA SANS UNICODE', 10))).toBe('250 auto');
+    // A face with a gap above its ascent: Candara's 1484, 452 and 564.
+    expect(await line(run('Candara', 18))).toBe('236 auto');
+    // A line of no words, by the size and the face of its mark.
+    const blank =
+      '<a:endParaRPr sz="1800"><a:latin typeface="Lucida Sans Unicode"/></a:endParaRPr>';
+    expect(await line(blank)).toBe('187 auto');
+    // A cut Word sets at another line than its family's.
+    expect(await line(run('Helvetica Neue', 18))).not.toBe(
+      await line(run('Helvetica Neue', 18, ' b="1"')),
+    );
+    // Points stay points; a face Word has none of keeps the slide's share.
+    const points = '<a:lnSpc><a:spcPts val="2000"/></a:lnSpc>';
+    expect(await line(run('Arial', 18), points)).toBe('400 exact');
+    expect(await line(run('No Such Face', 18), pct(90))).toBe('216 auto');
+  });
+
+  it('states the line of a cell and of an old deck so too', async () => {
+    const words = `<a:p><a:r><a:rPr sz="1800"><a:latin typeface="Arial"/></a:rPr><a:t>word</a:t></a:r></a:p>`;
+    expect(lineOf(await documentOf(table([words])))).toBe('250 auto');
+    const anchor = { x: 0, y: 0, w: 2000, h: 1000 };
+    const charRuns = [{ length: 5, sizePt: 18, fontRef: 0 }];
+    const old = buildPpt([{ boxes: [{ anchor, text: 'word', charRuns }] }], { fonts: ['Arial'] });
+    expect(lineOf(await writtenFrom(old))).toBe('250 auto');
+  });
+
+  it('leaves the lines of a sheet’s text as they are stated', async () => {
+    const words = `<a:p><a:r><a:rPr sz="1800"><a:latin typeface="Arial"/></a:rPr><a:t>word</a:t></a:r></a:p>`;
+    const { flow } = Ream.parse(buildPptx([box(words)]));
+    const line = (from: Partial<typeof flow>): string =>
+      lineOf(strFromU8(unzipSync(writeDocx({ ...flow, ...from }).bytes)['word/document.xml']!));
+    expect(line({})).toBe('250 auto');
+    expect(line({ typesetBy: 'excel' })).toBe('- -');
+  });
+
+  it('takes what a bullet adds to its line in Word out of the space above it', async () => {
+    const item = (bullet: string, before = 12): string =>
+      `<a:p><a:pPr marL="342900" indent="-342900"><a:spcBef><a:spcPts val="${before * 100}"/></a:spcBef>` +
+      `${bullet}</a:pPr><a:r><a:rPr sz="2000"><a:latin typeface="Arial"/></a:rPr><a:t>word</a:t></a:r></a:p>`;
+    // The space before the second paragraph, in twips: a box's first has none.
+    const space = async (bullet: string, before?: number): Promise<number> => {
+      const xml = await writtenFrom(withDot(box(item(bullet) + item(bullet, before))));
+      expect(lineOf(xml)).toBe('250 auto');
+      return Number([...xml.matchAll(/w:before="([^"]*)"/gu)].at(-1)?.[1] ?? 0);
+    };
+    const arial = '<a:buFont typeface="Arial"/>';
+    expect(await space(`${arial}<a:buChar char="•"/>`)).toBe(240);
+    // Word draws a ➤, which Arial lacks, in Segoe UI Symbol, whose line is 2724 of 2048 and
+    // not 2355: 1.044 times 0.18 of 20 points more.
+    expect(await space(`${arial}<a:buChar char="➤"/>`)).toBe(165);
+    // A ▪ Arial has, and it stands on Arial's line.
+    expect(await space(`${arial}<a:buChar char="▪"/>`)).toBe(240);
+    // One half as large again: half of the 1.2 of 20 points.
+    expect(await space(`<a:buSzPct val="150000"/>${arial}<a:buChar char="•"/>`)).toBe(0);
+    expect(await space(`<a:buSzPct val="150000"/>${arial}<a:buChar char="•"/>`, 20)).toBe(160);
+    // A picture is 0.7 of the size high, and only what of it stands above the words counts:
+    // 28 points less the 18.76 of Arial's.
+    const picture = '<a:buBlip><a:blip r:embed="rId9"/></a:buBlip>';
+    expect(await space(picture)).toBe(240);
+    expect(await space(`<a:buSzPct val="200000"/>${picture}`)).toBe(55);
+  });
+
+  it('sets a picture that fills its indent right before its words', async () => {
+    // 20 points at 0.7 is 14 wide, in an indent of 27 and of 13.
+    const between = async (indent: number): Promise<string> => {
+      const words =
+        `<a:p><a:pPr marL="${indent * EMU}" indent="${-indent * EMU}"><a:buBlip><a:blip r:embed="rId9"/></a:buBlip>` +
+        `</a:pPr><a:r><a:rPr sz="2000"/><a:t>word</a:t></a:r></a:p>`;
+      const xml = await writtenFrom(withDot(box(words)));
+      return xml.slice(xml.indexOf('</w:drawing>'), xml.indexOf('word<'));
+    };
+    expect(await between(27)).toContain('<w:tab/>');
+    expect(await between(13)).not.toContain('<w:tab/>');
+  });
+
+  it('sets a bullet with no indent right before its words', async () => {
+    const bullet = async (indent: string): Promise<string> => {
+      const words = `<a:p><a:pPr${indent}><a:buChar char="•"/></a:pPr><a:r><a:t>word</a:t></a:r></a:p>`;
+      const xml = await documentOf(box(words));
+      return xml.slice(xml.indexOf('•'), xml.indexOf('word<')).replace(/<(?!w:tab)[^>]*>/gu, '');
+    };
+    expect(await bullet(' marL="0" indent="0"')).toBe('•');
+    expect(await bullet(' marL="342900" indent="-342900"')).toBe('•<w:tab/>');
   });
 
   it('keeps the outer spaces of a table’s cell, and adds up the inner ones', async () => {

@@ -21,9 +21,9 @@
  * the system's, under every name Word finds a face by (see
  * `word-mac-fonts.ts`). Not listed: faces with no `x`, whose Latin text Word
  * sets in another face (Al Bayan's in Cambria, see `wordLatinFrom`); symbol
- * faces but Bookshelf Symbol 7 and Monotype Sorts (`styled-layout.ts` gives
+ * faces but Bookshelf Symbol 7 and Monotype Sorts ({@link WORD_LINE_METRICS} gives
  * Symbol's, the Wingdings', Webdings', MT Extra's and Marlett's); a face's
- * own name where `styled-layout.ts`'s tables give its family (Word set "Aptos
+ * own name where that table or `styled-layout.ts`'s gives its family (Word set "Aptos
  * Italic" in Calibri). A family those tables give is here only for a cut it sets at
  * another line (Calisto MT Bold). One cut stands at another face's line, as
  * measured: Word draws a bold Microsoft YaHei in its bold face, whose line is
@@ -615,4 +615,121 @@ export function wordFaceCutLine(
   if (bold && italic) return lines.boldItalic;
   if (bold) return lines.bold;
   return italic ? lines.italic : undefined;
+}
+
+/**
+ * The single line Word sets a family at, in 2048ths of the size: the ascent,
+ * the gap it adds above it, and the descent. It is the face's `hhea` line (the
+ * `OS/2` typo line where the face sets USE_TYPO_METRICS), not the `usWin` cell
+ * — Book Antiqua stands 1.206 of its size in Word, its cell is 1.243. Measured
+ * in Word for Mac on the families marked `*`; the rest read by the same rule
+ * from the faces Office ships. The layout draws most of them with a twin or a
+ * fallback whose own line differs (Caladea stands 1.15 of its size, Cambria
+ * 1.172), so a run's height comes from here, by the family it names, and the
+ * face in hand answers only for a family not listed.
+ */
+export const WORD_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> = (() => {
+  const arial = [1854, 67, 434] as const;
+  const times = [1825, 87, 443] as const;
+  const courier = [1705, 0, 615] as const;
+  const aptos = [1923, 0, 577] as const;
+  const franklin = [1877, 0, 445] as const;
+  const century = [2019, 0, 443] as const;
+  const lucida = [1980, 0, 432] as const;
+  return new Map<string, readonly [number, number, number]>([
+    ['calibri', [1950, 0, 550]], // *
+    ['calibri light', [1950, 0, 550]], // *
+    ['carlito', [1950, 0, 550]],
+    ['cambria', [1946, 0, 455]], // *
+    ['cambria math', [1946, 0, 455]], // *
+    ['apple color emoji', [2048, 0, 640]], // *
+    ['menlo', [1901, 0, 483]], // * the system's
+    ['apple symbols', [1365, 171, 512]], // * the system's
+    ['stix two math', [1561, 512, 487]], // * the system's, its typo line
+    ['segoe ui symbol', [2210, 0, 514]], // *
+    ['segoe ui historic', [2210, 0, 514]], // *
+    ['segoe ui', [2210, 0, 514]], // * Word's own (probe fallline1, 17.12)
+    ['arial', arial], // *
+    ['helvetica', arial],
+    ['liberation sans', arial],
+    ['arimo', arial],
+    ['arial narrow', [1916, 0, 434]], // *
+    ['arial black', [2254, 0, 634]],
+    ['times new roman', times], // *
+    ['times', times],
+    ['liberation serif', times],
+    ['tinos', times],
+    ['courier new', courier], // *
+    ['courier', courier],
+    ['liberation mono', courier],
+    ['cousine', courier],
+    ['aptos', aptos], // *
+    ['aptos narrow', aptos],
+    ['aptos light', aptos],
+    ['aptos semibold', aptos],
+    ['aptos extrabold', aptos],
+    ['aptos black', aptos],
+    ['georgia', [1878, 0, 449]], // *
+    ['verdana', [2059, 0, 430]], // *
+    ['tahoma', [2049, 0, 423]], // *
+    ['trebuchet ms', [1923, 0, 455]], // *
+    ['candara', [1484, 452, 564]], // *
+    ['consolas', [1521, 350, 527]], // *
+    ['constantia', [1538, 452, 510]],
+    ['corbel', [1523, 425, 525]],
+    ['century gothic', [2060, 0, 451]], // *
+    ['century', century],
+    ['century schoolbook', century],
+    ['garamond', [1765, 0, 539]], // *
+    ['book antiqua', [1891, 0, 578]], // *
+    ['palatino linotype', [2150, 0, 613]],
+    ['bookman old style', [1929, 0, 475]], // *
+    ['rockwell', [1937, 0, 468]], // *
+    ['franklin gothic book', franklin],
+    ['franklin gothic medium', franklin],
+    ['franklin gothic demi', franklin],
+    ['gill sans mt', [1903, 0, 472]],
+    ['tw cen mt', [1753, 0, 477]],
+    ['lucida sans unicode', [2246, 0, 901]], // *
+    ['lucida sans', lucida],
+    ['lucida bright', lucida],
+    ['lucida console', [1616, 0, 432]],
+    ['comic sans ms', [2257, 0, 597]],
+    ['impact', [2066, 0, 432]],
+    ['goudy old style', [1832, 140, 486]],
+    ['calisto mt', [1894, 0, 470]],
+    ['perpetua', [1679, 0, 668]],
+    ['symbol', [2059, 0, 450]], // *
+    ['wingdings', [1841, 0, 432]],
+    ['wingdings 2', [1727, 0, 432]],
+    ['wingdings 3', [1900, 0, 432]],
+    ['webdings', [1638, 0, 410]],
+    // Measured at 9 to 72 pt beside Arial (our probe symline2, 16.12):
+    // MT Extra at 0.8 of an em above and 0.5 below, no line of its tables
+    // (hhea 1839, 168 and 641; typo 1835, 168 and 410); Marlett at its hhea
+    // line, nothing below.
+    ['mt extra', [1638, 0, 1024]], // *
+    ['marlett', [1920, 0, 0]], // *
+  ]);
+})();
+
+/**
+ * How high Word sets a single line of a family, by the name a run gives it and
+ * the cut it asks for.
+ *
+ * @param family The family or face name, in any case.
+ * @param bold   Whether the run is bold.
+ * @param italic Whether the run is italic.
+ * @returns The part above the baseline and the one below, in shares of the
+ *   size, or `undefined` where Word's line of that family is not known.
+ */
+export function wordLineOf(
+  family: string,
+  bold = false,
+  italic = false,
+): { readonly above: number; readonly below: number } | undefined {
+  const name = family.trim().toLowerCase();
+  const line =
+    wordFaceCutLine(name, bold, italic) ?? WORD_LINE_METRICS.get(name) ?? wordFaceLine(name);
+  return line && { above: (line[0] + line[1]) / 2048, below: line[2] / 2048 };
 }
