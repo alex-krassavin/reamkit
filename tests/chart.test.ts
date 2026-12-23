@@ -513,11 +513,12 @@ describe('parseChart', () => {
     const texts = buildChartScene(chart, 320, 240, (t, sz) => t.length * sz * 0.5)!.labels.map(
       (l) => l.text,
     );
-    expect(texts).toContain('Big slice; 60%');
+    // …in two lines, as a pie's label takes no more than a fifth of the chart.
+    expect(texts.join(' ')).toContain('Big slice; 60%');
     // The point with no label of its own keeps the computed one — and this
     // chart asks for `showVal`, so the computed one is the NUMBER.
     expect(texts).toContain('40');
-    expect(texts).not.toContain('60%');
+    expect(texts.filter((t) => t.includes('60%'))).toHaveLength(1);
   });
 
   it('labels a pie with its numbers when the chart asks for them', () => {
@@ -613,12 +614,13 @@ describe('parseChart', () => {
           <c:pt idx="0"><c:v>95</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt>
         </c:numCache></c:numRef></c:val>
       </c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>`;
-    const scene = (xml: string) =>
+    const scene = (xml: string, byLibreOffice = false) =>
       buildChartScene(
         parseChart(enc.encode(xml), defaultColorResolver)!,
         400,
         300,
         (t, sz) => t.length * sz * 0.5,
+        { byLibreOffice },
       )!;
     const s = scene(pie(''));
     const wedge = s.wedges[0]!;
@@ -627,7 +629,9 @@ describe('parseChart', () => {
       Math.hypot(l.x - wedge.cx, l.y - wedge.cy);
     expect(dist(at('Big'))).toBeLessThan(wedge.r);
     expect(dist(at('A rather'))).toBeGreaterThan(wedge.r);
-    expect(s.polylines.length).toBe(1);
+    // It touches the pie, and needs no line; under LibreOffice's profile it stands off it.
+    expect(s.polylines.length).toBe(0);
+    expect(scene(pie(''), true).polylines.length).toBe(1);
     // …and a label its author placed by its own corner (§21.2.2.104, edge)
     // stands there, the chart's fractions of its width and height.
     const placed = scene(

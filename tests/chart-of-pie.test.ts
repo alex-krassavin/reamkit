@@ -37,8 +37,8 @@ const xmlOf = (group: string, { kind = 'pie', values = VALUES, labels = '', lege
 const read = (xml: string): Chart =>
   parseChart(new TextEncoder().encode(xml), defaultColorResolver)!;
 const measure = (text: string, sizePt: number): number => text.length * sizePt * 0.5;
-const drawn = (chart: Chart, w = 400, h = 300): ChartScene =>
-  buildChartScene(chart, w, h, measure)!;
+const drawn = (chart: Chart, w = 400, h = 300, byLibreOffice = false): ChartScene =>
+  buildChartScene(chart, w, h, measure, { byLibreOffice })!;
 const sceneOf = (...args: Parameters<typeof xmlOf>): ChartScene => drawn(read(xmlOf(...args)));
 const OTHER = COLORS[6]!;
 
@@ -326,7 +326,7 @@ describe('the labels of a pie of pie', () => {
   });
 });
 
-describe('the labels of a plain pie', () => {
+describe("the labels of a plain pie under LibreOffice's profile", () => {
   it('are tied to their slices by where they end up, not by where they would have stood', () => {
     // Thin slices at twelve o'clock: their names are spread down, some of them over the pie.
     const values = [1, 1, 1, 1, 1, 1, 1, 1, 200];
@@ -335,7 +335,12 @@ describe('the labels of a plain pie', () => {
       labels:
         '<c:dLbls><c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/><c:separator>, share of the whole: </c:separator><c:showLeaderLines val="1"/></c:dLbls>',
     }).replace(/<c:ofPieType[^>]*>/, '');
-    const { labels, polylines, wedges } = drawn(read(xml.replaceAll('ofPieChart', 'pieChart')));
+    const { labels, polylines, wedges } = drawn(
+      read(xml.replaceAll('ofPieChart', 'pieChart')),
+      400,
+      300,
+      true,
+    );
     const { cx, cy, r } = wedges[0]!;
     const off = labels.map((l) => Math.hypot(l.x - cx, l.y + l.sizePt / 3 - cy) >= r);
     expect(off.filter((is) => !is).length).toBeGreaterThan(0);

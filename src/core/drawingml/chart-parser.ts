@@ -749,6 +749,9 @@ export function parseChart(
     ...(Object.keys(formats).length > 0 ? { formats } : {}),
     ...(overLegend && overlayOf(legend) === undefined ? { legendOver: true } : {}),
     ...(variedUnsaid.length > 0 ? { varied: variedUnsaid } : {}),
+    ...(type === 'pie' && dataLabels && dataLabels.showLeaderLines === undefined && !by2007
+      ? { leaderLines: true }
+      : {}),
   };
 
   return {

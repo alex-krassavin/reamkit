@@ -6247,6 +6247,30 @@ A title that states no size was set at the chart's text size. Excel for Mac 16.1
 - **Skills:** none. `scope.md` says it now.
 - **Checks:** `tests/chart-text.test.ts` (3 and one corrected) and `tests/chart-copy-unsaid.test.ts` (5).
 
+### The labels of a pie — 2026-12-23, after reamkit 1.40.0
+
+Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250 by 220 pt with labels: 40, 25, 15, 10, 6 and 4, Alpha to Zeta, name and share. Ours are measured against its PDF
+(`.git/wip-charts/words.sh ch6-legend`, the largest difference of a chart's words).
+
+- **The pie gives way by an eighth** to labels that may stand outside it, `outEnd`, `bestFit` or no `c:dLblPos` (§21.2.2.48), whatever their size and number: a radius of 85.25 for 99 and 74.38 for 86.57, both as
+  printed. Labels in the middle or at the inner end leave it whole. It was as small as the labels asked.
+- **A line of a label** is at most a fifth of the chart's width less 6.5 pt wide: "The fourth" (43.0) stands on one, "The first of" (44.1) does not. A longer word is broken, "Epsilo / n".
+- **`ctr`** is the middle of the radius, **`inEnd`** has the text's farthest corner 1.2 pt within the edge, on the slice's ray: 0.6 and 1.1 pt off across; "Epsilon" alone is 2.4 off down, unexplained.
+- **`outEnd`** stands 4 pt past the slice, beside it or over it. One may lie over the next, as "Delta" and "Epsilon" do in 18 pt, and none has a line: within 1.1 pt.
+- **`bestFit`** is inside where the slice holds the text's four corners, broken at more of its spaces if that helps ("The / fifth"), and outside where it does not, touching the pie. Those that would run into each other go
+  round it in their order.
+- **Leader lines** (§21.2.2.183) are drawn to labels moved away from their slices though `c:showLeaderLines` is unsaid, black and half a point; a copy leaves it unsaid. Where they are touching there is none.
+- **Open:** where Excel puts the labels that run into each other. Ours have its order, its sides and its lines, and are up to 28 pt off in `pieFit`, 35 in `pieFit18`, 73 in `pieFitMany`. It also moves a label within a large slice
+  by a few points off the ray (3 pt of a number, 8 of three lines).
+- **Inferred:** that 3-D pies follow the same rules, which no print has with labels; that the fifth holds in a chart of any width; that a file of Office 2007 has no lines where it says nothing; that a label its author moved counts
+  from the place of one line. A pie of pie keeps the rules it had.
+- **LibreOffice's profile** draws as it did.
+- **Counted** in the 71 corpus files with charts: five change, all of 3-D pies, 45540_classic_Footer, 45540_classic_Header, 45544 and orderOfCNumFmtElements (.xlsx) and LIBRE_OFFICE-100610-0.pptx. Looked at beside LibreOffice's pages:
+  the pies of the deck are smaller, as there, their labels at the edge rather than in the middle; "Financial Services - Diversified" is off its pie. In orderOfCNumFmtElements.xlsx "0,4кВ" lies half over a slice, where it lay over
+  two and a label.
+- **Skills:** none. `scope.md` says it now.
+- **Checks:** `tests/chart-pie-labels.test.ts` (24, five of which fail on the rules before) and one in `tests/chart.test.ts`.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

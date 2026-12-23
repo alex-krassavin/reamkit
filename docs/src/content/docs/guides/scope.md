@@ -1130,8 +1130,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   colour map, is in its colours, faces and lines, in a document or a deck as well;
   data labels say what their switches ask, or what their author typed, in
   the text style of their series or their own, and stand where Excel sets them or
-  where they were moved to, tied back where the chart asks for it: a pie's in or
-  beside its slices, a bar's past its end, a point's at its side; bars are as wide as `gapWidth` and
+  where they were moved to, tied back where the chart asks for it: a pie's in
+  its slices or, where they are too narrow, round it in their order, in lines of a fifth of the chart; a bar's past its end, a point's at its side; bars are as wide as `gapWidth` and
   `c:overlap` leave them, and below zero in the fill `c:invertIfNegative` turns theirs to, white under a black rule where nothing is stated; gridlines are drawn only where an axis has them, a deleted
   axis not at all; a plot its author sized fills that box, and a title or a legend
   its author placed (`c:manualLayout`) stands there, an axis title turned or level

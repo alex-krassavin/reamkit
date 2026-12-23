@@ -3845,6 +3845,11 @@ export interface ChartAutomatic {
    * not say (§21.2.2.227), in such a file. LibreOffice has them in one.
    */
   readonly varied?: ReadonlyArray<number>;
+  /**
+   * Whether lines tie a pie's labels to their slices because its labels do not say
+   * (§21.2.2.183), in such a file. LibreOffice has none.
+   */
+  readonly leaderLines?: true;
   /** The number format of an axis that is linked to its cells, theirs. */
   readonly formats?: {
     readonly valAxis?: string;

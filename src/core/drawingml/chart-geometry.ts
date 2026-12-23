@@ -30,6 +30,7 @@ import type {
 } from '@/core/document-model';
 
 import type { FittedNames, NameStep } from '@/core/drawingml/chart-axis-labels';
+import type { InsideSpot } from '@/core/drawingml/chart-pie-labels';
 import type { PlacedBox } from '@/core/drawingml/chart-placement';
 import type { SeenBox, SheetLine, SheetPoint } from '@/core/drawingml/chart-surface';
 import type { CurveArms } from '@/core/drawingml/chart-curves';
@@ -55,6 +56,15 @@ import { excelCurve, naturalSpline } from '@/core/drawingml/chart-curves';
 import { dateScale } from '@/core/drawingml/chart-date-axis';
 import { shadedFill, withFill } from '@/core/drawingml/chart-fill';
 import { withShadow } from '@/core/drawingml/chart-effects';
+import {
+  LABEL_INSET_PT,
+  insideEnd,
+  insideSlice,
+  labelledSide,
+  outsideOffset,
+  placeRound,
+  widestLabelLine,
+} from '@/core/drawingml/chart-pie-labels';
 import { moveOf, titleTurn } from '@/core/drawingml/chart-placement';
 import {
   backToFront,
@@ -2360,8 +2370,6 @@ interface LabelSpot {
   readonly drop?: number;
 }
 
-/** The room Office keeps between a data label's text and its box, across and up. */
-const LABEL_INSET_PT = [3, 1.5] as const;
 /**
  * How far a data label's box stands off the point of a line or a scatter, and off
  * the end of a column. In Excel for Mac's prints of our probes x9v and x9w, their
@@ -2434,12 +2442,16 @@ function pushPointLabel(
   ] as const;
   // One that would be no longer than a label's own distance is not drawn.
   if (Math.hypot(to[0] - x, to[1] - y) <= across) return;
-  polylines.push(...leaderLine(shown, [[x, y], to]));
+  polylines.push(...leaderLine(shown, {}, [[x, y], to]));
 }
+
+/** A line between a pie's label and its slice that states no look: as the axes' are. */
+const autoLeader = (chart: Chart): ChartLineStyle => chart.automatic?.axisLine ?? {};
 
 /** `c:leaderLines` — a line from a point to its label, as the labels state it. */
 function leaderLine(
   labels: ChartDataLabels | undefined,
+  auto: ChartLineStyle,
   points: ChartPolyline['points'],
 ): Array<ChartPolyline> {
   const { colorHex, widthPt, none, dash } = labels?.leaderLine ?? {};
@@ -2447,8 +2459,8 @@ function leaderLine(
   return [
     {
       points,
-      strokeHex: colorHex ?? LABEL_COLOR,
-      widthPt: widthPt ?? 0.75,
+      strokeHex: colorHex ?? auto.colorHex ?? LABEL_COLOR,
+      widthPt: widthPt ?? auto.widthPt ?? 0.75,
       ...(dash && dash !== 'solid' ? { strokeDash: dash } : {}),
     },
   ];
@@ -3982,6 +3994,7 @@ function whereMoved(
   by: number,
   wPt: number,
   hPt: number,
+  [edgeX, edgeY]: readonly [number, number] = [2, 2],
 ): { bx: number; by: number } {
   const moved = box.placement;
   if (moved?.edge) {
@@ -3992,8 +4005,8 @@ function whereMoved(
     by -= (moved.y ?? 0) * hPt;
   }
   return {
-    bx: Math.min(Math.max(bx, box.width / 2 + 2), wPt - box.width / 2 - 2),
-    by: Math.min(Math.max(by, box.height / 2 + 2), hPt - box.height / 2 - 2),
+    bx: Math.min(Math.max(bx, box.width / 2 + edgeX), wPt - box.width / 2 - edgeX),
+    by: Math.min(Math.max(by, box.height / 2 + edgeY), hPt - box.height / 2 - edgeY),
   };
 }
 
@@ -4011,16 +4024,17 @@ interface PlacedPieLabel {
 /** Spread a pie's labels, tie the ones off their slices to them, and print them. */
 function pushPieLabels(
   placed: ReadonlyArray<PlacedPieLabel>,
-  chart: Chart,
+  chart: LaidChart,
   series: ChartSeries,
   { labels, polylines }: { labels: Array<ChartLabel>; polylines: Array<ChartPolyline> },
+  stand = false,
 ): void {
   // Labels set outside the pie that would run into each other are stacked
   // apart, top down, as Excel's best fit spreads the names of a run of thin
   // slices — and kept off the chart's foot. A label its author placed stays
   // where they put it, and the ones the chart sets give way to it.
   const outside = placed
-    .filter((p) => p.box.where === 'out' || p.offAt(p.by))
+    .filter((p) => !stand && (p.box.where === 'out' || p.offAt(p.by)))
     .sort((a, b) => b.by - a.by);
   const overlaps = (a: PlacedPieLabel, b: PlacedPieLabel): boolean =>
     Math.abs(a.bx - b.bx) < (a.box.width + b.box.width) / 2 &&
@@ -4055,14 +4069,19 @@ function pushPieLabels(
     // §21.2.2.183 — a label off its slice is tied back to it, where the chart
     // asks for leader lines; one dragged into the pie stands on its slice, and
     // takes none (orderOfCNumFmtElements.xlsx's 67%).
+    // One the file wants past its slice's end needs none (our probe ch6).
     const apart = offAt(by) && (box.where === 'out' || moved !== undefined);
-    if (apart && chart.dataLabels?.showLeaderLines) {
+    const tied =
+      chart.dataLabels?.showLeaderLines ??
+      (!chart.byLibreOffice && chart.automatic?.leaderLines === true);
+    const own = !chart.byLibreOffice && !moved;
+    if (apart && tied && (!own || box.crowdedOut)) {
       const [ex, ey] = end;
       const tx = Math.min(Math.max(ex, bx - box.width / 2), bx + box.width / 2);
       const ty = Math.min(Math.max(ey, by - box.height / 2), by + box.height / 2);
-      if (Math.hypot(tx - ex, ty - ey) > 3) {
+      if (Math.hypot(tx - ex, ty - ey) > (own ? TOUCHING_PT : 3)) {
         polylines.push(
-          ...leaderLine(chart.dataLabels, [
+          ...leaderLine(chart.dataLabels, chart.byLibreOffice ? {} : autoLeader(chart), [
             [ex, ey],
             [tx, ty],
           ]),
@@ -4080,11 +4099,16 @@ function pushPieLabels(
       labelTextOf(chart, series, box.index)?.colorHex
         ? face.colorHex
         : 'FFFFFF';
+    const { over, under } = faceLine(face);
+    const first = chart.byLibreOffice
+      ? by - face.sizePt / 3 + ((box.lines.length - 1) / 2) * face.sizePt * 1.2
+      : by + (box.lines.length * (over + under)) / 2 - over;
+    const pitch = chart.byLibreOffice ? face.sizePt * 1.2 : over + under;
     box.lines.forEach((line, k) => {
       labels.push({
         text: line,
         x: bx,
-        y: by - face.sizePt / 3 + ((box.lines.length - 1) / 2 - k) * face.sizePt * 1.2,
+        y: first - k * pitch,
         ...face,
         colorHex,
         align: 'center',
@@ -4153,11 +4177,17 @@ export function buildPieScene(
     if ((values[i] ?? 0) > 0) maxOut = Math.max(maxOut, explosionOfSlice(i));
   }
   // In the author's box, and in the room left over, the pie fills it, its smaller
-  // side whole, as Excel's PDF has both.
+  // side whole, as Excel's PDF has both. The room is less where labels may stand
+  // outside, however large they are.
+  const plain = chart.byLibreOffice === true;
+  const outer = !plotBox && !plain && mayLabelOutside(chart, series, values);
+  const [roomW, roomH] = outer
+    ? [labelledSide(availW, margin), labelledSide(availH, margin)]
+    : [availW, availH];
   const fullR = Math.max(
     1,
-    Math.min(availW / 2 / (1 + maxOut), availH / (2 * tilt * (1 + maxOut) + thickF)) *
-      (chart.byLibreOffice && !plotBox ? 0.95 : 1),
+    Math.min(roomW / 2 / (1 + maxOut), roomH / (2 * tilt * (1 + maxOut) + thickF)) *
+      (plain && !plotBox ? 0.95 : 1),
   );
 
   // Excel pies start at 12 o'clock and sweep clockwise (negative in y-up),
@@ -4174,14 +4204,25 @@ export function buildPieScene(
 
   // The labels first: what they say, where they stand and how much room they
   // take — a label set outside the pie takes its room from the pie's radius.
-  const boxes = pieLabelBoxes(chart, series, values, total, sweeps, starts, fullR, wPt, measure);
-  // Each label set outside takes its room on its own side: a label beside the
-  // pie its width, one over or under it its height — the radius is what the
-  // tightest of them leaves. A label the author placed stands where they put
-  // it, and takes none.
+  const boxes = pieLabelBoxes(
+    chart,
+    series,
+    values,
+    total,
+    sweeps,
+    starts,
+    fullR,
+    wPt,
+    measure,
+    plain ? {} : { tilt },
+  );
+  // Under LibreOffice's profile each label set outside takes its room on its own
+  // side: a label beside the pie its width, one over or under it its height — the
+  // radius is what the tightest of them leaves. A label the author placed stands
+  // where they put it, and takes none.
   const past = margin - PIE_LABEL_EDGE_PT;
   let room = fullR;
-  for (const b of plotBox ? [] : boxes) {
+  for (const b of plotBox || !plain ? [] : boxes) {
     if (b.where !== 'out' || b.placement) continue;
     const c = Math.abs(Math.cos(b.mid));
     const sn = Math.abs(Math.sin(b.mid)) * tilt;
@@ -4223,7 +4264,13 @@ export function buildPieScene(
     // where the slice is in front.
     let bx: number;
     let by: number;
-    if (box.where === 'out') {
+    if (box.where === 'out' && !plain) {
+      const [px, py] = d.point(i, box.mid, rr);
+      const [dx, dy] = outsideOffset(box, box.mid, box.crowdedOut === true);
+      [bx, by] = [px + dx, py + dy - (sin < 0 ? d.thickness : 0)];
+    } else if (box.inside) {
+      [bx, by] = d.point(i, box.mid + box.inside.turn, box.inside.along);
+    } else if (box.where === 'out') {
       const [px, py0] = d.point(i, box.mid, rr + PIE_LABEL_GAP / Math.max(tilt, 0.2));
       const py = sin < 0 ? py0 - d.thickness : py0;
       bx = px + (cos >= 0 ? box.width / 2 : -box.width / 2);
@@ -4234,7 +4281,7 @@ export function buildPieScene(
         : rr * (box.where === 'ctr' ? 0.5 : box.where === 'end' ? 0.75 : 0.6);
       [bx, by] = d.point(i, box.mid, depth);
     }
-    return whereMoved(box, bx, by, wPt, hPt);
+    return whereMoved(box, bx, by, wPt, hPt, plain ? undefined : LABEL_INSET_PT);
   };
   // …and no label meant to stand outside the pie lies over it: the pie gives
   // way to the labels set round it. 45544.xlsx's names stand where its author
@@ -4340,12 +4387,44 @@ export function buildPieScene(
   }
 
   const polylines: Array<ChartPolyline> = [];
-  const placed = boxes.map((box): PlacedPieLabel => {
-    const { bx, by } = positionOf(box, r);
+  /** The explosion of the slice at an angle. */
+  const outAt = (mid: number): number => {
+    const turned = (((Math.PI / 2 - turn - mid) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    let end = 0;
+    const i = sweeps.findIndex((sweep) => (end -= sweep) > turned);
+    return explosionOfSlice(i);
+  };
+  const spots = boxes.map((box) => ({ ...box, ...positionOf(box, r) }));
+  // Those no slice holds go round the pie together.
+  const isCrowded = (box: PieLabelBox): boolean =>
+    !plain && box.crowdedOut === true && !box.placement;
+  const crowded = spots.filter(isCrowded);
+  const round =
+    crowded.length > 0 && crowded.length <= MOST_SPREAD_LABELS
+      ? placeRound(
+          crowded,
+          { cx, cy: d.cyTop, r, tilt, drop: d.thickness, outAt: (mid) => outAt(mid) * r },
+          {
+            left: cx - availW / 2 - margin,
+            right: cx + availW / 2 + margin,
+            bottom: cy - availH / 2 - margin,
+            top: cy + availH / 2 + margin,
+          },
+          spots.filter((box) => !isCrowded(box)),
+        )
+      : undefined;
+  const placed = spots.map((box): PlacedPieLabel => {
+    const { bx, by } = round?.[crowded.indexOf(box)] ?? box;
     const offAt = (y: number): boolean => across(bx, y, d.cyTop) >= r;
     return { box, bx, by, offAt, end: d.point(box.index, box.mid, r) };
   });
-  pushPieLabels(placed, chart, series, { labels, polylines });
+  pushPieLabels(
+    placed,
+    chart,
+    series,
+    { labels, polylines },
+    !plain && !(crowded.length && !round),
+  );
 
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   legend.emit({ rects, labels, polylines, marks: [], wedges });
@@ -4992,6 +5071,14 @@ function shadeHex(hex: string, f: number): string {
 const PIE_LABEL_GAP = 6;
 /** …and between such a label and the chart's edge. */
 const PIE_LABEL_EDGE_PT = 4;
+/** The farthest from its slice's end that a label still touches the pie: its box's insets and a little. */
+const TOUCHING_PT = 5;
+
+/** The height of a line of a face. */
+const lineOf = (face: TextFace): number => {
+  const { over, under } = faceLine(face);
+  return over + under;
+};
 
 /** The most labels round a pie that are spread apart (see buildPieScene). */
 const MOST_SPREAD_LABELS = 64;
@@ -5007,6 +5094,10 @@ interface PieLabelBox {
   readonly face: TextFace;
   /** Inside the slice — at its middle, its centre or its end — or outside it. */
   readonly where: 'in' | 'ctr' | 'end' | 'out';
+  /** …where in the slice, for one at its end or fitted into it. */
+  readonly inside?: InsideSpot;
+  /** Outside for want of room inside, not because the file has it there. */
+  readonly crowdedOut?: boolean;
   readonly placement?: { readonly x?: number; readonly y?: number; readonly edge?: boolean };
   readonly custom: boolean;
 }
@@ -5018,6 +5109,24 @@ interface PieLabelRoom {
   /** The room across and up a point's part of a bar. */
   readonly across?: number;
   readonly tall?: (idx: number) => number;
+  /** Of a pie by itself, laid out as Excel does it: what is seen of its height. */
+  readonly tilt?: number;
+}
+
+/** Whether a label of a pie may stand outside it: one shown, and not told to stay within. */
+function mayLabelOutside(
+  chart: Chart,
+  series: ChartSeries,
+  values: ReadonlyArray<number>,
+): boolean {
+  if (chart.doughnut) return false;
+  return values.some((v, i) => {
+    if (v <= 0 || !pointLabelText(chart, { series, order: 0, idx: i, percentage: '%' }))
+      return false;
+    const position =
+      atPoint(series.pointLabelPlacements, i)?.position ?? labelsOf(chart, series, i)?.position;
+    return position !== 'ctr' && position !== 'inEnd' && position !== 'inBase';
+  });
 }
 
 /**
@@ -5061,7 +5170,6 @@ function pieLabelBoxes(
     const text = pointLabelText(chart, { series, order: 0, idx: i, percentage });
     if (!text) continue;
     const face = labelFace(chart, series, i);
-    const lineH = face.sizePt * 1.2;
     const widest = (lines: ReadonlyArray<string>): number =>
       lines.reduce((m, l) => Math.max(m, widthIn(measure, l, face)), 0);
     const placement = atPoint(series.pointLabelPlacements, i);
@@ -5078,6 +5186,7 @@ function pieLabelBoxes(
       own.across ??
       (sweep >= Math.PI ? fullR * 1.6 : 2 * fullR * 0.6 * Math.sin(Math.min(sweep, Math.PI) / 2));
     const tall = own.tall?.(i) ?? fullR * 0.7;
+    const lineH = own.tilt === undefined ? face.sizePt * 1.2 : lineOf(face);
     let fits = width + 4 <= across && lines.length * lineH <= tall;
     // A label the author dragged moved from where it stood unwrapped: the
     // offset is from THAT place (§21.2.2.104), outside its slice where it did
@@ -5087,7 +5196,35 @@ function pieLabelBoxes(
       placement !== undefined &&
       !placement.edge &&
       (placement.x !== undefined || placement.y !== undefined);
-    if (!fits && position === 'bestFit' && !dragged) {
+    // As Excel does it: lines of a fifth of the chart, and inside where the slice
+    // holds them so, or broken at more of their spaces.
+    let inside: InsideSpot | undefined;
+    const { tilt } = own;
+    if (tilt !== undefined && !chart.doughnut) {
+      const widthOf = (t: string): number => widthIn(measure, t, face);
+      const sizeOf = (ls: ReadonlyArray<string>) => ({
+        width: widest(ls),
+        height: ls.length * lineH,
+      });
+      const whole = sizeOf(lines);
+      const room = Math.max(face.sizePt, widestLabelLine(wPt));
+      lines = lines.flatMap((line) => wrapWithin(line, room, widthOf));
+      if (position === 'inEnd') inside = insideEnd(sizeOf(lines), mid, fullR, tilt);
+      if (position === 'bestFit' && dragged) {
+        inside = insideSlice(whole, { mid, sweep }, fullR, tilt);
+      } else if (position === 'bestFit') {
+        for (let tried = lines; ; ) {
+          inside = insideSlice(sizeOf(tried), { mid, sweep }, fullR, tilt);
+          if (inside) lines = tried;
+          const least = widest(tried);
+          const narrower = tried.flatMap((line) => wrapAtSpaces(line, least - 0.01, widthOf));
+          if (inside || widest(narrower) >= least) break;
+          tried = narrower;
+        }
+      }
+      width = widest(lines);
+      fits = inside !== undefined;
+    } else if (!fits && position === 'bestFit' && !dragged) {
       // …wrapped first, as Excel fits a label into its slice before it sets it
       // outside: orderOfCNumFmtElements.xlsx's 67% slice holds its whole
       // "Промышленные потребители; 22,7млрд.кВтч; 67,3%" in four lines.
@@ -5110,7 +5247,7 @@ function pieLabelBoxes(
           : position === 'inEnd'
             ? 'end'
             : 'in';
-    if (where === 'out') {
+    if (where === 'out' && tilt === undefined) {
       const room = Math.max(40, wPt * 0.3);
       lines = lines.flatMap((line) => wrapAtSpaces(line, room, (t) => widthIn(measure, t, face)));
       width = widest(lines);
@@ -5123,6 +5260,8 @@ function pieLabelBoxes(
       height: lines.length * lineH,
       face,
       where,
+      ...(inside ? { inside } : {}),
+      ...(where === 'out' && position === 'bestFit' ? { crowdedOut: true } : {}),
       ...(placement && (placement.x !== undefined || placement.y !== undefined)
         ? {
             placement: {
