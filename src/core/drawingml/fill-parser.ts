@@ -198,9 +198,18 @@ export function fillRectCrop(blipFill: PoNode): ImageCrop | undefined {
  * @returns The crop, or `undefined` when nothing is cut away.
  */
 export function parseSrcRect(node: PoNode | undefined): ImageCrop | undefined {
-  if (!node) return undefined;
+  return node && srcRectCrop((name) => poPercentAttr(node, name, 1000));
+}
+
+/**
+ * {@link parseSrcRect} for a tree of another kind.
+ *
+ * @param stated What the element states on an edge (`l`, `t`, `r`, `b`), in thousandths of a percent.
+ * @returns The crop, or `undefined` when nothing is cut away.
+ */
+export function srcRectCrop(stated: (edge: string) => number | undefined): ImageCrop | undefined {
   const edge = (name: string): number => {
-    const v = poPercentAttr(node, name, 1000) ?? NaN;
+    const v = stated(name) ?? NaN;
     // A negative one is no cut: the frame shows more than the picture there
     // (see srcRectBox).
     return Number.isFinite(v) && v > 0 ? v / 100000 : 0;

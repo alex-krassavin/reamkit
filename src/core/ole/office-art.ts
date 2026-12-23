@@ -7,6 +7,7 @@ import type {
   CustomPathCmd,
   FormulaPath,
   FormulaPathCmd,
+  ImageCrop,
   LineEnd,
   ShapeFill,
   ShapeGeometry,
@@ -145,6 +146,35 @@ export function optProperty(d: Uint8Array, count: number, wantId: number): numbe
     if ((id & 0x3fff) === wantId && (id & 0x8000) === 0) return u32(d, i * 6 + 2);
   }
   return undefined;
+}
+
+// §2.3.23.1–.4 cropFromTop, …Bottom, …Left, …Right
+const PROP_CROP_TOP = 0x0100;
+const PROP_CROP_BOTTOM = 0x0101;
+const PROP_CROP_LEFT = 0x0102;
+const PROP_CROP_RIGHT = 0x0103;
+
+/**
+ * §2.3.23 `cropFrom*` — the four edge crops of a picture shape, as fractions of the source.
+ *
+ * Each is a SIGNED 16.16 fixed-point fraction, so a negative one extends the
+ * picture past its box rather than cutting into it. A crop that leaves nothing
+ * of an axis is not one — 23884's globe keeps a ninth of its width and a
+ * seventh of its height, but zero would divide the fitting by nothing.
+ *
+ * @param stated The simple value of a property of the shape.
+ * @returns The four fractions, or `undefined` when the shape states no crop.
+ */
+export function pictureCrop(stated: (id: number) => number | undefined): ImageCrop | undefined {
+  const edge = (id: number): number => ((stated(id) ?? 0) | 0) / 65536;
+  const crop = {
+    left: edge(PROP_CROP_LEFT),
+    top: edge(PROP_CROP_TOP),
+    right: edge(PROP_CROP_RIGHT),
+    bottom: edge(PROP_CROP_BOTTOM),
+  };
+  if (crop.left === 0 && crop.top === 0 && crop.right === 0 && crop.bottom === 0) return undefined;
+  return 1 - crop.left - crop.right > 0 && 1 - crop.top - crop.bottom > 0 ? crop : undefined;
 }
 
 /**

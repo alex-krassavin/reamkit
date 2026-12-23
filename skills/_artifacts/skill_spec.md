@@ -1554,6 +1554,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A cropped picture on a sheet shows the part its crop leaves — 2026-12-23, reamkit 1.40.0 (v1 after 226732e)
+
+- **Change:** a picture on a sheet is cut by the crop its file states: `a:srcRect`
+  (§20.1.8.55) in an .xlsx, `cropFromTop`, `…Bottom`, `…Left` and `…Right` in an
+  .xls ([MS-ODRAW] §2.3.23.1–.4). It was the whole picture, squeezed into the
+  frame its crop was sized for; the .xls reader said so, the .xlsx one did not.
+- **How:** the crop the slides and Word files already had, no second one:
+  `srcRectCrop` (src/core/drawingml/fill-parser.ts) reads the four percentages,
+  written either way, and `pictureCrop` (src/core/ole/office-art.ts, moved out of
+  the .ppt reader) the four fixed-point fractions. `SheetImageRef.crop` carries
+  it, in a group too.
+- **Outputs:** the PDF, SVG and .docx of .xlsx and .xls. The HTML writer crops no
+  picture of any format, and says nothing of it: the next piece of work. The
+  .xlsx writer writes no pictures of a sheet at all, so there is no crop to lose.
+- **Losses:** "a cropped picture is shown whole" of the .xls reader is gone.
+- **Skills, docs:** scope.md: Excel, pictures; .xls, what is not drawn.
+- **Checks:** tests/sheet-picture-crop.test.ts, six cases, five failing on the
+  code before. Of 654 workbooks and twelve .ppt three change, the three that
+  state a crop: cell-anchored-hidden-shapes.xlsx, absolute-anchor-over-empty-
+  sheet.xlsx and 15556.xls, all as LibreOffice draws them.
+
 ### The cells of a merged range draw its outline, each its own part — 2026-12-23, reamkit 1.40.0 (v1 after 226732e)
 
 - **Change:** each cell on the outline of a merged range draws the side it has
@@ -2960,7 +2981,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Reported, by sheet:** a drawing that breaks off, a picture whose image cannot be read, a chart without a series, what
   is drawn inside a chart, and a form control without words, as dropped; a cropped picture (shown whole), a control with
   words (drawn as its words), a drawing without a place, as degraded. A freeform whose path cannot be read is not drawn.
-- **Open:** a picture's crop; shapes that are not to be printed. The
+- **Open:** shapes that are not to be printed (a picture's crop is read since, see above). The
   ground, the line and arcs in a path are done: see the entry on what an .xls shape is painted with.
 - **Skills, docs:** `scope.md`: Excel, .xls.
 - **Checks:** `tests/xls-drawing-places.test.ts` (new). Of the 12 .xls of the corpus seven change, of the 12 .ppt none.

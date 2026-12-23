@@ -355,6 +355,7 @@ export function readXlsxToSheetDoc(
             ...(pic.rotation60k !== undefined ? { rotation60k: pic.rotation60k } : {}),
             ...(pic.flipH ? { flipH: true as const } : {}),
             ...(pic.flipV ? { flipV: true as const } : {}),
+            ...(pic.crop ? { crop: pic.crop } : {}),
             order: pic.order,
           });
         }

@@ -9,7 +9,7 @@
 // later), never in the tree. Like FlowDoc, caller-supplied conversion options
 // (fonts, PDF/A profile, …) are NOT part of it — they parameterize transforms.
 
-import type { Chart, DocumentInfo, ShapeBlock } from '@/core/document-model';
+import type { Chart, DocumentInfo, ImageCrop, ShapeBlock } from '@/core/document-model';
 import type {
   DefinedName,
   MergedRange,
@@ -94,6 +94,8 @@ export interface SheetImageRef {
   /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
   readonly flipH?: true;
   readonly flipV?: true;
+  /** The part of the picture its frame shows. */
+  readonly crop?: ImageCrop;
   /** What is painted behind it and ruled round it: the preview of an embedded object. */
   readonly fillHex?: string;
   readonly outline?: { readonly colorHex: string; readonly widthPt: number };

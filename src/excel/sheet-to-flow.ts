@@ -480,6 +480,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
             ...(img.rotation60k !== undefined ? { rotation60k: img.rotation60k } : {}),
             ...(img.flipH ? { flipH: true } : {}),
             ...(img.flipV ? { flipV: true } : {}),
+            ...(img.crop ? { crop: img.crop } : {}),
             paragraphProperties: {},
           },
         },

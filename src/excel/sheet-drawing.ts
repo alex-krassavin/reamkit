@@ -9,14 +9,15 @@ import { XMLParser } from 'fast-xml-parser';
 import type { OpcPackage } from '@/core/opc';
 import type { PoNode } from '@/core/po-helpers';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
-import type { ShapeTransform } from '@/core/document-model';
+import type { ImageCrop, ShapeTransform } from '@/core/document-model';
 import type { SheetCellAnchor, SheetCellPoint } from '@/core/ir/sheet';
 import type { SheetBox } from '@/excel/drawing-group';
 
 import { isTurned, turnWithin } from '@/core/drawingml/group-turn';
 import { emuToPt } from '@/core/ir';
-import { poChildren, poIsLocal, poTag } from '@/core/po-helpers';
+import { percentValue, poChildren, poIsLocal, poTag } from '@/core/po-helpers';
 import { parseXml } from '@/core/opc/part-xml';
+import { srcRectCrop } from '@/core/drawingml/fill-parser';
 import { groupMembers, unanchored } from '@/excel/drawing-group';
 import {
   DEFAULT_ROW_TWIPS,
@@ -79,6 +80,8 @@ export interface SheetPicture {
   /** §20.1.7.6 `a:xfrm @flipH/@flipV` — the picture drawn mirrored. */
   readonly flipH?: boolean;
   readonly flipV?: boolean;
+  /** The part of the picture its frame shows. */
+  readonly crop?: ImageCrop;
 }
 
 /** Both kinds of anchored frame the drawing yields, each in document order. */
@@ -269,8 +272,10 @@ export function parseSheetDrawing(
     // flew up the page where both references fly it down. A group's picture
     // has no anchor: its `a:xfrm` is the frame itself, before it is turned.
     const own = pictureTransform(holder);
+    const crop = pictureCropOf(holder);
     pictures.push({
       imagePartPath: path,
+      ...(crop ? { crop } : {}),
       ...(groupTurn ? box : unanchored(box, own)),
       order,
       ...screenOnly,
@@ -390,16 +395,36 @@ function pictureTransform(
   };
 }
 
-// xdr:pic → xdr:blipFill → a:blip @r:embed (removeNSPrefix → pic/blipFill/blip,
-// r:embed → @_embed, mirroring chartRelIdOf's r:id → @_id).
-function picRelIdOf(anchor: Record<string, unknown>): string | undefined {
+// xdr:pic → xdr:blipFill → <kind> (removeNSPrefix → pic/blipFill/<kind>).
+function blipFillChild(
+  anchor: Record<string, unknown>,
+  kind: 'blip' | 'srcRect',
+): Record<string, unknown> | undefined {
   const pic = anchor['pic'];
   if (!pic || typeof pic !== 'object') return undefined;
   const blipFill = (pic as Record<string, unknown>)['blipFill'];
   if (!blipFill || typeof blipFill !== 'object') return undefined;
-  const blip = (blipFill as Record<string, unknown>)['blip'];
-  if (!blip || typeof blip !== 'object') return undefined;
-  const embed = (blip as Record<string, unknown>)['@_embed'];
+  const child = (blipFill as Record<string, unknown>)[kind];
+  return child && typeof child === 'object' ? (child as Record<string, unknown>) : undefined;
+}
+
+// §20.1.8.55 `a:srcRect` — the part of the picture its frame shows.
+// cell-anchored-hidden-shapes.xlsx shows the middle quarter of its file, and
+// read without it the whole of it stood squeezed into the frame.
+function pictureCropOf(anchor: Record<string, unknown>): ImageCrop | undefined {
+  const rect = blipFillChild(anchor, 'srcRect');
+  if (!rect) return undefined;
+  return srcRectCrop((edge) => {
+    const v = rect[`@_${edge}`];
+    return typeof v === 'string' ? percentValue(v, 1000) : undefined;
+  });
+}
+
+// r:embed → @_embed, mirroring chartRelIdOf's r:id → @_id.
+function picRelIdOf(anchor: Record<string, unknown>): string | undefined {
+  const blip = blipFillChild(anchor, 'blip');
+  if (!blip) return undefined;
+  const embed = blip['@_embed'];
   return typeof embed === 'string' && embed !== '' ? embed : undefined;
 }
 

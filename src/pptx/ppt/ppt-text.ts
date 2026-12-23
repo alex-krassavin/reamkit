@@ -30,6 +30,7 @@
 import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
 import type { ArtGroup, ArtRect } from '@/core/ole/art-place';
+import type { ImageCrop } from '@/core/document-model';
 
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { decodeBmp, isBmp } from '@/core/bmp';
@@ -48,6 +49,7 @@ import {
   isLineShapeType,
   optComplex,
   optProperty,
+  pictureCrop,
   readFillAlpha,
   readFreeformGeometry,
   readOfficeArtLine,
@@ -171,13 +173,6 @@ const PLACEHOLDER_FOOTER = 9;
 const SCHEME_TEXT_AND_LINES = 1;
 const SL_TITLE_SLIDE = 0x0000_0000; // §2.13.25 SlideLayoutType
 const PROP_PIB = 0x0104; // OPT property (low 14 bits): 1-based index into the FBSE store
-// §2.3.23 — how much of each edge of the SOURCE picture is cut away before it
-// is fitted to the shape, as a 16.16 signed fraction of the source. A negative
-// one extends instead of cutting.
-const PROP_CROP_TOP = 0x0100;
-const PROP_CROP_BOTTOM = 0x0101;
-const PROP_CROP_LEFT = 0x0102;
-const PROP_CROP_RIGHT = 0x0103;
 // §2.3.23 pictureTransparent — the colour knocked OUT of the picture, as a
 // COLORREF. 0xFFFFFFFF is the "none" the default carries.
 const PROP_PICTURE_TRANSPARENT = 0x0107;
@@ -364,12 +359,7 @@ export interface PptImage {
    * §2.3.23 `cropFrom*` — the fraction of each edge of the SOURCE cut away
    * before it is fitted to the shape's box. Absent ⇒ the whole picture.
    */
-  readonly crop?: {
-    readonly left: number;
-    readonly top: number;
-    readonly right: number;
-    readonly bottom: number;
-  };
+  readonly crop?: ImageCrop;
   /**
    * §2.3.23 `pictureTransparent` — the colour the picture is drawn WITHOUT,
    * 6-hex and no leading `#`. Clip art of this age states its ground here
@@ -1341,7 +1331,7 @@ function collectShapeContainers(
       let gtext: PptParagraph | undefined;
       let placeholder = false;
       let placeholderId: number | undefined;
-      let pictureCrop: PptImage['crop'];
+      let crop: ImageCrop | undefined;
       let pictureTransparentHex: string | undefined;
       let rotation: number | undefined;
       let textInsetsPt: PptShape['textInsetsPt'];
@@ -1411,7 +1401,7 @@ function collectShapeContainers(
           // ground with the drawing somewhere inside it: 23884's globe is a
           // ninth of its own file and its satellite sits on a red field, and
           // taken whole they came out a white square and a red block.
-          pictureCrop = parsePictureCrop(child.data, child.instance);
+          crop = pictureCrop((id) => optProperty(child.data, child.instance, id));
           const transparent = optProperty(child.data, child.instance, PROP_PICTURE_TRANSPARENT);
           pictureTransparentHex =
             transparent !== undefined && transparent !== PICTURE_TRANSPARENT_NONE
@@ -1452,7 +1442,7 @@ function collectShapeContainers(
       const image: PptImage | undefined = picture
         ? {
             ...picture,
-            ...(pictureCrop ? { crop: pictureCrop } : {}),
+            ...(crop ? { crop } : {}),
             ...(pictureTransparentHex !== undefined
               ? { transparentHex: pictureTransparentHex }
               : {}),
@@ -2581,33 +2571,6 @@ function shapeLine(props: ShapeProperties, shapeType: number): OfficeArtLine | u
     props.color(PROP_LINE_COLOR, DEFAULT_LINE_HEX) ??
     (isLineShapeType(shapeType) ? DEFAULT_LINE_HEX : undefined);
   return colorHex !== undefined ? readOfficeArtLine(props.get, colorHex) : undefined;
-}
-
-/**
- * §2.3.23 `cropFrom*` — the four edge crops, as fractions of the source.
- *
- * Each is a SIGNED 16.16 fixed-point fraction, so a negative one extends the
- * picture past its box rather than cutting into it. A crop that leaves nothing
- * of an axis is not one — 23884's globe keeps a ninth of its width and a
- * seventh of its height, but zero would divide the fitting by nothing.
- *
- * @param d     The OPT record's body.
- * @param count The number of fixed entries it declares.
- * @returns The four fractions, or `undefined` when the shape states no crop.
- */
-function parsePictureCrop(d: Uint8Array, count: number): PptImage['crop'] {
-  const frac = (id: number): number => {
-    const raw = optProperty(d, count, id);
-    return raw === undefined ? 0 : (raw | 0) / 65536;
-  };
-  const crop = {
-    left: frac(PROP_CROP_LEFT),
-    top: frac(PROP_CROP_TOP),
-    right: frac(PROP_CROP_RIGHT),
-    bottom: frac(PROP_CROP_BOTTOM),
-  };
-  if (crop.left === 0 && crop.top === 0 && crop.right === 0 && crop.bottom === 0) return undefined;
-  return 1 - crop.left - crop.right > 0 && 1 - crop.top - crop.bottom > 0 ? crop : undefined;
 }
 
 // An OPT colour property → 6-hex RGB. A literal sRGB value (flags byte 0) is taken

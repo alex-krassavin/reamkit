@@ -187,11 +187,21 @@ export function poPercentAttr(
   name: string,
   perPercent: number,
 ): number | undefined {
-  const v = poAttr(node, name);
-  if (v === undefined) return undefined;
-  const pct = percentSignValue(v);
+  return percentValue(poAttr(node, name), perPercent);
+}
+
+/**
+ * The value of an attribute {@link poPercentAttr} reads, for a tree of another kind.
+ *
+ * @param raw The attribute value, or undefined where it is absent.
+ * @param perPercent How many units of the bare-number form make one percent.
+ * @returns The value in bare-number units, or undefined when it is no number in either spelling.
+ */
+export function percentValue(raw: string | undefined, perPercent: number): number | undefined {
+  if (raw === undefined) return undefined;
+  const pct = percentSignValue(raw);
   if (pct !== undefined) return pct * perPercent;
-  const n = Number(v);
+  const n = Number(raw);
   return Number.isFinite(n) ? n : undefined;
 }
 

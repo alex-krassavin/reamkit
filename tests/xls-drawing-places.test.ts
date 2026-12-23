@@ -315,7 +315,7 @@ describe('what of an .xls sheet is not drawn is reported', () => {
     expect(read([control(true), obj(0x1e), ...txoRecs('Yes')]).losses).toEqual([]);
   });
 
-  it('a picture whose image cannot be read, and one that is cropped', () => {
+  it('a picture whose image cannot be read, but not one that is cropped', () => {
     expect(read([msoDrawingRec([{ blipIndex: 3 }])]).losses).toEqual([
       'dropped images: a picture whose image cannot be read is not drawn',
     ]);
@@ -331,7 +331,8 @@ describe('what of an .xls sheet is not drawn is reported', () => {
     ]);
     const book = read([cropped], [msoDrawingGroupRec([png])]);
     expect(book.sheet.images).toHaveLength(1);
-    expect(book.losses).toEqual(['degraded images: a cropped picture is shown whole']);
+    expect(book.sheet.images?.[0]?.crop).toEqual({ left: 0, top: 0.25, right: 0, bottom: 0 });
+    expect(book.losses).toEqual([]);
   });
 
   it('a chart without a series, and a drawing inside a chart', () => {

@@ -10,7 +10,7 @@
 // Records are `[verInstance:u16][type:u16][len:u32]` then `len` bytes; a record
 // is a container (children follow) when its version nibble is 0xF.
 
-import type { ShapeTransform } from '@/core/document-model';
+import type { ImageCrop, ShapeTransform } from '@/core/document-model';
 import type { ArtGroup, ArtRect } from '@/core/ole/art-place';
 import type { OfficeArtGeometry, OfficeArtPaint } from '@/core/ole/office-art';
 import type { TextPath } from '@/word/word-art';
@@ -21,6 +21,7 @@ import {
   directColor,
   optComplex,
   optProperty,
+  pictureCrop,
   readFreeformGeometry,
   readOfficeArtPaint,
 } from '@/core/ole/office-art';
@@ -35,8 +36,6 @@ const FBT_OPT = 0xf00b;
 const FBT_TERTIARY_OPT = 0xf122;
 const FBT_CLIENT_ANCHOR = 0xf010;
 const PROP_PIB = 0x0104; // OPT property: 1-based index into the BLIP store
-// §2.3.23.1–.4 cropFromTop, …Bottom, …Left, …Right
-const PROP_CROPS: ReadonlyArray<number> = [0x0100, 0x0101, 0x0102, 0x0103];
 const PROP_VERTICES = 0x0145; // §2.3.6.6 pVertices, the points of a freeform's path
 
 const MAX_DEPTH = 24;
@@ -135,8 +134,8 @@ export interface EscherShape {
   readonly path?: OfficeArtGeometry;
   /** Set for a freeform whose path has a piece {@link readFreeformGeometry} does not know. */
   readonly unreadPath?: true;
-  /** Set for a picture of which its author shows a part only. */
-  readonly isCropped?: true;
+  /** The part of its picture its author shows (see {@link pictureCrop}). */
+  readonly crop?: ImageCrop;
   /** The words of a shape that is a text path: WordArt. */
   readonly textPath?: TextPath;
   /** The adjust values it states, in its type's own order (see {@link statedAdjust}). */
@@ -373,7 +372,7 @@ function readShape(
   let adjust: EscherShape['adjust'];
   let textPath: TextPath | undefined;
   let unreadPath = false;
-  let isCropped = false;
+  let crop: ImageCrop | undefined;
   let hasDrawingMLCopy = false;
   for (const child of records(sp)) {
     if (child.type === FBT_SPGR) isGroup = true;
@@ -391,7 +390,7 @@ function readShape(
         binaryArc(shapeType, { data: child.data, count: child.instance });
       unreadPath =
         path === undefined && optComplex(child.data, child.instance, PROP_VERTICES) !== undefined;
-      isCropped = PROP_CROPS.some((id) => (own(id) ?? 0) !== 0);
+      crop = pictureCrop(own);
       adjust = statedAdjust((i) => own(PROP_ADJUST_VALUE + i));
     } else if (child.type === FBT_TERTIARY_OPT) {
       hasDrawingMLCopy = optComplex(child.data, child.instance, PROP_DRAWINGML_COPY) !== undefined;
@@ -413,7 +412,7 @@ function readShape(
     shapeType,
     ...(path ? { path } : {}),
     ...(unreadPath ? { unreadPath } : {}),
-    ...(isCropped ? { isCropped } : {}),
+    ...(crop ? { crop } : {}),
     ...(textPath ? { textPath } : {}),
     ...(adjust?.length ? { adjust } : {}),
     ...(isGroup || (flags & (FSP_GROUP | FSP_PATRIARCH)) !== 0 ? { isGroup: true } : {}),

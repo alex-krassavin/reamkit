@@ -735,7 +735,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   sized on the sheet's own columns and rows, since a `.xls` drawing anchors to cells,
   and a grouped shape through the group that anchors it. The loss report names, sheet by
   sheet, what is not drawn: form controls, drawings inside a chart, a picture whose
-  image cannot be read or that is cropped, a ground with a pattern, a freeform whose path
+  image cannot be read, a ground with a pattern, a freeform whose path
   cannot be read — plus **cell hyperlinks** (the HLINK record's URL moniker), the **page-setup
   print model** (orientation, scale, fit-to-page, margins, gridlines, centering,
   header/footer and manual page breaks), **defined names** (ranges, constants and
@@ -842,7 +842,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   highlights the items the column's autofilter keeps; an OLAP/pivot slicer whose
   items live in a pivot cache degrades to a caption-only box.
 - Charts, **pictures and shapes** anchored to the sheet (the worksheet drawing part)
-  stand where they are anchored, over the cells — a picture keeps its bytes; a shape
+  stand where they are anchored, over the cells — a picture keeps its bytes and shows the
+  part of it its crop leaves (`a:srcRect`; in an .xls its `cropFrom*` properties); a shape
   its preset/custom geometry, fill, outline, text body and `a:xfrm` rotation/flips
   (reusing the DrawingML shape readers); a line, an arrow or a connector (`xdr:cxnSp`)
   its path and its arrowheads. One that is hidden is left out. All three anchor kinds place a drawing:

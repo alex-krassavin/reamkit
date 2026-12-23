@@ -1034,8 +1034,6 @@ function readDrawings(
     if (shape.blipIndex !== undefined) {
       const bytes = blips[shape.blipIndex - 1];
       if (bytes) images.push(pictureOf(shape, resources.put(bytes)));
-      if (bytes && shape.isCropped)
-        lose('degraded', FEATURES.images, 'a cropped picture is shown whole');
       if (!bytes)
         lose('dropped', FEATURES.images, 'a picture whose image cannot be read is not drawn');
       continue;
@@ -1811,6 +1809,7 @@ function pictureOf(s: EscherShape, resourceId: ResourceId): SheetImageRef {
     ...(rotation60k !== undefined ? { rotation60k } : {}),
     ...(flipH === true ? { flipH } : {}),
     ...(flipV === true ? { flipV } : {}),
+    ...(s.crop ? { crop: s.crop } : {}),
     order: s.order,
   };
 }
