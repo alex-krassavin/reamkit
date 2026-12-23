@@ -252,13 +252,16 @@ export const htmlWriter: DocumentWriter<FlowDoc> = {
 // markers carry ("1.\t…") as a fixed gap.
 /**
  * What a browser's own style sheet makes of a tag is not in the file: a heading is as
- * large and as bold as its letters say, and so is a heading row's cell.
+ * large and as bold as its letters say, and so is a heading row's cell, and a link is
+ * blue and underlined where its letters are.
  */
 const BASE_CSS = [
   'body{margin:24pt;color:#000;background:#fff}',
   'article{margin:0 auto}',
   'p,h1,h2,h3,h4,h5,h6,figure{margin:0}',
   'h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}',
+  'a{color:inherit;text-decoration:none}',
+  'a:hover{text-decoration:underline}',
   'table{border-collapse:collapse}',
   'td,th{vertical-align:top}',
   'th{text-align:inherit;font-weight:inherit}',

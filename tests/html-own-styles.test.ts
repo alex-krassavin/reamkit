@@ -36,4 +36,19 @@ describe("a browser's own style sheet has no part in a document's looks", () => 
     expect(/<th[^>]*>\s*<p[^>]*><span([^>]*)>Head/u.exec(html)![1]).not.toContain('font-weight');
     expect(ruleFor(html, 'th')).toContain('font-weight:inherit');
   });
+
+  it('a link is blue and underlined where its letters are', async () => {
+    const link = (rPr: string, text: string): string =>
+      `<w:hyperlink w:anchor="there"><w:r><w:rPr>${rPr}</w:rPr><w:t>${text}</w:t></w:r></w:hyperlink>`;
+    const html = await htmlOf(
+      `<w:p>${link('', 'plain')}${link('<w:color w:val="0563C1"/><w:u w:val="single"/>', 'blue')}</w:p>` +
+        '<w:p><w:bookmarkStart w:id="0" w:name="there"/><w:r><w:t>There</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>',
+    );
+    expect(ruleFor(html, 'a')).toBe('color:inherit;text-decoration:none');
+    expect(ruleFor(html, 'a:hover')).toBe('text-decoration:underline');
+    const lettersOf = (text: string): string =>
+      new RegExp(`<a [^>]*><span([^>]*)>${text}`, 'u').exec(html)![1]!;
+    expect(lettersOf('plain')).not.toMatch(/color|underline/u);
+    expect(lettersOf('blue')).toMatch(/underline.*color:#0563C1/u);
+  });
 });

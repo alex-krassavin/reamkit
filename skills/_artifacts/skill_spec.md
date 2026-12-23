@@ -1727,6 +1727,19 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A link in HTML is blue and underlined where its letters are — 2026-12-24, reamkit 1.40.1 (v1 after the headings in HTML)
+
+- **Change:** an `a` has the colour of what it stands in and no line. A browser paints one blue and underlines it, so a link whose
+  letters the file has plain, as a table of contents' and those of most PDFs, looked like no page of it. One in Word's Hyperlink
+  style is blue and underlined still: its letters say so.
+- **How:** two rules of `BASE_CSS` (src/html/html-writer.ts): a link is underlined while the pointer is on it, so that one with
+  plain letters is found.
+- **Corpus:** 77 of 2634 files look different, no slide: links of 32, the marks of notes in 26 and those of comments in 21, plain
+  as on the page.
+- **Known:** nothing tells a plain link from the text round it until the pointer is on it, as in Word and in a PDF.
+- **Skills, docs:** none says how a link looks in HTML.
+- **Checks:** tests/html-own-styles.test.ts, one more, which fails on the code before.
+
 ### A heading in HTML is as bold and as large as its letters — 2026-12-24, reamkit 1.40.1 (v1 after 5420aa8)
 
 - **Change:** `h1`–`h6` and `th` take the size and the weight of what they stand in. A browser's own style sheet makes a heading
