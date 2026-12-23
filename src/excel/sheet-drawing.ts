@@ -46,7 +46,7 @@ export interface SheetChartRef {
    */
   readonly xPt: number;
   readonly yPt: number;
-  /** What it is anchored to; nothing of its own for a group's member. */
+  /** What it is anchored to, or the group it is in. */
   readonly anchor?: SheetCellAnchor | 'absolute';
   /** Its anchor's place among the drawing's anchors — see {@link anchorOrder}. */
   readonly order: number;
@@ -83,7 +83,7 @@ export interface SheetPicture {
   readonly flipV?: boolean;
   /** The part of the picture its frame shows. */
   readonly crop?: ImageCrop;
-  /** What it is anchored to; nothing of its own for a group's member. */
+  /** What it is anchored to, or the group it is in. */
   readonly anchor?: SheetCellAnchor | 'absolute';
   /** What it shows, in words, and where a click on it leads. */
   readonly altText?: string;
@@ -342,12 +342,13 @@ export function parseSheetDrawing(
 
       const box = { xPt, yPt, widthPt, heightPt };
       const picture = poChildren(ordered?.node).find((c) => poIsLocal(c, 'pic'));
-      place(a, box, order, screenOnly, picture, undefined, cellAnchor(kind, a, from));
+      const held = cellAnchor(kind, a, from);
+      place(a, box, order, screenOnly, picture, undefined, held);
       // §20.5.2.17 — …and what the anchor's group holds, if it frames one.
       if (ordered) {
         for (const member of groupMembers(ordered.node, box, order)) {
           const node = { [localName(member.node)]: asRecord(member.node) };
-          place(node, member.box, member.order, screenOnly, member.node, member.groupTurn);
+          place(node, member.box, member.order, screenOnly, member.node, member.groupTurn, held);
         }
       }
     }
@@ -508,11 +509,21 @@ function cellAnchor(
   if (!from) return undefined;
   const to = kind === 'twoCellAnchor' ? cellMarker(a['to']) : undefined;
   if (!to) return { from };
-  const editAs = EDIT_AS.find((v) => v === a['@_editAs']);
-  return { from, to, ...(editAs ? { editAs } : {}) };
+  return { from, to, ...editAsOf(a['@_editAs']) };
 }
 
 const EDIT_AS = ['twoCell', 'oneCell', 'absolute'] as const;
+
+/**
+ * §20.5.2.33 `twoCellAnchor@editAs` — whether a drawing moves and grows with its cells.
+ *
+ * @param value The attribute.
+ * @returns What it says, ready to spread; nothing where it says nothing known.
+ */
+export function editAsOf(value: unknown): Pick<SheetCellAnchor, 'editAs'> {
+  const editAs = EDIT_AS.find((v) => v === value);
+  return editAs ? { editAs } : {};
+}
 
 /**
  * The cells under a box, which is anchored to them from corner to corner.

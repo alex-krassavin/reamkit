@@ -705,6 +705,8 @@ export function msoDrawingShapesRec(
     fillRgb?: [number, number, number];
     // A two-cell ClientAnchor: [col1, row1, col2, row2] (default 0,0 → 2,3).
     anchorCells?: [number, number, number, number];
+    // That anchor's fMove (1) and fSize (2), §2.5.193.
+    anchorFlags?: number;
     // A grouped shape's ChildAnchor: [left, top, right, bottom] in the group's
     // coordinate space. Emitted INSTEAD of a ClientAnchor.
     childAnchor?: [number, number, number, number];
@@ -723,9 +725,10 @@ export function msoDrawingShapesRec(
     groupShapeBools?: number;
   },
 ): Uint8Array {
-  const clientAnchor = (cells: [number, number, number, number]): Uint8Array => {
+  const clientAnchor = (cells: [number, number, number, number], flags = 0): Uint8Array => {
     const anc = new Uint8Array(18);
     const av = new DataView(anc.buffer);
+    av.setUint16(0, flags, true);
     av.setUint16(2, cells[0], true); // col1
     av.setUint16(6, cells[1], true); // row1
     av.setUint16(10, cells[2], true); // col2
@@ -748,7 +751,7 @@ export function msoDrawingShapesRec(
       s.childAnchor.forEach((v, i) => cv.setInt32(i * 4, v, true));
       children.push(escher(0, 0, 0xf00f, ca)); // ChildAnchor
     } else {
-      children.push(clientAnchor(s.anchorCells ?? [0, 0, 2, 3]));
+      children.push(clientAnchor(s.anchorCells ?? [0, 0, 2, 3], s.anchorFlags));
     }
     if (s.hasObject) children.push(escher(0, 0, 0xf011, new Uint8Array(0))); // ClientData
     if (s.hasText) children.push(escher(0, 0, 0xf00d, new Uint8Array(0))); // ClientTextbox

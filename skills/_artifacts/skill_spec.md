@@ -2577,6 +2577,47 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Open:** commentTest.xlsx, B8: `visibility:visible` without `<x:Visible/>`. LibreOffice
   shows the note, we do not; Excel was not asked.
 
+### The shapes of a sheet are written — 2026-12-24, reamkit 1.40.0 (v1 after d33e28e)
+
+- A written `.xlsx` had no shape: 42 of 654 workbooks lost 228 of them, and none does now; 33 of
+  the 42 are left without any loss. They are written from the tree, those of an `.xls` too
+  (`src/excel/writer/drawing-xml.ts`): outline, ground, line with its heads, shadow, turn and
+  flips, words, description and link, whether they print, and their turn among the pictures and
+  charts. A connector is an `xdr:cxnSp` again.
+- **One writer:** what a shape and its words are in DrawingML is the same in a sheet and in the
+  canvas of a `.docx`, so it left `docx-writer.ts` and `canvas-text.ts` for
+  `src/core/drawingml/shape-xml.ts` and `text-xml.ts`. Of 340 Word files with drawings two are
+  written otherwise: fdo78300 and fdo78663 keep the outline of the letters in their canvases. A
+  paragraph of a canvas that reads from the right had its side turned round, and now has not.
+- **New in the tree:** the cells a shape is held by (`Sheet.shapeAnchors`), and that a box grows
+  with its words (`ShapeTextBody.isFitted`: `a:spAutoFit`, and fFitShapeToText of an `.xls`). An
+  `.xlsx`'s is only written again; its pages are set as before.
+- **Groups:** the members of a group come to stand in one `xdr:grpSp` again, each where and as
+  large as it was. They are known by their place in the order: that of the group and a fraction. A
+  group in a group becomes one group, and none keeps its name. A diagram is written as the shapes
+  it is drawn with, in a group.
+- **Colours** are written as they come out (`a:srgbClr`), so that they no longer follow the theme.
+- **Links and descriptions of shapes** are read (`src/excel/drawing-name.ts`) and reach the pages:
+  test_115192, textbox-hyperlink and ConditionalFormattingSamples have 1, 2 and 17 links more in
+  their PDFs, without another pixel, and in HTML and Markdown; simple-monthly-budget has a
+  description more in its HTML. No other of 164 workbooks with drawings changes. A link to a place
+  in the workbook is written, but is no link on a page.
+- **Told of,** in a written `.xlsx` only (`src/excel/drawing-leftovers.ts`): the macros its
+  drawings run (never written), the cells whose text its shapes show, the shapes its connectors
+  hold on to, the data of its diagrams, the descriptions and links of its groups, and hidden
+  drawings. Told as on a page: effects Ream does not draw, and an outline under a name §20.1.10.55
+  does not have.
+- **Checked:** all 65 drawing parts written for the 50 workbooks with shapes hold to the schema.
+  Read again they differ from what was read in defaults only (`baseline`, no underline, the colour
+  of no line, single spacing) and by rounding under 0.001 pt. LibreOffice shows 50 of 50 with the
+  originals' shapes in place, but: the check boxes and buttons of controls, which are not written;
+  the arrow of tdf133595 without the 3-D camera that mirrors it; 57826 in Calibri (next item).
+- **Open, our pages have it so too:** the list style of a shape's own words (`a:lstStyle`) is not
+  read, 4 workbooks have one, and 57826 is Arial and centred by it; the ground of a diagram
+  (`dgm:bg`) is left out when its stored drawing is used (tdf83671); the words of tdf151818 are
+  white on white, as its stored drawing says, where LibreOffice takes the diagram's own colours.
+- **Not asked of Excel:** whether it shows what we write as it showed the original.
+
 ### What lies over the cells of a written workbook is told of by name — 2026-12-23, reamkit 1.40.0 (v1 after 05ae07e)
 
 - A written `.xlsx` had none of a sheet's notes, pictures, shapes and controls, and said
@@ -2587,7 +2628,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - Measured over 654 workbooks: 42 lose 228 shapes, 38 lose 118 notes, 28 lose 84 pictures,
   10 lose 100 controls; 107 workbooks have at least one of these losses, and 188 any loss.
   `strict` refuses them as `.xlsx` only, their pages are complete.
-- Notes, pictures and shapes are to be written from the tree; controls stay out.
+- Since then notes, pictures and shapes are written (the entries above); controls stay out.
 
 ### Formulas come to what Excel stores for them — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
 

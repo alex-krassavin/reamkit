@@ -55,7 +55,7 @@ describe('absoluteAnchor (§20.5.2.1)', () => {
       '<?xml version="1.0"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
         `<xdr:absoluteAnchor>${pos}<xdr:ext cx="2880000" cy="720000"/>${SP}</xdr:absoluteAnchor></xdr:wsDr>`,
     );
-    const shape = parseSheetShapes(xml, SHEET, () => '4472C4')[0];
+    const shape = parseSheetShapes(xml, SHEET, () => '4472C4')[0]?.shape;
     const f = shape?.float;
     return f ? { x: f.posH?.offsetPt ?? 0, y: f.posV?.offsetPt ?? 0 } : undefined;
   }

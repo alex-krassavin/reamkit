@@ -2745,6 +2745,11 @@ export interface ShapeTextBody {
    */
   readonly shrinkToFit?: boolean | 'in stand-in';
   /**
+   * Excel has made the box as large as its words and keeps it so when they change: the
+   * `a:spAutoFit` of a sheet's shape and the fFitShapeToText of an .xls.
+   */
+  readonly isFitted?: true;
+  /**
    * `a:normAutofit @lnSpcReduction` — what the fit took off the spacing of the
    * lines, 0.2 for a fifth of a line. The paragraphs have it taken off already,
    * as PowerPoint takes it; LibreOffice scales their spacing by the rest.

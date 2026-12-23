@@ -92,7 +92,7 @@ function collect(group: PoNode, box: SheetBox, turn: ShapeTransform, out: Array<
   const sy = size.y > 0 ? box.heightPt / size.y : emuToPt(1);
   const centre = { x: box.xPt + box.widthPt / 2, y: box.yPt + box.heightPt / 2 };
   for (const node of poChildren(group)) {
-    if (isHiddenObject(node)) continue;
+    if (isHiddenObject(node) || poIsLocal(node, 'grpSpPr')) continue;
     const xfrm = transformOf(node);
     const off = point(xfrm, 'a:off', 'x', 'y');
     const ext = point(xfrm, 'a:ext', 'cx', 'cy');

@@ -164,7 +164,7 @@ describe('a formula in the text of a shape on a sheet', () => {
       parseWorksheet(new TextEncoder().encode('<worksheet><sheetData/></worksheet>')),
       makeColorResolver(DEFAULT_THEME_PALETTE),
     );
-    expect(inShape(shapes[0]).flatMap((p) => words(p.runs))).toEqual(['[r2]']);
+    expect(inShape(shapes[0]?.shape).flatMap((p) => words(p.runs))).toEqual(['[r2]']);
   });
 });
 

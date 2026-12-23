@@ -304,15 +304,18 @@ describe('the pictures of an .xls that stand for something else', () => {
     // 15228.xls has one of these.
     [0x31, 'ActiveX controls behind their pictures'],
     [0x81, 'links of pictures to the cells they show'],
-  ])('are told of, with a macro of theirs or without: flags %i', (flags, what) => {
-    const told = [`unread: the workbook also has ${what}; none of it is written`];
-    expect(lossesOfObject(pictureObject(flags, SOURCE))).toEqual(told);
-    expect(lossesOfObject(pictureObject(flags, MACRO, SOURCE))).toEqual(told);
+  ])('are told of, and so are their macros: flags %i', (flags, what) => {
+    const told = (all: string): Array<string> => [
+      `unread: the workbook also has ${all}; none of it is written`,
+    ];
+    expect(lossesOfObject(pictureObject(flags, SOURCE))).toEqual(told(what));
+    expect(lossesOfObject(pictureObject(flags, MACRO, SOURCE))).toEqual(
+      told(`the macros its drawings run, ${what}`),
+    );
   });
 
   it('and a picture that is only a picture is not', () => {
     expect(lossesOfObject(pictureObject(1))).toEqual([]);
-    expect(lossesOfObject(pictureObject(1, MACRO))).toEqual([]);
   });
 });
 
@@ -443,13 +446,7 @@ describe('what a written sheet lacks', () => {
     ]);
   });
 
-  it('tells of its shapes and its controls', () => {
-    expect(lossesOf({ rows: [['a']], sheetShape: { text: 'Box' } })).toContainEqual({
-      severity: 'dropped',
-      feature: 'shapes',
-      detail: '1 shape(s) are not written',
-      where: 'sheet "Sheet1"',
-    });
+  it('tells of its controls', () => {
     const formControls = [{ name: 'Check Box 1', objectType: 'CheckBox', checked: true }];
     expect(lossesOf({ rows: [['a']], formControls })).toContainEqual({
       severity: 'dropped',
@@ -464,7 +461,11 @@ describe('what a written sheet lacks', () => {
   });
 
   it('is refused by strict as .xlsx and not as PDF', async () => {
-    const bytes = buildXlsx({ rows: [['a']], sheetShape: { text: 'Box' } });
+    const rawShapeXml =
+      '<xdr:sp macro="Book!Go"><xdr:nvSpPr><xdr:cNvPr id="2" name="Go"/><xdr:cNvSpPr/></xdr:nvSpPr>' +
+      '<xdr:spPr><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="FFC000"/></a:solidFill>' +
+      '</xdr:spPr></xdr:sp>';
+    const bytes = buildXlsx({ rows: [['a']], sheetShape: { rawShapeXml } });
     const refused = createConverter().convert(bytes, { to: 'xlsx', strict: true });
     await expect(refused).rejects.toBeInstanceOf(ConversionLossError);
     const page = await createConverter().convert(bytes, { to: 'pdf', strict: true });

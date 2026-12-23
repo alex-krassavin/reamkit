@@ -63,6 +63,8 @@ export interface EscherAnchor {
   readonly dy1: number;
   readonly dx2: number;
   readonly dy2: number;
+  /** Whether the shape keeps its place and its size, or its size alone, when the cells change. */
+  readonly editAs?: 'absolute' | 'oneCell';
 }
 
 // Iterate the Escher records at one nesting level.
@@ -168,6 +170,7 @@ export interface EscherShape {
    * Its shape container's place among the drawing's, counted in the order the
    * drawing writes them: the order Excel paints a sheet's drawings in, whatever
    * their kind (Excel for Mac's PDF of the BIFF8 it saves from our probe x8f).
+   * What a group holds has the group's own place and a part of one for its own.
    */
   readonly order: number;
   /** Where in the drawing's bytes its container begins. */
@@ -332,11 +335,22 @@ function shapesOf(
 ): Array<EscherShape> {
   const out: Array<EscherShape> = [];
   let order = 0;
-  const walk = (d: Uint8Array, depth: number, hidden: boolean, group?: ArtGroup): void => {
+  const walk = (
+    d: Uint8Array,
+    depth: number,
+    hidden: boolean,
+    group?: ArtGroup,
+    outermost?: number,
+  ): void => {
     if (depth > MAX_DEPTH) return;
     for (const r of records(d)) {
       if (r.type === FBT_SP_CONTAINER) {
-        const at = { order: order++, offset: r.data.byteOffset - msoDrawing.byteOffset };
+        const place = order++;
+        const at = {
+          order:
+            outermost === undefined ? place : outermost + (place - outermost) * PART_OF_A_PLACE,
+          offset: r.data.byteOffset - msoDrawing.byteOffset,
+        };
         const shape = readShape(r.data, placeOf, defaults, group);
         out.push({ ...shape, ...at, ...(hidden || shape.hidden ? { hidden: true } : {}) });
       } else if (r.type === FBT_SPGR_CONTAINER) {
@@ -345,9 +359,11 @@ function shapesOf(
         // without the group, forty shapes of an engineering drawing had no
         // anchor at all and were laid out one after another down eleven blank
         // pages.
-        walk(r.data, depth + 1, hidden || isHiddenGroup(r), groupFrame(r.data, placeOf, group));
+        const frame = groupFrame(r.data, placeOf, group);
+        const first = outermost ?? (frame && order);
+        walk(r.data, depth + 1, hidden || isHiddenGroup(r), frame, first);
       } else if (r.isContainer) {
-        walk(r.data, depth + 1, hidden, group);
+        walk(r.data, depth + 1, hidden, group, outermost);
       }
     }
   };
@@ -365,6 +381,9 @@ function shapesOf(
 export function isWholeDrawing(msoDrawing: Uint8Array): boolean {
   return msoDrawing.length < 8 || 8 + u32(msoDrawing, 4) <= msoDrawing.length;
 }
+
+// So small that the most a sheet can hold comes before the shape after the group.
+const PART_OF_A_PLACE = 2 ** -20;
 
 const TEXT_SIDES = [PROP_TEXT_LEFT, PROP_TEXT_TOP, PROP_TEXT_RIGHT, PROP_TEXT_BOTTOM];
 
@@ -532,10 +551,18 @@ function groupFrame(
   return space && box ? artGroup(space, box, artTransform(rotation, flags), parent) : undefined;
 }
 
-// §2.5.193 OfficeArtClientAnchorSheet, after its flags: nine u16s in all.
+// §2.5.193 OfficeArtClientAnchorSheet: nine u16s, the first of them its flags.
+const ANCHOR_KEEPS_PLACE = 1; // fMove
+const ANCHOR_KEEPS_SIZE = 2; // fSize
 function parseAnchor(d: Uint8Array): EscherAnchor | undefined {
   if (d.length < 18) return undefined;
+  const flags = u16(d, 0);
   return {
+    ...(flags & ANCHOR_KEEPS_PLACE
+      ? { editAs: 'absolute' as const }
+      : flags & ANCHOR_KEEPS_SIZE
+        ? { editAs: 'oneCell' as const }
+        : {}),
     col1: u16(d, 2),
     dx1: u16(d, 4),
     row1: u16(d, 6),

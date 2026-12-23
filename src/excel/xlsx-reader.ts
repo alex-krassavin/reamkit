@@ -6,7 +6,7 @@
 // converter/facade.
 
 import type { WorkbookColors } from '@/excel/styles-parser';
-import type { Chart, DocumentInfo, ShapeBlock } from '@/core/document-model';
+import type { Chart, DocumentInfo } from '@/core/document-model';
 import type { CoreProperties, Relationship } from '@/core/opc';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
@@ -42,6 +42,7 @@ import type { TableFilterColumn } from '@/excel/table-parser';
 import type { VmlAnchor, VmlNote, VmlPicture, VmlShapeBox } from '@/excel/vml-drawing';
 import type { SlicerCacheDef, SlicerDef } from '@/excel/slicer-parser';
 
+import type { SheetShape } from '@/excel/sheet-shape-parser';
 import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { ChartHost } from '@/core/drawingml/chart-parser';
 import type { BulletPictures } from '@/core/drawingml/picture-bullet';
@@ -100,6 +101,7 @@ import {
   parseActiveX,
   parseActiveXBin,
 } from '@/excel/activex-parser';
+import { leftOfDrawing } from '@/excel/drawing-leftovers';
 import {
   parseDiagramFrames,
   parseDiagramShapes,
@@ -280,6 +282,8 @@ export function readXlsxToSheetDoc(
   // play: a PICT, a broken EMF. They anchor and reserve their space, and then draw
   // nothing; counted here and reported once, rather than dropped in silence.
   let metafilePictures = 0;
+  // What the drawings say that the tree has no place for (leftOfDrawing).
+  const unwritten = new Set<string>();
   // §SV2 slicer-resolution state: tables indexed by id (a slicer's
   // tableSlicerCache may reference a table on another sheet) and the slicer parts
   // found per OUTPUT sheet — both consumed after the loop, once all tables index.
@@ -315,16 +319,15 @@ export function readXlsxToSheetDoc(
     // W2 shapes).
     const charts: Array<SheetChartRef> = [];
     const images: Array<SheetImageRef> = [];
-    let shapes: Array<ShapeBlock> | undefined;
+    const shapes: Array<SheetShape> = [];
     let legacyPlaces: ReadonlyMap<string, number> = new Map();
-    const screenOnlyShapes = new Set<ShapeBlock>();
-    const shapeOrders = new Map<ShapeBlock, number>();
     if (worksheet.drawingRelId) {
       const wsRels = pkg.getPartRelationships(resolved.path);
       const drawingRel = wsRels.find((r) => r.id === worksheet.drawingRelId);
       const drawing = drawingRel ? pkg.resolveRelatedPart(resolved.path, drawingRel) : undefined;
       if (drawing) {
         losses.push(...unreadOf(pkg, drawing, `sheet "${sheet.name}"`));
+        for (const what of leftOfDrawing(drawing.data)) unwritten.add(what);
         if (worksheet.oleObjects) legacyPlaces = legacyShapePlaces(drawing.data);
         const {
           charts: chartRefs,
@@ -384,13 +387,12 @@ export function readXlsxToSheetDoc(
             themeLineWidths,
             themeFillStyles,
             themeEffectStyles,
-            screenOnlyShapes,
             colUnit,
-            shapeOrders,
             themeFonts,
             ...picturesOf(pkg, drawing.path, resources, losses),
+            pkg.getPartRelationships(drawing.path),
           );
-          if (parsed.length > 0) shapes = parsed;
+          shapes.push(...parsed);
         }
         // A SmartArt diagram is four parts of DESCRIPTION — data, layout, quick
         // style, colours — that a reader is meant to lay out itself, and nobody
@@ -405,7 +407,6 @@ export function readXlsxToSheetDoc(
         if (frames.length > 0) {
           const drawingRels = pkg.getPartRelationships(drawing.path);
           const dsp = drawingRels.filter((r) => r.type.endsWith('/diagramDrawing'));
-          const fromDiagrams: Array<ShapeBlock> = [];
           frames.forEach((frame, i) => {
             const rel = dsp[i];
             const part = rel ? pkg.resolveRelatedPart(drawing.path, rel) : undefined;
@@ -423,10 +424,17 @@ export function readXlsxToSheetDoc(
               themeFonts,
               ...picturesOf(pkg, part.path, resources, losses),
             );
-            for (const shape of drawn) shapeOrders.set(shape, frame.order);
-            fromDiagrams.push(...drawn);
+            // As a group's members have their places (groupMembers).
+            const placed = drawn.map(
+              (shape, k): SheetShape => ({
+                shape,
+                order: frame.order + (k + 1) / (drawn.length + 1),
+                screenOnly: false,
+                ...(frame.anchor ? { anchor: frame.anchor } : {}),
+              }),
+            );
+            shapes.push(...placed);
           });
-          if (fromDiagrams.length > 0) shapes = [...(shapes ?? []), ...fromDiagrams];
         }
       }
     }
@@ -686,14 +694,17 @@ export function readXlsxToSheetDoc(
       grid,
       ...(charts.length > 0 ? { charts } : {}),
       ...(images.length > 0 ? { images } : {}),
-      ...(shapes ? { shapes } : {}),
-      ...(shapes && shapes.every((shape) => shapeOrders.has(shape))
-        ? { shapeOrder: shapes.map((shape) => shapeOrders.get(shape)!) }
+      ...(shapes.length > 0
+        ? {
+            shapes: shapes.map(({ shape }) => shape),
+            shapeOrder: shapes.map(({ order }) => order),
+            shapeAnchors: shapes.map(({ anchor }) => anchor),
+          }
         : {}),
-      ...(shapes && screenOnlyShapes.size > 0
+      ...(shapes.some(({ screenOnly }) => screenOnly)
         ? {
             screenOnlyShapes: new Set(
-              shapes.flatMap((shape, i) => (screenOnlyShapes.has(shape) ? [i] : [])),
+              shapes.flatMap(({ screenOnly }, i) => (screenOnly ? [i] : [])),
             ),
           }
         : {}),
@@ -822,6 +833,7 @@ export function readXlsxToSheetDoc(
     ...(embeddedObjects > 0 ? { embeddedObjects } : {}),
     ...(metafilePictures > 0 ? { metafilePictures } : {}),
     ...(info ? { info } : {}),
+    ...(unwritten.size > 0 ? { unread: [...unwritten] } : {}),
   };
 }
 

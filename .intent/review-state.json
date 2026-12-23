@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "eec9787c77987ee89a75e32bce9d7eeda39ebc2ca3f5feae3979352fa68aef8e",
+      "fingerprint": "c6607f7a07a8532f6834406d3e2df9b2f5e08ba9c71982bf007b3855eb14a3bc",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "430e2f18c4245b0c65bb1c09b8b19ac8295d4b6b639980ab37d171579d4fd2c0",
+        "skills/_artifacts/skill_spec.md": "77b493b9c913640978c6b058ffd3f0bae5c5050188da331e9f43eacac38f68c6",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "3ad771239a0219296b9583a39133c8f75d1c31f1",
+      "head": "395823251d44cbcb944d18e0173418a0e7d96c9e",
       "outcome": "updated",
-      "reason": "Word files tell of East Asian letters in vertical lines as a loss; no option changes",
+      "reason": "Rebased onto a79ca20 (what a Word file's upright letters are told as); the guidance of these commits is unchanged",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 3ad771239a0219296b9583a39133c8f75d1c31f1"
+        "Changed: skills/_artifacts/skill_spec.md"
       ]
     }
   }

@@ -15,7 +15,9 @@ import type {
   ShapeTextBody,
   ShapeTransform,
 } from '@/core/document-model';
-import type { Loss, ResourceId } from '@/core/ir';
+import type { ResourceId } from '@/core/ir';
+import type { SheetCellAnchor, SheetCellPoint } from '@/core/ir/sheet';
+import type { Relationship } from '@/core/opc';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { BulletPictures } from '@/core/drawingml/picture-bullet';
 import type { TellUndrawn } from '@/core/drawingml/shape-losses';
@@ -43,7 +45,9 @@ import { parseXml } from '@/core/opc/part-xml';
 import { parseGeometry, parseTxBody } from '@/pptx/slide-parser';
 import { parseLine, parseXfrm } from '@/word/drawing-parser';
 import { groupMembers, unanchored } from '@/excel/drawing-group';
+import { drawingName } from '@/excel/drawing-name';
 import {
+  editAsOf,
   isSheetAnchor,
   makeColWidthPt,
   makeRowHeightPt,
@@ -60,11 +64,15 @@ function isSheetShape(node: PoNode): boolean {
   return poIs(node, 'xdr:sp') || poIs(node, 'xdr:cxnSp');
 }
 
-interface SheetShape {
+/** A shape of a sheet's drawing, and what its anchor says of it. */
+export interface SheetShape {
   readonly shape: ShapeBlock;
   /** Its anchor's place among the drawing's anchors (anchorOrder). */
   readonly order: number;
+  /** Whether it does not print with the sheet (§20.5.2.3 `fPrintsWithSheet="0"`). */
   readonly screenOnly: boolean;
+  /** What it is anchored to, or the group it is in. */
+  readonly anchor?: SheetCellAnchor | 'absolute';
 }
 
 /**
@@ -183,7 +191,12 @@ export function buildShape(
     ? withStyleTextFont(withStyleTextColor(parsed, sp, ns, colors), sp, ns, themeFonts)
     : undefined;
   const overflowClip = txBody ? textOverflowClip(txBody) : undefined;
-  const text = styled && overflowClip ? { ...styled, overflowClip } : styled;
+  const isFitted = poFirstChild(poFirstChild(txBody, 'a:bodyPr'), 'a:spAutoFit') !== undefined;
+  const text = styled && {
+    ...styled,
+    ...(overflowClip ? { overflowClip } : {}),
+    ...(isFitted ? { isFitted } : {}),
+  };
   // 47504.xlsx names the second effect style of the theme and states nothing else:
   // the soft shadow both references draw under its shape.
   const style = poChildren(sp).find((c) => poIs(c, `${ns}:style`));
@@ -232,16 +245,15 @@ export function buildShape(
  *                   `<a:fillRef idx>` indexes for a gallery-styled fill.
  * @param themeEffectStyles The theme's `a:effectStyleLst` nodes, which an
  *                   `<a:effectRef idx>` indexes for a gallery-styled shadow.
- * @param screenOnly Collects the shapes whose anchor does not print with the
- *                   sheet (§20.5.2.3 `fPrintsWithSheet="0"`).
  * @param colUnitTwips The unit the sheet's columns are measured in (columnUnitTwips).
- * @param orders     Collects each shape's anchor's place among the drawing's
- *                   anchors (anchorOrder), the order Excel paints them in.
  * @param themeFonts The theme's two faces, which a shape's `<a:fontRef idx>` names.
  * @param resolveImage The pictures the shapes are filled with, by the drawing
  *                   part's own relationships.
  * @param bulletPicture The pictures of their text's bullets, by the same.
  * @param undrawn       Told of what their text asks for and does not get.
+ * @param relationships Those of the drawing part, which the links of the shapes go by.
+ * @returns The shapes, each with its anchor's place among the drawing's anchors,
+ *          the order Excel paints them in.
  */
 export function parseSheetShapes(
   drawingXml: Uint8Array,
@@ -250,14 +262,13 @@ export function parseSheetShapes(
   themeLineWidths: ReadonlyArray<number> = [],
   themeFillStyles: ReadonlyArray<PoNode> = [],
   themeEffectStyles: ReadonlyArray<PoNode> = [],
-  screenOnly?: Set<ShapeBlock>,
   colUnitTwips?: number,
-  orders?: Map<ShapeBlock, number>,
   themeFonts?: ThemeFonts,
   resolveImage?: ImageResolver,
   bulletPicture?: BulletPictures,
   undrawn?: TellUndrawn,
-): Array<ShapeBlock> {
+  relationships: ReadonlyArray<Relationship> = [],
+): Array<SheetShape> {
   const tree = parseXml(drawingXml);
   const wsDr = tree.find((n) => poIs(n, 'xdr:wsDr'));
   if (!wsDr) return [];
@@ -309,14 +320,16 @@ export function parseSheetShapes(
         undrawn,
       );
       if (!shape) continue;
-      shapes.push({ shape, order: place, screenOnly: !printing });
+      const cells = cellsOf(anchor);
+      shapes.push({
+        shape: { ...shape, ...drawingName(sp, relationships) },
+        order: place,
+        screenOnly: !printing,
+        ...(cells ? { anchor: cells } : {}),
+      });
     }
   }
-  for (const s of shapes) {
-    if (s.screenOnly) screenOnly?.add(s.shape);
-    orders?.set(s.shape, s.order);
-  }
-  return shapes.map((s) => s.shape);
+  return shapes;
 }
 
 /**
@@ -331,19 +344,19 @@ export function parseSheetShapes(
  * @param worksheet  The host worksheet, for the column/row track geometry.
  * @param colUnitTwips The unit its columns are measured in (columnUnitTwips).
  * @returns One box per diagram frame, in the order the drawing writes them,
- *          each with its anchor's place among the drawing's anchors (anchorOrder).
+ *          each with its anchor and that one's place among the drawing's (anchorOrder).
  */
 export function parseDiagramFrames(
   drawingXml: Uint8Array,
   worksheet: ParsedWorksheet,
   colUnitTwips?: number,
-): Array<AnchorBox & { readonly order: number }> {
+): Array<DiagramFrame> {
   const tree = parseXml(drawingXml);
   const wsDr = tree.find((n) => poIs(n, 'xdr:wsDr'));
   if (!wsDr) return [];
   const colWidthPt = makeColWidthPt(worksheet, colUnitTwips);
   const rowHeightPt = makeRowHeightPt(worksheet);
-  const out: Array<AnchorBox & { readonly order: number }> = [];
+  const out: Array<DiagramFrame> = [];
   for (const [order, anchor] of poChildren(wsDr).filter(isSheetAnchor).entries()) {
     if (!ANCHOR_KINDS.some((k) => poIs(anchor, k))) continue;
     const frame = poChildren(anchor).find((c) => poIs(c, 'xdr:graphicFrame'));
@@ -351,7 +364,8 @@ export function parseDiagramFrames(
     const data = poFirstChild(poFirstChild(frame, 'a:graphic'), 'a:graphicData');
     if (!poFirstChild(data, 'dgm:relIds')) continue;
     const box = anchorBox(anchor, colWidthPt, rowHeightPt);
-    if (box) out.push({ ...box, order });
+    const cells = cellsOf(anchor);
+    if (box) out.push({ ...box, order, ...(cells ? { anchor: cells } : {}) });
   }
   return out;
 }
@@ -682,6 +696,18 @@ export interface AnchorBox extends SheetBox {
   readonly anchorRow: number;
 }
 
+/** Where a diagram stands on a sheet. */
+export type DiagramFrame = AnchorBox & Pick<SheetShape, 'order' | 'anchor'>;
+
+// The cells an anchor names, as it names them.
+function cellsOf(anchor: PoNode): SheetCellAnchor | 'absolute' | undefined {
+  if (poIs(anchor, 'xdr:absoluteAnchor')) return 'absolute';
+  const from = marker(poFirstChild(anchor, 'xdr:from'));
+  const to = marker(poFirstChild(anchor, 'xdr:to'));
+  if (!from || !to) return from && { from };
+  return { from, to, ...editAsOf(poAttr(anchor, 'editAs')) };
+}
+
 // The shape's size from its anchor: full tracks in [from..to) plus the offset
 // difference (twoCellAnchor), or the explicit ext (one-cell / absolute anchor).
 function anchorBox(
@@ -755,15 +781,8 @@ function origin(index: number, offsetPt: number, trackPt: (i: number) => number)
   return total + offsetPt;
 }
 
-interface Marker {
-  readonly col: number;
-  readonly colOffPt: number;
-  readonly row: number;
-  readonly rowOffPt: number;
-}
-
 // §20.5.2.3 xdr:from/to — col/colOff(EMU)/row/rowOff(EMU) as element text.
-function marker(node: PoNode | undefined): Marker | undefined {
+function marker(node: PoNode | undefined): SheetCellPoint | undefined {
   if (!node) return undefined;
   const col = childInt(node, 'xdr:col');
   const row = childInt(node, 'xdr:row');

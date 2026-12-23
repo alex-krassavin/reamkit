@@ -296,6 +296,8 @@ export interface Sheet {
    * (§20.5.2.3 `fPrintsWithSheet="0"`): a window shows them, paper does not.
    */
   readonly screenOnlyShapes?: ReadonlySet<number>;
+  /** What each of {@link shapes} was anchored to (see {@link SheetChartRef.anchor}). */
+  readonly shapeAnchors?: ReadonlyArray<SheetCellAnchor | 'absolute' | undefined>;
   /**
    * Cell hyperlinks resolved to external URLs (E-SHEET W3); the projection sets
    * `run.href` on covered cells. In-workbook (location-only) links are not carried.

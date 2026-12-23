@@ -1,16 +1,22 @@
 // The drawing of a written sheet and the parts it leads to: its charts, its
-// pictures, and the addresses its pictures are linked to.
+// pictures, those its shapes are filled with, and the addresses they are linked to.
 
-import type { LinkTarget } from '@/core/document-model';
+import type { LinkTarget, ShapeBlock, ShapeFill } from '@/core/document-model';
 import type { ChartCellSource } from '@/core/drawingml/chart-caches';
+import type { DrawnTextLoss } from '@/core/drawingml/text-xml';
 import type { Loss } from '@/core/ir';
 import type { Sheet, SheetChartRef, SheetDoc, SheetImageRef } from '@/core/ir/sheet';
 import type { PartCollection, Relationship } from '@/core/opc';
 import type { DrawnObject } from '@/excel/writer/drawing-xml';
 import type { MediaParts } from '@/excel/writer/media';
+import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 
 import { chartLosses } from '@/core/drawingml/chart-losses';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
+import { gradFillXml, srgbXml } from '@/core/drawingml/fill-xml';
+import { tellOnce, tellUnwritten } from '@/core/drawingml/shape-losses';
+import { pictureFillXml } from '@/core/drawingml/shape-xml';
+import { drawnParagraphsXml } from '@/core/drawingml/text-xml';
 import { FEATURES } from '@/core/ir';
 import { keptHref } from '@/core/links';
 import { leadTo } from '@/core/opc';
@@ -21,6 +27,7 @@ import {
   drawingXml,
   nameXml,
   pictureXml,
+  shapeXml,
 } from '@/excel/writer/drawing-xml';
 
 const OFFICE_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -55,6 +62,7 @@ export function writeSheetDrawing(
   const drawing = new SheetDrawing(sheet, doc, ctx);
   sheet.charts?.forEach((chart, i) => drawing.addChart(chart, i + 1));
   sheet.images?.forEach((image, i) => drawing.addPicture(image, i + 1));
+  sheet.shapes?.forEach((shape, i) => drawing.addShape(shape, i));
   return drawing.write();
 }
 
@@ -68,6 +76,7 @@ interface Target {
 class SheetDrawing {
   private readonly objects: Array<DrawnObject> = [];
   private readonly targets: Array<Target> = [];
+  private readonly tellOnce: TellUndrawn;
   private refusedLinks = 0;
   private refusedPictures = 0;
 
@@ -75,7 +84,9 @@ class SheetDrawing {
     private readonly sheet: Sheet,
     private readonly doc: SheetDoc,
     private readonly ctx: DrawingContext,
-  ) {}
+  ) {
+    this.tellOnce = tellOnce(ctx.losses, `sheet "${sheet.name}"`);
+  }
 
   addChart(ref: SheetChartRef, n: number): void {
     const { cells, parts, keepsTheme } = this.ctx;
@@ -109,6 +120,58 @@ class SheetDrawing {
       xml: (id) => pictureXml(image, nameXml(id, `Picture ${n}`, image.altText, linkId), relId),
     });
   }
+
+  addShape(shape: ShapeBlock, index: number): void {
+    const { shapeOrder, shapeAnchors, screenOnlyShapes } = this.sheet;
+    const { posH, posV } = shape.float ?? {};
+    const { rotation60k } = shape.transform ?? {};
+    const [order, anchor] = [shapeOrder?.[index], shapeAnchors?.[index]];
+    const place: DrawnObject['place'] = {
+      ...(posH?.offsetPt !== undefined ? { xPt: posH.offsetPt } : {}),
+      ...(posV?.offsetPt !== undefined ? { yPt: posV.offsetPt } : {}),
+      widthPt: shape.width,
+      heightPt: shape.height,
+      ...(rotation60k !== undefined ? { rotation60k } : {}),
+      ...(screenOnlyShapes?.has(index) ? { screenOnly: true } : {}),
+      ...(order !== undefined ? { order } : {}),
+      ...(anchor ? { anchor } : {}),
+    };
+    tellUnwritten(shape, this.tellOnce);
+    const linkId = this.linkId(shape.link);
+    const fill = this.fillXml(shape.fill);
+    const words = shape.text ? drawnParagraphsXml(shape.text.content, this.loseWords) : '';
+    this.objects.push({
+      place,
+      xml: (id) =>
+        shapeXml(
+          shape,
+          place,
+          nameXml(id, `Shape ${index + 1}`, shape.altText, linkId),
+          fill,
+          words,
+        ),
+    });
+  }
+
+  private fillXml(fill: ShapeFill): string {
+    if (fill.kind === 'picture') {
+      const { imageResource } = fill;
+      const place = imageResource && this.ctx.media.placeOf(imageResource);
+      if (place === undefined) this.refusedPictures++;
+      else return pictureFillXml(fill, this.lead({ kind: 'image', target: place }));
+    }
+    if (fill.kind === 'gradient' && fill.gradient) return gradFillXml(fill.gradient, fill.alpha);
+    return fill.kind === 'solid' && fill.colorHex !== undefined
+      ? `<a:solidFill>${srgbXml(fill.colorHex, fill.alpha)}</a:solidFill>`
+      : '<a:noFill/>';
+  }
+
+  // A shape that says nothing the tree cannot hold loses nothing here.
+  private readonly loseWords = (what: DrawnTextLoss): void => {
+    const isGone = what === 'a drawing' || what === 'an equation' || what === 'a note';
+    const severity = isGone ? 'dropped' : 'degraded';
+    this.tellOnce(severity, FEATURES.shapes, `${what} in the text of a shape`);
+  };
 
   /** The drawing's part, after all that is on it. */
   write(): string | undefined {

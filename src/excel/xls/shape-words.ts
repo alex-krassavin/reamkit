@@ -67,7 +67,7 @@ export function shapeWords(
     ...(box.noWrap ? { noWrap: true } : {}),
     // Such a box is as large as its words in their own face. In a stand-in for it
     // they may be a hair wider: a note of 15228.xls broke for a third of a point.
-    ...(box.isFitted ? { shrinkToFit: 'in stand-in' as const } : {}),
+    ...(box.isFitted ? { shrinkToFit: 'in stand-in' as const, isFitted: true as const } : {}),
     // Any other shows the lines it has room for, and the first always.
     ...(box.isFitted || box.hasDrawingMLCopy
       ? {}

@@ -1,4 +1,4 @@
-// Escaping text for the XML of a .docx, what XML cannot carry left out.
+// Escaping text for the XML of a written file, what XML cannot carry left out.
 
 /**
  * XML 1.0 §2.2 — whether a code point may appear in a document at all.

@@ -500,8 +500,10 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // W2: anchored shapes render as floating shape blocks over the grid, at the
     // point their `twoCellAnchor` names — scaled with the sheet, since that is
     // what the anchor's tracks were measured in.
-    for (const [i, shape] of (ws.shapes ?? []).entries()) {
+    for (const [i, placed] of (ws.shapes ?? []).entries()) {
       if (!screen && ws.screenOnlyShapes?.has(i)) continue;
+      const { link, ...shown } = placed;
+      const shape = link?.href === undefined ? shown : { ...shown, link: { href: link.href } };
       ownDrawings.push({
         order: ws.shapeOrder?.[i],
         drawing: { kind: 'shape', shape: screen ? shape : scaleShape(shape, scaleSink.value) },

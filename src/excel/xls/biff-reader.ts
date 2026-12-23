@@ -360,8 +360,10 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     const { usersLeftOut, ...protection } = readSheetProtection(records, globals);
     if (usersLeftOut) unread.push('ranges that some users can edit in a protected sheet');
     for (const { type, data } of records) {
-      const behind = type === REC.OBJ ? behindPicture(data) : undefined;
-      if (behind !== undefined) unread.push(behind);
+      if (type === REC.OBJ) unread.push(...behindObject(data));
+      if (type === REC.TXO && data.length >= 18 && readU16(data, TEXT_FORMULA) > 0) {
+        unread.push('the links of shapes to the cells whose text they show');
+      }
     }
     return protection;
   };
@@ -376,11 +378,12 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     const bs = boundSheets[tab]!;
     const { hyperlinks } = sheet;
     const grid = { ...sheet.grid, ...protectionOf(sheet.records) };
-    const { images, charts, shapes, shapeOrder, comments } = readDrawings(
+    const { images, charts, shapes, shapeOrder, shapeAnchors, comments, hidesSome } = readDrawings(
       sheet,
       drawings,
       loseOn(bs.name),
     );
+    if (hidesSome) unread.push('hidden drawings');
     placed.push({
       tab,
       sheet: {
@@ -390,7 +393,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
         grid,
         ...(images.length > 0 ? { images } : {}),
         ...(charts.length > 0 ? { charts } : {}),
-        ...(shapes.length > 0 ? { shapes, shapeOrder } : {}),
+        ...(shapes.length > 0 ? { shapes, shapeOrder, shapeAnchors } : {}),
         ...(hyperlinks.length > 0 ? { hyperlinks } : {}),
         ...(comments.length > 0 ? { comments } : {}),
       },
@@ -971,7 +974,10 @@ function readDrawings(
   charts: Array<SheetChartRef>;
   shapes: Array<ShapeBlock>;
   shapeOrder: Array<number>;
+  shapeAnchors: Array<SheetImageRef['anchor']>;
   comments: Array<SheetComment>;
+  /** Whether it has drawings that say they are not to be shown. */
+  hidesSome: boolean;
 } {
   const { blips, defaults, resources, sharedStrings, chartData, chartHost, cutText, unitTwips } =
     context;
@@ -983,7 +989,17 @@ function readDrawings(
   // Drawings are placed on the sheet's OWN grid: a cell anchor means nothing
   // without the column widths and row heights it counts.
   const tracks = sheetTracks(grid, unitTwips);
-  const drawn = withWords(parseSheetShapes(drawing, tracks.rectOf, defaults), records);
+  const all = parseSheetShapes(drawing, tracks.rectOf, defaults);
+  const drawn = withWords(all, records);
+
+  // The cells that hold a shape: of a group's member those that hold the group.
+  const groupAnchors = new Map(
+    all.flatMap((s) => (s.isGroup && s.anchor ? [[s.order, s.anchor]] : [])),
+  );
+  const heldBy = ({ rect, anchor, order }: EscherShape): Pick<SheetImageRef, 'anchor'> => {
+    const cells = rect && tracks.cellsOf(rect, anchor ?? groupAnchors.get(Math.floor(order)));
+    return cells ? { anchor: cells } : {};
+  };
 
   // Embedded charts: a nested chart substream (BOF dt=0x20 … EOF) is plotted from
   // the sheet's own cells (XLS-6).
@@ -1010,13 +1026,12 @@ function readDrawings(
       ...chart,
       ...shapesOver(sub, { widthPt: box?.w ?? 360, heightPt: box?.h ?? 240 }, context, lose),
     });
-    const cells = box && tracks.cellsOf(box, host.anchor);
     charts.push({
       chartPartPath: path,
       widthPt: box ? Math.max(1, box.w) : 360,
       heightPt: box ? Math.max(1, box.h) : 240,
-      ...(box ? { xPt: box.x, yPt: box.y, ...(cells ? { anchor: cells } : {}) } : {}),
-      ...(host ? { order: host.order } : {}),
+      ...(box ? { xPt: box.x, yPt: box.y } : {}),
+      ...(host ? { order: host.order, ...heldBy(host) } : {}),
     });
   }
 
@@ -1030,7 +1045,9 @@ function readDrawings(
   const images: Array<SheetImageRef> = [];
   const shapes: Array<ShapeBlock> = [];
   const shapeOrder: Array<number> = [];
+  const shapeAnchors: Array<SheetImageRef['anchor']> = [];
   const noteOf = new Map(notes.map((note) => [note.object, note]));
+  let hidesSome = false;
   const boxOf = new Map<ReadNote, Pick<SheetComment, 'shown' | 'hiddenBox' | 'runs'>>();
   for (const { shape, words, object } of drawn) {
     // A note's box is the note's: it prints only where the sheet prints its notes.
@@ -1045,6 +1062,7 @@ function readDrawings(
       });
     };
     if (shape.hidden === true || chartHosts.has(shape)) {
+      if (shape.hidden && !note && !CONTROL_KINDS.has(object?.kind ?? 0)) hidesSome = true;
       keepNote();
       continue;
     }
@@ -1057,7 +1075,7 @@ function readDrawings(
     }
     if (shape.blipIndex !== undefined) {
       const bytes = blips[shape.blipIndex - 1];
-      if (bytes) images.push(pictureOf(shape, resources.put(bytes)));
+      if (bytes) images.push({ ...pictureOf(shape, resources.put(bytes)), ...heldBy(shape) });
       if (!bytes)
         lose('dropped', FEATURES.images, 'a picture whose image cannot be read is not drawn');
       continue;
@@ -1070,12 +1088,15 @@ function readDrawings(
     }
     shapes.push(block);
     shapeOrder.push(shape.order);
+    shapeAnchors.push(heldBy(shape).anchor);
   }
   return {
     images,
     charts,
     shapes,
     shapeOrder,
+    shapeAnchors,
+    hidesSome,
     comments: notes.flatMap((note): Array<SheetComment> => {
       const box = boxOf.get(note);
       // One without words is there only while its box is shown.
@@ -1216,28 +1237,35 @@ function objectOf(obj: Uint8Array): { kind: number; id: number } | undefined {
 }
 const OBJECT_NOTE = 0x19;
 
-// §2.4.181 Obj — a picture that stands for something else has an FtPictFmla, and
-// its FtPioGrbit (§2.5.151) says what for. An object's parts each begin with their
-// type and length.
+// §2.4.181 Obj — an object that a click runs a macro for has an FtMacro, a picture
+// that stands for something else an FtPictFmla, and its FtPioGrbit (§2.5.151) says
+// what for. An object's parts each begin with their type and length.
+const TEXT_FORMULA = 16; // §2.4.329 TxO, the length of its fmla
 const OBJECT_PICTURE = 0x08;
+const MACRO = 0x0004;
 const PICTURE_FLAGS = 0x0008;
 const PICTURE_SOURCE = 0x0009;
 const FLAG_DDE = 0x02;
 const FLAG_CONTROL = 0x10;
 const FLAG_CAMERA = 0x80;
-function behindPicture(obj: Uint8Array): string | undefined {
-  if (objectOf(obj)?.kind !== OBJECT_PICTURE) return undefined;
+function behindObject(obj: Uint8Array): Array<string> {
+  const object = objectOf(obj);
+  const behind: Array<string> = [];
   let flags = 0;
-  for (let at = 0; at + 4 <= obj.length; at += 4 + readU16(obj, at + 2)) {
+  for (let at = 0; object && at + 4 <= obj.length; at += 4 + readU16(obj, at + 2)) {
     const type = readU16(obj, at);
+    if (type === MACRO) behind.push('the macros its drawings run');
     if (type === PICTURE_FLAGS && at + 6 <= obj.length) flags = readU16(obj, at + 4);
-    if (type !== PICTURE_SOURCE) continue;
-    if (flags & FLAG_CONTROL) return 'ActiveX controls behind their pictures';
-    if (flags & FLAG_CAMERA) return 'links of pictures to the cells they show';
-    if (flags & FLAG_DDE) return 'links of pictures to other programs';
-    return 'the data of its embedded objects';
+    if (type === PICTURE_SOURCE && object.kind === OBJECT_PICTURE) behind.push(sourceOf(flags));
   }
-  return undefined;
+  return behind;
+}
+
+function sourceOf(flags: number): string {
+  if (flags & FLAG_CONTROL) return 'ActiveX controls behind their pictures';
+  if (flags & FLAG_CAMERA) return 'links of pictures to the cells they show';
+  if (flags & FLAG_DDE) return 'links of pictures to other programs';
+  return 'the data of its embedded objects';
 }
 
 // …the kinds of it that are a form's controls, which a shape only holds the room of.
@@ -1985,9 +2013,10 @@ function sheetTracks(grid: ParsedWorksheet, unitTwips: number): SheetTracks {
     row,
     rowOffPt: (dy / ROW_PARTS) * rowPt(row),
   });
-  const ends = (a: EscherAnchor): { from: SheetCellPoint; to: SheetCellPoint } => ({
+  const ends = (a: EscherAnchor): SheetCellAnchor & { readonly to: SheetCellPoint } => ({
     from: cell(a.col1, a.dx1, a.row1, a.dy1),
     to: cell(a.col2, a.dx2, a.row2, a.dy2),
+    ...(a.editAs ? { editAs: a.editAs } : {}),
   });
   return {
     rectOf: (anchor) => {

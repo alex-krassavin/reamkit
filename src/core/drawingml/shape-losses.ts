@@ -101,6 +101,34 @@ export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
   ];
 }
 
+/**
+ * What of a shape a file written from the tree lacks, the tree having none of it or
+ * only what it comes to.
+ *
+ * @param shape The shape.
+ * @param tell  Told each thing.
+ */
+export function tellUnwritten(
+  { geometry, undrawnEffects, fill, line }: ShapeBlock,
+  tell: TellUndrawn,
+): void {
+  const { preset } = geometry;
+  if (preset !== undefined && !isKnownPreset(preset)) {
+    const detail = `a shape named "${preset}" is not one we know: it is written as its box`;
+    tell('degraded', FEATURES.shapes, detail);
+  }
+  for (const effect of undrawnEffects ?? []) {
+    tell('dropped', FEATURES.shapes, `the ${effect} of a shape`);
+  }
+  if (fill.ofPattern) {
+    tell('degraded', FEATURES.shapes, 'a hatch in a shape is written as the tint it comes to');
+  }
+  if (line?.painted) {
+    const detail = `a line painted with a ${line.painted} is written in one colour`;
+    tell('degraded', FEATURES.shapes, detail);
+  }
+}
+
 // §20.1.8.45 — with nothing else of the shape to be seen, its words cast the shadow.
 function wordsCastShadow({ shadow, fill, line, text, children }: ShapeBlock): boolean {
   if (!shadow || shadow.alpha <= 0 || children !== undefined) return false;
