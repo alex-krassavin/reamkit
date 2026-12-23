@@ -250,6 +250,21 @@ describe("automatic text under layoutProfile 'libreoffice', as LibreOffice sets 
     expect(on(gradient(255, 0, 255))).toBe('FFFFFF');
     expect(on(gradient(100, 0, 230))).toBe('000000');
     expect(on('<a:noFill/>')).toBe('000000');
+    // A gradient in part clear: the mean colour at the mean opacity of its ends.
+    const clear = (...stops: ReadonlyArray<readonly [number, number]>) =>
+      `<a:gradFill><a:gsLst>${stops
+        .map(([v, alpha], i) => {
+          const hex = v.toString(16).padStart(2, '0').repeat(3);
+          return `<a:gs pos="${(i * 100000) / (stops.length - 1)}"><a:srgbClr val="${hex}"><a:alpha val="${alpha * 1000}"/></a:srgbClr></a:gs>`;
+        })
+        .join('')}</a:gsLst><a:lin ang="0"/></a:gradFill>`;
+    expect(on(clear([0, 100], [255, 60]))).toBe('FFFFFF');
+    expect(on(clear([0, 100], [255, 40]))).toBe('000000');
+    expect(on(clear([0, 20], [0, 60]))).toBe('FFFFFF');
+    expect(on(clear([0, 20], [0, 54]))).toBe('000000');
+    // Its middle gives the colour, not the opacity.
+    expect(on(clear([0, 100], [255, 10], [0, 100]))).toBe('FFFFFF');
+    expect(on(clear([255, 60], [0, 100], [255, 60]))).toBe('000000');
   });
 
   it('leaves out the fill of a shape whose style names a font and no colour', () => {

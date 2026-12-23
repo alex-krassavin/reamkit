@@ -239,7 +239,10 @@ function fillGround(fill: ShapeFill, rule: AutoTextColorRule): string | undefine
   return fill.alpha === undefined ? fill.colorHex : blendHex(fill.colorHex, 'FFFFFF', fill.alpha);
 }
 
-/** The mean of a gradient's first and last colours; of its first and middle ones where it mirrors itself. */
+/**
+ * The mean of a gradient's first and last colours, of its first and middle ones
+ * where it mirrors itself, as it looks on white at the mean opacity of its ends.
+ */
 function meanOfEnds({ stops }: ShapeGradient): string | undefined {
   const [first, last] = [stops[0], stops[stops.length - 1]];
   if (!first || !last) return undefined;
@@ -251,5 +254,7 @@ function meanOfEnds({ stops }: ShapeGradient): string | undefined {
       return colorHex === other.colorHex && Math.abs(middle) < 0.005;
     });
   const end = isMirrored ? stops[Math.floor(stops.length / 2)]! : last;
-  return blendHex(first.colorHex, end.colorHex, 0.5);
+  const mean = blendHex(first.colorHex, end.colorHex, 0.5);
+  const opacity = ((first.alpha ?? 1) + (last.alpha ?? 1)) / 2;
+  return opacity < 1 ? blendHex(mean, 'FFFFFF', opacity) : mean;
 }

@@ -2540,7 +2540,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - The ground is the run's shading, else its paragraph's, its cell's, its box's fill, and at last the page's own colour,
     where the page shows one. A highlight does not count. That is Word's order, but for the page's colour.
   - A fill in part clear counts as it looks on white, in a dark cell too; a gradient by the mean of its two ends, one
-    that mirrors itself by the mean of its end and its middle.
+    that mirrors itself by the mean of its end and its middle, and either as that mean looks on white at the mean
+    opacity of its two ends (our probes aty and atz, 32 fills).
   - A shape whose style names a font (`a:fontRef`, §20.1.4.2.14) and no colour leaves its fill out, not its
     paragraphs' shading. The model carries it as `fontRefColorless`.
 - **Counted:** 11 of the 1156 Word files change, 11 pages, under `'libreoffice'` alone, each closer to LibreOffice's:
