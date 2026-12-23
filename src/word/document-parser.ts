@@ -32,7 +32,12 @@ import type { ColorResolver } from '@/core/drawingml/colors';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
-import type { DrawingContent, ParseDrawingText, ThemeStyles } from '@/word/drawing-parser';
+import type {
+  DrawingContent,
+  ParseDrawingText,
+  ThemeStyles,
+  VmlShapeTypes,
+} from '@/word/drawing-parser';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
@@ -46,6 +51,7 @@ import {
   parseDrawing,
   parseVmlPicture,
   vmlFill,
+  vmlShapeTypes,
 } from '@/word/drawing-parser';
 import {
   diagramTransform,
@@ -102,6 +108,12 @@ const parser = new XMLParser({
   // enough for any document a word processor can produce, and still bounded.
   maxNestedTags: 1000,
 });
+
+/** `ctx` for the content of one part, whose pictures may name a type another of them declares. */
+function inPart(ctx: ParseContext, content: ReadonlyArray<PoNode>): ParseContext {
+  let types: ReturnType<typeof vmlShapeTypes> | undefined;
+  return { ...ctx, vmlTypes: { get: (id) => (types ??= vmlShapeTypes(content)).get(id) } };
+}
 
 /** A part that holds text, parsed, with the blanks of its `w:t`s settled. */
 function parseTextPart(xml: Uint8Array): Array<PoNode> {
@@ -247,6 +259,8 @@ export interface ParseContext {
    * its number, and no block. Absent ⇒ it is not.
    */
   readonly isListItem?: (paragraph: ParagraphProperties) => boolean;
+  /** §14.1.2.19 — the VML shape types the part being read declares. */
+  readonly vmlTypes?: VmlShapeTypes;
   /** The properties of the paragraph whose runs are read, for {@link isHiddenRun}. */
   readonly paragraph?: ParagraphProperties;
 }
@@ -275,7 +289,7 @@ export function parseDocument(
   // here, and a reference to something we will not fetch simply drops.
   const children = documentBodyChildren(parseTextPart(documentXml));
   if (children.length === 0) return [];
-  return parseBodyElements(children, ctx, blocks);
+  return parseBodyElements(children, inPart(ctx, children), blocks);
 }
 
 /**
@@ -706,7 +720,7 @@ export function parseHeaderFooter(
 ): Array<BodyElement> {
   const root = parseTextPart(xml).find((n) => poIs(n, 'w:hdr') || poIs(n, 'w:ftr'));
   if (!root) return [];
-  return parseBodyElements(poChildren(root), ctx);
+  return parseBodyElements(poChildren(root), inPart(ctx, poChildren(root)));
 }
 
 /**
@@ -942,7 +956,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
 
   const own = runPropertiesOf(scan.runs[0]!, ctx);
   if (drawings.length === 0) {
-    const content = parseVmlPicture(vml[0]!, parseBody);
+    const content = parseVmlPicture(vml[0]!, parseBody, ctx.vmlTypes);
     if (!content) return null;
     // A dangling VML <v:imagedata r:id> (referenced media absent from the
     // package) carries nothing to render; skip it so the paragraph stays empty
@@ -1960,7 +1974,11 @@ function parseRun(
       // bytes: a dangling <v:imagedata r:id> (the referenced media stripped
       // from the package, as some corpus files have) carries nothing to render,
       // so we skip the phantom rather than emit an empty picture.
-      const content = parseVmlPicture(child, (children) => parseBodyElements(children, ctx));
+      const content = parseVmlPicture(
+        child,
+        (children) => parseBodyElements(children, ctx),
+        ctx.vmlTypes,
+      );
       if (content?.float && anchored) {
         // §14.1.2 — a POSITIONED VML drawing hangs off the paragraph, picture
         // or shape alike: drawinglayer-pic-pos.docx sets its photo two inches
@@ -2059,13 +2077,14 @@ export function parseNotes(
   const root = poFindByPath(parseTextPart(notesXml), [rootTag]);
   const out = new Map<string, Array<BodyElement>>();
   if (!root) return out;
+  const partCtx = inPart(ctx, poChildren(root));
   for (const note of poChildren(root)) {
     if (!poIs(note, noteTag)) continue;
     const type = poAttr(note, 'type');
     if (type !== undefined && type !== 'normal') continue;
     const id = poAttr(note, 'id');
     if (id === undefined) continue;
-    out.set(id, parseBodyElements(poChildren(note), ctx));
+    out.set(id, parseBodyElements(poChildren(note), partCtx));
   }
   return out;
 }

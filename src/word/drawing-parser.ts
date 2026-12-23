@@ -705,10 +705,17 @@ function emptyShape(width: Pt, height: Pt): ShapeData {
  * (`"width:75.6pt;height:49.2pt"`) giving its box; just enough is read to recover
  * the relationship id, the size and the `@alt` text.
  *
- * @param node The `w:pict` / `w:object` node.
+ * @param node      The `w:pict` / `w:object` node.
+ * @param parseBody Body parser for a `v:textbox`.
+ * @param declared  The shape types its part declares, for one the picture only names
+ *                  (see {@link vmlShapeTypes}).
  * @returns The picture, or `null` when there is no embedded `v:imagedata` or no usable size.
  */
-export function parseVmlPicture(node: PoNode, parseBody?: ParseBody): DrawingContent | null {
+export function parseVmlPicture(
+  node: PoNode,
+  parseBody?: ParseBody,
+  declared?: VmlShapeTypes,
+): DrawingContent | null {
   // §14.1.2 — a `v:group` is a drawing of its own, whatever it holds. Reaching
   // for the first `v:imagedata` in the tree first collapsed a whole canvas to
   // the picture inside it: fdo61343.docx groups a metafile with the text boxes
@@ -719,7 +726,7 @@ export function parseVmlPicture(node: PoNode, parseBody?: ParseBody): DrawingCon
   const drawn = poChildren(node).find((c) => VML_SHAPE_TAGS.has(poTag(c) ?? ''));
   if (isHiddenVmlStyle(poAttr(drawn, 'style'))) return null;
   const imagedata = grouped ? undefined : poFindDescendant(node, 'v:imagedata');
-  if (!imagedata) return parseVmlShape(node, parseBody);
+  if (!imagedata) return parseVmlShape(node, parseBody, declared);
   // @r:id binds the embedded picture. An external @o:href/@r:href link we do
   // not embed, and an empty placeholder frame (a <v:shape> with no imagedata),
   // both leave this undefined and are skipped.
@@ -749,8 +756,7 @@ export function parseVmlPicture(node: PoNode, parseBody?: ParseBody): DrawingCon
   // without the package declaring it (fdo81031.docx) has nothing to inherit
   // from — so the frame is drawn on an explicit `stroked="t"` alone, which is
   // what fdo79915.docx's diagram states and what we drew it without.
-  const typeRef = shape ? poAttr(shape, 'type')?.replace(/^#/u, '') : undefined;
-  const shapeType = typeRef !== undefined ? vmlShapeTypes(node).get(typeRef) : undefined;
+  const shapeType = shape ? vmlTypeOf(shape, typesOf(node, declared)) : undefined;
   const stroked = shape
     ? (poAttr(shape, 'stroked') ?? (shapeType ? poAttr(shapeType, 'stroked') : undefined))
     : undefined;
@@ -801,11 +807,15 @@ export function isPlacedVml(node: PoNode): boolean {
  * @param parseBody  Body parser for a `v:textbox`'s content.
  * @returns The shape, or `null` when nothing drawable is found.
  */
-function parseVmlShape(node: PoNode, parseBody?: ParseBody): DrawingContent | null {
+function parseVmlShape(
+  node: PoNode,
+  parseBody?: ParseBody,
+  declared?: VmlShapeTypes,
+): DrawingContent | null {
   const shape = poChildren(node).find((c) => VML_SHAPE_TAGS.has(poTag(c) ?? ''));
   if (!shape) return null;
   if (poIs(shape, 'v:group')) {
-    const data = parseVmlGroup(shape, parseBody, vmlShapeTypes(node));
+    const data = parseVmlGroup(shape, parseBody, typesOf(node, declared));
     if (!data) return null;
     const groupFloat = vmlFloat(poAttr(shape, 'style') ?? '', poIntAttr(shape, 'z-index'), shape);
     return {
@@ -822,7 +832,7 @@ function parseVmlShape(node: PoNode, parseBody?: ParseBody): DrawingContent | nu
   // A line states its ends rather than a box; everything else needs one.
   const from = tag === 'v:line' ? vmlPoint(poAttr(shape, 'from')) : undefined;
   const to = tag === 'v:line' ? vmlPoint(poAttr(shape, 'to')) : undefined;
-  const shapeTypes = vmlShapeTypes(node);
+  const shapeTypes = typesOf(node, declared);
   // …and a level arrow written as a `v:shape` states a height of nothing.
   const none = (side: 'width' | 'height'): 0 | undefined =>
     vmlStyleNumber(shape, side) === 0 && isVmlLine(shape, tag, shapeTypes) ? 0 : undefined;
@@ -831,10 +841,21 @@ function parseVmlShape(node: PoNode, parseBody?: ParseBody): DrawingContent | nu
   if (boxW === undefined || boxH === undefined) return null;
 
   const [w, h] = vmlBox(shape, tag, boxW, boxH, shapeTypes);
-  const data = vmlShapeData(shape, tag, w, h, parseBody, shapeTypes);
-  if (!data) return null;
   const relativeSize = vmlRelativeSize(shape);
   const float = vmlFloat(style, poIntAttr(shape, 'z-index'), shape);
+  // One that draws nothing still takes its room in a line of text, as any drawing
+  // there does: fdo76316.docx has empty picture frames where its icons were.
+  const data =
+    vmlShapeData(shape, tag, w, h, parseBody, shapeTypes) ??
+    (float
+      ? null
+      : {
+          width: w,
+          height: h,
+          geometry: { kind: 'custom', custom: EMPTY_GEOMETRY },
+          fill: { kind: 'none' },
+        });
+  if (!data) return null;
   // §14.1.2.13 — a LINE states its ends, and those ends are where it is: its
   // style carries no `left`/`top` to place it by. tdf129888vml.docx rules a
   // margin line from 191pt across, and placed at the anchor's own zero it ran
@@ -915,44 +936,46 @@ function vmlLinePlaced(
   };
 }
 
+/** The `v:shapetype`s a shape may name, by id. */
+export type VmlShapeTypes = Pick<ReadonlyMap<string, PoNode>, 'get'>;
+
 /**
- * One VML primitive as {@link ShapeData}: its preset geometry, fill, outline
- * and the words in its text box.
- *
- * @param shape     The `v:rect` / `v:oval` / … node.
- * @param tag       Its tag, which picks the preset.
- * @param width     The box's width, already in points.
- * @param height    Its height.
- * @param parseBody Body parser for a `v:textbox`.
- * @returns The shape, or `null` when it draws nothing and says nothing.
- */
-/**
- * §14.1.2.19 `v:shapetype` — the reusable shape definitions declared alongside
+ * §14.1.2.19 `v:shapetype` — the reusable shape definitions, declared alongside
  * the shapes that reference them by `@type="#id"`, keyed by id.
  *
- * @param node The `w:pict` / `w:object` node.
- * @returns The shapetypes found anywhere within it.
+ * Word declares a type once in a part, in the picture that uses it first, and the
+ * pictures after it only name it: WordWithAttachments.docx has its canvas after a
+ * preview that declares the picture frame, whose `stroked="f"` the canvas goes by.
+ *
+ * @param nodes The content of a part, or of one picture.
+ * @returns The shapetypes found anywhere within them.
  */
-function vmlShapeTypes(node: PoNode): ReadonlyMap<string, PoNode> {
+export function vmlShapeTypes(nodes: ReadonlyArray<PoNode>): ReadonlyMap<string, PoNode> {
   const out = new Map<string, PoNode>();
-  const walk = (n: PoNode): void => {
-    for (const c of poChildren(n)) {
+  const walk = (children: ReadonlyArray<PoNode>): void => {
+    for (const c of children) {
       if (poIs(c, 'v:shapetype')) {
         const id = poAttr(c, 'id');
         if (id !== undefined) out.set(id, c);
       }
-      walk(c);
+      walk(poChildren(c));
     }
   };
-  walk(node);
+  walk(nodes);
   return out;
 }
 
+// The types the shapes of one picture may name: its own, then those of its part.
+function typesOf(node: PoNode, declared: VmlShapeTypes | undefined): VmlShapeTypes {
+  const own = vmlShapeTypes(poChildren(node));
+  return declared ? { get: (id) => own.get(id) ?? declared.get(id) } : own;
+}
+
+/** `msosptPictureFrame`, `#_x0000_t75`. */
+const VML_PICTURE_FRAME = 75;
+
 // The `v:shapetype` a shape names, if the document declares it.
-function vmlTypeOf(
-  shape: PoNode,
-  shapeTypes: ReadonlyMap<string, PoNode> | undefined,
-): PoNode | undefined {
+function vmlTypeOf(shape: PoNode, shapeTypes: VmlShapeTypes | undefined): PoNode | undefined {
   const typeRef = poAttr(shape, 'type')?.replace(/^#/u, '');
   return typeRef !== undefined ? shapeTypes?.get(typeRef) : undefined;
 }
@@ -971,11 +994,7 @@ function vmlTypeNumber(shape: PoNode, shapeType: PoNode | undefined): number {
 }
 
 // Whether a shape is a line, an arc or a connector rather than an area.
-function isVmlLine(
-  shape: PoNode,
-  tag: string,
-  shapeTypes: ReadonlyMap<string, PoNode> | undefined,
-): boolean {
+function isVmlLine(shape: PoNode, tag: string, shapeTypes: VmlShapeTypes | undefined): boolean {
   return tag === 'v:line' || isLineShapeType(vmlTypeNumber(shape, vmlTypeOf(shape, shapeTypes)));
 }
 
@@ -988,24 +1007,41 @@ function vmlBox(
   tag: string,
   width: number,
   height: number,
-  shapeTypes: ReadonlyMap<string, PoNode> | undefined,
+  shapeTypes: VmlShapeTypes | undefined,
 ): [Pt, Pt] {
   return isVmlLine(shape, tag, shapeTypes) && (width > 0 || height > 0)
     ? [pt(Math.max(0, width)), pt(Math.max(0, height))]
     : [pt(Math.max(1, width)), pt(Math.max(1, height))];
 }
 
+/**
+ * One VML primitive as {@link ShapeData}: its preset geometry, fill, outline
+ * and the words in its text box.
+ *
+ * @param shape      The `v:rect` / `v:oval` / … node.
+ * @param tag        Its tag, which picks the preset.
+ * @param width      The box's width, already in points.
+ * @param height     Its height.
+ * @param parseBody  Body parser for a `v:textbox`.
+ * @param shapeTypes The types it may name.
+ * @returns The shape, or `null` when it draws nothing and says nothing.
+ */
 function vmlShapeData(
   shape: PoNode,
   tag: string,
   width: Pt,
   height: Pt,
   parseBody?: ParseBody,
-  shapeTypes?: ReadonlyMap<string, PoNode>,
+  shapeTypes?: VmlShapeTypes,
 ): ShapeData | null {
   const shapeType = vmlTypeOf(shape, shapeTypes);
   const type = vmlTypeNumber(shape, shapeType);
-  const line = vmlLine(shape, shapeType);
+  // The picture frame, a canvas's ground among others, has neither line nor fill in
+  // the type Word writes of it. Where no part says so either, it is taken to have
+  // none (inferred: our probe spt1 asked Word of 41 types by number, not of this).
+  const bare = !shapeType && type === VML_PICTURE_FRAME;
+  const line =
+    bare && poAttr(shape, 'stroked') === undefined ? undefined : vmlLine(shape, shapeType);
   const text = parseBody ? vmlTextBox(shape, parseBody) : undefined;
   // §14.1.2.19 `style="rotation:N"` — VML turns a shape in whole degrees,
   // clockwise, the way `a:xfrm @rot` does in sixtieths of a thousandth.
@@ -1035,7 +1071,8 @@ function vmlShapeData(
       : undefined;
   // A shape type the document does not define is what it is in Word: a line, an
   // arc, a bracket or a brace has no fill, whatever colour the shape names.
-  const hollow = !shapeType && poAttr(shape, 'filled') === undefined && !isFilledByDefault(type);
+  const hollow =
+    !shapeType && poAttr(shape, 'filled') === undefined && (bare || !isFilledByDefault(type));
   const fill: ShapeFill = hollow ? { kind: 'none' } : vmlFill(shape, shapeType);
   // §14.1.2.22 — a shape with a `v:textpath` is WordArt, wherever it sits: its
   // words are what it draws, not the box they were written in. FDO78590.docx
@@ -1294,7 +1331,7 @@ function vmlPathNumbers(args: string): Array<number> | undefined {
 function parseVmlGroup(
   group: PoNode,
   parseBody?: ParseBody,
-  shapeTypes?: ReadonlyMap<string, PoNode>,
+  shapeTypes?: VmlShapeTypes,
   // A NESTED group's `@style` width/height are its parent's coordinate units,
   // not a CSS length: the caller has already scaled them to points.
   sizePt?: { readonly w: number; readonly h: number },
@@ -1711,6 +1748,7 @@ function vmlLine(shape: PoNode, shapeType?: PoNode): ShapeLine | undefined {
   const colorHex =
     vmlColor(poAttr(shape, 'strokecolor')) ??
     (strokeEl ? vmlColor(poAttr(strokeEl, 'color')) : undefined) ??
+    vmlColor(shapeType ? poAttr(shapeType, 'strokecolor') : undefined) ??
     '000000';
   // §14.1.2.21 `@startarrow`/`@endarrow` — VML's own arrowheads, spelled with
   // the same five shapes DrawingML names. fdo67737.docx ends its connector
@@ -1724,7 +1762,8 @@ function vmlLine(shape: PoNode, shapeType?: PoNode): ShapeLine | undefined {
   };
   const headEnd = arrow('start');
   const tailEnd = arrow('end');
-  const weight = poAttr(shape, 'strokeweight');
+  const weight =
+    poAttr(shape, 'strokeweight') ?? (shapeType ? poAttr(shapeType, 'strokeweight') : undefined);
   const m = weight ? /(-?[0-9.]+)\s*(pt|in|px|cm|mm|pc)?/iu.exec(weight) : null;
   const widthPt = m
     ? Number.parseFloat(m[1]!) * (VML_UNIT_TO_PT[(m[2] ?? 'px').toLowerCase()] ?? 1)

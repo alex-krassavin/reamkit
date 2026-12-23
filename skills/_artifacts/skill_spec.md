@@ -1415,6 +1415,26 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### VML shape types declared elsewhere in the part — 2026-12-23, reamkit 1.39.0 (v1 after 15cb22a)
+
+- **Change:** Word writes a `v:shapetype` (§14.1.2.19) once in a part, in the picture that uses it first, and later
+  pictures only name it. Ream looked for it in the same `w:pict` alone, so the later ones lost all it says: the drawing
+  canvas of WordWithAttachments.docx, a picture frame with `stroked="f"`, was drawn with a black frame. The types of the
+  whole part are read now (`ParseContext.vmlTypes`), body, header, footer and notes each by their own; the picture's own
+  come first.
+- **From the type:** `filled`, `stroked`, `fillcolor`, the path and the values were read already; `strokecolor` and
+  `strokeweight` are now.
+- **A type no part declares** is known by its number, `#_x0000_t75`. The picture frame (75) then has no line and no fill
+  unless the shape states one. That is inferred from the type as Word writes it: MS-ODRAW gives lines and fills no
+  default by type, and probe spt1 did not ask of 75.
+- **A shape that draws nothing** keeps its room in a line of text, also inferred; floating, it is still left out.
+- **Counted:** of the 1156 corpus files 98 shapes in 26 name a type declared in another picture, 20 in 12 one that is
+  nowhere. Six look or are written otherwise, in all profiles, three of them to the eye, each nearer to LibreOffice's
+  page: WordWithAttachments (the frame), n705956-2 (a red box that was white, its fill by the type of another picture)
+  and fdo76316 (two black boxes where empty picture frames stand).
+- **Skills, docs:** none names the old behaviour.
+- **Checks:** `tests/vml-shape-types.test.ts` (new).
+
 ### A list item that is only a drawing — 2026-12-23, reamkit 1.39.0 (v1 after 15cb22a)
 
 - **Change:** a paragraph of a list (§17.9) that holds a drawing and nothing else has its number and is counted, whether

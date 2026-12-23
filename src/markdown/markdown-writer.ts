@@ -279,7 +279,10 @@ function emitOtherBlock(
  * emitted as ordinary blocks — including a group's members, however deep.
  */
 function emitShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void {
-  lose(ctx, 'dropped', FEATURES.shapes, 'shape geometry dropped; the text inside it is kept');
+  // A frame that only keeps its room in a line has nothing to lose.
+  if (shape.line || shape.fill.kind !== 'none' || shape.text || shape.children) {
+    lose(ctx, 'dropped', FEATURES.shapes, 'shape geometry dropped; the text inside it is kept');
+  }
   for (const el of shape.text?.content ?? []) emitBlock(out, el, ctx);
   for (const child of shape.children ?? []) emitShape(out, child.shape, ctx);
 }
