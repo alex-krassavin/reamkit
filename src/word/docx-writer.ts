@@ -3248,6 +3248,29 @@ function respaced(
 }
 
 /**
+ * §17.4.81 — a slide's table with the heights of its rows less the margins of their
+ * cells: on a slide a row's height is the whole row's, and Word stands both margins
+ * on top of a least height. Its rows came out 7.2 pt too high each, where their text
+ * was not higher yet.
+ */
+function withHeightsLessMargins(table: Table): Table {
+  const rows = table.rows.map((row): TableRow => {
+    const { height } = row.properties;
+    if (height === undefined) return row;
+    const margins = row.cells
+      .filter(({ properties: { merge } }) => merge !== 'middle' && merge !== 'end')
+      .map((c) => c.properties.margins);
+    const top = Math.max(0, ...margins.map((m) => m?.top ?? 0));
+    const bottom = Math.max(0, ...margins.map((m) => m?.bottom ?? 0));
+    return {
+      ...row,
+      properties: { ...row.properties, height: pt(Math.max(0, height - top - bottom)) },
+    };
+  });
+  return { ...table, rows };
+}
+
+/**
  * A slide's table as Word is to be told of it. Its columns keep the widths of
  * its grid whatever its cells hold, and its edge stands at its place: in a
  * document of no stated mode Word stands the first cell's text there, and takes
@@ -3581,6 +3604,7 @@ function tableXml(
       rows: table.rows.map((row) => ({ ...row, cells: [...row.cells].reverse() })),
     };
   }
+  if (state.onSlides) table = withHeightsLessMargins(table);
   const grid = table.grid.map((w) => `<w:gridCol w:w="${twips(w)}"/>`).join('');
   const rows = table.rows.map((row) => rowXml(row, table.grid, losses, state, scope)).join('');
   const properties = state.drawnText ? slideTableProperties(table) : table.properties;

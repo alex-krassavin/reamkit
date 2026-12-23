@@ -395,4 +395,27 @@ describe('a deck written as a Word document', () => {
     const xml = await documentOf(table([paragraph('one')]) + box(paragraph('two')), box(''));
     expect(xml.slice(xml.indexOf('</w:tbl>'))).toMatch(/^<\/w:tbl><w:p><w:r><w:drawing>/u);
   });
+
+  it('states a row’s height less its cells’ margins, for Word adds them to it', async () => {
+    const cell = (margins = '', tc = ''): string =>
+      `<a:tc${tc}><a:txBody><a:bodyPr/>${paragraph('one')}</a:txBody><a:tcPr${margins}/></a:tc>`;
+    const margins = (top: number, bottom: number): string =>
+      ` marT="${top * EMU}" marB="${bottom * EMU}"`;
+    const heights = async (...rows: ReadonlyArray<string>): Promise<string> => {
+      const slide = table([paragraph('one')]).replace(
+        /<a:tr .*<\/a:tr>/u,
+        rows.map((cells) => `<a:tr h="${30 * EMU}">${cells}</a:tr>`).join(''),
+      );
+      const xml = await documentOf(slide);
+      return [...xml.matchAll(/<w:trHeight w:val="(\d+)"/gu)].map((m) => m[1]).join(' ');
+    };
+    // The margins a cell has where it states none are 3.6 above and below.
+    expect(await heights(cell(), cell(margins(0, 0)))).toBe('456 600');
+    // The widest of the row's cells on either side, and never less than nothing.
+    expect(await heights(cell(margins(5, 0)) + cell(margins(1, 9)))).toBe('320');
+    expect(await heights(cell(margins(20, 20)))).toBe('0');
+    // Not those of a cell merged into the one above.
+    const merged = cell(margins(9, 9), ' vMerge="1"') + cell(margins(1, 1));
+    expect(await heights(cell('', ' rowSpan="2"') + cell(), merged)).toBe('456 560');
+  });
 });

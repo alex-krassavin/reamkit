@@ -2708,6 +2708,19 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/deck-to-docx.test.ts`.
 
+### The row heights of a slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after a09e8cf)
+
+- **Change:** a row of a deck's table states its height less the margins above and below its cells' words
+  (`withHeightsLessMargins`, `src/word/docx-writer.ts`).
+- **Why:** on a slide a row's height is the whole row's; Word adds the margins to it (see "A stated row height is without
+  the cells' margins"). By the default margins of 3.6 pt each a row higher than its words came out 7.2 pt too high.
+- **Counted** in the copies of 485 decks: 48 change, 233 of their 307 rows. Words more than 8 pt across or
+  12 pt down from their place on the slide fall from 1549 to 510 of 9515. Word prints the copy of our own deck of four
+  tables (dkt6) within 0.2 pt of our page of it, and no row drifts from its place.
+- **Not touched:** sheets and PDFs, whose cells have no margin above or below.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
 ### A slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8d5e07c)
 
 - **Change:** a table of a deck (or of a `.ppt`) is written so that Word draws it on its slide:
