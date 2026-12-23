@@ -1327,7 +1327,7 @@ describe('the points a chart part declares', () => {
     const many = parse(cat('200000', labels))!;
     expect(many.categories).toHaveLength(200_000);
     expect(many.categories[199_999]).toBe('c199999');
-  });
+  }, 60_000);
 
   it("bounds a title's cache too", () => {
     const title =

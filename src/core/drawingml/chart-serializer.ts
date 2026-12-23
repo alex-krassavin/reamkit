@@ -8,9 +8,15 @@
 // numbers itself (`c:numLit`, `c:strLit`) anywhere else. What Office draws where
 // an element is missing, other than what we drew, is said outright: rounded
 // corners, ticks across the axes, a line smoothed, a title of its own making.
+//
+// What the chart left to its application stays left to it: a title made up of its
+// series' name, the text of a part that is set as the whole chart is, and, in a file
+// that keeps the theme they come from, its automatic colours, rules and faces
+// (`Chart.automatic`). A file without that theme is told them once, for the chart.
 
 import type {
   Chart,
+  ChartAutomatic,
   ChartAxisMarks,
   ChartBox,
   ChartDataLabels,
@@ -65,6 +71,12 @@ const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationship
 const EMU_PER_PT = 12_700;
 /** §20.1.10.35 ST_LineWidth — the widest a line may be. */
 const MOST_LINE_EMU = 20_116_800;
+
+/** A chart as it is written into a file that draws what is unsaid as the chart's own file does. */
+type Copied = Chart & {
+  /** What that is; absent, the file is told all. */
+  readonly unsaid?: ChartAutomatic;
+};
 
 /** The ids of a pair of axes: the one the categories run along, and the values'. */
 interface AxisIds {
@@ -124,13 +136,18 @@ export function chartSpaceLosses(
 /**
  * Write a {@link Chart} as a DrawingML chart part — the inverse of `parseChart`.
  *
- * @param chart The chart.
+ * @param source The chart.
  * @param cells The workbook the part is written into, whose cells it then
  *              names. Absent, or where it has no cells a reference names, the
  *              chart carries its values as literals.
+ * @param keepsTheme Whether the file has the theme the chart was read with: what
+ *              the chart leaves to it is left so again.
  * @returns The chart1.xml document as a string, with its XML declaration.
  */
-export function chartSpaceXml(chart: Chart, cells?: ChartCellSource): string {
+export function chartSpaceXml(source: Chart, cells?: ChartCellSource, keepsTheme = false): string {
+  const { automatic } = source;
+  const chart: Copied =
+    keepsTheme && automatic && !automatic.ownTheme ? { ...source, unsaid: automatic } : source;
   const groups = groupsOf(chart);
   const hasAxes = chart.type !== 'pie';
   const secondary = hasAxes && groups.some((g) => g.secondary);
@@ -138,30 +155,99 @@ export function chartSpaceXml(chart: Chart, cells?: ChartCellSource): string {
     layoutXml(chart) +
     groups.map((g, i) => groupXml(chart, g, i === 0, cells)).join('') +
     (hasAxes ? axesXml(chart, secondary) : '') +
-    shapeXml(chart.plotFillHex, chart.plotLine, true, chart.plotFill, chart.plotShadow);
+    plotShapeXml(chart);
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<c:chartSpace xmlns:c="${C_NS}" xmlns:a="${A_NS}" xmlns:r="${R_NS}">` +
     (cells?.date1904 || chart.dateAxis?.date1904 ? '<c:date1904 val="1"/>' : '') +
     '<c:roundedCorners val="0"/>' +
+    styleXml(automatic) +
     '<c:chart>' +
-    titleXml(chart.title, partOf(chart, 'title'), 0, chart.overlaid?.title) +
+    titleXml(
+      chart.title,
+      partOf(chart, 'title'),
+      0,
+      chart.overlaid?.title,
+      chart.title === automatic?.title,
+    ) +
     `<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/>` +
     viewXml(chart) +
     `<c:plotArea>${plot}</c:plotArea>` +
     (chart.hasLegend
       ? `<c:legend><c:legendPos val="${chart.legendPos ?? (chart.type === 'pie' ? 'r' : 'b')}"/>` +
-        (chart.legendEntries ?? []).map(legendEntryXml).join('') +
+        (chart.legendEntries ?? []).map((entry) => legendEntryXml(chart, entry)).join('') +
         `${placementXml(chart.placements?.legend)}${overlayXml(chart.overlaid?.legend)}` +
-        `${boxXml(chart.boxes?.legend)}${textXml(chart.text?.legend)}</c:legend>`
+        `${boxXml(chart.boxes?.legend)}${textXml(textOf(chart, chart.text?.legend))}</c:legend>`
       : '') +
     `<c:plotVisOnly val="${chart.plotsHiddenCells ? 0 : 1}"/>` +
     `<c:dispBlanksAs val="${chart.dispBlanksAs ?? 'zero'}"/>` +
     '</c:chart>' +
     frameXml(chart) +
+    textXml(over(automatic?.text, chart.unsaid?.plainText)) +
     '</c:chartSpace>'
   );
 }
+
+/** The style a chart's automatic parts go by, as Office 2010 and later write it where it is theirs. */
+function styleXml({ style = 2, greyRules }: ChartAutomatic = {}): string {
+  const old = `<c:style val="${whole(style, 1, 48)}"/>`;
+  if (!greyRules) return style === 2 ? '' : old;
+  return (
+    '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
+    '<mc:Choice Requires="c14" xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart">' +
+    `<c14:style val="${100 + whole(style, 1, 48)}"/></mc:Choice>` +
+    `<mc:Fallback>${old}</mc:Fallback></mc:AlternateContent>`
+  );
+}
+
+// ── what goes without saying ───────────────────────────────────────────────
+
+/** What a style says that what stands under it does not; `undefined`, nothing. */
+function over(
+  style: ChartTextStyle | undefined,
+  under: ChartTextStyle | undefined,
+): ChartTextStyle | undefined {
+  if (!style || !under) return style;
+  const own = TEXT_KEYS.filter((key) => style[key] !== undefined && style[key] !== under[key]);
+  return own.length > 0 ? Object.fromEntries(own.map((key) => [key, style[key]])) : undefined;
+}
+
+const TEXT_KEYS = [
+  'family',
+  'eastAsia',
+  'eastAsianLang',
+  'sizePt',
+  'bold',
+  'italic',
+  'colorHex',
+] as const satisfies ReadonlyArray<keyof ChartTextStyle>;
+
+/** What a part of the chart says of its text over the chart's own. */
+const textOf = (chart: Copied, style: ChartTextStyle | undefined): ChartTextStyle | undefined =>
+  over(style, chart.automatic?.text);
+
+/**
+ * …and a title over it, which is bold where the chart does not say. How large it is
+ * where it does not say goes by the application, which is told in another file.
+ */
+function titleTextOf(chart: Copied, style: ChartTextStyle | undefined): ChartTextStyle | undefined {
+  const { sizePt, ...text } = chart.automatic?.text ?? {};
+  if (!chart.automatic?.text) return style;
+  return over(style, {
+    bold: true,
+    ...text,
+    ...(chart.unsaid && sizePt !== undefined ? { sizePt } : {}),
+  });
+}
+
+/** A line, unless it is the one the application draws by itself. */
+const lineOver = (
+  line: ChartLineStyle | undefined,
+  own: ChartLineStyle | undefined,
+): ChartLineStyle | undefined => (line && own && isSameLine(line, own) ? undefined : line);
+
+const isSameLine = (a: ChartLineStyle, b: ChartLineStyle): boolean =>
+  (['none', 'colorHex', 'widthPt', 'dash'] as const).every((key) => a[key] === b[key]);
 
 // ── the plot ───────────────────────────────────────────────────────────────
 
@@ -187,7 +273,7 @@ function groupsOf(chart: Chart): ReadonlyArray<Group> {
 }
 
 function groupXml(
-  chart: Chart,
+  chart: Copied,
   group: Group,
   first: boolean,
   cells: ChartCellSource | undefined,
@@ -266,8 +352,15 @@ function groupXml(
 }
 
 /** How each band of a surface is painted: as stated, or as the turn of its colours has it. */
-function bandsXml({ surface = {}, seriesColorCycle }: Chart): string {
+function bandsXml({ surface = {}, seriesColorCycle, unsaid }: Copied): string {
   const stated = new Map((surface.bands ?? []).map((band) => [band.idx, band]));
+  if (unsaid) {
+    const own = [...stated.values()].map(
+      ({ idx, fillHex, line }) =>
+        `<c:bandFmt><c:idx val="${idx}"/>${shapeXml(fillHex, line, false)}</c:bandFmt>`,
+    );
+    return own.length > 0 ? `<c:bandFmts>${own.join('')}</c:bandFmts>` : '';
+  }
   // A band may be numbered in the billions: those between are not written for it.
   const turn = Math.max(LEAST_BANDS, seriesColorCycle?.length ?? SERIES_COLORS.length);
   const numbers = new Set([...Array(turn).keys(), ...stated.keys()]);
@@ -322,29 +415,36 @@ function groupLinesXml({ dropLine, highLowLine, upDownBars }: ChartLineGroup): s
 }
 
 function seriesXml(
-  chart: Chart,
+  chart: Copied,
   group: Group,
   first: boolean,
   { series: s, index }: Group['series'][number],
   cells: ChartCellSource | undefined,
 ): string {
   const { type } = group;
+  const { unsaid } = chart;
   const scatter = type === 'scatter';
   const bubbles = scatter && chart.bubbles !== undefined;
   const lined = drawsLines(chart, type) && !bubbles;
-  // The turn of colours is the file's, by its theme or its colour part, and the
-  // part written here has neither beside it.
+  // The turn of colours is the file's, by its theme, and one that has another is
+  // told which colour is whose.
   const varies = s.varyColors ?? type === 'pie';
-  const color = s.colorHex ?? (varies ? undefined : seriesColor(chart, s, index));
+  const color = s.colorHex ?? (varies || unsaid ? undefined : seriesColor(chart, s, index));
   const lineOf = (line: ChartLineStyle | undefined, own?: string): ChartLineStyle | undefined =>
     line?.none || own === undefined ? line : { colorHex: own, ...line };
   // …and so are the width of a line that states none, and the marks along it.
-  const ruled = joinsPoints(chart, s)
-    ? { colorHex: color ?? '', ...s.line, widthPt: seriesStroke(chart, s).widthPt }
-    : { none: true };
+  const ruled = unsaid
+    ? s.line
+    : joinsPoints(chart, s)
+      ? { colorHex: color ?? '', ...s.line, widthPt: seriesStroke(chart, s).widthPt }
+      : { none: true };
   const marked = lined && (scatter ? scatterMarks(chart) : chart.lineMarkers === true);
-  const markOf = (as: ChartSeries): ChartMarker =>
-    marked ? drawnMarker(chart, as, index, color ?? '') : { symbol: 'none' };
+  const markOf = (as: ChartSeries): ChartMarker | undefined => {
+    if (unsaid) return as.marker;
+    return marked ? drawnMarker(chart, as, index, color ?? '') : { symbol: 'none' };
+  };
+  // Each slice takes its turn of the colours, and each bar or bubble that varies.
+  const takesTurns = !unsaid && (type === 'pie' || varies);
   const points = [
     ...new Set([
       ...(s.pointColors ?? []).map((p) => p.idx),
@@ -353,19 +453,17 @@ function seriesXml(
       ...(lined ? (s.pointMarkers ?? []).map((p) => p.idx) : []),
       ...(type === 'pie' ? (s.pointExplosions ?? []).map((p) => p.idx) : []),
       ...(type === 'bar' ? (s.pointInverts ?? []).map((p) => p.idx) : []),
-      // Each slice takes its turn too, and each bar or bubble that varies.
-      ...(type === 'pie' || varies ? s.values.map((_, i) => i) : []),
+      ...(takesTurns ? s.values.map((_, i) => i) : []),
       // …and so does the one of all the second plot's points.
-      ...(type === 'pie' && chart.ofPie ? [s.values.length] : []),
+      ...(takesTurns && type === 'pie' && chart.ofPie ? [s.values.length] : []),
     ]),
   ].sort((a, b) => a - b);
   const plain = type === 'surface';
   const dPts = (plain ? [] : points)
     .map((idx) => {
-      const fill =
-        type === 'pie' || varies
-          ? sliceColor(chart, s, idx)
-          : s.pointColors?.find((p) => p.idx === idx)?.colorHex;
+      const fill = takesTurns
+        ? sliceColor(chart, s, idx)
+        : s.pointColors?.find((p) => p.idx === idx)?.colorHex;
       const more = s.pointColors?.find((p) => p.idx === idx)?.fill;
       const line = s.pointLines?.find((p) => p.idx === idx)?.line;
       const ownMark = s.pointMarkers?.some((p) => p.idx === idx);
@@ -395,12 +493,18 @@ function seriesXml(
   ): ReadonlyArray<ChartCellColumn> | undefined =>
     ref ? cells?.cellsOf(ref, visible, most) : undefined;
   const values = numbersXml(s, s.values, at(s.valuesRef) && s.valuesRef);
+  // An axis linked to its cells shows the format they are written with.
+  const { xNumberFormat } = chart;
+  const xFormat =
+    xNumberFormat !== undefined && xNumberFormat === chart.automatic?.formats?.xAxis
+      ? { numberFormat: xNumberFormat }
+      : {};
   return (
-    `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>` +
+    `<c:ser><c:idx val="${unsaid ? turnOf(chart, index) : index}"/><c:order val="${index}"/>` +
     nameXml(s, at(s.nameRef, false) !== undefined) +
     (lined
       ? shapeXml(undefined, ruled, false, undefined, s.shadow)
-      : shapeXml(color, s.line, false, s.fill, s.shadow)) +
+      : shapeXml(color, lineOver(s.line, unsaid?.outline), false, s.fill, s.shadow)) +
     (type === 'bar' || bubbles ? invertXml(s.invertsNegative) : '') +
     (lined ? markerXml(markOf(s)) : '') +
     (type === 'pie' && s.explosion !== undefined
@@ -410,7 +514,7 @@ function seriesXml(
     (plain ? '' : ownLabelsXml(chart, type, s, index)) +
     (scatter
       ? s.xValues
-        ? `<c:xVal>${numbersXml({ blanks: s.blanks }, s.xValues, at(s.xValuesRef) && s.xValuesRef)}</c:xVal>`
+        ? `<c:xVal>${numbersXml({ blanks: s.blanks, ...xFormat }, s.xValues, at(s.xValuesRef) && s.xValuesRef)}</c:xVal>`
         : ''
       : categoriesXml(chart, at(chart.categoriesRef), at(s.valuesRef))) +
     (scatter ? `<c:yVal>${values}</c:yVal>` : `<c:val>${values}</c:val>`) +
@@ -425,6 +529,12 @@ function seriesXml(
     (type === 'bar' && s.negativeHex ? negativeColorXml(s.negativeHex) : '') +
     '</c:ser>'
   );
+}
+
+/** Whose turn of the automatic formats a series takes: its own number, as long as no other has it too. */
+function turnOf({ series }: Chart, index: number): number {
+  const turns = series.map((s, i) => s.turn ?? i);
+  return new Set(turns).size === turns.length ? turns[index]! : index;
 }
 
 const invertXml = (inverts = false): string => `<c:invertIfNegative val="${inverts ? 1 : 0}"/>`;
@@ -544,10 +654,10 @@ function labelPositions(chart: Chart, type: ChartType): ReadonlyArray<ChartLabel
 
 /** What the chart's labels show, whole: an element left out is one Office may show. */
 function labelSwitches(
-  chart: Chart,
+  chart: Copied,
   type: ChartType,
-  shown = chart.dataLabels,
-  style = chart.text?.dataLabels,
+  shown: ChartDataLabels | undefined,
+  style: ChartTextStyle | undefined,
   own?: ChartLabelPosition,
 ): string {
   const l: ChartDataLabels = shown ?? {};
@@ -588,13 +698,14 @@ function leaderLines(type: ChartType, shown: ChartDataLabels | undefined): strin
   );
 }
 
-const labelsXml = (chart: Chart, type: ChartType): string =>
+const labelsXml = (chart: Copied, type: ChartType): string =>
   showsLabels(chart)
-    ? `<c:dLbls>${labelSwitches(chart, type)}${leaderLines(type, chart.dataLabels)}</c:dLbls>`
+    ? `<c:dLbls>${labelSwitches(chart, type, chart.dataLabels, textOf(chart, chart.text?.dataLabels))}` +
+      `${leaderLines(type, chart.dataLabels)}</c:dLbls>`
     : '';
 
 /** The labels a series words or places itself, each over what it, or the chart, shows. */
-function ownLabelsXml(chart: Chart, type: ChartType, s: ChartSeries, order: number): string {
+function ownLabelsXml(chart: Copied, type: ChartType, s: ChartSeries, order: number): string {
   const typed = new Set(s.pointLabels?.map((p) => p.idx));
   const places = new Map(s.pointLabelPlacements?.map((p) => [p.idx, p]));
   const styled = [...(s.pointLabelText ?? []), ...(s.pointDataLabels ?? [])].map((p) => p.idx);
@@ -606,7 +717,9 @@ function ownLabelsXml(chart: Chart, type: ChartType, s: ChartSeries, order: numb
     const text = typed.has(idx) ? pointLabelText(chart, { series: s, order, idx }) : undefined;
     if (text === '') return `<c:dLbl><c:idx val="${idx}"/><c:delete val="1"/></c:dLbl>`;
     const place = places.get(idx);
-    const style = labelTextOf(chart, s, idx);
+    // One that says nothing of its text has its series'.
+    const isStyled = !chart.automatic || s.pointLabelText?.some((p) => p.idx === idx) === true;
+    const style = isStyled ? textOf(chart, labelTextOf(chart, s, idx)) : undefined;
     // Words of its own stand where its value would: one that shows nothing may
     // not be drawn at all.
     const l = labelsOf(chart, s, idx) ?? {};
@@ -618,7 +731,8 @@ function ownLabelsXml(chart: Chart, type: ChartType, s: ChartSeries, order: numb
       `${labelSwitches(chart, type, switches, style, place?.position)}</c:dLbl>`
     );
   });
-  return `<c:dLbls>${labels.join('')}${labelSwitches(chart, type, shown, s.labelText)}${leaderLines(type, shown)}</c:dLbls>`;
+  const text = textOf(chart, s.labelText ?? chart.text?.dataLabels);
+  return `<c:dLbls>${labels.join('')}${labelSwitches(chart, type, shown, text)}${leaderLines(type, shown)}</c:dLbls>`;
 }
 
 // ── the axes ───────────────────────────────────────────────────────────────
@@ -645,12 +759,14 @@ interface AxisXml {
   readonly title?: string | undefined;
   readonly titlePart?: ChartPart;
   readonly numberFormat?: string | undefined;
-  /** Whether a number format it does not state is its cells'. */
+  /** Whether its number format is its cells'. */
   readonly linked?: boolean;
   readonly labels?: 'low' | 'high' | 'none' | undefined;
   readonly line?: ChartLineStyle | undefined;
   /** Whether its line's colour is left to the application. */
   readonly uncoloured?: boolean;
+  /** What the application draws of it by itself. */
+  readonly unsaid?: ChartAutomatic | undefined;
   /** Its tick marks and minor gridlines; `undefined`, none. */
   readonly marks?: ChartAxisMarks | undefined;
   readonly text?: ChartTextStyle | undefined;
@@ -666,7 +782,8 @@ interface AxisXml {
   readonly between?: 'between' | 'midCat';
 }
 
-function axisLineOf({ line, uncoloured }: AxisXml): ChartLineStyle {
+function axisLineOf({ line, uncoloured, unsaid }: AxisXml): ChartLineStyle | undefined {
+  if (unsaid) return lineOver(line, unsaid.axisLine);
   if (!uncoloured || line?.none) return { ...AXIS_RULE, ...line };
   return line?.widthPt === undefined ? {} : { widthPt: line.widthPt };
 }
@@ -677,8 +794,10 @@ function axisXml(ax: AxisXml): string {
   // A number axis its ends of which are the wrong way round is none.
   const kept = ends.min !== undefined && ends.max !== undefined && ends.min >= ends.max ? {} : ends;
   const { min, max } = kept as typeof ends;
-  const { marks } = ax;
+  const { marks, unsaid } = ax;
   const minorGrid = marks?.minorGridLine;
+  const rule = (line: ChartLineStyle, own: ChartLineStyle | undefined, plain: ChartLineStyle) =>
+    shapeXml(undefined, unsaid ? lineOver(line, own) : { ...plain, ...line }, false);
   return (
     `<${ax.tag}><c:axId val="${ax.id}"/>` +
     `<c:scaling><c:orientation val="${ax.reversed ? 'maxMin' : 'minMax'}"/>` +
@@ -687,13 +806,13 @@ function axisXml(ax: AxisXml): string {
     '</c:scaling>' +
     `<c:delete val="${ax.deleted ? 1 : 0}"/><c:axPos val="${ax.at}"/>` +
     (ax.grid && !ax.grid.none
-      ? `<c:majorGridlines>${shapeXml(undefined, { ...GRID_RULE, ...ax.grid }, false)}</c:majorGridlines>`
+      ? `<c:majorGridlines>${rule(ax.grid, unsaid?.axisLine, GRID_RULE)}</c:majorGridlines>`
       : '') +
     (minorGrid && !minorGrid.none
-      ? `<c:minorGridlines>${shapeXml(undefined, { ...MINOR_GRID_RULE, ...minorGrid }, false)}</c:minorGridlines>`
+      ? `<c:minorGridlines>${rule(minorGrid, unsaid?.minorGridLine, MINOR_GRID_RULE)}</c:minorGridlines>`
       : '') +
     titleXml(ax.title, ax.titlePart, titleTurn(upright)) +
-    `<c:numFmt formatCode="${esc(ax.numberFormat ?? ax.dates?.numberFormat ?? 'General')}" sourceLinked="${ax.linked && !ax.numberFormat ? 1 : 0}"/>` +
+    `<c:numFmt formatCode="${esc(ax.numberFormat ?? ax.dates?.numberFormat ?? 'General')}" sourceLinked="${ax.linked ? 1 : 0}"/>` +
     // An axis that says nothing of its ticks has them cross it.
     `<c:majorTickMark val="${marks?.major ?? 'none'}"/>` +
     `<c:minorTickMark val="${marks?.minor ?? 'none'}"/>` +
@@ -732,8 +851,10 @@ function axisXml(ax: AxisXml): string {
   );
 }
 
-function axesXml(chart: Chart, secondary: boolean): string {
-  const { text } = chart;
+function axesXml(chart: Copied, secondary: boolean): string {
+  const { text, unsaid } = chart;
+  const formats = chart.automatic?.formats;
+  const isLinked = (code = 'General', cells: string | undefined): boolean => code === cells;
   const scatter = chart.type === 'scatter';
   // A chart of bars that lie has its categories up its side.
   const lying = chart.type === 'bar' && chart.barDir === 'bar';
@@ -753,11 +874,13 @@ function axesXml(chart: Chart, secondary: boolean): string {
     titlePart: partOf(chart, 'catAxisTitle'),
     labels: chart.catTickLabelPos,
     line: chart.catAxisLine,
+    unsaid,
     marks: chart.catAxisMarks,
     crossing: chart.catAxisCrosses,
-    text: text?.catAxis,
+    text: textOf(chart, text?.catAxis),
     ...(scatter
       ? {
+          linked: isLinked(chart.xNumberFormat, formats?.xAxis),
           min: chart.xAxisMin,
           max: chart.xAxisMax,
           step: chart.xAxisMajorUnit,
@@ -766,7 +889,7 @@ function axesXml(chart: Chart, secondary: boolean): string {
         }
       : {
           numberFormat: chart.catNumberFormat,
-          linked: true,
+          linked: !chart.catNumberFormat,
           angleDeg: chart.catLabelAngleDeg,
           every: chart.catLabelStep,
           isText: chart.catAxisIsText,
@@ -788,13 +911,15 @@ function axesXml(chart: Chart, secondary: boolean): string {
     title: chart.valAxisTitle,
     titlePart: partOf(chart, 'valAxisTitle'),
     numberFormat: chart.numberFormat,
+    linked: isLinked(chart.numberFormat, formats?.valAxis),
     labels: chart.valTickLabelPos,
     reversed: chart.valAxisReversed,
     line: chart.valAxisLine,
     // An axis of a radar that states a colour rules its spokes.
     uncoloured: chart.type === 'radar' && !chart.radarSpokes,
+    unsaid,
     marks: chart.valAxisMarks,
-    text: text?.valAxis,
+    text: textOf(chart, text?.valAxis),
     crossing: chart.valAxisCrosses,
     between,
   });
@@ -815,8 +940,9 @@ function axesXml(chart: Chart, secondary: boolean): string {
         titlePart: partOf(chart, 'seriesAxisTitle'),
         labels: seriesAxis.tickLabelPos,
         line: seriesAxis.line,
+        unsaid,
         marks: seriesAxis.majorMark ? { major: seriesAxis.majorMark } : undefined,
-        text: text?.seriesAxis,
+        text: textOf(chart, text?.seriesAxis),
         every: seriesAxis.labelStep,
       })
     );
@@ -837,9 +963,11 @@ function axesXml(chart: Chart, secondary: boolean): string {
       title: chart.secondaryValAxisTitle,
       titlePart: partOf(chart, 'secondaryValAxisTitle'),
       numberFormat: chart.secondaryNumberFormat,
+      linked: isLinked(chart.secondaryNumberFormat, formats?.secondaryValAxis),
       line: chart.secondaryValAxisLine,
+      unsaid,
       marks: chart.secondaryValAxisMarks,
-      text: text?.secondaryValAxis,
+      text: textOf(chart, text?.secondaryValAxis),
       crossing: 'max',
       between,
     }) +
@@ -902,8 +1030,16 @@ function viewXml({ pie3D, bar3D, surface: sheet, floor, sideWall, backWall }: Ch
   );
 }
 
+/** The plot rectangle's fill and rule: none is said, but of a chart that said nothing of them. */
+function plotShapeXml(chart: Chart): string {
+  const { plotFillHex, plotLine, plotFill, plotShadow } = chart;
+  const isUnsaid =
+    chart.automatic?.barePlot && !plotFillHex && !plotLine && !plotFill && !plotShadow;
+  return isUnsaid ? '' : shapeXml(plotFillHex, plotLine, true, plotFill, plotShadow);
+}
+
 /** The chart's own frame: what it does not have is said, or Office draws its own. */
-function frameXml(chart: Chart): string {
+function frameXml(chart: Copied): string {
   const line: ChartLineStyle = chart.frameLineHex
     ? {
         colorHex: chart.frameLineHex,
@@ -911,7 +1047,16 @@ function frameXml(chart: Chart): string {
         ...(chart.frameLineDash ? { dash: chart.frameLineDash } : {}),
       }
     : { none: true };
-  return shapeXml(chart.frameFillHex, line, true, chart.frameFill, chart.frameShadow);
+  const own = chart.unsaid?.frame;
+  const isUnsaid =
+    own?.line !== undefined &&
+    chart.frameFillHex === own.fillHex &&
+    isSameLine(line, own.line) &&
+    !chart.frameFill &&
+    !chart.frameShadow;
+  return isUnsaid
+    ? ''
+    : shapeXml(chart.frameFillHex, line, true, chart.frameFill, chart.frameShadow);
 }
 
 /**
@@ -958,7 +1103,8 @@ function lineXml(line: ChartLineStyle | undefined): string {
   return width === '' && inner === '' ? '' : `<a:ln${width}>${inner}</a:ln>`;
 }
 
-function markerXml(marker: ChartMarker): string {
+function markerXml(marker: ChartMarker | undefined): string {
+  if (!marker) return '';
   return (
     `<c:marker><c:symbol val="${marker.symbol}"/>` +
     (marker.sizePt !== undefined ? `<c:size val="${whole(marker.sizePt, 2, 72)}"/>` : '') +
@@ -974,7 +1120,7 @@ function markerXml(marker: ChartMarker): string {
 }
 
 /** A run's or a default run's properties, under the name each goes by. */
-function runXml(tag: 'a:defRPr' | 'a:rPr', style: ChartTextStyle | undefined): string {
+function runXml(tag: 'a:defRPr' | 'a:rPr', style?: ChartTextStyle): string {
   const s = style ?? {};
   const face = (el: string, family: string | undefined): string =>
     family ? `<a:${el} typeface="${esc(family)}"/>` : '';
@@ -1008,7 +1154,7 @@ const richXml = (text: string, style: ChartTextStyle | undefined, body = '<a:bod
     .map(
       (line) =>
         `<a:p><a:pPr>${runXml('a:defRPr', style)}</a:pPr>` +
-        `<a:r>${runXml('a:rPr', style)}<a:t>${esc(line)}</a:t></a:r></a:p>`,
+        `<a:r>${runXml('a:rPr')}<a:t>${esc(line)}</a:t></a:r></a:p>`,
     )
     .join('') +
   '</c:rich></c:tx>';
@@ -1020,26 +1166,32 @@ interface ChartPart {
   readonly box?: ChartBox | undefined;
 }
 
-const partOf = ({ text, placements, boxes }: Chart, part: keyof ChartPlacements): ChartPart => ({
-  text: text?.[part],
-  place: placements?.[part],
-  box: boxes?.[part],
-});
+function partOf(chart: Copied, part: keyof ChartPlacements): ChartPart {
+  const { text, placements, boxes } = chart;
+  return {
+    text: part === 'legend' ? text?.legend : titleTextOf(chart, text?.[part]),
+    place: placements?.[part],
+    box: boxes?.[part],
+  };
+}
 
 function titleXml(
   title: string | undefined,
   { text, place, box }: ChartPart = {},
   turnDeg = 0,
   isOver = false,
+  isMadeUp = false,
 ): string {
   if (!title) return '';
   const angle = place?.rotationDeg ?? turnDeg;
   // A title that lies level against its axis says so: silent, it is turned.
   const stated = angle !== 0 || place?.rotationDeg !== undefined;
   const body = stated ? bodyXml(angle) : '<a:bodyPr/>';
+  // One that is made up has no words of its own, and says of its text what it may.
   return (
-    `<c:title>${richXml(title, text, body)}${placementXml(place)}` +
-    `${overlayXml(isOver)}${boxXml(box)}</c:title>`
+    `<c:title>${isMadeUp ? '' : richXml(title, text, body)}${placementXml(place)}` +
+    `${overlayXml(isOver)}${boxXml(box)}` +
+    `${isMadeUp ? textXml(text, stated ? angle : undefined) : ''}</c:title>`
   );
 }
 
@@ -1050,9 +1202,9 @@ const boxXml = (box: ChartBox | undefined): string =>
   box ? shapeXml(box.fillHex, box.line, true, box.fill, box.shadow) : '';
 
 /** §21.2.2.94 — an entry of a legend that is not as the others. */
-const legendEntryXml = ({ idx, deleted, text }: ChartLegendEntry): string =>
+const legendEntryXml = (chart: Copied, { idx, deleted, text }: ChartLegendEntry): string =>
   `<c:legendEntry><c:idx val="${idx}"/>` +
-  `${deleted ? '<c:delete val="1"/>' : textXml(text)}</c:legendEntry>`;
+  `${deleted ? '<c:delete val="1"/>' : textXml(textOf(chart, text) ?? {})}</c:legendEntry>`;
 
 /** A number as the schema's integer types take it: whole, and between their ends. */
 const whole = (n: number, least: number, most: number): number =>

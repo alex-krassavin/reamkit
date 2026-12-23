@@ -148,23 +148,52 @@ export function legendEntryStyle(
   return Object.keys(own).length > 0 ? { ...legend, ...own } : undefined;
 }
 
-/** What stands under every text of a chart: its own over the host's defaults. */
-function spaceStyle(
+/**
+ * What stands under every text of a chart.
+ *
+ * @param chartSpace   The chart's root.
+ * @param resolveColor Maps a colour reference to RRGGBB — the default text colour.
+ * @param readFill     Reads a run's `a:solidFill`.
+ * @param defaults     The host's defaults and theme fonts.
+ * @returns What the host sets a text in, and the chart's own over that.
+ */
+export function chartBaseText(
+  chartSpace: PoNode | undefined,
+  resolveColor: ColorResolver,
+  readFill: ChartFillReader,
+  defaults: ChartTextDefaults,
+): { readonly plainText: ChartTextStyle; readonly text: ChartTextStyle } {
+  const plainText = plainStyle(chartSpace, resolveColor, defaults);
+  const ctx: ReadContext = { readFill, fonts: defaults.themeFonts };
+  return { plainText, text: spaceStyle(chartSpace, resolveColor, ctx, defaults) };
+}
+
+/** A chart's own text over the host's defaults. */
+const spaceStyle = (
   chartSpace: PoNode | undefined,
   resolveColor: ColorResolver,
   ctx: ReadContext,
+  defaults: ChartTextDefaults,
+): ChartTextStyle => ({
+  ...plainStyle(chartSpace, resolveColor, defaults),
+  ...bodyStyle(child(chartSpace, 'c:txPr'), ctx),
+});
+
+/** What the host sets a text in where nothing in the chart says how. */
+function plainStyle(
+  chartSpace: PoNode | undefined,
+  resolveColor: ColorResolver,
   defaults: ChartTextDefaults,
 ): ChartTextStyle {
   // §21.2.2.87 `c:lang` — the language of the application that saved the chart.
   const lang =
     eastAsianLangOf(poAttr(child(chartSpace, 'c:lang'), 'val')) ?? defaults.eastAsianLang;
-  const base: ChartTextStyle = {
+  return {
     ...(defaults.family ? { family: defaults.family } : {}),
     ...(lang !== undefined ? { eastAsianLang: lang } : {}),
     sizePt: OFFICE_CHART_TEXT_PT,
     colorHex: resolveColor({ scheme: 'tx1' }) ?? '000000',
   };
-  return { ...base, ...bodyStyle(child(chartSpace, 'c:txPr'), ctx) };
 }
 
 /**

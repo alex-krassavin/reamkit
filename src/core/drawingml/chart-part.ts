@@ -155,7 +155,11 @@ function underItsOwnTheme(
     textDefaults: fonts.minor.latin
       ? { ...around.textDefaults, themeFonts: fonts, family: fonts.minor.latin }
       : around.textDefaults,
-    host: widths.length > 0 ? { ...around.host, themeLineWidths: widths } : around.host,
+    host: {
+      ...around.host,
+      ownTheme: true,
+      ...(widths.length > 0 ? { themeLineWidths: widths } : {}),
+    },
     ...(fills.length > 0 ? { styles: { fills, effects: parseThemeEffectStyles(theme) } } : {}),
   };
 }

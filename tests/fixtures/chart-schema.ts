@@ -19,7 +19,7 @@ const GROUPS =
 /** Each element's children as a pattern over their names; one not listed is not looked into. */
 const MODELS: Readonly<Record<string, string>> = {
   chartSpace:
-    'date1904? lang? roundedCorners? style? clrMapOvr? pivotSource? protection? chart spPr? txPr? externalData? printSettings? userShapes?',
+    'date1904? lang? roundedCorners? AlternateContent? style? clrMapOvr? pivotSource? protection? chart spPr? txPr? externalData? printSettings? userShapes?',
   chart:
     'title? autoTitleDeleted? pivotFmts? view3D? floor? sideWall? backWall? plotArea legend? plotVisOnly? dispBlanksAs?',
   title: 'tx? layout? overlay? spPr? txPr?',
@@ -93,7 +93,7 @@ const parser = new XMLParser({ preserveOrder: true, ignoreAttributes: false });
 const pattern = (model: string): RegExp =>
   new RegExp(`^${model.replace(/[a-zA-Z0-9]+/g, '(?:$&,)').replace(/ /g, '')}$`);
 
-const local = (node: PoNode): string => (poTag(node) ?? '').replace(/^c:/, '');
+const local = (node: PoNode): string => (poTag(node) ?? '').replace(/^(?:c|mc):/, '');
 
 /**
  * What of a chart part is against its schema: a child out of place, one

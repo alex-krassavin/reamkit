@@ -5581,6 +5581,18 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/chart-legend-place.test.ts` (17, its numbers Excel's) and one case of `tests/xls-chart-format.test.ts`; all 18
   fail without it. Eight more cases there hold the other profile.
 
+### What a chart leaves unsaid, in its copy — 2026-12-23, after reamkit 1.40.0
+
+A chart part says little of what is drawn: its colours, rules, faces and often its title are the application's, by the theme of the file, by the chart's style and by its data. Ream carries what they come to, and used to write all of that as said.
+
+- `Chart.automatic` holds what the application would draw by itself: the style (`c:style`, §21.2.2.202), whether automatic rules are grey, the title made up of the series' name, the frame, the axes' and gridlines' rules, the outline of styles 9 to 16, the text of the whole chart and what stands under it, and the number formats of axes linked to their cells (§21.2.2.121). A part that is equal to it was left unsaid. A value changed after reading is no longer equal, and is written.
+- A workbook that keeps its theme part keeps all of it unsaid: no `c:spPr` where the chart had none, a series its own `c:idx` (whose turn of the colours it takes), points no colours of their own. The style is written with it, as `c14:style` in an `mc:AlternateContent` where the automatic rules are grey: Excel prints them grey for that element, and for a book of Office 2007 (probes x9h to x9t, ch12), and a written workbook does not say that Office 2007 wrote it.
+- A file without that theme (every .docx Ream writes, a workbook made from .xls or from another format, a chart with a theme or a colour map of its own) is told the colours, rules and faces, its text once, in `c:chartSpace/c:txPr`.
+- In both: a title made up stays without words; a part says of its text only what the chart's does not; an axis linked to its cells stays linked; a plot that says nothing says nothing, and one that says `a:noFill` says it.
+- Counted over the 100 chart parts of 64 corpus files that have a copy to compare (`.git/wip-charts/census-copy.mts`), charts whose copy states what the source does not, before and after: text of labels 59 and 0, text of a legend 35 and 0, of axes 26 and 0, a frame's fill 37 and 23, the plot's 35 and 3, a title's words 30 and 0, gridlines 27 and 17, axes 26 and 16, series 19 and 12, markers 8 and 5. What is left are the .docx copies. Rounded corners stay stated (36): the schema's default is not what is drawn.
+- Checked: a chart read from its copy is the chart read from its source, field by field, but for defaults written out and the theme's own values in a .docx (`copy-same.mts`, 121 charts of 71 files); LibreOffice prints 60509, WithThreeCharts, clone_sheet, 45544 and 47813 as it prints their copies, except where Ream reads a chart of Office 2007 by today's defaults (ticks across the axes, a 3-D pie edge on).
+- Not looked at in Office. Open: a title that is a formula (`c:tx/c:strRef`) is written as its words; `c:lang` and `c:showDLblsOverMax` are not kept; the automatic lines of drop lines, high-low lines and up-down bars are written out.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

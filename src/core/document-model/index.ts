@@ -25,6 +25,7 @@ export type {
   CellIconShape,
   CellSparkline,
   Chart,
+  ChartAutomatic,
   ChartAxisMarks,
   ChartBlock,
   ChartBox,

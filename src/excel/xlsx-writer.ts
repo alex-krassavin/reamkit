@@ -204,6 +204,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       nextChart: () => ++chartCounter,
       losses,
       cells,
+      keepsTheme: theme !== undefined,
     });
 
     let linkCounter = 0;
@@ -364,6 +365,8 @@ interface ChartEmitCtx {
   readonly losses: Array<Loss>;
   /** The workbook's cells, which its charts name. */
   readonly cells: ChartCellSource;
+  /** Whether the workbook has the theme its charts were read with. */
+  readonly keepsTheme: boolean;
 }
 
 // Emit a sheet's chart frames: one drawingN.xml (the spreadsheetDrawing) plus a
@@ -409,7 +412,7 @@ function emitSheetCharts(
     const cid = ctx.nextChart();
     ctx.drawingParts.push({
       path: `xl/charts/chart${cid}.xml`,
-      data: encoder.encode(chartSpaceXml(chart, ctx.cells)),
+      data: encoder.encode(chartSpaceXml(chart, ctx.cells, ctx.keepsTheme)),
       contentType: CT_CHART,
     });
     const cRel = `rIdChart${ci + 1}`;

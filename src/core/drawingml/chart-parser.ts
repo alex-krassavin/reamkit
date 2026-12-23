@@ -9,6 +9,7 @@ import { XMLParser } from 'fast-xml-parser';
 
 import type {
   Chart,
+  ChartAutomatic,
   ChartAxisMarks,
   ChartBand,
   ChartBox,
@@ -61,7 +62,12 @@ import {
 } from '@/core/drawingml/chart-effects';
 import { chartFillOf, withFill } from '@/core/drawingml/chart-fill';
 import { placementOf, titlePlacementOf } from '@/core/drawingml/chart-placement';
-import { chartTextStyles, legendEntryStyle, seriesLabelStyles } from '@/core/drawingml/chart-text';
+import {
+  chartBaseText,
+  chartTextStyles,
+  legendEntryStyle,
+  seriesLabelStyles,
+} from '@/core/drawingml/chart-text';
 import { applyColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
 import {
@@ -148,13 +154,27 @@ export function pointsPerSeries(seriesCount: number): number {
 function inItsOwnMap(tree: ReadonlyArray<PoNode>, colors: ColorResolver): ColorResolver {
   const map = poFindByPath(tree, ['c:chartSpace', 'c:clrMapOvr']);
   if (!map) return colors;
-  const slots = new Map(
-    ['bg1', 'tx1', 'bg2', 'tx2'].map((name) => [name, poAttr(map, name)] as const),
-  );
+  const slots = new Map([...PLAIN_COLOR_MAP.keys()].map((name) => [name, poAttr(map, name)]));
   return (raw) => {
     const slot = 'scheme' in raw ? slots.get(raw.scheme) : undefined;
     return colors(slot === undefined ? raw : { ...raw, scheme: slot });
   };
+}
+
+/** What a chart's text and background stand for as a rule: dark on light. */
+const PLAIN_COLOR_MAP: ReadonlyMap<string, string> = new Map([
+  ['bg1', 'lt1'],
+  ['tx1', 'dk1'],
+  ['bg2', 'lt2'],
+  ['tx2', 'dk2'],
+]);
+
+/** Whether a chart maps its text and background to other colours than that rule does. */
+function hasItsOwnMap(tree: ReadonlyArray<PoNode>): boolean {
+  const map = poFindByPath(tree, ['c:chartSpace', 'c:clrMapOvr']);
+  return (
+    map !== undefined && [...PLAIN_COLOR_MAP].some(([name, slot]) => poAttr(map, name) !== slot)
+  );
 }
 
 /**
@@ -224,7 +244,10 @@ export function parseChart(
     groups.reduce((n, g) => n + poChildren(g).filter((c) => poIs(c, 'c:ser')).length, 0),
   );
   const autoLinePt = host.themeLineWidths?.[0];
-  const autoRules = autoLinePt !== undefined ? automaticRules(tree, host, autoLinePt) : undefined;
+  // Office 2010's style came with grey rules, which are Office 2007's as well.
+  const greyRules = host.office2007 === true || styleNodes(tree).some((c) => poIs(c, 'c14:style'));
+  const autoRules =
+    autoLinePt !== undefined ? automaticRules(host, autoLinePt, greyRules) : undefined;
   const style = chartStyle(tree);
   const autoSeriesLinePt =
     autoLinePt !== undefined ? autoLinePt * seriesLineFactor(style) : undefined;
@@ -515,10 +538,8 @@ export function parseChart(
   const secondaryValAxisMin = axisScalingOf(secondaryValAx, 'c:min');
   const secondaryValAxisMax = axisScalingOf(secondaryValAx, 'c:max');
   const secondaryValAxisMajorUnit = majorUnitOfAxis(secondaryValAx);
-  const secondaryNumberFormat = formatCodeOf(
-    secondaryValAx,
-    series.find((s) => s.secondaryAxis)?.numberFormat,
-  );
+  const secondaryFormat = series.find((s) => s.secondaryAxis)?.numberFormat;
+  const secondaryNumberFormat = formatCodeOf(secondaryValAx, secondaryFormat);
   const xAxisMin = isScatter ? axisScalingOf(bottomAxNode, 'c:min') : undefined;
   const xAxisMax = isScatter ? axisScalingOf(bottomAxNode, 'c:max') : undefined;
   const xAxisMajorUnit = isScatter ? majorUnitOfAxis(bottomAxNode) : undefined;
@@ -545,7 +566,7 @@ export function parseChart(
   // .docx, chart-size.docx). A chart that DOES state one is taken at its word,
   // `<a:noFill/>` included — chart-dupe.docx asks for neither and gets neither.
   const frameStyle = lineStyleOf(chartSpace, resolveColor);
-  const frameFillHex = spaceSpPr ? frameFillOf(spaceSpPr, resolveColor) : 'FFFFFF';
+  const frameFillHex = spaceSpPr ? frameFillOf(spaceSpPr, resolveColor) : AUTO_FRAME_FILL;
   const frameFill = chartFillOf(spaceSpPr, resolveColor, resolveImage);
   // §21.2.2.145 — the plot rectangle carries its own fill and rule.
   const plotSpPr = poChildren(plotArea).find((c) => poIs(c, 'c:spPr'));
@@ -563,6 +584,11 @@ export function parseChart(
     valRoleAx,
     (series.find((s) => !s.secondaryAxis) ?? series[0])?.numberFormat,
   );
+  const formats = {
+    ...(isLinked(valRoleAx) ? { valAxis: numberFormat ?? 'General' } : {}),
+    ...(isLinked(secondaryValAx) ? { secondaryValAxis: secondaryNumberFormat ?? 'General' } : {}),
+    ...(isScatter && isLinked(bottomAxNode) ? { xAxis: xNumberFormat ?? 'General' } : {}),
+  };
 
   const catNumberFormat = isScatter ? undefined : ownFormatOf(catRoleAx);
   const dated =
@@ -626,7 +652,7 @@ export function parseChart(
     }
   }
 
-  const title = chartTitle(chart, series);
+  const { title, isMadeUp } = chartTitle(chart, series);
   const titleNode = poChildren(chart).find((c) => poIs(c, 'c:title'));
   const legendEntries = legendEntriesOf(legend, (entry) =>
     textDefaults
@@ -691,6 +717,30 @@ export function parseChart(
   ];
   const frameShadow = chartShadowOf(spaceSpPr, resolveColor);
   const plotShadow = chartShadowOf(plotSpPr, resolveColor);
+  const automatic: ChartAutomatic = {
+    ...(style !== 2 && style >= 1 && style <= 48 ? { style } : {}),
+    ...(greyRules ? { greyRules } : {}),
+    ...(host.ownTheme || hasItsOwnMap(tree) ? { ownTheme: true } : {}),
+    ...(title !== undefined && isMadeUp ? { title } : {}),
+    ...(autoRules
+      ? {
+          frame: { fillHex: AUTO_FRAME_FILL, line: autoRules.frame },
+          axisLine: autoRules.axis,
+          minorGridLine: autoRules.minorGrid,
+        }
+      : {}),
+    ...(plotSpPr ? {} : { barePlot: true }),
+    ...(autoOutline ? { outline: autoOutline } : {}),
+    ...(textDefaults
+      ? chartBaseText(
+          chartSpace,
+          resolveColor,
+          (fill) => colorFromSolidFill(fill, resolveColor),
+          hostText,
+        )
+      : {}),
+    ...(Object.keys(formats).length > 0 ? { formats } : {}),
+  };
 
   return {
     type,
@@ -801,8 +851,12 @@ export function parseChart(
     ...(autoLinePt !== undefined ? { autoLinePt } : {}),
     ...(seriesColorCycle ? { seriesColorCycle } : {}),
     ...(autoSeriesLinePt !== undefined ? { autoSeriesLinePt } : {}),
+    automatic,
   };
 }
+
+/** What a chart stands on that says nothing of it. */
+const AUTO_FRAME_FILL = 'FFFFFF';
 
 /** The rules Office draws where a chart states none: its axes' and gridlines', and its frame's. */
 interface AutomaticRules {
@@ -821,14 +875,9 @@ interface AutomaticRules {
  * theme or an older one, whoever saved it last. Minor gridlines are a lighter
  * grey, BCBCBC or B7B7B7, wherever they are automatic.
  */
-function automaticRules(
-  tree: ReadonlyArray<PoNode>,
-  host: ChartHost,
-  widthPt: number,
-): AutomaticRules {
-  const hasC14Style = styleNodes(tree).some((c) => poIs(c, 'c14:style'));
+function automaticRules(host: ChartHost, widthPt: number, greyRules: boolean): AutomaticRules {
   const grey = { colorHex: host.autoRuleGrey ?? AUTO_RULE_GREY, widthPt };
-  const axis = hasC14Style || host.office2007 ? grey : { colorHex: '000000', widthPt };
+  const axis = greyRules ? grey : { colorHex: '000000', widthPt };
   const minorHex = grey.colorHex === OLD_THEME_RULE_GREY ? 'B7B7B7' : 'BCBCBC';
   return { axis, minorGrid: { colorHex: minorHex, widthPt }, frame: grey };
 }
@@ -1572,16 +1621,20 @@ function collectAT(node: PoNode): string {
  *
  * @param chart  The `c:chart` element.
  * @param series The chart's series, for the single-series case.
- * @returns The title text, or undefined when there is no title to draw.
+ * @returns The title's text and whether it is made up; nothing when there is no title to draw.
  */
-function chartTitle(chart: PoNode, series: ReadonlyArray<{ name?: string }>): string | undefined {
-  const title = poChildren(chart).find((c) => poIs(c, 'c:title'));
-  if (!title) return undefined;
-  const authored = collectAT(title) || cachedTitleText(title);
-  if (authored) return authored;
+function chartTitle(
+  chart: PoNode,
+  series: ReadonlyArray<{ name?: string }>,
+): { readonly title?: string; readonly isMadeUp?: boolean } {
+  const node = poChildren(chart).find((c) => poIs(c, 'c:title'));
+  if (!node) return {};
+  const authored = collectAT(node) || cachedTitleText(node);
+  if (authored) return { title: authored };
   const deleted = poVal(poChildren(chart).find((c) => poIs(c, 'c:autoTitleDeleted'))) === '1';
-  if (deleted) return undefined;
-  return (series.length === 1 ? series[0]?.name : undefined) ?? 'Chart Title';
+  if (deleted) return {};
+  const title = (series.length === 1 ? series[0]?.name : undefined) ?? 'Chart Title';
+  return { title, isMadeUp: true };
 }
 
 /**
@@ -1981,9 +2034,17 @@ function formatCodeOf(ax: PoNode | undefined, source?: string): string | undefin
 /** The format an axis states over its cells' own: one linked to its source, or with none, has none. */
 function ownFormatOf(ax: PoNode | undefined): string | undefined {
   const numFmt = poChildren(ax).find((c) => poIs(c, 'c:numFmt'));
-  if (!numFmt || ['1', 'true'].includes(poAttr(numFmt, 'sourceLinked') ?? '')) return undefined;
-  return poAttr(numFmt, 'formatCode');
+  return numFmt && !isLinked(ax) ? poAttr(numFmt, 'formatCode') : undefined;
 }
+
+/** §21.2.2.121 — whether an axis says that its number format is its cells'. */
+const isLinked = (ax: PoNode | undefined): boolean =>
+  ['1', 'true'].includes(
+    poAttr(
+      poChildren(ax).find((c) => poIs(c, 'c:numFmt')),
+      'sourceLinked',
+    ) ?? '',
+  );
 
 const isGeneral = (code: string): boolean => /^(?:general)?$/i.test(code.trim());
 
@@ -2614,6 +2675,8 @@ export interface ChartHost {
   readonly autoRuleGrey?: string;
   /** The language of the file's East Asian text, where the chart names none. */
   readonly eastAsianLang?: string;
+  /** Whether the theme is the chart's own (`a:themeOverride`) and not the file's. */
+  readonly ownTheme?: boolean;
   /** The workbook whose cells the chart plots, read in place of its caches. */
   readonly cells?: ChartCellSource;
 }

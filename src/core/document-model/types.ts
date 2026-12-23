@@ -3739,6 +3739,49 @@ export interface Chart {
    * 1.5 pt, an Office 2013 theme's.
    */
   readonly autoSeriesLinePt?: number;
+  /**
+   * What the application makes up where the chart says nothing. A part of the
+   * chart that is as it says was left unsaid, and a copy in a file that has the
+   * same theme leaves it so again. Absent, nothing is known to be unsaid.
+   */
+  readonly automatic?: ChartAutomatic;
+}
+
+/**
+ * What an application draws of a chart where the chart says nothing: by the theme
+ * of its file, by the chart's style, and by the chart's own data.
+ */
+export interface ChartAutomatic {
+  /** §21.2.2.202 `c:style` — the style its colours go by, 1 to 48; absent, 2. */
+  readonly style?: number;
+  /**
+   * Whether its axes and gridlines are ruled in grey, not in black: in a file of
+   * Office 2007, and where a chart states Office 2010's style (`c14:style`).
+   */
+  readonly greyRules?: true;
+  /** Whether the chart brings a theme of its own, which a copy of it has not. */
+  readonly ownTheme?: true;
+  /** The title made up for it, of its series' name; absent where it has none, or one an author wrote. */
+  readonly title?: string;
+  /** Its frame. */
+  readonly frame?: ChartSurface;
+  /** Whether the chart says nothing of the fill and the rule of its plot, which then has none. */
+  readonly barePlot?: true;
+  /** Its axes and their major gridlines. */
+  readonly axisLine?: ChartLineStyle;
+  readonly minorGridLine?: ChartLineStyle;
+  /** The outline of a bar, a slice or an area, in the styles that have one. */
+  readonly outline?: ChartLineStyle;
+  /** What a text is set in that says nothing: the chart's own (`c:chartSpace/c:txPr`) over {@link plainText}. */
+  readonly text?: ChartTextStyle;
+  /** …and what every text is where the chart says nothing either. */
+  readonly plainText?: ChartTextStyle;
+  /** The number format of an axis that is linked to its cells, theirs. */
+  readonly formats?: {
+    readonly valAxis?: string;
+    readonly secondaryValAxis?: string;
+    readonly xAxis?: string;
+  };
 }
 
 /** A block-level chart reference (`c:chart`): its size and relationship id. */
