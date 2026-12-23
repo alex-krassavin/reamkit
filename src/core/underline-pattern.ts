@@ -185,3 +185,19 @@ export function underlineDash(style: UnderlineStyle, t: number): Array<number> |
       return undefined;
   }
 }
+
+/**
+ * How opaque the lines of a run are: its letters' fill paints them too, so they
+ * let through what it does and are not there where it is not; but the line under
+ * the words is solid where it has a colour of its own (§21.1.2.3.12 `a:uFill`).
+ *
+ * @param run The run's resolved look.
+ * @returns The line `under` the words and the one `through` them, each 0 to 1.
+ */
+export function ruleAlphas(run: {
+  readonly textAlpha?: number;
+  readonly underlineColorHex?: string;
+}): { readonly under: number; readonly through: number } {
+  const through = Math.min(1, Math.max(0, run.textAlpha ?? 1));
+  return { under: run.underlineColorHex === undefined ? through : 1, through };
+}

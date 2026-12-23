@@ -52,6 +52,7 @@ import { runBackgroundHex } from '@/core/style-cascade';
 import {
   isHeavyUnderline,
   isWavyUnderline,
+  ruleAlphas,
   underlineDash,
   underlineWaveHalves,
   wordPlainUnderline,
@@ -429,8 +430,10 @@ function emitDecoration(
   const size = tok.fontSizePt;
   const thickness = Math.max(0.4, size * 0.06);
   const style = tok.resolvedRun.underline;
+  const seen = ruleAlphas(tok.resolvedRun);
+  const opacity = (alpha: number): string => (alpha < 1 ? ` opacity="${fmt(alpha)}"` : '');
   // §17.18.99 `words` rules the words and leaves the spaces bare.
-  if (style !== 'none' && !(style === 'words' && tok.isSpace)) {
+  if (style !== 'none' && seen.under > 0 && !(style === 'words' && tok.isSpace)) {
     // §17.3.2.40 — the rule carries its own colour when the run gives one;
     // §17.18.99 — a heavy style is twice the weight, a double is two rules.
     const hex = tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex;
@@ -449,7 +452,7 @@ function emitDecoration(
         .join('');
       if (d) {
         out.push(
-          `<path d="${d}" fill="none" stroke="#${hex}" stroke-width="${style === 'wavyHeavy' ? '0.96' : '0.24'}"/>`,
+          `<path d="${d}" fill="none" stroke="#${hex}" stroke-width="${style === 'wavyHeavy' ? '0.96' : '0.24'}"${opacity(seen.under)}/>`,
         );
       }
     } else if (dashed) {
@@ -458,23 +461,25 @@ function emitDecoration(
       out.push(
         `<line x1="${fmt(x)}" y1="${fmt(top + t / 2)}" x2="${fmt(x + w)}" y2="${fmt(top + t / 2)}" ` +
           `stroke="#${hex}" stroke-width="${fmt(t)}" stroke-dasharray="${dashed.map(fmt).join(' ')}"` +
-          `${phase > 0 ? ` stroke-dashoffset="${fmt(phase)}"` : ''}/>`,
+          `${phase > 0 ? ` stroke-dashoffset="${fmt(phase)}"` : ''}${opacity(seen.under)}/>`,
       );
     } else {
       out.push(
-        `<rect x="${fmt(x)}" y="${fmt(top)}" width="${fmt(w)}" height="${fmt(t)}" fill="#${hex}"/>`,
+        `<rect x="${fmt(x)}" y="${fmt(top)}" width="${fmt(w)}" height="${fmt(t)}" fill="#${hex}"${opacity(seen.under)}/>`,
       );
       if (style === 'double') {
         out.push(
-          `<rect x="${fmt(x)}" y="${fmt(top + t * 2)}" width="${fmt(w)}" height="${fmt(t)}" fill="#${hex}"/>`,
+          `<rect x="${fmt(x)}" y="${fmt(top + t * 2)}" width="${fmt(w)}" height="${fmt(t)}" fill="#${hex}"${opacity(seen.under)}/>`,
         );
       }
     }
   }
-  if (tok.resolvedRun.strike) {
+  if (tok.resolvedRun.strike && seen.through > 0) {
+    // Through the letters, raised or lowered as they are.
+    const middle = baseline - (tok.risePt ?? 0) - size * 0.26;
     out.push(
-      `<rect x="${fmt(x)}" y="${fmt(baseline - size * 0.26 - thickness)}" width="${fmt(w)}" ` +
-        `height="${fmt(thickness)}" fill="#${tok.resolvedRun.colorHex}"/>`,
+      `<rect x="${fmt(x)}" y="${fmt(middle - thickness)}" width="${fmt(w)}" ` +
+        `height="${fmt(thickness)}" fill="#${tok.resolvedRun.colorHex}"${opacity(seen.through)}/>`,
     );
   }
 }

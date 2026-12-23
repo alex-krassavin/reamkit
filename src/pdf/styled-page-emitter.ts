@@ -88,6 +88,7 @@ import { runBackgroundHex } from '@/core/style-cascade';
 import {
   isHeavyUnderline,
   isWavyUnderline,
+  ruleAlphas,
   underlineDash,
   underlineWaveHalves,
   wordPlainUnderline,
@@ -332,6 +333,13 @@ function assembleStyledPdf(
         textAlphaNames.set(key, nm);
         extGStateEntries[nm] = dict({ ca: key });
       }
+    }
+    // The lines under and through them are strokes as well as fills.
+    for (const tok of item.line.tokens) {
+      if (!isDecorated(tok)) continue;
+      const { under, through } = ruleAlphas(tok.resolvedRun);
+      wantAlpha(under);
+      wantAlpha(through);
     }
   };
   for (const page of renderedPages) {
@@ -1982,10 +1990,6 @@ function emitPageContent(
 
     // Encode a token's text, reversing code points for RTL (odd-level) runs
     // so glyphs lay out right-to-left as our cursor advances left-to-right.
-    /** A text token carrying underline or strikethrough. */
-    const isDecorated = (tok: (typeof line.tokens)[number]): tok is TextToken =>
-      tok.kind === 'text' && (tok.resolvedRun.underline !== 'none' || tok.resolvedRun.strike);
-
     const showToken = (tok: TextToken): string => {
       if (tok.bidiLevel % 2 === 0) return showTextOf(tok, tok.text);
       // A right-to-left word is shaped as written and drawn from its end (see
@@ -2177,11 +2181,17 @@ function emitPageContent(
             out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`);
           };
           paint(tok.resolvedRun.colorHex);
+          const seen = ruleAlphas(tok.resolvedRun);
+          const stateOf = (alpha: number): string | undefined =>
+            alphaStateNames?.get(Math.round(alpha * 1000) / 1000);
           // §17.18.99 `words` rules the words and leaves the spaces bare (u1).
           if (
             tok.resolvedRun.underline !== 'none' &&
+            seen.under > 0 &&
             !(tok.resolvedRun.underline === 'words' && tok.isSpace)
           ) {
+            const state = stateOf(seen.under);
+            if (state !== undefined) out.push('q', `/${state} gs`);
             // §17.3.2.40 — the rule carries its own colour when the run gives
             // it one; the strike below always takes the text's.
             if (tok.resolvedRun.underlineColorHex) paint(tok.resolvedRun.underlineColorHex);
@@ -2252,13 +2262,18 @@ function emitPageContent(
               }
             }
             if (tok.resolvedRun.underlineColorHex) paint(tok.resolvedRun.colorHex);
+            if (state !== undefined) out.push('Q');
           }
-          if (tok.resolvedRun.strike) {
-            const y = baselineY + tok.fontSizePt * 0.26;
+          if (tok.resolvedRun.strike && seen.through > 0) {
+            // Through the letters, raised or lowered as they are.
+            const y = baselineY + (tok.risePt ?? 0) + tok.fontSizePt * 0.26;
+            const state = stateOf(seen.through);
+            if (state !== undefined) out.push('q', `/${state} gs`);
             out.push(
               `${formatNumber(dx)} ${formatNumber(y)} ` +
                 `${formatNumber(w)} ${formatNumber(thickness)} re f`,
             );
+            if (state !== undefined) out.push('Q');
           }
         }
         dx += w;
@@ -2854,6 +2869,10 @@ function placeScreen(screen: PlacedScreen): Array<string> {
     'Q',
   ];
 }
+
+/** A text token carrying underline or strikethrough. */
+const isDecorated = (tok: TextLineItem['line']['tokens'][number]): tok is TextToken =>
+  tok.kind === 'text' && (tok.resolvedRun.underline !== 'none' || tok.resolvedRun.strike);
 
 /** The opacities of a line's letters that let something through. Letters not filled at all need none. */
 function textAlphas(item: TextLineItem): Array<number> {

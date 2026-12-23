@@ -230,6 +230,64 @@ describe('a sweep of colours in letters', () => {
   });
 });
 
+describe('the lines under and through the letters of a slide', () => {
+  const RULED = 'u="sng" strike="sngStrike"';
+  /** The lines of a box's one run, in the SVG: where each is, its colour and its opacity. */
+  const rules = async (rPr: string, attrs = RULED): Promise<Array<ReadonlyArray<unknown>>> => {
+    const svg = await text(box(p(run(rPr, attrs))), 'svg');
+    return [
+      ...svg.matchAll(/<rect [^>]*y="([\d.]+)"[^>]*fill="#(\w+)"(?: opacity="([\d.]+)")?\/>/gu),
+    ]
+      .filter(([, , hex]) => hex !== 'FFFFFF')
+      .map(([, y, hex, opacity]) => [Number(y), hex, opacity]);
+  };
+  const looks = async (rPr: string, attrs?: string): Promise<Array<ReadonlyArray<unknown>>> =>
+    (await rules(rPr, attrs)).map(([, ...look]) => look);
+
+  const CLEAR = solid('C00000', 30000);
+
+  it('are as see-through as they are, and not there where they are not', async () => {
+    expect(await looks(solid('C00000'))).toEqual([
+      ['C00000', undefined],
+      ['C00000', undefined],
+    ]);
+    expect(await looks(CLEAR)).toEqual([
+      ['C00000', '0.3'],
+      ['C00000', '0.3'],
+    ]);
+    expect(await looks(NONE)).toEqual([]);
+  });
+
+  it('are solid under them in a colour of its own', async () => {
+    const blue = `<a:uFill>${solid('0000FF')}</a:uFill>`;
+    expect(await looks(CLEAR + blue)).toEqual([
+      ['0000FF', undefined],
+      ['C00000', '0.3'],
+    ]);
+  });
+
+  it('go through raised letters where they stand', async () => {
+    const struck = (attrs: string): string =>
+      p(run('', '', 'on ') + run(solid('C00000'), `strike="sngStrike" ${attrs}`));
+    const heightOf = async (attrs: string): Promise<number> => {
+      const svg = await text(box(struck(attrs)), 'svg');
+      return Number(/<rect [^>]*y="([\d.]+)"[^>]*fill="#C00000"/u.exec(svg)![1]);
+    };
+    // 30 % of 40 pt up, less what smaller letters are lower over their own baseline.
+    expect((await heightOf('')) - (await heightOf('baseline="30000"'))).toBeGreaterThan(5);
+  });
+
+  it('are so in the PDF, filled or stroked', async () => {
+    const drawn = async (attrs: string): Promise<string> =>
+      (await pageOf(box(p(run(CLEAR, attrs))))).content;
+    expect(await drawn(RULED)).toMatch(
+      /q\n\/GSa0 gs\n[\d. ]+ re f\nQ\nq\n\/GSa0 gs\n[\d. ]+ re f\nQ/u,
+    );
+    expect(await drawn('u="dash"')).toMatch(/q\n\/GSa0 gs\n[^Q]* l S\n[^Q]*Q/u);
+    expect(await drawn('')).not.toContain('/GSa0 gs');
+  });
+});
+
 describe('the letters of a slide under LibreOffice', () => {
   const plain = (rPr: string): RunProperties => withPlainLetters(read(rPr));
 

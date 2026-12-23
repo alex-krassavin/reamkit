@@ -525,9 +525,6 @@ class PageFlattener {
       resolvedRun: {
         ...run,
         colorHex: mixed(run.colorHex),
-        ...(run.underlineColorHex !== undefined
-          ? { underlineColorHex: mixed(run.underlineColorHex) }
-          : {}),
       },
       ...(tok.charColorsHex ? { charColorsHex: tok.charColorsHex.map(mixed) } : {}),
     };

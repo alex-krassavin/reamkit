@@ -3658,6 +3658,24 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### The lines under and through see-through letters — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
+
+- **Change, PDF and SVG:** the line under words and the one through them let through what the letters do, and are not there
+  under letters that are not filled at all (`a:noFill`, `a:alpha val="0"`, `w14:textFill`). They were solid. A line under
+  the words with a colour of its own (`a:uFill`, `w:u/@w:color`) stays solid. HTML had it so: the browser takes the lines
+  from the letters.
+- **The line through raised or lowered letters** goes through them where they stand (`a:rPr@baseline`, `w:position`,
+  `w:vertAlign`); it stood where it would on letters of the line itself. The line under them stays where it was.
+- **By LibreOffice's page** of a deck of ours: the lines of words at 30 % are as faint as they are, a blue line under words
+  struck in their own colour stays blue, and raised words are struck where they stand. It raises the line under them too.
+- **Inferred, no print:** that Office paints both lines with the letters' fill, that a hollow run has none, that Word and
+  PowerPoint strike raised letters through their own middle, and where the line under raised words stands.
+- **Differences left:** a highlight behind see-through letters is solid, where LibreOffice's is as faint as they are; the line
+  under letters filled with a gradient has one colour.
+- **Seen:** slide-sections.pptx, slide 7, the line under a link at 41 %: the one page of the 200 corpus files with a
+  see-through colour that changes. No corpus file strikes raised letters.
+- **Checks:** four tests in `tests/slide-letters.test.ts`, all failing on the code before.
+
 ### A see-through colour is the file's own — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
 
 - **Change, every DrawingML shape:** what a fill, a gradient's stop, a line or a shadow is painted with is the colour the
@@ -4855,8 +4873,7 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   and a slide of `tests/verapdf.test.ts` with every kind of see-through thing, as PDF/A-1a and -1b.
 - **What still failed** in the same 1703 files as PDF/A-1a, 15 of them, was something else: see
   "What else kept a file from being the PDF/A it says it is".
-- **Not done:** a brightness and contrast of a JPEG in PDF/A-2 and -3 stays a veil. The opacity of a slide's
-  words is mixed over white when the deck is read, in every output, whatever they stand on.
+- **Not done:** a brightness and contrast of a JPEG in PDF/A-2 and -3 stays a veil.
 
 ### A drawing in front of the text hides what stands under it — 2026-12-23, reamkit 1.39.0 (v1 after 44d0b14)
 
