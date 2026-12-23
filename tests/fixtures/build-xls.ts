@@ -393,6 +393,7 @@ export function nameRec(opts: {
     readonly ixti?: number;
   }>;
   readonly union?: boolean;
+  readonly rgce?: Uint8Array; // the formula as its own tokens, in place of `areas`
 }): Uint8Array {
   const ptgs: Array<Uint8Array> = [];
   opts.areas.forEach((a, i) => {
@@ -407,7 +408,7 @@ export function nameRec(opts: {
     ptgs.push(p);
     if (opts.union && i > 0) ptgs.push(Uint8Array.of(0x10)); // tUnion
   });
-  const rgce = concat(ptgs);
+  const rgce = opts.rgce ?? concat(ptgs);
 
   const nameChars =
     opts.builtinId !== undefined ? Uint8Array.of(opts.builtinId) : ascii(opts.name ?? 'Name');
@@ -826,6 +827,8 @@ export function dvRec(opts: {
   readonly allowBlank?: boolean;
   readonly suppressCombo?: boolean; // fSuppressCombo (hides the dropdown)
   readonly listLiteral?: string; // for a list rule: "a,b,c" → a PtgStr in formula1
+  readonly rgce1?: Uint8Array; // formula1 as its own tokens
+  readonly rgce2?: Uint8Array; // formula2 as its own tokens
   readonly ranges: ReadonlyArray<{ r0: number; r1: number; c0: number; c1: number }>;
 }): Uint8Array {
   const u16le = (v: number): Uint8Array => {
@@ -836,13 +839,15 @@ export function dvRec(opts: {
   let flags = (opts.valType & 0x0f) | ((opts.operator ?? 0) << 20) | 0x40000 | 0x80000;
   if (opts.allowBlank) flags |= 0x100;
   if (opts.suppressCombo) flags |= 0x200;
+  if (opts.listLiteral !== undefined) flags |= 0x80; // fStrLookup
   const flagsBytes = new Uint8Array(4);
   new DataView(flagsBytes.buffer).setUint32(0, flags >>> 0, true);
 
   const empty = (): Uint8Array => Uint8Array.of(0, 0, 0); // XLUnicodeString cch 0, flags 0
-  let rgce1: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
+  let rgce1: Uint8Array<ArrayBufferLike> = opts.rgce1 ?? new Uint8Array(0);
+  const rgce2 = opts.rgce2 ?? new Uint8Array(0);
   if (opts.listLiteral !== undefined) {
-    const chars = ascii(opts.listLiteral);
+    const chars = ascii(opts.listLiteral.replaceAll(',', '\0')); // a NUL between two entries
     rgce1 = concat([Uint8Array.of(0x17, chars.length, 0x00), chars]); // PtgStr
   }
 
@@ -855,8 +860,9 @@ export function dvRec(opts: {
     u16le(rgce1.length), // cce1
     u16le(0), // unused
     rgce1,
-    u16le(0), // cce2
+    u16le(rgce2.length), // cce2
     u16le(0), // unused
+    rgce2,
     u16le(opts.ranges.length), // SqRefU count
   ];
   for (const r of opts.ranges) parts.push(u16le(r.r0), u16le(r.r1), u16le(r.c0), u16le(r.c1));
@@ -867,12 +873,13 @@ export function dvRec(opts: {
 // SqRefU (the ranges the following CF rules apply to).
 export function condFmtRec(opts: {
   readonly ccf: number;
+  readonly id?: number; // nID, by which a CFEx names it
   readonly ranges: ReadonlyArray<{ r0: number; r1: number; c0: number; c1: number }>;
 }): Uint8Array {
   const d = new Uint8Array(14 + opts.ranges.length * 8);
   const v = new DataView(d.buffer);
   v.setUint16(0, opts.ccf, true); // ccf
-  v.setUint16(2, 0, true); // flags
+  v.setUint16(2, (opts.id ?? 0) << 1, true); // fToughRecalc, nID
   const b = opts.ranges[0] ?? { r0: 0, r1: 0, c0: 0, c1: 0 }; // refBound bbox
   v.setUint16(4, b.r0, true);
   v.setUint16(6, b.r1, true);
@@ -889,9 +896,86 @@ export function condFmtRec(opts: {
   return rec(0x01b0, d);
 }
 
-// CF (0x01B1): one conditional-format rule (XLS-13). ct/cp/cce1/cce2, then a DXFN
-// (6-byte header + an optional 4-byte pattern block carrying the fill colour), then
-// the operand formulas as PtgInt constants.
+// DXFN: the format a match takes. Its flags say which parts are there and, by the
+// "ninch" bits, which of their fields are not to be used.
+export function dxfnBytes(opts: {
+  readonly fillIcv?: number; // a solid ground, which is the background's colour
+  readonly pattern?: { readonly fls: number; readonly fore: number; readonly back: number };
+  readonly font?: {
+    readonly bold?: boolean;
+    readonly italic?: boolean;
+    readonly underline?: boolean;
+    readonly icv?: number;
+  };
+  readonly border?: {
+    readonly side: 'left' | 'right' | 'top' | 'bottom';
+    readonly dg: number;
+    readonly icv: number;
+  };
+  readonly numFmt?: number | string; // an id, or the code itself
+}): Uint8Array {
+  let flags = 0x0038ffff; // nothing is to be used but what is stated below
+  let user = 0;
+  const parts: Array<Uint8Array> = [];
+  if (opts.numFmt !== undefined) {
+    flags = (flags | 0x02000000) & ~0x00080000;
+    if (typeof opts.numFmt === 'number') parts.push(Uint8Array.of(0, opts.numFmt));
+    else {
+      user = 1;
+      const code = ascii(opts.numFmt);
+      parts.push(concat([Uint8Array.of(code.length + 5, 0, code.length, 0, 0), code]));
+    }
+  }
+  if (opts.font) {
+    flags |= 0x04000000;
+    const f = new Uint8Array(118);
+    const v = new DataView(f.buffer);
+    v.setInt32(64, -1, true); // twpHeight
+    v.setUint32(68, opts.font.italic ? 0x02 : 0, true); // ts
+    v.setUint16(72, opts.font.bold ? 700 : 400, true); // bls
+    v.setInt32(80, opts.font.icv ?? -1, true); // icvFore
+    const styled = opts.font.bold !== undefined || opts.font.italic !== undefined;
+    v.setUint32(88, styled ? 0x80 : 0x82, true); // tsNinch
+    v.setUint32(92, 1, true); // fSssNinch
+    f[76] = opts.font.underline ? 1 : 0; // uls
+    v.setUint32(96, opts.font.underline === undefined ? 1 : 0, true); // fUlsNinch
+    v.setUint32(100, styled ? 0 : 1, true); // fBlsNinch
+    parts.push(f);
+  }
+  if (opts.border) {
+    const n = ['left', 'right', 'top', 'bottom'].indexOf(opts.border.side);
+    flags = (flags | 0x10000000) & ~(0x400 << n);
+    const d = new Uint8Array(8);
+    const v = new DataView(d.buffer);
+    v.setUint16(0, opts.border.dg << (n * 4), true);
+    if (n < 2) v.setUint16(2, opts.border.icv << (n * 7), true);
+    else v.setUint32(4, opts.border.icv << ((n - 2) * 7), true);
+    parts.push(d);
+  }
+  const pattern =
+    opts.pattern ??
+    (opts.fillIcv === undefined ? undefined : { fls: 1, fore: 0x40, back: opts.fillIcv });
+  if (pattern) {
+    flags = (flags | 0x20000000) & ~0x00070000;
+    const d = new Uint8Array(4);
+    new DataView(d.buffer).setUint32(
+      0,
+      ((pattern.fls << 10) | (pattern.fore << 16) | (pattern.back << 23)) >>> 0,
+      true,
+    );
+    parts.push(d);
+  } else flags |= 0x00070000;
+  const head = new Uint8Array(6);
+  const v = new DataView(head.buffer);
+  v.setUint32(0, flags >>> 0, true);
+  v.setUint16(4, user, true); // fIfmtUser
+  return concat([head, ...parts]);
+}
+
+const ptgInt = (value: number): Uint8Array => Uint8Array.of(0x1e, value & 0xff, value >> 8);
+
+// CF (0x01B1): one conditional-format rule (XLS-13). ct/cp/cce1/cce2, then a DXFN,
+// then the operand formulas, as PtgInt constants or as their own tokens.
 export function cfRec(opts: {
   readonly type?: 1 | 2; // 1 = cellIs (default), 2 = expression
   readonly operator?: number; // cp 1..8 (default 5 = greaterThan)
@@ -899,36 +983,21 @@ export function cfRec(opts: {
   readonly secondIntValue?: number; // formula2 (PtgInt, for between/notBetween)
   readonly rgce1?: Uint8Array; // formula1 as its own tokens
   readonly rgce2?: Uint8Array; // formula2 as its own tokens
-  readonly fillFgIcv?: number; // dxf pattern foreground palette index
+  readonly fillIcv?: number; // the palette index of a solid ground
+  readonly dxfn?: Uint8Array; // the whole format, in place of `fillIcv`
 }): Uint8Array {
-  const ptgInt = (val: number): Uint8Array => {
-    const a = new Uint8Array(3);
-    a[0] = 0x1e;
-    new DataView(a.buffer).setUint16(1, val, true);
-    return a;
-  };
   const operand = (tokens: Uint8Array | undefined, value: number | undefined): Uint8Array =>
     tokens ?? (value !== undefined ? ptgInt(value) : new Uint8Array(0));
   const rgce1 = operand(opts.rgce1, opts.intValue);
   const rgce2 = operand(opts.rgce2, opts.secondIntValue);
-
-  const dxfParts: Array<Uint8Array> = [];
-  const header = new Uint8Array(6); // options dword (+ 2-byte word)
-  if (opts.fillFgIcv !== undefined) new DataView(header.buffer).setUint32(0, 0x20000000, true);
-  dxfParts.push(header);
-  if (opts.fillFgIcv !== undefined) {
-    const pat = new Uint8Array(4); // fls=solid (1<<10) | icvFg<<16
-    new DataView(pat.buffer).setUint32(0, ((1 << 10) | (opts.fillFgIcv << 16)) >>> 0, true);
-    dxfParts.push(pat);
-  }
-
   const head = new Uint8Array(6);
   const hv = new DataView(head.buffer);
   head[0] = opts.type ?? 1; // ct
-  head[1] = opts.operator ?? 5; // cp
+  head[1] = opts.operator ?? (opts.type === 2 ? 0 : 5); // cp
   hv.setUint16(2, rgce1.length, true); // cce1
   hv.setUint16(4, rgce2.length, true); // cce2
-  return rec(0x01b1, concat([head, ...dxfParts, rgce1, rgce2]));
+  const dxfn = opts.dxfn ?? dxfnBytes(opts.fillIcv === undefined ? {} : { fillIcv: opts.fillIcv });
+  return rec(0x01b1, concat([head, dxfn, rgce1, rgce2]));
 }
 
 // === Conditional formatting v12 (CondFmt12 + CF12) — XLS-CF12 =================
@@ -976,6 +1045,115 @@ function cf12Head(ct: number, priority: number, templateType: number): Uint8Arra
   return head;
 }
 
+// DXFN12: its length, a DXFN, and the colours the palette cannot say, each by what
+// it colours (ExtProp) — one of the theme's here, with its tint in 32767ths.
+export function dxfn12Bytes(
+  dxfn: Uint8Array,
+  ext: ReadonlyArray<{
+    readonly type: number;
+    readonly theme: number;
+    readonly tint?: number;
+  }> = [],
+): Uint8Array {
+  const props = ext.map(({ type, theme, tint }) => {
+    const d = new Uint8Array(20);
+    const v = new DataView(d.buffer);
+    v.setUint16(0, type, true); // extType
+    v.setUint16(2, 20, true); // cb, its own four bytes among them
+    v.setUint16(4, 3, true); // xclrType: one of the theme's
+    v.setInt16(6, tint ?? 0, true); // nTintShade
+    v.setUint32(8, theme, true);
+    return d;
+  });
+  const head = new Uint8Array(8); // XFExtNoFRT: six bytes of nothing, cexts
+  new DataView(head.buffer).setUint16(6, ext.length, true);
+  const body = concat([dxfn, ...(ext.length > 0 ? [head, ...props] : [])]);
+  const size = new Uint8Array(4);
+  new DataView(size.buffer).setUint32(0, body.length, true);
+  return concat([size, body]);
+}
+
+const NO_DXFN12 = new Uint8Array(6); // no length, two bytes of nothing
+
+// The sixteen bytes a rule's template is given: `value` in the first two.
+function templateParams(value: number): Uint8Array {
+  const d = new Uint8Array(17);
+  d[0] = 16;
+  new DataView(d.buffer).setUint16(1, value, true);
+  return d;
+}
+
+// CF12 (0x087A) — a comparison (ct 1), a formula (2) or a top ten (5).
+export function cf12Rec(opts: {
+  readonly ct: 1 | 2 | 5;
+  readonly operator?: number;
+  readonly rgce1?: Uint8Array;
+  readonly rgce2?: Uint8Array;
+  readonly dxfn12?: Uint8Array;
+  readonly priority: number;
+  readonly template?: number;
+  readonly param?: number;
+  readonly filter?: { readonly top: boolean; readonly percent: boolean; readonly rank: number };
+}): Uint8Array {
+  const head = new Uint8Array(18);
+  const v = new DataView(head.buffer);
+  v.setUint16(0, 0x087a, true);
+  head[12] = opts.ct;
+  head[13] = opts.operator ?? 0;
+  v.setUint16(14, opts.rgce1?.length ?? 0, true);
+  v.setUint16(16, opts.rgce2?.length ?? 0, true);
+  const tail = new Uint8Array(7); // fmlaActive's length, flags, ipriority, icfTemplate
+  const tv = new DataView(tail.buffer);
+  tv.setUint16(3, opts.priority, true);
+  tv.setUint16(5, opts.template ?? 0, true);
+  const { filter } = opts;
+  const own = filter
+    ? Uint8Array.of(6, 0, 0, (filter.top ? 1 : 0) | (filter.percent ? 2 : 0), filter.rank, 0)
+    : new Uint8Array(0);
+  return rec(
+    0x087a,
+    concat([
+      head,
+      opts.dxfn12 ?? NO_DXFN12,
+      opts.rgce1 ?? new Uint8Array(0),
+      opts.rgce2 ?? new Uint8Array(0),
+      tail,
+      templateParams(opts.param ?? 0),
+      own,
+    ]),
+  );
+}
+
+// CFEx (0x087B) — what Excel 2007 adds to a rule a CF states, or, with no `icf`,
+// the word that the CF12 after it belongs to the CondFmt named.
+export function cfExRec(opts: {
+  readonly id: number;
+  readonly icf?: number;
+  readonly priority?: number;
+  readonly active?: boolean;
+  readonly template?: number;
+  readonly param?: number;
+  readonly dxfn12?: Uint8Array;
+}): Uint8Array {
+  const head = new Uint8Array(18);
+  const v = new DataView(head.buffer);
+  v.setUint16(0, 0x087b, true);
+  v.setUint32(12, opts.icf === undefined ? 1 : 0, true); // fIsCF12
+  v.setUint16(16, opts.id, true);
+  if (opts.icf === undefined) return rec(0x087b, head);
+  const own = new Uint8Array(8);
+  const ov = new DataView(own.buffer);
+  ov.setUint16(0, opts.icf, true);
+  own[3] = opts.template ?? 0;
+  ov.setUint16(4, opts.priority ?? 1, true);
+  own[6] = opts.active === false ? 0 : 1;
+  own[7] = opts.dxfn12 ? 1 : 0;
+  return rec(
+    0x087b,
+    concat([head, own, opts.dxfn12 ?? new Uint8Array(0), templateParams(opts.param ?? 0)]),
+  );
+}
+
 // CF12 (0x087A) — a colour-scale rule: N stops, each a CFVO (+ 8-byte position) and
 // a literal-sRGB ExtendedColor (preceded by an 8-byte step counter).
 export function cf12ColorScaleRec(opts: {
@@ -999,10 +1177,12 @@ export function cf12DataBarRec(opts: {
   readonly rgb: readonly [number, number, number];
   readonly percentMin?: number;
   readonly percentMax?: number;
+  readonly hideValue?: boolean; // fShowValue left clear
   readonly min: Cf12Cfvo;
   readonly max: Cf12Cfvo;
 }): Uint8Array {
   const sub = new Uint8Array(6);
+  sub[3] = opts.hideValue ? 0 : 0x02;
   sub[4] = opts.percentMin ?? 0;
   sub[5] = opts.percentMax ?? 100;
   const struct = concat([

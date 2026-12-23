@@ -21,6 +21,7 @@ import {
   condFmtRec,
   dvRec,
   errRec,
+  externSheetRec,
   footerRec,
   formulaNumberRec,
   formulaStringRecs,
@@ -41,6 +42,7 @@ import {
   rightMarginRec,
   rkRec,
   rowRec,
+  selfSupBookRec,
   setupRec,
   topMarginRec,
   txoRecs,
@@ -376,7 +378,7 @@ describe('xls defined names (XLS-10)', () => {
       nameRec({ builtinId: 0x06, itab: 1, areas: [{ r0: 0, r1: 9, c0: 0, c1: 3 }] }),
     ]);
     expect(doc.definedNames).toEqual([
-      { name: '_xlnm.Print_Area', localSheetId: 0, value: 'A1:D10' },
+      { name: '_xlnm.Print_Area', localSheetId: 0, value: 'S!$A$1:$D$10' },
     ]);
     expect(resolvePrintArea(doc.definedNames, 0)).toEqual({
       startColumn: 0,
@@ -404,9 +406,11 @@ describe('xls defined names (XLS-10)', () => {
 
   it('reads a regular (user) named range', () => {
     const doc = docWith([
+      selfSupBookRec(1),
+      externSheetRec([0]),
       nameRec({ name: 'MyRange', itab: 0, areas: [{ r0: 1, r1: 4, c0: 1, c1: 2 }] }),
     ]);
-    expect(doc.definedNames).toEqual([{ name: 'MyRange', value: 'B2:C5' }]);
+    expect(doc.definedNames).toEqual([{ name: 'MyRange', value: 'S!$B$2:$C$5' }]);
   });
 
   it('skips a name with no resolvable reference (no wrong range)', () => {
@@ -611,7 +615,7 @@ describe('xls conditional formatting (XLS-13)', () => {
             records: [
               numberRec(0, 0, cellValue),
               condFmtRec({ ccf: 1, ranges: [{ r0: 0, r1: 2, c0: 0, c1: 0 }] }),
-              cfRec({ operator: 5, intValue: 5, fillFgIcv: 10 }), // greaterThan 5, red fill
+              cfRec({ operator: 5, intValue: 5, fillIcv: 10 }), // greaterThan 5, red fill
             ],
           },
         ],
@@ -629,7 +633,7 @@ describe('xls conditional formatting (XLS-13)', () => {
       },
     ]);
     expect(doc.styles.dxfs?.[0]?.fill?.patternType).toBe('solid');
-    expect(doc.styles.dxfs?.[0]?.fill?.fgColorHex).toMatch(/^[0-9A-F]{6}$/);
+    expect(doc.styles.dxfs?.[0]?.fill?.bgColorHex).toBe('FF0000');
   });
 
   it('shades a matching cell through the projection', () => {
@@ -788,17 +792,6 @@ describe('xls conditional formatting v12 (XLS-CF12)', () => {
     );
     const rules = doc.sheets[0]!.grid.conditionalFormats?.[0]?.rules;
     expect(rules?.map((r) => r.type)).toEqual(['dataBar', 'iconSet']);
-  });
-
-  it('skips a graphical rule whose colour is theme-relative, never guessing', () => {
-    // A data bar whose ExtendedColor is themed (xclrType 3) cannot be resolved to a
-    // concrete sRGB value, so the whole rule is dropped rather than mis-coloured.
-    const themed = cf12DataBarRec({ rgb: [0, 0, 0], min: { type: 2 }, max: { type: 3 } });
-    // The ExtendedColor sits after rec header(4) + CF12 header(48) + data-bar sub(6);
-    // flip its xclrType from 2 (literal RGB) to 3 (themed) so it cannot resolve.
-    new DataView(themed.buffer).setUint32(4 + 48 + 6, 3, true);
-    const doc = cf12Sheet(themed);
-    expect(doc.sheets[0]!.grid.conditionalFormats).toBeUndefined();
   });
 });
 

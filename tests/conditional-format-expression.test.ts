@@ -337,6 +337,39 @@ describe('conditional formatting — a cellIs operand that is a formula', () => 
   });
 });
 
+describe('conditional formatting — the line under a match', () => {
+  it('underlines the cells a rule underlines, and takes the line from the ones it clears', () => {
+    const styles = STYLES.replace('<fonts count="1">', '<fonts count="2">')
+      .replace('</fonts>', '<font><u/><sz val="11"/><name val="Calibri"/></font></fonts>')
+      .replace('</cellXfs>', '<xf numFmtId="0" fontId="1" fillId="0" borderId="0"/></cellXfs>')
+      .replace(
+        /<dxfs[\s\S]*<\/dxfs>/,
+        '<dxfs count="2"><dxf><font><u val="double"/></font></dxf>' +
+          '<dxf><font><u val="none"/></font></dxf></dxfs>',
+      );
+    const rule = (n: number, formula: string): string =>
+      `<cfRule type="expression" dxfId="${n}" priority="${n + 1}"><formula>${formula}</formula></cfRule>`;
+    const lines = (style: number): Array<string | undefined> => {
+      const sheet = readXlsxToSheetDoc(
+        buildXlsx({
+          rows: [1, 2, 3].map((value) => [{ value, styleIndex: style }]),
+          stylesXml: styles,
+          conditionalFormattingXml: `<conditionalFormatting sqref="A1:A3">${rule(0, 'A1=1')}${rule(1, 'A1=2')}</conditionalFormatting>`,
+        }),
+      );
+      const table = projectSheetDoc(sheet, {}).body.find((el) => el.kind === 'table');
+      if (table?.kind !== 'table') throw new Error('expected a grid table');
+      return table.table.rows.map((row) => {
+        const block = row.cells[0]?.content[0];
+        const run = block?.kind === 'paragraph' ? block.paragraph.runs[0] : undefined;
+        return run?.properties.underline;
+      });
+    };
+    expect(lines(0)).toEqual(['single', 'none', 'none']);
+    expect(lines(1)).toEqual(['single', 'none', 'single']);
+  });
+});
+
 describe('conditional formatting — timePeriod (E-SHEET W9)', () => {
   const now = new Date(Date.UTC(2026, 5, 17)); // 2026-06-17
   const serial = (y: number, m: number, d: number): number =>

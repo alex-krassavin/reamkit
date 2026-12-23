@@ -195,6 +195,7 @@ export function parseDxf(item: unknown, colors: WorkbookColors): Dxf {
       if (hasChild(fontObj, 'b')) font.bold = childToggle(fontObj, 'b');
       if (hasChild(fontObj, 'i')) font.italic = childToggle(fontObj, 'i');
       if (hasChild(fontObj, 'strike')) font.strike = childToggle(fontObj, 'strike');
+      if (hasChild(fontObj, 'u')) font.underline = childUnderline(fontObj);
       const colorHex = colorOf(asObject(fontObj['color']), colors);
       if (colorHex) font.colorHex = colorHex;
       if (Object.keys(font).length > 0) dxf.font = font;
@@ -637,7 +638,7 @@ function parseIndexedColors(root: Record<string, unknown>): ReadonlyArray<string
  * first two slots are swapped, so `theme="0"` is the light background and
  * `theme="1"` the dark text, while `theme1.xml` writes `dk1` before `lt1`.
  */
-const THEME_SLOTS: ReadonlyArray<string> = [
+export const THEME_SLOTS: ReadonlyArray<string> = [
   'lt1',
   'dk1',
   'lt2',

@@ -23,16 +23,8 @@ import type {
   SheetImageRef,
 } from '@/core/ir/sheet';
 import type {
-  CfOperator,
-  CfRuleCellIs,
-  CfRuleColorScale,
-  CfRuleDataBar,
-  CfRuleIconSet,
-  Cfvo,
-  CfvoType,
   ColumnStyle,
   ColumnWidth,
-  ConditionalFormat,
   DataValidation,
   DataValidationType,
   DefinedName,
@@ -44,7 +36,6 @@ import type {
   RowStyle,
   SheetPane,
   WorksheetCell,
-  XlsxFill,
   XlsxFont,
   XlsxPageMargins,
   XlsxPageSetup,
@@ -54,6 +45,8 @@ import type { ArtRect } from '@/core/ole/art-place';
 import type { DrawingDefaults, EscherAnchor, EscherShape } from '@/excel/xls/escher';
 
 import type { BiffChartHost } from '@/excel/xls/biff-chart';
+import type { FormulaBook } from '@/excel/xls/biff-formula';
+import type { RuleBook } from '@/excel/xls/biff-rules';
 import type { TextObject } from '@/excel/xls/shape-words';
 import type { ChartSheet } from '@/excel/chart-cells';
 import type { Feature, Loss, LossSeverity, ResourceId } from '@/core/ir';
@@ -62,7 +55,9 @@ import { customGeometryOf, directColor, shapeFillOf, shapeLineOf } from '@/core/
 import { legacyGeometry } from '@/core/ole/legacy-shapes';
 import { textPathBody, textPathPaint } from '@/word/word-art';
 import { columnUnitTwips, resolveCellText } from '@/excel/print-model';
+import { biffFormulaText, columnLetters } from '@/excel/xls/biff-formula';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
+import { parseSheetRules } from '@/excel/xls/biff-rules';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
 import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
@@ -112,6 +107,7 @@ const REC = {
   HLINK: 0x01b8, // cell/range hyperlink (§2.4.140)
   NAME: 0x0018, // Lbl — workbook defined name (print area/titles, named range) XLS-10
   SUPBOOK: 0x01ae, // §2.4.271 a supporting link (this workbook, an add-in, another)
+  EXTERNNAME: 0x0023, // a name of the supporting link before it
   EXTERNSHEET: 0x0017, // §2.4.106 the XTIs a 3-D reference's ixti indexes
   CHART: 0x1002, // §2.4.45 a chart's position and size
   // Print model (all sheet-scoped) — XLS-9.
@@ -133,12 +129,6 @@ const REC = {
   OBJ: 0x005d, // Obj — the comment's text-box object (FtCmo ot 0x19)
   // Data validation (sheet-scoped) — XLS-12.
   DV: 0x01be, // one validation rule (DVAL 0x01B2 is the table header, not needed)
-  // Conditional formatting (sheet-scoped) — XLS-13.
-  CONDFMT: 0x01b0, // CondFmt — the range set + count of CF rules that follow
-  CF: 0x01b1, // one CF rule (classic cellIs / expression)
-  // Conditional formatting v12 (Excel 2007+ graphical rules) — XLS-CF12.
-  CONDFMT12: 0x0879, // CondFmt12 — the range set + count of CF12 rules that follow
-  CF12: 0x087a, // one CF12 rule (colour scale / data bar / icon set, …)
 } as const;
 
 // §2.4.28 BoundSheet8's dt: a worksheet (or dialog sheet), a chart sheet.
@@ -146,6 +136,8 @@ const SHEET_WORKSHEET = 0x00;
 const SHEET_CHART = 0x02;
 // §2.4.271 SupBook's cch where the link is this workbook itself.
 const SUPBOOK_SELF = 0x0401;
+// …and where it is the add-ins, whose names are the functions they add.
+const SUPBOOK_ADD_IN = 0x3a01;
 
 // Bombs / corruption guards.
 const MAX_SHEETS = 4096;
@@ -197,6 +189,8 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   // The SupBooks that link this workbook to itself, by their place, and the
   // ExternSheet's XTIs: a 3-D reference's ixti → a SupBook and a sheet tab.
   const selfBooks = new Set<number>();
+  // The functions of each SupBook that is the add-ins', by its place.
+  const addIns = new Map<number, Array<string>>();
   let supBooks = 0;
   let xtis: ReadonlyArray<{ readonly book: number; readonly tab: number }> = [];
   for (let i = 0; i < globals.length; i++) {
@@ -206,8 +200,16 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
         lblRecords.push(rec.data);
         break;
       case REC.SUPBOOK:
-        if (rec.data.length >= 4 && readU16(rec.data, 2) === SUPBOOK_SELF) selfBooks.add(supBooks);
+        if (rec.data.length >= 4) {
+          const link = readU16(rec.data, 2);
+          if (link === SUPBOOK_SELF) selfBooks.add(supBooks);
+          else if (link === SUPBOOK_ADD_IN) addIns.set(supBooks, []);
+        }
         supBooks++;
+        break;
+      case REC.EXTERNNAME:
+        // Its flags (2), four bytes of nothing, the name.
+        addIns.get(supBooks - 1)?.push(readShortString(rec.data, 6));
         break;
       case REC.EXTERNSHEET: {
         const blocks = [rec.data];
@@ -245,10 +247,10 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   // Embedded charts resolved against each sheet's cells, keyed globally (XLS-6).
   const chartData = new Map<string, Chart>();
   // Conditional-format differential formats accumulate workbook-wide; each cfRule's
-  // dxfId indexes this shared array (XLS-13). The palette resolves dxf colours the
-  // same way the XF styles do.
+  // dxfId indexes this shared array (XLS-13).
   const dxfs: Array<Dxf> = [];
-  const cfColor = buildBiffPalette(globals);
+  const paletteColor = buildBiffPalette(globals);
+  const theme = parseBiffTheme(globals);
 
   // Every worksheet by its tab (its place among the BoundSheet8 records), read
   // before any of their drawings: a chart's 3-D reference reads the sheet its XTI
@@ -261,9 +263,24 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     return (selfBooks.has(xti.book) ? read.get(xti.tab)?.grid : undefined) ?? null;
   };
   const baseStyles = parseBiffStyles(globals);
+  const names = lblRecords.map(lblName);
+  const formulas: FormulaBook = {
+    name: (index) => names[index - 1]?.name,
+    sheet: (ixti) => {
+      const xti = xtis[ixti];
+      return xti && selfBooks.has(xti.book) ? boundSheets[xti.tab]?.name : undefined;
+    },
+    external: (ixti, index) => addIns.get(xtis[ixti]?.book ?? -1)?.[index - 1],
+  };
+  const rules: RuleBook = {
+    color: paletteColor,
+    theme: theme.resolveColor,
+    numFmts: baseStyles.numFmts,
+    formulas,
+  };
   const chartHost: BiffChartHost = {
-    color: cfColor,
-    theme: parseBiffTheme(globals),
+    color: paletteColor,
+    theme,
     numFmts: baseStyles.numFmts,
     fonts: baseStyles.fonts,
     cellText: (cell) => resolveCellText(cell, sharedStrings, baseStyles, date1904),
@@ -281,7 +298,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     defaults: {
       prop: drawingDefaults(drawingGroup),
       color: (ref) =>
-        ref >>> 24 === COLORREF_PALETTE ? drawingColor(ref & 0xff, cfColor) : directColor(ref),
+        ref >>> 24 === COLORREF_PALETTE ? drawingColor(ref & 0xff, paletteColor) : directColor(ref),
     },
     resources,
     sharedStrings,
@@ -298,7 +315,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_WORKSHEET) continue; // macro sheets and modules never print
     if (bs.offset + 4 > wb.length) continue;
-    read.set(tab, readSheet(wb, view, bs.offset, dxfs, cfColor, loseOn(bs.name)));
+    read.set(tab, readSheet(wb, view, bs.offset, dxfs, rules, loseOn(bs.name)));
   }
   for (const [tab, sheet] of read) {
     const bs = boundSheets[tab]!;
@@ -344,7 +361,11 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     sharedStrings,
     definedNames: buildDefinedNames(
       lblRecords,
-      boundSheets.map((_, tab) => placed.findIndex((p) => p.tab === tab)),
+      boundSheets.map((bs, tab) => ({
+        name: bs.name,
+        at: placed.findIndex((p) => p.tab === tab),
+      })),
+      formulas,
     ),
     date1904,
     resources,
@@ -584,7 +605,7 @@ function readSheet(
   view: DataView,
   start: number,
   dxfs: Array<Dxf>,
-  cfColor: (icv: number) => string | undefined,
+  book: RuleBook,
   lose: SheetLoss,
 ): ReadSheet {
   // The sheet's own records, without the chart substreams nested in it: a
@@ -777,12 +798,15 @@ function readSheet(
     }
   }
 
-  const dataValidations = parseDataValidations(records);
-  const conditionalFormats = [
-    ...parseConditionalFormats(records, dxfs, cfColor),
-    ...parseConditionalFormats12(records, cfColor),
-  ];
-  loseUnreadRules(records, conditionalFormats, lose);
+  const dataValidations = parseDataValidations(records, book.formulas);
+  const { formats: conditionalFormats, unread } = parseSheetRules(records, book, dxfs);
+  if (unread.length > 0) {
+    lose(
+      'dropped',
+      FEATURES.cellFormatting,
+      `${unread.length} conditional format rule(s) are not read: ${[...new Set(unread)].join('; ')}`,
+    );
+  }
   // A frozen pane only when Window2 set fFrozen and the Pane split is non-zero.
   const pane: SheetPane | undefined =
     frozen && paneSplit && (paneSplit.rows > 0 || paneSplit.cols > 0)
@@ -1249,157 +1273,76 @@ const BUILTIN_NAMES: ReadonlyMap<number, string> = new Map([
   [0x07, '_xlnm.Print_Titles'],
 ]);
 
-// One area extracted from a name's parsed formula, 0-based inclusive.
-interface NameArea {
-  r0: number;
-  r1: number;
-  c0: number;
-  c1: number;
+/** A sheet of the workbook: its name, and its place among `SheetDoc.sheets` or -1. */
+interface NamedSheet {
+  readonly name: string;
+  readonly at: number;
 }
+
+// Lbl's flags: a macro's name, a macro sheet's or a Visual Basic one's, and a
+// name of Excel's own, stored as one character.
+const LBL_MACRO = 0x000e;
+const LBL_BUILTIN = 0x0020;
+const LBL_NAME = 14;
 
 // The workbook's Lbl (defined-name) records → DefinedName[] in the same shape the
 // OOXML reader produces, so the projection resolves print areas / titles (and the
 // writer round-trips named ranges) identically.
 function buildDefinedNames(
   lblRecords: ReadonlyArray<Uint8Array>,
-  sheetOfTab: ReadonlyArray<number>,
+  sheets: ReadonlyArray<NamedSheet>,
+  formulas: FormulaBook,
 ): Array<DefinedName> {
-  // A Lbl's 1-based itab counts every BoundSheet8; localSheetId counts the
-  // sheets SheetDoc.sheets holds (worksheets and chart sheets): each tab's
-  // place there, or -1 where it holds none.
-  const wsIndex = sheetOfTab.map((i) => (i < 0 ? undefined : i));
-
   const out: Array<DefinedName> = [];
   for (const d of lblRecords) {
-    const dn = parseLbl(d, wsIndex);
+    const dn = parseLbl(d, sheets, formulas);
     if (dn) out.push(dn);
   }
   return out;
 }
 
-// One Lbl record (§2.4.150) → a DefinedName, or undefined when it is an unmodelled
-// built-in, an unparseable formula, or scoped to a non-worksheet (missing, never
-// wrong). Layout: grbit(2) chKey(1) cch(1) cce(2) reserved(2) itab(2) reserved(4)
-// then the Name (XLUnicodeStringNoCch: flags(1) + chars) then the rgce formula.
+// A Lbl record's own name and the end of it, or undefined for one of Excel's that
+// means nothing here.
+function lblName(d: Uint8Array): { readonly name: string; readonly end: number } | undefined {
+  if (d.length < LBL_NAME + 1) return undefined;
+  const cch = d[3]!;
+  const highByte = (d[LBL_NAME]! & 0x01) !== 0;
+  const start = LBL_NAME + 1;
+  const end = start + cch * (highByte ? 2 : 1);
+  const name =
+    (readU16(d, 0) & LBL_BUILTIN) !== 0
+      ? BUILTIN_NAMES.get(highByte ? readU16(d, start) : (d[start] ?? 0xff))
+      : decodeChars(d, start, cch, highByte);
+  return name ? { name, end } : undefined;
+}
+
+// One Lbl record (§2.4.150) → a DefinedName, or undefined where it is one of
+// Excel's own or a macro's, holds a formula this has no words for, or belongs to a
+// sheet that is not read. Layout: grbit(2) chKey(1) cch(1) cce(2) reserved(2)
+// itab(2) reserved(4) then the Name (XLUnicodeStringNoCch: flags(1) + chars) then
+// the rgce formula.
 function parseLbl(
   d: Uint8Array,
-  wsIndex: ReadonlyArray<number | undefined>,
+  sheets: ReadonlyArray<NamedSheet>,
+  formulas: FormulaBook,
 ): DefinedName | undefined {
-  if (d.length < 15) return undefined;
-  const grbit = readU16(d, 0);
-  const builtin = (grbit & 0x0020) !== 0; // fBuiltin
-  const cch = d[3]!;
-  const cce = readU16(d, 4);
+  const own = lblName(d);
+  // `_xlfn.` names are the functions of a later Excel, by which a formula calls them.
+  if (!own || (readU16(d, 0) & LBL_MACRO) !== 0 || own.name.startsWith('_xlfn.')) return undefined;
+  // The 1-based itab counts every BoundSheet8; localSheetId counts the sheets
+  // SheetDoc.sheets holds (worksheets and chart sheets).
   const itab = readU16(d, 8);
-  const nameFlags = d[14]!; // XLUnicodeStringNoCch flags (fHighByte = bit 0)
-  const highByte = (nameFlags & 0x01) !== 0;
-  const nameBytes = cch * (highByte ? 2 : 1);
-
-  let name: string;
-  if (builtin) {
-    const id = highByte ? readU16(d, 15) : (d[15] ?? 0xff); // the single built-in id char
-    const mapped = BUILTIN_NAMES.get(id);
-    if (mapped === undefined) return undefined;
-    name = mapped;
-  } else {
-    name = decodeChars(d, 15, cch, highByte);
-    if (name.length === 0) return undefined;
-  }
-
-  const rgceOff = 15 + nameBytes;
-  const value = formatNameValue(d.subarray(rgceOff, Math.min(d.length, rgceOff + cce)));
-  if (value === undefined) return undefined; // unparseable formula → skip
-
-  if (itab > 0) {
-    const localSheetId = wsIndex[itab - 1];
-    if (localSheetId === undefined) return undefined; // scoped to a non-worksheet
-    return { name, value, localSheetId };
-  }
-  return { name, value };
-}
-
-// A name's NameParsedFormula (Rgce) → an A1-style value string (the form the
-// OOXML defined-name resolver parses). Walks the ptg stream collecting the cell
-// ranges it references; any unrecognized ptg aborts the walk so a name resolves
-// to its ranges or to nothing — never to a wrong range.
-function formatNameValue(rgce: Uint8Array): string | undefined {
-  const areas = extractNameAreas(rgce);
-  return areas ? areas.map(formatArea).join(',') : undefined;
-}
-
-function extractNameAreas(rgce: Uint8Array): Array<NameArea> | undefined {
-  const areas: Array<NameArea> = [];
-  let off = 0;
-  while (off < rgce.length) {
-    const ptg = rgce[off]!;
-    const base = ptg & 0x1f;
-    // Operand ptgs carry a class in bits 5–6 (ptg ≥ 0x20); operators are < 0x20.
-    if (ptg >= 0x20 && base === 0x05) {
-      // PtgArea (2-D): an 8-byte RgceArea.
-      if (off + 9 > rgce.length) return undefined;
-      areas.push(readArea(rgce, off + 1));
-      off += 9;
-    } else if (ptg >= 0x20 && base === 0x1b) {
-      // PtgArea3d: a 2-byte ixti then the 8-byte area.
-      if (off + 11 > rgce.length) return undefined;
-      areas.push(readArea(rgce, off + 3));
-      off += 11;
-    } else if (ptg >= 0x20 && base === 0x04) {
-      // PtgRef (single cell): a 4-byte RgceLoc.
-      if (off + 5 > rgce.length) return undefined;
-      areas.push(readCell(rgce, off + 1));
-      off += 5;
-    } else if (ptg >= 0x20 && base === 0x1a) {
-      // PtgRef3d: ixti then the 4-byte loc.
-      if (off + 7 > rgce.length) return undefined;
-      areas.push(readCell(rgce, off + 3));
-      off += 7;
-    } else if (ptg >= 0x20 && base === 0x09) {
-      off += 3; // PtgMemFunc: ptg + cce; the subexpression follows inline
-    } else if (ptg >= 0x20 && base === 0x06) {
-      off += 7; // PtgMemArea: ptg + reserved(4) + cce; subexpression inline
-    } else if (ptg === 0x10 || ptg === 0x0f || ptg === 0x11 || ptg === 0x15) {
-      off += 1; // tUnion (,) / tIsect (space) / tRange (:) / tParen
-    } else {
-      return undefined; // an unmodelled ptg — abort rather than risk a wrong range
-    }
-  }
-  return areas.length > 0 ? areas : undefined;
-}
-
-function readArea(d: Uint8Array, off: number): NameArea {
-  return {
-    r0: readU16(d, off),
-    r1: readU16(d, off + 2),
-    c0: readU16(d, off + 4) & 0x3fff,
-    c1: readU16(d, off + 6) & 0x3fff,
-  };
-}
-function readCell(d: Uint8Array, off: number): NameArea {
-  const r = readU16(d, off);
-  const c = readU16(d, off + 2) & 0x3fff;
-  return { r0: r, r1: r, c0: c, c1: c };
-}
-
-// An area → an A1 token: a whole-row band (full column span) is "r0:r1", a
-// whole-column band is "cA:cB", a single cell is "A1", else "A1:B2".
-function formatArea(a: NameArea): string {
-  const fullWidth = a.c0 === 0 && a.c1 >= 0xff; // repeat-rows band
-  const fullHeight = a.r0 === 0 && a.r1 >= 0xffff; // repeat-columns band
-  if (fullWidth && !fullHeight) return `${a.r0 + 1}:${a.r1 + 1}`;
-  if (fullHeight && !fullWidth) return `${colLetters(a.c0)}:${colLetters(a.c1)}`;
-  const tl = `${colLetters(a.c0)}${a.r0 + 1}`;
-  return a.r0 === a.r1 && a.c0 === a.c1 ? tl : `${tl}:${colLetters(a.c1)}${a.r1 + 1}`;
-}
-function colLetters(c: number): string {
-  let n = c + 1;
-  let s = '';
-  while (n > 0) {
-    n--;
-    s = String.fromCharCode(65 + (n % 26)) + s;
-    n = Math.floor(n / 26);
-  }
-  return s;
+  const home = itab > 0 ? sheets[itab - 1] : undefined;
+  if (itab > 0 && (home === undefined || home.at < 0)) return undefined;
+  const value = biffFormulaText(
+    d.subarray(own.end, Math.min(d.length, own.end + readU16(d, 4))),
+    // What a sheet prints is on that sheet.
+    { ...formulas, sheet: (ixti) => formulas.sheet(ixti) ?? home?.name },
+    undefined,
+    true,
+  );
+  if (value === undefined) return undefined;
+  return { name: own.name, value, ...(home ? { localSheetId: home.at } : {}) };
 }
 
 // === Data validation (DV records) — XLS-12 ===================================
@@ -1436,11 +1379,14 @@ const DV_OPERATOR_TYPES = new Set<DataValidationType>([
 
 // The sheet's DV records → DataValidation[] in the same shape the OOXML reader
 // builds, so a `list` rule paints the projection's in-cell dropdown affordance.
-function parseDataValidations(records: ReadonlyArray<BiffRecord>): Array<DataValidation> {
+function parseDataValidations(
+  records: ReadonlyArray<BiffRecord>,
+  formulas: FormulaBook,
+): Array<DataValidation> {
   const out: Array<DataValidation> = [];
   for (const r of records) {
     if (r.type === REC.DV) {
-      const dv = parseDv(r.data);
+      const dv = parseDv(r.data, formulas);
       if (dv) out.push(dv);
     }
   }
@@ -1451,7 +1397,7 @@ function parseDataValidations(records: ReadonlyArray<BiffRecord>): Array<DataVal
 // (missing, never wrong). Layout: dwDvFlags(u32), four XLUnicodeStrings
 // (promptTitle/errorTitle/prompt/error), two DVParsedFormulas (cce + unused +
 // rgce), then a SqRefU (count + Ref8U array).
-function parseDv(d: Uint8Array): DataValidation | undefined {
+function parseDv(d: Uint8Array, formulas: FormulaBook): DataValidation | undefined {
   if (d.length < 4) return undefined;
   const flags = readU32(d, 0);
   const type = DV_TYPES[flags & 0x0f];
@@ -1475,7 +1421,9 @@ function parseDv(d: Uint8Array): DataValidation | undefined {
   off += cce1;
   if (off + 4 > d.length) return undefined;
   const cce2 = readU16(d, off);
-  off += 4 + cce2; // skip formula2 (unused for list / most rules)
+  off += 4;
+  const rgce2 = d.subarray(off, Math.min(d.length, off + cce2));
+  off += cce2;
 
   if (off + 2 > d.length) return undefined;
   const cref = readU16(d, off);
@@ -1492,7 +1440,16 @@ function parseDv(d: Uint8Array): DataValidation | undefined {
   }
   if (ranges.length === 0) return undefined;
 
-  const formula1 = type === 'list' ? extractListSource(rgce1) : undefined;
+  // Relative references are written for the topmost row and the leftmost column of
+  // all the cells, as an .xlsx writes them.
+  const origin = {
+    row: Math.min(...ranges.map((r) => r.startRow)),
+    column: Math.min(...ranges.map((r) => r.startColumn)),
+  };
+  const first = biffFormulaText(rgce1, formulas, origin);
+  // A list typed into the dialog has a NUL between its entries (fStrLookup).
+  const formula1 = (flags & 0x80) !== 0 ? first?.replaceAll('\0', ',') : first;
+  const formula2 = biffFormulaText(rgce2, formulas, origin);
   return {
     type,
     ranges,
@@ -1506,18 +1463,8 @@ function parseDv(d: Uint8Array): DataValidation | undefined {
     ...(prompt.value ? { prompt: prompt.value } : {}),
     ...(error.value ? { error: error.value } : {}),
     ...(formula1 ? { formula1 } : {}),
+    ...(formula2 ? { formula2 } : {}),
   };
-}
-
-// A `list` validation's source from rgce1: a PtgStr (0x17) literal "a,b,c", or an
-// area reference rendered to A1. Undefined when neither (the dropdown still shows).
-function extractListSource(rgce: Uint8Array): string | undefined {
-  if (rgce.length >= 3 && rgce[0] === 0x17) {
-    const cch = rgce[1]!;
-    return `"${decodeChars(rgce, 3, cch, (rgce[2]! & 0x01) !== 0)}"`;
-  }
-  const areas = extractNameAreas(rgce);
-  return areas ? areas.map(formatArea).join(',') : undefined;
 }
 
 // An XLUnicodeString that also returns its end offset (readXlString returns only
@@ -1531,430 +1478,6 @@ function readXlStringEnd(d: Uint8Array, off: number): { value: string; next: num
   if ((flags & 0x08) !== 0) p += 2; // rich-run count
   if ((flags & 0x04) !== 0) p += 4; // phonetic size
   return { value: decodeChars(d, p, cch, high), next: p + cch * (high ? 2 : 1) };
-}
-
-// === Conditional formatting (CondFmt + CF) — XLS-13 ==========================
-
-// §2.4.42 CF.ct — a rule that compares the cell's value; the other kind is a formula.
-const CF_CELL_IS = 0x01;
-
-// CF.cp (comparison operator) → the model's CfOperator (cellIs only).
-const CF_OPERATORS: ReadonlyArray<CfOperator | undefined> = [
-  undefined, // 0x00 no comparison
-  'between',
-  'notBetween',
-  'equal',
-  'notEqual',
-  'greaterThan',
-  'lessThan',
-  'greaterThanOrEqual',
-  'lessThanOrEqual',
-];
-
-// DXFN option-flag "block present" bits (POI CFRuleBase): font / align / border /
-// pattern / protection, each a fixed size when present.
-const DXF_FONT = 0x04000000;
-const DXF_ALIGN = 0x08000000;
-const DXF_BORDER = 0x10000000;
-const DXF_PATTERN = 0x20000000;
-const DXF_PROT = 0x40000000;
-
-// A sheet's CondFmt + CF runs → ConditionalFormat[] (classic cellIs rules; the CF12 colorScale/dataBar/iconSet extensions ride a separate record set
-// read by parseConditionalFormats12). Each CondFmt (0x1B0) gives the sqref ranges
-// and a count of CF (0x1B1) records that follow; each CF appends its dxf to the
-// workbook `dxfs` array
-// (its index = the rule's dxfId), so the projection resolves the fill exactly as
-// the OOXML path does.
-function parseConditionalFormats(
-  records: ReadonlyArray<BiffRecord>,
-  dxfs: Array<Dxf>,
-  color: (icv: number) => string | undefined,
-): Array<ConditionalFormat> {
-  const out: Array<ConditionalFormat> = [];
-  for (let i = 0; i < records.length; i++) {
-    if (records[i]!.type !== REC.CONDFMT) continue;
-    const head = records[i]!.data;
-    if (head.length < 14) continue;
-    const ccf = readU16(head, 0);
-    const cref = readU16(head, 12);
-    const ranges: Array<MergedRange> = [];
-    for (let k = 0; k < cref && 14 + k * 8 + 8 <= head.length; k++) {
-      const o = 14 + k * 8;
-      ranges.push({
-        startRow: readU16(head, o),
-        endRow: readU16(head, o + 2),
-        startColumn: readU16(head, o + 4),
-        endColumn: readU16(head, o + 6),
-      });
-    }
-    // The next `ccf` records of type CF carry this group's rules.
-    const rules: Array<CfRuleCellIs> = [];
-    let priority = 1;
-    for (let j = i + 1; j <= i + ccf && j < records.length; j++) {
-      if (records[j]!.type !== REC.CF) break;
-      const rule = parseCfRule(records[j]!.data, dxfs, color, priority++);
-      if (rule) rules.push(rule);
-    }
-    if (ranges.length > 0 && rules.length > 0) out.push({ ranges, rules });
-  }
-  return out;
-}
-
-// What of a sheet's rules is not read: each is a CF or a CF12 record, and what
-// they are becomes a rule or is said to be lost.
-function loseUnreadRules(
-  records: ReadonlyArray<BiffRecord>,
-  read: ReadonlyArray<ConditionalFormat>,
-  lose: SheetLoss,
-): void {
-  const held = records.filter((r) => r.type === REC.CF || r.type === REC.CF12).length;
-  const unread = held - read.reduce((n, cf) => n + cf.rules.length, 0);
-  if (unread > 0) {
-    lose(
-      'dropped',
-      FEATURES.cellFormatting,
-      `${unread} conditional format rule(s) are not read: one whose condition or operand is a formula, a top or bottom ten, or a colour of the theme`,
-    );
-  }
-}
-
-// One CF record (§2.4.42) → a cellIs rule. Its dxf (fill/font colour) is appended
-// to `dxfs`; the operand formulas are located from the record tail (recLen − cce2
-// − cce1) so a miscomputed DXFN size can't corrupt them. A rule whose condition or
-// operand is a formula is not read (see loseUnreadRules).
-function parseCfRule(
-  d: Uint8Array,
-  dxfs: Array<Dxf>,
-  color: (icv: number) => string | undefined,
-  priority: number,
-): CfRuleCellIs | undefined {
-  if (d.length < 6 || d[0] !== CF_CELL_IS) return undefined;
-  const cce1 = readU16(d, 2);
-  const cce2 = readU16(d, 4);
-  const rgce1Start = d.length - cce2 - cce1;
-  if (rgce1Start < 6) return undefined;
-
-  const operator = CF_OPERATORS[d[1]!];
-  if (operator === undefined) return undefined;
-  const formulas: Array<string> = [];
-  const f1 = cfConstant(d.subarray(rgce1Start, d.length - cce2));
-  if (f1 === undefined) return undefined;
-  formulas.push(f1);
-  if (cce2 > 0) {
-    const f2 = cfConstant(d.subarray(d.length - cce2));
-    if (f2 === undefined) return undefined;
-    formulas.push(f2);
-  }
-
-  const dxfId = dxfs.length;
-  dxfs.push(parseCfDxf(d, rgce1Start, color));
-  return { type: 'cellIs', priority, operator, formulas, dxfId };
-}
-
-// The CF record's DXFN (offset 6 .. rgce1Start) → a Dxf (fill + font colour). The
-// option-flag dword names which fixed-size sub-blocks are present; the colour is
-// read only when the block walk lands exactly on rgce1Start (else the DXFN has an
-// unmodelled block and the colour is left out — graceful, never wrong).
-function parseCfDxf(
-  d: Uint8Array,
-  rgce1Start: number,
-  color: (icv: number) => string | undefined,
-): Dxf {
-  const dxf: { font?: XlsxFont; fill?: XlsxFill } = {};
-  if (rgce1Start < 12) return dxf;
-  const options = readU32(d, 6);
-  let p = 6 + 6; // past the 6-byte DXFN header (4-byte options + 2-byte word)
-  const fontAt = (options & DXF_FONT) !== 0 ? p : -1;
-  if (options & DXF_FONT) p += 118; // dxffntd
-  if (options & DXF_ALIGN) p += 8; // dxfalc
-  if (options & DXF_BORDER) p += 8; // dxfbdr
-  const patAt = (options & DXF_PATTERN) !== 0 ? p : -1;
-  if (options & DXF_PATTERN) p += 4; // dxfpat
-  if (options & DXF_PROT) p += 2; // dxfprot
-  if (p !== rgce1Start) return dxf; // an unmodelled DXFN block → leave the colour out
-
-  if (patAt >= 0 && patAt + 4 <= d.length) {
-    const pat = readU32(d, patAt);
-    const hex = color((pat >> 16) & 0x7f) ?? color((pat >> 23) & 0x7f);
-    if (hex) dxf.fill = { patternType: 'solid', fgColorHex: hex }; // fg = the solid colour
-  }
-  if (fontAt >= 0 && fontAt + 84 <= d.length) {
-    const icvFore = readU32(d, fontAt + 80) | 0; // i32; −1 / 32767 / 64 / 65 = auto
-    if (icvFore >= 0) {
-      const hex = color(icvFore);
-      if (hex) dxf.font = { colorHex: hex };
-    }
-  }
-  return dxf;
-}
-
-// A CF operand formula (rgce) → a constant's text (PtgInt / PtgNum / PtgStr), or
-// undefined for a cell-referencing / unrecognized formula (rendered without text).
-function cfConstant(rgce: Uint8Array): string | undefined {
-  if (rgce.length < 1) return undefined;
-  const ptg = rgce[0]!;
-  if (ptg === 0x1e && rgce.length >= 3) return String(readU16(rgce, 1)); // PtgInt
-  if (ptg === 0x1f && rgce.length >= 9) return String(readF64(rgce, 1)); // PtgNum
-  if (ptg === 0x17 && rgce.length >= 3) {
-    return `"${decodeChars(rgce, 3, rgce[1]!, (rgce[2]! & 0x01) !== 0)}"`; // PtgStr
-  }
-  return undefined;
-}
-
-// === Conditional formatting v12 (CondFmt12 + CF12) — XLS-CF12 =================
-//
-// Excel 2007+ writes its modern, "graphical" conditional formats — colour scales,
-// data bars and icon sets, which the classic CF record (cellIs/expression only)
-// cannot express — as a future-record block: one CondFmt12 (0x0879) carrying the
-// ranges and a rule count, then that many CF12 (0x087A) records. The wire layout is
-// MS-XLS §2.4.42/§2.4.43 and Apache POI's CFRule12Record + ColorGradient/DataBar/
-// IconMultiState formatting; the substructure offsets were ground-truthed against a
-// real Excel-authored sample (POI's ConditionalFormattingSamples.xls — 22 CondFmt12
-// / 24 CF12). Only the three graphical types are read here: a CF12 cellIs/expression
-// rule is already covered by the classic CF path, and any colour that is theme-
-// relative (not a literal sRGB value or a palette index) is left unresolved so the
-// rule is skipped rather than rendered with a guessed colour — missing, never wrong.
-
-const FTR_HEADER = 12; // FrtRefHeaderU = rt(2) + grbitFrt(2) + ref8U(8)
-const CF12_COLOR_SCALE = 3; // conditionType (MS-XLS §2.4.42 ct)
-const CF12_DATA_BAR = 4;
-const CF12_ICON_SET = 6;
-const CF12_ICON_REVERSED = 0x04; // IconMultiStateFormatting options bit (POI)
-
-// IconSet id (MS-XLS) → the OOXML iconSet name the model + renderer already share.
-const CF12_ICON_SETS: ReadonlyArray<string> = [
-  '3Arrows',
-  '3ArrowsGray',
-  '3Flags',
-  '3TrafficLights1',
-  '3TrafficLights2',
-  '3Signs',
-  '3Symbols',
-  '3Symbols2',
-  '4Arrows',
-  '4ArrowsGray',
-  '4RedToBlack',
-  '4Rating',
-  '4TrafficLights',
-  '5Arrows',
-  '5ArrowsGray',
-  '5Rating',
-  '5Quarters',
-];
-
-// CFVO threshold type id (MS-XLS RangeType) → CfvoType; 0 and 6 are unmapped.
-const CF12_CFVO_TYPES: ReadonlyArray<CfvoType | undefined> = [
-  undefined,
-  'num',
-  'min',
-  'max',
-  'percent',
-  'percentile',
-  undefined,
-  'formula',
-];
-
-// A moving byte cursor over a record's data — the CF12 substructures are a chain of
-// variable-length fields, so an advancing offset reads cleaner than index maths.
-interface Cur {
-  readonly d: Uint8Array;
-  p: number;
-}
-const u8 = (c: Cur): number => c.d[c.p++] ?? 0;
-const u16At = (c: Cur): number => {
-  const v = readU16(c.d, c.p);
-  c.p += 2;
-  return v;
-};
-const i32At = (c: Cur): number => {
-  const v = readU32(c.d, c.p) | 0;
-  c.p += 4;
-  return v;
-};
-const f64At = (c: Cur): number => {
-  const v = readF64(c.d, c.p);
-  c.p += 8;
-  return v;
-};
-
-// One byte triple → an upper-case 6-hex-digit colour, matching the palette resolver.
-function rgbToHex(r: number, g: number, b: number): string {
-  return (
-    r.toString(16).padStart(2, '0') +
-    g.toString(16).padStart(2, '0') +
-    b.toString(16).padStart(2, '0')
-  ).toUpperCase();
-}
-
-// FullColorExt (POI ExtendedColor, 16 bytes): xclrType(4), 4 type-specific bytes
-// (palette index / literal R,G,B,A / theme index), numTint(8). Resolves a literal
-// sRGB or a palette index; a theme-relative or auto colour returns undefined.
-function readExtColor(c: Cur, color: (icv: number) => string | undefined): string | undefined {
-  if (c.p + 16 > c.d.length) return undefined;
-  const xclrType = i32At(c);
-  let hex: string | undefined;
-  if (xclrType === 1) {
-    hex = color(i32At(c)); // indexed (palette)
-  } else if (xclrType === 2) {
-    hex = rgbToHex(c.d[c.p] ?? 0, c.d[c.p + 1] ?? 0, c.d[c.p + 2] ?? 0); // literal R,G,B(,A)
-    c.p += 4;
-  } else {
-    c.p += 4; // themed / auto / unset → unresolved
-  }
-  c.p += 8; // numTint — not applied (a faithful tint needs the resolved base colour)
-  return hex;
-}
-
-// CFVO / Threshold (POI Threshold): type(1), cce(2), rgce(cce); a literal value(8)
-// follows only when there is no formula and the type is not min/max. `trailer` is
-// the subclass tail consumed after the base: ColorGradient +8 (position), IconMulti
-// +5 (equals + reserved), DataBar 0.
-function readCfvo(c: Cur, trailer: number): Cfvo | undefined {
-  if (c.p + 3 > c.d.length) return undefined;
-  const typeId = u8(c);
-  const cce = u16At(c);
-  c.p += cce; // the rgce formula — not translated to A1 here
-  let val: string | undefined;
-  if (cce === 0 && typeId !== 2 && typeId !== 3) val = String(f64At(c));
-  c.p += trailer;
-  const type = CF12_CFVO_TYPES[typeId];
-  if (type === undefined || c.p > c.d.length) return undefined;
-  return val !== undefined ? { type, val } : { type };
-}
-
-// ColorGradientFormatting: short(2,ignored) reserved(1) numI(1) numG(1) options(1),
-// then numI ColorGradientThresholds, then numG × [step(8) + ExtendedColor].
-function readColorScale(
-  c: Cur,
-  priority: number,
-  color: (icv: number) => string | undefined,
-): CfRuleColorScale | undefined {
-  c.p += 3; // 2 ignored + 1 reserved
-  const numI = u8(c);
-  const numG = u8(c);
-  c.p += 1; // options
-  if (numI < 2 || numI > 3 || numI !== numG) return undefined;
-  const cfvos: Array<Cfvo> = [];
-  for (let k = 0; k < numI; k++) {
-    const v = readCfvo(c, 8); // ColorGradientThreshold: + position(8)
-    if (!v) return undefined;
-    cfvos.push(v);
-  }
-  const colorsHex: Array<string> = [];
-  for (let k = 0; k < numG; k++) {
-    c.p += 8; // step counter (double)
-    const hex = readExtColor(c, color);
-    if (!hex) return undefined; // a theme-relative stop → skip the whole scale
-    colorsHex.push(hex);
-  }
-  if (c.p > c.d.length) return undefined;
-  return { type: 'colorScale', priority, cfvos, colorsHex };
-}
-
-// DataBarFormatting: short(2,ignored) reserved(1) options(1) percentMin(1)
-// percentMax(1), ExtendedColor, then the min and max DataBarThresholds.
-function readDataBar(
-  c: Cur,
-  priority: number,
-  color: (icv: number) => string | undefined,
-): CfRuleDataBar | undefined {
-  c.p += 4; // 2 ignored + 1 reserved + 1 options
-  const minLength = u8(c); // percentMin
-  const maxLength = u8(c); // percentMax
-  const colorHex = readExtColor(c, color);
-  if (!colorHex) return undefined;
-  const lo = readCfvo(c, 0);
-  const hi = readCfvo(c, 0);
-  if (!lo || !hi) return undefined;
-  return { type: 'dataBar', priority, cfvos: [lo, hi], colorHex, minLength, maxLength };
-}
-
-// IconMultiStateFormatting: short(2,ignored) reserved(1) num(1) set(1) options(1),
-// then num IconMultiStateThresholds. `set` indexes CF12_ICON_SETS; options bit 2
-// reverses the glyph order.
-function readIconSet(c: Cur, priority: number): CfRuleIconSet | undefined {
-  c.p += 3; // 2 ignored + 1 reserved
-  const num = u8(c);
-  const setId = u8(c);
-  const options = u8(c);
-  const iconSet = CF12_ICON_SETS[setId];
-  if (iconSet === undefined || num < 3 || num > 5) return undefined;
-  const cfvos: Array<Cfvo> = [];
-  for (let k = 0; k < num; k++) {
-    const v = readCfvo(c, 5); // IconMultiStateThreshold: + equals(1) + reserved(4)
-    if (!v) return undefined;
-    cfvos.push(v);
-  }
-  const reverse = (options & CF12_ICON_REVERSED) !== 0;
-  return { type: 'iconSet', priority, iconSet, cfvos, ...(reverse ? { reverse } : {}) };
-}
-
-// One CF12 (0x087A) record → a colour-scale / data-bar / icon-set rule, or undefined
-// for the other condition types (left to the classic CF path) or an unresolved
-// colour. The header is fully length-prefixed (MS-XLS §2.4.42), so the cursor skips
-// each field by its own count and a field we don't model can't desync the parse.
-function parseCf12Rule(
-  d: Uint8Array,
-  color: (icv: number) => string | undefined,
-): CfRuleColorScale | CfRuleDataBar | CfRuleIconSet | undefined {
-  if (d.length < FTR_HEADER + 16) return undefined;
-  const c: Cur = { d, p: FTR_HEADER };
-  const ct = u8(c); // conditionType
-  c.p += 1; // comparisonOperation
-  const cce1 = u16At(c);
-  const cce2 = u16At(c);
-  const extLen = i32At(c);
-  c.p += extLen === 0 ? 2 : extLen; // 2 reserved bytes, or the ext-formatting (DXF) block
-  c.p += cce1 + cce2; // formula1 + formula2
-  const scaleLen = u16At(c); // formula_scale is length-prefixed (read length, then skip)
-  c.p += scaleLen;
-  c.p += 1; // ext_opts
-  const priority = u16At(c); // the OOXML priority (1 = highest)
-  c.p += 2; // template_type — the semantics come from conditionType for these three
-  const tplLen = u8(c); // template_params is length-prefixed (read length, then skip)
-  c.p += tplLen;
-  if (c.p > d.length) return undefined;
-  if (ct === CF12_COLOR_SCALE) return readColorScale(c, priority, color);
-  if (ct === CF12_DATA_BAR) return readDataBar(c, priority, color);
-  if (ct === CF12_ICON_SET) return readIconSet(c, priority);
-  return undefined;
-}
-
-// CondFmt12 (0x0879) + the CF12 (0x087A) rules that follow → ConditionalFormat[],
-// mirroring parseConditionalFormats: the header gives the sqref ranges and rule
-// count, then the next `numcf` CF12 records carry the rules (graphical types only).
-function parseConditionalFormats12(
-  records: ReadonlyArray<BiffRecord>,
-  color: (icv: number) => string | undefined,
-): Array<ConditionalFormat> {
-  const out: Array<ConditionalFormat> = [];
-  for (let i = 0; i < records.length; i++) {
-    if (records[i]!.type !== REC.CONDFMT12) continue;
-    const head = records[i]!.data;
-    if (head.length < FTR_HEADER + 14) continue;
-    const numcf = readU16(head, FTR_HEADER); // field_1_numcf
-    const cref = readU16(head, FTR_HEADER + 12); // CellRangeAddressList count
-    const ranges: Array<MergedRange> = [];
-    for (let k = 0; k < cref && FTR_HEADER + 14 + k * 8 + 8 <= head.length; k++) {
-      const o = FTR_HEADER + 14 + k * 8;
-      ranges.push({
-        startRow: readU16(head, o),
-        endRow: readU16(head, o + 2),
-        startColumn: readU16(head, o + 4),
-        endColumn: readU16(head, o + 6),
-      });
-    }
-    const rules: Array<CfRuleColorScale | CfRuleDataBar | CfRuleIconSet> = [];
-    let seen = 0;
-    for (let j = i + 1; j < records.length && seen < numcf; j++) {
-      if (records[j]!.type !== REC.CF12) break;
-      seen++;
-      const rule = parseCf12Rule(records[j]!.data, color);
-      if (rule) rules.push(rule);
-    }
-    if (ranges.length > 0 && rules.length > 0) out.push({ ranges, rules });
-  }
-  return out;
 }
 
 const TXO_RUN = 8; // §2.5.272 TxORuns: a FormatRun and four bytes of nothing
@@ -2053,7 +1576,7 @@ function parseComments(records: ReadonlyArray<BiffRecord>): Array<SheetComment> 
     const text = textByObj.get(n.idObj) ?? '';
     if (text.length === 0) continue; // no resolvable text → skip (missing, never wrong)
     out.push({
-      ref: `${colLetters(n.col)}${n.rw + 1}`,
+      ref: `${columnLetters(n.col)}${n.rw + 1}`,
       ...(n.author.length > 0 ? { author: n.author } : {}),
       text,
       threaded: false,

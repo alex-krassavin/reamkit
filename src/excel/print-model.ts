@@ -3068,8 +3068,11 @@ function richRunProps(base: RunProperties, rr: SheetRichRun): RunProperties {
 // A conditional-format override applied over the base run props (CF wins for
 // the properties it sets — font colour, bold, italic). Size is left untouched.
 function applyCfOverride(base: RunProperties, o: CfOverride): RunProperties {
+  const { underline, ...rest } = base;
+  const line = o.underline === undefined ? underline : o.underline ? 'single' : undefined;
   return {
-    ...base,
+    ...rest,
+    ...(line !== undefined ? { underline: line } : {}),
     ...(o.fontColorHex ? { colorHex: o.fontColorHex } : {}),
     ...(o.bold !== undefined ? { bold: o.bold } : {}),
     ...(o.italic !== undefined ? { italic: o.italic } : {}),

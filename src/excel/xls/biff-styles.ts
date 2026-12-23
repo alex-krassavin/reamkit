@@ -29,9 +29,11 @@ const REC_FORMAT = 0x041e;
 const REC_XF = 0x00e0;
 const REC_PALETTE = 0x0092;
 
-// §2.5.178 fls fill patterns → ST_PatternType names (the order matches, and the
-// names line up with the print model's PATTERN_DENSITY table).
-const FILL_PATTERNS = [
+/**
+ * §2.5.178 fls fill patterns → ST_PatternType names (the order matches, and the
+ * names line up with the print model's PATTERN_DENSITY table).
+ */
+export const FILL_PATTERNS = [
   'none',
   'solid',
   'mediumGray',
@@ -53,8 +55,8 @@ const FILL_PATTERNS = [
   'gray0625',
 ] as const;
 
-// §2.5.161 border line styles (dg) → ST_BorderStyle names.
-const BORDER_STYLES: ReadonlyArray<XlsxBorderStyleName> = [
+/** §2.5.161 border line styles (dg) → ST_BorderStyle names. */
+export const BORDER_STYLES: ReadonlyArray<XlsxBorderStyleName> = [
   'none',
   'thin',
   'medium',

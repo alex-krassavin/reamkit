@@ -720,15 +720,16 @@ yourself, or `{ images: 'drop' }` to omit them.
   image cannot be read or that is cropped, a ground with a pattern, a freeform whose path
   cannot be read — plus **cell hyperlinks** (the HLINK record's URL moniker), the **page-setup
   print model** (orientation, scale, fit-to-page, margins, gridlines, centering,
-  header/footer and manual page breaks), **defined names** (named ranges plus the
-  print area and repeated titles, from the NAME records), **cell comments** (the
+  header/footer and manual page breaks), **defined names** (ranges, constants and
+  formulas, the print area and repeated titles, from the NAME records; a name that
+  points into another workbook is left out), **cell comments** (the
   Note record's author + the text-box text), **data validation** (the rule type,
-  ranges and a `list` rule's in-cell dropdown) and **conditional formatting** — the
-  classic rules that compare a cell with a number or a text (with their differential
-  fill / font colour) and the 2007 **colour-scale / data-bar / icon-set** extensions
-  (the CF12 records, present only in a `.xls` re-saved by Excel 2007+). A rule whose
-  condition or operand is a formula, a top or bottom ten, and one coloured from the
-  theme are not read, and the loss report counts them.
+  its ranges and formulas, and a `list` rule's in-cell dropdown) and **conditional
+  formatting** — the rules that compare a cell or work out a formula, with the font,
+  rules, number format and fill a match takes, and what Excel 2007 added in records of
+  its own: colour scales, data bars, icon sets, top and bottom tens, averages,
+  duplicates, and the colours of the theme. The loss report counts the rules it cannot
+  read and says why.
 - The print model — gridline suppression, print area, fit-to-page scaling, repeated
   print titles, manual page breaks, horizontal/vertical centering, and **column-band
   pagination**: a sheet wider than the page (and not fit-to-width) splits across
@@ -1186,10 +1187,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   through its glyphs and a shadow are not — a `.pptx`'s WordArt is bent through
   its curve); in a legacy `.xls`, a 2007 **Excel table's** banded style / autofilter
   (its shared-feature record is one even Apache POI leaves unparsed, so the cell
-  values still render — only the table's banding is absent) and a colour-scale /
-  data-bar / icon-set rule (a 2007 `CF12` record) whose colour is **theme-relative**
-  rather than a literal value (the rules themselves, with literal or palette colours,
-  are read); and an ActiveX **CommandButton / Label** whose caption is persisted
+  values still render — only the table's banding is absent); and an ActiveX **CommandButton / Label** whose caption is persisted
   only to a binary `.bin` (the MorphData control family — check box / option / toggle
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).

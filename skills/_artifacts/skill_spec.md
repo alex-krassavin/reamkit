@@ -1415,6 +1415,33 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The rules of an .xls that are formulas are read — 2026-12-23, reamkit 1.40.0 (v1 after e1ac89d)
+
+- **Change:** the formulas of an .xls are read as the text an .xlsx has (`biffFormulaText`, `src/excel/xls/biff-formula.ts`):
+  every operator, literal and reference, 3-D ones and names included, the functions of Ftab, those called by name (`_xlfn.`,
+  the add-ins'). A token it has no words for leaves the formula unread.
+- **Change:** its conditional formats are read whole (`parseSheetRules`, `src/excel/xls/biff-rules.ts`): the CF whose condition or
+  operand is a formula, the CF12 that compares, works out a formula or takes a top ten, what a CFEx adds (a rule's place, its
+  kind, the theme's colours, a CF12 of a CondFmt), and of the format the weight, slant, strike and underline, the lines, the
+  number format and the ground. A solid ground is the pattern's second colour; the first was read, which had black for yellow.
+- **Change:** its defined names have their sheet and their `$` (`Sheet1!$A$1:$B$2`; `A1:B2` was written to the .xlsx, where Excel
+  takes no print area without a sheet), and constants and formulas are kept. Four names of 15228.xls that point into another
+  workbook were read as cells of this one, and are left out. A validation keeps both its formulas; a typed list is cut at its NULs.
+- **Change:** a rule underlines its cells, in .xlsx too (`CfOverride.underline`); ConditionalFormattingSamples.xlsx p. 30.
+- **Measured** in the XFExt records of the .xls Excel for Mac wrote for the mar1 probes: an ExtProp's `cb` counts its own four bytes,
+  and theme colour 0 is the light ground and 1 the dark text, as in an .xlsx (they stand beside the palette's 9 in 7 fonts and 8 in
+  41); [MS-XLS] numbers them the other way round.
+- **Inferred from [MS-XLS], not seen in a file of Excel's:** the CF12's and the CFEx's own fields — the fShowValue bit of a bar, the
+  template numbers, a DXFN12 in place of the CF's DXFN. No .xls at hand holds a rule Excel wrote.
+- **Not kept:** the formats of two rules that both match are not put together, and "stop if true" is not read; neither is it in .xlsx.
+- **Skills:** none needed. **Docs:** `scope.md`.
+- **Checks:** `tests/biff-formula.test.ts`, `tests/xls-rules.test.ts`, `tests/conditional-format-expression.test.ts`. LibreOffice wrote the 62
+  corpus workbooks with rules to .xls: of 179 comparison and formula rules 97 come back the same, and each of the others is one
+  LibreOffice does not write (a number format, a reference to another sheet, a text rule). One formula for each function: 265 of
+  286 the same, the rest LibreOffice has not. The formulas of the cells of the twelve corpus .xls: 12,050 of 12,060 as LibreOffice
+  reads them; the other ten point into another workbook.
+- **Corpus:** none of the twelve .xls changes; of 74 workbooks with rules one does.
+
 ### A comparison rule's operand is a formula — 2026-12-23, reamkit 1.40.0 (v1 after 81d2710)
 
 - **Change:** a `cellIs` rule's operands are worked out as formulas, moved along with each cell (`cellIsMatches`,

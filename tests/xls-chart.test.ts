@@ -236,7 +236,7 @@ describe('xls chart sheets', () => {
     );
     expect(doc.sheets.map((s) => s.name)).toEqual(['Data', 'Chart1', 'Other']);
     expect(doc.definedNames).toEqual([
-      { name: '_xlnm.Print_Area', localSheetId: 2, value: 'A1:B2' },
+      { name: '_xlnm.Print_Area', localSheetId: 2, value: 'Other!$A$1:$B$2' },
     ]);
   });
 });
