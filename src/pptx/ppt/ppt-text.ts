@@ -27,6 +27,7 @@
 // failure — structural doubt yields missing content, never wrong content —
 // mirroring the `.doc`/`.xls` readers.
 
+import type { PictureLook } from '@/core/drawingml/picture-colors';
 import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
 import type { ArtGroup, ArtRect } from '@/core/ole/art-place';
@@ -52,6 +53,7 @@ import {
   optComplex,
   optProperty,
   pictureCrop,
+  pictureTints,
   readFillAlpha,
   readFreeformGeometry,
   readOfficeArtLine,
@@ -393,6 +395,8 @@ export interface PptImage {
    * rather than carrying an alpha channel.
    */
   readonly transparentHex?: string;
+  /** The colours it is shown in (see {@link pictureTints}). */
+  readonly tints?: PictureLook;
 }
 /** A shape's rectangle on the slide, in points (from the OfficeArtClientAnchor). */
 export type PptRect = ArtRect;
@@ -1488,6 +1492,7 @@ function collectShapeContainers(
       let placeholder = false;
       let placeholderId: number | undefined;
       let crop: ImageCrop | undefined;
+      let tints: PictureLook = {};
       let pictureTransparentHex: string | undefined;
       let rotation: number | undefined;
       let textInsetsPt: PptShape['textInsetsPt'];
@@ -1564,7 +1569,8 @@ function collectShapeContainers(
           // ground with the drawing somewhere inside it: 23884's globe is a
           // ninth of its own file and its satellite sits on a red field, and
           // taken whole they came out a white square and a red block.
-          crop = pictureCrop((id) => optProperty(child.data, child.instance, id));
+          crop = pictureCrop(props.get);
+          tints = pictureTints(props.get, true);
           const transparent = optProperty(child.data, child.instance, PROP_PICTURE_TRANSPARENT);
           pictureTransparentHex =
             transparent !== undefined && transparent !== PICTURE_TRANSPARENT_NONE
@@ -1606,6 +1612,7 @@ function collectShapeContainers(
         ? {
             ...picture,
             ...(crop ? { crop } : {}),
+            tints,
             ...(pictureTransparentHex !== undefined
               ? { transparentHex: pictureTransparentHex }
               : {}),

@@ -25,6 +25,7 @@
 import type { ImageCrop, NoteSeparatorKind, PageField } from '@/core/document-model/types';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
 import type { OfficeShade } from '@/core/drawingml/office-shade';
+import type { PictureLook } from '@/core/drawingml/picture-colors';
 import type { OfficeArtGeometry, OfficeArtLine } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { TextPath } from '@/word/word-art';
@@ -40,6 +41,7 @@ import {
   isQuarterTurned,
   optComplex,
   pictureCrop,
+  pictureTints,
   readFreeformGeometry,
   readOfficeArtPaint,
   readWrapPolygon,
@@ -517,8 +519,8 @@ export interface DocPicture extends DocSpin {
   readonly heightTwips: number;
   /** Set when the picture floats: a drawn object anchored at a 0x08 character. */
   readonly float?: DocFloat;
-  /** The contrast and brightness it is drawn through; a watermark's washout. */
-  readonly wash?: { readonly gain: number; readonly black: number };
+  /** The colours it is drawn in: a watermark's washout, greys. */
+  readonly tints?: PictureLook;
   /** The part of it its frame shows (see {@link pictureCrop}). */
   readonly crop?: ImageCrop;
 }
@@ -546,6 +548,8 @@ export interface DocShape {
   readonly picture?: Uint8Array;
   /** The part of a picture in a group that its frame shows. */
   readonly crop?: ImageCrop;
+  /** The colours a picture in a group is drawn in. */
+  readonly tints?: PictureLook;
   /** The picture fill repeats at its own size (a texture) rather than stretching. */
   readonly tiled?: boolean;
   /** A shaded fill, as the shape states it. */
@@ -3688,7 +3692,7 @@ function extractPicture(data: Uint8Array, fcPic: number): DocAnchored | undefine
     container?.type === ART_SP_CONTAINER ? artShape(region, container, 0)?.shape : undefined;
   const bytes = pictureBytes(region, mm);
   if (bytes) {
-    return { picture: { bytes, widthTwips, heightTwips, ...(art ? pictureLook(art.props) : {}) } };
+    return { picture: { bytes, widthTwips, heightTwips, ...(art ? shownAs(art.props) : {}) } };
   }
   if (!art || !readTextPath(art.type, art.opt)) return undefined;
   const shape = docShape(art, widthTwips, heightTwips, 0, {
@@ -3766,8 +3770,6 @@ const OPT_WRAP_TEXT = 0x0085; // 2: the lines do not wrap
 const WRAP_TEXT_NONE = 2;
 const OPT_ANCHOR_TEXT = 0x0087;
 const OPT_TEXT_FLOW = 0x0088; // txflTextFlow
-const OPT_PICTURE_CONTRAST = 0x0108; // 16.16, 1 as it is
-const OPT_PICTURE_BRIGHTNESS = 0x0109; // 1/65536ths of the whole range, signed
 const OPT_VERTICES = 0x0145; // a freeform's pVertices
 const OPT_FILL_TYPE = 0x0180;
 const OPT_FILL_BLIP = 0x0186; // a picture or texture fill's FBSE, counted from 1
@@ -4105,7 +4107,7 @@ function readDrawings(
           heightTwips: h,
           ...spin,
           float,
-          ...pictureLook(props),
+          ...shownAs(props),
         },
       });
       continue;
@@ -4187,7 +4189,7 @@ function docShape(
             heightTwips: h,
             shapeType: member.type,
             picture,
-            ...pictureCropOf(member.props),
+            ...shownAs(member.props),
             ...((member.flags & FSP_FLIP_H) !== 0 ? { flipH: true } : {}),
             ...((member.flags & FSP_FLIP_V) !== 0 ? { flipV: true } : {}),
           }
@@ -4240,21 +4242,12 @@ function docShape(
   };
 }
 
-/**
- * How a picture's shape says it is shown: the part its frame has, and the contrast and
- * brightness it is drawn through, as VML's gain and black level.
- */
-function pictureLook(props: ReadonlyMap<number, number>): Pick<DocPicture, 'crop' | 'wash'> {
-  const gain = (props.get(OPT_PICTURE_CONTRAST) ?? 0x10000) / 65536;
-  const black = ((props.get(OPT_PICTURE_BRIGHTNESS) ?? 0) | 0) / 65536;
-  const isPlain = Math.abs(gain - 1) < 0.01 && Math.abs(black) < 0.01;
-  return { ...pictureCropOf(props), ...(isPlain ? {} : { wash: { gain, black } }) };
-}
-
-/** [MS-ODRAW] §2.3.23.1–.4 — the part of a picture its frame shows, to spread. */
-function pictureCropOf(props: ReadonlyMap<number, number>): Pick<DocPicture, 'crop'> {
-  const crop = pictureCrop((id) => props.get(id));
-  return crop ? { crop } : {};
+/** How a picture's shape says it is shown: the part its frame has, and the colours it is in. */
+function shownAs(props: ReadonlyMap<number, number>): Pick<DocPicture, 'crop' | 'tints'> {
+  const stated = (id: number): number | undefined => props.get(id);
+  const crop = pictureCrop(stated);
+  const tints = pictureTints(stated);
+  return { ...(crop ? { crop } : {}), ...(Object.keys(tints).length > 0 ? { tints } : {}) };
 }
 
 // A text box's words: the story its lTxid names (the story in its high word,

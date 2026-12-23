@@ -30,28 +30,34 @@ import type {
 
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { BulletPictures } from '@/core/drawingml/picture-bullet';
+import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type {
   DrawingContent,
+  ParseBody,
   ParseDrawingText,
   ThemeStyles,
   VmlShapeTypes,
 } from '@/word/drawing-parser';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
+import { pictureLook } from '@/core/drawingml/picture-colors';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
 import { mathParaSide, parseMathRuns } from '@/word/omml-parser';
 import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
+import { saysHidden } from '@/core/drawingml/hidden-object';
+import { tellOfDrawing } from '@/core/drawingml/undrawn';
 import {
   apartFromDocument,
   expandMcChildren,
   isPlacedVml,
   parseDrawing,
   parseVmlPicture,
+  resolveMcTree,
   vmlFill,
   vmlShapeTypes,
 } from '@/word/drawing-parser';
@@ -254,6 +260,8 @@ export interface ParseContext {
    * drawing override records a dropped-feature {@link Loss} rather than vanishing.
    */
   readonly onLoss?: (loss: Loss) => void;
+  /** Told what the pictures ask for that is not drawn. */
+  readonly undrawn?: TellUndrawn;
   /**
    * §17.13.4 comment ranges currently open as the body is read — a mutable set
    * the run collector stamps onto each run (`commentRangeRefs`). A comment range
@@ -986,18 +994,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   // blocks cannot: issue_51265_3.docx sets four pictures in one paragraph and
   // we stacked them down the page where two fit across it.
   const contents = drawings
-    .map((d) =>
-      parseDrawing(
-        d,
-        ctx.resolveColor,
-        parseBody,
-        ctx.resolveImage,
-        ctx.resolveChartPart,
-        ctx.themeLineWidths,
-        ctx.themeStyles,
-        drawingTextParser(ctx),
-      ),
-    )
+    .map((d) => drawingOf(d, parseBody, ctx))
     .filter((c): c is DrawingContent => c !== null);
   if (contents.length > 1 && contents.some((c) => !c.float)) return null;
   const out: Array<BodyElement> = [];
@@ -1005,6 +1002,29 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
     out.push(...(blocksForDrawing(content, paragraphProperties, ctx, own) ?? []));
   }
   return out.length > 0 ? out : null;
+}
+
+const isDocPr = (node: PoNode): boolean => poIs(node, 'wp:docPr');
+
+/** A `w:drawing` read with what its part resolves, and told of where it asks for more than is drawn. */
+function drawingOf(node: PoNode, parseBody: ParseBody, ctx: ParseContext): DrawingContent | null {
+  const drawing = resolveMcTree(node);
+  const content = parseDrawing(
+    drawing,
+    ctx.resolveColor,
+    parseBody,
+    ctx.resolveImage,
+    ctx.resolveChartPart,
+    ctx.themeLineWidths,
+    ctx.themeStyles,
+    drawingTextParser(ctx),
+  );
+  const isHidden = poChildren(drawing).some((c) => saysHidden(poChildren(c).find(isDocPr)));
+  if (ctx.undrawn && (content || !isHidden)) {
+    const isHeld = (relId: string): boolean => ctx.resolveImage?.(relId) !== undefined;
+    tellOfDrawing(drawing, isHeld, ctx.resolveColor, ctx.undrawn);
+  }
+  return content;
 }
 
 /** How a parsed picture is shown, in a line of text or a block of its own. */
@@ -1015,7 +1035,7 @@ const framedPicture = (
   ...(resource ? { resource } : {}),
   ...(content.outline ? { outline: content.outline } : {}),
   ...(content.shadow ? { shadow: content.shadow } : {}),
-  ...(content.wash ? { wash: content.wash } : {}),
+  ...pictureLook(content),
   width: content.width,
   height: content.height,
   ...(content.crop ? { crop: content.crop } : {}),
@@ -1944,16 +1964,7 @@ function parseRun(
       // drawing does: its own theme colours, its text box, its pictures.
       // chart-size.docx anchors a text box beside a run of text and we drew the
       // empty frame — its "Before.", its chart and its "After." all gone.
-      const content = parseDrawing(
-        child,
-        ctx.resolveColor,
-        (children) => parseBodyElements(children, ctx),
-        ctx.resolveImage,
-        ctx.resolveChartPart,
-        ctx.themeLineWidths,
-        ctx.themeStyles,
-        drawingTextParser(ctx),
-      );
+      const content = drawingOf(child, (children) => parseBodyElements(children, ctx), ctx);
       // §20.4.2.3 — an ANCHORED drawing is not in the line: it hangs off the
       // paragraph at a position of its own, and the text flows past it. Read as
       // an inline picture it split the line it sat in — anchor-position.docx

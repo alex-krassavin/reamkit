@@ -5,6 +5,7 @@
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
 import type { ImageCrop, PictureTones, ShapeFill } from '@/core/document-model';
+import type { PictureLook } from '@/core/drawingml/picture-colors';
 import type { PoNode } from '@/core/po-helpers';
 import type { ResourceId } from '@/core/ir';
 import { blendHex, patternCoverage } from '@/core/drawingml/flat-fill';
@@ -18,6 +19,7 @@ import {
   poIntAttr,
   poIs,
   poPercentAttr,
+  poTag,
 } from '@/core/po-helpers';
 import { ownColorOfNode, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
 
@@ -68,8 +70,7 @@ export function fillFromNode(
       const own = cropInFrame(parseSrcRect(poFindDescendant(child, 'a:srcRect')));
       const crop = own.crop ?? fillRectCrop(child);
       const rect = fillRectBox(child) ?? own.part;
-      const duotone = blip ? duotoneOf(blip, resolveColor) : undefined;
-      const wash = lumWash(blip);
+      const look = fillLook(blip, resolveColor);
       // §20.1.8.58 `a:tile` — the picture REPEATS at its own size instead of
       // being stretched over the box (§20.1.8.56 `a:stretch`).
       // NoFillAttrInImagedata.docx papers two text boxes with a texture that
@@ -86,13 +87,6 @@ export function fillFromNode(
       // thousandths of a percent. Read as a plain repeat, a texture the file
       // halves tiles once where it should tile four times.
       const tileScale = tile ? tileScaleOf(tile) : undefined;
-      // §20.1.8.4 `a:alphaModFix` — how opaque the PICTURE is drawn, stated on
-      // the blip rather than on a colour. A slide backed by a photo at 70 %
-      // showed it at full strength, which on tdf146223 is a saturated red
-      // quadrant where the reference has a pale one.
-      const fixed = blip ? poChildren(blip).find((c) => poIs(c, 'a:alphaModFix')) : undefined;
-      const amt = fixed ? poPercentAttr(fixed, 'amt', 1000) : undefined;
-      const alpha = amt === undefined ? undefined : Math.min(1, Math.max(0, amt / 100000));
       return {
         kind: 'picture',
         imageResource: resource,
@@ -104,9 +98,7 @@ export function fillFromNode(
         ...(/^(?:0|false)$/u.test(poAttr(child, 'rotWithShape') ?? '')
           ? { imageHeldToPage: true as const }
           : {}),
-        ...(duotone ? { duotone } : {}),
-        ...(wash ? { wash } : {}),
-        ...(alpha !== undefined && alpha < 1 ? { alpha } : {}),
+        ...look,
       };
     }
     if (poIs(child, 'a:solidFill')) {
@@ -218,7 +210,7 @@ export function srcRectCrop(stated: (edge: string) => number | undefined): Image
  * states: Word writes its washout as `bright` 70 % and `contrast` -70 % here,
  * and there as a gain of 0.3 and a black level of 0.35.
  */
-export function lumWash(blip: PoNode | undefined): { gain: number; black: number } | undefined {
+function lumWash(blip: PoNode | undefined): { gain: number; black: number } | undefined {
   const lum = poChildren(blip).find((c) => poIs(c, 'a:lum'));
   if (!lum) return undefined;
   const pct = (name: string): number =>
@@ -231,6 +223,78 @@ export function lumWash(blip: PoNode | undefined): { gain: number; black: number
 }
 
 /**
+ * §20.1.8.13 `a:blip` — what is done to the picture's pixels before it is drawn: one colour
+ * changed, brightness and contrast, two tones, and how opaque it is.
+ *
+ * @param blip         The `a:blip` node.
+ * @param resolveColor The colour resolver.
+ * @returns What the blip states of them.
+ */
+export function blipLook(blip: PoNode | undefined, resolveColor: ColorResolver): PictureLook {
+  if (!blip) return {};
+  const colorChange = colorChangeOf(blip, resolveColor);
+  const duotone = duotoneOf(blip, resolveColor);
+  const wash = lumWash(blip);
+  // §20.1.8.6 `a:alphaModFix` — a layout that lays a photograph behind its title sets it
+  // low (ArtisticEffectSample's cover shows one at 52 %).
+  const fixed = poChildren(blip).find((c) => poIs(c, 'a:alphaModFix'));
+  const amt = fixed ? poPercentAttr(fixed, 'amt', 1000) : undefined;
+  const alpha = amt === undefined ? 1 : Math.min(1, Math.max(0, amt / 100000));
+  return {
+    ...(colorChange ? { colorChange } : {}),
+    ...(duotone ? { duotone } : {}),
+    ...(wash ? { wash } : {}),
+    ...(alpha < 1 ? { alpha } : {}),
+  };
+}
+
+/** The same of a picture that fills a shape, which has no place for a changed colour. */
+export function fillLook(
+  blip: PoNode | undefined,
+  resolveColor: ColorResolver,
+): Omit<PictureLook, 'colorChange'> {
+  const { colorChange: _none, ...look } = blipLook(blip, resolveColor);
+  return look;
+}
+
+/**
+ * §20.1.8.16 `a:clrChange` — the colour a picture declares away, and what it
+ * becomes. `useA` (default true) says the destination's alpha counts, so a
+ * destination at zero alpha knocks the colour OUT rather than replacing it.
+ *
+ * @param blip         The `a:blip` node.
+ * @param resolveColor The colour resolver.
+ * @returns The change, or `undefined` when the blip declares none.
+ */
+function colorChangeOf(
+  blip: PoNode,
+  resolveColor: ColorResolver,
+): { readonly fromHex: string; readonly toHex: string; readonly transparent: boolean } | undefined {
+  const change = poChildren(blip).find((c) => poIs(c, 'a:clrChange'));
+  if (!change) return undefined;
+  const side = (tag: string): PoNode | undefined => poChildren(change).find((c) => poIs(c, tag));
+  const from = side('a:clrFrom');
+  const to = side('a:clrTo');
+  const inner = (holder: PoNode | undefined): PoNode | undefined =>
+    holder ? poChildren(holder).find((c) => poTag(c) !== undefined) : undefined;
+  const fromNode = inner(from);
+  const toNode = inner(to);
+  const fromHex = fromNode ? resolveColorNode(fromNode, resolveColor) : undefined;
+  if (fromHex === undefined) return undefined;
+  const toHex = (toNode ? resolveColorNode(toNode, resolveColor) : undefined) ?? fromHex;
+  const useA = poAttr(change, 'useA') !== '0';
+  const alpha = toNode ? nodeAlpha(toNode) : undefined;
+  return { fromHex, toHex, transparent: useA && alpha !== undefined && alpha <= 0.001 };
+}
+
+/** §20.1.2.3.1 — a colour node's own `a:alpha`, as a fraction. */
+function nodeAlpha(color: PoNode): number | undefined {
+  const alpha = poChildren(color).find((c) => poIs(c, 'a:alpha'));
+  const val = alpha ? poIntAttr(alpha, 'val') : undefined;
+  return val === undefined ? undefined : val / 100000;
+}
+
+/**
  * §20.1.8.23 `a:duotone` — the two colours a picture is recoloured between,
  * dark end first. Both are ordinary colour containers, so a theme's `phClr`
  * resolves through whatever resolver the caller bound.
@@ -239,7 +303,7 @@ export function lumWash(blip: PoNode | undefined): { gain: number; black: number
  * @param resolveColor The colour resolver.
  * @returns The pair, or `undefined` when the blip states no duotone.
  */
-export function duotoneOf(blip: PoNode, resolveColor: ColorResolver): PictureTones | undefined {
+function duotoneOf(blip: PoNode, resolveColor: ColorResolver): PictureTones | undefined {
   // §20.1.8.11 — black and white alone, the lighter half being what is as light as
   // `thresh` says (tdf89928's two greys, 74 % and 76 % light, at 75 %).
   const level = poChildren(blip).find((c) => poIs(c, 'a:biLevel'));

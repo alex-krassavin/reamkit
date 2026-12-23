@@ -46,7 +46,7 @@ import {
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
 import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
-import { shapeLosses } from '@/core/drawingml/shape-losses';
+import { shapeLosses, tellOnce } from '@/core/drawingml/shape-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import { parseChartShapes } from '@/excel/chart-shape-parser';
 import { bulletPictures } from '@/core/drawingml/picture-bullet';
@@ -199,6 +199,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     resolveDiagram: makeDiagramResolver(pkg, main.path, resources, onLoss),
     resolveChartPart: makeChartResolver(pkg, main.path, framed),
     onLoss,
+    undrawn: tellOnce(losses),
     // Tracks open comment ranges across the body so runs carry commentRangeRefs.
     openCommentRanges: new Set<string>(),
   };
@@ -427,7 +428,9 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     directionStated: true,
     floatsOverText: 'drawings',
   };
-  losses.push(...shapeLosses(doc));
+  // What its groups told while they were read is not told again.
+  const tell = tellOnce(losses);
+  for (const { severity, feature, detail } of shapeLosses(doc)) tell(severity, feature, detail);
   return { doc, losses };
 }
 

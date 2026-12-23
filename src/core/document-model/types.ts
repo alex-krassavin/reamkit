@@ -631,6 +631,8 @@ export interface PictureTones {
    * tone is at the least; there is nothing between the two then.
    */
   readonly threshold?: number;
+  /** Set where they are stated in a way LibreOffice does not read: in VML, and in a .doc. */
+  readonly byOfficeOnly?: true;
 }
 
 /** Where a link leads: outside the document by its URL, or to a bookmark in it. */
@@ -674,6 +676,10 @@ export interface InlineImage {
     readonly toHex: string;
     readonly transparent: boolean;
   };
+  /** §20.1.8.6 `a:alphaModFix` — how opaque the picture is drawn, `0..1`; absent is opaque. */
+  readonly alpha?: number;
+  /** §20.1.8.23 `a:duotone`, §20.1.8.34 `a:grayscl`, §20.1.8.11 `a:biLevel` — the picture in two tones. */
+  readonly duotone?: PictureTones;
   readonly width: Pt;
   readonly height: Pt;
   /** §20.1.8.55 `a:srcRect` — the part of the source the frame shows. */

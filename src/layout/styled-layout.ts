@@ -161,7 +161,7 @@ import type {
 } from '@/layout/wrap-outline';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import type { PartOfFrame } from '@/core/drawingml/picture-frame';
-import type { PictureColors, PictureWash } from '@/core/drawingml/picture-colors';
+import type { PictureColors, PictureLook, PictureWash } from '@/core/drawingml/picture-colors';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { scaledShape } from '@/core/document-model/scaled-shape';
 import { scaledText } from '@/core/metafile/text-size';
@@ -182,7 +182,7 @@ import {
   paragraphRuleDash,
   tokenPlaces,
 } from '@/layout/line-paint';
-import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
+import { FEATURES, ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
 import { hasCombiningMark, isCombiningMark } from '@/core/font/mark-shaper';
 import {
@@ -359,7 +359,8 @@ import {
 } from '@/core/drawingml/shape-render';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
 import { partWithin } from '@/core/drawingml/picture-frame';
-import { drawnColor } from '@/core/drawingml/picture-colors';
+import { tellOnce } from '@/core/drawingml/shape-losses';
+import { drawnColor, drawnLook, pictureLook } from '@/core/drawingml/picture-colors';
 import { StructTreeBuilder, createFigure } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnAboutCorner, turnOntoSheet } from '@/layout/turned-section';
 import { cutOutline, leanOf, placeTurned, turnedHeight, turnedMeasure } from '@/layout/turned-cell';
@@ -7756,6 +7757,10 @@ function pictureLineExtra(
   return (multiple - 1) * resolveRunProperties({}, pp, options.styles).fontSizePt * 1.2;
 }
 
+/** What of a picture's look the profile draws. */
+const lookOnPage = (image: PictureLook, options: StyledRenderOptions | undefined): PictureLook =>
+  drawnLook(image, options?.layoutProfile === 'libreoffice', options?.typesetBy === 'word');
+
 function layoutImageBlock(
   image: ImageBlock,
   imageResources: ReadonlyMap<string, ImageResource> | undefined,
@@ -7799,9 +7804,7 @@ function layoutImageBlock(
     resolvedAlignment,
     resourceName: res?.resourceName ?? '',
     ...(image.outline ? { outline: image.outline } : {}),
-    ...(image.wash ? { wash: image.wash } : {}),
-    ...(image.alpha !== undefined && image.alpha < 1 ? { alpha: image.alpha } : {}),
-    ...(image.duotone ? { duotone: image.duotone } : {}),
+    ...lookOnPage(image, options),
     ...(image.crop ? { crop: image.crop } : {}),
     ...(turnDeg ? { rotationDeg: turnDeg } : {}),
     ...(image.flipH ? { flipH: true } : {}),
@@ -8276,6 +8279,7 @@ function laidFill(
   // the picture said, one tile of 119877's mountains covered a whole table
   // column where every reader repeats it three times down.
   const { prepared } = picture;
+  const look = drawnLook(fill, byLibreOffice);
   const tile =
     fill.tiled === true && prepared
       ? // The shape may state the tile's size outright (MS-ODRAW `fillWidth` /
@@ -8295,8 +8299,8 @@ function laidFill(
     ...(fill.imageHeldToPage || (byLibreOffice && !fill.ofPicture)
       ? { fillImageHeldToPage: true }
       : {}),
-    ...(fill.duotone ? { fillImageDuotone: fill.duotone } : {}),
-    ...(fill.wash ? { fillImageWash: fill.wash } : {}),
+    ...(look.duotone ? { fillImageDuotone: look.duotone } : {}),
+    ...(look.wash ? { fillImageWash: look.wash } : {}),
     ...fillAlpha,
   };
 }
@@ -9207,9 +9211,14 @@ function metafileDrawing(
   heightPt: number,
   options: StyledRenderOptions,
   fontResources: ReadonlyMap<string, FontResource>,
-  look: PictureColors & Pick<ImageBlock, 'crop'> = {},
+  { crop: cut, ...stated }: PictureLook & Pick<ImageBlock, 'crop'> = {},
   blitted?: ReadonlyArray<string>,
 ): ChartLayout {
+  const look = lookOnPage(stated, options);
+  if (look.alpha !== undefined && options.losses) {
+    const solid = 'a see-through EMF or WMF picture is drawn solid';
+    tellOnce(options.losses)('degraded', FEATURES.images, solid);
+  }
   // §20.1.8.16 — the colour the picture declares away. In a metafile that is
   // not a pixel operation: a primitive painted in it is either repainted or
   // not drawn at all, which is how tdf113163's white ground disappears and
@@ -9217,7 +9226,7 @@ function metafileDrawing(
   const recolour = (hex: string | undefined): string | undefined | null =>
     hex === undefined ? hex : drawnColor(hex, look);
   // §20.1.8.55 — of a cropped one the part that is kept fills the box.
-  const crop = look.crop ?? NOTHING_CUT;
+  const crop = cut ?? NOTHING_CUT;
   const sx = widthPt / (pic.width * (1 - crop.left - crop.right));
   const sy = heightPt / (pic.height * (1 - crop.top - crop.bottom));
   const left = pic.left + crop.left * pic.width;
@@ -9341,7 +9350,7 @@ function metafileDrawing(
     shapes,
     texts,
     ...(images.length > 0 ? { images } : {}),
-    ...(look.crop ? { isCropped: true } : {}),
+    ...(cut ? { isCropped: true } : {}),
   };
 }
 
@@ -14581,8 +14590,8 @@ interface RunPlan {
   readonly imageAltText?: string;
   /** §20.1.8.45 — the shadow the inline picture casts. */
   readonly imageShadow?: ShapeShadow;
-  /** §14.1.2.10 — the wash the inline picture is drawn through. */
-  readonly imageWash?: { readonly gain: number; readonly black: number };
+  /** The colours the inline picture is drawn in, and how opaque it is. */
+  readonly imageLook?: PictureLook;
   /** MS-EMF / MS-WMF — the primitives an inline metafile picture draws. */
   readonly imageMetafile?: MetafileDrawing;
   readonly imageCrop?: ImageCrop;
@@ -15299,7 +15308,7 @@ function tokenizeParagraph(
                 heightPt,
                 options,
                 fontResources,
-                undefined,
+                pictureLook(run.inlineImage),
                 res.metafileImages,
               ),
             }
@@ -15307,7 +15316,7 @@ function tokenizeParagraph(
         ...(run.listMarker ? {} : { imageAltText: run.inlineImage.altText ?? '' }),
         ...(run.inlineImage.outline ? { imageOutline: run.inlineImage.outline } : {}),
         ...(run.inlineImage.shadow ? { imageShadow: run.inlineImage.shadow } : {}),
-        ...(run.inlineImage.wash ? { imageWash: run.inlineImage.wash } : {}),
+        imageLook: lookOnPage(run.inlineImage, options),
         ...(run.inlineImage.crop ? { imageCrop: run.inlineImage.crop } : {}),
         ...(run.inlineImage.rotation60k
           ? { imageRotationDeg: run.inlineImage.rotation60k / 60000 }
@@ -15672,7 +15681,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
         ...(plan.imageAltText !== undefined ? { altText: plan.imageAltText } : {}),
         ...(plan.imageOutline ? { outline: plan.imageOutline } : {}),
         ...(plan.imageShadow ? { shadow: plan.imageShadow } : {}),
-        ...(plan.imageWash ? { wash: plan.imageWash } : {}),
+        ...plan.imageLook,
         ...(plan.imageMetafile ? { metafile: plan.imageMetafile } : {}),
         ...(plan.imageCrop ? { crop: plan.imageCrop } : {}),
         ...(plan.imageRotationDeg ? { rotationDeg: plan.imageRotationDeg } : {}),
@@ -16046,7 +16055,7 @@ function tokenizePlansBidi(
         ...(plan.imageAltText !== undefined ? { altText: plan.imageAltText } : {}),
         ...(plan.imageOutline ? { outline: plan.imageOutline } : {}),
         ...(plan.imageShadow ? { shadow: plan.imageShadow } : {}),
-        ...(plan.imageWash ? { wash: plan.imageWash } : {}),
+        ...plan.imageLook,
         ...(plan.imageMetafile ? { metafile: plan.imageMetafile } : {}),
         ...(plan.imageCrop ? { crop: plan.imageCrop } : {}),
         ...(plan.imageRotationDeg ? { rotationDeg: plan.imageRotationDeg } : {}),
@@ -21200,7 +21209,7 @@ function imageRun(image: ImageBlock): Paragraph['runs'][number] {
     inlineImage: {
       ...(image.resource ? { resource: image.resource } : {}),
       ...(image.outline ? { outline: image.outline } : {}),
-      ...(image.wash ? { wash: image.wash } : {}),
+      ...pictureLook(image),
       width: image.width,
       height: image.height,
       ...(image.crop ? { crop: image.crop } : {}),
@@ -21748,7 +21757,7 @@ function layoutTableCell(
       // last, and both were dropped for having nowhere to stand.
       else if (el.kind === 'image' && isOutOfFlowFloat(el.image.float)) {
         cellFloats.push({
-          block: layoutImageBlock(el.image, imageResources, innerWidth),
+          block: layoutImageBlock(el.image, imageResources, innerWidth, undefined, options),
           afterLine: lines.length,
         });
       } else if (el.kind === 'shape' || el.kind === 'chart') {

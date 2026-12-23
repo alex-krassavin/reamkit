@@ -1368,7 +1368,7 @@ function pictureOf(pic: DocPicture, resources: ResourceStore): InlineImage {
     resource: resources.put(pic.bytes),
     width: twipsToPt(pic.widthTwips),
     height: twipsToPt(pic.heightTwips),
-    ...(pic.wash ? { wash: pic.wash } : {}),
+    ...pic.tints,
     ...(pic.crop ? { crop: pic.crop } : {}),
     ...(turn60k(pic) !== 0 ? { rotation60k: turn60k(pic) } : {}),
     ...(pic.flipH ? { flipH: true } : {}),
@@ -1419,6 +1419,7 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
           ...(s.tiled ? { tiled: true } : {}),
           ...(crop ? { imageCrop: crop } : {}),
           ...(part ? { imageFillRect: part } : {}),
+          ...s.tints,
         }
       : area
         ? shapeFillOf(s)

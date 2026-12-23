@@ -3932,6 +3932,37 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### The colours of a picture in a Word file — 2026-12-23, reamkit 1.40.1 (v1 after ba3e5e4)
+
+- **Change:** a picture of a `.docx` has the two tones (`a:duotone`, §20.1.8.23), the greys (`a:grayscl`, §20.1.8.34), the
+  black and white (`a:biLevel`, §20.1.8.11) and the opacity (`a:alphaModFix`, §20.1.8.6) its file gives it: alone in its
+  paragraph, in a line of words, anchored and in a `wpg:wgp` group. The reader took `a:lum` and `a:clrChange` alone, a
+  group's picture not even those, nor its crop. In VML `@grayscale` and `@bilevel` of `v:imagedata` (§14.1.2.11) are read,
+  and in a `.doc` and a `.ppt` the Blip Boolean Properties ([MS-ODRAW], property 0x013F; the upper half says which bits are
+  stated) and the contrast and brightness of a shape's picture (0x0108, 0x0109), the last as VML's `gain` and `blacklevel`.
+- **How:** `blipLook` and `fillLook` (src/core/drawingml/fill-parser.ts) read an `a:blip` for slides and for Word alike,
+  `pictureTints` (src/core/ole/office-art.ts) the binary files. A picture in a line (`ImageToken`) carries the look a
+  picture block had already; a PDF bakes its two tones into 8-bit samples or into its colour space, and unpacks a JPEG
+  for PDF/A. The bitmaps an EMF or WMF in a line blits are recoloured with it.
+- **LibreOffice** (26.8, our probes in .git/wip-slides/probes: vmlgrey.docx, blips.docx, blipsa.docx, bf-*.doc, bf-*.ppt) does
+  not read VML's `grayscale` and `bilevel`, nor property 0x013F in a `.doc`; in a `.ppt` it reads the greys, and black and
+  white only beside them; `a:alphaModFix` it reads in a group and not on a picture by itself. Its profile draws them so
+  (`drawnLook`), the others as the file says.
+- **Inferred:** the light black and white are parted at in VML and in the binary files, which name none, is a half.
+- **Losses, new:** `images`: a picture the file only links to; a tint or another recolouring Ream does not draw; the
+  reflection, glow, bevel or soft edge of a picture; a picture repeated in its frame; one colour changed for another
+  (`a:clrChange`) in a photograph of a group, as told of the others; a see-through EMF or WMF, which PDF and SVG draw solid.
+  A picture the file does not hold is told of by the reader now, in PDF and SVG too, and no more a second time by the
+  writers of HTML and Markdown (`notYetTold`), as it was for slides.
+- **Open:** `a:clrChange` in a photograph: LibreOffice changes it, near colours too; no corpus file asks for it.
+- **Skills:** none speaks of a picture's colours. **Docs:** `scope.md`.
+- **Counted:** 4 of the 1629 .docx, .doc, .pptx and .ppt of the corpus change in PDF and SVG, 3 of them in HTML:
+  picture-with-schemecolor.docx is blue, picture_colormode_grayscale.docx and the pale logo of msobrightnesscontrast.docx
+  grey, and the logo on the eleven slides of 2cade576….ppt paler, all as in LibreOffice. 4 tell of losses they kept
+  quiet about: effect-extent.docx, picture-effects-preservation.docx, tdf115883.docx (its picture is not in the file) and
+  FileWithInvalidImageLink.docx.
+- **Checks:** `tests/word-picture-colours.test.ts` (21; 20 fail on the code before).
+
 ### A picture in HTML has the colours the file gives it — 2026-12-23, reamkit 1.40.1 (v1 after the links on shapes)
 
 - **Change:** HTML draws a photograph in two tones (`a:duotone`, §20.1.8.23), in greys (`a:grayscl`, §20.1.8.34), in black and
@@ -3956,8 +3987,6 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   ArtisticEffectSample.pptx, fades a TIFF, which Chrome does not show and the page tells of): the grey
   grounds of two slides of themes.pptx are yellow and brown as there, the photograph of greysscale-graphic.pptx is grey, one
   square of tdf89928 is black and one white, the logo of msobrightnesscontrast.docx pale.
-- **Seen on the way:** the .docx reader takes `a:lum` of a picture and none of its other colours, and tells nothing:
-  picture-with-schemecolor.docx is blue and picture_colormode_grayscale.docx grey in LibreOffice.
 - **Checks:** `tests/picture-filter.test.ts` (eleven; the filter is worked out for eight colours and seven looks and held
   against `drawnColor`), one in `tests/html-shape-pictures.test.ts`.
 

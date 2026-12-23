@@ -2,7 +2,7 @@
 // Markdown): which of them it cannot draw, and how that is told.
 
 import type { ImageFormat } from '@/core/images';
-import type { LossSeverity, ResourceId, ResourceStore } from '@/core/ir';
+import type { Loss, LossSeverity, ResourceId, ResourceStore } from '@/core/ir';
 import { detectImageFormat } from '@/core/images';
 import { isMetafile } from '@/core/metafile/read';
 
@@ -23,6 +23,30 @@ export const BEHIND_THE_PAGES: PictureLoss = {
   severity: 'dropped',
   detail: 'the picture behind the pages is left out',
 };
+
+/** What is told of a picture the file does not hold: one it links to, or one it only names. */
+export const NOT_HELD = {
+  linked: 'a picture the file links to and does not hold',
+  named: 'a picture the file names and does not hold',
+} as const;
+
+const isNotHeld = ({ detail }: Loss): boolean =>
+  detail === NOT_HELD.linked || detail === NOT_HELD.named;
+
+/**
+ * What a writer tells that the reader of the file has not: both see that it does not hold
+ * a picture.
+ *
+ * @param told  What has been told.
+ * @param added What the writer tells.
+ * @returns What is new of it.
+ */
+export function notYetTold(
+  told: ReadonlyArray<Loss>,
+  added: ReadonlyArray<Loss>,
+): ReadonlyArray<Loss> {
+  return told.some(isNotHeld) ? added.filter((loss) => !isNotHeld(loss)) : added;
+}
 
 const loss = (severity: LossSeverity, detail: string): { readonly loss: PictureLoss } => ({
   loss: { severity, detail },
@@ -49,7 +73,7 @@ export function webPicture(
   readonly loss?: PictureLoss;
 } {
   const bytes = resource === undefined ? undefined : store.get(resource);
-  if (!bytes) return loss('dropped', 'a picture is left out whose bytes the file does not hold');
+  if (!bytes) return loss('dropped', NOT_HELD.named);
   const format = detectImageFormat(bytes);
   if (!format) {
     return isMetafile(bytes)

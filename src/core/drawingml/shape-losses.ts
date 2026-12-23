@@ -1,4 +1,4 @@
-import type { BodyElement, ShapeBlock } from '@/core/document-model';
+import type { BodyElement, ImageBlock, ShapeBlock } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, ResourceId } from '@/core/ir';
 import { FEATURES } from '@/core/ir';
@@ -7,6 +7,11 @@ import { isWmf } from '@/core/metafile/wmf';
 import { isKnownPreset } from '@/core/drawingml/preset-geometry';
 import { buildStroke } from '@/core/drawingml/shape-render';
 import { forEachElementInFlow } from '@/core/ir/walk-flow';
+
+type Pictured = Pick<ImageBlock, 'resource' | 'colorChange' | 'flipH' | 'flipV'>;
+
+/** Told of a picture that would have one of its colours changed (§20.1.8.16). */
+export const KEPT_COLOUR = 'a photograph keeps the colour the file changes in it';
 
 /** Tells of something a file asks of its drawings that is not drawn as asked, in plain words. */
 export type TellUndrawn = (severity: Loss['severity'], feature: string, detail: string) => void;
@@ -42,16 +47,19 @@ export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
     const bytes = id !== undefined ? flow.resources.get(id) : undefined;
     return bytes !== undefined && (isEmf(bytes) || isWmf(bytes));
   };
+  const pictured = ({ resource, colorChange, flipH, flipV }: Pictured): void => {
+    const isDrawing = isMetafile(resource);
+    if (colorChange && resource !== undefined && !isDrawing) {
+      tell('degraded', FEATURES.images, KEPT_COLOUR);
+    }
+    if (isDrawing && (flipH || flipV)) {
+      tell('degraded', FEATURES.images, 'a mirrored EMF or WMF picture is drawn as it is');
+    }
+  };
   const seen = (element: BodyElement): void => {
-    if (element.kind === 'image') {
-      const { resource, colorChange, flipH, flipV } = element.image;
-      const isDrawing = isMetafile(resource);
-      if (colorChange && resource !== undefined && !isDrawing) {
-        tell('degraded', FEATURES.images, 'a photograph keeps the colour the file changes in it');
-      }
-      if (isDrawing && (flipH || flipV)) {
-        tell('degraded', FEATURES.images, 'a mirrored EMF or WMF picture is drawn as it is');
-      }
+    if (element.kind === 'image') pictured(element.image);
+    if (element.kind === 'paragraph') {
+      for (const run of element.paragraph.runs) if (run.inlineImage) pictured(run.inlineImage);
     }
     if (element.kind !== 'shape') return;
     const { shape } = element;

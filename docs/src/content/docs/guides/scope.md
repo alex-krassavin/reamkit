@@ -565,7 +565,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   picture's **washout**
   and any other brightness and contrast (`@gain`/`@blacklevel`, `a:lum`) change
   its colours in PDF, SVG and HTML by the rule Word prints them by; for a JPEG in PDF/A-2
-  and -3, and for a JPEG 2000, a white or black veil stands in. HTML shows the picture
+  and -3, and for a JPEG 2000, a white or black veil stands in. Its two tones, its greys, its
+  black and white and its opacity (`a:duotone`, `a:grayscl`, `a:biLevel`, `a:alphaModFix`, VML's
+  `@grayscale` and `@bilevel`, and those of a `.doc`) are drawn in every one of the three; one colour
+  changed for another (`a:clrChange`) only in an EMF or WMF, and told of in a photograph. HTML shows the picture
   unturned, but cropped, coloured and as see-through as it is in the file. A crop
   that goes past the picture's edge leaves that part of its frame free, in DrawingML, in VML
   and in a `.doc`. A picture that

@@ -50,10 +50,9 @@ import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 import type { TableStyleTheme } from '@/pptx/table-style';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
 import {
-  duotoneOf,
+  blipLook,
   fillRectBox,
   fillRectCrop,
-  lumWash,
   parseFill,
   parseSrcRect,
 } from '@/core/drawingml/fill-parser';
@@ -95,7 +94,6 @@ import {
   poText,
 } from '@/core/po-helpers';
 import {
-  colorChangeOf,
   parseCustGeom,
   parseLine,
   parsePrstGeom,
@@ -1240,15 +1238,6 @@ function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): Array<Body
   const resource = relId !== undefined ? ctx.resolveImage?.(relId) : undefined;
   const colors = ctx.colors ?? defaultColorResolver;
   if (ctx.undrawn) tellOfFrame(blipFill, spPr, colors, ctx.undrawn);
-  // §20.1.8.16 — a picture may declare one of its colours away, which is how a
-  // logo drawn on white sits on a dark slide.
-  const colorChange = blip ? colorChangeOf(blip, colors) : undefined;
-  // §20.1.8.4 `a:alphaModFix` — how opaque the picture is DRAWN. A layout that
-  // lays a photograph behind its title sets it low (ArtisticEffectSample's
-  // cover shows one at 52%), and drawn full-strength the words are unreadable.
-  const fixed = blip ? poChildren(blip).find((c) => poIs(c, 'a:alphaModFix')) : undefined;
-  const amt = fixed ? poPercentAttr(fixed, 'amt', 1000) : undefined;
-  const alpha = amt === undefined ? undefined : Math.min(1, Math.max(0, amt / 100000));
 
   // §20.1.8.55 `a:srcRect` — the picture's own edges, cut away before it is
   // stretched into its frame. Unread, every one of 54542_cropped_bitmap.pptx's
@@ -1262,17 +1251,12 @@ function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): Array<Body
   const part = (blipFill ? fillRectBox(blipFill) : undefined) ?? stated.part;
   const frame = { x: box.x, y: box.y, width: box.cx, height: box.cy };
   const drawn = pictureInFrame(frame, part, spin);
-  const duotone = blip ? duotoneOf(blip, colors) : undefined;
-  const wash = lumWash(blip);
 
   const altText = picAltText(pic);
   const image: ImageBlock = {
     float: floatAt({ x: drawn.x, y: drawn.y, cx: drawn.width, cy: drawn.height }),
     ...(resource !== undefined ? { resource } : {}),
-    ...(colorChange ? { colorChange } : {}),
-    ...(duotone ? { duotone } : {}),
-    ...(wash ? { wash } : {}),
-    ...(alpha !== undefined && alpha < 1 ? { alpha } : {}),
+    ...blipLook(blip, colors),
     ...(crop ? { crop } : {}),
     ...(spin.rotation60k ? { rotation60k: spin.rotation60k } : {}),
     ...(spin.flipH ? { flipH: true } : {}),

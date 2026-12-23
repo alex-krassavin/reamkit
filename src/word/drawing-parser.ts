@@ -19,6 +19,7 @@ import type {
   Paragraph,
   ParagraphProperties,
   PictureOutline,
+  PictureTones,
   RelativeSize,
   RunProperties,
   ShadowWarp,
@@ -36,13 +37,15 @@ import type {
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
 import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import type { OutlineSpace } from '@/core/ole/outline-pen';
+import type { PictureLook } from '@/core/drawingml/picture-colors';
 import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
 import {
+  blipLook,
   containerAlpha,
   fillFromNode,
-  lumWash,
+  fillLook,
   ownColorFromContainer,
   parseFill,
   parseGradient,
@@ -64,7 +67,8 @@ import { isTurned, scaleOf } from '@/core/drawingml/group-turn';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
 import { shapeEffects } from '@/core/drawingml/shape-effects';
-import { statedCrop } from '@/core/drawingml/picture-frame';
+import { cropInFrame, statedCrop } from '@/core/drawingml/picture-frame';
+import { blackAndWhite } from '@/core/drawingml/picture-colors';
 import { textWarp } from '@/core/drawingml/text-warp';
 import { OutlinePen } from '@/core/ole/outline-pen';
 import {
@@ -192,7 +196,7 @@ export type DrawingContent = {
   /** §20.4.2.6 `wp:effectExtent` on an INLINE drawing: the space its line keeps round it. */
   readonly effectExtent?: InlineImage['effectExtent'];
 } & (
-  | {
+  | ({
       readonly kind: 'image';
       readonly imageId: string;
       readonly width: Pt;
@@ -201,8 +205,6 @@ export type DrawingContent = {
       readonly outline?: PictureOutline;
       /** §20.1.8.45 `a:outerShdw` on the same `pic:spPr` — the picture's shadow. */
       readonly shadow?: ShapeShadow;
-      /** §14.1.2.10 `@gain`/`@blacklevel` — the wash the picture is drawn through. */
-      readonly wash?: { readonly gain: number; readonly black: number };
       /** §20.1.8.55 `a:srcRect`, VML `@cropleft`… — the part of the source the frame shows. */
       readonly crop?: ImageCrop;
       /** §20.1.7.6 `a:xfrm @rot` — the picture's rotation (1/60000°, clockwise). */
@@ -212,7 +214,7 @@ export type DrawingContent = {
       readonly flipV?: boolean;
       /** `wp14:sizeRelH/V` — a size stated as a share of the page or margins. */
       readonly relativeSize?: RelativeSize;
-    }
+    } & PictureLook)
   | {
       readonly kind: 'shape';
       readonly data: ShapeData;
@@ -498,7 +500,7 @@ export function expandMcChildren(children: ReadonlyArray<PoNode>): Array<PoNode>
  * @param node The node to resolve.
  * @returns The node itself where nothing beneath it needed resolving.
  */
-function resolveMcTree(node: PoNode): PoNode {
+export function resolveMcTree(node: PoNode): PoNode {
   const tag = poTag(node);
   const children = poChildren(node);
   if (tag === undefined || children.length === 0) return node;
@@ -694,7 +696,6 @@ export function parseDrawing(
     // §20.1.8.45 — and the shadow on that same `pic:spPr`, which is how Word
     // writes the drop shadow of a pasted screenshot (imgshadow.docx).
     const { shadow } = shapeEffects(spPr, undefined, resolveColor);
-    const wash = lumWash(blip);
     return {
       kind: 'image',
       imageId: rId,
@@ -702,7 +703,7 @@ export function parseDrawing(
       height: emuToPt(extentCy),
       ...(outline ? { outline } : {}),
       ...(shadow ? { shadow } : {}),
-      ...(wash ? { wash } : {}),
+      ...blipLook(blip, resolveColor),
       ...(crop ? { crop } : {}),
       ...(rot ? { rotation60k: rot } : {}),
       ...(on('flipH') ? { flipH: true } : {}),
@@ -798,6 +799,7 @@ export function parseVmlPicture(
   // contrast lifted 35%, and drawn at full strength the photograph sat behind
   // the text instead of a ghost of it.
   const wash = vmlWash(imagedata);
+  const duotone = vmlTones(imagedata);
   const crop = vmlCrop(imagedata);
   return {
     kind: 'image',
@@ -806,6 +808,7 @@ export function parseVmlPicture(
     height,
     ...(outline ? { outline } : {}),
     ...(wash ? { wash } : {}),
+    ...(duotone ? { duotone } : {}),
     ...(crop ? { crop } : {}),
     ...(float ? { float } : {}),
     ...(altText ? { altText } : {}),
@@ -1710,6 +1713,13 @@ function vmlWash(imagedata: PoNode): { gain: number; black: number } | undefined
   return Math.abs(g - 1) < 0.01 && Math.abs(b) < 0.01 ? undefined : { gain: g, black: b };
 }
 
+// §14.1.2.11 `@grayscale` and `@bilevel` — the picture in greys, or in black and white.
+function vmlTones(imagedata: PoNode): PictureTones | undefined {
+  const on = (name: string): boolean => /^(?:t|true)$/iu.test(poAttr(imagedata, name) ?? '');
+  const tones = blackAndWhite(on('grayscale'), on('bilevel'));
+  return tones && { ...tones, byOfficeOnly: true };
+}
+
 // §14.1.2.11 `@cropleft` and its like — the share of the picture cut off at each edge.
 // The shape's box is what is left: ole-anchor.docx and tdf99135.docx had the whole
 // picture pressed into it.
@@ -2419,7 +2429,7 @@ function parseMember(
   if (poIsLocal(member, 'grpSp')) {
     return parseNestedGroup(member, cx * scale.x, cy * scale.y, reading, scale);
   }
-  if (poIsLocal(member, 'pic')) return parseGroupPicture(member, cx, cy, reading.resolveImage);
+  if (poIsLocal(member, 'pic')) return parseGroupPicture(member, cx, cy, reading);
   if (poIsLocal(member, 'graphicFrame')) {
     return parseGroupChart(member, cx * scale.x, cy * scale.y, reading.resolveChartPart);
   }
@@ -2523,17 +2533,24 @@ function parseGroupPicture(
   pic: PoNode,
   widthEmu: number,
   heightEmu: number,
-  resolveImage: ((relId: string) => ResourceId | undefined) | undefined,
+  { resolveImage, resolveColor }: MemberReading,
 ): ShapeData | null {
   const blip = poFindDescendant(pic, 'a:blip');
   const relId = blip ? poAttr(blip, 'embed') : undefined;
   const resource = relId !== undefined ? resolveImage?.(relId) : undefined;
   if (resource === undefined) return null;
+  const { crop, part } = cropInFrame(parseSrcRect(poFindDescendant(pic, 'a:srcRect')));
   return {
     width: emuToPt(widthEmu),
     height: emuToPt(heightEmu),
     geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
-    fill: { kind: 'picture', imageResource: resource },
+    fill: {
+      kind: 'picture',
+      imageResource: resource,
+      ...(crop ? { imageCrop: crop } : {}),
+      ...(part ? { imageFillRect: part } : {}),
+      ...fillLook(blip, resolveColor),
+    },
     ...groupTurn(pic),
   };
 }
@@ -3144,43 +3161,6 @@ function plainPath(geometry: FormulaGeometry): CustomGeometry | undefined {
     else commands.push({ cmd: c.cmd, x: a, y: b });
   }
   return { pathWidth: path.width, pathHeight: path.height, commands, evenOdd: true };
-}
-
-/**
- * §20.1.8.16 `a:clrChange` — the colour a picture declares away, and what it
- * becomes. `useA` (default true) says the destination's alpha counts, so a
- * destination at zero alpha knocks the colour OUT rather than replacing it.
- *
- * @param blip         The `a:blip` node.
- * @param resolveColor The colour resolver.
- * @returns The change, or `undefined` when the blip declares none.
- */
-export function colorChangeOf(
-  blip: PoNode,
-  resolveColor: ColorResolver,
-): { readonly fromHex: string; readonly toHex: string; readonly transparent: boolean } | undefined {
-  const change = poChildren(blip).find((c) => poIs(c, 'a:clrChange'));
-  if (!change) return undefined;
-  const side = (tag: string): PoNode | undefined => poChildren(change).find((c) => poIs(c, tag));
-  const from = side('a:clrFrom');
-  const to = side('a:clrTo');
-  const inner = (holder: PoNode | undefined): PoNode | undefined =>
-    holder ? poChildren(holder).find((c) => poTag(c) !== undefined) : undefined;
-  const fromNode = inner(from);
-  const toNode = inner(to);
-  const fromHex = fromNode ? resolveColorNode(fromNode, resolveColor) : undefined;
-  if (fromHex === undefined) return undefined;
-  const toHex = (toNode ? resolveColorNode(toNode, resolveColor) : undefined) ?? fromHex;
-  const useA = poAttr(change, 'useA') !== '0';
-  const alpha = toNode ? nodeAlpha(toNode) : undefined;
-  return { fromHex, toHex, transparent: useA && alpha !== undefined && alpha <= 0.001 };
-}
-
-/** §20.1.2.3.1 — a colour node's own `a:alpha`, as a fraction. */
-function nodeAlpha(color: PoNode): number | undefined {
-  const alpha = poChildren(color).find((c) => poIs(c, 'a:alpha'));
-  const val = alpha ? poIntAttr(alpha, 'val') : undefined;
-  return val === undefined ? undefined : val / 100000;
 }
 
 /**

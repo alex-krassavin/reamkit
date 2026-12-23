@@ -6,6 +6,7 @@ import { unzlibSync } from 'fflate';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
+import { JPEG } from './fixtures/flat-jpeg';
 import type { ImageItem } from '@/layout/page-doc';
 import type { Loss } from '@/core/ir';
 import { Ream } from '@/core/converter/ream';
@@ -17,17 +18,6 @@ const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
   bold: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Bold.ttf')),
 };
-const JPEG = new Uint8Array(
-  Buffer.from(
-    // A grey 8 by 8 JPEG of one tone.
-    '/9j/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/' +
-      'wAALCAAIAAgBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQID' +
-      'AAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNk' +
-      'ZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl' +
-      '5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/AA//2Q==',
-    'base64',
-  ),
-);
 
 const fill = (hex: string, alpha?: number): string =>
   `<a:solidFill><a:srgbClr val="${hex}">` +

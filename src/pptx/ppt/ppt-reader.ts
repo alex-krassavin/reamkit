@@ -563,6 +563,7 @@ function positionedImage(
       width: pt(width),
       height: pt(height),
       ...transform,
+      ...image.tints,
       ...(crop ? { crop } : {}),
       paragraphProperties: {},
     },
@@ -651,6 +652,7 @@ function inFlowImage(image: PptImage, resources: ResourceStore): BodyElement | u
     width: pt(size.w * 0.75),
     height: pt(size.h * 0.75),
     ...(image.crop ? { crop: image.crop } : {}),
+    ...image.tints,
     paragraphProperties: {},
   };
   return { kind: 'image', image: block };

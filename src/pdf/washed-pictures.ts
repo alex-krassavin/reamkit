@@ -8,14 +8,20 @@
 import type {
   ImageItem,
   ImageResource,
+  ImageToken,
   LaidOutDocument,
   LaidOutPage,
+  MetafileDrawing,
   TextLineItem,
 } from '@/layout/page-doc';
-import type { ResourceId } from '@/core/ir';
+import type { Loss, ResourceId } from '@/core/ir';
 import type { PictureWash } from '@/core/drawingml/picture-colors';
+import { FEATURES } from '@/core/ir';
 import { washLine } from '@/core/drawingml/picture-colors';
-import { toneSteps, washStep, withSteps } from '@/pdf/flat-pictures';
+import { tellOnce } from '@/core/drawingml/shape-losses';
+import { toneSteps, unpackedJpeg, washStep, withSteps } from '@/pdf/flat-pictures';
+
+const UNREADABLE = 'a picture whose data cannot be read is not drawn in its two tones';
 
 /** What a picture is drawn through. */
 type Look = Pick<ImageItem, 'wash' | 'duotone'>;
@@ -27,29 +33,48 @@ type Look = Pick<ImageItem, 'wash' | 'duotone'>;
  *
  * A picture drawn in two tones is painted through its own light (see
  * `paintImageBody`), which would paint what is see-through of it as well and
- * knows no threshold. Such a one gets a resource in its two tones here.
+ * knows neither a threshold nor a place in a line of words. Such a one gets a
+ * resource in its two tones here, and a loss where its data cannot be read.
  *
  * @param laid        The laid-out document.
+ * @param losses      Takes the loss of what cannot be drawn.
  * @param inSamples   Only where a picture's own samples can be changed: a PDF/A
  *                    wants each ink of a colour space of its own described.
+ * @param bitmapsOnly Only what the metafiles in the lines blit: the rest is made for
+ *                    where it stands (see {@link flattenTransparency}).
  * @returns The same document where nothing is washed, else one whose pictures
  *          name the resources to draw.
  */
-export function washPictures<T extends LaidOutDocument>(laid: T, inSamples = false): T {
+export function washPictures<T extends LaidOutDocument>(
+  laid: T,
+  losses?: Array<Loss>,
+  inSamples = false,
+  bitmapsOnly = false,
+): T {
   const byName = new Map(
     [...laid.imageResources].map(([id, res]) => [res.resourceName, { id, res }]),
   );
   const washed = new Map<string, { of: string; resource: ImageResource }>();
   const plain = new Set<string>();
-  const nameFor = (name: string, { wash, duotone }: Look): string | undefined => {
-    const prepared = byName.get(name)?.res.prepared;
-    const isSampled = prepared?.filter === 'FlateDecode' && prepared.bitsPerComponent === 8;
-    if (!prepared || prepared.filter === 'JPXDecode' || (inSamples && !isSampled)) {
+  const tell = losses && tellOnce(losses);
+  const nameFor = (name: string, { wash, duotone }: Look, isInLine: boolean) => {
+    const held = byName.get(name)?.res.prepared;
+    const tones =
+      duotone && (duotone.threshold !== undefined || held?.smaskData || isInLine)
+        ? duotone
+        : undefined;
+    const isSampled = held?.filter === 'FlateDecode' && held.bitsPerComponent === 8;
+    const prepared =
+      held?.filter === 'JPXDecode'
+        ? undefined
+        : inSamples && !isSampled
+          ? held && tones && unpackedJpeg(held)
+          : held;
+    if (!prepared) {
+      if (held && tones) tell?.('degraded', FEATURES.images, UNREADABLE);
       plain.add(name);
       return undefined;
     }
-    const tones =
-      duotone && (duotone.threshold !== undefined || prepared.smaskData) ? duotone : undefined;
     if (!tones && !wash) {
       plain.add(name);
       return undefined;
@@ -68,8 +93,8 @@ export function washPictures<T extends LaidOutDocument>(laid: T, inSamples = fal
     washed.set(key, { of: name, resource: { resourceName, prepared: drawn } });
     return resourceName;
   };
-  const drawnAs = <T extends Look & { imageResourceName: string }>(item: T): T => {
-    const name = nameFor(item.imageResourceName, item);
+  const drawnAs = <T extends Look & { imageResourceName: string }>(item: T, inLine = false): T => {
+    const name = nameFor(item.imageResourceName, item, inLine);
     if (name === undefined) return item;
     const { wash: _wash, duotone, ...rest } = item;
     // Its two tones stay to be painted where the resource has only the wash.
@@ -77,9 +102,27 @@ export function washPictures<T extends LaidOutDocument>(laid: T, inSamples = fal
       duotone && !washed.get(`${item.imageResourceName}|${JSON.stringify([item.wash, duotone])}`);
     return { ...rest, ...(isWashed ? { duotone } : {}), imageResourceName: name } as unknown as T;
   };
+  const alone = <T extends Look & { imageResourceName: string }>(item: T, inLine = false): T => {
+    if (!bitmapsOnly) return drawnAs(item, inLine);
+    plain.add(item.imageResourceName);
+    return item;
+  };
+  // What a metafile in a line blits, in the colours of the metafile.
+  const withBitmaps = (token: ImageToken, metafile: MetafileDrawing): ImageToken => {
+    const images = metafile.images?.map((image) => {
+      const name = nameFor(image.resourceName, image, true);
+      if (name === undefined) return image;
+      const { wash: _wash, duotone: _duotone, ...rest } = image;
+      return { ...rest, resourceName: name };
+    });
+    return images ? { ...token, metafile: { ...metafile, images } } : token;
+  };
   const line = (item: TextLineItem): TextLineItem => {
     if (!item.line.tokens.some((t) => t.kind === 'image')) return item;
-    const tokens = item.line.tokens.map((t) => (t.kind === 'image' ? drawnAs(t) : t));
+    const tokens = item.line.tokens.map((t) => {
+      if (t.kind !== 'image') return t;
+      return t.metafile ? withBitmaps(t, t.metafile) : alone(t, true);
+    });
     return tokens.some((t, i) => t !== item.line.tokens[i])
       ? { ...item, line: { ...item.line, tokens } }
       : item;
@@ -88,7 +131,7 @@ export function washPictures<T extends LaidOutDocument>(laid: T, inSamples = fal
     (page): LaidOutPage => ({
       ...page,
       commands: page.commands.map((c) =>
-        c.type === 'image' ? drawnAs<ImageItem>(c) : c.type === 'line' ? line(c) : c,
+        c.type === 'image' ? alone<ImageItem>(c) : c.type === 'line' ? line(c) : c,
       ),
     }),
   );

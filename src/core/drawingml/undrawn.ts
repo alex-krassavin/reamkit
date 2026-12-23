@@ -11,6 +11,9 @@ import {
   shapeEffects,
   undrawn3d,
 } from '@/core/drawingml/shape-effects';
+import { isHiddenObject } from '@/core/drawingml/hidden-object';
+import { KEPT_COLOUR } from '@/core/drawingml/shape-losses';
+import { NOT_HELD } from '@/core/web-picture';
 import { FEATURES } from '@/core/ir';
 import { poAttr, poAttrLocal, poChildren, poIs, poPercentAttr } from '@/core/po-helpers';
 
@@ -145,8 +148,7 @@ export function tellOfPicture(
   const blip = childOf(blipFill, 'a:blip');
   if (blip && !held) {
     const linked = poAttrLocal(blip, 'link') !== undefined;
-    const what = linked ? 'links to and does not hold' : 'names and does not hold';
-    tell('dropped', FEATURES.images, `a picture the file ${what}`);
+    tell('dropped', FEATURES.images, linked ? NOT_HELD.linked : NOT_HELD.named);
   }
   for (const [tag, what] of RECOLOURED) {
     if (childOf(blip, tag)) {
@@ -175,6 +177,43 @@ export function tellOfFrame(
   }
   for (const effect of (spPr && shapeEffects(spPr, undefined, colors).undrawnEffects) ?? []) {
     tell('dropped', FEATURES.images, `the ${effect} of a picture`);
+  }
+}
+
+const GROUPS = ['wpg:wgp', 'wpc:wpc', 'lc:lockedCanvas'];
+
+/**
+ * What the pictures of a Word drawing ask for that is not drawn: those of a group too,
+ * and of a canvas, but not those among the words of its shapes, which are drawings of
+ * their own.
+ *
+ * @param drawing   The `w:drawing`, its alternate content chosen.
+ * @param isHeld    Whether the file holds the picture of a relationship.
+ * @param colors    The colours the names of a scheme stand for.
+ * @param tell      Told of each.
+ * @param isInGroup Whether it is within a group, whose pictures are fills.
+ */
+export function tellOfDrawing(
+  drawing: PoNode,
+  isHeld: (relId: string) => boolean,
+  colors: ColorResolver,
+  tell: TellUndrawn,
+  isInGroup = false,
+): void {
+  for (const child of poChildren(drawing)) {
+    if (isHiddenObject(child)) continue;
+    if (poIs(child, 'pic:pic')) {
+      const blipFill = childOf(child, 'pic:blipFill');
+      const relId = poAttr(childOf(blipFill, 'a:blip'), 'embed');
+      tellOfPicture(blipFill, relId !== undefined && isHeld(relId), tell);
+      tellOfFrame(blipFill, childOf(child, 'pic:spPr'), colors, tell);
+      if (isInGroup && childOf(childOf(blipFill, 'a:blip'), 'a:clrChange')) {
+        tell('degraded', FEATURES.images, KEPT_COLOUR);
+      }
+    } else if (!poIs(child, 'wps:txbx')) {
+      const isGroup = GROUPS.some((tag) => poIs(child, tag));
+      tellOfDrawing(child, isHeld, colors, tell, isInGroup || isGroup);
+    }
   }
 }
 

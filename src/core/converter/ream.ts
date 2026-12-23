@@ -42,6 +42,7 @@ import { familiesInFlow } from '@/core/fonts/families';
 import { namesWithOwnFaces, resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { ConversionLossError } from '@/core/ir';
 import { lockLosses } from '@/core/converter/lock-loss';
+import { notYetTold } from '@/core/web-picture';
 import { openPackage } from '@/core/crypto/offcrypto';
 import { writeDocx } from '@/word/docx-writer';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
@@ -364,7 +365,7 @@ export class Ream {
             })
           : flow,
       );
-      losses.push(...html.losses);
+      losses.push(...notYetTold(losses, html.losses));
       this.enforceStrict(options, losses);
       return { bytes: html.bytes, losses };
     }
@@ -401,7 +402,7 @@ export class Ream {
         ...(options.images ? { images: options.images } : {}),
         ...(options.pageBreaks ? { pageBreaks: options.pageBreaks } : {}),
       });
-      losses.push(...markdown.losses);
+      losses.push(...notYetTold(losses, markdown.losses));
       this.enforceStrict(options, losses);
       return { bytes: markdown.bytes, losses };
     }

@@ -323,6 +323,10 @@ export interface ImageToken {
   readonly shadowGroundHex?: string;
   /** §14.1.2.10 — the contrast/brightness wash the picture is drawn through. */
   readonly wash?: { readonly gain: number; readonly black: number };
+  /** §20.1.8.23 `a:duotone` — the two colours it is painted between. */
+  readonly duotone?: PictureTones;
+  /** §20.1.8.6 `a:alphaModFix` — how opaque it is drawn, 0…1. */
+  readonly alpha?: number;
   /**
    * MS-EMF / MS-WMF — the picture to DRAW in this token's box, for an inline
    * metafile: it has no raster to place, so the emitter plays its primitives
@@ -579,6 +583,9 @@ export interface MetafileDrawing {
   readonly images?: ReadonlyArray<{
     readonly seq?: number;
     readonly resourceName: string;
+    /** What its colours go through, with those of the whole drawing. */
+    readonly wash?: { readonly gain: number; readonly black: number };
+    readonly duotone?: PictureTones;
     readonly x: number;
     readonly y: number;
     readonly width: number;

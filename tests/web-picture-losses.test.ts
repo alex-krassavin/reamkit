@@ -62,7 +62,11 @@ describe('a picture left out of HTML and Markdown', () => {
       both('dropped: a picture is left out that is in a format no browser shows'),
     );
     expect(await told(word(`<w:p>${drawing('rId99')}</w:p>`, PNG))).toEqual(
-      both('dropped: a picture is left out whose bytes the file does not hold'),
+      both('dropped: a picture the file names and does not hold'),
+    );
+    const linked = drawing().replace('r:embed', 'r:link');
+    expect(await told(word(`<w:p>${linked}</w:p>`, PNG))).toEqual(
+      both('dropped: a picture the file links to and does not hold'),
     );
   });
 

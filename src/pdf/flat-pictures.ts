@@ -59,6 +59,25 @@ function mixStep(alpha: number, ground: Rgb): ColourStep {
 }
 
 /**
+ * A JPEG as samples, for a file whose colour spaces may not state what its colours go
+ * through.
+ *
+ * @param picture The picture.
+ * @returns It, or nothing where it is no JPEG or one of four inks.
+ */
+export function unpackedJpeg(picture: PreparedImage): PreparedImage | undefined {
+  const decoded = picture.filter === 'DCTDecode' ? decodeJpeg(picture.data) : undefined;
+  if (!decoded || decoded.components === 4) return undefined;
+  return {
+    ...picture,
+    filter: 'FlateDecode',
+    bitsPerComponent: 8,
+    colorSpace: decoded.components === 1 ? 'DeviceGray' : 'DeviceRGB',
+    data: zlibSync(decoded.samples),
+  };
+}
+
+/**
  * A picture whose colours have gone through some steps: its samples where they
  * can be read, and else its colour space, which states the steps.
  *

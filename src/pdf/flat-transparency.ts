@@ -331,8 +331,7 @@ class PageFlattener {
   private isSeeThroughPicture(item: ImageItem | ImageToken): boolean {
     const picture = this.pictures.get(item.imageResourceName);
     if (!picture) return false;
-    // A picture in a line has neither a duotone nor an opacity of its own.
-    const { alpha = 1, duotone }: Partial<ImageItem> = 'kind' in item ? {} : item;
+    const { alpha = 1, duotone } = item;
     return (
       picture.filter === 'JPXDecode' ||
       picture.smaskData !== undefined ||
@@ -488,8 +487,7 @@ class PageFlattener {
     }
     const steps: Array<ColourStep> = [];
     if (item.wash) steps.push(washStep(item.wash));
-    const { duotone }: Partial<ImageItem> = 'kind' in item ? {} : item;
-    if (duotone) steps.push(...toneSteps(duotone));
+    if (item.duotone) steps.push(...toneSteps(item.duotone));
     const drawn = { steps, alpha };
     if (alpha >= 1 && edgeOf(picture) === 'none') {
       const { smaskData: _none, ...solid } = picture;
@@ -563,9 +561,9 @@ class PageFlattener {
       this.pictures.keep(tok.imageResourceName);
       return drawn;
     }
-    const { wash: _wash, ...plain } = drawn;
+    const { wash: _wash, duotone: _duotone, alpha = 1, ...plain } = drawn;
     const size = tok.drawBox ?? tok;
-    return { ...plain, imageResourceName: this.drawnAs(tok, 1, under, size, line) };
+    return { ...plain, imageResourceName: this.drawnAs(tok, alpha, under, size, line) };
   }
 }
 

@@ -177,8 +177,8 @@ function assembleStyledPdf(
   const isPdfA1 = laidOut.pdf.pdfaProfile?.part === 1;
   // PDF/A (ISO 19005-2 §6.2.4.4) wants each ink of such a space described.
   const laid = isPdfA1
-    ? flattenTransparency(laidOut, options.losses)
-    : washPictures(laidOut, laidOut.pdf.pdfaProfile !== undefined);
+    ? flattenTransparency(washPictures(laidOut, options.losses, true, true), options.losses)
+    : washPictures(laidOut, options.losses, laidOut.pdf.pdfaProfile !== undefined);
   const { pages: renderedPages } = laid;
   // The PDF-only companion (oop-design A13): logical structure, fallback page
   // geometry, PDF/A apparatus. The PageDoc proper stays writer-neutral.
@@ -370,7 +370,9 @@ function assembleStyledPdf(
     for (const line of plan.lines) {
       wantTextAlpha(line);
       for (const tok of line.line.tokens) {
-        if (tok.kind === 'image') wantAlpha(washVeil(tok.wash)?.alpha);
+        if (tok.kind !== 'image') continue;
+        wantAlpha(washVeil(tok.wash)?.alpha);
+        wantAlpha(tok.alpha);
       }
     }
   }
@@ -1667,6 +1669,11 @@ function emitPageContent(
     // §20.4.2.6 — the reserved box may be larger than the picture (the
     // effect extent a rotation needs); the picture sits inside it.
     const b = tok.drawBox;
+    const state =
+      tok.alpha !== undefined && tok.alpha < 1
+        ? alphaStateNames?.get(Math.round(tok.alpha * 1000) / 1000)
+        : undefined;
+    if (state !== undefined) out.push(`/${state} gs`);
     out.push(
       ...(b
         ? placeImage(

@@ -15,7 +15,9 @@ import type {
   ShapeTextBody,
 } from '@/core/document-model';
 import type { ColorChange, OfficeShade } from '@/core/drawingml/office-shade';
+import type { PictureLook } from '@/core/drawingml/picture-colors';
 import { changedColor, officeGradient } from '@/core/drawingml/office-shade';
+import { blackAndWhite } from '@/core/drawingml/picture-colors';
 import { statedCrop } from '@/core/drawingml/picture-frame';
 import { pt } from '@/core/ir';
 import { OutlinePen } from '@/core/ole/outline-pen';
@@ -154,6 +156,11 @@ const PROP_CROP_TOP = 0x0100;
 const PROP_CROP_BOTTOM = 0x0101;
 const PROP_CROP_LEFT = 0x0102;
 const PROP_CROP_RIGHT = 0x0103;
+const PROP_PICTURE_CONTRAST = 0x0108; // 16.16, 1 as it is
+const PROP_PICTURE_BRIGHTNESS = 0x0109; // 1/65536ths of the whole range, signed
+const PROP_BLIP_BOOLS = 0x013f;
+const BLIP_F_BI_LEVEL = 0x2;
+const BLIP_F_GRAY = 0x4;
 
 /**
  * §2.3.23 `cropFrom*` — the four edge crops of a picture shape, as fractions of the source.
@@ -174,6 +181,31 @@ export function pictureCrop(stated: (id: number) => number | undefined): ImageCr
     right: edge(PROP_CROP_RIGHT),
     bottom: edge(PROP_CROP_BOTTOM),
   });
+}
+
+/**
+ * [MS-ODRAW] §2.3.23 — the colours a picture is shown in: its contrast and brightness as
+ * VML's gain and black level, and greys or black and white where its switches say so. The
+ * upper half of those says which of the lower half are stated.
+ *
+ * @param stated The simple value of a property of the shape.
+ * @param inDeck Whether it is a shape of a .ppt.
+ * @returns What the shape states of them.
+ */
+export function pictureTints(
+  stated: (id: number) => number | undefined,
+  inDeck = false,
+): Pick<PictureLook, 'wash' | 'duotone'> {
+  const gain = (stated(PROP_PICTURE_CONTRAST) ?? 0x10000) / 65536;
+  const black = ((stated(PROP_PICTURE_BRIGHTNESS) ?? 0) | 0) / 65536;
+  const isPlain = Math.abs(gain - 1) < 0.01 && Math.abs(black) < 0.01;
+  const switches = stated(PROP_BLIP_BOOLS) ?? 0;
+  const on = (bit: number): boolean => (switches & (switches >>> 16) & bit) !== 0;
+  const tones = blackAndWhite(on(BLIP_F_GRAY), on(BLIP_F_BI_LEVEL));
+  // LibreOffice reads them in a deck, and there the second only beside the first.
+  const isRead = inDeck && on(BLIP_F_GRAY);
+  const duotone = tones && (isRead ? tones : { ...tones, byOfficeOnly: true as const });
+  return { ...(isPlain ? {} : { wash: { gain, black } }), ...(duotone ? { duotone } : {}) };
 }
 
 /**

@@ -516,6 +516,8 @@ function emitImageToken(
           width: image.width,
           height: image.height,
           ...(image.rotationDeg !== undefined ? { rotationDeg: image.rotationDeg } : {}),
+          ...(image.wash ? { wash: image.wash } : {}),
+          ...(image.duotone ? { duotone: image.duotone } : {}),
         });
       } else if ('shape' in item) {
         ctx.shape(out, { ...item.shape, transform: [1, 0, 0, -1, left, bottom] });
@@ -554,6 +556,8 @@ function emitImageToken(
     ...(tok.flipH === true ? { flipH: true } : {}),
     ...(tok.flipV === true ? { flipV: true } : {}),
     ...(tok.wash ? { wash: tok.wash } : {}),
+    ...(tok.duotone ? { duotone: tok.duotone } : {}),
+    ...(tok.alpha !== undefined ? { alpha: tok.alpha } : {}),
   });
   // §20.1.2.2.24 — the picture's own frame.
   const frame = tok.outline;
