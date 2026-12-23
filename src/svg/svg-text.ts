@@ -31,6 +31,8 @@ import type { OutlineSource } from '@/pdf-reader/glyf-outline';
 import { pt } from '@/core/ir';
 import { reverseByCodePoint } from '@/core/bidi';
 import { formatControlGlyphs } from '@/core/font';
+import { pictureShadow } from '@/core/drawingml/shape-render';
+import { shadowSvg } from '@/core/drawingml/shadow-svg';
 import { warpDrop, warpGlyphRun, warpLetters } from '@/core/drawingml/text-warp';
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
@@ -479,22 +481,11 @@ function emitImageToken(
     return;
   }
   if (!tok.imageResourceName) return;
-  // §20.1.8.40 — the shadow it casts, under it: the same box, offset, softened.
-  const shadow = tok.shadow;
-  if (shadow) {
+  // §20.1.8.45 — the shadow it casts, under it.
+  if (tok.shadow) {
+    const box = { x: left, y: bottom - height, width, height };
     const id = `shadow${String(ctx.ids.n++)}`;
-    const blur = shadow.blurPt > 0;
-    if (blur) {
-      out.push(
-        `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%">` +
-          `<feGaussianBlur stdDeviation="${fmt(shadow.blurPt / 2)}"/></filter>`,
-      );
-    }
-    out.push(
-      `<rect x="${fmt(left + shadow.dxPt)}" y="${fmt(bottom - height + shadow.dyPt)}" ` +
-        `width="${fmt(width)}" height="${fmt(height)}" fill="#${shadow.colorHex}" ` +
-        `opacity="${fmt(shadow.alpha)}"${blur ? ` filter="url(#${id})"` : ''}/>`,
-    );
+    out.push(shadowSvg(pictureShadow(tok.shadow, box, tok), id, fmt));
   }
   ctx.image(out, {
     resourceName: tok.imageResourceName,

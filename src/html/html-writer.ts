@@ -64,13 +64,14 @@ import {
   buildShapeTransform,
   buildStroke,
   gradientSvgDef,
-  hasFadingStops,
   lineEndPaths,
   paintedParts,
 } from '@/core/drawingml/shape-render';
 import { PathBuilder, flipTransform, strokedPaths, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
-import { gradientBoxOf } from '@/core/drawingml/gradient-axis';
+import { gradientBoxOf, hasFadingStops } from '@/core/drawingml/gradient-axis';
+import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
+import { shadowSvg } from '@/core/drawingml/shadow-svg';
 import { languageTag } from '@/core/language-tag';
 import { leanedRow } from '@/core/document-model/leaned-row';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
@@ -145,6 +146,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
     losses,
     notes,
     referencedAnchors: collectReferencedAnchors(flow.body),
+    ids: { n: 0 },
     ...(flow.charts ? { charts: flow.charts } : {}),
   };
 
@@ -321,6 +323,8 @@ interface EmitCtx {
     labels: NoteLabels;
     comments: ReadonlyMap<string, number>;
   };
+  /** How many shapes have been drawn: what one defines is named by it. */
+  readonly ids: { n: number };
   // Inside a worksheet's surface (Section.sheet): a float is placed where it
   // is anchored, from the surface's top-left corner, instead of in line.
   readonly surface?: boolean;
@@ -740,12 +744,6 @@ function labelSvg(l: ChartLabel, sceneH: number, anchor: 'start' | 'middle' | 'e
   );
 }
 
-/** `RRGGBB` as the `r,g,b` triple a CSS `rgba()` takes. */
-function hexToRgbCss(hex: string): string {
-  const n = parseInt(hex, 16);
-  return `${String((n >> 16) & 255)},${String((n >> 8) & 255)},${String(n & 255)}`;
-}
-
 // §20.5.2.17 — a group draws nothing of its own and then draws its members.
 // HTML has no canvas to place them on, so they follow the group in reading
 // order; a group that is nothing BUT a container (a SmartArt diagram, a Word
@@ -778,45 +776,46 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
       : undefined;
   const solid = shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
   const strokeStyle = buildStroke(shape.line);
+  const fillGradient = gradient ? { fillGradient: gradient } : {};
+  const outline = { paths, ...(strokeStyle ? { stroke: strokeStyle } : {}), transform: m };
   const parts = paintedParts({
-    paths,
-    ...(gradient ? { fillGradient: gradient } : {}),
+    ...outline,
+    ...fillGradient,
     ...(solid ? { fillColorHex: solid } : {}),
-    ...(strokeStyle ? { stroke: strokeStyle } : {}),
-    transform: m,
   });
-  // A gradient fill (EP16) becomes a <defs> gradient referenced by the path;
-  // each shape is its own inline <svg> so a fixed id is unique.
+  // The names of a page's definitions are one list, whichever <svg> they stand in.
+  const id = `shape${String(ctx.ids.n++)}`;
+  // A gradient fill (EP16) becomes a <defs> gradient referenced by the path.
   const gradDefs = parts.map((part, i) =>
     part.fillGradient
-      ? gradientSvgDef(`grad${String(i)}`, part.fillGradient, gradientBoxOf(part), m)
+      ? gradientSvgDef(`${id}g${String(i)}`, part.fillGradient, gradientBoxOf(part), m)
       : '',
   );
   // §20.1.2.3.1 — a see-through fill lets the page behind it show, and a line
   // has an opacity of its own.
   const opacity = (alpha: number | undefined): string =>
     alpha !== undefined && alpha < 1 ? ` fill-opacity="${fmt(alpha)}"` : '';
-  const fillAlpha =
-    solid !== undefined || (gradient && !hasFadingStops(gradient)) ? opacity(shape.fill.alpha) : '';
+  const isFilled = solid !== undefined || gradient !== undefined;
+  const fillAlpha = isFilled && !hasFadingStops(gradient) ? opacity(shape.fill.alpha) : '';
   const transform = ` transform="matrix(${m.map(fmt).join(' ')})"`;
   const svg: Array<string> = [svgOpen(w, h, shape.altText)];
   if (gradient) svg.push(`<defs>${gradDefs.join('')}</defs>`);
-  // §20.1.8.40 — the drop shadow under the shape. The inline SVG is clipped to
-  // the shape's own box, so the shadow is drawn as a `drop-shadow` filter
-  // rather than a second path outside it, which keeps the blur the source
-  // asked for without needing room the viewport does not have. On a group
-  // AROUND the paths: on a path the offset is taken in its own frame, which
-  // the y-up matrix turns over, and a note's shadow fell up and to the right.
-  const shadow = shape.shadow;
-  if (shadow) {
-    svg.push(
-      `<g filter="drop-shadow(${fmt(shadow.dxPt)}px ${fmt(shadow.dyPt)}px ` +
-        `${fmt(shadow.blurPt / 2)}px rgba(${hexToRgbCss(shadow.colorHex)},${fmt(shadow.alpha)}))">`,
-    );
+  // §20.1.8.24 / §20.1.8.42 — the arrowheads the line ends in, solid in its
+  // colour, as the paginated layout draws them. A note's line points at its
+  // cell with one, and here it pointed at nothing.
+  const heads = strokeStyle
+    ? lineEndPaths(strokedPaths(paths), shape.line, strokeStyle.widthPt)
+    : [];
+  // §20.1.8.45 — the drop shadow, under all of it.
+  if (shape.shadow) {
+    const shadow = { ...castShadow(shape.shadow, outline, t ?? {}), heads };
+    const alpha = shape.fill.alpha !== undefined ? { fillAlpha: shape.fill.alpha } : {};
+    const cast = shadowParts({ ...outline, ...fillGradient, ...alpha, shadow }, isFilled);
+    svg.push(...cast.map((part, i) => shadowSvg(part, `${id}s${String(i)}`, fmt)));
   }
   parts.forEach((part, i) => {
     const fill = part.fillGradient
-      ? `url(#grad${String(i)})`
+      ? `url(#${id}g${String(i)})`
       : part.fillColorHex
         ? `#${part.fillColorHex}`
         : 'none';
@@ -827,16 +826,10 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
       );
     }
   });
-  if (shadow) svg.push('</g>');
-  // §20.1.8.24 / §20.1.8.42 — the arrowheads the line ends in, solid in its
-  // colour, as the paginated layout draws them. A note's line points at its
-  // cell with one, and here it pointed at nothing.
-  if (strokeStyle) {
-    for (const end of lineEndPaths(strokedPaths(paths), shape.line, strokeStyle.widthPt)) {
-      svg.push(
-        `<path d="${svgPathData(end.segments, fmt)}" fill="#${strokeStyle.colorHex}"${opacity(strokeStyle.alpha)}${transform}/>`,
-      );
-    }
+  for (const end of heads) {
+    svg.push(
+      `<path d="${svgPathData(end.segments, fmt)}" fill="#${strokeStyle!.colorHex}"${opacity(strokeStyle!.alpha)}${transform}/>`,
+    );
   }
   svg.push('</svg>');
 

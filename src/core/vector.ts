@@ -89,6 +89,38 @@ export interface StrokeStyle {
 }
 
 /**
+ * §20.1.8.45 — a drop shadow: the silhouette of a shape, offset by
+ * `(dxPt, dyPt)` in the page's own frame (y down), in `colorHex` at `alpha`. It
+ * is cast by the shape's `paths`, filled, and by what else is stated here, each
+ * as opaque as it is itself.
+ */
+export interface VectorShadow {
+  readonly dxPt: number;
+  readonly dyPt: number;
+  /** How soft the edge is, as the file states it (`blurRad`). */
+  readonly blurPt: number;
+  readonly colorHex: string;
+  readonly alpha: number;
+  /**
+   * Where the shadow lies before it is offset, when it is not the shape's own
+   * size and upright: a map of the page, y down.
+   */
+  readonly warp?: readonly [number, number, number, number, number, number];
+  /** How opaque what is filled is; 0 for a shape that is empty. Absent, it is solid. */
+  readonly fillAlpha?: number;
+  /** The gradient it is filled with, where that lets more through in one place than in another. */
+  readonly fillFade?: ShapeGradient;
+  /** The line round it, its opacity with it. */
+  readonly line?: StrokeStyle;
+  /** Where that line runs, when it is not round the `paths`. */
+  readonly linePaths?: ReadonlyArray<VectorPath>;
+  /** The heads the line ends in, as opaque as it is. */
+  readonly heads?: ReadonlyArray<VectorPath>;
+  /** The one colour it falls on, where that is known and the file may hold no transparency. */
+  readonly groundHex?: string;
+}
+
+/**
  * One stop of a {@link ShapeGradient}: a colour pinned at a fractional `offset`
  * along the gradient axis.
  */
@@ -181,19 +213,8 @@ export interface VectorShape {
   readonly fillAlpha?: number;
   /** Stroke description. Omitted = no stroke. */
   readonly stroke?: StrokeStyle;
-  /**
-   * §20.1.8.40 — a drop shadow drawn UNDER this shape: the same paths, offset
-   * by `(dxPt, dyPt)` in the page's own frame (y down), filled in `colorHex` at
-   * `alpha`. `blurPt` is the softness the source asked for; writers that cannot
-   * blur draw a hard edge.
-   */
-  readonly shadow?: {
-    readonly dxPt: number;
-    readonly dyPt: number;
-    readonly blurPt: number;
-    readonly colorHex: string;
-    readonly alpha: number;
-  };
+  /** §20.1.8.45 — the shadow drawn UNDER this shape. */
+  readonly shadow?: VectorShadow;
   /**
    * CTM applied via `cm` (§8.3.4): maps the local frame onto the page. The
    * 6-tuple is `[a b c d e f]` of the matrix `[[a b 0][c d 0][e f 1]]`.

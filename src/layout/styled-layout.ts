@@ -308,6 +308,7 @@ import {
   quarterTurns,
   shapeTextRect,
 } from '@/core/drawingml/shape-render';
+import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
 import { StructTreeBuilder, createFigure } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnAboutCorner, turnOntoSheet } from '@/layout/turned-section';
 import { cutOutline, leanOf, placeTurned, turnedHeight, turnedMeasure } from '@/layout/turned-cell';
@@ -10720,21 +10721,31 @@ function emitShapeParts(
   // §20.1.8.14 — a picture fill is the shape's OUTLINE painted with an image,
   // so it is clipped to that outline: fdo77718.docx fills the round nodes of
   // its diagram with photographs and we drew each one as a square.
-  // §20.1.8.40 — a shadow falls UNDER the shape it belongs to, and a picture
+  // §20.1.8.45 — a shadow falls UNDER the shape it belongs to, and a picture
   // fill leaves the passes: the image paints in the image pass and the shape in
   // the shape pass after it, so the shadow landed on TOP of the picture and
   // darkened it (tdf112209's photograph came out a sixth darker than either
   // reference). The three pieces are tied into one PICTURE so they paint
   // together, in the order they are pushed: shadow, picture, outline.
-  const castsUnderPicture = sh.fillImageResourceName !== undefined ? sh.shadow : undefined;
-  const shadowedFill = castsUnderPicture !== undefined;
-  const group = shadowedFill ? { pictureId: nextPictureId++ } : {};
   const transform = flipTransform(
     buildShapeTransform(x, bottomYUp, sh.widthPt, sh.heightPt, sh.rotation60k, sh.flipH, sh.flipV),
     pageHeight,
   );
-  const paint = (whole: VectorShape): void => {
-    for (const shape of paintedParts(whole)) {
+  const outline = { paths: sh.paths, transform, ...(sh.stroke ? { stroke: sh.stroke } : {}) };
+  const heads = sh.stroke && sh.markerPaths;
+  const shadow = sh.shadow && {
+    ...castShadow(sh.shadow, outline, sh),
+    ...(heads ? { heads } : {}),
+  };
+  const underPicture = sh.fillImageResourceName !== undefined && shadow !== undefined;
+  const group = underPicture ? { pictureId: nextPictureId++ } : {};
+  const fill = {
+    ...(sh.fillColorHex ? { fillColorHex: sh.fillColorHex } : {}),
+    ...(sh.fillGradient ? { fillGradient: sh.fillGradient } : {}),
+    ...(sh.fillAlpha !== undefined ? { fillAlpha: sh.fillAlpha } : {}),
+  };
+  const push = (shapes: ReadonlyArray<VectorShape>): void => {
+    for (const shape of shapes) {
       sink.push({
         type: 'shape',
         shape,
@@ -10743,7 +10754,12 @@ function emitShapeParts(
       });
     }
   };
-  if (castsUnderPicture) paint({ paths: sh.paths, shadow: castsUnderPicture, transform });
+  // It falls under the heads of the line as well.
+  const shadowFirst = underPicture || (shadow !== undefined && heads !== undefined);
+  if (shadow && shadowFirst) {
+    const isFilled = underPicture || sh.fillColorHex !== undefined || sh.fillGradient !== undefined;
+    push(shadowParts({ ...outline, ...fill, shadow }, isFilled));
+  }
   if (sh.fillImageResourceName) {
     // Paths painted one by one are each filled with the picture as the whole is.
     const filled = filledPaths(sh.paths);
@@ -10805,11 +10821,11 @@ function emitShapeParts(
   }
   // The arrowheads ride the same placement as the shape, filled in the
   // stroke's own colour: a decoration is a shape, not a pen.
-  if (sh.markerPaths && sh.stroke) {
+  if (heads) {
     sink.push({
       type: 'shape',
       shape: {
-        paths: sh.markerPaths,
+        paths: heads,
         fillColorHex: sh.stroke.colorHex,
         ...(sh.stroke.alpha !== undefined ? { fillAlpha: sh.stroke.alpha } : {}),
         transform,
@@ -10818,16 +10834,13 @@ function emitShapeParts(
     });
   }
   if (sh.paths.some((path) => path.segments.length > 0)) {
-    paint({
-      paths: sh.paths,
-      ...(sh.fillColorHex ? { fillColorHex: sh.fillColorHex } : {}),
-      ...(sh.fillGradient ? { fillGradient: sh.fillGradient } : {}),
-      ...(sh.fillAlpha !== undefined ? { fillAlpha: sh.fillAlpha } : {}),
-      ...(sh.stroke ? { stroke: sh.stroke } : {}),
-      // Drawn already, under the picture, when the fill is one.
-      ...(sh.shadow && !shadowedFill ? { shadow: sh.shadow } : {}),
-      transform,
-    });
+    push(
+      paintedParts({
+        ...outline,
+        ...fill,
+        ...(shadow && !shadowFirst ? { shadow } : {}),
+      }),
+    );
   }
   for (const child of sh.children ?? []) {
     // A child's y runs DOWN from the group's top; the page frame here
@@ -13861,7 +13874,7 @@ interface RunPlan {
   readonly imageOutline?: PictureOutline;
   /** What the inline picture shows, in words (see `ImageToken.altText`). */
   readonly imageAltText?: string;
-  /** §20.1.8.40 — the shadow the inline picture casts. */
+  /** §20.1.8.45 — the shadow the inline picture casts. */
   readonly imageShadow?: ShapeShadow;
   /** §14.1.2.10 — the wash the inline picture is drawn through. */
   readonly imageWash?: { readonly gain: number; readonly black: number };

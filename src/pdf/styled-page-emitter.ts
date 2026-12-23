@@ -58,7 +58,7 @@ import {
   settableInOneMatrix,
   washVeil,
 } from '@/layout/line-paint';
-import { emitClipPath, emitVectorShape, shadowBlurLayers } from '@/pdf/vector-graphics';
+import { emitClipPath, emitVectorShape } from '@/pdf/vector-graphics';
 import { buildGradientAlphaMask, buildGradientPattern } from '@/pdf/shading';
 import { reverseByCodePoint } from '@/core/bidi';
 import { mirroredCharacter } from '@/core/bidi/char-types';
@@ -72,6 +72,8 @@ import { buildSrgbIccProfile } from '@/pdf/icc-profile';
 import { addImage } from '@/pdf/image-xobject';
 import { blendHex } from '@/core/drawingml/flat-fill';
 import { DotScreens } from '@/pdf/dot-screen';
+import { ShadowDrawings } from '@/pdf/shadow-drawing';
+import { pictureShadow } from '@/core/drawingml/shape-render';
 import { flattenTransparency } from '@/pdf/flat-transparency';
 import { gradientField } from '@/pdf/page-ground';
 import { dict, name, ref, stream, textString, unicodeString } from '@/pdf/objects';
@@ -309,9 +311,8 @@ function assembleStyledPdf(
     return nm;
   };
 
-  // §20.1.8.40 — a shadow is drawn at the transparency its colour asks for,
-  // which in PDF is a constant alpha in an /ExtGState (ISO 32000-1 §11.6.4.4).
-  // One state per distinct alpha, shared by every shadow that wants it.
+  // What lets something through is drawn in a constant alpha, an /ExtGState of
+  // its own (ISO 32000-1 §11.6.4.4), one for each alpha there is.
   const alphaStateNames = new Map<number, string>();
   const textAlphaNames = new Map<number, string>();
   const wantAlpha = (alpha: number | undefined): void => {
@@ -338,8 +339,6 @@ function assembleStyledPdf(
   for (const page of renderedPages) {
     const plan = paintPlan(page.commands);
     for (const item of plan.shapes) {
-      const s = item.shape.shadow;
-      if (s) wantAlpha(shadowBlurLayers(s).alpha);
       wantAlpha(item.shape.fillAlpha);
       wantAlpha(item.shape.stroke?.alpha);
     }
@@ -356,19 +355,14 @@ function assembleStyledPdf(
         wantDuotone(item, page.height);
       }
       if (item.type === 'shape') {
-        const s = item.shape.shadow;
-        if (s) wantAlpha(shadowBlurLayers(s).alpha);
         wantAlpha(item.shape.fillAlpha);
         wantAlpha(item.shape.stroke?.alpha);
       }
       if (item.type === 'line') wantTextAlpha(item);
     }
-    // …and the shadow an inline PICTURE casts, which rides its token rather
-    // than a shape of its own (imgshadow.docx).
     for (const line of plan.lines) {
       wantTextAlpha(line);
       for (const tok of line.line.tokens) {
-        if (tok.kind === 'image' && tok.shadow) wantAlpha(shadowBlurLayers(tok.shadow).alpha);
         if (tok.kind === 'image') wantAlpha(washVeil(tok.wash)?.alpha);
       }
     }
@@ -381,12 +375,22 @@ function assembleStyledPdf(
   });
 
   const pageXObjects = xobjectResourceDict ?? new Map<string, PdfValue>();
-  const screens = isPdfA1
-    ? new DotScreens(doc, (resourceName, screenRef) => {
-        pageXObjects.set(resourceName, ref(screenRef.id));
-        resourcesDict.set('XObject', pageXObjects);
-      })
-    : undefined;
+  const register = (resourceName: string, xobject: PdfRef): void => {
+    pageXObjects.set(resourceName, ref(xobject.id));
+    resourcesDict.set('XObject', pageXObjects);
+  };
+  const screens = isPdfA1 ? new DotScreens(doc, register) : undefined;
+  const shadows = new ShadowDrawings({
+    doc,
+    register,
+    alphaState: (alpha) => {
+      wantAlpha(alpha);
+      resourcesDict.set('ExtGState', dict(extGStateEntries));
+      return alphaStateNames.get(Math.round(alpha * 1000) / 1000)!;
+    },
+    smooth: pdfaProfile === undefined,
+    ...(screens ? { screens } : {}),
+  });
 
   // PDF/A: build the sRGB ICC stream once — reused by the catalog OutputIntent
   // and, for PDF/A-2/3, the page transparency-group blend colour space.
@@ -432,6 +436,7 @@ function assembleStyledPdf(
       gradientMaskNames,
       ownCodes,
       screens,
+      shadows,
     );
     const contentsRef = doc.add(stream({}, contentBytes));
     const pageEntries: Record<string, PdfValue> = {
@@ -1291,6 +1296,7 @@ function emitPageContent(
   gradientMaskNames?: ReadonlyMap<VectorShape, string>,
   ownCodes?: ReadonlyMap<string, OwnCodes>,
   screens?: DotScreens,
+  shadows?: ShadowDrawings,
 ): { content: Uint8Array; links: Array<LinkRegion> } {
   const commands = page.commands;
   const links: Array<LinkRegion> = [];
@@ -1546,58 +1552,25 @@ function emitPageContent(
       out.push('ET');
       inBT = false;
     }
-    // §20.1.8.40 — the shadow the picture casts, drawn first so the picture
-    // covers it: the same box, offset, in the shadow's own colour and at the
-    // transparency it asks for. imgshadow.docx lifts six screenshots off the
-    // page this way and we drew them flat.
-    const shdw = tok.shadow;
-    if (shdw) {
-      const bx = tok.drawBox;
-      const [shr, shg, shb] = hexToRgb01(shdw.colorHex);
-      const layers = shadowBlurLayers(shdw);
-      const state =
-        layers.alpha < 1 ? alphaStateNames?.get(Math.round(layers.alpha * 1000) / 1000) : undefined;
-      const sx = x + (bx?.dxPt ?? 0) + shdw.dxPt;
-      const sy = baselineY + (bx?.dyPt ?? 0) - shdw.dyPt;
-      const sw = bx?.widthPt ?? tok.widthPt;
-      const sh = bx?.heightPt ?? tok.heightPt;
-      // §20.1.8.40 `blurRad` — the soft edge, as boxes growing through the
-      // blur's width at a fraction of the transparency each (see
-      // shadowBlurLayers).
-      const boxOf = (i: number): { x: number; y: number; w: number; h: number } => {
-        const grow =
-          layers.count > 1 ? -shdw.blurPt / 2 + ((i + 0.5) * shdw.blurPt) / layers.count : 0;
-        return {
-          x: sx - grow,
-          y: sy - grow,
-          w: Math.max(sw + 2 * grow, 0),
-          h: Math.max(sh + 2 * grow, 0),
-        };
+    // §20.1.8.45 — the shadow the picture casts, drawn first so the picture
+    // covers it. imgshadow.docx lifts six screenshots off the page this way and
+    // we drew them flat.
+    if (tok.shadow && shadows) {
+      const { dxPt, dyPt, widthPt, heightPt } = tok.drawBox ?? { dxPt: 0, dyPt: 0, ...tok };
+      const box = {
+        x: x + dxPt,
+        y: H - baselineY - dyPt - heightPt,
+        width: widthPt,
+        height: heightPt,
       };
-      const rect = (b: ReturnType<typeof boxOf>): string =>
-        `${formatNumber(b.x)} ${formatNumber(b.y)} ${formatNumber(b.w)} ${formatNumber(b.h)} re`;
-      out.push('q');
-      if (state) out.push(`/${state} gs`);
-      out.push(`${formatNumber(shr)} ${formatNumber(shg)} ${formatNumber(shb)} rg`);
-      if (screens && layers.alpha < 1) {
-        // The largest first, each in all it adds up to with those before it:
-        // solid, or in dots, where each but the smallest is a ring round the next.
-        for (let i = layers.count - 1; i >= 0; i--) {
-          const built = 1 - Math.pow(1 - layers.alpha, layers.count - i);
-          const b = boxOf(i);
-          if (tok.shadowGroundHex !== undefined) {
-            const [r, g, bl] = hexToRgb01(blendHex(shdw.colorHex, tok.shadowGroundHex, built));
-            out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(bl)} rg`, rect(b), 'f');
-          } else {
-            const box = { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h };
-            out.push('q', rect(b), ...(i > 0 ? [rect(boxOf(i - 1)), 'W* n'] : ['W n']));
-            out.push(...placeScreen(screens.over(built, box, 0)), 'Q');
-          }
-        }
-      } else {
-        for (let i = 0; i < layers.count; i++) out.push(rect(boxOf(i)), 'f');
-      }
-      out.push('Q');
+      const cast = pictureShadow(tok.shadow, box, tok);
+      const groundHex = tok.shadowGroundHex;
+      out.push(
+        ...shadows.draw(
+          groundHex !== undefined ? { ...cast, shadow: { ...cast.shadow!, groundHex } } : cast,
+          H,
+        ),
+      );
     }
     out.push('q');
     // §20.4.2.6 — the reserved box may be larger than the picture (the
@@ -2503,22 +2476,19 @@ function emitPageContent(
       ...item.shape,
       transform: [t[0], -t[1], t[2], -t[3], t[4], H - t[5]],
     };
-    const { fillAlpha, shadow, stroke } = shape;
+    const { fillAlpha, stroke } = shape;
     const stateOf = (alpha: number | undefined): string | undefined =>
       alpha !== undefined && alpha < 1
         ? alphaStateNames?.get(Math.round(alpha * 1000) / 1000)
         : undefined;
     const pattern = gradientNames?.get(item.shape);
     if (item.clip) out.push('q', clipOp(item.clip, H));
+    for (const op of shadows?.draw(item.shape, H, item.dots) ?? []) out.push(op);
     const ops =
       (screens && emitScreened(item, shape, page, screens)) ??
-      // §20.1.8.40 — a shadow is drawn at the transparency its colour asks for,
-      // in the shape pass and inside a picture alike: tdf128596's is 50% black
-      // under a nearly transparent tile, and left out it came out solid black.
       emitVectorShape(
         shape,
         pattern,
-        shadow && stateOf(shadowBlurLayers(shadow).alpha),
         gradientMaskNames?.get(item.shape) ?? stateOf(fillAlpha),
         stateOf(stroke?.alpha),
       );

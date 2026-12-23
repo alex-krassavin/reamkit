@@ -119,23 +119,20 @@ describe('emitVectorShape', () => {
       }
       return seen;
     };
-    expect(states(emitVectorShape(shape, undefined, undefined, 'Half'))).toEqual([
-      'f /Half gs',
-      'S',
-    ]);
+    expect(states(emitVectorShape(shape, undefined, 'Half'))).toEqual(['f /Half gs', 'S']);
     // A gradient's state is a soft mask, which stands where the transform of its
     // moment puts it: the page's own, not the shape's.
-    const ops = emitVectorShape(shape, undefined, undefined, 'Half');
+    const ops = emitVectorShape(shape, undefined, 'Half');
     expect(ops.indexOf('/Half gs')).toBeLessThan(ops.indexOf('1 0 0 1 0 0 cm'));
     // …a shape whose paths are filled one by one, too.
     const shaded = { ...shape, paths: [box, { ...box, fillMode: 'darken' as const }] };
     const parts = paintedParts(shaded).flatMap((part) =>
-      emitVectorShape(part, undefined, undefined, part.fillColorHex ? 'Half' : undefined),
+      emitVectorShape(part, undefined, part.fillColorHex ? 'Half' : undefined),
     );
     expect(states(parts)).toEqual(['f /Half gs', 'f /Half gs', 'S']);
     // An outline alone does not fade with a fill that is not there.
     const { fillColorHex: _none, ...line } = shape;
-    expect(states(emitVectorShape(line, undefined, undefined, 'Half'))).toEqual(['S']);
+    expect(states(emitVectorShape(line, undefined, 'Half'))).toEqual(['S']);
     // A solid one is painted in one go, as before.
     expect(states(emitVectorShape(shape))).toEqual(['B']);
   });

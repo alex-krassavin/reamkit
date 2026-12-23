@@ -3,10 +3,11 @@
 // colour is mixed with where the file may hold no transparency.
 
 import type { ImageItem, PageItem, PageWindow, ShapeItem } from '@/layout/page-doc';
-import type { PathBox, ShapeGradient, VectorPath } from '@/core/vector';
+import type { PathBox, ShapeGradient, VectorPath, VectorShadow } from '@/core/vector';
 
 import { gradientAxis, gradientBoxOf } from '@/core/drawingml/gradient-axis';
 import { clipBounds, pageItemBounds } from '@/layout/page-doc';
+import { isSolidShadow, shadowOutset } from '@/core/drawingml/shape-shadow';
 
 /** Red, green and blue, 0…255. */
 export type Rgb = readonly [number, number, number];
@@ -21,15 +22,18 @@ export interface Outline {
   readonly evenOdd: boolean;
 }
 
-const CURVE_STEPS = 12;
-
 /**
  * A shape's paths as points of the page.
  *
  * @param paths     The paths, in the shape's own frame.
  * @param transform The matrix that maps them onto the page.
+ * @param steps     How many short lines a curve is cut into.
  */
-export function outlineOf(paths: ReadonlyArray<VectorPath>, transform: Matrix): Outline {
+export function outlineOf(
+  paths: ReadonlyArray<VectorPath>,
+  transform: Matrix,
+  steps = 12,
+): Outline {
   const [a, b, c, d, e, f] = transform;
   const at = (x: number, y: number): Point => [a * x + c * y + e, b * x + d * y + f];
   const rings: Array<Array<Point>> = [];
@@ -46,8 +50,8 @@ export function outlineOf(paths: ReadonlyArray<VectorPath>, transform: Matrix): 
         ring.push(at(seg.x, seg.y));
         from = { x: seg.x, y: seg.y };
       } else if (seg.op === 'cubic') {
-        for (let i = 1; i <= CURVE_STEPS; i++) {
-          const t = i / CURVE_STEPS;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
           const u = 1 - t;
           const mix = (p0: number, p1: number, p2: number, p3: number): number =>
             u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
@@ -134,8 +138,8 @@ export interface GradientPoint {
 /**
  * A gradient's colour and opacity from place to place.
  *
- * @param shape The shape it fills, whose own frame it is laid out in.
- * @param item  The gradient.
+ * @param shape    The shape it fills, whose own frame it is laid out in.
+ * @param gradient The gradient.
  * @returns What it paints at a point of the page (top-left frame), or
  *   `undefined` for a shape of no size.
  */
@@ -481,10 +485,53 @@ function placeInPicture(item: ImageItem, x: number, y: number): [number, number]
   ];
 }
 
-/** A shape's fill and its line, each a cover, cut to the box the shape is seen in. */
+/**
+ * Where a shape's shadow falls: the outline that casts it, stretched to where the
+ * soft edge can no longer be seen.
+ *
+ * @param shape  The shape.
+ * @param shadow Its shadow.
+ * @returns The outline, in the page's frame.
+ */
+export function shadowOutline(shape: ShapeItem['shape'], shadow: VectorShadow): Outline {
+  const [a, b, c, d, e, f] = shape.transform;
+  const at: Matrix = [a, b, c, d, e + shadow.dxPt, f + shadow.dyPt];
+  const outline = outlineOf(shape.paths, at);
+  const box = boundsOf(outline);
+  const out = shadowOutset(shadow, Math.sqrt(Math.abs(a * d - b * c)) || 1);
+  const [cx, cy] = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2];
+  const grown = (v: number, middle: number, half: number): number =>
+    middle + (v - middle) * (half > 1e-6 ? (half + out) / half : 1);
+  const rings = outline.rings.map((ring) =>
+    ring.map(([x, y]): Point => [grown(x, cx, box.x1 - cx), grown(y, cy, box.y1 - cy)]),
+  );
+  return { ...outline, rings };
+}
+
+/** A shape's shadow as a cover: what of it cannot be seen through a hard one, a mix else. */
+function shadowCover(shape: ShapeItem['shape'], shadow: VectorShadow, box: Box): Cover {
+  const own = rgbOf(shadow.colorHex);
+  const { alpha, groundHex, line } = shadow;
+  const rgb = groundHex === undefined ? own : over(own, alpha, rgbOf(groundHex));
+  if (shadow.fillAlpha === 0) {
+    const { line: _line, ...edge } = shadow;
+    const { rings } = shadowOutline(shape, { ...edge, blurPt: 0 });
+    return rule(rings, (line?.widthPt ?? 0) / 2, rgb);
+  }
+  const outline = shadowOutline(shape, shadow);
+  const isFlat = isSolidShadow(shadow) || (groundHex !== undefined && !(shadow.blurPt > 0));
+  const paint = { rgb, alpha: groundHex === undefined ? alpha : 1, flat: isFlat };
+  return {
+    box,
+    at: (x, y) => (isInside(outline, x, y) ? paint : undefined),
+    ...(isFlat ? { rgb } : {}),
+  };
+}
+
+/** A shape's shadow, its fill and its line, each a cover, cut to the box the shape is seen in. */
 function shapeCovers(item: ShapeItem, box: Box): Array<Cover> {
   const { shape } = item;
-  const out: Array<Cover> = [];
+  const out: Array<Cover> = shape.shadow ? [shadowCover(shape, shape.shadow, box)] : [];
   const outline = outlineOf(shape.paths, shape.transform);
   const field = shape.fillGradient && gradientField(shape, shape.fillGradient);
   if (field) {

@@ -3,7 +3,7 @@
 // SVG via PageDoc) and the HTML writer (inline <svg>). Pure math: no fonts,
 // no pagination.
 
-import type { ShapeDash, ShapeGeometry, ShapeLine } from '@/core/document-model';
+import type { ShapeDash, ShapeGeometry, ShapeLine, ShapeShadow } from '@/core/document-model';
 import type {
   PathBox,
   PathFillMode,
@@ -15,10 +15,11 @@ import type {
 } from '@/core/vector';
 
 import type { TextRectInsets } from '@/core/drawingml/preset-geometry';
-import { filledPaths, strokedPaths } from '@/core/vector';
+import { filledPaths, flipTransform, strokedPaths } from '@/core/vector';
 import { customPaths } from '@/core/drawingml/custom-paths';
 import { formulaPaths, formulaTextRect } from '@/core/drawingml/shape-formulas';
 import { gradientAxis, pathsBox } from '@/core/drawingml/gradient-axis';
+import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
 import { presetPaths, presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
 
 /** EMU per point: 1 inch = 914400 EMU = 72 pt, so 1 pt = 12700 EMU. */
@@ -92,10 +93,20 @@ export function shapeTextRect(
  */
 export function paintedParts(shape: VectorShape): ReadonlyArray<VectorShape> {
   const { paths, transform, shadow, stroke, ...fill } = shape;
+  const isFilled = fill.fillColorHex !== undefined || fill.fillGradient !== undefined;
+  const shadows = shadow ? shadowParts(shape, isFilled) : [];
   const inParts = paths.some(
     (p) => p.apart === true || p.fillMode !== undefined || p.unstroked === true,
   );
-  if (!inParts) return [shape];
+  if (!inParts) {
+    if (!shadow) return [shape];
+    const { shadow: _stated, ...plain } = shape;
+    const [cast] = shadows;
+    // One that lies as the shape does is drawn from the shape's own outline.
+    return shadows.length === 1 && shadow.warp === undefined && cast?.shadow
+      ? [{ ...plain, shadow: cast.shadow }]
+      : [...shadows, plain];
+  }
   // The faces of a preset cast one shadow and have one line round them, a file's
   // own paths one each.
   const apart = paths.some((p) => p.apart === true);
@@ -104,12 +115,8 @@ export function paintedParts(shape: VectorShape): ReadonlyArray<VectorShape> {
     return apart ? plain.map((path) => [path]) : plain.length > 0 ? [plain] : [];
   };
   const filled = filledPaths(paths);
-  const out: Array<VectorShape> = [];
-  if (shadow) {
-    const casting = outlines(filled.length > 0 ? filled : paths);
-    out.push(...casting.map((outline) => ({ paths: outline, transform, shadow })));
-  }
-  if (fill.fillColorHex !== undefined || fill.fillGradient) {
+  const out: Array<VectorShape> = [...shadows];
+  if (isFilled) {
     const box = fill.fillGradient && pathsBox(filled);
     for (const path of filled) {
       const shaded = (hex: string): string => pathFillColor(hex, path.fillMode);
@@ -128,6 +135,47 @@ export function paintedParts(shape: VectorShape): ReadonlyArray<VectorShape> {
     out.push(...lines.map((outline) => ({ paths: outline, transform, stroke })));
   }
   return out;
+}
+
+/**
+ * The shadow of a picture that is drawn by itself, not as a shape's fill: that of
+ * its box, its frame with it.
+ *
+ * @param shadow  The shadow as the file states it.
+ * @param box     The picture's box before it is turned, on a page whose y runs down.
+ * @param picture How it is turned and mirrored, and its frame.
+ * @returns A shape of nothing but the shadow.
+ */
+export function pictureShadow(
+  shadow: ShapeShadow,
+  box: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  },
+  picture: {
+    readonly rotationDeg?: number;
+    readonly flipH?: boolean;
+    readonly flipV?: boolean;
+    readonly outline?: Pick<StrokeStyle, 'colorHex' | 'widthPt'>;
+  },
+): VectorShape {
+  const { x, y, width, height } = box;
+  const { rotationDeg = 0, flipH = false, flipV = false, outline } = picture;
+  const turn = { rotation60k: rotationDeg * 60000, flipH, flipV };
+  // Laid out on a page as low as the box's foot, which the flip takes back.
+  const foot = y + height;
+  const shape = {
+    paths: [rectPath(width, height)],
+    transform: flipTransform(
+      buildShapeTransform(x, 0, width, height, turn.rotation60k, flipH, flipV),
+      foot,
+    ),
+    ...(outline ? { stroke: outline } : {}),
+  };
+  const cast = shadowParts({ ...shape, shadow: castShadow(shadow, shape, turn) }, true);
+  return cast[0]!;
 }
 
 /** The outline of a path, without a word of how it is painted. */
@@ -207,13 +255,6 @@ export function gradientToSolid(gradient: ShapeGradient): string {
       .padStart(2, '0');
   return (hx(r) + hx(g) + hx(b)).toUpperCase();
 }
-
-/**
- * Whether a gradient's stops state a transparency of their own. The fill's one
- * alpha is then only the strongest of them, and does not count beside them.
- */
-export const hasFadingStops = (gradient: ShapeGradient | undefined): boolean =>
-  gradient?.stops.some((s) => (s.alpha ?? 1) < 1) === true;
 
 /**
  * An SVG `<linearGradient>` / `<radialGradient>` definition for a gradient fill

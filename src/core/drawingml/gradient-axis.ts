@@ -42,6 +42,13 @@ export function pathsBox(paths: ReadonlyArray<VectorPath>): PathBox | undefined 
     : undefined;
 }
 
+/**
+ * Whether a gradient's stops state a transparency of their own. The fill's one
+ * alpha is then only the strongest of them, and does not count beside them.
+ */
+export const hasFadingStops = (gradient: ShapeGradient | undefined): boolean =>
+  gradient?.stops.some((s) => (s.alpha ?? 1) < 1) === true;
+
 /** The box a shape's gradient is laid in, `undefined` where the shape takes no room. */
 export function gradientBoxOf(shape: VectorShape): PathBox | undefined {
   return shape.gradientBox ?? pathsBox(shape.paths);

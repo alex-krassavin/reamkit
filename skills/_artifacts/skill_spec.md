@@ -2319,8 +2319,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **In the code** `src/core/drawingml/shape-formulas.ts` works a geometry out at a size, and `paintedParts` takes a
   shape apart into the plain ones it is painted as, so that the PDF, SVG, HTML and PDF/A-1's dots share one rule. A
   cube with a gradient has its faces shaded by it.
-- **Open:** an unfilled shape's shadow is that of its line in Office, and Ream casts a filled one (the grey under the
-  connectors of customGeo.pptx, slide 6); arrowheads are smaller than Office's, and turn along the chord of a curve;
+- **Open:** arrowheads are smaller than Office's, and turn along the chord of a curve;
   handles and connection sites are not kept in a written .docx; a VML path with arcs or formulas falls back to its
   shape type; the outlines of a PDF are filled nonzero, and Word fills them even-odd once they are in a .docx.
 - **Skills, docs:** `scope.md`, graphics.
@@ -2329,6 +2328,44 @@ the leaning italic (cs1). The builder that repeats a row by language is
   a wave that was filled; tdf169088; tdf114848 slide 6, a can's lid; ArtisticEffectSample; tdf165261), of 1133 Word
   files three (tdf123435, tdf134902, groupshape-fontname), of 654 workbooks none; the other 48 only in their bytes.
   All 60 pass veraPDF as PDF/A-1b and PDF/A-2b.
+
+### What of a shape casts a shadow, how dark and how soft — 2026-12-23, reamkit 1.40.0 (v1 after 81d2710)
+
+- **Change:** an `a:outerShdw` (§20.1.8.45) is the shadow of what is painted: of the line alone where nothing is
+  filled, of the fill and the line round it where both are, as faint as a see-through fill or line is itself. Ream cast
+  the whole box, solid, whatever the shape painted: a grey slab over half of bnc862510_5.pptx, a grey field under
+  every unfilled box of customGeo.pptx. `sx`, `sy`, `kx`, `ky`, `algn` and `rotWithShape` are read, drawn and written
+  back to a .docx; they were read nowhere.
+- **Measured** in Excel for Mac (our probes shd1 and shd2, 62 shapes) and in Word for Mac (page 6 of spt1):
+  - A line and its heads cast one shadow; the gaps of a dashed line show in it. Where the line lies over the fill the
+    two are no darker than one. A gradient whose stops fade casts a shadow that fades.
+  - The faces of a preset cast one shadow together (cube, can, smileyFace, bevel, the brackets of bracketPair). The line
+    of a callout beside its box casts its own, darker where the two overlap.
+  - It turns and is mirrored with the shape, its direction too, unless `rotWithShape="0"`. It is scaled and skewed about
+    the point `algn` names of the box round all there is to see, half the line counted in; about the middle of the foot
+    where the file names none.
+  - A shape with neither a fill nor a line casts the shadow of its words.
+  - The soft edge is a Gaussian of 0.338 `blurRad` in Word. Excel's print has 1.375, 300 / 72 times as much: it counts
+    the radius in the printer's dots and draws the picture at 72 to the inch. Ream goes by Word's.
+- **In the code** `castShadow` and `shadowParts` (`src/core/drawingml/shape-shadow.ts`) say what casts and where it falls,
+  for the PDF, SVG, HTML and PDF/A-1 alike. An SVG and HTML soften with an `feGaussianBlur`, of half `blurRad` before.
+  A PDF draws a hard shadow as what casts it, through a transparency group where that is more than one piece; a soft one is
+  a picture in greys (`silhouette.ts`, `shadow-drawing.ts`), as in Office's own PDFs. It was a stack of up to twelve
+  outlines, each larger than the one before. In PDF/A-1 the same picture is looked up in the colours it makes with the
+  one it falls on, or cut into dots.
+- **HTML** gave the first gradient of every shape the name `grad0`: on a page with several, all but the first took its
+  colours. Each has a name of its own.
+- **A loss** now, `shapes`, `dropped`: the shadow of the words of a shape with no fill and no line (27 shapes in 6 corpus
+  decks; LibreOffice draws it, softened).
+- **Open:** a shadow stated for letters themselves (`a:effectLst` in `a:rPr`, 280 runs in 12 decks) is not drawn, nor told;
+  nor a glow, a reflection and a soft edge. A picture that lets the page through casts the shadow of its whole box
+  (tdf128596.pptx; LibreOffice casts that of what is seen). A picture in HTML casts none. Excel and Word round the
+  corners of a line that states no join; Ream points them, in the shadow as in the line.
+- **Counted:** of 496 decks, 1133 Word files and 654 workbooks 31 change, 28 to the eye: 18 decks, 12 Word files and one
+  workbook. Every one is nearer to LibreOffice's page, but for tdf114848.pptx, slide 3, whose skewed shadow
+  LibreOffice leaves out. All 31 pass veraPDF as PDF/A-1b and PDF/A-2b. Poppler, MuPDF and Quartz draw them alike.
+- **Checks:** `tests/shape-shadow.test.ts` (new, twelve tests), and cases of `tests/floats.test.ts`,
+  `tests/pdfa-1-transparency.test.ts` and `tests/docx-writer.test.ts`.
 
 ### Slanted gradients — 2026-12-23, reamkit 1.39.0 (v1 after 8836ddb)
 
@@ -3167,8 +3204,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Gradients** were one flat colour in every PDF/A. They are shadings in all three parts, and in
   parts 2 and 3 a gradient that fades and a duotone keep their soft masks.
 - **Two patterns of dots:** two screens of one pattern fall on each other, and the lower would not
-  show. A shadow's silhouettes are rings, one round the other, since a viewer that shows the page
-  small makes each screen a tone, and two of them darker than either.
+  show. A shadow with a soft edge is one picture, mixed with the one colour it falls on or cut into dots
+  (see "What of a shape casts a shadow"); it was a stack of rings.
 - **A JPEG** keeps its data; its colour space states the mix, as a wash's does, so `mutool draw`
   shows it right only with `-M 0`. The mean under a line or a word reads a baseline JPEG
   (`src/core/jpeg.ts`, moved from the PDF reader); a progressive one counts as a middle grey.

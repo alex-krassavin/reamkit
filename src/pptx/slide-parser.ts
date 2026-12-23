@@ -483,7 +483,7 @@ function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock |
     const lentProps = lentLine ? parseLine(lentLine, colors) : undefined;
     line = lentProps ? { ...lentProps, ...definedProps(line) } : undefined;
   }
-  // §20.1.8.40 `a:outerShdw` — the shadow a shape casts, which the pptx path
+  // §20.1.8.45 `a:outerShdw` — the shadow a shape casts, which the pptx path
   // read for a diagram's nodes and nowhere else: 547 of them across 37 decks
   // went undrawn. It inherits like the fill does — tdf104015's title casts the
   // master's.

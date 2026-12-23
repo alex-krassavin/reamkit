@@ -310,7 +310,7 @@ export interface ImageToken {
   readonly heightPt: number;
   /** §20.1.2.2.24 — the frame the picture is drawn with, when it has one. */
   readonly outline?: PictureOutline;
-  /** §20.1.8.40 — the drop shadow under the picture, when it casts one. */
+  /** §20.1.8.45 — the drop shadow under the picture, when it casts one. */
   readonly shadow?: ShapeShadow;
   /**
    * The one colour that shadow falls on, where the file may hold no
@@ -1269,8 +1269,9 @@ export function pageItemBounds(item: PageItem): {
       }
       if (x0 > x1) return { x0: 0, y0: 0, x1: 0, y1: 0 };
       // The line is drawn astride the path, and a shadow beside it.
-      const pad = (item.shape.stroke?.widthPt ?? 0) / 2 + 1;
       const sh = item.shape.shadow;
+      const pen = Math.max(item.shape.stroke?.widthPt ?? 0, sh?.line?.widthPt ?? 0);
+      const pad = pen / 2 + 1;
       return {
         x0: x0 - pad + Math.min(0, sh?.dxPt ?? 0) - (sh?.blurPt ?? 0),
         y0: y0 - pad + Math.min(0, sh?.dyPt ?? 0) - (sh?.blurPt ?? 0),

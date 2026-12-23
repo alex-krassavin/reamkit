@@ -2448,16 +2448,23 @@ function blipXml(
 
 /**
  * §20.1.8.45 `a:outerShdw` — a drop shadow: how far off and which way (from due
- * east, clockwise), how soft, and its colour. It is measured on the page, not
- * turned with the drawing.
+ * east, clockwise), how soft, its colour, and how it is scaled and skewed. It is
+ * measured on the page unless it turns with the drawing.
  */
 function shadowXml(s: ShapeShadow | undefined): string {
   if (!s) return '';
   const deg = ((Math.atan2(s.dyPt, s.dxPt) * 180) / Math.PI + 360) % 360;
+  const { warp } = s;
+  const scaled = warp
+    ? ` sx="${String(Math.round(warp.scaleX * 100000))}" sy="${String(Math.round(warp.scaleY * 100000))}"` +
+      ` kx="${String(Math.round(warp.skewXDeg * 60000))}" ky="${String(Math.round(warp.skewYDeg * 60000))}"` +
+      ` algn="${warp.align}"`
+    : '';
   return (
     `<a:effectLst><a:outerShdw blurRad="${String(Math.round(s.blurPt * EMU_PER_PT))}"` +
     ` dist="${String(Math.round(Math.hypot(s.dxPt, s.dyPt) * EMU_PER_PT))}"` +
-    ` dir="${String(Math.round(deg * 60000) % 21600000)}" rotWithShape="0">` +
+    ` dir="${String(Math.round(deg * 60000) % 21600000)}"${scaled}` +
+    ` rotWithShape="${s.turnsWithShape ? '1' : '0'}">` +
     `${srgbXml(s.colorHex, s.alpha)}</a:outerShdw></a:effectLst>`
   );
 }

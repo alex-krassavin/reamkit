@@ -27,8 +27,9 @@ import { svgPathData } from '@/core/vector';
 
 import { FEATURES } from '@/core/ir';
 import { toBase64 } from '@/core/bytes';
-import { gradientBoxOf } from '@/core/drawingml/gradient-axis';
-import { gradientSvgDef, hasFadingStops } from '@/core/drawingml/shape-render';
+import { gradientBoxOf, hasFadingStops } from '@/core/drawingml/gradient-axis';
+import { gradientSvgDef } from '@/core/drawingml/shape-render';
+import { shadowSvg, strokeShapeSvg } from '@/core/drawingml/shadow-svg';
 import { BORDER_DASHES, ruleDashPhase, washLine } from '@/layout/line-paint';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { SvgGlyphs, emitSvgLine } from '@/svg/svg-text';
@@ -401,41 +402,12 @@ function emitShape(out: Array<string>, shape: VectorShape, ids: { n: number }): 
   // the same matrix — with its caps, joins and dashes.
   const s = shape.stroke;
   const stroke = s
-    ? ` stroke="#${s.colorHex}" stroke-width="${fmt(s.widthPt)}"` +
-      (s.alpha !== undefined ? ` stroke-opacity="${fmt(s.alpha)}"` : '') +
-      (s.cap !== undefined ? ` stroke-linecap="${s.cap}"` : '') +
-      (s.join !== undefined ? ` stroke-linejoin="${s.join}"` : '') +
-      (s.dash && s.dash.length > 0 ? ` stroke-dasharray="${s.dash.map(fmt).join(' ')}"` : '')
+    ? ` stroke="#${s.colorHex}"${strokeShapeSvg(s, fmt)}` +
+      (s.alpha !== undefined ? ` stroke-opacity="${fmt(s.alpha)}"` : '')
     : '';
-  // §20.1.8.40 — the drop shadow, drawn first so the shape lands on top of it.
-  // SVG can blur, so here the softness the source asked for is the softness
-  // drawn: `blurRad` is the full spread, and a Gaussian's is about 2σ.
-  const shadow = shape.shadow;
-  if (shadow) {
-    const id = `shadow${String(ids.n++)}`;
-    if (shadow.blurPt > 0) {
-      out.push(
-        `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%">` +
-          `<feGaussianBlur stdDeviation="${fmt(shadow.blurPt / 2)}"/></filter>`,
-      );
-    }
-    // The stored CTM lands in the y-DOWN page frame, so a shadow that falls
-    // down the page moves in +y.
-    const shTransform =
-      `matrix(${fmt(a)} ${fmt(b)} ${fmt(c)} ${fmt(d)} ` +
-      `${fmt(e + shadow.dxPt)} ${fmt(f + shadow.dyPt)})`;
-    out.push(
-      `<g opacity="${fmt(shadow.alpha)}"${shadow.blurPt > 0 ? ` filter="url(#${id})"` : ''}>`,
-    );
-    for (const path of shape.paths) {
-      const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
-      out.push(
-        `<path d="${pathData(path.segments)}" fill="#${shadow.colorHex}"${rule}` +
-          ` transform="${shTransform}"/>`,
-      );
-    }
-    out.push('</g>');
-  }
+  // §20.1.8.45 — the drop shadow, drawn first so the shape lands on top of it.
+  if (shape.shadow) out.push(shadowSvg(shape, `shadow${String(ids.n++)}`, fmt));
+  if (fill === 'none' && !s) return;
   for (const path of shape.paths) {
     const d2 = pathData(path.segments);
     const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';

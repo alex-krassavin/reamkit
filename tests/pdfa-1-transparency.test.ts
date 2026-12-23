@@ -162,21 +162,33 @@ describe('PDF/A-1 has no transparency', () => {
     expect(told(losses)).toEqual([]);
   });
 
-  it('paints a shadow in its tone, and as rings of dots over several colours', async () => {
-    const cast =
-      '<a:effectLst><a:outerShdw blurRad="63500" dist="63500" dir="2700000">' +
+  it('paints a shadow in its tones, and as dots over several colours', async () => {
+    const cast = (blurRad: number): string =>
+      `<a:effectLst><a:outerShdw blurRad="${blurRad}" dist="63500" dir="2700000">` +
       '<a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectLst>';
-    const alone = await write([box([20, 20, 50, 50], fill('0000FF') + cast)]);
-    expect(isSolid(alone.pdf)).toBe(true);
-    // The innermost of its silhouettes has all of the shadow's own tone.
-    expect(fills(alone.pdf)).toContain('999999');
-    expect(told(alone.losses)).toEqual([]);
-    const across = await write([over + box([170, 20, 50, 50], fill('00FF00') + cast)]);
-    expect(isSolid(across.pdf)).toBe(true);
-    expect(across.pdf).toMatch(/^W\* n$/m);
-    expect(told(across.losses)).toEqual([
-      'page 1 PDF/A-1 has no transparency: a shadow over other content is drawn as fine dots',
-    ]);
+    const hard = await write([box([20, 20, 50, 50], fill('0000FF') + cast(0))]);
+    expect(isSolid(hard.pdf)).toBe(true);
+    expect(fills(hard.pdf)).toContain('999999');
+    expect(told(hard.losses)).toEqual([]);
+    // One with a soft edge is a picture: its greys are looked up in the colours
+    // they make with the paper, and where there is no shadow nothing is painted.
+    const soft = await write([box([20, 20, 50, 50], fill('0000FF') + cast(63500))]);
+    expect(isSolid(soft.pdf)).toBe(true);
+    const palette = /\/ColorSpace \[\/Indexed \/DeviceRGB 255 <([0-9A-Fa-f]+)>\]/.exec(
+      soft.pdf,
+    )?.[1];
+    expect(palette?.slice(0, 6).toUpperCase()).toBe('FFFFFF');
+    expect(palette?.slice(102 * 6, 102 * 6 + 6)).toBe('999999');
+    expect(soft.pdf).toContain('/Mask [0 0]');
+    expect(told(soft.losses)).toEqual([]);
+    for (const blurRad of [0, 63500]) {
+      const across = await write([over + box([170, 20, 50, 50], fill('00FF00') + cast(blurRad))]);
+      expect(isSolid(across.pdf)).toBe(true);
+      expect(across.pdf).toMatch(/\/ImageMask true/);
+      expect(told(across.losses)).toEqual([
+        'page 1 PDF/A-1 has no transparency: a shadow over other content is drawn as fine dots',
+      ]);
+    }
   });
 
   it('mixes a gradient that fades, and leaves a hard step in one hard', async () => {

@@ -30,7 +30,7 @@ import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
 import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
-import { unknownShapeLosses } from '@/core/drawingml/shape-losses';
+import { shapeLosses } from '@/core/drawingml/shape-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import {
   DEFAULT_SCHEME_ALIAS,
@@ -316,7 +316,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
     ...(charts.size > 0 ? { charts } : {}),
     ...(embeddedFonts.size > 0 ? { embeddedFonts } : {}),
   };
-  losses.push(...unknownShapeLosses(doc));
+  losses.push(...shapeLosses(doc));
   return { doc, losses };
 }
 

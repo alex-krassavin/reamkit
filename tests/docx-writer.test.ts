@@ -2587,7 +2587,11 @@ describe('what a drawing states is on its copy', () => {
         headEnd: { type: 'oval' },
         tailEnd: { type: 'triangle', width: 'lg', length: 'sm' },
       },
-      shadow: { dxPt: 3, dyPt: -4, blurPt: 2, colorHex: '000000', alpha: 0.4 },
+      shadow: {
+        ...{ dxPt: 3, dyPt: -4, blurPt: 2, colorHex: '000000', alpha: 0.4 },
+        turnsWithShape: true,
+        warp: { scaleX: 1.02, scaleY: -0.5, skewXDeg: 30, skewYDeg: -15, align: 'br' },
+      },
       fill: {
         kind: 'gradient',
         gradient: {
@@ -2611,6 +2615,8 @@ describe('what a drawing states is on its copy', () => {
     expect(copy!.shadow!.dxPt).toBeCloseTo(3, 3);
     expect(copy!.shadow!.dyPt).toBeCloseTo(-4, 3);
     expect(copy!.shadow).toMatchObject({ blurPt: 2, colorHex: '000000', alpha: 0.4 });
+    expect(copy!.shadow!.warp).toEqual(own.shadow.warp);
+    expect(copy!.shadow!.turnsWithShape).toBe(true);
     const xml = decode(OpcPackage.open(writeDocx(flow).bytes).getPart('word/document.xml')!);
     // [MS-ODRAWXML] — after the graphic, in a namespace an older Word skips.
     expect(xml).toMatch(/<\/a:graphic><wp14:sizeRelH .*<\/wp14:sizeRelV><\/wp:anchor>/);

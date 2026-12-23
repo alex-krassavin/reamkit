@@ -113,6 +113,7 @@ export type {
   SectionProperties,
   SectionStart,
   ShapeBlock,
+  ShadowWarp,
   ShapeShadow,
   ShapeDash,
   ShapeFill,

@@ -21,6 +21,7 @@ import type {
   PictureOutline,
   RelativeSize,
   RunProperties,
+  ShadowWarp,
   ShapeBlock,
   ShapeDash,
   ShapeFill,
@@ -185,7 +186,7 @@ export type DrawingContent = {
       readonly height: Pt;
       /** §20.1.2.2.24 `a:ln` on `pic:spPr` / VML `@stroked` — the picture's frame. */
       readonly outline?: PictureOutline;
-      /** §20.1.8.40 `a:outerShdw` on the same `pic:spPr` — the picture's shadow. */
+      /** §20.1.8.45 `a:outerShdw` on the same `pic:spPr` — the picture's shadow. */
       readonly shadow?: ShapeShadow;
       /** §14.1.2.10 `@gain`/`@blacklevel` — the wash the picture is drawn through. */
       readonly wash?: { readonly gain: number; readonly black: number };
@@ -677,7 +678,7 @@ export function parseDrawing(
     // picture bare.
     const spPr = poFindDescendant(anchor, 'pic:spPr');
     const outline = spPr ? pictureOutline(parseLine(spPr, resolveColor)) : undefined;
-    // §20.1.8.40 — and the shadow on that same `pic:spPr`, which is how Word
+    // §20.1.8.45 — and the shadow on that same `pic:spPr`, which is how Word
     // writes the drop shadow of a pasted screenshot (imgshadow.docx).
     const shadow = spPr ? parseShadow(spPr, resolveColor) : undefined;
     const wash = lumWash(blip);
@@ -2652,7 +2653,7 @@ function parseWspNode(
   // drew black on blue.
   const coloured = style && text ? withStyleFontColor(text, style, resolveColor) : text;
   const styled = coloured?.insetFromEdge === true ? apartFromDocument(coloured) : coloured;
-  // §20.1.8.40 — the shadow the shape casts: its own `a:effectLst`, or the one
+  // §20.1.8.45 — the shadow the shape casts: its own `a:effectLst`, or the one
   // the gallery style names through `a:effectRef` (§20.1.4.2.8). Word draws it
   // under every shape that asks; we read neither, so imgshadow.docx and
   // fdo78957.docx's boxes stood on the page with nothing under them.
@@ -3411,7 +3412,7 @@ function fillRectBox(blipFill: PoNode): ShapeFill['imageFillRect'] {
 }
 
 /**
- * Parse a shape's drop shadow from its `a:spPr` (§20.1.8.40 `a:effectLst` →
+ * Parse a shape's drop shadow from its `a:spPr` (§20.1.8.45 `a:effectLst` →
  * `a:outerShdw`).
  *
  * The spec states the displacement in polar form: `dist` in EMU and `dir` in
@@ -3449,6 +3450,7 @@ export function shadowFromOuterShdw(
   // §20.1.10.13 ST_PositiveFixedAngle — 60 000ths of a degree.
   const dirDeg = (poIntAttr(shdw, 'dir') ?? 0) / 60000;
   const rad = (dirDeg * Math.PI) / 180;
+  const warp = shadowWarp(shdw);
   return {
     dxPt: dist * Math.cos(rad),
     dyPt: dist * Math.sin(rad),
@@ -3460,6 +3462,43 @@ export function shadowFromOuterShdw(
     // BEFORE that wash (tdf104015's master casts exactly this).
     colorHex: alpha < 1 ? unblendWhite(colorHex, alpha) : colorHex,
     alpha,
+    ...(isHeldToPage(shdw) ? {} : { turnsWithShape: true as const }),
+    ...(warp ? { warp } : {}),
+  };
+}
+
+// `@rotWithShape` — a shadow turns with its shape unless the file says not to.
+const isHeldToPage = (shdw: PoNode): boolean =>
+  ['0', 'false', 'off'].includes(poAttr(shdw, 'rotWithShape') ?? '');
+
+// §20.1.10.53 ST_RectAlignment.
+const RECT_ALIGNMENTS: ReadonlySet<string> = new Set([
+  'tl',
+  't',
+  'tr',
+  'l',
+  'ctr',
+  'r',
+  'bl',
+  'b',
+  'br',
+] satisfies Array<ShadowWarp['align']>);
+
+/** How a shadow is scaled and skewed, or `undefined` for one of the shape's own size. */
+function shadowWarp(shdw: PoNode): ShadowWarp | undefined {
+  const share = (name: string): number => (poIntAttr(shdw, name) ?? 100000) / 100000;
+  const angle = (name: string): number => (poIntAttr(shdw, name) ?? 0) / 60000;
+  const [scaleX, scaleY] = [share('sx'), share('sy')];
+  const [skewXDeg, skewYDeg] = [angle('kx'), angle('ky')];
+  if (scaleX === 1 && scaleY === 1 && skewXDeg === 0 && skewYDeg === 0) return undefined;
+  const align = poAttr(shdw, 'algn') ?? '';
+  // Excel and Word scale one that names no point about the middle of its foot.
+  return {
+    scaleX,
+    scaleY,
+    skewXDeg,
+    skewYDeg,
+    align: RECT_ALIGNMENTS.has(align) ? (align as ShadowWarp['align']) : 'b',
   };
 }
 

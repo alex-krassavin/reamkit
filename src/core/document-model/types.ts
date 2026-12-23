@@ -595,7 +595,7 @@ export interface InlineImage {
   /** The picture's own frame, when it has one (see {@link PictureOutline}). */
   readonly outline?: PictureOutline;
   /**
-   * §20.1.8.40 `a:outerShdw` — the drop shadow under the picture. Word writes
+   * §20.1.8.45 `a:outerShdw` — the drop shadow under the picture. Word writes
    * one on every screenshot pasted with a style; drawn nowhere, imgshadow.docx's
    * six stood flat on the page where both references lift them off it.
    */
@@ -2063,7 +2063,7 @@ export interface ImageBlock {
   /** The picture's own frame, when it has one (see {@link PictureOutline}). */
   readonly outline?: PictureOutline;
   /**
-   * §20.1.8.40 `a:outerShdw` — the drop shadow under the picture. Word writes
+   * §20.1.8.45 `a:outerShdw` — the drop shadow under the picture. Word writes
    * one on every screenshot pasted with a style; drawn nowhere, imgshadow.docx's
    * six stood flat on the page where both references lift them off it.
    */
@@ -2504,7 +2504,7 @@ export interface ShapeTextBody {
  * {@link ImageBlock}.
  */
 /**
- * §20.1.8.40 `a:outerShdw` — the drop shadow under a shape: how far it is
+ * §20.1.8.45 `a:outerShdw` — the drop shadow under a shape: how far it is
  * displaced, how soft its edge is, and in what colour. `dxPt`/`dyPt` are the
  * displacement in page coordinates (y grows DOWN), resolved from the spec's
  * polar `dist`/`dir`.
@@ -2517,6 +2517,22 @@ export interface ShapeShadow {
   readonly colorHex: string;
   /** 0..1, from the shadow colour's `a:alpha` (absent ⇒ opaque). */
   readonly alpha: number;
+  /** §20.1.8.45 `@rotWithShape` — it turns and is mirrored with the shape. */
+  readonly turnsWithShape?: true;
+  /** `@sx`, `@sy`, `@kx`, `@ky` and `@algn`, where the shadow is not the shape's own size. */
+  readonly warp?: ShadowWarp;
+}
+
+/** How a shadow is scaled and skewed, and round which point of the shape. */
+export interface ShadowWarp {
+  /** The size against the shape's, 1 = the same; below nought it is mirrored. */
+  readonly scaleX: number;
+  readonly scaleY: number;
+  /** The slant in degrees. */
+  readonly skewXDeg: number;
+  readonly skewYDeg: number;
+  /** §20.1.10.53 ST_RectAlignment — the point that stays in its place. */
+  readonly align: 'tl' | 't' | 'tr' | 'l' | 'ctr' | 'r' | 'bl' | 'b' | 'br';
 }
 
 /**
@@ -2552,7 +2568,7 @@ export interface ShapeBlock {
    * the top whatever its anchor, and only ever grows a box to its text.
    */
   readonly vml?: true;
-  /** §20.1.8.40 — the shape's drop shadow, direct or from its style reference. */
+  /** §20.1.8.45 — the shape's drop shadow, direct or from its style reference. */
   readonly shadow?: ShapeShadow;
   /** §20.4.2.6 `wp:effectExtent` — the space its line keeps round it (see {@link InlineImage}); an anchored one's is its anchor's. */
   readonly effectExtent?: InlineImage['effectExtent'];

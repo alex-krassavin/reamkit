@@ -19,7 +19,7 @@ import type {
   TextLineItem,
   TextToken,
 } from '@/layout/page-doc';
-import type { ShapeGradient, VectorPath, VectorShape } from '@/core/vector';
+import type { ShapeGradient, VectorShadow, VectorShape } from '@/core/vector';
 import type { LaidOutPdfDocument } from '@/layout/styled-layout';
 import {
   PageGround,
@@ -30,6 +30,7 @@ import {
   over,
   pictureRegion,
   rgbOf,
+  shadowOutline,
 } from '@/pdf/page-ground';
 import {
   duotoneStep,
@@ -41,8 +42,8 @@ import {
   washStep,
   withSteps,
 } from '@/pdf/flat-pictures';
+import { isSolidShadow } from '@/core/drawingml/shape-shadow';
 import { pageItemBounds, pageLayers, paintPlan } from '@/layout/page-doc';
-import { shadowBlurLayers, shadowGrowth } from '@/pdf/vector-graphics';
 import { FEATURES } from '@/core/ir';
 import { runBackgroundHex } from '@/core/style-cascade';
 
@@ -84,8 +85,8 @@ const WHAT_IS_DONE: Record<Change, { readonly feature: Feature; readonly detail:
  * Take the transparency out of a document's pages, for PDF/A-1.
  *
  * What is left see-through in a shape of the result (`fillAlpha`, a gradient
- * stop's `alpha`) is to be drawn as a screen of dots. Its shapes cast no
- * shadow that lets anything through: such a shadow is a shape before its own.
+ * stop's `alpha`, a shadow that states no `groundHex`) is to be drawn as a
+ * screen of dots. A shadow that lets something through is a shape before its own.
  *
  * @param laid   The laid-out document, its pictures with their soft masks.
  * @param losses Where what comes out changed is told, once for each kind of
@@ -294,7 +295,7 @@ class PageFlattener {
       return (
         fillAlpha < 1 ||
         (stroke?.alpha ?? 1) < 1 ||
-        (shadow?.alpha ?? 1) < 1 ||
+        (shadow !== undefined && !isSolidShadow(shadow)) ||
         fillGradient?.stops.some((s) => (s.alpha ?? 1) < 1) === true
       );
     }
@@ -302,7 +303,7 @@ class PageFlattener {
     if (item.type !== 'line') return false;
     return item.line.tokens.some((tok) =>
       tok.kind === 'image'
-        ? (tok.shadow?.alpha ?? 1) < 1 || this.isSeeThroughPicture(tok)
+        ? letsThrough(tok.shadow) || this.isSeeThroughPicture(tok)
         : tok.kind === 'text' && (tok.resolvedRun.textAlpha ?? 1) < 1,
     );
   }
@@ -339,7 +340,7 @@ class PageFlattener {
     const hides =
       (plain.fillGradient ? !isFading(plain.fillGradient) : plain.fillColorHex !== undefined) &&
       (plain.fillAlpha ?? 1) >= 1;
-    const out = this.inDots(this.shadow(item, hides ? outline : undefined).map(as));
+    const out = this.shadow(item, hides ? outline : undefined);
     for (const it of out) this.paint(it);
     const fills = this.fill(plain, outline);
     const filled = this.inDots(fills.map(as));
@@ -379,60 +380,25 @@ class PageFlattener {
     return over(rgbOf(shape.fillColorHex ?? '000000'), shape.fillAlpha ?? 1, below);
   }
 
-  // A blurred shadow is a stack of silhouettes, each larger than the last, and
-  // where they overlap its colour builds up (shadowBlurLayers). Here the largest
-  // comes first, and each covers the one before in what the two make together.
-  // In dots none may lie on another: a viewer that shows the page small makes a
-  // tone of each screen by itself, and the two would be darker than either. So
-  // each but the smallest is a ring round the next.
-  private shadow(item: ShapeItem, hidden: Outline | undefined): Array<VectorShape> {
+  // The shadow of a shape, by itself: with the one colour it falls on, or left to
+  // be drawn in dots.
+  private shadow(item: ShapeItem, hidden: Outline | undefined): Array<ShapeItem> {
     const { shadow, paths, transform } = item.shape;
-    if (!shadow) return [];
-    const { count, alpha } = shadowBlurLayers(shadow);
-    const [a, b, c, d, e, f] = transform;
-    const grown = (layer: number): Matrix => shadowGrowth(item.shape, layer) ?? [1, 0, 0, 1, 0, 0];
-    const at = (layer: number): VectorShape['transform'] => {
-      const [sx, , , sy, tx, ty] = grown(layer);
-      return [
-        a * sx,
-        b * sx,
-        c * sy,
-        d * sy,
-        a * tx + c * ty + e + shadow.dxPt,
-        b * tx + d * ty + f + shadow.dyPt,
-      ];
-    };
+    if (!shadow || shadow.alpha <= 0) return [];
+    const as = (falls: VectorShadow): ShapeItem => ({
+      ...item,
+      shape: { paths, transform, shadow: falls },
+    });
+    if (isSolidShadow(shadow)) return [as(shadow)];
+    const outline = shadowOutline(item.shape, shadow);
     const under =
-      alpha >= 1
-        ? { plain: true, rgb: rgbOf(shadow.colorHex) }
-        : this.ground.under({
-            outline: outlineOf(paths, at(count - 1)),
-            ...(hidden ? { except: hidden } : {}),
-          });
-    if (!under.plain) this.tell('shadow');
-    const colour = rgbOf(shadow.colorHex);
-    const out: Array<VectorShape> = [];
-    for (let layer = count - 1; layer >= 0; layer--) {
-      const built = 1 - Math.pow(1 - alpha, count - layer);
-      const ring = (): VectorShape['paths'] => {
-        const [sx, , , sy, tx, ty] = grown(layer);
-        const [nx, , , ny, ux, uy] = grown(layer - 1);
-        const [x, y] = [nx / (sx || 1), ny / (sy || 1)];
-        const next = [x, 0, 0, y, (ux - tx) / (sx || 1), (uy - ty) / (sy || 1)] as const;
-        return [...paths, ...paths.map((path) => movedPath(path, next))].map((path) => ({
-          ...path,
-          fillRule: 'evenodd',
-        }));
-      };
-      out.push({
-        paths: under.plain || layer === 0 ? paths : ring(),
-        transform: at(layer),
-        ...(under.plain
-          ? { fillColorHex: hexOf(over(colour, built, under.rgb)) }
-          : { fillColorHex: shadow.colorHex, fillAlpha: built }),
-      });
-    }
-    return out;
+      shadow.fillAlpha === 0
+        ? this.ground.along(outline)
+        : this.ground.under({ outline, ...(hidden ? { except: hidden } : {}) });
+    if (under.plain) return [as({ ...shadow, groundHex: hexOf(under.rgb) })];
+    this.tell('shadow');
+    const cast = as(shadow);
+    return [{ ...cast, dots: this.patternFor([pageItemBounds(cast)]) }];
   }
 
   private fill(shape: VectorShape, outline: Outline): Array<VectorShape> {
@@ -570,7 +536,7 @@ class PageFlattener {
   private inlinePicture(tok: ImageToken, under: () => Ground, line: Box): ImageToken {
     const { shadow } = tok;
     let groundHex: string | undefined;
-    if (shadow && shadow.alpha < 1) {
+    if (letsThrough(shadow)) {
       const ground = under();
       if (!ground.plain) this.tell('shadow');
       if (ground.plain) groundHex = hexOf(ground.rgb);
@@ -586,23 +552,9 @@ class PageFlattener {
   }
 }
 
-type Matrix = readonly [number, number, number, number, number, number];
-
-/** A path stretched and moved within its own frame. */
-function movedPath(path: VectorPath, [sx, , , sy, tx, ty]: Matrix): VectorPath {
-  const x = (v: number): number => v * sx + tx;
-  const y = (v: number): number => v * sy + ty;
-  return {
-    ...path,
-    segments: path.segments.map((s) => {
-      if (s.op === 'close') return s;
-      const end = { x: x(s.x), y: y(s.y) };
-      return s.op === 'cubic'
-        ? { ...s, ...end, x1: x(s.x1), y1: y(s.y1), x2: x(s.x2), y2: y(s.y2) }
-        : { ...s, ...end };
-    }),
-  };
-}
+/** Whether a picture's shadow lets something through. */
+const letsThrough = (shadow: ImageToken['shadow']): boolean =>
+  shadow !== undefined && (shadow.alpha < 1 || shadow.blurPt > 0);
 
 const isFading = (gradient: ShapeGradient): boolean =>
   gradient.stops.some((s) => (s.alpha ?? 1) < 1);

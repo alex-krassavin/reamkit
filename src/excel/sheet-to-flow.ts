@@ -37,7 +37,7 @@ import {
   quarterTurns,
 } from '@/core/drawingml/shape-render';
 import { chartLosses } from '@/core/drawingml/chart-losses';
-import { unknownShapeLosses } from '@/core/drawingml/shape-losses';
+import { shapeLosses } from '@/core/drawingml/shape-losses';
 import { pt } from '@/core/ir';
 import { DEFAULT_RESOLVED_RUN, EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildHeaderFooterContent } from '@/excel/header-footer';
@@ -684,7 +684,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // …and the text of its shapes stands on Excel's lines.
     typesetBy: 'excel',
   };
-  options.losses?.push(...unknownShapeLosses(flow));
+  options.losses?.push(...shapeLosses(flow));
   return flow;
 }
 
