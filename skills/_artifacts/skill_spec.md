@@ -1554,6 +1554,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A text that does not wrap shows its first 1024 letters — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
+
+- **Change:** on a page and in a picture of a sheet a text on one line ends with
+  its 1024th letter, as in Excel. It went on to its end, for as many pages as that
+  took: cell-value.xlsx had 26.
+- **Measured** in Excel for Mac 16.118 (our probe lng1, 23.12): texts of 1000,
+  1024, 1025, 2500 and 6000 letters, one with a line break in it, one a formula's.
+  Each prints its first 1024 letters and no more. One of 2500 letters that wraps
+  goes on past the 1024th.
+- **How:** `firstLetters` (src/excel/print-model.ts), over all runs of a text; half
+  a surrogate pair is not left at the end. What a sheet leaves out is one loss.
+- **Outputs:** PDF and SVG. HTML, Markdown, .docx and .xlsx keep the whole text,
+  as was decided on 23.12.
+- **Open:** a wrapped text of 2500 letters prints 28 lines in Excel and ends at the
+  foot of its row, ours has 35: how tall Excel lets a row grow is not looked into.
+- **Both profiles:** the same. LibreOffice shows more, but its own pages end sooner
+  (cell-value.xlsx: 11).
+- **Skills, docs:** scope.md says it.
+- **Checks:** tests/sheet-shown-letters.test.ts, 5 cases, 3 failing on the code
+  before. Corpus: three of 654 workbooks change, each losing pages at its end and
+  nothing else: cell-value.xlsx 26 to 12, poc-shared-strings.xlsx 37 to 15,
+  tdf171828_fail_to_import_file.xlsx 81 to 77.
+
 ### The rows of the title columns on every page across — 2026-12-23, reamkit 1.40.0 (v1 after 226732e)
 
 - **Change:** a page further right that repeats title columns has every row they

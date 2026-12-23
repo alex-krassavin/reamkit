@@ -1908,6 +1908,10 @@ function gridBody(
   };
   // How wide the words of a cell come out that may stand on two pages (see bandedTables).
   const wordsOf = new Map<TableCell, WordsAcross>();
+  // How many cells hold more than a page shows of them (SHOWN_LETTERS).
+  // A page and an image leave the rest out; an HTML view has the whole text.
+  const cutsLetters = cutsBoxes || print.image === true;
+  let cutTexts = 0;
 
   const rows: Array<TableRow> = [];
   // §18.3.1.70 `headings` — the sheet row each emitted row IS, for the printed
@@ -2209,6 +2213,11 @@ function gridBody(
       // §18.8.1 wrapText (E-SHEET W6): a wrapped cell keeps its full text — the
       // table cell layout breaks it to the cell width and the row grows (atLeast).
       const wrapText = wrapsText(xf);
+      // Of words on one line a page shows the first 1024 letters, as Excel does.
+      if (cutsLetters && !wrapText && ws?.type !== 'n' && text.length > SHOWN_LETTERS) {
+        text = firstLetters([{ text }])[0]!.text;
+        cutTexts++;
+      }
       // §18.8.1 textRotation — a cell whose text is turned, at any angle or
       // stacked letter under letter (TurnedCellText).
       const rotated = turn !== undefined && text.length > 0;
@@ -2586,6 +2595,7 @@ function gridBody(
             : text.length > 0
               ? [{ text, properties: runProps, ...(href ? { href } : {}) }]
               : [];
+      const shownRuns = cutsLetters && !wrapText ? firstLetters(cellRuns) : cellRuns;
       // A cell is a single paragraph of its runs, or one for each hard break.
       // An EMPTY cell contributes no content at all — not an empty paragraph.
       // A paragraph with no runs still lays out a line box the height of its
@@ -2599,9 +2609,9 @@ function gridBody(
       // missing-glyph box mid-word. A cell that does not wrap shows one line in
       // Excel, so there the break reads as a space.
       const content: Array<BodyElement> =
-        cellRuns.length === 0
+        shownRuns.length === 0
           ? []
-          : splitCellLines(cellRuns, wrapText).map((runs) => ({
+          : splitCellLines(shownRuns, wrapText).map((runs) => ({
               kind: 'paragraph' as const,
               paragraph: {
                 // A line of blanks alone is as tall as the paragraph's mark,
@@ -2709,6 +2719,16 @@ function gridBody(
     width: eighthPtToPt(2),
     colorHex: PRINT_GRIDLINE_HEX,
   };
+  if (cutTexts > 0) {
+    print.losses?.push({
+      severity: 'dropped',
+      feature: FEATURES.tables,
+      detail:
+        `of the text of ${cutTexts} cell(s) that does not wrap the first ${SHOWN_LETTERS} letters ` +
+        'are shown, as Excel shows them',
+      ...(print.sheetName ? { where: `sheet "${print.sheetName}"` } : {}),
+    });
+  }
   // <printOptions horizontalCentered="1"> centers the sheet within the print
   // margins.
   const centered = !print.screen && worksheet.printOptions?.horizontalCentered === true;
@@ -2949,7 +2969,7 @@ function ruled(sides: {
   readonly [K in keyof CellBorders]: CellBorders[K] | undefined;
 }): CellBorders | undefined {
   const there = Object.entries(sides).filter(([, rule]) => rule !== undefined);
-  return there.length > 0 ? (Object.fromEntries(there)) : undefined;
+  return there.length > 0 ? Object.fromEntries(there) : undefined;
 }
 
 /** Whether the rules along a side of a merged cell are not all the same. */
@@ -4068,6 +4088,27 @@ function scaledColumnWidths(
   scaled: boolean,
 ): Array<number> {
   return scaled ? widths.map((w) => Math.max(1, Math.floor(w * printScale))) : [...widths];
+}
+
+/**
+ * How many letters of a cell's text that does not wrap Excel shows and prints:
+ * of 1025 the last is missing, of 6000 all after these, a formula's text the
+ * same; one that wraps goes on (Excel for Mac, our probe lng1).
+ */
+const SHOWN_LETTERS = 1024;
+
+/** The runs of a text on one line, up to the last letter shown ({@link SHOWN_LETTERS}). */
+function firstLetters<T extends { readonly text: string }>(runs: ReadonlyArray<T>): Array<T> {
+  const out: Array<T> = [];
+  let left = SHOWN_LETTERS;
+  for (const run of runs) {
+    if (left <= 0) break;
+    // Never half of a letter that takes two units.
+    const end = /[\uD800-\uDBFF]/.test(run.text.charAt(left - 1)) ? left - 1 : left;
+    out.push(run.text.length > left ? { ...run, text: run.text.slice(0, end) } : run);
+    left -= run.text.length;
+  }
+  return out;
 }
 
 /**
