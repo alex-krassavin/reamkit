@@ -1808,6 +1808,10 @@ interface CellLayout {
   readonly rooms?: ReadonlyMap<Line, LineRoom>;
   readonly contentHeightPt: number;
   readonly totalHeightPt: number;
+  /** The cell before its rows cut it, one merged down over rows of an exact height (see fitMerges). */
+  readonly uncut?: CellLayout;
+  /** {@link padTopPt} atop each page after the first, where a merge's words begin above the row. */
+  readonly restPadTopPt?: number;
   readonly verticalAlign?: 'top' | 'center' | 'bottom';
   /**
    * A turned cell whose {@link verticalAlign} places its stack of lines across
@@ -1880,6 +1884,8 @@ interface CellLayout {
 
 interface RowLayout {
   readonly heightPt: number;
+  /** What of it the words of the cells merged down to it take past the rows above (see fitMerges). */
+  readonly grownPt?: number;
   readonly cells: ReadonlyArray<CellLayout>;
   readonly columnXOffsets: ReadonlyArray<number>;
   readonly rowIdx: number;
@@ -19064,10 +19070,13 @@ function fitMerges(rows: Array<RowLayout>, byWord: boolean): void {
       const deficit = cell.totalHeightPt - have;
       if (deficit <= 0.01) continue;
       if (grows !== undefined) {
-        rows[grows] = { ...rows[grows]!, heightPt: rows[grows]!.heightPt + deficit };
+        const row = rows[grows]!;
+        const grownPt = (row.grownPt ?? 0) + deficit;
+        rows[grows] = { ...row, heightPt: row.heightPt + deficit, ...(byWord ? { grownPt } : {}) };
       } else {
         const cells = [...rows[r]!.cells];
-        cells[i] = clipCellToHeight(cell, have, byWord);
+        const cut = clipCellToHeight(cell, have, byWord);
+        cells[i] = byWord ? { ...cut, uncut: cell } : cut;
         rows[r] = { ...rows[r]!, cells };
       }
     }
@@ -21322,13 +21331,13 @@ function resolveCellBorders(
   // Where a page break cuts the table, each page's part of it is edged as a
   // table of its own: the cell keeps, beside the edges it meets its
   // neighbours on, the top and bottom it would have there (rowOnCarriedPage,
-  // emitPageBottomEdge).
+  // emitPageBottomEdge), one merged down over the break too.
   const pageTop = cellBorders?.top ?? tableBorders?.top;
   const pageBottom = cellBorders?.bottom ?? tableBorders?.bottom;
   return {
     borders: out,
-    ...(pageTop && !suppressTop ? { pageTop } : {}),
-    ...(pageBottom && !suppressBottom ? { pageBottom } : {}),
+    ...(pageTop ? { pageTop } : {}),
+    ...(pageBottom ? { pageBottom } : {}),
   };
 }
 
@@ -26764,11 +26773,35 @@ function paginateSections(
       const sheetView = table.overlay ? new SheetView(table.overlay, tableX, builder) : undefined;
       // …and so do the cells merged down over its rows.
       const merges = typesetByWord ? undefined : MergesOverPages.of(table.rows);
+      // …which in a Word table go on from page to page.
+      const carried = typesetByWord && !stand ? MergesCarriedOn.of(table.rows, cut) : undefined;
+      const closeMerges = (yUp: number, ri?: number): void => {
+        for (const part of carried?.closed(yUp, ri) ?? []) {
+          const words: Array<PageItem> = [];
+          emitRowChunk(
+            words,
+            part.row,
+            part.x,
+            part.topYUp,
+            asm.ctx.pageHeight,
+            colCount,
+            [part.structId],
+            [part.row.heightPt],
+            cellAnchorCtx(asm),
+            part.lineStructIds,
+          );
+          part.out.splice(part.at, 0, ...words);
+          asm.placeNotes(asm.rowFootnotes(part.row));
+        }
+      };
+      const notesNeedOf = (rows: ReadonlyArray<RowLayout>): number =>
+        asm.notesNeed(rows.flatMap((r) => asm.rowFootnotes(r)));
       // The table's row, or piece of one, set last, which closes the page
       // when a break comes before the next (emitPageBottomEdge).
       let lastPiece: RowLayout | undefined;
       for (let ri = 0; ri < table.rows.length; ri++) {
-        const row = (stand?.rows ?? table.rows)[ri]!;
+        const own = (stand?.rows ?? table.rows)[ri]!;
+        let row = own;
         // A floating table's first row stands where standFloating has it.
         const atPlace = stand !== undefined && ri === 0;
         asm.beginsWith(() => `${String(blockIdx)}:${String(ri)}`);
@@ -26784,6 +26817,7 @@ function paginateSections(
             tableX = tableLeft();
           }
         }
+        if (partedAt) closeMerges(partedAt.yUp);
         const isLeadingHeader = ri < headerRows.length;
         let cellStructIds: Array<number | undefined> | undefined;
         let lineStructIds: Map<Line, number> | undefined;
@@ -26800,13 +26834,22 @@ function paginateSections(
             if (cell.colSpan > 1) cellNode.colSpan = cell.colSpan;
             const rowSpan = tableCellRowSpan(table.rows, ri, cell.colStart);
             if (rowSpan > 1) cellNode.rowSpan = rowSpan;
-            const own = cellParagraphNodes(b, cellNode, cell);
-            if (!own) return b.create('P', cellNode).id;
+            const paragraphs = cellParagraphNodes(b, cellNode, cell);
+            if (!paragraphs) return b.create('P', cellNode).id;
             lineStructIds ??= new Map();
-            for (const [line, id] of own.byLine) lineStructIds.set(line, id);
-            return own.rest;
+            for (const [line, id] of paragraphs.byLine) lineStructIds.set(line, id);
+            return paragraphs.rest;
           });
         }
+        // The row with what its merged-down cells have to show from a height on.
+        const rowFrom = (topYUp: number): RowLayout =>
+          carried?.row(ri, topYUp, (rows) => topYUp - asm.lineLimit(notesNeedOf(rows)), {
+            cells: cellStructIds,
+            lines: lineStructIds,
+          }) ?? own;
+        row = rowFrom(asm.cursorY);
+        const notesOf = (piece: RowLayout): Array<PageNote> =>
+          asm.rowFootnotes(carried?.emptied(piece) ?? piece);
         // §17.4.6 — a row that will not fit is BROKEN at the page's edge, not
         // moved whole: Word splits a row unless `w:cantSplit` forbids it. The
         // first piece takes the room left here and the rest a page apiece, so
@@ -26905,14 +26948,14 @@ function paginateSections(
         // page, the room goes back to the row: the piece is the most lines
         // that fit together with their own notes.
         const fitsWithNotes = (piece: RowLayout): boolean =>
-          piece.heightPt + asm.notesNeed(asm.rowFootnotes(piece)) <= room;
+          piece.heightPt + asm.notesNeed(notesOf(piece)) <= room;
         /**
          * How far down `piece` the line ends whose note will not fit whole in
          * the band under it — the first that goes on, as placeNotes takes
          * them in order — or undefined when they all fit.
          */
         const cutUnderCarriedNote = (piece: RowLayout): number | undefined => {
-          const refs = asm.rowFootnotes(piece);
+          const refs = notesOf(piece);
           if (refs.length === 0) return undefined;
           let left = asm.cursorY - piece.heightPt - (asm.pageMargins().bottom + asm.noteReserve);
           if (asm.pageNotes.length === 0) left -= asm.separatorHeight();
@@ -26938,7 +26981,7 @@ function paginateSections(
         };
         let reserve = 0;
         for (let k = 0; k < 6; k++) {
-          const need = asm.notesNeed(asm.rowFootnotes(chunks[0]!));
+          const need = asm.notesNeed(notesOf(chunks[0]!));
           if (chunks[0]!.heightPt + need <= room) {
             if (need >= reserve) break;
             const wider = chunksFor(room - need);
@@ -26972,7 +27015,7 @@ function paginateSections(
           // overflow break starts a page when a piece will not fit this one.
           const forcedBreak = ci === 0 && opensOwnPage;
           // The notes its lines refer to come onto the page with it.
-          let chunkNotes = asm.rowFootnotes(chunk);
+          let chunkNotes = notesOf(chunk);
           const overflows = (): boolean =>
             asm.cursorY - chunk.heightPt - (typesetByWord ? pageBottomRoom(chunk) : 0) <
             asm.lineLimit(asm.notesNeed(chunkNotes));
@@ -26996,6 +27039,7 @@ function paginateSections(
               const { x, yUp } = partedAt ?? { x: tableX, yUp: asm.cursorY };
               emitPageBottomEdge(asm.current, lastPiece, x, yUp, asm.ctx.pageHeight);
             }
+            closeMerges(asm.cursorY);
             partedAt = undefined;
             sheetView?.show(asm);
             if (forcedBreak) asm.flushPage();
@@ -27005,6 +27049,15 @@ function paginateSections(
             // row broken under a note of 70 lines atop the next page.
             while (asm.pageNotes.length > 0 && !asm.colHasContent() && overflows()) {
               asm.advanceColumn();
+            }
+            // A row that moves whole has other words of a merge to hold here.
+            const anew =
+              ci === 0 ? rowFrom(asm.cursorY - (isLeadingHeader ? 0 : headerHeightPt)) : row;
+            if (anew !== row) {
+              row = anew;
+              chunks = chunksFor(0);
+              chunk = chunks[0]!;
+              chunkNotes = notesOf(chunk);
             }
             if (ri === 0 && ci === 0) {
               spot = begins(false, table);
@@ -27030,7 +27083,7 @@ function paginateSections(
               if (again) {
                 chunks.splice(ci, 1, ...again);
                 chunk = again[0]!;
-                chunkNotes = asm.rowFootnotes(chunk);
+                chunkNotes = notesOf(chunk);
               }
               if (chunk.heightPt <= under + 0.01) {
                 spot = next;
@@ -27095,9 +27148,10 @@ function paginateSections(
             chunks.length === 1
               ? merges?.shown(piece, ri, opensPage, asm.cursorY, asm.bottomLimit(), cellStructIds)
               : undefined;
+          const shown = carried?.emptied(piece) ?? piece;
           emitRowChunk(
             asm.current,
-            onPage?.row ?? piece,
+            onPage?.row ?? shown,
             tableX,
             asm.cursorY,
             asm.ctx.pageHeight,
@@ -27112,8 +27166,10 @@ function paginateSections(
             asm.cursorY,
             piece.heightPt,
           );
+          carried?.placed(shown, tableX, asm.cursorY, asm.current);
           chunkOffsetPt += piece.heightPt;
           asm.cursorY -= piece.heightPt;
+          if (ci === chunks.length - 1) closeMerges(asm.cursorY, ri);
           asm.footAt(asm.cursorY);
           asm.placeNotes(chunkNotes);
           // A column may end under any row, or piece of one, the table sets:
@@ -27429,6 +27485,282 @@ class MergesOverPages {
     }
     return topYUp - y;
   }
+}
+
+/** A Word table's cell merged down whose rows do not all stand on one page. */
+interface MergeCarriedOn {
+  readonly colStart: number;
+  readonly firstRow: number;
+  readonly lastRow: number;
+  /** The margin over its words, without the room of a rule there. */
+  readonly padTopPt: number;
+  readonly structId: number | undefined;
+  readonly lineStructIds: ReadonlyMap<Line, number> | undefined;
+  /** What of it no page has shown yet. */
+  words: CellLayout | undefined;
+  /** Its part on the page in hand, from its first row there on. */
+  part?: {
+    readonly x: number;
+    readonly topYUp: number;
+    /** The room of the rule over it. */
+    readonly bandPt: number;
+    readonly out: Array<PageItem>;
+    /** What its words come after in {@link out}. */
+    readonly after: PageItem | undefined;
+  };
+}
+
+/** The words of a merged cell's part of a page, to be set there. */
+interface MergedPart {
+  readonly row: RowLayout;
+  readonly x: number;
+  readonly topYUp: number;
+  readonly structId: number | undefined;
+  readonly lineStructIds: ReadonlyMap<Line, number> | undefined;
+  readonly out: Array<PageItem>;
+  /** Where among them they go. */
+  readonly at: number;
+}
+
+/**
+ * §17.4.85 `w:vMerge` — a Word table's cells merged down over rows that do not
+ * all stand on one page. Each page's part of such a cell shows the whole lines
+ * that fit in it, and the rest go on at the top of the next page's (Word for
+ * Mac, mode 15, our probes vm2 and vm3, and LibreOffice): 14 lines beside eight
+ * rows, three of them on the first page, go 4 and 10.
+ *
+ * - The first part is aligned as the cell is, any after it hang from the top.
+ * - The rows but the last are as tall as their own cells. The last grows for
+ *   the lines the others leave over, and breaks between those where it may:
+ *   two rows of one line beside 12 lines, with room for five, go 5 and 7. It
+ *   goes on whole under w:cantSplit, one line over it and 11 beside it.
+ * - One of an exact height grows for none, and cuts what is left at its foot.
+ * - Widow control holds: a paragraph of six lines with room for five goes 4 and 2.
+ *
+ * Text that runs up or down a cell stays with the row the merge begins in, and
+ * so does all of a merge in a floating table; nobody has measured either.
+ */
+class MergesCarriedOn {
+  private goingOn: Array<MergeCarriedOn> = [];
+
+  private constructor(
+    private readonly rows: ReadonlyArray<RowLayout>,
+    private readonly how: TableCut,
+  ) {}
+
+  /** The merges of a table, or undefined where it has none. */
+  static of(rows: ReadonlyArray<RowLayout>, how: TableCut): MergesCarriedOn | undefined {
+    return rows.some((row) => row.cells.some(MergesCarriedOn.goesOn))
+      ? new MergesCarriedOn(rows, how)
+      : undefined;
+  }
+
+  private static goesOn = (cell: CellLayout): boolean =>
+    cell.mergeRole === 'start' && !cell.turnedText && !cell.textDirection && !cell.stack;
+
+  /**
+   * A row as it is where its top stands at a height of the page: without the
+   * words of the merges that go on, and as tall as the lines left for it ask.
+   *
+   * @param ri     Which of the table's rows.
+   * @param topYUp Where its top stands.
+   * @param roomOf The room from there on, over the notes of some rows.
+   * @param ids    The elements the words of its cells are tagged with.
+   * @returns The row, the table's own where no merge in it goes on.
+   */
+  row(
+    ri: number,
+    topYUp: number,
+    roomOf: (rows: ReadonlyArray<RowLayout>) => number,
+    ids: {
+      readonly cells: ReadonlyArray<number | undefined> | undefined;
+      readonly lines: ReadonlyMap<Line, number> | undefined;
+    },
+  ): RowLayout {
+    const own = this.rows[ri]!;
+    // One that began in this row on the page before, which the row then left.
+    this.goingOn = this.goingOn.filter((m) => m.firstRow !== ri);
+    for (const [i, cell] of own.cells.entries()) {
+      if (!MergesCarriedOn.goesOn(cell)) continue;
+      const lastRow = ri + tableCellRowSpan(this.rows, ri, cell.colStart) - 1;
+      const over = this.rows.slice(ri, lastRow + 1);
+      const heightPt = over.reduce((sum, r) => sum + r.heightPt, 0);
+      const standsWhole =
+        this.goingOn.length === 0 &&
+        !over.some((r, k) => k > 0 && r.breakBefore === true) &&
+        heightPt + pageBottomRoom(over[over.length - 1]!) <= roomOf(over);
+      if (lastRow === ri || standsWhole) continue;
+      this.goingOn.push({
+        colStart: cell.colStart,
+        firstRow: ri,
+        lastRow,
+        padTopPt: cell.padTopPt - (own.borderBands?.topPt ?? 0),
+        structId: ids.cells?.[i],
+        lineStructIds: ids.lines,
+        words: cell.uncut ?? cell,
+      });
+    }
+    if (this.goingOn.length === 0) return own;
+    const grows = own.exactHeight !== true && this.goingOn.some((m) => m.lastRow === ri);
+    let heightPt = own.heightPt - (grows ? (own.grownPt ?? 0) : 0);
+    const bandPt = own.borderBands?.topPt ?? 0;
+    const cells = own.cells.map((cell): CellLayout => {
+      const merge = this.goingOn.find((m) => m.colStart === cell.colStart);
+      if (!merge) return cell;
+      const { words, part, padTopPt } = merge;
+      if (!grows || merge.lastRow !== ri || !words) return withoutWords(cell);
+      // Its words, which may begin above the row.
+      const { borders: _b, pageTop: _t, pageBottom: _f, topSegments: _s, ...rest } = words;
+      const from = padTopPt + (part ? part.bandPt - (part.topYUp - topYUp) : bandPt);
+      const padBottomPt = words.padBottomPt + (own.borderBands?.bottomPt ?? 0);
+      const totalHeightPt = from + words.contentHeightPt + padBottomPt;
+      heightPt = Math.max(heightPt, totalHeightPt);
+      return {
+        ...rest,
+        mergeRole: 'standalone',
+        borders: cell.borders,
+        ...(cell.pageTop ? { pageTop: cell.pageTop } : {}),
+        ...(cell.pageBottom ? { pageBottom: cell.pageBottom } : {}),
+        ...(cell.topSegments ? { topSegments: cell.topSegments } : {}),
+        padTopPt: from,
+        restPadTopPt: padTopPt + bandPt,
+        padBottomPt,
+        totalHeightPt,
+      };
+    });
+    return { ...own, heightPt, cells };
+  }
+
+  /** A row, or a piece of one, without the words of the merges that go on, which come with {@link closed}. */
+  emptied(piece: RowLayout): RowLayout {
+    if (this.goingOn.length === 0) return piece;
+    const isIn = (cell: CellLayout): boolean =>
+      this.goingOn.some((m) => m.colStart === cell.colStart);
+    return { ...piece, cells: piece.cells.map((c) => (isIn(c) ? withoutWords(c) : c)) };
+  }
+
+  /** Note that a row, or a piece of one, has been set, and with it the top of each merge new on the page. */
+  placed(piece: RowLayout, tableX: number, topYUp: number, out: Array<PageItem>): void {
+    for (const merge of this.goingOn) {
+      if (merge.part) continue;
+      const i = piece.cells.findIndex((c) => c.colStart === merge.colStart);
+      merge.part = {
+        x: tableX + (piece.columnXOffsets[i] ?? 0),
+        topYUp,
+        bandPt: piece.borderBands?.topPt ?? 0,
+        out,
+        after: out[out.length - 1],
+      };
+    }
+  }
+
+  /**
+   * The parts of the page in hand that end at a height: all of them where the
+   * table leaves the page, or those of the merges a row ends.
+   *
+   * @param yUp Where they end.
+   * @param ri  The row that ends there, or undefined where the page does.
+   * @returns What each shows.
+   */
+  closed(yUp: number, ri?: number): Array<MergedPart> {
+    const parts: Array<MergedPart> = [];
+    for (const merge of this.goingOn) {
+      const { words, part, padTopPt, structId, lineStructIds } = merge;
+      const isEnd = merge.lastRow === ri;
+      if (!part || (ri !== undefined && !isEnd)) continue;
+      delete merge.part;
+      if (!words) continue;
+      const heightPt = part.topYUp - yUp;
+      const top = padTopPt + part.bandPt;
+      const totalHeightPt = top + words.contentHeightPt + words.padBottomPt;
+      const cell: CellLayout = { ...words, padTopPt: top, totalHeightPt };
+      let here: CellLayout | undefined = cell;
+      merge.words = undefined;
+      if (isEnd && this.rows[merge.lastRow]!.exactHeight) {
+        here = clipCellToHeight(cell, heightPt, true);
+      } else if (!isEnd && totalHeightPt > heightPt + CUT_SLACK_PT) {
+        ({ here, rest: merge.words } = cellInRoom(cell, heightPt + CUT_SLACK_PT, this.how));
+      }
+      if (!here) continue;
+      const { shadingColorHex: _ground, topSegments: _pieces, ...shown } = here;
+      const cells: Array<CellLayout> = [{ ...shown, mergeRole: 'start', borders: {} }];
+      parts.push({
+        row: { heightPt, cells, columnXOffsets: [0], rowIdx: 0, rowCount: 1 },
+        x: part.x,
+        topYUp: part.topYUp,
+        structId,
+        lineStructIds,
+        out: part.out,
+        at: part.after ? part.out.lastIndexOf(part.after) + 1 : 0,
+      });
+    }
+    if (ri !== undefined) this.goingOn = this.goingOn.filter((m) => m.lastRow !== ri);
+    return parts;
+  }
+}
+
+/** A cell with its frame alone. */
+function withoutWords(cell: CellLayout): CellLayout {
+  const {
+    lineGaps: _gaps,
+    lineBoxes: _boxes,
+    lineBefores: _befores,
+    widowParas: _paras,
+    afterPt: _after,
+    nestedTables: _tables,
+    drawings: _drawings,
+    floats: _floats,
+    rooms: _rooms,
+    cutLines: _cut,
+    uncut: _uncut,
+    restPadTopPt: _rest,
+    ...frame
+  } = cell;
+  return {
+    ...frame,
+    mergeRole: cell.mergeRole === 'standalone' ? 'end' : cell.mergeRole,
+    lines: [],
+    contentHeightPt: 0,
+    totalHeightPt: 0,
+  };
+}
+
+/**
+ * What of a cell a height holds, in whole lines, and what goes on.
+ *
+ * @param cell     The cell, taller than that.
+ * @param heightPt The height.
+ * @param how      Who sets its table.
+ * @returns The part that stands there, aligned as the cell is, unless no line does, and the rest.
+ */
+function cellInRoom(
+  cell: CellLayout,
+  heightPt: number,
+  how: TableCut,
+): { here: CellLayout | undefined; rest: CellLayout } {
+  const row: RowLayout = {
+    heightPt: cell.totalHeightPt,
+    cells: [{ ...cell, mergeRole: 'standalone' }],
+    columnXOffsets: [0],
+    rowIdx: 0,
+    rowCount: 1,
+  };
+  const pieces = brokenAt(row, heightPt, Number.POSITIVE_INFINITY, how);
+  if (!pieces) return { here: undefined, rest: cell };
+  const here = pieces[0]!.cells[0]!;
+  const taken = here.lines.length;
+  const befores = [...(cell.lineBefores ?? [])].flatMap(
+    ([i, before]): Array<[number, number]> => (i >= taken ? [[i - taken, before]] : []),
+  );
+  return {
+    here: { ...here, ...(cell.verticalAlign ? { verticalAlign: cell.verticalAlign } : {}) },
+    // What a further page breaks it by.
+    rest: {
+      ...pieces[1]!.cells[0]!,
+      ...(cell.widowParas ? { widowParas: cell.widowParas.slice(taken) } : {}),
+      ...(befores.length > 0 ? { lineBefores: new Map(befores) } : {}),
+    },
+  };
 }
 
 /** A merged cell's words over the place of it a row further down has, `abovePt` of it shown before. */
@@ -28749,7 +29081,8 @@ function splitRowIntoChunks(
       }
       // The band of the row's top rule is on its first page alone, and that of
       // the bottom one kept for it on each: any page may be the last.
-      const padTop = isFirst ? tpl.padTopPt : tpl.padTopPt - bandTopPt;
+      const restPadTop = (tpl.restPadTopPt ?? tpl.padTopPt) - bandTopPt;
+      const padTop = isFirst ? tpl.padTopPt : restPadTop;
       const padBottom = tpl.padBottomPt - bandBottomPt;
       const roomForLines = (isFirst ? capacity : restCapacity) - padTop - tpl.padBottomPt;
       const capacityForLines = Math.max(0, roomForLines);
@@ -28765,7 +29098,7 @@ function splitRowIntoChunks(
           const { taken: part, rest } = cutTableInCell(
             next.block,
             capacityForLines - takenHeight - gapPt,
-            Math.max(0, restCapacity - (tpl.padTopPt - bandTopPt) - tpl.padBottomPt),
+            Math.max(0, restCapacity - restPadTop - tpl.padBottomPt),
             took.length === 0,
             how,
           );
@@ -28896,6 +29229,7 @@ function splitRowIntoChunks(
         widowParas: _w,
         floats: _f,
         nestedTables: _n,
+        restPadTopPt: _r,
         ...restOfCell
       } = tpl;
       const chunkCell: CellLayout = {
@@ -30152,8 +30486,8 @@ function emitRowBottomEdge(
  * 687.60), the verticals stop at its head, a 6pt insideV among them, and it
  * passes over them, square.
  *
- * A cell whose bottom is suppressed (a vertical merge continuing past the
- * break) stays open.
+ * A cell merged down over the break is closed under it too, and has a top on
+ * the page after (our probes vm2 and vm3, and LibreOffice).
  */
 function emitPageBottomEdge(
   out: Array<PageItem>,

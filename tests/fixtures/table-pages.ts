@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { buildDocxFromBody } from './build-docx';
 import type { Loss } from '@/core/ir';
+import type { PageItem } from '@/layout/page-doc';
 import type { LayoutProfile } from '@/layout/styled-layout';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
@@ -69,12 +70,18 @@ const SECTION =
 export interface Pages {
   readonly pages: ReadonlyArray<string>;
   readonly losses: ReadonlyArray<Loss>;
+  /** All that each page draws. */
+  readonly items: ReadonlyArray<ReadonlyArray<PageItem>>;
 }
 
 /** The document laid out, each page as the runs of numbered texts on it, down it. */
 export const layPages = (
   body: string,
-  { mode = 15, profile = 'word' }: { mode?: number; profile?: LayoutProfile } = {},
+  {
+    mode = 15,
+    profile = 'word',
+    tagged = false,
+  }: { mode?: number; profile?: LayoutProfile; tagged?: boolean } = {},
 ): Pages => {
   const settingsXml =
     '<w:compat><w:compatSetting w:name="compatibilityMode" ' +
@@ -85,6 +92,7 @@ export const layPages = (
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
     layoutProfile: profile,
+    tagged,
     losses,
   });
   const pages = laid.pages.map((page) => {
@@ -119,5 +127,5 @@ export const layPages = (
       )
       .join(' ');
   });
-  return { pages, losses };
+  return { pages, losses, items: laid.pages.map((page) => page.commands) };
 };

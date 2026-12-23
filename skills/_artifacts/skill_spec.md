@@ -1415,6 +1415,31 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A Word cell merged down over a page's end goes on on the next page — 2026-12-23, reamkit 1.40.0 (v1 after 990c50c)
+
+- **Change:** each page's part of such a cell shows the whole lines that fit in it, and the rest go on at the top of the next
+  page's (`MergesCarriedOn`). All of them stood on the first page, over its bottom margin and off the paper. The cell is
+  closed at the foot of each page and has a top on the next, as the cells beside it have; it stood open there.
+- **Measured** in Word for Mac, mode 15, on our probes vm2 and vm3 (18 tables, 169 lines, each at Word's height to 0.6 pt):
+  - The rows but the last are as tall as their own cells, whatever the merge holds. The last grows for the lines the
+    others leave over: 14 lines beside eight rows, three of them on the first page, go 4 and 10.
+  - It breaks between those lines where it may break: two rows and 12 lines with room for five go 5 and 7. Under
+    `w:cantSplit` it goes on whole, one line above it and 11 beside it.
+  - One of an exact height grows for none. What is left at its foot is cut: 14 lines beside eight rows of 15 pt go 4
+    and 4, and a fifth in part.
+  - The first part is aligned as the cell is, in the rows on that page; any after it hang from the top. Words that all
+    fit in the first part stand there, and the next page's is empty.
+  - Widow control holds: a paragraph of six lines with room for five goes 4 and 2.
+- **LibreOffice** goes by the same rules on both probes, its rows a little lower, so that both profiles share the code.
+- **Assumed:** that a drawing or a table in such a cell goes with the lines it stands between, as in a row that breaks; that
+  a heading row repeated over the next page changes nothing; that the part's edges are those the cell of that row states.
+- **Open:** text that runs up or down a cell, a merge in a floating table and one in a table inside a cell are set as before,
+  all on the first page. The room for the notes of the lines carried over is found only when the page ends.
+- **Outputs:** PDF and SVG.
+- **Checks:** `tests/merged-rows-pages.test.ts`, nine cases, all failing on the code before. Of the 1133 corpus files 48 have
+  such cells or cannot be searched for them, and one changes: bug65649.docx, on 7 of its 178 pages, where the second half
+  of a price stood under the page's margin.
+
 ### The rule two cells of a sheet share — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** where two cells of a sheet state different rules of one weight for the edge between them, the earlier cell's

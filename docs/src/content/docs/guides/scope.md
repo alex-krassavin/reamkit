@@ -366,7 +366,7 @@ yourself, or `{ images: 'drop' }` to omit them.
 **WordprocessingML (§17)**
 - Text, runs and the full style cascade (`docDefaults` → styles → direct formatting).
 - Tables — auto / fixed layout, §17.4 border-conflict resolution, cell shading,
-  vertical merge and grid span, nested tables, **table styles** (`w:tblStyle` with
+  vertical merge (over the end of a page too) and grid span, nested tables, **table styles** (`w:tblStyle` with
   conditional formats: banding, first/last row/column). A table's own
   `w:tblBorders` overrides its style one side at a time. Columns are laid out
   from the cells' widths (`w:tcW`) and the table's own (`w:tblW`) as Word lays
