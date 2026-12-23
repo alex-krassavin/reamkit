@@ -524,9 +524,7 @@ function seriesXml(
       : '') +
     (bubbles ? '<c:bubble3D val="0"/>' : '') +
     // Office smooths a line that does not say; a radar's never is.
-    (lined && type !== 'radar'
-      ? `<c:smooth val="${scatter && /^smooth/.test(chart.scatterStyle ?? '') ? 1 : 0}"/>`
-      : '') +
+    (lined && type !== 'radar' ? `<c:smooth val="${s.smooth ? 1 : 0}"/>` : '') +
     (type === 'bar' && s.negativeHex ? negativeColorXml(s.negativeHex) : '') +
     '</c:ser>'
   );

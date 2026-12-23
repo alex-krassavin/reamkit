@@ -22,6 +22,8 @@ const REC_LINEFORMAT = 0x1007;
 const REC_MARKERFORMAT = 0x1009;
 const REC_AREAFORMAT = 0x100a;
 const REC_PIEFORMAT = 0x100b;
+const REC_SERFMT = 0x105d;
+const SERIES_IS_SMOOTH = 0x0001;
 const REC_GELFRAME = 0x1066;
 const REC_SHAPEPROPSSTREAM = 0x08a4;
 
@@ -39,6 +41,8 @@ export interface FormatRecords {
   readonly gel?: Uint8Array;
   readonly marker?: Uint8Array;
   readonly pie?: Uint8Array;
+  /** §2.4.251 SerFmt's fSmoothedLine. */
+  readonly smooth?: boolean;
   /** The ShapePropsStream records, by wObjContext. */
   readonly streams: ReadonlyMap<number, Uint8Array>;
 }
@@ -60,6 +64,7 @@ export function formatRecords(
   const gel = records.find((r) => r.type === REC_GELFRAME && r.data.length >= 8)?.data;
   const marker = last(REC_MARKERFORMAT, 20);
   const pie = last(REC_PIEFORMAT, 2);
+  const series = last(REC_SERFMT, 2);
   const streams = new Map<number, Uint8Array>();
   for (const { type, data } of records) {
     if (type === REC_SHAPEPROPSSTREAM && data.length >= STREAM_XML) {
@@ -72,6 +77,7 @@ export function formatRecords(
     ...(gel ? { gel } : {}),
     ...(marker ? { marker } : {}),
     ...(pie ? { pie } : {}),
+    ...(series ? { smooth: (u16(series, 0) & SERIES_IS_SMOOTH) !== 0 } : {}),
     streams,
   };
 }

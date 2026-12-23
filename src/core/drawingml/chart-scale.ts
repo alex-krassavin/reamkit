@@ -1,6 +1,7 @@
 // A chart's scene at the scale its sheet is printed at.
 
 import type { Chart, ShapeFill, ShapeShadow } from '@/core/document-model';
+import type { CurveArms } from '@/core/drawingml/chart-curves';
 import type {
   ChartLabel,
   ChartPolygon,
@@ -47,6 +48,7 @@ export function sceneAtScale(scene: ChartScene, k: number): ChartScene {
     ...p,
     ...looks(p),
     points: points(p.points),
+    ...(p.curves ? { curves: p.curves.map(([a, b]) => points([a, b]) as CurveArms) } : {}),
     widthPt: p.widthPt * k,
   });
   const polygon = (p: ChartPolygon): ChartPolygon => {

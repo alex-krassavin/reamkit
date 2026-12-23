@@ -2973,6 +2973,8 @@ export interface ChartSeries {
    */
   readonly pointLines?: ReadonlyArray<{ readonly idx: number; readonly line: ChartLineStyle }>;
   readonly pointMarkers?: ReadonlyArray<{ readonly idx: number; readonly marker: ChartMarker }>;
+  /** §21.2.2.194 `c:smooth` — the line runs in a curve through its points; absent, straight. */
+  readonly smooth?: true;
   /**
    * §21.2.2.61 `c:explosion` — how far a pie's slices stand out from its
    * centre, as a percentage of its radius: the series' own, and each point's
@@ -3609,7 +3611,8 @@ export interface Chart {
   /**
    * §21.2.2.161 `c:scatterStyle` — whether a scatter's points are joined by a
    * line, marked, or both. The schema's default is `marker`; Excel writes
-   * `lineMarker` for the chart most people insert.
+   * `lineMarker` for the chart most people insert. Whether the line is smoothed
+   * each series says itself ({@link ChartSeries.smooth}).
    */
   readonly scatterStyle?: 'none' | 'line' | 'lineMarker' | 'marker' | 'smooth' | 'smoothMarker';
   /**

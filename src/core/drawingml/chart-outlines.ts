@@ -23,9 +23,16 @@ export const rectOutline = ({ x, y, w, h }: Pick<ChartRect, 'x' | 'y' | 'w' | 'h
     .close()
     .build();
 
-/** An open line through its points. */
-export const polylineOutline = ({ points }: Pick<ChartPolyline, 'points'>): VectorPath =>
-  through(new PathBuilder(), points).build();
+/** An open line through its points, straight from one to the next or along its curves. */
+export function polylineOutline({
+  points,
+  curves,
+}: Pick<ChartPolyline, 'points' | 'curves'>): VectorPath {
+  if (!curves) return through(new PathBuilder(), points).build();
+  const b = new PathBuilder().moveTo(...points[0]!);
+  curves.forEach(([[ax, ay], [bx, by]], i) => b.cubicTo(ax, ay, bx, by, ...points[i + 1]!));
+  return b.build();
+}
 
 /** Each ring of a polygon, closed. */
 export function polygonOutline({

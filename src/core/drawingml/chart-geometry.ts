@@ -32,6 +32,7 @@ import type {
 import type { FittedNames, NameStep } from '@/core/drawingml/chart-axis-labels';
 import type { PlacedBox } from '@/core/drawingml/chart-placement';
 import type { SeenBox, SheetLine, SheetPoint } from '@/core/drawingml/chart-surface';
+import type { CurveArms } from '@/core/drawingml/chart-curves';
 import { applyColorMods } from '@/core/drawingml/colors';
 import {
   LABEL_MARGIN_PT,
@@ -50,6 +51,7 @@ import {
   wrapAtSpaces,
   wrapWithin,
 } from '@/core/drawingml/chart-axis-labels';
+import { excelCurve, naturalSpline } from '@/core/drawingml/chart-curves';
 import { dateScale } from '@/core/drawingml/chart-date-axis';
 import { shadedFill, withFill } from '@/core/drawingml/chart-fill';
 import { withShadow } from '@/core/drawingml/chart-effects';
@@ -86,6 +88,8 @@ export interface ChartRect {
 /** An open stroked polyline: line-chart series, gridlines and axis lines. */
 export interface ChartPolyline {
   readonly points: ReadonlyArray<readonly [number, number]>;
+  /** The arms of the curve to each point after the first; absent, they are joined by straight lines. */
+  readonly curves?: ReadonlyArray<CurveArms>;
   readonly strokeHex: string;
   readonly widthPt: number;
   /** §20.1.10.49 — the line's preset dash, when it names one. */
@@ -749,8 +753,9 @@ type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: tr
 
 /**
  * …and what LibreOffice reads otherwise: bars below zero are as the others
- * whatever the chart says of them, and where it says nothing its legend is beside
- * the plot and its points are of one colour.
+ * whatever the chart says of them, one smoothed line smooths all of its kind, and
+ * where the chart says nothing its legend is beside the plot and its points are of
+ * one colour.
  */
 function asLibreOfficeReads(chart: Chart): LaidChart {
   const { legendOver, varied = [] } = chart.automatic ?? {};
@@ -761,11 +766,14 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
     const { invertsNegative: _all, pointInverts: _points, ...plain } = series;
     return plain;
   };
+  const smoothed = new Set(chart.series.map((s) => s.smooth && (s.type ?? chart.type)));
   const { legend, ...others } = chart.overlaid ?? {};
   return {
     ...chart,
     overlaid: { ...others, ...(legend && !legendOver ? { legend } : {}) },
-    series: chart.series.map((s, i) => upright(varied.includes(i) ? inOne(s) : s)),
+    series: chart.series
+      .map((s, i) => upright(varied.includes(i) ? inOne(s) : s))
+      .map((s) => (smoothed.has(s.type ?? chart.type) ? { ...s, smooth: true } : s)),
     byLibreOffice: true,
   };
 }
@@ -3390,8 +3398,8 @@ function scatterScene(
   // both. The schema's default is `marker`; a chart Excel writes as
   // "scatter with straight lines and markers" says `lineMarker`, and drawing
   // only its points left chartTitle_withTitleFormula.xlsx as four dots where
-  // both references draw the line through them. A smooth style is drawn
-  // straight — the curve is a fit we do not compute.
+  // both references draw the line through them. Whether that is
+  // smoothed each series says itself.
   const marks = scatterMarks(chart);
   const sink: MarkerSink = { marks: [], wedges: [] };
   const radiusOf = chart.bubbles && bubbleRadii(chart, Math.min(plotW, plotH));
@@ -3583,46 +3591,54 @@ export function markedAt(series: ChartSeries, idx: number): ChartSeries {
  * The strokes that join a series' points: one through them all, broken where a
  * point states a rule of its own, which the stretch leading to it takes — or
  * none, where that point's `a:ln` draws nothing. So Excel prints x9l's line
- * whose third point alone is green.
+ * whose third point alone is green. A smoothed one (§21.2.2.194) bends the same
+ * whatever its stretches look like.
  *
  * @param points  Where the points stand.
  * @param indexes Which point of the series each is.
  */
 function joinedPoints(
-  chart: Chart,
+  chart: LaidChart,
   series: ChartSeries,
   points: ReadonlyArray<readonly [number, number]>,
   indexes: ReadonlyArray<number>,
   color: string,
 ): Array<ChartPolyline> {
   const whole = { ...seriesStroke(chart, series), ...withShadow(series.shadow) };
-  if (!series.pointLines) return [{ points, strokeHex: color, ...whole }];
+  const curved = series.smooth && points.length > 2;
+  const curves = curved && (chart.byLibreOffice ? naturalSpline(points) : excelCurve(points));
+  if (!series.pointLines) {
+    return [{ points, ...(curves ? { curves } : {}), strokeHex: color, ...whole }];
+  }
   const out: Array<ChartPolyline> = [];
   let own: ChartLineStyle | undefined;
-  let run: Array<readonly [number, number]> = [points[0]!];
-  const flush = (): void => {
-    if (run.length < 2 || (own ?? series.line)?.none) return;
+  let start = 0;
+  const flush = (end: number): void => {
+    if (end === start || (own ?? series.line)?.none) return;
+    const run = {
+      points: points.slice(start, end + 1),
+      ...(curves ? { curves: curves.slice(start, end) } : {}),
+    };
     out.push(
       own
         ? {
-            points: run,
+            ...run,
             strokeHex: own.colorHex ?? color,
             ...seriesStroke(chart, { ...series, line: { ...series.line, ...own } }),
             ...withShadow(series.shadow),
           }
-        : { points: run, strokeHex: color, ...whole },
+        : { ...run, strokeHex: color, ...whole },
     );
   };
   for (let i = 1; i < points.length; i++) {
     const next = atPoint(series.pointLines, indexes[i]!)?.line;
     if (next !== own) {
-      flush();
-      run = [points[i - 1]!];
+      flush(i - 1);
+      start = i - 1;
       own = next;
     }
-    run.push(points[i]!);
   }
-  flush();
+  flush(points.length - 1);
   return out;
 }
 

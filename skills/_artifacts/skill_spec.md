@@ -6217,6 +6217,17 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
 - **Counted:** one of the 71 corpus files with charts has such an axis, dataValidationTableRange.xlsx, and says nothing of single points: no page changes.
 - **Skills:** none names it. **Checks:** `tests/chart-reversed-points.test.ts` (2), both of which fail on the code before.
 
+### Smoothed lines — 2026-12-23, after reamkit 1.40.0
+
+- **Change:** `c:smooth` (§21.2.2.194) was not read and every line ran straight from point to point. A line, a scatter's and a stock chart's, that says so runs in a curve now, in PDF, SVG and HTML, and is written back; `.xls` says it in
+  SerFmt's fSmoothedLine ([MS-XLS] §2.4.251). One that does not say is smoothed, but in a file of Office 2007 (`ch12`). It is the series that says it: `c:scatterStyle` was what our writer went by.
+- **Excel's curve,** measured on 22 lines of `ch7a-rest` and `ch12` to 0.004 pt: between P1 and P2 a cubic whose arms are a sixth of P2 - P0 and of P3 - P1, a third of the way itself at an end of the line. Where an arm is longer than half the way
+  from P1 to P2, both are cut by the factor that leaves the longer one at that half. Not measured: a way both of whose arms are too long.
+- **LibreOffice's,** under its profile: a natural cubic spline over an even step from point to point (`smooth-look.xlsx`, to 0.05 pt), and one smoothed series smooths all of its kind.
+- **Where:** `chart-curves.ts`; `ChartPolyline.curves` holds the arms, so that a line cut at a gap or at a point with a rule of its own bends as the whole does.
+- **Counted:** two of 71 corpus files change, tdf124398_groupshapeChart.docx, whose blue line says so and whose orange one does not, and clone_sheet.xlsx, which does not say.
+- **Skills:** none names it. **Checks:** `tests/chart-curves.test.ts` (10), a case each in `tests/xls-chart-format.test.ts` and `tests/html-writer.test.ts`.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

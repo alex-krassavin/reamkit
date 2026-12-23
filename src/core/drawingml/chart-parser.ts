@@ -282,6 +282,7 @@ export function parseChart(
     // §21.2.2.86 — unsaid, a bar below zero is turned round, but in a chart of Office 2007.
     const invertsUnsaid = !by2007 && (groupType === 'bar' || poIs(g, 'c:bubbleChart'));
     const isFilled = !['line', 'scatter', 'radar'].includes(groupType) || poIs(g, 'c:bubbleChart');
+    const isBent = ['c:lineChart', 'c:scatterChart', 'c:stockChart'].includes(poTag(g) ?? '');
     for (const s of sers) {
       serNodes.push(s);
       serGroups.push(g);
@@ -292,6 +293,7 @@ export function parseChart(
         ...parseSeries(s, resolveColor, most, turn, autoSeriesLinePt, invertsUnsaid, resolveImage),
         ...(isDeep(g) ? {} : seriesShadows(s, resolveColor)),
         ...(turn !== series.length ? { turn } : {}),
+        ...(isBent && isSmoothed(s, by2007) ? { smooth: true } : {}),
         ...(groupType === type ? {} : { type: groupType }),
         ...(secondary ? { secondaryAxis: true as const } : {}),
         ...(unmarked ? { marker: { symbol: 'none' as const } } : {}),
@@ -1103,6 +1105,10 @@ function turnIn(node: PoNode): number | undefined {
   );
   return idx !== undefined && idx >= 0 ? idx : undefined;
 }
+
+/** §21.2.2.194 — whether a line is smoothed; unsaid, it is, but in a chart of Office 2007. */
+const isSmoothed = (ser: PoNode, by2007: boolean): boolean =>
+  poToggle(poChildren(ser).find((c) => poIs(c, 'c:smooth'))) ?? !by2007;
 
 /** §21.2.2.86 — whether a series or a point says its fill is turned round below zero. */
 const inverts = (node: PoNode): boolean | undefined =>

@@ -135,6 +135,19 @@ const formatted = (kind: Parts['kind'], ...body: ReadonlyArray<Rec>) =>
   chartOf({ ...(kind ? { kind } : {}), series: [dataFormat(body)] }).series[0]!;
 
 describe('the formats of an .xls chart', () => {
+  it('smooths a line whose SerFmt says so (MS-XLS §2.4.251)', () => {
+    const serFmt = (bits: number): Rec => rec(0x105d, Uint8Array.of(...u16(bits)));
+    expect(formatted('line', serFmt(1)).smooth).toBe(true);
+    expect(formatted('scatter', serFmt(1)).smooth).toBe(true);
+    expect(formatted('line', serFmt(4))).not.toHaveProperty('smooth');
+    expect(formatted('radar', serFmt(1))).not.toHaveProperty('smooth');
+    // One of its own says so over the group's.
+    const group = dataFormat([serFmt(1)]);
+    expect(chartOf({ kind: 'line', group }).series[0]!.smooth).toBe(true);
+    const own = [dataFormat([serFmt(0)])];
+    expect(chartOf({ kind: 'line', group, series: own }).series[0]!.smooth).toBeUndefined();
+  });
+
   it('rules an axis and its gridlines as their LineFormats say', () => {
     const chart = chartOf({
       axes: [

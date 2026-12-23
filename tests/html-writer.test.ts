@@ -470,6 +470,17 @@ describe('html writer (FlowDoc adapter)', () => {
     expect(html).toContain('<g transform="matrix(1 0 0 -1 0 252)">');
   });
 
+  it('draws a smoothed line of a chart as a curve', async () => {
+    const last = '<c:pt idx="1"><c:v>20</c:v></c:pt>';
+    const smoothed = BAR_CHART.replaceAll('barChart>', 'lineChart>')
+      .replace(last, `${last}<c:pt idx="2"><c:v>5</c:v></c:pt>`)
+      .replaceAll('<c:ptCount val="2"/>', '<c:ptCount val="3"/>')
+      .replace('</c:ser>', '<c:smooth val="1"/></c:ser>');
+    const docx = buildDocxFromBody(chartDrawing('rId7'), { charts: { rId7: smoothed } });
+    const html = decode(await Ream.parse(docx).convert('html'));
+    expect(html).toMatch(/<path d="M[^"L]*C[^"L]*C[^"L]*" fill="none" stroke="#4472C4"/);
+  });
+
   it("draws a chart's frame, plot fill and gridlines under its bars, as the PDF does", async () => {
     // 2ecd0c1 and 52663e9 moved these off the scene's polylines and rects into
     // layers of their own, and only the PDF learnt to draw them: the HTML of a

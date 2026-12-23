@@ -818,6 +818,8 @@ const pointsAttr = (points: ReadonlyArray<readonly [number, number]>): string =>
 
 function polylineSvg(p: ChartPolyline): string {
   const stroke = chartStrokeAttrs(p.strokeHex, p.widthPt, p.strokeDash);
+  if (p.curves)
+    return `<path d="${svgPathData(polylineOutline(p).segments, fmt)}" fill="none"${stroke}/>`;
   return `<polyline points="${pointsAttr(p.points)}" fill="none"${stroke}/>`;
 }
 

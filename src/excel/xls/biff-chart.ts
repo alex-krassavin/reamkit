@@ -1116,6 +1116,7 @@ function paintOf(
       ...(colorHex ? { colorHex } : {}),
       line,
       marker,
+      ...(whole.smooth && type !== 'radar' ? { smooth: true } : {}),
       ...pointLinesOf(points, line, auto, host),
       ...pointMarkersOf(points, marker, iss, host),
     };

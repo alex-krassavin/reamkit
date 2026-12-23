@@ -1110,7 +1110,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   date, in the base unit the file states; a radar chart's lines, markers or areas run
   round the circle, the first category at the top, its spokes ruled where Excel rules
   them and its long names wrapped and cut as there; tick marks and minor gridlines are drawn as
-  stated, and so are a stock or line chart's high-low lines, drop lines and up/down bars; no step cuts the value axis into more than 500 intervals, and its labels are
+  stated, and so are a stock or line chart's high-low lines, drop lines and up/down bars; a smoothed line
+  bends as Excel bends it; no step cuts the value axis into more than 500 intervals, and its labels are
   General in nine characters, as Excel writes them; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system
   colours (`sysClr`) are read and transformed. The parts of a chart — its frame, plot and
