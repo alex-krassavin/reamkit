@@ -1554,6 +1554,30 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### How high Excel for Mac prints a row — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
+
+- **Change:** none. Ream sets a row as high as the file says, on every page.
+- **Measured** in Excel for Mac 16.118 (our probes lng1 and mrg1, 23.12), from the
+  rules of its PDF, in points: what the file states, then what is printed.
+
+  | File  | Print | File  | Print | File | Print |
+  | ----- | ----- | ----- | ----- | ---- | ----- |
+  | 12    | 15    | 16.5  | 20    | 25.5 | 31    |
+  | 12.75 | 15    | 18    | 22    | 30   | 37    |
+  | 13.5  | 16    | 20    | 25    | 33   | 41    |
+  | 14.25 | 17    | 20.25 | 25    | 36   | 44    |
+  | 15    | 18    | 21    | 26    | 41   | 51    |
+  | 15.75 | 19    | 24    | 29    |      |       |
+
+- All of them are `floor(0.93 × px + 0.15)`, px being the height at 96 to the inch:
+  some 1.24 times the file's. A row without a height of its own is 14.0.
+- **Why not followed:** it is what Excel for Mac does with a Mac's pixels, as with its
+  columns (6 pt to a digit of Calibri 11). The file is in points, and Excel for
+  Windows prints those; that part is not measured.
+- **For whoever compares with such a print:** a page holds fewer rows in it than in
+  ours, so pages end elsewhere without either being wrong.
+- **Skills, docs, checks:** none.
+
 ### Words from beside a print area run into it — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
 
 - **Change:** words that run on out of a cell beside the print area stand in the area
