@@ -8270,7 +8270,7 @@ function laidFill(
   return {
     fillImageResourceName: picture.resourceName,
     ...(tile ? { fillImageTile: tile } : {}),
-    ...(tile ? { fillImageTileFrom: tileOriginOf(fill) } : {}),
+    ...(tile ? { fillImageTileFrom: tileOriginOf(fill, byLibreOffice) } : {}),
     ...(fill.imageCrop ? { fillImageCrop: fill.imageCrop } : {}),
     ...(fill.imageFillRect ? { fillImageRect: fill.imageFillRect } : {}),
     // LibreOffice lays the picture level whatever the fill says (our probe grf15).
@@ -11425,22 +11425,31 @@ function emitShapeParts(
 /**
  * §20.1.8.58 `a:tile` — where the copies of a picture that papers a box start:
  * the first stands `x` of the way across the room it leaves and `y` of the way
- * down, moved by `dx` and `dy` points, and the others go on from it.
+ * down, moved by `dx` and `dy` points, and the others go on from it, every second
+ * one across, down or both ways mirrored where `flip` says so.
  */
 interface TileOrigin {
   readonly x: number;
   readonly y: number;
   readonly dx: number;
   readonly dy: number;
+  readonly flip?: 'x' | 'y' | 'xy';
 }
 
 /** The top-left corner. */
 const CORNER: TileOrigin = { x: 0, y: 0, dx: 0, dy: 0 };
 
-/** Where a picture fill's tiles start. */
-function tileOriginOf({ tileFromCentre, tileAnchor, tileOffsetPt }: ShapeFill): TileOrigin {
+/** Where a picture fill's tiles start. LibreOffice mirrors none (our probe grk15). */
+function tileOriginOf(fill: ShapeFill, byLibreOffice: boolean): TileOrigin {
+  const { tileFromCentre, tileAnchor, tileOffsetPt, tileFlip } = fill;
   const { x, y } = tileFromCentre === true ? { x: 0.5, y: 0.5 } : (tileAnchor ?? CORNER);
-  return { x, y, dx: tileOffsetPt?.x ?? 0, dy: tileOffsetPt?.y ?? 0 };
+  return {
+    x,
+    y,
+    dx: tileOffsetPt?.x ?? 0,
+    dy: tileOffsetPt?.y ?? 0,
+    ...(tileFlip && !byLibreOffice ? { flip: tileFlip } : {}),
+  };
 }
 
 /**
@@ -11482,7 +11491,7 @@ function turnedWithShape(
   sh: ShapeBlockLaidOut,
   x: number,
   top: number,
-  box: Pick<ImageItem, 'x' | 'y' | 'width' | 'height'>,
+  box: Pick<ImageItem, 'x' | 'y' | 'width' | 'height' | 'flipH' | 'flipV'>,
 ): Partial<Pick<ImageItem, 'x' | 'y' | 'rotationDeg' | 'flipH' | 'flipV'>> {
   const { rotation60k, flipH, flipV } = sh;
   const turn = { rotation60k, flipH, flipV };
@@ -11496,8 +11505,9 @@ function turnedWithShape(
     x: pt(at.x - box.width / 2),
     y: pt(at.y - box.height / 2),
     ...(rotation60k !== 0 ? { rotationDeg: rotation60k / 60000 } : {}),
-    ...(flipH ? { flipH } : {}),
-    ...(flipV ? { flipV } : {}),
+    // A tile that is mirrored itself lies as its picture does again.
+    ...(flipH ? { flipH: box.flipH !== true } : {}),
+    ...(flipV ? { flipV: box.flipV !== true } : {}),
   };
 }
 
@@ -25287,11 +25297,15 @@ class PageAssembler extends RoomFlow {
     // and not its corner (119877's tiled photographs are three times the cell
     // they paper, and cornered they came out as a patch of empty sky).
     const first = (start: number, span: number, step: number, share: number, by: number) => {
-      const past = ((span - step) * share + by) % step;
-      return start + (past > 1e-6 ? past - step : past);
+      const anchor = (span - step) * share + by;
+      const past = anchor % step;
+      const at = past > 1e-6 ? past - step : past;
+      // How many copies before the anchored one it is: that one is never mirrored.
+      return [start + at, Math.round((anchor - at) / step)] as const;
     };
-    const x0 = first(box.x, box.width, tw, from.x, from.dx);
-    const y0 = first(box.y, box.height, th, from.y, from.dy);
+    const [x0, beforeX] = first(box.x, box.width, tw, from.x, from.dx);
+    const [y0, beforeY] = first(box.y, box.height, th, from.y, from.dy);
+    const [flipsX, flipsY] = [from.flip?.includes('x'), from.flip?.includes('y')];
     const cols = Math.min(200, Math.max(1, Math.ceil((box.x + box.width - x0) / tw)));
     const rows = Math.min(200, Math.max(1, Math.ceil((box.y + box.height - y0) / th)));
     const out: Array<PageItem> = [];
@@ -25304,6 +25318,8 @@ class PageAssembler extends RoomFlow {
           width: pt(tw),
           height: pt(th),
           imageResourceName: resourceName,
+          ...(flipsX && (c - beforeX) % 2 !== 0 ? { flipH: true } : {}),
+          ...(flipsY && (r - beforeY) % 2 !== 0 ? { flipV: true } : {}),
         });
       }
     }

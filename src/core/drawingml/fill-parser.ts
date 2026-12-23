@@ -292,18 +292,20 @@ const TILE_ANCHORS: Readonly<Record<string, NonNullable<ShapeFill['tileAnchor']>
   br: { x: 1, y: 1 },
 };
 
-/** §20.1.8.58 `@algn`, `@tx`, `@ty` — where the grid of tiles is anchored. */
+/** §20.1.8.58 `@algn`, `@tx`, `@ty`, `@flip` — where the grid of tiles is anchored, and which are mirrored. */
 function tileOriginOf(
   tile: PoNode,
-): Pick<ShapeFill, 'tileFromCentre' | 'tileAnchor' | 'tileOffsetPt'> {
+): Pick<ShapeFill, 'tileFromCentre' | 'tileAnchor' | 'tileOffsetPt' | 'tileFlip'> {
   const algn = poAttr(tile, 'algn') ?? 'tl';
   const anchor = TILE_ANCHORS[algn];
   const x = emuToPt(poIntAttr(tile, 'tx') ?? 0);
   const y = emuToPt(poIntAttr(tile, 'ty') ?? 0);
+  const flip = poAttr(tile, 'flip');
   return {
     ...(algn === 'ctr' ? { tileFromCentre: true } : {}),
     ...(anchor ? { tileAnchor: anchor } : {}),
     ...(x !== 0 || y !== 0 ? { tileOffsetPt: { x, y } } : {}),
+    ...(flip === 'x' || flip === 'y' || flip === 'xy' ? { tileFlip: flip } : {}),
   };
 }
 

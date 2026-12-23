@@ -3024,7 +3024,7 @@ function blipFillXml(
   const mode =
     f.tiled === true
       ? `<a:tile tx="${emu(tx)}" ty="${emu(ty)}" sx="${pct(scale?.sx ?? 1)}" sy="${pct(scale?.sy ?? 1)}"` +
-        ` flip="none" algn="${tileAlign(f)}"/>`
+        ` flip="${f.tileFlip ?? 'none'}" algn="${tileAlign(f)}"/>`
       : `<a:stretch>${
           rect
             ? `<a:fillRect l="${pct(rect.left)}" t="${pct(rect.top)}" r="${pct(rect.right)}" b="${pct(rect.bottom)}"/>`

@@ -501,6 +501,25 @@ describe('a turned or mirrored group in Word', () => {
       const { doc } = readDocx(docx);
       expect(whole(writeDocx(doc).bytes), `${attrs}, written`).toEqual(at0);
     }
+    // Every second copy counted from the anchored one is mirrored in Word (our probe grk15).
+    const mirrored = (docx: Uint8Array): Array<string> =>
+      copies(docx).map(
+        (i) =>
+          `${Math.round(i.x - 100)},${Math.round(i.y - 100)}` +
+          (i.flipH ? ' across' : '') +
+          (i.flipV ? ' down' : ''),
+      );
+    const across = tiled(' flip="x"');
+    expect(mirrored(across).slice(0, 4)).toEqual(['0,0', '30,0 across', '60,0', '90,0 across']);
+    expect(mirrored(writeDocx(readDocx(across).doc).bytes)).toEqual(mirrored(across));
+    const both = mirrored(tiled(' flip="xy" algn="ctr"'));
+    expect(both).toContain('35,18');
+    expect(both).toContain('5,18 across');
+    expect(both).toContain('35,3 down');
+    expect(both).toContain('5,3 across down');
+    expect(mirrored(tiled(' flip="none"')).join()).not.toMatch(/across|down/u);
+    // In a mirrored shape the copies change over, and lie from its other side.
+    expect(mirrored(tiled(' flip="x"', ' flipH="1"')).slice(0, 2)).toEqual(['70,0 across', '40,0']);
     const upsideDown = copies(tiled('', turn(180)));
     expect(upsideDown.every((i) => i.rotationDeg === 180)).toBe(true);
     expect(upsideDown.map((i) => `${Math.round(i.x)},${Math.round(i.y)}`)).toContain('170,135');

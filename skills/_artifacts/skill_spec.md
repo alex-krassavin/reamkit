@@ -2522,9 +2522,11 @@ the leaning italic (cs1). The builder that repeats a row by language is
   group's flips out (21, 22), and lays every picture fill level over the upright box, whatever the file says; the last
   is followed under `'libreoffice'`. That it ignores the cut of such a picture (grf 18) and reads its inset otherwise (11,
   12) is not.
-- **Open:** `a:tile@flip` is not read. Word mirrors every second copy (grk 12 to 15), LibreOffice none; no shape of the
-  corpus states it, only the themes of content-control-shape.docx and n779642.docx. A picture in two colours
-  (duotone) and a chart are carried round and stay level.
+- **Mirrored tiles** (`a:tile@flip`), a commit of their own: every second copy, counted from the one `@algn`, `@tx` and
+  `@ty` place, is mirrored across, down or both ways, as Word prints it (grk 12 to 15). LibreOffice mirrors none; so
+  it is under `'libreoffice'`. No shape of the corpus states it, only the themes of content-control-shape.docx and
+  n779642.docx, so no page changes. An HTML page's chart repeats its picture from the corner, unmirrored.
+- **Open:** a picture in two colours (duotone) and a chart are carried round and stay level.
 - **Skills, docs:** `guides/scope.md` says that a group is turned as one piece; no skill speaks of it.
 - **Checks:** `tests/turned-groups.test.ts`, `tests/drawings-in-text-boxes.test.ts`.
 

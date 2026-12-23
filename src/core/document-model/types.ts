@@ -2440,6 +2440,8 @@ export interface ShapeFill {
   readonly tileAnchor?: { readonly x: 0 | 0.5 | 1; readonly y: 0 | 0.5 | 1 };
   /** §20.1.8.58 `a:tile @tx @ty` — how far that first copy is moved from there. */
   readonly tileOffsetPt?: { readonly x: number; readonly y: number };
+  /** §20.1.8.58 `a:tile @flip` — every second copy across, down or both ways is mirrored. */
+  readonly tileFlip?: 'x' | 'y' | 'xy';
   /**
    * §20.1.8.14 `a:blipFill` — the picture painted across the shape's box. A
    * DrawingML picture IS a shape with one of these, which is how a `pic:pic`
