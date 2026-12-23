@@ -897,6 +897,7 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
     varied = [],
     titlesByLibreOffice,
     axes = {},
+    viewByLibreOffice,
   } = chart.automatic ?? {};
   const inOne = ({ varyColors, ...series }: ChartSeries): ChartSeries =>
     varyColors === undefined ? { ...series, varyColors: false } : series;
@@ -908,8 +909,11 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
   const smoothed = new Set(chart.series.map((s) => s.smooth && (s.type ?? chart.type)));
   const { title, legend } = chart.overlaid ?? {};
   const { roundedCorners: _rounded, ...square } = chart;
+  const { pie3D, bar3D, surface } = chart;
   return {
     ...square,
+    ...(viewByLibreOffice && pie3D ? { pie3D: { ...pie3D, ...viewByLibreOffice } } : {}),
+    ...(viewByLibreOffice && bar3D ? { bar3D: { ...bar3D, ...viewByLibreOffice } } : {}),
     ...(chart.valAxisLogBase !== undefined
       ? { valAxisLogBase: 10, catAxisCrosses: chart.catAxisCrosses ?? 'min' }
       : {}),
@@ -933,8 +937,14 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
           secondaryValAxisMarks: axes.secondaryValAxis.marks,
         }
       : {}),
-    ...(chart.surface && axes.seriesAxis
-      ? { surface: { ...chart.surface, seriesAxis: axes.seriesAxis } }
+    ...(surface && (axes.seriesAxis || (viewByLibreOffice && surface.view))
+      ? {
+          surface: {
+            ...surface,
+            ...(axes.seriesAxis ? { seriesAxis: axes.seriesAxis } : {}),
+            ...(surface.view ? { view: { ...surface.view, ...viewByLibreOffice } } : {}),
+          },
+        }
       : {}),
     overlaid: {
       ...(title && !titleOver ? { title } : {}),

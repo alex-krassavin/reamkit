@@ -6519,9 +6519,15 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
 - **Bars below zero** (`c:invertIfNegative`, §21.2.2.86) are turned round where nothing is said. Measured on `ch7a-rest`: absent, without a `val` and with 1 alike, white
   with a black rule of 0.75 pt, whatever the theme's rules are; a gradient runs the other way and has no such rule. Inferred: that a bar whose series states a rule keeps it, and
   that a colour of `c14:invertSolidFillFmt` has none. LibreOffice 26.8 never turns a bar, not even for 1, so under its profile none is. No page of the 71 corpus files with charts changes.
-- **The angles of a 3-D view** (`c:rotX`, `c:rotY`, §21.2.2.228) are 15 up and 20 round in a file of 2007, a pie's 15 and 0; elsewhere 0, as measured before. Inferred for 2007, whose files
-  LibreOffice 26.8 draws so; the probe `ch13-unsaid12` asks. Five corpus files change: the flat strips of 45544.xlsx and of
+- **The angles of a 3-D view** (`c:rotX`, `c:rotY`, §21.2.2.228) that a view leaves out are 15 up and 20 round in a file of 2007, a pie's 15 and 0; elsewhere 0, as measured before. Inferred for 2007 from LibreOffice at first, measured in `ch13`
+  since (a pie, columns). Five corpus files changed: the flat strips of 45544.xlsx and of
   45540_classic_Header.xlsx and _Footer.xlsx are tilted discs now, and the columns of chart-prop.docx and of slide 5 of 5864.pptx boxes seen from the side, all as in LibreOffice.
+- **A chart without a `c:view3D`** is seen from 15 up and 20 round (a pie from 15 and 0) in every file, in perspective. It was seen square on in a later file, as if the view were there and said nothing. Measured in `ch13` on a pie, columns and
+  a surface; LibreOffice 26.8 has the pie and the columns so too.
+- **`c:rAngAx`** that a stated view leaves out is a yes in a later file and a no in one of 2007. A surface was believed to be in perspective in both. Measured in `ch13` on a surface and on columns (the columns of a view that is not at right angles are
+  drawn at right angles still, see the entry on 3-D bars).
+- **LibreOffice** takes 15 and 20 for the angles a view leaves out in later files as well; its profile keeps them (`ChartAutomatic.viewByLibreOffice`), and had them at 0 before.
+- **Counted:** no corpus file has a 3-D chart without a view, or a later file's view without an angle or without `c:rAngAx`: none of the 71 changes.
 - **Tick marks** (`c:majorTickMark`, `c:minorTickMark`): the major ones outside and no minor ones in a file of 2007, both across the axis elsewhere. Measured in `ch12`. Ten corpus files change, all
   of 2007, each to what LibreOffice draws: 47813, 60255_extra_drawingparts, WithChart, WithChartSheet, WithThreeCharts, WithTwoCharts, chart_sheet (.xlsx), 5864 and the cooper deck (.pptx), chart-prop.docx.
 - **A legend** (`c:overlay`, §21.2.2.132) lies over the plot where it does not say, and beside it in a file of 2007. Measured in `ch12`. LibreOffice has it beside in both, and so has its profile. One corpus

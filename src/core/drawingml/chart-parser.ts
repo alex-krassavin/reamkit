@@ -400,8 +400,20 @@ export function parseChart(
     fallback;
   // An absent `c:rotX` is the schema's 0 — the disc seen edge on, as Excel's
   // own PDF draws a 3-D pie whose view says only its perspective. Office 2007
-  // leaves out the angles it sets by itself: 15 up and, but for a pie, 20 round.
-  const [plainRotX, plainRotY] = by2007 ? [15, 20] : [0, 0];
+  // leaves out the angles it sets by itself: 15 up and, but for a pie, 20 round,
+  // which every Excel takes where the chart has no view at all (our probe ch13).
+  const [plainRotX, plainRotY] = by2007 || !view3D ? [15, 20] : [0, 0];
+  const saysAngle = (tag: string): boolean => Number.isFinite(viewAngle(tag, NaN));
+  const isDeepPlot =
+    group !== undefined &&
+    ['c:pie3DChart', 'c:bar3DChart', 'c:surface3DChart'].some((tag) => poIs(group, tag));
+  const unsaidView: NonNullable<ChartAutomatic['viewByLibreOffice']> =
+    isDeepPlot && view3D && !by2007
+      ? {
+          ...(saysAngle('c:rotX') ? {} : { rotX: 15 }),
+          ...(saysAngle('c:rotY') || type === 'pie' ? {} : { rotY: 20 }),
+        }
+      : {};
   const pie3D =
     group && poIs(group, 'c:pie3DChart')
       ? { rotX: viewAngle('c:rotX', plainRotX), rotY: viewAngle('c:rotY', 0) }
@@ -437,7 +449,7 @@ export function parseChart(
           view3D,
           seriesAxisOf(serAxNode, resolveColor, autoRules?.axis, by2007, !isGone(serAxNode)),
           resolveColor,
-          [plainRotX, plainRotY],
+          { rotX: plainRotX, rotY: plainRotY, rightAngles: !by2007 && view3D !== undefined },
         )
       : undefined;
   // §21.2.2.69/§21.2.2.11/§21.2.2.191 — its floor and walls, as they are filled
@@ -798,6 +810,7 @@ export function parseChart(
     ...(overTitle && overlayOf(titleNode) === undefined ? { titleOver: true } : {}),
     ...(overLegend && overlayOf(legend) === undefined ? { legendOver: true } : {}),
     ...(Object.keys(unsaidAxes).length > 0 ? { axes: unsaidAxes } : {}),
+    ...(Object.keys(unsaidView).length > 0 ? { viewByLibreOffice: unsaidView } : {}),
     ...(variedUnsaid.length > 0 ? { varied: variedUnsaid } : {}),
     ...(type === 'pie' && dataLabels && dataLabels.showLeaderLines === undefined && !by2007
       ? { leaderLines: true }
@@ -2023,7 +2036,7 @@ function surfaceSheetOf(
   view3D: PoNode | undefined,
   seriesAxis: ChartSeriesAxis | undefined,
   resolveColor: ColorResolver,
-  [plainRotX, plainRotY]: readonly [number, number],
+  unsaid: { readonly rotX: number; readonly rotY: number; readonly rightAngles: boolean },
 ): ChartSurfaceSheet {
   const own = (owner: PoNode | undefined, tag: string): PoNode | undefined =>
     owner && poChildren(owner).find((c) => poIs(c, tag));
@@ -2046,11 +2059,13 @@ function surfaceSheetOf(
   const height = number('c:hPercent', NaN);
   const view: ChartView3D | undefined = poIs(group, 'c:surface3DChart')
     ? {
-        rotX: Math.min(90, Math.max(-90, number('c:rotX', plainRotX))),
-        rotY: ((number('c:rotY', plainRotY) % 360) + 360) % 360,
+        rotX: Math.min(90, Math.max(-90, number('c:rotX', unsaid.rotX))),
+        rotY: ((number('c:rotY', unsaid.rotY) % 360) + 360) % 360,
         ...(Number.isFinite(height) ? { heightPercent: Math.min(500, Math.max(5, height)) } : {}),
         depthPercent: Math.min(2000, Math.max(20, number('c:depthPercent', 100))),
-        ...(poToggle(own(view3D, 'c:rAngAx')) === true ? { rightAngles: true as const } : {}),
+        ...((poToggle(own(view3D, 'c:rAngAx')) ?? unsaid.rightAngles)
+          ? { rightAngles: true as const }
+          : {}),
         perspective: Math.min(240, Math.max(0, number('c:perspective', 30))),
       }
     : undefined;

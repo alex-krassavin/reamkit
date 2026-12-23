@@ -3910,6 +3910,11 @@ export interface ChartAutomatic {
     readonly seriesAxis?: ChartSeriesAxis;
   };
   /**
+   * The angles that a chart's 3-D view (§21.2.2.228) leaves unsaid, in such a file, as
+   * LibreOffice takes them.
+   */
+  readonly viewByLibreOffice?: { readonly rotX?: number; readonly rotY?: number };
+  /**
    * The series, by index, whose points take a colour each because their group does
    * not say (§21.2.2.227), in such a file. LibreOffice has them in one.
    */

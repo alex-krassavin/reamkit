@@ -125,6 +125,45 @@ describe('what a chart leaves unsaid', () => {
     expect(pie2007.pie3D).toEqual({ rotX: 15, rotY: 0 });
   });
 
+  it('is the view of Office 2007 in every file where the chart states none', () => {
+    const [bars, bars2007] = both({ kind: 'bar3DChart' });
+    expect(bars.bar3D).toMatchObject({ rotX: 15, rotY: 20 });
+    expect(bars.bar3D).toEqual(bars2007.bar3D);
+    const [pie, pie2007] = both({ kind: 'pie3DChart' });
+    expect(pie.pie3D).toEqual({ rotX: 15, rotY: 0 });
+    expect(pie.pie3D).toEqual(pie2007.pie3D);
+  });
+
+  it('is right angles in the view of a surface that states another thing, but not in Office 2007', () => {
+    const view = '<c:view3D><c:perspective val="30"/></c:view3D>';
+    const viewOf = (chart: Chart) => chart.surface!.view!;
+    const [today, in2007] = both({ kind: 'surface3DChart', before: view });
+    expect(viewOf(today)).toMatchObject({ rotX: 0, rotY: 0, rightAngles: true });
+    expect(viewOf(in2007)).toMatchObject({ rotX: 15, rotY: 20, perspective: 30 });
+    expect(viewOf(in2007)).not.toHaveProperty('rightAngles');
+    // Without a view it is seen in perspective in both.
+    const [bare, bare2007] = both({ kind: 'surface3DChart' });
+    expect(viewOf(bare)).toMatchObject({ rotX: 15, rotY: 20, perspective: 30 });
+    expect(viewOf(bare)).not.toHaveProperty('rightAngles');
+    expect(viewOf(bare)).toEqual(viewOf(bare2007));
+  });
+
+  it('is the view of Office 2007 for LibreOffice, whatever the view states beside it', () => {
+    const seen = (kind: string, before: string, byLibreOffice = true) =>
+      sceneOf(both({ kind, before })[0], byLibreOffice);
+    const some = '<c:view3D><c:perspective val="30"/></c:view3D>';
+    for (const kind of ['bar3DChart', 'pie3DChart']) {
+      const round = kind === 'pie3DChart' ? 0 : 20;
+      const all = `<c:view3D><c:rotX val="15"/><c:rotY val="${round}"/></c:view3D>`;
+      expect(seen(kind, some)).toEqual(seen(kind, all));
+      expect(seen(kind, some, false)).not.toEqual(seen(kind, all, false));
+    }
+    // An angle that is stated stays, a zero too.
+    const low = '<c:view3D><c:rotX val="0"/></c:view3D>';
+    const lowAll = '<c:view3D><c:rotX val="0"/><c:rotY val="20"/></c:view3D>';
+    expect(seen('bar3DChart', low)).toEqual(seen('bar3DChart', lowAll));
+  });
+
   it('is a frame with round corners, square in one of Office 2007 and for LibreOffice', () => {
     const [today, in2007] = both({});
     const cornerOf = (chart: Chart, byLibreOffice = false) =>
