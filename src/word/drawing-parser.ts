@@ -57,6 +57,7 @@ import {
 import { changedColor, meanOfGradient, officeGradient } from '@/core/drawingml/office-shade';
 import { emuToPt, pt } from '@/core/ir';
 import { chartFrame } from '@/core/document-model/chart-frame';
+import { isTurned, scaleOf } from '@/core/drawingml/group-turn';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
 import { shapeEffects } from '@/core/drawingml/shape-effects';
@@ -1066,32 +1067,7 @@ function vmlShapeData(
   const line =
     bare && poAttr(shape, 'stroked') === undefined ? undefined : vmlLine(shape, shapeType);
   const text = parseBody ? vmlTextBox(shape, parseBody) : undefined;
-  // §14.1.2.19 `style="rotation:N"` — VML turns a shape in whole degrees,
-  // clockwise, the way `a:xfrm @rot` does in sixtieths of a thousandth.
-  // fdo70838.docx stacks four rectangles at 75°, 105°, 255° and 285°, and
-  // drawn square they came out as one wide box.
-  const rotationDeg = vmlStyleNumber(shape, 'rotation');
-  // §14.1.2.19 `style="flip:x|y|xy"` — and mirrors it about one axis or both,
-  // which is how a connector is made to run the other way:
-  // groupshape-child-rotation.docx turns its bent connector 180° and flips it
-  // back in y, and drawn without the flip it ran from the wrong corner.
-  const flip = vmlStyleValue(shape, 'flip')?.toLowerCase() ?? '';
-  const flipH = flip.includes('x');
-  const flipV = flip.includes('y');
-  // Mirrored about one axis, it is turned the other way. Word prints it so
-  // (probes wash15 and wmk15), and so does LibreOffice.
-  const spun =
-    rotationDeg !== undefined && rotationDeg % 360 !== 0
-      ? turnAfterFlips(rotationDeg, flipH, flipV)
-      : undefined;
-  const transform =
-    spun !== undefined || flipH || flipV
-      ? {
-          ...(spun !== undefined ? { rotation60k: Math.round(spun * 60000) } : {}),
-          ...(flipH ? { flipH: true } : {}),
-          ...(flipV ? { flipV: true } : {}),
-        }
-      : undefined;
+  const transform = vmlTurn(shape);
   // A shape type the document does not define is what it is in Word: a line, an
   // arc, a bracket or a brace has no fill, whatever colour the shape names.
   const hollow =
@@ -1341,6 +1317,35 @@ function vmlPathNumbers(args: string): Array<number> | undefined {
   return out;
 }
 
+/** How a VML shape or group is turned and mirrored; undefined where it stands as drawn. */
+function vmlTurn(shape: PoNode): ShapeTransform | undefined {
+  // §14.1.2.19 `style="rotation:N"` — VML turns a shape in whole degrees,
+  // clockwise, the way `a:xfrm @rot` does in sixtieths of a thousandth.
+  // fdo70838.docx stacks four rectangles at 75°, 105°, 255° and 285°, and
+  // drawn square they came out as one wide box.
+  const rotationDeg = vmlStyleNumber(shape, 'rotation');
+  // §14.1.2.19 `style="flip:x|y|xy"` — and mirrors it about one axis or both,
+  // which is how a connector is made to run the other way:
+  // groupshape-child-rotation.docx turns its bent connector 180° and flips it
+  // back in y, and drawn without the flip it ran from the wrong corner.
+  const flip = vmlStyleValue(shape, 'flip')?.toLowerCase() ?? '';
+  const flipH = flip.includes('x');
+  const flipV = flip.includes('y');
+  // Mirrored about one axis, it is turned the other way. Word prints it so
+  // (probes wash15 and wmk15), and so does LibreOffice.
+  const spun =
+    rotationDeg !== undefined && rotationDeg % 360 !== 0
+      ? turnAfterFlips(rotationDeg, flipH, flipV)
+      : undefined;
+  return spun !== undefined || flipH || flipV
+    ? {
+        ...(spun !== undefined ? { rotation60k: Math.round(spun * 60000) } : {}),
+        ...(flipH ? { flipH: true } : {}),
+        ...(flipV ? { flipV: true } : {}),
+      }
+    : undefined;
+}
+
 /**
  * §14.1.2.7 `v:group` — a VML group: its `@style` gives the box on the page,
  * its `@coordsize`/`@coordorigin` the space its children are positioned in.
@@ -1409,10 +1414,12 @@ function parseVmlGroup(
     });
   }
   if (children.length === 0) return null;
+  const transform = vmlTurn(group);
   return {
     width: pt(width),
     height: pt(height),
     children,
+    ...(transform ? { transform } : {}),
     geometry: { kind: 'custom', custom: EMPTY_GEOMETRY },
     fill: { kind: 'none' },
   };
@@ -2168,6 +2175,7 @@ function parseLockedCanvas(
     width: emuToPt(extentCx),
     height: emuToPt(extentCy),
     ...(children.length > 0 ? { children } : {}),
+    ...groupTurn(canvas),
     geometry: { kind: 'custom', custom: EMPTY_GEOMETRY },
     fill: { kind: 'none' },
   };
@@ -2279,6 +2287,7 @@ function parseWgp(
     width: emuToPt(widthEmu),
     height: emuToPt(heightEmu),
     ...(children.length > 0 ? { children } : {}),
+    ...groupTurn(wgp),
     // A group is a container: no geometry of its own — an empty command list,
     // so nothing is painted for the box itself.
     geometry: { kind: 'custom', custom: EMPTY_GEOMETRY },
@@ -2339,20 +2348,23 @@ function groupChildren(
     const cx = cExt ? poIntAttr(cExt, 'cx') : undefined;
     const cy = cExt ? poIntAttr(cExt, 'cy') : undefined;
     if (cx === undefined || cy === undefined) continue;
-    const data = parseMember(child, cx, cy, reading, { x: sx, y: sy });
+    // A member on its side takes the group's scale across for its height. Word
+    // for Mac does (our probe grt15, case 16), and LibreOffice.
+    const { across, down } = scaleOf(childXfrm ? parseXfrm(childXfrm) : {}, sx, sy);
+    const data = parseMember(child, cx, cy, reading, { x: across, y: down });
     if (!data) continue;
-    const x = (poIntAttr(cOff, 'x') ?? 0) - chOff.x;
-    const y = (poIntAttr(cOff, 'y') ?? 0) - chOff.y;
+    const x = ((poIntAttr(cOff, 'x') ?? 0) + cx / 2 - chOff.x) * sx - (cx * across) / 2;
+    const y = ((poIntAttr(cOff, 'y') ?? 0) + cy / 2 - chOff.y) * sy - (cy * down) / 2;
     out.push({
       // Relative to the group's own corner, so `off` cancels out.
       shape: {
         ...data,
-        width: emuToPt(cx * sx),
-        height: emuToPt(cy * sy),
+        width: emuToPt(cx * across),
+        height: emuToPt(cy * down),
         paragraphProperties: {},
       },
-      xPt: emuToPt(x * sx),
-      yPt: emuToPt(y * sy),
+      xPt: emuToPt(x),
+      yPt: emuToPt(y),
     });
   }
   return out;
@@ -2489,9 +2501,17 @@ function parseNestedGroup(
     width: emuToPt(widthEmu),
     height: emuToPt(heightEmu),
     ...(children.length > 0 ? { children } : {}),
+    ...groupTurn(grpSp),
     geometry: { kind: 'custom', custom: EMPTY_GEOMETRY },
     fill: { kind: 'none' },
   };
+}
+
+/** §20.1.7.5 — how a group, or a member that is a picture, is turned and mirrored. */
+function groupTurn(node: PoNode): { readonly transform?: ShapeTransform } {
+  const xfrm = memberTransform(node);
+  const transform = xfrm ? parseXfrm(xfrm) : {};
+  return isTurned(transform) ? { transform } : {};
 }
 
 // §20.1.8.14 — a `pic:pic` group member: a rectangle whose fill IS the picture.
@@ -2512,6 +2532,7 @@ function parseGroupPicture(
     height: emuToPt(heightEmu),
     geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
     fill: { kind: 'picture', imageResource: resource },
+    ...groupTurn(pic),
   };
 }
 

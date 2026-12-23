@@ -41,8 +41,8 @@ const textBox = (inside: string) =>
       `<wps:txbx><w:txbxContent>${inside}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData>`,
   )}</w:r></w:p>`;
 
-/** fdo76249.docx's canvas in small: a picture, a turned label, and a group of one box. */
-const canvas = (words: string) =>
+/** fdo76249.docx's canvas in small: a picture, a turned label, and a group of one box, turned by `turn`. */
+const canvas = (words: string, turn = '') =>
   drawing(
     200,
     100,
@@ -54,7 +54,7 @@ const canvas = (words: string) =>
       '<a:solidFill><a:srgbClr val="FFEE00"/></a:solidFill></a:spPr>' +
       `<a:txSp><a:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/>${words}</a:txBody><a:useSpRect/></a:txSp></a:sp>` +
       `<a:grpSp><a:nvGrpSpPr><a:cNvPr id="4" name="g"/><a:cNvGrpSpPr/></a:nvGrpSpPr><a:grpSpPr>` +
-      `${xfrm(100, 60, 80, 30).replace('</a:xfrm>', `<a:chOff x="0" y="0"/><a:chExt cx="${80 * EMU}" cy="${30 * EMU}"/></a:xfrm>`)}</a:grpSpPr>` +
+      `${xfrm(100, 60, 80, 30, turn).replace('</a:xfrm>', `<a:chOff x="0" y="0"/><a:chExt cx="${80 * EMU}" cy="${30 * EMU}"/></a:xfrm>`)}</a:grpSpPr>` +
       `<a:sp><a:nvSpPr><a:cNvPr id="5" name="s"/><a:cNvSpPr/></a:nvSpPr><a:spPr>${xfrm(10, 5, 60, 20)}${rect}</a:spPr></a:sp></a:grpSp>` +
       '</lc:lockedCanvas></a:graphicData>',
   );
@@ -108,6 +108,22 @@ describe('drawings inside a text box, written as .docx', () => {
     ];
     expect(first.children).toHaveLength(3);
     expect(outline(copy)).toEqual(outline(first));
+  });
+
+  it('keep the turn and the flip of a group among them', () => {
+    const turned = read(
+      buildDocxFromBody(
+        textBox(`<w:p><w:r>${canvas(LABEL, ' rot="1800000" flipH="1"')}</w:r></w:p><w:p/>`),
+        { images: { rId5: PNG } },
+      ),
+    );
+    const group = (doc: FlowDoc) => {
+      const member = shapesIn(textOf(box(doc)))[0]!.children![2]!;
+      if (!('shape' in member)) throw new Error('no group');
+      return member.shape.transform;
+    };
+    expect(group(turned)).toEqual({ rotation60k: 1800000, flipH: true });
+    expect(group(read(written(turned).bytes))).toEqual(group(turned));
   });
 
   it('keep their words, each run as it looked', () => {

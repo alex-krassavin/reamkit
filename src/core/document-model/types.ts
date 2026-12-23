@@ -2358,6 +2358,14 @@ export interface ShapeFill {
    */
   readonly tileFromCentre?: boolean;
   /**
+   * §20.1.8.58 `a:tile @algn` — how far across and down the box a first copy
+   * stands, where that is neither the top-left corner nor the middle, which
+   * `tileFromCentre` says: 0, a half or 1. The others go on from it.
+   */
+  readonly tileAnchor?: { readonly x: 0 | 0.5 | 1; readonly y: 0 | 0.5 | 1 };
+  /** §20.1.8.58 `a:tile @tx @ty` — how far that first copy is moved from there. */
+  readonly tileOffsetPt?: { readonly x: number; readonly y: number };
+  /**
    * §20.1.8.14 `a:blipFill` — the picture painted across the shape's box. A
    * DrawingML picture IS a shape with one of these, which is how a `pic:pic`
    * inside a group reaches the page.
@@ -2383,6 +2391,11 @@ export interface ShapeFill {
    * brown ridged texture is stored as a grey one (corpus: themes.pptx).
    */
   readonly duotone?: { readonly shadowHex: string; readonly highlightHex: string };
+  /**
+   * §20.1.8.14 `a:blipFill@rotWithShape="0"` — the picture stays level when the
+   * shape it fills is turned. Absent, it turns and is mirrored with the shape.
+   */
+  readonly imageHeldToPage?: true;
   readonly imageFillRect?: {
     readonly left: number;
     readonly top: number;

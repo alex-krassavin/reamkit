@@ -2063,6 +2063,39 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Turned groups, and pictures and tiles that fill a shape, in Word — 2026-12-23, reamkit 1.40.0 (v1 after 47bc6de)
+
+- **Change:** a group's turn and flips (§20.1.7.5) are read in a `.docx` too, of a `wpg:wgp`, a `wpg:grpSp`, a locked
+  canvas and a VML `v:group`, and written back. Its members go round its centre and take its turn on top of their own, as
+  on slides and sheets (`turnedMembers`), pictures too. A picture that fills a turned or mirrored shape turns with it,
+  tiles as well; before, it lay level behind the shape's outline. Under `a:blipFill@rotWithShape="0"` it lies level, over
+  the upright box round the turned shape. Tiles start where `a:tile` (§20.1.8.58) `@algn`, `@tx` and `@ty` say, in every
+  format that fills a shape or a slide's background by that element, and are written back so.
+- **Measured** in Word for Mac (our probes grt15, 22 cases, grf15, 18, grh15, 12, and grk15, 15, printed 23.12):
+  - All 22 groups agree: turned, mirrored, both, nested, pressed, inline, with words, with pictures, in VML. So does the
+    outline that text keeps clear of (twf 9).
+  - In a group pressed to half its height a member turned a quarter is half as wide on the page, not half as high: the
+    group's scale is taken along the way the member lies, from 45° on (`scaleOf`, as Excel and LibreOffice have it).
+  - `rotWithShape` unstated turns the picture with its shape. Of the 18 fills the 13 stretched ones agree.
+  - A tile is as large as its picture's own resolution makes it (72, 96, 144 and 300 to the inch; `a:blipFill@dpi` plays
+    no part). Under each of the nine `@algn`, with `@tx` and `@ty` either way and at half its size, the first whole tile
+    stands where Ream has it, to half a point (grk 1 to 11).
+- **Decided:** a picture that states no resolution is tiled at 96 pixels to the inch, as in LibreOffice. Word for Mac sets
+  144, on the one machine asked, whose screen has twice 72; that is taken for the screen's doing.
+- **Counted:** of the 1156 Word files groupshape-rotation.docx and tdf143476_lockedCanvas_position.docx, under both
+  profiles, and of the 126 decks and sheets with groups, tiles or diagrams tdf152070.pptx, 5864.pptx and
+  GeomLec1.pptx, by their tiles. groupshape-rotation.docx's two shapes stood level, side by side; they stand where
+  LibreOffice has them now. tdf152070.pptx's background, 5.8 levels of grey a pixel off LibreOffice's, is 1.1 off.
+- **LibreOffice** keeps a member's own angle in a mirrored group where Word turns it the other way (grt 7), leaves a VML
+  group's flips out (21, 22), and lays every picture fill level over the upright box, whatever the file says; the last
+  is followed under `'libreoffice'`. That it ignores the cut of such a picture (grf 18) and reads its inset otherwise (11,
+  12) is not.
+- **Open:** `a:tile@flip` is not read. Word mirrors every second copy (grk 12 to 15), LibreOffice none; no shape of the
+  corpus states it, only the themes of content-control-shape.docx and n779642.docx. A picture in two colours
+  (duotone) and a chart are carried round and stay level.
+- **Skills, docs:** `guides/scope.md` says that a group is turned as one piece; no skill speaks of it.
+- **Checks:** `tests/turned-groups.test.ts`, `tests/drawings-in-text-boxes.test.ts`.
+
 ### Automatic text colour as LibreOffice sets it — 2026-12-23, reamkit 1.40.0 (v1 after 990c50c)
 
 - **Change:** under `'libreoffice'` text of the automatic colour (§17.3.2.6) turns white by LibreOffice's rule, not by
@@ -2175,7 +2208,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   21600ths of the drawing. The geometry is in `src/layout/wrap-outline.ts`.
 - **Three rooms and more** beside several drawings are all filled, from left to right, whatever the wrap; two were before.
 - **Measured in Word for Mac** (our probes tws, 72 cases in modes 14 and 15, and twf, 24 cases in both, printed 23.12). Ream
-  agrees on every page but twf 9:
+  agrees on every page, on twf 9 since the turned groups:
   - The outline is the one stated, whatever the drawing shows, for a picture as for a shape, also past its extent. It
     is turned and mirrored with the drawing. `wp:effectExtent` plays no part. One that states none has its box.
   - A line keeps clear of all of the outline between its top and its foot.
@@ -2185,7 +2218,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - The distances at the sides are added whole. In mode 15 those above and below keep a line off that is nearer, by the
     whole of the ones aside; up to mode 14 they are nothing.
   - An outline of no width parts the line it stands in.
-  - twf 9 is a group that is turned: Word turns it with its outline, Ream draws the group level.
+  - twf 9 is a group that is turned: its outline turns with it.
 - **Measured in LibreOffice** (tws, twf, and twl and twm, 52 and 26 cases set left and right): it goes by what a shape
   draws, and by the points stated only of a picture that is neither turned nor upside down, as far as they lie in it. Any
   other picture is its extent. The distances go round the corners: a line `d` off keeps what is left there of an ellipse
@@ -4024,8 +4057,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   tdf143219_ContourWrap_rotate.docx go further off: they wrap tight, the text ran through the drawing,
   and now it clears the bounds where LibreOffice's follows the slope.
 - **Checks:** `tests/turned-drawings.test.ts`, 14 cases; each of 25 breaks of the rule fails one.
-- **Not done:** a turned DrawingML group (`wpg:grpSpPr/a:xfrm @rot`) is drawn unturned; text beside a
-  tight-wrapped drawing goes by its bounds, not along its outline (4 corpus files have an outline that
+- **Done since:** a turned DrawingML group (`wpg:grpSpPr/a:xfrm @rot`).
+- **Not done:** text beside a tight-wrapped drawing goes by its bounds, not along its outline (4 corpus files have an outline that
   is no box).
 
 ### The picture of a slide's embedded object, by its shape's number — 2026-12-23, reamkit 1.39.0 (v1 after 330ab7c)

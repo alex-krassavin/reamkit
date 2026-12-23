@@ -637,7 +637,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   three-quarter-point line where the shape leaves them unsaid) and **text boxes**
   (the story their `lTxid` names among the text boxes' text, set in by the box's
   insets, a chain of linked boxes running one into the next), with **groups**
-  laying their members, a chart among them, out in the group's own coordinates. **Fields** resolve to their cached
+  laying their members, a chart among them, out in the group's own coordinates, turned and mirrored as one piece. **Fields** resolve to their cached
   result — the field code (`REF`, `DATE`, …) is dropped and the stored result text
   kept — but for `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `SECTION`, which count the
   pages, restarting and in the numerals each section asks for. Each section's

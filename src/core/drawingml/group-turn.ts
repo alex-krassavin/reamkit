@@ -4,9 +4,10 @@
  * elsewhere, and is turned and mirrored itself on top of what it states.
  */
 
-import type { ShapeTransform } from '@/core/document-model';
+import type { ShapeBlock, ShapeGroupChild, ShapeTransform } from '@/core/document-model';
 
 import { quarterTurns } from '@/core/drawingml/shape-render';
+import { pt } from '@/core/ir';
 
 /** A whole turn in the 60 000ths of a degree of `a:xfrm@rot`. */
 const FULL_TURN_60K = 21_600_000;
@@ -51,6 +52,30 @@ export function carriedByGroup(
   const rad = ((group.rotation60k ?? 0) / FULL_TURN_60K) * 2 * Math.PI;
   const [cos, sin] = [Math.cos(rad), Math.sin(rad)];
   return { x: centre.x + dx * cos - dy * sin, y: centre.y + dx * sin + dy * cos };
+}
+
+/**
+ * A group's members as the group's own turn and flips leave them: each carried
+ * about its centre, and turned and mirrored itself on top of what it states.
+ *
+ * @param group The group, its members placed as it lies unturned.
+ * @returns The members where they are drawn.
+ */
+export function turnedMembers(group: ShapeBlock): ReadonlyArray<ShapeGroupChild> {
+  const { children = [], transform, width, height } = group;
+  if (!transform || !isTurned(transform)) return children;
+  const centre = { x: width / 2, y: height / 2 };
+  return children.map(({ shape, xPt, yPt }) => {
+    const [halfW, halfH] = [shape.width / 2, shape.height / 2];
+    const at = carriedByGroup(transform, centre, { x: xPt + halfW, y: yPt + halfH });
+    const { transform: own = {}, ...rest } = shape;
+    const both = turnWithin(transform, own);
+    return {
+      shape: { ...rest, ...(isTurned(both) ? { transform: both } : {}) },
+      xPt: pt(at.x - halfW),
+      yPt: pt(at.y - halfH),
+    };
+  });
 }
 
 /** Whether a transform turns or mirrors anything. */

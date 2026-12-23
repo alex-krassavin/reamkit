@@ -2469,14 +2469,14 @@ function shapeDrawingXml(
     ? `<a:graphicData uri="${CANVAS_URI}">` +
       groupXml(
         'lc:lockedCanvas',
-        members.length > 0 ? members : [{ shape, xPt: pt(0), yPt: pt(0) }],
+        members.length > 0 ? shape : { children: [{ shape, xPt: pt(0), yPt: pt(0) }] },
         box,
         losses,
         state,
         scope,
       )
     : members.length > 0
-      ? `<a:graphicData uri="${WPG_URI}">` + groupXml('wpg:wgp', members, box, losses, state, scope)
+      ? `<a:graphicData uri="${WPG_URI}">` + groupXml('wpg:wgp', shape, box, losses, state, scope)
       : `<a:graphicData uri="${WPS_URI}">` + wspXml(shape, cx, cy, undefined, losses, state, scope);
   const graphic =
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
@@ -2566,7 +2566,7 @@ const WPG_URI = 'http://schemas.microsoft.com/office/word/2010/wordprocessingGro
  */
 function groupXml(
   tag: 'wpg:wgp' | 'wpg:grpSp' | 'lc:lockedCanvas',
-  members: ReadonlyArray<ShapeGroupChild>,
+  group: Pick<ShapeBlock, 'transform' | 'children'>,
   box: { readonly x: number; readonly y: number; readonly cx: number; readonly cy: number },
   losses: Array<Loss>,
   state: WriteState,
@@ -2574,9 +2574,9 @@ function groupXml(
 ): string {
   const ns = tag === 'wpg:wgp' ? ` xmlns:wpg="${WPG_URI}"` : '';
   const xfrm =
-    `<a:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/>` +
+    `<a:xfrm${turnAttrs(group.transform)}><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/>` +
     `<a:chOff x="0" y="0"/><a:chExt cx="${box.cx}" cy="${box.cy}"/></a:xfrm>`;
-  const inner = members.map((m) => memberXml(m, losses, state, scope)).join('');
+  const inner = (group.children ?? []).map((m) => memberXml(m, losses, state, scope)).join('');
   if (scope.inTextBox) {
     // §20.3 — a canvas holds its members under DrawingML's own names.
     const canvas = tag === 'lc:lockedCanvas';
@@ -2623,7 +2623,7 @@ function memberXml(
   const cx = Math.round(s.width * EMU_PER_PT);
   const cy = Math.round(s.height * EMU_PER_PT);
   if (s.children !== undefined && s.children.length > 0) {
-    return groupXml('wpg:grpSp', s.children, { x, y, cx, cy }, losses, state, scope);
+    return groupXml('wpg:grpSp', s, { x, y, cx, cy }, losses, state, scope);
   }
   const chart = framedChart(s);
   if (chart) {
@@ -2692,13 +2692,16 @@ function xfrmXml(
   cy: number,
   at?: { readonly x: number; readonly y: number },
 ): string {
-  const rot = t?.rotation60k !== undefined ? ` rot="${t.rotation60k}"` : '';
-  const flipH = t?.flipH ? ' flipH="1"' : '';
-  const flipV = t?.flipV ? ' flipV="1"' : '';
   return (
-    `<a:xfrm${rot}${flipH}${flipV}><a:off x="${at?.x ?? 0}" y="${at?.y ?? 0}"/>` +
+    `<a:xfrm${turnAttrs(t)}><a:off x="${at?.x ?? 0}" y="${at?.y ?? 0}"/>` +
     `<a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`
   );
+}
+
+/** The attributes of an `a:xfrm` that say how a shape or a group is turned and mirrored. */
+function turnAttrs(t: ShapeTransform | undefined): string {
+  const rot = t?.rotation60k !== undefined ? ` rot="${t.rotation60k}"` : '';
+  return `${rot}${t?.flipH ? ' flipH="1"' : ''}${t?.flipV ? ' flipV="1"' : ''}`;
 }
 
 /**
@@ -2847,6 +2850,15 @@ function fillXml(f: ShapeFill, losses: Array<Loss>, state: WriteState, scope: Pa
   return '<a:noFill/>';
 }
 
+/** §20.1.10.53 ST_RectAlignment — where a tiled fill's first copy stands. */
+function tileAlign({ tileFromCentre, tileAnchor }: ShapeFill): string {
+  if (tileFromCentre === true) return 'ctr';
+  const { x, y } = tileAnchor ?? { x: 0, y: 0 };
+  const down = y === 0 ? 't' : y === 1 ? 'b' : '';
+  const across = x === 0 ? 'l' : x === 1 ? 'r' : '';
+  return down + across || 'ctr';
+}
+
 /**
  * §20.1.8.14 `a:blipFill` — the picture a shape is filled with: the part of it
  * shown, and stretched over the shape's box or the part of it `a:fillRect`
@@ -2869,7 +2881,9 @@ function blipFillXml(
     return '<a:noFill/>';
   }
   const pct = (v: number): string => String(Math.round(v * 100000));
+  const emu = (v: number): string => String(Math.round(v * EMU_PER_PT));
   const { tileScale: scale, imageFillRect: rect } = f;
+  const { x: tx, y: ty } = f.tileOffsetPt ?? { x: 0, y: 0 };
   if (f.tiled === true && f.tileSizePt) {
     losses.push({
       severity: 'degraded',
@@ -2879,15 +2893,15 @@ function blipFillXml(
   }
   const mode =
     f.tiled === true
-      ? `<a:tile tx="0" ty="0" sx="${pct(scale?.sx ?? 1)}" sy="${pct(scale?.sy ?? 1)}"` +
-        ` flip="none" algn="${f.tileFromCentre === true ? 'ctr' : 'tl'}"/>`
+      ? `<a:tile tx="${emu(tx)}" ty="${emu(ty)}" sx="${pct(scale?.sx ?? 1)}" sy="${pct(scale?.sy ?? 1)}"` +
+        ` flip="none" algn="${tileAlign(f)}"/>`
       : `<a:stretch>${
           rect
             ? `<a:fillRect l="${pct(rect.left)}" t="${pct(rect.top)}" r="${pct(rect.right)}" b="${pct(rect.bottom)}"/>`
             : '<a:fillRect/>'
         }</a:stretch>`;
   return (
-    `<a:blipFill dpi="0" rotWithShape="1">${blipXml(relId, f)}` +
+    `<a:blipFill dpi="0" rotWithShape="${f.imageHeldToPage ? '0' : '1'}">${blipXml(relId, f)}` +
     `${srcRectXml(f.imageCrop) || '<a:srcRect/>'}${mode}</a:blipFill>`
   );
 }

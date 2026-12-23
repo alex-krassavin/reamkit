@@ -8,6 +8,7 @@ import type { ImageCrop, ShapeFill } from '@/core/document-model';
 import type { PoNode } from '@/core/po-helpers';
 import type { ResourceId } from '@/core/ir';
 import { blendHex, patternCoverage } from '@/core/drawingml/flat-fill';
+import { emuToPt } from '@/core/ir';
 import { mixesOnCurve } from '@/core/drawingml/office-shade';
 import {
   poAttr,
@@ -94,8 +95,12 @@ export function fillFromNode(
         imageResource: resource,
         ...(tiled ? { tiled: true } : {}),
         ...(tileScale ? { tileScale } : {}),
+        ...(tile ? tileOriginOf(tile) : {}),
         ...(crop ? { imageCrop: crop } : {}),
         ...(rect ? { imageFillRect: rect } : {}),
+        ...(/^(?:0|false)$/u.test(poAttr(child, 'rotWithShape') ?? '')
+          ? { imageHeldToPage: true as const }
+          : {}),
         ...(duotone ? { duotone } : {}),
         ...(alpha !== undefined && alpha < 1 ? { alpha } : {}),
       };
@@ -244,6 +249,32 @@ function tileScaleOf(tile: PoNode): ShapeFill['tileScale'] {
   const sx = pct('sx');
   const sy = pct('sy');
   return sx === 1 && sy === 1 ? undefined : { sx, sy };
+}
+
+/** §20.1.10.53 ST_RectAlignment — where a first tile stands, as fractions of the box; the corner is left out. */
+const TILE_ANCHORS: Readonly<Record<string, NonNullable<ShapeFill['tileAnchor']>>> = {
+  t: { x: 0.5, y: 0 },
+  tr: { x: 1, y: 0 },
+  l: { x: 0, y: 0.5 },
+  r: { x: 1, y: 0.5 },
+  bl: { x: 0, y: 1 },
+  b: { x: 0.5, y: 1 },
+  br: { x: 1, y: 1 },
+};
+
+/** §20.1.8.58 `@algn`, `@tx`, `@ty` — where the grid of tiles is anchored. */
+function tileOriginOf(
+  tile: PoNode,
+): Pick<ShapeFill, 'tileFromCentre' | 'tileAnchor' | 'tileOffsetPt'> {
+  const algn = poAttr(tile, 'algn') ?? 'tl';
+  const anchor = TILE_ANCHORS[algn];
+  const x = emuToPt(poIntAttr(tile, 'tx') ?? 0);
+  const y = emuToPt(poIntAttr(tile, 'ty') ?? 0);
+  return {
+    ...(algn === 'ctr' ? { tileFromCentre: true } : {}),
+    ...(anchor ? { tileAnchor: anchor } : {}),
+    ...(x !== 0 || y !== 0 ? { tileOffsetPt: { x, y } } : {}),
+  };
 }
 
 /**

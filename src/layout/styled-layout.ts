@@ -102,6 +102,7 @@ import type {
   BidiStretch,
   BorderItem,
   FontResource,
+  ImageItem,
   ImageResource,
   ImageToken,
   LaidOutDocument,
@@ -325,6 +326,7 @@ import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-stri
 import { TYPED_FOR } from '@/core/document-model/math-text';
 import { layoutMathPieces, mathGlyphs, shiftItems, variantStyle } from '@/layout/math-layout';
 import { rectPath } from '@/core/drawingml/preset-geometry';
+import { carriedByGroup, isTurned, turnedMembers } from '@/core/drawingml/group-turn';
 import { followsPath, textWarpBands, warpPaths } from '@/core/drawingml/text-warp';
 import { endedLine } from '@/core/drawingml/line-ends';
 import { drawnGradient } from '@/core/drawingml/office-shade';
@@ -1504,6 +1506,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
     readonly right: number;
     readonly bottom: number;
   };
+  /** §20.1.8.14 — whether that picture stays level on a turned shape. */
+  readonly fillImageHeldToPage?: boolean;
   /** §20.1.8.23 — the two colours the fill picture is painted between. */
   readonly fillImageDuotone?: { readonly shadowHex: string; readonly highlightHex: string };
   /**
@@ -1511,8 +1515,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
    * when it repeats over the box rather than stretching across it.
    */
   readonly fillImageTile?: { readonly widthPt: number; readonly heightPt: number };
-  /** Whether that grid of copies is centred on the box rather than cornered. */
-  readonly fillImageTileFromCentre?: boolean;
+  /** Where that grid of copies starts. */
+  readonly fillImageTileFrom?: TileOrigin;
   /** §20.1.8.30 — the part of that picture the box shows. */
   readonly fillImageCrop?: ImageCrop;
   readonly stroke?: StrokeStyle;
@@ -8219,9 +8223,10 @@ type LaidFill = Pick<
   | 'fillAlpha'
   | 'fillImageResourceName'
   | 'fillImageTile'
-  | 'fillImageTileFromCentre'
+  | 'fillImageTileFrom'
   | 'fillImageCrop'
   | 'fillImageRect'
+  | 'fillImageHeldToPage'
   | 'fillImageDuotone'
 >;
 
@@ -8272,9 +8277,11 @@ function laidFill(
   return {
     fillImageResourceName: picture.resourceName,
     ...(tile ? { fillImageTile: tile } : {}),
-    ...(tile && fill.tileFromCentre === true ? { fillImageTileFromCentre: true } : {}),
+    ...(tile ? { fillImageTileFrom: tileOriginOf(fill) } : {}),
     ...(fill.imageCrop ? { fillImageCrop: fill.imageCrop } : {}),
     ...(fill.imageFillRect ? { fillImageRect: fill.imageFillRect } : {}),
+    // LibreOffice lays the picture level whatever the fill says (our probe grf15).
+    ...(fill.imageHeldToPage || byLibreOffice ? { fillImageHeldToPage: true } : {}),
     ...(fill.duotone ? { fillImageDuotone: fill.duotone } : {}),
     ...fillAlpha,
   };
@@ -8925,7 +8932,7 @@ function layoutShapeBlock(
   // §20.5.2.17 — a group's members ride the same clamp its box did, so the
   // group keeps its shape when the page is narrower than the drawing.
   const scale = shape.width > 0 ? widthPt / shape.width : 1;
-  const children = (shape.children ?? []).map((child) => ({
+  const children = turnedMembers(shape).map((child) => ({
     laid: layoutShapeBlock(
       shapeAtSize(child.shape, pt(child.shape.width * scale), pt(child.shape.height * scale)),
       options,
@@ -11058,6 +11065,8 @@ function emitShapeParts(
     const outlines = filled.some((path) => path.apart) ? filled.map((path) => [path]) : [filled];
     const clips = outlines.flatMap((paths) => (paths.length > 0 ? [{ paths, transform }] : []));
     const fig = figId !== undefined ? { structId: figId } : {};
+    const top = pageHeight - (bottomYUp + sh.heightPt);
+    const frame = pictureFrame(sh, x, top);
     // §14.1.2.5 — a tiled fill is the same picture laid over the box at its own
     // size, each copy clipped to the shape: NoFillAttrInImagedata.docx papers
     // two text boxes with a texture and stretched it came out a brown blur.
@@ -11066,18 +11075,15 @@ function emitShapeParts(
       for (const item of PageAssembler.tileItems(
         sh.fillImageResourceName,
         tile,
-        {
-          x,
-          y: pageHeight - (bottomYUp + sh.heightPt),
-          width: sh.widthPt,
-          height: sh.heightPt,
-        },
-        sh.fillImageTileFromCentre === true,
+        frame,
+        sh.fillImageTileFrom,
       )) {
         if (item.type !== 'image') continue;
+        const turned = turnedWithShape(sh, x, top, item);
         for (const clip of clips) {
           sink.push({
             ...item,
+            ...turned,
             clip,
             ...fig,
             ...group,
@@ -11089,17 +11095,17 @@ function emitShapeParts(
       // §20.1.8.30 — the picture is stretched into the fill rect, which is the
       // whole box unless the fill insets it.
       const r = sh.fillImageRect;
-      const boxX = x + (r ? r.left * sh.widthPt : 0);
-      const boxW = sh.widthPt * (r ? 1 - r.left - r.right : 1);
-      const boxH = sh.heightPt * (r ? 1 - r.top - r.bottom : 1);
-      const boxTop = pageHeight - (bottomYUp + sh.heightPt) + (r ? r.top * sh.heightPt : 0);
+      const box = {
+        x: pt(frame.x + (r ? r.left * frame.width : 0)),
+        y: pt(frame.y + (r ? r.top * frame.height : 0)),
+        width: pt(frame.width * (r ? 1 - r.left - r.right : 1)),
+        height: pt(frame.height * (r ? 1 - r.top - r.bottom : 1)),
+      };
+      const placed = { ...box, ...turnedWithShape(sh, x, top, box) };
       for (const clip of clips) {
         sink.push({
           type: 'image',
-          x: pt(boxX),
-          y: pt(boxTop),
-          width: pt(boxW),
-          height: pt(boxH),
+          ...placed,
           imageResourceName: sh.fillImageResourceName,
           ...(sh.fillImageCrop ? { crop: sh.fillImageCrop } : {}),
           ...(sh.fillAlpha !== undefined ? { alpha: sh.fillAlpha } : {}),
@@ -11141,6 +11147,85 @@ function emitShapeParts(
     );
   }
   emitShapeText(sh, x, bottomYUp, sink, pageHeight, figId);
+}
+
+/**
+ * §20.1.8.58 `a:tile` — where the copies of a picture that papers a box start:
+ * the first stands `x` of the way across the room it leaves and `y` of the way
+ * down, moved by `dx` and `dy` points, and the others go on from it.
+ */
+interface TileOrigin {
+  readonly x: number;
+  readonly y: number;
+  readonly dx: number;
+  readonly dy: number;
+}
+
+/** The top-left corner. */
+const CORNER: TileOrigin = { x: 0, y: 0, dx: 0, dy: 0 };
+
+/** Where a picture fill's tiles start. */
+function tileOriginOf({ tileFromCentre, tileAnchor, tileOffsetPt }: ShapeFill): TileOrigin {
+  const { x, y } = tileFromCentre === true ? { x: 0.5, y: 0.5 } : (tileAnchor ?? CORNER);
+  return { x, y, dx: tileOffsetPt?.x ?? 0, dy: tileOffsetPt?.y ?? 0 };
+}
+
+/**
+ * §20.1.8.14 `a:blipFill@rotWithShape="0"` — the box a shape's picture is laid
+ * over: the shape's own, or the upright one round the turned shape where the
+ * picture is held to the page, as Word for Mac lays it (our probe grf15).
+ *
+ * @param sh   The shape.
+ * @param x    Left edge of the shape's box.
+ * @param top  Its top edge, down from the top of the page.
+ */
+function pictureFrame(
+  sh: ShapeBlockLaidOut,
+  x: number,
+  top: number,
+): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
+  const { widthPt, heightPt, rotation60k } = sh;
+  if (sh.fillImageHeldToPage !== true || rotation60k === 0) {
+    return { x, y: top, width: widthPt, height: heightPt };
+  }
+  const angle = (rotation60k / 60000 / 180) * Math.PI;
+  const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+  const width = widthPt * cos + heightPt * sin;
+  const height = widthPt * sin + heightPt * cos;
+  return { x: x + (widthPt - width) / 2, y: top + (heightPt - height) / 2, width, height };
+}
+
+/**
+ * §20.1.8.14 `a:blipFill@rotWithShape` — a picture that fills a turned or
+ * mirrored shape is turned and mirrored with it, about the shape's centre.
+ *
+ * @param sh   The shape.
+ * @param x    Left edge of the shape's box.
+ * @param top  Its top edge, down from the top of the page.
+ * @param box  The picture, or a tile of it, as it lies on the level shape.
+ * @returns What of the picture's place changes.
+ */
+function turnedWithShape(
+  sh: ShapeBlockLaidOut,
+  x: number,
+  top: number,
+  box: Pick<ImageItem, 'x' | 'y' | 'width' | 'height'>,
+): Partial<Pick<ImageItem, 'x' | 'y' | 'rotationDeg' | 'flipH' | 'flipV'>> {
+  const { rotation60k, flipH, flipV } = sh;
+  const turn = { rotation60k, flipH, flipV };
+  if (sh.fillImageHeldToPage === true || !isTurned(turn)) return {};
+  const centre = { x: x + sh.widthPt / 2, y: top + sh.heightPt / 2 };
+  const at = carriedByGroup(turn, centre, {
+    x: box.x + box.width / 2,
+    y: box.y + box.height / 2,
+  });
+  return {
+    x: pt(at.x - box.width / 2),
+    y: pt(at.y - box.height / 2),
+    ...(rotation60k !== 0 ? { rotationDeg: rotation60k / 60000 } : {}),
+    ...(flipH ? { flipH } : {}),
+    ...(flipV ? { flipV } : {}),
+  };
 }
 
 /**
@@ -24783,23 +24868,21 @@ class PageAssembler extends RoomFlow {
     resourceName: string,
     natural: { widthPt: number; heightPt: number },
     box: { x: number; y: number; width: number; height: number },
-    fromCentre = false,
+    from: TileOrigin = CORNER,
   ): Array<PageItem> => {
     const tw = Math.max(1, natural.widthPt);
     const th = Math.max(1, natural.heightPt);
-    // Where the FIRST copy starts. Pinned to the corner the grid simply runs
+    // Where the first copy that shows starts. Pinned to the corner the grid runs
     // from it; centred, one copy is centred on the box and the rest step out
     // from that one, so a copy larger than the box shows the picture's MIDDLE
     // and not its corner (119877's tiled photographs are three times the cell
     // they paper, and cornered they came out as a patch of empty sky).
-    const first = (start: number, span: number, step: number): number => {
-      if (!fromCentre) return start;
-      let at = start + span / 2 - step / 2;
-      while (at > start) at -= step;
-      return at;
+    const first = (start: number, span: number, step: number, share: number, by: number) => {
+      const past = ((span - step) * share + by) % step;
+      return start + (past > 1e-6 ? past - step : past);
     };
-    const x0 = first(box.x, box.width, tw);
-    const y0 = first(box.y, box.height, th);
+    const x0 = first(box.x, box.width, tw, from.x, from.dx);
+    const y0 = first(box.y, box.height, th, from.y, from.dy);
     const cols = Math.min(200, Math.max(1, Math.ceil((box.x + box.width - x0) / tw)));
     const rows = Math.min(200, Math.max(1, Math.ceil((box.y + box.height - y0) / th)));
     const out: Array<PageItem> = [];
