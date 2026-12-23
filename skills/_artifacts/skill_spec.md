@@ -1415,6 +1415,19 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Which cell a rule's formula is written for — 2026-12-23, reamkit 1.40.0 (v1 after 98a0cea)
+
+- **Change:** the formula of a conditional format over several areas is written for the topmost row and the leftmost column
+  of them all together (`formulaOrigin`, `src/excel/conditional-format.ts`), whichever area comes first and whether or not
+  one holds that cell. It was read as written for the corner of the area named first.
+- **Evidence:** three workbooks Excel itself saved: conditional_fmt_origin.xlsx (areas `B3:C6 F1:G2`, formula about B1),
+  tdf134769.xlsx (`G17:K17 D8:K8`, about D8) and StructuredRefs-lots-with-lookups.xlsx (areas from B415 up to B13, about B13).
+  LibreOffice reads it so.
+- **Skills, docs:** none needed.
+- **Checks:** `tests/rule-areas.test.ts`, both cases failing on the code before. Of 654 workbooks one changes,
+  tdf171828_fail_to_import_file.xlsx (`A32:Q210 A19:AC31`): its rules now close each year, where LibreOffice has them, and
+  not the month after. Seven more have a rule over several areas whose first is not the top left one, and look the same.
+
 ### A cell that holds nothing but its format is blank — 2026-12-23, reamkit 1.40.0 (v1 after 98a0cea)
 
 - **Change:** a cell with a format and no value (`<c r="B6" s="1"/>`, or `<v/>`; a BLANK or MULBLANK record of an .xls) was

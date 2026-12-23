@@ -167,9 +167,9 @@ interface FlatRule {
   // expression (W9): the formula compiled once. undefined when it failed to
   // parse — the rule then never applies (graceful loss).
   readonly compiled?: CompiledFormula | undefined;
-  // expression (W9): the rule's relative-reference origin (the sqref's first
-  // cell). A covered cell shifts the formula's unanchored refs by its offset
-  // from here, exactly as Excel anchors a conditional-format expression.
+  // expression (W9): the cell the rule's formula is written for (see
+  // formulaOrigin). A covered cell shifts the formula's unanchored refs by its
+  // offset from here, exactly as Excel anchors a conditional-format expression.
   readonly origin?: { readonly row: number; readonly col: number };
 }
 
@@ -299,14 +299,14 @@ export function buildConditionalFormatter(
           dupKeys: resolveDupUnique(rule, cf.ranges, cells, resolveText),
         });
       } else if (rule.type === 'expression') {
-        // W9: compile the formula once; remember the sqref's first cell as the
-        // relative-reference origin for the per-cell shift.
-        const first = cf.ranges[0];
+        // W9: compile the formula once; remember the cell it is written for as
+        // the relative-reference origin for the per-cell shift.
+        const origin = formulaOrigin(cf.ranges);
         flat.push({
           ranges: cf.ranges,
           rule,
           compiled: compileFormula(rule.formula),
-          ...(first ? { origin: { row: first.startRow, col: first.startColumn } } : {}),
+          ...(origin ? { origin } : {}),
         });
       } else {
         // cellIs / the text tests / timePeriod: matched per-cell, no precompute.
@@ -582,6 +582,30 @@ function buildEvalContext(
     },
   };
   return ctx;
+}
+
+/**
+ * §18.3.1.18 — the cell a rule's formula is written for: the topmost row and the
+ * leftmost column of all its areas together, whichever comes first and whether
+ * or not any area holds that cell. Workbooks Excel saved say so: for the areas
+ * `B3:C6 F1:G2` it wrote a formula about B1 (conditional_fmt_origin.xlsx), for
+ * `G17:K17 D8:K8` one about D8 (tdf134769.xlsx). Counted from the first area,
+ * `A32:Q210 A19:AC31` had every row read the one thirteen above the one it means.
+ *
+ * @param ranges The rule's areas.
+ * @returns The cell, or undefined where there is no area.
+ */
+function formulaOrigin(
+  ranges: ReadonlyArray<MergedRange>,
+): { readonly row: number; readonly col: number } | undefined {
+  const first = ranges[0];
+  if (!first) return undefined;
+  let { startRow: row, startColumn: col } = first;
+  for (const range of ranges) {
+    row = Math.min(row, range.startRow);
+    col = Math.min(col, range.startColumn);
+  }
+  return { row, col };
 }
 
 // A stored worksheet cell → a formula scalar (its cached value). Strings resolve

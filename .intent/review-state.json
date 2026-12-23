@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "dfb164f5576878e3246832e95420fab1507efddacfb3025b484571bb8d83a024",
+      "fingerprint": "fd8d752b014803fbb8ee7fa9e0ea792636b427aedf4ef392fce9f6ffd4a8ace6",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "9b6ab2fb6670da9fbcc98df8112d8cbe8e2096f16271ae619362d5ebf7e80d2c",
+        "skills/_artifacts/skill_spec.md": "7054feaaf51c9acec2e8800426983fa61bd44bfe10989a4a39e492faa734b3ca",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "316ffb5a617b0057688bea49ef74e2d43293913f",
+      "head": "324ea581f72c7296db245df4f78d66929a40c7a8",
       "outcome": "updated",
-      "reason": "Which row grows for a merged cell: spec entry added; no published guidance speaks of row heights of merged cells",
+      "reason": "conditional formats: what a blank cell is, and which cell a formula is written for; spec and scope updated, no skill text concerned",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 316ffb5a617b0057688bea49ef74e2d43293913f"
+        "Changed: skills/_artifacts/skill_spec.md at 324ea581f72c7296db245df4f78d66929a40c7a8"
       ]
     }
   }
