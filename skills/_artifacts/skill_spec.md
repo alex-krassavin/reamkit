@@ -4133,6 +4133,22 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### A merge down in a slide's banded table — 2026-12-23, reamkit 1.40.1 (v1 after the pictures that cannot be read)
+
+- **Change:** the rows under a cell merged down (`a:tc@rowSpan`, §21.1.3.16) paint their slice of the merge in the fill of the
+  cell that opens it, or in none where it has none. Each had its own band's fill or its own cell's, so a merge was striped by
+  the rows it covers. The Word and Excel readers hand the fill down already. The written .docx has it with the page; HTML had
+  it, since it writes the opening cell alone.
+- **Office, inferred:** a merge is one cell in PowerPoint. LibreOffice draws it so on every page looked at.
+- **A .ppt** has no table of its own: it is a group of shapes, a merged cell one of them, in its one fill.
+- **Counted:** 5 of the corpus's decks have a merge down; two pages change. bug60993.pptx p. 1: the foot of a merge was solid
+  blue, and the page is LibreOffice's now. table_test2.pptx p. 1: four merges in one fill each. tdf135843_insideH.pptx has the
+  same picture, customGeo.pptx and tdf149785.pptx the same bytes: there the opening cell's fill is the band's already.
+- **Open:** in table_test2.pptx the text on its side in a merge is broken at the height its rows state (69 pt), though a level
+  cell beside it makes them 113 pt high, and it runs over that cell.
+- **Skills, docs:** neither speaks of a merge's fill.
+- **Checks:** five new in `tests/slide-table-gradient.test.ts`, which fail on the code before.
+
 ### A picture Ream cannot read — 2026-12-23, reamkit 1.40.1 (v1 after the link of a .ppt's group)
 
 - **Change:** PDF and SVG tell of a picture they leave out, once for all of them: one whose bytes are damaged or in no format

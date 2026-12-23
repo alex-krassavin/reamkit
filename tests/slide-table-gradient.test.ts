@@ -192,3 +192,63 @@ describe('a sweep of colours in a slide’s table', () => {
     ]);
   });
 });
+
+// §21.1.3.16 `a:tc@rowSpan` — a merge down is one cell. By LibreOffice's pages of
+// table_test2.pptx and tdf149785.pptx.
+describe('a merge down in a slide’s banded table', () => {
+  const band = (n: number, hex: string): string =>
+    part(`band${String(n)}H`, `<a:fill>${solid(hex)}</a:fill>`);
+  const bands = band(1, 'AA0000') + band(2, '0000BB');
+  const NONE = '<a:noFill/>';
+  const fills = (file: Uint8Array): ReadonlyArray<string> =>
+    Ream.parse(file).flow.body.flatMap((el) =>
+      el.kind === 'table'
+        ? el.table.rows.map((row) =>
+            row.cells.map(({ properties }) => properties.shading?.colorHex ?? '-').join(' '),
+          )
+        : [],
+    );
+  const merge = (first: string, under: string): Uint8Array =>
+    deck(
+      [
+        [cell(first, 'rowSpan="3"'), cell()],
+        [cell(under, 'vMerge="1"'), cell()],
+        [cell('', 'vMerge="1"'), cell()],
+        [cell(), cell()],
+      ],
+      bands,
+    );
+
+  it.each([
+    ['of its band', '', '', 'AA0000'],
+    ['of its own', solid('00CC00'), solid('123456'), '00CC00'],
+    ['none, where it says so', NONE, solid('123456'), '-'],
+  ])('is in the fill of the cell that opens it: %s', (_what, first, under, fill) => {
+    expect(fills(merge(first, under))).toEqual([
+      `${fill} AA0000`,
+      `${fill} 0000BB`,
+      `${fill} AA0000`,
+      '0000BB 0000BB',
+    ]);
+  });
+
+  it('has one across and down in one fill, and the cells beside it in their own', () => {
+    const file = deck(
+      [
+        [cell('', 'rowSpan="2" gridSpan="2"'), cell('', 'hMerge="1"'), cell()],
+        [cell('', 'gridSpan="2" vMerge="1"'), cell('', 'hMerge="1" vMerge="1"'), cell()],
+      ],
+      bands,
+    );
+    expect(fills(file)).toEqual(['AA0000 AA0000', 'AA0000 0000BB']);
+  });
+
+  it('is so on the page and in a written .docx', async () => {
+    const boxes = (await itemsOf(merge('', ''))).flatMap((item) =>
+      item.type === 'fill' && item.x === 100 ? [item.fillColorHex] : [],
+    );
+    expect(boxes).toEqual(['AA0000', 'AA0000', 'AA0000', '0000BB']);
+    const docx = await Ream.parse(merge('', '')).convert('docx');
+    expect(fills(docx).map((row) => row.split(' ')[0])).toEqual(boxes);
+  });
+});

@@ -1951,6 +1951,20 @@ function parseTable(
         if (span > 1) mergeEnds.add(`${Math.min(r + span, trs.length) - 1}:${col}`);
       });
   });
+  // A merge down is one cell, in the fill of the one that opens it: a row under it
+  // paints its slice of the merge, and had its own band's or its own cell's fill there.
+  const opened = new Map<number, TableCell>();
+  const inMerge = (cell: TableCell, col: number): TableCell => {
+    const { merge, shading: _own, ...rest } = cell.properties;
+    if (merge === 'start') opened.set(col, cell);
+    const above = merge === 'middle' || merge === 'end' ? opened.get(col) : undefined;
+    if (!above) return cell;
+    const { shading } = above.properties;
+    return {
+      ...cell,
+      properties: { ...rest, ...(merge ? { merge } : {}), ...(shading ? { shading } : {}) },
+    };
+  };
   // A cell's text is read with its part of the style already known: the style
   // sets it over the master's text style and under the cell's own runs, so the
   // master's `tx1` cannot turn a white header black.
@@ -1980,8 +1994,9 @@ function parseTable(
         read.properties.merge === 'middle' && mergeEnds.has(`${r}:${at.col}`)
           ? { ...read, properties: { ...read.properties, merge: 'end' as const } }
           : read;
-      return onTable(
-        part ? withCellStyle(cell, cellSaysNoFill(tc) ? withoutFill(part) : part) : cell,
+      return inMerge(
+        onTable(part ? withCellStyle(cell, cellSaysNoFill(tc) ? withoutFill(part) : part) : cell),
+        at.col,
       );
     });
   });
