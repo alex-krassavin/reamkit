@@ -257,6 +257,9 @@ describe("automatic text under layoutProfile 'libreoffice', as LibreOffice sets 
     // The first stop's colour goes on to the start, the last one's to the end.
     expect(on([60, 'FFFFFF'], [100, '000000'])).toBe(BLACK);
     expect(on([0, 'FFFFFF'], [30, '000000'])).toBe(WHITE);
+    expect(on([0, '000000'], [40, 'FFFFFF'])).toBe(BLACK);
+    expect(on([0, '000000'], [50, '484848'])).toBe(WHITE);
+    expect(on([0, '000000'], [50, '585858'])).toBe(BLACK);
     // 13 and 14.
     expect(on([0, '000080', 20], [100, '400000', 20])).toBe(WHITE);
     expect(on([0, '000080'], [100, '400000', 20])).toBe(WHITE);

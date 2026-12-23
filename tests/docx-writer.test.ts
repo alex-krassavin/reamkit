@@ -717,6 +717,26 @@ describe('docx writer (E-DOCX D2 skeleton)', () => {
       ],
       cut: [],
     });
+    // A hair over 22 inches is the same number of twips; a margin the text stands
+    // out by gives up nothing.
+    const [{ properties }] = doc.sections as [(typeof doc.sections)[0]];
+    const section = {
+      ...properties,
+      pageSize: { ...properties.pageSize!, width: pt(1584.02), height: pt(1600) },
+      margins: { ...properties.margins!, bottom: pt(-5) },
+    };
+    const { bytes, losses } = writeDocx({
+      ...own,
+      sections: [{ ...doc.sections[0]!, properties: section }],
+    });
+    const xml = decode(OpcPackage.open(bytes).getPart('word/document.xml')!);
+    expect(xml).toContain('w:bottom="-100"');
+    expect(losses.map((l) => l.detail)).toEqual([
+      'a page of 22 × 22.2 inches is written as one of 22 × 22: Word makes none longer than 22',
+    ]);
+    const hair = { ...properties, pageSize: { width: pt(1584.02), height: pt(700) } };
+    const whole = writeDocx({ ...own, sections: [{ ...doc.sections[0]!, properties: hair }] });
+    expect(whole.losses).toEqual([]);
   });
 
   it('round-trips a multi-section document (per-section page geometry)', () => {
