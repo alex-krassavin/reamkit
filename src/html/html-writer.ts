@@ -250,13 +250,18 @@ export const htmlWriter: DocumentWriter<FlowDoc> = {
 // Paragraph margins are zeroed in the base CSS because the document's own
 // resolved spacing is emitted per element; `.tab` renders the tab the list
 // markers carry ("1.\t…") as a fixed gap.
+/**
+ * What a browser's own style sheet makes of a tag is not in the file: a heading is as
+ * large and as bold as its letters say, and so is a heading row's cell.
+ */
 const BASE_CSS = [
   'body{margin:24pt;color:#000;background:#fff}',
   'article{margin:0 auto}',
   'p,h1,h2,h3,h4,h5,h6,figure{margin:0}',
+  'h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}',
   'table{border-collapse:collapse}',
   'td,th{vertical-align:top}',
-  'th{text-align:inherit}',
+  'th{text-align:inherit;font-weight:inherit}',
   '.tab{display:inline-block;min-width:18pt}',
   'img{vertical-align:baseline}',
   // A worksheet laid out for the screen: its tab's name over a surface that

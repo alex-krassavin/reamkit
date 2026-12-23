@@ -1727,6 +1727,21 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A heading in HTML is as bold and as large as its letters — 2026-12-24, reamkit 1.40.1 (v1 after 5420aa8)
+
+- **Change:** `h1`–`h6` and `th` take the size and the weight of what they stand in. A browser's own style sheet makes a heading
+  bold and gives its line the room of letters of 24, 18, 14, 12, 10 and 8 pt, and a heading row's cell bold (HTML Standard, Rendering).
+  Letters the file has light, as every heading of Word since 2013, were bold, and small ones stood in lines too high.
+- **How:** two rules of `BASE_CSS` (src/html/html-writer.ts). The tags stay, for readers of the structure.
+- **Rest of a browser's sheet,** looked through: margins, the spacing and the alignment of tables were reset before; links and
+  raised letters are entries of their own; `dir` cuts a run off from its neighbours' order, as Word does with one of `w:rtl`.
+- **Corpus:** 166 of 1533 .docx, .doc and .pdf files look different, no slide and no sheet: in 78 of them letters are no longer
+  bold, in 153 headings of another height (906, 7,073 pt less in all), measured in Chrome.
+- **Known:** where a heading's lines are single and its letters small, they are now as low as those of any paragraph in HTML,
+  lower than on the page: CSS counts a line in sizes of its letters, Word in lines of the face (fdo69649's contents).
+- **Skills, docs:** none says how a heading looks in HTML.
+- **Checks:** tests/html-own-styles.test.ts, both fail on the code before.
+
 ### A Word table's columns are what its cells ask for in HTML — 2026-12-23, reamkit 1.40.1 (v1 after the automatic width in HTML)
 
 - **Change:** the `<col>`s of a Word document's table are as wide as its cells ask (§17.4.72 `w:tcW`), as on the page and in Word,
