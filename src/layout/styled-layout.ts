@@ -1828,6 +1828,8 @@ interface CellLayout {
   readonly turnedText?: TurnedCellText;
   /** What the cell draws along its slope where it leans (see leanedRow). */
   readonly lean?: CellLean;
+  /** On an edge it shares, the rule of the cell before stands where both weigh the same (yieldsEdge). */
+  readonly yieldsEdges?: boolean;
   readonly colStart: number;
   readonly colSpan: number;
   readonly mergeRole: MergeRole;
@@ -20668,6 +20670,11 @@ function layoutTableCell(
   const padTopPt = cellMar?.top ?? tableMar?.top ?? 0;
   const padBottomPt = cellMar?.bottom ?? tableMar?.bottom ?? 0;
   const colEnd = colStart + colSpan - 1;
+  const yieldsEdges = yieldsEdge(
+    options,
+    mergeRole !== 'standalone' ||
+      (colSpan > 1 && (cell.properties.paintColumns ?? colSpan) >= colSpan),
+  );
   const { borders, pageTop, pageBottom } = resolveCellBorders(
     cell.properties.borders,
     tableProps.borders,
@@ -20679,6 +20686,7 @@ function layoutTableCell(
     mergeRole,
     leftNeighborBorders,
     aboveNeighborBorders,
+    yieldsEdges,
   );
   const margin = (side: number | undefined): number =>
     side ?? DEFAULT_CELL_PADDING_TWIPS * TWIP_TO_PT;
@@ -21168,6 +21176,7 @@ function layoutTableCell(
     padBottomPt,
     padLeftPt,
     borders: ruled ? { ...ruled, ...borders } : borders,
+    ...(yieldsEdges ? { yieldsEdges: true } : {}),
     ...(pageTop ? { pageTop } : {}),
     ...(pageBottom ? { pageBottom } : {}),
     ...(cell.properties.shading?.colorHex
@@ -21253,6 +21262,16 @@ function heavierBorder(a: Border | undefined, b: Border | undefined): Border | u
   return BORDER_STYLE_RANK[a!.style] >= BORDER_STYLE_RANK[b!.style] ? a : b;
 }
 
+/**
+ * Whether the rule of the cell before stands on an edge it shares with this one,
+ * of two that weigh the same: the one to the left of its left side, the one over
+ * its top. So Excel prints a sheet, but for a merged cell, which keeps its own
+ * (our probe trC). LibreOffice draws the later cell's.
+ */
+function yieldsEdge(options: StyledRenderOptions, isMerged: boolean): boolean {
+  return options.typesetBy === 'excel' && options.layoutProfile !== 'libreoffice' && !isMerged;
+}
+
 function resolveCellBorders(
   cellBorders: CellBorders | undefined,
   tableBorders: CellBorders | undefined,
@@ -21264,6 +21283,7 @@ function resolveCellBorders(
   mergeRole: MergeRole,
   leftNeighbor?: CellBorders,
   aboveNeighbor?: CellBorders,
+  yields = false,
 ): { borders: CellBorders; pageTop?: Border; pageBottom?: Border } {
   const isFirstRow = rowIdx === 0;
   const isLastRow = rowIdx === rowCount - 1;
@@ -21287,8 +21307,10 @@ function resolveCellBorders(
   // leaves it out only where both say none.
   const aboveBottom = aboveNeighbor ? (aboveNeighbor.bottom ?? tableBorders?.insideH) : undefined;
   const leftRight = leftNeighbor ? (leftNeighbor.right ?? tableBorders?.insideV) : undefined;
-  const top = isFirstRow ? ownTop : heavierBorder(ownTop, aboveBottom);
-  const left = isFirstCol ? ownLeft : heavierBorder(ownLeft, leftRight);
+  const sharedRule = (own: Border | undefined, before: Border | undefined): Border | undefined =>
+    yields ? heavierBorder(before, own) : heavierBorder(own, before);
+  const top = isFirstRow ? ownTop : sharedRule(ownTop, aboveBottom);
+  const left = isFirstCol ? ownLeft : sharedRule(ownLeft, leftRight);
   const bottom = ownBottom;
   const right = ownRight;
   const suppressTop = mergeRole === 'middle' || mergeRole === 'end';
@@ -27634,8 +27656,10 @@ function emitLeans(
         },
       });
     }
-    const [from, to] = [Math.max(x0, left + off), Math.min(x1, right + off)];
-    if (lean.top && to - from > 1e-6) {
+    const top: readonly [number, number] = [Math.max(x0, left + off), Math.min(x1, right + off)];
+    const ruled = cell.yieldsEdges === true ? ruledTops(row, marginLeft, lean.top) : [];
+    for (const [from, to] of lean.top ? stretchesOutside(top, ruled) : []) {
+      if (!lean.top || to - from <= 1e-6) continue;
       rules.push({
         type: 'border',
         side: 'top',
@@ -27652,6 +27676,44 @@ function emitLeans(
     if (off < 0 && (lean.shading || lean.left)) under.push([left + off, left]);
   }
   return { rules, under };
+}
+
+/** The stretches of a row's top that a rule at least as heavy as another stands on. */
+function ruledTops(
+  row: RowLayout,
+  marginLeft: number,
+  rule: Border | undefined,
+): Array<readonly [number, number]> {
+  return row.cells.flatMap((c, i) => {
+    const x = marginLeft + (row.columnXOffsets[i] ?? 0);
+    const pieces = c.topSegments ?? [
+      { offsetPt: 0, widthPt: c.paintWidthPt ?? c.widthPt, border: c.borders.top },
+    ];
+    return pieces
+      .filter(
+        ({ border }) => borderWeight(border) > 0 && borderWeight(border) >= borderWeight(rule),
+      )
+      .map(({ offsetPt, widthPt }): readonly [number, number] => [
+        x + offsetPt,
+        x + offsetPt + widthPt,
+      ]);
+  });
+}
+
+/** What of a stretch lies in none of the others, which come from left to right. */
+function stretchesOutside(
+  [from, to]: readonly [number, number],
+  others: ReadonlyArray<readonly [number, number]>,
+): Array<readonly [number, number]> {
+  const out: Array<readonly [number, number]> = [];
+  let at = from;
+  for (const [start, end] of others) {
+    if (end <= at || start >= to) continue;
+    if (start > at) out.push([at, start]);
+    at = Math.max(at, end);
+  }
+  if (at < to) out.push([at, to]);
+  return out;
 }
 
 /** The dashes of a slanted side, in its own widths; any other style is drawn whole. */
@@ -29968,10 +30030,10 @@ function underTitles(row: RowLayout, titles: RowLayout): RowLayout {
     const pieces = at.slice(1).map((toEdge, i): TopSegment => {
       const fromEdge = at[i]!;
       const title = over.find((t) => t.colStart <= fromEdge && t.colStart + t.colSpan >= toEdge);
-      const border = heavierBorder(
-        own.find((o) => o.fromEdge <= fromEdge && o.toEdge >= toEdge)?.border,
-        title?.borders.bottom,
-      );
+      const top = own.find((o) => o.fromEdge <= fromEdge && o.toEdge >= toEdge)?.border;
+      const border = c.yieldsEdges
+        ? heavierBorder(title?.borders.bottom, top)
+        : heavierBorder(top, title?.borders.bottom);
       const x = xOf.get(fromEdge) ?? 0;
       return {
         offsetPt: x - left,

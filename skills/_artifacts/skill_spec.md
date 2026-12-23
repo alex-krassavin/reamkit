@@ -1415,6 +1415,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The rule two cells of a sheet share — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
+
+- **Change:** where two cells of a sheet state different rules of one weight for the edge between them, the earlier cell's
+  stands: the left one's right, the upper one's bottom (`yieldsEdge`). Ours was the later cell's.
+- **Measured** in Excel for Mac's print of our probe trC, sheet 2: three boxes in a row, red at the left and blue at the
+  right, have blue rules between them; under a cell with a black bottom one with a green top has a black rule. A
+  leaned cell's top gives way to the bottoms it comes over too. A **merged** cell keeps its own top under cells with a
+  bottom.
+- **Assumed:** that a merged cell keeps its left side too; and that a rule a table's style gives stands back for one as
+  heavy that the next cell states itself (pivottable_invalid_formats.xlsx, 1400 such edges, as before).
+- **Open:** with the gridlines printed Excel draws the sheet's outer left and top edge black, over the red and the green the
+  cells there state; we draw the cells' own.
+- **Under 'libreoffice'** the later cell's rule stands, as LibreOffice prints the same probe. In HTML the earlier one
+  already did, by the rules of CSS for collapsed borders.
+- **Outputs:** PDF and SVG.
+- **Checks:** `tests/sheet-shared-edge.test.ts`, eight cases, four failing on the code before, a fifth without the part for
+  table styles. Of the 654 corpus workbooks five change, each by the colour of some rules
+  (tdf58243, 56274, totalsRowShown, xf_default_values, pivottable_invalid_formats).
+
 ### The notes of an .xls print where the sheet asks for them — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** a shown note of an .xls went onto paper whether or not its sheet prints notes, as a shape among the others, while the

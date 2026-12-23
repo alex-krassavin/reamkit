@@ -2082,7 +2082,17 @@ function gridBody(
       let borders = xf ? scaleBorders(bordersFromXf(xf, styles), printScale) : undefined;
       // …and the table's rules under the cell's own, edge by edge.
       if (tableFmt?.borders) {
-        borders = { ...scaleBorders(mapXlsxBorder(tableFmt.borders), printScale), ...borders };
+        const fromStyle = { ...mapXlsxBorder(tableFmt.borders) };
+        // …and under one as heavy that the next cell states for the edge they share.
+        const givesWay = (side: 'right' | 'bottom', cell: WorksheetCell | undefined): boolean => {
+          const next = cell && styles.cellXfs[cell.styleIndex ?? 0];
+          const stated =
+            next && bordersFromXf(next, styles)?.[side === 'right' ? 'left' : 'top']?.width;
+          return stated !== undefined && stated >= (fromStyle[side]?.width ?? 0);
+        };
+        if (givesWay('right', cellMatrix[r]?.[c + 1])) delete fromStyle.right;
+        if (givesWay('bottom', cellMatrix[r + 1]?.[c])) delete fromStyle.bottom;
+        borders = { ...scaleBorders(fromStyle, printScale), ...borders };
       }
       let dataBar: CellDataBar | undefined;
       let icon: CellIcon | undefined;
@@ -3299,7 +3309,7 @@ function bordersFromXf(xf: XlsxCellXf, styles: XlsxStyles): CellBorders | undefi
 }
 
 /** An {@link XlsxBorder}'s four edges as {@link CellBorders} — a dxf's, or a cell's. */
-function mapXlsxBorder(border: XlsxBorder): CellBorders {
+function mapXlsxBorder(border: XlsxBorder): { -readonly [K in keyof CellBorders]: CellBorders[K] } {
   const out: { -readonly [K in keyof CellBorders]: CellBorders[K] } = {};
   const top = mapBorderEdge(border.top);
   const right = mapBorderEdge(border.right);
