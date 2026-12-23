@@ -32,13 +32,15 @@ export interface Picture {
   readonly from?: 'column' | 'margin' | 'page';
   readonly wrap?: 'Square' | 'TopAndBottom' | 'None';
   readonly behind?: boolean;
+  /** The sides a square one has text at. */
+  readonly side?: 'bothSides' | 'left' | 'right' | 'largest';
   /** The stand-off at the foot. */
   readonly under?: number;
   readonly inCell?: 0 | 1;
 }
 export const picture = (f: Picture = {}): string => {
   const { w = 60, h = 50, x = 0, y = 0, from = 'column', wrap = 'Square', under = 0 } = f;
-  const { inCell = 1, behind = false } = f;
+  const { inCell = 1, behind = false, side = 'bothSides' } = f;
   const across =
     typeof x === 'number' ? `<wp:posOffset>${emu(x)}</wp:posOffset>` : `<wp:align>${x}</wp:align>`;
   const down = from === 'column' ? 'paragraph' : from;
@@ -46,7 +48,7 @@ export const picture = (f: Picture = {}): string => {
     `<w:r><w:drawing><wp:anchor distT="0" distB="${emu(under)}" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="${behind ? '1' : '0'}" locked="0" layoutInCell="${String(inCell)}" allowOverlap="1">` +
     `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${from}">${across}</wp:positionH>` +
     `<wp:positionV relativeFrom="${down}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>` +
-    `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:wrap${wrap}${wrap === 'Square' ? ' wrapText="bothSides"' : ''}/><wp:docPr id="1" name="P1"/>` +
+    `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/><wp:wrap${wrap}${wrap === 'Square' ? ` wrapText="${side}"` : ''}/><wp:docPr id="1" name="P1"/>` +
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>' +
     '<pic:nvPicPr><pic:cNvPr id="1" name="p.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
     '<pic:blipFill><a:blip r:embed="rIdP"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +

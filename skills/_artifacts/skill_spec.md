@@ -1415,6 +1415,17 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Text at one side of a drawing — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
+
+- **Change:** a square, tight or through wrap that names a side (`wp:wrap* @wrapText` of `left` or `right`) has
+  its text there alone. It had stood at the wider side, whatever was named. A room of exactly 18 pt is a room.
+- **Measured in Word** (Word for Mac, our probe cwn 10–15, modes 14 and 15) **and in LibreOffice:** the text stays at
+  the side named, in a room of 40 pt and of 18 as well. With no room there it goes below in mode 15 and in
+  LibreOffice; up to mode 14 Word sets it at the other side. `largest` is the wider side.
+- **Inferred, not measured:** between two drawings the room is closed where either keeps its text from it.
+- **Counted:** one of the 1,156 corpus files names a side, 60316.docx.
+- **Checks:** `tests/wrap-one-side.test.ts`, four cases.
+
 ### Text round what a header or a footer holds — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
 
 - **Change:** the text of a page goes round the drawings, the frames and the floating tables of its header

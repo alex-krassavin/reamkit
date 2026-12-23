@@ -20195,6 +20195,8 @@ abstract class RoomFlow {
     bottomYUp: number;
     /** §20.4.2.3 `@wrapText` — whether text may stand on BOTH sides of it. */
     wrapBothSides?: boolean;
+    /** …or the one side it may stand on. */
+    side?: 'left' | 'right';
     /** A drop cap's frame (see {@link FloatAnchor.dropCap}). */
     dropCap?: boolean;
     /** A drop cap's frame's height, as its line gives it (see startsAboveDropCapFoot). */
@@ -20300,6 +20302,7 @@ abstract class RoomFlow {
           : d.bottomPt),
       ...(this.meetsAfter(f) ? { meetsAfter: true } : {}),
       ...(f.wrapSide === 'bothSides' ? { wrapBothSides: true } : {}),
+      ...(f.wrapSide === 'left' || f.wrapSide === 'right' ? { side: f.wrapSide } : {}),
       ...(f.dropCap ? { dropCap: true, capHeightPt: h } : {}),
       ...(f.textFrame ? { textFrame: true } : {}),
       ...(clearsText(f) ? { clears: true } : {}),
@@ -20347,20 +20350,7 @@ abstract class RoomFlow {
     yTop: number,
     h: number,
     after = 0,
-  ):
-    | {
-        x0: number;
-        x1: number;
-        topYUp: number;
-        bottomYUp: number;
-        wrapBothSides?: boolean;
-        dropCap?: boolean;
-        textFrame?: boolean;
-        clears?: boolean;
-        hugged?: boolean;
-        table?: boolean;
-      }
-    | undefined => {
+  ): (typeof this.exclusions)[number] | undefined => {
     const cl = this.colLeft();
     const cr = cl + this.colWidth();
     let beside: (typeof this.exclusions)[number] | undefined;
@@ -20580,7 +20570,7 @@ abstract class RoomFlow {
     const { emptySidePt = EMPTY_SIDE_PT, drawingsUpTo2010 } = this.sectionRules;
     const hugged = drawingsUpTo2010 === true && beside.some((e) => e.hugged === true);
     const empty = hugged ? HUGGED_EMPTY_SIDE_PT : emptySidePt;
-    if (room.width <= empty + 1e-6) return false;
+    if (room.width < empty - 1e-6) return false;
     if (this.opening === undefined) return true;
     const { wordPt, resolved, first } = this.opening;
     const line = this.lineIn(room, resolved, first).width;
@@ -20600,8 +20590,39 @@ abstract class RoomFlow {
     return yTop - h * Math.max(1, Math.ceil((yTop - end) / h - 1e-6));
   };
   /**
+   * The rooms drawings beside a line leave it, from left to right, without those
+   * on a side one of them keeps the text from (§20.4.2.3 `@wrapText`). Up to
+   * mode 14 such a side is taken where no other is left: beside a drawing at the
+   * column's left edge that wants its text on the left, the text stands at its
+   * right. In mode 15, and in LibreOffice, it goes below (our probe cwn 10).
+   */
+  roomsBetween = (
+    beside: typeof this.exclusions,
+  ): ReadonlyArray<{ readonly width: number; readonly xOffset: number }> => {
+    const cl = this.colLeft();
+    const drawings = [...beside].sort((a, b) => a.x0 - b.x0);
+    const rooms: Array<{ width: number; xOffset: number; barred: boolean }> = [];
+    let x = 0;
+    for (const [i, d] of drawings.entries()) {
+      const barred = d.side === 'right' || drawings[i - 1]?.side === 'left';
+      rooms.push({ width: d.x0 - cl - x, xOffset: x, barred });
+      x = Math.max(x, d.x1 - cl);
+    }
+    rooms.push({
+      width: this.colWidth() - x,
+      xOffset: x,
+      barred: drawings.at(-1)?.side === 'left',
+    });
+    const open = rooms.filter((room) => !room.barred);
+    const takesAny =
+      this.sectionRules.drawingsUpTo2010 === true &&
+      !open.some((room) => this.roomFits(room, beside));
+    return (takesAny ? rooms : open).map(({ width, xOffset }) => ({ width, xOffset }));
+  };
+  /**
    * Per-line geometry beside an exclusion: the narrowed width and the x shift.
-   * Text goes on the WIDER side of the float (one side per line, v1).
+   * Text goes on the WIDER side of the float (one side per line, v1), or on the
+   * one it names (see {@link roomsBetween}).
    */
   lineGeometryAt = (
     yTop: number,
@@ -20634,14 +20655,7 @@ abstract class RoomFlow {
     if (several.length > 1) {
       // Beside several drawings a line has the room all of them leave it, and
       // where that is too little it stands below the first of them to end.
-      const rooms: Array<{ width: number; xOffset: number }> = [];
-      let x = 0;
-      for (const d of [...several].sort((a, b) => a.x0 - b.x0)) {
-        rooms.push({ width: d.x0 - cl - x, xOffset: x });
-        x = Math.max(x, d.x1 - cl);
-      }
-      rooms.push({ width: full - x, xOffset: x });
-      const widest = rooms
+      const widest = this.roomsBetween(several)
         .filter((room) => this.roomFits(room, several))
         .sort((a, b) => b.width - a.width);
       if (!widest[0]) {
@@ -20665,13 +20679,19 @@ abstract class RoomFlow {
     const right = { width: rightRoom, xOffset: full - rightRoom };
     const fills = (room: typeof left): boolean =>
       e.textFrame === true ? room.width > FRAME_MIN_SIDE_PT + 1e-6 : this.roomFits(room, [e]);
+    let fillsLeft = e.side !== 'right' && fills(left);
+    let fillsRight = e.side !== 'left' && fills(right);
+    if (!fillsLeft && !fillsRight && this.sectionRules.drawingsUpTo2010 === true) {
+      fillsLeft = fills(left);
+      fillsRight = fills(right);
+    }
     const byIndent = e.textFrame === true ? { byIndent: true as const } : {};
     const tooWide = this.cutsWords([e]) ? ('cut' as const) : ('below' as const);
     // A float as wide as the column leaves no side to flow down: the line
     // belongs BELOW it, not squeezed into a gutter that would print on top of
     // the drawing. effect-extent-line-width.docx anchors a text box
     // spanning the whole measure and carries the paragraph's tail underneath.
-    if (e.clears === true || (!fills(left) && !fills(right))) {
+    if (e.clears === true || (!fillsLeft && !fillsRight)) {
       const below = e.clears === true ? e.bottomYUp : this.belowDrawings([e], yTop, h);
       return { width: full, xOffset: 0, blockedUntilYUp: below };
     }
@@ -20679,7 +20699,7 @@ abstract class RoomFlow {
     // right one at the same baseline, which is what `bothSides` asks for and
     // what fdo65718.docx sets its paragraph around a plane icon to do. Taking
     // the wider side alone left the narrow one blank.
-    if (fills(left) && fills(right) && e.wrapBothSides) {
+    if (fillsLeft && fillsRight && e.wrapBothSides) {
       return { ...left, pair: { ...right, ...byIndent }, tooWide: 'blank' };
     }
     // Beside a drop cap the paragraph's indent counts from the column's edge,
@@ -20690,9 +20710,8 @@ abstract class RoomFlow {
       return { width: full - shift, xOffset: shift, byIndent: true };
     }
     const side = e.textFrame === true ? {} : { tooWide };
-    const wider = rightRoom >= leftRoom ? right : left;
-    const other = wider === right ? left : right;
-    return { ...(fills(wider) ? wider : other), ...byIndent, ...side };
+    const onRight = fillsRight && (rightRoom >= leftRoom || !fillsLeft);
+    return { ...(onRight ? right : left), ...byIndent, ...side };
   };
   /**
    * §17.3.3.1 — where the line after one that ends at a break stands, or
