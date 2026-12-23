@@ -1415,6 +1415,35 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The words of an .xls shape — 2026-12-23, reamkit 1.40.0 (v1 after 224f32d)
+
+- **Change:** the words of a shape or a text box of an .xls are set in the fonts the file names, stretch by stretch, a
+  paragraph for each line, against the side and at the height it gives, turned a quarter where it says so, unwrapped
+  where it says so, and within its margins. Before, they were one run of 11 pt at the top left: the 24 notes of
+  15228.xls, one line each in Tahoma 8, broke in two and ran out of the yellow boxes that are drawn since the entry
+  below. A font that is struck out (Font, fStrikeOut) is so in a cell too; no corpus file has one.
+- **Read from** [MS-XLS] §2.4.329 TxO (sides, height, turn), §2.5.272 TxORuns and the Font records (index 4 is none,
+  §2.5.129); [MS-ODRAW] §2.3.21: margins, wrapping, direction, fAutoTextMargin (`src/excel/xls/shape-words.ts`). The
+  record names one side for all its lines: an .xlsx that sets each its own has lost that in Excel's .xls (probe cg1).
+- **Held to** the .xlsx twins of the probes prs1, cg1, xp1 and grp3: face, size, colour, side, height and stated margins
+  are theirs in all 801 bodies but for cg1's second lines. A shape that states margins has them, though the drawing
+  leaves margins to Excel, as every .xls saved by Excel for Mac does.
+- **Margins left to Excel (fAutoTextMargin) come from corpus files, not from a print.** Where Excel wrote such a box into
+  an .xlsx it states them in numbers, on the sides the words stand against: 284 boxes, 2.16 pt across (2.88 in Arial 12)
+  and 1.44, 1.8 or 2.16 down. Ream takes 2.16 and 1.44, from 12 pt on 2.88 and 1.8; what the face does to them is not
+  known, and is at most 0.72 pt. 15228.xls speaks for them too: its 24 boxes were fitted to their words and are 12.7 to
+  13.5 pt tall, which the usual 3.6 pt over and under a 9.7 pt line would not go into.
+- **An Excel that knows DrawingML** sets the same flag on a box with the usual margins, and leaves a copy of the shape
+  beside it (`metroBlob`, §2.3.4.41). Such a box has the usual 7.2 and 3.6 pt, as Excel for Mac prints it (probe mar1, 79
+  boxes in six faces from 8 to 24 pt). It reads the copy and not the flags, so its print says nothing of an old file, and
+  no print of one was made: a probe with the copy renamed did not open.
+- **Open:** Excel's .xlsx of old boxes also says `vertOverflow="clip"` (words that do not fit are not shown) and
+  `upright="1"` (they stay level in a turned shape). Neither is followed: Ream shows all the words, and turns them with
+  their shape. Letter under letter (rot 1) is set level. The shadow of a note's box, and the line to its cell.
+- **Skills, docs:** `scope.md`: Excel, .xls.
+- **Checks:** `tests/xls-shape-words.test.ts` (new; 9 of its 11 cases fail on the code before). Of the 12 corpus .xls one
+  changes, 15228.xls on nine pages, each beside LibreOffice's.
+
 ### What an .xls shape is painted with, and arcs in a freeform's path — 2026-12-23, reamkit 1.40.0 (v1 after c63e48e)
 
 - **Change:** a shape of an .xls has the ground and the line the file gives it. Only a colour written out had been read:
@@ -1568,7 +1597,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Reported, by sheet:** a drawing that breaks off, a picture whose image cannot be read, a chart without a series, what
   is drawn inside a chart, and a form control without words, as dropped; a cropped picture (shown whole), a control with
   words (drawn as its words), a drawing without a place, as degraded. A freeform whose path cannot be read is not drawn.
-- **Open:** a picture's crop; the fonts, sizes and alignment of a shape's words; shapes that are not to be printed. The
+- **Open:** a picture's crop; shapes that are not to be printed. The
   ground, the line and arcs in a path are done: see the entry on what an .xls shape is painted with.
 - **Skills, docs:** `scope.md`: Excel, .xls.
 - **Checks:** `tests/xls-drawing-places.test.ts` (new). Of the 12 .xls of the corpus seven change, of the 12 .ppt none.

@@ -145,6 +145,8 @@ export interface EscherShape {
   readonly isGroup?: true;
   /** Whether the shape carries a client text box. */
   readonly hasText: boolean;
+  /** How the words of that text box stand in the shape. */
+  readonly textBox: EscherTextBox;
   /** Whether an Obj record of the sheet says what the shape is (its client data). */
   readonly hasObject: boolean;
   /** A picture's 1-based index into the BLIP store (the OPT `pib` property). */
@@ -171,6 +173,19 @@ export interface EscherShape {
   readonly offset: number;
 }
 
+/** §2.3.21 — how a shape's words stand in it. */
+export interface EscherTextBox {
+  /**
+   * How far they stand in from its sides, in points, where the file states it;
+   * `'automatic'` where it leaves that to Excel (fAutoTextMargin).
+   */
+  readonly insets: 'automatic' | { readonly [S in 'left' | 'top' | 'right' | 'bottom']?: number };
+  /** Whether a line runs on for as long as its words do. */
+  readonly noWrap: boolean;
+  /** §2.4.7 MSOTXDIR — which way they read. */
+  readonly direction: 'left to right' | 'right to left' | 'by its letters';
+}
+
 const FBT_SP = 0xf00a;
 const FBT_CLIENT_TEXTBOX = 0xf00d;
 const FBT_CLIENT_DATA = 0xf011;
@@ -181,6 +196,18 @@ const FBT_CHILD_ANCHOR = 0xf00f; // a grouped shape's rectangle, in that space
 const FSP_GROUP = 0x0001;
 const FSP_PATRIARCH = 0x0004;
 const PROP_ROTATION = 0x0004; // §2.3.18.5
+const PROP_TEXT_LEFT = 0x0081; // §2.3.21.2, in EMU as the three after it
+const PROP_TEXT_TOP = 0x0082;
+const PROP_TEXT_RIGHT = 0x0083;
+const PROP_TEXT_BOTTOM = 0x0084;
+const PROP_WRAP_TEXT = 0x0085; // §2.3.21.6 MSOWRAPMODE
+const WRAP_NONE = 2;
+const PROP_TEXT_DIR = 0x008b; // §2.3.21.12
+const TEXT_DIRS = ['left to right', 'right to left', 'by its letters'] as const;
+const PROP_TEXT_BOOLS = 0x00bf; // §2.3.21.15
+const AUTO_TEXT_MARGIN = 0x0008; // fAutoTextMargin; whether it is stated, 16 bits up
+const EMU_PER_POINT = 12700;
+const PROP_DRAWINGML_COPY = 0x03a9; // §2.3.4.41 metroBlob
 const PROP_FILL_TYPE = 0x0180; // §2.3.7.1
 const PROP_FILL_BLIP = 0x0186; // a pattern's or a picture's FBSE, counted from 1
 const FILL_PATTERN = 1;
@@ -276,6 +303,40 @@ export function isWholeDrawing(msoDrawing: Uint8Array): boolean {
   return msoDrawing.length < 8 || 8 + u32(msoDrawing, 4) <= msoDrawing.length;
 }
 
+const TEXT_SIDES = [PROP_TEXT_LEFT, PROP_TEXT_TOP, PROP_TEXT_RIGHT, PROP_TEXT_BOTTOM];
+
+// How a shape's words stand in it, by its own properties and, where it is silent,
+// the drawing's. A shape that states a margin has it, though the drawing leaves
+// margins to Excel, unless it does so itself: every book Excel for Mac saves says
+// so of its drawing, and the boxes in it that state 0 are set at 0 (probe prs1).
+// An Excel that knows DrawingML says it of a box with the usual margins, and has
+// them (probe mar1): it is told by the copy of the shape it leaves beside this one.
+function textBoxOf(
+  own: (id: number) => number | undefined,
+  prop: (id: number) => number | undefined,
+  hasDrawingMLCopy: boolean,
+): EscherTextBox {
+  const statesOne = TEXT_SIDES.some((id) => own(id) !== undefined);
+  const bools = (statesOne ? own : prop)(PROP_TEXT_BOOLS) ?? 0;
+  const isAutomatic = !hasDrawingMLCopy && ((bools >>> 16) & bools & AUTO_TEXT_MARGIN) !== 0;
+  const side = (name: string, id: number): Record<string, number> => {
+    const emu = prop(id);
+    return emu === undefined ? {} : { [name]: (emu | 0) / EMU_PER_POINT };
+  };
+  return {
+    insets: isAutomatic
+      ? 'automatic'
+      : {
+          ...side('left', PROP_TEXT_LEFT),
+          ...side('top', PROP_TEXT_TOP),
+          ...side('right', PROP_TEXT_RIGHT),
+          ...side('bottom', PROP_TEXT_BOTTOM),
+        },
+    noWrap: prop(PROP_WRAP_TEXT) === WRAP_NONE,
+    direction: TEXT_DIRS[prop(PROP_TEXT_DIR) ?? 0] ?? TEXT_DIRS[0],
+  };
+}
+
 // What one shape container says of its shape.
 function readShape(
   sp: Uint8Array,
@@ -298,6 +359,7 @@ function readShape(
   let textPath: TextPath | undefined;
   let unreadPath = false;
   let isCropped = false;
+  let hasDrawingMLCopy = false;
   for (const child of records(sp)) {
     if (child.type === FBT_SPGR) isGroup = true;
     else if (child.type === FBT_SP) {
@@ -316,6 +378,8 @@ function readShape(
         path === undefined && optComplex(child.data, child.instance, PROP_VERTICES) !== undefined;
       isCropped = PROP_CROPS.some((id) => (own(id) ?? 0) !== 0);
       adjust = statedAdjust((i) => own(PROP_ADJUST_VALUE + i));
+    } else if (child.type === FBT_TERTIARY_OPT) {
+      hasDrawingMLCopy = optComplex(child.data, child.instance, PROP_DRAWINGML_COPY) !== undefined;
     } else if (child.type === FBT_CLIENT_ANCHOR) {
       anchor = parseAnchor(child.data);
       box = anchor && rectOf(anchor);
@@ -339,6 +403,7 @@ function readShape(
     ...(adjust?.length ? { adjust } : {}),
     ...(isGroup || (flags & (FSP_GROUP | FSP_PATRIARCH)) !== 0 ? { isGroup: true } : {}),
     hasText,
+    textBox: textBoxOf(stated, prop, hasDrawingMLCopy),
     hasObject,
     ...(blipIndex !== undefined && blipIndex > 0 ? { blipIndex } : {}),
     ...(rect ? { rect } : {}),

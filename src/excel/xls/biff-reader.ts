@@ -11,7 +11,7 @@
 // from the FONT/FORMAT/PALETTE/XF records (biff-styles) into the same XlsxStyles
 // model the OOXML path uses. Embedded charts/drawings are not read yet.
 
-import type { BodyElement, Chart, ShapeBlock, ShapeFill } from '@/core/document-model';
+import type { Chart, ShapeBlock, ShapeFill, ShapeTextBody } from '@/core/document-model';
 import type {
   Sheet,
   SheetCellAnchor,
@@ -55,6 +55,7 @@ import type { ArtRect } from '@/core/ole/art-place';
 import type { DrawingDefaults, EscherAnchor, EscherShape } from '@/excel/xls/escher';
 
 import type { BiffChartHost } from '@/excel/xls/biff-chart';
+import type { TextObject } from '@/excel/xls/shape-words';
 import type { ChartSheet } from '@/excel/chart-cells';
 import type { Feature, Loss, LossSeverity, ResourceId } from '@/core/ir';
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
@@ -74,6 +75,7 @@ import {
   parseBlipStore,
   parseSheetShapes,
 } from '@/excel/xls/escher';
+import { shapeWords } from '@/excel/xls/shape-words';
 import { numberFormatCode } from '@/core/number-format';
 import { openCfb } from '@/core/ole/cfb';
 
@@ -286,6 +288,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     sharedStrings,
     chartData,
     chartHost,
+    fonts: baseStyles.fonts,
     unitTwips: columnUnitTwips(baseStyles),
   };
   const loseOn =
@@ -812,6 +815,8 @@ interface DrawingContext {
   readonly sharedStrings: ReadonlyArray<string>;
   readonly chartData: Map<string, Chart>;
   readonly chartHost: BiffChartHost;
+  /** The workbook's fonts, as its Font records are numbered. */
+  readonly fonts: ReadonlyArray<XlsxFont | undefined>;
   /** The width of a digit of the workbook's Normal font, in twips. */
   readonly unitTwips: number;
 }
@@ -823,7 +828,16 @@ type SheetLoss = (severity: LossSeverity, feature: Feature, detail: string) => v
 // MSODrawing (Escher), which references the workbook's BLIP store.
 function readDrawings(
   { records, nested, grid }: ReadSheet,
-  { blips, defaults, resources, sharedStrings, chartData, chartHost, unitTwips }: DrawingContext,
+  {
+    blips,
+    defaults,
+    resources,
+    sharedStrings,
+    chartData,
+    chartHost,
+    fonts,
+    unitTwips,
+  }: DrawingContext,
   lose: SheetLoss,
 ): {
   images: Array<SheetImageRef>;
@@ -840,14 +854,14 @@ function readDrawings(
   // without the column widths and row heights it counts.
   const tracks = sheetTracks(grid, unitTwips);
   const all = parseSheetShapes(drawing, tracks.rectOf, defaults);
-  const texts = gatherTxoTexts(records);
+  const texts = gatherTextObjects(records);
   const kinds = records.flatMap((r) => (r.type === REC.OBJ ? [objectKind(r.data)] : []));
   // The sheet's texts and its objects follow the shapes that hold them, in the
   // shapes' order, the hidden ones' and the groups' among them.
   const drawn = all
     .map((shape) => ({
       shape,
-      text: shape.hasText ? (texts.shift() ?? '') : '',
+      words: shape.hasText ? texts.shift() : undefined,
       kind: shape.hasObject ? kinds.shift() : undefined,
     }))
     .filter(({ shape }) => shape.isGroup !== true);
@@ -895,7 +909,7 @@ function readDrawings(
   const images: Array<SheetImageRef> = [];
   const shapes: Array<ShapeBlock> = [];
   const shapeOrder: Array<number> = [];
-  for (const { shape, text, kind } of drawn) {
+  for (const { shape, words, kind } of drawn) {
     if (shape.hidden === true || chartHosts.has(shape)) continue;
     if (!shape.rect && isDrawn(shape)) {
       lose(
@@ -915,7 +929,7 @@ function readDrawings(
     }
     const control = kind === undefined ? undefined : CONTROL_KINDS.get(kind);
     if (control !== undefined) {
-      if (text.length > 0) lose('degraded', FEATURES.shapes, `${control} is drawn as its words`);
+      if (words?.text) lose('degraded', FEATURES.shapes, `${control} is drawn as its words`);
       else lose('dropped', FEATURES.shapes, `${control} is not drawn`);
     }
     if (shape.unreadPath) {
@@ -941,6 +955,7 @@ function readDrawings(
       control === undefined && shape.shapeType !== HOST_CONTROL
         ? { fill, ...(shape.paint.line ? { line: shapeLineOf(shape.paint.line) } : {}) }
         : { fill: { kind: 'none' as const } };
+    const text = words?.text ? shapeWords(words, shape.textBox, fonts) : undefined;
     shapes.push(shapeBlockOf(shape, text, paint));
     shapeOrder.push(shape.order);
   }
@@ -1921,6 +1936,8 @@ function parseConditionalFormats12(
   return out;
 }
 
+const TXO_RUN = 8; // §2.5.272 TxORuns: a FormatRun and four bytes of nothing
+
 /**
  * §2.4.329 TxO — the words of a text object. The record says how many characters
  * there are and how many bytes of formatting; both follow in CONTINUE records,
@@ -1934,10 +1951,11 @@ function parseConditionalFormats12(
 function textObject(
   recs: ReadonlyArray<BiffRecord>,
   at: number,
-): { readonly text: string; readonly last: number } {
+): TextObject & { readonly last: number } {
   const { data } = recs[at]!;
   let left = readU16(data, 10);
-  let runs = left > 0 ? readU16(data, 12) : 0;
+  let formats = left > 0 ? readU16(data, 12) : 0;
+  const runs: Array<TextObject['runs'][number]> = [];
   let text = '';
   let last = at;
   while (left > 0 && recs[last + 1]?.type === REC.CONTINUE) {
@@ -1950,19 +1968,31 @@ function textObject(
     last++;
     if (count === 0) break;
   }
-  while (runs > 0 && recs[last + 1]?.type === REC.CONTINUE) {
+  while (formats > 0 && recs[last + 1]?.type === REC.CONTINUE) {
     const { data: d } = recs[last + 1]!;
     if (startsArtRecord(d)) break;
-    runs -= d.length;
+    // The last entry says only where the text ends (§2.5.271 TxOLastRun).
+    for (let i = 0; i + TXO_RUN <= Math.min(formats, d.length); i += TXO_RUN) {
+      if (readU16(d, i) < text.length) runs.push({ at: readU16(d, i), font: readU16(d, i + 2) });
+    }
+    formats -= d.length;
     last++;
     if (d.length === 0) break;
   }
-  return { text, last };
+  const flags = readU16(data, 0);
+  return {
+    text,
+    runs,
+    across: (flags >> 1) & 7,
+    down: (flags >> 4) & 7,
+    turn: readU16(data, 2),
+    last,
+  };
 }
 
-// The words of a sheet's text objects, in order.
-function gatherTxoTexts(recs: ReadonlyArray<BiffRecord>): Array<string> {
-  return recs.flatMap((r, i) => (r.type === REC.TXO ? [textObject(recs, i).text] : []));
+// A sheet's text objects, in order.
+function gatherTextObjects(recs: ReadonlyArray<BiffRecord>): Array<TextObject> {
+  return recs.flatMap((r, i) => (r.type === REC.TXO ? [textObject(recs, i)] : []));
 }
 
 // Cell comments (XLS-11): a Note (0x1C) gives the cell + author + idObj; its text
@@ -2035,7 +2065,7 @@ const PICTURE_FILLS: ReadonlySet<number> = new Set([FILL_TEXTURE, FILL_PICTURE])
 // painted with, its box, and its text object's words.
 function shapeBlockOf(
   s: EscherShape,
-  text: string,
+  text: ShapeTextBody | undefined,
   paint: Pick<ShapeBlock, 'fill' | 'line'>,
 ): ShapeBlock {
   const { x, y, w, h } = s.rect ?? UNPLACED;
@@ -2060,18 +2090,7 @@ function shapeBlockOf(
           }),
     // WordArt is its words, painted as the shape says; there is no box to it.
     ...(letters ? { fill: { kind: 'none' }, text: letters } : paint),
-    ...(text.length > 0 && !letters
-      ? {
-          text: {
-            content: [
-              {
-                kind: 'paragraph',
-                paragraph: { properties: {}, runs: [{ text, properties: {} }] },
-              },
-            ] satisfies Array<BodyElement>,
-          },
-        }
-      : {}),
+    ...(text && !letters ? { text } : {}),
     paragraphProperties: {},
   };
 }

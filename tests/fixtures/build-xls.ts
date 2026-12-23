@@ -92,6 +92,7 @@ export function fontRec(opts: {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  strike?: boolean;
   colorIndex?: number;
   name?: string;
   charset?: number;
@@ -100,7 +101,7 @@ export function fontRec(opts: {
   const d = new Uint8Array(14 + 2 + nm.length);
   const v = new DataView(d.buffer);
   v.setUint16(0, Math.round((opts.sizePt ?? 10) * 20), true); // height in twips
-  v.setUint16(2, opts.italic ? 0x0002 : 0, true); // grbit
+  v.setUint16(2, (opts.italic ? 0x0002 : 0) | (opts.strike ? 0x0008 : 0), true); // grbit
   v.setUint16(4, opts.colorIndex ?? 0x7fff, true); // icv (0x7FFF = auto)
   v.setUint16(6, opts.bold ? 700 : 400, true); // bls
   d[10] = opts.underline ? 1 : 0; // uls
@@ -642,7 +643,7 @@ export function chartRecords(opts: {
 export type ArtProp = readonly [id: number, value: number | string | Uint8Array];
 
 // An OfficeArtFOPT: six bytes a property, then what the complex ones hold.
-function artOpt(props: ReadonlyArray<ArtProp>): Uint8Array {
+function artOpt(props: ReadonlyArray<ArtProp>, type = 0xf00b): Uint8Array {
   const head = new Uint8Array(6 * props.length);
   const v = new DataView(head.buffer);
   const blobs: Array<Uint8Array> = [];
@@ -652,7 +653,7 @@ function artOpt(props: ReadonlyArray<ArtProp>): Uint8Array {
     v.setUint32(i * 6 + 2, typeof blob === 'number' ? blob >>> 0 : blob.length, true);
     if (typeof blob !== 'number') blobs.push(blob);
   });
-  return escher(3, props.length, 0xf00b, concat([head, ...blobs]));
+  return escher(3, props.length, type, concat([head, ...blobs]));
 }
 
 const utf16z = (text: string): Uint8Array =>
@@ -686,6 +687,8 @@ export function msoDrawingShapesRec(
     groupShapeBools?: number;
     // Any further FOPT properties: adjust values, fill booleans, a freeform's path.
     props?: ReadonlyArray<ArtProp>;
+    // Properties of its third table (§2.2.11 OfficeArtTertiaryFOPT).
+    tertiary?: ReadonlyArray<ArtProp>;
   }>,
   // The group shape that opens the container: its coordinate space and the cells
   // it covers, so a child's ChildAnchor resolves (XLS-5).
@@ -713,6 +716,7 @@ export function msoDrawingShapesRec(
     if (s.groupShapeBools !== undefined) props.push([0x03bf, s.groupShapeBools]);
     if (s.props) props.push(...s.props);
     if (props.length > 0) children.push(artOpt(props));
+    if (s.tertiary) children.push(artOpt(s.tertiary, 0xf122));
     if (s.childAnchor) {
       const ca = new Uint8Array(16);
       const cv = new DataView(ca.buffer);
@@ -749,13 +753,38 @@ export function msoDrawingShapesRec(
 }
 
 // A TXO (0x01B6) text-object record + its CONTINUE record carrying the text.
-export function txoRecs(text: string): Array<Uint8Array> {
+export function txoRecs(
+  text: string,
+  look: {
+    /** Where each stretch of one font begins, and the font's index. */
+    readonly runs?: ReadonlyArray<readonly [at: number, font: number]>;
+    /** hAlignment: 1 left, 2 centre, 3 right, 4 justified. */
+    readonly across?: number;
+    /** vAlignment: 1 top, 2 middle, 3 foot. */
+    readonly down?: number;
+    /** 1 letter under letter, 2 a quarter turn left, 3 a quarter turn right. */
+    readonly turn?: number;
+  } = {},
+): Array<Uint8Array> {
+  const { runs = [], across = 0, down = 0, turn = 0 } = look;
   const td = new Uint8Array(18);
-  new DataView(td.buffer).setUint16(10, text.length, true); // cchText
+  const head = new DataView(td.buffer);
+  head.setUint16(0, (across << 1) | (down << 4), true);
+  head.setUint16(2, turn, true);
+  head.setUint16(10, text.length, true); // cchText
   const chars = ascii(text);
   const cont = new Uint8Array(1 + chars.length); // [grbit=compressed][chars]
   cont.set(chars, 1);
-  return [rec(0x01b6, td), rec(0x003c, cont)];
+  if (runs.length === 0) return [rec(0x01b6, td), rec(0x003c, cont)];
+  // §2.5.272 TxORuns: eight bytes a run, and one more that says where the text ends.
+  const formats = new Uint8Array((runs.length + 1) * 8);
+  const view = new DataView(formats.buffer);
+  [...runs, [text.length, 0] as const].forEach(([at, font], i) => {
+    view.setUint16(i * 8, at, true);
+    view.setUint16(i * 8 + 2, font, true);
+  });
+  head.setUint16(12, formats.length, true); // cbRuns
+  return [rec(0x01b6, td), rec(0x003c, cont), rec(0x003c, formats)];
 }
 
 // Note (0x001C): a cell comment's anchor + author + idObj (XLS-11).

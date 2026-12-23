@@ -257,6 +257,7 @@ function parseFont(d: Uint8Array, color: (icv: number) => string | undefined): X
   if (twips > 0) out.sizePt = twips / 20;
   if (bls >= 700) out.bold = true;
   if ((grbit & 0x0002) !== 0) out.italic = true;
+  if ((grbit & 0x0008) !== 0) out.strike = true;
   if (uls !== 0) out.underline = true;
   const c = color(icv);
   if (c) out.colorHex = c;

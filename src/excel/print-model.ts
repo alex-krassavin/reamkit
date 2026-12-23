@@ -2733,7 +2733,17 @@ function runPropsFromXf(xf: XlsxCellXf, styles: XlsxStyles): RunProperties {
   // because a column's width is quoted in that font's digits, spreads the
   // columns rightwards too.
   const font: XlsxFont | undefined = styles.fonts[xf.fontId];
-  if (!font) return {};
+  return font ? runPropsOfFont(font) : {};
+}
+
+/**
+ * What a run set in a workbook's font has: its face, its size, its weight, its
+ * colour and what else the font states.
+ *
+ * @param font The font record.
+ * @returns The run's properties.
+ */
+export function runPropsOfFont(font: XlsxFont): RunProperties {
   const props: { -readonly [K in keyof RunProperties]: RunProperties[K] } = {};
   if (font.bold) props.bold = true;
   if (font.italic) props.italic = true;
