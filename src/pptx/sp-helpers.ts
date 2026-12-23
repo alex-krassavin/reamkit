@@ -133,9 +133,15 @@ export function rPrToRunProps(
   const eaTypeface = eaNode ? poAttr(eaNode, 'typeface')?.trim() : undefined;
   const eastAsia =
     eaTypeface === undefined ? undefined : (resolveThemeFont(eaTypeface, themeFonts) ?? '');
+  // §21.1.2.3.1 `a:cs` — the face of its Hebrew, Arabic, Thai, kept as the file
+  // writes it: which face of the theme a token stands for depends on the letters
+  // (see `withComplexScriptFaces`).
+  const csNode = poChildren(rPr).find((c) => poIs(c, 'a:cs'));
+  const cs = csNode ? poAttr(csNode, 'typeface')?.trim() : undefined;
   const fontFamily = {
     ...(typeface ? { ascii: typeface, hAnsi: typeface } : {}),
     ...(eastAsia !== undefined ? { eastAsia } : {}),
+    ...(cs !== undefined ? { cs } : {}),
   };
   // A run states these to turn them OFF as much as on: the body style of
   // 45541_Header's master is bold and every slide's own runs say `b="0"`, so
@@ -227,15 +233,18 @@ export function layerRunProps(base: RunProperties, next: RunProperties): RunProp
 }
 
 /**
- * A run's properties with the faces an empty `a:ea` cleared taken out: the
- * empty name only stands between the layers, and the run has no such face.
+ * A run's properties with the faces taken out that only stand between the
+ * layers: the East Asian one an empty `a:ea` cleared, and the complex-script
+ * one, which the letters it is for get as their own (`withComplexScriptFaces`).
  *
  * @param props The run's properties, every layer laid.
- * @returns The same properties, the cleared face gone.
+ * @returns The same properties, those faces gone.
  */
 export function settleRunProps(props: RunProperties): RunProperties {
-  if (props.fontFamily?.eastAsia !== '') return props;
-  const { eastAsia: _cleared, ...faces } = props.fontFamily;
+  if (!props.fontFamily) return props;
+  const { eastAsia, cs, ...latin } = props.fontFamily;
+  if (eastAsia !== '' && cs === undefined) return props;
+  const faces = { ...latin, ...(eastAsia ? { eastAsia } : {}) };
   const { fontFamily: _faces, ...rest } = props;
   return Object.keys(faces).length > 0 ? { ...rest, fontFamily: faces } : rest;
 }

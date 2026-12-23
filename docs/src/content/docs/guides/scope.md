@@ -897,6 +897,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   style parts that paint them. Each label stands in the rectangle the diagram
   sets aside for it, turned as that rectangle is, in the theme's face its style
   names, and a picture put into a node is drawn in it.
+- **Hebrew, Arabic, Thai and Indic text** in the face its run names for it (`a:cs`),
+  or in the one the theme names for that script, beside the run's Latin letters in
+  theirs. The same holds in the shapes of a sheet.
 - **Theme** colours (`a:clrScheme`) through the deck's own colour map
   (`p:clrMap`, and a layout's or slide's override), and groups (`p:grpSp`)
   mapped through their child transform, turned and mirrored as one piece.

@@ -60,7 +60,9 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    12 % and 8 %, cut by cut, in every profile. Their Arabic and Courier New's,
    which the twins lack, is set in Noto Sans Arabic at those faces' widths,
    about a fifth narrower for Times New Roman and Arial and a quarter wider for
-   Courier New, cut by cut, an italic run's at the upright's. A `.docx` or
+   Courier New, cut by cut, an italic run's at the upright's. On a slide and in
+   a sheet's shape the letters of a complex script are set in the face `a:cs`
+   names, or the one the theme names for their script. A `.docx` or
    `.doc` run marked right to left or complex script (`w:rtl`, `w:cs`) is
    set bold, italic and at the size its `w:bCs`, `w:iCs` and `w:szCs` give,
    10 pt where nothing states one, in `'ream'` and `'word'`. Under

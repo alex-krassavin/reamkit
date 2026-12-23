@@ -1415,6 +1415,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Hebrew and Arabic text on slides — 2026-12-23, reamkit 1.39.0 (v1 after 7844b76)
+
+- **Change:** the letters of a complex script (Hebrew, Arabic, Thai, the scripts of India) on a slide, in a
+  sheet's shape and in a diagram are set in the face the run names for them, `a:cs` (§21.1.2.3.1), layer over
+  layer like its other faces. They were set in the Latin one. The run is split where the script changes; a blank
+  or a point goes with the letters before it, at the run's start with the ones after.
+- **The theme's** `+mj-cs` and `+mn-cs` are empty in every Office theme, which names a face for each script
+  beside them (`<a:font script="Hebr" typeface="Times New Roman"/>`): the letter's own script says which.
+  Nothing named leaves the Latin face.
+- **Evidence:** the picture PowerPoint for Windows saved in tdf98603.pptx, one of two corpus decks with such
+  text. Its Hebrew title (72 pt, theme Calibri Light, `Hebr` Times New Roman) is in a serif on one line; Ream
+  had it in a sans on two, and has it as the picture now.
+- **David, FrankRuehl and Narkisim** are set in Tinos, not Arimo, in every format: their letters have serifs.
+  David's Hebrew is 4 % narrower than Tinos' and 13 % than Arimo's (Office's own david.ttf; the other two are
+  not on this computer).
+- **Assumed:** that the letters choose the theme's face and not the run's `lang`; that a European digit in a
+  Hebrew or Arabic run keeps the Latin face; how blanks and points between two scripts are shared out.
+- **Open:** a run whose `lang` is Hebrew, in a paragraph that reads left to right, has its quotation marks set
+  as in right-to-left text in that same picture ("…" opens at the right); Ream orders by the letters alone and
+  has them the other way round, as LibreOffice does. One picture; a PowerPoint readout should settle it. A
+  `.ppt`'s complex-script face (`csFontRef`, [MS-PPT] TextCFException10) is not read; none of the 12 has such
+  text.
+- **Corrected here:** an outline takes room from the insets in PowerPoint 97–2003 only. In 13 outlined boxes of
+  .pptx decks that PowerPoint 2007 and later fitted to their text (lines of 0.75 to 3 pt), the height is that of
+  a plain box to the EMU. Ream gives the outline no room.
+- **Skills, docs:** `scope.md`, `supply-fonts`.
+- **Checks:** `tests/slide-complex-scripts.test.ts` (new, seven tests; six fail before). Of 496 corpus decks one
+  changes and none of 106 sample workbooks. Of 1133 Word files tdf129659.docx does: its notes, in David, stand
+  in a serif as in LibreOffice.
+
 ### Gradients in VML — 2026-12-23, reamkit 1.39.0 (v1 after db3aaef)
 
 - **Change:** the gradient of a VML shape or of a page's background (`v:fill`, §14.1.2.5) is read by the rule of
@@ -1596,8 +1626,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Measured in PowerPoint for Windows:** 207 of the 210 different boxes it fitted to their words in the 12
   binary decks (`wrap` none; Arial and Times New Roman, 14 to 40 pt) are that wide to a thousandth of a point,
   against 30 without the rounding. Their insets are on the grid too, 7.2 pt as 7.25. Nine of the 207 have an
-  outline, and are wider by its whole thickness (1, 1.5 and 2.25 pt): PowerPoint counts the insets from inside
-  the outline. The other three miss by 0.009, 0.017 and 0.038 pt and stand in groups that are scaled a little.
+  outline, and are wider by its whole thickness (1, 1.5 and 2.25 pt): PowerPoint 97–2003 counted the insets from
+  inside the outline. PowerPoint 2007 and later gives the outline no room (see the entry on Hebrew and Arabic
+  text on slides). The other three miss by 0.009, 0.017 and 0.038 pt and stand in groups that are scaled a little.
 - **LibreOffice** rounds nothing, and neither does `layoutProfile: 'libreoffice'`. An SVG has the widths of the
   PDF; HTML has the browser's.
 - **Skills, docs:** `scope.md`.
@@ -1612,7 +1643,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   the files: slide 34 of customGeo.pptx ("… focus, and rigor.") and the title of slide 6 of
   alterman_security.pptx ("… Determining LOA of") break a word earlier with the grid than without and than in
   LibreOffice; text of our own with the same words, face, size and room waits for PowerPoint. The words of an
-  outlined box that wraps are laid out in the whole of its insets' room, the outline not taken off.
+  outlined box that wraps are laid out in the whole of its insets' room, the outline not taken off, as
+  PowerPoint has done since 2007.
 
 ### Kerning on a slide — 2026-12-23, reamkit 1.39.0 (v1 after 0a17375)
 

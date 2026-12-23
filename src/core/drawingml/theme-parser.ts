@@ -171,6 +171,27 @@ export function resolveThemeFont(
 }
 
 /**
+ * Resolve the typeface a run names for text in one writing system. An Office
+ * theme leaves the slot its token points at empty and names a face for each
+ * script beside it (see {@link ThemeFontSlots.scripts}).
+ *
+ * @param typeface The `@typeface` as the file writes it.
+ * @param fonts    The theme's font scheme, when the part was read.
+ * @param script   The text's script, by its ISO 15924 code (`Hebr`).
+ * @returns The name, or `undefined` where neither the run nor the theme has one.
+ */
+export function themeFontForScript(
+  typeface: string,
+  fonts: ThemeFonts | undefined,
+  script: string,
+): string | undefined {
+  const named = resolveThemeFont(typeface, fonts);
+  if (named !== undefined) return named === '' ? undefined : named;
+  const slot = THEME_FONT_TOKENS.get(typeface.toLowerCase());
+  return slot && fonts?.[slot[0]].scripts?.get(script);
+}
+
+/**
  * Parse a DrawingML theme part (ECMA-376 §20.1.6.2, `a:clrScheme`) into a
  * `name → hex` colour map. Reads the twelve scheme slots — `dk1`/`lt1`/`dk2`/
  * `lt2`, `accent1`–`accent6`, `hlink`/`folHlink` — taking each slot's

@@ -389,6 +389,12 @@ const SERIF = new Set([
   'pt serif',
   'minion pro',
   'serif',
+  // The Hebrew faces of Windows whose letters have serifs, and whose Latin is
+  // Times New Roman's: David's Hebrew is 4 % narrower than Tinos' and 13 % than
+  // Arimo's. (Miriam, Gisha, Rod, Aharoni and Levenim MT have none.)
+  'david',
+  'frankruehl',
+  'narkisim',
 ]);
 
 // Sans families whose name also starts a mono or serif cut's, matched whole.

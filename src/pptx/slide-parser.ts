@@ -46,6 +46,7 @@ import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/cor
 import { carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/group-turn';
 import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
+import { withComplexScriptFaces } from '@/core/drawingml/complex-script-text';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { followsPath, textWarp } from '@/core/drawingml/text-warp';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
@@ -1374,9 +1375,8 @@ function parseSlideParagraph(
   // Each face is a property of its own in the levels (probe pea), and so here:
   // a style that names a Latin face leaves the East Asian one where it was, by
   // analogy, not measured.
-  const defaults: RunProperties = settleRunProps(
-    layerRunProps(cascade ? cascade.defaultsFor(ph, level) : {}, styleRun ?? {}),
-  );
+  const layers = layerRunProps(cascade ? cascade.defaultsFor(ph, level) : {}, styleRun ?? {});
+  const defaults: RunProperties = settleRunProps(layers);
   // What the deck, the master and the prototypes say this paragraph looks like
   // — the paragraph's own pPr states only where it differs.
   const inherited: ParagraphProperties = cascade ? cascade.paragraphDefaultsFor(ph, level) : {};
@@ -1423,7 +1423,7 @@ function parseSlideParagraph(
       continue;
     }
     if (poIs(child, 'a:r') || poIs(child, 'a:fld')) {
-      runs.push(...parseSlideRun(child, defaults, colors, resolveLink, themeFonts));
+      runs.push(...parseSlideRun(child, layers, colors, resolveLink, themeFonts));
     }
   }
   // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK, over
@@ -1654,15 +1654,18 @@ function parseSlideRun(
   const hlink = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:hlinkClick')) : undefined;
   const linkId = hlink ? poAttr(hlink, 'id') : undefined; // r:id
   const href = linkId !== undefined ? resolveLink?.(linkId) : undefined;
+  const layered = layerRunProps(defaults, rPrToRunProps(rPr, colors, themeFonts));
   const run: Run = {
     text,
-    properties: settleRunProps(layerRunProps(defaults, rPrToRunProps(rPr, colors, themeFonts))),
+    properties: settleRunProps(layered),
     ...(href ? { href } : {}),
   };
   const sym = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:sym')) : undefined;
   return withSymbolsRead(
     run,
     sym ? resolveThemeFont(poAttr(sym, 'typeface')?.trim(), themeFonts) : undefined,
+  ).flatMap((r) =>
+    r.symbolsRead ? [r] : withComplexScriptFaces(r, layered.fontFamily?.cs, themeFonts),
   );
 }
 
