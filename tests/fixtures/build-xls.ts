@@ -311,6 +311,8 @@ export function setupRec(opts: {
   readonly landscape?: boolean;
   readonly headerMarginInches?: number;
   readonly footerMarginInches?: number;
+  /** Whether the sheet prints its notes, where it shows them or after itself. */
+  readonly notes?: 'asDisplayed' | 'atEnd';
 }): Uint8Array {
   const d = new Uint8Array(34);
   const v = new DataView(d.buffer);
@@ -318,7 +320,8 @@ export function setupRec(opts: {
   v.setUint16(2, opts.scale ?? 100, true);
   v.setUint16(6, opts.fitWidth ?? 1, true);
   v.setUint16(8, opts.fitHeight ?? 1, true);
-  v.setUint16(10, opts.landscape ? 0x0000 : 0x0002, true); // grbit
+  const notes = opts.notes === undefined ? 0 : opts.notes === 'atEnd' ? 0x0220 : 0x0020;
+  v.setUint16(10, (opts.landscape ? 0x0000 : 0x0002) | notes, true); // grbit
   v.setFloat64(16, opts.headerMarginInches ?? 0.3, true);
   v.setFloat64(24, opts.footerMarginInches ?? 0.3, true);
   return rec(0x00a1, d);
@@ -678,6 +681,8 @@ export function msoDrawingShapesRec(
   shapes: ReadonlyArray<{
     shapeType: number;
     hasText?: boolean;
+    /** Whether an Obj record after the drawing is its (its ClientData). */
+    hasObject?: boolean;
     fillRgb?: [number, number, number];
     // A two-cell ClientAnchor: [col1, row1, col2, row2] (default 0,0 → 2,3).
     anchorCells?: [number, number, number, number];
@@ -726,6 +731,7 @@ export function msoDrawingShapesRec(
     } else {
       children.push(clientAnchor(s.anchorCells ?? [0, 0, 2, 3]));
     }
+    if (s.hasObject) children.push(escher(0, 0, 0xf011, new Uint8Array(0))); // ClientData
     if (s.hasText) children.push(escher(0, 0, 0xf00d, new Uint8Array(0))); // ClientTextbox
     return escher(0xf, 0, 0xf004, concat(children)); // SpContainer
   });

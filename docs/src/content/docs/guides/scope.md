@@ -728,7 +728,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   header/footer and manual page breaks), **defined names** (ranges, constants and
   formulas, the print area and repeated titles, from the NAME records; a name that
   points into another workbook is left out), **cell comments** (the
-  Note record's author + the text-box text), **data validation** (the rule type,
+  Note record's author + the text-box text; the box of one that is shown is on paper only
+  where the page setup prints notes), **data validation** (the rule type,
   its ranges and formulas, and a `list` rule's in-cell dropdown) and **conditional
   formatting** — the rules that compare a cell or work out a formula, with the font,
   rules, number format and fill a match takes, and what Excel 2007 added in records of

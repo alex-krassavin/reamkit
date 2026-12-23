@@ -21,6 +21,7 @@ import type {
   SheetDoc,
   SheetHyperlink,
   SheetImageRef,
+  SheetNoteBox,
 } from '@/core/ir/sheet';
 import type {
   ColumnStyle,
@@ -330,8 +331,12 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   }
   for (const [tab, sheet] of read) {
     const bs = boundSheets[tab]!;
-    const { grid, hyperlinks, comments } = sheet;
-    const { images, charts, shapes, shapeOrder } = readDrawings(sheet, drawings, loseOn(bs.name));
+    const { grid, hyperlinks } = sheet;
+    const { images, charts, shapes, shapeOrder, comments } = readDrawings(
+      sheet,
+      drawings,
+      loseOn(bs.name),
+    );
     placed.push({
       tab,
       sheet: {
@@ -606,7 +611,7 @@ interface ReadSheet {
   readonly nested: ReturnType<typeof splitNested>['nested'];
   readonly grid: ParsedWorksheet;
   readonly hyperlinks: Array<SheetHyperlink>;
-  readonly comments: Array<SheetComment>;
+  readonly notes: ReadonlyArray<ReadNote>;
 }
 
 // A worksheet substream → its grid. Only value-bearing records are read; the
@@ -840,7 +845,7 @@ function readSheet(
     ...(showGrid ? {} : { showGridLines: false }),
     ...(rightToLeft ? { rightToLeft: true } : {}),
   };
-  return { records, nested, grid, hyperlinks, comments: parseComments(records) };
+  return { records, nested, grid, hyperlinks, notes: parseNotes(records) };
 }
 
 /** What the drawings of every sheet are read with, and into. */
@@ -863,7 +868,7 @@ type SheetLoss = (severity: LossSeverity, feature: Feature, detail: string) => v
 // A sheet's drawings: its pictures, its charts and its shapes, from its
 // MSODrawing (Escher), which references the workbook's BLIP store.
 function readDrawings(
-  { records, nested, grid }: ReadSheet,
+  { records, nested, grid, notes }: ReadSheet,
   {
     blips,
     defaults,
@@ -880,6 +885,7 @@ function readDrawings(
   charts: Array<SheetChartRef>;
   shapes: Array<ShapeBlock>;
   shapeOrder: Array<number>;
+  comments: Array<SheetComment>;
 } {
   const parts = [...drawingParts(records)];
   const drawing = concatBytes(parts.map((p) => p.data));
@@ -891,14 +897,14 @@ function readDrawings(
   const tracks = sheetTracks(grid, unitTwips);
   const all = parseSheetShapes(drawing, tracks.rectOf, defaults);
   const texts = gatherTextObjects(records);
-  const kinds = records.flatMap((r) => (r.type === REC.OBJ ? [objectKind(r.data)] : []));
+  const objects = records.flatMap((r) => (r.type === REC.OBJ ? [objectOf(r.data)] : []));
   // The sheet's texts and its objects follow the shapes that hold them, in the
   // shapes' order, the hidden ones' and the groups' among them.
   const drawn = all
     .map((shape) => ({
       shape,
       words: shape.hasText ? texts.shift() : undefined,
-      kind: shape.hasObject ? kinds.shift() : undefined,
+      object: shape.hasObject ? objects.shift() : undefined,
     }))
     .filter(({ shape }) => shape.isGroup !== true);
 
@@ -945,7 +951,9 @@ function readDrawings(
   const images: Array<SheetImageRef> = [];
   const shapes: Array<ShapeBlock> = [];
   const shapeOrder: Array<number> = [];
-  for (const { shape, words, kind } of drawn) {
+  const noteOf = new Map(notes.map((note) => [note.object, note]));
+  const boxOf = new Map<ReadNote, SheetNoteBox>();
+  for (const { shape, words, object } of drawn) {
     if (shape.hidden === true || chartHosts.has(shape)) continue;
     if (!shape.rect && isDrawn(shape)) {
       lose(
@@ -963,7 +971,7 @@ function readDrawings(
         lose('dropped', FEATURES.images, 'a picture whose image cannot be read is not drawn');
       continue;
     }
-    const control = kind === undefined ? undefined : CONTROL_KINDS.get(kind);
+    const control = object && CONTROL_KINDS.get(object.kind);
     if (control !== undefined) {
       if (words?.text) lose('degraded', FEATURES.shapes, `${control} is drawn as its words`);
       else lose('dropped', FEATURES.shapes, `${control} is not drawn`);
@@ -992,10 +1000,28 @@ function readDrawings(
         ? { fill, ...(shape.paint.line ? { line: shapeLineOf(shape.paint.line) } : {}) }
         : { fill: { kind: 'none' as const } };
     const text = words?.text ? shapeWords(words, shape.textBox, fonts) : undefined;
-    shapes.push(shapeBlockOf(shape, text, paint));
+    const block = shapeBlockOf(shape, text, paint);
+    // A note's box is the note's: it prints only where the sheet prints its notes.
+    const note = object?.kind === OBJECT_NOTE ? noteOf.get(object.id) : undefined;
+    if (note) {
+      boxOf.set(note, noteBoxOf(shape, block, tracks.cornerOf(note.row, note.column)));
+      continue;
+    }
+    shapes.push(block);
     shapeOrder.push(shape.order);
   }
-  return { images, charts, shapes, shapeOrder };
+  return {
+    images,
+    charts,
+    shapes,
+    shapeOrder,
+    comments: notes.flatMap((note): Array<SheetComment> => {
+      const shown = boxOf.get(note);
+      // One without words is there only while its box is.
+      if (note.comment.text === '' && !shown) return [];
+      return [shown ? { ...note.comment, shown } : note.comment];
+    }),
+  };
 }
 
 // Whether a shape has anything to draw. Type 0 is no preset: a freeform, which is
@@ -1009,11 +1035,14 @@ function isDrawn(shape: EscherShape): boolean {
   );
 }
 
-// §2.5.143 FtCmo — the kind of object an Obj record is for, which its first part
-// says: the part's type and length, then the object's.
-function objectKind(obj: Uint8Array): number | undefined {
-  return obj.length >= 6 && readU16(obj, 0) === 0x0015 ? readU16(obj, 4) : undefined;
+// §2.5.143 FtCmo — the kind of object an Obj record is for and its number, which
+// its first part says: the part's type and length, then the object's.
+function objectOf(obj: Uint8Array): { kind: number; id: number } | undefined {
+  return obj.length >= 8 && readU16(obj, 0) === 0x0015
+    ? { kind: readU16(obj, 4), id: readU16(obj, 6) }
+    : undefined;
 }
+const OBJECT_NOTE = 0x19;
 
 // …the kinds of it that are a form's controls, which a shape only holds the room of.
 const CONTROL_KINDS: ReadonlyMap<number, string> = new Map([
@@ -1145,6 +1174,7 @@ function parsePrintModel(records: ReadonlyArray<BiffRecord>): {
   let scale: number | undefined;
   let fitToWidth: number | undefined;
   let fitToHeight: number | undefined;
+  let cellComments: XlsxPageSetup['cellComments'];
   let fitToPage: boolean | undefined;
   let gridLines: boolean | undefined;
   let horizontalCentered: boolean | undefined;
@@ -1177,6 +1207,9 @@ function parsePrintModel(records: ReadonlyArray<BiffRecord>): {
         if ((grbit & 0x0004) === 0 && ps > 0) paperSize = ps;
         fitToWidth = readU16(d, 6);
         fitToHeight = readU16(d, 8);
+        // fNotes 0x20 ⇒ the notes print: fEndNotes 0x200 ⇒ after the sheet, else
+        // where the sheet shows them.
+        if ((grbit & 0x0020) !== 0) cellComments = (grbit & 0x0200) !== 0 ? 'atEnd' : 'asDisplayed';
         if (d.length >= 32) {
           headerMargin = readF64(d, 16); // numHdr (inches)
           footerMargin = readF64(d, 24); // numFtr (inches)
@@ -1232,6 +1265,7 @@ function parsePrintModel(records: ReadonlyArray<BiffRecord>): {
     ...(scale !== undefined ? { scale } : {}),
     ...(fitToWidth !== undefined ? { fitToWidth } : {}),
     ...(fitToHeight !== undefined ? { fitToHeight } : {}),
+    ...(cellComments !== undefined ? { cellComments } : {}),
   };
   const printOptions: XlsxPrintOptions = {
     ...(gridLines !== undefined ? { gridLines } : {}),
@@ -1550,11 +1584,19 @@ function gatherTextObjects(recs: ReadonlyArray<BiffRecord>): Array<TextObject> {
   return recs.flatMap((r, i) => (r.type === REC.TXO ? [textObject(recs, i)] : []));
 }
 
+/** A cell's note: its cell, the number of the object that is its box, and what it says. */
+interface ReadNote {
+  readonly row: number;
+  readonly column: number;
+  readonly object: number;
+  readonly comment: SheetComment;
+}
+
 // Cell comments (XLS-11): a Note (0x1C) gives the cell + author + idObj; its text
 // lives in the Txo of the Obj whose FtCmo id matches idObj (ot 0x19 = comment).
 // Join on the shared object id (POI's HSSFComment key), not record adjacency, so
 // a non-comment Obj interleaved in the drawing block can't desync the text.
-function parseComments(records: ReadonlyArray<BiffRecord>): Array<SheetComment> {
+function parseNotes(records: ReadonlyArray<BiffRecord>): Array<ReadNote> {
   const textByObj = new Map<number, string>();
   let pendingObjId: number | undefined;
   const notes: Array<{ idObj: number; rw: number; col: number; author: string }> = [];
@@ -1564,10 +1606,7 @@ function parseComments(records: ReadonlyArray<BiffRecord>): Array<SheetComment> 
     const d = r.data;
     if (r.type === REC.OBJ) {
       // FtCmo: ft 0x15 @0, cb @2, ot @4 (0x19 = comment), id @6.
-      pendingObjId =
-        d.length >= 8 && readU16(d, 0) === 0x0015 && readU16(d, 4) === 0x0019
-          ? readU16(d, 6)
-          : undefined;
+      pendingObjId = objectOf(d)?.kind === OBJECT_NOTE ? objectOf(d)?.id : undefined;
     } else if (r.type === REC.TXO && pendingObjId !== undefined) {
       textByObj.set(pendingObjId, textObject(records, i).text);
       pendingObjId = undefined;
@@ -1582,18 +1621,17 @@ function parseComments(records: ReadonlyArray<BiffRecord>): Array<SheetComment> 
     }
   }
 
-  const out: Array<SheetComment> = [];
-  for (const n of notes) {
-    const text = textByObj.get(n.idObj) ?? '';
-    if (text.length === 0) continue; // no resolvable text → skip (missing, never wrong)
-    out.push({
+  return notes.map((n) => ({
+    row: n.rw,
+    column: n.col,
+    object: n.idObj,
+    comment: {
       ref: `${columnLetters(n.col)}${n.rw + 1}`,
       ...(n.author.length > 0 ? { author: n.author } : {}),
-      text,
+      text: textByObj.get(n.idObj) ?? '',
       threaded: false,
-    });
-  }
-  return out;
+    },
+  }));
 }
 
 // The colours a drawing takes from the workbook's palette (§2.2.2 fSchemeIndex): a
@@ -1650,6 +1688,27 @@ function shapeBlockOf(
   };
 }
 
+// A note's shape that is shown → its box, for the note to be drawn with.
+function noteBoxOf(
+  s: EscherShape,
+  drawn: ShapeBlock,
+  corner: { readonly x: number; readonly y: number },
+): SheetNoteBox {
+  const { x, y, w, h } = s.rect ?? UNPLACED;
+  return {
+    xPt: x,
+    yPt: y,
+    widthPt: w,
+    heightPt: h,
+    cornerXPt: corner.x,
+    cornerYPt: corner.y,
+    fillHex: s.paint.fillHex ?? 'FFFFFF',
+    lineHex: s.paint.line?.colorHex ?? '000000',
+    shadow: s.castsShadow === true,
+    drawn,
+  };
+}
+
 // A picture shape → the image it shows, in its box.
 function pictureOf(s: EscherShape, resourceId: ResourceId): SheetImageRef {
   const { x, y, w, h } = s.rect ?? UNPLACED;
@@ -1676,6 +1735,8 @@ interface SheetTracks {
   readonly rectOf: (anchor: EscherAnchor) => ArtRect;
   /** The cells a rectangle reaches from and to: those it is anchored to, or lies on. */
   readonly cellsOf: (rect: ArtRect, anchor?: EscherAnchor) => SheetCellAnchor | undefined;
+  /** The upper right corner of a cell, or of the merge that begins there. */
+  readonly cornerOf: (row: number, column: number) => { readonly x: number; readonly y: number };
 }
 
 // A drawing's anchor counts CELLS — a column index plus an offset in 1024ths of
@@ -1724,6 +1785,10 @@ function sheetTracks(grid: ParsedWorksheet, unitTwips: number): SheetTracks {
       anchor
         ? ends(anchor)
         : cellsUnder({ xPt: rect.x, yPt: rect.y, widthPt: rect.w, heightPt: rect.h }, colPt, rowPt),
+    cornerOf: (row, column) => {
+      const merge = grid.merges.find((m) => m.startRow === row && m.startColumn === column);
+      return { x: beforeCol((merge?.endColumn ?? column) + 1), y: beforeRow(row) };
+    },
   };
 }
 

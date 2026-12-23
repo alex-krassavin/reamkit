@@ -179,6 +179,11 @@ export interface SheetNoteBox {
   readonly textAlign?: 'left' | 'center' | 'right';
   /** Where the note's text stands from top to foot; absent ⇒ at the top. */
   readonly textAnchor?: 'ctr' | 'b';
+  /**
+   * The box as an .xls's drawing says it, with its words and their margins, but
+   * without its shadow; absent ⇒ it is made from the fields here and the note's text.
+   */
+  readonly drawn?: ShapeBlock;
 }
 
 /**

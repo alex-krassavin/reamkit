@@ -1415,6 +1415,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The notes of an .xls print where the sheet asks for them — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
+
+- **Change:** a shown note of an .xls went onto paper whether or not its sheet prints notes, as a shape among the others, while the
+  loss report said it had not been printed. Its box now belongs to the note (`SheetNoteBox.drawn`), by the number of the
+  object the Note record names. It prints where the sheet's Setup record has `fNotes` (`cellComments`: `asDisplayed`,
+  or `atEnd` with `fEndNotes` too). A window shows it as before. The report counts what is left out.
+- It has the line to its cell's corner and the shadow of its shape, as an .xlsx's has; both were missing.
+- **Notes after the sheet, measured** in Excel for Mac's print of our old1.xls (31 notes) and not built, as no corpus file
+  asks for them: on pages of their own, 19 to an A4 page. For each `Cell:` and the reference, under it `Comment:` and the
+  text, both labels right-aligned to one edge with the texts 3 pt after it, then an empty line; Calibri 11, lines 14 pt
+  apart. We print our own section "Comments" under the grid.
+- **Assumed:** the line and the shadow, from the .xlsx's print; that a note lies over every other drawing.
+- **Open:** a sheet with nothing but notes that do not print still makes an empty page.
+- **Outputs:** PDF, and .docx from a workbook; the line and the shadow in HTML and SVG too.
+- **Skills, docs:** `scope.md`: Excel, legacy .xls.
+- **Checks:** `tests/xls-notes.test.ts`, seven cases, five failing on the code before. One of the twelve .xls files of the corpus
+  has notes: 15228.xls, 29 on seven sheets, 24 of them shown. Four of the sheets ask for them, and 11 of the shown are on
+  the other three.
+
 ### Column breaks on a fitted sheet — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** a sheet fitted to two or more pages across no longer breaks at its manual column breaks. The scale was found

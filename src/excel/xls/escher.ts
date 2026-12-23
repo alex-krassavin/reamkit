@@ -159,6 +159,8 @@ export interface EscherShape {
   readonly anchor?: EscherAnchor;
   /** What it is painted with. */
   readonly paint: OfficeArtPaint;
+  /** Whether it casts a shadow. */
+  readonly castsShadow?: boolean;
   /** §2.4.11 MSOFILLTYPE of a ground that is a pattern or a picture, and the picture's place in the BLIP store, from 1. */
   readonly fillPicture?: { readonly type: number; readonly blipIndex: number };
   /** Set where the shape, or a group it is in, says it is not to be shown. */
@@ -214,6 +216,8 @@ const FIT_SHAPE_TO_TEXT = 0x0002; // fFitShapeToText
 const EMU_PER_POINT = 12700;
 const PROP_DRAWINGML_COPY = 0x03a9; // §2.3.4.41 metroBlob
 const PROP_FILL_TYPE = 0x0180; // §2.3.7.1
+const PROP_SHADOW_BOOLS = 0x023f; // §2.3.13.23: fShadow, and whether it is stated
+const SHADOW_STATED = 0x00020002;
 const PROP_FILL_BLIP = 0x0186; // a pattern's or a picture's FBSE, counted from 1
 const FILL_PATTERN = 1;
 /** MSOFILLTYPE: a picture repeated at its own size. */
@@ -421,6 +425,9 @@ function readShape(
     transform,
     ...(anchor ? { anchor } : {}),
     paint,
+    ...(((prop(PROP_SHADOW_BOOLS) ?? 0) & SHADOW_STATED) === SHADOW_STATED
+      ? { castsShadow: true }
+      : {}),
     ...(paint.fillHex !== undefined && fillType >= FILL_PATTERN && fillType <= FILL_PICTURE
       ? { fillPicture: { type: fillType, blipIndex: prop(PROP_FILL_BLIP) ?? 0 } }
       : {}),

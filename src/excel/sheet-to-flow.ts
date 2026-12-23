@@ -27,6 +27,7 @@ import type {
   SheetControlBox,
   SheetDoc,
   SheetFormControl,
+  SheetNoteBox,
 } from '@/core/ir/sheet';
 import type { DrawingBox } from '@/excel/column-bands';
 
@@ -756,16 +757,8 @@ const NOTE_SIZE_PT = 9;
 function noteShapes(comment: SheetComment, rtl: boolean): Array<ShapeBlock> {
   const box = comment.shown;
   if (!box) return [];
-  const runs: ReadonlyArray<SheetRichRun> = comment.runs ?? [
-    { text: comment.author ? `${comment.author}:\n${comment.text}` : comment.text },
-  ];
   const frame: ShapeBlock = {
-    ...anchorFloat(box.xPt, box.yPt, 1),
-    width: pt(box.widthPt),
-    height: pt(box.heightPt),
-    geometry: { kind: 'preset', preset: 'rect' },
-    fill: { kind: 'solid', colorHex: box.fillHex },
-    line: { width: pt(NOTE_LINE_PT), colorHex: box.lineHex },
+    ...(box.drawn ?? noteFrame(comment, box)),
     ...(box.shadow
       ? {
           shadow: {
@@ -777,20 +770,6 @@ function noteShapes(comment: SheetComment, rtl: boolean): Array<ShapeBlock> {
           },
         }
       : {}),
-    text: {
-      content: noteParagraphs(runs, box.textAlign),
-      ...automaticMargins({
-        face: runs[0]?.fontName ?? NOTE_FACE,
-        sizePt: runs[0]?.sizePt ?? NOTE_SIZE_PT,
-        left: box.textAlign !== 'right',
-        right: box.textAlign === 'center' || box.textAlign === 'right',
-        top: box.textAnchor !== 'b',
-        bottom: box.textAnchor !== undefined,
-      }),
-      anchor: box.textAnchor ?? 't',
-      overflowClip: { vertical: true, isExcelsOwn: true },
-    },
-    paragraphProperties: {},
   };
   // The line leaves the box at its point nearest the corner; a corner the box
   // covers needs none.
@@ -820,6 +799,35 @@ function noteShapes(comment: SheetComment, rtl: boolean): Array<ShapeBlock> {
     paragraphProperties: {},
   };
   return [line, frame];
+}
+
+// A note's box as its VML shape says it, with the note's own words.
+function noteFrame(comment: SheetComment, box: SheetNoteBox): ShapeBlock {
+  const runs: ReadonlyArray<SheetRichRun> = comment.runs ?? [
+    { text: comment.author ? `${comment.author}:\n${comment.text}` : comment.text },
+  ];
+  return {
+    ...anchorFloat(box.xPt, box.yPt, 1),
+    width: pt(box.widthPt),
+    height: pt(box.heightPt),
+    geometry: { kind: 'preset', preset: 'rect' },
+    fill: { kind: 'solid', colorHex: box.fillHex },
+    line: { width: pt(NOTE_LINE_PT), colorHex: box.lineHex },
+    text: {
+      content: noteParagraphs(runs, box.textAlign),
+      ...automaticMargins({
+        face: runs[0]?.fontName ?? NOTE_FACE,
+        sizePt: runs[0]?.sizePt ?? NOTE_SIZE_PT,
+        left: box.textAlign !== 'right',
+        right: box.textAlign === 'center' || box.textAlign === 'right',
+        top: box.textAnchor !== 'b',
+        bottom: box.textAnchor !== undefined,
+      }),
+      anchor: box.textAnchor ?? 't',
+      overflowClip: { vertical: true, isExcelsOwn: true },
+    },
+    paragraphProperties: {},
+  };
 }
 
 // A note's text, one paragraph per line: its runs carry their own fonts, and
