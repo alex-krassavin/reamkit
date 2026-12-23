@@ -133,6 +133,7 @@ export type {
   TableCell,
   TableLook,
   TableOverlay,
+  TableReach,
   TableProperties,
   TableStyleCondition,
   TableStyleConditionType,

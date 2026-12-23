@@ -249,6 +249,20 @@ describe('words that run on over a page’s side', () => {
 });
 
 describe('a merged cell over a page’s edge', () => {
+  it('leave the rule at the edge of a page they stop just short of', () => {
+    // Four columns are 192 pt wide: words of 185 pt end in them, and those of 297 do not.
+    const leftRules = (text: string): Array<number> => {
+      const cells: Cells = { A2: [text, XF.plain], E2: [null, XF.box] };
+      const [first, second] = pagesOf(book({ cells, more: { colBreaks: [4] } }));
+      const last = first!.words[first!.words.length - 1]!;
+      const edge = first!.words[0]!.x - 1.5 + widthOf(book({ cells }), 4);
+      const shown = second!.rules.filter((r) => r.side === 'left' && r.borderSizePt > 0);
+      return [Math.sign(edge - last.x - last.width), shown.length];
+    };
+    expect(leftRules('one two three four five six seven eight')).toEqual([1, 1]);
+    expect(leftRules(NUMBERS)).toEqual([-1, 0]);
+  });
+
   it('is the same turned round in a sheet that reads from the right', () => {
     const cells: Cells = {
       A1: ['a', XF.plain],

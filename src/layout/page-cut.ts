@@ -61,6 +61,19 @@ export function lineInWindow(item: TextLineItem, shown: CutWindow): TextLineItem
   return { ...part, clip: cutTo(item, shown, boxes) };
 }
 
+/** Where on a line its first word's ink begins and its last one's ends, or undefined for a blank one. */
+export function inkSpan(line: Line): { readonly from: number; readonly to: number } | undefined {
+  const places = tokenPlaces(line);
+  const inks = line.tokens.flatMap((token, i) =>
+    isBlank(token) ? [] : [inkOf(token, places[i]!, line.maxFontSizePt)],
+  );
+  if (inks.length === 0) return undefined;
+  return {
+    from: Math.min(...inks.map((ink) => ink.from)),
+    to: Math.max(...inks.map((ink) => ink.to)),
+  };
+}
+
 /** A line with some of its tokens, the first of them where it stood. */
 function partOf(item: TextLineItem, stays: ReadonlyArray<boolean>, from: number): TextLineItem {
   const { line } = item;

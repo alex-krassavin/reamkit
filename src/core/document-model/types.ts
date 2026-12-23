@@ -1932,6 +1932,30 @@ export interface RowProperties {
    * letters — carries none.
    */
   readonly sheetTopPt?: Pt;
+  /**
+   * A worksheet's row that has nothing of its own in this table, only words that
+   * may run into it from a cell on another page ({@link CellCut}). At the
+   * table's end it is not there where none of them come so far.
+   */
+  readonly ifReached?: true;
+}
+
+/**
+ * How far a worksheet's table is a guess: its projection has only an estimate of
+ * how wide a cell's words are, and the layout, which measures them, takes away
+ * the columns and rows they do not reach ({@link RowProperties.ifReached}). A
+ * table nothing is left of prints no page.
+ */
+export interface TableReach {
+  /**
+   * How many of the last grid columns are past all that the sheet holds, for
+   * words that run on out of it.
+   */
+  readonly spareColumns: number;
+  /** They are the first ones: the sheet reads from the right. */
+  readonly atStart?: true;
+  /** The table after this one is the rest of the same rows. */
+  readonly goesOn?: true;
 }
 
 /** §17.4.7 — the row-level conditional-format flags a `w:cnfStyle` declares. */
@@ -1962,6 +1986,8 @@ export interface TableProperties {
    */
   readonly styleId?: string;
   readonly look?: TableLook;
+  /** What of the table is there only for words that may run into it. */
+  readonly reach?: TableReach;
   readonly widthPt?: Pt;
   readonly widthFraction?: number; // tblW type=pct: w/5000 (1.0 = full content width)
   readonly widthType?: 'auto' | 'dxa' | 'pct' | 'nil';

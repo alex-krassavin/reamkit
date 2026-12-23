@@ -1415,6 +1415,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Words past a sheet's last used column — 2026-12-23, reamkit 1.40.0 (v1 after 5b58775)
+
+- **Change:** a text that runs on past all that its sheet holds goes on to its end, on as many more pages as it needs. Before,
+  the sheet ended with the page the text began on, and even there the words were cut where their face was wider than the
+  estimate the columns were counted by: in Courier New, about a third, they broke off in the middle of the page.
+- **Measured** in Excel for Mac's own print of our run2.xlsx: 39 words in E3 on four pages, 13 words centred in the first
+  page's last column on two, 17 pages in all. Ours prints the same 17 with the same words on each.
+- **How:** the projection knows only an estimate of how wide words are. It gives the sheet a third more columns than that
+  (`ESTIMATE_SLACK`), up to 256, and says which are a guess (`TableProperties.reach`, `RowProperties.ifReached`). The
+  layout measures the words and takes away the columns, the last rows and the pages they do not reach (`asReached`,
+  `src/layout/table-reach.ts`), so a sheet centred on its page is centred by what it shows. A rule at a page's edge
+  gives way to words that cross it, no longer to those thought to.
+- **Not so:** a print area ends the words. A sheet fitted to its pages keeps to them: its scale hangs on how wide the
+  sheet is. A sheet that reads from the right and is centred on its page goes by the plain estimate.
+- **Outputs:** PDF alone.
+- **Empty pages, measured** in the sheets "Data" of our lab1.xlsx and dat1.xlsx, 2 and 22 pages down: Excel prints every
+  page of the sheet up to the last with something on it, empty ones too, also at the end of a strip of columns that more
+  strips follow. Ours prints those between two with something on them (tdf171828_fail_to_import_file.xlsx has 23 now) and,
+  as before, leaves out the end of each strip and a strip with nothing in it.
+- **Assumed, and not asked of Excel:** how far it goes with a text of thousands of letters. cell-value.xlsx has one that
+  takes 26 pages here and ends at the 256th column, 11 in LibreOffice, whose pages after the first show none of it.
+- **Open:** the empty pages above that ours leaves out. A face that stands in for one we do not have may make a page for a
+  sliver of a letter (48495.xlsx).
+- **Corrects** "Open" of the entries on text over a page's edge and over empty cells, both below.
+- **Skills, docs:** the scope guide says it.
+- **Checks:** `tests/sheet-past-last-column.test.ts`, eight cases, four failing on the code before, and one more in
+  `tests/sheet-page-edge.test.ts`. Of 654 workbooks 48 change, with 46 pages and 1387 words more; no page of theirs has a
+  word in its text that it does not show. Seventeen change their number of pages: eleven come nearer to LibreOffice's, four go
+  farther, and two have none to compare. poc-shared-strings.xlsx has 37 pages for 76, of which 75 were empty.
+
 ### A workbook's colour that states the theme and an rgb — 2026-12-23, reamkit 1.40.0 (v1 after 5b58775)
 
 - **Change:** a colour element of a workbook with a `theme` and an `rgb` (§18.8.3) is the theme's colour, and the `rgb`, or
@@ -1437,8 +1467,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Assumed, and not asked of Excel:** that it prints the titles with their rule. LibreOffice does. The rule of the row that
   ended the page before is still drawn over the row that opens the next, under the titles too, as it was.
 - **Skills, docs:** none needed.
-- **Checks:** `tests/title-rows-rule.test.ts`, four cases, all failing on the code before. With the 17 .xlsx that have title
-  rows and the 12 .xls printed, three change: tdf113271.xlsx, tdf171828_fail_to_import_file.xlsx and CVLKRA-KYC_Download_File_Structure_V3.1.xlsx.
+- **Checks:** `tests/title-rows-rule.test.ts`, four cases, all failing on the code before. Of 654 workbooks six change:
+  tdf113271.xlsx, tdf171828_fail_to_import_file.xlsx and CVLKRA-KYC_Download_File_Structure_V3.1.xlsx have such title rows, and
+  GeneralFormatTests.xlsx, NumberFormatTests.xlsx and NumberFormatApproxTests.xlsx print the letters of their columns, which
+  repeat like them: the rule under the letters is on every page as dark as on the first.
 
 ### Text and merged cells over a page's edge — 2026-12-23, reamkit 1.40.0 (v1 after 8520343)
 
@@ -1467,9 +1499,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Not confirmed in Excel:** a print area that cuts a merged cell. LibreOffice shows the part of it in the area, set as in the
   whole sheet, also of one that begins over it or left of it; ours does the same now. That a data bar, an icon, a
   sparkline, a dropdown, a note's mark and diagonals stand in a cut cell's first part alone is assumed.
-- **Open:** words past the last used column still end there where Excel prints more pages for them (run2: 17, ours 9).
-  Words that run into a print area from a cell outside it: LibreOffice shows them where they come from the right, ours
-  does not. A row taller than its page keeps the older way. Title columns (`_xlnm.Print_Titles` with a column range)
+- **Open:** words that run into a print area from a cell outside it: LibreOffice shows them where they come from the
+  right, ours does not. A row taller than its page keeps the older way. Title columns (`_xlnm.Print_Titles` with a column range)
   are not repeated, and that is not reported.
 - **Corrects** "Open" of the entry on text over empty cells and "Not yet right" of the one on merged cells, both below.
 - **Skills, docs:** the scope guide says it.
@@ -2051,8 +2082,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   for all twelve .xls; the .xlsx written from one holds every empty cell with its format
 - **Assumed:** a selection reaches past the last filled column of the sheet as far as its cells do; in a sheet that
   reads from the right it goes to the left. A sparkline in a cell stops the text.
-- **Open:** Excel carries such a text over the edge of the page onto the next, and prints as many more pages as it needs
-  (run2: 17 pages, ours 9). `fill` alignment repeats the text over its cell and the empty `fill` cells after it; ours shows it
+- **Open:** `fill` alignment repeats the text over its cell and the empty `fill` cells after it; ours shows it
   once. A diagonal rule of an empty neighbour is drawn over the words in Excel, not in ours. A General number was
   counted in the workbook's default font and not in the cell's, and the `.xlsx` writer left out a row's and a column's
   own format: both done since, see the entries above.

@@ -32,6 +32,7 @@ import type {
   TableCell,
   TableOverlay,
   TableProperties,
+  TableReach,
   TableRow,
   TurnedCellText,
 } from '@/core/document-model';
@@ -79,6 +80,7 @@ import {
   parseTitleRowRange,
 } from '@/excel';
 import {
+  ESTIMATE_SLACK,
   HEADING_COL_TWIPS,
   bandedTables,
   computeColumnBands,
@@ -1248,6 +1250,7 @@ function gridBody(
   // Without columns to run into, the cell keeps its own width and the layout
   // wraps the text inside it: open-as-read-only.xlsx declares `<dimension
   // ref="A1"/>` and its single sentence came out as nine stacked lines.
+  const lastUsedCol = usedCol;
   usedCol += overflowColumnsPastUsedRange(
     worksheet,
     usedCol,
@@ -2684,6 +2687,14 @@ function gridBody(
   // up can spill the last column of a band onto an extra page).
   const bandWidths = scaledColumnWidths(visibleWidths, printScale, scaled);
   const bandTotal = bandWidths.reduce((sum, w) => sum + w, 0);
+  // The columns past the used range, but for those a drawing lies over.
+  const drawnTwips = (print.drawingExtentPt?.widthPt ?? 0) * TWIPS_PER_POINT * printScale;
+  let spareColumns = 0;
+  for (let i = visibleCols.length - 1, left = bandTotal; cutsBoxes && i >= 0; i--) {
+    left -= bandWidths[i]!;
+    if (visibleCols[i]! + colStart <= lastUsedCol || left < drawnTwips) break;
+    spareColumns++;
+  }
   if (
     !print.screen &&
     colCount > 1 &&
@@ -2703,7 +2714,7 @@ function gridBody(
         bands,
         tableProperties,
         titleRowIndex,
-        Math.round((print.drawingExtentPt?.widthPt ?? 0) * TWIPS_PER_POINT * printScale),
+        Math.round(drawnTwips),
         headings
           ? {
               columns: visibleCols.map((c) => c + colStart),
@@ -2715,6 +2726,7 @@ function gridBody(
           ? { sheetLeftPt, drawings: scaledBoxes(print.drawingBoxesPt, printScale) }
           : undefined,
         cutsBoxes ? wordsOf : undefined,
+        spareColumns,
       );
       reportHeadings();
       return banded;
@@ -2734,18 +2746,23 @@ function gridBody(
   // column headings in row 17, under a form block) never repeated. Cutting the
   // sheet in two at that row makes it leading, and two abutting tables of the
   // same grid lay out exactly as one.
+  const reach: TableReach | undefined = spareColumns > 0 ? { spareColumns } : undefined;
   if (titleRowIndex > 0 && titleRowIndex < rows.length) {
     const titleStart = titleRowIndex;
+    const reached = reach ? { ...tableProperties, reach } : tableProperties;
+    const goingOn = reach
+      ? { ...tableProperties, reach: { ...reach, goesOn: true as const } }
+      : tableProperties;
     const grid = bandWidths.map((w) => twipsToPt(w));
     const overlay = sheetFrame(sheetLeftPt, grid, 0);
     return [
       {
         kind: 'table',
-        table: { properties: tableProperties, grid, rows: rows.slice(0, titleStart), ...overlay },
+        table: { properties: goingOn, grid, rows: rows.slice(0, titleStart), ...overlay },
       },
       {
         kind: 'table',
-        table: { properties: tableProperties, grid, rows: rows.slice(titleStart), ...overlay },
+        table: { properties: reached, grid, rows: rows.slice(titleStart), ...overlay },
       },
     ];
   }
@@ -2767,7 +2784,11 @@ function gridBody(
     : undefined;
   if (headed) reportHeadings();
   const table: Table = {
-    properties: frozen ? { ...tableProperties, frozen } : tableProperties,
+    properties: {
+      ...tableProperties,
+      ...(frozen ? { frozen } : {}),
+      ...(reach ? { reach } : {}),
+    },
     // The print scale shrinks the whole sheet, columns included — `bandWidths`
     // above already scales them for the banded path, and the single-table path
     // has to agree. It emitted full-width columns for a scaled sheet, which was
@@ -3774,9 +3795,13 @@ export function cellPaintsSomething(cell: WorksheetCell | undefined, styles: Xls
 
 /**
  * How many empty columns past the used range the last column's text needs to
- * run into, bounded by the printable width (Excel stops at the page edge too)
- * — or, on a `screen`, which has no edge, only by the column cap; an `image`
- * of the sheet gives it none, its edge being the used range's.
+ * run into: on paper as on a `screen` all of them, up to the column cap. Excel
+ * prints as many more pages as the text goes over (probe run2: 39 words in E3
+ * on four pages, and 13 words centred in the first page's last column on two).
+ * On paper they are more than it is thought to need, and the layout takes away
+ * those its words do not reach ({@link TableReach}). A sheet fitted to its pages
+ * and a table that is not paper give it the width of one page; an `image` of
+ * the sheet none, its edge being the used range's.
  *
  * Only the last used column can want them — anywhere else the grid already has
  * neighbours. Zero for the overwhelming majority of sheets, which keeps their
@@ -3827,6 +3852,13 @@ function overflowColumnsPastUsedRange(
     acrossAt.set(cell.row, columns.add(cell.column));
   }
 
+  const goesOn = screen || (rooms && !worksheet.fitToPage);
+  // Drawings stand on a sheet that reads from the right by the width of its
+  // grid, and in the middle of the page they would move with a guess.
+  const { horizontalCentered } = worksheet.printOptions ?? {};
+  const isMirroredMid = worksheet.rightToLeft === true && horizontalCentered === true;
+  const slack = goesOn && !screen && !isMirroredMid ? 1 + ESTIMATE_SLACK : 1;
+
   let needTwips = 0;
   for (const cell of lastOfRow.values()) {
     const xf = styles.cellXfs[cell.styleIndex ?? 0];
@@ -3852,7 +3884,7 @@ function overflowColumnsPastUsedRange(
     if (flow !== 'left' && !(rooms && flow === 'center')) continue;
     // Text is measured in Excel's own unit — see textTwipsUnit at the top of
     // worksheetToBody; charWidthUnits has already scaled into it.
-    const textTwips = estimateChars(text) * charTwips(xf, styles, TWIPS_PER_EXCEL_CHAR);
+    const textTwips = slack * estimateChars(text) * charTwips(xf, styles, TWIPS_PER_EXCEL_CHAR);
     // Centred, it runs half as far out on this side as it is too wide.
     needTwips = Math.max(
       needTwips,
@@ -3863,8 +3895,9 @@ function overflowColumnsPastUsedRange(
 
   let gridTwips = 0;
   for (let abs = 0; abs <= usedCol; abs++) gridTwips += widthOf(abs);
-  // A window has no right edge for the text to stop at; the cap below holds.
-  const limit = screen ? Infinity : sheetContentWidthTwips(worksheet);
+  // A window has no right edge for the text to stop at, and paper goes on on
+  // the next page; the cap below holds.
+  const limit = goesOn ? Infinity : sheetContentWidthTwips(worksheet);
 
   // Bounded independently of the width budget: a run of `<col width="0.01">`
   // would otherwise take thousands of iterations to fill one page. No page can
@@ -4275,6 +4308,7 @@ function mirrorTable(table: Table, screen: boolean): Table {
       // The pane's frozen columns are the first ones, and they are on the
       // right now — a pinned edge the window would show on the wrong side.
       ...(frozen && frozen.rows > 0 ? { frozen: { rows: frozen.rows, cols: 0 } } : {}),
+      ...(properties.reach ? { reach: { ...properties.reach, atStart: true as const } } : {}),
       ...(!screen && properties.alignment !== 'center' ? { alignment: 'right' as const } : {}),
     },
     grid: [...table.grid].reverse(),

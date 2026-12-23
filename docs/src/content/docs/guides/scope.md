@@ -740,8 +740,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   that holds something, as in Excel; `centerContinuous` centres a text across the
   empty cells that say the same. A number too wide shows as `#`. A PDF's page cuts
   such a text, and a merged cell, at its edge, and the next page goes on with it, as
-  in Excel. Past the last used column no page is made for the rest of a text, where
-  Excel makes one, and `fill` alignment shows the text once instead of repeating it.
+  in Excel; past the last used column it makes as many more pages as the text needs,
+  except on a sheet fitted to its pages. `fill` alignment shows the text once instead
+  of repeating it.
   In `.docx` output the cells a text runs over are joined where they have no fill or
   rules of their own.
 - **Frozen panes** round-trip through the writer and become sticky header rows /

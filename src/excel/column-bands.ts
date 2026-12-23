@@ -14,6 +14,7 @@ import type {
   TableCell,
   TableOverlay,
   TableProperties,
+  TableReach,
   TableRow,
 } from '@/core/document-model';
 
@@ -94,6 +95,10 @@ export function withHeadingBand(
     {
       properties: {
         isHeader: true,
+        // They stand over the numbers of rows that are there.
+        ...(rows.length > 0 && rows.every((row) => row.properties.ifReached)
+          ? { ifReached: true }
+          : {}),
         ...(lettersPt !== undefined ? { height: pt(lettersPt), heightRule: 'exact' as const } : {}),
       },
       cells: letters,
@@ -212,8 +217,10 @@ export function bandedTables(
   },
   sheet?: { readonly sheetLeftPt: number; readonly drawings: ReadonlyArray<DrawingBox> },
   words?: ReadonlyMap<TableCell, WordsAcross>,
+  spareColumns = 0,
 ): Array<BodyElement> {
   const cutter = words ? new BandCutter(columnWidths, words) : undefined;
+  const firstSpare = columnWidths.length - spareColumns;
   return bands.flatMap((band, bandIndex) => {
     const bandLeft = columnWidths.slice(0, band.start).reduce((sum, w) => sum + w, 0);
     const bandTwips = columnWidths.slice(band.start, band.end + 1);
@@ -298,7 +305,24 @@ export function bandedTables(
           { rows: bandRows.slice(titleRowIndex), numbers: bandRowNumbers.slice(titleRowIndex) },
         ]
       : [{ rows: bandRows, numbers: bandRowNumbers }];
-    return parts.map((part) => {
+    // What stands in the band only if the words come so far is the layout's to
+    // take away again; the first band and one under a drawing are there anyway.
+    const mayGo = bandIndex > 0 && !hostsDrawing;
+    const isCertain = (row: TableRow): boolean =>
+      underDrawing(row) ||
+      row.cells.some((cell) =>
+        cellDrawsSomething(cell, cutter?.isBare(cell) !== true && cutter?.isPassing(cell) !== true),
+      );
+    const spare = Math.max(0, band.end + 1 - Math.max(band.start, firstSpare));
+    const isGuess = spare > 0 || (mayGo && !isCertain(bandRows[bandRows.length - 1]!));
+    const reachOf = (goesOn: boolean): { reach?: TableReach } =>
+      isGuess ? { reach: { spareColumns: spare, ...(goesOn ? { goesOn: true } : {}) } } : {};
+    const marked = (row: TableRow): TableRow =>
+      mayGo && !isCertain(row)
+        ? { ...row, properties: { ...row.properties, ifReached: true } }
+        : row;
+    if (isGuess) for (const part of parts) part.rows = part.rows.map(marked);
+    return parts.map((part, partIndex) => {
       const headed = headings
         ? withHeadingBand(
             part.rows,
@@ -311,7 +335,7 @@ export function bandedTables(
       return {
         kind: 'table' as const,
         table: {
-          properties,
+          properties: { ...properties, ...reachOf(partIndex < parts.length - 1) },
           ...overlayAt(headed ? twipsToPt(headings?.band?.colTwips ?? HEADING_COL_TWIPS) : 0),
           grid: headed ? headed.widths.map((w) => twipsToPt(w)) : grid,
           // The break that starts a band belongs to whatever row comes FIRST.
@@ -343,9 +367,11 @@ function cellDrawsSomething(cell: TableCell, hasWords: boolean): boolean {
 
 /**
  * How far past the estimate of their width a cell's words may still come, by
- * share: a page they are not expected on gets them, but is not made for them.
+ * share. It goes by Roboto (`charWidthUnits`): Courier New and Verdana are up to
+ * a third wider. The layout, which measures the words, takes away what they do
+ * not reach ({@link TableReach}).
  */
-const ESTIMATE_SLACK = 0.15;
+export const ESTIMATE_SLACK = 0.35;
 
 /** Splits a cell's properties into how it is painted and how its words are set. */
 function paintAndWords(properties: CellProperties): {
@@ -374,8 +400,10 @@ function paintAndWords(properties: CellProperties): {
 class BandCutter {
   /** Where each column begins, and the last one ends. */
   private readonly lefts: ReadonlyArray<number>;
-  /** The parts none of whose words are expected to stand on their page. */
+  /** The parts none of whose words can stand on their page. */
   private readonly bare = new Set<TableCell>();
+  /** Those whose words began on another page, and may stand on theirs. */
+  private readonly passing = new Set<TableCell>();
   /** Of the last merged cell cut that begins in a column: whether its part is one of those. */
   private readonly bareFrom = new Map<number, boolean>();
 
@@ -395,6 +423,11 @@ class BandCutter {
   /** Whether a part shows no words, as far as can be told before they are laid out. */
   isBare(cell: TableCell): boolean {
     return this.bare.has(cell);
+  }
+
+  /** Whether only the layout can tell if a cell's words come so far. */
+  isPassing(cell: TableCell): boolean {
+    return this.passing.has(cell);
   }
 
   /** The cells of one row that stand in a band. */
@@ -438,11 +471,11 @@ class BandCutter {
     const { textRoom, textAcross } = cell.properties;
     if (!textRoom && !textAcross) return false;
     const { first, last } = this.reachOf(cell, start);
-    return first <= band.end && last >= band.start && this.standsIn(cell, start, band, true);
+    return first <= band.end && last >= band.start && this.standsIn(cell, start, band);
   }
 
-  /** Whether the words of a cell come as far as a band, a little farther where `generously`. */
-  private standsIn(cell: TableCell, start: number, band: ColumnBand, generously: boolean): boolean {
+  /** Whether the words of a cell may come as far as a band. */
+  private standsIn(cell: TableCell, start: number, band: ColumnBand): boolean {
     const words = this.words.get(cell);
     if (!words) return true;
     const { boxEnd } = this.reachOf(cell, start);
@@ -452,7 +485,7 @@ class BandCutter {
     const right = this.lefts[boxEnd + 1]! + (cut?.afterPt ?? 0) / twipsToPt(1);
     const isWrapped = cell.properties.noWrap !== true;
     const width = isWrapped ? Math.min(words.widthTwips, right - left) : words.widthTwips;
-    const slack = generously ? words.widthTwips * ESTIMATE_SLACK : 0;
+    const slack = words.widthTwips * ESTIMATE_SLACK;
     const from =
       words.flow === 'right'
         ? right - width
@@ -504,8 +537,8 @@ class BandCutter {
       },
     };
     // The rows a merged cell goes on through have words where it has.
-    if (isOrigin) this.bareFrom.set(start, !this.standsIn(cell, start, band, false));
-    if (this.bareFrom.get(start) !== false) this.bare.add(part);
+    if (isOrigin) this.bareFrom.set(start, !this.standsIn(cell, start, band));
+    (this.bareFrom.get(start) === false ? this.passing : this.bare).add(part);
     return part;
   }
 
@@ -517,9 +550,8 @@ class BandCutter {
     const { textRoom: _room, textAcross: _across, ...rest } = cell.properties;
     const { cut, ...room } = this.running(cell, start, band, start);
     const isCut =
-      (first < band.start &&
-        this.standsIn(cell, start, { start: first, end: band.start - 1 }, true)) ||
-      (last > band.end && this.standsIn(cell, start, { start: band.end + 1, end: last }, true));
+      (first < band.start && this.standsIn(cell, start, { start: first, end: band.start - 1 })) ||
+      (last > band.end && this.standsIn(cell, start, { start: band.end + 1, end: last }));
     return { ...cell, properties: { ...rest, ...room, ...(isCut ? { cut } : {}) } };
   }
 
@@ -542,7 +574,7 @@ class BandCutter {
       properties: { ...words, ...paint, ...room, cut },
     };
     out[at] = part;
-    if (!this.standsIn(guest, start, band, false)) this.bare.add(part);
+    this.passing.add(part);
   }
 
   /**

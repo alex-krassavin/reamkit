@@ -17,6 +17,7 @@
 // and the AttachedFile/SignaturePlaceholder option types. Moving those value
 // objects out of pdf/ is mechanical follow-up work, not part of the freeze.
 
+import type { WordsShown } from '@/layout/table-reach';
 import type {
   BodyElement,
   Border,
@@ -140,7 +141,8 @@ import type { EndedLine } from '@/core/drawingml/line-ends';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
-import { lineInWindow } from '@/layout/page-cut';
+import { inkSpan, lineInWindow } from '@/layout/page-cut';
+import { asReached, rowsOfRunningWords } from '@/layout/table-reach';
 import { buriesWords, pageItemBounds, tokenStretch, underItsDrawings } from '@/layout/page-doc';
 import {
   GLUE_SHRINK_RATIO,
@@ -4036,6 +4038,8 @@ function layoutOnce(
   // Layout each body block within its owning section's content width.
   let sectionIdx = 0;
   const bodyFrames = frameGroups(numberedBody, options);
+  // The tables of a sheet made on an estimate, as their words reach them.
+  const reached = new Map<number, Table | undefined>();
   const blocks: Array<LaidOutBlock> = numberedBody.map((el, idx) => {
     while (sectionIdx < sectionCtxs.length - 1 && idx >= sectionCtxs[sectionIdx]!.endIndex) {
       sectionIdx++;
@@ -4058,6 +4062,20 @@ function layoutOnce(
       marginTopPt: ctx.marginTop,
       marginBottomPt: ctx.marginBottom,
     };
+    if (el.kind === 'table' && el.table.properties.reach) {
+      if (!reached.has(idx)) {
+        const next = el.table.properties.reach.goesOn ? numberedBody[idx + 1] : undefined;
+        const parts = next?.kind === 'table' ? [el.table, next.table] : [el.table];
+        const lay = (table: Table): ReadonlyArray<RowLayout> =>
+          layoutTableBlock(table, ctx.options ?? options, fontResources, imageResources, width)
+            .rows;
+        const shown = parts.map((table) => wordsShown(table, lay));
+        for (const [i, table] of asReached(parts, shown).entries()) reached.set(idx + i, table);
+      }
+      const table = reached.get(idx);
+      if (!table) return emptyBlock(options);
+      return layoutTableBlock(table, ctx.options ?? options, fontResources, imageResources, width);
+    }
     const group = bodyFrames.starts.get(idx);
     if (group)
       return layoutFrameBlock(group, ctx.options ?? options, fontResources, imageResources, width);
@@ -27242,6 +27260,45 @@ function cellLineOffset(cell: CellLayout, line: Line): number {
 }
 
 /**
+ * Where the words of a sheet's table that may run on out of their cells show in it.
+ *
+ * @param table The table.
+ * @param lay   Lays out some rows of it.
+ */
+function wordsShown(
+  table: Table,
+  lay: (table: Table) => ReadonlyArray<RowLayout>,
+): Array<WordsShown> {
+  const running = rowsOfRunningWords(table);
+  if (running.length === 0) return [];
+  const isMirrored = table.properties.reach?.atStart === true;
+  const rows = lay({ ...table, rows: running.map((i) => table.rows[i]!) });
+  return rows.flatMap(({ cells, columnXOffsets }, r) =>
+    cells.flatMap((cell, i): Array<WordsShown> => {
+      const x = columnXOffsets[i] ?? 0;
+      const [before, after] = [cell.textRoom?.beforePt ?? 0, cell.textRoom?.afterPt ?? 0];
+      const inks = cell.lines.flatMap((line) => {
+        const ink = inkSpan(line);
+        if (!ink) return [];
+        const from = x - (cell.cut?.beforePt ?? 0) + cell.padLeftPt + cellLineOffset(cell, line);
+        return [{ from: from + ink.from, to: from + ink.to }];
+      });
+      // The cells a text is centred across are all there, though it is shorter.
+      const { textAcross } = table.rows[running[r]!]!.cells[i]!.properties;
+      const isGuest = isMirrored ? cell.cut?.goesOnAfter : cell.cut?.comesFromBefore;
+      if (textAcross && !isGuest && inks.length > 0) {
+        inks.push({ from: x, to: x + cell.widthPt });
+      }
+      const fromPt = Math.max(x - before, Math.min(...inks.map((ink) => ink.from)));
+      const toPt = Math.min(x + cell.widthPt + after, Math.max(...inks.map((ink) => ink.to)));
+      return toPt - fromPt > CUT_SLACK_PT
+        ? [{ row: running[r]!, column: cell.colStart, fromPt, toPt }]
+        : [];
+    }),
+  );
+}
+
+/**
  * Takes the rules off the edges a sheet's text crosses where it runs on out of
  * its cell: Excel draws none there, neither the cell's own nor its neighbour's,
  * of whatever weight, while the rules over and under the words stay (probe
@@ -27285,7 +27342,10 @@ function dropCrossedRules(cells: Array<CellLayout>): void {
       bare(k + 1, 'left');
       edge += cells[k + 1]!.widthPt;
     }
-    if (goesOnAfter && past > room.afterPt) bare(k, 'right');
+    // The page's own edges, which words of the pages beside it may stop short of.
+    const crosses = (edgePt: number): boolean =>
+      start < edgePt && start + line.contentWidthPt > edgePt;
+    if (goesOnAfter && crosses(cell.widthPt + room.afterPt)) bare(k, 'right');
     const under = Math.min(-start, room.beforePt);
     edge = 0;
     for (k = i; edge < under && k > 0; k--) {
@@ -27293,7 +27353,7 @@ function dropCrossedRules(cells: Array<CellLayout>): void {
       bare(k - 1, 'right');
       edge += cells[k - 1]!.widthPt;
     }
-    if (comesFromBefore && -start > room.beforePt) bare(k, 'left');
+    if (comesFromBefore && crosses(-room.beforePt)) bare(k, 'left');
   }
 }
 
