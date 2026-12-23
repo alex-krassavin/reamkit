@@ -740,6 +740,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   honouring manual column breaks — instead of being squeezed onto one page width.
   Printed row and column headings shrink with a sheet the print scale fits; a chart
   sheet prints landscape unless it says otherwise, its chart filling the page.
+  A workbook with a password to open is refused with an error that says so.
 - **Text wider than its cell** — in PDF, SVG and HTML it runs on over the empty cells
   beside it, to the side its alignment points (both sides where it is centred), over
   their fills and without the upright rules it crosses, and stops at the first cell

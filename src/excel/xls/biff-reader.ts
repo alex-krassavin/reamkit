@@ -81,6 +81,7 @@ const REC = {
   SST: 0x00fc,
   CONTINUE: 0x003c,
   DATEMODE: 0x0022,
+  FILEPASS: 0x002f, // a password to open: ciphertext follows
   DIMENSIONS: 0x0200,
   NUMBER: 0x0203,
   RK: 0x027e,
@@ -162,7 +163,8 @@ interface BiffRecord {
  * @param xls The `.xls` bytes (an OLE2/CFB container holding a `Workbook` stream).
  * @param onLoss Told what of the workbook's drawings does not come through.
  * @returns The parsed spreadsheet IR tree.
- * @throws Error on a non-OLE / non-BIFF8 input or a workbook with no worksheets
+ * @throws Error on a non-OLE / non-BIFF8 input, a workbook that asks for a password
+ *   or one with no worksheets
  *   (the reader's sniff keeps malformed inputs away); a structurally odd record
  *   is skipped, never fatal.
  */
@@ -180,6 +182,15 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   // strings differently and is out of scope.
   if (globals[0]!.data.length >= 2 && readU16(globals[0]!.data, 0) !== 0x0600) {
     throw new Error('.xls: only BIFF8 (Excel 97-2003) is supported — re-save as .xlsx');
+  }
+
+  // [MS-XLS] §2.4.117 — from here on the heads of the records can be read and their
+  // data cannot: the kinds of the sheets, their names and cells would be noise.
+  if (globals.some((rec) => rec.type === REC.FILEPASS)) {
+    throw new Error(
+      '.xls: locked with a password, and only an .xlsx can be opened with one — ' +
+        're-save it without the password, or as .xlsx',
+    );
   }
 
   let date1904 = false;

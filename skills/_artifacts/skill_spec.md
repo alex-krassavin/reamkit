@@ -1415,6 +1415,16 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A locked .xls is refused for its password — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
+
+- **Change:** an `.xls` with a `FilePass` record ([MS-XLS] §2.4.117) throws an error that names the password and the way out. Before,
+  the kinds of its sheets were read out of the ciphertext, and it was refused for having "no worksheets".
+- **Not a `WrongPasswordError`:** no password opens it here, and a caller that asks again on that class would ask for ever.
+- **Open:** opening one. The hashes and RC4 are in `src/core/crypto/primitives.ts`; §2.2.10 and [MS-OFFCRYPTO] §2.3.5 to §2.3.7
+  say how. `.doc` and `.ppt` lock themselves the same three ways, and are read as empty with a loss.
+- **Skills:** none needed. **Docs:** `scope.md`.
+- **Checks:** `tests/xls-locked.test.ts`, one case, failing on the code before. None of the corpus's twelve `.xls` is locked.
+
 ### The converter takes a password — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** `createConverter().convert(bytes, { to, password })` opens a protected `.docx`, `.xlsx`, `.pptx` or PDF for every target.
