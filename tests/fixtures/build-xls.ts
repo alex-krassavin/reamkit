@@ -53,6 +53,31 @@ export function mulRkRec(row: number, colFirst: number, ints: ReadonlyArray<numb
   return rec(0x00bd, d);
 }
 
+// BLANK record (0x0201): rw(2) col(2) ixfe(2) — a cell that has a format only.
+export function blankRec(row: number, col: number, ixfe: number): Uint8Array {
+  const d = new Uint8Array(6);
+  const v = new DataView(d.buffer);
+  v.setUint16(0, row, true);
+  v.setUint16(2, col, true);
+  v.setUint16(4, ixfe, true);
+  return rec(0x0201, d);
+}
+
+// MULBLANK record (0x00BE): rw(2) colFirst(2) ixfe(2)… colLast(2).
+export function mulBlankRec(
+  row: number,
+  colFirst: number,
+  ixfes: ReadonlyArray<number>,
+): Uint8Array {
+  const d = new Uint8Array(6 + ixfes.length * 2);
+  const v = new DataView(d.buffer);
+  v.setUint16(0, row, true);
+  v.setUint16(2, colFirst, true);
+  ixfes.forEach((ixfe, k) => v.setUint16(4 + k * 2, ixfe, true));
+  v.setUint16(4 + ixfes.length * 2, colFirst + ixfes.length - 1, true);
+  return rec(0x00be, d);
+}
+
 export function labelSstRec(row: number, col: number, isst: number, ixfe = 0): Uint8Array {
   const d = new Uint8Array(10);
   d.set(cellHead(row, col, ixfe), 0);
@@ -979,12 +1004,16 @@ export function rowRec(opts: {
   readonly heightPt: number;
   readonly custom?: boolean;
   readonly hidden?: boolean;
+  /** ixfe with fGhostDirty (0x80): the format of the row's cells without a record. */
+  readonly ixfe?: number;
 }): Uint8Array {
   const d = new Uint8Array(16);
   const v = new DataView(d.buffer);
   v.setUint16(0, opts.row, true); // rw
   v.setUint16(6, Math.round(opts.heightPt * 20) & 0x7fff, true); // miyRw (twips)
-  v.setUint16(12, (opts.custom ? 0x40 : 0) | (opts.hidden ? 0x20 : 0), true); // option flags
+  const own = opts.ixfe === undefined ? 0 : 0x80;
+  v.setUint16(12, (opts.custom ? 0x40 : 0) | (opts.hidden ? 0x20 : 0) | own, true); // option flags
+  v.setUint16(14, opts.ixfe ?? 0, true);
   return rec(0x0208, d);
 }
 
@@ -995,12 +1024,15 @@ export function colInfoRec(opts: {
   readonly last: number;
   readonly widthChars: number;
   readonly hidden?: boolean;
+  /** The format of the columns' cells without a record; 15 is a cell's own default. */
+  readonly ixfe?: number;
 }): Uint8Array {
   const d = new Uint8Array(12);
   const v = new DataView(d.buffer);
   v.setUint16(0, opts.first, true);
   v.setUint16(2, opts.last, true);
   v.setUint16(4, Math.round(opts.widthChars * 256), true); // coldx
+  v.setUint16(6, opts.ixfe ?? 0, true);
   v.setUint16(8, opts.hidden ? 0x01 : 0, true);
   return rec(0x007d, d);
 }

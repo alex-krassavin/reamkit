@@ -1706,6 +1706,20 @@ export interface CellProperties {
    */
   readonly noWrap?: boolean;
   /**
+   * How far that one line may run on out of the cell, in grid columns: over
+   * cells that hold nothing, to its left and to its right. They stay cells of
+   * their own, their grounds lie under the words, and a rule the words cross is
+   * not drawn. Absent ⇒ the line is cut at the cell's own edges.
+   */
+  readonly textRoom?: { readonly before: number; readonly after: number };
+  /**
+   * §18.18.40 `centerContinuous` — how many of the cells after it the cell's
+   * text is centred across together with its own, and wraps in where it wraps.
+   * They are empty, stay cells of their own with their grounds, and no rule
+   * stands between them. {@link textRoom} counts from the last of them.
+   */
+  readonly textAcross?: number;
+  /**
    * §17.4.21 `w:hideMark` — the cell's end-of-cell mark is not counted when the
    * row's height is measured, so an EMPTY cell that says so adds nothing at all.
    */

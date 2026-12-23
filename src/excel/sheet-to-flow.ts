@@ -160,6 +160,15 @@ export interface ProjectSheetOptions {
    * label into the column before its own.
    */
   readonly spill?: boolean;
+  /**
+   * How a cell's text runs on over its empty neighbours: as room beside a cell
+   * that stays as wide as it is ({@link CellProperties.textRoom}), as Excel
+   * draws it, or, without this, as a span over the neighbours that paint
+   * nothing of their own. A medium that draws the sheet, a page or a window,
+   * asks for the room, and {@link screen} implies it. One whose tables hold a
+   * cell's text inside the cell, a Word document, needs the span.
+   */
+  readonly textRooms?: boolean;
 }
 
 /**
@@ -280,6 +289,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     const gridBody = worksheetToBody(ws.grid, sheet.sharedStrings, sheet.styles, sheet.date1904, {
       ...(screen ? { screen } : {}),
       ...(options.spill === false ? { spill: false } : {}),
+      ...((options.textRooms ?? screen) ? { textRooms: true } : {}),
       ...(screen && options.wholeSheetPages === true ? { image: true } : {}),
       ...(printArea ? { printArea } : {}),
       ...(titleRows ? { titleRows } : {}),

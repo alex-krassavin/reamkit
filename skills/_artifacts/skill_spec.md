@@ -1415,6 +1415,44 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Text over the empty cells beside it, and the empty cells of an .xls — 2026-12-23, reamkit 1.40.0 (v1 after f27e385)
+
+- **Change:** a text wider than its cell runs on over any empty neighbour, as in Excel, whatever that one is filled or
+  ruled with; before, a neighbour with a fill or a rule cut it, and where it did run on the cells were joined and lost
+  the borders they had. An .xls's cells that hold nothing but a format (Blank, [MS-XLS] §2.4.20, and MulBlank,
+  §2.4.174), a row's own format (Row, §2.4.221, fGhostDirty) and a column's (ColInfo, §2.4.53, ixfe) are read: without
+  them a form of empty ruled cells had no frame at all.
+- **Measured** in Excel for Mac's own print of two workbooks of ours (run1, run2; Calibri 11):
+  - The text goes over every cell that holds nothing, left-aligned to the right, right-aligned to the left, centred to
+    both sides about its own cell; the neighbour's fill lies under the words. It stops at the first cell that holds
+    something, an empty string, a blank or a formula that gives "" included, and at a merge, even an empty one.
+  - Every upright rule the words cross is left out, the cell's own and the neighbour's, thin, thick and double alike.
+    The rules over and under them stay, and so does a rule past the end of the words and the one the text is stopped at.
+  - Wrapped, justified and distributed text stays in its cell, the last two in lines whatever wrapText says. A number
+    never runs on: too wide, it shows as `#`.
+  - `centerContinuous` (§18.18.40) centres a text or a number across its own cell and the empty ones after it that say
+    the same, up to a cell that says otherwise, holds something or is merged; it wraps in the whole of them, no rule
+    stands between them, and wider still it runs out on both sides.
+  - An empty cell makes the print longer or wider when it has a fill (a white one too) or a border, not for a number
+    format, a font or an alignment; a row's or column's format past the data never does. Ours agreed already: 19 pages
+    of 19 in run1.
+- **How:** `CellProperties.textRoom` and `textAcross` say how far the one line may stand out over cells that stay cells
+  of their own; the layout cuts the line there and drops the rules it crosses by the line's measured ends. HTML goes by
+  an estimate of the width. The flow a `.docx` is written from keeps the older joined cells
+  (`ProjectSheetOptions.textRooms`), now also over a neighbour whose rules differ only by the print scale.
+- **Corpus** (654 workbooks): 136 .xlsx and 9 of the 12 .xls print differently, on 220 pages that show it.
+  15228.xls has 41 pages for 39 (its white cells past the data, as in Excel; LibreOffice has 44, with a wider default
+  column and the notes at the end), FillWithoutColor.xlsx 12 for 11, as LibreOffice. Markdown is the same byte for byte
+  for all twelve .xls; the .xlsx written from one holds every empty cell with its format
+- **Assumed:** a selection reaches past the last filled column of the sheet as far as its cells do; in a sheet that
+  reads from the right it goes to the left. A sparkline in a cell stops the text.
+- **Open:** Excel carries such a text over the edge of the page onto the next, and prints as many more pages as it needs
+  (run2: 17 pages, ours 9). `fill` alignment repeats the text over its cell and the empty `fill` cells after it; ours shows it
+  once. A diagonal rule of an empty neighbour is drawn over the words in Excel, not in ours. A General number is
+  counted in the workbook's default font and not in the cell's: in another one it can be drawn wider than its cell,
+  and then stands out over an empty, unruled neighbour. The `.xlsx` writer still leaves out a row's and a column's own
+  format, and does not say so.
+
 ### Where the drawings of an .xls stand — 2026-12-23, reamkit 1.39.0 (v1 after 15cb22a)
 
 - **Change:** the drawings of an .xls stand where Excel puts them, and none goes missing without a word. Before, a drawing

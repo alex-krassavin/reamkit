@@ -849,6 +849,9 @@ interface PrintModelOptions {
   // Whether a cell's text may run on over its empty neighbours (a span over
   // them). Off for markdown, which has no widths. See ProjectSheetOptions.spill.
   readonly spill?: boolean;
+  // …and whether as room beside the cell rather than as that span. See
+  // ProjectSheetOptions.textRooms.
+  readonly textRooms?: boolean;
   // ECMA-376 §18.2.5 — _xlnm.Print_Area: render only this range (clipped to the
   // used range). Absent ⇒ the whole used range.
   readonly printArea?: CellRange;
@@ -1206,6 +1209,7 @@ function gridBody(
     charTwipsUnit,
     print.screen === true,
     print.image === true,
+    print.textRooms === true,
   );
 
   // Print area (when defined) overrides the rendered window: Excel prints only
@@ -1609,6 +1613,61 @@ function gridBody(
     }
   }
 
+  // The columns beside a cell its text may run on over: the ones that hold
+  // nothing, whatever they are filled or ruled with, as far as the page goes.
+  // A merge is a box of its own, empty or not. (Excel's print of our probe
+  // run1, which has each of them.) A hidden column is not on the page: it
+  // neither stops the text nor gives it any room.
+  const isFree = (r: number, col: number, c: number): boolean => {
+    if (bandEndOfCol.get(col) !== bandEndOfCol.get(c)) return false;
+    const at = key(r + rowStart, col + colStart);
+    if (insideMerge.has(at) || mergeOrigins.has(at) || sparklineByCell.has(at)) return false;
+    return !stopsText(cellMatrix[r]?.[col]);
+  };
+  const roomBeside = (
+    r: number,
+    [first, last]: readonly [number, number],
+    flow: Alignment,
+  ): { before: number; after: number } | undefined => {
+    let [before, after] = [0, 0];
+    for (let col = first - 1; flow !== 'left' && col >= 0; col--) {
+      if (hiddenCols.has(col)) continue;
+      if (!isFree(r, col, first)) break;
+      before++;
+    }
+    for (let col = last + 1; flow !== 'right' && col < colCount; col++) {
+      if (hiddenCols.has(col)) continue;
+      if (!isFree(r, col, first)) break;
+      after++;
+    }
+    return before + after > 0 ? { before, after } : undefined;
+  };
+  // The one cell to the left, where nothing stands in it and no rule between.
+  const overhangRoom = (r: number, c: number): { before: number; after: number } | undefined => {
+    let left = c - 1;
+    while (left >= 0 && hiddenCols.has(left)) left--;
+    if (left < 0 || !isFree(r, left, c)) return undefined;
+    const xf = styles.cellXfs[cellMatrix[r]?.[left]?.styleIndex ?? 0];
+    if (xf && bordersFromXf(xf, styles)?.right) return undefined;
+    return { before: 1, after: 0 };
+  };
+  // §18.18.40 `centerContinuous` — the last column a cell's text is centred
+  // across: the empty cells after it that say the same. Excel (probe run2)
+  // sets the text in all of them as in one cell, a number too, and lets it run
+  // on out of them where it is wider still.
+  const selectionEnd = (r: number, c: number): number => {
+    const isAcross = (cell: WorksheetCell | undefined): boolean =>
+      styles.cellXfs[cell?.styleIndex ?? 0]?.alignment?.horizontal === 'centerContinuous';
+    if (!isAcross(cellMatrix[r]?.[c]) || !cellHasContent(cellMatrix[r]?.[c])) return c;
+    let last = c;
+    for (let col = c + 1; col < colCount; col++) {
+      if (hiddenCols.has(col)) continue;
+      if (!isFree(r, col, c) || !isAcross(cellMatrix[r]?.[col])) break;
+      last = col;
+    }
+    return last;
+  };
+
   const rows: Array<TableRow> = [];
   // §18.3.1.70 `headings` — the sheet row each emitted row IS, for the printed
   // row-number column. Hidden rows are skipped, so the two do not agree.
@@ -1628,6 +1687,7 @@ function gridBody(
     // that want space to their left — both consumed by absorbLeftwards below.
     const cellColumns: Array<number> = [];
     const leftOverflow: Array<LeftOverflow> = [];
+    const crossings: Array<{ index: number; overTwips: number; flow: Alignment }> = [];
     for (let c = 0; c < colCount; c++) {
       if (hiddenCols.has(c) || overflowed.has(c)) continue;
       const absC = c + colStart;
@@ -1677,6 +1737,13 @@ function gridBody(
       const turn = ws
         ? turnOf(styles.cellXfs[ws.styleIndex ?? 0]?.alignment?.textRotation)
         : undefined;
+      const lastCol = print.textRooms && !merge && turn === undefined ? selectionEnd(r, c) : c;
+      let [textAcross, boxTwips] = [0, columnWidths[c]!];
+      for (let k = c + 1; k <= lastCol; k++) {
+        if (hiddenCols.has(k)) continue;
+        textAcross++;
+        boxTwips += columnWidths[k]!;
+      }
       const mergeEndRow = merge ? Math.min(merge.endRow, rowWindowEnd) - rowStart : r;
       const rowIsStated = mergeEndRow > r || statedRows.has(r);
       let turnedTwips: number | undefined;
@@ -1738,7 +1805,7 @@ function gridBody(
         // column alone, tdf118668.xlsx's 7.72 across two columns came out 7.7.
         const digit = charWidthUnits('0');
         if (unit > 0 && digit > 0) {
-          let widthTwips = columnWidths[c]!;
+          let widthTwips = boxTwips;
           if (merge) {
             widthTwips = 0;
             for (let a = merge.startColumn; a <= Math.min(merge.endColumn, colWindowEnd); a++) {
@@ -1887,7 +1954,7 @@ function gridBody(
       let overflowRightRule: Border | undefined;
       // §18.8.1 wrapText (E-SHEET W6): a wrapped cell keeps its full text — the
       // table cell layout breaks it to the cell width and the row grows (atLeast).
-      const wrapText = xf?.alignment?.wrapText === true;
+      const wrapText = wrapsText(xf);
       // §18.8.1 textRotation — a cell whose text is turned, at any angle or
       // stacked letter under letter (TurnedCellText).
       const rotated = turn !== undefined && text.length > 0;
@@ -1907,7 +1974,9 @@ function gridBody(
         ws?.type === 's' && (print.sharedStringRuns?.[Number(ws.rawValue)]?.length ?? 0) > 0
           ? undefined
           : fillOf(shown);
-      if (
+      // Words alone run on: Excel shows a number that does not fit as a row of
+      // `#`, and `fill` (§18.18.40) repeats the text inside its cell.
+      const runsOn =
         print.spill !== false &&
         text.length > 0 &&
         !fill &&
@@ -1915,8 +1984,32 @@ function gridBody(
         !wrapText &&
         !rotated &&
         !shrinkToFit &&
-        ws &&
-        (ws.type === 's' || ws.type === 'str' || ws.type === 'inlineStr') &&
+        ws !== undefined &&
+        isText(ws) &&
+        xf?.alignment?.horizontal !== 'fill';
+      const textTwips = estimateChars(text) * charTwips(xf, styles, textTwipsUnit);
+      const textRoom =
+        runsOn && print.textRooms && textTwips > boxTwips * NEARLY_FULL
+          ? roomBeside(r, [c, lastCol], flow)
+          : undefined;
+      // A number that fits by the document's count and is drawn a little wider,
+      // in our face, would lose its first character, the minus: it may stand
+      // out over an empty neighbour, where no rule is crossed.
+      const numberRoom =
+        print.textRooms &&
+        ws?.type === 'n' &&
+        flow === 'right' &&
+        !merge &&
+        !wrapText &&
+        !rotated &&
+        !shrinkToFit &&
+        !borders?.left &&
+        textTwips > boxTwips * NEARLY_FULL
+          ? overhangRoom(r, c)
+          : undefined;
+      if (
+        runsOn &&
+        !print.textRooms &&
         // A CENTRED cell spills as well — Excel and Calc run it out both ways.
         // Requiring left alignment kept tdf171828.xlsx's centred "unter
         // Berücksichtung der Sondertilgungen" inside its own 73pt column, where
@@ -1928,7 +2021,7 @@ function gridBody(
         // the cell's fill, its rules and its centring went with them. 54524's
         // "X", 6.9pt of text in a 49.5pt column, painted two. The mirror path
         // for right-aligned cells below has had this predicate all along.
-        estimateChars(text) * charTwips(xf, styles, textTwipsUnit) > columnWidths[c]!
+        textTwips > columnWidths[c]!
       ) {
         let cc = c + 1;
         // What blocks Excel's overflow is CONTENT — the text is drawn straight
@@ -1942,7 +2035,7 @@ function gridBody(
         // Anywhere the paint actually differs we still stop and clip, which is
         // visibly short but never visibly wrong.
         const neighbourIsFree = (col: number): boolean =>
-          !cellHasContent(cellMatrix[r]?.[col]) &&
+          !stopsText(cellMatrix[r]?.[col]) &&
           // A cell inside a merge belongs to that merge, empty or not. Spanning
           // over its ORIGIN made the origin's own span disappear and the rest
           // of the merge paint nothing at all — tdf171828.xlsx lost the fill
@@ -1951,7 +2044,7 @@ function gridBody(
           !mergeOrigins.has(key(absR, col + colStart)) &&
           // Nothing may be lost…
           (!cellPaintsSomething(cellMatrix[r]?.[col], styles) ||
-            spanPreservesPaint(cellMatrix[r]?.[col], styles, shading, borders)) &&
+            spanPreservesPaint(cellMatrix[r]?.[col], styles, shading, borders, printScale)) &&
           !sparklineByCell.has(key(absR, col + colStart)) &&
           !(dropdownRanges.length > 0 && rangesCover(dropdownRanges, absR, col + colStart));
         const bandEnd = bandEndOfCol.get(c) ?? colCount - 1;
@@ -1964,11 +2057,17 @@ function gridBody(
         // absorbableRightRule.
         if (
           cc <= bandEnd &&
-          !cellHasContent(cellMatrix[r]?.[cc]) &&
+          !stopsText(cellMatrix[r]?.[cc]) &&
           !sparklineByCell.has(key(absR, cc + colStart)) &&
           !(dropdownRanges.length > 0 && rangesCover(dropdownRanges, absR, cc + colStart))
         ) {
-          const rule = absorbableRightRule(cellMatrix[r]?.[cc], styles, shading, borders);
+          const rule = absorbableRightRule(
+            cellMatrix[r]?.[cc],
+            styles,
+            shading,
+            borders,
+            printScale,
+          );
           if (rule) {
             overflowRightRule = rule;
             cc++;
@@ -2028,7 +2127,7 @@ function gridBody(
         // `xf` is non-nullish here (shrinkToFit was derived from xf.alignment).
         const drawnTwips =
           (estimateChars(text) / charWidthUnits('0')) * charTwips(xf, styles, textTwipsUnit);
-        const room = columnWidths[c]!;
+        const room = boxTwips;
         if (drawnTwips > room) {
           const baseHalfPt = (styles.fonts[xf.fontId]?.sizePt ?? 11) * 2;
           // Floor, never round: a half point up is a line that does not fit.
@@ -2090,6 +2189,8 @@ function gridBody(
         // …and a shrinkToFit cell does not wrap either — shrinking is what it
         // does INSTEAD. Left to wrap, its scaled text broke onto a second line.
         ...(!wrapText && !rotated ? { noWrap: true } : {}),
+        ...(textRoom || numberRoom ? { textRoom: textRoom ?? numberRoom! } : {}),
+        ...(textAcross > 0 ? { textAcross } : {}),
         // §18.8.1 — a number that does not fit its column is shown as a row of
         // `#`, never truncated, because a truncated number is a DIFFERENT
         // number: "4/30/201" reads as a date and is not the one in the cell.
@@ -2121,14 +2222,14 @@ function gridBody(
               tooWideToShow(
                 laidOutText(shown, text),
                 (rotated ? drawnDigitTwips : charTwips)(xf, styles, textTwipsUnit),
-                rotated ? turnedTwips! : columnWidths[c]!,
+                rotated ? turnedTwips! : boxTwips,
               )))) ||
           (fill !== undefined &&
             !rotated &&
             tooWideToShow(
               laidOutText(shown, text),
               charTwips(xf, styles, textTwipsUnit),
-              columnWidths[c]!,
+              boxTwips,
             )))
           ? { hashOnOverflow: true }
           : {}),
@@ -2236,36 +2337,42 @@ function gridBody(
       // lying across the value beside it. Recorded here and resolved after the
       // row is built, because the free space is to the LEFT of a cell the loop
       // has already emitted.
-      if (
-        print.spill !== false &&
-        text.length > 0 &&
-        !fill &&
-        !merge &&
-        !wrapText &&
-        !rotated &&
-        !shrinkToFit &&
-        c > 0 &&
-        flow === 'right' &&
-        estimateChars(text) * charTwips(xf, styles, textTwipsUnit) > columnWidths[c]!
-      ) {
+      if (runsOn && !print.textRooms && c > 0 && flow === 'right' && textTwips > columnWidths[c]!) {
         leftOverflow.push({
           index: cells.length,
           column: c,
-          needTwips: estimateChars(text) * charTwips(xf, styles, textTwipsUnit) - columnWidths[c]!,
+          needTwips: textTwips - columnWidths[c]!,
           shading,
           borders,
+        });
+      }
+      // An HTML page has no lines to go by, only what the words should take, in
+      // the document's own terms (see tooWideToShow).
+      if ((textRoom || textAcross > 0) && print.screen && !print.image) {
+        crossings.push({
+          index: cells.length,
+          overTwips: textTwips / charWidthUnits('0') - boxTwips,
+          flow,
         });
       }
       cellColumns.push(c);
       cells.push({ properties, content });
     }
-    absorbLeftwards(cells, cellColumns, leftOverflow, styles, (col) => {
-      if (insideMerge.has(key(absR, col)) || mergeOrigins.has(key(absR, col))) return undefined;
+    for (const at of crossings) {
+      const { overTwips } = at;
+      const before = at.flow === 'left' ? 0 : at.flow === 'center' ? overTwips / 2 : overTwips;
+      dropCrossedRules(cells, at.index, before, overTwips - before, (i) => {
+        return columnWidths[cellColumns[i]!]!;
+      });
+    }
+    absorbLeftwards(cells, cellColumns, leftOverflow, styles, printScale, (col) => {
+      const at = key(absR, col + colStart);
+      if (insideMerge.has(at) || mergeOrigins.has(at)) return undefined;
       if (sparklineByCell.has(key(absR, col + colStart))) return undefined;
       if (dropdownRanges.length > 0 && rangesCover(dropdownRanges, absR, col + colStart)) {
         return undefined;
       }
-      if (cellHasContent(cellMatrix[r]?.[col])) return undefined;
+      if (stopsText(cellMatrix[r]?.[col])) return undefined;
       return { cell: cellMatrix[r]?.[col], widthTwips: columnWidths[col]! };
     });
     const baseRowProps = rowHeightMap.get(r);
@@ -3379,6 +3486,30 @@ function buildTableFormatLookup(worksheet: ParsedWorksheet): Map<string, TableCe
   return out;
 }
 
+/**
+ * Whether a cell's text wraps: where it says so (§18.8.1 `wrapText`), and where
+ * it is justified or distributed, which Excel sets in lines whatever it says
+ * (probe run1, rows 109 and 111).
+ */
+function wrapsText(xf: XlsxCellXf | undefined): boolean {
+  const { wrapText, horizontal } = xf?.alignment ?? {};
+  return wrapText === true || horizontal === 'justify' || horizontal === 'distributed';
+}
+
+/** Whether the cell holds text, which runs on where its cell is too narrow. */
+function isText(cell: WorksheetCell): boolean {
+  return cell.type === 's' || cell.type === 'str' || cell.type === 'inlineStr';
+}
+
+/**
+ * Whether text running on over this cell stops at it. Any text does stop it, an
+ * empty one with it: a formula that gives `""` shows nothing, and Excel cuts
+ * the words beside it there (probe run1, rows 81 to 85).
+ */
+function stopsText(cell: WorksheetCell | undefined): boolean {
+  return cell !== undefined && (cellHasContent(cell) || isText(cell));
+}
+
 // A cell "has content" (blocks overflow / counts toward the used range) when it
 // carries a value or inline text — empty styled cells do not.
 function cellHasContent(cell: WorksheetCell | undefined): boolean {
@@ -3469,6 +3600,7 @@ function overflowColumnsPastUsedRange(
   charTwipsUnit: number,
   screen: boolean,
   image: boolean,
+  rooms: boolean,
 ): number {
   if (image) return 0;
   const defaultTwips = defaultColumnTwips(worksheet, charTwipsUnit);
@@ -3495,26 +3627,45 @@ function overflowColumnsPastUsedRange(
     if (!prev || cell.column > prev.column) lastOfRow.set(cell.row, cell);
   }
 
+  // The empty cells a text before them may be centred across, by row.
+  const acrossAt = new Map<number, Set<number>>();
+  for (const cell of rooms ? worksheet.cells : []) {
+    const { horizontal } = styles.cellXfs[cell.styleIndex ?? 0]?.alignment ?? {};
+    if (horizontal !== 'centerContinuous' || stopsText(cell)) continue;
+    const columns = acrossAt.get(cell.row) ?? new Set();
+    acrossAt.set(cell.row, columns.add(cell.column));
+  }
+
   let needTwips = 0;
   for (const cell of lastOfRow.values()) {
-    if (!(cell.type === 's' || cell.type === 'str' || cell.type === 'inlineStr')) continue;
     const xf = styles.cellXfs[cell.styleIndex ?? 0];
     const align = xf?.alignment;
-    if (align?.wrapText || align?.shrinkToFit || align?.textRotation) continue;
+    let room = 0;
+    for (let abs = cell.column; abs <= usedCol; abs++) room += widthOf(abs);
+    // Its own column, or all the ones it is centred across (selectionEnd): in
+    // the middle of those it stands, so they are there to the last.
+    let own = widthOf(cell.column);
+    for (let col = cell.column + 1; acrossAt.get(cell.row)?.has(col); col++) own += widthOf(col);
+    if (acrossAt.get(cell.row)?.has(cell.column + 1) && align?.horizontal === 'centerContinuous') {
+      needTwips = Math.max(needTwips, own - room);
+    } else own = widthOf(cell.column);
+    if (!isText(cell)) continue;
+    if (wrapsText(xf) || align?.shrinkToFit || align?.textRotation) continue;
     const text = applyTextFormat(
       resolveCellText(cell, sharedStrings, styles, date1904),
       xf?.numFmtId ?? 0,
       styles.numFmts,
     );
     const side = alignmentFromXf(xf, cell.type, text);
-    if (flowAlignment(side, worksheet.rightToLeft === true) !== 'left') continue;
-    let room = 0;
-    for (let abs = cell.column; abs <= usedCol; abs++) room += widthOf(abs);
+    const flow = flowAlignment(side, worksheet.rightToLeft === true);
+    if (flow !== 'left' && !(rooms && flow === 'center')) continue;
+    // Text is measured in Excel's own unit — see textTwipsUnit at the top of
+    // worksheetToBody; charWidthUnits has already scaled into it.
+    const textTwips = estimateChars(text) * charTwips(xf, styles, TWIPS_PER_EXCEL_CHAR);
+    // Centred, it runs half as far out on this side as it is too wide.
     needTwips = Math.max(
       needTwips,
-      // Text is measured in Excel's own unit — see textTwipsUnit at the top of
-      // worksheetToBody; charWidthUnits has already scaled into it.
-      estimateChars(text) * charTwips(xf, styles, TWIPS_PER_EXCEL_CHAR) - room,
+      flow === 'center' ? (textTwips - own) / 2 - (room - own) : textTwips - room,
     );
   }
   if (needTwips <= 0) return 0;
@@ -3756,6 +3907,56 @@ function tooWideToShow(text: string, perCharTwips: number, columnTwips: number):
   return (estimateChars(text) / digit) * perCharTwips > columnTwips * 1.1;
 }
 
+/**
+ * How much of its column a text takes, by our estimate, before it is given room
+ * beside it. The layout measures it and uses the room only where it is needed.
+ */
+const NEARLY_FULL = 0.9;
+
+/**
+ * Takes the rules off the edges a cell's text crosses, on both sides of each:
+ * Excel draws none where the words of a cell run on into the next, nor between
+ * the cells a text is centred across.
+ *
+ * @param cells       The row's cells, changed in place.
+ * @param index       The cell whose text runs on.
+ * @param beforeTwips How far it runs out to the left.
+ * @param afterTwips  …and to the right.
+ * @param widthOf     The width of the cell at an index.
+ */
+function dropCrossedRules(
+  cells: Array<TableCell>,
+  index: number,
+  beforeTwips: number,
+  afterTwips: number,
+  widthOf: (index: number) => number,
+): void {
+  const { textRoom: room, textAcross: across = 0 } = cells[index]!.properties;
+  const bare = (at: number, side: 'left' | 'right'): void => {
+    const cell = cells[at]!;
+    const { properties } = cell;
+    cells[at] = {
+      ...cell,
+      properties: {
+        ...properties,
+        borders: { ...properties.borders, [side]: { style: 'none' } },
+      },
+    };
+  };
+  let over = afterTwips;
+  for (let k = 0; k < across || (k < across + (room?.after ?? 0) && over > 0); k++) {
+    bare(index + k, 'right');
+    bare(index + k + 1, 'left');
+    if (k >= across) over -= widthOf(index + k + 1);
+  }
+  over = beforeTwips;
+  for (let k = 0; k < (room?.before ?? 0) && over > 0; k++) {
+    bare(index - k, 'left');
+    bare(index - k - 1, 'right');
+    over -= widthOf(index - k - 1);
+  }
+}
+
 /** Width of `text` in column-width units, estimated character by character. */
 function estimateChars(text: string): number {
   let n = 0;
@@ -3794,6 +3995,7 @@ function absorbLeftwards(
   cellColumns: Array<number>,
   candidates: ReadonlyArray<LeftOverflow>,
   styles: XlsxStyles,
+  printScale: number,
   neighbourAt: LeftNeighbour,
 ): void {
   // Right to left: absorbing shifts every later index, and a candidate never
@@ -3811,7 +4013,7 @@ function absorbLeftwards(
       if (cellColumns[first]! !== col + 1) break;
       const free = neighbourAt(col);
       if (!free) break;
-      if (!spanPreservesPaint(free.cell, styles, cand.shading, cand.borders)) break;
+      if (!spanPreservesPaint(free.cell, styles, cand.shading, cand.borders, printScale)) break;
       need -= free.widthTwips;
       first = prev;
     }
@@ -3850,7 +4052,10 @@ function mirrorTable(table: Table, screen: boolean): Table {
       ...(!screen && properties.alignment !== 'center' ? { alignment: 'right' as const } : {}),
     },
     grid: [...table.grid].reverse(),
-    rows: table.rows.map((row) => ({ ...row, cells: [...row.cells].reverse().map(mirrorCell) })),
+    rows: table.rows.map((row) => ({
+      ...row,
+      cells: acrossFromTheLeft([...row.cells].reverse().map(mirrorCell)),
+    })),
     // The sheet's columns stand the other way round, and a printed row-number
     // column with them, at the right.
     ...(table.overlay
@@ -3869,13 +4074,37 @@ function mirrorTable(table: Table, screen: boolean): Table {
   };
 }
 
+/**
+ * Hands a text centred across several cells to the first of them, as
+ * {@link CellProperties.textAcross} counts from there on: turned round, the cell
+ * it stands in is their last. Each cell keeps its own ground and rules.
+ */
+function acrossFromTheLeft(cells: Array<TableCell>): Array<TableCell> {
+  const painted = ({ properties: { borders, shading } }: TableCell): CellProperties => ({
+    ...(borders ? { borders } : {}),
+    ...(shading ? { shading } : {}),
+  });
+  const paintedAs = (cell: TableCell, place: TableCell): TableCell => {
+    const { borders: _borders, shading: _shading, ...own } = cell.properties;
+    return { ...cell, properties: { ...own, ...painted(place) } };
+  };
+  cells.forEach((cell, last) => {
+    const across = cell.properties.textAcross ?? 0;
+    const first = cells[last - across];
+    if (across === 0 || !first) return;
+    cells[last - across] = paintedAs(cell, first);
+    cells[last] = paintedAs(first, cell);
+  });
+  return cells;
+}
+
 function mirrorCell(cell: TableCell): TableCell {
   const p = cell.properties;
   const span = p.colSpan ?? 1;
   // An overflow span paints only the column its text came from, which is now
   // the span's last one.
   const paintAtEnd = p.paintColumns !== undefined && p.paintColumns < span;
-  if (!p.borders && !p.dataBar && !p.noteFlag && !paintAtEnd) return cell;
+  if (!p.borders && !p.dataBar && !p.noteFlag && !p.textRoom && !paintAtEnd) return cell;
   return {
     ...cell,
     properties: {
@@ -3885,6 +4114,7 @@ function mirrorCell(cell: TableCell): TableCell {
       // A note's flag sits in the corner the cell ENDS at — its left one here.
       ...(p.noteFlag ? { noteFlag: { ...p.noteFlag, atLeft: !p.noteFlag.atLeft } } : {}),
       ...(paintAtEnd ? { paintAtEnd: true } : {}),
+      ...(p.textRoom ? { textRoom: { before: p.textRoom.after, after: p.textRoom.before } } : {}),
     },
   };
 }
@@ -3914,7 +4144,8 @@ function mirrorDataBar(bar: CellDataBar): CellDataBar {
  * A span paints the ORIGIN's fill and the ORIGIN's outer borders across the
  * whole run, so it is lossless exactly when the neighbour's fill already
  * matches, the neighbour carries no vertical rule of its own to erase, and its
- * horizontal edges are the ones the origin will redraw anyway. A block of empty
+ * horizontal edges are the ones the origin will redraw anyway, both drawn at
+ * the scale the sheet prints at (the origin's come scaled). A block of empty
  * cells continuing a filled, top-ruled band — which is what a decorated
  * neighbour almost always is — passes; a differently filled or boxed cell does
  * not, and the text is clipped short of it instead.
@@ -3924,12 +4155,13 @@ function spanPreservesPaint(
   styles: XlsxStyles,
   shading: CellShading | undefined,
   borders: CellBorders | undefined,
+  printScale: number,
 ): boolean {
   if (!neighbour || neighbour.styleIndex === undefined) return true;
   const xf = styles.cellXfs[neighbour.styleIndex];
   if (!xf) return true;
   if (shadingFromXf(xf, styles)?.colorHex !== shading?.colorHex) return false;
-  const nb = bordersFromXf(xf, styles);
+  const nb = scaleBorders(bordersFromXf(xf, styles), printScale);
   if (!nb) return true;
   if (nb.left || nb.right || nb.insideV || nb.diagonalUp || nb.diagonalDown) return false;
   return sameBorder(nb.top, borders?.top) && sameBorder(nb.bottom, borders?.bottom);
@@ -3958,12 +4190,13 @@ function absorbableRightRule(
   styles: XlsxStyles,
   shading: CellShading | undefined,
   borders: CellBorders | undefined,
+  printScale: number,
 ): Border | undefined {
   if (!neighbour || neighbour.styleIndex === undefined) return undefined;
   const xf = styles.cellXfs[neighbour.styleIndex];
   if (!xf) return undefined;
   if (shadingFromXf(xf, styles)?.colorHex !== shading?.colorHex) return undefined;
-  const nb = bordersFromXf(xf, styles);
+  const nb = scaleBorders(bordersFromXf(xf, styles), printScale);
   if (!nb?.right) return undefined;
   if (nb.left || nb.insideV || nb.diagonalUp || nb.diagonalDown) return undefined;
   if (!sameBorder(nb.top, borders?.top) || !sameBorder(nb.bottom, borders?.bottom)) {

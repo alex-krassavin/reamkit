@@ -201,12 +201,20 @@ describe('a sheet that reads from the right (§18.3.1.87)', () => {
     );
     const flow = projectSheetDoc(doc, { screen: true });
     const table = firstTable(flow.body);
-    // A1 spans the free columns to its left; the fill is A1's alone, at the
-    // span's far end.
-    const cell = table.rows[0]!.cells.find((c) => c.content.length > 0)!;
-    expect(cell.properties.colSpan).toBeGreaterThan(1);
-    expect(cell.properties.paintColumns).toBe(1);
-    expect(cell.properties.paintAtEnd).toBe(true);
+    // A1 is the last cell now, with room over the free columns to its left; the
+    // fill is A1's alone.
+    const cell = table.rows[0]!.cells.at(-1)!;
+    expect(cell.content.length).toBeGreaterThan(0);
+    expect(cell.properties.colSpan).toBeUndefined();
+    expect(cell.properties.textRoom?.before).toBeGreaterThan(1);
+    expect(cell.properties.textRoom?.after).toBe(0);
+    // A .docx has spans for it: the same cells joined, painted at their far end.
+    const joined = firstTable(projectSheetDoc(doc).body).rows[0]!.cells.find(
+      (c) => c.content.length > 0,
+    )!;
+    expect(joined.properties.colSpan).toBeGreaterThan(1);
+    expect(joined.properties.paintColumns).toBe(1);
+    expect(joined.properties.paintAtEnd).toBe(true);
 
     const laid = layoutStyledDocument(flow.body, {
       registry: FontRegistry.fromBytes(FONTS),

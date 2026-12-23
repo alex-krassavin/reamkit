@@ -1219,6 +1219,11 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
         : undefined;
       const flagInsetPt = noteFlagInset(cell, cs, table.grid);
       const lean = leans.get(ci);
+      const { textRoom: room, textAcross = 0 } = cell.properties;
+      const boxEnd = cs + 1 + textAcross;
+      // Its text goes over its neighbours' grounds as well, on either side.
+      const runsOver =
+        (room !== undefined || textAcross > 0) && frozen !== undefined && ri < frozen.rows;
       emitCell(out, cell, table, ctx, {
         ...(lean ? { lean } : {}),
         ...(cell.properties.turnedText
@@ -1232,7 +1237,16 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
               },
             }
           : {}),
-        ...(runsOn ? { inFrontOf: cells.length - ci } : {}),
+        ...(runsOn || runsOver ? { inFrontOf: cells.length - ci } : {}),
+        ...(room || textAcross > 0
+          ? {
+              textBoxPt: {
+                before: sumOf(table.grid.slice(Math.max(0, cs - (room?.before ?? 0)), cs)),
+                across: sumOf(table.grid.slice(cs + 1, boxEnd)),
+                after: sumOf(table.grid.slice(boxEnd, boxEnd + (room?.after ?? 0))),
+              },
+            }
+          : {}),
         ...(leans.size > 0 && !lean ? { byLeaned: true } : {}),
         ...(flagInsetPt > 0 ? { flagInsetPt } : {}),
         ...(claimed && claimed.size > 0 ? { claimed } : {}),
@@ -1383,6 +1397,15 @@ function mergeRowSpan(
   return span;
 }
 
+/** How far a cell's text may stand beyond its sides, in points. */
+interface TextBoxPt {
+  /** Over empty neighbours to the left, and to the right (CellProperties.textRoom). */
+  readonly before: number;
+  readonly after: number;
+  /** The cells after it that it is centred across (CellProperties.textAcross). */
+  readonly across: number;
+}
+
 interface CellPos {
   readonly isHeader: boolean;
   readonly firstRow: boolean;
@@ -1409,6 +1432,8 @@ interface CellPos {
    * over its neighbours spans them, and the flag belongs at its OWN edge.
    */
   readonly flagInsetPt?: number;
+  /** Where its text may stand beyond its own sides. */
+  readonly textBoxPt?: TextBoxPt;
 }
 
 function emitCell(
@@ -1457,7 +1482,10 @@ function emitCell(
   // The paginated writers cut it themselves (the PDF and SVG emitters clip the
   // line to the cell); HTML renders the document model rather than a laid-out
   // page, so the browser does the cutting and only needs to be told to.
-  if (cell.properties.noWrap) css.push('white-space:nowrap', 'overflow:hidden');
+  // Where the text may run on over empty neighbours, a box of its own does the
+  // cutting (runningText).
+  if (cell.properties.noWrap) css.push('white-space:nowrap');
+  if (cell.properties.noWrap && !pos.textBoxPt) css.push('overflow:hidden');
   // Conditional-format data bar (E-SHEET SC1c): a gradient stop paints the bar
   // over the background colour and under the cell text. startFraction offsets it
   // for axis (mixed-sign) bars (tail TC4).
@@ -1546,9 +1574,40 @@ function emitCell(
       return part.join('');
     });
     out.push(turnedCellHtml(cell, frame, paragraphs));
-  } else for (const child of cell.content) emitBlock(out, child, ctx);
+  } else {
+    if (pos.textBoxPt) out.push(runningText(cell, pos.textBoxPt, padLeft, padRight));
+    for (const child of cell.content) emitBlock(out, child, ctx);
+    if (pos.textBoxPt) out.push('</div></div>');
+  }
   out.push(`</${tag}>`);
 }
+
+/**
+ * The two boxes a cell's one line stands in where it may run on over its empty
+ * neighbours. The outer one is the room, and cuts what goes past it. The inner
+ * one reaches further than any line, on the sides the line runs out on: a
+ * browser starts a line too wide for its box at the box's left edge, whatever
+ * its alignment, and in this one a centred or right-aligned line always fits.
+ * A text that wraps, centred across several cells, has the first box alone to
+ * wrap in.
+ */
+function runningText(cell: TableCell, box: TextBoxPt, padLeft: number, padRight: number): string {
+  if (!cell.properties.noWrap) return `<div style="margin-right:${fmt(-box.across)}pt"><div>`;
+  const first = cell.content.find((el) => el.kind === 'paragraph');
+  const alignment = first?.kind === 'paragraph' ? first.paragraph.properties.alignment : undefined;
+  const [left, right] = [box.before + padLeft, box.after + padRight];
+  const [outLeft, outRight] = [
+    alignment === 'center' || alignment === 'right' ? LINE_REACH_PT : 0,
+    alignment === 'right' ? 0 : LINE_REACH_PT,
+  ];
+  return (
+    `<div style="overflow:hidden;margin:0 ${fmt(-right - box.across)}pt 0 ${fmt(-left)}pt">` +
+    `<div style="margin:0 ${fmt(right - outRight)}pt 0 ${fmt(left - outLeft)}pt">`
+  );
+}
+
+/** How far out of its cell a line is given room for on either side, in points. */
+const LINE_REACH_PT = 10_000;
 
 /**
  * A cell that shows `#` whatever it holds (CellProperties.showHashes): a row of

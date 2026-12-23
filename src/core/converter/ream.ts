@@ -460,6 +460,7 @@ export class Ream {
       ...(options.now ? { now: options.now } : {}),
       ...(options.fileName ? { fileName: options.fileName } : {}),
       digitWidthPt: workbookDigitWidthPt(registry),
+      textRooms: true,
       // A PDF's outline names each sheet, as LibreOffice's export does.
       ...(to === 'pdf' && options.outline !== false ? { outlineEntries: true } : {}),
       losses,

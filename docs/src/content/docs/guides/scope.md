@@ -699,7 +699,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   strings, merges, column widths, custom row heights, frozen panes, the 1904 flag),
   **styling** — fonts, fills,
   borders, number formats and alignment from the FONT/FORMAT/XF records, with colours
-  resolved through the BIFF colour palette — **embedded pictures** (from the
+  resolved through the BIFF colour palette, those of a cell that holds nothing and of
+  a whole row or column included — **embedded pictures** (from the
   Office-Drawing/Escher BLIP store, metafiles included), **embedded charts** (the
   BIFF chart substream, plotted from the worksheet cells its AI records reference)
   and **drawing shapes** (autoshapes + text boxes, from the Escher shape records and
@@ -725,6 +726,14 @@ yourself, or `{ images: 'drop' }` to omit them.
   honouring manual column breaks — instead of being squeezed onto one page width.
   Printed row and column headings shrink with a sheet the print scale fits; a chart
   sheet prints landscape unless it says otherwise, its chart filling the page.
+- **Text wider than its cell** — in PDF, SVG and HTML it runs on over the empty cells
+  beside it, to the side its alignment points (both sides where it is centred), over
+  their fills and without the upright rules it crosses, and stops at the first cell
+  that holds something, as in Excel; `centerContinuous` centres a text across the
+  empty cells that say the same. A number too wide shows as `#`. A page still ends
+  such a text at its edge, where Excel goes on with it on the next page, and `fill`
+  alignment shows the text once instead of repeating it. In `.docx` output the cells
+  a text runs over are joined where they have no fill or rules of their own.
 - **Frozen panes** round-trip through the writer and become sticky header rows /
   columns in HTML output. They do not affect PDF — in Excel freezing is a view
   setting that does not print (the printed repeat is the print titles above).

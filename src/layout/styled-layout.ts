@@ -1812,6 +1812,16 @@ interface CellLayout {
   readonly paintWidthPt?: number;
   /** Where that paint starts, from the cell's left edge, when it is not there. */
   readonly paintOffsetPt?: number;
+  /**
+   * How far beyond the cell's edges its one line may run on, over cells that
+   * hold nothing ({@link CellProperties.textRoom}).
+   */
+  readonly textRoom?: { readonly beforePt: number; readonly afterPt: number };
+  /**
+   * How many of the cells after it its text is centred across, {@link widthPt}
+   * being all of them together ({@link CellProperties.textAcross}).
+   */
+  readonly textAcross?: number;
 }
 
 interface RowLayout {
@@ -19413,6 +19423,11 @@ function layoutTableRow(
       else paintWidthPt += columnWidthsPt[colIdx + k]!;
     }
     columnXOffsets.push(cursorX);
+    cursorX += widthPt;
+    // The cells its text is centred across are its box for the text alone.
+    const textAcross = cell.properties.textAcross ?? 0;
+    const boxEnd = colIdx + span + textAcross;
+    widthPt += totalPt(columnWidthsPt.slice(colIdx + span, boxEnd));
     const mergeRole = rowMergeRoles[cellIdx] ?? 'standalone';
     // The cell to the left, which takes the table's inside edge for its right
     // when it states no borders of its own.
@@ -19452,14 +19467,23 @@ function layoutTableRow(
       topSegments || lean
         ? { ...cellLayout, ...(topSegments ? { topSegments } : {}), ...(lean ? { lean } : {}) }
         : cellLayout;
-    cells.push(
-      paintWidthPt < widthPt
-        ? { ...laidCell, paintWidthPt, ...(paintOffsetPt > 0 ? { paintOffsetPt } : {}) }
-        : laidCell,
-    );
-    cursorX += widthPt;
+    const room = cell.properties.textRoom;
+    const textRoom = room
+      ? {
+          beforePt: totalPt(columnWidthsPt.slice(Math.max(0, colIdx - room.before), colIdx)),
+          afterPt: totalPt(columnWidthsPt.slice(boxEnd, boxEnd + room.after)),
+        }
+      : undefined;
+    cells.push({
+      ...laidCell,
+      ...(paintWidthPt < widthPt ? { paintWidthPt } : {}),
+      ...(paintWidthPt < widthPt && paintOffsetPt > 0 ? { paintOffsetPt } : {}),
+      ...(textRoom ? { textRoom } : {}),
+      ...(textAcross > 0 ? { textAcross } : {}),
+    });
     colIdx += span;
   }
+  dropCrossedRules(cells);
   if (options.typesetBy === 'word') cells.splice(0, cells.length, ...withRowMargins(cells));
   const bands =
     options.typesetBy === 'word' ? withBorderBands(cells, rowIdx === rowCount - 1) : undefined;
@@ -26278,6 +26302,68 @@ function withoutRulesUnder(
   };
 }
 
+function totalPt(widthsPt: ReadonlyArray<number>): number {
+  return widthsPt.reduce((sum, w) => sum + w, 0);
+}
+
+/** How far in a cell's line stands from where its paragraph begins, by its alignment. */
+function cellLineOffset(cell: CellLayout, line: Line): number {
+  return (cell.clipped === true ? overrunOffset : alignmentOffset)(
+    lineAlignment(line),
+    line.contentWidthPt,
+    cell.rooms?.has(line) === true
+      ? line.availableWidthPt
+      : paragraphMaxWidth(
+          line.resolved,
+          cell.widthPt - cell.padLeftPt - cell.padRightPt,
+          line.firstLine,
+        ),
+  );
+}
+
+/**
+ * Takes the rules off the edges a sheet's text crosses where it runs on out of
+ * its cell: Excel draws none there, neither the cell's own nor its neighbour's,
+ * of whatever weight, while the rules over and under the words stay (probe
+ * run1: thin, thick and double, the text to the left, to the right and
+ * centred). Nor does it draw one between the cells a text is centred across.
+ *
+ * @param cells A row's cells, one after another, changed in place.
+ */
+function dropCrossedRules(cells: Array<CellLayout>): void {
+  const bare = (at: number, side: 'left' | 'right'): void => {
+    const cell = cells[at];
+    if (cell) cells[at] = { ...cell, borders: { ...cell.borders, [side]: { style: 'none' } } };
+  };
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i]!;
+    const line = cell.lines[0];
+    const across = cell.textAcross ?? 0;
+    for (let k = i; k < i + across; k++) {
+      bare(k, 'right');
+      bare(k + 1, 'left');
+    }
+    if (!cell.textRoom || cell.clipped !== true || !line) continue;
+    const { beforePt, afterPt } = cell.textRoom;
+    const start =
+      cell.padLeftPt + lineLeftPt(line.resolved, line.firstLine) + cellLineOffset(cell, line);
+    const over = Math.min(start + line.contentWidthPt - cell.widthPt, afterPt);
+    let edge = 0;
+    for (let k = i + across; edge < over && k + 1 < cells.length; k++) {
+      bare(k, 'right');
+      bare(k + 1, 'left');
+      edge += cells[k + 1]!.widthPt;
+    }
+    const under = Math.min(-start, beforePt);
+    edge = 0;
+    for (let k = i; edge < under && k > 0; k--) {
+      bare(k, 'left');
+      bare(k - 1, 'right');
+      edge += cells[k - 1]!.widthPt;
+    }
+  }
+}
+
 function emitRowChunk(
   out: Array<PageItem>,
   row: RowLayout,
@@ -26814,17 +26900,7 @@ function emitRowChunk(
       // 4.25 pt (the fit probe fA: Word ends "31 192,22" at 120.99 where we
       // ended it at 129.50), and an Excel cell's right indent (§18.8.1
       // `indent`, which the print model makes the paragraph's) was ignored.
-      const offset = (cell.clipped === true ? overrunOffset : alignmentOffset)(
-        lineAlignment(line),
-        line.contentWidthPt,
-        cell.rooms?.has(line) === true
-          ? line.availableWidthPt
-          : paragraphMaxWidth(
-              line.resolved,
-              cell.widthPt - cell.padLeftPt - cell.padRightPt,
-              line.firstLine,
-            ),
-      );
+      const offset = cellLineOffset(cell, line);
       // A paragraph's own left indent counts inside a cell too. The body path
       // has always added it; this one did not, so §18.8.1's `indent` reached the
       // model and stopped there — 45544.xlsx indents five rows under "Not
@@ -26847,9 +26923,11 @@ function emitRowChunk(
         ...(cell.clipped
           ? {
               clip: {
-                x: pt(cellX),
+                x: pt(cellX - (cell.textRoom?.beforePt ?? 0)),
                 y: pt(pageHeight - rowTop),
-                width: pt(cell.widthPt),
+                width: pt(
+                  cell.widthPt + (cell.textRoom?.beforePt ?? 0) + (cell.textRoom?.afterPt ?? 0),
+                ),
                 height: pt(boxHeightPt),
               },
             }

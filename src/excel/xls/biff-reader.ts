@@ -31,6 +31,7 @@ import type {
   CfRuleIconSet,
   Cfvo,
   CfvoType,
+  ColumnStyle,
   ColumnWidth,
   ConditionalFormat,
   DataValidation,
@@ -41,6 +42,7 @@ import type {
   MergedRange,
   ParsedWorksheet,
   RowHeight,
+  RowStyle,
   SheetPane,
   WorksheetCell,
   XlsxFill,
@@ -85,6 +87,8 @@ const REC = {
   BOOLERR: 0x0205,
   FORMULA: 0x0006,
   STRING: 0x0207,
+  BLANK: 0x0201, // §2.4.20 a cell that holds nothing but its format
+  MULBLANK: 0x00be, // §2.4.174 a run of them in one row
   MERGECELLS: 0x00e5,
   COLINFO: 0x007d,
   DEFCOLWIDTH: 0x0055, // §2.4.89 the characters a default column holds
@@ -139,6 +143,9 @@ const MAX_SHEETS = 4096;
 const MAX_CELLS = 1 << 22;
 const MAX_STRINGS = 1 << 21;
 const MAX_ROW_HEIGHTS = 1 << 20;
+// The XF of a cell without a format of its own: the first after the fifteen of the
+// built-in styles.
+const DEFAULT_CELL_XF = 15;
 
 interface BiffRecord {
   readonly type: number;
@@ -573,6 +580,8 @@ function readSheet(
   const columns: Array<ColumnWidth> = [];
   const hyperlinks: Array<SheetHyperlink> = [];
   const rowHeights: Array<RowHeight> = [];
+  const columnStyles: Array<ColumnStyle> = [];
+  const rowStyles: Array<RowStyle> = [];
   let frozen = false; // Window2 freeze flag — Pane x/y are counts only when set.
   let showGrid = true; // Window2 fDspGrid — the window draws the gridlines.
   let rightToLeft = false; // Window2 fRightToLeft — column A at the right.
@@ -605,6 +614,18 @@ function readSheet(
           const ixfe = readU16(d, 4 + k * 6);
           const rk = readU32(d, 4 + k * 6 + 2);
           add(numCell(row, colFirst + k, ixfe, String(decodeRk(rk))));
+        }
+        break;
+      }
+      case REC.BLANK:
+        // An empty cell still has its borders and its ground: a form is drawn
+        // with little else (15556.xls has 63 of these and 354 runs of them).
+        if (d.length >= 6) add(numCell(readU16(d, 0), readU16(d, 2), readU16(d, 4), ''));
+        break;
+      case REC.MULBLANK: {
+        const count = Math.floor((d.length - 6) / 2);
+        for (let k = 0; k < count; k++) {
+          add(numCell(readU16(d, 0), readU16(d, 2) + k, readU16(d, 4 + k * 2), ''));
         }
         break;
       }
@@ -660,6 +681,11 @@ function readSheet(
         const colLast = readU16(d, 2);
         const widthChars = readU16(d, 4) / 256; // §coldx: 1/256 of a character
         const hidden = d.length >= 10 && (readU16(d, 8) & 0x01) !== 0; // fHidden
+        // §2.4.53 ixfe — the format of a cell the column has no record for.
+        const styleIndex = d.length >= 8 ? readU16(d, 6) : DEFAULT_CELL_XF;
+        if (styleIndex !== DEFAULT_CELL_XF && styleIndex !== 0) {
+          columnStyles.push({ min: colFirst + 1, max: colLast + 1, styleIndex });
+        }
         columns.push({
           min: colFirst + 1,
           max: colLast + 1,
@@ -691,6 +717,10 @@ function readSheet(
         // (fDyZero) a hidden one, which is not printed. A row of the sheet's
         // default height is not recorded, one its words have made taller is: a
         // drawing below it is anchored past that height.
+        if (d.length >= 16 && (readU16(d, 12) & 0x80) !== 0 && rowStyles.length < MAX_ROW_HEIGHTS) {
+          // fGhostDirty — the row has a format of its own, for the same cells.
+          rowStyles.push({ row: readU16(d, 0), styleIndex: readU16(d, 14) & 0x0fff });
+        }
         if (d.length >= 14 && rowHeights.length < MAX_ROW_HEIGHTS) {
           const customHeight = (readU16(d, 12) & 0x40) !== 0;
           const hidden = (readU16(d, 12) & 0x20) !== 0;
@@ -747,6 +777,8 @@ function readSheet(
     columns,
     merges,
     rowHeights,
+    ...(columnStyles.length > 0 ? { columnStyles } : {}),
+    ...(rowStyles.length > 0 ? { rowStyles } : {}),
     ...defaults,
     ...parsePrintModel(records),
     ...(dataValidations.length > 0 ? { dataValidations } : {}),
