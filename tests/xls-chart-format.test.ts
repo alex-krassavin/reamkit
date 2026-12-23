@@ -734,13 +734,21 @@ describe('one point’s own formats in an .xls chart', () => {
     expect(pie.pointLines).toBeUndefined();
   });
 
-  it('names the series of a data table with their keys in a legend', () => {
+  it('has the data table of its Dat, and no legend for it', () => {
     // 12843-1.xls: a Dat holding the table's own Legend, and no chart legend.
     const table = (grbit: number) =>
       block(rec(0x1063, Uint8Array.of(...u16(grbit))), [rec(0x1015, new Uint8Array(20))]);
-    expect(chartOf({ axes: [] }).hasLegend).toBe(false);
-    expect(chartOf({ after: table(0x07) }).hasLegend).toBe(false);
-    expect(chartOf({ after: table(0x0f) }).hasLegend).toBe(true);
+    const flagsOf = (grbit: number) => {
+      const chart = chartOf({ after: table(grbit) });
+      expect(chart.hasLegend).toBe(false);
+      const { rowRules, columnRules, outline, keys } = chart.dataTable!;
+      return [rowRules, columnRules, outline, keys];
+    };
+    expect(chartOf({ axes: [] }).dataTable).toBeUndefined();
+    expect(flagsOf(0x01)).toEqual([true, false, false, false]);
+    expect(flagsOf(0x02)).toEqual([false, true, false, false]);
+    expect(flagsOf(0x04)).toEqual([false, false, true, false]);
+    expect(flagsOf(0x0f)).toEqual([true, true, true, true]);
   });
 });
 

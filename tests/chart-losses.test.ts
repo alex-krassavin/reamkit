@@ -134,9 +134,11 @@ describe('what is drawn over a chart, or how', () => {
         group('areaChart', `${ser()}<c:dropLines/>`),
         'the drop lines of an area chart are left out',
       ],
-      [`${group('barChart')}<c:dTable/>`, 'the data table under a chart is left out'],
+      [`${group('surfaceChart')}<c:dTable/>`, 'the data table under a chart is left out'],
     ];
     for (const [plot, detail] of cases) expect(inPlot(plot)).toEqual([`dropped: ${detail}`]);
+    // Under any other chart that may have one the table is drawn.
+    expect(inPlot(`${group('barChart')}<c:dTable/>`)).toEqual([]);
     // A line chart's drop lines are drawn.
     expect(inPlot(group('lineChart', `${ser()}<c:dropLines/>`))).toEqual([]);
   });
@@ -225,7 +227,9 @@ describe('what is drawn over a chart, or how', () => {
     expect(undrawn({ kind: 0x1018, group: [chart3d] })).toEqual(['flat']);
     // Cylinders, cones and pyramids are drawn.
     expect(undrawn({ group: [chart3d, ...bars(1, 0)] })).toBeUndefined();
-    expect(undrawn({ chart: [rec(0x1063, new Uint8Array(2))] })).toEqual(['dataTable']);
+    const table = [rec(0x1063, new Uint8Array(2))];
+    expect(undrawn({ chart: table })).toBeUndefined();
+    expect(undrawn({ kind: 0x103f, chart: table })).toEqual(['dataTable']);
     // A logarithmic axis is drawn as one.
     expect(undrawn({ axes: scale(0x20) })).toBeUndefined();
     expect(undrawn({ axes: scale(0x1f) })).toBeUndefined();

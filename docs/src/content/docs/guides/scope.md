@@ -1137,6 +1137,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   chart says. A 3-D pie is a tilted disc, its slices standing out by their
   `c:explosion`. Each rule was measured on Excel's own PDF. A doughnut has a ring for
   each of its series, round a hole as large as `c:holeSize` says.
+- **A chart's data table** (`c:dTable`, and an `.xls` chart's) stands under its plot, its
+  categories in its head and a row a series, with the rules and the keys the file asks for.
 - **A chart as Excel sets it.** A workbook's chart text is in the theme's face at
   10pt in its text colour, its titles bold and the chart's own a fifth larger where the chart states a size, under the chart's and each element's own
   `c:txPr`; a chart that brought its own theme along (`a:themeOverride`), or its own
@@ -1293,7 +1295,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   only to a binary `.bin` (the MorphData control family — check box / option / toggle
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).
-- **Parts of charts.** Trend lines, error bars, a data table under the plot and a stacked
+- **Parts of charts.** Trend lines, error bars, a data table under a surface and a stacked
   chart's series lines are left out, and so are the legend keys beside data labels; shapes drawn over a chart are drawn, but not written
   back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs, a 3-D surface in flat colours without light and shade, and a 3-D line or area
   chart flat. A pattern that fills a part of a chart is its even tone, and so is a gradient along

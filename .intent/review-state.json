@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "d257e385158f18d55d87072deeb8832038ccc361d01b28a1bfa48ec977b40cbc",
+      "fingerprint": "64907eb5dd2a5a7061edccf17c5c43881ca8bdd3a8818bf6eb5b751957fdd727",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "01bd0f54ec299f086fe6bd81b3cb99e3033da392118b39541487587c576a11c9",
+        "skills/_artifacts/skill_spec.md": "59514cfb04ebb6c9df0740a1038b6de054ba17fb532a1e657a135adbed3d4f47",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "67070862abb16aaedabb56cb3ac3c8fe087a6abc",
+      "head": "05eb6abeb5dae7c1791c2334d8d24b1a6cf9e008",
       "outcome": "updated",
-      "reason": "Pictures in HTML and SVG have the colours a file gives them; scope.md and the spec entry say so. Rebased onto v1 a09e8cf, which touches workbooks only.",
+      "reason": "Put on top of fa26c25 as reviewed in be2ec23; its spec entry is unchanged and no skill guidance is affected.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 67070862abb16aaedabb56cb3ac3c8fe087a6abc"
+        "Changed: skills/_artifacts/skill_spec.md at 05eb6abeb5dae7c1791c2334d8d24b1a6cf9e008"
       ]
     }
   }

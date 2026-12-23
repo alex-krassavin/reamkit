@@ -36,6 +36,7 @@ export type {
   ChartShape,
   ChartDataLabels,
   ChartDataPoint,
+  ChartDataTable,
   ChartDateAxis,
   ChartLabelField,
   ChartLabelPosition,

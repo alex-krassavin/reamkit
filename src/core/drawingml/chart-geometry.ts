@@ -36,6 +36,12 @@ import type { InsideSpot } from '@/core/drawingml/chart-pie-labels';
 import type { PlacedBox } from '@/core/drawingml/chart-placement';
 import type { SeenBox, SheetLine, SheetPoint } from '@/core/drawingml/chart-surface';
 import type { CurveArms } from '@/core/drawingml/chart-curves';
+import type {
+  DataTableAsk,
+  DataTablePlace,
+  DataTableRoom,
+  DataTableRow,
+} from '@/core/drawingml/chart-data-table';
 import { applyColorMods } from '@/core/drawingml/colors';
 import {
   LABEL_MARGIN_PT,
@@ -55,6 +61,12 @@ import {
   wrapWithin,
 } from '@/core/drawingml/chart-axis-labels';
 import { excelCurve, naturalSpline } from '@/core/drawingml/chart-curves';
+import {
+  baselineIn,
+  dataTableRoom,
+  dataTableRules,
+  tableStroke,
+} from '@/core/drawingml/chart-data-table';
 import { dateScale } from '@/core/drawingml/chart-date-axis';
 import { shadedFill, withFill } from '@/core/drawingml/chart-fill';
 import { withShadow } from '@/core/drawingml/chart-effects';
@@ -1186,6 +1198,14 @@ function pointKeys(chart: LaidChart, s: ChartSeries): Array<LegendEntry> {
   });
 }
 
+/** Whether a chart's series stand on each other, the last on top. */
+function standsStacked(chart: Chart): boolean {
+  const upright =
+    chart.type === 'area' || (chart.type === 'bar' && (chart.barDir ?? 'col') === 'col');
+  const stacked = chart.grouping === 'stacked' || chart.grouping === 'percentStacked';
+  return upright && stacked && chart.series.every((s) => s.type === undefined);
+}
+
 function buildLegendBlock(
   chart: Chart,
   wPt: number,
@@ -1206,16 +1226,12 @@ function buildLegendBlock(
   // Excel prints our probe x9l's stacked columns and areas, and lists x9l's
   // clustered ones in order.
   const pos = chart.legendPos ?? 'b';
-  const upright =
-    chart.type === 'area' || (chart.type === 'bar' && (chart.barDir ?? 'col') === 'col');
-  const stacked = chart.grouping === 'stacked' || chart.grouping === 'percentStacked';
-  const isStack = upright && stacked && chart.series.every((s) => s.type === undefined);
   return layoutLegend(
     legendEntries,
     chart,
     {
       pos,
-      lastFirst: isStack && pos !== 't' && pos !== 'b',
+      lastFirst: standsStacked(chart) && pos !== 't' && pos !== 'b',
       under: titleBand(titleLines(chart, wPt, measure), chart),
     },
     wPt,
@@ -1680,8 +1696,13 @@ function buildFrame(
   // neither its rule nor its labels, of columns' categories or of bars' values
   // (2026-10-02).
   const fromBelow = (opts.depth?.sinX ?? 0) < 0;
+  // The head of a table under upright columns names them in the axis' place.
+  const table = chart.dataTable && planTable(chart, nCats, horizontal, measure);
   const labelsAt: 'start' | 'cross' | 'end' | 'none' =
-    chart.catAxisDeleted === true || chart.catTickLabelPos === 'none' || (fromBelow && !horizontal)
+    chart.catAxisDeleted === true ||
+    chart.catTickLabelPos === 'none' ||
+    (fromBelow && !horizontal) ||
+    (table && !horizontal)
       ? 'none'
       : chart.catTickLabelPos === 'low'
         ? 'start'
@@ -1766,13 +1787,18 @@ function buildFrame(
   const upValues = !horizontal && valLabelled ? 5 + 0.61 * valFace.sizePt : 0;
   const margin = marginOf(chart);
   const leftTitlePt = axisTitleBand(chart, leftTitle, true, measure);
-  const left =
+  const tableEdge = tableMargins(chart, horizontal);
+  const left = Math.max(
     margin(
       legend.leftWidth,
       horizontal ? (labelsAt === 'start' ? catLabelW : 0) : valLabelsAtEnd ? 0 : tickLabelW,
       PLOT_MARGIN_PT,
       leftTitlePt,
-    ) + (horizontal && labelsAt !== 'start' ? tickHalf(tickVals[0]) : 0);
+    ) + (horizontal && labelsAt !== 'start' ? tickHalf(tickVals[0]) : 0),
+    table
+      ? margin(legend.leftWidth, table.namesPt, 0, leftTitlePt) + tableEdge.left - LABEL_MARGIN_PT
+      : 0,
+  );
   const right =
     wPt -
     margin(
@@ -1856,23 +1882,30 @@ function buildFrame(
     }
   }
   const nameDepth = names?.depthPt ?? 0;
+  // The table takes its room under the plot, or under the values' labels there.
+  const tabled = table?.fit((own ? own.plotW : right - left) + lastTickHalf);
+  const tableDrop = tabled && horizontal ? (valLabelsAtEnd ? 0 : valDepth) + tableEdge.apart : 0;
   const top = margin(
     topBand,
     horizontal ? (valLabelsAtEnd ? valDepth : 0) : catsAbove ? nameDepth : 0,
     upLeast,
   );
-  const foot = margin(
-    legend.bottomHeight,
-    horizontal
-      ? valLabelsAtEnd
-        ? 0
-        : valDepth
-      : labelsAt === 'start'
-        ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
-        : 0,
-    upLeast,
-    footTitlePt,
-  );
+  const foot = tabled
+    ? margin(legend.bottomHeight, tableDrop + tabled.room.heightPt, upLeast, footTitlePt) +
+      tableEdge.foot -
+      LABEL_MARGIN_PT
+    : margin(
+        legend.bottomHeight,
+        horizontal
+          ? valLabelsAtEnd
+            ? 0
+            : valDepth
+          : labelsAt === 'start'
+            ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
+            : 0,
+        upLeast,
+        footTitlePt,
+      );
   const boxX0 = own?.x0 ?? nameX0;
   const boxY0 = own?.y0 ?? foot;
   const boxW = own?.plotW ?? Math.max(1, nameX1 - boxX0);
@@ -2095,13 +2128,17 @@ function buildFrame(
         ? 1
         : -1,
     line: chart.catAxisLine,
-    marks: chart.catAxisMarks,
+    marks: table && !horizontal ? undefined : chart.catAxisMarks,
     units: catUnits,
     sizePt: catFace.sizePt,
   };
   pushAxis(polylines, horizontal ? categoryAxis : valueAxis);
   if (!fromBelow) pushAxis(polylines, horizontal ? valueAxis : categoryAxis);
   const sink: MarkerSink = { marks: [], wedges: [] };
+  tabled?.emit(
+    { rects, labels, polylines, ...sink },
+    { left: x0, right: x0 + plotW + lastTickHalf, top: y0 - tableDrop },
+  );
   legend.emit({ rects, labels, polylines, ...sink });
 
   return {
@@ -2125,6 +2162,139 @@ function buildFrame(
     sink,
     ...(depth ? { depth, walls } : {}),
   };
+}
+
+// ── the table under the plot ─────────────────────────────────────────────────
+/** A chart's data table before the plot is laid out. */
+interface PlannedTable {
+  /** How wide the column of its names is. */
+  readonly namesPt: number;
+  /** …and the table with its columns `width` wide together. */
+  readonly fit: (width: number) => {
+    readonly room: DataTableRoom;
+    readonly emit: (ink: LegendInk, at: DataTablePlace) => void;
+  };
+}
+
+/** How far a table stands from the chart's edges, and from the labels of values over it. */
+function tableMargins(
+  chart: LaidChart,
+  horizontal: boolean,
+): { readonly left: number; readonly foot: number; readonly apart: number } {
+  if (chart.byLibreOffice) return { left: 5, foot: 4.4, apart: 0 };
+  return horizontal
+    ? { left: PLOT_MARGIN_PT, foot: PLOT_MARGIN_PT, apart: 7.55 }
+    : { left: 17, foot: 5, apart: 0 };
+}
+
+/** How much narrower than its column a cell's text is held. Not measured. */
+const TABLE_CELL_SPARE_PT = 1;
+
+/** How much higher the text of a table stands in its line than an axis' labels, in shares of its size. */
+const TABLE_TEXT_RISE = { byExcel: 0.055, byLibreOffice: 0.097 };
+
+/**
+ * §21.2.2.54 `c:dTable` — a chart's table: its rows as Excel for Mac prints our probe
+ * ch7b, those of standing stacks and of lying clusters from the last series, as they
+ * stand in the plot. LibreOffice has them in order.
+ */
+function planTable(
+  chart: LaidChart,
+  nCats: number,
+  horizontal: boolean,
+  measure: MeasureText,
+): PlannedTable {
+  const table = chart.dataTable!;
+  const plain = chart.byLibreOffice === true;
+  const face = faceOf(chart, 'dataTable');
+  const widthOf = (t: string): number => widthIn(measure, t, face);
+  // Beside lying bars whose axis runs backwards the columns still run as the file has them.
+  const at = (column: number): number =>
+    horizontal && chart.runsBack ? nCats - 1 - column : column;
+  const columns = Array.from({ length: nCats }, (_, c) => at(c));
+  const keys = chart.series.map((s, i) => seriesKey(chart, s, i));
+  const order = chart.series.map((_, i) => i);
+  const stacked = chart.grouping === 'stacked' || chart.grouping === 'percentStacked';
+  if (!plain && (horizontal ? !stacked : standsStacked(chart))) order.reverse();
+  const nameOf = (c: number): string =>
+    chart.categories.length > 0 ? (chart.categories[c] ?? '') : String(c + 1);
+  const { over, under } = faceLine(face);
+  const rise = plain ? TABLE_TEXT_RISE.byLibreOffice : TABLE_TEXT_RISE.byExcel;
+  // What does not fit its column goes on in another line, broken in a word where it must.
+  const ask = (columnPt: number): DataTableAsk => {
+    const within = (text: string): ReadonlyArray<string> =>
+      wrapWithin(text, Math.max(face.sizePt, columnPt - TABLE_CELL_SPARE_PT), widthOf);
+    return {
+      table,
+      heads: columns.map((c) => within(nameOf(c))),
+      rows: order.map((i) => ({
+        name: keys[i]!.name,
+        cells: columns.map((c) => within(tableCell(chart, chart.series[i]!, c))),
+      })),
+      apart: horizontal,
+      lineKeys: keys.some((e) => e.line),
+      linePt: over + under,
+      overPt: over - rise * face.sizePt,
+      byLibreOffice: plain,
+      widthOf,
+    };
+  };
+  return {
+    namesPt: dataTableRoom(ask(Infinity)).namesPt,
+    fit: (width) => {
+      const own = ask(width / nCats);
+      const room = dataTableRoom(own);
+      return {
+        room,
+        emit: (ink, place) => {
+          const { left, right, top } = place;
+          const edges = columns.map((_, i) => left + ((right - left) * i) / nCats);
+          const stroke = tableStroke(table.line);
+          if (stroke) {
+            for (const points of dataTableRules(table, room, place, edges))
+              ink.polylines.push({ points, ...stroke });
+          }
+          const line = (cells: DataTableRow['cells'], y: number, height: number): void =>
+            cells.forEach((lines, column) => {
+              const x = left + ((right - left) * (column + 0.5)) / nCats;
+              const first = baselineIn(own, y, height, lines.length);
+              lines.forEach((text, n) => {
+                if (text)
+                  ink.labels.push({ text, x, y: first - n * own.linePt, ...face, align: 'center' });
+              });
+            });
+          line(own.heads, top, room.headPt);
+          let rowTop = top - room.headPt;
+          own.rows.forEach(({ name, cells }, i) => {
+            const height = room.rowPts[i]!;
+            const y = baselineIn(own, rowTop, height);
+            const from = left - room.namesPt;
+            if (table.keys) {
+              const mid = rowTop - height / 2;
+              const { atPt, widthPt: w, heightPt: h } = room.key;
+              pushKey(
+                ink,
+                keys[order[i]!]!,
+                { x: from + atPt, y: mid - h / 2, w, h, mid },
+                face.sizePt,
+              );
+            }
+            ink.labels.push({ text: name, x: from + room.nameAtPt, y, ...face, align: 'left' });
+            line(cells, rowTop, height);
+            rowTop -= height;
+          });
+        },
+      };
+    },
+  };
+}
+
+/** A point's value as its cell prints it, `''` where it has none. */
+function tableCell(chart: Chart, series: ChartSeries, c: number): string {
+  if (c >= series.values.length || series.blanks?.includes(c)) return '';
+  if (series.notAvailable?.includes(c)) return '#N/A';
+  // The room a format leaves beside a number (`_)`) is no word of its own.
+  return inCellFormat(chart, series, c, series.values[c] ?? 0, undefined).trim();
 }
 
 /** The place of each category along its axis, in shares of the plot. */
@@ -2282,9 +2452,18 @@ export const labelsAnything = (chart: Chart): boolean =>
  * a $4,000 axis, and its currency cells $1,250 beside a plain one. A chart that
  * was not read from a file knows of no cells, and its labels follow its axis.
  */
-function fmtDataLabel(chart: Chart, series: ChartSeries, c: number, v: number): string {
+const fmtDataLabel = (chart: Chart, series: ChartSeries, c: number, v: number): string =>
+  inCellFormat(chart, series, c, v, labelsOf(chart, series, c)?.numberFormat);
+
+function inCellFormat(
+  chart: Chart,
+  series: ChartSeries,
+  c: number,
+  v: number,
+  own: string | undefined,
+): string {
   const code =
-    labelsOf(chart, series, c)?.numberFormat ??
+    own ??
     atPoint(series.pointNumberFormats, c)?.formatCode ??
     series.numberFormat ??
     (series.secondaryAxis ? chart.secondaryNumberFormat : chart.numberFormat);
@@ -6825,13 +7004,24 @@ export function buildChartScene(
   // With no value to plot, every cell of them hidden or the cells out of reach,
   // Excel for Mac prints the frame alone (our probe x9x): no axis, no category.
   // A radar's run round it, and it turns them the other way itself.
+  const tabled = chart.dataTable ? overItsTable(chart, byLibreOffice) : chart;
   const reversed = chart.catAxisReversed && chart.type !== 'radar';
-  const ordered = reversed ? withReversedCategories(chart) : chart;
+  const ordered = reversed ? withReversedCategories(tabled) : tabled;
   const plotted = byLibreOffice ? asLibreOfficeReads(ordered) : ordered;
   const scene = chart.series.some((s) => s.values.length > 0)
     ? buildTypedScene(plotted, wPt, hPt, measure)
     : EMPTY_SCENE;
   return scene && withFrame(scene, plotted, wPt, hPt);
+}
+
+/** A chart with a table under it: each category stands over its column, so none on the plot's edge, nor by its date. */
+function overItsTable(chart: Chart, byLibreOffice: boolean): Chart {
+  if (byLibreOffice && chart.dataTable?.unreadByLibreOffice) {
+    const { dataTable: _unread, ...others } = chart;
+    return others;
+  }
+  const { dateAxis: _dates, ...others } = chart;
+  return { ...others, crossBetween: 'between' };
 }
 
 /**

@@ -2920,7 +2920,7 @@ export interface ChartSeries {
    * The points of {@link ChartSeries.values} that have no value — a cell left
    * empty, a point the cache leaves out, a scatter's point with no x — held
    * there as 0. Read only where the chart's {@link Chart.dispBlanksAs} says how
-   * such points plot.
+   * such points plot, or a {@link Chart.dataTable} has them empty.
    */
   readonly blanks?: ReadonlyArray<number>;
   /**
@@ -3262,6 +3262,24 @@ export interface ChartTextStyles {
   readonly secondaryValAxisTitle?: ChartTextStyle;
   /** `c:dLbls` — the values and labels printed on the data. */
   readonly dataLabels?: ChartTextStyle;
+  /** `c:dTable` — the values, the names and the categories of the table under the plot. */
+  readonly dataTable?: ChartTextStyle;
+}
+
+/** §21.2.2.54 `c:dTable` — the table of its values under a chart's plot, a row a series. */
+export interface ChartDataTable {
+  /** §21.2.2.181 `c:showHorzBorder` — whether its rows are ruled off. */
+  readonly rowRules: boolean;
+  /** §21.2.2.190 `c:showVertBorder` — whether its columns are. */
+  readonly columnRules: boolean;
+  /** §21.2.2.186 `c:showOutline` — whether there is a rule round it. */
+  readonly outline: boolean;
+  /** §21.2.2.182 `c:showKeys` — whether a row has its series' legend key beside its name. */
+  readonly keys: boolean;
+  /** What it is ruled in. */
+  readonly line?: ChartLineStyle;
+  /** Whether it comes from an .xls: LibreOffice reads no table there. */
+  readonly unreadByLibreOffice?: true;
 }
 
 /**
@@ -3488,6 +3506,8 @@ export interface Chart {
   readonly series: ReadonlyArray<ChartSeries>;
   readonly hasLegend: boolean;
   readonly legendPos?: 'r' | 'l' | 't' | 'b' | 'tr';
+  /** The table of its values under its plot; absent, none. A pie, a radar and a scatter have none. */
+  readonly dataTable?: ChartDataTable;
   /** The entries of its legend that differ from the others; absent, none. */
   readonly legendEntries?: ReadonlyArray<ChartLegendEntry>;
   /** What its titles and its legend stand on; absent, on nothing of their own. */

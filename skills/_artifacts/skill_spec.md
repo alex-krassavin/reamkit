@@ -6492,6 +6492,23 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Skills:** none. `scope.md` says it now.
 - **Checks:** `tests/chart-rings.test.ts` (7).
 
+### The data table under a chart — 2026-12-23, after reamkit 1.40.1
+
+- **Change:** §21.2.2.54 `c:dTable` and [MS-XLS] §2.4.73 Dat are read (`Chart.dataTable`), drawn (`chart-data-table.ts`) and written back: the categories in its head, a row a series, each value in the format of its cell, a blank one empty, and by its four switches the rules between rows and columns, the outline and the legend keys.
+  It was a loss, and the series of an .xls chart with keys in its table stood in a legend made up for them; that legend is gone.
+- **Measured** in Excel for Mac 16.118's print of our probe `ch7b` (five charts of 250 by 220 pt, text of 10 pt; every word within half a point of it):
+  - Under columns and lines the table hangs from the plot, in the place of the axis' labels and marks: a head of a line and 3.2 pt, rows of a line and 3.4, five points over the foot of the chart or its legend, from 17 pt off the left edge to the plot's right one. Each column is as wide as a category.
+  - Under lying bars it stands apart, 7.6 pt under the labels of the values, to 11 pt from the edges, and the axis keeps its names.
+  - Names begin 1.9 pt into their column, or after a key .45 of a line square, or a line's of 18.5 pt with its marker. No cell stands over them. Rules are the chart's automatic grey.
+  - Standing stacks are listed from the top one down, lying clusters from the last series, all others in order.
+- **LibreOffice 26.8** has rows 15.7 pt high in 10 pt, lists the series in order always, and reads no table from an .xls: its profile has none there either.
+- **Not under a pie, doughnut, radar, scatter or bubble chart** ([MS-XLS] §2.2.3.14). Under a surface it stays a loss.
+- **Inferred:** which rules each of the first three switches governs alone (the probe has all or none); that categories stand between the axis' marks whatever `c:crossBetween` says, and an axis of dates by its columns; a name or a value wider than its column goes on in another line, broken in a word where it must, and its row is as high; `#N/A` is written so. Our probe `ch15b` asks these.
+- **Open:** Excel ruled the table without keys at every unit where our rule for the steps of an axis takes every second (its plot is 133.3 pt high, ten steps of 1.092 lines, and the rule asks for 1.1).
+- **Counted** in the 71 corpus files with charts: 12843-1.xls changes, its 17 charts. Under `libreoffice` it loses the legend made up for it, as LibreOffice has none.
+- **Skills:** none. `scope.md` says it now.
+- **Checks:** `tests/chart-data-table.test.ts` (12); `tests/xls-chart-format.test.ts` and `tests/chart-losses.test.ts` say the new rule.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

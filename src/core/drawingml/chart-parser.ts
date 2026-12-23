@@ -17,6 +17,7 @@ import type {
   ChartBubbles,
   ChartDataLabels,
   ChartDataPoint,
+  ChartDataTable,
   ChartLabelField,
   ChartLabelPosition,
   ChartLegendEntry,
@@ -320,13 +321,16 @@ export function parseChart(
   const plotsHiddenCells = ['0', 'false'].includes(
     poVal(poChildren(chart).find((c) => poIs(c, 'c:plotVisOnly'))) ?? '1',
   );
+  // A table of the values has nothing in a blank one's place, however it plots.
+  const keepsBlanks =
+    dispBlanksAs !== undefined || poChildren(plotArea).some((c) => poIs(c, 'c:dTable'));
   const naAsBlank = poToggle(poFindDescendant(chart, 'c16r3:dispNaAsBlank')) === true;
   for (const [i, s] of series.entries()) {
     const { blanks, notAvailable } = missingPoints(serNodes[i]!, s.values.length);
     const blank = naAsBlank ? [...blanks, ...notAvailable].sort((a, b) => a - b) : blanks;
     series[i] = {
       ...s,
-      ...(dispBlanksAs && blank.length > 0 ? { blanks: blank } : {}),
+      ...(keepsBlanks && blank.length > 0 ? { blanks: blank } : {}),
       ...(!naAsBlank && notAvailable.length > 0 ? { notAvailable } : {}),
     };
   }
@@ -538,6 +542,14 @@ export function parseChart(
       ? poChildren(catRoleAx).find((c) => poIs(c, 'c:majorGridlines'))
       : undefined;
   const catGridLine = catGrid ? (ruled(lineStyleOf(catGrid, resolveColor)) ?? {}) : undefined;
+  // [MS-XLS] §2.2.3.14 — no table stands under these.
+  const tableNode =
+    type === 'pie' || type === 'radar' || isScatter
+      ? undefined
+      : poChildren(plotArea).find((c) => poIs(c, 'c:dTable'));
+  const dataTable =
+    tableNode &&
+    dataTableOf(tableNode, by2007, autoRules?.frame, lineStyleOf(tableNode, resolveColor));
   const radarSpokes =
     type === 'radar' &&
     (catGrid !== undefined || lineStyleOf(valRoleAx, resolveColor)?.colorHex !== undefined);
@@ -642,6 +654,7 @@ export function parseChart(
     ...withNode('valAxis', valRoleAx),
     ...withNode('seriesAxis', serAxNode),
     ...withNode('secondaryValAxis', secondaryValAx),
+    ...withNode('dataTable', tableNode),
     ...withNode(
       'dataLabels',
       labelsNode(firstSer) ?? labelsNode(group) ?? serNodes.map(labelsNode).find(Boolean),
@@ -791,6 +804,7 @@ export function parseChart(
     ...(isGrouping(grouping) ? { grouping } : {}),
     ...(doughnut ? { doughnut: true, ...holeOf(group) } : {}),
     ...(ofPie ? { ofPie } : {}),
+    ...(dataTable ? { dataTable } : {}),
     ...(radarStyle ? { radarStyle } : {}),
     ...(radarSpokes ? { radarSpokes } : {}),
     ...(type === 'radar' && axisOrientation(valRoleAx) === 'maxMin'
@@ -934,9 +948,11 @@ function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndraw
     const type = TYPE_OF_TAG[poTag(c) ?? ''];
     return type !== undefined && type !== 'surface';
   });
+  const hasSheet = poChildren(plotArea).some((c) => TYPE_OF_TAG[poTag(c) ?? ''] === 'surface');
   for (const part of poChildren(plotArea)) {
-    if (poIs(part, 'c:dTable')) found.add('dataTable');
     const tag = poTag(part) ?? '';
+    // A sheet over its floor has none of ours under it.
+    if (tag === 'c:dTable' && hasSheet) found.add('dataTable');
     const group = UNDRAWN_GROUPS[tag];
     if (group && !(TYPE_OF_TAG[tag] === 'surface' && beside)) found.add(group);
     if (TYPE_OF_TAG[tag] === 'surface' && beside) found.add('surfacePart');
@@ -1394,6 +1410,28 @@ function ofPieOf(group: PoNode, resolveColor: ColorResolver): ChartOfPie {
       : {}),
     ...(size !== undefined && size !== 75 ? { sizePercent: Math.min(200, Math.max(5, size)) } : {}),
     ...(lines ? { seriesLine: lineStyleOf(lines, resolveColor) ?? {} } : {}),
+  };
+}
+
+/**
+ * §21.2.2.54 `c:dTable` — what of the table is shown; what it does not say is off in a
+ * file of Office 2007, and on in any other.
+ */
+function dataTableOf(
+  table: PoNode,
+  by2007: boolean,
+  auto: ChartLineStyle | undefined,
+  own: ChartLineStyle | undefined,
+): ChartDataTable {
+  const says = (tag: string): boolean =>
+    poToggle(poChildren(table).find((c) => poIs(c, tag))) ?? !by2007;
+  const line = own?.none ? own : auto || own ? { ...auto, ...own } : undefined;
+  return {
+    rowRules: says('c:showHorzBorder'),
+    columnRules: says('c:showVertBorder'),
+    outline: says('c:showOutline'),
+    keys: says('c:showKeys'),
+    ...(line ? { line } : {}),
   };
 }
 

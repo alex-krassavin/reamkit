@@ -154,7 +154,7 @@ export function chartSpaceXml(source: Chart, cells?: ChartCellSource, keepsTheme
   const plot =
     layoutXml(chart) +
     groups.map((g, i) => groupXml(chart, g, i === 0, cells)).join('') +
-    (hasAxes ? axesXml(chart, secondary) : '') +
+    (hasAxes ? axesXml(chart, secondary) + dataTableXml(chart) : '') +
     plotShapeXml(chart);
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -185,6 +185,22 @@ export function chartSpaceXml(source: Chart, cells?: ChartCellSource, keepsTheme
     frameXml(chart) +
     textXml(over(automatic?.text, chart.unsaid?.plainText)) +
     '</c:chartSpace>'
+  );
+}
+
+/** §21.2.2.54 `c:dTable`. */
+function dataTableXml(chart: Copied): string {
+  const { dataTable: table } = chart;
+  if (!table) return '';
+  const says = (tag: string, on: boolean): string => `<c:${tag} val="${on ? 1 : 0}"/>`;
+  return (
+    '<c:dTable>' +
+    says('showHorzBorder', table.rowRules) +
+    says('showVertBorder', table.columnRules) +
+    says('showOutline', table.outline) +
+    says('showKeys', table.keys) +
+    shapeXml(undefined, lineOver(table.line, chart.unsaid?.frame?.line)) +
+    `${textXml(textOf(chart, chart.text?.dataTable))}</c:dTable>`
   );
 }
 

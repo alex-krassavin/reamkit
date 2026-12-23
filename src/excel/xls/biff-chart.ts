@@ -196,7 +196,7 @@ const REC_SIINDEX = 0x1065;
 const REC_CHARTFORMAT = 0x1014;
 const REC_LEGEND = 0x1015;
 const REC_DAT = 0x1063;
-const DAT_SHOWS_KEYS = 0x08;
+const [DAT_ROW_RULES, DAT_COLUMN_RULES, DAT_OUTLINE, DAT_SHOWS_KEYS] = [1, 2, 4, 8] as const;
 const REC_AXISPARENT = 0x1041;
 const REC_AXIS = 0x101d;
 const REC_AXISLINE = 0x1021;
@@ -399,9 +399,10 @@ export function parseBiffChart(
         : [];
     const notAvailable = pointsWhere((cell) => cell?.kind === 'notAvailable');
     const passed = new Set(notAvailable);
-    const blanks = dispBlanksAs
-      ? pointsWhere((cell) => cell === undefined).filter((i) => !passed.has(i))
-      : [];
+    const blanks =
+      dispBlanksAs || chart.some((n) => n.type === REC_DAT)
+        ? pointsWhere((cell) => cell === undefined).filter((i) => !passed.has(i))
+        : [];
     const name = refs.nameText ?? (nameOfCells(cellsOf(refs.nameRef, false) ?? []) || undefined);
     const groupType = group?.type ?? type;
     const valuesRef = refs.literal ? undefined : referenceOf(refs.values);
@@ -445,12 +446,6 @@ export function parseBiffChart(
   if (series.length === 0) return undefined;
 
   const legendNode = groups.flatMap((g) => g.kids).find((n) => n.type === REC_LEGEND);
-  // A data table (Dat, [MS-XLS] §2.4.73) names the series under the plot, beside
-  // their keys. We draw no such table, so a legend there names them instead:
-  // 12843-1.xls's charts have the table and no legend.
-  const tableKeys = chart.some(
-    (n) => n.type === REC_DAT && (u16(n.data, 0) & DAT_SHOWS_KEYS) !== 0,
-  );
   const title = titleOf(chart, TITLE_OF_CHART);
   // Where an axis states no format its labels take the first value cell's: the
   // format its BRAI repeats is a number of Excel's own, 370 for the 0% of our
@@ -487,7 +482,7 @@ export function parseBiffChart(
     series,
     // A chart has a legend only where it writes a Legend record: so Excel for
     // Mac writes the BIFF8 it saves from our probes x8f (none) and x8n.
-    hasLegend: legendNode !== undefined || tableKeys,
+    hasLegend: legendNode !== undefined,
     ...(groups.some((g) => g.type === 'line' || g.typeRecord?.type === REC_RADAR)
       ? { lineMarkers: true }
       : {}),
@@ -535,6 +530,7 @@ export function parseBiffChart(
       : {}),
     ...arrangementOf(main?.typeRecord),
     ...solidOf(main, primary, formats),
+    ...dataTableOf(chart, type, formats),
   };
 }
 
@@ -646,7 +642,9 @@ function undrawnIn(
     for (const { kids } of nodes) look(kids);
   };
   look(chart);
-  if (chart.some((n) => n.type === REC_DAT)) found.add('dataTable');
+  // A sheet over its floor has none of ours under it.
+  if (groups.some((g) => g.type === 'surface') && chart.some((n) => n.type === REC_DAT))
+    found.add('dataTable');
   return [...found];
 }
 
@@ -741,6 +739,34 @@ function surfaceSheet(
     },
   };
 }
+
+/** The Legend record that a data table's text and rules hang from (Dat, [MS-XLS] §2.4.73). */
+const tableLegend = (chart: ReadonlyArray<ChartNode>): ChartNode | undefined =>
+  chart.find((n) => n.type === REC_DAT)?.kids.find((n) => n.type === REC_LEGEND);
+
+/** §2.4.73 Dat — the table under the plot, which §2.2.3.14 has under no pie, radar or scatter. */
+function dataTableOf(
+  chart: ReadonlyArray<ChartNode>,
+  type: ChartType,
+  host: FormatHost,
+): Pick<Chart, 'dataTable'> {
+  const data = chart.find((n) => n.type === REC_DAT)?.data;
+  if (!data || !TABLED.has(type)) return {};
+  const says = (flag: number): boolean => (u16(data, 0) & flag) !== 0;
+  const frame = tableLegend(chart)?.kids.find((n) => n.type === REC_FRAME);
+  return {
+    dataTable: {
+      rowRules: says(DAT_ROW_RULES),
+      columnRules: says(DAT_COLUMN_RULES),
+      outline: says(DAT_OUTLINE),
+      keys: says(DAT_SHOWS_KEYS),
+      line: lineOf(formatRecords(frame?.kids ?? []), autoRule(host.theme), host),
+      unreadByLibreOffice: true,
+    },
+  };
+}
+
+const TABLED: ReadonlySet<ChartType> = new Set(['bar', 'line', 'area', 'surface']);
 
 /** §2.4.46 Chart3d — how the bars or the pie of a group stand in space, and the walls round the bars. */
 function solidOf(
@@ -1033,6 +1059,7 @@ function textOf(
     seriesAxis: axis(primary, AXIS_SERIES),
     seriesAxisTitle: titleNode(primary, TITLE_OF_SERIES_AXIS),
     dataLabels: undefined,
+    dataTable: tableLegend(chart)?.kids.find((n) => n.type === REC_TEXT),
   };
   const styles = Object.entries(nodes).flatMap(([role, node]) => {
     const font = fontOf(node) ?? base;

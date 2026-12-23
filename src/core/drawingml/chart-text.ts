@@ -54,6 +54,8 @@ export interface ChartTextNodes {
   readonly secondaryValAxis?: PoNode;
   /** `c:dLbls` — the first series' own, else its group's. */
   readonly dataLabels?: PoNode;
+  /** `c:dTable`. */
+  readonly dataTable?: PoNode;
 }
 
 /** Reads an `a:solidFill` as a chart reads it, to RRGGBB. */
@@ -144,6 +146,7 @@ function stylesOf(
     valAxisTitle: ofTitle(child(nodes.valAxis, 'c:title')),
     secondaryValAxisTitle: ofTitle(child(nodes.secondaryValAxis, 'c:title')),
     dataLabels: ofText(nodes.dataLabels),
+    ...(nodes.dataTable ? { dataTable: ofText(nodes.dataTable) } : {}),
   };
 }
 
