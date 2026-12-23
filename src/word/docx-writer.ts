@@ -107,6 +107,7 @@ import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
 import { stBorderName, stBorderSz } from '@/word/st-border';
 import { WORD_THEME_MINOR_FACE } from '@/word/styles-parser';
+import { SLIDE_LINE } from '@/core/fonts/slide-face-lines';
 import { wordLineOf } from '@/core/fonts/word-face-lines';
 import { wordFaceLacksSymbol, wordSymbolFallbackOf } from '@/core/fonts/word-symbol-fallback';
 import { REL_THEME, THEME_CONTENT_TYPE, THEME_PART, themeXml } from '@/word/theme-writer';
@@ -3122,9 +3123,6 @@ function slideBlocks(
     return { ...el, paragraph: { ...paragraph, properties: slideLine(paragraph), runs } };
   });
 }
-
-/** How high PowerPoint sets a line of any face, in shares of its size. */
-const SLIDE_LINE = 1.2;
 
 /**
  * A slide's paragraph, its lines stated so that Word sets them as high as

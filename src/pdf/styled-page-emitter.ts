@@ -43,6 +43,7 @@ import { pt } from '@/core/ir';
 import { preparePdfEncryption } from '@/pdf/encryption';
 import {
   clipBounds,
+  lineBand,
   metafileItems,
   pageItemBounds,
   pageLayers,
@@ -1898,13 +1899,10 @@ function emitPageContent(
     const rotationDeg = cmd.rotationDeg ?? 0;
     // Link regions (ISO 32000-1 §12.5.6.5): contiguous tokens sharing an
     // href become one clickable rect per line. The box mirrors the layout's
-    // line metrics (ascent: font size vs math ascent; descent: lineDescent's
-    // 0.2·fs rule). Schemes are allowlisted here (core/links); the PDF path
+    // line (see `lineBand`). Schemes are allowlisted here (core/links); the PDF path
     // has no loss channel, so a disallowed scheme simply stays plain text —
     // the same fallback the HTML writer reports as a degraded loss.
-    const lineFs = line.maxFontSizePt || 12;
-    const linkAscent = Math.max(lineFs, line.mathAscentPt ?? 0);
-    const linkDescent = Math.max(lineFs * 0.2, line.mathDescentPt ?? 0);
+    const band = lineBand(line);
     let linkHref: string | undefined;
     let linkAnchor: string | undefined;
     // The link's text, token by token with each token's place in the line as
@@ -1943,7 +1941,7 @@ function emitPageContent(
               .map((piece) => piece.text)
               .join('')
               .trim(),
-            rect: [linkX0, baselineY - linkDescent, linkX1, baselineY + linkAscent],
+            rect: [linkX0, baselineY - band.below, linkX1, baselineY + band.above],
             ...(cmd.structId !== undefined ? { structId: cmd.structId } : {}),
           },
         });
@@ -2130,8 +2128,6 @@ function emitPageContent(
         out.push('ET');
         inBT = false;
       }
-      const shAscent = Math.max(lineFs, line.mathAscentPt ?? 0);
-      const shDescent = Math.max(lineFs * 0.2, line.mathDescentPt ?? 0);
       out.push('q');
       let sx: number = originX;
       let painted = '';
@@ -2146,8 +2142,8 @@ function emitPageContent(
             painted = hex;
           }
           out.push(
-            `${formatNumber(sx)} ${formatNumber(baselineY - shDescent)} ` +
-              `${formatNumber(w)} ${formatNumber(shAscent + shDescent)} re`,
+            `${formatNumber(sx)} ${formatNumber(baselineY - band.below)} ` +
+              `${formatNumber(w)} ${formatNumber(band.above + band.below)} re`,
           );
         }
         sx += w;
@@ -2165,8 +2161,6 @@ function emitPageContent(
         out.push('ET');
         inBT = false;
       }
-      const hlAscent = Math.max(lineFs, line.mathAscentPt ?? 0);
-      const hlDescent = Math.max(lineFs * 0.2, line.mathDescentPt ?? 0);
       const [hr, hg, hb] = hexToRgb01('fff3a3');
       out.push('q');
       out.push(`${formatNumber(hr)} ${formatNumber(hg)} ${formatNumber(hb)} rg`);
@@ -2175,8 +2169,8 @@ function emitPageContent(
         const w = tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
         if (tok.kind === 'text' && tok.highlight === true) {
           out.push(
-            `${formatNumber(hx)} ${formatNumber(baselineY - hlDescent)} ` +
-              `${formatNumber(w)} ${formatNumber(hlAscent + hlDescent)} re`,
+            `${formatNumber(hx)} ${formatNumber(baselineY - band.below)} ` +
+              `${formatNumber(w)} ${formatNumber(band.above + band.below)} re`,
           );
         }
         hx += w;

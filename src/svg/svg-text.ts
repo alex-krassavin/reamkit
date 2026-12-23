@@ -39,7 +39,7 @@ import { warpDrop, warpGlyphRun, warpLetters } from '@/core/drawingml/text-warp'
 import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
-import { metafileItems, tokenStretch } from '@/layout/page-doc';
+import { lineBand, metafileItems, tokenStretch } from '@/layout/page-doc';
 import {
   computeJustifyExtra,
   italicShear,
@@ -202,9 +202,7 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
   const extraPerSpace = computeJustifyExtra(line);
   const advance = (tok: (typeof line.tokens)[number]): number =>
     tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
-  const lineFs = line.maxFontSizePt || 12;
-  const boxAscent = Math.max(lineFs, line.mathAscentPt ?? 0);
-  const boxDescent = Math.max(lineFs * 0.2, line.mathDescentPt ?? 0);
+  const band = lineBand(line);
   // The tokens, in the order they stand on the page (UAX #9 L2): the shading
   // and the rules are laid under the glyphs in this order too.
   const order = lineReorders(line) ? lineVisualOrder(line) : line.tokens.map((_, i) => i);
@@ -220,8 +218,8 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
         runBackgroundHex(tok.resolvedRun) ?? (tok.highlight === true ? HIGHLIGHT_HEX : undefined);
       if (hex !== undefined) {
         out.push(
-          `<rect x="${fmt(x)}" y="${fmt(baseline - boxAscent)}" width="${fmt(w)}" ` +
-            `height="${fmt(boxAscent + boxDescent)}" fill="#${hex}"/>`,
+          `<rect x="${fmt(x)}" y="${fmt(baseline - band.above)}" width="${fmt(w)}" ` +
+            `height="${fmt(band.above + band.below)}" fill="#${hex}"/>`,
         );
       }
     }
@@ -279,7 +277,7 @@ function emitFlat(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void
   const words = line.tokens.map((t) => (t.kind === 'text' ? t.text : '')).join('');
   if (words.trim().length > 0) {
     out.push(
-      `<text x="${fmt(originX)}" y="${fmt(baseline)}" font-size="${fmt(lineFs)}" ` +
+      `<text x="${fmt(originX)}" y="${fmt(baseline)}" font-size="${fmt(line.maxFontSizePt || 12)}" ` +
         `textLength="${fmt(x - originX)}" lengthAdjust="spacingAndGlyphs" fill-opacity="0" ` +
         `xml:space="preserve">${escapeXml(words)}</text>`,
     );

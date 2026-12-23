@@ -74,6 +74,7 @@ import type {
 import type { BidiMarkGlyphs, FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
 import type { FamilyKey, SubstituteKey } from '@/core/fonts';
 import type { FontSlot, SlotHint } from '@/core/fonts/scripts';
+import type { SlideFace } from '@/core/fonts/slide-face-lines';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { Hyphenator } from '@/core/hyphenation';
 import type { PreparedImage } from '@/core/images';
@@ -253,6 +254,7 @@ import {
   wordOwnBoldWidening,
   wordSymbolFallback,
 } from '@/core/fonts/word-bold';
+import { SLIDE_LINE, slideBaseline, spacedDescent } from '@/core/fonts/slide-face-lines';
 import { WORD_LINE_METRICS, wordFaceCutLine, wordFaceLine } from '@/core/fonts/word-face-lines';
 import { wordFaceLacksSymbol, wordZapfDingbatsFace } from '@/core/fonts/word-symbol-fallback';
 import {
@@ -539,12 +541,19 @@ interface LineLeading {
    * A line of nothing but its marker is still measured by it.
    */
   readonly markerStands?: false;
+  /** Whether a face says where in its line of 1.2 times its size the baseline is. */
+  readonly sharesLine?: true;
 }
 
 const FLAT_LEADING: LineLeading = { model: 'flat', markLinePt: 0 };
 
-/** A deck's flat line: its text sets the height, its bullets do not. */
-const POWERPOINT_LEADING: LineLeading = { model: 'flat', markLinePt: 0, markerStands: false };
+/** A deck's flat line: its text sets the height, its bullets do not, and its faces the baseline. */
+const POWERPOINT_LEADING: LineLeading = {
+  model: 'flat',
+  markLinePt: 0,
+  markerStands: false,
+  sharesLine: true,
+};
 
 /**
  * The rules Word breaks a paragraph's lines by where Ream's own differ — kept
@@ -16276,11 +16285,6 @@ interface StackSlot {
  * in it. PowerPoint sets Calibri 14 in 19.94 pt slots, Arial 14 in 18.25,
  * Times New Roman 14 in 18.09, Calibri 10 and 28 in 14.24 and 39.88, a W and
  * an i alike (probes i8v, i8w), and Excel Arial 10 in 13 (trB).
- *
- * A twin may carry a deeper cell than the face it stands for: Arimo's is 1.432
- * of its size where Arial's is 1.117, and set Arial 14 in slots of 23.4 pt. Its
- * own line (`hhea`) is Arial's cell, so a cell past the line and its gap gives
- * way to the line.
  */
 function stackedSlot(line: Line): { readonly depthPt: number; readonly baselinePt: number } {
   const t = line.tokens.find((k): k is TextToken => k.kind === 'text' && !k.isSpace);
@@ -16288,14 +16292,23 @@ function stackedSlot(line: Line): { readonly depthPt: number; readonly baselineP
     const depthPt = (line.maxFontSizePt || 12) * 1.2 * (7 / 6);
     return { depthPt, baselinePt: depthPt * 0.8 };
   }
-  const face = t.font.parsed;
-  const scale = t.fontSizePt / face.unitsPerEm;
-  const { winAscent, winDescent } = face.vmetrics;
-  const lineUnits = face.ascender - face.descender;
-  const isDeeper = winAscent + winDescent > lineUnits + face.lineGap;
-  const ascent = (isDeeper ? face.ascender : winAscent) * scale;
-  const cell = (isDeeper ? lineUnits : winAscent + winDescent) * scale;
-  return { depthPt: cell * (7 / 6), baselinePt: cell / 12 + ascent };
+  const scale = t.fontSizePt / t.font.parsed.unitsPerEm;
+  const { ascent, descent } = windowsCell(t.font.parsed);
+  const cell = (ascent + descent) * scale;
+  return { depthPt: cell * (7 / 6), baselinePt: cell / 12 + ascent * scale };
+}
+
+/**
+ * A face's Windows cell, in its own units. A twin may carry a deeper cell than the face it
+ * stands for: Arimo's is 1.432 of its size where Arial's is 1.117, and set Arial 14 in
+ * slots of 23.4 pt. Its own line (`hhea`) is Arial's cell, so a cell past the line and its
+ * gap gives way to the line.
+ */
+function windowsCell(face: ParsedTtf): { readonly ascent: number; readonly descent: number } {
+  const { winAscent: ascent, winDescent: descent } = face.vmetrics;
+  return ascent + descent > face.ascender - face.descender + face.lineGap
+    ? { ascent: face.ascender, descent: -face.descender }
+    : { ascent, descent };
 }
 
 /**
@@ -17686,6 +17699,8 @@ function lineFromRange(
   let pictureDescent = 0;
   // …and its line is no lower than a font's, whatever it holds.
   let leastLine = 0;
+  // How far the words of a slide's line reach over its baseline.
+  let sharedAscent = 0;
   // §17.3.1.33 — a line stands as tall as what PRINTS on it. Word measures the
   // spaces of a line at the size of its text, not their own: tdf117988.docx
   // says so in its own words — "The height of 72pt spaces is ignored?" — and
@@ -17763,6 +17778,9 @@ function lineFromRange(
     if (prints && blank(t) && !(drawingsOnly && useMetric)) continue;
     const sz = markerLess && isMarker(t) ? 0 : tokenLineSize(t);
     if (sz > maxSize) maxSize = sz;
+    if (leading.sharesLine && t.kind === 'text' && sz > 0) {
+      sharedAscent = Math.max(sharedAscent, slideBaseline(slideFaceOf(t), sz));
+    }
     if (t.kind === 'math') {
       mathAscent = Math.max(mathAscent, t.ascentPt + MATH_LEADING * t.fontSizePt);
       mathDescent = Math.max(mathDescent, t.descentPt);
@@ -17858,7 +17876,26 @@ function lineFromRange(
           ...(spare > 0 ? { metricSparePt: spare } : {}),
         }
       : {}),
+    ...(sharedAscent > 0 ? { faceDescentPt: maxSize * SLIDE_LINE - sharedAscent } : {}),
     ...droppedSpacesAfter(entries, et),
+  };
+}
+
+/**
+ * The face PowerPoint parts a slide's line by, of a piece of its text: the family its run
+ * names for such characters, and the face that draws it.
+ */
+function slideFaceOf(t: TextToken): SlideFace {
+  const { fontFamily, bold, italic } = t.resolvedRun;
+  const slot = isComplexScript(t.resolvedRun)
+    ? 'cs'
+    : fontSlotOf(t.text.trimStart().codePointAt(0) ?? 0, false, t.listMarker === true);
+  const family = fontFamily[slot] ?? fontFamily.ascii;
+  return {
+    ...(family !== undefined && { family }),
+    bold,
+    italic,
+    drawn: windowsCell(t.font.parsed),
   };
 }
 
@@ -18829,9 +18866,9 @@ function naturalLineHeight(line: Line, p: ResolvedParagraphProperties): number {
   const [mathAscent, mathDescent] = [line.mathAscentPt ?? 0, line.mathDescentPt ?? 0];
   const mathNeed = mathAscent + mathDescent;
   const flat = line.metricHeightPt === undefined && mathNeed > 0;
+  const under = line.faceDescentPt ?? fontSize * 0.2;
   const grown = flat
-    ? Math.max(0, mathAscent - (natural - fontSize * 0.2)) +
-      Math.max(0, mathDescent - fontSize * 0.2)
+    ? Math.max(0, mathAscent - (natural - under)) + Math.max(0, mathDescent - under)
     : 0;
   // §17.3.1.33 — "exact" means exactly that, zero included: a line told to be
   // no tall is no tall. (Absent spacing resolves to 'auto', so this reads only
@@ -18859,8 +18896,8 @@ function naturalLineHeight(line: Line, p: ResolvedParagraphProperties): number {
 
 function lineDescent(line: Line): number {
   const fs = line.maxFontSizePt || 12;
-  // Metric descent under a layoutProfile (E-PARITY), else the flat 0.2×.
-  const base = line.metricDescentPt ?? fs * 0.2;
+  // Metric descent under a layoutProfile (E-PARITY), a slide's by its faces, else the flat 0.2×.
+  const base = line.metricDescentPt ?? line.faceDescentPt ?? fs * 0.2;
   return Math.max(base, line.mathDescentPt ?? 0);
 }
 
@@ -18889,6 +18926,12 @@ function lineDescent(line: Line): number {
  * round, fdo80800.docx's 1.5-line cells sat 6.6pt under the plain cell beside
  * them, where Word and LibreOffice write all three on one baseline.
  *
+ * §21.1.2.2.5 — a slide's spaced line has a quarter under its baseline, the first one too
+ * (see `spacedDescent`). Office's drawing engine in Word does so to 0.3 of a point (canvas
+ * probe cvb15: Calibri, Arial, Times New Roman and Verdana at 50 to 200% and in points), and
+ * the thumbnails PowerPoint left agree: of three lines at 150% the first stands 0.43 of the
+ * size lower than at 100%, where the rule makes 0.41 and the whole of the extra 0.6.
+ *
  * §17.6.5 — on a document grid the line's rows say it (see {@link onGridRows}).
  *
  * @param line The laid-out line.
@@ -18904,6 +18947,9 @@ function lineBaselineOffset(line: Line, p: ResolvedParagraphProperties): number 
   const grid = onGridRows(line, p);
   if (grid) return grid.heightPt - grid.abovePt - (singled - descent);
   const natural = naturalLineHeight(line, p);
+  if (line.faceDescentPt !== undefined && descent === line.faceDescentPt) {
+    return spacedDescent(descent, singled, natural, p.spacingLineRule === 'exact');
+  }
   // A math box taller than the line outgrows it, and stands on its descent.
   if (line.exactAtFourFifths && p.spacingLineRule === 'exact' && natural === p.spacingLine) {
     return natural / 5;
@@ -19321,7 +19367,7 @@ function shapeTextReach(block: ShapeBlockLaidOut): number | undefined {
     if (item.type !== 'line' || item.rotationDeg !== undefined) continue;
     const { line } = item;
     const height = line.metricHeightPt ?? line.maxFontSizePt * 1.2;
-    const descent = line.metricDescentPt ?? height * 0.2;
+    const descent = line.metricDescentPt ?? line.faceDescentPt ?? height * 0.2;
     reach = Math.max(reach ?? 0, item.baselineY + descent + height / 2);
   }
   return reach;
@@ -21104,7 +21150,7 @@ function cutToHeight(cell: CellLayout, heightPt: number, byWord: boolean): CellL
     // LibreOffice cut it. Dropped whole for being a fifth of a point too tall,
     // the second line of formats.xlsx's "Hello, / Calc!" vanished from the
     // 23.85pt row its two lines of Arial 10 are set in.
-    const below = line.metricDescentPt ?? line.maxFontSizePt * 0.2;
+    const below = line.metricDescentPt ?? line.faceDescentPt ?? line.maxFontSizePt * 0.2;
     if (used > 0 && used + h - below > room) break;
     kept.push(line);
     used += h;

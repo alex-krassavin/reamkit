@@ -496,6 +496,12 @@ export interface Line {
   readonly metricHeightPt?: number;
   readonly metricDescentPt?: number;
   /**
+   * §21.1.2.2.5 — how much of a slide's line, 1.2 times its size high, is under the
+   * baseline, by the faces on it (see `slideBaseline`). Absent elsewhere, where a fifth
+   * of the size is.
+   */
+  readonly faceDescentPt?: number;
+  /**
    * How much of that height is over the drawings of a line that holds nothing else and
    * is taller than they are, being no lower than a line of text.
    */
@@ -526,6 +532,24 @@ export interface Line {
    * the item has to be placed where that is.
    */
   readonly outline?: OutlineSeed;
+}
+
+/**
+ * How far a run's shading, a highlight or a link reaches over and under its line's
+ * baseline: the line's own height on a slide, elsewhere the size and a fifth of it; and as
+ * far as a formula in the line does.
+ *
+ * @param line The laid-out line.
+ * @returns Points over the baseline and under it.
+ */
+export function lineBand(line: Line): { readonly above: number; readonly below: number } {
+  const size = line.maxFontSizePt || 12;
+  const below = line.faceDescentPt ?? size * 0.2;
+  const above = line.faceDescentPt === undefined ? size : size * 1.2 - below;
+  return {
+    above: Math.max(above, line.mathAscentPt ?? 0),
+    below: Math.max(below, line.mathDescentPt ?? 0),
+  };
 }
 
 /**
@@ -1289,7 +1313,9 @@ export function pageItemBounds(item: PageItem): {
         x0: item.originX,
         y0: item.baselineY - size,
         x1: item.originX + width,
-        y1: item.baselineY + (item.line.metricDescentPt ?? size * 0.25),
+        y1:
+          item.baselineY +
+          (item.line.metricDescentPt ?? Math.max(lineBand(item.line).below, size * 0.25)),
       };
     }
     case 'shape': {

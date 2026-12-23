@@ -5,7 +5,7 @@
 import type { LaidOutDocument, LaidOutPage, PageItem } from '@/layout/page-doc';
 import type { VectorShape } from '@/core/vector';
 
-import { clipBounds } from '@/layout/page-doc';
+import { clipBounds, lineBand } from '@/layout/page-doc';
 import { pt } from '@/core/ir';
 
 /**
@@ -55,7 +55,9 @@ function reachOf(item: PageItem): { right: number; bottom: number } {
         const cut = clipBounds(item.clip);
         return { right: cut.x1, bottom: cut.y1 };
       }
-      const descent = item.line.metricDescentPt ?? item.line.maxFontSizePt * 0.25;
+      const descent =
+        item.line.metricDescentPt ??
+        Math.max(lineBand(item.line).below, item.line.maxFontSizePt * 0.25);
       return {
         right: item.originX + item.line.contentWidthPt,
         bottom: item.baselineY + descent,

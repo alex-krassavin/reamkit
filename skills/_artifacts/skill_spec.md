@@ -4441,6 +4441,41 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   behind one (6 each).
 - **Checks:** `tests/undrawn-losses.test.ts` (new, 24 tests).
 
+### The baseline of a slide's line — 2026-12-23, reamkit 1.40.0 (v1 after ee57978)
+
+- **Change:** a slide's words stand on the baseline PowerPoint gives them, by one function, `slideBaseline`
+  (`src/core/fonts/slide-face-lines.ts`), for a `.pptx`, a `.ppt` and whatever else is set as a slide's text.
+  - A line is 1.2 times the size of its words, as it was, and is parted over and under the baseline as the face's Windows
+    cell is (`OS/2` `usWinAscent` to `usWinDescent`): Calibri's baseline is 0.936 of the size under the line's top, Arial's
+    0.972, Times New Roman's 0.966. It was one size under it whatever the face, 6 pt too low for Calibri of 96 pt.
+  - A line spaced over 100%, or in points, has a quarter of its height under the baseline, whatever the face, the first
+    line of a text too. All that a spacing adds stood under the words.
+  - Under 100% what is cut is cut over the words, as it was, until a quarter is left under them: in Calibri from 88% down.
+  - Of several faces or sizes on a line the one highest over the baseline counts. A bullet counts for nothing.
+  - A face not known by name is parted as the face that draws it, and one that is not there as 5 to 1.
+- **Measured, spaced lines and mixed ones:** Office's drawing engine in Word for Mac, our probe cvb15, forty boxes of a
+  locked canvas: Calibri, Arial, Times New Roman and Verdana at 50 to 200%, 30 and 72 pt, at the head, the centre and the
+  foot. The rule is within 0.3 pt of all lines of 40 pt hung from the top.
+  Bold, italic and both stand where the regular face does, at 100 and 150%, alone and beside it (cvb16, the same four faces).
+- **Measured, PowerPoint:** the 256-pixel pictures it leaves in its files (`docProps/thumbnail.jpeg`), 105 lines found in
+  them both before and after, as shares of the size: the median stood 0.039 too low and stands 0.011 too high, the mean
+  distance goes from 0.059 to 0.042, 63 lines are nearer and 22 further. The 31 lines of 12 pixels and more show it best:
+  0.055 too low, now 0.009 too high, and 0.056 to 0.026; 20 nearer, 3 further. Thirteen titles at 90% are 0.05 of a pixel
+  off. Further are decks made on a Mac, whose Calibri is another, and lines
+  of a few pixels, bold ones among them, a third of a pixel off like the regular ones.
+- **The height of a text** is that of its lines, the last one's too, spaced or not: boxes PowerPoint made as high as their
+  words (`a:spAutoFit`) are that high at 60 and 150% (n83889.pptx, 60810.pptx, a deck of ubc.ca). The canvas in Word leaves the last
+  line all the face has under the baseline instead, so there a text at the foot of its box does not move with its spacing.
+- **Inferred for PowerPoint:** the quarter of lines in points; the depth of the first line at 110 to 125%.
+- **LibreOffice** sets each face on its own line. The page under `'libreoffice'` goes by the faces already and does not
+  change (48 decks looked at). Under the default profile the words of 251 decks stand 2.16 pt from LibreOffice's in the
+  mean, 1.90 before.
+- **Counted:** 485 of the 496 decks change, none its page count.
+- **Not done:** a chart's title stands 0.098 of its size lower in PowerPoint. A canvas in a Word document keeps Word's own lines
+  at a spacing over 100%, where Word's engine has the quarter.
+- **Skills, docs:** `guides/scope.md` says it of a deck's text boxes; no skill speaks of a slide's lines.
+- **Checks:** `tests/slide-baselines.test.ts`.
+
 ### What a slide's autofit takes off its lines — 2026-12-23, reamkit 1.40.0 (v1 after 05d0fd6)
 
 - **Change:** `a:normAutofit @lnSpcReduction` is subtracted from a spacing stated in percent and leaves one in points
