@@ -1643,6 +1643,15 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Two frames at one place — 2026-12-23, reamkit 1.40.0 (v1 after the tables beside a shape)
+
+- **Change:** text beside two text frames (`w:framePr`, §17.3.1.11) that overlap keeps off both: they are one to it, as
+  wide as the two together, whichever comes first. It went by the first alone before, and ran over the other.
+- **Measured** in Word for Mac: tfs 36 and tgb 11, printed 23.12, in modes 14 and 15.
+- **Counted:** none of the 1156 Word files changes, in any profile.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/text-frames.test.ts`.
+
 ### A table beside a shape in LibreOffice — 2026-12-23, reamkit 1.40.0 (v1 after the spacing in lines)
 
 - **Change, under `'libreoffice'` alone:** a table keeps clear of what LibreOffice holds in a frame, and of nothing else that
@@ -1877,16 +1886,14 @@ the leaning italic (cs1). The builder that repeats a row by language is
   paragraphs of the same frame above and below one stay in the text. A style's frame alone makes none, nor does an
   `inline` one; `w:wrap="auto"` or any vertical anchor alone does. No text stands beside one that states no wrap, or
   `tight` or `through`.
-- **Where Ream does not agree with Word** (1 case of 41, 4 of 46, 1 of 18, 3 of 12; the others agree throughout):
+- **Where Ream does not agree with Word** (1 case of 41, 3 of 46, 1 of 18, 2 of 12; the others agree throughout):
   - tfr 40, tfs 17 and 22: a frame anchored to the page's side with no `w:x`, or aligned `left`, is printed 11.3 pt in,
     at the printer's margin. Ream sets it on the edge.
-  - tfs 36: beside two frames of different widths at one place Word keeps the text off both; Ream's first line goes by
-    the first.
   - tfu 4, and tfs 34 in mode 15: Word leaves out the words of a cell or row that the frame cuts off. Ream draws them
     under the clip: they show nowhere, but are in the text layer.
   - tgb 1 in mode 15: Word prints nothing at all of a table that runs from the right and is framed by its first cell.
     Ream sets it as in mode 14. tgb 9: a frame with `w:hRule="exact"` and no height keeps three lines off in Word, two
-    in Ream. tgb 11: as tfs 36.
+    in Ream.
 - **Inferred, not measured:** a table alone in a frame of no stated size goes on over the foot of the page, as one with
   `w:tblpPr` does; one paragraph's height rule over another's height; and the whole of the `.doc`'s, for no file of the
   corpus has such a table. LibreOffice gives cells without stated margins 5.4 pt where the document has no table style;

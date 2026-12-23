@@ -21663,6 +21663,16 @@ abstract class RoomFlow {
       if (!e) continue; // outside this column
       // One that no text may stand beside moves the line whatever is beside it.
       if (e.clears === true) return e;
+      // Two text frames that overlap are one to the line (tfs 36 and tgb 11).
+      const overlaps = beside && e.x0 < beside.x1 && e.x1 > beside.x0;
+      if (beside?.textFrame === true && e.textFrame === true && overlaps === true) {
+        beside = {
+          ...beside,
+          x0: Math.min(beside.x0, e.x0),
+          x1: Math.max(beside.x1, e.x1),
+          bottomYUp: Math.max(beside.bottomYUp, e.bottomYUp),
+        };
+      }
       beside ??= e;
     }
     return beside;

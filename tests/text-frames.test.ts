@@ -138,6 +138,18 @@ describe('the text beside a frame (§17.3.1.11 w:framePr)', () => {
     expect(all[1]![0]!.baseline - all[0]![0]!.baseline).toBeCloseTo(20, 1);
   });
 
+  it('keeps off both of two that overlap, whichever comes first', () => {
+    // From 216, 72 and 144 pt wide: Word begins the words right of the wider.
+    const narrow = frame({ x: 2880 });
+    const wide = frame({ x: 2880, w: 2880 });
+    const beside = (...frames: ReadonlyArray<string>): Array<number> =>
+      rows(linesOf(frames.join('') + text(many('lorem'))))[0]!.map((l) => l.x);
+    const alone = beside(wide);
+    expect(alone[1]!).toBeCloseTo(360, 0);
+    expect(beside(narrow, wide)).toEqual(alone);
+    expect(beside(wide, narrow)).toEqual(alone);
+  });
+
   it('runs beside it every line within w:vSpace of its foot', () => {
     // 72 to 144, 288 tw off: the line from 152 to 172 is beside it too.
     const besideOf = (vSpace: number): number =>
