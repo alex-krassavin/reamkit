@@ -729,7 +729,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   are anchored; the window's gridlines where `showGridLines` asks for them, on every
   edge no border claims and no fill covers; every noted cell flagged with Excel's
   red corner, purple for a threaded comment. HTML makes each tab a
-  `<section data-sheet>` under its name and shows a note on hover; SVG draws each
+  `<section data-sheet>` under its name, with its rows as high as the sheet says, a text
+  with no room in one cut at whole lines, and shows a note on hover; SVG draws each
   sheet whole on a page as large as what is on it, every glyph from its face's own
   outline with the words laid over it unseen for search and selection. PDF is the
   printed pages, by the print model below.

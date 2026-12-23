@@ -187,14 +187,15 @@ export function writeHtml(source: FlowDoc): WriteResult {
   // The rules a number format's blanks and fills need (CELL_PIECES_CSS), only
   // where a cell has them: every other page stays as it was.
   const pieces = usesCellPieces(flow.body);
-  out.push(`<style>${BASE_CSS}${pieces ? CELL_PIECES_CSS : ''}${slides ? SLIDES_CSS : ''}</style>`);
+  const sheets = flow.sections.some((s) => s.sheet !== undefined);
+  const css = [sheets && SHEETS_CSS, pieces && CELL_PIECES_CSS, slides && SLIDES_CSS];
+  out.push(`<style>${BASE_CSS}${css.filter(Boolean).join('')}</style>`);
   out.push('</head>');
   out.push('<body>');
   // A document-shaped column: the first section's content width, like the
   // page the source was authored for (A4 + 1" margins when unspecified —
   // the same fallback the layout engine uses). A workbook laid out for the
   // screen has no page: a sheet is as wide as its columns.
-  const sheets = flow.sections.some((s) => s.sheet !== undefined);
   out.push(sheets ? '<article>' : `<article style="max-width: ${fmt(contentWidthPt(flow))}pt">`);
 
   if (flow.headersFooters && flow.headersFooters.size > 0) {
@@ -273,6 +274,14 @@ const BASE_CSS = [
   '.comments .resolved>.comment-meta::after{content:" \\2713";color:#3a7d3a}',
 ].join('');
 
+/**
+ * In a worksheet a raised or lowered letter does not make its line, and so its
+ * row, higher. A text cut at the height of its row is not cut at its sides,
+ * where a browser can tell the two apart.
+ */
+const SHEETS_CSS =
+  '.sheet sup,.sheet sub{line-height:0}.sheet .cut{overflow:hidden;overflow:visible clip}';
+
 /** A deck's text is not kerned but where a run asks for it (`asksForKerning`). */
 const SLIDES_CSS = 'article{font-kerning:none}';
 
@@ -290,18 +299,20 @@ const SLIDES_CSS = 'article{font-kerning:none}';
  * repeats its character there: written out more often than any cell needs and
  * broken at every character into lines, of which its height shows only the
  * first, so only WHOLE characters show, as in Excel, set by the cell's
- * alignment in what is left of the room. Excel sets the text before the `*`
- * with them; here it stays at the left edge, a difference of less than one
- * character. The `#` of a value no section admits are a fill of their own,
- * across the cell and centred, as Excel sets them.
+ * alignment in what is left of the room. The box is higher than the cell's line,
+ * for what hangs below it, and takes no more room than that; a character of no
+ * width gives it a line to stand on the cell's with, where it repeats a blank.
+ * Excel sets the text before the `*` with them; here it stays at the left edge,
+ * a difference of less than one character. The `#` of a value no section admits
+ * are a fill of their own, across the cell and centred, as Excel sets them.
  */
 const CELL_PIECES_CSS = [
   '.nf-blank{display:inline-grid}',
   '.nf-blank::before{content:attr(data-w);visibility:hidden}',
   '.nf-line{display:flex;align-items:baseline}',
-  '.nf-fill{flex:1 1 0;min-width:0;line-height:1.2;height:1.2em;overflow:hidden;white-space:normal;word-break:break-all}',
-  '.nf-fill::before,.nf-hashes::before{content:attr(data-fill)}',
-  '.nf-hashes{display:block;line-height:1.2;height:1.2em;overflow:hidden;white-space:normal;word-break:break-all;text-align:center}',
+  '.nf-fill{flex:1 1 0;min-width:0;line-height:1.2;height:1.2em;margin:-0.1em 0;overflow:hidden;white-space:normal;word-break:break-all}',
+  '.nf-fill::before,.nf-hashes::before{content:attr(data-fill) "\\200b"}',
+  '.nf-hashes{display:block;line-height:1.2;height:1.2em;margin:-0.1em 0;overflow:hidden;white-space:normal;word-break:break-all;text-align:center}',
 ].join('');
 
 /**
@@ -356,6 +367,8 @@ interface EmitCtx {
   // Inside a worksheet's surface (Section.sheet): a float is placed where it
   // is anchored, from the surface's top-left corner, instead of in line.
   readonly surface?: boolean;
+  /** The height of a worksheet cell's one line, where its letters are taller than the row. */
+  readonly linePt?: number;
   /** The metafiles drawn so far: one that comes again is shown again, not written again. */
   readonly metafiles: Map<string, DrawnMetafile>;
   /** Where the chart fills of the page are counted: an id is the whole page's. */
@@ -1065,7 +1078,7 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   const lvl = headingLevelOf(resolved);
   const tag = lvl !== undefined ? `h${String(lvl)}` : 'p';
 
-  const style = paragraphCss(resolved);
+  const style = paragraphCss(resolved, ctx.linePt);
   const dir = resolved.bidi ? ' dir="rtl"' : '';
   // §17.13.6.2 — a referenced bookmark anchors here. The first name becomes
   // the element id; additional ones ride as empty anchor spans.
@@ -1086,7 +1099,7 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   out.push(`${open}${parts.join('') || '&nbsp;'}</${tag}>`);
 }
 
-function paragraphCss(r: ResolvedParagraphProperties): string {
+function paragraphCss(r: ResolvedParagraphProperties, linePt?: number): string {
   const css: Array<string> = [];
   // §17.3.1.13 / §17.3.1.12 — in a `w:bidi` paragraph "left" and "right" are
   // the START and END of the line, so the alignment and the indents cross over
@@ -1110,7 +1123,8 @@ function paragraphCss(r: ResolvedParagraphProperties): string {
   if (indentLeft !== 0) css.push(`margin-left:${fmt(indentLeft)}pt`);
   if (indentRight !== 0) css.push(`margin-right:${fmt(indentRight)}pt`);
   if (r.indentFirstLine !== 0) css.push(`text-indent:${fmt(r.indentFirstLine)}pt`);
-  if (r.spacingLine > 0) {
+  if (linePt !== undefined) css.push(`line-height:${fmt(linePt)}pt`);
+  else if (r.spacingLine > 0) {
     // §17.3.1.33 w:spacing — rule 'auto' means a multiple of single spacing
     // (240 twips = 12pt = 1.0); exact/atLeast are absolute.
     if (r.spacingLineRule === 'auto') css.push(`line-height:${fmt(r.spacingLine / 12)}`);
@@ -1373,6 +1387,10 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
     css.push(`width:${fmt(table.grid.reduce((sum, w) => sum + w, 0))}pt`);
   }
   if (fixed) css.push('table-layout:fixed');
+  // A line is no lower than the font of its paragraph, though every letter in it
+  // is smaller: at the browser's own 12pt no row of a sheet was under 12pt high.
+  const least = ctx.surface ? leastSize(table) : undefined;
+  if (least !== undefined) css.push(`font-size:${fmt(least)}pt`);
   // What a leaned cell draws stands behind the table's text and no further.
   if (table.rows.some((r) => r.cells.some((c) => c.properties.turnedText?.leans))) {
     // The left edge is the sheet's: Excel cuts there what leans out over it.
@@ -1458,6 +1476,7 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
       const flagInsetPt = noteFlagInset(cell, cs, table.grid);
       const lean = leans.get(ci);
       const { textRoom: room, textAcross = 0 } = cell.properties;
+      const widthPt = sumOf(table.grid.slice(cs, cs + (cell.properties.colSpan ?? 1)));
       const boxEnd = cs + 1 + textAcross;
       // Its text goes over its neighbours' grounds as well, on either side.
       const runsOver =
@@ -1467,7 +1486,7 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
         ...(cell.properties.turnedText
           ? {
               boxPt: {
-                width: sumOf(table.grid.slice(cs, cs + (cell.properties.colSpan ?? 1))),
+                width: widthPt,
                 height: sumOf(
                   table.rows.slice(ri, ri + rowSpan).map((r) => r.properties.height ?? 15),
                 ),
@@ -1475,6 +1494,7 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
               },
             }
           : {}),
+        ...(ctx.surface ? { text: { roomPt: cellRoomPt(table, ri, rowSpan, cell), widthPt } } : {}),
         ...(runsOn || runsOver ? { inFrontOf: cells.length - ci } : {}),
         ...(room || textAcross > 0
           ? {
@@ -1681,6 +1701,8 @@ interface CellPos {
   readonly lean?: CellLean;
   /** The cell's columns and rows together, for its turned text. */
   readonly boxPt?: { readonly width: number; readonly height: number; readonly isFixed: boolean };
+  /** How high its text may stand, and the width of its columns, in a worksheet. */
+  readonly text?: { readonly roomPt: number; readonly widthPt: number };
   /** Whether it stands upright in a row where others lean, whose grounds go over its own. */
   readonly byLeaned?: boolean;
   /** How many cells of a frozen row this one stands in front of. */
@@ -1720,12 +1742,10 @@ function emitCell(
   const g = cell.properties.shading || pos.lean?.shading ? undefined : table.properties.gridlines;
   const gridOn = (side: 'top' | 'bottom' | 'left' | 'right'): Border | undefined =>
     pos.claimed?.has(side) ? undefined : g;
-  pushBorder(css, 'top', c?.top ?? (pos.firstRow ? t?.top : t?.insideH) ?? gridOn('top'));
-  pushBorder(
-    css,
-    'bottom',
-    c?.bottom ?? (pos.lastRow ? t?.bottom : t?.insideH) ?? gridOn('bottom'),
-  );
+  const top = c?.top ?? (pos.firstRow ? t?.top : t?.insideH) ?? gridOn('top');
+  const bottom = c?.bottom ?? (pos.lastRow ? t?.bottom : t?.insideH) ?? gridOn('bottom');
+  pushBorder(css, 'top', top);
+  pushBorder(css, 'bottom', bottom);
   pushBorder(css, 'left', c?.left ?? (pos.firstCol ? t?.left : t?.insideV) ?? gridOn('left'));
   pushBorder(css, 'right', c?.right ?? (pos.lastCol ? t?.right : t?.insideV) ?? gridOn('right'));
   const sticks = pos.stickyTop !== undefined || pos.stickyLeft !== undefined;
@@ -1810,7 +1830,7 @@ function emitCell(
   out.push(`<${tag}${attrs.length > 0 ? ` ${attrs.join(' ')}` : ''} style="${css.join(';')}">`);
   if (note) out.push(cellNoteFlag(note, pos.flagInsetPt ?? 0));
   // Data-validation dropdown (E-SHEET SV1): a ▾ button floated to the right edge.
-  if (cell.properties.dropdown) out.push(cellDropdownSvg());
+  if (cell.properties.dropdown) out.push(cellDropdownSvg(pos.text?.roomPt));
   // Conditional-format icon (E-SHEET SC1c): a glyph at the cell's left edge, on
   // the value's line. Floated — set in line ahead of the value's paragraph it
   // made a line of its own, and every row with an icon twice as tall.
@@ -1839,9 +1859,17 @@ function emitCell(
     });
     out.push(turnedCellHtml(cell, frame, paragraphs));
   } else {
+    // Half of a rule between two rows is in each of them (CSS 2.1 §17.6.2).
+    const aroundPt = padTop + padBottom + (ruleWidth(top) + ruleWidth(bottom)) / 2;
+    const { linePt, cutPt } = pos.text
+      ? textFit(cell, pos.text.roomPt - aroundPt, pos.text.widthPt - padLeft - padRight)
+      : {};
+    if (cutPt !== undefined) out.push(`<div class="cut" style="max-height:${fmt(cutPt)}pt">`);
     if (pos.textBoxPt) out.push(runningText(cell, pos.textBoxPt, padLeft, padRight));
-    for (const child of cell.content) emitBlock(out, child, ctx);
+    const inCell = linePt === undefined ? ctx : { ...ctx, linePt };
+    for (const child of cell.content) emitBlock(out, child, inCell);
     if (pos.textBoxPt) out.push('</div></div>');
+    if (cutPt !== undefined) out.push('</div>');
   }
   out.push(`</${tag}>`);
 }
@@ -1927,9 +1955,11 @@ function cellSparklineSvg(sp: CellSparkline): string {
 
 // A data-validation dropdown affordance (E-SHEET SV1): a small light-grey button
 // with a dark ▾, floated to the cell's right edge — mirroring the PDF layout.
-function cellDropdownSvg(): string {
+function cellDropdownSvg(roomPt = Infinity): string {
+  // No higher than the row, less a rule's width: 13px, 9.75pt, where there is room.
+  const px = fmt(Math.max(1, Math.min(13, (roomPt * 4) / 3 - 1)));
   return (
-    '<svg width="13" height="13" viewBox="0 0 13 13" style="float:right;margin-left:3px">' +
+    `<svg width="${px}" height="${px}" viewBox="0 0 13 13" style="float:right;margin-left:3px">` +
     '<rect x="0.5" y="0.5" width="12" height="12" fill="#F0F0F0" stroke="#B0B0B0"/>' +
     '<polygon points="3.4,5 9.6,5 6.5,8.6" fill="#595959"/></svg>'
   );
@@ -2034,6 +2064,72 @@ function largestSize(cell: TableCell): number {
     el.kind === 'paragraph' ? el.paragraph.runs.map((r) => r.properties.fontSizePt ?? 0) : [],
   );
   return Math.max(0, ...sizes) || 11;
+}
+
+/** The smallest letters of a table's own text, in points. */
+function leastSize(table: Table): number | undefined {
+  let least = Infinity;
+  for (const row of table.rows) {
+    for (const { content } of row.cells) {
+      for (const el of content) {
+        if (el.kind !== 'paragraph') continue;
+        for (const r of el.paragraph.runs) least = Math.min(least, r.properties.fontSizePt ?? 11);
+      }
+    }
+  }
+  return least < Infinity ? least : undefined;
+}
+
+/**
+ * How high the text of a worksheet's cell may stand: a row of a height of its own
+ * keeps it, no row grows for a merged cell (CellProperties.leavesRowHeight), and
+ * any other grows with its text as far as a row may (TableProperties.tallestRow).
+ */
+function cellRoomPt(table: Table, ri: number, rowSpan: number, cell: TableCell): number {
+  const rows = table.rows.slice(ri, ri + rowSpan).map((r) => r.properties);
+  const statedPt = sumOf(rows.map((r) => r.height ?? 15));
+  const isHeld =
+    rowSpan > 1 || cell.properties.leavesRowHeight === true || rows[0]?.heightRule === 'exact';
+  return isHeld ? statedPt : Math.max(statedPt, table.properties.tallestRow ?? Infinity);
+}
+
+/**
+ * How a worksheet cell's text is held in the room its row has for it. A text that
+ * wraps, or may, is cut at whole lines, as on a page, or at what there is room for
+ * of the first (`cutPt`). A single line taller than its row is told the row's
+ * height instead (`linePt`), and is cut on either side. How many lines a text
+ * comes to only a browser knows; at most it is as if each letter were as wide as
+ * high, and a cut below the last line does nothing.
+ */
+function textFit(
+  cell: TableCell,
+  roomPt: number,
+  widthPt: number,
+): { readonly linePt?: number; readonly cutPt?: number } {
+  const size = largestSize(cell);
+  const lines = mostLines(cell, size, widthPt);
+  if (lines * size <= roomPt) return {};
+  const least = Math.max(0, roomPt);
+  if (lines === 1) return { linePt: least };
+  return { cutPt: Math.floor(least / size) * size || least };
+}
+
+/** How many lines a cell's text may come to at most: no letter is wider than high. */
+function mostLines(cell: TableCell, size: number, widthPt: number): number {
+  let lines = 0;
+  for (const el of cell.content) {
+    if (el.kind !== 'paragraph') continue;
+    const text = el.paragraph.runs.map((r) => r.text).join('');
+    for (const line of text.split('\n')) {
+      lines += cell.properties.noWrap ? 1 : Math.max(1, Math.ceil((line.length * size) / widthPt));
+    }
+  }
+  return lines;
+}
+
+/** The room a cell's rule takes, in points (pushBorder). */
+function ruleWidth(border: Border | undefined): number {
+  return !border || border.style === 'none' ? 0 : (border.width ?? 0.5);
 }
 
 function sumOf(lengths: ReadonlyArray<number>): number {

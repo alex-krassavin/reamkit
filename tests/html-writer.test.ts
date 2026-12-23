@@ -203,7 +203,7 @@ describe('html writer (FlowDoc adapter)', () => {
     expect(html).toMatch(/<td style="[^"]*vertical-align:bottom/u);
     // A fixed table is given the width of its grid, or a browser ignores the
     // fixed layout and sizes the columns to their content.
-    expect(html).toMatch(/<table style="width:[\d.]+pt;table-layout:fixed">/u);
+    expect(html).toMatch(/<table style="width:[\d.]+pt;table-layout:fixed;font-size:11pt">/u);
   });
 
   it("places a sheet's drawing on its surface where it is anchored", () => {

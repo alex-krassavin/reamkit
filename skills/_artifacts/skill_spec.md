@@ -1670,6 +1670,33 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### The rows of a sheet are as high in HTML as the sheet says — 2026-12-23, reamkit 1.40.1 (v1 after 05ae07e)
+
+- **Change:** a browser draws a worksheet's row at the height the sheet states, so that pictures, charts, notes and boxes,
+  which stand at their distance from the sheet's corner, stand beside the cells they belong to. 15556.xls had its arrows a
+  row and a half too high over the cells, and the notes of 15228.xls lay over figures they are not about.
+- **What raised a row**, each measured in Chrome (the height of every `<tr>` against the one it states):
+  - The line of a `<p>` is no lower than its own letters would be, 12 pt where nothing says otherwise, however small the
+    letters in it (CSS 2.1 §10.8.1, the strut). A sheet's `<table>` has the size of its smallest text.
+  - What repeats to fill a cell (`* ` in a format) and the `####` stood in boxes of 1.2 lines. They take one now, and
+    a character of no width holds a fill of blanks on the line.
+  - A raised or lowered letter made its line higher, and the button of a list was 9.75 pt in a row of 3.75.
+  - A row of a stated height grew for a text that wraps. It is cut now, at whole lines from the first, as on a page
+    (`textFit`, src/html/html-writer.ts), and one line taller than its row is cut above and below.
+- **A row that grows with its text** still does, by the browser's own lines, up to `TableProperties.tallestRow`. A row
+  does not for a merged cell, nor for one that `leavesRowHeight`.
+- **How many lines a text comes to** only a browser knows. `mostLines` counts the most there can be, each letter as wide as
+  it is high; a cut below the last line does nothing.
+- **Corpus:** 654 workbooks, 883 sheets of 556 files have rows with a height. A row unlike its height by more than 0.4 pt
+  stood in 95 sheets of 54 files, and stands in 20 of 17, all of them texts that wrap in a row that may grow. Of 91 sheets
+  with drawings 29 had one, 2 have. 96 tables are nearer to their height, by up to 3694 pt (57523.xlsx, a list of 6800
+  letters in a row of 15 pt); none is farther by more than the browser's rounding.
+- **Every** sheet's HTML differs, by the two rules of the style sheet and the table's font size.
+- **Open:** a table of a Word document or of a slide has the same line of 12 pt under smaller letters, and is left as it was.
+  A browser that does not know `overflow: clip` (Safari before 16) cuts such a text at the cell's sides as well.
+- **Skills, docs:** scope.md says it; the skills say nothing of row heights.
+- **Checks:** tests/sheet-html-rows.test.ts, 7 cases, 6 failing on the code before; the seventh holds a document's table.
+
 ### No row of a sheet grows past 409.5 points — 2026-12-23, reamkit 1.40.1 (v1 after a09e8cf)
 
 - **Change:** a row that grows with its wrapped text ends at 409.5 pt, scaled as the sheet is, and shows the whole lines
