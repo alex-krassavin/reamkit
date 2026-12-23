@@ -749,10 +749,12 @@ type LaidChart = Chart & { readonly byLibreOffice?: true };
 /**
  * …and what LibreOffice reads otherwise: bars below zero are as the others
  * whatever the chart says of them, and where it says nothing its legend is beside
- * the plot.
+ * the plot and its points are of one colour.
  */
 function asLibreOfficeReads(chart: Chart): LaidChart {
-  const legendOver = chart.automatic?.legendOver;
+  const { legendOver, varied = [] } = chart.automatic ?? {};
+  const inOne = ({ varyColors, ...series }: ChartSeries): ChartSeries =>
+    varyColors === undefined ? { ...series, varyColors: false } : series;
   const upright = (series: ChartSeries): ChartSeries => {
     if (!series.invertsNegative && !series.pointInverts) return series;
     const { invertsNegative: _all, pointInverts: _points, ...plain } = series;
@@ -762,7 +764,7 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
   return {
     ...chart,
     overlaid: { ...others, ...(legend && !legendOver ? { legend } : {}) },
-    series: chart.series.map(upright),
+    series: chart.series.map((s, i) => upright(varied.includes(i) ? inOne(s) : s)),
     byLibreOffice: true,
   };
 }

@@ -258,6 +258,7 @@ export function parseChart(
   const serGroups: Array<PoNode> = [];
   const series: Array<ChartSeries> = [];
   const lineGroups: Array<ChartLineGroup> = [];
+  const variedUnsaid: Array<number> = [];
   let secondaryValAxId: string | undefined;
   // §21.2.2.106 — on a LINE group `c:marker` is a switch, not a symbol: it says
   // whether the group's series stamp their points at all. Each line group of a
@@ -276,13 +277,15 @@ export function parseChart(
     const lines = lineGroupOf(g, secondary, resolveColor, autoLinePt, resolveImage);
     if (lines) lineGroups.push(lines);
     const sers = poChildren(g).filter((c) => poIs(c, 'c:ser'));
-    const varies = varyColorsOf(g, sers.length);
+    const varies = varyColorsOf(g, sers.length, by2007);
+    const isVariedUnsaid = !by2007 && variesPoints(g) && !saysVaried(g);
     // §21.2.2.86 — unsaid, a bar below zero is turned round, but in a chart of Office 2007.
     const invertsUnsaid = !by2007 && (groupType === 'bar' || poIs(g, 'c:bubbleChart'));
     const isFilled = !['line', 'scatter', 'radar'].includes(groupType) || poIs(g, 'c:bubbleChart');
     for (const s of sers) {
       serNodes.push(s);
       serGroups.push(g);
+      if (isVariedUnsaid) variedUnsaid.push(series.length);
       const turn = turnIn(s) ?? series.length;
       series.push({
         ...(isFilled && autoOutline ? { line: autoOutline } : {}),
@@ -715,7 +718,7 @@ export function parseChart(
   const overlapPercent = poPercentAttr(overlapNode, 'val', 1) ?? NaN;
 
   const undrawn = [
-    ...undrawnIn(plotArea),
+    ...undrawnIn(plotArea, by2007),
     ...undrawnFills(chart, chartSpace),
     ...(chartSpace && losesEffects(chartSpace, !groups.some(isDeep)) ? ['effects' as const] : []),
     ...lost,
@@ -746,6 +749,7 @@ export function parseChart(
       : {}),
     ...(Object.keys(formats).length > 0 ? { formats } : {}),
     ...(overLegend && overlayOf(legend) === undefined ? { legendOver: true } : {}),
+    ...(variedUnsaid.length > 0 ? { varied: variedUnsaid } : {}),
   };
 
   return {
@@ -911,7 +915,7 @@ const UNDRAWN_GROUPS: Readonly<Record<string, ChartUndrawn>> = {
  * What of a plot area nothing draws: the look of its 3-D groups, and in every
  * group §21.2.2.211 `c:trendline`, §21.2.2.55 `c:errBars` and the like.
  */
-function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
+function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndrawn> {
   const found = new Set<ChartUndrawn>();
   // Whether a surface stands beside another kind of chart, and is left out.
   const beside = poChildren(plotArea).some((c) => {
@@ -929,7 +933,8 @@ function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
     if (!(tag in TYPE_OF_TAG)) continue;
     const sers = poChildren(part).filter((c) => poIs(c, 'c:ser'));
     const isLine = ['line', 'scatter', 'radar'].includes(TYPE_OF_TAG[tag] ?? '');
-    if (isLine && variesALine(part) && varyColorsOf(part, sers.length)) found.add('oneColorLine');
+    if (isLine && variesALine(part) && varyColorsOf(part, sers.length, by2007))
+      found.add('oneColorLine');
     for (const own of poChildren(part)) {
       if (poIs(own, 'c:serLines') && tag !== 'c:ofPieChart') found.add('seriesLines');
       if (poIs(own, 'c:dropLines') && TYPE_OF_TAG[tag] === 'area') found.add('dropLines');
@@ -1290,14 +1295,23 @@ function plotBoxOf(plotArea: PoNode): Chart['plotBox'] {
  * §21.2.2.227 — whether the points of a group's series take each its own turn of
  * the colours, where that is not what its kind does unsaid: `false` for a pie,
  * `true` for another kind, whose group must have one series alone. A chart of
- * Office 2007 leaves the element out of the groups that do not vary.
+ * Office 2007 leaves the element out of the groups that do not vary, a pie's as
+ * well; anywhere else a group without it varies (our probe ch12).
  */
-function varyColorsOf(group: PoNode, seriesCount: number): boolean | undefined {
+function varyColorsOf(group: PoNode, seriesCount: number, by2007: boolean): boolean | undefined {
   const node = poChildren(group).find((c) => poIs(c, 'c:varyColors'));
-  const varies = node && poToggle(node) === true;
+  const varies = poToggle(node) ?? (variesPoints(group) && !by2007);
   if (TYPE_OF_TAG[poTag(group) ?? ''] === 'pie') return varies === false ? false : undefined;
   return varies && seriesCount === 1 ? true : undefined;
 }
+
+/** Whether a group says if its points vary… */
+const saysVaried = (group: PoNode): boolean =>
+  poChildren(group).some((c) => poIs(c, 'c:varyColors'));
+
+/** …and whether it may: a stock chart and a surface have no such element. */
+const variesPoints = (group: PoNode): boolean =>
+  !['c:stockChart', 'c:surfaceChart', 'c:surface3DChart'].includes(poTag(group) ?? '');
 
 /** Whether the points of a group are marks along a line, or a line's or an area's own. */
 const variesALine = (group: PoNode): boolean =>

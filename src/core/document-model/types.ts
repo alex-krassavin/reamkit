@@ -3830,6 +3830,11 @@ export interface ChartAutomatic {
    * file that Office 2007 did not write. LibreOffice has it beside the plot.
    */
   readonly legendOver?: true;
+  /**
+   * The series, by index, whose points take a colour each because their group does
+   * not say (§21.2.2.227), in such a file. LibreOffice has them in one.
+   */
+  readonly varied?: ReadonlyArray<number>;
   /** The number format of an axis that is linked to its cells, theirs. */
   readonly formats?: {
     readonly valAxis?: string;

@@ -5985,7 +5985,7 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   `ChartSeries.varyColors`, and it is written again.
   - A slice that names no colour takes the one its series states: Excel wrote 45544.xlsx so, `9999FF` on the series and six
     `c:dPt` for slices two to seven. We drew the first slice in the theme's accent, and LibreOffice does too.
-  - A file of Office 2007 leaves the element out of a chart that does not vary (WithChartSheet.xlsx), so an absent one is 0 but in a pie.
+  - A file of Office 2007 leaves the element out of a chart that does not vary (WithChartSheet.xlsx), so an absent one is 0 there, in a pie as well; elsewhere it is 1 (see the entry on absent elements).
 - **Change:** a bubble that runs past the chart's frame is cut there, in the PDF, in SVG and in HTML. A shape that a text box, a table row or a
   sheet's page cuts too keeps what both show (`box-cut.ts`).
 - **A loss still:** the points of a varied line, scatter or radar are in one colour (degraded, `oneColorLine`).
@@ -6200,6 +6200,8 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
   of 2007, each to what LibreOffice draws: 47813, 60255_extra_drawingparts, WithChart, WithChartSheet, WithThreeCharts, WithTwoCharts, chart_sheet (.xlsx), 5864 and the cooper deck (.pptx), chart-prop.docx.
 - **A legend** (`c:overlay`, §21.2.2.132) lies over the plot where it does not say, and beside it in a file of 2007. Measured in `ch12`. LibreOffice has it beside in both, and so has its profile. One corpus
   file changes, clone_sheet.xlsx, which names no version: its two legends cover the right end of the plot now. A title without the element stays beside the plot until `ch13` tells.
+- **Points of a colour each** (`c:varyColors`, §21.2.2.227): a group that does not say varies them, a pie of 2007 has all its slices in one. Measured in `ch12`. LibreOffice has one colour in both. The points of
+  a line, a scatter and a radar stay in one colour, a loss (`oneColorLine`), told now for a silent group too. A stock chart and a surface have no such element. No corpus file changes.
 - **Skills:** none speaks of what a chart leaves unsaid.
 - **Checks:** `tests/chart-unsaid.test.ts`, a case for each element, the same chart read as a file of 2007 and as one of today.
 

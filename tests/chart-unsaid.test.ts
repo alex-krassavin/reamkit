@@ -97,4 +97,22 @@ describe('what a chart leaves unsaid', () => {
     const [said] = both({ after: legend.replace('</c:legend>', '<c:overlay/></c:legend>') });
     expect(right(said, true)).toBeCloseTo(right(bare, true), 6);
   });
+
+  it('are points of a colour each, and of one in Office 2007 and for LibreOffice', () => {
+    const hexes = (chart: Chart, byLibreOffice = false): number => {
+      const { rects, wedges } = sceneOf(chart, byLibreOffice);
+      return new Set([...rects, ...wedges].map((part) => part.fillHex)).size;
+    };
+    for (const look of [{}, { kind: 'pieChart' }]) {
+      const [today, in2007] = both(look);
+      expect(hexes(today)).toBe(3);
+      expect(hexes(in2007)).toBe(1);
+      expect(hexes(today, true)).toBe(1);
+    }
+    // Of two series each has its own; a stock chart has no such element.
+    const [two] = both({ values: [[4, 3, 2], [1, 2, 3]] }); // prettier-ignore
+    expect(hexes(two)).toBe(2);
+    expect(both({ kind: 'stockChart', head: '' })[0].undrawn).toBeUndefined();
+    expect(both({ kind: 'lineChart', head: '' })[0].undrawn).toEqual(['oneColorLine']);
+  });
 });
