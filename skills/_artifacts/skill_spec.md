@@ -1643,6 +1643,44 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Text along the outline of a drawing it hugs — 2026-12-23, reamkit 1.40.0 (v1 after the lines kept beside a drawing)
+
+- **Change:** text wrapped `tight` (§20.4.2.18) or `through` (§20.4.2.19) goes along the outline of its drawing, line by
+  line, where it went past the outline's bounds before. Read are `wp:wrapPolygon` (§20.4.2.16), the `wrapcoords` of a VML
+  shape with `w10:wrap` of either type, and `pWrapPolygonVertices` (property 0x0383) of a `.doc`'s drawing, all in
+  21600ths of the drawing. The geometry is in `src/layout/wrap-outline.ts`.
+- **Three rooms and more** beside several drawings are all filled, from left to right, whatever the wrap; two were before.
+- **Measured in Word for Mac** (our probes tws, 72 cases in modes 14 and 15, and twf, 24 cases in both, printed 23.12). Ream
+  agrees on every page but twf 9:
+  - The outline is the one stated, whatever the drawing shows, for a picture as for a shape, also past its extent. It
+    is turned and mirrored with the drawing. `wp:effectExtent` plays no part. One that states none has its box.
+  - A line keeps clear of all of the outline between its top and its foot.
+  - `tight` leaves one stretch blank, from the outline's first point there to its last. `through` fills each gap, three
+    stretches of a line and more. A stretch beyond the second that is too narrow for the paragraph's widest word is
+    passed over.
+  - The distances at the sides are added whole. In mode 15 those above and below keep a line off that is nearer, by the
+    whole of the ones aside; up to mode 14 they are nothing.
+  - An outline of no width parts the line it stands in.
+  - twf 9 is a group that is turned: Word turns it with its outline, Ream draws the group level.
+- **Measured in LibreOffice** (tws, twf, and twl and twm, 52 and 26 cases set left and right): it goes by what a shape
+  draws, and by the points stated only of a picture that is neither turned nor upside down, as far as they lie in it. Any
+  other picture is its extent. The distances go round the corners: a line `d` off keeps what is left there of an ellipse
+  of them. Ream agrees on 62 of tws's 72, 21 of twf's 24, 77 of twl's 104 pages and 38 of twm's 52. What is left are lines
+  a letter longer or shorter, a picture's pixels, turned pictures with distances, turned groups and bent connectors.
+- **A `.doc`'s outline** is read as a `.docx`'s. Word agrees on 16 of the 24 cases of LibreOffice's `.doc` copy of twf
+  (twfd15, printed 23.12). There it goes by what a drawing shows: two pictures whose points make a triangle have their
+  box, and a group that states none has the one square drawn in it, where Ream has the points and the group's box. The
+  shapes do not say that their outline was edited (`fEditedWrap`, [MS-ODRAW] 2.3.4.44), which may be why. The rest are a
+  freeform that LibreOffice left as a dot, and turned drawings. No `.doc` of the corpus hugs a drawing. **Open.**
+  LibreOffice shifts and stretches one by 15 units of the picture's own size, as it reads and as it writes, and Ream does
+  not. No `.doc` of the corpus states one.
+- **Counted:** of the 1156 Word files 3 change, in every profile, and no text comes or goes. Off LibreOffice's page, out of
+  255, before and after under `'libreoffice'`: tdf143219\_ContourWrap\_rotate.docx 14.0 and 8.8, picture-wrap-polygon.docx
+  6.1 and 3.2, position-and-rotation.docx 3.9 and 3.2.
+- **Skills, docs:** `guides/scope.md` says it. No skill speaks of wrapping.
+- **Checks:** `tests/tight-wrap.test.ts`, `tests/wrap-one-side.test.ts`, and `tests/doc-reader.test.ts` for the `.doc`. 38 of
+  41 mutants are caught; the other three cost only further passes.
+
 ### Lines kept together beside a drawing — 2026-12-23, reamkit 1.40.0 (v1 after the text beside drawings further down)
 
 - **Change:** widow control (§17.3.1.44) and `w:keepLines` (§17.3.1.14) count lines beside a drawing too. Text at both
@@ -1680,10 +1718,11 @@ the leaning italic (cs1). The builder that repeats a row by language is
 
 - **Change:** a drawing whose text is wrapped `tight` (§20.4.2.18) or `through` (§20.4.2.19) is written with its
   `wp:wrapPolygon` (§20.4.2.16), which the schema asks for and which was left out up to 1.40.0. The points a `.docx`
-  states are read into `FloatAnchor.wrapPolygon` and written back; a drawing that states none, a `.doc`'s among them, is
-  written with its box.
+  states are read into `FloatAnchor.wrapPolygon` and written back; a drawing that states none is written with
+  its box.
 - **Seen in Word for Mac:** a file of ours whose polygon was empty (probe twr15, 23.12) opened to an alert. What Word
-  makes of one that is missing was not tried, for it may be the same alert.
+  makes of one that is missing was not tried, for it may be the same alert. A copy Ream wrote of tws15 opens, and Word
+  sets the text of all 72 cases as in the original (twc15, printed 23.12).
 - **Skills, docs:** no change of guidance; `guides/scope.md` names the wraps already.
 - **Checks:** `tests/wrap-polygon.test.ts`.
 
@@ -4310,7 +4349,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Open, INFERRED:** the right indent in a room between two drawings (the nearer
   edge of the two), right-to-left paragraphs, and a paragraph's own tab stops
   beside a drawing. A text frame's lines keep the old sum. A paragraph beside
-  three rooms or more has the two widest.
+  three rooms or more has all of them since 2026-12-23.
 
 ### A line break that clears drawings — 2026-12-22, reamkit 1.38.0 (v1 after createConverter laid out as Ream does)
 

@@ -41,6 +41,7 @@ import {
   optComplex,
   readFreeformGeometry,
   readOfficeArtPaint,
+  readWrapPolygon,
   turnAfterFlips,
 } from '@/core/ole/office-art';
 import { binaryArc, isKnownShapeType, statedAdjust } from '@/core/ole/legacy-shapes';
@@ -496,6 +497,8 @@ export interface DocFloat {
     readonly right: number;
     readonly bottom: number;
   };
+  /** OfficeArt `pWrapPolygonVertices` — the outline that text hugs, in 21600ths of the drawing. */
+  readonly wrapPolygon?: ReadonlyArray<readonly [x: number, y: number]>;
 }
 
 /** How a drawing is mirrored in its box, and turned about its centre ([MS-ODRAW] FSP, `rotation`). */
@@ -4060,6 +4063,7 @@ function readDrawings(
     const w = onSide ? height : width;
     const h = onSide ? width : height;
     const spin = spinOf(shape);
+    const wrapPolygon = shape.opt && readWrapPolygon(shape.opt.data, shape.opt.count);
     const float: DocFloat = {
       xTwips: i32(plc, at + 4) + (width - w) / 2,
       yTwips: i32(plc, at + 8) + (height - h) / 2,
@@ -4081,6 +4085,7 @@ function readDrawings(
         right: props.get(OPT_WRAP_RIGHT) ?? WRAP_SIDE_EMU,
         bottom: props.get(OPT_WRAP_BOTTOM) ?? 0,
       },
+      ...(wrapPolygon ? { wrapPolygon } : {}),
     };
     if (pib !== undefined && !shape.members && !props.has(OPT_LTXID)) {
       const bytes = art?.blips[pib - 1];

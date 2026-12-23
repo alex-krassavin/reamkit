@@ -23,7 +23,7 @@ describe('the outline of a tight wrap in a .docx (§20.4.2.16 wrapPolygon)', () 
       el?.kind === 'image' ? el.image.float : undefined,
     );
     expect(again?.wrap).toBe(read?.wrap);
-    expect(again?.wrapPolygon).toEqual(read?.wrapPolygon);
+    if (read?.wrapPolygon) expect(again?.wrapPolygon).toEqual(read.wrapPolygon);
     return read;
   };
 
@@ -35,6 +35,14 @@ describe('the outline of a tight wrap in a .docx (§20.4.2.16 wrapPolygon)', () 
     });
     expect(floatOf(p(picture({ wrap: 'Through', outline: UP })))?.wrap).toBe('through');
     expect(floatOf(p(picture()))?.wrapPolygon).toBeUndefined();
+    // Two points make none.
+    const [first, second] = UP;
+    const two = p(picture({ wrap: 'Tight', outline: [first, second] })).replace(
+      '<wp:lineTo x="10800" y="0"/></wp:wrapPolygon>',
+      '</wp:wrapPolygon>',
+    );
+    expect(floatOf(two)).toMatchObject({ wrap: 'tight' });
+    expect(floatOf(two)?.wrapPolygon).toBeUndefined();
   });
 
   it('is written as the drawing’s box where none is stated, for the schema asks for one', () => {

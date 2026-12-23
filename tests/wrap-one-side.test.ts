@@ -86,7 +86,8 @@ describe('text at one side of a drawing (§20.4.2.3 wrapText)', () => {
           .slice(0, 1),
       );
     // 60 pt, 180 between the two and 108.
-    expect(between({}, {})).toEqual(['192 72']);
+    expect(between({}, {})).toEqual(['72 72']);
+    expect(between({ side: 'largest' }, {})).toEqual(['192 72']);
     expect(between({ side: 'left' }, {})).toEqual(['432 72']);
     expect(between({}, { side: 'right' })).toEqual(['432 72']);
     expect(between({ side: 'right' }, { side: 'left' })).toEqual(['192 72']);

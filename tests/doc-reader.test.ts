@@ -2010,6 +2010,35 @@ describe('doc reader: text boxes and autoshapes', () => {
     ]);
   });
 
+  it('reads the outline that text hugs, in 21600ths of the drawing', () => {
+    // pWrapPolygonVertices: a count, the count held, four bytes a point; then the points.
+    const points = [10800, 0, 21600, 21600, -100, 21600];
+    const outline = new Uint8Array(new Int16Array([3, 3, 4, ...points]).buffer);
+    const shape = (cp: number, wr: number, bytes = outline): DocShapeInput => ({
+      cp,
+      rectTwips: [0, 0, 720, 720],
+      type: 1,
+      props: [[0x0383, bytes]],
+      fspaFlags: (2 << 1) | (2 << 3) | (wr << 5),
+    });
+    const { doc } = readDoc(
+      buildDoc([{ text: `${DRAWN.repeat(4)}\r`, compressed: false }], {
+        shapes: [shape(0, 4), shape(1, 5), shape(2, 2), shape(3, 4, outline.slice(0, 14))],
+      }),
+    );
+    const hugged = [
+      [10800, 0],
+      [21600, 21600],
+      [-100, 21600],
+    ];
+    expect(shapesOf(doc).map((s) => [s.float?.wrap, s.float?.wrapPolygon])).toEqual([
+      ['tight', hugged],
+      ['through', hugged],
+      ['square', undefined],
+      ['tight', undefined],
+    ]);
+  });
+
   it('reports a shape it has nothing to draw by, and a text box whose story is not there', () => {
     // msosptNotPrimitive with no path of its own; a text box naming a second
     // story the document does not have.

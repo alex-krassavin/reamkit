@@ -58,6 +58,7 @@ import type {
   ShapeFill,
   ShapeShadow,
   ShapeTextBody,
+  ShapeTransform,
   StyleSheet,
   TabStop,
   Table,
@@ -138,6 +139,12 @@ import type { LineReach } from '@/layout/box-cut';
 import type { CellLean } from '@/core/document-model/leaned-row';
 import type { TurnedLine } from '@/layout/turned-cell';
 import type { EndedLine } from '@/core/drawingml/line-ends';
+import type {
+  DrawingTurn,
+  OutlineDistance,
+  OutlineRings,
+  WrapOutline,
+} from '@/layout/wrap-outline';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
@@ -334,6 +341,7 @@ import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
 import { cutToBox } from '@/layout/box-cut';
 import { coveredLosses, offPaperLosses } from '@/layout/covered-words';
 import { tableContentWidths, wordColumnWidths } from '@/layout/word-table-columns';
+import { outlineAsPlaced, outlineSpans, ringsOfPaths } from '@/layout/wrap-outline';
 
 /**
  * PDF/A conformance string: part 1 (ISO 19005-1, PDF 1.4) / 2 (ISO 19005-2) / 3
@@ -2132,6 +2140,8 @@ type LineWidths = ReadonlyArray<number> & {
    * far one, and the `only` one beside a drawing.
    */
   readonly sides?: ReadonlyMap<number, 'near' | 'far' | 'only'>;
+  /** The lines that stand beyond the second stretch of their baseline (see {@link NextRoom}). */
+  readonly onward?: ReadonlySet<number>;
   /** The narrowest line on which a word too wide for it is broken by letters. */
   readonly cutOver?: number;
   /** Filled by the breaker: the lines left blank, and how wide their word is. */
@@ -2156,13 +2166,14 @@ function widthsPlaced(block: ParagraphBlock, count: number, widths?: LineWidths)
   const last = block.lines[count - 1];
   const n = (last?.widthIdx ?? count - 1) + 1;
   const own = block.lines.slice(0, n).map((line) => line.availableWidthPt);
-  const { sides, tabs, cutOver } = widths ?? {};
+  const { sides, onward, tabs, cutOver } = widths ?? {};
   const at = (i: number): number => widths?.[Math.min(i, widths.length - 1)] ?? own[i] ?? 1;
   return Object.assign(
     Array.from({ length: n }, (_, i) => at(i)),
     {
       tabs: Array.from({ length: n }, (_, i) => tabs?.[i] ?? { shiftPt: 0, fromPt: 0 }),
       ...(sides ? { sides: new Map([...sides].filter(([i]) => i < n)) } : {}),
+      ...(onward ? { onward: new Set([...onward].filter((i) => i < n)) } : {}),
       ...(cutOver !== undefined ? { cutOver } : {}),
     },
   );
@@ -2172,7 +2183,9 @@ function widthsPlaced(block: ParagraphBlock, count: number, widths?: LineWidths)
 function widthsFrom(widths: LineWidths | undefined, n: number): LineWidths | undefined {
   if (widths === undefined || n === 0) return widths;
   const later = [...(widths.sides ?? [])].filter(([at]) => at >= n);
+  const { onward } = widths;
   return Object.assign(widths.slice(n), {
+    ...(onward ? { onward: new Set([...onward].map((at) => at - n).filter((at) => at >= 0)) } : {}),
     ...(later.length > 0
       ? { sides: new Map(later.map(([at, side]) => [at - n, side] as const)) }
       : {}),
@@ -7748,8 +7761,31 @@ function layoutImageBlock(
     spacingAfterPt: (image.paragraphProperties.spacingAfter ?? 0) + lineExtraPt,
     ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     ...(image.altText ? { altText: image.altText } : {}),
-    ...anchored(image.float, { widthPt, heightPt, turnDeg, picture: true }, options),
+    ...anchored(image.float, { widthPt, heightPt, ...turnOf(image), picture: true }, options),
   };
+}
+
+/** §20.1.7.6 — how a picture or a shape stands on its extent. */
+function turnOf(t: ShapeTransform | undefined): DrawingTurn & { readonly turnDeg: number } {
+  return {
+    turnDeg: (t?.rotation60k ?? 0) / 60000,
+    ...(t?.flipH ? { flipH: true } : {}),
+    ...(t?.flipV ? { flipV: true } : {}),
+  };
+}
+
+/** What a shape draws, or the shapes of a group, as rings in its extent (see {@link AnchoredDrawing.drawn}). */
+function drawnRings(shape: ShapeBlock, widthPt: number, heightPt: number): OutlineRings {
+  if (!shape.children) {
+    return ringsOfPaths(buildShapePaths(shape.geometry, widthPt, heightPt), heightPt);
+  }
+  return shape.children.flatMap(({ shape: child, xPt, yPt }) => {
+    const { width, height } = child;
+    const own = drawnRings(child, width, height);
+    return outlineAsPlaced(own, width, height, turnOf(child.transform)).map((ring) =>
+      ring.map(([x, y]) => [x + xPt, y + yPt] as const),
+    );
+  });
 }
 
 /** The anchor of a drawing laid out, where it has one (see {@link anchorOfDrawing}). */
@@ -8845,7 +8881,12 @@ function layoutShapeBlock(
     ...(shape.altText ? { altText: shape.altText } : {}),
     ...anchored(
       shape.float,
-      { widthPt, heightPt, turnDeg: (t?.rotation60k ?? 0) / 60000 },
+      {
+        widthPt,
+        heightPt,
+        ...turnOf(t),
+        drawn: () => drawnRings(shape, widthPt, heightPt),
+      },
       options,
     ),
   };
@@ -8914,7 +8955,7 @@ function layoutMetafileBlock(
     ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     figureRole: 'Image',
     ...(image.altText ? { altText: image.altText } : {}),
-    ...anchored(image.float, { widthPt, heightPt, turnDeg, picture: true }, options),
+    ...anchored(image.float, { widthPt, heightPt, ...turnOf(image), picture: true }, options),
   };
 }
 
@@ -17702,6 +17743,7 @@ function wrap(
         const own = {
           ...squeezedLine,
           ...(blankSide ? { blankSide } : {}),
+          ...(lineWidths?.onward?.has(lineIdx) ? { onward: true as const } : {}),
           ...(blankAbove > 0 ? { blankAbove } : {}),
           ...(lineWidths ? { widthIdx: lineIdx, wordPt: firstWordPt(entries, st, et) } : {}),
         };
@@ -21257,6 +21299,13 @@ abstract class RoomFlow {
     clears?: boolean;
     /** The text hugs its outline (see {@link hugsText}). */
     hugged?: boolean;
+    /** …which is this, where it is no box: a line finds the stretches it covers there. */
+    outline?: {
+      readonly shape: WrapOutline;
+      /** The top left of the drawing's extent, y-up. */
+      readonly at: FloatPin;
+      readonly keep: OutlineDistance;
+    };
     /** A floating table's. */
     table?: boolean;
     /**
@@ -21364,6 +21413,9 @@ abstract class RoomFlow {
       ...(f.textFrame ? { textFrame: true } : {}),
       ...(clearsText(f) ? { clears: true } : {}),
       ...(hugsText(f) ? { hugged: true } : {}),
+      ...(f.outline
+        ? { outline: { shape: f.outline, at: { x, topYUp }, keep: this.keepsOff(f) } }
+        : {}),
       ...(table ? { table } : {}),
       ...(f.textFrame || table ? { passed: true } : {}),
     });
@@ -21462,6 +21514,35 @@ abstract class RoomFlow {
   /** The space under it, where it is a paragraph's last line and the space is of the line. */
   lastAfterPt = 0;
   /**
+   * How far a line keeps off the outline of a drawing the text hugs. Word up to
+   * mode 14 knows no distance over and under one (our probe tws14 15 and 39).
+   */
+  private keepsOff = (f: PlacedFloat): OutlineDistance => {
+    const { leftPt = 0, topPt = 0, rightPt = 0, bottomPt = 0 } = f.wrapDist ?? {};
+    return this.sectionRules.drawingsUpTo2010 === true
+      ? { leftPt, topPt: 0, rightPt, bottomPt: 0 }
+      : { leftPt, topPt, rightPt, bottomPt };
+  };
+  /**
+   * An exclusion as a line from `yTop` down to `foot` meets it: whole, or in the
+   * stretches the drawing's outline covers there, and none where it covers none.
+   */
+  private metBy = (
+    e: (typeof this.exclusions)[number],
+    yTop: number,
+    foot: number,
+  ): typeof this.exclusions => {
+    if (!e.outline) return [e];
+    const { shape, at, keep } = e.outline;
+    // What asks for a height alone meets the outline there.
+    const line = { topPt: at.topYUp - yTop, footPt: at.topYUp - Math.min(foot, yTop - 1e-3) };
+    return outlineSpans(shape, line, keep).map(([x0, x1]) => ({
+      ...e,
+      x0: at.x + x0,
+      x1: at.x + x1,
+    }));
+  };
+  /**
    * The first exclusion a line spanning `[yTop-h, yTop]` collides with in the
    * current column (x-overlap with the column required). `after` is the space
    * after it, of it for some (see {@link meetsAfter}).
@@ -21474,18 +21555,19 @@ abstract class RoomFlow {
     const cl = this.colLeft();
     const cr = cl + this.colWidth();
     let beside: (typeof this.exclusions)[number] | undefined;
-    for (const e of this.exclusions) {
+    for (const whole of this.exclusions) {
       // A drop cap keeps beside it only the lines that start above its foot,
       // as Word's sum finds them (see startsAboveDropCapFoot). Arial 11's
       // lines beside a frame of 759 twips run four deep because they are
       // 252.98 twips each, the fourth starting at 758.93 (fn-dc dA).
       const below =
-        e.dropCap === true && e.capHeightPt !== undefined
-          ? !startsAboveDropCapFoot(yTop, h, { topYUp: e.topYUp, heightPt: e.capHeightPt })
-          : yTop <= e.bottomYUp;
-      const foot = yTop - h - (e.meetsAfter === true ? after : 0);
-      if (foot >= e.topYUp || below) continue; // no y overlap
-      if (e.x1 <= cl || e.x0 >= cr) continue; // outside this column
+        whole.dropCap === true && whole.capHeightPt !== undefined
+          ? !startsAboveDropCapFoot(yTop, h, { topYUp: whole.topYUp, heightPt: whole.capHeightPt })
+          : yTop <= whole.bottomYUp;
+      const foot = yTop - h - (whole.meetsAfter === true ? after : 0);
+      if (foot >= whole.topYUp || below) continue; // no y overlap
+      const e = this.metBy(whole, yTop, foot).find((part) => part.x1 > cl && part.x0 < cr);
+      if (!e) continue; // outside this column
       // One that no text may stand beside moves the line whatever is beside it.
       if (e.clears === true) return e;
       beside ??= e;
@@ -21500,13 +21582,11 @@ abstract class RoomFlow {
   drawingsBeside = (yTop: number, h: number, after = 0): typeof this.exclusions => {
     const cl = this.colLeft();
     const cr = cl + this.colWidth();
-    const beside = this.exclusions.filter(
-      (e) =>
-        yTop - h - (e.meetsAfter === true ? after : 0) < e.topYUp &&
-        yTop > e.bottomYUp &&
-        e.x1 > cl &&
-        e.x0 < cr,
-    );
+    const beside = this.exclusions.flatMap((e) => {
+      const foot = yTop - h - (e.meetsAfter === true ? after : 0);
+      if (foot >= e.topYUp || yTop <= e.bottomYUp) return [];
+      return this.metBy(e, yTop, foot).filter((part) => part.x1 > cl && part.x0 < cr);
+    });
     return beside.some((e) => e.textFrame === true || e.dropCap === true) ? [] : beside;
   };
   /**
@@ -21530,7 +21610,9 @@ abstract class RoomFlow {
    */
   lineTopFrom = (yTop: number, h: number, after = 0): number => {
     let y = yTop;
-    for (let guard = 0; guard < 8 && this.exclusions.length > 0; guard++) {
+    // Down beside a slope the steps are the line's own.
+    const steps = this.exclusions.some((e) => e.outline !== undefined) ? 1000 : 8;
+    for (let guard = 0; guard < steps && this.exclusions.length > 0; guard++) {
       const blocked = this.lineGeometryAt(y, h, 0, after).blockedUntilYUp;
       if (blocked === undefined || blocked >= y) break;
       y = blocked;
@@ -21829,28 +21911,30 @@ abstract class RoomFlow {
   /**
    * Which stretch of its baseline a line stands in, and the one the next line
    * goes on in there: beside a float with room on both sides (§20.4.2.3
-   * `bothSides`) the next fills the far one, unless a side stands blank.
+   * `bothSides`) the next fills the far one, unless a side stands blank; past
+   * that one, the further ones it was broken to.
    *
    * @param line     The line.
    * @param paired   The stretch the line before it left this one, if any.
    * @param geometry What the drawings leave a line there.
+   * @param after    The line after it.
    */
   stretchOf = (
     line: Line,
     p: ResolvedParagraphProperties,
     paired: NextRoom | undefined,
     geometry: ReturnType<typeof this.lineGeometryAt>,
-  ): { readonly room: NextRoom; readonly next?: NextRoom } => {
-    if (paired) return { room: paired };
+    after: Line | undefined,
+  ): { readonly room: NextRoom; readonly next: NextRoom | undefined } => {
+    const beyond = (at?: NextRoom): NextRoom | undefined => this.roomBeyond(at, p, after);
+    if (paired) return { room: paired, next: beyond(paired) };
     const { pair } = geometry;
-    if (line.blankSide === 'near') return { room: pair ?? geometry };
+    if (line.blankSide === 'near') return { room: pair ?? geometry, next: beyond(pair) };
+    if (line.blankSide === 'far') return { room: geometry, next: beyond(pair) };
     // A line broken to another width does not stand in the near one.
-    const fills =
-      Math.abs(line.availableWidthPt - this.lineIn(geometry, p, line.firstLine !== false).width) <
-      1;
-    return pair && line.blankSide !== 'far' && fills
-      ? { room: geometry, next: pair }
-      : { room: geometry };
+    const { width } = this.lineIn(geometry, p, line.firstLine !== false);
+    const fills = Math.abs(line.availableWidthPt - width) < 1;
+    return { room: geometry, next: fills ? pair : undefined };
   };
   /**
    * Where a paragraph's lines from `from` on come to stand down this column
@@ -21865,7 +21949,7 @@ abstract class RoomFlow {
     const p = pb.resolved;
     let y = topYUp;
     let paired: NextRoom | undefined;
-    return pb.lines.slice(from).map((line) => {
+    return pb.lines.slice(from).map((line, k) => {
       const h = computeLineHeight(line, p);
       const besideLast = paired !== undefined;
       if (!besideLast) {
@@ -21873,9 +21957,25 @@ abstract class RoomFlow {
         y = this.withOpening(line, p, () => this.lineTopFrom(y, h)) - h;
       }
       const geometry = this.lineGeometryAt(y + h, h, p.indentLeft);
-      paired = this.stretchOf(line, p, paired, geometry).next;
+      paired = this.stretchOf(line, p, paired, geometry, pb.lines[from + k + 1]).next;
       return { footYUp: y, besideLast };
     });
+  };
+  /**
+   * The stretch the next line stands in on the baseline of one that stands in
+   * `at`: the first beyond it that the line was broken to, if any was.
+   */
+  roomBeyond = (
+    at: NextRoom | undefined,
+    p: ResolvedParagraphProperties,
+    next: Line | undefined,
+  ): NextRoom | undefined => {
+    if (next?.onward !== true) return undefined;
+    let room = at?.pair;
+    while (room && Math.abs(next.availableWidthPt - this.lineIn(room, p, false).width) >= 1) {
+      room = room.pair;
+    }
+    return room;
   };
   /**
    * Whether a line beside drawings is broken inside a word too wide for the
@@ -21906,13 +22006,14 @@ abstract class RoomFlow {
   };
   /**
    * Where a line that no room beside these drawings holds goes on: below the
-   * first of them to end, and past one the text hugs by whole lines.
+   * first of them to end, and past one the text hugs by whole lines, for there
+   * may be room beside it lower down.
    */
-  belowDrawings = (
-    beside: ReadonlyArray<{ readonly hugged?: boolean; readonly bottomYUp: number }>,
-    yTop: number,
-    h: number,
-  ): number => {
+  belowDrawings = (beside: typeof this.exclusions, yTop: number, h: number): number => {
+    if (h > 0 && beside.some((e) => e.outline !== undefined)) {
+      const boxes = beside.filter((e) => e.outline === undefined).map((e) => e.bottomYUp);
+      return Math.max(yTop - h, ...boxes);
+    }
     const end = Math.max(...beside.map((e) => e.bottomYUp));
     if (h <= 0 || !beside.some((e) => e.hugged === true && e.bottomYUp === end)) return end;
     return yTop - h * Math.max(1, Math.ceil((yTop - end) / h - 1e-6));
@@ -21963,7 +22064,7 @@ abstract class RoomFlow {
     blockedUntilYUp?: number;
     /**
      * §20.4.2.3 `wrapText="bothSides"` — the OTHER side of the float, filled at
-     * the same baseline once this one is full.
+     * the same baseline once this one is full, and what lies beyond that.
      */
     pair?: NextRoom;
     /** The offset comes on top of the paragraph's indents (see {@link lineIn}). */
@@ -21990,11 +22091,15 @@ abstract class RoomFlow {
         const blockedUntilYUp = this.belowDrawings(several, yTop, h);
         return { width: full, xOffset: 0, blockedUntilYUp };
       }
-      const [near, far] = widest.slice(0, 2).sort((a, b) => a.xOffset - b.xOffset);
-      const both = far !== undefined && several.every((d) => d.wrapBothSides === true);
-      return both
-        ? { ...near!, pair: far, tooWide: 'blank' }
-        : { ...widest[0], tooWide: this.cutsWords(several) ? 'cut' : 'below' };
+      const inOrder = [...widest].sort((a, b) => a.xOffset - b.xOffset);
+      const both = inOrder.length > 1 && several.every((d) => d.wrapBothSides === true);
+      if (!both) return { ...widest[0], tooWide: this.cutsWords(several) ? 'cut' : 'below' };
+      const [near, ...beyond] = inOrder;
+      const pair = beyond.reduceRight<NextRoom | undefined>(
+        (next, room) => (next ? { ...room, pair: next } : room),
+        undefined,
+      );
+      return { ...near!, ...(pair ? { pair } : {}), tooWide: 'blank' };
     }
     const leftRoom = e.x0 - cl;
     const rightRoom = cl + full - e.x1;
@@ -22145,6 +22250,7 @@ abstract class RoomFlow {
     const widths: Array<number> = [...(placed ?? [])];
     // The lines that may stay blank, and those a word is cut on.
     const sides = new Map(placed?.sides);
+    const onward = new Set(placed?.onward);
     let cutOver = placed?.cutOver ?? Infinity;
     const tabs: Array<TabOrigin> = [...(placed?.tabs ?? [])];
     // The paragraph's first line is the second of these where the side of a
@@ -22201,7 +22307,19 @@ abstract class RoomFlow {
           sides.set(at, 'near');
           sides.set(at + 1, 'far');
         }
-        const beyond = afterBreak(g.pair);
+        let beyond = afterBreak(g.pair);
+        for (let next = g.pair.pair; next && beyond === undefined; next = next.pair) {
+          // Beyond the second no stretch is left blank: one too narrow for a
+          // word of the paragraph is passed over.
+          put(next);
+          if (widths.at(-1)! < widestWord - 1e-6) {
+            widths.pop();
+            tabs.pop();
+            continue;
+          }
+          onward.add(widths.length - 1);
+          beyond = afterBreak(next);
+        }
         if (beyond !== undefined) {
           narrowed = true;
           y = beyond;
@@ -22220,6 +22338,7 @@ abstract class RoomFlow {
     return Object.assign(widths, {
       tabs,
       ...(sides.size > 0 ? { sides, refused: new Map<number, number>() } : {}),
+      ...(onward.size > 0 ? { onward } : {}),
       ...(cutOver < Infinity ? { cutOver } : {}),
     });
   };
@@ -22354,11 +22473,12 @@ interface TableSpot {
   readonly block: TableBlock;
 }
 
-/** A stretch of a line beside drawings. */
+/** A stretch of a line beside drawings, and the one beyond it on the same baseline. */
 interface NextRoom {
   readonly width: number;
   readonly xOffset: number;
   readonly byIndent?: true;
+  readonly pair?: NextRoom;
 }
 
 /** Where a drawing stands in a box of text. */
@@ -22425,7 +22545,8 @@ function setInRooms(
     const geometry = flow.lineGeometryAt(flow.cursorY + h, h, p.indentLeft, met);
     if (flow.dropCaps.length > 0) flow.besideDropCaps(flow.cursorY + h, h);
     flow.footAt(flow.cursorY, met);
-    const { room, next: goesOnIn } = flow.stretchOf(line, p, paired, geometry);
+    const after = pb.lines[lineIdx + 1];
+    const { room, next: goesOnIn } = flow.stretchOf(line, p, paired, geometry, after);
     pairPending = goesOnIn;
     out.push({
       line,
@@ -22435,9 +22556,8 @@ function setInRooms(
     });
     footYUp = flow.cursorY;
     // §17.3.3.1 — a break that goes on below the drawings beside its line.
-    const next = pb.lines[lineIdx + 1];
-    if (line.endsAtBreak !== undefined && next) {
-      const nextPt = computeLineHeight(next, p);
+    if (line.endsAtBreak !== undefined && after) {
+      const nextPt = computeLineHeight(after, p);
       const below = flow.topAfterBreak(line.endsAtBreak, flow.cursorY, nextPt, room);
       if (below !== undefined) {
         pairPending = undefined;
@@ -25884,7 +26004,7 @@ function paginateSections(
         let moved = false;
         const held = lineIdx < heldUntil;
         const fits = (): boolean => {
-          // One on the far side of a float stands on the baseline before already.
+          // One in a further stretch of the baseline before stands there already.
           if (pairPending) return asm.cursorY >= asm.lineLimit(asm.notesNeed(newNotes));
           const byFrames = asm.besideFrame() || asm.overPinned();
           const top = byFrames
@@ -25992,17 +26112,17 @@ function paginateSections(
         if (asm.dropCaps.length > 0) asm.besideDropCaps(asm.cursorY + h, h);
         asm.lastLineFootYUp = asm.cursorY;
         asm.footAt(asm.cursorY, metAfter);
-        const stretch = geometry && asm.stretchOf(line, pb.resolved, pairedNow, geometry);
+        const after = pb.lines[lineIdx + 1];
+        const stretch = geometry && asm.stretchOf(line, pb.resolved, pairedNow, geometry, after);
         const room = stretch?.room;
         pairPending = stretch?.next;
         // §17.3.3.1 — a break that goes on below the drawings beside its line.
-        const next = pb.lines[lineIdx + 1];
         const below =
-          line.endsAtBreak !== undefined && geometry && next
+          line.endsAtBreak !== undefined && geometry && after
             ? asm.topAfterBreak(
                 line.endsAtBreak,
                 asm.cursorY,
-                computeLineHeight(next, pb.resolved),
+                computeLineHeight(after, pb.resolved),
                 room ?? geometry,
               )
             : undefined;

@@ -246,8 +246,8 @@ interface DocBrcInput {
 // FSPA's (bx, by, wr …), the page and no wrap unless given. A text box's
 // `text` is its story, each paragraph ending in a CR, and gives it its lTxid.
 // A `group` is a box in its own coordinates and the members laid out in it.
-/** A property of a shape by its id: a number, or a string (a complex one). */
-export type DocShapeProp = readonly [number, number | string];
+/** A property of a shape by its id: a number, or a complex one, a string or its bytes. */
+export type DocShapeProp = readonly [number, number | string | Uint8Array];
 
 export interface DocShapeInput {
   readonly cp: number;
@@ -572,9 +572,15 @@ export function buildFopt(props: ReadonlyArray<DocShapeProp>): Uint8Array {
   const fixed = new Uint8Array(props.length * 6);
   const v = new DataView(fixed.buffer);
   // A string is written after the array, in UTF-16 with its NUL: the property
-  // holds how long it is.
+  // holds how long it is. So are bytes, as they come.
   const strings: Array<Uint8Array> = [];
   props.forEach(([id, value], i) => {
+    if (value instanceof Uint8Array) {
+      v.setUint16(i * 6, id | 0x8000, true);
+      v.setUint32(i * 6 + 2, value.length, true);
+      strings.push(value);
+      return;
+    }
     const complex = typeof value === 'string';
     v.setUint16(i * 6, complex ? id | 0x8000 : id, true);
     v.setUint32(i * 6 + 2, complex ? (value.length + 1) * 2 : value >>> 0, true);

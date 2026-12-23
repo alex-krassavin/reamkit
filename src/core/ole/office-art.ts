@@ -26,6 +26,7 @@ export const PROP_GEO_RIGHT = 0x0142;
 export const PROP_GEO_BOTTOM = 0x0143;
 const PROP_VERTICES = 0x0145;
 const PROP_SEGMENT_INFO = 0x0146;
+const PROP_WRAP_POLYGON = 0x0383;
 /** §2.3.6.10 `adjustValue` — a shape type's first adjust handle; the next follow it. */
 export const PROP_ADJUST_VALUE = 0x0147;
 // The fill's (§2.3.7).
@@ -172,7 +173,9 @@ export function optComplex(d: Uint8Array, count: number, wantId: number): Uint8A
 
 // The array properties whose blob is an IMsoArray, and whose stated length some
 // producers write WITHOUT the 6-byte header.
-const ARRAY_PROPS = new Set([0x0145, 0x0146, 0x0147, 0x0149, 0x014a, 0x0151, 0x0152, 0x0153]);
+const ARRAY_PROPS = new Set([
+  0x0145, 0x0146, 0x0147, 0x0149, 0x014a, 0x0151, 0x0152, 0x0153, 0x0383,
+]);
 
 // How long an array property's blob really is. The length in the fixed entry is
 // normally the whole blob, header and all — but when it is exactly `nElems ×
@@ -259,6 +262,23 @@ export function readFreeformGeometry(d: Uint8Array, count: number): OfficeArtGeo
     used += takes;
   }
   return pen.geometry();
+}
+
+/**
+ * `pWrapPolygonVertices` ([MS-ODRAW]) — the outline that text hugs, in 21600ths
+ * of the drawing.
+ *
+ * @param d     The FOPT record's body.
+ * @param count Its property count.
+ * @returns The points, or `undefined` where it names no outline.
+ */
+export function readWrapPolygon(
+  d: Uint8Array,
+  count: number,
+): ReadonlyArray<readonly [x: number, y: number]> | undefined {
+  const blob = optComplex(d, count, PROP_WRAP_POLYGON);
+  const points = blob && readVertices(blob)?.map((p) => [p.x, p.y] as const);
+  return points && points.length > 2 ? points : undefined;
 }
 
 // The vertices: each a POINT (§2.2.55), a pair of 16-bit or 32-bit numbers.

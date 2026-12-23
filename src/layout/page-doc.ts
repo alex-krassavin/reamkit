@@ -458,6 +458,8 @@ export interface Line {
    * next line opens a baseline of its own.
    */
   readonly blankSide?: 'near' | 'far';
+  /** It stands on the baseline of the line before it, beyond the second stretch there. */
+  readonly onward?: true;
   /** How many baselines above this line stay blank, no side of them wide enough for its word. */
   readonly blankAbove?: number;
   /** Which of the paragraph's widths beside a drawing the line has, blank ones counted. */

@@ -15,6 +15,9 @@
 // body's; only the anchoring paragraph differs.
 
 import type { FloatAnchor } from '@/core/document-model';
+import type { OutlinePoint, OutlineRings, WrapOutline } from '@/layout/wrap-outline';
+
+import { outlineAsPlaced, outlineBounds } from '@/layout/wrap-outline';
 
 /**
  * §20.4.3.4 ST_RelFromH / §20.4.3.5 ST_RelFromV — the boxes an anchor's
@@ -110,6 +113,8 @@ export interface PlacedFloat extends FloatAnchor {
    * it may not: a table's (see clearOfPlaced).
    */
   readonly outer?: { readonly leftPt: number; readonly rightPt: number };
+  /** What text that hugs the drawing goes round, from the extent's top left. */
+  readonly outline?: WrapOutline;
   /** How far from the place its offsets name the extent stands. */
   readonly shift?: { readonly leftPt: number; readonly topPt: number };
 }
@@ -120,6 +125,14 @@ export interface AnchoredDrawing {
   readonly heightPt: number;
   /** §20.1.7.6 — its turn about its centre, in degrees. */
   readonly turnDeg: number;
+  /** §20.1.7.6 `@flipH`/`@flipV` — whether it is mirrored, before it is turned. */
+  readonly flipH?: boolean;
+  readonly flipV?: boolean;
+  /**
+   * What it draws, as rings in its extent, neither mirrored nor turned: LibreOffice
+   * sets text that hugs a shape by it. Absent, it is the extent's rectangle.
+   */
+  readonly drawn?: () => OutlineRings;
   /** Whether it is a picture; LibreOffice places one by rules of its own. */
   readonly picture?: boolean;
   /** Whether it is one in a line that throws a shadow, whose reach LibreOffice does read. */
@@ -145,8 +158,8 @@ export interface AnchorRules {
  *   VML shape and a .doc's state none, and have what their turn takes past the
  *   box.
  * - The box is what is aligned, what is held on the page and what the text
- *   stands clear of. Text that hugs the drawing goes by its turned outline
- *   instead, of which we take the bounds.
+ *   stands clear of. Text that hugs the drawing goes by its outline instead
+ *   (see {@link outlineOf}).
  * - Offsets name the place of the EXTENT, not of the box. Up to mode 14 one of
  *   a drawing aligned the other way names the place of its reach.
  *
@@ -167,7 +180,8 @@ export function anchorOfDrawing(
   const { widthPt: w, heightPt: h, turnDeg, picture, shadowed } = drawing;
   const { byLibreOffice = false, compatibilityMode = 0 } = rules;
   const halfTurn = ((turnDeg % 180) + 180) % 180;
-  if (halfTurn === 0 && f.effectExtent === undefined) return f;
+  const outline = hugsOutline(f) ? outlineOf(f, drawing, byLibreOffice) : undefined;
+  if (halfTurn === 0 && f.effectExtent === undefined && !outline) return f;
   const cos = Math.abs(Math.cos((halfTurn * Math.PI) / 180));
   const sin = Math.abs(Math.sin((halfTurn * Math.PI) / 180));
   // How far the bounds of the turned drawing reach past the extent.
@@ -192,14 +206,21 @@ export function anchorOfDrawing(
     bottomPt: sideY + reach.bottomPt,
   };
   const turned = evenReach(turnedX, turnedY);
-  const hugs = f.wrap === 'tight' || f.wrap === 'through';
+  const bounds = outline && outlineBounds(outline.rings);
+  const hugged: Reach | undefined = bounds && {
+    leftPt: -bounds.left,
+    topPt: -bounds.top,
+    rightPt: bounds.right - w,
+    bottomPt: bounds.bottom - h,
+  };
+  const goesRound = outline ? { outline } : {};
   if (byLibreOffice) {
     const room = {
       ...box,
       topPt: Math.max(box.topPt, turnedY),
       bottomPt: Math.max(box.bottomPt, turnedY),
     };
-    return { ...f, box: turned, room: hugs ? turned : room };
+    return { ...f, box: turned, room: hugged ?? room, ...goesRound };
   }
   const alignedH = f.posH?.align !== undefined;
   const alignedV = f.posV?.align !== undefined && f.posV.relativeFrom !== 'paragraph';
@@ -207,9 +228,79 @@ export function anchorOfDrawing(
   return {
     ...f,
     box,
-    room: hugs ? turned : box,
+    room: hugged ?? box,
+    ...goesRound,
     ...(shifts ? { shift: { leftPt: reach.leftPt, topPt: reach.topPt } } : {}),
   };
+}
+
+/** §20.4.2.18, §20.4.2.19 — whether the text goes by the drawing's outline. */
+function hugsOutline(f: FloatAnchor): boolean {
+  return f.wrap === 'tight' || f.wrap === 'through';
+}
+
+/**
+ * §20.4.2.16 — the outline that text hugging a drawing goes round.
+ *
+ * Word goes by the points stated, whatever the drawing shows and for a picture
+ * as for a shape, also where they reach past the extent, and turns them with the
+ * drawing (Word for Mac in modes 14 and 15, our probes tws14 and tws15, 72 cases
+ * each, 23.12; tdf143219_ContourWrap_rotate.docx). One that states none is taken
+ * by its extent.
+ *
+ * LibreOffice goes by what a shape draws, and by the points stated only of a
+ * picture neither turned nor upside down, as far as they lie in it. Any other
+ * picture is its extent, turned (our probes twl and twm). It rounds the stand-off
+ * off (see {@link WrapOutline.rounded}).
+ *
+ * @param f             The anchor.
+ * @param drawing       The drawing it holds.
+ * @param byLibreOffice Whether LibreOffice sets the document.
+ * @returns The outline, mirrored and turned as the drawing is.
+ */
+function outlineOf(f: FloatAnchor, drawing: AnchoredDrawing, byLibreOffice: boolean): WrapOutline {
+  const { widthPt: w, heightPt: h, turnDeg, flipV } = drawing;
+  const extent: OutlineRings = [
+    [
+      [0, 0],
+      [w, 0],
+      [w, h],
+      [0, h],
+    ],
+  ];
+  const points = f.wrapPolygon?.map(([x, y]): OutlinePoint => [(x / 21600) * w, (y / 21600) * h]);
+  let rings = points ? [points] : extent;
+  if (byLibreOffice) {
+    if (drawing.picture !== true) rings = drawing.drawn?.() ?? extent;
+    else rings = points && turnDeg % 360 === 0 && flipV !== true ? [within(points, w, h)] : extent;
+  }
+  return {
+    rings: outlineAsPlaced(rings, w, h, drawing),
+    ...(f.wrap === 'through' ? { through: true } : {}),
+    ...(byLibreOffice ? { rounded: true } : {}),
+  };
+}
+
+/** What of a ring lies in a box from 0, 0 to `w`, `h`: cut at each of its sides. */
+function within(ring: ReadonlyArray<OutlinePoint>, w: number, h: number): Array<OutlinePoint> {
+  const cuts: ReadonlyArray<readonly [axis: 0 | 1, at: number, keeps: 1 | -1]> = [
+    [0, 0, 1],
+    [0, w, -1],
+    [1, 0, 1],
+    [1, h, -1],
+  ];
+  let out = [...ring];
+  for (const [axis, at, keeps] of cuts) {
+    const inside = (p: OutlinePoint): boolean => (p[axis] - at) * keeps >= 0;
+    out = out.flatMap((p, i): Array<OutlinePoint> => {
+      const next = out[(i + 1) % out.length]!;
+      const kept = inside(p) ? [p] : [];
+      if (inside(p) === inside(next)) return kept;
+      const t = (at - p[axis]) / (next[axis] - p[axis]);
+      return [...kept, [p[0] + (next[0] - p[0]) * t, p[1] + (next[1] - p[1]) * t]];
+    });
+  }
+  return out;
 }
 
 /**

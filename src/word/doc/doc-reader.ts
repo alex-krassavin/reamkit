@@ -1560,6 +1560,7 @@ function toFloatAnchor(f: DocFloat): FloatAnchor {
   return {
     wrap,
     ...(sideways ? { wrapSide: WRAP_SIDE_OF_WRK[f.wrk] ?? 'bothSides' } : {}),
+    ...(f.wrapPolygon && sideways && wrap !== 'square' ? { wrapPolygon: f.wrapPolygon } : {}),
     ...(wrap === 'none' && f.belowText ? { behind: true } : {}),
     ...(f.noOverlap ? { noOverlap: true } : {}),
     zOrder: f.order,

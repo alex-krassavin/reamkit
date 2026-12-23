@@ -515,8 +515,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   drawing anchored to a paragraph that breaks to a new page goes with it. A drawing
   that is **turned**, or whose effects reach past its edges (`wp:effectExtent`),
   is aligned, held on the page and wrapped around by the box Word gives it, which
-  in a `.docx` depends on the compatibility mode. The text goes past it in straight
-  steps, not along its slope. A drawing
+  in a `.docx` depends on the compatibility mode. Text that **hugs** a drawing
+  (`tight`, `through`) goes along its outline, line by line, and into the gaps of
+  one it goes `through`: the outline the file states (`wp:wrapPolygon`), as in
+  Word, or, under `'libreoffice'`, the one the shape draws. A drawing
   **in front of the text** hides what stands under its fill, as in Word: body text,
   tables, notes, frames and the header; a header's own drawing stays under the
   body's text. A clear fill shows the words through it. The hidden words stay in the

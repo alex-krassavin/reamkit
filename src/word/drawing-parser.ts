@@ -1970,17 +1970,34 @@ function vmlInsets(
 // the element no `@type`: Word writes one that way for a shape in front of the
 // text, to say what it is placed from, and sets the text through it (our probe
 // sqv). And the sides its text may stand on, both where `@side` names none.
-function vmlWrap(shape: PoNode | undefined): Pick<FloatAnchor, 'wrap' | 'wrapSide'> {
+function vmlWrap(
+  shape: PoNode | undefined,
+): Pick<FloatAnchor, 'wrap' | 'wrapSide' | 'wrapPolygon'> {
   const w = shape ? poChildren(shape).find((c) => poIsLocal(c, 'wrap')) : undefined;
   if (!w) return { wrap: 'none' };
   const type = poAttr(w, 'type');
   if (type === undefined || type === 'none') return { wrap: 'none' };
   if (type === 'topAndBottom') return { wrap: type };
   const side = poAttr(w, 'side');
+  const wrapPolygon = shape && vmlWrapPolygon(poAttr(shape, 'wrapcoords'));
   return {
-    wrap: 'square',
+    wrap: type === 'tight' || type === 'through' ? type : 'square',
     wrapSide: side === 'left' || side === 'right' || side === 'largest' ? side : 'bothSides',
+    ...(wrapPolygon ? { wrapPolygon } : {}),
   };
+}
+
+// §14.1.2.19 `@wrapcoords` — the outline text hugs, x and y by turns in 21600ths
+// of the shape; Word turns and mirrors it with the shape (our probe twf).
+function vmlWrapPolygon(coords: string | undefined): FloatAnchor['wrapPolygon'] {
+  const n = (coords ?? '')
+    .split(/[\s,]+/u)
+    .filter(Boolean)
+    .map(Number);
+  const points = n.flatMap((x, i) =>
+    i % 2 === 0 && i + 1 < n.length ? [[x, n[i + 1]!] as const] : [],
+  );
+  return points.length > 2 && n.every((v) => Number.isFinite(v)) ? points : undefined;
 }
 
 // §14.1.2.19 `mso-position-*-relative` — what a VML shape is placed from. The
