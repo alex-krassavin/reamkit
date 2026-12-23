@@ -2740,6 +2740,12 @@ export interface ChartSeries {
    * differ.
    */
   readonly secondaryAxis?: boolean;
+  /**
+   * §21.2.2.84 `c:idx` — the turn the series takes of the colours and markers the
+   * chart leaves automatic, where that is not its place in {@link Chart.series}:
+   * 47813.xlsx's two are the second and the third, the first being deleted.
+   */
+  readonly turn?: number;
   readonly values: ReadonlyArray<number>; // c:val/c:yVal numCache (idx-ordered, gaps → 0)
   /**
    * The points of {@link ChartSeries.values} that have no value — a cell left

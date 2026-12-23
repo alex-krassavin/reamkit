@@ -4669,8 +4669,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
   is stated; that the slice's name stays inside it where the gap is too narrow. The probe is `ch2-ofpie.xlsx`, not printed yet.
 - **LibreOffice 26.8** reads the kind and `splitPos`, but neither the other splits nor the sizes: it always draws the second pie
   half as large, the last two points in it unless a position is stated.
-- **Open:** the seventh automatic colour repeats the first, here as in any chart, so the slice after six points has the first
-  one's.
 - **No file of the corpus has the kind.** 71 files with charts were rendered before and after: none changes.
 - **Skills:** none. `scope.md` names both kinds.
 - **Checks:** `tests/chart-of-pie.test.ts`; `tests/chart-losses.test.ts` no longer expects the loss.
@@ -4758,6 +4756,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Open:** a doughnut of several series draws its first ring alone, and does not say so.
 - **Skills:** none, no guide names either.
 - **Checks:** `tests/chart-varied.test.ts` (17 cases, 15 of which fail on the code before).
+
+### A chart's colours past the sixth, and by its style — 2026-12-23, reamkit 1.40.0 (v1 after the varied points)
+
+- **Change:** the seventh series or slice that names no colour had the first one's again. Where a chart takes more turns than the
+  theme has accents, each round of them is now a shade darker or a tint lighter than the next, from dark to light (`turnColor`).
+- **Change:** a series takes the turn its `c:idx` (§21.2.2.84) names, for its colour and its marker, not its place in the file: 47813.xlsx's
+  two are the second and the third, the first being deleted. The model says so as `ChartSeries.turn`.
+- **Change:** `c:style` (§21.2.2.202) picks the turns of a chart with no colour part: of each eight styles the first is grey, the second all
+  accents, and the third to the eighth one accent in shades. The styles 9 to 16 rule filled parts in the paper's colour where the file states no line.
+- **Seen in Excel's print of `ch2-ofpie.xlsx`:** seven slices are six at a shade of 76.7% and one at a tint of it, nine likewise, within one unit
+  of 255 of what is drawn here; up to six are the plain accents, and unruled.
+- **Inferred, from LibreOffice's print of `ch5-autocolor.xlsx`:** three rounds and more, the grey and the one-accent styles, the turn by
+  `c:idx`. The white rule is from its render of aascu's deck. The probe passes `excel-check.py` and is not printed by Excel yet.
+- **Counted:** no corpus file has more than six automatic turns. Four of 71 files with charts change: 47813.xlsx, WithTwoCharts.xlsx and
+  WithThreeCharts.xlsx by their `c:idx`, and aascu.org_hbcu_leadershipsummit_cooper_.pptx by its style 12, whose columns were orange, red, white and
+  black and are four reds now, as LibreOffice has them.
+- **Open:** the variations a `colorsN.xml` lists for later rounds; the themed colours of an .xls past the sixth; the styles 17 to 48 past their colours.
+- **Skills:** none, no guide names a chart's automatic colours.
+- **Checks:** `tests/chart-turns.test.ts` (12 cases).
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 

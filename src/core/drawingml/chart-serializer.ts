@@ -45,6 +45,7 @@ import {
   seriesColor,
   seriesStroke,
   sliceColor,
+  turnColor,
 } from '@/core/drawingml/chart-geometry';
 import { chartPictures } from '@/core/drawingml/chart-fill';
 import { gradFillXml, srgbXml } from '@/core/drawingml/fill-xml';
@@ -264,7 +265,7 @@ function bandsXml({ surface = {}, seriesColorCycle }: Chart): string {
     .sort((a, b) => a - b)
     .map((idx) => {
       const { fillHex, line } = stated.get(idx) ?? {};
-      const color = fillHex ?? seriesColor({ values: [] }, idx, seriesColorCycle);
+      const color = fillHex ?? turnColor(idx, 0, seriesColorCycle);
       const shape = surface.wireframe
         ? shapeXml(undefined, { colorHex: color, ...line }, false)
         : shapeXml(color, line ?? surface.meshLine);
@@ -324,7 +325,7 @@ function seriesXml(
   // The turn of colours is the file's, by its theme or its colour part, and the
   // part written here has neither beside it.
   const varies = s.varyColors ?? type === 'pie';
-  const color = s.colorHex ?? (varies ? undefined : seriesColor(s, index, chart.seriesColorCycle));
+  const color = s.colorHex ?? (varies ? undefined : seriesColor(chart, s, index));
   const lineOf = (line: ChartLineStyle | undefined, own?: string): ChartLineStyle | undefined =>
     line?.none || own === undefined ? line : { colorHex: own, ...line };
   // …and so are the width of a line that states none, and the marks along it.
@@ -351,7 +352,7 @@ function seriesXml(
     .map((idx) => {
       const fill =
         type === 'pie' || varies
-          ? sliceColor(s, idx, chart.seriesColorCycle)
+          ? sliceColor(chart, s, idx)
           : s.pointColors?.find((p) => p.idx === idx)?.colorHex;
       const more = s.pointColors?.find((p) => p.idx === idx)?.fill;
       const line = s.pointLines?.find((p) => p.idx === idx)?.line;

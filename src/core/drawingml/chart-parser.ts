@@ -53,7 +53,7 @@ import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { chartFillOf, withFill } from '@/core/drawingml/chart-fill';
 import { placementOf, titlePlacementOf } from '@/core/drawingml/chart-placement';
 import { chartTextStyles, seriesLabelStyles } from '@/core/drawingml/chart-text';
-import { resolveColorNode } from '@/core/drawingml/colors';
+import { applyColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
 import {
   poAttr,
@@ -216,8 +216,11 @@ export function parseChart(
   );
   const autoLinePt = host.themeLineWidths?.[0];
   const autoRules = autoLinePt !== undefined ? automaticRules(tree, host, autoLinePt) : undefined;
+  const style = chartStyle(tree);
   const autoSeriesLinePt =
-    autoLinePt !== undefined ? autoLinePt * seriesLineFactor(chartStyle(tree)) : undefined;
+    autoLinePt !== undefined ? autoLinePt * seriesLineFactor(style) : undefined;
+  const seriesColorCycle = styleCycle(style, resolveColor);
+  const autoOutline = styleOutline(style, autoLinePt, resolveColor);
   const serNodes: Array<PoNode> = [];
   const serGroups: Array<PoNode> = [];
   const series: Array<ChartSeries> = [];
@@ -241,11 +244,15 @@ export function parseChart(
     if (lines) lineGroups.push(lines);
     const sers = poChildren(g).filter((c) => poIs(c, 'c:ser'));
     const varies = varyColorsOf(g, sers.length);
+    const isFilled = !['line', 'scatter', 'radar'].includes(groupType) || poIs(g, 'c:bubbleChart');
     for (const s of sers) {
       serNodes.push(s);
       serGroups.push(g);
+      const turn = turnIn(s) ?? series.length;
       series.push({
-        ...parseSeries(s, resolveColor, most, series.length, autoSeriesLinePt, resolveImage),
+        ...(isFilled && autoOutline ? { line: autoOutline } : {}),
+        ...parseSeries(s, resolveColor, most, turn, autoSeriesLinePt, resolveImage),
+        ...(turn !== series.length ? { turn } : {}),
         ...(groupType === type ? {} : { type: groupType }),
         ...(secondary ? { secondaryAxis: true as const } : {}),
         ...(unmarked ? { marker: { symbol: 'none' as const } } : {}),
@@ -738,6 +745,7 @@ export function parseChart(
     ...(numberFormat ? { numberFormat } : {}),
     ...(catNumberFormat ? { catNumberFormat } : {}),
     ...(autoLinePt !== undefined ? { autoLinePt } : {}),
+    ...(seriesColorCycle ? { seriesColorCycle } : {}),
     ...(autoSeriesLinePt !== undefined ? { autoSeriesLinePt } : {}),
   };
 }
@@ -958,6 +966,15 @@ function withNode<TRole extends string>(
   return (node ? { [role]: node } : {}) as { [P in TRole]?: PoNode };
 }
 
+/** §21.2.2.84 `c:idx` — whose turn of the automatic formats a series or a point takes. */
+function turnIn(node: PoNode): number | undefined {
+  const idx = poIntAttr(
+    poChildren(node).find((c) => poIs(c, 'c:idx')),
+    'val',
+  );
+  return idx !== undefined && idx >= 0 ? idx : undefined;
+}
+
 function parseSeries(
   ser: PoNode,
   resolveColor: ColorResolver,
@@ -1058,7 +1075,7 @@ const MARKER_SYMBOLS = new Set<string>([
  *
  * @param ser          The series.
  * @param resolveColor Maps a DrawingML colour reference to a 6-hex string.
- * @param index        The series' place in the chart.
+ * @param index        The series' turn of the automatic symbols.
  * @param linePt       The width of its line, which an automatic size follows.
  * @returns The marker, or `undefined` for the reader's default.
  */
@@ -2406,6 +2423,8 @@ export function withChartColorStyle(
     const cycle = parseChartColorStyle(resolved.data, resolveColor);
     if (cycle.length > 0) return { ...chart, seriesColorCycle: cycle };
   }
+  // The chart's style says it, where that is not the accents one after another.
+  if (chart.seriesColorCycle) return chart;
   // No `colorsN.xml` — an Office 2011 extension a chart from 2007 does not
   // carry. The cycle is then the THEME's own accents (§20.1.4.1.5), which is
   // what both references paint: WithThreeCharts.xlsx keeps the Office 2007
@@ -2416,6 +2435,40 @@ export function withChartColorStyle(
   return themed.every((c): c is string => c !== undefined)
     ? { ...chart, seriesColorCycle: themed }
     : chart;
+}
+
+/** The tints of the first text colour that a grey chart style cycles its series through. */
+const GREY_TINTS: ReadonlyArray<number> = [0.885, 0.55, 0.78, 0.925, 0.7, 0.3];
+
+/**
+ * The colours the chart's style has its series take in turn, where they are not the
+ * accents one after another: of each eight styles the first is grey, the second all
+ * six accents, and the third to the eighth one accent each in shades of it. The
+ * standard names the styles and gives no table of them (§21.2.2.202); this
+ * is LibreOffice's, read off its print of our probe ch5. Not seen in Office.
+ */
+function styleCycle(style: number, resolveColor: ColorResolver): ReadonlyArray<string> | undefined {
+  const kind = (style - 1) % 8;
+  if (kind === 1 || style < 1 || style > 48) return undefined;
+  const color = resolveColor({ scheme: kind === 0 ? 'tx1' : `accent${kind - 1}` });
+  if (color === undefined) return undefined;
+  return kind === 0
+    ? GREY_TINTS.map((val) => applyColorMods(color, [{ kind: 'tint', val }]))
+    : [color];
+}
+
+/**
+ * The rule round the filled parts of a chart that state none: the paper's colour in the
+ * styles 9 to 16, as LibreOffice rules aascu's columns, and nothing in the first eight,
+ * as Excel for Mac prints them. The others are not looked at.
+ */
+function styleOutline(
+  style: number,
+  widthPt = 0.75,
+  resolveColor: ColorResolver,
+): ChartLineStyle | undefined {
+  if (style < 9 || style > 16) return undefined;
+  return { colorHex: resolveColor({ scheme: 'bg1' }) ?? 'FFFFFF', widthPt };
 }
 
 /** §20.1.4.1.5 — the accent slots a chart cycles its series through. */

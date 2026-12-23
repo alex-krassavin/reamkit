@@ -30,6 +30,7 @@ import type {
 import type { FittedNames, NameStep } from '@/core/drawingml/chart-axis-labels';
 import type { PlacedBox } from '@/core/drawingml/chart-placement';
 import type { SeenBox, SheetLine, SheetPoint } from '@/core/drawingml/chart-surface';
+import { applyColorMods } from '@/core/drawingml/colors';
 import {
   LABEL_MARGIN_PT,
   PLOT_MARGIN_PT,
@@ -261,18 +262,56 @@ const widthIn = (measure: MeasureText, text: string, face: TextFace): number =>
 export const SERIES_COLORS = ['4472C4', 'ED7D31', 'A5A5A5', 'FFC000', '5B9BD5', '70AD47'];
 
 /**
- * Resolve a series colour: the series' own `colorHex` if set, else cycling
- * through `cycle` (the chart's theme accent cycle) or, failing that,
- * {@link SERIES_COLORS} by index.
+ * The colour of turn `turn` of `turns`: the cycle's, and once there are more turns
+ * than the cycle has colours, each round of it darker or lighter than the next, from
+ * dark to light. Excel for Mac prints seven slices as six at a shade of 76.7% and one
+ * at a tint of it (probe ch2, §20.1.2.3.31 and .34); how far apart three rounds and
+ * more stand is LibreOffice's reckoning, which gives two those very numbers.
  *
- * @param s     The series.
- * @param i     The series index, used to pick from the cycle.
- * @param cycle Optional per-chart colour cycle; falls back to {@link SERIES_COLORS}.
+ * @param turn  The turn, from 0.
+ * @param turns How many turns the chart takes; the plain colours where it is no more than a round.
+ * @param cycle The chart's colour cycle; {@link SERIES_COLORS} where it has none.
  * @returns An RRGGBB hex string.
  */
-export const seriesColor = (s: ChartSeries, i: number, cycle?: ReadonlyArray<string>): string =>
-  s.colorHex ??
-  (cycle && cycle.length > 0 ? cycle[i % cycle.length]! : SERIES_COLORS[i % SERIES_COLORS.length]!);
+export function turnColor(turn: number, turns: number, cycle?: ReadonlyArray<string>): string {
+  const colors = cycle && cycle.length > 0 ? cycle : SERIES_COLORS;
+  const color = colors[turn % colors.length]!;
+  const rounds = Math.ceil(turns / colors.length);
+  if (rounds < 2) return color;
+  const light = ((Math.floor(turn / colors.length) + 1) / (rounds + 1)) * 1.4 - 0.7;
+  return applyColorMods(color, [
+    light < 0 ? { kind: 'shade', val: 1 + light } : { kind: 'tint', val: 1 - light },
+  ]);
+}
+
+/** A series' turn of the automatic colours and markers: the one it states, or its place. */
+export const turnOf = (series: ChartSeries, place: number): number => series.turn ?? place;
+
+const turnsTaken = new WeakMap<ReadonlyArray<ChartSeries>, number>();
+
+/** How many turns a chart's series take between them: one past the last. */
+function turnsOf({ series }: Pick<Chart, 'series'>): number {
+  let turns = turnsTaken.get(series);
+  if (turns === undefined) {
+    turns = series.reduce((most, s, i) => Math.max(most, turnOf(s, i) + 1), 0);
+    turnsTaken.set(series, turns);
+  }
+  return turns;
+}
+
+/**
+ * A series' colour: its own `colorHex` if set, else its turn's ({@link turnColor}).
+ *
+ * @param chart The chart, for its colour cycle and how many turns its series take.
+ * @param s     The series.
+ * @param i     Its place in the chart.
+ * @returns An RRGGBB hex string.
+ */
+export const seriesColor = (
+  chart: Pick<Chart, 'series' | 'seriesColorCycle'>,
+  s: ChartSeries,
+  i: number,
+): string => s.colorHex ?? turnColor(turnOf(s, i), turnsOf(chart), chart.seriesColorCycle);
 
 /** A value-axis scale: the rounded `min`/`max` extent and the tick `step`. */
 export interface Scale {
@@ -828,7 +867,7 @@ function pushAxisTitle(
 
 /** The key of a series in the legend. */
 function seriesKey(chart: Chart, s: ChartSeries, i: number): LegendEntry {
-  const colorHex = seriesColor(s, i, chart.seriesColorCycle);
+  const colorHex = seriesColor(chart, s, i);
   const type = s.type ?? chart.type;
   const name = legendSeriesName(s, i);
   if (!drawsLines(chart, type))
@@ -2733,7 +2772,7 @@ function pushComboLines(
 ): void {
   for (const s of lineIdx) {
     const series = chart.series[s]!;
-    const color = seriesColor(series, s, chart.seriesColorCycle);
+    const color = seriesColor(chart, series, s);
     const at = (series.secondaryAxis ? f.valueOffset2 : undefined) ?? f.valueOffset;
     const runs = lineRuns(chart, series, f.inOrder);
     for (const run of runs) {
@@ -3182,7 +3221,7 @@ function scatterScene(
   const radiusOf = chart.bubbles && bubbleRadii(chart, Math.min(plotW, plotH));
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
-    const color = seriesColor(series, s, chart.seriesColorCycle);
+    const color = seriesColor(chart, series, s);
     for (const run of lineRuns(chart, series, [...series.values.keys()])) {
       const pts = run.map((i): readonly [number, number] => [
         xAt(xOf(series, i)),
@@ -3432,7 +3471,7 @@ export function drawnMarker(
   color: string,
 ): ChartMarker {
   const { marker } = series;
-  const symbol = marker?.symbol ?? AUTO_SYMBOLS[index % AUTO_SYMBOLS.length]!;
+  const symbol = marker?.symbol ?? AUTO_SYMBOLS[turnOf(series, index) % AUTO_SYMBOLS.length]!;
   if (symbol === 'none') return { symbol };
   // An x, a star and a plus are strokes: they are filled behind only where the marker says so.
   const fillHex = marker?.fillHex ?? (OPEN_SYMBOLS.has(symbol) ? undefined : color);
@@ -3606,7 +3645,7 @@ export function buildLineScene(
   const { sink } = f;
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
-    const color = seriesColor(series, s, chart.seriesColorCycle);
+    const color = seriesColor(chart, series, s);
     const at = (series.secondaryAxis ? f.valueOffset2 : undefined) ?? f.valueOffset;
     const runs = lineRuns(chart, series, f.inOrder);
     for (const run of runs) {
@@ -3647,13 +3686,17 @@ export function buildLineScene(
  * vary (§21.2.2.227). 45544.xlsx states the first of seven on its series and the
  * rest on their points.
  *
+ * @param chart  The chart, for its colour cycle; a pie of pie has a slice more, the last.
  * @param series The pie's series.
  * @param i      The slice's index.
- * @param cycle  The chart's colour cycle.
  * @returns An RRGGBB hex string.
  */
-export const sliceColor = (series: ChartSeries, i: number, cycle?: ReadonlyArray<string>): string =>
-  pointColor(series, i) ?? seriesColor(series, series.varyColors === false ? 0 : i, cycle);
+export function sliceColor(chart: Chart, series: ChartSeries, i: number): string {
+  const stated = pointColor(series, i) ?? series.colorHex;
+  if (stated !== undefined) return stated;
+  if (series.varyColors === false) return seriesColor(chart, series, 0);
+  return turnColor(i, series.values.length + (chart.ofPie ? 1 : 0), chart.seriesColorCycle);
+}
 
 /**
  * The rule round a slice: the one its series states (§21.2.2.198), none where it
@@ -3694,7 +3737,7 @@ function pieFrame(
   // both references list: WithThreeCharts.xlsx's pie legend reads 1 to 6.
   const legendEntries: Array<LegendEntry> = series.values.map((_, i) => ({
     name: chart.categories[i] ?? String(i + 1),
-    colorHex: sliceColor(series, i, chart.seriesColorCycle),
+    colorHex: sliceColor(chart, series, i),
     ...withFill(sliceFill(series, i)),
     outline: barOutline(series, i),
   }));
@@ -4558,7 +4601,7 @@ export function buildRadarScene(
 
   const size = [wPt, hPt] as const;
   for (const [order, series] of chart.series.entries()) {
-    const color = seriesColor(series, order, chart.seriesColorCycle);
+    const color = seriesColor(chart, series, order);
     const plots = pointPlots(chart, series);
     const pointAt = (c: number): readonly [number, number] =>
       along(c, reach(series.values[c] ?? 0));
@@ -4866,15 +4909,17 @@ const painted = (colorHex: string, fill: ShapeFill | undefined): ChartPaint =>
 /** …a bar, an area or a bubble: its point's own fill, or its series'. */
 function areaPaint(chart: Chart, series: ChartSeries, order: number, idx?: number): ChartPaint {
   const own = idx === undefined ? undefined : atPoint(series.pointColors, idx);
-  const turn = series.varyColors ? (idx ?? 0) : order;
-  return own
-    ? painted(own.colorHex, own.fill)
-    : painted(seriesColor(series, turn, chart.seriesColorCycle), series.fill);
+  if (own) return painted(own.colorHex, own.fill);
+  const color =
+    series.varyColors && series.colorHex === undefined
+      ? turnColor(idx ?? 0, series.values.length, chart.seriesColorCycle)
+      : seriesColor(chart, series, order);
+  return painted(color, series.fill);
 }
 
 /** …a slice: its own, or its turn's of the colours. */
 const slicePaint = (chart: Chart, series: ChartSeries, idx: number): ChartPaint =>
-  painted(sliceColor(series, idx, chart.seriesColorCycle), sliceFill(series, idx));
+  painted(sliceColor(chart, series, idx), sliceFill(series, idx));
 
 function sliceFill(series: ChartSeries, idx: number): ShapeFill | undefined {
   const own = atPoint(series.pointColors, idx);
@@ -5161,14 +5206,8 @@ function buildSurfaceScene(
   const formatValue = formatterOf(chart.numberFormat) ?? formatTick;
 
   const bandAt = new Map((sheet.bands ?? []).map((band) => [band.idx, band]));
-  const colorOf = (band: number): string => {
-    const own = bandAt.get(band)?.fillHex;
-    return seriesColor(
-      own ? { values: [], colorHex: own } : { values: [] },
-      band,
-      chart.seriesColorCycle,
-    );
-  };
+  const colorOf = (band: number): string =>
+    bandAt.get(band)?.fillHex ?? turnColor(band, 0, chart.seriesColorCycle);
   const lineOf = (band: number): Omit<ChartPolyline, 'points'> | undefined => {
     const line = { ...sheet.meshLine, ...bandAt.get(band)?.line };
     if (line.none) return undefined;
