@@ -1415,6 +1415,18 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A workbook's colour that states the theme and an rgb — 2026-12-23, reamkit 1.40.0 (v1 after 5b58775)
+
+- **Change:** a colour element of a workbook with a `theme` and an `rgb` (§18.8.3) is the theme's colour, and the `rgb`, or
+  the palette's, only where the theme has none (`baseColorOf`, `src/excel/styles-parser.ts`). Before, the `rgb` won.
+- **Why:** tdf113271.xlsx writes `theme="1" rgb="FFFFFF"` for its black text, and most of its words were white on white, on
+  all eleven pages. LibreOffice reads it so. Excel itself was not asked.
+- **Open:** a run of rich text inside a cell takes its colour from an `rgb` alone, and keeps the cell's where it names the
+  theme or the palette (sample.xlsx and sample.strict.xlsx, two runs each).
+- **Skills, docs:** none needed.
+- **Checks:** `tests/workbook-colours.test.ts`, three cases, one failing on the code before. Of the .xlsx of the corpus it is
+  the only one with a colour stated twice.
+
 ### The rule under a sheet's title rows, on every page — 2026-12-23, reamkit 1.40.0 (v1 after 5b58775)
 
 - **Change:** where a page repeats a sheet's title rows (`_xlnm.Print_Titles`), the rule the last of them ends in stands under

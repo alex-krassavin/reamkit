@@ -580,6 +580,13 @@ function colorRefOf(node: Record<string, unknown>): string {
 }
 
 function baseColorOf(node: Record<string, unknown>, colors: WorkbookColors): string | undefined {
+  // The theme's slot comes before an `rgb` stated beside it, as LibreOffice has
+  // it: tdf113271.xlsx writes `theme="1" rgb="FFFFFF"` for its black text, and
+  // read by the rgb its names and figures were white on white paper.
+  const themeIdx = strAttr(node, 'theme');
+  const slot = themeIdx !== undefined ? THEME_SLOTS[Number(themeIdx)] : undefined;
+  const themed = slot ? colors.theme?.get(slot) : undefined;
+  if (themed !== undefined) return themed;
   const rgb = strAttr(node, 'rgb');
   if (rgb) {
     // Excel stores ARGB; strip leading alpha if 8 hex digits
@@ -590,11 +597,6 @@ function baseColorOf(node: Record<string, unknown>, colors: WorkbookColors): str
   if (indexed !== undefined) {
     const i = Number(indexed);
     if (Number.isInteger(i) && i >= 0 && i < colors.indexed.length) return colors.indexed[i];
-  }
-  const themeIdx = strAttr(node, 'theme');
-  if (themeIdx !== undefined && colors.theme) {
-    const slot = THEME_SLOTS[Number(themeIdx)];
-    return slot ? colors.theme.get(slot) : undefined;
   }
   return undefined;
 }
