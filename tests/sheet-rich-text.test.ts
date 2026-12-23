@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
+import type { XlsxSheetSpec } from './fixtures/build-xlsx';
 import type { Run } from '@/core/document-model';
 import { Ream } from '@/core/converter/ream';
 import { convertXlsxToPdfSync } from '@/core/converter';
@@ -90,6 +91,46 @@ describe('in-cell rich text (E-SHEET W6)', () => {
     expect(runs.map((r) => r.text)).toEqual(['ohne', ' Sondertilgung']);
     expect(runs[0]?.properties.bold).toBe(true);
     expect(runs[1]?.properties.bold).toBe(false);
+  });
+
+  describe('in a cell of 10 pt Arial, underlined', () => {
+    // The first piece is in the cell's own font; the other states a whole font.
+    const si =
+      '<si><r><t>own</t></r>' +
+      '<r><rPr><sz val="8"/><rFont val="Tahoma"/></rPr><t>stated</t></r></si>';
+    const font = '<sz val="10"/><name val="Arial"/><family val="2"/>';
+    const stylesXml =
+      `<fonts count="2"><font>${font}</font><font><u/>${font}</font></fonts>` +
+      `<fills count="1"><fill/></fills><borders count="1"><border/></borders>` +
+      `<cellXfs count="3"><xf/><xf fontId="1" applyFont="1"/>` +
+      `<xf fontId="1" applyFont="1" applyAlignment="1"><alignment shrinkToFit="1"/></xf></cellXfs>`;
+    const pieces = (
+      sheet: Omit<XlsxSheetSpec, 'name'>,
+      sharedStringsXml = si,
+    ): ReadonlyArray<Run> =>
+      cellRuns(buildXlsx({ sheets: [{ name: 'S', ...sheet }], sharedStringsXml, stylesXml }));
+    const cell = [[{ value: 'x', styleIndex: 1 }]];
+
+    it('sets each in the face it names, and underlines the one that is', () => {
+      const runs = pieces({ rows: cell });
+      expect(runs.map((r) => r.properties.fontFamily?.ascii)).toEqual(['Arial', 'Tahoma']);
+      expect(runs.map((r) => r.properties.underline)).toEqual(['single', 'none']);
+    });
+
+    it('draws each at the scale the sheet is printed at', () => {
+      const runs = pieces({ rows: cell, pageSetup: { scale: 50 } });
+      expect(runs.map((r) => r.properties.fontSizePt)).toEqual([5, 4]);
+    });
+
+    it('shrinks each by what the cell is shrunk by', () => {
+      const long = si.replace(
+        'own',
+        'a piece in the font of its cell, which is far too narrow for it',
+      );
+      const [own, stated] = pieces({ rows: [[{ value: 'x', styleIndex: 2 }]] }, long);
+      expect(own!.properties.fontSizePt).toBeLessThan(5);
+      expect(stated!.properties.fontSizePt! / own!.properties.fontSizePt!).toBeCloseTo(0.8, 5);
+    });
   });
 
   it('leaves a plain (single <t>) shared string as one run, unchanged', () => {

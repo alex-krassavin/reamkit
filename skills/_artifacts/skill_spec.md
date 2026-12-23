@@ -1819,6 +1819,21 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/number-format.test.ts`, two cases more, both failing on the code before; one has every minute of a day.
   Of 654 workbooks five change, 57 cells: column-style-autofilter.xlsx, tdf155046.xlsx, tdf76115.xlsx, 54071.xlsx, 58747.xlsx.
 
+### The pieces of a cell's text are set in their own fonts, at the sheet's scale — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
+
+- **Change:** a piece of rich text in a cell (§18.4.4 `<r>`) is set in the face its `<rPr>` names, is underlined only where that
+  says so, and has the size it states times what the cell's own font is drawn at: the sheet's print scale, and what
+  shrink-to-fit takes off (`richRunProps`, `src/excel/print-model.ts`). Before, the face was the cell's, the cell's underline
+  stayed, and the size was the stated one on a page printed at 55 % too.
+- **Why:** an `<rPr>` is the whole font of its piece, as the entries on bold and on strike have it. The size was seen on
+  45540_classic_Header.xlsx: at 70 to 90 %, the footnotes under its tables stood at full size and ran off to the right.
+- **Compared:** the 22 .xlsx and 6 .xls of the corpus with such pieces. Eleven .xlsx and, with the entry below, five .xls change; the
+  45540 books and 12843-2.xls (page 4, blanks in brackets) have LibreOffice's lines now, and none is worse. CVLKRA-KYC… has
+  66 pages for 67, LibreOffice 60: a row that had grown for its large letters fits its page.
+- **Open:** a match's font colour (conditional formats) does not reach a piece that states a colour; Excel was not asked.
+- **Skills, docs:** none needed.
+- **Checks:** `tests/sheet-rich-text.test.ts`, three cases, all failing on the code before.
+
 ### Formulas come to what Excel stores for them — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
 
 - **How it was found:** every formula of the 216 corpus workbooks that have any was worked out and compared with the result

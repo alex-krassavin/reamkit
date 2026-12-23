@@ -2529,6 +2529,11 @@ function gridBody(
         ws && ws.type === 's' && print.sharedStringRuns
           ? print.sharedStringRuns[Number(ws.rawValue)]
           : undefined;
+      // How far the cell's font is drawn from the size it states: the print scale, and what shrink-to-fit takes off.
+      const drawnShare = richRuns
+        ? (runProps.fontSizePt ?? DEFAULT_FONT_PT) /
+          ((xf ? runPropsFromXf(xf, styles).fontSizePt : undefined) ?? DEFAULT_FONT_PT)
+        : 1;
       // A value whose format leaves blanks or fills the cell is laid out in
       // its pieces, one run each (formatNumberParts).
       const pieces = richRuns && richRuns.length > 0 ? undefined : laidOutParts(shown);
@@ -2536,7 +2541,7 @@ function gridBody(
         richRuns && richRuns.length > 0
           ? richRuns.map((rr) => ({
               text: rr.text,
-              properties: richRunProps(runProps, rr),
+              properties: richRunProps(runProps, rr, drawnShare),
               ...(href ? { href } : {}),
             }))
           : pieces
@@ -3116,9 +3121,10 @@ function hasRule(borders: CellBorders | undefined): boolean {
 }
 
 // Layer a rich-text run's own <rPr> over the cell's base font (E-SHEET W6). The
-// run properties from the shared string win for what they set — bold/italic/
+// run properties from the shared string win for what they set — face, bold/italic/
 // underline, colour, size and super/subscript — inheriting the rest from the cell.
-function richRunProps(base: RunProperties, rr: SheetRichRun): RunProperties {
+// The size it states is drawn at `share`, as the cell's own is.
+function richRunProps(base: RunProperties, rr: SheetRichRun, share: number): RunProperties {
   const out: { -readonly [K in keyof RunProperties]: RunProperties[K] } = { ...base };
   // A run's <rPr> is the whole font, not a set of additions: a run that omits
   // <b> inside a bold cell is NOT bold. Treated as "bold if set, inherit
@@ -3126,10 +3132,16 @@ function richRunProps(base: RunProperties, rr: SheetRichRun): RunProperties {
   // file bolds only "ohne".
   if (rr.bold !== undefined) out.bold = rr.bold;
   if (rr.italic !== undefined) out.italic = rr.italic;
+  // `<u>` is stated or it is not, and a run with no `<rPr>` states nothing at all.
   if (rr.underline) out.underline = 'single';
+  else if (rr.bold !== undefined) delete out.underline;
   if (rr.strike !== undefined) out.strike = rr.strike;
   if (rr.colorHex) out.colorHex = rr.colorHex;
-  if (rr.sizePt !== undefined) out.fontSizePt = halfPtToPt(Math.round(rr.sizePt * 2));
+  if (rr.sizePt !== undefined) {
+    const sizePt = halfPtToPt(Math.round(rr.sizePt * 2));
+    out.fontSizePt = share === 1 ? sizePt : pt(Math.max(1, sizePt * share));
+  }
+  if (rr.fontName) out.fontFamily = { ascii: rr.fontName };
   if (rr.vertAlign) out.verticalAlign = rr.vertAlign;
   // A run that names no character set keeps the cell's: LibreOffice writes a
   // run's `<rPr>` without one, and the cell's font is still the better word.
