@@ -334,8 +334,11 @@ interface WriteState {
   // drawings stand before the paragraph they are anchored in, a page-opening
   // one included (see `drawingsHungOff`).
   readonly typesetByWord: boolean;
-  // The text of the boxes is the drawing engine's, a deck's or a sheet's.
+  // The text of the boxes is the drawing engine's, a deck's or a sheet's, and
+  // PowerPoint's rule for the space after the last paragraph holds in them (see
+  // `boxContentOf`).
   readonly drawnText: boolean;
+  readonly typesetByPowerPoint: boolean;
   // A drawing turned through a quarter is placed by its extent on its side, as
   // Word places one from compatibility mode 14 on (see `anchorOfDrawing`).
   readonly boxesTurn: boolean;
@@ -460,6 +463,7 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     typesetByWord: flow.typesetBy === 'word',
     drawnText:
       flow.typesetBy === 'powerpoint' || flow.typesetBy === 'excel' || flow.markersStand === false,
+    typesetByPowerPoint: flow.typesetBy === 'powerpoint',
     sizeStatedNowhere,
     rootCsPt: !sizeStatedNowhere
       ? DEFAULT_RUN.fontSizePt
@@ -2617,7 +2621,7 @@ function wspXml(
     `<wps:spPr>${xfrmXml(shape.transform, cx, cy, member)}${geomXml(shape.geometry)}` +
     `${fillXml(shape.fill, losses, state, scope)}${shape.line ? lineXml(shape.line) : ''}` +
     `${shadowXml(shape.shadow)}</wps:spPr>`;
-  if (scope.inTextBox) return canvasShapeXml(shape, spPr, member?.id ?? 0, losses);
+  if (scope.inTextBox) return canvasShapeXml(shape, spPr, member?.id ?? 0, losses, state);
   const txbx = shape.text ? txbxXml(shape.text, losses, state, scope) : '';
   if (shape.text?.columns) {
     losses.push({
@@ -2632,7 +2636,7 @@ function wspXml(
     '<wps:cNvSpPr/>' +
     spPr +
     txbx +
-    bodyPrXml(boxTextOf(shape)) +
+    bodyPrXml(insideOutline(boxTextOf(shape, state), shape.line, state)) +
     '</wps:wsp>'
   );
 }
@@ -2641,8 +2645,14 @@ function wspXml(
  * §20.1.2.2.33 `a:sp` — a shape of a locked canvas, its words DrawingML's. It is
  * what Word keeps a shape as inside a text box.
  */
-function canvasShapeXml(shape: ShapeBlock, spPr: string, id: number, losses: Array<Loss>): string {
-  const text = boxTextOf(shape);
+function canvasShapeXml(
+  shape: ShapeBlock,
+  spPr: string,
+  id: number,
+  losses: Array<Loss>,
+  state: WriteState,
+): string {
+  const text = boxTextOf(shape, state);
   const lose = (what: CanvasTextLoss): void => {
     const gone = what === 'a drawing' || what === 'an equation' || what === 'a note';
     losses.push({
@@ -3060,11 +3070,63 @@ function txbxXml(
   }
   const inner: Array<string> = [];
   scope.inTextBox = true;
-  emitBlocks(inner, text.content, losses, state, scope);
+  emitBlocks(inner, boxContentOf(text, state), losses, state, scope);
   scope.inTextBox = false;
   endInParagraph(inner);
   const id = chain ? ` id="${escapeAttr(chain.id)}"` : '';
   return `<wps:txbx${id}><w:txbxContent>${inner.join('')}</w:txbxContent></wps:txbx>`;
+}
+
+/**
+ * A box's blocks, their spaces stated so that Word sets the text where the
+ * document it comes from does.
+ *
+ * The drawing engine, which sets the text of a deck, of a sheet's shapes, of a
+ * diagram and of a locked canvas, leaves out the space before a box's first
+ * paragraph and, in a deck, a diagram and a canvas, the one after its last
+ * (§21.1.2.1.1 `@spcFirstLastPara`), and adds up those between two paragraphs.
+ * A Word text box keeps the outer ones and gives two paragraphs the larger of
+ * the two between them: smartart.docx's labels, centred over 9.65 points after
+ * each, came back 4.8 points higher.
+ */
+function boxContentOf(text: ShapeTextBody, state: WriteState): ReadonlyArray<BodyElement> {
+  if (!setByDrawingEngine(text, state)) return text.content;
+  const blocks = [...spacesAddedUp(text.content)];
+  const first = blocks[0];
+  if (first?.kind === 'paragraph') blocks[0] = respaced(first, { spacingBefore: pt(0) });
+  const last = blocks.at(-1);
+  const leftOut = text.insetFromEdge === true || state.typesetByPowerPoint;
+  if (last?.kind === 'paragraph' && leftOut) {
+    blocks[blocks.length - 1] = respaced(last, { spacingAfter: pt(0) });
+  }
+  return blocks;
+}
+
+/**
+ * Blocks whose spaces add up, stated for Word, which takes the larger of the
+ * space after a paragraph and the one before the next: the first of the two
+ * paragraphs is given both.
+ */
+function spacesAddedUp(blocks: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
+  const out = [...blocks];
+  for (let i = 1; i < out.length; i++) {
+    const [above, below] = [out[i - 1]!, out[i]!];
+    if (above.kind !== 'paragraph' || below.kind !== 'paragraph') continue;
+    const after = above.paragraph.properties.spacingAfter ?? 0;
+    const before = below.paragraph.properties.spacingBefore ?? 0;
+    if (after <= 0 || before <= 0) continue;
+    out[i - 1] = respaced(above, { spacingAfter: pt(after + before) });
+    out[i] = respaced(below, { spacingBefore: pt(0) });
+  }
+  return out;
+}
+
+function respaced(
+  el: Extract<BodyElement, { kind: 'paragraph' }>,
+  spaces: Pick<ParagraphProperties, 'spacingBefore' | 'spacingAfter'>,
+): BodyElement {
+  const { paragraph } = el;
+  return { ...el, paragraph: { ...paragraph, properties: { ...paragraph.properties, ...spaces } } };
 }
 
 /**
@@ -3101,7 +3163,7 @@ function slideTableProperties(table: Table): TableProperties {
 
 // A shape's text as a `wps:bodyPr` says it, where that says a thing otherwise
 // than the document the shape was read from.
-function boxTextOf(shape: ShapeBlock): ShapeTextBody | undefined {
+function boxTextOf(shape: ShapeBlock, state: WriteState): ShapeTextBody | undefined {
   const { text } = shape;
   if (text === undefined) return undefined;
   // VML's text runs up or down the PAGE however its box is turned. In a box
@@ -3112,9 +3174,11 @@ function boxTextOf(shape: ShapeBlock): ShapeTextBody | undefined {
     const { vertical: _vertical, upright: _upright, ...level } = text;
     return level;
   }
-  if (text.insetFromEdge !== true || text.autoFit === true) return text;
+  if (!setByDrawingEngine(text, state) || text.autoFit === true) return text;
   // Text the drawing engine sets is not cut at its insets, and Word cuts a text
-  // box's: the copy keeps only as much of them as gives the text its place.
+  // box's: the copy keeps only as much of them as gives the text its place. Down
+  // the box, that is; text on its side has its lines' ends there.
+  if (text.vertical !== undefined) return text;
   const top = text.insetTop ?? DEFAULT_INSET_TB_PT;
   const bottom = text.insetBottom ?? DEFAULT_INSET_TB_PT;
   const both = text.anchor === 'ctr' ? Math.min(top, bottom) : undefined;
@@ -3125,8 +3189,39 @@ function boxTextOf(shape: ShapeBlock): ShapeTextBody | undefined {
   };
 }
 
-// §21.1.2.1.1 `@tIns`/`@bIns` — what they are where the text states none.
+// §21.1.2.1.1 `@tIns`/`@bIns`, `@lIns`/`@rIns` — what they are where the text
+// states none.
 const DEFAULT_INSET_TB_PT = 3.6;
+const DEFAULT_INSET_LR_PT = 7.2;
+
+/**
+ * A box's insets as Word counts them, from the inner edge of its outline. The
+ * drawing engine counts them from the box's own edge, half the line further out.
+ */
+function insideOutline(
+  text: ShapeTextBody | undefined,
+  line: ShapeLine | undefined,
+  state: WriteState,
+): ShapeTextBody | undefined {
+  if (!text || !setByDrawingEngine(text, state) || !line || line.fill === 'none') return text;
+  const half = (line.width ?? DEFAULT_LINE_PT) / 2;
+  const within = (inset: number): Pt => pt(Math.max(0, inset - half));
+  return {
+    ...text,
+    insetLeft: within(text.insetLeft ?? DEFAULT_INSET_LR_PT),
+    insetTop: within(text.insetTop ?? DEFAULT_INSET_TB_PT),
+    insetRight: within(text.insetRight ?? DEFAULT_INSET_LR_PT),
+    insetBottom: within(text.insetBottom ?? DEFAULT_INSET_TB_PT),
+  };
+}
+
+// §20.1.2.2.24 `a:ln@w` — how wide an outline is that does not say.
+const DEFAULT_LINE_PT = 0.75;
+
+/** Whether a text is the drawing engine's: a diagram's, a locked canvas's, a deck's, a sheet's. */
+function setByDrawingEngine(text: ShapeTextBody, state: WriteState): boolean {
+  return text.insetFromEdge === true || state.drawnText;
+}
 
 function bodyPrXml(text: ShapeTextBody | undefined, tag = 'wps:bodyPr'): string {
   if (!text) return `<${tag}/>`;
@@ -3409,7 +3504,8 @@ function cellXml(
   const content: Array<string> = [];
   const { columnPt } = scope;
   scope.columnPt = undefined;
-  emitBlocks(content, cell.content, losses, state, scope);
+  const blocks = state.drawnText ? spacesAddedUp(cell.content) : cell.content;
+  emitBlocks(content, blocks, losses, state, scope);
   scope.columnPt = columnPt;
   endInParagraph(content);
   for (const [key, what] of CELL_LOSSES) {

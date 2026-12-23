@@ -2379,6 +2379,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### The words of a slide and of a diagram in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
+
+- **Change:** the drawing engine and Word set a box's words by different rules, and the writer now states what gives them
+  the same place in Word:
+  - The space before a box's first paragraph is written as none, and in a deck, a diagram and a canvas the one after its
+    last too. Two inner spaces that add up are written as one, after the first paragraph, since Word takes the larger.
+    In a deck's cells only the inner ones, for there the outer ones count.
+  - Insets are written less half the outline, from whose inner edge Word counts them.
+  - Of the insets above and below, a deck's or a sheet's box keeps what gives its words their place, as a diagram's did:
+    Word cuts words at them and a slide does not. Not where the words run down the box.
+- **Counted** on our own pages of the copies: the words of fdo77718, smartart, strict-smartart, strict and fdo87488 stand
+  where the originals have them (they were 4 to 6 pt higher). In 24 decks with spaces between paragraphs the words are 4.9 pt off
+  on the average (9.4 before, the tables included).
+- **Open:**
+  - The rest is mostly the line: 1.2 times the size in a deck, the face's own in Word (Lucida Sans Unicode's is half as
+    high again: GeomLec1.pptx p. 3).
+  - Words that run over their box are cut in the copy, as Word cuts them (group.pptx p. 2, with_japanese.pptx). The
+    writer does not know how high the words are.
+  - A diagram never breaks a word that is too long for its box, and Word does (fdo79822's "Community").
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
 ### A slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
 
 - **Change:** a table of a deck (or of a `.ppt`) is written so that Word draws it on its slide:
