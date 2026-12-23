@@ -1415,6 +1415,51 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Preset shapes — 2026-12-23, reamkit 1.39.0 (v1 after acbe601)
+
+- **Change:** all 186 names of ST_ShapeType (§20.1.10.55) are drawn. Ream knew 85; the others, a sun, a funnel, a
+  heart, most flowchart symbols, all curved and bent arrows, came out as a box with nothing reported. Of the 85, 16
+  agreed with the reference below at every size and adjustment. Wrong with the adjustments left out: circular arrows,
+  gears, braces and brackets, `snipRoundRect`, `can`, the punched tape, disk, drum and tape of the flowchart,
+  `actionButtonBlank`, `blockArc` (upside down, its two angles changed about), `wedgeRoundRectCallout` (its tail was a
+  second outline in the box), notched, striped and bent-up arrows; `frame` read the wrong adjustment. Wrong with
+  others: `chevron`, `homePlate`, `pie`, stars of 5, 6, 7 and 10 points, `hexagon`, `halfFrame`, `teardrop`, `donut`,
+  `corner`.
+- **Measured** in Excel for Mac (probe prs1: every preset at its defaults and with its adjustments moved up and down,
+  upright and lying, 744 shapes with a letter in the corner of the text area). Ream has 735 of the 744 outlines and
+  733 of the letters. What is left: five shapes whose text area is narrower than the letter, `line` and `lineInv`
+  (counted for a fill nobody sees) and 0.6 pt in one callout. Of the prints 308 lines are kept in
+  `tests/fixtures/excel-presets.ts`.
+- **Compared** with cshapes.pptx of LibreOffice's tests, whose 186 shapes state the same outlines as formulas: at
+  four sizes and with moved adjustments 171 agree throughout, and Excel's print agrees with that file in 741 of 744.
+  The file served to compare with only; no formula of it is in the repository. The standard's own list of
+  definitions was not used either.
+- **Where Excel goes another way than that file, Ream follows Excel:** the text of a `pie` stands in the rectangle
+  inside its ellipse; a wedge callout whose tip lies inside the shape has it pushed out, straight to the nearer side,
+  or along the ray onto the ellipse.
+- **On purpose neither:** at the ends of the scale, a `donut`, `blockArc` or `noSmoking` with no hole left, a circular
+  arrow of no thickness and a callout with a corner of over a sixth of its side are drawn without the file's
+  back-and-forth lines.
+- **A name that is none of the 186** is drawn as its box and reported as degraded (`shapes`), so `strict` stops at it.
+  It is written into a .docx as `rect`: Word refuses a file with a name it does not know. No file of the corpus has one.
+- **.ppt, .doc and VML** draw a shape type as the preset of its number: the VML reader (`o:spt`) knew eight of them,
+  and now has the binary formats' table, the action buttons with it. An arc (type 19, [MS-ODRAW] §2.4.24) is the piece
+  of its circle between its two angles, scaled so that the piece fills the box: 37625.ppt's rings and the waves of
+  23884_defense.ppt, slide 4, were boxes.
+- **In the code** `drawnPreset` looks a name up in the tables of `preset-*.ts`, each written with the pen of
+  `preset-pen.ts`; `presetPaths`, `presetTextRect` and the connectors ask it first.
+- **Open:** the adjustments of a legacy shape are counted in other units and from other places than the preset's
+  (a callout's tip from the corner, an arrow's head by the width), and are left unread but for the trapezoid, the
+  arc and the connectors, as are a VML shape type's own formulas; .xls shapes other than lines, boxes and
+  ellipses; connection sites; PowerPoint was not asked. A gradient that states no direction (tdf104788.pptx, slide 6)
+  runs across in Ream and down in LibreOffice: not measured.
+- **Skills, docs:** `scope.md`, graphics.
+- **Checks:** `tests/preset-shapes.test.ts` (new) and tests in `shape`, `preset-geometry` and `ppt-reader`. Of 496
+  corpus decks 29 change to the eye, of 1133 Word files four, of 654 workbooks two; 40 more files in their bytes only.
+  Worst before: tdf150789, tdf44223, tdf114848 slide 3, 23884_defense.ppt slides 1, 3, 4, 8 and 9, 41246-2.ppt slide 2
+  (an arrow drawn as a box hid four words), customGeo slides 6, 15 and 36. All 75 pass veraPDF as PDF/A-1b and
+  PDF/A-2b.
+
 ### A table beside a drawing — 2026-12-23, reamkit 1.39.0 (v1 after 7a996e5)
 
 - **Change:** a table stands in the room beside the drawings, frames, floating tables and drop caps of its page, or
@@ -2157,7 +2202,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   5864.pptx's covered labels on slide 33 are uncovered, and its words stand within 0.3 pt of LibreOffice's.
   Of 654 workbooks five change, one by the place of its words; none of 1133 Word files does.
 - **Open:** standing text wider than its box, assumed to run out so too; PowerPoint for a `.ppt`; the
-  presets Ream has no rectangle for; the text a 3-D camera turns (`a:scene3d` in `a:bodyPr`, tdf128206.pptx).
+  presets Ream has no rectangle for (done, *Preset shapes*); the text a 3-D camera turns (`a:scene3d` in `a:bodyPr`, tdf128206.pptx).
 
 ### Bold, italic and underline from a .ppt's master — 2026-12-23, reamkit 1.39.0 (v1 after 042773c)
 
@@ -3010,7 +3055,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   .ppt, .doc and VML (done, the entry above); a see-through fill fades its outline in PDF;
   heads of thick lines are
   larger than LibreOffice's and an open arrow is drawn filled; braces are drawn with straight
-  corners; flowchart and other presets we do not know are rectangles; a patterned line
+  corners, and flowchart and other presets we do not know are rectangles (done, *Preset shapes*); a patterned line
   (`lineType`) is drawn solid; the two pie charts of 37625.ppt slide 16 are missing.
 
 ### Symbol characters and raised text of a slide — 2026-12-22, reamkit 1.39.0 (v1 after 2b073cf)

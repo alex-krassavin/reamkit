@@ -88,6 +88,7 @@ import { framedChart } from '@/core/document-model/chart-frame';
 import { FEATURES, pt } from '@/core/ir';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { drawnGradient, mixesOnCurve, statedStops } from '@/core/drawingml/office-shade';
+import { isKnownPreset } from '@/core/drawingml/preset-geometry';
 import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { CUSTOM_FORMATS } from '@/word/numbering-parser';
@@ -2771,7 +2772,9 @@ function geomXml(g: ShapeGeometry): string {
     g.adjust && g.adjust.size > 0
       ? [...g.adjust].map(([n, v]) => `<a:gd name="${escapeAttr(n)}" fmla="val ${v}"/>`).join('')
       : '';
-  return `<a:prstGeom prst="${escapeAttr(g.preset ?? 'rect')}"><a:avLst>${gds}</a:avLst></a:prstGeom>`;
+  // A name the schema does not have makes Word refuse the whole file.
+  const preset = g.preset !== undefined && isKnownPreset(g.preset) ? g.preset : 'rect';
+  return `<a:prstGeom prst="${preset}"><a:avLst>${gds}</a:avLst></a:prstGeom>`;
 }
 
 function fillXml(f: ShapeFill, losses: Array<Loss>, state: WriteState, scope: PartScope): string {

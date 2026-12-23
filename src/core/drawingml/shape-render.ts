@@ -16,14 +16,10 @@ import type {
 
 import type { TextRectInsets } from '@/core/drawingml/preset-geometry';
 import { filledPaths, strokedPaths } from '@/core/vector';
+import { customPaths } from '@/core/drawingml/custom-paths';
 import { formulaPaths, formulaTextRect } from '@/core/drawingml/shape-formulas';
 import { gradientAxis, pathsBox } from '@/core/drawingml/gradient-axis';
-import {
-  customPaths,
-  presetPaths,
-  presetTextRect,
-  rectPath,
-} from '@/core/drawingml/preset-geometry';
+import { presetPaths, presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
 
 /** EMU per point: 1 inch = 914400 EMU = 72 pt, so 1 pt = 12700 EMU. */
 export const EMU_PER_PT = 12700;

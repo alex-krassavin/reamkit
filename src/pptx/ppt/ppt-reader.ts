@@ -536,7 +536,7 @@ function positionedAutoShape(
     width: pt(rect.w),
     height: pt(rect.h),
     geometry: auto.geometry
-      ? { kind: 'custom', custom: customGeometryOf(auto.geometry) }
+      ? customGeometryOf(auto.geometry)
       : {
           kind: 'preset',
           preset: presetOfShapeType(auto.shapeType) ?? 'rect',

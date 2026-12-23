@@ -9,19 +9,13 @@
 // document holds such a character (see `fetchScriptFont`), so the question
 // this answers is: which ones.
 
-import type {
-  BodyElement,
-  ChartTextStyle,
-  Run,
-  RunProperties,
-  ScriptType,
-  ShapeBlock,
-} from '@/core/document-model';
+import type { ChartTextStyle, Run, RunProperties, ScriptType } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { FamilyKey, ScriptKey } from '@/core/fonts/remote-fonts';
 import { metafileTexts } from '@/core/metafile/read';
 import { forEachChartText } from '@/core/drawingml/chart-strings';
 import { companionOf } from '@/core/fonts/remote-fonts';
+import { forEachElementInFlow } from '@/core/ir/walk-flow';
 import { mathText } from '@/core/document-model/math-text';
 import { isEmojiGap } from '@/core/fonts/emoji-gap';
 import { emojiUnits, hasEmojiSequence, isTextPresentation } from '@/core/font/emoji-sequences';
@@ -753,36 +747,17 @@ export function scriptsInFlow(flow: FlowDoc): {
  * @param read Called with each run's text, and the run itself.
  */
 export function forEachTextInFlow(flow: FlowDoc, read: (text: string, run: Run) => void): void {
-  const shapeText = (shape: ShapeBlock): void => {
-    if (shape.text) visit(shape.text.content);
-    for (const child of shape.children ?? []) shapeText(child.shape);
-  };
   const chartText = (text: string, style: ChartTextStyle | undefined): void => {
     read(text, { text, properties: chartRunProperties(style) });
   };
-  const visit = (elements: ReadonlyArray<BodyElement>): void => {
-    for (const el of elements) {
-      if (el.kind === 'paragraph') {
-        for (const run of el.paragraph.runs) read(run.math ? mathText(run.math) : run.text, run);
-      } else if (el.kind === 'table') {
-        for (const row of el.table.rows) for (const cell of row.cells) visit(cell.content);
-        // …and the drawings over a spreadsheet grid (TableOverlay).
-        visit(el.table.overlay?.drawings ?? []);
-      } else if (el.kind === 'shape') {
-        shapeText(el.shape);
-      } else if (el.kind === 'chart') {
-        const chart = flow.charts?.get(el.chart.chartRelId);
-        if (chart) forEachChartText(chart, chartText);
-      }
+  forEachElementInFlow(flow, (el) => {
+    if (el.kind === 'paragraph') {
+      for (const run of el.paragraph.runs) read(run.math ? mathText(run.math) : run.text, run);
+    } else if (el.kind === 'chart') {
+      const chart = flow.charts?.get(el.chart.chartRelId);
+      if (chart) forEachChartText(chart, chartText);
     }
-  };
-  visit(flow.body);
-  for (const band of flow.headersFooters?.values() ?? []) visit(band);
-  for (const note of flow.footnotes?.values() ?? []) visit(note);
-  for (const separator of flow.footnoteSeparators?.values() ?? []) visit(separator);
-  for (const separator of flow.endnoteSeparators?.values() ?? []) visit(separator);
-  for (const note of flow.endnotes?.values() ?? []) visit(note);
-  for (const comment of flow.comments?.values() ?? []) visit(comment.content);
+  });
   for (const { text, fontFamily } of metafileTexts(flow.resources)) {
     chartText(text, fontFamily ? { family: fontFamily, eastAsia: fontFamily } : undefined);
   }

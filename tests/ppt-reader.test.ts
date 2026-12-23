@@ -21,6 +21,7 @@ import type { PptRun } from '@/pptx/ppt/ppt-text';
 
 import { extractPptContent, paragraphText } from '@/pptx/ppt/ppt-text';
 import { pptReader, readPpt } from '@/pptx/ppt/ppt-reader';
+import { buildShapePaths } from '@/core/drawingml/shape-render';
 import { prepareImage } from '@/core/images';
 import { encodePng } from '@/core/png-encode';
 import { Ream } from '@/core/converter/ream';
@@ -2621,6 +2622,48 @@ describe('ppt shape types, flips and turns', () => {
     const way = gradientWay(bar?.fill.gradient, box);
     expect(way.degrees).toBe(180);
     expect(way.corners).toEqual([0, 0, 1, 1]);
+  });
+
+  it('draws msosptArc as the piece of its own circle that fills its box', () => {
+    // 37625's rings: from just left of the top round to the left, in a space of two
+    // radii by two. The DrawingML `arc` would be a piece of the ellipse in the box.
+    const ring = shapeOf({
+      anchor: { x: 0, y: 0, w: 100, h: 50 },
+      shapeType: 19,
+      lineColorHex: '000000',
+      props: [
+        [0x0142, 43200],
+        [0x0143, 43200],
+        [0x0147, -90 * 65536],
+        [0x0148, 180 * 65536],
+        [0x0149, 21600],
+      ],
+    });
+    expect(ring?.fill).toEqual({ kind: 'none' });
+    const [, line] = buildShapePaths(ring!.geometry, 100, 50);
+    const places = line!.segments.flatMap((c) => (c.op === 'close' ? [] : [[c.x, c.y]]));
+    expect(places).toHaveLength(4);
+    for (const [i, [x, y]] of [
+      [50, 50],
+      [100, 25],
+      [50, 0],
+      [0, 25],
+    ].entries()) {
+      expect(places[i]![0]).toBeCloseTo(x!, 6);
+      expect(places[i]![1]).toBeCloseTo(y!, 6);
+    }
+    // One that states nothing is the quarter from the top to the right, all its box.
+    const quarter = shapeOf({
+      anchor: { x: 0, y: 0, w: 60, h: 40 },
+      shapeType: 19,
+      lineColorHex: '000000',
+    });
+    const [face, bow] = buildShapePaths(quarter!.geometry, 60, 40);
+    expect(bow!.segments.map((c) => c.op)).toEqual(['move', 'cubic']);
+    expect(bow!.segments.at(-1)).toMatchObject({ x: 60 });
+    // What is filled, where it is, is the sector.
+    expect(face).toMatchObject({ unstroked: true });
+    expect(face!.segments.map((c) => c.op)).toEqual(['move', 'cubic', 'line', 'close']);
   });
 
   it('stands msosptTrapezoid on its short side, set in by its adjust handle', () => {

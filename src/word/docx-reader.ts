@@ -44,6 +44,7 @@ import {
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
 import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
+import { unknownShapeLosses } from '@/core/drawingml/shape-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import { DEFAULT_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
@@ -404,6 +405,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     directionStated: true,
     floatsOverText: 'drawings',
   };
+  losses.push(...unknownShapeLosses(doc));
   return { doc, losses };
 }
 

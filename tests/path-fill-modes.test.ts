@@ -43,13 +43,16 @@ describe('a preset path’s fill mode', () => {
   });
 
   it('shades a cube’s side and top, a bevel’s four faces and a can’s lid', () => {
+    // The faces alone: their lines are paths of their own, with no fill.
     const modes = (preset: string): Array<string | undefined> =>
-      presetPaths(preset, 288, 216, new Map())!.map((p) => p.fillMode);
+      presetPaths(preset, 288, 216, new Map())!
+        .map((p) => p.fillMode)
+        .filter((mode) => mode !== 'none');
     expect(modes('cube')).toEqual([undefined, 'darkenLess', 'lightenLess']);
-    expect(modes('bevel')).toEqual(['lightenLess', 'lighten', 'darkenLess', 'darken', undefined]);
+    expect(modes('bevel')).toEqual([undefined, 'lightenLess', 'darken', 'darkenLess', 'lighten']);
     expect(modes('can')).toEqual([undefined, 'lighten']);
-    // The flowchart's disk is the same cylinder, its lid unshaded.
-    expect(modes('flowChartMagneticDisk')).toEqual([undefined, undefined]);
+    // The flowchart's disk is the same cylinder, its lid a line across it.
+    expect(modes('flowChartMagneticDisk')).toEqual([undefined]);
   });
 
   it('draws a bevel’s faces in their shades, in the PDF, SVG and HTML', async () => {

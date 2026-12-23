@@ -10,6 +10,7 @@ import { countShown, showPattern } from './fixtures/pdf-show';
 import { eighthPtToPt, emuToPt, halfPtToPt, twipsToPt } from '@/core/ir';
 
 import { convertDocxToPdfSync } from '@/core/converter';
+import { Ream } from '@/core/converter/ream';
 import { parseTtf } from '@/core/font';
 import { OpcPackage } from '@/core/opc';
 import { applyColorMods } from '@/core/drawingml/colors';
@@ -296,7 +297,7 @@ describe('DrawingML shape rendering end-to-end', () => {
   });
 
   it('an unknown preset falls back to a filled bounding rectangle', () => {
-    const inner = `<a:prstGeom prst="cloudCallout"><a:avLst/></a:prstGeom>
+    const inner = `<a:prstGeom prst="aShapeOfTomorrow"><a:avLst/></a:prstGeom>
       <a:solidFill><a:srgbClr val="A5A5A5"/></a:solidFill>`;
     const text = asLatin1(
       convertDocxToPdfSync(buildDocxFromBody(`<w:p>${shapeRun(inner)}</w:p>`), { fonts: FONTS }),
@@ -304,6 +305,53 @@ describe('DrawingML shape rendering end-to-end', () => {
     // Rect fallback: a closed path filled with f (no Bézier).
     expect(text).toMatch(/\nh\nf\n/);
     expect(text).not.toMatch(/ c\n/);
+  });
+
+  it('says so of a shape whose name it does not know, and writes a box for it', async () => {
+    const named = (name: string): Uint8Array =>
+      buildDocxFromBody(
+        `<w:p>${shapeRun(`<a:prstGeom prst="${name}"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="A5A5A5"/></a:solidFill>`)}</w:p>`,
+      );
+    const strange = Ream.parse(named('aShapeOfTomorrow'));
+    const { losses } = await strange.convertWithReport('pdf', { fonts: FONTS });
+    expect(losses).toEqual([
+      expect.objectContaining({
+        severity: 'degraded',
+        feature: 'shapes',
+        detail: expect.stringContaining('"aShapeOfTomorrow"') as string,
+      }),
+    ]);
+    await expect(strange.convert('pdf', { fonts: FONTS, strict: true })).rejects.toThrow(
+      'aShapeOfTomorrow',
+    );
+    // Word refuses a whole file for a name its schema does not have.
+    const xml = Buffer.from(
+      OpcPackage.open(await strange.convert('docx')).getMainDocument().data,
+    ).toString('utf8');
+    expect(xml).toContain('prst="rect"');
+    expect(xml).not.toContain('aShapeOfTomorrow');
+
+    const known = Ream.parse(named('cloudCallout'));
+    const report = await known.convertWithReport('pdf', { fonts: FONTS, strict: true });
+    expect(report.losses).toEqual([]);
+  });
+
+  it('draws a VML shape type by the preset of its number', () => {
+    const typed = (spt: number): string | undefined => {
+      const body = `<w:p><w:r><w:pict><v:shapetype xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" id="t${spt}" coordsize="21600,21600" o:spt="${spt}"/>
+        <v:shape xmlns:v="urn:schemas-microsoft-com:vml" type="#t${spt}" style="width:80pt;height:60pt" fillcolor="#ff0000"/></w:pict></w:r></w:p>`;
+      const [shape] = parseDocument(
+        OpcPackage.open(buildDocxFromBody(body)).getMainDocument().data,
+      );
+      return shape?.kind === 'shape' ? shape.shape.geometry.preset : undefined;
+    };
+    expect([73, 125, 183, 187, 199].map(typed)).toEqual([
+      'lightningBolt',
+      'flowChartCollate',
+      'sun',
+      'star4',
+      'actionButtonSound',
+    ]);
   });
 });
 

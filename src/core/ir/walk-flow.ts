@@ -1,0 +1,37 @@
+// One owner for the way through a document: every element its body, bands,
+// notes and comments hold, and those these hold in turn.
+
+import type { BodyElement } from '@/core/document-model';
+import type { FlowDoc } from '@/core/ir/flow';
+
+/**
+ * Hand every element of a document to `see`, in reading order: those of the
+ * body, the bands, the notes and the comments, of a table's cells, of the words
+ * in a shape and of the drawings over a spreadsheet grid. A group's members are
+ * each a shape of their own, after the group.
+ *
+ * @param flow The parsed document.
+ * @param see  Called with each element, before those it holds.
+ */
+export function forEachElementInFlow(flow: FlowDoc, see: (element: BodyElement) => void): void {
+  const visit = (elements: ReadonlyArray<BodyElement>): void => {
+    for (const element of elements) {
+      see(element);
+      if (element.kind === 'table') {
+        for (const row of element.table.rows) for (const cell of row.cells) visit(cell.content);
+        visit(element.table.overlay?.drawings ?? []);
+      } else if (element.kind === 'shape') {
+        const { text, children } = element.shape;
+        if (text) visit(text.content);
+        for (const { shape } of children ?? []) visit([{ kind: 'shape', shape }]);
+      }
+    }
+  };
+  visit(flow.body);
+  for (const band of flow.headersFooters?.values() ?? []) visit(band);
+  for (const note of flow.footnotes?.values() ?? []) visit(note);
+  for (const separator of flow.footnoteSeparators?.values() ?? []) visit(separator);
+  for (const separator of flow.endnoteSeparators?.values() ?? []) visit(separator);
+  for (const note of flow.endnotes?.values() ?? []) visit(note);
+  for (const comment of flow.comments?.values() ?? []) visit(comment.content);
+}

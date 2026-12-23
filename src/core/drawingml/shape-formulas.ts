@@ -7,7 +7,7 @@ import type {
 } from '@/core/document-model';
 import type { VectorPath } from '@/core/vector';
 import type { TextRectInsets } from '@/core/drawingml/preset-geometry';
-import { customPaths } from '@/core/drawingml/preset-geometry';
+import { customPaths } from '@/core/drawingml/custom-paths';
 
 const EMU_PER_PT = 12700;
 // Angles are counted in 60000ths of a degree (§20.1.10.3).
@@ -171,8 +171,8 @@ export function formulaPaths(
   return geometry.paths.flatMap(drawn);
 }
 
-// A text rectangle with less room than this either way holds no words.
-const LEAST_ROOM_PT = 1;
+/** A text rectangle with less room than this either way holds no words. */
+export const LEAST_ROOM_PT = 1;
 
 /**
  * §20.1.9.22 `a:rect` — where a custom geometry sets its text. One with no room

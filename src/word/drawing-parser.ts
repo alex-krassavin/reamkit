@@ -54,6 +54,7 @@ import {
   connectorBends,
   isLineShapeType,
   isRoundShapeType,
+  presetOfShapeType,
   turnAfterFlips,
 } from '@/core/ole/office-art';
 import { textPathBody } from '@/word/word-art';
@@ -1053,7 +1054,7 @@ function vmlShapeData(
       // connector (`o:spt="32"`) is a LINE, and drawn as the rectangle every
       // other `v:shape` degrades to, fdo67737.docx's arrow came out as a long
       // thin box with the arrowhead on the wrong corner.
-      preset: VML_SPT_PRESETS[spt] ?? VML_PRESETS[tag] ?? 'rect',
+      preset: vmlPreset(spt) ?? VML_PRESETS[tag] ?? 'rect',
       adjust: connectorBends(Number(spt), vmlAdjust(shape)),
     },
     fill,
@@ -1375,41 +1376,6 @@ function vmlStyleNumber(shape: PoNode, prop: string): number | undefined {
 // §14.1.2 — the VML primitives, as the preset geometry each corresponds to.
 // A `v:shape` states its path in a `v:shapetype` of formulas we do not
 // evaluate, so it is drawn as the box it occupies.
-// §14.1.2.19 `o:spt` — the shapetype's own kind. VML states the geometry as a
-// `path` of formulas we do not evaluate, but the primitives are numbered, and
-// the number says which shape it is. fdo76016.docx draws an up arrow this way
-// and we drew the rectangle every unrecognised `v:shape` degrades to.
-const VML_SPT_PRESETS: Readonly<Record<string, string>> = {
-  '1': 'rect',
-  '2': 'roundRect',
-  '3': 'ellipse',
-  '4': 'diamond',
-  '5': 'triangle', // isoceles
-  '6': 'rtTriangle',
-  '7': 'parallelogram',
-  '8': 'trapezoid',
-  '9': 'hexagon',
-  '12': 'star5',
-  '13': 'rightArrow',
-  '20': 'line', // straight connector
-  '32': 'line', // straight ARROW connector
-  '33': 'bentConnector2',
-  '34': 'bentConnector3',
-  '35': 'bentConnector4',
-  '36': 'bentConnector5',
-  '37': 'curvedConnector2',
-  '38': 'curvedConnector3',
-  '39': 'curvedConnector4',
-  '40': 'curvedConnector5',
-  '56': 'pentagon',
-  '58': 'star8',
-  '59': 'star16',
-  '60': 'star32',
-  '66': 'leftArrow',
-  '67': 'downArrow',
-  '68': 'upArrow',
-};
-
 const VML_PRESETS: Readonly<Record<string, string>> = {
   'v:rect': 'rect',
   'v:roundrect': 'roundRect',
@@ -1417,6 +1383,17 @@ const VML_PRESETS: Readonly<Record<string, string>> = {
   'v:line': 'line',
   'v:shape': 'rect',
 };
+
+/**
+ * §14.1.2.19 `o:spt` — the preset a shapetype's number stands for. VML states the
+ * geometry as a `path` of formulas we do not evaluate, but its kinds are those of
+ * the binary drawing. fdo76016.docx draws an up arrow this way, and we drew the
+ * rectangle every unrecognised `v:shape` degrades to. The straight connectors are
+ * a `line`, whose stated box is kept flat.
+ */
+function vmlPreset(spt: string): string | undefined {
+  return spt === '20' || spt === '32' ? 'line' : presetOfShapeType(Number(spt));
+}
 
 /** A VML `from`/`to` point ("0,0" or "10pt,20pt"), in points. */
 function vmlPoint(raw: string | undefined): { x: number; y: number } | undefined {

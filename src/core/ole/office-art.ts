@@ -4,13 +4,17 @@
 // reach shapes through these records, by routes of their own.
 
 import type {
-  CustomGeometry,
   CustomPathCmd,
+  FormulaPath,
+  FormulaPathCmd,
   LineEnd,
+  ShapeGeometry,
   ShapeLine,
   ShapeTextBody,
 } from '@/core/document-model';
 import type { ColorChange, OfficeShade } from '@/core/drawingml/office-shade';
+import type { PathSegment } from '@/core/vector';
+import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { changedColor } from '@/core/drawingml/office-shade';
 import { pt } from '@/core/ir';
 
@@ -109,6 +113,8 @@ export interface OfficeArtGeometry {
   readonly pathWidth: number;
   readonly pathHeight: number;
   readonly commands: ReadonlyArray<OfficeArtPathCmd>;
+  /** What is filled, where it is not what `commands` go round: an arc's is its sector. */
+  readonly face?: ReadonlyArray<OfficeArtPathCmd>;
 }
 
 /**
@@ -295,14 +301,22 @@ export function readFreeformGeometry(d: Uint8Array, count: number): OfficeArtGeo
 }
 
 /**
- * A freeform path as the document model's custom geometry: the `kind` tag
- * becomes `cmd`; the coordinates are already in path-bounds space. It is filled
- * by the even-odd rule, as Word fills the same outline in VML (our probe cg2).
+ * A freeform path as the document model's geometry: the `kind` tag becomes
+ * `cmd`; the coordinates are already in path-bounds space. It is filled by the
+ * even-odd rule, as Word fills the same outline in VML (our probe cg2).
  *
- * @param g The path {@link readFreeformGeometry} read.
- * @returns The custom geometry a ShapeBlock draws.
+ * @param g The path {@link readFreeformGeometry} or {@link shapeTypeGeometry} gave.
+ * @returns The geometry a ShapeBlock draws.
  */
-export function customGeometryOf(g: OfficeArtGeometry): CustomGeometry {
+export function customGeometryOf(g: OfficeArtGeometry): ShapeGeometry {
+  if (g.face) {
+    const size = { width: g.pathWidth, height: g.pathHeight };
+    const paths: ReadonlyArray<FormulaPath> = [
+      { ...size, unstroked: true, commands: g.face.map(formulaCommand) },
+      { ...size, fillMode: 'none', commands: g.commands.map(formulaCommand) },
+    ];
+    return { kind: 'custom', formulas: { adjust: [], guides: [], paths } };
+  }
   const commands: Array<CustomPathCmd> = g.commands.map((c) =>
     c.kind === 'move'
       ? { cmd: 'move', x: c.x, y: c.y }
@@ -312,7 +326,18 @@ export function customGeometryOf(g: OfficeArtGeometry): CustomGeometry {
           ? { cmd: 'cubic', x1: c.x1, y1: c.y1, x2: c.x2, y2: c.y2, x: c.x, y: c.y }
           : { cmd: 'close' },
   );
-  return { pathWidth: g.pathWidth, pathHeight: g.pathHeight, commands, evenOdd: true };
+  const { pathWidth, pathHeight } = g;
+  return { kind: 'custom', custom: { pathWidth, pathHeight, commands, evenOdd: true } };
+}
+
+function formulaCommand(c: OfficeArtPathCmd): FormulaPathCmd {
+  if (c.kind === 'close') return { cmd: 'close' };
+  const place = (x: number, y: number): { x: string; y: string } => ({ x: `${x}`, y: `${y}` });
+  const points =
+    c.kind === 'cubic'
+      ? [place(c.x1, c.y1), place(c.x2, c.y2), place(c.x, c.y)]
+      : [place(c.x, c.y)];
+  return { cmd: c.kind, points };
 }
 
 function u16(d: Uint8Array, off: number): number {
@@ -337,8 +362,8 @@ function i16(d: Uint8Array, off: number): number {
 
 // [MS-ODRAW] §2.4.24 MSOSPT → the DrawingML preset (ST_ShapeType) that draws the
 // same shape. A text box (202) and a picture frame (75) are rectangles; a type
-// with no preset of its own (the WordArt text paths, the action buttons with
-// icons, a shape left `msosptNotPrimitive`) is not listed.
+// with no preset of its own (the WordArt text paths, a shape left
+// `msosptNotPrimitive`) is not listed.
 const SHAPE_TYPE_PRESETS: ReadonlyMap<number, string> = new Map([
   [1, 'rect'],
   [2, 'roundRect'],
@@ -480,6 +505,17 @@ const SHAPE_TYPE_PRESETS: ReadonlyMap<number, string> = new Map([
   [187, 'star4'],
   [188, 'doubleWave'],
   [189, 'actionButtonBlank'],
+  [190, 'actionButtonHome'],
+  [191, 'actionButtonHelp'],
+  [192, 'actionButtonInformation'],
+  [193, 'actionButtonForwardNext'],
+  [194, 'actionButtonBackPrevious'],
+  [195, 'actionButtonEnd'],
+  [196, 'actionButtonBeginning'],
+  [197, 'actionButtonReturn'],
+  [198, 'actionButtonDocument'],
+  [199, 'actionButtonSound'],
+  [200, 'actionButtonMovie'],
   [202, 'rect'],
 ]);
 
@@ -505,10 +541,12 @@ export function isKnownShapeType(shapeType: number): boolean {
 
 /**
  * The path a shape type draws when it is not the DrawingML preset of the same
- * name. msosptTrapezoid stands on its SHORT side — its long side on top, the
- * first adjust handle (default 5400 of 21600) setting in each lower corner —
- * where the DrawingML `trapezoid` stands on its long one. Drawn as the preset,
- * 41246-2's pyramid stood upside down once its flips were read.
+ * name. An arc is stretched over the box of the piece it draws, where the
+ * DrawingML `arc` is a piece of the ellipse its box holds. msosptTrapezoid
+ * stands on its SHORT side — its long side on top, the first adjust handle
+ * (default 5400 of 21600) setting in each lower corner — where the DrawingML
+ * `trapezoid` stands on its long one. Drawn as the preset, 41246-2's pyramid
+ * stood upside down once its flips were read.
  *
  * @param shapeType The MSOSPT.
  * @param opt       The shape's FOPT body and property count, for its adjust
@@ -519,6 +557,13 @@ export function shapeTypeGeometry(
   shapeType: number,
   opt?: { readonly data: Uint8Array; readonly count: number },
 ): OfficeArtGeometry | undefined {
+  if (shapeType === 19) {
+    const stated = (id: number): number | undefined => {
+      const raw = opt ? optProperty(opt.data, opt.count, id) : undefined;
+      return raw === undefined ? undefined : raw | 0;
+    };
+    return arcGeometry(stated);
+  }
   if (shapeType !== 8) return undefined;
   const raw = opt ? optProperty(opt.data, opt.count, PROP_ADJUST_VALUE) : undefined;
   const inset = Math.min(10800, Math.max(0, raw === undefined ? 5400 : raw | 0));
@@ -534,6 +579,56 @@ export function shapeTypeGeometry(
     ],
   };
 }
+
+/**
+ * msosptArc: a piece of a circle of 21600, drawn in the space the shape's
+ * geometry bounds give it, which its box is stretched over. The adjust values
+ * are the angles it runs between, in 65536ths of a degree the way the clock
+ * goes, and its circle's middle. Unstated, it is the quarter from the top to the
+ * right. The bounds fit what is drawn, so an arc of three quarters has a box
+ * twice as wide as its radius: 37625's rings and 23884's rounded frames.
+ */
+function arcGeometry(stated: (id: number) => number | undefined): OfficeArtGeometry {
+  const adjust = (i: number, otherwise: number): number =>
+    stated(PROP_ADJUST_VALUE + i) ?? otherwise;
+  const [left, top] = [stated(PROP_GEO_LEFT) ?? 0, stated(PROP_GEO_TOP) ?? 0];
+  const [right, bottom] = [stated(PROP_GEO_RIGHT) ?? 21600, stated(PROP_GEO_BOTTOM) ?? 21600];
+  const [from, to] = [adjust(0, -90 * 65536) / 65536, adjust(1, 0) / 65536];
+  const [cx, cy] = [adjust(2, 0) - left, adjust(3, 21600) - top];
+  const sweep = (((to - from) % 360) + 360) % 360 || 360;
+  const inRadians = (angle: number): number => (angle * Math.PI) / 180;
+  const start = arcPoint(cx, cy, 21600, 21600, inRadians(from));
+  const curves = arcToBeziers(cx, cy, 21600, 21600, inRadians(from), inRadians(sweep)).flatMap(
+    (s): Array<OfficeArtPathCmd> => (s.op === 'cubic' ? [cubicCommand(s)] : []),
+  );
+  const commands: ReadonlyArray<OfficeArtPathCmd> = [
+    { kind: 'move', x: start[0], y: start[1] },
+    ...curves,
+  ];
+  return {
+    pathWidth: right - left,
+    pathHeight: bottom - top,
+    commands,
+    face: [...commands, { kind: 'line', x: cx, y: cy }, { kind: 'close' }],
+  };
+}
+
+const cubicCommand = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  x,
+  y,
+}: Extract<PathSegment, { op: 'cubic' }>): OfficeArtPathCmd => ({
+  kind: 'cubic',
+  x1,
+  y1,
+  x2,
+  y2,
+  x,
+  y,
+});
 
 // The elbow and curved connectors of three legs and more, by how many bends they state.
 const CONNECTOR_BENDS: ReadonlyMap<number, number> = new Map([

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { CustomGeometry } from '@/core/document-model';
 import type { PathSegment } from '@/pdf/vector-graphics';
-import { customPaths, presetPaths, presetTextRect } from '@/core/drawingml/preset-geometry';
+import { customPaths } from '@/core/drawingml/custom-paths';
+import { presetPaths, presetTextRect } from '@/core/drawingml/preset-geometry';
 
 const W = 100;
 const H = 60;
@@ -85,23 +86,22 @@ describe('presetPaths', () => {
       expect(paths!.length, name).toBeGreaterThan(0);
       const segs = paths!.flatMap((p) => p.segments);
       expect(segs.length, name).toBeGreaterThan(0);
-      for (const v of coords(segs)) {
-        expect(Number.isFinite(v), name).toBe(true);
-        expect(v, name).toBeGreaterThanOrEqual(-0.001);
-        expect(v, name).toBeLessThanOrEqual(Math.max(W, H) + 0.001);
+      for (const v of coords(segs)) expect(Number.isFinite(v), name).toBe(true);
+      // A curve's handles may stand outside the box; the outline's places do not.
+      for (const s of segs) {
+        if (s.op === 'close') continue;
+        expect(s.x >= -0.001 && s.x <= W + 0.001, name).toBe(true);
+        expect(s.y >= -0.001 && s.y <= H + 0.001, name).toBe(true);
       }
     }
   });
 
   it("runs a callout's tail OUTSIDE its box, which is what a callout is", () => {
     // The default tail points below the rectangle; only the body is in bounds.
-    const paths = presetPaths('wedgeRoundRectCallout', W, H, new Map());
-    expect(paths).toHaveLength(2);
-    const body = coords(paths![0]!.segments);
-    for (const v of body) expect(v).toBeGreaterThanOrEqual(-0.001);
-    const tail = coords(paths![1]!.segments);
-    expect(tail.some((v) => v < 0)).toBe(true);
-    for (const v of tail) expect(Number.isFinite(v)).toBe(true);
+    const paths = presetPaths('wedgeRoundRectCallout', W, H, new Map())!;
+    // One outline, so that no line runs between the box and its tail.
+    expect(paths).toHaveLength(1);
+    expect(Math.min(...coords(paths[0]!.segments))).toBeCloseTo(-7.5, 6);
   });
 
   it('points a chevron and notches its back, where a home plate has none', () => {
@@ -120,10 +120,11 @@ describe('presetPaths', () => {
     // …ending at the centre before it closes.
     const last = pie[pie.length - 2];
     expect(last?.op === 'line' ? [last.x, last.y] : []).toEqual([W / 2, H / 2]);
+    // A block arc that states no angles is an arch: it stands on both its ends.
     const arc = presetPaths('blockArc', W, H, new Map())![0]!.segments;
-    expect(arc.filter((s) => s.op === 'cubic').length).toBeGreaterThan(
-      pie.filter((s) => s.op === 'cubic').length,
-    );
+    const heights = coords(arc).filter((_, i) => i % 2 === 1);
+    expect(Math.min(...heights)).toBeCloseTo(H / 2, 6);
+    expect(Math.max(...heights)).toBeCloseTo(H, 6);
   });
 
   it('gives a gear one tooth per name, four corners each', () => {
@@ -132,24 +133,27 @@ describe('presetPaths', () => {
       ['gear9', 9],
     ] as const) {
       const segs = presetPaths(preset, W, H, new Map())![0]!.segments;
-      // move + 4 points per tooth (the first is the move) + close.
-      expect(segs.length, preset).toBe(teeth * 4 + 1);
+      // Three sides to a tooth, and the hub's own curve from each to the next.
+      expect(segs.filter((s) => s.op === 'line').length, preset).toBe(teeth * 3);
+      expect(segs.filter((s) => s.op === 'cubic').length, preset).toBe(teeth);
     }
   });
 
-  it('leaves a brace and a bracket open, so only the stroke shows', () => {
+  it('leaves a brace and a bracket open, and fills what is before them', () => {
     for (const preset of ['leftBrace', 'rightBrace', 'leftBracket', 'rightBracket']) {
-      const segs = presetPaths(preset, W, H, new Map())![0]!.segments;
+      const [face, line, ...more] = presetPaths(preset, W, H, new Map())!;
+      expect(more, preset).toEqual([]);
+      expect(face?.unstroked, preset).toBe(true);
+      expect(line?.fillMode, preset).toBe('none');
       expect(
-        segs.some((s) => s.op === 'close'),
+        line!.segments.some((s) => s.op === 'close'),
         preset,
       ).toBe(false);
     }
   });
 
   it('returns null for an unknown preset (caller falls back to rect)', () => {
-    expect(presetPaths('cloudCallout', W, H, new Map())).toBeNull();
-    expect(presetPaths('lightningBolt', W, H, new Map())).toBeNull();
+    expect(presetPaths('aShapeOfTomorrow', W, H, new Map())).toBeNull();
   });
 
   it('a star alternates outer and inner vertices and spans the box', () => {
@@ -357,12 +361,13 @@ describe('the gallery presets that were rectangles', () => {
   });
 
   it("builds a bevel's four faces round its inner rectangle", () => {
-    // PowerPoint shades each face to make the block read as raised; a shape
-    // here takes one fill, so what carries is the structure.
+    // Its front in the shape's own colour, then its sides, each in its shade.
     const paths = presetPaths('bevel', W, H, new Map())!;
-    expect(paths).toHaveLength(5);
+    expect(paths[0]!.fillMode).toBeUndefined();
+    const shades = paths.filter((p) => p.unstroked && p.fillMode).map((p) => p.fillMode);
+    expect(shades.sort()).toEqual(['darken', 'darkenLess', 'lighten', 'lightenLess']);
     const t = 0.125 * Math.min(W, H);
-    const last = paths[4]!.segments.flatMap((s) => ('x' in s ? [{ x: s.x, y: s.y }] : []));
+    const last = paths[0]!.segments.flatMap((s) => ('x' in s ? [{ x: s.x, y: s.y }] : []));
     // The inner rectangle is inset by the chamfer on every side.
     expect(Math.min(...last.map((q) => q.x))).toBeCloseTo(t, 3);
     expect(Math.max(...last.map((q) => q.x))).toBeCloseTo(W - t, 3);
@@ -401,15 +406,15 @@ describe('the gallery presets that were rectangles', () => {
   });
 
   it('lays the magnetic drum on its side, capped at the right', () => {
-    // The same cylinder turned ninety degrees: its cap is the RIGHT end, so it
-    // reaches the right edge of the box and the body's far end bulges left.
+    // The same cylinder turned ninety degrees: its cap is the RIGHT end, whose far
+    // side is the body's own and whose near side is a line across it.
     const [body, cap] = presetPaths('flowChartMagneticDrum', W, H, new Map())!;
     const xs = (p: { segments: ReadonlyArray<PathSegment> }): Array<number> =>
       p.segments.flatMap((s) => ('x' in s ? [s.x] : []));
-    expect(Math.max(...xs(cap!))).toBeCloseTo(W, 3);
+    expect(Math.max(...xs(body!))).toBeCloseTo(W, 3);
     expect(Math.min(...xs(body!))).toBeCloseTo(0, 3);
-    // Its cap is an ellipse a sixth of the box wide, not half of it.
-    expect(Math.max(...xs(cap!)) - Math.min(...xs(cap!))).toBeCloseTo(W / 3, 3);
+    // The cap is an ellipse a third of the box wide.
+    expect(Math.min(...xs(cap!))).toBeCloseTo((W * 2) / 3, 3);
   });
 });
 
@@ -494,18 +499,12 @@ describe('the preset outlines Word for Mac draws', () => {
     expect(path).toHaveLength(1);
     expectCorners(corners('wedgeRectCallout'), [
       [0, 0],
-      [48, 0],
-      [120, 0],
       [288, 0],
-      [288, 126],
-      [288, 180],
       [288, 216],
       [120, 216],
       [84, 243],
       [48, 216],
       [0, 216],
-      [0, 180],
-      [0, 126],
     ]);
     // A point up and right, past the box's diagonal: the tail leaves the top.
     const up = corners('wedgeRectCallout', BW, BH, gd(['adj1', 30000], ['adj2', -90000]));

@@ -950,7 +950,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   preset of its **shape type** — arrows, braces, connectors, flowchart symbols,
   callouts — **turned and mirrored** as its anchor and flags say, a shade still
   running across the slide the way the file states it; the binary trapezoid
-  stands on its short side, as PowerPoint draws it. **Lines, arrows and outlines** have
+  stands on its short side, as PowerPoint draws it, and an arc is the piece of its circle
+  the shape states. **Lines, arrows and outlines** have
   the colour, the width, the dashes, the caps and the arrowheads the shape states, and
   a shape that says nothing of its fill or its line has the format's own: white, and a
   black line of three quarters of a point. What a slide holds is painted in the order
@@ -966,7 +967,9 @@ yourself, or `{ images: 'drop' }` to omit them.
 
 **Graphics & math**
 - DrawingML shapes (preset and custom geometry, gradients, group shapes, theme colors),
-  and connectors, elbow and curved, inside their box or round it. A custom geometry is
+  and connectors, elbow and curved, inside their box or round it. All 186 preset shapes
+  are drawn, with their adjustments and their text area, as Excel prints them; a shape of
+  a name that is none of them is drawn as its box and reported. A custom geometry is
   drawn by its own formulas at the size the shape has, in all its paths, each in the shade
   of the fill it asks for, with its text in the rectangle it names. Two colours of a
   gradient are mixed as Word, Excel and PowerPoint mix them, brighter halfway than the
@@ -1139,7 +1142,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   a legacy `.ppt` shape's
   **palette-relative colour** (literal, scheme- and system-relative colours resolve),
   a rare **arc / ellipse freeform segment** (it falls back to the path's preset
-  bounds) or **WordArt's effects** (the word, its size, its face and its fill
+  bounds), the **adjust handles** of a legacy callout, brace or star (it stands with
+  its default ones) or **WordArt's effects** (the word, its size, its face and its fill
   colour are drawn, centred in its box; the curve it is bent through, a texture
   through its glyphs and a shadow are not — a `.pptx`'s WordArt is bent through
   its curve); in a legacy `.xls`, a 2007 **Excel table's** banded style / autofilter

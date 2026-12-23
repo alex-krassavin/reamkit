@@ -5,10 +5,11 @@
 // lives here (and in custGeom), never at emit time. Adjust values are the raw
 // a:gd numbers (Word's preset guides are mostly thousandths-of-a-percent).
 
-import type { CustomGeometry } from '@/core/document-model';
-import type { PathFillMode, PathSegment, VectorPath } from '@/core/vector';
+import type { PathSegment, VectorPath } from '@/core/vector';
 import { arcToBeziers, ellipseSegments, roundRectSegments } from '@/core/arc-to-bezier';
 import { PathBuilder } from '@/core/vector';
+import { drawnPreset } from '@/core/drawingml/preset-shapes';
+import { LEAST_ROOM_PT } from '@/core/drawingml/shape-formulas';
 
 /**
  * The four closed segments of the `w`×`h` bounding rectangle, in the local y-up
@@ -132,6 +133,26 @@ export function presetTextRect(
   h: number,
   adjust: ReadonlyMap<string, number>,
 ): TextRectInsets | null {
+  const insets = textInsets(preset, w, h, adjust);
+  if (!insets) return null;
+  const { left, top, right, bottom } = insets;
+  // The words of a shape whose rectangle has no room for them stand in its box.
+  const holds = w - left - right >= LEAST_ROOM_PT && h - top - bottom >= LEAST_ROOM_PT;
+  return holds ? insets : null;
+}
+
+function textInsets(
+  preset: string,
+  w: number,
+  h: number,
+  adjust: ReadonlyMap<string, number>,
+): TextRectInsets | null {
+  const drawn = drawnPreset(preset, w, h, adjust);
+  if (drawn) {
+    if (!drawn.text) return null;
+    const { left, top, right, bottom } = drawn.text;
+    return { left, top, right: w - right, bottom: h - bottom };
+  }
   switch (preset) {
     case 'ellipse':
     case 'smileyFace': {
@@ -206,24 +227,6 @@ export function presetTextRect(
         bottom: preset === 'heptagon' ? near[1] : h - far[1],
       };
     }
-    case 'hexagon': {
-      // maxAdj = 50000·w/ss, q1 = −maxAdj/2, q2 = a + q1; q3, q4, q5 = 4, 3,
-      // q1 where q2 > 0, else 2, 2, 0; q8 = q3 − q4·(a + q5)/q1; il = w·q8/24,
-      // it = h·q8/24.
-      const ss = Math.min(w, h);
-      if (!(ss > 0 && w > 0)) return null;
-      const maxAdj = (0.5 * w) / ss;
-      const a = clamp(frac(adjust, 'adj', 25000), 0, maxAdj);
-      const q1 = -maxAdj / 2;
-      const far = a + q1 > 0;
-      const q8 = (far ? 4 : 2) - ((far ? 3 : 2) * (a + (far ? q1 : 0))) / q1;
-      return {
-        left: (w * q8) / 24,
-        top: (h * q8) / 24,
-        right: (w * q8) / 24,
-        bottom: (h * q8) / 24,
-      };
-    }
     case 'octagon': {
       // il = x1/2, x1 = ss·a/100000 with a pinned to 0…50000.
       const i = (Math.min(w, h) * clamp(frac(adjust, 'adj', 29289), 0, 0.5)) / 2;
@@ -233,13 +236,6 @@ export function presetTextRect(
       // il = x1·70711/100000, x1 = ss·a/100000 with a pinned to 0…50000.
       const i = (Math.min(w, h) * clamp(frac(adjust, 'adj', 16667), 0, 0.5) * 70711) / 100000;
       return { left: i, top: i, right: i, bottom: i };
-    }
-    case 'can': {
-      // y1 = ss·a/200000, a pinned to 0…50000·h/ss; the rect l, 2·y1, r, b − y1.
-      const ss = Math.min(w, h);
-      if (!(ss > 0)) return null;
-      const y1 = (ss * clamp(frac(adjust, 'adj', 25000), 0, (0.5 * h) / ss)) / 2;
-      return { left: 0, top: 2 * y1, right: 0, bottom: y1 };
     }
     case 'foldedCorner': {
       // dy2 = ss·a/100000, a pinned to 0…50000; the rect l, t, r, b − dy2.
@@ -308,21 +304,6 @@ export function presetTextRect(
         bottom: preset === 'downArrow' ? head : 0,
       };
     }
-    case 'star5': {
-      // iwd2 = swd2·a/50000, ihd2 = shd2·a/50000 (a pinned to 0…50000); the
-      // rect hc − iwd2·cos 342°, svc − ihd2·sin 54°, hc + iwd2·cos 342°, svc + ihd2.
-      const a = clamp(frac(adjust, 'adj', 19098), 0, 0.5);
-      const iwd2 = (w / 2) * frac(adjust, 'hf', 105146) * 2 * a;
-      const shd2 = (h / 2) * frac(adjust, 'vf', 110557);
-      const ihd2 = shd2 * 2 * a;
-      const sdx1 = iwd2 * Math.cos(degrees(342));
-      return {
-        left: w / 2 - sdx1,
-        top: shd2 - ihd2 * Math.sin(degrees(54)),
-        right: w / 2 - sdx1,
-        bottom: h - shd2 - ihd2,
-      };
-    }
     default:
       return null;
   }
@@ -330,6 +311,15 @@ export function presetTextRect(
 
 // Degrees as radians, for a guide's angle (§20.1.10.3: 60000ths of a degree).
 const degrees = (d: number): number => (d * Math.PI) / 180;
+
+/**
+ * Whether a name is that of a preset shape, or of the box one unknown is drawn as.
+ *
+ * @param preset The name (§20.1.10.55).
+ * @returns `true` where {@link presetPaths} has an outline for it.
+ */
+export const isKnownPreset = (preset: string): boolean =>
+  presetPaths(preset, 1, 1, new Map()) !== null;
 
 /**
  * Map a preset shape name (§20.1.10.55) to its vector path(s) in the local y-up
@@ -350,6 +340,8 @@ export function presetPaths(
   h: number,
   adjust: ReadonlyMap<string, number>,
 ): Array<VectorPath> | null {
+  const drawn = drawnPreset(preset, w, h, adjust);
+  if (drawn) return [...drawn.paths];
   switch (preset) {
     case 'rect':
       return [rectPath(w, h)];
@@ -441,57 +433,6 @@ export function presetPaths(
         ]),
       ];
     }
-    // A ring and a rectangular frame are each one shape with a HOLE, which is
-    // an inner subpath wound the same way and filled even-odd.
-    case 'donut': {
-      const t = clamp(frac(adjust, 'adj', 25000), 0, 0.5) * Math.min(w, h);
-      const b = new PathBuilder().append(ellipseSegments(w, h));
-      const [ix, iy] = [w / 2 - t, h / 2 - t];
-      if (ix > 0 && iy > 0) {
-        b.moveTo(w / 2 + ix, h / 2).append(arcToBeziers(w / 2, h / 2, ix, iy, 0, 2 * Math.PI));
-        b.close();
-      }
-      return [b.build('evenodd')];
-    }
-    case 'frame': {
-      const t = clamp(frac(adjust, 'adj', 12500), 0, 0.5) * Math.min(w, h);
-      const b = new PathBuilder()
-        .moveTo(0, 0)
-        .lineTo(w, 0)
-        .lineTo(w, h)
-        .lineTo(0, h)
-        .close()
-        .moveTo(t, t)
-        .lineTo(w - t, t)
-        .lineTo(w - t, h - t)
-        .lineTo(t, h - t)
-        .close();
-      return [b.build('evenodd')];
-    }
-    // A band laid across the box corner to corner: the fraction it names is how
-    // far along each edge it starts.
-    case 'diagStripe': {
-      const a = clamp(frac(adjust, 'adj', 50000), 0, 1);
-      return [
-        polygon([
-          [0, h - h * a],
-          [w * a, h],
-          [w, h],
-          [0, 0],
-        ]),
-      ];
-    }
-    // A circle with one quadrant pulled out to the corner of the box.
-    case 'teardrop': {
-      const a = clamp(frac(adjust, 'adj', 100000), 0, 2);
-      const [rx, ry] = [w / 2, h / 2];
-      const b = new PathBuilder()
-        .moveTo(rx, h)
-        .append(arcToBeziers(rx, ry, rx, ry, Math.PI / 2, (3 * Math.PI) / 2))
-        .lineTo(w * (0.5 + a / 2), h * (0.5 + a / 2))
-        .close();
-      return [b.build()];
-    }
     // A cylinder seen from the side: the body under an ellipse, and the ellipse
     // drawn again on top so its near edge shows.
     // A box seen from above and to the right: its front face, its right side
@@ -575,88 +516,6 @@ export function presetPaths(
           .build(),
       ];
     }
-    case 'wedgeRectCallout':
-      return [polygon(wedgeRectCallout(w, h, adjust).map(([x, y]) => [x, h - y] as const))];
-    // A can's lid is lightened, as the definition asks and Word shades it (po oJ).
-    case 'can': {
-      const [body, lid] = cylinder(w, h, (clamp(frac(adjust, 'adj', 25000), 0, 0.5) * h) / 2);
-      return [body!, { ...lid!, fillMode: 'lighten' }];
-    }
-    // Two bars meeting at a mitred corner — the top-left half of a frame. Each
-    // bar's thickness is a fraction of the SHORTER side, and the mitre runs at
-    // the box's own diagonal, so it is the thickness scaled by the aspect.
-    case 'halfFrame': {
-      const ss = Math.min(w, h);
-      const x1 = clamp(frac(adjust, 'adj2', 33333), 0, 1) * ss;
-      const y1 = clamp(frac(adjust, 'adj1', 33333), 0, 1) * ss;
-      const x2 = w - (h === 0 ? 0 : (y1 * w) / h);
-      const y2 = h - (w === 0 ? 0 : (x1 * h) / w);
-      return [
-        polygon([
-          [0, 0],
-          [0, h],
-          [w, h],
-          [x2, h - y1],
-          [x1, h - y1],
-          [x1, h - y2],
-        ]),
-      ];
-    }
-    // A rectangle with its four edges chamfered inwards, each face shaded to
-    // make it read as a raised block, as the definition asks and Word shades
-    // them (po oI, oM–oV): the top lightened a little, the left lightened, the
-    // foot darkened a little and the right darkened.
-    case 'bevel': {
-      const t = clamp(frac(adjust, 'adj', 12500), 0, 0.5) * Math.min(w, h);
-      const face = (
-        pts: ReadonlyArray<readonly [number, number]>,
-        fillMode: PathFillMode,
-      ): VectorPath => ({ ...polygon(pts), fillMode });
-      return [
-        face(
-          [
-            [0, h],
-            [w, h],
-            [w - t, h - t],
-            [t, h - t],
-          ],
-          'lightenLess',
-        ),
-        face(
-          [
-            [0, h],
-            [t, h - t],
-            [t, t],
-            [0, 0],
-          ],
-          'lighten',
-        ),
-        face(
-          [
-            [w, 0],
-            [0, 0],
-            [t, t],
-            [w - t, t],
-          ],
-          'darkenLess',
-        ),
-        face(
-          [
-            [w, 0],
-            [w - t, t],
-            [w - t, h - t],
-            [w, h],
-          ],
-          'darken',
-        ),
-        polygon([
-          [t, t],
-          [w - t, t],
-          [w - t, h - t],
-          [t, h - t],
-        ]),
-      ];
-    }
     // A rectangle whose corners are cut IN rather than off — the quarter circle
     // is centred outside the shape, so it bites into it.
     case 'plaque': {
@@ -676,49 +535,11 @@ export function presetPaths(
         .close();
       return [b.build()];
     }
-    case 'hexagon': {
-      const ss = Math.min(w, h);
-      const inset = ss > 0 ? ss * clamp(frac(adjust, 'adj', 25000), 0, w / 2 / ss) : 0;
-      return [
-        polygon([
-          [inset, 0],
-          [w - inset, 0],
-          [w, h / 2],
-          [w - inset, h],
-          [inset, h],
-          [0, h / 2],
-        ]),
-      ];
-    }
-    // §20.1.10.55 — the rectangles whose corners are rounded or cut off. Each
-    // names which corners with one or two adjust guides; the radius is that
-    // fraction of the SHORTER side.
-    case 'round1Rect':
-    case 'round2SameRect':
-    case 'round2DiagRect':
-    case 'snip1Rect':
-    case 'snip2SameRect':
-    case 'snip2DiagRect':
-    case 'snipRoundRect':
-      return [cornerRect(preset, w, h, adjust)];
-    case 'star4':
-    case 'star5':
-    case 'star6':
-    case 'star7':
-    case 'star8':
-    case 'star10':
-    case 'star12':
-    case 'star16':
-    case 'star24':
-    case 'star32': {
-      const s = STARS.get(preset);
-      return s ? [star(w, h, s, adjust)] : null;
-    }
     case 'line':
     case 'straightConnector1':
       // Box diagonal (top-left → bottom-right in y-down ⇒ (0,h)→(w,0) here).
       // Open path: a connector is stroked, never filled.
-      return [new PathBuilder().moveTo(0, h).lineTo(w, 0).build()];
+      return [{ ...new PathBuilder().moveTo(0, h).lineTo(w, 0).build(), fillMode: 'none' }];
     // VML's bent connector (`o:spt="34"`) is the preset's shape too:
     // groupshape-child-rotation.docx joins its two boxes with one.
     case 'bentConnector2':
@@ -729,7 +550,7 @@ export function presetPaths(
     case 'curvedConnector3':
     case 'curvedConnector4':
     case 'curvedConnector5':
-      return [connectorPath(preset, w, h, adjust)];
+      return [{ ...connectorPath(preset, w, h, adjust), fillMode: 'none' }];
     case 'rightArrow':
       return [blockArrow(w, h, adjust, 'right')];
     case 'leftArrow':
@@ -738,110 +559,12 @@ export function presetPaths(
       return [blockArrow(w, h, adjust, 'up')];
     case 'downArrow':
       return [blockArrow(w, h, adjust, 'down')];
-    case 'leftRightArrow': {
-      // A shaft with a head at each end: the shaft the height times its guide,
-      // each head the short side times its guide, at most half the width
-      // (po oE).
-      const ss = Math.min(w, h);
-      const t = clamp(frac(adjust, 'adj1', 50000), 0, 1) * h;
-      const hl = ss > 0 ? ss * clamp(frac(adjust, 'adj2', 50000), 0, w / 2 / ss) : 0;
-      const [sb, st] = [(h - t) / 2, (h + t) / 2];
-      return [
-        polygon([
-          [0, h / 2],
-          [hl, h],
-          [hl, st],
-          [w - hl, st],
-          [w - hl, h],
-          [w, h / 2],
-          [w - hl, 0],
-          [w - hl, sb],
-          [hl, sb],
-          [hl, 0],
-        ]),
-      ];
-    }
-    case 'notchedRightArrow': {
-      // A right arrow whose tail is cut back into a V — the notch is as deep as
-      // the head is long, which is what makes it read as a ribbon.
-      const ss = Math.min(w, h);
-      const t = clamp(frac(adjust, 'adj1', 50000), 0, 1) * ss;
-      const hl = clamp(frac(adjust, 'adj2', 50000), 0, 1) * ss;
-      const [sb, st] = [(h - t) / 2, (h + t) / 2];
-      const notch = Math.min(hl, w / 2);
-      return [
-        polygon([
-          [0, sb],
-          [w - hl, sb],
-          [w - hl, 0],
-          [w, h / 2],
-          [w - hl, h],
-          [w - hl, st],
-          [0, st],
-          [notch, h / 2],
-        ]),
-      ];
-    }
-    case 'stripedRightArrow': {
-      // The same arrow behind two bars: a thin one at the very tail and a
-      // wider one beside it, both a slice of the short side (§20.1.10.55).
-      const ss = Math.min(w, h);
-      const t = clamp(frac(adjust, 'adj1', 50000), 0, 1) * ss;
-      const hl = clamp(frac(adjust, 'adj2', 50000), 0, 1) * ss;
-      const [sb, st] = [(h - t) / 2, (h + t) / 2];
-      const unit = ss / 12;
-      return [
-        polygon([
-          [0, sb],
-          [unit, sb],
-          [unit, st],
-          [0, st],
-        ]),
-        polygon([
-          [unit * 2, sb],
-          [unit * 4, sb],
-          [unit * 4, st],
-          [unit * 2, st],
-        ]),
-        polygon([
-          [unit * 5, sb],
-          [w - hl, sb],
-          [w - hl, 0],
-          [w, h / 2],
-          [w - hl, h],
-          [w - hl, st],
-          [unit * 5, st],
-        ]),
-      ];
-    }
-    case 'bentUpArrow': {
-      // An L standing on its long arm, with the head at the top of the short
-      // one: the corner a flow turns at.
-      const ss = Math.min(w, h);
-      const t = clamp(frac(adjust, 'adj2', 25000), 0, 1) * ss;
-      const hw = clamp(frac(adjust, 'adj3', 25000), 0, 1) * ss * 2;
-      const hh = Math.min(hw, h);
-      const cx = w - hw / 2;
-      return [
-        polygon([
-          [0, 0],
-          [cx + t / 2, 0],
-          [cx + t / 2, h - hh],
-          [w, h - hh],
-          [cx, h],
-          [cx - hw / 2, h - hh],
-          [cx - t / 2, h - hh],
-          [cx - t / 2, t],
-          [0, t],
-        ]),
-      ];
-    }
     case 'chevron':
     case 'homePlate': {
       // A block that points: the same pentagon, with the chevron notched at the
       // back so a row of them interlocks.
       const ss = Math.min(w, h);
-      const x = Math.min(clamp(frac(adjust, 'adj', 50000), 0, 1) * ss, w);
+      const x = ss > 0 ? clamp(frac(adjust, 'adj', 50000), 0, w / ss) * ss : 0;
       const points: Array<readonly [number, number]> = [
         [0, 0],
         [w - x, 0],
@@ -852,532 +575,11 @@ export function presetPaths(
       if (preset === 'chevron') points.push([x, h / 2]);
       return [polygon(points)];
     }
-    case 'corner': {
-      // §20.1.10.55 — an L: `adj1` is the thickness of the horizontal arm,
-      // `adj2` of the vertical one, both against the short side.
-      const ss = Math.min(w, h);
-      const th = clamp(frac(adjust, 'adj1', 50000), 0, 1) * ss;
-      const tw = clamp(frac(adjust, 'adj2', 50000), 0, 1) * ss;
-      return [
-        polygon([
-          [0, 0],
-          [w, 0],
-          [w, th],
-          [tw, th],
-          [tw, h],
-          [0, h],
-        ]),
-      ];
-    }
-    case 'pieWedge': {
-      // §20.1.10.55 — a QUARTER of an ellipse, centred on the box's
-      // bottom-right corner: from the bottom-left corner round to the top-right
-      // one, bulging towards the top-left. Four of them, each turned another
-      // quarter, are the disc a cycle-matrix diagram is built from.
-      return [
-        new PathBuilder()
-          .moveTo(0, 0)
-          .append(arcToBeziers(w, 0, w, h, Math.PI, -Math.PI / 2))
-          .lineTo(w, 0)
-          .close()
-          .build(),
-      ];
-    }
-    case 'pie':
-    case 'blockArc': {
-      // Angles are 60 000ths of a degree, clockwise from due east in the
-      // y-DOWN frame the spec measures in — negated here, as custGeom's arcs
-      // are. A pie closes through its centre; a block arc closes through the
-      // inner arc `adj3` names.
-      const [rx, ry] = [w / 2, h / 2];
-      const start = -((adjust.get('adj1') ?? 0) / 60000) * (Math.PI / 180);
-      const end =
-        -((adjust.get('adj2') ?? (preset === 'pie' ? 16200000 : 10800000)) / 60000) *
-        (Math.PI / 180);
-      let sweep = end - start;
-      if (sweep > 0) sweep -= 2 * Math.PI;
-      const at = (a: number, r: number): readonly [number, number] => [
-        rx + rx * r * Math.cos(a),
-        ry + ry * r * Math.sin(a),
-      ];
-      const b = new PathBuilder();
-      const [sx0, sy0] = at(start, 1);
-      b.moveTo(sx0, sy0).append(arcToBeziers(rx, ry, rx, ry, start, sweep));
-      if (preset === 'pie') return [b.lineTo(rx, ry).close().build()];
-      const inner = 1 - clamp(frac(adjust, 'adj3', 25000), 0, 1);
-      const [ix, iy] = at(start + sweep, inner);
-      return [
-        b
-          .lineTo(ix, iy)
-          .append(arcToBeziers(rx, ry, rx * inner, ry * inner, start + sweep, -sweep))
-          .close()
-          .build(),
-      ];
-    }
-    case 'gear6':
-    case 'gear9': {
-      // A gear is a circle with N square teeth — the tooth depth and half-width
-      // are what `adj1`/`adj2` name, against the short side.
-      const teeth = preset === 'gear6' ? 6 : 9;
-      const ss = Math.min(w, h);
-      const depth = clamp(frac(adjust, 'adj1', 15000), 0, 0.4) * ss;
-      const [cx, cy] = [w / 2, h / 2];
-      const outer = Math.min(w, h) / 2;
-      const root = outer - depth;
-      const half = Math.PI / teeth / 2.6; // half a tooth, in radians
-      const pts: Array<readonly [number, number]> = [];
-      for (let i = 0; i < teeth; i++) {
-        const a = (i * 2 * Math.PI) / teeth;
-        const gap = Math.PI / teeth;
-        pts.push([cx + root * Math.cos(a - gap + half), cy + root * Math.sin(a - gap + half)]);
-        pts.push([cx + outer * Math.cos(a - half), cy + outer * Math.sin(a - half)]);
-        pts.push([cx + outer * Math.cos(a + half), cy + outer * Math.sin(a + half)]);
-        pts.push([cx + root * Math.cos(a + gap - half), cy + root * Math.sin(a + gap - half)]);
-      }
-      return [polygon(pts)];
-    }
-    case 'circularArrow':
-    case 'leftCircularArrow': {
-      // A band of arc with a head on it — the arrow a cycle diagram turns on.
-      // Angles are 60 000ths of a degree in the spec's y-DOWN frame, so they
-      // negate here; `adj1` is the band's thickness against the short side.
-      const ss = Math.min(w, h);
-      const t = clamp(frac(adjust, 'adj1', 12500), 0.02, 0.45) * ss;
-      // The head stands a thickness proud of the band on each side, so the band
-      // is inset by that much: the arrow fills its box and no more.
-      const [rx, ry] = [Math.max(t, w / 2 - t), Math.max(t, h / 2 - t)];
-      const [cx, cy] = [w / 2, h / 2];
-      const deg = (v: number): number => -(v / 60000) * (Math.PI / 180);
-      const tail = deg(adjust.get('adj3') ?? (preset === 'circularArrow' ? 20457681 : 12500000));
-      const head = deg(adjust.get('adj2') ?? (preset === 'circularArrow' ? 1142319 : 1142319));
-      let sweep = head - tail;
-      // Keep the shorter way round, in the direction the preset turns.
-      const turn = preset === 'circularArrow' ? -1 : 1;
-      while (sweep * turn < 0) sweep += turn * 2 * Math.PI;
-      while (Math.abs(sweep) > 2 * Math.PI) sweep -= turn * 2 * Math.PI;
-      // The head eats the last stretch of the band and stands t/2 proud of it.
-      const headSweep = turn * Math.min(Math.abs(sweep) / 3, 0.35);
-      const bandEnd = tail + sweep - headSweep;
-      // Everything is clamped to the box: an arc's Bézier control points ride a
-      // little outside the curve, and a head that overshoots is a head drawn
-      // over its neighbour.
-      const at = (a: number, r: number): readonly [number, number] => [
-        clamp(cx + (rx + r) * Math.cos(a), 0, w),
-        clamp(cy + (ry + r) * Math.sin(a), 0, h),
-      ];
-      const b = new PathBuilder();
-      const [ox, oy] = at(tail, t / 2);
-      b.moveTo(ox, oy).append(
-        arcToBeziers(cx, cy, rx + t / 2, ry + t / 2, tail, bandEnd - tail).map((seg) =>
-          seg.op === 'cubic'
-            ? {
-                op: 'cubic' as const,
-                x1: clamp(seg.x1, 0, w),
-                y1: clamp(seg.y1, 0, h),
-                x2: clamp(seg.x2, 0, w),
-                y2: clamp(seg.y2, 0, h),
-                x: clamp(seg.x, 0, w),
-                y: clamp(seg.y, 0, h),
-              }
-            : seg,
-        ),
-      );
-      const [hx1, hy1] = at(bandEnd, t);
-      const [tipX, tipY] = at(tail + sweep, 0);
-      const [hx2, hy2] = at(bandEnd, -t);
-      const [ix, iy] = at(bandEnd, -t / 2);
-      return [
-        b
-          .lineTo(hx1, hy1)
-          .lineTo(tipX, tipY)
-          .lineTo(hx2, hy2)
-          .lineTo(ix, iy)
-          .append(arcToBeziers(cx, cy, rx - t / 2, ry - t / 2, bandEnd, tail - bandEnd))
-          .close()
-          .build(),
-      ];
-    }
-    case 'actionButtonBlank':
-      return [{ segments: roundRectSegments(w, h, Math.min(w, h) * 0.1) }];
-    case 'flowChartMerge':
-      return [
-        polygon([
-          [0, h],
-          [w, h],
-          [w / 2, 0],
-        ]),
-      ];
-    case 'flowChartExtract':
-      return [
-        polygon([
-          [0, 0],
-          [w, 0],
-          [w / 2, h],
-        ]),
-      ];
-    case 'flowChartDelay': {
-      // A rectangle whose right end is a half-circle.
-      const b = new PathBuilder().moveTo(0, 0).lineTo(w / 2, 0);
-      return [
-        b
-          .append(arcToBeziers(w / 2, h / 2, w / 2, h / 2, -Math.PI / 2, Math.PI))
-          .lineTo(0, h)
-          .close()
-          .build(),
-      ];
-    }
-    // The flowchart's stored data is a cylinder too, with a fixed lid.
-    case 'flowChartMagneticDisk':
-      return cylinder(w, h, h / 6);
-    // The direct-access drum is the same cylinder lying on its side, so its cap
-    // is the RIGHT end and the body's far end bulges left.
-    case 'flowChartMagneticDrum':
-      return drum(w, h, w / 6);
-    case 'flowChartMagneticTape': {
-      // A circle with a short foot out of its bottom right. Drawn as the two
-      // shapes it reads as, which keeps every control point inside the box.
-      const foot = h / 8;
-      return [
-        { segments: ellipseSegments(w, h) },
-        polygon([
-          [w / 2, 0],
-          [w, 0],
-          [w, foot],
-          [w / 2, foot],
-        ]),
-      ];
-    }
-    case 'flowChartPunchedTape': {
-      // A rectangle with a wave along the top and the bottom.
-      const wave = h / 5;
-      const b = new PathBuilder().moveTo(0, wave);
-      return [
-        b
-          .cubicTo(w / 4, wave * 2, (w * 3) / 4, 0, w, wave)
-          .lineTo(w, h - wave)
-          .cubicTo((w * 3) / 4, h - wave * 2, w / 4, h, 0, h - wave)
-          .close()
-          .build(),
-      ];
-    }
-    case 'wedgeRoundRectCallout': {
-      // A rounded rectangle with a tail run out to the point `adj1`/`adj2`
-      // name, as fractions of the box measured from its CENTRE.
-      const r = clamp(frac(adjust, 'adj3', 16667), 0, 0.5) * Math.min(w, h);
-      const tipX = w / 2 + frac(adjust, 'adj1', -20833) * w;
-      const tipY = h / 2 - frac(adjust, 'adj2', 62500) * h;
-      const [cx, cy] = [w / 2, h / 2];
-      const len = Math.hypot(tipX - cx, tipY - cy) || 1;
-      const [ux, uy] = [(tipX - cx) / len, (tipY - cy) / len];
-      const base = Math.min(w, h) / 6;
-      return [
-        { segments: roundRectSegments(w, h, r) },
-        polygon([
-          [cx - uy * base, cy + ux * base],
-          [cx + uy * base, cy - ux * base],
-          [tipX, tipY],
-        ]),
-      ];
-    }
-    case 'leftBracket':
-    case 'rightBracket':
-    case 'leftBrace':
-    case 'rightBrace': {
-      // Stroked, never filled: an open path. A bracket turns at its two
-      // corners; a brace turns again at the middle, where its point is.
-      const brace = preset === 'leftBrace' || preset === 'rightBrace';
-      const r = Math.min(clamp(frac(adjust, 'adj1', 8333), 0, 0.5) * h, brace ? w / 2 : w);
-      const mirrored = preset === 'rightBracket' || preset === 'rightBrace';
-      const x = (v: number): number => (mirrored ? w - v : v);
-      // A brace's spine stands a corner in from the edge so its middle point
-      // can reach the edge; a bracket's spine IS the edge.
-      const spine = brace ? r : 0;
-      const b = new PathBuilder()
-        .moveTo(x(w), 0)
-        .lineTo(x(spine + r), 0)
-        .lineTo(x(spine), r);
-      if (brace) {
-        const mid = clamp(frac(adjust, 'adj2', 50000), 0, 1) * h;
-        b.lineTo(x(spine), Math.max(r, mid - r))
-          .lineTo(x(0), mid)
-          .lineTo(x(spine), Math.min(h - r, mid + r));
-      }
-      return [
-        b
-          .lineTo(x(spine), h - r)
-          .lineTo(x(spine + r), h)
-          .lineTo(x(w), h)
-          .build(),
-      ];
-    }
     default:
       return null;
   }
 }
 
-/**
- * The parameter of the point where the ray at an angle crosses an ellipse, both
- * in radians and in the same turn: the two are the same on a circle.
- */
-function onEllipse(angle: number, rx: number, ry: number): number {
-  if (rx === ry || rx === 0 || ry === 0) return angle;
-  const t = Math.atan2(rx * Math.sin(angle), ry * Math.cos(angle));
-  return t + 2 * Math.PI * Math.round((angle - t) / (2 * Math.PI));
-}
-
-/**
- * Convert a custom geometry (§20.1.9) to a vector path. Path-space coordinates
- * (y-down, origin top-left) are scaled to the shape box and flipped to the local
- * y-up frame; quadratics are elevated to cubics; `arcTo` is decomposed via the
- * shared arc helper. Angles are 1/60000° clockwise in y-down, which becomes
- * negative (CCW) once y is flipped.
- *
- * An arc's angles are those the eye sees from the middle of its ellipse, in the
- * path's own units: Word and Excel for Mac begin a 45° arc of 300 by 100 where
- * the ray at 45° crosses it (our probe cg1, nine arcs). A sweep past a whole turn
- * ends after one, and a path that does not begin with a move is not drawn.
- *
- * @param geom The parsed custom geometry (path size + draw commands).
- * @param wPt  Box width in points.
- * @param hPt  Box height in points.
- * @returns A single-element array holding the built path.
- */
-export function customPaths(geom: CustomGeometry, wPt: number, hPt: number): Array<VectorPath> {
-  const sx = geom.pathWidth > 0 ? wPt / geom.pathWidth : 1;
-  const sy = geom.pathHeight > 0 ? hPt / geom.pathHeight : 1;
-  const tx = (x: number): number => x * sx;
-  const ty = (y: number): number => hPt - y * sy;
-
-  const b = new PathBuilder();
-  if (geom.commands[0]?.cmd !== 'move') return [b.build()];
-  // Current point in path-space (needed to derive arcTo's ellipse centre), and
-  // where its subpath began.
-  let curX = 0;
-  let curY = 0;
-  let start = { x: 0, y: 0 };
-  for (const cmd of geom.commands) {
-    switch (cmd.cmd) {
-      case 'move':
-        b.moveTo(tx(cmd.x), ty(cmd.y));
-        curX = cmd.x;
-        curY = cmd.y;
-        start = cmd;
-        break;
-      case 'line':
-        b.lineTo(tx(cmd.x), ty(cmd.y));
-        curX = cmd.x;
-        curY = cmd.y;
-        break;
-      case 'cubic':
-        b.cubicTo(tx(cmd.x1), ty(cmd.y1), tx(cmd.x2), ty(cmd.y2), tx(cmd.x), ty(cmd.y));
-        curX = cmd.x;
-        curY = cmd.y;
-        break;
-      case 'quad': {
-        // Elevate (P0=cur, ctrl, P2) to a cubic in path-space, then transform.
-        const c1x = curX + (2 / 3) * (cmd.x1 - curX);
-        const c1y = curY + (2 / 3) * (cmd.y1 - curY);
-        const c2x = cmd.x + (2 / 3) * (cmd.x1 - cmd.x);
-        const c2y = cmd.y + (2 / 3) * (cmd.y1 - cmd.y);
-        b.cubicTo(tx(c1x), ty(c1y), tx(c2x), ty(c2y), tx(cmd.x), ty(cmd.y));
-        curX = cmd.x;
-        curY = cmd.y;
-        break;
-      }
-      case 'arc': {
-        const { wR, hR } = cmd;
-        const swept = clamp(cmd.swAng / 60000, -360, 360);
-        const st = onEllipse(degrees(cmd.stAng / 60000), wR, hR);
-        const sw = onEllipse(degrees(cmd.stAng / 60000 + swept), wR, hR) - st;
-        // The current point is the arc start; derive the ellipse centre in
-        // path-space, then map to local (negating angles for the y-flip).
-        const cxP = curX - wR * Math.cos(st);
-        const cyP = curY - hR * Math.sin(st);
-        curX = cxP + wR * Math.cos(st + sw);
-        curY = cyP + hR * Math.sin(st + sw);
-        // An ellipse with no width or no height is run through in a line.
-        if (wR === 0 || hR === 0) b.lineTo(tx(curX), ty(curY));
-        else b.append(arcToBeziers(tx(cxP), ty(cyP), wR * sx, hR * sy, -st, -sw));
-        break;
-      }
-      case 'close':
-        b.close();
-        curX = start.x;
-        curY = start.y;
-        break;
-    }
-  }
-  return [b.build(geom.evenOdd ? 'evenodd' : undefined)];
-}
-
-/** How one corner of a {@link cornerRect} is finished. */
-type Corner = { readonly cut: number; readonly round: boolean };
-const SQUARE: Corner = { cut: 0, round: false };
-
-// The corners in path order — top-left, top-right, bottom-right, bottom-left —
-// as [which adjust guide, rounded or snipped] for each preset. `undefined`
-// leaves the corner square.
-const CORNER_RECTS: ReadonlyMap<
-  string,
-  {
-    readonly defaults: readonly [number, number];
-    readonly corners: readonly [
-      0 | 1 | undefined,
-      0 | 1 | undefined,
-      0 | 1 | undefined,
-      0 | 1 | undefined,
-    ];
-    readonly round: boolean | readonly [boolean, boolean];
-  }
-> = new Map([
-  // One corner: the top-right, the one Word's own preview shows cut.
-  [
-    'round1Rect',
-    { defaults: [16667, 0], corners: [undefined, 0, undefined, undefined], round: true },
-  ],
-  [
-    'snip1Rect',
-    { defaults: [16667, 0], corners: [undefined, 0, undefined, undefined], round: false },
-  ],
-  // Two the same: adj1 the top pair, adj2 the bottom pair.
-  ['round2SameRect', { defaults: [16667, 0], corners: [0, 0, 1, 1], round: true }],
-  ['snip2SameRect', { defaults: [16667, 0], corners: [0, 0, 1, 1], round: false }],
-  // Two diagonal: adj1 top-left and bottom-right, adj2 the other pair.
-  ['round2DiagRect', { defaults: [16667, 0], corners: [0, 1, 0, 1], round: true }],
-  ['snip2DiagRect', { defaults: [16667, 0], corners: [0, 1, 0, 1], round: false }],
-  // One snipped (top-left) and one rounded (top-right).
-  [
-    'snipRoundRect',
-    { defaults: [16667, 16667], corners: [0, 1, undefined, undefined], round: [false, true] },
-  ],
-]);
-
-// A rectangle whose corners are rounded or cut off by the preset's guides.
-function cornerRect(
-  preset: string,
-  w: number,
-  h: number,
-  adjust: ReadonlyMap<string, number>,
-): VectorPath {
-  const spec = CORNER_RECTS.get(preset)!;
-  const ss = Math.min(w, h);
-  // The one-guide presets name it `adj`; the two-guide ones `adj1`/`adj2`.
-  const guide = (i: 0 | 1): number => {
-    const named =
-      adjust.get(i === 0 ? 'adj1' : 'adj2') ?? (i === 0 ? adjust.get('adj') : undefined);
-    return clamp((named ?? spec.defaults[i]) / 100000, 0, 0.5) * ss;
-  };
-  const corners = spec.corners.map((g): Corner => {
-    if (g === undefined) return SQUARE;
-    const round = typeof spec.round === 'boolean' ? spec.round : spec.round[g];
-    return { cut: guide(g), round };
-  }) as [Corner, Corner, Corner, Corner];
-  return roundedCorners(w, h, corners);
-}
-
-// Traverse the box clockwise in the y-up frame — top-left, top-right,
-// bottom-right, bottom-left — finishing each corner as its {@link Corner} says.
-function roundedCorners(
-  w: number,
-  h: number,
-  [tl, tr, br, bl]: readonly [Corner, Corner, Corner, Corner],
-): VectorPath {
-  // Corner: its own point, its centre when rounded, and the angle the incoming
-  // edge arrives at (each corner sweeps 90° clockwise from there).
-  const at: ReadonlyArray<{
-    c: Corner;
-    from: readonly [number, number];
-    to: readonly [number, number];
-    centre: readonly [number, number];
-    start: number;
-  }> = [
-    { c: tl, from: [0, h - tl.cut], to: [tl.cut, h], centre: [tl.cut, h - tl.cut], start: Math.PI },
-    {
-      c: tr,
-      from: [w - tr.cut, h],
-      to: [w, h - tr.cut],
-      centre: [w - tr.cut, h - tr.cut],
-      start: Math.PI / 2,
-    },
-    { c: br, from: [w, br.cut], to: [w - br.cut, 0], centre: [w - br.cut, br.cut], start: 0 },
-    { c: bl, from: [bl.cut, 0], to: [0, bl.cut], centre: [bl.cut, bl.cut], start: -Math.PI / 2 },
-  ];
-  const b = new PathBuilder();
-  at.forEach((corner, i) => {
-    if (i === 0) b.moveTo(corner.from[0], corner.from[1]);
-    else b.lineTo(corner.from[0], corner.from[1]);
-    if (corner.c.cut <= 0) return;
-    if (corner.c.round) {
-      b.append(
-        arcToBeziers(
-          corner.centre[0],
-          corner.centre[1],
-          corner.c.cut,
-          corner.c.cut,
-          corner.start,
-          -Math.PI / 2,
-        ),
-      );
-    } else {
-      b.lineTo(corner.to[0], corner.to[1]);
-    }
-  });
-  return b.close().build();
-}
-
-// §20.1.10.55 star4…star32 — the star family's three published guides. `adj` is
-// the inner radius as a fraction of 50000; `hf`/`vf` stretch the vertex ellipse
-// so the outermost points land exactly on the box, which is why an odd star
-// (star5, star7) needs a different pull horizontally and vertically.
-interface StarPreset {
-  readonly points: number;
-  readonly adj: number;
-  readonly hf: number;
-  readonly vf: number;
-}
-
-const STARS: ReadonlyMap<string, StarPreset> = new Map([
-  ['star4', { points: 4, adj: 12500, hf: 100000, vf: 100000 }],
-  ['star5', { points: 5, adj: 19098, hf: 105146, vf: 110557 }],
-  ['star6', { points: 6, adj: 28868, hf: 115470, vf: 100000 }],
-  ['star7', { points: 7, adj: 34601, hf: 102572, vf: 105210 }],
-  ['star8', { points: 8, adj: 37500, hf: 100000, vf: 100000 }],
-  ['star10', { points: 10, adj: 42533, hf: 105146, vf: 100000 }],
-  ['star12', { points: 12, adj: 37500, hf: 100000, vf: 100000 }],
-  ['star16', { points: 16, adj: 37500, hf: 100000, vf: 100000 }],
-  ['star24', { points: 24, adj: 37500, hf: 100000, vf: 100000 }],
-  ['star32', { points: 32, adj: 37500, hf: 100000, vf: 100000 }],
-]);
-
-// An n-pointed star: outer vertices every 360/n° starting at the top, inner
-// vertices halfway between them at `adj/50000` of the radius. The ellipse is
-// (w/2·hf, h/2·vf) about a centre pushed to (w/2, h/2·vf), so `vf` scales the
-// whole figure about the box's TOP edge and the topmost point stays at y=0.
-function star(
-  w: number,
-  h: number,
-  preset: StarPreset,
-  adjust: ReadonlyMap<string, number>,
-): VectorPath {
-  const inner = clamp(frac(adjust, 'adj', preset.adj) * 2, 0, 1);
-  const hf = preset.hf / 100000;
-  const vf = preset.vf / 100000;
-  const pts: Array<readonly [number, number]> = [];
-  for (let i = 0; i < preset.points; i++) {
-    const out = -Math.PI / 2 + (i * 2 * Math.PI) / preset.points;
-    for (const [angle, r] of [
-      [out, 1],
-      [out + Math.PI / preset.points, inner],
-    ] as const) {
-      const x = (w / 2) * (1 + hf * r * Math.cos(angle));
-      // Path space is y-down; the local frame is y-up, hence h − y.
-      pts.push([x, h - (h / 2) * vf * (1 + r * Math.sin(angle))]);
-    }
-  }
-  return polygon(pts);
-}
-
-// Regular n-gon inscribed in the box, first vertex at the top (pointing up).
 /**
  * The smiley face's paths in the local y-up frame, from its definition's
  * guides (y down there): eyes of w·1125/21600 by h·1125/21600 whose left ends
@@ -1421,113 +623,6 @@ function smileyFace(w: number, h: number, a: number): Array<VectorPath> {
     { ...eyes.build(), fillMode: 'darkenLess' },
     { ...mouth, fillMode: 'none' },
   ];
-}
-
-/**
- * A cylinder standing on its base: the body under its lid, and the lid drawn
- * again on top so its near edge shows.
- *
- * Both paths are wound the SAME way round. Wound against each other a nonzero
- * fill cancels the two and the top comes out hollow, which is how the flowchart
- * disk of tdf114848's fifth page had been drawn all along; and the base bulges
- * DOWN, which the same shape had going up.
- */
-function cylinder(w: number, h: number, ry: number): Array<VectorPath> {
-  const [rx, cx] = [w / 2, w / 2];
-  const body = new PathBuilder()
-    .moveTo(0, ry)
-    .lineTo(0, h - ry)
-    .append(arcToBeziers(cx, h - ry, rx, ry, Math.PI, -Math.PI))
-    .lineTo(w, ry)
-    .append(arcToBeziers(cx, ry, rx, ry, 0, -Math.PI))
-    .close()
-    .build();
-  const lid = new PathBuilder()
-    .moveTo(w, h - ry)
-    .append(arcToBeziers(cx, h - ry, rx, ry, 0, -2 * Math.PI))
-    .close()
-    .build();
-  return [body, lid];
-}
-
-/**
- * A cylinder lying on its side: the body with a rounded end at each side, and
- * the near cap drawn again over the right one. Wound like {@link cylinder}, and
- * for the same reason — the two paths must turn the same way or a nonzero fill
- * cancels them.
- */
-function drum(w: number, h: number, rx: number): Array<VectorPath> {
-  const [ry, cy] = [h / 2, h / 2];
-  const body = new PathBuilder()
-    .moveTo(w - rx, h)
-    .lineTo(rx, h)
-    .append(arcToBeziers(rx, cy, rx, ry, Math.PI / 2, Math.PI))
-    .lineTo(w - rx, 0)
-    .append(arcToBeziers(w - rx, cy, rx, ry, -Math.PI / 2, Math.PI))
-    .close()
-    .build();
-  const cap = new PathBuilder()
-    .moveTo(w, cy)
-    .append(arcToBeziers(w - rx, cy, rx, ry, 0, 2 * Math.PI))
-    .close()
-    .build();
-  return [body, cap];
-}
-
-/**
- * A rectangular callout's outline as its definition in
- * presetShapeDefinitions.xml gives it, y DOWN: the rectangle, its tail run out
- * from whichever side faces the point `adj1`/`adj2` name (fractions of the box
- * from its centre), between 2/12 and 5/12 of that side or 7/12 and 10/12 of
- * it, nearer the point (fn-pt pN). The definition keeps a corner on each side
- * whether or not the tail leaves it; those that repeat the one before are
- * dropped.
- *
- * @param w      Box width in points.
- * @param h      Box height in points.
- * @param adjust Raw `a:gd` adjust guides by name.
- * @returns The corners in path order, y down.
- */
-function wedgeRectCallout(
-  w: number,
-  h: number,
-  adjust: ReadonlyMap<string, number>,
-): Array<readonly [number, number]> {
-  const dxPos = w * frac(adjust, 'adj1', -20833);
-  const dyPos = h * frac(adjust, 'adj2', 62500);
-  const [xPos, yPos] = [w / 2 + dxPos, h / 2 + dyPos];
-  // Which side the tail leaves: past the box's diagonal, the top or bottom.
-  const dz = Math.abs(dyPos) - Math.abs(w > 0 ? (dxPos * h) / w : 0);
-  const [x1, x2] = dxPos > 0 ? [(w * 7) / 12, (w * 10) / 12] : [(w * 2) / 12, (w * 5) / 12];
-  const [y1, y2] = dyPos > 0 ? [(h * 7) / 12, (h * 10) / 12] : [(h * 2) / 12, (h * 5) / 12];
-  const pick = <T>(c: number, a: T, b: T): T => (c > 0 ? a : b);
-  const xl = pick(dz, 0, pick(dxPos, 0, xPos));
-  const yl = pick(dz, y1, pick(dxPos, y1, yPos));
-  const xt = pick(dz, pick(dyPos, x1, xPos), x1);
-  const yt = pick(dz, pick(dyPos, 0, yPos), 0);
-  const xr = pick(dz, w, pick(dxPos, xPos, w));
-  const yr = pick(dz, y1, pick(dxPos, yPos, y1));
-  const xb = pick(dz, pick(dyPos, xPos, x1), x1);
-  const yb = pick(dz, pick(dyPos, yPos, h), h);
-  const pts: Array<readonly [number, number]> = [
-    [0, 0],
-    [x1, 0],
-    [xt, yt],
-    [x2, 0],
-    [w, 0],
-    [w, y1],
-    [xr, yr],
-    [w, y2],
-    [w, h],
-    [x2, h],
-    [xb, yb],
-    [x1, h],
-    [0, h],
-    [0, y2],
-    [xl, yl],
-    [0, y1],
-  ];
-  return pts.filter(([x, y], i) => i === 0 || x !== pts[i - 1]![0] || y !== pts[i - 1]![1]);
 }
 
 /**
