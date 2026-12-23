@@ -706,7 +706,7 @@ export function parseChart(
     }
   }
 
-  const { title, isMadeUp } = chartTitle(chart, series);
+  const { title, isMadeUp } = chartTitle(chart, series, by2007, type === 'pie' && !doughnut);
   const titleNode = poChildren(chart).find((c) => poIs(c, 'c:title'));
   const legendEntries = legendEntriesOf(legend, (entry) =>
     textDefaults ? legendEntryStyle(entry, textStyles.legend, readFill, hostText) : undefined,
@@ -1745,20 +1745,31 @@ function collectAT(node: PoNode): string {
  * was authored in Swedish, where Excel prints "Diagramrubrik". English is what
  * both references print here, and what we have to pick.
  *
- * @param chart  The `c:chart` element.
- * @param series The chart's series, for the single-series case.
+ * Without a `c:title` a chart of one series that has a name is called by it all the
+ * same, unless that title is deleted; one that says nothing of it is so, but in a file
+ * of Office 2007 (our probe ch13).
+ *
+ * @param chart        The `c:chart` element.
+ * @param series       The chart's series, for the single-series case.
+ * @param by2007       Whether Office 2007 wrote the file.
+ * @param isFirstAlone Whether the chart shows the first of its series alone, as a pie does.
  * @returns The title's text and whether it is made up; nothing when there is no title to draw.
  */
 function chartTitle(
   chart: PoNode,
   series: ReadonlyArray<{ name?: string }>,
+  by2007: boolean,
+  isFirstAlone: boolean,
 ): { readonly title?: string; readonly isMadeUp?: boolean } {
   const node = poChildren(chart).find((c) => poIs(c, 'c:title'));
-  if (!node) return {};
+  const deleted = poToggle(poChildren(chart).find((c) => poIs(c, 'c:autoTitleDeleted')));
+  if (!node) {
+    const name = series.length === 1 || isFirstAlone ? series[0]?.name : undefined;
+    return name !== undefined && !(deleted ?? !by2007) ? { title: name, isMadeUp: true } : {};
+  }
   const authored = collectAT(node) || cachedTitleText(node);
   if (authored) return { title: authored };
-  const deleted = poVal(poChildren(chart).find((c) => poIs(c, 'c:autoTitleDeleted'))) === '1';
-  if (deleted) return {};
+  if (deleted === true) return {};
   const title = (series.length === 1 ? series[0]?.name : undefined) ?? 'Chart Title';
   return { title, isMadeUp: true };
 }

@@ -25,12 +25,15 @@ interface Look {
   readonly after?: string;
   /** What its axes say of themselves beside where they stand. */
   readonly axis?: string;
+  /** Whether it says that it has no title made up; said unless this is `false`. */
+  readonly untitled?: boolean;
   /** The axis of its series, a surface's. */
   readonly series?: string;
 }
 const xmlOf = (look: Look): string => {
   const { kind = 'barChart', head = '<c:barDir val="col"/>', values = [[4, 3, 2]] } = look;
-  const { labels = '', before = '', after = '', axis = '<c:delete val="0"/>' } = look;
+  const { labels = '', after = '', axis = '<c:delete val="0"/>' } = look;
+  const before = `${look.before ?? ''}${look.untitled === false ? '' : '<c:autoTitleDeleted val="1"/>'}`;
   const round = kind.startsWith('pie');
   const series = values.map(
     (own, i) =>
@@ -165,6 +168,21 @@ describe('what a chart leaves unsaid', () => {
       for (const chart of both({ before: said }))
         expect(top(chart, true) > top(in2007, true)).toBe(over);
     }
+  });
+
+  it('is no title, but in one of Office 2007 the name of its one series', () => {
+    const titled = (look: Look) => both({ ...look, untitled: false }).map((chart) => chart.title);
+    expect(titled({})).toEqual([undefined, 'S1']);
+    const [, in2007] = both({ untitled: false });
+    expect(sceneOf(in2007).labels.map((label) => label.text)).toContain('S1');
+    // Its own words decide, whatever the version.
+    const said = (val: string) => titled({ before: `<c:autoTitleDeleted val="${val}"/>` });
+    expect(said('0')).toEqual(['S1', 'S1']);
+    expect(said('1')).toEqual([undefined, undefined]);
+    // Of several series none gives its name, but the first of a pie, which shows that one alone.
+    const values = [[4, 3, 2], [1, 2, 3]]; // prettier-ignore
+    expect(titled({ values })).toEqual([undefined, undefined]);
+    expect(titled({ values, kind: 'pieChart' })).toEqual([undefined, 'S1']);
   });
 
   it('is a legend over the plot, and beside it in one of Office 2007 and for LibreOffice', () => {
