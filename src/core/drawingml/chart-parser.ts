@@ -19,6 +19,7 @@ import type {
   ChartLineStyle,
   ChartMarker,
   ChartMarkerSymbol,
+  ChartOfPie,
   ChartPlacements,
   ChartPointLabel,
   ChartSeries,
@@ -91,6 +92,7 @@ const TYPE_OF_TAG: Readonly<Record<string, ChartType>> = {
   'c:pieChart': 'pie',
   'c:pie3DChart': 'pie',
   'c:doughnutChart': 'pie',
+  'c:ofPieChart': 'pie',
   'c:areaChart': 'area',
   'c:area3DChart': 'area',
   'c:scatterChart': 'scatter',
@@ -295,6 +297,7 @@ export function parseChart(
     ? (scatterStyleRaw as Chart['scatterStyle'])
     : undefined;
   const bubbles = group && poIs(group, 'c:bubbleChart') ? bubblesOf(group) : undefined;
+  const ofPie = group && poIs(group, 'c:ofPieChart') ? ofPieOf(group, resolveColor) : undefined;
   const barDir = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:barDir'))) : undefined;
   const grouping = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:grouping'))) : undefined;
   const doughnut = group ? poIs(group, 'c:doughnutChart') : false;
@@ -623,6 +626,7 @@ export function parseChart(
     ...(barDir === 'col' || barDir === 'bar' ? { barDir } : {}),
     ...(isGrouping(grouping) ? { grouping } : {}),
     ...(doughnut ? { doughnut: true } : {}),
+    ...(ofPie ? { ofPie } : {}),
     ...(radarStyle ? { radarStyle } : {}),
     ...(radarSpokes ? { radarSpokes } : {}),
     ...(type === 'radar' && axisOrientation(valRoleAx) === 'maxMin'
@@ -736,15 +740,13 @@ function chartStyle(tree: ReadonlyArray<PoNode>): number {
 const UNDRAWN_GROUPS: Readonly<Record<string, ChartUndrawn>> = {
   'c:surfaceChart': 'surface',
   'c:surface3DChart': 'surface',
-  'c:ofPieChart': 'ofPie',
   'c:line3DChart': 'flat',
   'c:area3DChart': 'flat',
 };
 
 /**
  * What of a plot area nothing draws: §21.2.2.204 `c:surfaceChart`, §21.2.2.203
- * `c:surface3DChart` and §21.2.2.126 `c:ofPieChart`, of which no series is read,
- * and in the groups that are, §21.2.2.211 `c:trendline`, §21.2.2.55 `c:errBars`
+ * `c:surface3DChart`, of which no series is read, and in the groups that are, §21.2.2.211 `c:trendline`, §21.2.2.55 `c:errBars`
  * and the like.
  */
 function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
@@ -758,7 +760,7 @@ function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
     if (group) found.add(group);
     if (!(tag in TYPE_OF_TAG)) continue;
     for (const own of poChildren(part)) {
-      if (poIs(own, 'c:serLines')) found.add('seriesLines');
+      if (poIs(own, 'c:serLines') && tag !== 'c:ofPieChart') found.add('seriesLines');
       if (poIs(own, 'c:dropLines') && TYPE_OF_TAG[tag] === 'area') found.add('dropLines');
       if (isShapedBar(own)) found.add('barShape');
       if (isSolidBubble(own)) found.add('flatBubbles');
@@ -1047,6 +1049,38 @@ function bubblesOf(group: PoNode): ChartBubbles {
       : {}),
     ...(poVal(part('c:sizeRepresents')) === 'w' ? { byWidth: true } : {}),
     ...(poToggle(part('c:showNegBubbles')) ? { showNegative: true } : {}),
+  };
+}
+
+const SPLIT_OF: Readonly<Record<string, NonNullable<ChartOfPie['split']>>> = {
+  pos: 'position',
+  val: 'value',
+  percent: 'percent',
+  cust: 'custom',
+};
+
+/** §21.2.2.126 — the second plot of a pie of pie, or of a bar of pie. */
+function ofPieOf(group: PoNode, resolveColor: ColorResolver): ChartOfPie {
+  const part = (tag: string): PoNode | undefined => poChildren(group).find((c) => poIs(c, tag));
+  const split = SPLIT_OF[poVal(part('c:splitType')) ?? ''];
+  const splitAt = Number(poVal(part('c:splitPos')) ?? NaN);
+  const custom = part('c:custSplit');
+  const size = poPercentAttr(part('c:secondPieSize'), 'val', 1);
+  const lines = part('c:serLines');
+  return {
+    ...(poVal(part('c:ofPieType')) === 'bar' ? { asBar: true } : {}),
+    ...(split ? { split } : {}),
+    ...(Number.isFinite(splitAt) ? { splitAt } : {}),
+    ...(custom
+      ? {
+          secondPoints: poChildren(custom)
+            .filter((c) => poIs(c, 'c:secondPiePt'))
+            .map((c) => Number(poVal(c)))
+            .filter((idx) => Number.isInteger(idx) && idx >= 0),
+        }
+      : {}),
+    ...(size !== undefined && size !== 75 ? { sizePercent: Math.min(200, Math.max(5, size)) } : {}),
+    ...(lines ? { seriesLine: lineStyleOf(lines, resolveColor) ?? {} } : {}),
   };
 }
 

@@ -14,6 +14,7 @@ import type {
   ChartLineStyle,
   ChartMarker,
   ChartMarkerSymbol,
+  ChartOfPie,
   ChartPlacement,
   ChartSeries,
   ChartTextStyle,
@@ -3603,40 +3604,30 @@ function sliceOutline(
   return { strokeHex: line.colorHex, strokeWidthPt: line.widthPt ?? 0.75 };
 }
 
-/**
- * Lay out a pie/doughnut {@link Chart} into a {@link ChartScene}: the first
- * series' values become proportional wedges (a centre hole for doughnut),
- * with a legend instead of axes.
- *
- * @param chart   The pie/doughnut chart.
- * @param wPt     Frame width in points.
- * @param hPt     Frame height in points.
- * @param measure Text measurer used to size labels and the legend.
- * @returns The positioned scene primitives.
- */
-export function buildPieScene(
+/** A pie's title and legend, and the room they leave it. */
+interface PieFrame {
+  readonly title: ReturnType<typeof titleLines>;
+  readonly legend: ReturnType<typeof layoutLegend>;
+  readonly availW: number;
+  readonly availH: number;
+  /** The middle of that room. */
+  readonly cx: number;
+  readonly cy: number;
+}
+
+function pieFrame(
   chart: Chart,
+  series: ChartSeries,
   wPt: number,
   hPt: number,
   measure: MeasureText,
-): ChartScene {
-  const rects: Array<ChartRect> = [];
-  const wedges: Array<ChartWedge> = [];
-  const labels: Array<ChartLabel> = [];
-
-  const series = chart.series[0];
-  // A slice is as large as its number, whatever the sign: Excel for Mac gives our
-  // probe x9x's -20 a fifth of the pie, and labels it so.
-  const values = series ? series.values.map(Math.abs) : [];
-  const total = values.reduce((a, b) => a + b, 0);
-  if (!series || total <= 0) return { rects, polylines: [], wedges, labels };
-
+): PieFrame {
   const title = titleLines(chart, wPt, measure);
   // Pie legend lists categories (each in its slice colour). A pie written
   // without `<c:cat>` has none, and its legend came out empty — the same case
   // the category axis already answers with the point indices, which is what
   // both references list: WithThreeCharts.xlsx's pie legend reads 1 to 6.
-  const legendEntries: Array<LegendEntry> = values.map((_, i) => ({
+  const legendEntries: Array<LegendEntry> = series.values.map((_, i) => ({
     name: chart.categories[i] ?? String(i + 1),
     colorHex: sliceColor(series, i, chart.seriesColorCycle),
     outline: barOutline(series, i),
@@ -3665,6 +3656,165 @@ export function buildPieScene(
   const cy = plotBox
     ? hPt - (plotBox.y + plotBox.h / 2) * hPt
     : 4 + legend.bottomHeight + availH / 2;
+  return { title, legend, availW, availH, cx, cy };
+}
+
+/**
+ * Where a label stands that the chart would set at (`bx`, `by`): there, or where
+ * the author dragged it (§21.2.2.104) — its own corner as a fraction of the chart,
+ * or that far from where the chart would set it — and always inside the chart.
+ */
+function whereMoved(
+  box: PieLabelBox,
+  bx: number,
+  by: number,
+  wPt: number,
+  hPt: number,
+): { bx: number; by: number } {
+  const moved = box.placement;
+  if (moved?.edge) {
+    if (moved.x !== undefined) bx = moved.x * wPt + box.width / 2;
+    if (moved.y !== undefined) by = hPt - moved.y * hPt - box.height / 2;
+  } else if (moved) {
+    bx += (moved.x ?? 0) * wPt;
+    by -= (moved.y ?? 0) * hPt;
+  }
+  return {
+    bx: Math.min(Math.max(bx, box.width / 2 + 2), wPt - box.width / 2 - 2),
+    by: Math.min(Math.max(by, box.height / 2 + 2), hPt - box.height / 2 - 2),
+  };
+}
+
+/** A pie's label where it stands, by its middle. */
+interface PlacedPieLabel {
+  readonly box: PieLabelBox;
+  readonly bx: number;
+  by: number;
+  /** Whether it is outside the pie there, or as high as it is moved to. */
+  readonly offAt: (by: number) => boolean;
+  /** Where its slice ends, toward it. */
+  readonly end: readonly [number, number];
+}
+
+/** Spread a pie's labels, tie the ones off their slices to them, and print them. */
+function pushPieLabels(
+  placed: ReadonlyArray<PlacedPieLabel>,
+  chart: Chart,
+  series: ChartSeries,
+  { labels, polylines }: { labels: Array<ChartLabel>; polylines: Array<ChartPolyline> },
+): void {
+  // Labels set outside the pie that would run into each other are stacked
+  // apart, top down, as Excel's best fit spreads the names of a run of thin
+  // slices — and kept off the chart's foot. A label its author placed stays
+  // where they put it, and the ones the chart sets give way to it.
+  const outside = placed
+    .filter((p) => p.box.where === 'out' || p.offAt(p.by))
+    .sort((a, b) => b.by - a.by);
+  const overlaps = (a: PlacedPieLabel, b: PlacedPieLabel): boolean =>
+    Math.abs(a.bx - b.bx) < (a.box.width + b.box.width) / 2 &&
+    Math.abs(a.by - b.by) < (a.box.height + b.box.height) / 2 + 2;
+  const fixed = outside.filter((p) => p.box.placement);
+  const chartSet = outside.filter((p) => !p.box.placement);
+  // Spreading compares each label with the ones before it, and a pie of a
+  // hundred thousand slices — a file can ask for one — made that a hang:
+  // past a few dozen labels a pie is a crowd no spreading reads, and they
+  // stay where they stand.
+  if (fixed.length + chartSet.length <= MOST_SPREAD_LABELS) {
+    chartSet.forEach((here, k) => {
+      // Every label its author placed is in the way wherever it stands, and so
+      // is every one the chart set above this one; moving under one may land
+      // on another, so the walk goes on until none is hit.
+      const blocks = (other: PlacedPieLabel): boolean => overlaps(other, here);
+      for (let pass = 0; pass <= fixed.length + k; pass++) {
+        const hit = fixed.find(blocks) ?? chartSet.slice(0, k).find(blocks);
+        if (!hit) break;
+        here.by = hit.by - (hit.box.height + here.box.height) / 2 - 2;
+      }
+    });
+    const lowest = chartSet.reduce<PlacedPieLabel | undefined>(
+      (low, p) => (low === undefined || p.by < low.by ? p : low),
+      undefined,
+    );
+    const under = lowest ? 2 - (lowest.by - lowest.box.height / 2) : 0;
+    if (under > 0) for (const p of chartSet) p.by += under;
+  }
+  for (const { box, bx, by, offAt, end } of placed) {
+    const moved = box.placement;
+    // §21.2.2.183 — a label off its slice is tied back to it, where the chart
+    // asks for leader lines; one dragged into the pie stands on its slice, and
+    // takes none (orderOfCNumFmtElements.xlsx's 67%).
+    const apart = offAt(by) && (box.where === 'out' || moved !== undefined);
+    if (apart && chart.dataLabels?.showLeaderLines) {
+      const [ex, ey] = end;
+      const tx = Math.min(Math.max(ex, bx - box.width / 2), bx + box.width / 2);
+      const ty = Math.min(Math.max(ey, by - box.height / 2), by + box.height / 2);
+      if (Math.hypot(tx - ex, ty - ey) > 3) {
+        polylines.push(
+          ...leaderLine(chart.dataLabels, [
+            [ex, ey],
+            [tx, ty],
+          ]),
+        );
+      }
+    }
+    const { face } = box;
+    // White on the slice where the reader resolved no colour; the chart's own
+    // colour off it, on a ring, or for a label the author typed.
+    const colorHex =
+      box.where === 'out' ||
+      moved !== undefined ||
+      box.custom ||
+      chart.doughnut ||
+      labelTextOf(chart, series, box.index)?.colorHex
+        ? face.colorHex
+        : 'FFFFFF';
+    box.lines.forEach((line, k) => {
+      labels.push({
+        text: line,
+        x: bx,
+        y: by - face.sizePt / 3 + ((box.lines.length - 1) / 2 - k) * face.sizePt * 1.2,
+        ...face,
+        colorHex,
+        align: 'center',
+      });
+    });
+  }
+}
+
+/**
+ * Lay out a pie/doughnut {@link Chart} into a {@link ChartScene}: the first
+ * series' values become proportional wedges (a centre hole for doughnut),
+ * with a legend instead of axes.
+ *
+ * @param chart   The pie/doughnut chart.
+ * @param wPt     Frame width in points.
+ * @param hPt     Frame height in points.
+ * @param measure Text measurer used to size labels and the legend.
+ * @returns The positioned scene primitives.
+ */
+export function buildPieScene(
+  chart: Chart,
+  wPt: number,
+  hPt: number,
+  measure: MeasureText,
+): ChartScene {
+  const rects: Array<ChartRect> = [];
+  const wedges: Array<ChartWedge> = [];
+  const labels: Array<ChartLabel> = [];
+
+  const series = chart.series[0];
+  // A slice is as large as its number, whatever the sign: Excel for Mac gives our
+  // probe x9x's -20 a fifth of the pie, and labels it so.
+  const values = series ? series.values.map(Math.abs) : [];
+  const total = values.reduce((a, b) => a + b, 0);
+  if (!series || total <= 0) return { rects, polylines: [], wedges, labels };
+  if (chart.ofPie) {
+    const second = secondPlotOf(chart.ofPie, values, total);
+    if (second.size > 0) return ofPieScene(chart, series, values, second, wPt, hPt, measure);
+  }
+
+  const { title, legend, availW, availH, cx, cy } = pieFrame(chart, series, wPt, hPt, measure);
+  const plotBox = chart.plotBox;
 
   // §21.2.2.140 — a 3-D pie is a disc tilted to its view's elevation: an
   // ellipse `tilt` as tall as it is wide, standing `thickness` deep, its
@@ -3765,20 +3915,7 @@ export function buildPieScene(
         : rr * (box.where === 'ctr' ? 0.5 : box.where === 'end' ? 0.75 : 0.6);
       [bx, by] = d.point(i, box.mid, depth);
     }
-    // …or where the author dragged it (§21.2.2.104): its own corner as a
-    // fraction of the chart, or that far from where the chart would set it.
-    const moved = box.placement;
-    if (moved?.edge) {
-      if (moved.x !== undefined) bx = moved.x * wPt + box.width / 2;
-      if (moved.y !== undefined) by = hPt - moved.y * hPt - box.height / 2;
-    } else if (moved) {
-      bx += (moved.x ?? 0) * wPt;
-      by -= (moved.y ?? 0) * hPt;
-    }
-    return {
-      bx: Math.min(Math.max(bx, box.width / 2 + 2), wPt - box.width / 2 - 2),
-      by: Math.min(Math.max(by, box.height / 2 + 2), hPt - box.height / 2 - 2),
-    };
+    return whereMoved(box, bx, by, wPt, hPt);
   };
   // …and no label meant to stand outside the pie lies over it: the pie gives
   // way to the labels set round it. 45544.xlsx's names stand where its author
@@ -3885,87 +4022,246 @@ export function buildPieScene(
   }
 
   const polylines: Array<ChartPolyline> = [];
-  const placed = boxes.map((box) => ({ box, ...positionOf(box, r) }));
-  // Labels set outside the pie that would run into each other are stacked
-  // apart, top down, as Excel's best fit spreads the names of a run of thin
-  // slices — and kept off the chart's foot. A label its author placed stays
-  // where they put it, and the ones the chart sets give way to it.
-  const outside = placed
-    .filter((p) => p.box.where === 'out' || across(p.bx, p.by, d.cyTop) >= r)
-    .sort((a, b) => b.by - a.by);
-  const overlaps = (a: (typeof placed)[number], b: (typeof placed)[number]): boolean =>
-    Math.abs(a.bx - b.bx) < (a.box.width + b.box.width) / 2 &&
-    Math.abs(a.by - b.by) < (a.box.height + b.box.height) / 2 + 2;
-  const fixed = outside.filter((p) => p.box.placement);
-  const chartSet = outside.filter((p) => !p.box.placement);
-  // Spreading compares each label with the ones before it, and a pie of a
-  // hundred thousand slices — a file can ask for one — made that a hang:
-  // past a few dozen labels a pie is a crowd no spreading reads, and they
-  // stay where they stand.
-  if (fixed.length + chartSet.length <= MOST_SPREAD_LABELS) {
-    chartSet.forEach((here, k) => {
-      // Every label its author placed is in the way wherever it stands, and so
-      // is every one the chart set above this one; moving under one may land
-      // on another, so the walk goes on until none is hit.
-      const blocks = (other: (typeof placed)[number]): boolean => overlaps(other, here);
-      for (let pass = 0; pass <= fixed.length + k; pass++) {
-        const hit = fixed.find(blocks) ?? chartSet.slice(0, k).find(blocks);
-        if (!hit) break;
-        here.by = hit.by - (hit.box.height + here.box.height) / 2 - 2;
-      }
-    });
-    const lowest = chartSet.reduce<(typeof placed)[number] | undefined>(
-      (low, p) => (low === undefined || p.by < low.by ? p : low),
-      undefined,
-    );
-    const under = lowest ? 2 - (lowest.by - lowest.box.height / 2) : 0;
-    if (under > 0) for (const p of chartSet) p.by += under;
-  }
-  for (const { box, bx, by } of placed) {
-    const moved = box.placement;
-    // §21.2.2.183 — a label off its slice is tied back to it, where the chart
-    // asks for leader lines; one dragged into the pie stands on its slice, and
-    // takes none (orderOfCNumFmtElements.xlsx's 67%).
-    const off = (box.where === 'out' || moved !== undefined) && across(bx, by, d.cyTop) >= r;
-    if (off && chart.dataLabels?.showLeaderLines) {
-      const [ex, ey] = d.point(box.index, box.mid, r);
-      const tx = Math.min(Math.max(ex, bx - box.width / 2), bx + box.width / 2);
-      const ty = Math.min(Math.max(ey, by - box.height / 2), by + box.height / 2);
-      if (Math.hypot(tx - ex, ty - ey) > 3) {
-        polylines.push(
-          ...leaderLine(chart.dataLabels, [
-            [ex, ey],
-            [tx, ty],
-          ]),
-        );
-      }
-    }
-    const { face } = box;
-    // White on the slice where the reader resolved no colour; the chart's own
-    // colour off it, on a ring, or for a label the author typed.
-    const colorHex =
-      box.where === 'out' ||
-      moved !== undefined ||
-      box.custom ||
-      chart.doughnut ||
-      labelTextOf(chart, series, box.index)?.colorHex
-        ? face.colorHex
-        : 'FFFFFF';
-    box.lines.forEach((line, k) => {
-      labels.push({
-        text: line,
-        x: bx,
-        y: by - face.sizePt / 3 + ((box.lines.length - 1) / 2 - k) * face.sizePt * 1.2,
-        ...face,
-        colorHex,
-        align: 'center',
-      });
-    });
-  }
+  const placed = boxes.map((box): PlacedPieLabel => {
+    const { bx, by } = positionOf(box, r);
+    const offAt = (y: number): boolean => across(bx, y, d.cyTop) >= r;
+    return { box, bx, by, offAt, end: d.point(box.index, box.mid, r) };
+  });
+  pushPieLabels(placed, chart, series, { labels, polylines });
 
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   legend.emit({ rects, labels, polylines, marks: [], wedges });
   return { rects, polylines, wedges, labels, ...(polygons.length > 0 ? { polygons } : {}) };
+}
+
+// ─── pie of pie, bar of pie ─────────────────────────────────────────────────
+/**
+ * §21.2.2.196 `c:splitType` — the points of the second plot, none where they are
+ * nothing together. Left to the application, they are the last third, as many as
+ * Microsoft's own examples have there: two of four to six, three of seven to nine.
+ */
+function secondPlotOf(
+  { split, splitAt = 0, secondPoints = [] }: ChartOfPie,
+  values: ReadonlyArray<number>,
+  total: number,
+): ReadonlySet<number> {
+  const n = values.length;
+  const last = split === 'position' ? splitAt : Math.ceil(n / 3);
+  const named = new Set(split === 'custom' ? secondPoints : []);
+  const isSecond = (v: number, i: number): boolean => {
+    if (split === 'custom') return named.has(i);
+    if (split === 'value') return v < splitAt;
+    if (split === 'percent') return (v / total) * 100 < splitAt;
+    return i >= n - last;
+  };
+  const second = new Set(values.flatMap((v, i) => (isSecond(v, i) ? [i] : [])));
+  return [...second].some((i) => values[i]! > 0) ? second : new Set();
+}
+
+/** What Office calls the slice that stands for the second plot's points. */
+export const OTHER_SLICE = 'Other';
+/** The second plot's bar, of its height. */
+const SECOND_BAR_WIDTH = 0.5;
+/** The gap between the plots, of their mean width, at a `c:gapWidth` of 100. */
+const PLOT_GAP = 0.5;
+
+/** A pie, or the bar beside one: its points with something to show, and where they are. */
+interface PiePart {
+  readonly values: ReadonlyArray<number>;
+  readonly starts: ReadonlyArray<number>;
+  readonly sweeps: ReadonlyArray<number>;
+  /** How far its slices stand out from its middle, of its radius: the farthest. */
+  readonly out: number;
+}
+
+/**
+ * §21.2.2.126 `c:ofPieChart` — the first pie, turned so that the slice of all the
+ * second plot's points faces it, and that plot beside it: a pie, or a bar of them
+ * stacked. Its size is of the first's (`c:secondPieSize`), and so is a share: a
+ * point has the same percentage in either.
+ */
+function ofPieScene(
+  chart: Chart,
+  series: ChartSeries,
+  values: ReadonlyArray<number>,
+  second: ReadonlySet<number>,
+  wPt: number,
+  hPt: number,
+  measure: MeasureText,
+): ChartScene {
+  const { asBar = false, sizePercent = 75, seriesLine } = chart.ofPie!;
+  const rects: Array<ChartRect> = [];
+  const wedges: Array<ChartWedge> = [];
+  const labels: Array<ChartLabel> = [];
+  const polylines: Array<ChartPolyline> = [];
+  const { title, legend, availW, availH, cx, cy } = pieFrame(chart, series, wPt, hPt, measure);
+
+  // The slice of the second plot's points is the point after the last.
+  const other = values.length;
+  const total = values.reduce((a, b) => a + b, 0);
+  const rest = [...second].reduce((a, i) => a + values[i]!, 0);
+  const shares = wholePercents(values, total);
+  const percents = [...shares, [...second].reduce((a, i) => a + shares[i]!, 0)];
+  const named: Chart = {
+    ...chart,
+    categories: [...values.map((_, i) => chart.categories[i] ?? String(i + 1)), OTHER_SLICE],
+  };
+  const all: ChartSeries = { ...series, values: [...series.values, rest] };
+  const outOf = (i: number): number =>
+    (atPoint(series.pointExplosions, i)?.percent ?? series.explosion ?? 0) / 100;
+  const partOf = (own: ReadonlyArray<number>, sum: number, from: number): PiePart => {
+    const sweeps = own.map((v) => -(v / sum) * 2 * Math.PI);
+    let at = from;
+    const starts = sweeps.map((sweep) => (at += sweep) - sweep);
+    const out = own.reduce((most, v, i) => (v > 0 ? Math.max(most, outOf(i)) : most), 0);
+    return { values: own, starts, sweeps, out };
+  };
+  const facing = (rest / total) * Math.PI;
+  const first = partOf([...values.map((v, i) => (second.has(i) ? 0 : v)), rest], total, -facing);
+  const next = partOf(
+    values.map((v, i) => (second.has(i) ? v : 0)),
+    rest,
+    Math.PI / 2,
+  );
+
+  // Everything in radii of the first pie, and then as large as the room takes.
+  const size = Math.min(200, Math.max(5, sizePercent)) / 100;
+  const nextOut = asBar ? 0 : next.out;
+  const nextW = asBar ? 2 * size * SECOND_BAR_WIDTH : 2 * size * (1 + nextOut);
+  const mean = (2 + (asBar ? nextW : 2 * size)) / 2;
+  const gap = (Math.min(500, chart.gapPercent ?? 150) / 100) * PLOT_GAP * mean;
+  const wide = 2 * (1 + first.out) + gap + nextW;
+  const high = 2 * Math.max(1 + first.out, size * (1 + nextOut));
+  const fullR = Math.max(1, Math.min(availW / wide, availH / high) * (chart.plotBox ? 1 : 0.95));
+
+  /** Both plots for a radius of the first: their middles, their points and their labels. */
+  const layoutAt = (r: number) => {
+    const x1 = cx - (wide * r) / 2 + (1 + first.out) * r;
+    const x2 = cx + (wide * r) / 2 - (nextW * r) / 2;
+    const r2 = size * r;
+    const bar = { x: x2 - (nextW * r) / 2, w: nextW * r, bottom: cy - r2 };
+    const tall = (i: number): number => (next.values[i]! / rest) * 2 * r2;
+    let up = bar.bottom;
+    const bases = next.values.map((_, i) => (up += tall(i)) - tall(i));
+    const slice = (part: PiePart, i: number) => {
+      const own = part === first ? r : r2;
+      const mid = part.starts[i]! + part.sweeps[i]! / 2;
+      const x0 = (part === first ? x1 : x2) + Math.cos(mid) * outOf(i) * own;
+      const y0 = cy + Math.sin(mid) * outOf(i) * own;
+      return { x0, y0, r: own, mid };
+    };
+    const boxesOf = (part: PiePart, own: PieLabelRoom): ReadonlyArray<PieLabelBox> => {
+      const radius = part === first ? r : r2;
+      const { starts, sweeps } = part;
+      return pieLabelBoxes(
+        named,
+        all,
+        part.values,
+        total,
+        sweeps,
+        starts,
+        radius,
+        wPt,
+        measure,
+        own,
+      );
+    };
+    const onPie = (part: PiePart, box: PieLabelBox): PlacedPieLabel => {
+      const { x0, y0, r: own, mid } = slice(part, box.index);
+      // The slice of the others faces the second plot: past its end is that
+      // plot's place, where the gap is too narrow for the name.
+      const crowded = box.index === other && box.width + 2 * PIE_LABEL_GAP > gap * r;
+      const outside = box.where === 'out' && !crowded;
+      const at = (along: number) =>
+        [x0 + Math.cos(mid) * along, y0 + Math.sin(mid) * along] as const;
+      const inside = box.where === 'ctr' ? 0.5 : box.where === 'end' ? 0.75 : 0.6;
+      let [bx, by] = at(outside ? own + PIE_LABEL_GAP : own * inside);
+      if (outside) {
+        bx += (Math.cos(mid) >= 0 ? box.width : -box.width) / 2;
+        by += (Math.sin(mid) * box.height) / 2;
+      }
+      const stands = whereMoved(box, bx, by, wPt, hPt);
+      const offAt = (y: number): boolean => Math.hypot(stands.bx - x0, y - y0) >= own;
+      return { box, ...stands, offAt, end: at(own) };
+    };
+    const onBar = (box: PieLabelBox): PlacedPieLabel => {
+      const y = bases[box.index]! + tall(box.index) / 2;
+      const right = bar.x + bar.w;
+      const x = box.where === 'out' ? right + PIE_LABEL_GAP + box.width / 2 : bar.x + bar.w / 2;
+      const stands = whereMoved(box, x, y, wPt, hPt);
+      const off = stands.bx < bar.x || stands.bx > right;
+      return { box, ...stands, offAt: () => off, end: [right, y] };
+    };
+    const placed = [
+      ...boxesOf(first, { percents }).map((box) => onPie(first, box)),
+      ...(asBar
+        ? boxesOf(next, { percents, across: bar.w, tall }).map(onBar)
+        : boxesOf(next, { percents }).map((box) => onPie(next, box))),
+    ];
+    return { x1, x2, r2, bar, bases, tall, slice, placed };
+  };
+  // A label the chart sets outside a plot takes its room from both of them.
+  const inRoom = ({ box, bx, by }: PlacedPieLabel): boolean =>
+    box.where !== 'out' ||
+    box.placement !== undefined ||
+    (Math.abs(bx - cx) + box.width / 2 <= availW / 2 &&
+      Math.abs(by - cy) + box.height / 2 <= availH / 2);
+  let r = fullR;
+  let at = layoutAt(r);
+  const gives = !chart.plotBox && at.placed.length <= MOST_SPREAD_LABELS;
+  while (gives && r > fullR * 0.4 && !at.placed.every(inRoom)) at = layoutAt((r *= 0.95));
+
+  const paint = (i: number) => ({
+    fillHex: sliceColor(series, i, chart.seriesColorCycle),
+    ...sliceOutline(series, i),
+  });
+  for (const part of asBar ? [first] : [first, next]) {
+    part.values.forEach((v, i) => {
+      if (v <= 0) return;
+      const { x0, y0, r: own } = at.slice(part, i);
+      wedges.push({
+        cx: x0,
+        cy: y0,
+        r: own,
+        startRad: part.starts[i]!,
+        sweepRad: part.sweeps[i]!,
+        ...paint(i),
+      });
+    });
+  }
+  if (asBar) {
+    const { x, w } = at.bar;
+    next.values.forEach((v, i) => {
+      if (v > 0) rects.push({ x, y: at.bases[i]!, w, h: at.tall(i), ...paint(i) });
+    });
+  }
+
+  // §21.2.2.176 — the slice's two corners tied to the second plot's top and foot; where
+  // the slice is so wide that a line from its corner would cross the pie, from where
+  // the line touches it.
+  const stroke = seriesLine ? groupStroke(seriesLine) : null;
+  if (stroke) {
+    const { x0, y0 } = at.slice(first, other);
+    const toX = asBar ? at.bar.x : at.x2;
+    for (const side of [1, -1]) {
+      const toY = cy + side * at.r2;
+      const [dx, dy] = [toX - x0, side * (toY - y0)];
+      const touching = Math.atan2(dy, dx) + Math.acos(Math.min(1, r / Math.hypot(dx, dy)));
+      const angle = side * Math.min(facing, touching);
+      polylines.push({
+        points: [
+          [x0 + Math.cos(angle) * r, y0 + Math.sin(angle) * r],
+          [toX, toY],
+        ],
+        ...stroke,
+      });
+    }
+  }
+
+  pushPieLabels(at.placed, named, all, { labels, polylines });
+  pushChartTitle(labels, title, wPt, hPt, chart, measure);
+  legend.emit({ rects, labels, polylines, marks: [], wedges });
+  return { rects, polylines, wedges, labels };
 }
 
 // ─── radar chart ────────────────────────────────────────────────────────────
@@ -4365,6 +4661,15 @@ interface PieLabelBox {
   readonly custom: boolean;
 }
 
+/** What a pie's labels are not told by the pie: that of a second plot (§21.2.2.126). */
+interface PieLabelRoom {
+  /** Each point's share in whole percents, where it is of more than the slices here. */
+  readonly percents?: ReadonlyArray<number>;
+  /** The room across and up a point's part of a bar. */
+  readonly across?: number;
+  readonly tall?: (idx: number) => number;
+}
+
 /**
  * §21.2.2.48 — each slice's label, measured and placed: inside where the
  * position asks for it, outside for `outEnd`, and for `bestFit`, Excel's
@@ -4382,8 +4687,9 @@ function pieLabelBoxes(
   fullR: number,
   wPt: number,
   measure: MeasureText,
+  own: PieLabelRoom = {},
 ): Array<PieLabelBox> {
-  const percents = wholePercents(values, total);
+  const percents = own.percents ?? wholePercents(values, total);
   const out: Array<PieLabelBox> = [];
   for (let i = 0; i < values.length; i++) {
     const v = values[i] ?? 0;
@@ -4419,8 +4725,10 @@ function pieLabelBoxes(
     // the pie for a slice that is more than half of it: orderOfCNumFmtElements
     // .xlsx sets its 79% slice's "110кВ; 26,7млрд.кВтч; 79,2%" on one line.
     const across =
-      sweep >= Math.PI ? fullR * 1.6 : 2 * fullR * 0.6 * Math.sin(Math.min(sweep, Math.PI) / 2);
-    let fits = width + 4 <= across && lines.length * lineH <= fullR * 0.7;
+      own.across ??
+      (sweep >= Math.PI ? fullR * 1.6 : 2 * fullR * 0.6 * Math.sin(Math.min(sweep, Math.PI) / 2));
+    const tall = own.tall?.(i) ?? fullR * 0.7;
+    let fits = width + 4 <= across && lines.length * lineH <= tall;
     // A label the author dragged moved from where it stood unwrapped: the
     // offset is from THAT place (§21.2.2.104), outside its slice where it did
     // not fit — orderOfCNumFmtElements.xlsx's 67% slice's label, dragged up
@@ -4437,7 +4745,7 @@ function pieLabelBoxes(
         wrapAtSpaces(line, Math.min(across * 0.9, wPt * 0.3), (t) => widthIn(measure, t, face)),
       );
       const wrappedWidth = widest(wrapped);
-      if (wrappedWidth + 4 <= across && wrapped.length * lineH <= fullR * 0.7) {
+      if (wrappedWidth + 4 <= across && wrapped.length * lineH <= tall) {
         lines = wrapped;
         width = wrappedWidth;
         fits = true;

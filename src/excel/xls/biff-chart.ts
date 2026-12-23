@@ -17,6 +17,7 @@ import type {
   ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
+  ChartOfPie,
   ChartSeries,
   ChartSurface,
   ChartTextStyle,
@@ -142,11 +143,11 @@ const TYPE_OF_RECORD: Readonly<Record<number, ChartType>> = {
   0x101b: 'scatter',
   0x103e: 'radar',
   0x1040: 'radar',
+  0x1061: 'pie',
 };
-// …and those there is no type for: Surf, and BopPop, a pie or a bar of pie.
+// …and Surf, which there is no type for.
 const UNDRAWN_OF_RECORD: Readonly<Record<number, ChartUndrawn>> = {
   0x103f: 'surface',
-  0x1061: 'ofPie',
 };
 const REC_SCATTER = 0x101b;
 // MS-XLS §2.4.243 Scatter's fBubbles, the points are bubbles, and
@@ -165,6 +166,10 @@ const REC_BAR = 0x1017;
 const REC_LINE = 0x1018;
 const REC_PIE = 0x1019;
 const REC_AREA = 0x101a;
+// MS-XLS §2.4.25 BopPop, a pie or a bar of pie, and §2.4.26 BopPopCustom, whose
+// bits say which of its points stand in the second plot.
+const REC_BOPPOP = 0x1061;
+const REC_BOPPOPCUSTOM = 0x1067;
 const REC_RADAR = 0x103e;
 const REC_RADARAREA = 0x1040;
 // MS-XLS Radar's and RadarArea's fRdrAxLab: the categories are named round it.
@@ -449,6 +454,7 @@ export function parseBiffChart(
   const linked = { primary: sourceFormat(false), secondary: sourceFormat(true), formatCode };
   const undrawn = undrawnIn(chart, [...primary, ...(secondary ?? [])], groups, seriesNodes);
   const bubbles = type === 'scatter' ? bubblesOf(main?.typeRecord) : undefined;
+  const ofPie = main?.typeRecord?.type === REC_BOPPOP ? ofPieOf(main, formats) : undefined;
   return {
     type,
     ...(undrawn.length > 0 ? { undrawn } : {}),
@@ -468,6 +474,7 @@ export function parseBiffChart(
     ...(lineGroups.length > 0 ? { lineGroups } : {}),
     ...(type === 'scatter' && !bubbles ? { scatterStyle: 'lineMarker' } : {}),
     ...(bubbles ? { bubbles } : {}),
+    ...(ofPie ? { ofPie } : {}),
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
     ...(visibleOnly ? {} : { plotsHiddenCells: true }),
     ...(legendNode ? { legendPos: legendSide(legendNode) } : {}),
@@ -658,18 +665,9 @@ function plottedSeries(
  * other name for it. No file of ours has either record.
  */
 function lineGroupOf(group: ChartGroup, host: FormatHost): ReadonlyArray<ChartLineGroup> {
-  const { streams } = formatRecords(group.kids);
-  const auto: AutoLine = {
-    old: AUTO_RULE,
-    themed: { colorHex: '000000', widthPt: host.theme.lineWidths[0] ?? 0.75 },
-  };
-  const ruled = (id: number): ChartLineStyle | undefined => {
-    const at = group.kids.findIndex((n) => n.type === REC_CRTLINE && u16(n.data, 0) === id);
-    if (at < 0) return undefined;
-    return lineOf({ ...formatRecords(group.kids.slice(at + 1, at + 2)), streams }, auto, host, id);
-  };
-  const dropLine = ruled(LINE_DROP);
-  const highLowLine = ruled(LINE_HIGH_LOW);
+  const auto = automaticRule(host);
+  const dropLine = groupLine(group, LINE_DROP, host);
+  const highLowLine = groupLine(group, LINE_HIGH_LOW, host);
   const bars = group.kids.filter((n) => n.type === REC_DROPBAR);
   const barOf = (node: ChartNode, old: string, themed: string): ChartSurface => {
     const f = formatRecords(node.kids);
@@ -694,6 +692,64 @@ function lineGroupOf(group: ChartGroup, host: FormatHost): ReadonlyArray<ChartLi
         : {}),
     },
   ];
+}
+
+const automaticRule = (host: FormatHost): AutoLine => ({
+  old: AUTO_RULE,
+  themed: { colorHex: '000000', widthPt: host.theme.lineWidths[0] ?? 0.75 },
+});
+
+/** The line a group draws by its CrtLine of that id, as the LineFormat after it rules it. */
+function groupLine(group: ChartGroup, id: number, host: FormatHost): ChartLineStyle | undefined {
+  const at = group.kids.findIndex((n) => n.type === REC_CRTLINE && u16(n.data, 0) === id);
+  if (at < 0) return undefined;
+  const { streams } = formatRecords(group.kids);
+  const own = formatRecords(group.kids.slice(at + 1, at + 2));
+  return lineOf({ ...own, streams }, automaticRule(host), host, id);
+}
+
+const SPLITS = ['position', 'value', 'percent', 'custom'] as const;
+
+/** §2.4.25 BopPop — the second plot of a pie of pie or a bar of pie. */
+function ofPieOf(group: ChartGroup, host: FormatHost): ChartOfPie {
+  const data = group.typeRecord!.data;
+  const split = (data[1] ?? 0) === 1 ? undefined : SPLITS[u16(data, 2)];
+  const value = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const splitAt =
+    split === 'position'
+      ? u16(data, 4)
+      : split === 'percent'
+        ? u16(data, 6)
+        : split === 'value' && data.length >= 20
+          ? value.getFloat64(12, true)
+          : undefined;
+  const custom = group.kids.find((n) => n.type === REC_BOPPOPCUSTOM);
+  const size = u16(data, 8);
+  const seriesLine = groupLine(group, LINE_SERIES, host);
+  return {
+    ...(data[0] === 2 ? { asBar: true } : {}),
+    ...(split ? { split } : {}),
+    ...(splitAt !== undefined ? { splitAt } : {}),
+    ...(split === 'custom' && custom ? { secondPoints: customSplit(custom.data) } : {}),
+    ...(size !== 75 && size > 0 ? { sizePercent: Math.min(200, Math.max(5, size)) } : {}),
+    ...(seriesLine ? { seriesLine } : {}),
+  };
+}
+
+/**
+ * §2.4.26 BopPopCustom — the points of the second plot: a count, one more than
+ * the points, and as many bits, set at the low end of their bytes, the first
+ * point's first.
+ */
+function customSplit(data: Uint8Array): Array<number> {
+  const bits = u16(data, 0);
+  const size = 1 + Math.floor(bits / 8);
+  const second: Array<number> = [];
+  for (let point = 0; point < bits - 1; point++) {
+    const at = size * 8 - bits + point;
+    if (((data[2 + (at >> 3)] ?? 0) & (0x80 >> (at & 7))) !== 0) second.push(point);
+  }
+  return second;
 }
 
 const LINE_DROP = 0;
@@ -725,6 +781,7 @@ function arrangementOf(typeRecord: ChartNode | undefined): Partial<Chart> {
       ...((u16(data, 0) & RADAR_NAMES_CATEGORIES) === 0 ? { catTickLabelPos: 'none' } : {}),
     };
   }
+  if (type === REC_BOPPOP) return { gapPercent: Math.min(500, u16(data, 10)) };
   if (type !== REC_PIE) return {};
   const angle = u16(data, 0);
   return {

@@ -10,7 +10,6 @@ type Said = Pick<Loss, 'severity' | 'detail'>;
 /** The kinds of chart nothing draws, as a reader of the report knows them. */
 const KINDS = {
   surface: 'surface',
-  ofPie: 'pie-of-pie or bar-of-pie',
 } as const satisfies Partial<Record<ChartUndrawn, string>>;
 
 const OTHERS: Readonly<Record<Exclude<ChartUndrawn, keyof typeof KINDS>, Said>> = {

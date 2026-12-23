@@ -18,6 +18,7 @@ import type {
   ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
+  ChartOfPie,
   ChartSeries,
   ChartSurface,
   ChartTextStyle,
@@ -173,6 +174,10 @@ function groupXml(
   const varied = `<c:varyColors val="${type === 'pie' ? 1 : 0}"/>`;
   if (type === 'pie') {
     if (first && chart.pie3D) return `<c:pie3DChart>${varied}${series}${labels}</c:pie3DChart>`;
+    if (first && chart.ofPie) {
+      const pies = ofPieXml(chart.ofPie, chart.gapPercent ?? 150);
+      return `<c:ofPieChart><c:ofPieType val="${chart.ofPie.asBar ? 'bar' : 'pie'}"/>${varied}${series}${labels}${pies}</c:ofPieChart>`;
+    }
     const angle = `<c:firstSliceAng val="${whole(chart.firstSliceAngle ?? 0, 0, 360)}"/>`;
     return first && chart.doughnut
       ? `<c:doughnutChart>${varied}${series}${labels}${angle}<c:holeSize val="50"/></c:doughnutChart>`
@@ -225,6 +230,27 @@ function groupXml(
   return `<c:barChart>${head}<c:overlap val="${overlap}"/>${axIds}</c:barChart>`;
 }
 
+const SPLIT_NAMES = {
+  position: 'pos',
+  value: 'val',
+  percent: 'percent',
+  custom: 'cust',
+} as const;
+
+/** What a pie of pie says after its series: its gap, its split, its second plot's size and lines. */
+function ofPieXml(ofPie: ChartOfPie, gapPercent: number): string {
+  const { split, splitAt, secondPoints, sizePercent = 75, seriesLine } = ofPie;
+  const second = (secondPoints ?? []).map((idx) => `<c:secondPiePt val="${idx}"/>`).join('');
+  return (
+    `<c:gapWidth val="${whole(gapPercent, 0, 500)}"/>` +
+    `<c:splitType val="${split ? SPLIT_NAMES[split] : 'auto'}"/>` +
+    (splitAt !== undefined ? `<c:splitPos val="${splitAt}"/>` : '') +
+    (split === 'custom' ? `<c:custSplit>${second}</c:custSplit>` : '') +
+    `<c:secondPieSize val="${whole(sizePercent, 5, 200)}"/>` +
+    (seriesLine ? `<c:serLines>${shapeXml(undefined, seriesLine, false)}</c:serLines>` : '')
+  );
+}
+
 /** The lines and bars a line group's series draw together. */
 function groupLinesXml({ dropLine, highLowLine, upDownBars }: ChartLineGroup): string {
   const lines = (tag: string, line: ChartLineStyle | undefined): string =>
@@ -273,6 +299,8 @@ function seriesXml(
       ...(type === 'pie' ? (s.pointExplosions ?? []).map((p) => p.idx) : []),
       // Each slice takes its turn too.
       ...(type === 'pie' ? s.values.map((_, i) => i) : []),
+      // …and so does the one of all the second plot's points.
+      ...(type === 'pie' && chart.ofPie ? [s.values.length] : []),
     ]),
   ].sort((a, b) => a - b);
   const dPts = points

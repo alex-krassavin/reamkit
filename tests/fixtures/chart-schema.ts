@@ -14,7 +14,7 @@ const LABEL =
 const AXIS =
   'axId scaling delete? axPos majorGridlines? minorGridlines? title? numFmt? majorTickMark? minorTickMark? tickLblPos? spPr? txPr? crossAx (crosses|crossesAt)?';
 const GROUPS =
-  'areaChart|lineChart|scatterChart|bubbleChart|pieChart|pie3DChart|doughnutChart|barChart|bar3DChart';
+  'areaChart|lineChart|scatterChart|bubbleChart|pieChart|ofPieChart|pie3DChart|doughnutChart|barChart|bar3DChart';
 
 /** Each element's children as a pattern over their names; one not listed is not looked into. */
 const MODELS: Readonly<Record<string, string>> = {
@@ -45,6 +45,10 @@ const MODELS: Readonly<Record<string, string>> = {
   'bar3DChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape?`,
   'lineChart/ser': `${SER} marker? dPt* dLbls? trendline* errBars? cat? val? smooth?`,
   'areaChart/ser': `${SER} pictureOptions? dPt* dLbls? trendline* errBars* cat? val?`,
+  ofPieChart:
+    'ofPieType varyColors? ser* dLbls? gapWidth? splitType? splitPos? custSplit? secondPieSize? serLines*',
+  custSplit: 'secondPiePt*',
+  'ofPieChart/ser': `${SER} explosion? dPt* dLbls? cat? val?`,
   'pieChart/ser': `${SER} explosion? dPt* dLbls? cat? val?`,
   'pie3DChart/ser': `${SER} explosion? dPt* dLbls? cat? val?`,
   'doughnutChart/ser': `${SER} explosion? dPt* dLbls? cat? val?`,

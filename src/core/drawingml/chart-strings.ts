@@ -9,7 +9,12 @@ import type {
   ChartTextStyles,
 } from '@/core/document-model';
 import { dateScale } from '@/core/drawingml/chart-date-axis';
-import { formatterOf, labelsAnything, legendSeriesName } from '@/core/drawingml/chart-geometry';
+import {
+  OTHER_SLICE,
+  formatterOf,
+  labelsAnything,
+  legendSeriesName,
+} from '@/core/drawingml/chart-geometry';
 
 /** What General writes: 1E+09, -3.5E-07, 20%. */
 const NUMERALS = '0123456789.,-+E%() ';
@@ -108,7 +113,7 @@ export function forEachChartText(
     say('dataLabels', ...names);
   }
   if (fields.has('categoryName') || switches.some((labels) => labels?.showCatName)) {
-    say('dataLabels', ...chart.categories);
+    say('dataLabels', ...chart.categories, chart.ofPie && OTHER_SLICE);
   }
   say('valAxis', NUMERALS);
   say('secondaryValAxis', NUMERALS);

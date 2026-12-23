@@ -62,7 +62,6 @@ describe('a chart of a kind nothing draws', () => {
   const KINDS = {
     surfaceChart: 'surface',
     surface3DChart: 'surface',
-    ofPieChart: 'pie-of-pie or bar-of-pie',
   };
   for (const [format, build] of Object.entries(FILES)) {
     it(`is reported in a .${format}`, () => {
@@ -106,9 +105,7 @@ describe('a chart of a kind nothing draws', () => {
       });
     const detail = (kind: number): Array<string> => said(Ream.parse(book(kind)).losses);
     expect(detail(0x103f)).toEqual(['dropped: a surface chart is left out: its frame is empty']);
-    expect(detail(0x1061)).toEqual([
-      'dropped: a pie-of-pie or bar-of-pie chart is left out: its frame is empty',
-    ]);
+    expect(detail(0x1061)).toEqual([]);
     expect(detail(0x1017)).toEqual([]);
     expect(Ream.parse(book(0x103f)).losses.at(-1)?.where).toBe('sheet "S"');
   });

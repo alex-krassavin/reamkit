@@ -4193,6 +4193,31 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none. `scope.md` names the kind among those drawn.
 - **Checks:** `tests/chart-bubbles.test.ts`; `tests/chart-losses.test.ts` no longer expects the loss.
 
+### Pie of pie and bar of pie — 2026-12-23, reamkit 1.40.0 (v1 after the bubbles)
+
+- **Change:** `c:ofPieChart` (§21.2.2.126) and [MS-XLS] §2.4.25 BopPop left their frame empty. They are drawn and
+  written again: a chart of type `pie` with `ofPie`.
+  - The second plot's points: the last ones, those under a value or a percentage, or those the file names
+    (`c:splitType` §21.2.2.196, `c:splitPos` §21.2.2.195, `c:custSplit`, §2.4.26 BopPopCustom). Where they come to
+    nothing the chart is a plain pie.
+  - They are one slice of the first pie, turned to face the second plot. It is the point after the last, so that an
+    override of that number is its own, and its label reads `Other` and the sum of their shares. The legend has no
+    entry for it. Shares are of the whole in both plots.
+  - `c:secondPieSize` is in percent of the first pie, and the gap in percent of half the plots' mean width ([MS-XLS]
+    pcGap, 500 being 250%). `c:serLines` (§21.2.2.176) tie the slice's corners to the second plot, or run from where they
+    touch the pie, where the slice is over a half.
+- **Inferred, not seen in Excel:** the split left to the application, the last third rounded up (Microsoft's support page
+  has three points of its example there, a training page says two, and both agree with it); the bar half as wide as it is high,
+  its first point at the foot, and the second pie's at twelve o'clock (as LibreOffice 26.8 has them); a gap of 150 where none
+  is stated; that the slice's name stays inside it where the gap is too narrow. The probe is `ch2-ofpie.xlsx`, not printed yet.
+- **LibreOffice 26.8** reads the kind and `splitPos`, but neither the other splits nor the sizes: it always draws the second pie
+  half as large, the last two points in it unless a position is stated.
+- **Open:** the seventh automatic colour repeats the first, here as in any chart, so the slice after six points has the first
+  one's.
+- **No file of the corpus has the kind.** 71 files with charts were rendered before and after: none changes.
+- **Skills:** none. `scope.md` names both kinds.
+- **Checks:** `tests/chart-of-pie.test.ts`; `tests/chart-losses.test.ts` no longer expects the loss.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

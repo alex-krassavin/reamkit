@@ -2578,13 +2578,11 @@ export interface ShapeBlock {
 export type ChartType = 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'radar' | 'unknown';
 
 /**
- * What a chart holds and nothing draws: a kind of chart (`surface`; `ofPie`, a
- * pie of pie or a bar of pie), a part of one, or a look it is drawn without
- * (`flatBubbles`, `flat`, `barShape`, `logScale`).
+ * What a chart holds and nothing draws: a kind of chart (`surface`), a part of
+ * one, or a look it is drawn without (`flatBubbles`, `flat`, `barShape`, `logScale`).
  */
 export type ChartUndrawn =
   | 'surface'
-  | 'ofPie'
   | 'trendline'
   | 'errorBars'
   | 'seriesLines'
@@ -2982,6 +2980,30 @@ export interface ChartBubbles {
   readonly showNegative?: boolean;
 }
 
+/**
+ * §21.2.2.126 `c:ofPieChart` — a pie some of whose points stand in a second plot
+ * beside it, and are one slice of the first together. That slice is the point
+ * after the series' last: an override for it names it by that number.
+ */
+export interface ChartOfPie {
+  /** `c:ofPieType` `bar` — the second plot is a stacked bar; absent, a pie. */
+  readonly asBar?: boolean;
+  /**
+   * §21.2.2.196 `c:splitType` — which points stand there: the last {@link splitAt}
+   * of them, those under that value or under that percentage of the whole, or the
+   * ones {@link secondPoints} names. Absent, the application's choice.
+   */
+  readonly split?: 'position' | 'value' | 'percent' | 'custom';
+  /** §21.2.2.195 `c:splitPos`. */
+  readonly splitAt?: number;
+  /** `c:custSplit` — the points of the second plot by their index. */
+  readonly secondPoints?: ReadonlyArray<number>;
+  /** `c:secondPieSize` — the second plot's, in percent of the first pie's; absent, 75. */
+  readonly sizePercent?: number;
+  /** §21.2.2.176 `c:serLines` — how the slice and the second plot are joined; absent, they are not. */
+  readonly seriesLine?: ChartLineStyle;
+}
+
 /** §21.2.3.49 ST_TimeUnit — what a date axis counts in. */
 export type ChartTimeUnit = 'days' | 'months' | 'years';
 
@@ -3177,6 +3199,11 @@ export interface Chart {
    * large as its series' {@link ChartSeries.bubbleSizes} has it.
    */
   readonly bubbles?: ChartBubbles;
+  /**
+   * §21.2.2.126 `c:ofPieChart` — a pie with a second plot of some of its points,
+   * {@link gapPercent} (of half the two plots' mean width) away from it.
+   */
+  readonly ofPie?: ChartOfPie;
   /**
    * §21.2.2.106 `c:marker` on a `c:lineChart` — whether the group's series mark
    * their data points. WithChart.xlsx asks for them and we drew bare lines.
