@@ -4166,8 +4166,10 @@ function spacingXml(p: ResolvedParagraphProperties, template: boolean): string {
   // §17.3.1.3/§17.3.1.1 — an automatic space goes back as its flag, beside the
   // length it stands over: the length alone read as a stated one, and Word
   // gives that to a document's first paragraph.
-  const before = p.spacingBeforeStated ?? p.spacingBefore;
-  const after = p.spacingAfterStated ?? p.spacingAfter;
+  // Beside a space in lines, which Word goes by, the length LibreOffice does.
+  const { spacingBeforeLines: beforeLines, spacingAfterLines: afterLines } = p;
+  const before = beforeLines?.byLength ?? p.spacingBeforeStated ?? p.spacingBefore;
+  const after = afterLines?.byLength ?? p.spacingAfterStated ?? p.spacingAfter;
   if (stated(before) && before !== DEFAULT_PARA.spacingBefore) {
     attrs.push(`w:before="${twips(before)}"`);
   }
@@ -4177,6 +4179,8 @@ function spacingXml(p: ResolvedParagraphProperties, template: boolean): string {
     ? p.spacingAfterDefault !== true
     : after !== DEFAULT_PARA.spacingAfter;
   if (stated(after) && afterStated) attrs.push(`w:after="${twips(after)}"`);
+  if (beforeLines) attrs.push(`w:beforeLines="${String(beforeLines.hundredths)}"`);
+  if (afterLines) attrs.push(`w:afterLines="${String(afterLines.hundredths)}"`);
   if ((p.spacingBeforeAuto ?? p.spacingBeforeAutoIdle) !== undefined) {
     attrs.push('w:beforeAutospacing="1"');
   }

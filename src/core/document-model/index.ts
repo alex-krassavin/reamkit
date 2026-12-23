@@ -130,6 +130,7 @@ export type {
   LineEnd,
   ShapeTextBody,
   ShapeTransform,
+  SpacingInLines,
   Style,
   StyleSheet,
   StyleType,

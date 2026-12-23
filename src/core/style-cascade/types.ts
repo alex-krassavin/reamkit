@@ -14,6 +14,7 @@ import type {
   PlainColor,
   RunProperties,
   ScriptType,
+  SpacingInLines,
   TabStop,
   TextOutline,
   UnderlineStyle,
@@ -141,7 +142,10 @@ export interface ResolvedParagraphProperties {
    * Word does not give it to the document's first paragraph.
    */
   readonly spacingBeforeAuto?: Pt;
-  /** The `w:before` the automatic space stands over: what is left where a layer turns it off. */
+  /**
+   * The `w:before` the automatic space, or one in lines, stands over: what is
+   * left where a layer turns it off.
+   */
   readonly spacingBeforeStated?: Pt;
   readonly spacingAfter: Pt;
   /**
@@ -154,6 +158,9 @@ export interface ResolvedParagraphProperties {
   /** See {@link ParagraphProperties.spacingBeforeAutoIdle}. */
   readonly spacingBeforeAutoIdle?: true;
   readonly spacingAfterAutoIdle?: true;
+  /** §17.3.1.33 — the space before as stated in lines, by a layer or by one below. */
+  readonly spacingBeforeLines?: SpacingInLines;
+  readonly spacingAfterLines?: SpacingInLines;
   readonly spacingLine: Pt;
   readonly spacingLineRule: 'auto' | 'exact' | 'atLeast';
   /**

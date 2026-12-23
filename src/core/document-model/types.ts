@@ -365,6 +365,19 @@ export interface TabStop {
 }
 
 /**
+ * §17.3.1.33 `w:beforeLines`, `w:afterLines` — a space stated in lines. Word for
+ * Mac takes it over any length, stated beside it or by another layer, and a line
+ * is the pitch of the section's grid, or 12 pt where there is none (our probe
+ * lns). LibreOffice takes a length stated beside it, and 12 pt a line without.
+ */
+export interface SpacingInLines {
+  /** Hundredths of a line; 0 where a layer states none over one that does. */
+  readonly hundredths: number;
+  /** The space as LibreOffice reads it, once the styles are resolved. */
+  readonly byLength?: Pt;
+}
+
+/**
  * §17.3.1.11 `w:framePr` — the paragraph is a floating TEXT FRAME: it leaves
  * the flow, takes the box this describes, and the body text wraps around it.
  * Consecutive paragraphs carrying the same frame are one frame together.
@@ -522,6 +535,9 @@ export interface ParagraphProperties {
    */
   readonly spacingBeforeAutoIdle?: true;
   readonly spacingAfterAutoIdle?: true;
+  /** The space before or after as stated in lines, beside or over a length. */
+  readonly spacingBeforeLines?: SpacingInLines;
+  readonly spacingAfterLines?: SpacingInLines;
   readonly numbering?: NumberingReference;
   /**
    * §17.9.4 — a `w:numPr` that names a LEVEL and no `w:numId`: the instance is

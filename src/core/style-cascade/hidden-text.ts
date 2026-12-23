@@ -762,6 +762,7 @@ function spaceBefore(p: ParagraphProperties): Partial<ParagraphProperties> {
     ...(p.spacingBefore !== undefined ? { spacingBefore: p.spacingBefore } : {}),
     ...(p.spacingBeforeAuto !== undefined ? { spacingBeforeAuto: p.spacingBeforeAuto } : {}),
     ...(p.spacingBeforeAutoIdle === true ? { spacingBeforeAutoIdle: true } : {}),
+    ...(p.spacingBeforeLines !== undefined ? { spacingBeforeLines: p.spacingBeforeLines } : {}),
   };
 }
 
@@ -783,6 +784,7 @@ function separatedLine(
     spacingAfter: _after,
     spacingAfterAuto: _auto,
     spacingAfterAutoIdle: _idle,
+    spacingAfterLines: _lines,
     outlineLevel: _level,
     ...line
   } = heading;
@@ -791,6 +793,7 @@ function separatedLine(
     ...(text.spacingAfter !== undefined ? { spacingAfter: text.spacingAfter } : {}),
     ...(text.spacingAfterAuto !== undefined ? { spacingAfterAuto: text.spacingAfterAuto } : {}),
     ...(text.spacingAfterAutoIdle === true ? { spacingAfterAutoIdle: true } : {}),
+    ...(text.spacingAfterLines !== undefined ? { spacingAfterLines: text.spacingAfterLines } : {}),
     ...(text.outlineLevel !== undefined ? { outlineLevel: text.outlineLevel } : {}),
   };
 }

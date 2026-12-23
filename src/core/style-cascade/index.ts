@@ -7,6 +7,7 @@ export {
   resolveLineNumberRun,
   resolveMarkProperties,
   defaultParagraphStyleId,
+  lengthOfLines,
   resolveParagraphProperties,
   resolveRunProperties,
   runBackgroundHex,

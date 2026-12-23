@@ -285,6 +285,7 @@ import {
   documentWithoutHiddenText,
   hiddenTextRules,
   isWordNoteMark,
+  lengthOfLines,
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
   resolveMarkProperties,
@@ -13701,6 +13702,32 @@ function drawingsLeastLine(
   };
 }
 
+/**
+ * §17.3.1.33 — the spaces a paragraph states in lines, of the section's grid, or
+ * as LibreOffice reads them (see SpacingInLines). An automatic space beats both.
+ */
+function spacedInLines(
+  p: ResolvedParagraphProperties,
+  { layoutProfile, gridLinePitchPt }: StyledRenderOptions,
+): ResolvedParagraphProperties {
+  const { spacingBeforeLines, spacingAfterLines } = p;
+  if (!spacingBeforeLines && !spacingAfterLines) return p;
+  const lengthOf = (
+    lines: typeof spacingBeforeLines,
+    automatic: Pt | undefined,
+    stated: Pt,
+  ): Pt => {
+    if (!lines || automatic !== undefined) return stated;
+    if (layoutProfile === 'libreoffice') return lines.byLength ?? stated;
+    return lengthOfLines(lines, gridLinePitchPt) ?? stated;
+  };
+  return {
+    ...p,
+    spacingBefore: lengthOf(spacingBeforeLines, p.spacingBeforeAuto, p.spacingBefore),
+    spacingAfter: lengthOf(spacingAfterLines, p.spacingAfterAuto, p.spacingAfter),
+  };
+}
+
 function layoutParagraphBlock(
   paragraph: Paragraph,
   options: StyledRenderOptions,
@@ -13717,7 +13744,10 @@ function layoutParagraphBlock(
   // What the paragraph is the text of, when it is a shape's (see `wordBreakingOf`).
   inShape?: TextSetting,
 ): ParagraphBlock {
-  const cascaded = resolveParagraphProperties(paragraph.properties, options.styles);
+  const cascaded = spacedInLines(
+    resolveParagraphProperties(paragraph.properties, options.styles),
+    options,
+  );
   // §17.6.5 / §17.3.1.32 — the section's grid, carried onto the paragraph so
   // its lines know the pitch they stand on. A paragraph that says
   // `w:snapToGrid w:val="0"` is off the grid — which is what Word's own header

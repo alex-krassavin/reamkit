@@ -1643,6 +1643,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Paragraph spacing in lines — 2026-12-23, reamkit 1.40.0 (v1 after the outlines of drawings)
+
+- **Change:** `w:beforeLines` and `w:afterLines` (§17.3.1.33) are read, laid out and written; they were ignored. In the
+  model they are `spacingBeforeLines` and `spacingAfterLines`, in hundredths of a line.
+- **Measured in Word for Mac** (our probe lns, 17 cases in modes 14 and 15, printed 23.12): Ream agrees on all 34 pages, and
+  now on asu 10 as well.
+  - Lines above 0 stand in place of any length in points, beside them or from a style or the document's defaults.
+  - A line is the pitch of a document grid of type `lines` or `linesAndChars`, else 12 pt, whatever the letters' size.
+  - 0 lines are as none stated: the length beside them stands.
+  - An automatic space (`w:beforeAutospacing`) stands in place of both.
+- **LibreOffice** goes by the length in points where one is stated, and takes a line for 12 pt on every grid. So does
+  `'libreoffice'`, on all 17 pages.
+- **The writer** states the lines, and beside them the length LibreOffice goes by.
+- **Inferred:** 0 lines alone over a style's length leave that length; a paragraph off the grid (`w:snapToGrid` 0) and one in
+  a cell take the pitch as any other.
+- **Open:** a `.doc`'s own properties for it are not read: we have no source for their codes that we could check.
+- **Counted:** 6 of the 1156 Word files state lines, 3 of them change and 2 to the eye. On FDO77715.docx's 46 pages it is a
+  hundredth of a line; dml-groupshape-paraspacing.docx goes from 6.6 to 3.0 off LibreOffice's page.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/spacing-in-lines.test.ts`.
+
 ### Text along the outline of a drawing it hugs — 2026-12-23, reamkit 1.40.0 (v1 after the lines kept beside a drawing)
 
 - **Change:** text wrapped `tight` (§20.4.2.18) or `through` (§20.4.2.19) goes along the outline of its drawing, line by
@@ -1736,8 +1757,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   at a cell's edges and over the document's and a text box's first paragraph, as any stated space does. The head of a
   page takes a space before as it did. A copy keeps flag and length.
 - **Measured in Word for Mac**, modes 14 and 15 alike, page for page (our probes asn 1–8, atn 1–14, asr 1–18 and
-  asu 1–13, printed 23.12): Ream agrees on 104 of 106 pages. The 2 are asu 10, spacing stated in lines
-  (`w:beforeLines`), which nothing here reads.
+  asu 1–13, printed 23.12): Ream agrees on all 106 pages, asu 10 since spacing in lines
+  (`w:beforeLines`) is read.
 - **Three answers to how much an automatic space is under the setting:**
   - the standard (ECMA-376, "Use Fixed Paragraph Spacing for HTML Auto Setting"): 5 pt before and 10 pt after;
   - LibreOffice: 5 pt before and 5 pt after, whatever is stated, and none between two items of one list;

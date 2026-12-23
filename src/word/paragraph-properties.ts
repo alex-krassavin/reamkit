@@ -155,6 +155,10 @@ export function parseParagraphProperties(
     if (afterAuto !== undefined) out.spacingAfterAuto = afterAuto;
     if (before !== undefined) out.spacingBefore = twipsToPt(before);
     if (after !== undefined) out.spacingAfter = twipsToPt(after);
+    const beforeLines = parseIntAttr(node, 'beforeLines');
+    const afterLines = parseIntAttr(node, 'afterLines');
+    if (beforeLines !== undefined) out.spacingBeforeLines = { hundredths: beforeLines };
+    if (afterLines !== undefined) out.spacingAfterLines = { hundredths: afterLines };
     if (line !== undefined) out.spacingLine = twipsToPt(line);
     if (lineRule && LINE_RULES.has(lineRule as 'auto' | 'exact' | 'atLeast')) {
       out.spacingLineRule = lineRule as 'auto' | 'exact' | 'atLeast';

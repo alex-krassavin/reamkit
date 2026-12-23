@@ -21,15 +21,18 @@ import type {
   RunProperties,
   ScriptType,
   ShapeBlock,
+  SpacingInLines,
   Style,
   StyleSheet,
   TabStop,
 } from '@/core/document-model';
 
+import type { Pt } from '@/core/ir';
 import type {
   ResolvedParagraphProperties,
   ResolvedRunProperties,
 } from '@/core/style-cascade/types';
+import { pt } from '@/core/ir';
 import { isTextFrame } from '@/core/style-cascade/text-frame';
 import {
   DEFAULT_RESOLVED_PARAGRAPH,
@@ -370,15 +373,47 @@ function computeParagraphProperties(
     : spaced;
 }
 
+/** A line a space is stated in, where no grid gives another (see {@link SpacingInLines}). */
+const SPACING_LINE_PT = 12;
+
+/**
+ * A space stated in lines, over the one a layer below states.
+ *
+ * @param own    The lines this layer states.
+ * @param length The length it states beside them.
+ * @param below  The layer below's.
+ * @param stated The length that stands where no lines do.
+ */
+function spacingInLines(
+  own: SpacingInLines | undefined,
+  length: Pt | undefined,
+  below: SpacingInLines | undefined,
+  stated: Pt,
+): SpacingInLines | undefined {
+  const lines = own ?? below;
+  if (!lines) return undefined;
+  const inOwn = own && pt((own.hundredths / 100) * SPACING_LINE_PT);
+  const byLength = own?.byLength ?? length ?? inOwn ?? below?.byLength ?? stated;
+  return { hundredths: lines.hundredths, byLength };
+}
+
+/** What a space stated in lines comes to with a line `linePt` high; none for 0 lines. */
+export function lengthOfLines(
+  lines: SpacingInLines | undefined,
+  linePt: number = SPACING_LINE_PT,
+): Pt | undefined {
+  return lines && lines.hundredths > 0 ? pt((lines.hundredths / 100) * linePt) : undefined;
+}
+
 /** The lengths stated in place of the automatic spaces (see `StyleSheet.statesSpacing`). */
 function withStatedSpacing(p: ResolvedParagraphProperties): ResolvedParagraphProperties {
-  const { spacingBeforeAuto, spacingBeforeStated, spacingAfterAuto, spacingAfterStated, ...own } =
-    p;
+  const { spacingBeforeAuto, spacingAfterAuto, ...own } = p;
   if (spacingBeforeAuto === undefined && spacingAfterAuto === undefined) return p;
+  const { spacingBeforeLines, spacingBeforeStated, spacingAfterLines, spacingAfterStated } = own;
   return {
     ...own,
-    spacingBefore: spacingBeforeStated ?? p.spacingBefore,
-    spacingAfter: spacingAfterStated ?? p.spacingAfter,
+    spacingBefore: lengthOfLines(spacingBeforeLines) ?? spacingBeforeStated ?? p.spacingBefore,
+    spacingAfter: lengthOfLines(spacingAfterLines) ?? spacingAfterStated ?? p.spacingAfter,
     ...(spacingBeforeAuto !== undefined ? { spacingBeforeAutoIdle: true } : {}),
     ...(spacingAfterAuto !== undefined ? { spacingAfterAutoIdle: true } : {}),
   };
@@ -663,16 +698,30 @@ function mergePar(
   const afterAuto = (override.spacingAfterAuto ?? base.spacingAfterAuto) || undefined;
   const before = override.spacingBefore ?? base.spacingBeforeStated ?? base.spacingBefore;
   const after = override.spacingAfter ?? base.spacingAfterStated ?? base.spacingAfter;
+  const beforeLines = spacingInLines(
+    override.spacingBeforeLines,
+    override.spacingBefore,
+    base.spacingBeforeLines,
+    before,
+  );
+  const afterLines = spacingInLines(
+    override.spacingAfterLines,
+    override.spacingAfter,
+    base.spacingAfterLines,
+    after,
+  );
   // Whether the space after (the line spacing) is still the root's: the layer
   // that states it says, as for a run's size.
-  const afterStated = (override.spacingAfterAuto || override.spacingAfter) !== undefined;
+  const afterStated =
+    (override.spacingAfterAuto || (override.spacingAfterLines ?? override.spacingAfter)) !==
+    undefined;
   const afterDefault = afterStated ? override.spacingAfterDefault : base.spacingAfterDefault;
   const lineDefault =
     override.spacingLine !== undefined ? override.spacingLineDefault : base.spacingLineDefault;
   return {
     alignment: override.alignment ?? base.alignment,
-    spacingBefore: beforeAuto ?? before,
-    spacingAfter: afterAuto ?? after,
+    spacingBefore: beforeAuto ?? lengthOfLines(beforeLines) ?? before,
+    spacingAfter: afterAuto ?? lengthOfLines(afterLines) ?? after,
     spacingLine: override.spacingLine ?? base.spacingLine,
     spacingLineRule: override.spacingLineRule ?? base.spacingLineRule,
     indentLeft: override.indentLeft ?? base.indentLeft,
@@ -698,10 +747,12 @@ function mergePar(
     ...(snapToGrid !== undefined ? { snapToGrid } : {}),
     ...(suppressLineNumbers !== undefined ? { suppressLineNumbers } : {}),
     ...(defaultTabStopPt !== undefined ? { defaultTabStopPt } : {}),
-    ...(beforeAuto !== undefined
-      ? { spacingBeforeAuto: beforeAuto, spacingBeforeStated: before }
-      : {}),
-    ...(afterAuto !== undefined ? { spacingAfterAuto: afterAuto, spacingAfterStated: after } : {}),
+    ...(beforeAuto !== undefined ? { spacingBeforeAuto: beforeAuto } : {}),
+    ...(afterAuto !== undefined ? { spacingAfterAuto: afterAuto } : {}),
+    ...(beforeLines ? { spacingBeforeLines: beforeLines } : {}),
+    ...(afterLines ? { spacingAfterLines: afterLines } : {}),
+    ...((beforeAuto ?? beforeLines) !== undefined ? { spacingBeforeStated: before } : {}),
+    ...((afterAuto ?? afterLines) !== undefined ? { spacingAfterStated: after } : {}),
     ...(beforeIdle === true ? { spacingBeforeAutoIdle: true } : {}),
     ...(afterIdle === true ? { spacingAfterAutoIdle: true } : {}),
     ...(afterDefault === true ? { spacingAfterDefault: true } : {}),
