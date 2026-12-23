@@ -94,8 +94,11 @@ describe('the rule under title rows a page repeats', () => {
   });
 
   it('is not made up where a merge goes on under the titles', () => {
-    const [first, second] = rulesOf({ 1: [XF.thinBelow, XF.thinBelow, XF.plain] }, ['A2:A3']);
-    // The merge's own foot is a row further down, on the first page.
+    const [first, second] = rulesOf(
+      { 1: [XF.plain, XF.thinBelow, XF.plain], 2: [XF.thinBelow, XF.plain, XF.plain] },
+      ['A2:A3'],
+    );
+    // The merge's own foot is a row further down, on the first page: its last cell's.
     expect(first).toHaveLength(2);
     expect(second).toEqual([first?.find((rule) => !rule.startsWith('50-'))]);
   });

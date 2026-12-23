@@ -1745,7 +1745,7 @@ interface CellFloat {
 /** Where a line of a cell stands beside the cell's drawings (see {@link LineInRoom}). */
 type LineRoom = Pick<LineInRoom, 'startPt' | 'besideLast'>;
 
-/** A piece of a spanning cell's top (CellLayout.topSegments). */
+/** A piece of a spanning cell's top (CellLayout.topSegments), or of its foot. */
 interface TopSegment {
   /** Where the piece starts, from the cell's left edge. */
   readonly offsetPt: number;
@@ -1784,6 +1784,8 @@ interface CellLayout {
    * piece, which is what sizes the row's band.
    */
   readonly topSegments?: ReadonlyArray<TopSegment>;
+  /** Its foot in pieces likewise: a worksheet's merged cell (SpannedRules). */
+  readonly footSegments?: ReadonlyArray<TopSegment>;
   readonly shadingColorHex?: string;
   /** The sweep of colours the cell shows in place of that one. */
   readonly shadingSweep?: CellSweep;
@@ -19299,7 +19301,7 @@ function layoutTableBlock(
     let ci = table.rows[r]!.properties.gridBefore ?? 0;
     for (const cell of table.rows[r]!.cells) {
       const span = Math.max(1, cell.properties.colSpan ?? 1);
-      for (let k = 0; k < span; k++) nextAbove[ci + k] = cell.properties.borders ?? {};
+      for (let k = 0; k < span; k++) nextAbove[ci + k] = footRules(cell, k, options);
       ci += span;
     }
     aboveBordersByCol = nextAbove;
@@ -20483,6 +20485,27 @@ function topSegmentsOf(
   colIdx: number,
   span: number,
 ): Array<TopSegment> | undefined {
+  const rules = Array.from({ length: span }, (_, k) => {
+    const above = aboveByCol[colIdx + k];
+    return heavierBorder(ownTop, above ? (above.bottom ?? insideH) : undefined);
+  });
+  const out = segmentsOf(rules, columnWidths, colIdx);
+  return out.length > 1 ? out : undefined;
+}
+
+/**
+ * The rules along a side of a spanning cell as its pieces, left to right: runs
+ * of columns with the same rule are one.
+ *
+ * @param rules        The rule over each column spanned.
+ * @param columnWidths The grid's column widths, in points.
+ * @param colIdx       The span's first column.
+ */
+function segmentsOf(
+  rules: ReadonlyArray<Border | undefined>,
+  columnWidths: ReadonlyArray<number>,
+  colIdx: number,
+): Array<TopSegment> {
   const same = (a: Border | undefined, b: Border | undefined): boolean =>
     a === b ||
     (a !== undefined &&
@@ -20492,9 +20515,8 @@ function topSegmentsOf(
       a.colorHex === b.colorHex);
   const out: Array<{ -readonly [K in keyof TopSegment]: TopSegment[K] }> = [];
   let offsetPt = 0;
-  for (let k = 0; k < span && colIdx + k < columnWidths.length; k++) {
-    const above = aboveByCol[colIdx + k];
-    const border = heavierBorder(ownTop, above ? (above.bottom ?? insideH) : undefined);
+  for (let k = 0; k < rules.length && colIdx + k < columnWidths.length; k++) {
+    const border = rules[k];
     const widthPt = columnWidths[colIdx + k]!;
     const last = out[out.length - 1];
     if (last && same(last.border, border)) {
@@ -20511,7 +20533,78 @@ function topSegmentsOf(
     }
     offsetPt += widthPt;
   }
-  return out.length > 1 ? out : undefined;
+  return out;
+}
+
+/**
+ * The rules a worksheet's merged cell states column by column, for its top or its
+ * foot (SpannedRules). LibreOffice draws the first cell's along the whole side.
+ */
+function spannedRules(
+  cell: TableCell,
+  side: 'top' | 'bottom',
+  options: StyledRenderOptions,
+): ReadonlyArray<Border | undefined> | undefined {
+  return options.layoutProfile === 'libreoffice' ? undefined : cell.properties.spannedRules?.[side];
+}
+
+/** Whether a cell's top is its own: any but one that goes on from the row above. */
+function opensMerge(role: MergeRole): boolean {
+  return role === 'standalone' || role === 'start';
+}
+
+/** Whether a cell's foot is its own: any but one that goes on in the row below. */
+function closesMerge(role: MergeRole): boolean {
+  return role === 'standalone' || role === 'end';
+}
+
+/** What the cell under one meets of its rules, over the column so many into its span. */
+function footRules(cell: TableCell, column: number, options: StyledRenderOptions): CellBorders {
+  const borders = cell.properties.borders ?? {};
+  const feet = spannedRules(cell, 'bottom', options);
+  if (!feet) return borders;
+  const { bottom: _bottom, ...rest } = borders;
+  const bottom = feet[column];
+  return bottom ? { ...rest, bottom } : rest;
+}
+
+/**
+ * A worksheet's merged cell with the rules of its top and its foot that differ
+ * from column to column (SpannedRules), each heaviest where it meets the row
+ * above, and the grid of a window where the cell states none.
+ */
+function withSpannedRules(
+  laid: CellLayout,
+  tops: ReadonlyArray<Border | undefined> | undefined,
+  feet: ReadonlyArray<Border | undefined> | undefined,
+  above: ReadonlyArray<CellBorders | undefined>,
+  tableProps: TableProperties,
+  columnWidths: ReadonlyArray<number>,
+  [isFirstRow, isLastRow]: readonly [boolean, boolean],
+): CellLayout {
+  const { borders: whole, topSegments: _pieces, ...rest } = laid;
+  const { top: head, bottom: foot, insideH } = tableProps.borders ?? {};
+  const bare = laid.shadingColorHex === undefined ? tableProps.gridlines : undefined;
+  const heaviest = (rules: ReadonlyArray<Border | undefined>): Border | undefined =>
+    rules.reduce((a, b) => heavierBorder(a, b), undefined);
+  const { top: _top, bottom: _bottom, ...sides } = whole;
+  const topRules = tops?.map((own, k) => {
+    const over = above[laid.colStart + k];
+    const under = over ? (over.bottom ?? insideH) : undefined;
+    return heavierBorder(own ?? (isFirstRow ? head : insideH), under) ?? bare;
+  });
+  const footRules = feet?.map((own) => own ?? (isLastRow ? (foot ?? bare) : insideH));
+  const top = topRules ? heaviest(topRules) : whole.top;
+  const bottom = footRules ? heaviest(footRules) : whole.bottom;
+  const pieces = topRules
+    ? segmentsOf(topRules, columnWidths, laid.colStart)
+    : (laid.topSegments ?? []);
+  return {
+    ...rest,
+    borders: { ...sides, ...(top ? { top } : {}), ...(bottom ? { bottom } : {}) },
+    ...(pieces.length > 1 ? { topSegments: pieces } : {}),
+    ...(footRules ? { footSegments: segmentsOf(footRules, columnWidths, laid.colStart) } : {}),
+  };
 }
 
 /**
@@ -20634,6 +20727,8 @@ function layoutTableRow(
       topSegments || lean
         ? { ...cellLayout, ...(topSegments ? { topSegments } : {}), ...(lean ? { lean } : {}) }
         : cellLayout;
+    const tops = opensMerge(mergeRole) ? spannedRules(cell, 'top', options) : undefined;
+    const feet = closesMerge(mergeRole) ? spannedRules(cell, 'bottom', options) : undefined;
     const room = cell.properties.textRoom;
     const textRoom = room
       ? {
@@ -20642,7 +20737,12 @@ function layoutTableRow(
         }
       : undefined;
     cells.push({
-      ...laidCell,
+      ...(tops || feet
+        ? withSpannedRules(laidCell, tops, feet, aboveBordersByCol, tableProps, columnWidthsPt, [
+            rowIdx === 0,
+            rowIdx === rowCount - 1,
+          ])
+        : laidCell),
       ...(cut ? { widthPt, cut } : {}),
       ...(paintWidthPt < widthPt ? { paintWidthPt } : {}),
       ...(paintWidthPt < widthPt && paintOffsetPt > 0 ? { paintOffsetPt } : {}),
@@ -28198,7 +28298,12 @@ class MergesCarriedOn {
         ({ here, rest: merge.words } = cellInRoom(cell, heightPt + CUT_SLACK_PT, this.how));
       }
       if (!here) continue;
-      const { shadingColorHex: _ground, topSegments: _pieces, ...shown } = here;
+      const {
+        shadingColorHex: _ground,
+        topSegments: _pieces,
+        footSegments: _foot,
+        ...shown
+      } = here;
       const cells: Array<CellLayout> = [{ ...shown, mergeRole: 'start', borders: {} }];
       parts.push({
         row: { heightPt, cells, columnXOffsets: [0], rowIdx: 0, rowCount: 1 },
@@ -28286,7 +28391,7 @@ function partDown(
   abovePt: number,
   belowPt: number,
 ): CellLayout {
-  const { shadingColorHex: _ground, topSegments: _pieces, ...rest } = words;
+  const { shadingColorHex: _ground, topSegments: _pieces, footSegments: _foot, ...rest } = words;
   const cut = words.cut ?? { beforePt: pt(0), afterPt: pt(0) };
   return {
     ...rest,
@@ -28294,6 +28399,7 @@ function partDown(
     borders: place.borders,
     ...(place.shadingColorHex !== undefined ? { shadingColorHex: place.shadingColorHex } : {}),
     ...(place.topSegments ? { topSegments: place.topSegments } : {}),
+    ...(place.footSegments ? { footSegments: place.footSegments } : {}),
     cut: {
       ...cut,
       abovePt: pt((cut.abovePt ?? 0) + abovePt),
@@ -30496,7 +30602,19 @@ function emitCellBorders(
   }
   pushCorner(atStart, cellX);
   pushSide('left', cell.borders.left);
-  if (lastRow) pushSide('bottom', cell.borders.bottom);
+  if (lastRow && cell.footSegments) {
+    for (const seg of cell.footSegments) {
+      pushSide('bottom', seg.border, {
+        offsetPt: seg.offsetPt,
+        widthPt: seg.widthPt,
+        reach:
+          seg.fromEdge === cell.colStart ? reachAt(cell.borders.left, cell.colStart, 'bottom') : 0,
+        reachRight: seg.toEdge === end ? reachAt(cell.borders.right, end, 'bottom') : 0,
+      });
+    }
+  } else if (lastRow) {
+    pushSide('bottom', cell.borders.bottom);
+  }
   if (lastCol) pushSide('right', cell.borders.right);
   pushCorner(atEnd, cellX + cell.widthPt);
 }
@@ -30936,6 +31054,7 @@ function underTitles(row: RowLayout, titles: RowLayout): RowLayout {
     for (const [i, c] of cells.entries()) {
       const x = columnXOffsets[i] ?? 0;
       xOf.set(c.colStart + c.colSpan, xOf.get(c.colStart + c.colSpan) ?? x + c.widthPt);
+      for (const f of c.footSegments ?? []) xOf.set(f.fromEdge, x + f.offsetPt);
     }
     for (const [i, c] of cells.entries()) xOf.set(c.colStart, columnXOffsets[i] ?? 0);
   }
@@ -30947,9 +31066,12 @@ function underTitles(row: RowLayout, titles: RowLayout): RowLayout {
     );
     const edges = new Set([c.colStart, end]);
     for (const { fromEdge } of own) edges.add(fromEdge);
-    for (const { colStart, colSpan } of over) {
+    for (const { colStart, colSpan, footSegments } of over) {
       edges.add(Math.max(colStart, c.colStart));
       edges.add(Math.min(colStart + colSpan, end));
+      for (const { toEdge } of footSegments ?? []) {
+        if (toEdge > c.colStart && toEdge < end) edges.add(toEdge);
+      }
     }
     const at = [...edges].sort((a, b) => a - b);
     const left = xOf.get(c.colStart) ?? 0;
@@ -30957,9 +31079,10 @@ function underTitles(row: RowLayout, titles: RowLayout): RowLayout {
       const fromEdge = at[i]!;
       const title = over.find((t) => t.colStart <= fromEdge && t.colStart + t.colSpan >= toEdge);
       const top = own.find((o) => o.fromEdge <= fromEdge && o.toEdge >= toEdge)?.border;
-      const border = c.yieldsEdges
-        ? heavierBorder(title?.borders.bottom, top)
-        : heavierBorder(top, title?.borders.bottom);
+      const foot = title?.footSegments
+        ? title.footSegments.find((f) => f.fromEdge <= fromEdge && f.toEdge >= toEdge)?.border
+        : title?.borders.bottom;
+      const border = c.yieldsEdges ? heavierBorder(foot, top) : heavierBorder(top, foot);
       const x = xOf.get(fromEdge) ?? 0;
       return {
         offsetPt: x - left,
@@ -31037,20 +31160,22 @@ function emitRowBottomEdge(
 ): void {
   for (let i = 0; i < row.cells.length; i++) {
     const cell = row.cells[i]!;
-    const border = cell.borders.bottom;
-    if (!border || border.style === 'none') continue;
-    const item: BorderItem = {
-      type: 'border',
-      side: 'bottom',
-      x: pt(marginLeft + (row.columnXOffsets[i] ?? 0)),
-      y: pt(pageHeight - rowBottom - row.heightPt),
-      width: pt(cell.widthPt),
-      height: pt(row.heightPt),
-      borderSizePt: border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
-      borderColorHex: border.colorHex ?? '000000',
-      ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
-    };
-    out.push(...(patternedRuleItems(item, border) ?? [item]));
+    const whole = { offsetPt: 0, widthPt: cell.widthPt, border: cell.borders.bottom };
+    for (const { offsetPt, widthPt, border } of cell.footSegments ?? [whole]) {
+      if (!border || border.style === 'none') continue;
+      const item: BorderItem = {
+        type: 'border',
+        side: 'bottom',
+        x: pt(marginLeft + (row.columnXOffsets[i] ?? 0) + offsetPt),
+        y: pt(pageHeight - rowBottom - row.heightPt),
+        width: pt(widthPt),
+        height: pt(row.heightPt),
+        borderSizePt: border.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
+        borderColorHex: border.colorHex ?? '000000',
+        ...(border.style !== 'single' ? { borderStyle: border.style } : {}),
+      };
+      out.push(...(patternedRuleItems(item, border) ?? [item]));
+    }
   }
 }
 

@@ -1554,6 +1554,43 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### The cells of a merged range draw its outline, each its own part — 2026-12-23, reamkit 1.40.0 (v1 after 226732e)
+
+- **Change:** each cell on the outline of a merged range draws the side it has
+  on it, along its own stretch: the top and the foot column by column, the left
+  and the right row by row. A first cell with a box and nothing in the others
+  gives a corner at its own place; it gave the top, the left and the foot of the
+  whole range. A foot that only the last cells state was lost.
+- **Measured** in Excel for Mac 16.118 (our probe mrg1, 23.12): seven ranges of
+  three by three cells, each with sides stated by the first cell, the last
+  column, the last row, the last cell or all of them, in colours of their own.
+  Every rule printed is the edge cell's; an inner cell's sides are not drawn,
+  and nothing of the first cell's stands in for the others'. Ours match in all
+  seven.
+- **How:** `mergeRules` in src/excel/print-model.ts gives a row of the range its
+  sides, and `CellProperties.spannedRules` the rules of its top and foot by
+  column where they differ; `withSpannedRules` in src/layout/styled-layout.ts
+  sets them against the row above, and the foot is drawn in pieces
+  (`CellLayout.footSegments`) at the end of the table, of a page, and under
+  title rows. A table style's or a conditional format's rule is the whole
+  range's, as before. A hidden column no longer counts in the lower rows' span.
+- **Outputs:** the PDF and SVG of .xlsx and .xls by piece. HTML and .docx draw a
+  side of a cell only whole: they take the first cell's top, the last cell's
+  right side in the first row, and the foot of the last row's first cell.
+  With `layoutProfile: 'libreoffice'` the pieces are left out too.
+- **Assumed:** where a rule meets one of the row above or below, the usual rule
+  for shared edges (below), a merged cell keeping its own at equal weight.
+- **Open:** whether Excel draws at the foot of a page the top that the row after
+  it states (58616.xlsx has one there); ours draws it on the next page alone.
+- **Corrects** the entry on a merged range's right side below: the first cell's
+  side does not stand in where the last cells state none, and its open point on
+  a top or foot with different rules is closed.
+- **Skills, docs:** none; no skill or guide speaks of a merged cell's rules.
+- **Checks:** tests/sheet-merged-sides.test.ts (12 of 13 fail on the code
+  before). Of 92 workbooks with merged cells two change: 58616.xlsx, page 4,
+  where the foot of a merged cell now ends with the cells that state one, and
+  tdf134769.xlsx, whose page looks the same.
+
 ### The signs MathType sets in its own faces: MT Extra, MT Symbol, Fences — 2026-12-23, reamkit 1.40.0 (v1 after 9938b53)
 
 - **Change:** a formula's picture (WMF or EMF) shows its hats, dots, tall
@@ -1603,7 +1640,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   stood twice as heavy as the first row's.
 - **Outputs:** the PDF, SVG and HTML of .xlsx and .xls.
 - **Assumed:** where both cells state a rule, the last one's shows; and the
-  first one's where the last states none. Neither was printed from Excel.
+  first one's where the last states none. The print since shows the second to be
+  wrong (see "The cells of a merged range draw its outline" above).
 - **Open:** a top or a foot whose cells state different rules is drawn whole by
   the first of them (15556.xls, tdf134769.xlsx and the two 45540_form books).
 - **Corrects** the entry below on words and merged cells over a page's side: its

@@ -21,6 +21,7 @@ export type {
   CellShading,
   CellDataBar,
   CellIcon,
+  SpannedRules,
   CellNoteFlag,
   CellIconShape,
   CellSparkline,

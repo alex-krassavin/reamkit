@@ -1764,6 +1764,17 @@ export interface CellCut {
   readonly goesOnAfter?: true;
 }
 
+/**
+ * The rules of a merged cell's top and foot, one for each column it spans. A
+ * worksheet leaves every cell of a merged range its own format (§18.3.1.55),
+ * and Excel draws on the range's outline what each cell there states for the
+ * side it has on it: a first cell with a box alone gives a corner, not a box.
+ */
+export interface SpannedRules {
+  readonly top?: ReadonlyArray<Border | undefined>;
+  readonly bottom?: ReadonlyArray<Border | undefined>;
+}
+
 /** §17.4.30 `w:tcPr` — a cell's properties: span/merge, chrome, and CF overlays. */
 export interface CellProperties {
   readonly width?: Pt;
@@ -1797,6 +1808,12 @@ export interface CellProperties {
    * neighbours on its left, so the cell the paint belongs to ends the span.
    */
   readonly paintAtEnd?: boolean;
+  /**
+   * The rules along the top and the foot of a merged cell where they differ
+   * from column to column (see {@link SpannedRules}). {@link borders} holds the
+   * first column's, for an output that draws a side of a cell only whole.
+   */
+  readonly spannedRules?: SpannedRules;
   readonly shading?: CellShading;
   readonly dataBar?: CellDataBar;
   readonly icon?: CellIcon;

@@ -28,6 +28,7 @@ import type {
   Run,
   RunProperties,
   SectionProperties,
+  SpannedRules,
   Table,
   TableCell,
   TableOverlay,
@@ -1798,17 +1799,61 @@ function gridBody(
     if (xf && bordersFromXf(xf, styles)?.right) return undefined;
     return { before: 1, after: 0 };
   };
-  // A merged range's outline is on the cells it runs along: its right side is
-  // the one the last cell of each row states, whatever the first says.
-  const withRightOf = (
+  // How many columns of the grid a merged range covers: none past the window's
+  // edge, and a hidden one is not on the page.
+  const visibleSpan = (merge: MergedRange): number => {
+    let span = 0;
+    for (let a = merge.startColumn; a <= Math.min(merge.endColumn, colWindowEnd); a++) {
+      if (!hiddenCols.has(a - colStart)) span++;
+    }
+    return span;
+  };
+  // §18.3.1.55 — a merged range leaves each of its cells its own format, and
+  // Excel draws on the range's outline what each cell there states for the side
+  // it has on it, and nothing of the first cell's for the others (our probe
+  // mrg1): the rules a row of the range draws. `stated` is what a table style or
+  // a conditional format says of the whole of it, whatever its cells do.
+  const mergeRules = (
     merge: MergedRange,
     r: number,
-    borders: CellBorders | undefined,
-  ): CellBorders | undefined => {
-    const last = cellMatrix[r]?.[Math.min(merge.endColumn, colWindowEnd) - colStart];
-    const xf = last && styles.cellXfs[last.styleIndex ?? 0];
-    const right = xf && scaleBorders(bordersFromXf(xf, styles), printScale)?.right;
-    return right ? { ...borders, right } : borders;
+    origin?: Readonly<Record<'borders' | 'stated', CellBorders | undefined>>,
+  ): { borders?: CellBorders; spannedRules?: SpannedRules } => {
+    const first = merge.startColumn - colStart;
+    const last = Math.min(merge.endColumn, colWindowEnd) - colStart;
+    const foot = Math.min(merge.endRow, rowWindowEnd) - rowStart;
+    const at = (row: number, c: number): CellBorders | undefined => {
+      if (origin && row === r && c === first) return origin.borders;
+      const xf = styles.cellXfs[cellMatrix[row]?.[c]?.styleIndex ?? 0];
+      return cellMatrix[row]?.[c] && xf && scaleBorders(bordersFromXf(xf, styles), printScale);
+    };
+    const along = (row: number, side: 'top' | 'bottom'): Array<Border | undefined> => {
+      const out: Array<Border | undefined> = [];
+      for (let c = first; c <= last; c++) if (!hiddenCols.has(c)) out.push(at(row, c)?.[side]);
+      return out;
+    };
+    const { diagonalUp, diagonalDown } = origin?.borders ?? {};
+    const tops = origin && !origin.stated?.top ? along(r, 'top') : [];
+    const feet = (origin || r === foot) && !origin?.stated?.bottom ? along(foot, 'bottom') : [];
+    const borders = openWhereCut(
+      ruled({
+        top: origin?.stated?.top ?? tops[0],
+        right: origin?.stated?.right ?? at(r, last)?.right,
+        bottom: origin?.stated?.bottom ?? feet[0],
+        left: at(r, first)?.left,
+        diagonalUp,
+        diagonalDown,
+      }),
+      cutOf(merge),
+    );
+    const cut = cutOf(merge);
+    const spannedRules = {
+      ...(differ(tops) && !cut?.abovePt ? { top: tops } : {}),
+      ...(differ(feet) && !cut?.belowPt ? { bottom: feet } : {}),
+    };
+    return {
+      ...(borders ? { borders } : {}),
+      ...(spannedRules.top || spannedRules.bottom ? { spannedRules } : {}),
+    };
   };
   // §18.18.40 `centerContinuous` — the last column a cell's text is centred
   // across: the empty cells after it that say the same. Excel (probe run2)
@@ -1899,28 +1944,21 @@ function gridBody(
           // all — so a two-row merge filled one row's worth and its outline had
           // no bottom edge: 50299.xlsx's A2:A3 came out 13.6pt tall where both
           // references draw 27. Excel fills a merged range with the ORIGIN's
-          // fill and writes the range's outline on whichever cells carry it, so
-          // the fill is taken from the origin and the border from the row's own
-          // cell when it declares one.
+          // fill and draws its outline by the cells it runs along (mergeRules).
           const originCell =
             cellMatrix[verticalParent.startRow - rowStart]?.[verticalParent.startColumn - colStart];
           const originXf = originCell ? styles.cellXfs[originCell.styleIndex ?? 0] : undefined;
-          const own = cellMatrix[r]?.[c];
-          const ownXf = own ? styles.cellXfs[own.styleIndex ?? 0] : undefined;
-          const rules = withRightOf(
-            verticalParent,
-            r,
-            scaleBorders(
-              (ownXf ? bordersFromXf(ownXf, styles) : undefined) ??
-                (originXf ? bordersFromXf(originXf, styles) : undefined),
-              printScale,
-            ),
-          );
           cells.push(
-            makeVerticalContinuation(verticalParent, colWindowEnd, absR, rowWindowEnd, {
-              shading: originXf ? shadingFromXf(originXf, styles) : undefined,
-              borders: openWhereCut(rules, cutOf(verticalParent)),
-            }),
+            makeVerticalContinuation(
+              verticalParent,
+              visibleSpan(verticalParent),
+              absR,
+              rowWindowEnd,
+              {
+                shading: originXf ? shadingFromXf(originXf, styles) : undefined,
+                ...mergeRules(verticalParent, r),
+              },
+            ),
           );
         }
         // else: this column is spanned horizontally by an earlier cell in
@@ -2098,6 +2136,7 @@ function gridBody(
       // prints at 66%, where a `thin` edge is 0.495pt and we stroked the full
       // 0.75 — half again too heavy, and doubled in device pixels.
       let borders = xf ? scaleBorders(bordersFromXf(xf, styles), printScale) : undefined;
+      let stated: CellBorders | undefined;
       // …and the table's rules under the cell's own, edge by edge.
       if (tableFmt?.borders) {
         const fromStyle = { ...mapXlsxBorder(tableFmt.borders) };
@@ -2154,7 +2193,10 @@ function gridBody(
           if (over.icon) icon = over.icon;
           // §18.8.9 — a rule's edges win over the cell's own, edge by edge; a
           // border-only dxf is a whole rule that does nothing else.
-          if (over.border) borders = { ...borders, ...mapXlsxBorder(over.border) };
+          if (over.border) {
+            stated = mapXlsxBorder(over.border);
+            borders = { ...borders, ...stated };
+          }
           runProps = applyCfOverride(runProps, over);
         }
       }
@@ -2361,17 +2403,7 @@ function gridBody(
           ? hyperlinkUrlAt(print.hyperlinks, absR, absC)
           : undefined;
 
-      // Clamp a merge's horizontal span to the in-window columns so a merge
-      // straddling the print-area edge cannot exceed the grid, and count it in
-      // VISIBLE columns — a hidden column inside the merge is not one of the
-      // grid columns the span is consumed against.
-      const visibleEndCol = merge ? Math.min(merge.endColumn, colWindowEnd) : 0;
-      let mergeSpan = 0;
-      if (merge && visibleEndCol > merge.startColumn) {
-        for (let a = merge.startColumn; a <= visibleEndCol; a++) {
-          if (!hiddenCols.has(a - colStart)) mergeSpan++;
-        }
-      }
+      const mergeSpan = merge ? visibleSpan(merge) : 0;
       // Whether the cell holds a number its column, or the height it is turned
       // in, has no room for: then it shows as `#` (below).
       const numberTooWide =
@@ -2387,8 +2419,8 @@ function gridBody(
               rotated ? turnedTwips! : boxTwips,
             )));
       const cut = merge ? cutOf(merge) : undefined;
-      if (merge) borders = withRightOf(merge, r, borders);
-      borders = openWhereCut(borders, cut);
+      const merged = merge ? mergeRules(merge, r, { borders, stated }) : undefined;
+      if (merged) borders = merged.borders;
       const properties: CellProperties = {
         ...(mergeSpan > 1
           ? { colSpan: mergeSpan }
@@ -2414,6 +2446,7 @@ function gridBody(
         ...(borders || overflowRightRule
           ? { borders: { ...borders, ...(overflowRightRule ? { right: overflowRightRule } : {}) } }
           : {}),
+        ...(merged?.spannedRules ? { spannedRules: merged.spannedRules } : {}),
         ...(dropdown ? { dropdown: true } : {}),
         ...(noteFlag ? { noteFlag } : {}),
         // §18.8.1: without wrapText a cell's text is one line, cut at its box.
@@ -2911,6 +2944,19 @@ function openWhereCut(
   };
 }
 
+/** A cell's rules, those there are, or nothing where there are none. */
+function ruled(sides: {
+  readonly [K in keyof CellBorders]: CellBorders[K] | undefined;
+}): CellBorders | undefined {
+  const there = Object.entries(sides).filter(([, rule]) => rule !== undefined);
+  return there.length > 0 ? (Object.fromEntries(there)) : undefined;
+}
+
+/** Whether the rules along a side of a merged cell are not all the same. */
+function differ(rules: ReadonlyArray<Border | undefined>): boolean {
+  return rules.some((rule) => !sameBorder(rule, rules[0]));
+}
+
 function verticalMergeParent(
   merges: ReadonlyArray<MergedRange>,
   row: number,
@@ -2932,13 +2978,15 @@ function verticalMergeParent(
 
 function makeVerticalContinuation(
   merge: MergedRange,
-  colWindowEnd: number,
+  span: number,
   absR: number,
   rowWindowEnd: number,
-  paint: { shading: CellShading | undefined; borders: CellBorders | undefined },
+  paint: {
+    readonly shading: CellShading | undefined;
+    readonly borders?: CellBorders;
+    readonly spannedRules?: SpannedRules;
+  },
 ): TableCell {
-  const visibleEndCol = Math.min(merge.endColumn, colWindowEnd);
-  const span = visibleEndCol - merge.startColumn + 1;
   const lastVisibleRow = Math.min(merge.endRow, rowWindowEnd);
   return {
     properties: {
@@ -2946,6 +2994,7 @@ function makeVerticalContinuation(
       ...(span > 1 ? { colSpan: span } : {}),
       ...(paint.shading ? { shading: paint.shading } : {}),
       ...(paint.borders ? { borders: paint.borders } : {}),
+      ...(paint.spannedRules ? { spannedRules: paint.spannedRules } : {}),
     },
     content: [
       {
@@ -4474,12 +4523,14 @@ function mirrorCell(cell: TableCell): TableCell {
   // An overflow span paints only the column its text came from, which is now
   // the span's last one.
   const paintAtEnd = p.paintColumns !== undefined && p.paintColumns < span;
-  if (!p.borders && !p.dataBar && !p.noteFlag && !p.textRoom && !p.cut && !paintAtEnd) return cell;
+  const isEitherWay = !p.borders && !p.spannedRules && !p.dataBar && !p.noteFlag;
+  if (isEitherWay && !p.textRoom && !p.cut && !paintAtEnd) return cell;
   return {
     ...cell,
     properties: {
       ...p,
       ...(p.borders ? { borders: mirrorBorders(p.borders) } : {}),
+      ...(p.spannedRules ? { spannedRules: mirrorSpanned(p.spannedRules) } : {}),
       ...(p.dataBar ? { dataBar: mirrorDataBar(p.dataBar) } : {}),
       // A note's flag sits in the corner the cell ENDS at — its left one here.
       ...(p.noteFlag ? { noteFlag: { ...p.noteFlag, atLeft: !p.noteFlag.atLeft } } : {}),
@@ -4498,6 +4549,13 @@ function mirrorCut(cut: CellCut): CellCut {
     afterPt: beforePt,
     ...(goesOnAfter ? { comesFromBefore: true } : {}),
     ...(comesFromBefore ? { goesOnAfter: true } : {}),
+  };
+}
+
+function mirrorSpanned({ top, bottom }: SpannedRules): SpannedRules {
+  return {
+    ...(top ? { top: [...top].reverse() } : {}),
+    ...(bottom ? { bottom: [...bottom].reverse() } : {}),
   };
 }
 
