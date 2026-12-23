@@ -21827,6 +21827,57 @@ abstract class RoomFlow {
     };
   };
   /**
+   * Which stretch of its baseline a line stands in, and the one the next line
+   * goes on in there: beside a float with room on both sides (§20.4.2.3
+   * `bothSides`) the next fills the far one, unless a side stands blank.
+   *
+   * @param line     The line.
+   * @param paired   The stretch the line before it left this one, if any.
+   * @param geometry What the drawings leave a line there.
+   */
+  stretchOf = (
+    line: Line,
+    p: ResolvedParagraphProperties,
+    paired: NextRoom | undefined,
+    geometry: ReturnType<typeof this.lineGeometryAt>,
+  ): { readonly room: NextRoom; readonly next?: NextRoom } => {
+    if (paired) return { room: paired };
+    const { pair } = geometry;
+    if (line.blankSide === 'near') return { room: pair ?? geometry };
+    // A line broken to another width does not stand in the near one.
+    const fills =
+      Math.abs(line.availableWidthPt - this.lineIn(geometry, p, line.firstLine !== false).width) <
+      1;
+    return pair && line.blankSide !== 'far' && fills
+      ? { room: geometry, next: pair }
+      : { room: geometry };
+  };
+  /**
+   * Where a paragraph's lines from `from` on come to stand down this column
+   * beside the drawings in it, had it no foot: how far down each reaches, and
+   * whether it stands on the baseline of the one before.
+   */
+  linesBeside = (
+    pb: ParagraphBlock,
+    from: number,
+    topYUp: number,
+  ): Array<{ readonly footYUp: number; readonly besideLast: boolean }> => {
+    const p = pb.resolved;
+    let y = topYUp;
+    let paired: NextRoom | undefined;
+    return pb.lines.slice(from).map((line) => {
+      const h = computeLineHeight(line, p);
+      const besideLast = paired !== undefined;
+      if (!besideLast) {
+        y -= (line.blankAbove ?? 0) * h;
+        y = this.withOpening(line, p, () => this.lineTopFrom(y, h)) - h;
+      }
+      const geometry = this.lineGeometryAt(y + h, h, p.indentLeft);
+      paired = this.stretchOf(line, p, paired, geometry).next;
+      return { footYUp: y, besideLast };
+    });
+  };
+  /**
    * Whether a line beside drawings is broken inside a word too wide for the
    * room: Word up to mode 14, unless the text hugs one of them or it is a
    * floating table (tcd 16: the word goes below that one).
@@ -21914,7 +21965,7 @@ abstract class RoomFlow {
      * §20.4.2.3 `wrapText="bothSides"` — the OTHER side of the float, filled at
      * the same baseline once this one is full.
      */
-    pair?: { width: number; xOffset: number; byIndent?: true };
+    pair?: NextRoom;
     /** The offset comes on top of the paragraph's indents (see {@link lineIn}). */
     byIndent?: true;
     /**
@@ -22303,6 +22354,13 @@ interface TableSpot {
   readonly block: TableBlock;
 }
 
+/** A stretch of a line beside drawings. */
+interface NextRoom {
+  readonly width: number;
+  readonly xOffset: number;
+  readonly byIndent?: true;
+}
+
 /** Where a drawing stands in a box of text. */
 interface FloatPin {
   readonly x: number;
@@ -22353,14 +22411,12 @@ function setInRooms(
   const p = pb.resolved;
   const out: Array<LineInRoom> = [];
   let footYUp = flow.cursorY;
-  let pairPending: Parameters<typeof flow.lineIn>[0] | undefined;
+  let pairPending: NextRoom | undefined;
   for (const [lineIdx, line] of pb.lines.entries()) {
     const h = computeLineHeight(line, p);
     const first = line.firstLine !== false;
     const met = lineIdx >= (afterFrom ?? pb.lines.length - 1) ? afterPt : 0;
     const paired = pairPending;
-    pairPending = undefined;
-    const farOnly = line.blankSide === 'near';
     if (paired === undefined) {
       flow.cursorY -= (line.blankAbove ?? 0) * h;
       flow.cursorY = flow.withOpening(line, p, () => flow.lineTopFrom(flow.cursorY, h, met));
@@ -22369,16 +22425,8 @@ function setInRooms(
     const geometry = flow.lineGeometryAt(flow.cursorY + h, h, p.indentLeft, met);
     if (flow.dropCaps.length > 0) flow.besideDropCaps(flow.cursorY + h, h);
     flow.footAt(flow.cursorY, met);
-    const room = paired ?? (farOnly ? geometry.pair : undefined) ?? geometry;
-    if (
-      paired === undefined &&
-      !farOnly &&
-      line.blankSide !== 'far' &&
-      geometry.pair &&
-      Math.abs(line.availableWidthPt - flow.lineIn(geometry, p, first).width) < 1
-    ) {
-      pairPending = geometry.pair;
-    }
+    const { room, next: goesOnIn } = flow.stretchOf(line, p, paired, geometry);
+    pairPending = goesOnIn;
     out.push({
       line,
       startPt: flow.lineIn(room, p, first).start,
@@ -22389,9 +22437,8 @@ function setInRooms(
     // §17.3.3.1 — a break that goes on below the drawings beside its line.
     const next = pb.lines[lineIdx + 1];
     if (line.endsAtBreak !== undefined && next) {
-      const at = paired !== undefined || farOnly ? (geometry.pair ?? geometry) : geometry;
       const nextPt = computeLineHeight(next, p);
-      const below = flow.topAfterBreak(line.endsAtBreak, flow.cursorY, nextPt, at);
+      const below = flow.topAfterBreak(line.endsAtBreak, flow.cursorY, nextPt, room);
       if (below !== undefined) {
         pairPending = undefined;
         flow.cursorY = below;
@@ -23850,9 +23897,10 @@ class PageAssembler extends RoomFlow {
   /**
    * §17.3.1.44 — where the current column has to end for a paragraph's lines
    * from `from` on, so that neither its first line stands alone at the foot of
-   * a column nor its last alone at the head of the next. Not planned beside a
-   * float that shapes the lines, which the count cannot foresee; one no text may
-   * stand beside only moves them.
+   * a column nor its last alone at the head of the next. Beside a float that
+   * shapes the lines, what stands on one baseline is one line of these; and there
+   * the lines `w:keepLines` holds are counted too (§17.3.1.14), as they come to
+   * stand (see keptTogetherHeight for the others).
    *
    * @param pb   The paragraph.
    * @param from The first line not yet placed.
@@ -23878,19 +23926,26 @@ class PageAssembler extends RoomFlow {
     const beside = this.exclusions.some(
       (e) => e.clears !== true && e.bottomYUp < start - 0.01 && e.topYUp > foot + 0.01,
     );
-    if (!pb.resolved.widowControl || n < 2 || beside) return undefined;
-    let end = this.firstLineOverflowing(pb, from, start);
+    const { widowControl, keepLines } = pb.resolved;
+    if (n < 2 || !(widowControl || (beside && keepLines))) return undefined;
+    const set = beside ? this.linesBeside(pb, from, topYUp) : undefined;
+    const end = this.firstLineOverflowing(pb, from, start, set);
     if (end >= n) return undefined;
     // A break the author put there ends the column, and leaves nothing alone
     // that the column could keep: Word moves none of the lines before a column
     // or page break on with the one after it.
     if (pb.columnBreakLines?.has(end) || pb.pageBreakLines?.has(end)) return undefined;
-    if (n - end === 1) end--;
-    if (from === 0 && end === 1) end = 0;
+    // The lines each baseline opens with.
+    const opens = pb.lines
+      .map((_, k) => k)
+      .filter((k) => k >= from && !set?.[k - from]?.besideLast);
+    let at = opens.filter((k) => k <= end).length - 1;
+    if (at === opens.length - 1) at--;
+    if (from === 0 && (at === 1 || (set && keepLines))) at = 0;
     // A column that holds nothing yet takes a line however the rest falls, or
     // nothing would ever be placed.
-    if (end <= from) return this.mayGoOn() ? from : from + 1;
-    return end;
+    if (at <= 0) return this.mayGoOn() ? from : (opens[1] ?? n);
+    return opens[at];
   };
 
   /**
@@ -23902,10 +23957,16 @@ class PageAssembler extends RoomFlow {
    *
    * @param pb   The paragraph being placed.
    * @param from The first line not yet placed.
+   * @param set  Where its lines from there on stand beside a float that shapes them.
    * @returns The index of the first line that does not stay in this column;
    *          `pb.lines.length` when every one does.
    */
-  firstLineOverflowing = (pb: ParagraphBlock, from: number, startYUp = this.cursorY): number => {
+  firstLineOverflowing = (
+    pb: ParagraphBlock,
+    from: number,
+    startYUp = this.cursorY,
+    set?: ReturnType<typeof this.linesBeside>,
+  ): number => {
     const opening = !this.mayLeaveColumn();
     let y = startYUp;
     let reserve = 0;
@@ -23918,7 +23979,9 @@ class PageAssembler extends RoomFlow {
       if (i > from && (pb.columnBreakLines?.has(i) || pb.pageBreakLines?.has(i))) return i;
       const line = pb.lines[i]!;
       const h = computeLineHeight(line, pb.resolved);
-      if (!skips) y = this.clearOf(y, h);
+      const foot = set?.[i - from]?.footYUp;
+      if (foot !== undefined) y = foot + h;
+      else if (!skips) y = this.clearOf(y, h);
       const notes = this.lineFootnotes(line).filter((x) => !counted.has(x.id));
       const first = notes[0];
       const need =
@@ -25742,7 +25805,7 @@ function paginateSections(
       let openedHere: boolean | undefined;
       // The x of the far side of a float, when the line before this one filled
       // the near side of it and left this one its other half.
-      let pairPending: Parameters<typeof asm.lineIn>[0] | undefined;
+      let pairPending: NextRoom | undefined;
       let heldUntil = pb.staysPut ? 1 : -1;
       let columnEnd = keptColumnEnd(0);
       let structId: number | undefined;
@@ -25899,10 +25962,6 @@ function paginateSections(
         // the last one opened, on the far side of the float between them: it
         // stands at that same baseline rather than a line below it.
         const pairedNow = pairPending;
-        pairPending = undefined;
-        // A frame's near side left blank: this line opens the baseline, and
-        // stands on its far side.
-        const farOnly = line.blankSide === 'near';
         if (pairedNow === undefined) {
           // A float that leaves no room beside it pushes the line under itself.
           asm.cursorY = asm.withOpening(line, pb.resolved, () =>
@@ -25933,21 +25992,9 @@ function paginateSections(
         if (asm.dropCaps.length > 0) asm.besideDropCaps(asm.cursorY + h, h);
         asm.lastLineFootYUp = asm.cursorY;
         asm.footAt(asm.cursorY, metAfter);
-        const room = pairedNow ?? (farOnly ? geometry?.pair : undefined) ?? geometry;
-        // …and if the float here leaves room on both sides, the NEXT line fills
-        // the other one at this same baseline — unless that side stands blank.
-        if (
-          pairedNow === undefined &&
-          !farOnly &&
-          line.blankSide !== 'far' &&
-          geometry?.pair &&
-          Math.abs(
-            line.availableWidthPt -
-              asm.lineIn(geometry, pb.resolved, line.firstLine !== false).width,
-          ) < 1
-        ) {
-          pairPending = geometry.pair;
-        }
+        const stretch = geometry && asm.stretchOf(line, pb.resolved, pairedNow, geometry);
+        const room = stretch?.room;
+        pairPending = stretch?.next;
         // §17.3.3.1 — a break that goes on below the drawings beside its line.
         const next = pb.lines[lineIdx + 1];
         const below =
@@ -25956,7 +26003,7 @@ function paginateSections(
                 line.endsAtBreak,
                 asm.cursorY,
                 computeLineHeight(next, pb.resolved),
-                pairedNow !== undefined || farOnly ? (geometry.pair ?? geometry) : geometry,
+                room ?? geometry,
               )
             : undefined;
         const starts = room

@@ -1643,6 +1643,26 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Lines kept together beside a drawing — 2026-12-23, reamkit 1.40.0 (v1 after the text beside drawings further down)
+
+- **Change:** widow control (§17.3.1.44) and `w:keepLines` (§17.3.1.14) count lines beside a drawing too. Text at both
+  sides of one makes one line of two stretches or more, and is counted once; such a paragraph was broken wherever the
+  page ended before.
+- **Measured** in Word for Mac (our probe wfd, 27 cases, printed 23.12 in modes 14 and 15): Ream agrees on all 27 in mode 15 and on 21 in mode 14. One line of two or three stretches does not stand
+  alone at a page's foot or head, unless `w:widowControl` is off; a paragraph that keeps its lines goes to the next page
+  whole; a note stays with the stretch its number stands in.
+- **LibreOffice** agrees on 24 of the 27, in both modes. Its 15 differs: with text at one side alone it moves a line more,
+  since what is left would be one line of the next page's full width. Ream follows Word there.
+- **Counted:** 1 of the 1156 Word files changes, under `'word'` and `'ream'`: special\_styles.docx keeps a line of two
+  words with the rest beside an envelope's frame. LibreOffice has both on the page before.
+- **Open:** up to mode 14 Word counts what is left as it would stand beside the drawing, were the page longer. Six words
+  or twelve left of a line of two stretches (wfd 3, 4), or two lines beside it that come to one across the page (wfd 16),
+  go on alone; Ream moves one line more, as in mode 15. With a note on such a line two lines go with it, not one (wfd 20
+  to 22). Probe wge is to settle both.
+- **Open:** a chain of kept titles whose last paragraph stands beside a drawing is asked without the drawing.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/wrap-further-down.test.ts`.
+
 ### Text beside drawings further down — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Fixed**, in every layout profile; both faults are in the published versions:

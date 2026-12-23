@@ -63,6 +63,40 @@ describe('text beside drawings further down (§20.4.2.3 wp:anchor)', () => {
     }
   });
 
+  it('counts a line once for widow control and w:keepLines, in however many stretches', () => {
+    // Words to a line beside the drawing, both sides of it, and to a full one.
+    const beside: Picture = { from: 'page', x: 172, y: 630, w: 100, h: 140 };
+    const foot = (n: number, pPr: string, fill = 27): string =>
+      p(picture(beside) + t('a')) +
+      lines('f', fill) +
+      p(t(words(n))).replace('<w:pPr>', `<w:pPr>${pPr}`);
+    const held = (page: ReadonlyArray<string>, y: number): number =>
+      page
+        .filter((s) => s.startsWith('n') && s.endsWith(` ${String(y)}`))
+        .reduce((sum, s) => sum + Number(/\d+/u.exec(s)), 0);
+    for (const profile of PROFILES) {
+      for (const mode of MODES) {
+        const [first, second] = pagesOf(foot(120, ''), mode, profile);
+        const row = held(first!, 632);
+        const full = held(second!, 72);
+        const label = `${profile} ${String(mode)}`;
+        /** The lines of the paragraph on each page. */
+        const down = (n: number, pPr: string, fill?: number): Array<number> =>
+          pagesOf(foot(n, pPr, fill), mode, profile).map((page) => stretches(page).length);
+        // One line over would stand alone on the next page: it takes one along,
+        // and the two of them fill more than a line there.
+        const over = full - row + 2;
+        expect(down(4 * row + over, '<w:widowControl/>'), label).toEqual([3, 2]);
+        expect(down(4 * row + over, '<w:widowControl w:val="0"/>'), label).toEqual([4, 1]);
+        expect(down(4 * row + full + 2, '<w:widowControl/>'), label).toEqual([4, 2]);
+        // One line at the foot, of two stretches, goes with the rest.
+        expect(down(row + full + 2, '<w:widowControl/>', 30), label).toEqual([0, 2]);
+        expect(down(row + full + 2, '<w:widowControl w:val="0"/>', 30), label).toEqual([1, 2]);
+        expect(down(4 * row + full + 2, '<w:keepLines/>')[0], label).toBe(0);
+      }
+    }
+  });
+
   it('begins a page at its head after a page break beside a drawing', () => {
     const broken = t(`${words(2)} `) + '<w:r><w:br w:type="page"/></w:r>' + t(words(20));
     const [first, second] = pagesOf(p(picture({ x: 100, w: 100, h: 60 }) + broken));
