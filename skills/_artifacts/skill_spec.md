@@ -1727,6 +1727,24 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A line of a table in HTML is as high as its letters make it — 2026-12-24, reamkit 1.40.1 (v1 after 5baf65c)
+
+- **Change:** in a table, not one of a worksheet, a paragraph has the face and the size of its smallest letters, and its spacing
+  counts in lines of the face and not in letter sizes. Rows of small letters stood too high, all others too low.
+- **Why:** a line in CSS is no lower than the font of its paragraph (CSS 2.1 §10.8.1), a browser's own 12 pt where none is told,
+  and `line-height:1` is the size of the letters, where one line of Word's (§17.3.1.33 `w:spacing`) is what the face makes it, 1.15
+  of the size in Arial and 1.22 in Calibri, and one of PowerPoint's 1.2 in every face (§21.1.2.2.5 `a:lnSpc`).
+- **How:** `cellLetters` in src/html/html-writer.ts, from `wordLineOf` and `SLIDE_LINE`, the page's own rules; an empty paragraph
+  from its mark (§17.3.1.29); Times New Roman's line where Word does not know the face. Lines stated in points keep their height.
+- **Measured** in Chrome against the page's rows: of 2059 rows in 242 Word files 1479 are nearer (by over half a point) and 194
+  farther, the mean distance is 6.89 pt and not 8.03; bug59058.docx is off by 113 pt over 149 rows and not by 1,823. Of 299 in 53
+  decks 37 are nearer and 9 farther. The farther ones are other faults that weigh more in higher lines: a word that breaks where
+  the page's does not, fdo68607.docx's text box, which widens the column it stands in, rows of an exact height, which HTML lets grow.
+- **Outputs:** HTML of 191 of 1133 Word files, 26 of 496 decks and 17 of 400 PDFs. No sheet, no other output. WebKit agrees with Chrome.
+- **Open:** the text outside tables has the browser's line still.
+- **Skills, docs:** none says how high a line in HTML is.
+- **Checks:** tests/html-table-lines.test.ts, six, all fail on the code before.
+
 ### Raised and lowered letters in HTML are as small and as far off the line as on the page — 2026-12-24, reamkit 1.40.1 (v1 after the links in HTML)
 
 - **Change:** a super- or subscript is written at the size and the distance the page gives it. It had its run's full size, stood

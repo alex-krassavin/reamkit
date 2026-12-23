@@ -109,12 +109,15 @@ import { FEATURES, pt } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
 import { NoteCount, noteFormatsOf, noteNumberingsOf, substituteNoteNumber } from '@/core/numbering';
 import { resolveFamilyStyle } from '@/core/fonts/remote-fonts';
+import { SLIDE_LINE } from '@/core/fonts/slide-face-lines';
+import { wordLineOf } from '@/core/fonts/word-face-lines';
 import {
   EMPTY_STYLE_SHEET,
   asksForKerning,
   documentWithoutHiddenText,
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
+  resolveMarkProperties,
   resolveParagraphProperties,
   resolveRunProperties,
   runBackgroundHex,
@@ -391,6 +394,8 @@ interface EmitCtx {
   readonly isPlaced?: true;
   /** The height of a worksheet cell's one line, where its letters are taller than the row. */
   readonly linePt?: number;
+  /** Inside a table that is no worksheet: its lines are as high as on the page (cellLetters). */
+  readonly inTable?: true;
   /** The metafiles drawn so far: one that comes again is shown again, not written again. */
   readonly metafiles: Map<string, DrawnMetafile>;
   /** Where the chart fills of the page are counted: an id is the whole page's. */
@@ -1103,7 +1108,8 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   const lvl = headingLevelOf(resolved);
   const tag = lvl !== undefined ? `h${String(lvl)}` : 'p';
 
-  const style = paragraphCss(resolved, ctx.linePt);
+  const letters = ctx.inTable ? cellLetters(p, ctx) : undefined;
+  const style = paragraphCss(resolved, ctx.linePt, letters);
   const dir = resolved.bidi ? ' dir="rtl"' : '';
   // §17.13.6.2 — a referenced bookmark anchors here. The first name becomes
   // the element id; additional ones ride as empty anchor spans.
@@ -1124,7 +1130,44 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   out.push(`${open}${parts.join('') || '&nbsp;'}</${tag}>`);
 }
 
-function paragraphCss(r: ResolvedParagraphProperties, linePt?: number): string {
+/** The letters a paragraph's lines are as high as. */
+interface Letters {
+  /** The smallest, whose size and face the paragraph itself has. */
+  readonly least: ResolvedRunProperties;
+  /** A single line of the largest, in shares of their size. */
+  readonly line: number;
+}
+
+/**
+ * The letters of a paragraph in a table. A line in CSS is no lower than the font of
+ * its paragraph, the browser's own 12pt where none is told, though every letter in it
+ * is smaller (CSS 2.1 §10.8.1), and rows of small letters stood too high; and CSS
+ * counts spacing in letter sizes where Word and PowerPoint count it in lines of the
+ * face, and the rest stood too low.
+ *
+ * @param p   The paragraph.
+ * @param ctx What the document is.
+ * @returns Its letters, its mark's where it has none (§17.3.1.29).
+ */
+function cellLetters(p: Paragraph, ctx: EmitCtx): Letters {
+  const { properties } = p;
+  const runs = p.runs.some((r) => r.text !== '')
+    ? p.runs.map((r) => resolveRunProperties(r.properties, properties, EMPTY_STYLE_SHEET))
+    : [resolveMarkProperties(properties.runProperties ?? {}, properties, EMPTY_STYLE_SHEET)];
+  const heights = runs.map((r) => {
+    if (!ctx.isWord) return r.fontSizePt * SLIDE_LINE;
+    const own =
+      wordLineOf(r.fontFamily.ascii ?? '', r.bold, r.italic) ??
+      wordLineOf('times new roman', r.bold, r.italic)!;
+    return r.fontSizePt * (own.above + own.below);
+  });
+  return {
+    least: runs.reduce((a, b) => (b.fontSizePt < a.fontSizePt ? b : a)),
+    line: Math.max(...heights) / Math.max(...runs.map((r) => r.fontSizePt)),
+  };
+}
+
+function paragraphCss(r: ResolvedParagraphProperties, linePt?: number, letters?: Letters): string {
   const css: Array<string> = [];
   // §17.3.1.13 / §17.3.1.12 — in a `w:bidi` paragraph "left" and "right" are
   // the START and END of the line, so the alignment and the indents cross over
@@ -1148,12 +1191,18 @@ function paragraphCss(r: ResolvedParagraphProperties, linePt?: number): string {
   if (indentLeft !== 0) css.push(`margin-left:${fmt(indentLeft)}pt`);
   if (indentRight !== 0) css.push(`margin-right:${fmt(indentRight)}pt`);
   if (r.indentFirstLine !== 0) css.push(`text-indent:${fmt(r.indentFirstLine)}pt`);
+  if (letters) {
+    const { ascii } = letters.least.fontFamily;
+    if (ascii) css.push(`font-family:${fontStack(ascii)}`);
+    css.push(`font-size:${fmt(letters.least.fontSizePt)}pt`);
+  }
   if (linePt !== undefined) css.push(`line-height:${fmt(linePt)}pt`);
   else if (r.spacingLine > 0) {
     // §17.3.1.33 w:spacing — rule 'auto' means a multiple of single spacing
     // (240 twips = 12pt = 1.0); exact/atLeast are absolute.
-    if (r.spacingLineRule === 'auto') css.push(`line-height:${fmt(r.spacingLine / 12)}`);
-    else css.push(`line-height:${fmt(r.spacingLine)}pt`);
+    if (r.spacingLineRule === 'auto') {
+      css.push(`line-height:${fmt((r.spacingLine / 12) * (letters?.line ?? 1))}`);
+    } else css.push(`line-height:${fmt(r.spacingLine)}pt`);
   }
   if (r.pageBreakBefore) css.push('break-before:page');
   // §17.3.1.31 — the band behind the paragraph, which the page draws and this
@@ -1518,6 +1567,7 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
     }
   }
 
+  const inCells: EmitCtx = ctx.surface ? ctx : { ...ctx, inTable: true };
   for (let ri = 0; ri < table.rows.length; ri++) {
     const row = table.rows[ri]!;
     // §17.4.81 — a row as tall as it says, or taller where its content needs
@@ -1556,7 +1606,7 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
       // Its text goes over its neighbours' grounds as well, on either side.
       const runsOver =
         (room !== undefined || textAcross > 0) && frozen !== undefined && ri < frozen.rows;
-      emitCell(out, cell, table, ctx, {
+      emitCell(out, cell, table, inCells, {
         ...(lean ? { lean } : {}),
         ...(cell.properties.turnedText
           ? {
@@ -1821,8 +1871,10 @@ function emitCell(
   const bottom = c?.bottom ?? (pos.lastRow ? t?.bottom : t?.insideH) ?? gridOn('bottom');
   pushBorder(css, 'top', top);
   pushBorder(css, 'bottom', bottom);
-  pushBorder(css, 'left', c?.left ?? (pos.firstCol ? t?.left : t?.insideV) ?? gridOn('left'));
-  pushBorder(css, 'right', c?.right ?? (pos.lastCol ? t?.right : t?.insideV) ?? gridOn('right'));
+  const left = c?.left ?? (pos.firstCol ? t?.left : t?.insideV) ?? gridOn('left');
+  const right = c?.right ?? (pos.lastCol ? t?.right : t?.insideV) ?? gridOn('right');
+  pushBorder(css, 'left', left);
+  pushBorder(css, 'right', right);
   const sticks = pos.stickyTop !== undefined || pos.stickyLeft !== undefined;
   const { shading } = cell.properties;
   // A sweep over the whole table is the one colour it comes to.
@@ -1855,10 +1907,14 @@ function emitCell(
   // does not specify margins.
   const own = cell.properties.margins;
   const tableMar = table.properties.defaultCellMargins;
-  const padTop = own?.top ?? tableMar?.top ?? 0;
-  const padRight = own?.right ?? tableMar?.right ?? 5.4;
-  const padBottom = own?.bottom ?? tableMar?.bottom ?? 0;
-  const padLeft = own?.left ?? tableMar?.left ?? 5.4;
+  // PowerPoint draws a table's rules over its cells, and a browser gives each cell
+  // half a rule's width of room for one (CSS 2.1 §17.6.2).
+  const beside = (margin: number, rule: Border | undefined): number =>
+    ctx.slides ? Math.max(0, margin - ruleWidth(rule) / 2) : margin;
+  const padTop = beside(own?.top ?? tableMar?.top ?? 0, top);
+  const padRight = beside(own?.right ?? tableMar?.right ?? 5.4, right);
+  const padBottom = beside(own?.bottom ?? tableMar?.bottom ?? 0, bottom);
+  const padLeft = beside(own?.left ?? tableMar?.left ?? 5.4, left);
   css.push(`padding:${fmt(padTop)}pt ${fmt(padRight)}pt ${fmt(padBottom)}pt ${fmt(padLeft)}pt`);
 
   // Frozen-pane stickiness (E-SHEET SE3): pin a frozen-row / frozen-column cell
