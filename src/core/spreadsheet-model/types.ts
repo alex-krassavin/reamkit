@@ -735,22 +735,33 @@ export type CfOperator =
   | 'between'
   | 'notBetween';
 
+/** What the rules that a cell matches or does not have in common: what a match does (§18.3.1.10). */
+export interface CfRuleWithFormat {
+  readonly priority: number;
+  /**
+   * The format a match takes, by its number in the workbook's table. A rule may
+   * have none, here or in {@link dxf}: with {@link stopIfTrue} it keeps the
+   * rules after it from a cell and leaves the cell as it is.
+   */
+  readonly dxfId?: number;
+  /**
+   * The format itself, when the rule carries it instead of pointing at the
+   * workbook's table, as the 2009 extension does (`<x14:cfRule><x14:dxf>`).
+   * Takes precedence when present.
+   */
+  readonly dxf?: Dxf;
+  /** A cell that matches is not asked about the rules after this one. LibreOffice asks them all. */
+  readonly stopIfTrue?: true;
+}
+
 /**
  * §18.3.1.10 `<cfRule type="cellIs">` — compares each cell to one constant (or
  * two, for between/notBetween); a match applies the differential format `dxfId`.
  */
-export interface CfRuleCellIs {
+export interface CfRuleCellIs extends CfRuleWithFormat {
   readonly type: 'cellIs';
-  readonly priority: number;
   readonly operator: CfOperator;
   readonly formulas: ReadonlyArray<string>;
-  readonly dxfId: number;
-  /**
-   * The format itself, when the rule carries it instead of pointing at the
-   * workbook's table — the 2009 extension (`<x14:cfRule><x14:dxf>`) writes it
-   * inline, and `dxfId` names nothing there. Takes precedence when present.
-   */
-  readonly dxf?: Dxf;
 }
 
 /**
@@ -881,19 +892,11 @@ export interface CfRuleIconSet {
  * percentage of the range's cell count. Resolves against the range's value
  * extent, like a scale.
  */
-export interface CfRuleTop10 {
+export interface CfRuleTop10 extends CfRuleWithFormat {
   readonly type: 'top10';
-  readonly priority: number;
   readonly rank: number;
   readonly percent: boolean;
   readonly bottom: boolean;
-  readonly dxfId: number;
-  /**
-   * The format itself, when the rule carries it instead of pointing at the
-   * workbook's table — the 2009 extension (`<x14:cfRule><x14:dxf>`) writes it
-   * inline, and `dxfId` names nothing there. Takes precedence when present.
-   */
-  readonly dxf?: Dxf;
 }
 
 /**
@@ -901,19 +904,11 @@ export interface CfRuleTop10 {
  * range mean take the format. `equalAverage` makes the comparison inclusive;
  * `stdDev`, when set, shifts the threshold by N population standard deviations.
  */
-export interface CfRuleAboveAverage {
+export interface CfRuleAboveAverage extends CfRuleWithFormat {
   readonly type: 'aboveAverage';
-  readonly priority: number;
   readonly aboveAverage: boolean;
   readonly equalAverage: boolean;
   readonly stdDev?: number;
-  readonly dxfId: number;
-  /**
-   * The format itself, when the rule carries it instead of pointing at the
-   * workbook's table — the 2009 extension (`<x14:cfRule><x14:dxf>`) writes it
-   * inline, and `dxfId` names nothing there. Takes precedence when present.
-   */
-  readonly dxf?: Dxf;
 }
 
 /**
@@ -922,16 +917,8 @@ export interface CfRuleAboveAverage {
  * take the format. Compares numbers by value and strings case-insensitively,
  * like Excel.
  */
-export interface CfRuleDupUnique {
+export interface CfRuleDupUnique extends CfRuleWithFormat {
   readonly type: 'duplicateValues' | 'uniqueValues';
-  readonly priority: number;
-  readonly dxfId: number;
-  /**
-   * The format itself, when the rule carries it instead of pointing at the
-   * workbook's table — the 2009 extension (`<x14:cfRule><x14:dxf>`) writes it
-   * inline, and `dxfId` names nothing there. Takes precedence when present.
-   */
-  readonly dxf?: Dxf;
 }
 
 /**
@@ -940,17 +927,9 @@ export interface CfRuleDupUnique {
  * `text` is the needle; `formula` carries Excel's generated SEARCH/LEFT/RIGHT
  * expression verbatim for faithful write-back (it is matched directly, not run).
  */
-export interface CfRuleText {
+export interface CfRuleText extends CfRuleWithFormat {
   readonly type: 'containsText' | 'notContainsText' | 'beginsWith' | 'endsWith';
-  readonly priority: number;
   readonly text: string;
-  readonly dxfId: number;
-  /**
-   * The format itself, when the rule carries it instead of pointing at the
-   * workbook's table — the 2009 extension (`<x14:cfRule><x14:dxf>`) writes it
-   * inline, and `dxfId` names nothing there. Takes precedence when present.
-   */
-  readonly dxf?: Dxf;
   readonly formula?: string;
 }
 
@@ -962,17 +941,9 @@ export interface CfRuleText {
  * formula the engine cannot model simply does not apply (graceful loss, never
  * misrender).
  */
-export interface CfRuleExpression {
+export interface CfRuleExpression extends CfRuleWithFormat {
   readonly type: 'expression';
-  readonly priority: number;
   readonly formula: string;
-  readonly dxfId: number;
-  /**
-   * The format itself, when the rule carries it instead of pointing at the
-   * workbook's table — the 2009 extension (`<x14:cfRule><x14:dxf>`) writes it
-   * inline, and `dxfId` names nothing there. Takes precedence when present.
-   */
-  readonly dxf?: Dxf;
 }
 
 /** §18.18.82 ST_TimePeriod — the clock-relative window a `timePeriod` rule tests. */
@@ -996,17 +967,9 @@ export type TimePeriodKind =
  * `<formula>`; it is preserved verbatim for write-back but the window drives the
  * match.
  */
-export interface CfRuleTimePeriod {
+export interface CfRuleTimePeriod extends CfRuleWithFormat {
   readonly type: 'timePeriod';
-  readonly priority: number;
   readonly timePeriod: TimePeriodKind;
-  readonly dxfId: number;
-  /**
-   * The format itself, when the rule carries it instead of pointing at the
-   * workbook's table — the 2009 extension (`<x14:cfRule><x14:dxf>`) writes it
-   * inline, and `dxfId` names nothing there. Takes precedence when present.
-   */
-  readonly dxf?: Dxf;
   readonly formula?: string;
 }
 

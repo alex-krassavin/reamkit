@@ -68,7 +68,9 @@ describe('the rules of an .xls', () => {
       condFmtRec({ ccf: 1, ranges: A1_A3 }),
       cfRec({ type: 2, rgce1: OVER_B1, fillIcv: 10 }),
     ]);
-    expect(rules).toEqual([{ type: 'expression', priority: 1, formula: 'A1>$B$1', dxfId: 0 }]);
+    expect(rules).toEqual([
+      { type: 'expression', priority: 1, formula: 'A1>$B$1', dxfId: 0, stopIfTrue: true },
+    ]);
     expect(losses).toEqual([]);
     expect(fills(doc)).toEqual([undefined, 'FF0000', 'FF0000']);
   });
@@ -102,8 +104,22 @@ describe('the rules of an .xls', () => {
       ],
     );
     expect(rules).toEqual([
-      { type: 'cellIs', priority: 1, operator: 'greaterThan', formulas: ['$B$1'], dxfId: 0 },
-      { type: 'cellIs', priority: 2, operator: 'between', formulas: ['Rate', 'Rate*2'], dxfId: 1 },
+      {
+        type: 'cellIs',
+        priority: 1,
+        operator: 'greaterThan',
+        formulas: ['$B$1'],
+        dxfId: 0,
+        stopIfTrue: true,
+      },
+      {
+        type: 'cellIs',
+        priority: 2,
+        operator: 'between',
+        formulas: ['Rate', 'Rate*2'],
+        dxfId: 1,
+        stopIfTrue: true,
+      },
     ]);
     expect(doc.definedNames).toEqual([{ name: 'Rate', value: '7' }]);
     expect(losses).toEqual([]);
@@ -137,7 +153,7 @@ describe('the rules of an .xls', () => {
     expect(format(dxfnBytes({ pattern: { fls: 9, fore: 11, back: 10 } }))).toEqual({
       fill: { patternType: 'darkGrid', fgColorHex: '00FF00', bgColorHex: 'FF0000' },
     });
-    expect(format(dxfnBytes({ pattern: { fls: 1, fore: 11, back: 0x41 } }))).toEqual({});
+    expect(format(dxfnBytes({ pattern: { fls: 1, fore: 11, back: 0x41 } }))).toBeUndefined();
   });
 
   it('reads the comparisons, formulas and top tens of the newer records', () => {
@@ -207,6 +223,40 @@ describe('the rules of an .xls', () => {
     ]);
     expect(rules).toMatchObject([{ type: 'dataBar' }, { type: 'dataBar', showValue: false }]);
     expect(rules[0]).not.toHaveProperty('showValue');
+  });
+
+  it('has the first rule that holds stop the others, unless the CFEx or the CF12 says not', () => {
+    // [MS-XLS] CFExNonCF12 and CF12, fStopIfTrue. A CF alone is of Excel 97 to
+    // 2003, which applies the first rule of a cell that holds and no other.
+    const over = (row: { fillIcv?: number }): Uint8Array =>
+      cfRec({ operator: 5, intValue: 0, ...row });
+    const bold = dxfnBytes({ font: { bold: true } });
+    const stops = (rules: ReadonlyArray<unknown>): Array<unknown> =>
+      rules.map((rule) => (rule as { stopIfTrue?: true }).stopIfTrue);
+    const plain = read([
+      condFmtRec({ ccf: 2, id: 3, ranges: A1_A3 }),
+      over({ fillIcv: 10 }),
+      cfRec({ operator: 5, intValue: 0, dxfn: bold }),
+    ]);
+    expect(stops(plain.rules)).toEqual([true, true]);
+    const newer = read([
+      condFmtRec({ ccf: 2, id: 3, ranges: A1_A3 }),
+      over({ fillIcv: 10 }),
+      over({ fillIcv: 11 }),
+      cfExRec({ id: 3, icf: 0, priority: 1 }),
+      cfExRec({ id: 3, icf: 1, priority: 2, stops: true }),
+      condFmt12Rec({ numcf: 2, ranges: A1_A3 }),
+      cf12Rec({ ct: 2, rgce1: OVER_B1, priority: 3 }),
+      cf12Rec({ ct: 2, rgce1: OVER_B1, priority: 4, stops: true }),
+    ]);
+    expect(stops(newer.rules)).toEqual([undefined, true, undefined, true]);
+    // The last two have no format, and none is named for them.
+    expect(newer.rules[3]).toEqual({
+      type: 'expression',
+      priority: 4,
+      formula: 'A1>$B$1',
+      stopIfTrue: true,
+    });
   });
 
   it('reads which thresholds of its icons a value equal to them does not pass', () => {

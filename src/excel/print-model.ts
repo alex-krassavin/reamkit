@@ -976,6 +976,8 @@ interface PrintModelOptions {
   // E-SHEET W9 — the injected reference date for conditional-format `timePeriod`
   // windows and TODAY()/NOW() in `expression` rules. Absent ⇒ those no-op.
   readonly now?: Date;
+  // Whether LibreOffice's pages are asked for — see ProjectSheetOptions.
+  readonly byLibreOffice?: boolean;
   // §18.3.1.13 measures a column in Maximum Digit Widths of the workbook's own
   // default font, so the unit is a property of the FONT — see
   // ProjectSheetOptions.digitWidthPt. Absent ⇒ Excel's own 7 px.
@@ -1736,6 +1738,7 @@ function gridBody(
         detail: `a conditional format is not worked out: ${what}`,
         ...(print.sheetName ? { where: `sheet "${print.sheetName}"` } : {}),
       }),
+    print.byLibreOffice,
   );
 
   // Sparklines (E-SHEET SC2): host-cell (absolute key) → resolved value series.

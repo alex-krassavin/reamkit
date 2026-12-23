@@ -20,6 +20,7 @@ import type {
   CfRuleText,
   CfRuleTimePeriod,
   CfRuleTop10,
+  CfRuleWithFormat,
   Cfvo,
   CfvoType,
   ColumnStyle,
@@ -48,6 +49,7 @@ import type { ThemePalette, WorkbookColors } from '@/excel/styles-parser';
 import { INDEXED_COLORS } from '@/core/indexed-colors';
 import { parseDxf, workbookColorHex } from '@/excel/styles-parser';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
+import { isFormatRule } from '@/excel/conditional-format';
 import { parseCellRef } from '@/excel/cell-reference';
 import { parseAreaRef } from '@/excel/defined-name-ref';
 import { decodeXstring } from '@/excel/escaped-text';
@@ -717,9 +719,8 @@ function parseX14ConditionalFormatting(
           rules.push(withX14Half(rule, x14DataBar(asObjectNode(node['dataBar']) ?? {}, colors)));
           continue;
         }
-        // colorScale/dataBar/iconSet colour themselves; the rest take a dxf.
         const dxf = parseDxf(node['dxf'], colors);
-        rules.push('dxfId' in rule && Object.keys(dxf).length > 0 ? { ...rule, dxf } : rule);
+        rules.push(isFormatRule(rule) && Object.keys(dxf).length > 0 ? { ...rule, dxf } : rule);
       }
       if (rules.length > 0) out.push({ ranges, rules });
     }
@@ -739,10 +740,6 @@ function asBaseCfRule(node: Record<string, unknown>): Record<string, unknown> {
     ...node,
     formula: formulas.length === 1 ? formulas[0] : formulas,
   };
-  // Every value-driven family refuses a rule with no `dxfId`, and the extension
-  // has none — it wrote the format inline instead. Stand one in; the parsed
-  // `<x14:dxf>` beside it is what the renderer actually reads.
-  if (out['@_dxfId'] === undefined && node['dxf'] !== undefined) out['@_dxfId'] = '0';
   // A text rule states its needle in an attribute — a LITERAL. The extension
   // exists because the needle is a reference (`$B$1`, `Munka1!$A$1`), and it
   // writes the whole test as its first formula: `NOT(ISERROR(SEARCH($B$1,A1)))`.
@@ -962,6 +959,15 @@ const TIME_PERIODS: ReadonlySet<string> = new Set<TimePeriodKind>([
   'nextMonth',
 ]);
 
+/** What a rule's match does: the format it names, and whether the rules after it are asked. */
+function formatPart(obj: Record<string, unknown>): Pick<CfRuleWithFormat, 'dxfId' | 'stopIfTrue'> {
+  const dxfId = parseNumericAttr(obj, 'dxfId');
+  return {
+    ...(dxfId !== undefined ? { dxfId } : {}),
+    ...(boolAttr(obj, 'stopIfTrue') ? { stopIfTrue: true } : {}),
+  };
+}
+
 // §18.3.1.10 type="expression" — the single <formula> is the predicate; the
 // conditional-format layer evaluates it per cell against the cached grid values
 // (E-SHEET W9). A rule without a formula is dropped.
@@ -969,11 +975,9 @@ function parseExpressionRule(
   obj: Record<string, unknown>,
   priority: number,
 ): CfRuleExpression | undefined {
-  const dxfId = parseNumericAttr(obj, 'dxfId');
-  if (dxfId === undefined) return undefined;
   const formula = formulaText(obj['formula']);
   if (formula === undefined) return undefined;
-  return { type: 'expression', priority, formula, dxfId };
+  return { type: 'expression', priority, formula, ...formatPart(obj) };
 }
 
 // §18.3.1.10 type="timePeriod" — the timePeriod attribute names the clock-
@@ -983,8 +987,6 @@ function parseTimePeriodRule(
   obj: Record<string, unknown>,
   priority: number,
 ): CfRuleTimePeriod | undefined {
-  const dxfId = parseNumericAttr(obj, 'dxfId');
-  if (dxfId === undefined) return undefined;
   const period = strAttr(obj, 'timePeriod');
   if (period === undefined || !TIME_PERIODS.has(period)) return undefined;
   const formula = formulaText(obj['formula']);
@@ -992,7 +994,7 @@ function parseTimePeriodRule(
     type: 'timePeriod',
     priority,
     timePeriod: period as TimePeriodKind,
-    dxfId,
+    ...formatPart(obj),
     ...(formula !== undefined ? { formula } : {}),
   };
 }
@@ -1000,8 +1002,6 @@ function parseTimePeriodRule(
 // §18.3.1.10 type="top10" — `rank` (default 10) top values take the dxf; `percent`
 // reads rank as a percentage, `bottom` flips to the lowest values.
 function parseTop10Rule(obj: Record<string, unknown>, priority: number): CfRuleTop10 | undefined {
-  const dxfId = parseNumericAttr(obj, 'dxfId');
-  if (dxfId === undefined) return undefined;
   const rank = parseNumericAttr(obj, 'rank') ?? 10;
   return {
     type: 'top10',
@@ -1009,7 +1009,7 @@ function parseTop10Rule(obj: Record<string, unknown>, priority: number): CfRuleT
     rank,
     percent: boolAttr(obj, 'percent'),
     bottom: boolAttr(obj, 'bottom'),
-    dxfId,
+    ...formatPart(obj),
   };
 }
 
@@ -1019,8 +1019,6 @@ function parseAboveAverageRule(
   obj: Record<string, unknown>,
   priority: number,
 ): CfRuleAboveAverage | undefined {
-  const dxfId = parseNumericAttr(obj, 'dxfId');
-  if (dxfId === undefined) return undefined;
   const aboveRaw = strAttr(obj, 'aboveAverage');
   const aboveAverage = aboveRaw === undefined ? true : aboveRaw === '1' || aboveRaw === 'true';
   const stdDev = parseNumericAttr(obj, 'stdDev');
@@ -1030,7 +1028,7 @@ function parseAboveAverageRule(
     aboveAverage,
     equalAverage: boolAttr(obj, 'equalAverage'),
     ...(stdDev !== undefined ? { stdDev } : {}),
-    dxfId,
+    ...formatPart(obj),
   };
 }
 
@@ -1040,10 +1038,8 @@ function parseDupUniqueRule(
   type: 'duplicateValues' | 'uniqueValues',
   obj: Record<string, unknown>,
   priority: number,
-): CfRuleDupUnique | undefined {
-  const dxfId = parseNumericAttr(obj, 'dxfId');
-  if (dxfId === undefined) return undefined;
-  return { type, priority, dxfId };
+): CfRuleDupUnique {
+  return { type, priority, ...formatPart(obj) };
 }
 
 // §18.3.1.10 the text tests — `text` is the needle; Excel's generated `<formula>`
@@ -1053,12 +1049,16 @@ function parseTextRule(
   obj: Record<string, unknown>,
   priority: number,
 ): CfRuleText | CfRuleExpression | undefined {
-  const dxfId = parseNumericAttr(obj, 'dxfId');
-  if (dxfId === undefined) return undefined;
   const text = strAttr(obj, 'text');
   if (text === undefined) return parseExpressionRule(obj, priority);
   const formula = formulaText(obj['formula']);
-  return { type, priority, text, dxfId, ...(formula !== undefined ? { formula } : {}) };
+  return {
+    type,
+    priority,
+    text,
+    ...formatPart(obj),
+    ...(formula !== undefined ? { formula } : {}),
+  };
 }
 
 // §18.3.1.49 <iconSet iconSet="3TrafficLights1"> — N cfvo thresholds (N = 3/4/5)
@@ -1136,8 +1136,6 @@ function parseDataBarRule(
 function parseCellIsRule(obj: Record<string, unknown>, priority: number): CfRuleCellIs | undefined {
   const operator = strAttr(obj, 'operator');
   if (!operator || !CF_OPERATORS.has(operator)) return undefined;
-  const dxfId = parseNumericAttr(obj, 'dxfId');
-  if (dxfId === undefined) return undefined;
   const fRaw = obj['formula'];
   const fItems = Array.isArray(fRaw) ? fRaw : fRaw !== undefined ? [fRaw] : [];
   const formulas: Array<string> = [];
@@ -1146,7 +1144,13 @@ function parseCellIsRule(obj: Record<string, unknown>, priority: number): CfRule
     if (text !== undefined) formulas.push(text);
   }
   if (formulas.length === 0) return undefined;
-  return { type: 'cellIs', priority, operator: operator as CfOperator, formulas, dxfId };
+  return {
+    type: 'cellIs',
+    priority,
+    operator: operator as CfOperator,
+    formulas,
+    ...formatPart(obj),
+  };
 }
 
 const CFVO_TYPES: ReadonlySet<string> = new Set<CfvoType>([

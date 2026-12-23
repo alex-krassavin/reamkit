@@ -46,6 +46,35 @@ const NEW_BAR: CfRuleDataBar = {
 
 const half = (xml: string): string => /<x14:cfRule.*<\/x14:cfRule>/.exec(xml)?.[0] ?? '';
 
+describe('the rules a workbook is written with', () => {
+  it('keeps a rule that stops those after it, and has no format', () => {
+    const { xml, rules } = written({
+      type: 'cellIs',
+      priority: 1,
+      operator: 'greaterThan',
+      formulas: ['2'],
+      stopIfTrue: true,
+    });
+    expect(rules).toEqual([
+      { type: 'cellIs', priority: 1, operator: 'greaterThan', formulas: ['2'], stopIfTrue: true },
+    ]);
+    expect(xml).toContain('<cfRule type="cellIs" priority="1" stopIfTrue="1" operator=');
+  });
+
+  it('keeps both of a rule that stands in the extension', () => {
+    const rule: CfRule = {
+      type: 'expression',
+      priority: 1,
+      formula: 'Other!$A$1>0',
+      stopIfTrue: true,
+    };
+    const { xml, rules } = written(rule);
+    expect(rules).toEqual([rule]);
+    expect(xml).toContain('<x14:cfRule type="expression" priority="1" stopIfTrue="1" id=');
+    expect(xml).not.toContain('x14:dxf');
+  });
+});
+
 describe('the data bars a workbook is written with', () => {
   it.each<[string, CfRuleDataBar]>([
     ['a new one of Excel 2010', NEW_BAR],

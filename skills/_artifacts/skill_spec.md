@@ -1431,6 +1431,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/xlsx-writer-texts.test.ts`, 8 cases, all failing on the code before.
 - **Open:** the readings of Japanese texts (`<rPh>`, 2 workbooks) are neither read nor told of; a run's double line is written single.
 
+### Rules that hold together, and a rule that stops the others — 2026-12-23, reamkit 1.40.1 (v1 after a09e8cf)
+
+- **Change:** where several rules hold for a cell their formats are put together, and of what two of them name the first one's
+  stands (`addFormat`, `src/excel/conditional-format.ts`). A rule with a number format alone hid the fill of the next; a colour scale
+  no longer keeps another rule's weight or text colour away, nor the other way round. Microsoft's page on the precedence of rules says
+  so ("When rules don't conflict": bold of one and red of another). **Inferred** that each property, and each edge, counts by itself:
+  a DXFN of an .xls has a bit for each edge and each half of a ground (`glLeftNinch`, `icvFNinch`); Excel was not asked.
+- **Change:** `stopIfTrue` (§18.3.1.10) is read, kept and written, and no rule after it is asked where it holds; a rule without a
+  format is kept too, which was dropped without a word. The two together hide the icons of the good values in
+  ConditionalFormattingSamples.xlsx, whose own text explains it.
+- **Change, .xls:** `fStopIfTrue` of the CF12 and the CFEx. A CF with no CFEx stops the others: Excel 97 to 2003 applied the first rule
+  that holds. **Inferred**; [MS-XLS] does not say it of the CF.
+- **Profiles:** under `libreoffice` the first format alone counts and nothing stops, as before: LibreOffice prints the green icons of
+  ConditionalFormattingSamples.xlsx, and leaves the cells of dataValidationTableRange.xlsx white. The projection is told
+  (`ProjectSheetOptions.byLibreOffice`). HTML and Markdown follow Excel.
+- **Closes** "Not kept" of the entry on the rules of an .xls that are formulas.
+- **Skills:** none needed. **Docs:** `scope.md`.
+- **Checks:** `tests/conditional-format.test.ts`, `tests/xlsx-writer-rules.test.ts`, `tests/xls-rules.test.ts`, `tests/xls-reader.test.ts`; 10
+  of their 135 tests fail without the change. All rules of the 62 .xlsx with rules are read now; three were not.
+- **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
+  at beside LibreOffice's; none of the 74 under `libreoffice`.
+
 ### The data bars and icon sets of Office 2010 — 2026-12-23, reamkit 1.40.1 (v1 after a09e8cf)
 
 - **What the specification says** ([MS-XLSX] CT_DataBar, CT_Cfvo, CT_CfRule, CT_IconSet, CT_CfIcon, ST_CfvoType,

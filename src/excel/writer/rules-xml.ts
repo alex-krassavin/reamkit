@@ -12,9 +12,10 @@ import type {
   Dxf,
   ParsedSparkline,
 } from '@/core/spreadsheet-model';
+import type { CfFormatRule } from '@/excel/conditional-format';
 import type { WorkbookColors } from '@/excel/styles-parser';
 
-import { isBarOf2010 } from '@/excel/conditional-format';
+import { formatOfRule, isBarOf2010, isFormatRule } from '@/excel/conditional-format';
 import { dxfXml } from '@/excel/writer/styles-xml';
 import { X14_NS, XM_NS, escapeAttr, escapeText, rangeRef } from '@/excel/writer/xml';
 
@@ -115,13 +116,13 @@ function formulasOf(rule: CfRule): ReadonlyArray<string> {
   return 'formula' in rule ? [rule.formula] : [];
 }
 
-type FormatRule = Exclude<CfRule, { type: 'colorScale' | 'dataBar' | 'iconSet' }>;
-
 /** The number of a rule's format in the workbook's table, its own added to it. */
-function formatOf(rule: FormatRule, { dxfs, inline }: RuleTables): number {
-  if (!rule.dxf) return rule.dxfId;
-  return dxfs.length + inline.push(rule.dxf) - 1;
+function formatXml({ dxf, dxfId }: CfFormatRule, { dxfs, inline }: RuleTables): string {
+  const number = dxf ? dxfs.length + inline.push(dxf) - 1 : dxfId;
+  return number !== undefined ? ` dxfId="${number}"` : '';
 }
+
+const stopXml = (rule: CfFormatRule): string => (rule.stopIfTrue ? ' stopIfTrue="1"' : '');
 
 function ruleXml(rule: Exclude<CfRule, CfRuleDataBar | CfRuleIconSet>, tables: RuleTables): string {
   if (rule.type === 'colorScale') {
@@ -134,13 +135,13 @@ function ruleXml(rule: Exclude<CfRule, CfRuleDataBar | CfRuleIconSet>, tables: R
   }
   const formulas = formulasOf(rule).map((f) => `<formula>${escapeText(f)}</formula>`);
   return (
-    `<cfRule type="${rule.type}" priority="${rule.priority}" dxfId="${formatOf(rule, tables)}"` +
-    `${conditionXml(rule)}>${formulas.join('')}</cfRule>`
+    `<cfRule type="${rule.type}" priority="${rule.priority}"${formatXml(rule, tables)}` +
+    `${stopXml(rule)}${conditionXml(rule)}>${formulas.join('')}</cfRule>`
   );
 }
 
 /** What a rule asks of a cell, as the attributes both kinds of element have. */
-function conditionXml(rule: FormatRule): string {
+function conditionXml(rule: CfFormatRule): string {
   switch (rule.type) {
     case 'cellIs':
       return ` operator="${rule.operator}"`;
@@ -173,14 +174,14 @@ function conditionXml(rule: FormatRule): string {
 
 /** A rule that reads another sheet, its format written inside it. */
 function extendedRuleXml(rule: CfRule, id: string, tables: RuleTables): string {
-  if (!('dxfId' in rule)) return '';
-  const format = rule.dxf ?? tables.dxfs[rule.dxfId] ?? {};
+  if (!isFormatRule(rule)) return '';
+  const format = formatOfRule(rule, tables.dxfs);
   return (
-    `<x14:cfRule type="${rule.type}" priority="${rule.priority}" id="${id}"${conditionXml(rule)}>` +
+    `<x14:cfRule type="${rule.type}" priority="${rule.priority}"${stopXml(rule)} id="${id}"${conditionXml(rule)}>` +
     formulasOf(rule)
       .map((f) => `<xm:f>${escapeText(f)}</xm:f>`)
       .join('') +
-    `${dxfXml(format, tables.formatId, tables.colors, 'x14:dxf')}</x14:cfRule>`
+    `${format ? dxfXml(format, tables.formatId, tables.colors, 'x14:dxf') : ''}</x14:cfRule>`
   );
 }
 

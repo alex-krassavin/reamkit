@@ -1118,6 +1118,8 @@ export function cf12Rec(opts: {
   readonly rgce2?: Uint8Array;
   readonly dxfn12?: Uint8Array;
   readonly priority: number;
+  /** fStopIfTrue. */
+  readonly stops?: boolean;
   readonly template?: number;
   readonly param?: number;
   readonly filter?: { readonly top: boolean; readonly percent: boolean; readonly rank: number };
@@ -1131,6 +1133,7 @@ export function cf12Rec(opts: {
   v.setUint16(16, opts.rgce2?.length ?? 0, true);
   const tail = new Uint8Array(7); // fmlaActive's length, flags, ipriority, icfTemplate
   const tv = new DataView(tail.buffer);
+  tail[2] = opts.stops ? 2 : 0;
   tv.setUint16(3, opts.priority, true);
   tv.setUint16(5, opts.template ?? 0, true);
   const { filter } = opts;
@@ -1158,6 +1161,8 @@ export function cfExRec(opts: {
   readonly icf?: number;
   readonly priority?: number;
   readonly active?: boolean;
+  /** fStopIfTrue. */
+  readonly stops?: boolean;
   readonly template?: number;
   readonly param?: number;
   readonly dxfn12?: Uint8Array;
@@ -1173,7 +1178,7 @@ export function cfExRec(opts: {
   ov.setUint16(0, opts.icf, true);
   own[3] = opts.template ?? 0;
   ov.setUint16(4, opts.priority ?? 1, true);
-  own[6] = opts.active === false ? 0 : 1;
+  own[6] = (opts.active === false ? 0 : 1) | (opts.stops ? 2 : 0);
   own[7] = opts.dxfn12 ? 1 : 0;
   return rec(
     0x087b,

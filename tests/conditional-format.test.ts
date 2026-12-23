@@ -7,8 +7,10 @@ import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
 import type { CellDataBar, CellIcon } from '@/core/document-model';
+import type { CfOverride } from '@/excel/conditional-format';
 import type { VectorShape } from '@/core/vector';
 
+import { buildConditionalFormatter } from '@/excel/conditional-format';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { Ream } from '@/core/converter/ream';
 import { convertXlsxToPdfSync } from '@/core/converter';
@@ -704,6 +706,80 @@ describe('conditional formatting — the data bars of Office 2010', () => {
       shapesOnPage(xlsx, profile).map((shape) => shape.fillColorHex);
     expect(fills()).toEqual(['638EC6', '638EC6', '638EC6']);
     expect(fills('libreoffice')).toEqual(['FF0000', '638EC6', '638EC6']);
+  });
+});
+
+// §18.3.1.10 — several rules that hold for one cell. Excel puts their formats
+// together ("When rules don't conflict", Microsoft's page on the precedence of
+// rules); LibreOffice takes the first and knows no `stopIfTrue`.
+describe('conditional formatting — several rules that hold for a cell', () => {
+  const DXFS =
+    '<dxf><font><b/><color rgb="FF0000FF"/></font></dxf>' +
+    '<dxf><font><i/><color rgb="FF00FF00"/></font><fill><patternFill patternType="solid"><bgColor rgb="FFFFFF00"/></patternFill></fill></dxf>' +
+    '<dxf><fill><patternFill patternType="solid"><bgColor rgb="FFFF0000"/></patternFill></fill><border><top style="thin"/></border></dxf>' +
+    '<dxf><border><top style="thick"/><bottom style="thin"/></border></dxf>';
+  const styles = `${PLAIN_STYLES}<dxfs count="4">${DXFS}</dxfs>`;
+  const over = (n: number, attrs: string, dxf?: number): string =>
+    `<cfRule type="cellIs" operator="greaterThan"${dxf !== undefined ? ` dxfId="${dxf}"` : ''} ${attrs}>` +
+    `<formula>${n}</formula></cfRule>`;
+  /** What the rules come to in a cell that holds 5. */
+  const override = (rules: string, byLibreOffice = false): CfOverride | undefined => {
+    const doc = readXlsxToSheetDoc(
+      buildXlsx({
+        rows: rowsOf(5, 1, 9),
+        stylesXml: styles,
+        conditionalFormattingXml: `<conditionalFormatting sqref="A1:A3">${rules}</conditionalFormatting>`,
+      }),
+    );
+    const { conditionalFormats, cells } = doc.sheets[0]!.grid;
+    const none = undefined;
+    return buildConditionalFormatter(
+      conditionalFormats,
+      doc.styles,
+      cells,
+      none,
+      false,
+      none,
+      none,
+      none,
+      none,
+      none,
+      byLibreOffice,
+    )?.(0, 0, 5, '5');
+  };
+  const all = [0, 1, 2, 3].map((dxf) => over(0, `priority="${dxf + 1}"`, dxf)).join('');
+
+  it('puts their formats together, and what two of them name is the first one’s', () => {
+    expect(override(all)).toEqual({
+      bold: true,
+      italic: true,
+      fontColorHex: '0000FF',
+      fillHex: 'FFFF00',
+      border: { top: { style: 'thin' }, bottom: { style: 'thin' } },
+    });
+    expect(override(all, true)).toEqual({ bold: true, fontColorHex: '0000FF' });
+  });
+
+  it('has a scale colour the cell another rule sets in bold, and no cell that one has filled', () => {
+    const scale = `<cfRule type="colorScale" priority="9"><colorScale><cfvo type="min"/><cfvo type="max"/><color rgb="FF000000"/><color rgb="FFFFFFFF"/></colorScale></cfRule>`;
+    expect(override(over(0, 'priority="1"', 0) + scale)).toEqual({
+      bold: true,
+      fontColorHex: '0000FF',
+      fillHex: '808080',
+    });
+    expect(override(over(0, 'priority="1"', 2) + scale)?.fillHex).toBe('FF0000');
+  });
+
+  it('asks no rule after one that stops, where that one holds', () => {
+    const icons = iconSet('3Arrows', ['percent:0', 'percent:33', 'percent:67']);
+    const later = icons.replace('priority="1"', 'priority="2"');
+    // ConditionalFormattingSamples.xlsx hides the icons of the good values so.
+    const stop = (n: number): string => over(n, 'priority="1" stopIfTrue="1"') + later;
+    expect(override(stop(0))).toBeUndefined();
+    expect(override(stop(5))?.icon?.shape).toBe('arrowRight');
+    expect(override(stop(0), true)?.icon?.shape).toBe('arrowRight');
+    const stopped = over(0, 'priority="1" stopIfTrue="1"', 0) + over(0, 'priority="2"', 2);
+    expect(override(stopped)).toEqual({ bold: true, fontColorHex: '0000FF' });
   });
 });
 

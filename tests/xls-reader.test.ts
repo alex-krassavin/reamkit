@@ -629,7 +629,14 @@ describe('xls conditional formatting (XLS-13)', () => {
       {
         ranges: [{ startRow: 0, endRow: 2, startColumn: 0, endColumn: 0 }],
         rules: [
-          { type: 'cellIs', priority: 1, operator: 'greaterThan', formulas: ['5'], dxfId: 0 },
+          {
+            type: 'cellIs',
+            priority: 1,
+            operator: 'greaterThan',
+            formulas: ['5'],
+            dxfId: 0,
+            stopIfTrue: true,
+          },
         ],
       },
     ]);

@@ -7,9 +7,9 @@
 // whose length encodes the value) and `iconSet`; plus the W5 families that also
 // resolve against the range — `top10` (top/bottom N or N%), `aboveAverage`
 // (mean ± N·σ), `duplicate/uniqueValues` (value frequency) — and the per-cell
-// text tests (`containsText`/`beginsWith`/`endsWith`/`notContainsText`). A cell's
-// text format (fill/font) is claimed by the first applicable highlight rule; a
-// dataBar/iconSet applies independently on top. W9 adds `expression` (an
+// text tests (`containsText`/`beginsWith`/`endsWith`/`notContainsText`). The
+// formats of all the rules a cell matches are put together, up to one that stops
+// the others; a dataBar/iconSet applies on top. W9 adds `expression` (an
 // arbitrary formula evaluated per cell by the formula engine over the cached grid
 // values) and `timePeriod` (a clock-relative date window against an injected
 // reference day) — both deterministic, no recalculation, no wall clock.
@@ -17,6 +17,7 @@
 import type { CellDataBar, CellIcon } from '@/core/document-model';
 import type {
   CfOperator,
+  CfRule,
   CfRuleAboveAverage,
   CfRuleColorScale,
   CfRuleDataBar,
@@ -24,6 +25,7 @@ import type {
   CfRuleIconSet,
   CfRuleText,
   CfRuleTop10,
+  CfRuleWithFormat,
   Cfvo,
   ConditionalFormat,
   DefinedName,
@@ -201,6 +203,9 @@ interface FlatRule {
  * @param onUnread           Told of each rule that could not be worked out for some
  *                           cell — once for each reason — because the engine has no
  *                           such function or construct, or no clock was given.
+ * @param byLibreOffice      Whether the rules act as LibreOffice's do: the first
+ *                           format that matches alone, and none that stops the
+ *                           rules after it.
  */
 export function buildConditionalFormatter(
   conditionalFormats: ReadonlyArray<ConditionalFormat> | undefined,
@@ -219,6 +224,7 @@ export function buildConditionalFormatter(
   currentSheet?: string,
   definedNames?: ReadonlyArray<DefinedName>,
   onUnread?: (reason: string) => void,
+  byLibreOffice = false,
 ): CellConditionalFormatter | undefined {
   if (!conditionalFormats || conditionalFormats.length === 0) return undefined;
   const dxfs = styles.dxfs ?? [];
@@ -340,9 +346,7 @@ export function buildConditionalFormatter(
       }
     }
   }
-  // §18.3.1.10 — a lower @priority wins. Evaluate in ascending priority. A cell's
-  // text format (fill/font) is claimed by the first applicable cellIs/colorScale;
-  // a dataBar fills its own slot independently, so a bar can sit over a fill.
+  // §18.3.1.10 — a lower @priority wins. Evaluate in ascending priority.
   flat.sort((a, b) => a.rule.priority - b.rule.priority);
 
   return (row, col, value, text, blank) => {
@@ -354,17 +358,17 @@ export function buildConditionalFormatter(
     }
     const dupKey = blank === true ? undefined : dupKeyOf(value, text);
     const ranked = blank === true ? undefined : value;
-    let textFmt: CfOverride | undefined;
-    let textClaimed = false;
+    const format: Mutable<CfOverride> = {};
+    let isFormatted = false;
     let bar: CfOverride['dataBar'];
     let hideValue = false;
     let icon: CfOverride['icon'];
     let iconClaimed = false;
-    // The 2009 extension writes the format inside the rule, where `dxfId`
-    // names nothing — see CfRuleCellIs.dxf.
-    const claim = (r: { readonly dxfId: number; readonly dxf?: Dxf }): void => {
-      textFmt = dxfToOverride(r.dxf ?? dxfs[r.dxfId]);
-      textClaimed = true;
+    // Office puts the formats of the rules that match together, and of what two of
+    // them name the first one's stands; LibreOffice has the first format alone.
+    const take = (more: CfOverride | undefined): void => {
+      if (more && !(byLibreOffice && isFormatted)) addFormat(format, more);
+      isFormatted = true;
     };
     for (const {
       ranges,
@@ -386,18 +390,18 @@ export function buildConditionalFormatter(
         curRow: row,
         curCol: col,
       });
+      let isMatch = false;
       switch (rule.type) {
         case 'cellIs': {
-          if (textClaimed || !operands || !ctx || !origin) break;
+          if (!operands || !ctx || !origin) break;
           const at = shift(origin);
           const [a, b] = operands.map((o) => deref(evaluate(o.ast, ctx, at), ctx));
-          if (a && cellIsMatches(rule.operator, ctx.getCell(row, col), a, b)) claim(rule);
+          isMatch = a !== undefined && cellIsMatches(rule.operator, ctx.getCell(row, col), a, b);
           break;
         }
         case 'colorScale':
-          if (!textClaimed && ranked !== undefined && scale) {
-            textFmt = { fillHex: rgbHex(colorScaleColor(scale, ranked)) };
-            textClaimed = true;
+          if (ranked !== undefined && scale) {
+            take({ fillHex: rgbHex(colorScaleColor(scale, ranked)) });
           }
           break;
         case 'dataBar':
@@ -415,57 +419,67 @@ export function buildConditionalFormatter(
           break;
         case 'top10':
         case 'aboveAverage':
-          if (
-            !textClaimed &&
-            ranked !== undefined &&
-            threshold &&
-            thresholdMatches(threshold, ranked)
-          ) {
-            claim(rule);
-          }
+          isMatch =
+            ranked !== undefined && threshold !== undefined && thresholdMatches(threshold, ranked);
           break;
         case 'duplicateValues':
         case 'uniqueValues':
-          if (!textClaimed && dupKey !== undefined && dupKeys?.has(dupKey)) {
-            claim(rule);
-          }
+          isMatch = dupKey !== undefined && dupKeys?.has(dupKey) === true;
           break;
         case 'containsText':
         case 'notContainsText':
         case 'beginsWith':
         case 'endsWith':
-          if (!textClaimed && text !== undefined && textRuleMatches(rule, text)) {
-            claim(rule);
-          }
+          isMatch = text !== undefined && textRuleMatches(rule, text);
           break;
         case 'expression':
           // W9: evaluate the compiled formula at this cell, shifting unanchored
           // references by the cell's offset from the rule origin.
-          if (!textClaimed && compiled && ctx && origin) {
-            if (evaluateToBool(compiled, ctx, shift(origin))) claim(rule);
-          }
+          if (compiled && ctx && origin) isMatch = evaluateToBool(compiled, ctx, shift(origin));
           break;
         case 'timePeriod':
           // W9: the cell's serial date against the window relative to options.now.
-          if (
-            !textClaimed &&
+          isMatch =
             value !== undefined &&
             nowSerial !== undefined &&
-            timePeriodMatches(rule.timePeriod, value, nowSerial, date1904)
-          ) {
-            claim(rule);
-          }
+            timePeriodMatches(rule.timePeriod, value, nowSerial, date1904);
           break;
       }
+      if (!isMatch || !isFormatRule(rule)) continue;
+      const own = formatOfRule(rule, dxfs);
+      if (own) take(dxfToOverride(own));
+      if (rule.stopIfTrue && !byLibreOffice) break;
     }
-    if (!bar && !icon && !hideValue) return textFmt;
-    return {
-      ...(textFmt ?? {}),
-      ...(bar ? { dataBar: bar } : {}),
-      ...(icon ? { icon } : {}),
-      ...(hideValue ? { hideValue: true } : {}),
-    };
+    if (bar) format.dataBar = bar;
+    if (icon) format.icon = icon;
+    if (hideValue) format.hideValue = true;
+    return Object.keys(format).length > 0 ? format : undefined;
   };
+}
+
+/** Adds what a format has and those before it do not; of its edges each by itself. */
+function addFormat(format: Mutable<CfOverride>, more: CfOverride): void {
+  const border = more.border ? { ...more.border, ...format.border } : format.border;
+  Object.assign(format, { ...more, ...format }, border ? { border } : {});
+}
+
+/** The rules that a cell matches or does not; the others draw each value its own way. */
+export type CfFormatRule = Exclude<CfRule, CfRuleColorScale | CfRuleDataBar | CfRuleIconSet>;
+
+/** Whether a rule is one that a cell matches or does not. */
+export const isFormatRule = (rule: CfRule): rule is CfFormatRule =>
+  rule.type !== 'colorScale' && rule.type !== 'dataBar' && rule.type !== 'iconSet';
+
+/**
+ * The format a rule's match takes: the one it carries itself, else the one it
+ * names in the workbook's table.
+ *
+ * @param rule The rule.
+ * @param dxfs The workbook's formats.
+ * @returns The format, or undefined where the rule has none.
+ */
+export function formatOfRule(rule: CfRuleWithFormat, dxfs: ReadonlyArray<Dxf>): Dxf | undefined {
+  return rule.dxf ?? (rule.dxfId !== undefined ? dxfs[rule.dxfId] : undefined);
 }
 
 // --- expression engine context (E-SHEET W9) ---------------------------------

@@ -458,6 +458,7 @@ export class Ream {
     const sheetOptions = {
       ...(options.now ? { now: options.now } : {}),
       ...(options.fileName ? { fileName: options.fileName } : {}),
+      ...(options.layoutProfile === 'libreoffice' ? { byLibreOffice: true } : {}),
       digitWidthPt: workbookDigitWidthPt(registry),
       textRooms: true,
       // A PDF's outline names each sheet, as LibreOffice's export does.

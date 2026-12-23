@@ -30,6 +30,7 @@ export type {
   WorkbookProtection,
   CfOperator,
   CfRuleCellIs,
+  CfRuleWithFormat,
   CfvoType,
   Cfvo,
   CfRuleColorScale,

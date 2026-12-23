@@ -34,6 +34,7 @@ import { BORDER_STYLES, FILL_PATTERNS } from '@/excel/xls/biff-styles';
 import { THEME_SLOTS } from '@/excel/styles-parser';
 import { applyTint } from '@/excel/tint';
 import { biffFormulaText } from '@/excel/xls/biff-formula';
+import { isFormatRule } from '@/excel/conditional-format';
 import { numberFormatCode } from '@/core/number-format';
 
 const REC_CONDFMT = 0x01b0;
@@ -202,18 +203,22 @@ export function parseSheetRules(
   const formats: Array<ConditionalFormat> = [];
   for (const { ranges, rules } of [...classic, ...newer]) {
     const read: Array<CfRule> = [];
-    for (const [i, { rule, dxf, priority, inactive, empty, unread: why }] of rules.entries()) {
+    for (const [i, entry] of rules.entries()) {
+      const { rule, dxf = {}, priority, stops, inactive, empty, unread: why } = entry;
       if (empty) continue;
       if (inactive) unread.push('a rule that is switched off');
       else if (rule === undefined) unread.push(why ?? BROKEN.unread);
       else {
-        const dxfId = dxfs.length;
-        if ('dxfId' in rule) dxfs.push(dxf ?? {});
-        read.push({
-          ...rule,
-          priority: priority ?? i + 1,
-          ...('dxfId' in rule ? { dxfId } : {}),
-        });
+        const place = { priority: priority ?? i + 1 };
+        if (isFormatRule(rule)) {
+          const dxfId = Object.keys(dxf).length > 0 ? dxfs.push(dxf) - 1 : undefined;
+          read.push({
+            ...rule,
+            ...place,
+            ...(dxfId !== undefined ? { dxfId } : {}),
+            ...(stops ? { stopIfTrue: true } : {}),
+          });
+        } else read.push({ ...rule, ...place });
       }
     }
     if (read.length > 0) formats.push({ ranges, rules: read });
@@ -237,6 +242,8 @@ interface Entry {
   dxf?: Dxf;
   priority?: number;
   inactive?: boolean;
+  /** A cell that matches is not asked about the rules after this one (fStopIfTrue). */
+  stops?: boolean;
   /** A record that states no condition, and so no rule. */
   empty?: boolean;
 }
@@ -263,14 +270,15 @@ function readGroup(c: Reader): Group | undefined {
 
 // §2.4.42 CF — ct, cp, the two formulas' lengths, a DXFN, the formulas. They are
 // taken from the record's end, so that a DXFN with a part this does not know
-// costs the rule its format and not its condition.
+// costs the rule its format and not its condition. Of its CondFmt's the first
+// that holds is the only one Excel 97 to 2003 applies, unless a CFEx says else.
 function readCf(c: Reader, origin: FormulaCell, book: RuleBook): Entry {
   const [ct, cp, cce1, cce2] = [c.u8(), c.u8(), c.u16(), c.u16()];
   const formulasAt = c.data.length - cce1 - cce2;
   if (c.over || formulasAt < c.at) return BROKEN;
   const dxf = readDxfn(c.part(formulasAt - c.at), book);
   const read = conditionOf(ct, cp, c.take(cce1), c.take(cce2), origin, book);
-  return { ...read, ...(dxf ? { dxf } : {}) };
+  return { ...read, stops: true, ...(dxf ? { dxf } : {}) };
 }
 
 /** A comparison's rule or a formula's; its place and its format are set where it is used. */
@@ -285,16 +293,16 @@ function conditionOf(
   const first = biffFormulaText(rgce1, book.formulas, origin);
   if (first === undefined) return NO_FORMULA;
   if (ct === CT_FORMULA) {
-    return { rule: { type: 'expression', priority: 0, formula: first, dxfId: 0 } };
+    return { rule: { type: 'expression', priority: 0, formula: first } };
   }
   const operator = OPERATORS[cp];
   if (ct !== CT_CELL_IS || operator === undefined) return unknownKind(ct);
   if (operator !== 'between' && operator !== 'notBetween') {
-    return { rule: { type: 'cellIs', priority: 0, operator, formulas: [first], dxfId: 0 } };
+    return { rule: { type: 'cellIs', priority: 0, operator, formulas: [first] } };
   }
   const second = biffFormulaText(rgce2, book.formulas, origin);
   if (second === undefined) return NO_FORMULA;
-  return { rule: { type: 'cellIs', priority: 0, operator, formulas: [first, second], dxfId: 0 } };
+  return { rule: { type: 'cellIs', priority: 0, operator, formulas: [first, second] } };
 }
 
 const unknownKind = (ct: number): Read => ({
@@ -310,7 +318,7 @@ function readCf12(c: Reader, origin: FormulaCell, book: RuleBook): Entry {
   const dxf = readDxfn12(c, book);
   const [rgce1, rgce2] = [c.take(cce1), c.take(cce2)];
   c.skip(c.u16()); // fmlaActive
-  c.skip(1);
+  const stops = (c.u8() & 0x02) !== 0;
   const priority = c.u16();
   const template = c.u16();
   const params = new Reader(c.take(c.u8()));
@@ -331,7 +339,7 @@ function readCf12(c: Reader, origin: FormulaCell, book: RuleBook): Entry {
       }
     }
   })();
-  return { ...read, priority, ...(dxf ? { dxf } : {}) };
+  return { ...read, priority, stops, ...(dxf ? { dxf } : {}) };
 }
 
 // CFEx, of a rule a CF states (CFExNonCF12): which of the CondFmt's, its
@@ -342,12 +350,13 @@ function extendRule(c: Reader, group: Group, book: RuleBook): void {
   c.skip(1);
   const template = c.u8();
   const priority = c.u16();
-  const active = (c.u8() & 0x01) !== 0;
+  const flags = c.u8();
   const dxf = c.u8() !== 0 ? readDxfn12(c, book) : undefined;
   const params = new Reader(c.take(c.u8()));
   if (!entry || c.over) return;
   entry.priority = priority;
-  if (!active) entry.inactive = true;
+  if ((flags & 0x01) === 0) entry.inactive = true;
+  entry.stops = (flags & 0x02) !== 0;
   if (dxf) entry.dxf = dxf;
   const rule = templateRule(template, params, entry.rule ? { rule: entry.rule } : NO_FORMULA);
   if (rule) entry.rule = rule.rule;
@@ -359,7 +368,7 @@ function templateRule(
   params: Reader,
   read: Read,
 ): { readonly rule: CfRule } | undefined {
-  const common = { priority: 0, dxfId: 0 };
+  const common = { priority: 0 };
   switch (template) {
     case TEMPLATE_UNIQUE:
       return { rule: { type: 'uniqueValues', ...common } };
@@ -403,7 +412,6 @@ function readFilter(c: Reader): Read {
       rank,
       percent: (flags & 0x02) !== 0,
       bottom: (flags & 0x01) === 0,
-      dxfId: 0,
     },
   };
 }

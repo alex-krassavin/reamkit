@@ -87,6 +87,12 @@ export interface ProjectSheetOptions {
    */
   readonly now?: Date;
   /**
+   * Whether the pages are to be LibreOffice's (`layoutProfile: 'libreoffice'`),
+   * which reads some of a sheet otherwise: of the conditional formats that hold
+   * for a cell it takes the first alone, and knows none that stops the others.
+   */
+  readonly byLibreOffice?: boolean;
+  /**
    * Sink the projection writes its {@link Loss} entries into — the print
    * model's defence-in-depth caps (grid size, per-sheet text budget, sparkline
    * range) fire on pathological input, and a cap that fires without saying so
@@ -308,6 +314,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
       ...(ws.hyperlinks ? { hyperlinks: ws.hyperlinks } : {}),
       ...(sheet.sharedStringRuns ? { sharedStringRuns: sheet.sharedStringRuns } : {}),
       ...(options.now ? { now: options.now } : {}),
+      ...(options.byLibreOffice ? { byLibreOffice: true } : {}),
       ...(options.digitWidthPt !== undefined ? { digitWidthPt: options.digitWidthPt } : {}),
       // §18.8.28 — the Normal style's size, which sets the height of a row the
       // sheet gives none. A workbook property, so it is read here rather than
