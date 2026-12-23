@@ -336,7 +336,9 @@ function sliceRowCells(cells: ReadonlyArray<TableCell>, band: ColumnBand): Array
     if (cellEnd < band.start || cellStart > band.end) continue;
     const clampedSpan = Math.min(cellEnd, band.end) - Math.max(cellStart, band.start) + 1;
     if (cellStart >= band.start) {
-      // Starts within the band — keep it, narrowing the span if it runs past the end.
+      // Starts within the band — keep it, narrowing the span if it runs past the
+      // end. The words of a merge are squeezed into what is left of it, which its
+      // rows were never made for: there they grow.
       out.push(clampedSpan === span ? cell : withColSpan(cell, clampedSpan));
     } else {
       // Spans in from an earlier band — its content already printed there; blank.
@@ -350,6 +352,7 @@ function withColSpan(cell: TableCell, span: number): TableCell {
   const props: { -readonly [K in keyof CellProperties]: CellProperties[K] } = {
     ...cell.properties,
   };
+  delete props.leavesRowHeight;
   if (span > 1) props.colSpan = span;
   else delete props.colSpan;
   return { ...cell, properties: props };

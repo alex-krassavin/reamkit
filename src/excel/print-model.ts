@@ -1315,6 +1315,8 @@ function gridBody(
   // Absolute index of the last in-window row/column (for merge clamping).
   const rowWindowEnd = rowStart + rowCount - 1;
   const colWindowEnd = colStart + colCount - 1;
+  const isWholeOnPage = (m: MergedRange): boolean =>
+    m.endRow <= rowWindowEnd && m.endColumn <= colWindowEnd;
 
   // Row heights keyed by LOCAL (window-relative) row index.
   //
@@ -2191,6 +2193,8 @@ function gridBody(
         ...(merge && Math.min(merge.endRow, rowWindowEnd) > merge.startRow
           ? { merge: 'start' as const }
           : {}),
+        // …unless the print area cuts the merge, as a page does (sliceRowCells).
+        ...(merge && isWholeOnPage(merge) ? { leavesRowHeight: true as const } : {}),
         ...(shading ? { shading } : {}),
         ...(dataBar ? { dataBar } : {}),
         ...(icon ? { icon } : {}),

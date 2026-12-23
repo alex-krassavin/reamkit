@@ -148,11 +148,55 @@ describe('the lines a row of a sheet has no room for', () => {
     };
     const others = ['a', 'b', 'c', 'under', 'd'];
     expect(laid(['one', 'two', 'three'])).toEqual(['one', 'two', 'three', ...others, '48']);
-    // The rows are all of a fixed height, and what they have no room for is cut.
+    // What the rows have no room for is cut, also where they may grow: no row
+    // of Excel's does for a merged cell (our probe edge1).
     const six = ['one', 'two', 'three', 'four', 'five', 'six'];
-    expect(laid(six)).toEqual(['one', 'two', 'three', '(fourfivesix)', ...others, '48']);
-    // One that may grow does.
-    expect(laid(six, false).slice(0, -1)).toEqual([...six, ...others]);
+    const cut = ['one', 'two', 'three', '(fourfivesix)', ...others, '48'];
+    expect(laid(six)).toEqual(cut);
+    expect(laid(six, false)).toEqual(cut);
+  });
+
+  it('are cut in a cell merged across, whose row does not grow, but in LibreOffice', () => {
+    const laid = (vertical: string, layoutProfile: 'ream' | 'libreoffice'): Array<string> => {
+      const alignment = `<alignment wrapText="1" vertical="${vertical}"/>`;
+      const bytes = buildXlsx({
+        rows: [[{ value: 'one\ntwo\nthree\nfour', styleIndex: 1 }, ''], ['under']],
+        mergeRefs: ['A1:B1'],
+        rowHeights: [{ row: 0, heightPt: 32, customHeight: false }],
+        stylesXml: `<cellXfs count="2"><xf/><xf applyAlignment="1">${alignment}</xf></cellXfs>`,
+      });
+      const { flow } = Ream.parse(bytes);
+      const { pages } = layoutStyledDocument(flow.body, {
+        ...flowRenderOptions(flow),
+        registry: FontRegistry.fromBytes(FONTS),
+        layoutProfile,
+      });
+      return pages[0]!.commands
+        .filter((c): c is TextLineItem => c.type === 'line' && !c.unseen)
+        .map((l) => `${textOf(l)} ${l.baselineY.toFixed(1)}`);
+    };
+    const top = laid('top', 'ream');
+    expect(top.map((l) => l.split(' ')[0])).toEqual(['one', 'two', 'under']);
+    // What is left of them stands from the top, however the cell is aligned.
+    expect(laid('center', 'ream')).toEqual(top);
+    expect(laid('bottom', 'ream')).toEqual(top);
+    const grown = laid('bottom', 'libreoffice').map((l) => l.split(' ')[0]);
+    expect(grown).toEqual(['one', 'two', 'three', 'four', 'under']);
+  });
+
+  it('are none in a merged cell the edge of a page cuts, which no row was made for', () => {
+    // Two columns, each wider than half a page: the words are squeezed into the first.
+    const words = Array.from({ length: 24 }, (_, i) => `word${String(i)}`).join(' ');
+    const bytes = buildXlsx({
+      rows: [[{ value: words, styleIndex: 1 }, '']],
+      mergeRefs: ['A1:B1'],
+      columns: [{ min: 1, max: 2, widthChars: 60 }],
+      rowHeights: [{ row: 0, heightPt: 32, customHeight: false }],
+      stylesXml: STYLES,
+    });
+    const lines = linesOf(bytes);
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.filter((l) => l.unseen)).toEqual([]);
   });
 
   it('read back in their own cell, and are no loss', async () => {

@@ -1415,6 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Which row grows for a merged cell, and where its words stand — 2026-12-23, reamkit 1.40.0 (v1 after bc2499d)
+
+- **Change, Word tables:** what a cell merged down needs more than its rows add up to goes to the LAST of them. Where that
+  one has an exact height none grows, though another might, and the cell is cut at the foot of them all. Before, the last
+  row that may grow did (`fitMerges`, `src/layout/styled-layout.ts`).
+- **Change, sheets:** no row grows for a merged cell, merged down or across, whether the file states the row's height or
+  not (`CellProperties.leavesRowHeight`). Its words are cut at its foot, and stay in the PDF's text. Under
+  'libreoffice' a row grows for a cell merged across it alone, as LibreOffice's does.
+- **Change, both:** a cell that shows only some of its lines shows them from its top, though it is centred or at the
+  bottom. It showed the same lines, further down. So also in a row of an exact height, not merged.
+- **Measured** in the programs' own prints of our probes: vm1.docx (Word for Mac, compatibility mode 15, eleven tables)
+  and edge1.xlsx (Excel for Mac), and LibreOffice of both. Word, rows exact/atLeast/exact, atLeast/exact/exact and
+  exact/auto/exact: cut. Three exact rows and a last one of at least 15 pt, or all of them so: the last grows. LibreOffice
+  agrees with Word in all of them. It differs from Excel where a sheet's cell is centred or at the bottom: there it shows
+  the middle lines or the last. That is not built, and we show the first under its profile too.
+- **Assumed, and as before:** on a slide the last row that may grow does. A cell whose one line is taller than its room
+  shows that line at the place its alignment gives, and one that holds a drawing or a table beside its words keeps its
+  place when it is cut: neither print has such a cell.
+- **Not yet right:** a merged cell the page's edge cuts is squeezed into the part of it on the page, where Excel lays it out
+  whole and cuts it. Until that is built its rows grow, or no_drawing_patriarch.xlsx would lose the ends of headings that
+  Excel shows on the next page.
+- **Open:** a face that stands in for the sheet's own may break a line more than its own does, and the last line then
+  has no room: "Valuation Date Remaining Inforce" in 15228.xls (Tahoma) lost "Inforce".
+- **Corrects** the entry below: "assumed and not yet printed" for a Word table, and "the last of those takes what is missing".
+- **Skills, docs:** none needed.
+- **Checks:** `tests/merged-rows.test.ts` and `tests/sheet-cut-lines.test.ts`, four cases failing on the code before. Of
+  2283 corpus files nine workbooks change and no Word file or deck. 15228.xls goes from 41 pages to 40.
+
 ### The text after a frame that fills the page — 2026-12-23, reamkit 1.40.0 (v1 after 5061faf)
 
 - **Change:** a line that a text frame (`w:framePr`) or a floating table (`w:tblpPr`) before it leaves no room goes on to

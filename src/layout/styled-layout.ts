@@ -1799,6 +1799,8 @@ interface CellLayout {
   readonly colStart: number;
   readonly colSpan: number;
   readonly mergeRole: MergeRole;
+  /** A merged cell of a sheet: no row grows for it (CellProperties.leavesRowHeight). */
+  readonly leavesRowHeight?: true;
   readonly clipped?: boolean;
   /**
    * §17.4.81 — the lines a Word row of an exact height has no room for, after
@@ -18665,13 +18667,14 @@ function layoutOverlay(
 
 /**
  * §17.4.85 `w:vMerge` — make every vertical merge fit. Each row is already as
- * tall as its own (unmerged) cells; a merge that needs more than its rows add
- * up to grows the last row of the run that may grow, which is where Word puts
- * the slack. Where every row has a fixed height none does, and the text is cut
- * at the foot of them all: cut at the foot of the first, a heading of
- * tdf118668.xlsx over three rows showed one word of its three.
- * A worksheet's turned text is cut instead (Excel for Mac, probe trD): the
- * height its rows state is what it was laid out in.
+ * tall as its own (unmerged) cells, and what a merge needs more than its rows
+ * add up to grows the last of them. Where that one has a fixed height nothing
+ * grows, though another might, and the text is cut at the foot of them all
+ * (Word for Mac and LibreOffice, our probe vm1). Cut at the foot of the first,
+ * a heading of tdf118668.xlsx over three rows showed one word of its three.
+ * On a slide the last row that may grow does, which nobody has measured.
+ * A sheet's merged cell grows no row (Excel for Mac, probe edge1), and its
+ * turned text is cut as it is painted (probe trD).
  *
  * @param rows   The table's laid-out rows, adjusted in place.
  * @param byWord Whether it is a Word table (see clipCellToHeight).
@@ -18692,6 +18695,7 @@ function fitMerges(rows: Array<RowLayout>, byWord: boolean): void {
       let grows: number | undefined;
       for (let k = r; k <= last; k++) {
         have += rows[k]!.heightPt;
+        if (cell.leavesRowHeight || (byWord && k < last)) continue;
         if (rows[k]!.exactHeight !== true) grows = k;
       }
       const deficit = cell.totalHeightPt - have;
@@ -19796,14 +19800,18 @@ function layoutTableRow(
   const borderBands = bandSpread
     ? { borderBands: { topPt: bandSpread.topPt, bottomPt: bandSpread.bottomPt } }
     : {};
+  const isStated = row.properties.height !== undefined && row.properties.height > 0;
+  const leavesHeight = (c: CellLayout): boolean =>
+    isStated && c.leavesRowHeight === true && !c.turnedText;
   let heightPt = 0;
   // A cell that starts a vertical merge is as tall as its content, but that
   // content has EVERY row of the merge to sit in — the row it starts in does
   // not have to hold it alone. Counting it here made fdo38414.docx's first row
   // six lines deep and pushed the rest of the table half a page down; the
   // table pass below grows the merge's LAST row if the run comes up short.
+  // Nor does a sheet's row grow for a cell merged across it alone.
   for (const c of cells) {
-    if (c.mergeRole === 'start') continue;
+    if (c.mergeRole === 'start' || leavesHeight(c)) continue;
     if (c.totalHeightPt > heightPt) heightPt = c.totalHeightPt;
   }
   if (row.properties.height && row.properties.heightRule === 'exact') {
@@ -19845,9 +19853,11 @@ function layoutTableRow(
       ? row.properties.height + (bandSpread ? bandSpread.topPt + bandSpread.bottomPt : 0)
       : undefined;
   if (minHeightPt !== undefined) heightPt = Math.max(heightPt, minHeightPt);
+  const cutToRow = (c: CellLayout): CellLayout =>
+    c.mergeRole === 'standalone' && leavesHeight(c) ? clipCellToHeight(c, heightPt, false) : c;
   return {
     heightPt,
-    cells,
+    cells: cells.map(cutToRow),
     columnXOffsets,
     rowIdx,
     rowCount,
@@ -19935,6 +19945,11 @@ function cellLineHeight(cell: CellLayout, line: Line): number {
  * first line does not, is returned untouched — the first line always draws, as
  * it does in Excel.
  *
+ * What is left stands from the cell's top, though the cell is centred or at the
+ * bottom (Excel and Word for Mac, probes edge1 and vm1). LibreOffice does so in
+ * a Word table; in a sheet it shows the middle lines or the last, and we do not.
+ * A cell that holds a drawing or a table keeps its place: nobody has measured it.
+ *
  * @param cell     The laid-out cell.
  * @param heightPt The row's pinned height.
  * @param byWord   Whether it is a Word table's, whose cut lines are lost
@@ -19968,8 +19983,13 @@ function clipCellToHeight(cell: CellLayout, heightPt: number, byWord: boolean): 
   }
   if (kept.length === cell.lines.length) used += tablesTo(kept.length);
   const left = cell.lines.slice(kept.length);
+  const { verticalAlign, ...fromTop } = cell;
+  const isWordsAlone =
+    tables.length === 0 &&
+    cell.drawings === undefined &&
+    !cell.lines.some((line) => line.tokens.some((t) => t.kind === 'image'));
   return {
-    ...cell,
+    ...(left.length > 0 && isWordsAlone ? fromTop : cell),
     lines: kept,
     contentHeightPt: used,
     ...(left.length > 0 ? { [byWord ? 'cutLines' : 'unseenLines']: left } : {}),
@@ -20637,6 +20657,10 @@ function layoutTableCell(
     colStart,
     colSpan,
     mergeRole,
+    // LibreOffice grows a row for a cell merged across alone, as for any other.
+    ...(cell.properties.leavesRowHeight && !(byLibreOffice && mergeRole === 'standalone')
+      ? { leavesRowHeight: true as const }
+      : {}),
     ...(clipped ? { clipped: true } : {}),
   };
 }

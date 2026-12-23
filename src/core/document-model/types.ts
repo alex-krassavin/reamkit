@@ -1733,6 +1733,12 @@ export interface CellProperties {
    */
   readonly textAcross?: number;
   /**
+   * The row does not grow for the cell: what of its text the rows it stands in
+   * have no room for is cut. So Excel treats every merged cell, also in a row
+   * whose height the file does not state.
+   */
+  readonly leavesRowHeight?: true;
+  /**
    * §17.4.21 `w:hideMark` — the cell's end-of-cell mark is not counted when the
    * row's height is measured, so an EMPTY cell that says so adds nothing at all.
    */
