@@ -383,18 +383,6 @@ function worksheetXml(
       ? `<dimension ref="A1:${cellRef(grid.maxRow, grid.maxColumn)}"/>`
       : '<dimension ref="A1"/>';
 
-  const colsXml =
-    grid.columns.length > 0
-      ? `<cols>${grid.columns
-          .map(
-            (c) =>
-              `<col min="${c.min}" max="${c.max}" width="${c.widthChars}" customWidth="1"${
-                c.hidden ? ' hidden="1"' : ''
-              }/>`,
-          )
-          .join('')}</cols>`
-      : '';
-
   const heightByRow = new Map(grid.rowHeights.map((rh) => [rh.row, rh]));
 
   // Group cells by row, ascending; cells within a row ascending by column.
@@ -407,7 +395,12 @@ function worksheetXml(
     }
     row.push(cell);
   }
-  const rowIndices = new Set<number>([...cellsByRow.keys(), ...heightByRow.keys()]);
+  const styleByRow = new Map(grid.rowStyles?.map((rs) => [rs.row, rs.styleIndex]));
+  const rowIndices = new Set<number>([
+    ...cellsByRow.keys(),
+    ...heightByRow.keys(),
+    ...styleByRow.keys(),
+  ]);
   const sortedRows = [...rowIndices].sort((a, b) => a - b);
 
   const rowsXml = sortedRows
@@ -420,7 +413,11 @@ function worksheetXml(
           ? ` ht="${h.heightPt}"${h.customHeight ? ' customHeight="1"' : ''}`
           : '';
       const hidden = h?.hidden ? ' hidden="1"' : '';
-      return `<row r="${r + 1}"${heightAttrs}${hidden}>${cells.map(cellXml).join('')}</row>`;
+      const style = styleByRow.get(r);
+      const format = style === undefined ? '' : ` s="${style}" customFormat="1"`;
+      return `<row r="${r + 1}"${format}${heightAttrs}${hidden}>${cells
+        .map(cellXml)
+        .join('')}</row>`;
     })
     .join('');
 
@@ -446,7 +443,7 @@ function worksheetXml(
     dimension +
     sheetViewsXml(grid.pane, grid.showGridLines, grid.rightToLeft) +
     sheetFormatXml(grid) +
-    colsXml +
+    colsXml(grid) +
     `<sheetData>${rowsXml}</sheetData>` +
     mergesXml +
     conditionalFormattingXml(grid.conditionalFormats) +
@@ -466,6 +463,36 @@ function worksheetXml(
     sparklineExtXml(grid.sparklines) +
     '</worksheet>'
   );
+}
+
+// §18.3.1.13 `<col>` — the widths of the columns, and the formats they hand to
+// the cells the sheet does not write. The model keeps the two apart, each with
+// spans of its own, and one element states both: it is cut wherever either ends.
+// A format without a width has the sheet's usual one stated with it, since Excel
+// prints a `<col>` that says none as no column at all (our probe run1w).
+function colsXml(grid: ParsedWorksheet): string {
+  const styles = grid.columnStyles ?? [];
+  const spans = [...grid.columns, ...styles];
+  if (spans.length === 0) return '';
+  const usual = grid.defaultColWidthChars ?? (grid.baseColWidthChars ?? 8) + 1.140625;
+  const starts = [...new Set(spans.flatMap((s) => [s.min, s.max + 1]))].sort((a, b) => a - b);
+  const cols = starts.slice(0, -1).map((min, i) => {
+    const max = starts[i + 1]! - 1;
+    const over = <TSpan extends { readonly min: number; readonly max: number }>(
+      list: ReadonlyArray<TSpan>,
+    ): TSpan | undefined => list.find((s) => s.min <= min && max <= s.max);
+    const width = over(grid.columns);
+    const style = over(styles);
+    if (!width && !style) return '';
+    return (
+      `<col min="${min}" max="${max}" width="${width?.widthChars ?? usual}"` +
+      (width ? ' customWidth="1"' : '') +
+      (style ? ` style="${style.styleIndex}"` : '') +
+      (width?.hidden ? ' hidden="1"' : '') +
+      '/>'
+    );
+  });
+  return `<cols>${cols.join('')}</cols>`;
 }
 
 // §18.3.1.66 <sheetViews><sheetView><pane> — re-emit a frozen pane so the freeze

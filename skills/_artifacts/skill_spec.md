@@ -1415,6 +1415,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The rule over a merged cell in a sheet, and the formats of whole rows and columns in a written .xlsx — 2026-12-23, reamkit 1.40.0 (v1 after b7b875d)
+
+- **Change:** over a merged cell of a sheet each column has the rule the cell above it states, no more. Before, the
+  heaviest of them was drawn over the whole merge: 45540_form_Header.xlsx and _Footer.xlsx underlined "Description of
+  your company and its activities:", whose cell has no rule, and ran the blank for "Parent Company" on under "Origin of
+  Parent Company". A Word table did this already (`topSegmentsOf`, measured in Word).
+- **Change:** the `.xlsx` writer writes a row's own format (`s` and `customFormat`, §18.3.1.73) and a column's (`style`,
+  §18.3.1.13). They were left out without a word, and an empty cell that had its fill or its rules from its row or its
+  column lost them in the copy.
+- **Measured** in Excel for Mac's print of a copy written by Ream (run1w): a `<col>` that states a format and no width is
+  printed as no column at all. So a width always goes with it, the sheet's usual one where the file gives none.
+- **Corpus** (654 workbooks): 5 print differently, all .xlsx (45540_form_Header, 45540_form_Footer, tdf118668, tdf134769,
+  49156), on one page each but tdf118668's two, and each now rules where LibreOffice does. No page count changes.
+- **Open:** the sides and the foot of a merged cell are its first cell's (style-alternate-content.xlsx). The copy with
+  the usual width stated was not printed in Excel again.
+- **Skills, docs:** `scope.md`: what the xlsx round-trip keeps.
+- **Checks:** `tests/sheet-running-text.test.ts` (the rule over a merged cell), `tests/xlsx-writer.test.ts` (whole columns
+  and rows).
+
 ### Text over the empty cells beside it, and the empty cells of an .xls — 2026-12-23, reamkit 1.40.0 (v1 after f27e385)
 
 - **Change:** a text wider than its cell runs on over any empty neighbour, as in Excel, whatever that one is filled or
@@ -1448,10 +1467,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   reads from the right it goes to the left. A sparkline in a cell stops the text.
 - **Open:** Excel carries such a text over the edge of the page onto the next, and prints as many more pages as it needs
   (run2: 17 pages, ours 9). `fill` alignment repeats the text over its cell and the empty `fill` cells after it; ours shows it
-  once. A diagonal rule of an empty neighbour is drawn over the words in Excel, not in ours. A General number is
-  counted in the workbook's default font and not in the cell's: in another one it can be drawn wider than its cell,
-  and then stands out over an empty, unruled neighbour. The `.xlsx` writer still leaves out a row's and a column's own
-  format, and does not say so.
+  once. A diagonal rule of an empty neighbour is drawn over the words in Excel, not in ours. A General number was
+  counted in the workbook's default font and not in the cell's, and the `.xlsx` writer left out a row's and a column's
+  own format: both done since, see the entries above.
 
 ### Where the drawings of an .xls stand — 2026-12-23, reamkit 1.39.0 (v1 after 15cb22a)
 

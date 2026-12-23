@@ -116,6 +116,8 @@ interface Drawn {
   readonly fills: ReadonlyArray<{ x: number; width: number }>;
   /** The upright rules: where each stands and its colour. */
   readonly rules: ReadonlyArray<{ x: number; color: string }>;
+  /** The level rules: the columns they run over, and the row they are a side of. */
+  readonly level: ReadonlyArray<{ side: string; x: number; width: number; row: number }>;
   readonly pages: number;
 }
 
@@ -131,6 +133,8 @@ function draw(doc: SheetDoc): Drawn {
   const left = (flow.sections[0]?.properties ?? flow.section!).margins!.left;
   const at = (x: number): number => (x - left) / column;
   const commands = laid.pages[0]!.commands;
+  // The first rule on the page is the head of the first row.
+  const head = Math.min(...commands.map((c) => (c.type === 'border' ? c.y : Infinity)));
   return {
     lines: commands.flatMap((c) => {
       if (c.type !== 'line') return [];
@@ -150,6 +154,11 @@ function draw(doc: SheetDoc): Drawn {
         ? [{ x: Math.round(at(c.x + (c.side === 'right' ? c.width : 0))), color: c.borderColorHex }]
         : [],
     ),
+    level: commands.flatMap((c) => {
+      if (c.type !== 'border' || (c.side !== 'top' && c.side !== 'bottom')) return [];
+      const row = Math.round((c.y - head) / c.height);
+      return [{ side: c.side, x: Math.round(at(c.x)), width: Math.round(c.width / column), row }];
+    }),
     pages: laid.pages.length,
   };
 }
@@ -311,6 +320,40 @@ describe('text centred across a selection (§18.18.40 centerContinuous)', () => 
     expect(cells[at]!.properties.textAcross).toBe(2);
     expect(cells[at + 1]!.properties.borders?.top?.colorHex).toBe('00AA00');
     expect(cells[at]!.properties.borders?.top).toBeUndefined();
+  });
+});
+
+describe('the rule over a merged cell', () => {
+  // 45540_form_Header.xlsx: the line to write on under one label ran on under
+  // the next, because a merged cell drew the rule above it across all its columns.
+  it('stands under the cells that state it alone', () => {
+    const drawn = draw(
+      book([], {
+        rows: [
+          ['one', empty(XF.boxed), 'three', 'four'],
+          ['under', null, null, null],
+        ],
+        mergeRefs: ['A2:C2'],
+      }),
+    );
+    expect(drawn.level).toEqual([
+      { side: 'top', x: 1, width: 1, row: 0 },
+      { side: 'top', x: 1, width: 1, row: 1 },
+    ]);
+  });
+
+  it('is its own over all its columns, where it states one', () => {
+    const drawn = draw(
+      book([], {
+        rows: [
+          ['one', empty(XF.boxed), 'three'],
+          [says('under', XF.ruled), empty(XF.ruled), empty(XF.ruled)],
+        ],
+        mergeRefs: ['A2:C2'],
+      }),
+    );
+    const tops = drawn.level.filter((r) => r.row === 1 && r.side === 'top');
+    expect(tops.reduce((sum, r) => sum + r.width, 0)).toBe(3);
   });
 });
 

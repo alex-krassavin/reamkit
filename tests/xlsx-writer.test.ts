@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { buildXlsx } from './fixtures/build-xlsx';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { writeXlsx } from '@/excel/xlsx-writer';
+import { OpcPackage } from '@/core/opc';
 import { Ream } from '@/core/converter/ream';
 import { createConverter } from '@/core/converter/facade';
 
@@ -100,5 +101,55 @@ describe('xlsx-writer — round-trip basics (E-SHEET SD1)', () => {
     expect(round.styles.fonts).toEqual(original.styles.fonts);
     expect(round.styles.fills).toEqual(original.styles.fills);
     expect(round.styles.cellXfs).toEqual(original.styles.cellXfs);
+  });
+});
+
+describe('xlsx-writer — whole columns and rows', () => {
+  const grid = (sheet: ReturnType<typeof readXlsxToSheetDoc>) => sheet.sheets[0]!.grid;
+
+  it('writes the format of a row and of a column, and the width beside it', () => {
+    const original = readXlsxToSheetDoc(
+      buildXlsx({
+        rows: [['a'], [null], ['c']],
+        columns: [
+          { min: 1, max: 1, widthChars: 12 },
+          { min: 2, max: 4, widthChars: 9, styleIndex: 1 },
+        ],
+        rowHeights: [{ row: 1, heightPt: 15, styleIndex: 1 }],
+        stylesXml: STYLES,
+      }),
+    );
+    const round = readXlsxToSheetDoc(writeXlsx(original).bytes);
+    expect(grid(original).columnStyles).toHaveLength(1);
+    expect(grid(round).columnStyles).toEqual(grid(original).columnStyles);
+    expect(grid(round).rowStyles).toEqual([{ row: 1, styleIndex: 1 }]);
+    expect(grid(round).columns).toEqual(grid(original).columns);
+  });
+
+  // Excel prints a <col> that states a format and no width as no column at all.
+  it('states a width with every format, cut where either ends', () => {
+    const doc = readXlsxToSheetDoc(buildXlsx({ rows: [['a']], stylesXml: STYLES }));
+    const [sheet] = doc.sheets;
+    const model = {
+      ...doc,
+      sheets: [
+        {
+          ...sheet!,
+          grid: {
+            ...sheet!.grid,
+            columns: [{ min: 1, max: 4, widthChars: 6 }],
+            columnStyles: [{ min: 3, max: 6, styleIndex: 1 }],
+          },
+        },
+      ],
+    };
+    const xml = new TextDecoder().decode(
+      OpcPackage.open(writeXlsx(model).bytes).getPart('xl/worksheets/sheet1.xml'),
+    );
+    expect(xml.match(/<col [^>]*>/g)).toEqual([
+      '<col min="1" max="2" width="6" customWidth="1"/>',
+      '<col min="3" max="4" width="6" customWidth="1" style="1"/>',
+      '<col min="5" max="6" width="9.140625" style="1"/>',
+    ]);
   });
 });

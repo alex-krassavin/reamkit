@@ -261,9 +261,9 @@ merges, the print model, conditional formatting, sparklines, tables and embedded
 charts — and is byte-stable across a read↔write loop. A chart is written back into the
 cells it was anchored to (`xdr:twoCellAnchor`, `editAs` and all), or into those under
 it where only its place in points is known, and a sheet keeps its default column width
-and row height, so the two line up whatever program opens them. Pictures, shapes,
-comments, hyperlinks, headers and footers, and whole-column and whole-row formats are
-not written yet.
+and row height, so the two line up whatever program opens them. The formats of whole
+columns and rows are written with them. Pictures, shapes, comments, hyperlinks, and
+headers and footers are not written yet.
 
 **Words no reader sees** — a page laid out for PDF or SVG can hold words that do
 not show: under a shape or a picture drawn over them, past the edge of the paper

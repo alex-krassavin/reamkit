@@ -19305,10 +19305,10 @@ function aboveOfSpan(
 }
 
 /**
- * The top of a cell spanning columns in a Word table, column by column: the
- * cell's own top against the bottom of the cell above each column, runs of
- * columns that come to the same rule made one piece. Undefined where they all
- * come to one rule.
+ * The top of a cell spanning columns in a Word table, or of a merged one in a
+ * sheet, column by column: the cell's own top against the bottom of the cell
+ * above each column, runs of columns that come to the same rule made one piece.
+ * Undefined where they all come to one rule.
  *
  * Word rules the edge column by column. Measured on our own probe, a cell
  * spanning three columns under cells that state a 0.5pt red bottom, a 3pt
@@ -19316,7 +19316,9 @@ function aboveOfSpan(
  * middle cell above leaves its bottom under that cell alone. With a 1pt green
  * top of its own the span is ruled green, blue, green; under a table insideH,
  * black, blue, black. aboveOfSpan drew the heaviest of them across the whole
- * span: tdf123705 ruled the full width of the page under two boxes.
+ * span: tdf123705 ruled the full width of the page under two boxes. A sheet's
+ * cells each have their own rules: 45540_form_Header.xlsx rules the blanks to
+ * fill in, and the merged label under one of them was ruled all along.
  *
  * @param ownTop       The span's own top, or the table's insideH it takes.
  * @param aboveByCol   The borders of the cell above each grid column.
@@ -19452,7 +19454,10 @@ function layoutTableRow(
       spanHeightsPt[cellIdx] ?? row.properties.height,
     );
     const topSegments =
-      options.typesetBy === 'word' && rowIdx > 0 && span > 1 && cellLayout.borders.top
+      (options.typesetBy === 'word' || (options.typesetBy === 'excel' && paintSpan === span)) &&
+      rowIdx > 0 &&
+      span > 1 &&
+      cellLayout.borders.top
         ? topSegmentsOf(
             cell.properties.borders?.top ?? tableProps.borders?.insideH,
             aboveBordersByCol,
