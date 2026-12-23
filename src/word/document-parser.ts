@@ -29,6 +29,7 @@ import type {
 } from '@/core/document-model';
 
 import type { ColorResolver } from '@/core/drawingml/colors';
+import type { BulletPictures } from '@/core/drawingml/picture-bullet';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
@@ -85,8 +86,16 @@ const decoder = new TextDecoder('utf-8');
 // lives with the PresentationML shapes, which is the other place a shape may
 // carry one; the drawing parser takes it as a parameter rather than import it,
 // so the two stay independent of one another.
-const drawingTextParser: ParseDrawingText = (txBody, resolveColor) =>
-  parseTxBody(txBody, undefined, undefined, resolveColor, undefined);
+const drawingTextParser =
+  ({ bulletPicture }: ParseContext): ParseDrawingText =>
+  (txBody, resolveColor) =>
+    parseTxBody(
+      txBody,
+      undefined,
+      undefined,
+      resolveColor,
+      bulletPicture ? { bulletPicture } : undefined,
+    );
 
 const parser = new XMLParser({
   // §4.1 of XML 1.0: a numeric character reference is not an entity — `&#10;`
@@ -188,6 +197,8 @@ export type HyperlinkResolver = (relId: string) => string | undefined;
 export interface ResolvedDiagram {
   readonly spTree: PoNode;
   readonly resolveImage?: ImageResolver;
+  /** The pictures of its text's bullets, by the same relationships. */
+  readonly bulletPicture?: BulletPictures;
 }
 
 /**
@@ -199,6 +210,8 @@ export interface ParseContext {
   readonly resolveColor: ColorResolver;
   /** Resolver for a drawing relationship id to a stored image. */
   readonly resolveImage?: ImageResolver;
+  /** The pictures of bullets in DrawingML text (`a:buBlip`), by the part's relationships. */
+  readonly bulletPicture?: BulletPictures;
   /**
    * §17.16.22 `w:hyperlink` `r:id` → external target URL from the owning part's
    * rels (`TargetMode="External"` only). Absent ⇒ links unwrap to plain text.
@@ -982,7 +995,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
         ctx.resolveChartPart,
         ctx.themeLineWidths,
         ctx.themeStyles,
-        drawingTextParser,
+        drawingTextParser(ctx),
       ),
     )
     .filter((c): c is DrawingContent => c !== null);
@@ -1077,7 +1090,7 @@ function blocksForDrawing(
       diagram.spTree,
       diagramTransform(diagram.spTree, room),
       ctx.resolveColor,
-      undefined,
+      diagram.bulletPicture ? { bulletPicture: diagram.bulletPicture } : undefined,
       diagram.resolveImage,
       undefined,
       ctx.themeStyles?.effects,
@@ -1921,7 +1934,7 @@ function parseRun(
         ctx.resolveChartPart,
         ctx.themeLineWidths,
         ctx.themeStyles,
-        drawingTextParser,
+        drawingTextParser(ctx),
       );
       // §20.4.2.3 — an ANCHORED drawing is not in the line: it hangs off the
       // paragraph at a position of its own, and the text flows past it. Read as

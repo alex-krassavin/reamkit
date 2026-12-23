@@ -4,6 +4,7 @@
 // stay with the converter/facade.
 
 import type { ColorResolver } from '@/core/drawingml/colors';
+import type { BulletPictures } from '@/core/drawingml/picture-bullet';
 import type {
   BodyElement,
   Chart,
@@ -48,6 +49,7 @@ import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
 import { shapeLosses } from '@/core/drawingml/shape-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import { parseChartShapes } from '@/excel/chart-shape-parser';
+import { bulletPictures } from '@/core/drawingml/picture-bullet';
 import { DEFAULT_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
   parseTheme,
@@ -155,12 +157,12 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // Content-addressed store for binary resources; the image resolver fills it
   // lazily as the parsers meet drawing relationships (identical bytes dedupe).
   const resources = new ResourceStore();
-  const resolveImage = makeImageResolver(pkg, resources, main.path);
   const resolveHyperlink = makeHyperlinkResolver(pkg, main.path);
   // Graceful-degradation notices recorded while parsing the body (E-SMARTART
   // SA3: a SmartArt with no drawing override). Headers/footers and notes don't
   // resolve diagrams, so the sink rides only on the main-body context.
   const losses: Array<Loss> = [];
+  const onLoss = (loss: Loss): void => void losses.push(loss);
   const stylesData = pkg.getPart(STYLES_PART);
   const sheet = stylesData ? parseStyles(stylesData, themeFonts) : stylesWithoutPart(themeFonts);
   // Word 2013 and later take the setting as on where it is not written.
@@ -192,11 +194,11 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
     ...(themeStyles ? { themeStyles } : {}),
     ...(themeFonts ? { themeFonts } : {}),
-    resolveImage,
+    ...partPictures(pkg, resources, main.path, onLoss),
     resolveHyperlink,
-    resolveDiagram: makeDiagramResolver(pkg, main.path, resources),
+    resolveDiagram: makeDiagramResolver(pkg, main.path, resources, onLoss),
     resolveChartPart: makeChartResolver(pkg, main.path, framed),
-    onLoss: (loss) => losses.push(loss),
+    onLoss,
     // Tracks open comment ranges across the body so runs carry commentRangeRefs.
     openCommentRanges: new Set<string>(),
   };
@@ -222,7 +224,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(themeFonts ? { themeFonts } : {}),
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
     ...(themeStyles ? { themeStyles } : {}),
-    resolveImage: makeImageResolver(pkg, resources, part),
+    ...partPictures(pkg, resources, part, onLoss),
     resolveHyperlink: makeHyperlinkResolver(pkg, part),
     resolveChartPart: makeChartResolver(pkg, part, framed),
   });
@@ -512,6 +514,7 @@ function makeDiagramResolver(
   pkg: OpcPackage,
   partName: string,
   store: ResourceStore,
+  onLoss: (loss: Loss) => void,
 ): (
   relId: string,
   frame: { readonly cx: number; readonly cy: number },
@@ -535,7 +538,7 @@ function makeDiagramResolver(
       if (cached && draw) {
         // A node's picture fill names a relationship of the DRAWING part,
         // not of the document (fdo74792 fills four nodes with clip art).
-        resolved = { spTree: cached, resolveImage: makeImageResolver(pkg, store, draw.path) };
+        resolved = { spTree: cached, ...partPictures(pkg, store, draw.path, onLoss) };
       } else {
         const spTree = laidOutDiagramTree(
           {
@@ -547,7 +550,7 @@ function makeDiagramResolver(
           parseXml,
         );
         // A picture put into a node is named by the data the layout is run from.
-        if (spTree) resolved = { spTree, resolveImage: makeImageResolver(pkg, store, data.path) };
+        if (spTree) resolved = { spTree, ...partPictures(pkg, store, data.path, onLoss) };
       }
     }
     cache.set(key, resolved);
@@ -629,6 +632,17 @@ function makeImageResolver(
     cache.set(relId, id);
     return id;
   };
+}
+
+/** The pictures one part names: those it draws, and those of bullets in DrawingML text. */
+function partPictures(
+  pkg: OpcPackage,
+  store: ResourceStore,
+  partName: string,
+  onLoss?: (loss: Loss) => void,
+): { readonly resolveImage: ImageResolver; readonly bulletPicture: BulletPictures } {
+  const resolveImage = makeImageResolver(pkg, store, partName);
+  return { resolveImage, bulletPicture: bulletPictures(resolveImage, store, onLoss) };
 }
 
 // Notes get the same FlowDoc transforms as the body: table styles, list
@@ -861,7 +875,7 @@ function loadHeadersFootersForSections(
       resolveColor: ctx.resolveColor,
       ...(ctx.isHiddenRun ? { isHiddenRun: ctx.isHiddenRun } : {}),
       ...(ctx.isListItem ? { isListItem: ctx.isListItem } : {}),
-      resolveImage: makeImageResolver(pkg, store, resolved.path),
+      ...partPictures(pkg, store, resolved.path, ctx.onLoss),
       resolveHyperlink: makeHyperlinkResolver(pkg, resolved.path),
       resolveChartPart: makeChartResolver(pkg, resolved.path, framed),
       // §20.1.4.1 — a band's drawings answer to the same theme the body's do.

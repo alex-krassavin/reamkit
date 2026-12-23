@@ -35,6 +35,7 @@ import type {
   TableRow,
 } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
+import type { BulletPictures } from '@/core/drawingml/picture-bullet';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
@@ -49,6 +50,7 @@ import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { shapeEffects, statesEffects } from '@/core/drawingml/shape-effects';
 import { withComplexScriptFaces } from '@/core/drawingml/complex-script-text';
+import { pictureBulletRuns } from '@/core/drawingml/picture-bullet';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { followsPath, textWarp } from '@/core/drawingml/text-warp';
 import { fromSymbolFont, isSymbolFont } from '@/core/metafile/symbol-fonts';
@@ -158,6 +160,8 @@ export interface SlideContext {
   readonly colors?: ColorResolver;
   /** A run hyperlink (`a:hlinkClick @r:id`) → its external URL (PX6). */
   readonly resolveHyperlink?: (relId: string) => string | undefined;
+  /** A bullet's picture (`a:buBlip/a:blip @r:embed`) and its proportions. */
+  readonly bulletPicture?: BulletPictures;
   /**
    * A SmartArt data relationship (`dgm:relIds @r:dm`) → the diagram's pre-rendered
    * drawing override (its `dsp:spTree`) and the pictures it names, or `undefined`
@@ -175,7 +179,19 @@ export interface SlideContext {
   readonly onLoss?: (loss: Loss) => void;
 }
 
-type LinkResolver = ((relId: string) => string | undefined) | undefined;
+/** What a text names by the relationships of the part it stands in. */
+export interface TextRefs {
+  /** `a:hlinkClick @r:id` → its external URL. */
+  readonly hyperlink?: (relId: string) => string | undefined;
+  /** `a:buBlip/a:blip @r:embed` → the picture of a bullet. */
+  readonly bulletPicture?: BulletPictures;
+}
+
+/** What the text of a slide's own shapes names. */
+const textRefs = (ctx: SlideContext): TextRefs => ({
+  ...(ctx.resolveHyperlink ? { hyperlink: ctx.resolveHyperlink } : {}),
+  ...(ctx.bulletPicture ? { bulletPicture: ctx.bulletPicture } : {}),
+});
 
 const ALGN_TO_ALIGNMENT: Readonly<Record<string, Alignment>> = {
   l: 'left',
@@ -419,7 +435,7 @@ function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock |
   // from `p:defaultTextStyle` — white text drawn black on green.
   const styleRun = style ? styleTextProps(style, colors, ctx.themeFonts) : undefined;
   const text = txBody
-    ? parseTxBody(txBody, ph, ctx.cascade, colors, ctx.resolveHyperlink, styleRun, ctx.themeFonts)
+    ? parseTxBody(txBody, ph, ctx.cascade, colors, textRefs(ctx), styleRun, ctx.themeFonts)
     : undefined;
 
   // Geometry/fill/stroke from p:spPr via the shared DrawingML readers, resolving
@@ -551,6 +567,7 @@ function parseGraphicFrame(
         ...(ctx.themeFonts ? { fonts: ctx.themeFonts } : {}),
       },
       ctx.cascade,
+      ctx.bulletPicture,
     );
     return [
       {
@@ -615,7 +632,10 @@ function parseGraphicFrame(
       diagramTransform(diagram.spTree, box),
       floatAt,
       ctx.colors ?? defaultColorResolver,
-      ctx.resolveHyperlink,
+      {
+        ...(ctx.resolveHyperlink ? { hyperlink: ctx.resolveHyperlink } : {}),
+        ...(diagram.bulletPicture ? { bulletPicture: diagram.bulletPicture } : {}),
+      },
       ctx.themeFonts,
       diagram.resolveImage,
       ctx.themeEffects,
@@ -682,6 +702,7 @@ export interface ResolvedDiagram {
   /** Its `dsp:spTree`, read or laid out. */
   readonly spTree: PoNode;
   readonly resolveImage?: (relId: string) => ResourceId | undefined;
+  readonly bulletPicture?: BulletPictures;
 }
 
 /** One SmartArt node: the box it occupies in the target space, and its shape. */
@@ -699,7 +720,8 @@ export interface DiagramNode {
  * @param spTree       The diagram drawing's `dsp:spTree`.
  * @param transform    Maps each shape's diagram-space box to the target space.
  * @param colors       The colour resolver for the shapes' fills/strokes/text.
- * @param resolveLink  A run hyperlink resolver, or `undefined`.
+ * @param refs         What the nodes' text names, by the DRAWING part's own
+ *                     relationships.
  * @param resolveImage Resolves a picture fill's `r:embed` against the DRAWING
  *                     part's own relationships, or `undefined`.
  * @param themeFonts   The deck's two faces, which `<a:fontRef idx>` names;
@@ -711,7 +733,7 @@ export function parseDiagramNodes(
   spTree: PoNode,
   transform: GroupTransform,
   colors: ColorResolver,
-  resolveLink: LinkResolver,
+  refs: TextRefs | undefined,
   resolveImage?: (relId: string) => ResourceId | undefined,
   themeFonts?: ThemeFonts,
   themeEffects?: ReadonlyArray<PoNode>,
@@ -726,7 +748,7 @@ export function parseDiagramNodes(
 
     const txBody = poChildren(sp).find((c) => poIs(c, 'dsp:txBody'));
     const parsed = txBody
-      ? parseTxBody(txBody, undefined, undefined, colors, resolveLink, undefined, themeFonts)
+      ? parseTxBody(txBody, undefined, undefined, colors, refs, undefined, themeFonts)
       : undefined;
     // §20.1.4.2.14 — a diagram node states its text colour nowhere in the runs;
     // it is in the node's `dsp:style/a:fontRef`, and for the stock SmartArt
@@ -806,7 +828,7 @@ export function parseDiagramNodes(
  * @param transform   Maps each shape's diagram-space box to the target space.
  * @param makeFloat   Anchors a node's box.
  * @param colors      The colour resolver for the shapes' fills/strokes/text.
- * @param resolveLink A run hyperlink resolver, or `undefined`.
+ * @param refs        What its text names, by the drawing's own relationships.
  * @param themeFonts  The deck's two faces, which `<a:fontRef idx>` names.
  * @param resolveImage The pictures its nodes are filled with, by the drawing's own
  *                    relationships.
@@ -818,7 +840,7 @@ export function parseDiagramDrawing(
   transform: GroupTransform,
   makeFloat: (box: ShapeBoxEmu) => FloatAnchor,
   colors: ColorResolver,
-  resolveLink: LinkResolver,
+  refs: TextRefs | undefined,
   themeFonts?: ThemeFonts,
   resolveImage?: (relId: string) => ResourceId | undefined,
   themeEffects?: ReadonlyArray<PoNode>,
@@ -827,7 +849,7 @@ export function parseDiagramDrawing(
     spTree,
     transform,
     colors,
-    resolveLink,
+    refs,
     resolveImage,
     themeFonts,
     themeEffects,
@@ -1136,7 +1158,7 @@ function txBodyParagraphs(
   ph: PlaceholderRef | undefined,
   cascade: PlaceholderCascade | undefined,
   colors: ColorResolver,
-  resolveLink: LinkResolver,
+  refs: TextRefs | undefined,
   styleRun?: RunProperties,
   themeFonts?: ThemeFonts,
 ): Array<BodyElement> {
@@ -1150,7 +1172,7 @@ function txBodyParagraphs(
   const lstStyle = poChildren(txBody).find((c) => poIs(c, 'a:lstStyle'));
   const owned =
     cascade && lstStyle && poChildren(lstStyle).length > 0
-      ? cascade.withOwnList(lstStyle, styleRun)
+      ? cascade.withOwnList(lstStyle, styleRun, refs?.bulletPicture)
       : undefined;
   for (const child of poChildren(txBody)) {
     if (!poIs(child, 'a:p')) continue;
@@ -1161,7 +1183,7 @@ function txBodyParagraphs(
         ph,
         owned ?? cascade,
         colors,
-        resolveLink,
+        refs,
         counters,
         marks,
         owned ? undefined : styleRun,
@@ -1205,7 +1227,7 @@ function styleTextProps(
  * @param ph          The owning placeholder ref, when this is a placeholder shape.
  * @param cascade     The placeholder cascade supplying inherited run defaults.
  * @param colors      The colour resolver for run colours.
- * @param resolveLink A run hyperlink resolver, or `undefined`.
+ * @param refs        What the text names, by its part's relationships.
  * @param styleRun    What the shape's `p:style` gives its text, over what the
  *                    cascade supplies.
  * @param themeFonts  The deck's two faces, which a typeface may name.
@@ -1216,11 +1238,11 @@ export function parseTxBody(
   ph: PlaceholderRef | undefined,
   cascade: PlaceholderCascade | undefined,
   colors: ColorResolver,
-  resolveLink: LinkResolver,
+  refs: TextRefs | undefined,
   styleRun?: RunProperties,
   themeFonts?: ThemeFonts,
 ): ShapeTextBody | undefined {
-  const content = txBodyParagraphs(txBody, ph, cascade, colors, resolveLink, styleRun, themeFonts);
+  const content = txBodyParagraphs(txBody, ph, cascade, colors, refs, styleRun, themeFonts);
   if (content.length === 0) return undefined;
 
   const bodyPr = poChildren(txBody).find((c) => poIs(c, 'a:bodyPr'));
@@ -1372,7 +1394,7 @@ function parseSlideParagraph(
   ph: PlaceholderRef | undefined,
   cascade: PlaceholderCascade | undefined,
   colors: ColorResolver,
-  resolveLink: LinkResolver,
+  refs: TextRefs | undefined,
   counters: Array<number>,
   marks: ParagraphMarks,
   styleRun?: RunProperties,
@@ -1431,7 +1453,7 @@ function parseSlideParagraph(
       continue;
     }
     if (poIs(child, 'a:r') || poIs(child, 'a:fld')) {
-      runs.push(...parseSlideRun(child, layers, colors, resolveLink, themeFonts));
+      runs.push(...parseSlideRun(child, layers, colors, refs, themeFonts));
     }
   }
   // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK, over
@@ -1478,13 +1500,22 @@ function parseSlideParagraph(
   const first = pt(Math.max(hang, -left));
   // Each part of a bullet inherits on its own: the paragraph may restate the
   // size and leave the character to its level.
-  const bullet = mergeBullet(cascade?.bulletFor(ph, level), parseBullet(pPr, colors));
+  const bullet = mergeBullet(
+    cascade?.bulletFor(ph, level),
+    parseBullet(pPr, colors, refs?.bulletPicture),
+  );
   // An empty paragraph is no item of the list: PowerPoint numbers the lines
   // around it 1, 2, 3 where it stands between them (probe i8n), and
   // LibreOffice draws nothing in front of it either. Drawn, a deck that spaces
   // its bullets with blank lines showed a dot on each of them.
-  const marker = empty ? undefined : bulletMarker(bullet, level, counters);
-  if (marker !== undefined && bullet) {
+  const picture = empty || bullet?.kind !== 'picture' ? undefined : bullet.picture?.();
+  const marker = empty || picture ? undefined : bulletMarker(bullet, level, counters);
+  if (picture && bullet) {
+    const base = runs[0]?.properties ?? mark;
+    runs.unshift(
+      ...pictureBulletRuns(picture, bulletProps(base, bullet, themeFonts), pt(Math.max(0, -hang))),
+    );
+  } else if (marker !== undefined && bullet) {
     // §21.1.2.4.2/.3 — a bullet is drawn at the size of the TEXT IT LEADS,
     // scaled by `a:buSzPct` or overruled by `a:buSzPts`. Drawn at the level's
     // inherited size instead, ArtisticEffectSample's dots came out 48pt in
@@ -1627,6 +1658,7 @@ function bulletMarker(
   // letter. 45541_Header's every bullet is one, and drawn in the text's own
   // font it printed a column of `l`s down the slide. The face inherits on its
   // own, so it is read once the levels are merged (probe i9k).
+  if (bullet.kind === 'picture') return '•'; // it cannot be read
   if (bullet.kind === 'char') {
     return fromSymbolFont(bullet.char ?? '•', bullet.faceFollowsText ? undefined : bullet.face);
   }
@@ -1652,7 +1684,7 @@ function parseSlideRun(
   node: PoNode,
   defaults: RunProperties,
   colors: ColorResolver,
-  resolveLink: LinkResolver,
+  refs: TextRefs | undefined,
   themeFonts?: ThemeFonts,
 ): Array<Run> {
   const t = poChildren(node).find((c) => poIs(c, 'a:t'));
@@ -1661,7 +1693,7 @@ function parseSlideRun(
   const rPr = poChildren(node).find((c) => poIs(c, 'a:rPr'));
   const hlink = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:hlinkClick')) : undefined;
   const linkId = hlink ? poAttr(hlink, 'id') : undefined; // r:id
-  const href = linkId !== undefined ? resolveLink?.(linkId) : undefined;
+  const href = linkId !== undefined ? refs?.hyperlink?.(linkId) : undefined;
   const layered = layerRunProps(defaults, rPrToRunProps(rPr, colors, themeFonts));
   const run: Run = {
     text,
@@ -1685,6 +1717,7 @@ function parseTable(
   resolveTableStyle?: (styleId: string | undefined) => PoNode | undefined,
   theme?: TableStyleTheme,
   cascade?: PlaceholderCascade,
+  bulletPicture?: BulletPictures,
 ): Table {
   const grid: Array<Pt> = [];
   const tblGrid = poChildren(tbl).find((c) => poIs(c, 'a:tblGrid'));
@@ -1755,6 +1788,7 @@ function parseTable(
         cascade?.tableCells,
         part ? { ...tableFace, ...cellTextProps(part) } : tableFace,
         theme?.fonts,
+        bulletPicture ? { bulletPicture } : undefined,
       );
       const cell =
         read.properties.merge === 'middle' && mergeEnds.has(`${r}:${at.col}`)
@@ -1797,10 +1831,11 @@ function parseTableCell(
   cascade: PlaceholderCascade | undefined,
   styleRun: RunProperties | undefined,
   themeFonts: ThemeFonts | undefined,
+  refs: TextRefs | undefined,
 ): TableCell {
   const txBody = poChildren(tc).find((c) => poIs(c, 'a:txBody'));
   const content = txBody
-    ? txBodyParagraphs(txBody, undefined, cascade, colors, undefined, styleRun, themeFonts)
+    ? txBodyParagraphs(txBody, undefined, cascade, colors, refs, styleRun, themeFonts)
     : [];
   const gridSpan = poIntAttr(tc, 'gridSpan');
   const rowSpan = poIntAttr(tc, 'rowSpan');

@@ -16,6 +16,7 @@ import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { Relationship } from '@/core/opc';
 import type { ChartSurroundings } from '@/core/drawingml/chart-part';
+import type { BulletPictures } from '@/core/drawingml/picture-bullet';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PlaceholderCascade } from '@/pptx/placeholder-cascade';
 import type { ResolvedDiagram, SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
@@ -31,6 +32,7 @@ import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
 import { shapeLosses } from '@/core/drawingml/shape-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import { parseChartShapes } from '@/excel/chart-shape-parser';
+import { bulletPictures } from '@/core/drawingml/picture-bullet';
 import {
   DEFAULT_SCHEME_ALIAS,
   DEFAULT_THEME_PALETTE,
@@ -250,7 +252,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
         ...(styles.themeFills ? { themeFills: styles.themeFills } : {}),
         ...(styles.themeLineWidths ? { themeLineWidths: styles.themeLineWidths } : {}),
         ...(styles.themeEffects ? { themeEffects: styles.themeEffects } : {}),
-        resolveImage: makeSlideImageResolver(pkg, part.path, resources),
+        ...partPictures(pkg, part.path, resources, onLoss),
         resolveChart: makeSlideChartResolver(
           pkg,
           part.path,
@@ -261,7 +263,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
           onLoss,
         ),
         resolveHyperlink: makeHyperlinkResolver(pkg, part.path),
-        resolveDiagram: makeSlideDiagramResolver(pkg, part.path, resources),
+        resolveDiagram: makeSlideDiagramResolver(pkg, part.path, resources, onLoss),
         resolveOlePreview: makeOlePreviewResolver(pkg, part.path, resources),
         resolveTableStyle: tableStyles,
         onLoss,
@@ -401,6 +403,20 @@ function makeSlideImageResolver(
     cache.set(relId, id);
     return id;
   };
+}
+
+/** The pictures one part names: those it draws, and those of its bullets. */
+function partPictures(
+  pkg: OpcPackage,
+  partPath: string,
+  resources: ResourceStore,
+  onLoss: (loss: Loss) => void,
+): {
+  readonly resolveImage: (relId: string) => ResourceId | undefined;
+  readonly bulletPicture: BulletPictures;
+} {
+  const resolveImage = makeSlideImageResolver(pkg, partPath, resources);
+  return { resolveImage, bulletPicture: bulletPictures(resolveImage, resources, onLoss) };
 }
 
 /**
@@ -545,6 +561,7 @@ function makeSlideDiagramResolver(
   pkg: OpcPackage,
   slidePath: string,
   resources: ResourceStore,
+  onLoss: (loss: Loss) => void,
 ): (
   relId: string,
   frame: { readonly cx: number; readonly cy: number },
@@ -568,7 +585,7 @@ function makeSlideDiagramResolver(
     }
     const resolved =
       spTree && named !== undefined
-        ? { spTree, resolveImage: makeSlideImageResolver(pkg, named, resources) }
+        ? { spTree, ...partPictures(pkg, named, resources, onLoss) }
         : undefined;
     cache.set(relId, resolved);
     return resolved;
@@ -727,6 +744,10 @@ function slideStylesFor(
   // §20.1.4.1.16 — the two typefaces the deck names once; a slide refers to
   // them by token (`+mn-lt`), which is what most of its runs actually say.
   const themeFonts = theme ? parseThemeFonts(theme.data) : undefined;
+  const bullets = {
+    layout: partPictures(pkg, layout.path, resources, onLoss).bulletPicture,
+    ...(master ? { master: partPictures(pkg, master.path, resources, onLoss).bulletPicture } : {}),
+  };
   const cascadeIn = (scheme: ColorResolver): PlaceholderCascade =>
     buildPlaceholderCascade(
       layoutTree,
@@ -735,6 +756,7 @@ function slideStylesFor(
       parseLevelStyles(deckDefaultTextStyle, scheme, themeFonts),
       themeFonts,
       ownTextStyle,
+      bullets,
     );
   const cascade = cascadeIn(colors);
   const background =
@@ -819,7 +841,7 @@ function partShapes(
     ...(deps.themeEffects ? { themeEffects: deps.themeEffects } : {}),
     ...(deps.background ? { backgroundFill: deps.background } : {}),
     slideSize: deps.slideSize,
-    resolveImage: makeSlideImageResolver(pkg, path, deps.resources),
+    ...partPictures(pkg, path, deps.resources, deps.onLoss),
     resolveChart: makeSlideChartResolver(
       pkg,
       path,
@@ -830,7 +852,7 @@ function partShapes(
       deps.onLoss,
     ),
     resolveHyperlink: makeHyperlinkResolver(pkg, path),
-    resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources),
+    resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources, deps.onLoss),
     onLoss: deps.onLoss,
   };
   return parseSlideShapes(spTree, ctx, undefined, true);

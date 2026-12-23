@@ -15410,6 +15410,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
         ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
         ...(plan.runLinePt !== undefined ? { runLinePt: plan.runLinePt } : {}),
         ...(plan.drawing ? { drawing: plan.drawing } : {}),
+        ...(plan.run.listMarker ? { listMarker: true as const } : {}),
         isSpace: false,
         bidiLevel: 0,
       });
@@ -15566,8 +15567,9 @@ function markerSpaceToken(
  * E6), and centres the three together. A tab went on to the next stop from a
  * bullet as wide as its indent, half an inch away.
  *
- * @param tokens The paragraph's tokens so far, the bullet's last.
- * @param from   The bullet's first token.
+ * @param tokens The paragraph's tokens so far, the bullet's last: its picture
+ *               stands before `from`.
+ * @param from   The first token of the bullet's run.
  * @param plan   The bullet's run.
  */
 function hangBullet(tokens: Array<Token>, from: number, plan: RunPlan): void {
@@ -15577,7 +15579,7 @@ function hangBullet(tokens: Array<Token>, from: number, plan: RunPlan): void {
   while (tokens.length > from && tokens[tokens.length - 1]!.isSpace) {
     level = tokens.pop()!.bidiLevel;
   }
-  const bullet = tokens.slice(from).reduce((width, t) => width + t.widthPt, 0);
+  const bullet = tokens.reduce((width, t) => width + t.widthPt, 0);
   tokens.push(markerSpaceToken(plan, level, Math.max(0, listMarkerIndentPt - bullet)));
 }
 
@@ -15782,6 +15784,7 @@ function tokenizePlansBidi(
         ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
         ...(plan.runLinePt !== undefined ? { runLinePt: plan.runLinePt } : {}),
         ...(plan.drawing ? { drawing: plan.drawing } : {}),
+        ...(plan.run.listMarker ? { listMarker: true as const } : {}),
         isSpace: false,
         bidiLevel: realLevels[realIdx] ?? 0,
         ...inStretch,
@@ -17502,7 +17505,7 @@ function lineFromRange(
       [...t.text].some((ch) => WORD_LINE_BLANKS.has(ch.codePointAt(0)!))
     );
   const prints = measured.some((t) => !blank(t));
-  const isMarker = (t: Token): boolean => t.kind === 'text' && t.listMarker === true;
+  const isMarker = (t: Token): boolean => t.kind !== 'math' && t.listMarker === true;
   const markerLess =
     leading.markerStands === false && measured.some((t) => !isMarker(t) && !blank(t));
   // Beside drawings alone, a tab counts for no more than the least its line may be. Nor
@@ -17590,7 +17593,7 @@ function lineFromRange(
         textAscent = Math.max(textAscent, above);
         textDescent = Math.max(textDescent, below);
       }
-    } else if (useMetric && t.kind === 'image') {
+    } else if (useMetric && t.kind === 'image' && !(markerLess && isMarker(t))) {
       const lift = t.raisePt ?? 0;
       pictureAscent = Math.max(pictureAscent, t.heightPt + lift);
       pictureDescent = Math.max(pictureDescent, -lift);

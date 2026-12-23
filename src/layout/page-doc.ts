@@ -306,6 +306,8 @@ export interface ImageToken {
    * which is a marker and no figure.
    */
   readonly altText?: string;
+  /** A list's picture bullet: a marker, which stands on its line as its words do. */
+  readonly listMarker?: true;
   readonly widthPt: number;
   readonly heightPt: number;
   /** §20.1.2.2.24 — the frame the picture is drawn with, when it has one. */

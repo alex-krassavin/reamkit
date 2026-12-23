@@ -67,6 +67,17 @@ const RT_PLACEHOLDER_ATOM = 0x0bc3;
 const RT_HEADERS_FOOTERS = 0x0fd9;
 const RT_HEADERS_FOOTERS_ATOM = 0x0fda;
 const RT_CSTRING = 0x0fba;
+const RT_DOC_INFO_LIST = 0x07d0;
+const RT_PROG_TAGS = 0x1388;
+const RT_PROG_BINARY_TAG = 0x138a;
+const RT_BINARY_TAG_DATA_BLOB = 0x138b;
+const RT_BLIP_COLLECTION9 = 0x07f8;
+const RT_BLIP_ENTITY9_ATOM = 0x07f9;
+const RT_TEXT_MASTER_STYLE9_ATOM = 0x0fad;
+const RT_STYLE_TEXT_PROP9_ATOM = 0x0fac;
+const RT_OUTLINE_TEXT_PROPS9 = 0x0fae;
+const RT_OUTLINE_TEXT_PROPS_HEADER9_ATOM = 0x0faf;
+const FIRST_SLIDE_ID = 256;
 const HF_INSTANCE_SLIDES = 0x003;
 const FBT_BLIP_PNG = 0xf01e;
 const PROP_PIB_ID = 0x4104; // OPT property id: pib (0x0104) with the fBid flag (0x4000)
@@ -94,7 +105,16 @@ const TOKEN_ENCRYPTED = 0xf3d1c4df;
 const MASTER_UNITS_PER_INCH = 576;
 
 // A run of character formatting in a StyleTextPropAtom, over `length` characters.
+/** What a [MS-PPT] TextPFException9 states of a paragraph's bullet; a level's or a text's own. */
+export interface PptProps9 {
+  /** bulletBlipRef, 0xFFFF for no picture. */
+  readonly blipRef?: number;
+  readonly numbered?: boolean;
+}
+
 export interface PptStyleRun {
+  /** [MS-PPT] CFStyle.pp9rt — which entry of the StyleTextProp9Atom is the run's. */
+  readonly pp9rt?: number;
   readonly length: number;
   // Stated off as well as on: false sets the mask's bit and not the style's.
   readonly bold?: boolean;
@@ -163,6 +183,8 @@ export interface PptSlideInput {
   // One of no text is its header alone, as PowerPoint writes an empty placeholder's.
   readonly outlineTexts?: ReadonlyArray<{ readonly textType: number; readonly text?: string }>;
   // Wrap the inline text in a PPDrawing container, to exercise recursive descent.
+  /** The StyleTextProp9Atoms of the slide's texts in that list, by their place in it. */
+  readonly outlineProps9?: Readonly<Record<number, ReadonlyArray<PptProps9>>>;
   readonly nested?: boolean;
   // A StyleTextPropAtom for the inline text: character runs and/or paragraph runs.
   // Lengths sum to the raw text length; the builder adds the phantom terminator.
@@ -232,6 +254,8 @@ export interface PptBoxInput {
   }>;
   /** What that ruler says of tabs: its defaultTabSize and its TabStops, in master units. */
   readonly rulerTabs?: Pick<PptParaProps, 'defaultTabSize' | 'tabStops'>;
+  /** A StyleTextProp9Atom in the shape's own tags. */
+  readonly props9?: ReadonlyArray<PptProps9>;
   // A client text box holding only an OutlineTextRefAtom at this 0-based index.
   readonly outlineRef?: number;
   readonly imageRef?: number; // a picture shape (1-based pib index)
@@ -341,6 +365,8 @@ export interface BuildPptOptions {
   readonly omitCurrentUser?: boolean;
   // Deck images, stored in the Pictures stream and referenced by slide imageRef.
   readonly images?: ReadonlyArray<Uint8Array>;
+  /** The pictures of its bullets, in its BlipCollection9Container. */
+  readonly bulletPictures?: ReadonlyArray<Uint8Array>;
   /** §2.4.2 firstSlideNumber (1) and fOmitTitlePlace. */
   readonly firstSlideNumber?: number;
   readonly omitOnTitleSlide?: boolean;
@@ -360,6 +386,8 @@ export interface BuildPptOptions {
   // scheme — referenced by a slide's followMasterScheme + masterIndex (PPT-6).
   readonly masters?: ReadonlyArray<{
     readonly colorScheme: ReadonlyArray<string>;
+    /** Its TextMasterStyle9Atoms: per text type, what each level states. */
+    readonly textStyles9?: Readonly<Record<number, ReadonlyArray<PptProps9>>>;
     // Decoration the master draws on every slide that follows it (PPT-14).
     readonly boxes?: ReadonlyArray<PptBoxInput>;
     // TextMasterStyleAtoms: per text type, the font size of each indent level.
@@ -433,6 +461,49 @@ function concat(parts: ReadonlyArray<Uint8Array>): Uint8Array {
 
 // A slide's inline text record (TextChars/TextBytes) followed by its optional
 // StyleTextPropAtom, or undefined when the slide carries no inline text.
+/** The records under the name `___PPT9` in the tags of the document, a master or a shape. */
+function pp9Tags(records: ReadonlyArray<Uint8Array>): Uint8Array {
+  if (records.length === 0) return new Uint8Array(0);
+  const tag = concat([
+    rec(RT_CSTRING, 0, false, encodeUtf16('___PPT9')),
+    rec(RT_BINARY_TAG_DATA_BLOB, 0, false, concat(records)),
+  ]);
+  return rec(RT_PROG_TAGS, 0, true, rec(RT_PROG_BINARY_TAG, 0, true, tag));
+}
+
+/** TextPFException9, and a TextCFException9 that states nothing. */
+function props9(p: PptProps9): Uint8Array {
+  const out = new Uint8Array(
+    8 + (p.blipRef === undefined ? 0 : 2) + (p.numbered === undefined ? 0 : 6),
+  );
+  const dv = new DataView(out.buffer);
+  dv.setUint32(
+    0,
+    (p.blipRef === undefined ? 0 : 0x00800000) | (p.numbered === undefined ? 0 : 0x03000000),
+    true,
+  );
+  let off = 4;
+  if (p.blipRef !== undefined) {
+    dv.setUint16(off, p.blipRef, true);
+    off += 2;
+  }
+  if (p.numbered !== undefined) {
+    dv.setUint16(off, p.numbered ? 1 : 0, true);
+    dv.setUint16(off + 2, 3, true); // arabicPeriod
+    dv.setUint16(off + 4, 1, true); // from one
+  }
+  return out;
+}
+
+/** A StyleTextProp9Atom, whose entries end in a TextSIException that states nothing. */
+const styleTextProp9 = (entries: ReadonlyArray<PptProps9>): Uint8Array =>
+  rec(
+    RT_STYLE_TEXT_PROP9_ATOM,
+    0,
+    false,
+    concat(entries.flatMap((p) => [props9(p), new Uint8Array(4)])),
+  );
+
 function slideTextBlock(slide: PptSlideInput): Uint8Array | undefined {
   let textRec: Uint8Array;
   let textLen: number;
@@ -579,6 +650,10 @@ function buildStyleTextProp(
       mask |= 0x4;
       if (r.underline) style |= 0x4;
     }
+    if (r.pp9rt !== undefined) {
+      mask |= 0x3c00;
+      style |= r.pp9rt << 10;
+    }
     const hasStyle = (mask & 0x3eb7) !== 0;
     if (r.sizePt) mask |= 0x00020000; // size bit
     if (r.colorHex || r.colorSchemeIndex !== undefined) mask |= 0x00040000; // color bit
@@ -630,7 +705,9 @@ export function buildPpt(
   const slwtParts: Array<Uint8Array> = [];
   slides.forEach((slide, i) => {
     const spa = new Uint8Array(20);
-    new DataView(spa.buffer).setUint32(0, slidePersistIds[i]!, true); // persistIdRef
+    const sv = new DataView(spa.buffer);
+    sv.setUint32(0, slidePersistIds[i]!, true); // persistIdRef
+    sv.setUint32(12, FIRST_SLIDE_ID + i, true); // slideId
     slwtParts.push(rec(RT_SLIDE_PERSIST_ATOM, 0, false, spa));
     if (slide.outline !== undefined) {
       slwtParts.push(rec(RT_TEXT_CHARS_ATOM, 0, false, encodeUtf16(slide.outline)));
@@ -689,12 +766,41 @@ export function buildPpt(
         ]),
       )
     : new Uint8Array(0);
+  // BlipEntityAtom: winBlipType (6, a PNG) and a byte unused before the picture's record.
+  const bulletBlips = (opts.bulletPictures ?? []).map((png, i) =>
+    rec(
+      RT_BLIP_ENTITY9_ATOM,
+      i,
+      false,
+      concat([
+        Uint8Array.of(6, 0),
+        rec(FBT_BLIP_PNG, 0x6e0, false, concat([new Uint8Array(17), png])),
+      ]),
+    ),
+  );
+  const outlineProps = slides.flatMap((slide, i) =>
+    Object.entries(slide.outlineProps9 ?? {}).flatMap(([at, entries]) => {
+      const header = new Uint8Array(8); // slideIdRef, txType
+      new DataView(header.buffer).setUint32(0, FIRST_SLIDE_ID + i, true);
+      return [
+        rec(RT_OUTLINE_TEXT_PROPS_HEADER9_ATOM, Number(at), false, header),
+        styleTextProp9(entries),
+      ];
+    }),
+  );
+  const documentTags = pp9Tags([
+    ...(bulletBlips.length > 0 ? [rec(RT_BLIP_COLLECTION9, 0, true, concat(bulletBlips))] : []),
+    ...(outlineProps.length > 0
+      ? [rec(RT_OUTLINE_TEXT_PROPS9, 0, true, concat(outlineProps))]
+      : []),
+  ]);
   const docData = concat([
     docAtom,
     environment(opts.fonts ?? [], opts.deckTextStyles ?? [], opts.languages),
     drawingGroup,
     hfRec,
     slwt,
+    ...(documentTags.length > 0 ? [rec(RT_DOC_INFO_LIST, 0, true, documentTags)] : []),
   ]);
   const docRec = rec(RT_DOCUMENT, 0, true, docData);
 
@@ -745,6 +851,16 @@ export function buildPpt(
           ),
         ),
         ...(m.boxes ?? []).map(buildShapeContainer),
+        pp9Tags(
+          Object.entries(m.textStyles9 ?? {}).map(([textType, levels]) =>
+            rec(
+              RT_TEXT_MASTER_STYLE9_ATOM,
+              Number(textType),
+              false,
+              concat([Uint8Array.of(levels.length, 0), ...levels.map(props9)]),
+            ),
+          ),
+        ),
       ]),
     ),
   );
@@ -1065,11 +1181,14 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
       ),
     );
   }
+  const clientData: Array<Uint8Array> = [];
   if (box.placeholder || box.placeholderId !== undefined) {
     const ph = new Uint8Array(8); // position (4), placeholderId, size, unused
     ph[4] = box.placeholderId ?? 0;
-    parts.push(rec(FBT_CLIENT_DATA, 0, true, rec(RT_PLACEHOLDER_ATOM, 0, false, ph)));
+    clientData.push(rec(RT_PLACEHOLDER_ATOM, 0, false, ph));
   }
+  if (box.props9) clientData.push(pp9Tags([styleTextProp9(box.props9)]));
+  if (clientData.length > 0) parts.push(rec(FBT_CLIENT_DATA, 0, true, concat(clientData)));
   if (box.text === undefined && box.outlineRef !== undefined) {
     const idx = new Uint8Array(4);
     new DataView(idx.buffer).setUint32(0, box.outlineRef, true);

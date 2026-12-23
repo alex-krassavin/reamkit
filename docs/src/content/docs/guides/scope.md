@@ -917,8 +917,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   `a:lstStyle`, in that order, under the slide's own runs. Placeholders inherit
   their geometry, fill and outline from the layout → master prototype as well.
 - **Bullets** — a literal `a:buChar` (read out of the symbol face `a:buFont`
-  names, so a Wingdings `l` is the circle it draws), an auto-numbered
-  `a:buAutoNum`, or none; with the colour and size the level gives them
+  names, so a Wingdings `l` is the circle it draws), a picture (`a:buBlip`, the
+  slide's, its layout's or its master's), an auto-numbered `a:buAutoNum`, or none; with the colour and size the level gives them
   (`a:buClr`, `a:buSzPct`/`a:buSzPts`). The words begin the hanging indent's length
   after it, or right behind it where there is none; a first line never begins outside
   the text area.
@@ -987,7 +987,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   into the deck's font collection, so a deck set in Times is measured in Times. A
   bullet is a character, translated out of the symbol face that states it, and it
   **hangs** on the margins the paragraph or its master states — the body indent and the
-  first-line indent; a picture bullet is drawn as the character stated beside it. A **tab** goes to the stops
+  first-line indent; a **picture bullet** (PowerPoint 2000 and later) is drawn, the paragraph's
+  own or its master's. Lines the deck numbers automatically show no number, which is reported. A **tab** goes to the stops
   the text's own ruler, its paragraph or its master states, and a line break inside a paragraph
   breaks the line. A **slide number, a date or
   a footer** in any text shows the slide's number, counted from the one the deck starts at,

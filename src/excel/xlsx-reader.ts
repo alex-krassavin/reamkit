@@ -42,6 +42,7 @@ import type { SlicerCacheDef, SlicerDef } from '@/excel/slicer-parser';
 
 import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { ChartHost } from '@/core/drawingml/chart-parser';
+import type { BulletPictures } from '@/core/drawingml/picture-bullet';
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { detectImageFormat } from '@/core/images';
 import { metafileOf } from '@/core/metafile/read';
@@ -62,6 +63,7 @@ import { OLD_THEME_RULE_GREY } from '@/core/drawingml/chart-parser';
 import { noDiagramOverrideLoss } from '@/pptx/slide-parser';
 import { unreadChartLoss } from '@/core/drawingml/chart-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
+import { bulletPictures } from '@/core/drawingml/picture-bullet';
 import { OFFICE_2023_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
   parseTheme,
@@ -356,7 +358,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
             colUnit,
             shapeOrders,
             themeFonts,
-            imagesOf(pkg, drawing.path, resources),
+            ...picturesOf(pkg, drawing.path, resources, losses),
           );
           if (parsed.length > 0) shapes = parsed;
         }
@@ -389,7 +391,7 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
               themeFillStyles,
               themeEffectStyles,
               themeFonts,
-              imagesOf(pkg, part.path, resources),
+              ...picturesOf(pkg, part.path, resources, losses),
             );
             for (const shape of drawn) shapeOrders.set(shape, frame.order);
             fromDiagrams.push(...drawn);
@@ -776,6 +778,17 @@ function imagesOf(
     const part = rel ? pkg.resolveRelatedPart(partPath, rel) : undefined;
     return part ? resources.put(part.data) : undefined;
   };
+}
+
+/** The pictures a drawing part's shapes are filled with, and those of their text's bullets. */
+function picturesOf(
+  pkg: OpcPackage,
+  partPath: string,
+  resources: ResourceStore,
+  losses: Array<Loss>,
+): [(relId: string) => ResourceId | undefined, BulletPictures] {
+  const images = imagesOf(pkg, partPath, resources);
+  return [images, bulletPictures(images, resources, (loss) => losses.push(loss))];
 }
 
 // Theme palette: the workbook's theme part merged over the built-in Office

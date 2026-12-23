@@ -163,12 +163,16 @@ interface Drawn {
   readonly picture?: 'red' | 'blue';
 }
 
+const isSame = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+const childrenOf = (shape: ShapeBlock): Array<ShapeBlock> =>
+  (shape.children ?? []).flatMap((c) => [c.shape, ...childrenOf(c.shape)]);
+
 /** A shape, with the picture it is filled with. */
 function shown(shape: ShapeBlock, resources: ResourceStore): Drawn {
   const id = shape.fill.imageResource;
   const stored = id === undefined ? undefined : resources.get(id);
-  const same = (png: Uint8Array): boolean =>
-    stored?.length === png.length && stored.every((b, i) => b === png[i]);
+  const same = (png: Uint8Array): boolean => stored !== undefined && isSame(stored, png);
   return {
     ...(shape.geometry.kind === 'preset' ? { preset: shape.geometry.preset } : {}),
     fill: shape.fill.kind,
@@ -204,6 +208,23 @@ describe.each(EITHER)('a picture in a SmartArt node of %s', (_, build) => {
       { preset: 'rect', fill: 'solid' },
       { preset: 'ellipse', fill: 'picture', picture: 'blue' },
     ]);
+  });
+
+  it('leads its words, where the cached drawing gives them a picture bullet', () => {
+    const pPr = '<a:pPr><a:buBlip><a:blip r:embed="rId1"/></a:buBlip></a:pPr>';
+    const words = '<a:r><a:rPr sz="2000"/><a:t>Label</a:t></a:r>';
+    const led = (parts: Parts): unknown => {
+      const { flow } = Ream.parse(build(parts));
+      const first = flow.body
+        .flatMap((el) => (el.kind === 'shape' ? [el.shape, ...childrenOf(el.shape)] : []))
+        .flatMap((shape) => shape.text?.content ?? [])
+        .flatMap((el) => (el.kind === 'paragraph' ? el.paragraph.runs : []))[0];
+      const bytes = first?.inlineImage && flow.resources.get(first.inlineImage.resource!);
+      return bytes && { red: isSame(bytes, RED), size: first.inlineImage.height };
+    };
+    const body = `<dsp:txBody><a:bodyPr/><a:p>${pPr}${words}</a:p></dsp:txBody></dsp:sp>`;
+    const drawing = drawingXml.replace('</dsp:sp>', body);
+    expect(led({ data: data(''), drawing })).toEqual({ red: true, size: 14 });
   });
 
   it("goes into the layout's place for one, where the node itself has it", () => {

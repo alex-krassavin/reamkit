@@ -3125,6 +3125,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### Picture bullets of slides — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
+
+- **The question:** a paragraph led by a picture (`a:buBlip`, §21.1.2.4.2; its records in a `.ppt`) showed no bullet
+  at all in a `.pptx`, and in a `.ppt` the character stated beside the picture.
+- **The rule** (`src/core/drawingml/picture-bullet.ts`): the picture is as tall as 0.7 of the size a character would
+  have in its place (the words' own, by `a:buSzPct` or `a:buSzPts`), keeps its proportions, and stands on the baseline.
+  The words begin where they do after a character, and the line is no taller for it. Measured in the thumbnails
+  PowerPoint saved in tdf114913.pptx (19.6 pt before words of 28) and tdf138148.pptx, to within half a point.
+  LibreOffice has the same size, and centres the picture on the line, about a point higher. Inferred: the proportions
+  of a picture that is not square, and the size in a `.ppt` (0.7 of `bulletSize`). There LibreOffice draws one size
+  before words of 20, 24 and 28 points, by its own way with a master's bullet, and larger than Ream's.
+- **Where from:** the slide, its text box's own list, the layout and the master, each by its own relationships; a table
+  cell; a drawing of SmartArt; the shapes of a sheet. A picture that cannot be read is a dot and a loss (`images`,
+  `degraded`), told only where it would lead a paragraph.
+- **In a `.ppt`** ([MS-PPT]) it is in the tags PowerPoint 2000 added under the name `___PPT9`: the pictures in the
+  document's `BlipCollection9Container` (§2.9.72), a master's by level in `TextMasterStyle9Atom` (§2.9.37), a text's
+  own in `StyleTextProp9Atom` (§2.9.67), in the shape's tags or, for a text of the slide list, in the document's
+  `OutlineTextProps9Container` (§2.9.60). An entry of the last two is for a stretch of runs with one `pp9rt`.
+  - A level takes no picture from the one above it: 37625.ppt states one at its first level alone, and LibreOffice draws
+    the others' characters. The master's picture stands even where the paragraph states a character (62 paragraphs).
+  - Numbers a `.ppt` counts itself (`fBulletHasAutoNumber`, no corpus file) are not drawn; now a loss (`text`, `degraded`).
+- **Skills:** none; no option changes. **Docs:** scope.md.
+- **Counted:** 5 of the 31 corpus files with such a bullet, or a `.ppt`, change: tdf114913, tdf138148, tdf90626 and
+  customGeo.pptx (slide 42), and 15 of the 29 slides of 37625.ppt. Every one now has LibreOffice's pictures. KEY02,
+  aptia and tablescale.pptx state pictures no text of theirs uses, in LibreOffice too. Three `.ppt` LibreOffice wrote from
+  the decks above are drawn as the decks are.
+- **Open:** a SmartArt laid out here (`src/core/drawingml/diagram/`) draws a dot for a node's picture bullet, no file has one.
+- **Checks:** `tests/picture-bullets.test.ts` (new, thirteen tests, twelve fail on the old code; the other compares
+  the height of lines) and a case of `tests/diagram-pictures.test.ts`.
+
 ### Shadows a slide's shapes have from the theme — 2026-12-23, reamkit 1.40.0 (v1 after d57a4f2)
 
 - **Change:** a shape, a line and a connector of a .pptx cast the shadow their style names: `a:effectRef` (§20.1.4.2.8)
@@ -3696,8 +3726,6 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Open:**
   - A paragraph with words of several sizes: Ream takes the first run's for the share, LibreOffice mostly
     the last's (the 24 above). PowerPoint is not asked. LibreOffice's line is 1.25 of the size, not 1.2.
-  - Picture bullets (`TextMasterStyle9Atom` and `StyleTextProp9Atom`, §2.9.37 and §2.9.67) are drawn as the
-    character stated beside them: 62 of the 63 bullets, all in 37625.ppt.
   - Tab stops and the default tab size; the document's own defaults (`TextPFExceptionAtom`, §2.9.19, in its
     environment); an old deck's text fitted to its box.
 

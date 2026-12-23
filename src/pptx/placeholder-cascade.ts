@@ -18,6 +18,7 @@
 // transform or formatting.
 
 import type { Alignment, ParagraphProperties, RunProperties, TabStop } from '@/core/document-model';
+import type { BulletPicture, BulletPictures } from '@/core/drawingml/picture-bullet';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
@@ -100,9 +101,14 @@ export interface PlaceholderCascade {
    *
    * @param list     The shape's or the cell's `a:lstStyle`.
    * @param styleRun What the shape's or the table's style gives its text.
+   * @param bullets  The pictures of its own part, for its bullets.
    * @returns The cascade its text is set in.
    */
-  readonly withOwnList: (list: PoNode, styleRun?: RunProperties) => PlaceholderCascade;
+  readonly withOwnList: (
+    list: PoNode,
+    styleRun?: RunProperties,
+    bullets?: BulletPictures,
+  ) => PlaceholderCascade;
 }
 
 /** One level of a text style: how its paragraphs sit and how their runs read. */
@@ -120,13 +126,13 @@ interface LevelStyle {
 
 /**
  * §21.1.2.4.4/.5/.6 — the bullet a level declares: none at all, a literal
- * character, or a number that counts. A slide paragraph states one only where
- * it differs from this: themes.pptx's second slide writes one bare line, and
+ * character, a picture, or a number that counts. A slide paragraph states one
+ * only where it differs from this: themes.pptx's second slide writes one bare line, and
  * the dot in front of it is the master's body style, nine levels up.
  */
 export interface LevelBullet {
-  /** What it draws: nothing at all, a character, or a number that counts. */
-  readonly kind?: 'none' | 'char' | 'autoNum';
+  /** What it draws: nothing at all, a character, a picture, or a number that counts. */
+  readonly kind?: 'none' | 'char' | 'picture' | 'autoNum';
   /**
    * `a:buChar` — the character as the file writes it (see {@link bulletText}),
    * to be read out of {@link face} where it is drawn.
@@ -136,6 +142,11 @@ export interface LevelBullet {
   readonly face?: string;
   /** `a:buFontTx` — stated in the face of its text, whatever a level above says. */
   readonly faceFollowsText?: true;
+  /**
+   * §21.1.2.4.2 `a:buBlip` — the picture it draws, or `undefined` for one that
+   * cannot be read. Read where a paragraph is led by it, and not before.
+   */
+  readonly picture?: () => BulletPicture | undefined;
   /** `a:buAutoNum @type`/`@startAt` — the numbering and where it starts. */
   readonly type?: string;
   readonly startAt?: number;
@@ -179,6 +190,7 @@ export function mergeBullet(
   return {
     ...(kind.kind !== undefined ? { kind: kind.kind } : {}),
     ...(kind.char !== undefined ? { char: kind.char } : {}),
+    ...(kind.picture !== undefined ? { picture: kind.picture } : {}),
     ...(kind.type !== undefined ? { type: kind.type } : {}),
     ...(kind.startAt !== undefined ? { startAt: kind.startAt } : {}),
     ...(size.sizePct !== undefined ? { sizePct: size.sizePct } : {}),
@@ -232,13 +244,15 @@ function bulletText(stated: string): string {
  * bullet — each part on its own, because a paragraph may restate the SIZE and
  * leave the character to its level.
  *
- * @param pPr    The paragraph-properties node.
- * @param colors The colour resolver, for `a:buClr`.
+ * @param pPr      The paragraph-properties node.
+ * @param colors   The colour resolver, for `a:buClr`.
+ * @param pictures The pictures of the node's own part, for `a:buBlip`.
  * @returns What it states, or `undefined` when it says nothing about bullets.
  */
 export function parseBullet(
   pPr: PoNode | undefined,
   colors?: ColorResolver,
+  pictures?: BulletPictures,
 ): LevelBullet | undefined {
   if (!pPr) return undefined;
   const child = (tag: string): PoNode | undefined => poChildren(pPr).find((c) => poIs(c, tag));
@@ -263,6 +277,9 @@ export function parseBullet(
   };
   const buChar = child('a:buChar');
   const buAuto = child('a:buAutoNum');
+  const buBlip = child('a:buBlip');
+  const blip = buBlip && poChildren(buBlip).find((c) => poIs(c, 'a:blip'));
+  const embed = poAttr(blip, 'embed') ?? '';
   const kind: LevelBullet | undefined = poChildren(pPr).some((c) => poIs(c, 'a:buNone'))
     ? { kind: 'none' }
     : buChar
@@ -273,7 +290,9 @@ export function parseBullet(
             type: poAttr(buAuto, 'type') ?? 'arabicPeriod',
             startAt: poIntAttr(buAuto, 'startAt') ?? 1,
           }
-        : undefined;
+        : buBlip
+          ? { kind: 'picture', picture: () => pictures?.(embed) }
+          : undefined;
   const out = { ...size, ...kind };
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -312,6 +331,8 @@ function categoryOf(type: string | undefined): StyleCategory {
  * @param themeFonts The theme's font scheme, for the `+mn-lt` tokens.
  * @param ownStyle   PowerPoint's own definition of a `p:txStyles` family, for
  *                   one the master leaves out.
+ * @param pictures   The bullets' pictures, by the relationships of the layout
+ *                   and of the master.
  */
 export function buildPlaceholderCascade(
   layoutTree: ReadonlyArray<PoNode>,
@@ -320,12 +341,25 @@ export function buildPlaceholderCascade(
   deckDefaults: ReadonlyArray<LevelStyle> = [],
   themeFonts?: ThemeFonts,
   ownStyle?: (tag: TextStyleTag) => PoNode | undefined,
+  pictures?: { readonly layout?: BulletPictures; readonly master?: BulletPictures },
 ): PlaceholderCascade {
-  const layoutPhs = collectPlaceholders(layoutTree, 'p:sldLayout', colors, themeFonts);
+  const layoutPhs = collectPlaceholders(
+    layoutTree,
+    'p:sldLayout',
+    colors,
+    themeFonts,
+    pictures?.layout,
+  );
   const masterPhs = masterTree
-    ? collectPlaceholders(masterTree, 'p:sldMaster', colors, themeFonts)
+    ? collectPlaceholders(masterTree, 'p:sldMaster', colors, themeFonts, pictures?.master)
     : [];
-  const txStyles = collectTxStyles(masterTree ?? [], colors, themeFonts, ownStyle);
+  const txStyles = collectTxStyles(
+    masterTree ?? [],
+    colors,
+    themeFonts,
+    ownStyle,
+    pictures?.master,
+  );
   // A slide placeholder finds its layout's by idx, and the layout's finds the
   // master's by TYPE: the two number their placeholders on their own, and a
   // master numbers its date, footer and slide number 2 to 4, the idx a Two
@@ -379,8 +413,8 @@ export function buildPlaceholderCascade(
     get tableCells() {
       return tableCells;
     },
-    withOwnList(list, styleRun) {
-      const own = parseLevelStyles(list, colors, themeFonts);
+    withOwnList(list, styleRun, bullets) {
+      const own = parseLevelStyles(list, colors, themeFonts, bullets);
       const style: ReadonlyArray<LevelStyle> = styleRun ? [{ run: styleRun, paragraph: {} }] : [];
       return cascadeOf((ph, level) => [...layers(ph, level), ...style, at(own, level)]);
     },
@@ -506,20 +540,22 @@ function mergeLevels(base: LevelStyle, next: LevelStyle): LevelStyle {
  *
  * @param list   The `a:lstStyle` / `p:titleStyle` / … node.
  * @param colors The deck's colour resolver.
- * @param prefix The level element prefix: `a:lvl` here, always.
+ * @param themeFonts The theme's font scheme, for the `+mn-lt` tokens.
+ * @param pictures   The pictures of the part the node stands in, for its bullets.
  * @returns The nine levels, or an empty list when there is no such node.
  */
 export function parseLevelStyles(
   list: PoNode | undefined,
   colors: ColorResolver,
   themeFonts?: ThemeFonts,
+  pictures?: BulletPictures,
 ): Array<LevelStyle> {
   if (!list) return [];
   const out: Array<LevelStyle> = [];
   for (let lvl = 1; lvl <= 9; lvl++) {
     const lvlPr = poChildren(list).find((c) => poIs(c, `a:lvl${String(lvl)}pPr`));
     const defRPr = lvlPr ? poChildren(lvlPr).find((c) => poIs(c, 'a:defRPr')) : undefined;
-    const bullet = parseBullet(lvlPr, colors);
+    const bullet = parseBullet(lvlPr, colors, pictures);
     const spacingPct = spacingFractions(lvlPr);
     out.push({
       run: rPrToRunProps(defRPr, colors, themeFonts),
@@ -686,6 +722,7 @@ function collectPlaceholders(
   root: 'p:sldLayout' | 'p:sldMaster',
   colors: ColorResolver,
   themeFonts?: ThemeFonts,
+  pictures?: BulletPictures,
 ): Array<ParsedPlaceholder> {
   const sld = tree.find((n) => poIs(n, root));
   const cSld = sld ? poChildren(sld).find((c) => poIs(c, 'p:cSld')) : undefined;
@@ -707,7 +744,7 @@ function collectPlaceholders(
       ref,
       ...(box ? { box } : {}),
       ...(spPr ? { spPr } : {}),
-      levels: parseLevelStyles(lstStyle, colors, themeFonts),
+      levels: parseLevelStyles(lstStyle, colors, themeFonts, pictures),
       ...(anchor ? { anchor } : {}),
     });
   }
@@ -751,6 +788,7 @@ function collectTxStyles(
   colors: ColorResolver,
   themeFonts?: ThemeFonts,
   ownStyle?: (tag: TextStyleTag) => PoNode | undefined,
+  pictures?: BulletPictures,
 ): Record<StyleCategory, Array<LevelStyle>> {
   const sld = masterTree.find((n) => poIs(n, 'p:sldMaster'));
   const txStyles = sld ? poChildren(sld).find((c) => poIs(c, 'p:txStyles')) : undefined;
@@ -759,6 +797,7 @@ function collectTxStyles(
       (txStyles ? poChildren(txStyles).find((c) => poIs(c, tag)) : undefined) ?? ownStyle?.(tag),
       colors,
       themeFonts,
+      pictures,
     );
   return {
     title: family('p:titleStyle'),

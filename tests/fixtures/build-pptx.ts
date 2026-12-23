@@ -41,6 +41,8 @@ export interface BuildPptxLayoutMaster {
   readonly themeFonts?: string;
   /** Extra `<Relationship/>` XML for the master's .rels (e.g. a background image). */
   readonly masterRels?: string;
+  /** …and for the layout's. */
+  readonly layoutRels?: string;
   /** §19.3.1.39 — emit `p:sldLayout@showMasterSp="0"` (the layout hides the master's shapes). */
   readonly hideMasterShapes?: boolean;
   /** The master's `<p:bg>…</p:bg>` (placed in p:cSld before the spTree). */
@@ -217,7 +219,7 @@ export function buildPptx(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
         `<Relationships xmlns="${PKG_REL_NS}">` +
         `<Relationship Id="rId1" Type="${R_NS}/slideMaster" Target="../slideMasters/slideMaster1.xml"/>` +
-        `</Relationships>`,
+        `${lm.layoutRels ?? ''}</Relationships>`,
     );
     files['ppt/slideMasters/slideMaster1.xml'] = encoder.encode(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +

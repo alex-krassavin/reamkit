@@ -46,6 +46,7 @@ import type {
   PptShape,
 } from '@/pptx/ppt/ppt-text';
 
+import type { BulletPicture } from '@/core/drawingml/picture-bullet';
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { isTurned } from '@/core/drawingml/group-turn';
 import { officeGradient } from '@/core/drawingml/office-shade';
@@ -54,6 +55,11 @@ import {
   DEFAULT_INSET_TB_PT,
   shapeTextRect,
 } from '@/core/drawingml/shape-render';
+import {
+  pictureAspect,
+  pictureBulletRuns,
+  unreadBulletLoss,
+} from '@/core/drawingml/picture-bullet';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
 import { inPaintOrder } from '@/pptx/paint-order';
@@ -116,6 +122,12 @@ const PPT_DATE_LOSS: Loss = {
     'a date that follows the day the presentation is opened is left empty: the file does not state it, and `now` tells it in US English only',
 };
 
+const PPT_NUMBER_LOSS: Loss = {
+  severity: 'degraded',
+  feature: FEATURES.text,
+  detail: 'paragraphs numbered automatically show their bullet and no number',
+};
+
 const PPT_ENCRYPTED_LOSS: Loss = {
   severity: 'dropped',
   feature: FEATURES.text,
@@ -129,7 +141,9 @@ const PPT_ENCRYPTED_LOSS: Loss = {
  * per-shape placement and decorative autoshapes. Always reports a
  * {@link Loss} — degraded (the format is read best-effort; re-save as `.pptx` for
  * full fidelity), or dropped when the file is encrypted/obfuscated — and another
- * for a date that follows the day the deck is opened, where it is left empty.
+ * for a date that follows the day the deck is opened, where it is left empty, for
+ * lines numbered automatically, which show no number, and for a bullet's picture
+ * that cannot be read.
  *
  * @param bytes   The raw `.ppt` (CFB) bytes.
  * @param options Its `now` is the day such a date tells.
@@ -140,7 +154,8 @@ export function readPpt(bytes: Uint8Array, options: ReadOptions = {}): ReadResul
   const width = pt(content.slideWidthPt ?? DEFAULT_SLIDE_W);
   const height = pt(content.slideHeightPt ?? DEFAULT_SLIDE_H);
   const resources = new ResourceStore();
-  const body = buildBody(content, resources, width, height);
+  const losses: Array<Loss> = [];
+  const body = buildBody(content, resources, width, height, losses);
 
   const doc: FlowDoc = {
     kind: 'flow',
@@ -170,6 +185,7 @@ export function readPpt(bytes: Uint8Array, options: ReadOptions = {}): ReadResul
     losses: [
       content.encrypted ? PPT_ENCRYPTED_LOSS : PPT_TEXT_LOSS,
       ...(lacksDate ? [PPT_DATE_LOSS] : []),
+      ...losses,
     ],
     ...(lacksDate && !options.now ? { dated: (now) => readPpt(bytes, { now }) } : {}),
   };
@@ -185,8 +201,23 @@ function buildBody(
   resources: ResourceStore,
   pageW: Pt,
   pageH: Pt,
+  losses: Array<Loss>,
 ): Array<BodyElement> {
   const body: Array<BodyElement> = [];
+  const paragraphs = content.slides.flatMap((s) => s.shapes.flatMap((sh) => sh.paragraphs ?? []));
+  if (paragraphs.some((p) => p.lacksNumber)) losses.push(PPT_NUMBER_LOSS);
+  const read = new Map<PptImage, BulletPicture | undefined>();
+  const pictures: BulletReader = (image) => {
+    if (!read.has(image)) {
+      const aspect = pictureAspect(image.bytes);
+      if (aspect === undefined) losses.push(unreadBulletLoss());
+      read.set(
+        image,
+        aspect === undefined ? undefined : { resource: resources.put(image.bytes), aspect },
+      );
+    }
+    return read.get(image);
+  };
   content.slides.forEach((slide, slideIndex) => {
     const inFlowParas: Array<BodyElement> = [];
     const inFlowImages: Array<BodyElement> = [];
@@ -214,6 +245,7 @@ function buildBody(
             positionedTextShape(
               shape.rectPt,
               shape.paragraphs,
+              pictures,
               shape.wordArt === true,
               shape.textInsetsPt,
               shape.noWrap === true,
@@ -225,7 +257,7 @@ function buildBody(
         }
       } else {
         for (const para of shape.paragraphs ?? []) {
-          if (paragraphText(para).length > 0) inFlowParas.push(flowParagraph(para));
+          if (paragraphText(para).length > 0) inFlowParas.push(flowParagraph(para, pictures));
         }
         if (shape.image) {
           const block = inFlowImage(shape.image, resources);
@@ -272,7 +304,10 @@ function pushSlide(
   body.push(...floats);
 }
 
-function flowParagraph(para: PptParagraph): BodyElement {
+/** The picture of a bullet, or `undefined` for one that cannot be read. */
+type BulletReader = (image: PptImage) => BulletPicture | undefined;
+
+function flowParagraph(para: PptParagraph, pictures: BulletReader): BodyElement {
   const text = paragraphText(para);
   // The mark has a line to itself in an empty paragraph, which draws no bullet,
   // and after a line break at the end: a line as tall as the mark.
@@ -287,7 +322,7 @@ function flowParagraph(para: PptParagraph): BodyElement {
         ...toParaProperties(para, false),
         ...(mark && Object.keys(mark).length > 0 ? { runProperties: mark } : {}),
       },
-      runs: text.length === 0 ? [] : bulletedRuns(para),
+      runs: text.length === 0 ? [] : bulletedRuns(para, pictures),
     },
   };
 }
@@ -295,9 +330,11 @@ function flowParagraph(para: PptParagraph): BodyElement {
 // §2.9.20 — a bulleted paragraph draws its bullet before its words. Stated as a
 // character rather than a list, it goes in front as one, which is what every
 // reader shows and what the outline levels are indented for.
-function bulletedRuns(para: PptParagraph): Array<Run> {
+function bulletedRuns(para: PptParagraph, pictures: BulletReader): Array<Run> {
   const runs = para.runs.flatMap((r) => withSymbolsRead(toRun(r), r.symbolFontFamily));
-  if (para.bullet === undefined) return runs;
+  const picture = para.bulletPicture && pictures(para.bulletPicture);
+  const bullet = para.bullet ?? (para.bulletPicture ? '•' : undefined);
+  if (bullet === undefined) return runs;
   // …and not raised where its first word is.
   const {
     bold: _b,
@@ -329,11 +366,12 @@ function bulletedRuns(para: PptParagraph): Array<Run> {
   // body indent, or right behind it where it reaches that far, as a .pptx's.
   // The tab or the space is for the formats that lay nothing out.
   const hang = hangOf(para);
+  if (picture) return [...pictureBulletRuns(picture, rest, pt(hang)), ...runs];
   const gap = hang > 0 ? '\t' : ' ';
   // A list marker, as a .pptx's bullet is: PowerPoint stands no line by it,
   // whatever its size (see `FlowDoc.markersStand`).
   const marker = {
-    text: `${para.bullet}${gap}`,
+    text: `${bullet}${gap}`,
     properties: rest,
     listMarker: true as const,
     listMarkerIndentPt: pt(hang),
@@ -402,6 +440,7 @@ function floatAt(rect: PptRect): FloatAnchor {
 function positionedTextShape(
   rect: PptRect,
   paragraphs: ReadonlyArray<PptParagraph>,
+  pictures: BulletReader,
   centred = false,
   insets?: PptShape['textInsetsPt'],
   noWrap = false,
@@ -430,7 +469,7 @@ function positionedTextShape(
       // Every paragraph, the empty ones too: each takes a line, and a box set
       // at its foot or in its middle stands its words by all of them, as
       // 41246-2's list keeps its gaps between pairs.
-      content: paragraphs.map(flowParagraph),
+      content: paragraphs.map((p) => flowParagraph(p, pictures)),
       // WordArt IS its box: the word sits in the middle of it.
       anchor: centred ? 'ctr' : textAnchor !== undefined ? textAnchorOf(textAnchor) : 't',
       // …and a *Centered kind stands the text's own bounds in the middle of

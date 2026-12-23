@@ -140,6 +140,19 @@ const US_DATES: ReadonlyArray<string> = [
 const RT_HEADERS_FOOTERS = 0x0fd9; // SlideHeadersFootersContainer (§2.4.15.1)
 const RT_HEADERS_FOOTERS_ATOM = 0x0fda; // HeadersFootersAtom — which parts are shown
 const RT_CSTRING = 0x0fba; // CString — one of the strings that container holds
+// What PowerPoint 2000 added to the format, in the tags of the document, a
+// master or a shape under the name `___PPT9` ([MS-PPT] PP9DocBinaryTagExtension).
+const RT_DOC_INFO_LIST = 0x07d0; // DocInfoListContainer — where the document has them
+const RT_PROG_TAGS = 0x1388;
+const RT_PROG_BINARY_TAG = 0x138a;
+const RT_BINARY_TAG_DATA_BLOB = 0x138b;
+const PP9_TAG = '___PPT9';
+const RT_BLIP_COLLECTION9 = 0x07f8; // BlipCollection9Container — the pictures of bullets
+const RT_BLIP_ENTITY9_ATOM = 0x07f9; // BlipEntityAtom — one, by its instance
+const RT_TEXT_MASTER_STYLE9_ATOM = 0x0fad; // TextMasterStyle9Atom — a master's, by level
+const RT_STYLE_TEXT_PROP9_ATOM = 0x0fac; // StyleTextProp9Atom — a text's own
+const RT_OUTLINE_TEXT_PROPS9 = 0x0fae; // OutlineTextProps9Container — those of the slide list's texts
+const RT_OUTLINE_TEXT_PROPS_HEADER9_ATOM = 0x0faf; // …and which text each is of
 // §2.4.15.1 `rh.recInstance`: 0x000 on a slide's own container (§2.5.16), 0x003 on the
 // deck-wide one for slides, 0x004 for notes pages.
 const HF_INSTANCE_PER_SLIDE = 0x000;
@@ -283,6 +296,10 @@ export interface PptParagraph {
    * carries none.
    */
   readonly bullet?: string;
+  /** The picture that leads it in place of that character ([MS-PPT] BlipRef). */
+  readonly bulletPicture?: PptImage;
+  /** Its lines are numbered automatically, which is not done: `bullet` leads it. */
+  readonly lacksNumber?: true;
   /**
    * The face the bullet is drawn in, where its bulletFontRef names one that
    * is not a symbol face (§2.9.22 fBulletHasFont): 41246-2's hyphens are
@@ -734,6 +751,9 @@ function readSlideList(
     };
   }> = [];
   let pendingRef: number | undefined;
+  let pendingId = 0;
+  const bulletPictures = parseBulletPictures(docData);
+  const outlineProps9 = parseOutlineProps9(docData);
   const masters: MasterContext = {
     persist,
     stream,
@@ -768,10 +788,11 @@ function readSlideList(
       ...(scheme ? { scheme } : {}),
       ...(fonts.length > 0 ? { fonts } : {}),
       ...(languages ? { languages } : {}),
+      bulletPictures,
     };
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
     const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
-    const texts = outline.map(({ text, textType }) =>
+    const texts = outline.map(({ text, textType }, i) =>
       text
         ? styledParagraphs(
             text.rec,
@@ -780,6 +801,7 @@ function readSlideList(
             env,
             text.special,
             text.fields,
+            outlineProps9.get(pendingId)?.get(i),
           )
         : [],
     );
@@ -825,6 +847,7 @@ function readSlideList(
     if (rec.type === RT_SLIDE_PERSIST_ATOM) {
       flush(); // close the previous slide before starting the next
       pendingRef = rec.data.length >= 4 ? u32(rec.data, 0) : undefined;
+      pendingId = rec.data.length >= 16 ? u32(rec.data, 12) : 0;
     } else if (rec.type === RT_TEXT_HEADER_ATOM) {
       outline.push({ textType: rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER });
     } else if (rec.type === RT_TEXT_CHARS_ATOM || rec.type === RT_TEXT_BYTES_ATOM) {
@@ -852,6 +875,7 @@ function collectParagraphs(
   depth: number,
   defaults?: MasterDefaults,
   env?: TextEnv,
+  props9?: Uint8Array,
 ): Array<PptParagraph> {
   if (depth > MAX_DEPTH) return [];
   const out: Array<PptParagraph> = [];
@@ -870,10 +894,11 @@ function collectParagraphs(
           env,
           findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
           fieldsFollowing(recs, i),
+          props9,
         ),
       );
     } else if (rec.isContainer) {
-      out.push(...collectParagraphs(rec.data, depth + 1, defaults, env));
+      out.push(...collectParagraphs(rec.data, depth + 1, defaults, env, props9));
     }
   }
   return out;
@@ -986,6 +1011,7 @@ function styledParagraphs(
   env?: TextEnv,
   specialData?: Uint8Array,
   fields?: TextFields,
+  props9?: Uint8Array,
 ): Array<PptParagraph> {
   const text =
     textRec.type === RT_TEXT_CHARS_ATOM ? decodeUtf16(textRec.data) : decodeCp1252(textRec.data);
@@ -1001,7 +1027,7 @@ function styledParagraphs(
         return [at, { ...field, ...(lang !== undefined ? { lang } : {}) }];
       }),
     );
-  return buildStyledParagraphs(text, styleData, defaults, env, langs, told);
+  return buildStyledParagraphs(text, styleData, defaults, env, langs, told, props9);
 }
 
 /** The language a text's TextSpecialInfoAtom states for the character at `at`. */
@@ -1292,6 +1318,7 @@ function collectShapeContainers(
       let rectPt: PptRect | undefined;
       let paragraphs: Array<PptParagraph> | undefined;
       let textbox: Uint8Array | undefined;
+      let props9: Uint8Array | undefined;
       let pib: number | undefined;
       let shapeType = 0;
       let fspFlags = 0;
@@ -1326,6 +1353,7 @@ function collectShapeContainers(
           const ph = findChild(child.data, (c) => c.type === RT_PLACEHOLDER_ATOM);
           placeholder = ph !== undefined;
           placeholderId = ph !== undefined && ph.length > 4 ? ph[4] : undefined;
+          props9 = findChild(pp9Records(child.data), (c) => c.type === RT_STYLE_TEXT_PROP9_ATOM);
         } else if (child.type === FBT_CLIENT_TEXTBOX) textbox = child.data;
         else if (child.type === FBT_OPT) {
           pib = optProperty(child.data, child.instance, PROP_PIB);
@@ -1389,7 +1417,7 @@ function collectShapeContainers(
       // Read once the client data has said whether this is a placeholder.
       if (textbox) {
         const styles = placeholder ? defaults : (boxDefaults ?? defaults);
-        paragraphs = clientTextboxParagraphs(textbox, outline, styles, env);
+        paragraphs = clientTextboxParagraphs(textbox, outline, styles, env, props9);
       }
       const blip = (index: number | undefined): PptImage | undefined => {
         if (index === undefined || index < 1 || index > img.foDelays.length) return undefined;
@@ -1626,7 +1654,133 @@ function parseMasterTextStyles(
     }
     if (best.styles.length > 0) out.set(rec.instance, best.styles);
   }
+  // [MS-PPT] TextMasterStyle9Atom — the bullets PowerPoint 2000 added to them. A
+  // level takes nothing from the one above it: 37625's body names its picture in
+  // its first alone, and the others show the characters they name.
+  for (const rec of records(pp9Records(masterData))) {
+    if (rec.type !== RT_TEXT_MASTER_STYLE9_ATOM || rec.data.length < 2) continue;
+    const levels = Math.min(u16(rec.data, 0), 5);
+    const styles = [...(out.get(rec.instance) ?? [])];
+    let off = 2;
+    for (let i = 0; i < levels && off + 8 <= rec.data.length; i++) {
+      const { end, ...props } = readTextProps9(rec.data, off);
+      off = end;
+      if (i <= styles.length) styles[i] = { ...styles[i], ...props };
+    }
+    out.set(rec.instance, styles);
+  }
   return out;
+}
+
+/** The records PowerPoint 2000 added to a container, none where it holds none. */
+function pp9Records(container: Uint8Array): Uint8Array {
+  const tags = findChild(container, (r) => r.type === RT_PROG_TAGS);
+  if (tags) {
+    for (const tag of records(tags)) {
+      if (tag.type !== RT_PROG_BINARY_TAG) continue;
+      const name = findChild(tag.data, (r) => r.type === RT_CSTRING);
+      const blob = findChild(tag.data, (r) => r.type === RT_BINARY_TAG_DATA_BLOB);
+      if (name && blob && decodeUtf16(name) === PP9_TAG) return blob;
+    }
+  }
+  return new Uint8Array(0);
+}
+
+/** The document's, which are a list deeper. */
+const documentPp9 = (docData: Uint8Array): Uint8Array =>
+  pp9Records(findChild(docData, (r) => r.type === RT_DOC_INFO_LIST) ?? new Uint8Array(0));
+
+/** What PowerPoint 2000 states of a paragraph's bullet, past what a TextPFException does. */
+interface ParaProps9 {
+  /** Its picture's place in the BlipCollection9Container; `null` says it has none. */
+  bulletPictureRef?: number | null;
+  /** Its lines are numbered automatically (fBulletHasAutoNumber). */
+  numbered?: boolean;
+}
+
+/**
+ * [MS-PPT] TextPFException9 and the TextCFException9 after it: the mask, with the
+ * bits of TextPFException's, and its three fields in the order the file has them.
+ */
+function readTextProps9(d: Uint8Array, at: number): ParaProps9 & { end: number } {
+  const mask = u32(d, at);
+  let off = at + 4;
+  const props: ParaProps9 = {};
+  if ((mask & 0x00800000) !== 0) {
+    const ref = off + 2 <= d.length ? u16(d, off) : NO_BLIP;
+    props.bulletPictureRef = ref === NO_BLIP ? null : ref;
+    off += 2;
+  }
+  if ((mask & 0x02000000) !== 0) {
+    props.numbered = off + 2 <= d.length && u16(d, off) !== 0;
+    off += 2;
+  }
+  if ((mask & 0x01000000) !== 0) off += 4; // the scheme of the numbers and the first
+  const cfMask = off + 4 <= d.length ? u32(d, off) : 0;
+  off += 4;
+  if ((cfMask & 0x00100000) !== 0) off += 4; // pp10ext
+  return { ...props, end: off };
+}
+
+/** [MS-PPT] BlipRef: no picture. */
+const NO_BLIP = 0xffff;
+
+/** [MS-PPT] BlipCollection9Container — the pictures of the deck's bullets, by their place in it. */
+function parseBulletPictures(docData: Uint8Array): Map<number, PptImage> {
+  const out = new Map<number, PptImage>();
+  const pictures = findChild(documentPp9(docData), (r) => r.type === RT_BLIP_COLLECTION9);
+  for (const rec of records(pictures ?? new Uint8Array(0))) {
+    // Its kind and an unused byte stand before the picture's own record.
+    const image = rec.type === RT_BLIP_ENTITY9_ATOM ? inlineBlip(rec.data.subarray(2)) : undefined;
+    if (image) out.set(rec.instance, image);
+  }
+  return out;
+}
+
+/**
+ * [MS-PPT] OutlineTextProps9Container — the StyleTextProp9Atoms of the texts the
+ * slide list holds, by the slide's id and the text's place among the slide's.
+ */
+function parseOutlineProps9(docData: Uint8Array): Map<number, Map<number, Uint8Array>> {
+  const out = new Map<number, Map<number, Uint8Array>>();
+  const entries = findChild(documentPp9(docData), (r) => r.type === RT_OUTLINE_TEXT_PROPS9);
+  let of: { slideId: number; index: number } | undefined;
+  for (const rec of records(entries ?? new Uint8Array(0))) {
+    if (rec.type === RT_OUTLINE_TEXT_PROPS_HEADER9_ATOM) {
+      of = rec.data.length >= 4 ? { slideId: u32(rec.data, 0), index: rec.instance } : undefined;
+    } else if (rec.type === RT_STYLE_TEXT_PROP9_ATOM && of) {
+      const texts = out.get(of.slideId) ?? new Map<number, Uint8Array>();
+      out.set(of.slideId, texts.set(of.index, rec.data));
+    }
+  }
+  return out;
+}
+
+/**
+ * [MS-PPT] StyleTextProp9Atom — what it states, given to the character runs it
+ * is of. An entry is for a stretch of runs with one number, their `pp9rt`; one
+ * whose place, counted by sixteens, is not the next stretch's number is for
+ * nothing, and passed over.
+ */
+function withProps9(charRuns: ReadonlyArray<CharRun>, d: Uint8Array): Array<CharRun> {
+  const entries: Array<ParaProps9> = [];
+  for (let off = 0; off + 12 <= d.length; ) {
+    const { end, ...props } = readTextProps9(d, off);
+    entries.push(props);
+    off = readTextLanguages(d, end).end;
+  }
+  let next = 0;
+  let stretch: number | undefined;
+  let props9: ParaProps9 | undefined;
+  return charRuns.map((run) => {
+    const number = run.pp9rt ?? 0;
+    if (number !== stretch) {
+      stretch = number;
+      while (next < entries.length && next % 16 !== number) next++;
+      props9 = entries[next++];
+    }
+    return props9 ? { ...run, props9 } : run;
+  });
 }
 
 // How a master's level starts. A title's, body's, notes' or other text's level
@@ -2106,8 +2260,9 @@ function clientTextboxParagraphs(
   outline: ReadonlyArray<ReadonlyArray<PptParagraph>>,
   defaults?: MasterDefaults,
   env?: TextEnv,
+  props9?: Uint8Array,
 ): Array<PptParagraph> {
-  const own = collectParagraphs(d, 0, ruledDefaults(d, defaults), env);
+  const own = collectParagraphs(d, 0, ruledDefaults(d, defaults), env, props9);
   if (own.some(holdsText)) return own;
   const ref = findChild(d, (r) => r.type === RT_OUTLINE_TEXT_REF_ATOM);
   if (!ref || ref.length < 4) return own;
@@ -2484,6 +2639,8 @@ interface TextEnv {
   readonly fieldText?: SlideFurniture;
   /** The deck's languages, for text that states none (see `deckLanguages`). */
   readonly languages?: TextLanguages;
+  /** The pictures of its bullets (see `parseBulletPictures`). */
+  readonly bulletPictures?: ReadonlyMap<number, PptImage>;
 }
 
 // The eight scheme colours as 6-hex RGB, indexed by COLORREF scheme slot (0 =
@@ -2572,6 +2729,10 @@ interface CharProps {
 }
 interface CharRun extends CharProps {
   count: number;
+  /** [MS-PPT] CFStyle.pp9rt — which entry of the StyleTextProp9Atom is its. */
+  pp9rt?: number;
+  /** …and what that entry states (see `withProps9`). */
+  props9?: ParaProps9;
 }
 /**
  * A colour as a file states it: 6-hex RGB, or the number of the scheme slot it
@@ -2582,7 +2743,7 @@ type PptColor = string | number;
  * What a TextPFException states of a paragraph (§2.9.20). What its mask leaves
  * out is absent, and is the master's to say.
  */
-interface ParaProps {
+interface ParaProps extends ParaProps9 {
   align?: number;
   rtl?: boolean;
   bullet?: string;
@@ -2628,6 +2789,9 @@ function holdsText(p: PptParagraph): boolean {
   return p.lacksDate === true || paragraphText(p).length > 0;
 }
 
+/** A picture the deck names and does not hold. */
+const UNREADABLE: PptImage = { bytes: new Uint8Array(0) };
+
 // A decoded text run (+ its StyleTextPropAtom) → paragraphs of formatted runs. The
 // text is split at the CR (0x0D) paragraph mark; the StyleTextPropAtom's character
 // runs colour each slice. Without a style atom, each paragraph is a single plain
@@ -2639,9 +2803,12 @@ function buildStyledParagraphs(
   env?: TextEnv,
   langs?: ReadonlyArray<string | undefined>,
   fields?: TextFields,
+  props9?: Uint8Array,
 ): Array<PptParagraph> {
   const style = styleData ? parseStyleTextProp(styleData, text.length, env) : undefined;
-  const styled = style ? expandCharProps(style.charRuns, text.length + 1) : undefined;
+  const stated = style?.charRuns ?? [{ count: text.length + 1 }];
+  const charRuns = props9 ? withProps9(stated, props9) : style?.charRuns;
+  const styled = charRuns ? expandCharProps(charRuns, text.length + 1) : undefined;
   // Each character's language joins its formatting, so a change of language
   // starts a run as a change of size does.
   const charProps = langs
@@ -2675,7 +2842,7 @@ function buildStyledParagraphs(
     const meta = paraProps?.[paraStart];
     // What the run did not state, the master's style for this level does.
     const lvl = defaults?.(meta?.level ?? 0);
-    const set: ParaProps = { ...lvl, ...meta };
+    const set: ParaProps = { ...lvl, ...meta, ...styled?.[paraStart]?.props9 };
     const { align, rtl, leftMarginPt, indentPt, lineSpacing } = set;
     // The paragraph decides WHETHER it is bulleted; the master decides WITH
     // WHAT when the paragraph names no character of its own.
@@ -2693,6 +2860,13 @@ function buildStyledParagraphs(
     const char =
       code === undefined ? set.bullet : bulletCharacterIn(code, hasFont, bulletFace || undefined);
     const bullet = on === false ? undefined : on === true ? (char ?? '•') : char;
+    // …or a picture stands in the character's place. The picture is the master's
+    // where the paragraph names none: 37625's sixty-two name only a character.
+    const { bulletPictureRef: ref } = set;
+    const bulletPicture =
+      on === false || typeof ref !== 'number'
+        ? undefined
+        : (env?.bulletPictures?.get(ref) ?? UNREADABLE);
     // …at the size its bulletSize states, unless fBulletHasSize says it has
     // none: 41246-1's dots are 45% of their text and its dashes 75%, as
     // LibreOffice 26.8 draws them, where we drew every one at its text's size.
@@ -2733,10 +2907,16 @@ function buildStyledParagraphs(
       ...(rtl !== undefined ? { rtl } : {}),
       ...(meta?.level !== undefined ? { level: meta.level } : {}),
       ...(bullet !== undefined ? { bullet } : {}),
+      ...(bulletPicture ? { bulletPicture } : {}),
+      ...(set.numbered === true && on !== false && !bulletPicture && runs.length > 0
+        ? { lacksNumber: true as const }
+        : {}),
       ...(bullet !== undefined && bulletFace && !isSymbolFont(bulletFace)
         ? { bulletFont: bulletFace }
         : {}),
-      ...(bullet !== undefined && bulletSize !== undefined ? { bulletSize } : {}),
+      ...((bullet ?? bulletPicture) !== undefined && bulletSize !== undefined
+        ? { bulletSize }
+        : {}),
       ...(bullet !== undefined && bulletColorHex !== undefined ? { bulletColorHex } : {}),
       ...(leftMarginPt !== undefined ? { leftMarginPt } : {}),
       ...(indentPt !== undefined ? { indentPt } : {}),
@@ -3054,10 +3234,10 @@ function readCfException(
   start: number,
   scheme: SchemeColors | undefined,
   fonts?: ReadonlyArray<string>,
-): { off: number; props: CharProps } {
+): { off: number; props: CharProps & { pp9rt?: number } } {
   const mask = u32(data, start);
   let off = start + 4;
-  const props: CharProps = {};
+  const props: CharProps & { pp9rt?: number } = {};
   // fontStyle (CFStyle): present if any style bit (bold/italic/underline/
   // shadow/fehint/kumi/emboss) or the fHasStyle group (bits 10–13) is set.
   if ((mask & 0x00003eb7) !== 0) {
@@ -3067,6 +3247,7 @@ function readCfException(
     if ((mask & 0x1) !== 0) props.bold = (style & 0x1) !== 0;
     if ((mask & 0x2) !== 0) props.italic = (style & 0x2) !== 0;
     if ((mask & 0x4) !== 0) props.underline = (style & 0x4) !== 0;
+    if ((mask & 0x3c00) !== 0) props.pp9rt = (style >> 10) & 0xf;
   }
   if ((mask & 0x00010000) !== 0) {
     props.fontRef = u16(data, off); // an index into the deck's font collection
