@@ -16,18 +16,10 @@ import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { SheetDoc, SheetTheme } from '@/core/ir/sheet';
 import type { WorkbookColors } from '@/excel/styles-parser';
 import type { RuleTables } from '@/excel/writer/rules-xml';
+import type { OwnSheet } from '@/excel/writer/sheet-settings';
 import type { Loss } from '@/core/ir';
 import type { OpcPart, Relationship } from '@/core/opc';
-import type {
-  ExcelTable,
-  HeaderFooter,
-  ParsedWorksheet,
-  SheetPane,
-  WorksheetCell,
-  XlsxPageMargins,
-  XlsxPageSetup,
-  XlsxPrintOptions,
-} from '@/core/spreadsheet-model';
+import type { ExcelTable, ParsedWorksheet, WorksheetCell } from '@/core/spreadsheet-model';
 
 import { FEATURES } from '@/core/ir';
 import { PartCollection, buildOpcPackage, leadTo, transitional } from '@/core/opc';
@@ -44,8 +36,22 @@ import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
 import { writeSheetDrawing } from '@/excel/writer/sheet-drawing-part';
 import { leftOfSheet } from '@/excel/writer/sheet-losses';
 import { CT_VML, writeSheetNotes } from '@/excel/writer/sheet-notes-part';
+import {
+  calculationXml,
+  columnsXml,
+  formatXml,
+  keepsPrinter,
+  leftOfOwnSheet,
+  outlineAttributes,
+  ownSheet,
+  pageXml,
+  phoneticXml,
+  propertiesXml,
+  sheetExtensionsXml,
+  viewsXml,
+} from '@/excel/writer/sheet-settings';
 import { sharedStringsXml } from '@/excel/writer/strings-xml';
-import { leftOfWorkbook, workbookXml } from '@/excel/writer/workbook-xml';
+import { frontSheet, leftOfWorkbook, windowsOf, workbookXml } from '@/excel/writer/workbook-xml';
 import {
   mayRepeat,
   withoutRepeats,
@@ -91,6 +97,8 @@ const REL_METADATA =
 const REL_THEME = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme';
 const REL_IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
 const REL_DRAWING = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing';
+const REL_PRINTER =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/printerSettings';
 
 const CT_WORKBOOK = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
 const CT_WORKSHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
@@ -158,12 +166,24 @@ export function writeXlsx(given: SheetDoc): WriteResult {
     nextId: () => ++ruleCounter,
   };
 
+  const stored = source?.styles;
+  // By the theme too: the colours of the part go by it.
+  const isStored =
+    sameTree(stored?.read, sheet.styles) &&
+    sameTree(source?.theme, sheet.theme?.xml) &&
+    !theme === !sheet.theme;
+  const [front, windows] = [frontSheet(sheet), windowsOf(source)];
+  // §18.3.1.12 — a sheet that is nothing but its chart, as long as it has one.
+  const isChart = sheet.sheets.map(
+    ({ grid, charts = [] }) =>
+      grid.chartSheet === true &&
+      charts.some((c) => sheet.chartData?.has(c.chartPartPath) === true),
+  );
+  const own = sheet.sheets.map((_, i) => ownSheet(source, sheet.sheets, i, isChart[i]!));
+
   const sheets = sheet.sheets.map((s, i): string => {
     const where = `sheet "${s.name}"`;
-    // §18.3.1.12 — a sheet that is nothing but its chart, as long as it has one.
-    const chartOnly =
-      s.grid.chartSheet === true &&
-      (s.charts ?? []).some((c) => sheet.chartData?.has(c.chartPartPath) === true);
+    const chartOnly = isChart[i]!;
     const wsPath = `xl/${chartOnly ? 'chartsheets' : 'worksheets'}/sheet${i + 1}.xml`;
     const wsRels: Array<Relationship> = [];
 
@@ -220,17 +240,40 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       });
     }
 
+    const lead = (id: string, type: string, target: string): string => {
+      wsRels.push(leadTo(wsPath, id, type, target));
+      return id;
+    };
+    const { printer, background } = own[i]!;
+    const settings: SheetSettings = {
+      own: own[i]!,
+      isFront: i === front,
+      windows,
+      keepsFonts: isStored,
+      printerRelId:
+        printer && keepsPrinter(s.grid, own[i]!)
+          ? lead('rIdPrinter', REL_PRINTER, parts.place(printer))
+          : undefined,
+      backgroundRelId: background && lead('rIdBack', REL_IMAGE, parts.place(background)),
+    };
+
     const place = parts.add(
       wsPath,
       chartOnly ? CT_CHARTSHEET : CT_WORKSHEET,
       chartOnly
-        ? chartSheetXml(s.grid, drawingRelId)
-        : worksheetXml(s.grid, sheet.sharedStrings, rules, {
-            hyperlinks: hyperlinks.xml,
-            drawingRelId,
-            boxesRelId: notes?.boxesRelId,
-            tableRelIds,
-          }),
+        ? chartSheetXml(s.grid, drawingRelId, settings)
+        : worksheetXml(
+            s.grid,
+            sheet.sharedStrings,
+            rules,
+            {
+              hyperlinks: hyperlinks.xml,
+              drawingRelId,
+              boxesRelId: notes?.boxesRelId,
+              tableRelIds,
+            },
+            settings,
+          ),
     );
     parts.relate(place, wsRels);
     return relate(chartOnly ? REL_CHARTSHEET : REL_WORKSHEET, place);
@@ -239,17 +282,11 @@ export function writeXlsx(given: SheetDoc): WriteResult {
   const texts = sharedStringsXml(sheet.sharedStrings, sheet.sharedStringRuns, sheet.sheets, colors);
   relate(REL_SHARED_STRINGS, parts.add('xl/sharedStrings.xml', CT_SHARED_STRINGS, texts));
   const { inline, formatId } = rules;
-  const stored = source?.styles;
-  // By the theme too: the colours of the part go by it.
-  const isStored =
-    sameTree(stored?.read, sheet.styles) &&
-    sameTree(source?.theme, sheet.theme?.xml) &&
-    !theme === !sheet.theme;
-  const own =
+  const ownStyles =
     stored && isStored
       ? storedStylesXml(stored.xml, sheet.styles, inline, formatId, colors)
       : undefined;
-  const styles = own ?? stylesXml(sheet.styles, inline, formatId, colors);
+  const styles = ownStyles ?? stylesXml(sheet.styles, inline, formatId, colors);
   if (styles !== undefined) relate(REL_STYLES, parts.add('xl/styles.xml', CT_STYLES, styles));
   if (theme) {
     const place = parts.add('xl/theme/theme1.xml', CT_THEME, theme);
@@ -285,7 +322,8 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       ? ['values of another workbook that no formula reads']
       : []),
     ...(source ? leftOfWorkbook(source) : []),
-    ...(stored && own === undefined ? leftOfStyles(stored.xml) : []),
+    ...(stored && ownStyles === undefined ? leftOfStyles(stored.xml) : []),
+    ...sheet.sheets.flatMap(({ grid }, i) => leftOfOwnSheet(grid, own[i]!)),
   ];
   if (left.length > 0) {
     losses.push({
@@ -352,11 +390,25 @@ interface SheetLinks {
   readonly tableRelIds: ReadonlyArray<string>;
 }
 
+/** What a sheet had in its file beside what the tree has of it, and what of that goes back. */
+interface SheetSettings {
+  readonly own: OwnSheet;
+  /** Whether the workbook opens on it. */
+  readonly isFront: boolean;
+  /** How many windows the workbook has. */
+  readonly windows: number;
+  /** Whether the fonts of the workbook have the numbers they had. */
+  readonly keepsFonts: boolean;
+  readonly printerRelId: string | undefined;
+  readonly backgroundRelId: string | undefined;
+}
+
 function worksheetXml(
   grid: ParsedWorksheet,
   sharedStrings: ReadonlyArray<string>,
   tables: RuleTables,
   { hyperlinks, drawingRelId, boxesRelId, tableRelIds }: SheetLinks,
+  { own, isFront, windows, keepsFonts, printerRelId, backgroundRelId }: SheetSettings,
 ): string {
   const dimension =
     grid.maxRow >= 0 && grid.maxColumn >= 0
@@ -377,10 +429,12 @@ function worksheetXml(
     row.set(cell.column, cell);
   }
   const styleByRow = new Map(grid.rowStyles?.map((rs) => [rs.row, rs.styleIndex]));
+  const outlineByRow = new Map(grid.rowOutlines?.map((outline) => [outline.row, outline]));
   const rowIndices = new Set<number>([
     ...cellsByRow.keys(),
     ...heightByRow.keys(),
     ...styleByRow.keys(),
+    ...outlineByRow.keys(),
   ]);
   const sortedRows = [...rowIndices].sort((a, b) => a - b);
 
@@ -396,7 +450,8 @@ function worksheetXml(
       const hidden = h?.hidden ? ' hidden="1"' : '';
       const style = styleByRow.get(r);
       const format = style === undefined ? '' : ` s="${style}" customFormat="1"`;
-      return `<row r="${r + 1}"${format}${heightAttrs}${hidden}>${cells
+      const outline = outlineAttributes(outlineByRow.get(r));
+      return `<row r="${r + 1}"${format}${heightAttrs}${hidden}${outline}>${cells
         .map((c) => cellXml(c, sharedStrings))
         .join('')}</row>`;
     })
@@ -419,33 +474,32 @@ function worksheetXml(
   const extensions =
     rules.extension +
     extendedValidationsXml(grid.extendedValidations) +
-    sparklinesXml(grid.sparklines);
+    sparklinesXml(grid.sparklines) +
+    sheetExtensionsXml(own);
 
   // Worksheet child order follows the ECMA-376 §18.3.1.99 sequence so the output
   // opens in Excel and round-trips through the reader (E-SHEET SD3a).
   return (
     XML_DECL +
-    `<worksheet xmlns="${MAIN_NS}" xmlns:r="${R_NS}">` +
-    (grid.fitToPage ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '') +
+    `<worksheet xmlns="${MAIN_NS}" xmlns:r="${R_NS}"${own.stored.namespaces}>` +
+    propertiesXml(grid, own) +
     dimension +
-    sheetViewsXml(grid.pane, grid.showGridLines, grid.rightToLeft) +
-    sheetFormatXml(grid) +
-    colsXml(grid) +
+    viewsXml(grid, own, isFront, windows) +
+    formatXml(grid, own) +
+    columnsXml(grid, own) +
     `<sheetData>${rowsXml}</sheetData>` +
+    calculationXml(own) +
     protectionXml(grid) +
     mergesXml +
+    phoneticXml(own, keepsFonts) +
     rules.main +
     validationsXml(grid.dataValidations) +
     hyperlinks +
-    printOptionsXml(grid.printOptions) +
-    pageMarginsXml(grid.pageMargins) +
-    pageSetupXml(grid.pageSetup) +
-    headerFooterXml(grid.headerFooter) +
-    breaksXml('rowBreaks', grid.rowBreaks) +
-    breaksXml('colBreaks', grid.colBreaks) +
+    pageXml(grid, own, printerRelId) +
     // §18.3.1.99 child order: the drawings, the tables, then extLst.
     (drawingRelId ? `<drawing r:id="${drawingRelId}"/>` : '') +
     (boxesRelId ? `<legacyDrawing r:id="${boxesRelId}"/>` : '') +
+    (backgroundRelId ? `<picture r:id="${backgroundRelId}"/>` : '') +
     (tableRelIds.length > 0
       ? `<tableParts count="${tableRelIds.length}">${tableRelIds
           .map((id) => `<tablePart r:id="${id}"/>`)
@@ -457,93 +511,22 @@ function worksheetXml(
 }
 
 // §18.3.1.12 `<chartsheet>` — a sheet that is its chart and the page it prints on.
-function chartSheetXml(grid: ParsedWorksheet, drawingRelId: string | undefined): string {
-  const { paperSize, orientation } = grid.pageSetup ?? {};
+function chartSheetXml(
+  grid: ParsedWorksheet,
+  drawingRelId: string | undefined,
+  { own, isFront, windows, printerRelId, backgroundRelId }: SheetSettings,
+): string {
   return (
     XML_DECL +
-    `<chartsheet xmlns="${MAIN_NS}" xmlns:r="${R_NS}">` +
-    '<sheetViews><sheetView zoomToFit="1" workbookViewId="0"/></sheetViews>' +
+    `<chartsheet xmlns="${MAIN_NS}" xmlns:r="${R_NS}"${own.stored.namespaces}>` +
+    propertiesXml(grid, own) +
+    (viewsXml(grid, own, isFront, windows) ||
+      '<sheetViews><sheetView zoomToFit="1" workbookViewId="0"/></sheetViews>') +
     protectionXml(grid, true) +
-    pageMarginsXml(grid.pageMargins) +
-    pageSetupXml({
-      ...(paperSize !== undefined ? { paperSize } : {}),
-      ...(orientation !== undefined ? { orientation } : {}),
-    }) +
-    headerFooterXml(grid.headerFooter) +
+    pageXml(grid, own, printerRelId) +
     (drawingRelId ? `<drawing r:id="${drawingRelId}"/>` : '') +
+    (backgroundRelId ? `<picture r:id="${backgroundRelId}"/>` : '') +
     '</chartsheet>'
-  );
-}
-
-// §18.3.1.13 `<col>` — the widths of the columns, and the formats they hand to
-// the cells the sheet does not write. The model keeps the two apart, each with
-// spans of its own, and one element states both: it is cut wherever either ends.
-// A format without a width has the sheet's usual one stated with it, since Excel
-// prints a `<col>` that says none as no column at all (our probe run1w).
-function colsXml(grid: ParsedWorksheet): string {
-  const styles = grid.columnStyles ?? [];
-  const spans = [...grid.columns, ...styles];
-  if (spans.length === 0) return '';
-  const usual = grid.defaultColWidthChars ?? (grid.baseColWidthChars ?? 8) + 1.140625;
-  const starts = [...new Set(spans.flatMap((s) => [s.min, s.max + 1]))].sort((a, b) => a - b);
-  const cols = starts.slice(0, -1).map((min, i) => {
-    const max = starts[i + 1]! - 1;
-    const over = <TSpan extends { readonly min: number; readonly max: number }>(
-      list: ReadonlyArray<TSpan>,
-    ): TSpan | undefined => list.find((s) => s.min <= min && max <= s.max);
-    const width = over(grid.columns);
-    const style = over(styles);
-    if (!width && !style) return '';
-    return (
-      `<col min="${min}" max="${max}" width="${width?.widthChars ?? usual}"` +
-      (width ? ' customWidth="1"' : '') +
-      (style ? ` style="${style.styleIndex}"` : '') +
-      (width?.hidden ? ' hidden="1"' : '') +
-      '/>'
-    );
-  });
-  return `<cols>${cols.join('')}</cols>`;
-}
-
-// §18.3.1.66 <sheetViews><sheetView><pane> — re-emit a frozen pane so the freeze
-// survives a round-trip. The reader reads only xSplit/ySplit/state; topLeftCell
-// and activePane are written for Excel's benefit but ignored on re-read. A
-// sheet that hides its gridlines says so on the view (§18.3.1.87), and so does
-// one that reads from the right.
-function sheetViewsXml(
-  pane: SheetPane | undefined,
-  showGridLines?: boolean,
-  rightToLeft?: boolean,
-): string {
-  const grid =
-    (showGridLines === false ? ' showGridLines="0"' : '') + (rightToLeft ? ' rightToLeft="1"' : '');
-  if (!pane || (pane.frozenRows <= 0 && pane.frozenCols <= 0)) {
-    return grid ? `<sheetViews><sheetView${grid} workbookViewId="0"/></sheetViews>` : '';
-  }
-  const { frozenRows, frozenCols } = pane;
-  const topLeftCell = cellRef(frozenRows, frozenCols);
-  const activePane =
-    frozenRows > 0 && frozenCols > 0 ? 'bottomRight' : frozenRows > 0 ? 'bottomLeft' : 'topRight';
-  const attrs =
-    (frozenCols > 0 ? ` xSplit="${frozenCols}"` : '') +
-    (frozenRows > 0 ? ` ySplit="${frozenRows}"` : '') +
-    ` topLeftCell="${topLeftCell}" activePane="${activePane}" state="frozen"`;
-  return `<sheetViews><sheetView${grid} workbookViewId="0"><pane${attrs}/></sheetView></sheetViews>`;
-}
-
-// §18.3.1.81 `<sheetFormatPr>` — the width and height of every column and row
-// that states none, which are the cells the drawings over them are held by. The
-// element has to say a height: Excel's 15pt for Calibri 11, where none was read.
-function sheetFormatXml(grid: ParsedWorksheet): string {
-  const { baseColWidthChars: base, defaultColWidthChars: width, defaultRowHeightPt: height } = grid;
-  if (base === undefined && width === undefined && height === undefined) return '';
-  return (
-    '<sheetFormatPr' +
-    (base !== undefined ? ` baseColWidth="${base}"` : '') +
-    (width !== undefined ? ` defaultColWidth="${width}"` : '') +
-    ` defaultRowHeight="${height ?? 15}"` +
-    (grid.defaultRowHeightCustom ? ' customHeight="1"' : '') +
-    '/>'
   );
 }
 
@@ -579,57 +562,6 @@ function tableXml(t: ExcelTable, id: number): string {
     styleInfo +
     '</table>'
   );
-}
-
-function printOptionsXml(po: XlsxPrintOptions | undefined): string {
-  if (!po) return '';
-  const flag = (name: string, v: boolean | undefined): string =>
-    v !== undefined ? ` ${name}="${v ? '1' : '0'}"` : '';
-  const attrs =
-    flag('headings', po.headings) +
-    flag('gridLines', po.gridLines) +
-    flag('horizontalCentered', po.horizontalCentered) +
-    flag('verticalCentered', po.verticalCentered);
-  return attrs ? `<printOptions${attrs}/>` : '';
-}
-
-function pageMarginsXml(m: XlsxPageMargins | undefined): string {
-  if (!m) return '';
-  return (
-    `<pageMargins left="${m.leftInches}" right="${m.rightInches}"` +
-    ` top="${m.topInches}" bottom="${m.bottomInches}"` +
-    (m.headerInches !== undefined ? ` header="${m.headerInches}"` : '') +
-    (m.footerInches !== undefined ? ` footer="${m.footerInches}"` : '') +
-    '/>'
-  );
-}
-
-function pageSetupXml(s: XlsxPageSetup | undefined): string {
-  if (!s) return '';
-  const attr = (name: string, v: number | string | undefined): string =>
-    v !== undefined ? ` ${name}="${v}"` : '';
-  const attrs =
-    attr('paperSize', s.paperSize) +
-    attr('orientation', s.orientation) +
-    attr('scale', s.scale) +
-    attr('fitToWidth', s.fitToWidth) +
-    attr('fitToHeight', s.fitToHeight) +
-    attr('cellComments', s.cellComments);
-  return attrs ? `<pageSetup${attrs}/>` : '';
-}
-
-// §18.3.1.46 — the bands above and below every page, in Excel's own codes.
-function headerFooterXml(hf: HeaderFooter | undefined): string {
-  if (!hf) return '';
-  const band = (tag: string, text: string | undefined): string =>
-    text ? `<${tag}>${escapeText(text)}</${tag}>` : '';
-  return `<headerFooter>${band('oddHeader', hf.oddHeader)}${band('oddFooter', hf.oddFooter)}</headerFooter>`;
-}
-
-function breaksXml(tag: string, breaks: ReadonlyArray<number> | undefined): string {
-  if (!breaks || breaks.length === 0) return '';
-  const brks = breaks.map((id) => `<brk id="${id}" man="1"/>`).join('');
-  return `<${tag} count="${breaks.length}" manualBreakCount="${breaks.length}">${brks}</${tag}>`;
 }
 
 function cellXml(cell: WorksheetCell, sharedStrings: ReadonlyArray<string>): string {

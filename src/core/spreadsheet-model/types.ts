@@ -110,6 +110,26 @@ export interface RowHeight {
   readonly hidden?: boolean;
 }
 
+/**
+ * ECMA-376 Part 1 §18.3.1.73 `<row outlineLevel collapsed>` — a row in a group that a
+ * window can fold away, or the one that sums a folded group up.
+ */
+export interface RowOutline {
+  readonly row: number; // 0-indexed
+  /** How many groups it is in, one inside another: 0 to 7. */
+  readonly level: number;
+  /** The group next to it is folded. */
+  readonly collapsed?: true;
+}
+
+/** §18.3.1.13 `<col outlineLevel collapsed>` — the same of columns. */
+export interface ColumnOutline {
+  readonly min: number; // 1-indexed, as OOXML writes it
+  readonly max: number;
+  readonly level: number;
+  readonly collapsed?: true;
+}
+
 /** ECMA-376 Part 1 §18.3.1.62 — `<pageMargins>`. All attributes are in inches. */
 export interface XlsxPageMargins {
   readonly leftInches: number;
@@ -307,6 +327,18 @@ export interface ParsedWorksheet {
    * paper the way the window shows it. Absent ⇒ left to right.
    */
   readonly rightToLeft?: boolean;
+  /** §18.3.1.87 `<sheetView zoomScale>` in percent, for a window that shows the sheet at another size than its own. */
+  readonly zoomPercent?: number;
+  /** §18.3.1.93 `<tabColor>` — the colour of the sheet's tab, 6-hex. */
+  readonly tabColor?: string;
+  /** The rows that stand in groups, in their order. */
+  readonly rowOutlines?: ReadonlyArray<RowOutline>;
+  /** The columns that do. */
+  readonly columnOutlines?: ReadonlyArray<ColumnOutline>;
+  /** §18.3.1.61 `<outlinePr summaryBelow="0">` — what sums a group of rows up stands above it. */
+  readonly summaryAbove?: true;
+  /** `<outlinePr summaryRight="0">` — what sums a group of columns up stands to its left. */
+  readonly summaryLeft?: true;
 }
 
 /**

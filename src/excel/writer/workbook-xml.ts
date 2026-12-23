@@ -133,25 +133,40 @@ function sheetsXml(
 }
 
 /**
- * §18.2.1 — the workbook's windows, on the sheet that was in front, or on the first
- * that is shown where that one is not among them: Excel opens a workbook on whatever
- * sheet it is told, on a hidden one too.
+ * §18.2.30 `activeTab` — the sheet a workbook opens on: the one that was in front, or the
+ * first that is shown where that one is not among them. Excel opens a workbook on
+ * whatever sheet it is told, on a hidden one too.
+ *
+ * @param doc The workbook.
+ * @returns Its place among the sheets.
  */
-function viewsXml(
-  { sheets, activeSheet = 0 }: SheetDoc,
-  source: WorkbookSource | undefined,
-  stored: string,
-): string {
+export function frontSheet({ sheets, activeSheet = 0 }: SheetDoc): number {
+  const shown = (i: number): boolean => sheets[i] !== undefined && sheets[i].hidden !== true;
+  if (shown(activeSheet)) return activeSheet;
+  return Math.max(
+    0,
+    sheets.findIndex((_, i) => shown(i)),
+  );
+}
+
+/**
+ * How many windows a written workbook has.
+ *
+ * @param source The one it was read from.
+ * @returns As many as that one had, or one.
+ */
+export function windowsOf(source: WorkbookSource | undefined): number {
+  const views = openElement(new StoredElements(source?.workbook).element('bookViews'));
+  return Math.max(1, views?.children.length ?? 0);
+}
+
+// §18.2.1 — the workbook's windows, on the sheet in front.
+function viewsXml(doc: SheetDoc, source: WorkbookSource | undefined, stored: string): string {
+  const { sheets } = doc;
   const same =
     source?.sheets.length === sheets.length &&
     source.sheets.every(({ name }, i) => name === sheets[i]!.name);
-  const shown = (i: number): boolean => sheets[i] !== undefined && sheets[i].hidden !== true;
-  const front = shown(activeSheet)
-    ? activeSheet
-    : Math.max(
-        0,
-        sheets.findIndex((_, i) => shown(i)),
-      );
+  const front = frontSheet(doc);
   const views = openElement(stored);
   if (!views) {
     return front > 0 ? `<bookViews><workbookView activeTab="${front}"/></bookViews>` : '';
@@ -211,23 +226,30 @@ const OF_THE_FILE = new Set([
 const NAMES: Readonly<Record<string, string>> = {
   functionGroups: 'groups of functions',
   customWorkbookViews: 'views saved by name',
+  namedSheetView: 'views saved by name',
   pivotCaches: 'pivot tables',
   pivotCacheDefinition: 'pivot tables',
+  pivotTable: 'pivot tables',
   '{BBE1A952-AA13-448e-AADC-164F8A28A991}': 'slicers',
   '{46BE6895-7355-4a93-B00E-2C351335B9C9}': 'slicers',
   slicerCache: 'slicers',
+  slicer: 'slicers',
   '{D0CA8CA8-9F24-4464-BF8E-62219DCF47F9}': 'timelines',
   timelineCache: 'timelines',
+  timeline: 'timelines',
   smartTagPr: 'smart tags',
   smartTagTypes: 'smart tags',
   webPublishObjects: 'web pages it publishes',
   '{FCE2AD5D-F65C-4FA6-A056-5C36A1767C68}': 'a data model',
   powerPivotData: 'a data model',
   connections: 'connections to data',
+  queryTable: 'connections to data',
   customXml: 'data of other programs',
   GoogleSheetsCustomDataVersion1: 'settings of Google Sheets',
   workbookmetadata: 'settings of Google Sheets',
   xmlMaps: 'maps to XML',
+  tableSingleCells: 'maps to XML',
+  customProperty: 'properties its sheets have for other programs',
   revisionHeaders: 'the history of its changes',
   usernames: 'the history of its changes',
   rdRichValue: 'linked data types',

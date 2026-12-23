@@ -2641,6 +2641,24 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   `strict` refuses them as `.xlsx` only, their pages are complete.
 - Since then notes, pictures and shapes are written (the entries above); controls stay out.
 
+### What a written sheet says beside its cells — 2026-12-24, reamkit 1.40.1 (v1 after 85150a4)
+
+- **What was lost, without a word:** the size and the place a window shows a sheet at, its cursor, the colour of its tab, the groups of its rows and columns, copies, the number
+  of the first page, the headers of first and even pages, the settings of its printer, the picture behind it. Counted over 642 `.xlsx`: 480 books have a cursor that is not in A1,
+  193 a printer's settings, 45 another size, 26 a coloured tab, 7 groups.
+- **Now** (`src/excel/writer/sheet-settings.ts`) they go back as the file had them, by the conditions of the entry on what a written workbook gets back: from a list of elements
+  and attributes, one for sheets of cells (§18.3.1.99), one for chart sheets (§18.3.1.12). Each piece is held against what is read of the part again. Where the tree still says
+  what the file did the element goes back; where it does not the tree's words stand in it.
+- **In the tree, for both kinds of file to fill:** `tabColor`, `zoomPercent`, `rowOutlines`, `columnOutlines`, `summaryAbove`, `summaryLeft`. The `.xls` reader does not fill them yet.
+- **A renamed sheet** is found by its place while there are as many sheets as there were; else a loss says that the settings of one that had another name are gone.
+- **Left out on purpose, in silence:** more than one selected tab (two books; what is typed into one goes into all), a view of a window the workbook has not, marks of a revision.
+- **Printer's settings** go back only while the paper and its direction are what they were. **Headers of first and even pages** go back only while the odd one is what it was.
+- **New losses, by name:** filters (25 books), the order a sheet was sorted in, scenarios, views saved by name, properties for other programs, errors that are not to be marked,
+  slicers of a sheet, what nobody has heard of. Filters, sorting and the rest of tables are to go back next.
+- **Compared:** all 654 books written before and after: nothing read of a copy differs that did not before, no part fails a schema it did not fail before. No page changes.
+- **LibreOffice's prints** of 176 originals and their copies: 127 alike, 125 before; none is worse than before. Three files ran into the time limit, broken or very large ones.
+- **Both profiles:** the same. **Checks:** `tests/xlsx-writer-sheet-settings.test.ts` (13 cases, all failing on the code before), `tests/xlsx-writer-keeps.test.ts`.
+
 ### Formulas come to what Excel stores for them — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
 
 - **How it was found:** every formula of the 216 corpus workbooks that have any was worked out and compared with the result

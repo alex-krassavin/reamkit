@@ -253,12 +253,22 @@ describe('the page of a sheet', () => {
         replaceIn(parts, name, /<sheetData[\s\S]*?(<\/sheetData>|\/>)/, '');
         replaceIn(parts, name, '<worksheet', '<chartsheet');
         replaceIn(parts, name, '</worksheet>', '</chartsheet>');
+        replaceIn(
+          parts,
+          name,
+          /(<chartsheet[^>]*>)/,
+          '$1<sheetPr codeName="C"><tabColor rgb="FF00FF00"/></sheetPr>' +
+            '<sheetViews><sheetView zoomScale="70" workbookViewId="0" zoomToFit="1"/></sheetViews>',
+        );
       }),
     );
     expect(first.sheets[0]?.grid.chartSheet).toBe(true);
     expect(names).toContain('xl/chartsheets/sheet1.xml');
     expect(part('[Content_Types].xml')).toContain('spreadsheetml.chartsheet+xml');
     expect(part('xl/_rels/workbook.xml.rels')).toContain('relationships/chartsheet"');
+    const chart = part('xl/chartsheets/sheet1.xml');
+    expect(chart).toContain('<sheetPr codeName="C"><tabColor rgb="FF00FF00"/></sheetPr>');
+    expect(chart).toMatch(/<sheetView (?=.*zoomScale="70")(?=.*zoomToFit="1")/);
     expect(second.sheets[0]?.grid.chartSheet).toBe(true);
     expect(second.sheets[0]?.charts).toHaveLength(1);
   });

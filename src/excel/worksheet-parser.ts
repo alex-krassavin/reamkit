@@ -23,6 +23,7 @@ import type {
   CfRuleWithFormat,
   Cfvo,
   CfvoType,
+  ColumnOutline,
   ColumnStyle,
   ColumnWidth,
   ConditionalFormat,
@@ -36,6 +37,7 @@ import type {
   ParsedSparkline,
   ParsedWorksheet,
   RowHeight,
+  RowOutline,
   RowStyle,
   SheetPane,
   SparklineKind,
@@ -163,6 +165,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     ...(pane ? { pane } : {}),
     ...(showGridLines === false ? { showGridLines } : {}),
     ...(rightToLeft ? { rightToLeft } : {}),
+    ...parseSheetProperties(wsObj, ruleColors),
     ...(drawingRelId !== undefined ? { drawingRelId } : {}),
     ...(tree['worksheet'] === undefined ? { chartSheet: true } : {}),
     ...(legacyDrawingRelId !== undefined ? { legacyDrawingRelId } : {}),
@@ -179,6 +182,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     ...(protectedRanges.length > 0 ? { protectedRanges } : {}),
   };
   const colStyles = parseColumnStyles(wsObj);
+  const columnOutlines = parseColumnOutlines(wsObj);
   const sheetData = wsObj['sheetData'];
   if (!sheetData || typeof sheetData !== 'object') {
     return {
@@ -189,6 +193,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
       merges: parseMerges(wsObj),
       rowHeights: [],
       ...(colStyles.length > 0 ? { columnStyles: colStyles } : {}),
+      ...(columnOutlines.length > 0 ? { columnOutlines } : {}),
       ...printModel,
     };
   }
@@ -198,6 +203,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
   const cells: Array<WorksheetCell> = [];
   const rowHeights: Array<RowHeight> = [];
   const rowStyles: Array<RowStyle> = [];
+  const rowOutlines: Array<RowOutline> = [];
   let maxRow = -1;
   let maxColumn = -1;
 
@@ -221,6 +227,8 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     if (customFormat && Number.isFinite(rowStyle) && rowStyle > 0) {
       rowStyles.push({ row: currentRow, styleIndex: rowStyle });
     }
+    const outline = parseOutline(obj);
+    if (outline) rowOutlines.push({ row: currentRow, ...outline });
     const cellRaw = obj['c'];
     const rowCells = Array.isArray(cellRaw) ? cellRaw : cellRaw !== undefined ? [cellRaw] : [];
     let prevCol = -1;
@@ -242,7 +250,9 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     merges: parseMerges(wsObj),
     rowHeights,
     ...(colStyles.length > 0 ? { columnStyles: colStyles } : {}),
+    ...(columnOutlines.length > 0 ? { columnOutlines } : {}),
     ...(rowStyles.length > 0 ? { rowStyles } : {}),
+    ...(rowOutlines.length > 0 ? { rowOutlines } : {}),
     ...printModel,
   };
 }
@@ -272,6 +282,39 @@ function parseRowHeight(
     heightPt: Number.isFinite(heightPt) ? heightPt : 0,
     customHeight,
     ...(hidden ? { hidden } : {}),
+  };
+}
+
+// §18.3.1.73, §18.3.1.13 `outlineLevel`, `collapsed` — undefined for a row or a
+// column that is in no group and folds none.
+function parseOutline(obj: Record<string, unknown>): Omit<RowOutline, 'row'> | undefined {
+  const stated = parseNumericAttr(obj, 'outlineLevel') ?? 0;
+  const level = Math.min(Math.max(Math.trunc(stated), 0), 7);
+  const collapsed = boolAttr(obj, 'collapsed');
+  return level > 0 || collapsed ? { level, ...(collapsed ? { collapsed } : {}) } : undefined;
+}
+
+// What a sheet says of its tab and its groups (§18.3.1.82), and at what size a window
+// shows it (§18.3.1.87).
+function parseSheetProperties(
+  ws: Record<string, unknown>,
+  colors: WorkbookColors,
+): Pick<ParsedWorksheet, 'zoomPercent' | 'tabColor' | 'summaryAbove' | 'summaryLeft'> {
+  const properties = asObjectNode(ws['sheetPr']);
+  const tabColor = workbookColorHex(properties?.['tabColor'], colors);
+  const outline = asObjectNode(properties?.['outlinePr']) ?? {};
+  const views = asObjectNode(ws['sheetViews'])?.['sheetView'];
+  const view = asObjectNode(Array.isArray(views) ? views[0] : views);
+  const zoom = view && parseNumericAttr(view, 'zoomScale');
+  const isOff = (name: string): boolean => ['0', 'false'].includes(strAttr(outline, name) ?? '');
+  return {
+    // §18.3.1.87 has 10 to 400, and 0 for "by itself".
+    ...(zoom !== undefined && zoom >= 10 && zoom <= 400 && zoom !== 100
+      ? { zoomPercent: zoom }
+      : {}),
+    ...(tabColor !== undefined ? { tabColor } : {}),
+    ...(isOff('summaryBelow') ? { summaryAbove: true } : {}),
+    ...(isOff('summaryRight') ? { summaryLeft: true } : {}),
   };
 }
 
@@ -502,6 +545,18 @@ function parseColumnStyles(ws: Record<string, unknown>): Array<ColumnStyle> {
     out.push({ min, max, styleIndex });
   }
   return out;
+}
+
+function parseColumnOutlines(ws: Record<string, unknown>): Array<ColumnOutline> {
+  const cols = asObjectNode(ws['cols'])?.['col'];
+  return (Array.isArray(cols) ? cols : [cols]).flatMap((node: unknown): Array<ColumnOutline> => {
+    const col = asObjectNode(node);
+    const outline = col && parseOutline(col);
+    const [min, max] = [Number(strAttr(col ?? {}, 'min')), Number(strAttr(col ?? {}, 'max'))];
+    return outline && Number.isInteger(min) && Number.isInteger(max)
+      ? [{ min, max, ...outline }]
+      : [];
+  });
 }
 
 function parseColumns(ws: Record<string, unknown>): Array<ColumnWidth> {

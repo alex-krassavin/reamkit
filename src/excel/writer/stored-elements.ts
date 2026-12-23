@@ -9,12 +9,14 @@ export class StoredElements {
   /** The names its root binds, all but those every written part has. */
   readonly namespaces: string;
   private readonly elements = new Map<string, string>();
+  private readonly root: { readonly start: string; readonly end: string };
 
   /** @param part The part; undefined for one that is not there, which has no pieces. */
   constructor(part: Uint8Array | undefined) {
     const root = part && openElement(transitional(new TextDecoder().decode(part)));
     const names = root && boundNames(root.start);
     this.namespaces = names ?? '';
+    this.root = root && names !== undefined ? root : { start: '', end: '' };
     for (const { name, xml } of names === undefined ? [] : root!.children) {
       this.elements.set(name, (this.elements.get(name) ?? '') + xml);
     }
@@ -33,6 +35,18 @@ export class StoredElements {
    */
   element(name: string): string {
     return this.elements.get(name) ?? '';
+  }
+
+  /**
+   * The part without some of its elements, to be read again.
+   *
+   * @param names Their names.
+   * @returns Its XML; undefined for a part that is not there.
+   */
+  without(names: ReadonlySet<string>): string | undefined {
+    if (this.root.start === '') return undefined;
+    const rest = [...this.elements].filter(([name]) => !names.has(name)).map(([, xml]) => xml);
+    return this.root.start + rest.join('') + this.root.end;
   }
 }
 
