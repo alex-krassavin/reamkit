@@ -413,7 +413,7 @@ export function parseChart(
       ? surfaceSheetOf(
           group,
           view3D,
-          seriesAxisOf(serAxNode, resolveColor, autoRules?.axis),
+          seriesAxisOf(serAxNode, resolveColor, autoRules?.axis, by2007),
           resolveColor,
           [plainRotX, plainRotY],
         )
@@ -509,7 +509,7 @@ export function parseChart(
   const valAxisLine = ruleOf(valRoleAx);
   const secondaryValAxisLine = ruleOf(secondaryValAx);
   const marksOf = (ax: PoNode | undefined): ChartAxisMarks | undefined =>
-    axisMarksOf(ax, resolveColor, autoRules?.minorGrid);
+    axisMarksOf(ax, resolveColor, autoRules?.minorGrid, by2007);
   const catAxisMarks = marksOf(catRoleAx);
   const valAxisMarks = marksOf(valRoleAx);
   const secondaryValAxisMarks = marksOf(secondaryValAx);
@@ -1730,12 +1730,13 @@ function axisMarksOf(
   ax: PoNode | undefined,
   resolveColor: ColorResolver,
   minorRule: ChartLineStyle | undefined,
+  by2007: boolean,
 ): ChartAxisMarks | undefined {
   if (!ax) return undefined;
   const kids = poChildren(ax);
   const valOf = (tag: string): string | undefined => poVal(kids.find((c) => poIs(c, tag)));
-  const side = (tag: string): ChartTickMark | undefined => {
-    const v = valOf(tag) ?? 'cross';
+  const side = (tag: string, in2007: string): ChartTickMark | undefined => {
+    const v = valOf(tag) ?? (by2007 ? in2007 : 'cross');
     return v === 'in' || v === 'out' || v === 'cross' ? v : undefined;
   };
   const above = (least: number, tag: string): number | undefined => {
@@ -1744,8 +1745,8 @@ function axisMarksOf(
   };
   // A deleted axis is its gridlines alone.
   const shown = !isDeleted(ax);
-  const major = shown ? side('c:majorTickMark') : undefined;
-  const minor = shown ? side('c:minorTickMark') : undefined;
+  const major = shown ? side('c:majorTickMark', 'out') : undefined;
+  const minor = shown ? side('c:minorTickMark', 'none') : undefined;
   const minorUnit = above(0, 'c:minorUnit');
   const markSkip = above(1, 'c:tickMarkSkip');
   const grid = kids.find((c) => poIs(c, 'c:minorGridlines'));
@@ -1906,6 +1907,7 @@ function seriesAxisOf(
   ax: PoNode | undefined,
   resolveColor: ColorResolver,
   autoRule: ChartLineStyle | undefined,
+  by2007: boolean,
 ): ChartSeriesAxis | undefined {
   if (!ax) return undefined;
   // A rule that states no colour or no width takes the automatic one's.
@@ -1916,7 +1918,7 @@ function seriesAxisOf(
   const tickLabelPos = tickLabelPosOf(ax);
   const labelStep = labelStepOf(ax);
   const line = ruled(lineStyleOf(ax, resolveColor));
-  const marks = axisMarksOf(ax, resolveColor, undefined);
+  const marks = axisMarksOf(ax, resolveColor, undefined, by2007);
   const grid = poChildren(ax).some((c) => poIs(c, 'c:majorGridlines'));
   return {
     ...(isDeleted(ax) ? { deleted: true as const } : {}),

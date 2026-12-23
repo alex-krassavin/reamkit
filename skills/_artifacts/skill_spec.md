@@ -6171,7 +6171,7 @@ A chart part says little of what is drawn: its colours, rules, faces and often i
 - A file without that theme (every .docx Ream writes, a workbook made from .xls or from another format, a chart with a theme or a colour map of its own) is told the colours, rules and faces, its text once, in `c:chartSpace/c:txPr`.
 - In both: a title made up stays without words; a part says of its text only what the chart's does not; an axis linked to its cells stays linked; a plot that says nothing says nothing, and one that says `a:noFill` says it.
 - Counted over the 100 chart parts of 64 corpus files that have a copy to compare (`.git/wip-charts/census-copy.mts`), charts whose copy states what the source does not, before and after: text of labels 59 and 0, text of a legend 35 and 0, of axes 26 and 0, a frame's fill 37 and 23, the plot's 35 and 3, a title's words 30 and 0, gridlines 27 and 17, axes 26 and 16, series 19 and 12, markers 8 and 5. What is left are the .docx copies. Rounded corners stay stated (36): the schema's default is not what is drawn.
-- Checked: a chart read from its copy is the chart read from its source, field by field, but for defaults written out and the theme's own values in a .docx (`copy-same.mts`, 121 charts of 71 files); LibreOffice prints 60509, WithThreeCharts, clone_sheet, 45544 and 47813 as it prints their copies, except where Ream reads a chart of Office 2007 by today's defaults (ticks across the axes, a 3-D pie edge on).
+- Checked: a chart read from its copy is the chart read from its source, field by field, but for defaults written out and the theme's own values in a .docx (`copy-same.mts`, 121 charts of 71 files); LibreOffice prints 60509, WithThreeCharts, clone_sheet, 45544 and 47813 as it prints their copies, except where Ream read a chart of Office 2007 by today's defaults, as it no longer does (see the entry on absent elements).
 - Not looked at in Office. Open: a title that is a formula (`c:tx/c:strRef`) is written as its words; `c:lang` and `c:showDLblsOverMax` are not kept; the automatic lines of drop lines, high-low lines and up-down bars are written out.
 
 ### A bubble chart written for Excel — 2026-12-23, after reamkit 1.40.0
@@ -6196,6 +6196,8 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
 - **The angles of a 3-D view** (`c:rotX`, `c:rotY`, §21.2.2.228) are 15 up and 20 round in a file of 2007, a pie's 15 and 0; elsewhere 0, as measured before. Inferred for 2007, whose files
   LibreOffice 26.8 draws so; the probe `ch13-unsaid12` asks. Five corpus files change: the flat strips of 45544.xlsx and of
   45540_classic_Header.xlsx and _Footer.xlsx are tilted discs now, and the columns of chart-prop.docx and of slide 5 of 5864.pptx boxes seen from the side, all as in LibreOffice.
+- **Tick marks** (`c:majorTickMark`, `c:minorTickMark`): the major ones outside and no minor ones in a file of 2007, both across the axis elsewhere. Measured in `ch12`. Ten corpus files change, all
+  of 2007, each to what LibreOffice draws: 47813, 60255_extra_drawingparts, WithChart, WithChartSheet, WithThreeCharts, WithTwoCharts, chart_sheet (.xlsx), 5864 and the cooper deck (.pptx), chart-prop.docx.
 - **Skills:** none speaks of what a chart leaves unsaid.
 - **Checks:** `tests/chart-unsaid.test.ts`, a case for each element, the same chart read as a file of 2007 and as one of today.
 
@@ -6909,7 +6911,7 @@ what was done:
     three quarters of that; `out` is the labels' side;
   - both are in the axis' own colour, width and dash, and gone with its line;
   - they stand on the axis where it crosses, wherever its labels are;
-  - an axis that names no marks has both, across it, the schema's default;
+  - an axis that names no marks has both, across it, the schema's default, but in a file of Office 2007;
   - a minor unit left automatic is a fifth of the major one; between categories,
     and between months where each is named, the minor mark is halfway.
     `c:tickMarkSkip` counts categories;

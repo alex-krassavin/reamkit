@@ -73,4 +73,12 @@ describe('what a chart leaves unsaid', () => {
     expect(pie.pie3D).toEqual({ rotX: 0, rotY: 0 });
     expect(pie2007.pie3D).toEqual({ rotX: 15, rotY: 0 });
   });
+
+  it('are ticks across its axes, and outside alone in one of Office 2007', () => {
+    const [today, in2007] = both({});
+    expect(today.valAxisMarks).toEqual({ major: 'cross', minor: 'cross' });
+    expect(today.catAxisMarks).toEqual({ major: 'cross', minor: 'cross' });
+    expect(in2007.valAxisMarks).toEqual({ major: 'out' });
+    expect(in2007.catAxisMarks).toEqual({ major: 'out' });
+  });
 });
