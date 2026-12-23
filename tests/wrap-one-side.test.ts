@@ -39,6 +39,13 @@ describe('text at one side of a drawing (§20.4.2.3 wrapText)', () => {
     }
   });
 
+  it('takes a room of 18 pt, which is the least in Word', () => {
+    const at = (x: number): string =>
+      pagesOf(p(picture({ side: 'right', x }) + t('x x x')))[0]!.find((s) => s.startsWith('x'))!;
+    expect(at(390)).toBe('x x 522 72');
+    expect(at(391)).toBe('x x x 72 122');
+  });
+
   it('stands at the wider side of one that names the largest', () => {
     for (const mode of MODES) {
       expect(starts(beside({ side: 'largest', x: 100 }, mode)).slice(0, 4)).toEqual([

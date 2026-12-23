@@ -1415,7 +1415,49 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
-### Text at one side of a drawing — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
+### A table beside a drawing — 2026-12-23, reamkit 1.39.0 (v1 after 7a996e5)
+
+- **Change:** a table stands in the room beside the drawings, frames, floating tables and drop caps of its page, or
+  goes below them, as Word has it: in the text, in a cell and under what a header or a footer holds. It had gone
+  below them, or run across one. `RoomFlow.tableSpot` and `RoomFlow.goesOnAt` hold the rules, `TablePlacing` what a
+  table wants of a room.
+- **Measured in Word** (Word for Mac, our probes cwk, cwl, cwm, cwn, cwp and cwq, 156 cases in modes 14 and 15, and
+  cwo, cwr and cws, 54 more in mode 14):
+  - **In mode 15 the table goes as a whole.** It takes the first room as wide as it is, from the right for one set at
+    the right or running from right to left, and lines up in that room. Half its outer rules count in its width: 318
+    pt do not go into 318, 317 do. With no such room it goes below the first drawing to end and asks again.
+    Where the page has no room for its first row under the drawing, its rows stand over it and the one that meets it
+    goes on to the next page. There it keeps its place across and goes below what it meets.
+  - **Up to mode 14 it goes row by row.** A row that touches a drawing takes the room a line of text would begin in,
+    or goes below, though the other side be wide enough. It stands as far into that room as the table stood in
+    its first, and the margins of its outer cells hang out. The rows after it stay there until one goes
+    below a drawing or on to the next page, where the table has its own place again. Of a drawing with a tight
+    wrap a row's top alone is asked.
+  - A row pushed down, up to mode 14, goes into a gap only as tall as the way it came: one that came 21 pt goes into
+    22 pt and not into 20, though it is 13 tall.
+  - Up to mode 14 a table of an automatic width that begins beside a drawing is narrowed to the room. One with a
+    stated width, a percentage or fixed columns is not. One that stands at the right as it runs from right to left
+    goes below any drawing.
+  - Where its rows part, the upper part closes with the table's bottom rule and the lower opens with its top, as on
+    two pages.
+- **LibreOffice** (its own prints of the same probes) leaves a table where it is unless it would touch a drawing, and
+  then sets the whole of it below. Only beside a floating table does it move across. It lets a table run under a drop
+  cap, and under a drawing with text at one side only. The profile 'libreoffice' follows it.
+- **Inferred, not measured:** beside two tight wraps the room is taken by the row's top; in mode 15 the gap rule is
+  not applied, and a table that began in a room keeps to it below a drawing on a later page.
+- **Counted:** Word agrees on all 156 cases of mode 15 and on 206 of 210 of mode 14. Of 1,156 corpus files two change,
+  a page or two each. checkboxes.docx has its table beside a frame it had run across; LibreOffice draws that frame wider
+  and has the table under it. tdf104394_lostTextbox.docx has its table on page 2, where LibreOffice has it on page 1:
+  the table's paragraphs belong to a frame (`w:framePr`) we do not read.
+- **Checks:** `tests/tables-beside-drawings.test.ts`, 27 cases; of 48 breaks of the rule 45 fail one. One of the others
+  changes nothing, and two are of what is inferred.
+- **Not done, on purpose:** in the four cases left (cwm 20 and 21, cwq 15 and 16) a narrowed table runs on to the next
+  page. Word keeps its place there and sets its rows at the full width, so their text runs off the paper; here they
+  stay narrow. LibreOffice sets a table longer than the page over the drawing with as many rows as would stand under
+  it, and one more, and goes on on the next page (cwk 19, cwm 10); here it goes below.
+- **Not done:** a table whose paragraphs are in a frame.
+
+### Text at one side of a drawing — 2026-12-23, reamkit 1.39.0 (v1 after 7a996e5)
 
 - **Change:** a square, tight or through wrap that names a side (`wp:wrap* @wrapText` of `left` or `right`) has
   its text there alone. It had stood at the wider side, whatever was named. A room of exactly 18 pt is a room.
@@ -1424,9 +1466,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   LibreOffice; up to mode 14 Word sets it at the other side. `largest` is the wider side.
 - **Inferred, not measured:** between two drawings the room is closed where either keeps its text from it.
 - **Counted:** one of the 1,156 corpus files names a side, 60316.docx.
-- **Checks:** `tests/wrap-one-side.test.ts`, four cases.
+- **Checks:** `tests/wrap-one-side.test.ts`, five cases.
 
-### Text round what a header or a footer holds — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
+### Text round what a header or a footer holds — 2026-12-23, reamkit 1.39.0 (v1 after 7a996e5)
 
 - **Change:** the text of a page goes round the drawings, the frames and the floating tables of its header
   and its footer, or below them, wherever on the page they stand. It had run under them or over them. The
@@ -1439,7 +1481,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
     wrapped top and bottom as well, and a drawing in front hides it. Such a drawing is held on the paper.
     Round one in a cell of its table the cell's text goes in either.
   - A header is as tall as its text reaches, and so is a footer, which rises by it.
-  - A table of the page goes below one, whole in mode 15 and row by row in mode 14. **Not done here.**
+  - A table of the page goes beside one or below it, by the rules of the entry above.
 - **LibreOffice** (its own prints of the same probes) takes the header's text round frames and floating tables
   alone, and that from mode 15 on. It prints the words over the drawings, and holds a drawing on the paper in
   any mode. The page's text goes round them all. The profile 'libreoffice' follows it.
@@ -1448,14 +1490,14 @@ the leaning italic (cs1). The builder that repeats a row by language is
   had left behind, and its three pages are LibreOffice's now.
 - **Inferred, not measured:** what leaves a page no line an inch wide is passed over, and so is what stands
   wholly outside the text area. Word was not asked: a page that never ends could hold it up.
-- **Counted:** Word agrees on 24 of 24, 13 of 14 and 10 of 10 pages of the three probes in both modes. Of 1,156
+- **Counted:** Word agrees on 24 of 24, 14 of 14 and 10 of 10 pages of the three probes in both modes. Of 1,156
   corpus files three change to the eye, each on one page or two and each towards LibreOffice's:
   special_styles.docx, floattable-anchorpos.docx and tdf124600b.docx.
 - **Checks:** `tests/wrap-in-bands.test.ts`, 22 cases; of 40 breaks of the rule 39 fail one, and the last is a
   call that changes nothing where the page is already the section's.
 - **Not done:** two drawings of a header that may not overlap (tdf124600b.docx, `allowOverlap="0"`) do.
 
-### A table in a header takes its table style — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
+### A table in a header takes its table style — 2026-12-23, reamkit 1.39.0 (v1 after 7a996e5)
 
 - **Change:** a table in a header or a footer takes the table style it names, or the document's default one, as
   one in the body does. It took none: its rules, its shading and its cell margins were missing.
@@ -1464,7 +1506,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   eye, FDO76312.docx and tdf105688.docx, whose blue bar is as tall as LibreOffice's now.
 - **Checks:** a case in `tests/table-default-cell-margins.test.ts`.
 
-### Text round a drawing in a table's cell — 2026-12-23, reamkit 1.39.0 (v1 after 686dd68)
+### Text round a drawing in a table's cell — 2026-12-23, reamkit 1.39.0 (v1 after 7a996e5)
 
 - **Change:** the text of a Word table's cell goes round a drawing anchored in it (`wp:wrapSquare`,
   `wrapTight`, `wrapThrough`), and below one wrapped top and bottom, by the rules of the body's: both
@@ -1479,7 +1521,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - The row is as tall as the drawing, with its stand-off below from mode 15 on. The two are aligned in
     the cell together. A row of an exact height cuts the text, and the drawing stands whole over the
     next row. No text of that row, or after the table, goes round it.
-  - A table in the cell stands to the right of a drawing at the left where it has room, or below.
+  - A table in the cell stands beside a drawing or below it, by the rules of "A table beside a drawing".
   - A row over two pages takes the drawing with its paragraph.
   - From mode 15 on `layoutInCell="0"` changes nothing. Up to mode 14 the drawing stands by the page.
 - **LibreOffice** (its own prints of the same probes) has the same but for three: the stand-off below
@@ -1487,7 +1529,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   table in the cell goes below. The profile 'libreoffice' follows it.
 - **A drawing in a cell of a table in a header, a footer, a note or a text box** is drawn: it was on no
   page. tdf105688.docx has its logo again, which LibreOffice paints under the cell's colour.
-- **Counted:** Word agrees on 85 of 94 pages of mode 14 and on 89 of 94 of mode 15 (it was 2 of 32 in cwc),
+- **Counted:** Word agrees on 89 of 94 pages of mode 14 and on 93 of 94 of mode 15 (it was 2 of 32 in cwc),
   LibreOffice in all but the cases below. Of 1,156 corpus files seven change, a page each. In
   bnc891663.docx the row holds its signature, as LibreOffice has it.
 - **Checks:** `tests/wrap-in-cells.test.ts`, 22 cases; of 34 breaks of the rule 33 fail one, and the last
@@ -3706,7 +3748,8 @@ what was done:
       reaches into it moves the line below itself.
     - Widow control does not see the push of a drawing, and may leave one line
       over it at a page's foot. A paragraph that keeps its lines together does.
-    - A table goes past it row by row; in mode 15 whole.
+    - A table goes past it row by row; in mode 15 whole. Beside one with text at its sides, see "A table
+      beside a drawing" of 2026-12-23.
     - The drawing's top is rounded to the nearest twip and the lines' feet are
       not, so one whose top only meets a line reaches into it about every other
       time: 48 line heights and 20 stacks of lines, all as computed.
