@@ -3125,6 +3125,21 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### What a slide's autofit takes off its lines — 2026-12-23, reamkit 1.40.0 (v1 after 05d0fd6)
+
+- **Change:** `a:normAutofit @lnSpcReduction` is subtracted from a spacing stated in percent and leaves one in points
+  as it is: 90 % less 20 % is 70 %. Ream multiplied (72 %), and made a percentage of an exact spacing too.
+- **Evidence:** the standard's text for the attribute (the SDK's `NormalAutoFit` page, which names no section) says
+  both. PowerPoint's own thumbnails: 3columns.pptx, 15 pt at 90 % less 20 %, has its lines 12.61 pt apart (70 % is
+  12.62, 72 % is 12.98); pptx2svg.pptx keeps lines of exactly 20 pt 20.1 pt apart under a reduction of 10 %.
+- **LibreOffice multiplies** (12.95 pt in 3columns), and `layoutProfile: 'libreoffice'` still does: the text says what
+  was taken off (`ShapeTextBody.lineReduction`) and the layout undoes it. An exact spacing it keeps there too.
+- **Skills:** none; no option changes. **Docs:** scope.md says nothing of it.
+- **Counted:** 7 of the 17 corpus files that state a reduction change, 6 visibly: 3columns.pptx breaks its columns where
+  PowerPoint does, pptx2svg.pptx no longer runs over the shapes below it, and customGeo.pptx, at.ecodesign…pptx,
+  GeomLec1.pptx and tdf120028.pptx move by a point or two a line.
+- **Checks:** `tests/pptx-slide.test.ts` (a test extended) and `tests/text-columns.test.ts` (one more); both fail before.
+
 ### The text of a shape in columns — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
 
 - **The question:** `a:bodyPr @numCol`, `@spcCol` and `@rtlCol` (§21.1.2.1.1) were not read, and nothing said so: the

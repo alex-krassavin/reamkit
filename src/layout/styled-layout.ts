@@ -7242,6 +7242,30 @@ function scaleTextBody(text: ShapeTextBody, k: number): ShapeTextBody {
 }
 
 /**
+ * A slide's text with the spacing of its lines as LibreOffice reduces it, by a
+ * share of itself where PowerPoint takes that share of a line off it (see
+ * ShapeTextBody.lineReduction): 90 % less a fifth is 72 %, not 70 %.
+ */
+function linesAsLibreOffice(text: ShapeTextBody): ShapeTextBody {
+  if (text.lineReduction === undefined) return text;
+  const { lineReduction: reduction, content, ...body } = text;
+  return {
+    ...body,
+    content: content.map((el) => {
+      if (el.kind !== 'paragraph') return el;
+      const { properties } = el.paragraph;
+      const { spacingLine, spacingLineRule } = properties;
+      if (spacingLine === undefined || spacingLineRule !== 'auto') return el;
+      const scaled = pt((spacingLine + reduction * 12) * (1 - reduction));
+      return {
+        ...el,
+        paragraph: { ...el.paragraph, properties: { ...properties, spacingLine: scaled } },
+      };
+    }),
+  };
+}
+
+/**
  * The text of the frames {@link frameShape} made: its paragraphs' rules are the
  * frame's, drawn around it (`frameChrome`), and make no box of their own.
  */
@@ -8372,7 +8396,7 @@ function layoutShapeBlock(
   const t = shape.transform;
   const pp = shape.paragraphProperties;
 
-  const text = shape.text;
+  const text = byLibreOffice && shape.text ? linesAsLibreOffice(shape.text) : shape.text;
   // §20.1.10.42 `a:normAutofit` — whether the text is to be set as small as
   // fits its box (see ShapeTextBody.shrinkToFit).
   const shrinks =
@@ -8670,7 +8694,7 @@ function layoutShapeBlock(
           fontResources,
           imageResources,
           innerWidth,
-          frameTexts.has(shape.text) ? 'page' : 'box',
+          frameTexts.has(text) ? 'page' : 'box',
         );
         const line: Line = {
           tokens: [],

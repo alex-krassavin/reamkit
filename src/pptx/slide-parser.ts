@@ -1251,6 +1251,7 @@ export function parseTxBody(
   // wrote down: `@fontScale` is the percentage every run is set at, and
   // `@lnSpcReduction` the percentage taken off the line spacing.
   const fitted = fitToBody(content, bodyPr);
+  const lineReduction = lineReductionOf(bodyPr);
   const lIns = bodyPr ? poIntAttr(bodyPr, 'lIns') : undefined;
   const tIns = bodyPr ? poIntAttr(bodyPr, 'tIns') : undefined;
   const rIns = bodyPr ? poIntAttr(bodyPr, 'rIns') : undefined;
@@ -1321,6 +1322,7 @@ export function parseTxBody(
     ...(upright ? { upright } : {}),
     ...(wrap === 'none' ? { noWrap: true } : {}),
     ...(shrinkToFit !== undefined ? { shrinkToFit } : {}),
+    ...(lineReduction !== undefined ? { lineReduction } : {}),
     ...(warp ? { warp } : {}),
   };
 }
@@ -1344,18 +1346,20 @@ function fitToBody(content: Array<BodyElement>, bodyPr: PoNode | undefined): Arr
   // its sign (the standard's own example is `fontScale="92.000%"`), the same
   // scale as 92000.
   const scale = fit ? poPercentAttr(fit, 'fontScale', 1000) : undefined;
-  const reduction = fit ? poPercentAttr(fit, 'lnSpcReduction', 1000) : undefined;
   const fontScale = scale !== undefined && scale > 0 ? scale / 100000 : undefined;
-  const lineScale =
-    reduction !== undefined && reduction > 0 ? 1 - Math.min(reduction, 100000) / 100000 : undefined;
-  if (fontScale === undefined && lineScale === undefined) return content;
+  const reduction = lineReductionOf(bodyPr);
+  if (fontScale === undefined && reduction === undefined) return content;
   return content.map((el) => {
     if (el.kind !== 'paragraph') return el;
     const p = el.paragraph;
     // §17.3.1.33 — the model states "single" as 12pt under the `auto` rule
-    // (240 twips), so a fifth off the spacing is 9.6pt of the same unit.
+    // (240 twips), so a fifth off the spacing is 2.4pt of the same unit less.
+    // It comes off spacing stated in percent and leaves an exact one alone.
+    const { spacingLine = SINGLE_LINE, spacingLineRule = 'auto' } = p.properties;
     const line =
-      lineScale === undefined ? undefined : pt((p.properties.spacingLine ?? 12) * lineScale);
+      reduction === undefined || spacingLineRule !== 'auto'
+        ? undefined
+        : pt(Math.max(spacingLine - reduction * SINGLE_LINE, 0));
     // The mark is set at the scale too: an empty paragraph is as tall as its
     // mark, and left at its stated size it kept the box's blank lines at full
     // height under text set at a fraction of its own.
@@ -1390,6 +1394,16 @@ function fitToBody(content: Array<BodyElement>, bodyPr: PoNode | undefined): Arr
       },
     };
   });
+}
+
+/** The model's "single" line, under the `auto` rule. */
+const SINGLE_LINE = 12;
+
+/** `a:normAutofit @lnSpcReduction`, 0.2 for a fifth of a line; `undefined` where there is none. */
+function lineReductionOf(bodyPr: PoNode | undefined): number | undefined {
+  const fit = bodyPr ? poChildren(bodyPr).find((c) => poIs(c, 'a:normAutofit')) : undefined;
+  const reduction = poPercentAttr(fit, 'lnSpcReduction', 1000) ?? 0;
+  return reduction > 0 ? Math.min(reduction, 100000) / 100000 : undefined;
 }
 
 // The paragraph mark the body's last paragraph ended on, which an empty

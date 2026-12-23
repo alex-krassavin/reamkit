@@ -612,8 +612,8 @@ describe('pptx placeholder cascade (E-PPTX PX2)', () => {
       `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5486400" cy="914400"/></a:xfrm></p:spPr>` +
       `<p:txBody>${bodyPr}<a:p><a:r><a:rPr lang="en" sz="3200"/><a:t>Squeezed</a:t></a:r></a:p>` +
       `</p:txBody></p:sp>`;
-    const fittedPara = (bodyPr: string) => {
-      const doc = Ream.parse(buildPptx([body(bodyPr)]));
+    const fittedPara = (bodyPr: string, pPr = '') => {
+      const doc = Ream.parse(buildPptx([body(bodyPr).replace('<a:p>', `<a:p>${pPr}`)]));
       const el = doc.flow.body.find((e) => e.kind === 'shape');
       const block =
         el?.kind === 'shape'
@@ -628,6 +628,17 @@ describe('pptx placeholder cascade (E-PPTX PX2)', () => {
     expect(fitted?.runs[0]?.properties.fontSizePt).toBeCloseTo(20, 5);
     expect(fitted?.properties.spacingLine).toBeCloseTo(9.6, 5);
     expect(fitted?.properties.spacingLineRule).toBe('auto');
+    // It is taken off the spacing, so 90 % less a fifth is 70 %, and off no spacing in points.
+    const spaced = (lnSpc: string) => {
+      const { spacingLine, spacingLineRule } =
+        fittedPara(
+          '<a:bodyPr><a:normAutofit lnSpcReduction="20000"/></a:bodyPr>',
+          `<a:pPr><a:lnSpc>${lnSpc}</a:lnSpc></a:pPr>`,
+        )?.properties ?? {};
+      return [spacingLine, spacingLineRule];
+    };
+    expect(spaced('<a:spcPct val="90000"/>')).toEqual([expect.closeTo(8.4, 5), 'auto']);
+    expect(spaced('<a:spcPts val="3000"/>')).toEqual([30, 'exact']);
     // A bare normAutofit says that the text fits at the size it states.
     expect(
       fittedPara('<a:bodyPr><a:normAutofit/></a:bodyPr>')?.runs[0]?.properties.fontSizePt,

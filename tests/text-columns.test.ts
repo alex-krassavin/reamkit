@@ -71,6 +71,31 @@ const lines = (from: number, to: number): string =>
     ' ',
   );
 
+// `a:normAutofit @lnSpcReduction` is subtracted from the spacing of
+// the lines: PowerPoint sets 3columns.pptx's, 90 % less 20 %, 70 % of a line apart.
+it('takes the autofit’s reduction off the spacing of the lines, as LibreOffice scales it', async () => {
+  const pitch = async (layoutProfile: 'ream' | 'libreoffice', inside: string): Promise<number> => {
+    const spaced = box(2, { inside }).replaceAll(
+      '<a:buNone/>',
+      '<a:lnSpc><a:spcPct val="90000"/></a:lnSpc><a:buNone/>',
+    );
+    const pdf = await Ream.parse(buildPptx([spaced])).convert('pdf', {
+      fonts: FONTS,
+      layoutProfile,
+    });
+    const file = PdfFile.parse(pdf);
+    const words = extractPageText(file, file.pages()[0]!).filter((w) => /^L\d+$/u.test(w.text));
+    return words[0]!.y - words[1]!.y;
+  };
+  const cut = '<a:normAutofit lnSpcReduction="20000"/>';
+  for (const [profile, share] of [
+    ['ream', 0.7],
+    ['libreoffice', 0.9 * 0.8],
+  ] as const) {
+    expect((await pitch(profile, cut)) / (await pitch(profile, ''))).toBeCloseTo(share / 0.9, 2);
+  }
+});
+
 describe('the text of a shape in columns', () => {
   it('fills one after another to the foot of the box, and runs on out of the last', async () => {
     // Eight lines of 12 points in a box of 100.

@@ -2595,6 +2595,12 @@ export interface ShapeTextBody {
    */
   readonly shrinkToFit?: boolean | 'in stand-in';
   /**
+   * `a:normAutofit @lnSpcReduction` — what the fit took off the spacing of the
+   * lines, 0.2 for a fifth of a line. The paragraphs have it taken off already,
+   * as PowerPoint takes it; LibreOffice scales their spacing by the rest.
+   */
+  readonly lineReduction?: number;
+  /**
    * `wps:txbx @id` / `wps:linkedTxbx @id @seq` — the chain of boxes this one
    * belongs to. Text that overruns a box continues in the next of its chain;
    * `seq` 0 is the box that holds the words, and the rest carry none of their
