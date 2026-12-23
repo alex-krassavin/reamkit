@@ -1670,6 +1670,26 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### What a cell states of the rules at a page's end — 2026-12-23, reamkit 1.40.1 (v1 after a09e8cf)
+
+- **Change:** the first row of a page has at its top what its own cells state there. It also had the foot of the row before
+  it, which stands on the page before.
+- **Measured** in Excel for Mac 16.118 (our probe hgt1, 23.12): a row's foot is drawn at the foot of its page and not again
+  at the top of the next; a row's top is not drawn at the foot of the page before. The sides at a page's side go the same
+  way, as they did. LibreOffice prints the probe alike.
+- **How:** `CellLayout.pageTopSegments`, the top as the cells of the row state it, is worked out with the rules two cells
+  share (`withSpannedRules`, src/layout/styled-layout.ts) and taken by `sheetRowOnPage` for the first row of a page of a
+  sheet's table (`TableBlock.isSheets`). Under title rows repeated there, the rule between is that of the two rows that
+  meet. Printed gridlines and headings keep their line there.
+- **Outputs:** PDF and SVG of .xlsx and .xls, in every profile. A Word table goes by Word's rules, as before.
+- **Corrects** the open point of the entry on the rules round a merged cell below: Excel does not draw at the foot of a page
+  the top the row after it states.
+- **Skills, docs:** none; neither speaks of rules at a page's end.
+- **Checks:** tests/sheet-page-edges.test.ts, "the rule between two rows a page break parts": three of four fail on the code before. Of 654
+  workbooks ten change, 49 pages of their 428, all by a rule at the top of a page that is gone; 36 of them in
+  tdf131575.xlsx, under its printed headings. LibreOffice's page 2 of 49156.xlsx and page 23 of
+  Excel_file_with_trash_item.xlsx have none there either.
+
 ### The crop of a picture in VML and in a .doc — 2026-12-23, reamkit 1.40.1 (v1 after f787297)
 
 - **Change:** the part of a picture its frame shows is read from VML (§14.1.2.11 `v:imagedata @cropleft` and its like:
@@ -1954,8 +1974,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   With `layoutProfile: 'libreoffice'` the pieces are left out too.
 - **Assumed:** where a rule meets one of the row above or below, the usual rule
   for shared edges (below), a merged cell keeping its own at equal weight.
-- **Open:** whether Excel draws at the foot of a page the top that the row after
-  it states (58616.xlsx has one there); ours draws it on the next page alone.
+- **Closed since** (probe hgt1, above): Excel does not draw at the foot of a page
+  the top that the row after it states (58616.xlsx has one there), as ours.
 - **Corrects** the entry on a merged range's right side below: the first cell's
   side does not stand in where the last cells state none, and its open point on
   a top or foot with different rules is closed.

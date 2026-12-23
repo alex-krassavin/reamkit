@@ -1697,6 +1697,8 @@ interface CellLayout {
   readonly topSegments?: ReadonlyArray<TopSegment>;
   /** Its foot in pieces likewise: a worksheet's merged cell (SpannedRules). */
   readonly footSegments?: ReadonlyArray<TopSegment>;
+  /** And its top as it is at the head of a page, by its own rules alone (sheetRowOnPage). */
+  readonly pageTopSegments?: ReadonlyArray<TopSegment>;
   readonly shadingColorHex?: string;
   /** The sweep of colours the cell shows in place of that one. */
   readonly shadingSweep?: CellSweep;
@@ -1974,6 +1976,8 @@ interface TableBlock {
    * alone at a page's foot, and repeats them on the next.
    */
   readonly headingKept?: 'always' | 'withinPage';
+  /** The table is a worksheet's: a row that opens a page has its own rules there (sheetRowOnPage). */
+  readonly isSheets?: true;
   /**
    * A row that would not fit under the heading rows stands on its page without
    * them, and what follows the table there still goes on to the next page, as
@@ -19294,6 +19298,7 @@ function layoutTableBlock(
     colCount,
     xOffsetPt,
     ...headingRules(options),
+    ...(options.typesetBy === 'excel' ? { isSheets: true } : {}),
     ...(overlay ? { overlay } : {}),
   };
 }
@@ -20511,7 +20516,7 @@ function withSpannedRules(
   columnWidths: ReadonlyArray<number>,
   [isFirstRow, isLastRow]: readonly [boolean, boolean],
 ): CellLayout {
-  const { borders: whole, topSegments: _pieces, ...rest } = laid;
+  const { borders: whole, topSegments: _pieces, pageTop: _pageTop, ...rest } = laid;
   const { top: head, bottom: foot, insideH } = tableProps.borders ?? {};
   const bare = laid.shadingColorHex === undefined ? tableProps.gridlines : undefined;
   const heaviest = (rules: ReadonlyArray<Border | undefined>): Border | undefined =>
@@ -20523,6 +20528,8 @@ function withSpannedRules(
     return heavierBorder(own ?? (isFirstRow ? head : insideH), under) ?? bare;
   });
   const footRules = feet?.map((own) => own ?? (isLastRow ? (foot ?? bare) : insideH));
+  const pageRules = tops?.map((own) => own ?? head);
+  const pageTop = pageRules ? heaviest(pageRules) : laid.pageTop;
   const top = topRules ? heaviest(topRules) : whole.top;
   const bottom = footRules ? heaviest(footRules) : whole.bottom;
   const pieces = topRules
@@ -20531,6 +20538,8 @@ function withSpannedRules(
   return {
     ...rest,
     borders: { ...sides, ...(top ? { top } : {}), ...(bottom ? { bottom } : {}) },
+    ...(pageTop ? { pageTop } : {}),
+    ...(pageRules ? { pageTopSegments: segmentsOf(pageRules, columnWidths, laid.colStart) } : {}),
     ...(pieces.length > 1 ? { topSegments: pieces } : {}),
     ...(footRules ? { footSegments: segmentsOf(footRules, columnWidths, laid.colStart) } : {}),
   };
@@ -27699,12 +27708,14 @@ function paginateSections(
           // the header repeated there, or nothing, and not the row it followed;
           // its rules end against what stands over it on this page (see
           // emitCellBorders).
+          const opened =
+            table.isSheets && opensPage && ci === 0 && ri > 0 ? sheetRowOnPage(chunk) : chunk;
           const piece =
             typesetByWord && (opensPage || partedAt)
               ? withVerticalsOnPage(rowOnCarriedPage(chunk, underHeader), underHeader, colCount)
               : underHeader
-                ? underTitles(chunk, underHeader)
-                : chunk;
+                ? underTitles(opened, underHeader)
+                : opened;
           if (typesetByWord && partedAt && lastPiece) {
             const { x, yUp } = partedAt;
             emitPageBottomEdge(asm.current, lastPiece, x, yUp, asm.ctx.pageHeight);
@@ -30997,6 +31008,33 @@ function headerBottomOver(header: RowLayout, cell: CellLayout): Border | undefin
     if (heavierBorder(bottom, b) === b) bottom = b;
   }
   return bottom;
+}
+
+/**
+ * A sheet's row that opens a page, with the tops its own cells state: the foot
+ * of the row before it closed the page before (emitRowBottomEdge), and is not
+ * drawn again.
+ *
+ * Measured in Excel for Mac (probe hgt1), and LibreOffice agrees: a column that
+ * states feet alone has a rule at the foot of a page and none at the top of the
+ * next, and one that states tops alone the other way round.
+ *
+ * @param row The row, whole or the first piece of it.
+ * @returns The row with the tops it draws there.
+ */
+function sheetRowOnPage(row: RowLayout): RowLayout {
+  const cells = row.cells.map((c): CellLayout => {
+    if (!opensMerge(c.mergeRole)) return c;
+    const { borders, topSegments: _pieces, ...rest } = c;
+    const { top: _top, ...sides } = borders;
+    const { pageTop, pageTopSegments } = c;
+    return {
+      ...rest,
+      borders: pageTop ? { ...sides, top: pageTop } : sides,
+      ...(pageTopSegments && pageTopSegments.length > 1 ? { topSegments: pageTopSegments } : {}),
+    };
+  });
+  return { ...row, cells };
 }
 
 /**
