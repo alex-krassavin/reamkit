@@ -14,7 +14,7 @@ import {
   readColorMods,
 } from '@/core/drawingml/colors';
 import { parseDiagramShapes } from '@/excel/sheet-shape-parser';
-import { parseXml } from '@/pptx/pptx-reader';
+import { parseXml } from '@/core/opc/part-xml';
 
 const COLORS = makeColorResolver(DEFAULT_THEME_PALETTE);
 

@@ -16,7 +16,7 @@ import type { SheetBox } from '@/excel/drawing-group';
 import { isTurned, turnWithin } from '@/core/drawingml/group-turn';
 import { emuToPt } from '@/core/ir';
 import { poChildren, poIsLocal, poTag } from '@/core/po-helpers';
-import { parseXml } from '@/pptx/pptx-reader';
+import { parseXml } from '@/core/opc/part-xml';
 import { groupMembers, unanchored } from '@/excel/drawing-group';
 import {
   DEFAULT_ROW_TWIPS,

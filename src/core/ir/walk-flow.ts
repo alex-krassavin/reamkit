@@ -8,7 +8,8 @@ import type { FlowDoc } from '@/core/ir/flow';
  * Hand every element of a document to `see`, in reading order: those of the
  * body, the bands, the notes and the comments, of a table's cells, of the words
  * in a shape and of the drawings over a spreadsheet grid. A group's members are
- * each a shape of their own, after the group.
+ * each a shape of their own, after the group, and so are the shapes drawn over a
+ * chart, after the chart.
  *
  * @param flow The parsed document.
  * @param see  Called with each element, before those it holds.
@@ -24,6 +25,9 @@ export function forEachElementInFlow(flow: FlowDoc, see: (element: BodyElement) 
         const { text, children } = element.shape;
         if (text) visit(text.content);
         for (const { shape } of children ?? []) visit([{ kind: 'shape', shape }]);
+      } else if (element.kind === 'chart') {
+        const over = flow.charts?.get(element.chart.chartRelId)?.shapesOver;
+        for (const { shape } of over ?? []) visit([{ kind: 'shape', shape }]);
       }
     }
   };

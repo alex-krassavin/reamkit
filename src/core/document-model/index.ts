@@ -29,6 +29,7 @@ export type {
   ChartBlock,
   ChartBubbles,
   ChartOfPie,
+  ChartShape,
   ChartDataLabels,
   ChartDataPoint,
   ChartDateAxis,

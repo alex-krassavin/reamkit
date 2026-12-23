@@ -24,7 +24,10 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
   },
   dropLines: { severity: 'dropped', detail: 'the drop lines of an area chart are left out' },
   dataTable: { severity: 'dropped', detail: 'the data table under a chart is left out' },
-  shapes: { severity: 'dropped', detail: 'the shapes drawn over a chart are left out' },
+  shapes: {
+    severity: 'dropped',
+    detail: 'what is drawn over a chart besides shapes and pictures is left out',
+  },
   pictureFill: {
     severity: 'dropped',
     detail: 'a picture that fills a part of a chart is left out',

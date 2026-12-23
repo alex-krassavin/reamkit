@@ -74,6 +74,7 @@ import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradie
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
 import { shadowSvg } from '@/core/drawingml/shadow-svg';
 import { languageTag } from '@/core/language-tag';
+import { chartShapesAt } from '@/core/document-model/chart-frame';
 import { leanedRow } from '@/core/document-model/leaned-row';
 import { chartFills } from '@/core/drawingml/chart-fill';
 import { areaFillAttrs } from '@/html/chart-fills';
@@ -664,7 +665,7 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
     );
     return;
   }
-  const svg: Array<string> = [figure, svgOpen(w, h, label)];
+  const svg: Array<string> = [svgOpen(w, h, label)];
   const unshown = new Set<ResourceId>();
   const page: FillPage = {
     nextId: () => `chart-fill-${String(++ctx.chartFills.count)}`,
@@ -700,7 +701,7 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   svg.push('</g>');
   const anchor = { left: 'start', center: 'middle', right: 'end' } as const;
   for (const l of scene.labels) svg.push(labelSvg(l, h, anchor[l.align]));
-  svg.push('</svg></figure>');
+  svg.push('</svg>');
   if (unshown.size > 0) {
     ctx.losses.push({
       severity: 'degraded',
@@ -715,7 +716,20 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
       detail: 'a picture that fills a part of a chart is shown in its own colours, not in two',
     });
   }
-  out.push(svg.join(''));
+  const over = chartShapesAt(chart, w, h);
+  if (over.length === 0) {
+    out.push(`${figure}${svg.join('')}</figure>`);
+    return;
+  }
+  // The shapes drawn over it, each where it stands in the chart's frame.
+  const size = `width:${fmt(w)}pt;height:${fmt(h)}pt`;
+  out.push(`${figure}<div style="position:relative;${size};max-width:100%">${svg.join('')}`);
+  for (const { shape, xPt, yPt } of over) {
+    out.push(`<div style="position:absolute;left:${fmt(xPt)}pt;top:${fmt(yPt)}pt">`);
+    emitShapeBlock(out, shape, ctx);
+    out.push('</div>');
+  }
+  out.push('</div></figure>');
 }
 
 /** A chart rule's stroke, its preset dash as the pattern the PDF draws. */

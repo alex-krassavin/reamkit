@@ -1,5 +1,6 @@
 /**
- * §20.5.2.17 `xdr:grpSp` — the objects a group on a sheet holds.
+ * §20.5.2.17 `xdr:grpSp` — the objects a group on a sheet holds, and `cdr:grpSp`,
+ * those of a group over a chart.
  *
  * A group gives its members a coordinate space of its own: `a:xfrm/a:chOff` and
  * `a:chExt` name that space, and each member's own `a:xfrm` is a rectangle
@@ -50,7 +51,7 @@ export interface GroupMember {
 export function groupMembers(anchor: PoNode, box: SheetBox, order: number): Array<GroupMember> {
   const found: Array<Found> = [];
   for (const group of poChildren(anchor)) {
-    if (!poIs(group, 'xdr:grpSp') || isHiddenObject(group)) continue;
+    if (!poIsLocal(group, 'grpSp') || isHiddenObject(group)) continue;
     const xfrm = transformOf(group);
     const turn = xfrm ? parseXfrm(xfrm) : {};
     collect(group, unanchored(box, turn), turn, found);
@@ -105,7 +106,7 @@ function collect(group: PoNode, box: SheetBox, turn: ShapeTransform, out: Array<
     const y = box.yPt + (off.y + ext.y / 2 - origin.y) * sy;
     const to = isTurned(turn) ? carriedByGroup(turn, centre, { x, y }) : { x, y };
     const at = { xPt: to.x - widthPt / 2, yPt: to.y - heightPt / 2, widthPt, heightPt };
-    if (poIs(node, 'xdr:grpSp')) collect(node, at, turnWithin(turn, own), out);
+    if (poIsLocal(node, 'grpSp')) collect(node, at, turnWithin(turn, own), out);
     else out.push({ node, box: at, groupTurn: turn });
   }
 }
@@ -118,8 +119,11 @@ function hasExtent(width: number, height: number): boolean {
 /**
  * §20.1.7.6 `a:xfrm` — a shape, a picture and a group state it among their
  * properties, a graphic frame on its own.
+ *
+ * @param node The object.
+ * @returns Its transform, where it states one.
  */
-function transformOf(node: PoNode): PoNode | undefined {
+export function transformOf(node: PoNode | undefined): PoNode | undefined {
   const own = poChildren(node).find((c) => poIsLocal(c, 'xfrm'));
   if (own) return own;
   const pr = poChildren(node).find((c) => poIsLocal(c, 'spPr') || poIsLocal(c, 'grpSpPr'));

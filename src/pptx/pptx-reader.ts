@@ -9,15 +9,13 @@
 // (PX5b), all memoized by layout path, plus the per-slide image (PX3a) and chart
 // (PX4a) resolvers.
 
-import { XMLParser } from 'fast-xml-parser';
-
 import type { BodyElement, Chart, SectionProperties, ShapeFill } from '@/core/document-model';
 import type { DocumentReader, ReadResult } from '@/core/ir/adapters';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
 import type { Relationship } from '@/core/opc';
-import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
+import type { ChartSurroundings } from '@/core/drawingml/chart-part';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PlaceholderCascade } from '@/pptx/placeholder-cascade';
 import type { ResolvedDiagram, SlideContext, ThemeFillStyles } from '@/pptx/slide-parser';
@@ -32,6 +30,7 @@ import { chartHostOf } from '@/core/drawingml/chart-parser';
 import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
 import { shapeLosses } from '@/core/drawingml/shape-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
+import { parseChartShapes } from '@/excel/chart-shape-parser';
 import {
   DEFAULT_SCHEME_ALIAS,
   DEFAULT_THEME_PALETTE,
@@ -51,7 +50,7 @@ import { OpcPackage } from '@/core/opc';
 import { loadPptxEmbeddedFonts } from '@/pptx/embedded-fonts';
 import { presetTableStyle } from '@/pptx/preset-table-styles';
 import { powerPointTextStyle } from '@/pptx/powerpoint-text-styles';
-import { resolveAlternateContent } from '@/core/opc/alternate-content';
+import { parseXml } from '@/core/opc/part-xml';
 import { poAttr, poChildren, poFindDescendant, poIntAttr, poIs, poText } from '@/core/po-helpers';
 import { inPaintOrder } from '@/pptx/paint-order';
 import { parsePh } from '@/pptx/sp-helpers';
@@ -72,25 +71,6 @@ const DEFAULT_CY = 6858000;
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
-const parser = new XMLParser({
-  // §4.1 of XML 1.0: a numeric character reference is not an entity — `&#10;`
-  // IS a line feed and every parser must decode it. fast-xml-parser gates that
-  // on `htmlEntities`, which defaults to false, so `&#10;` reached the page as
-  // five literal characters (formats.xlsx writes "Hello,&#10;Calc!"). Named
-  // HTML entities come along with the switch; in XML they are undefined anyway,
-  // and reading `&nbsp;` as a space beats drawing it. Nested DOCTYPE entities
-  // stay unexpanded either way — the parser never registers them (54764-2.xlsx).
-  htmlEntities: true,
-  ignoreAttributes: false,
-  attributeNamePrefix: '@_',
-  // The parser's runaway-nesting guard defaults to 100 tags, which a slide of
-  // nested groups reaches (see word/document-parser).
-  maxNestedTags: 1000,
-  preserveOrder: true,
-  parseAttributeValue: false,
-  parseTagValue: false,
-  trimValues: false,
-});
 
 // Whether a slide is hidden (p:sld@show="0"). The attribute lives on the slide's
 // root element; scan a bounded prefix (the root tag is at the very top) rather
@@ -171,7 +151,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   let embeddedFonts = new Map<string, FontRegistry>();
   const slideParts: Array<{ path: string; data: Uint8Array }> = [];
   if (presData) {
-    const tree = parser.parse(decoder.decode(presData)) as Array<PoNode>;
+    const tree = parseXml(presData);
     const pres = tree.find((n) => poIs(n, 'p:presentation'));
     embeddedFonts = loadPptxEmbeddedFonts(pkg, presPath, pres, (loss: Loss) => losses.push(loss));
     const kids = pres ? poChildren(pres) : [];
@@ -277,8 +257,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
           charts,
           styles.colors,
           resources,
-          styles.themeLineWidths,
-          styles.themeFonts,
+          styles,
           onLoss,
         ),
         resolveHyperlink: makeHyperlinkResolver(pkg, part.path),
@@ -320,23 +299,6 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   };
   losses.push(...shapeLosses(doc));
   return { doc, losses };
-}
-
-/**
- * Parse an OOXML part's bytes into preserve-order {@link PoNode} roots with the
- * module's shared, presentation-tuned {@link XMLParser} (attributes kept, values
- * not coerced, whitespace preserved). Shared with the slide-style resolvers.
- *
- * ISO/IEC 29500-3 §10.2 — `mc:AlternateContent` is resolved first, to the
- * `mc:Fallback` a reader takes when it implements none of the namespaces the
- * choices require. A deck writes the same shape twice this way, and reading the
- * CHOICE means reading markup written for someone else: tdf143222's whole slide
- * is an embedded worksheet whose preview picture lives in the fallback alone,
- * and the choice — written for VML — carries no picture at all, so the slide
- * came out blank. 82 of the corpus's decks carry such a block.
- */
-export function parseXml(data: Uint8Array): Array<PoNode> {
-  return parser.parse(resolveAlternateContent(decoder.decode(data))) as Array<PoNode>;
 }
 
 /**
@@ -542,14 +504,19 @@ function makeSlideChartResolver(
   charts: Map<string, Chart>,
   colors: ColorResolver,
   resources: ResourceStore,
-  themeLineWidths: ReadonlyArray<number> | undefined,
-  themeFonts: ThemeFonts | undefined,
+  theme: Pick<SlideContext, 'themeFonts' | 'themeLineWidths' | 'themeFills' | 'themeEffects'>,
   onLoss: (loss: Loss) => void,
 ): (relId: string) => string | undefined {
-  const host = chartHostOf(pkg, themeLineWidths);
-  const textDefaults: ChartTextDefaults = {
-    ...(themeFonts ? { themeFonts } : {}),
-    ...(themeFonts?.minor.latin ? { family: themeFonts.minor.latin } : {}),
+  const { themeFonts, themeFills, themeEffects } = theme;
+  const around: ChartSurroundings = {
+    resolveColor: colors,
+    textDefaults: {
+      ...(themeFonts ? { themeFonts } : {}),
+      ...(themeFonts?.minor.latin ? { family: themeFonts.minor.latin } : {}),
+    },
+    host: chartHostOf(pkg, theme.themeLineWidths),
+    ...(themeFills ? { styles: { fills: themeFills.fills, effects: themeEffects ?? [] } } : {}),
+    readShapes: parseChartShapes,
   };
   const cache = new Map<string, string | undefined>();
   return (relId) => {
@@ -557,13 +524,7 @@ function makeSlideChartResolver(
     const rel = pkg.getPartRelationships(slidePath).find((r) => r.id === relId);
     const resolved = rel ? pkg.resolveRelatedPart(slidePath, rel) : undefined;
     const chart = resolved
-      ? parseChartPart(
-          pkg,
-          resolved.path,
-          resolved.data,
-          { resolveColor: colors, textDefaults, host },
-          resources,
-        )
+      ? parseChartPart(pkg, resolved.path, resolved.data, around, resources)
       : null;
     for (const loss of chart ? chartLosses(chart) : [unreadChartLoss()]) onLoss(loss);
     let key: string | undefined;
@@ -865,8 +826,7 @@ function partShapes(
       deps.charts,
       deps.colors,
       deps.resources,
-      deps.themeLineWidths,
-      deps.themeFonts,
+      deps,
       deps.onLoss,
     ),
     resolveHyperlink: makeHyperlinkResolver(pkg, path),

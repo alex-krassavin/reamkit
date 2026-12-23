@@ -153,7 +153,7 @@ import type {
   WrapOutline,
 } from '@/layout/wrap-outline';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
-import { shapeAtSize } from '@/core/document-model/chart-frame';
+import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { inkSpan, lineInWindow } from '@/layout/page-cut';
 import { asReached, rowsOfRunningWords } from '@/layout/table-reach';
@@ -1393,6 +1393,14 @@ interface ChartLayout {
   /** Only a metafile has these: a chart draws no bitmaps of its own. */
   readonly images?: ReadonlyArray<ChartImagePrim>;
 }
+
+/** A shape laid out in the frame of another drawing, and its corner from that frame's top left. */
+interface LaidOutMember {
+  readonly laid: ShapeBlockLaidOut;
+  readonly xPt: number;
+  readonly yPt: number;
+}
+
 interface ChartBlockLaidOut extends StandsForParagraph {
   readonly kind: 'chart';
   /**
@@ -1405,6 +1413,8 @@ interface ChartBlockLaidOut extends StandsForParagraph {
   readonly widthPt: number;
   readonly heightPt: number;
   readonly layout: ChartLayout;
+  /** The shapes drawn over it, each from its frame's top left. */
+  readonly over?: ReadonlyArray<LaidOutMember>;
   readonly resolvedAlignment: 'left' | 'center' | 'right' | 'both' | 'distribute';
   readonly spacingBeforePt: number;
   readonly spacingAfterPt: number;
@@ -1467,11 +1477,7 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
    * box: each with its own paths and the corner it is drawn at, measured from
    * the group's top-left.
    */
-  readonly children?: ReadonlyArray<{
-    readonly laid: ShapeBlockLaidOut;
-    readonly xPt: number;
-    readonly yPt: number;
-  }>;
+  readonly children?: ReadonlyArray<LaidOutMember>;
   readonly paths: ReadonlyArray<VectorPath>;
   /** The paths with the line cut back for the heads it ends in, and those heads. */
   readonly ended?: EndedLine;
@@ -9267,6 +9273,17 @@ function layoutChartBlock(
           laidFill(fill, imageResources, options.layoutProfile === 'libreoffice'),
         )
       : { shapes: [], texts: [] };
+  const over = (chart ? chartShapesAt(chart, widthPt, heightPt) : []).map((child) => ({
+    laid: layoutShapeBlock(
+      child.shape,
+      options,
+      fontResources,
+      imageResources,
+      Number.POSITIVE_INFINITY,
+    ),
+    xPt: child.xPt,
+    yPt: child.yPt,
+  }));
   const pp = block.paragraphProperties;
   const lineExtraPt = block.float ? 0 : pictureLineExtra(pp, options);
   // Figure alt text: the drawing's docPr description, else the chart's own title.
@@ -9276,6 +9293,7 @@ function layoutChartBlock(
     widthPt,
     heightPt,
     layout,
+    ...(over.length > 0 ? { over } : {}),
     resolvedAlignment: pp.alignment ?? 'left',
     spacingBeforePt: pp.spacingBefore ?? 0,
     spacingAfterPt: (pp.spacingAfter ?? 0) + lineExtraPt,
@@ -9846,6 +9864,7 @@ function collectImageResources(
   // chart rather than off any element in the body (chart-texture-bg.pptx).
   for (const chart of options.charts?.values() ?? []) {
     for (const picture of chartPictures(chart)) seen.add(picture);
+    visit((chart.shapesOver ?? []).map(({ shape }) => ({ kind: 'shape', shape })));
   }
   // §17.2.1 — and the picture the PAGE is papered with, which is in no body at
   // all: unseen here it has no resource name, and nothing would be drawn for it
@@ -9971,7 +9990,13 @@ function chartPageItems(
   );
   const all = [...shapes, ...texts, ...blits];
   if (ordered) all.sort((a, b) => a.seq - b.seq);
-  return all.map(({ seq: _seq, ...item }) => item);
+  const items: Array<PageItem> = all.map(({ seq: _seq, ...item }) => item);
+  if (!laid.over) return items;
+  emitMembers(laid.over, x, bottomYUp + laid.heightPt, items, pageHeight, structId);
+  // What an author draws over a chart hides the words under it, as in a group.
+  if (!ordered && !buriesWords(items)) return items;
+  const pictureId = nextPictureId++;
+  return items.map((item) => ({ ...item, pictureId }));
 }
 
 /** One primitive of a chart or a drawing on the page: a shape, or the picture that fills it under its outline. */
@@ -10867,6 +10892,31 @@ function emitShapeItems(
 }
 
 /**
+ * The shapes that stand in the frame of another drawing: the members of a group,
+ * and those drawn over a chart.
+ *
+ * @param members    The shapes laid out, and their corners.
+ * @param x          Left edge of the frame.
+ * @param topYUp     Its top edge, in the y-up page frame. A member's y runs DOWN
+ *                   from it.
+ * @param sink       Where the items go.
+ * @param pageHeight The page's height, for the flip to the page frame.
+ * @param figId      Tagged-PDF structure node the drawing is.
+ */
+function emitMembers(
+  members: ReadonlyArray<LaidOutMember>,
+  x: number,
+  topYUp: number,
+  sink: Array<PageItem>,
+  pageHeight: number,
+  figId: number | undefined,
+): void {
+  for (const { laid, xPt, yPt } of members) {
+    emitShapeItems(laid, x + xPt, topYUp - yPt - laid.heightPt, sink, pageHeight, figId);
+  }
+}
+
+/**
  * Everything a shape draws — its shadow, fill, outline, the members of a group
  * and its text — in paint order, into `sink`. {@link emitShapeItems} decides
  * how the page is to paint them.
@@ -11010,18 +11060,7 @@ function emitShapeParts(
       }),
     );
   }
-  for (const child of sh.children ?? []) {
-    // A child's y runs DOWN from the group's top; the page frame here
-    // runs up, so the group's height turns one into the other.
-    emitShapeItems(
-      child.laid,
-      x + child.xPt,
-      bottomYUp + sh.heightPt - child.yPt - child.laid.heightPt,
-      sink,
-      pageHeight,
-      figId,
-    );
-  }
+  emitMembers(sh.children ?? [], x, bottomYUp + sh.heightPt, sink, pageHeight, figId);
   if (sh.frameChrome) {
     sink.push(
       ...frameChromeItems(sh.frameChrome, x, bottomYUp, sh.widthPt, sh.heightPt, pageHeight),
@@ -13335,6 +13374,7 @@ function collectFontResources(
           for (const font of chartFonts(chart)) {
             for (const text of strings) reserveChartText(font, text);
           }
+          visit((chart.shapesOver ?? []).map(({ shape }) => ({ kind: 'shape', shape })));
         }
       }
       // image-block elements use no fonts

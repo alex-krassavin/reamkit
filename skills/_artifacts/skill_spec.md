@@ -4812,6 +4812,24 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none, no guide names a chart's automatic colours.
 - **Checks:** `tests/chart-turns.test.ts` (12 cases).
 
+### Shapes drawn over a chart — 2026-12-23, reamkit 1.40.0 (v1 after the pie of pie as Excel prints it)
+
+- **Change:** what an author draws over a chart (`c:userShapes`, a `cdr:` part of its own) is drawn, on top of all the chart draws and in its
+  frame: shapes, lines, pictures and the members of groups, with their words. `Chart.shapesOver` holds them; `chartShapesAt` places them.
+- **Placed** by shares of the frame (`cdr:relSizeAnchor`), or by the corner alone at a size of their own (`cdr:absSizeAnchor`). A shape turned
+  nearer to a quarter is held lying by its anchor, as on a sheet (probe xr1, taken over from there).
+- **One reader for the three formats** (`src/excel/chart-shape-parser.ts`), over the sheet's `buildShape`. The chart's own `a:themeOverride` gives
+  them its colours, fonts, lines, fills and effects. `parseXml` moved to `src/core/opc/part-xml.ts`.
+- **A shape hides the words of the chart under it**, as a member of a group does, so chart and shapes are one picture then.
+- **HTML** stands them in the chart's figure; **Markdown** keeps their words.
+- **Lost, and said:** a diagram or another chart over a chart; in a `.docx` or an `.xlsx` that is written, all of them.
+- **Counted:** two of 71 corpus files with charts hold any, and only those change: tdf149985.pptx has its see-through ellipse with "$1.4B", and
+  slide 9 of aascu.org_workarea_downloadasset.aspx_id=5864.pptx the red dashed line its arrow points at. Both stand where LibreOffice has them.
+- **Inferred:** where the frame's proportions matter (a turned shape, a group), they are taken from the size the shapes state, as no file says them.
+- **Open:** the shapes over an .xls chart are said to be lost, as before, and not drawn.
+- **Skills:** none, no guide names them.
+- **Checks:** `tests/chart-shapes.test.ts` (12 cases) and one in `tests/chart-losses.test.ts`; none passes on the code before.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`
@@ -4822,7 +4840,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
     alone in the plot or beside a kind that is drawn; trend lines (§21.2.2.211, §2.4.250
     SerAuxTrend) and error bars (§21.2.2.55, §2.4.249 SerAuxErrBar); a data table (§2.4.73
     Dat); a stacked chart's series lines and an area chart's drop lines (§2.4.68 CrtLine);
-    the shapes drawn over a chart, where their part anchors any.
+    the shapes drawn over a chart, where their part anchors any (drawn since 1.40.0).
   - **Degraded:** an .xls bubble chart drawn as a scatter (§2.4.243 Scatter's fBubbles), a
     3-D line or area chart drawn flat, bars that are cylinders, cones or pyramids drawn as
     boxes (§2.4.47 Chart3DBarShape), a logarithmic axis drawn linear (§2.4.341 ValueRange's

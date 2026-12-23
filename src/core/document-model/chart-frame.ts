@@ -10,10 +10,12 @@
  */
 
 import type {
+  Chart,
   ChartBlock,
   ParagraphProperties,
   ShapeBlock,
   ShapeGeometry,
+  ShapeGroupChild,
 } from '@/core/document-model/types';
 import type { Pt } from '@/core/ir';
 import { pt } from '@/core/ir';
@@ -74,4 +76,28 @@ export function shapeAtSize(shape: ShapeBlock, width: Pt, height: Pt): ShapeBloc
   return chart
     ? { ...shape, ...chartFrame({ ...chart, width, height }) }
     : { ...shape, width, height };
+}
+
+/**
+ * The shapes drawn over a chart, where they stand in a frame of a size.
+ *
+ * @param chart    The chart.
+ * @param widthPt  Its frame's width.
+ * @param heightPt Its frame's height.
+ * @returns Each shape at the size it has there, and its corner from the frame's
+ *          top left, as the members of a group stand in theirs.
+ */
+export function chartShapesAt(
+  chart: Chart,
+  widthPt: number,
+  heightPt: number,
+): ReadonlyArray<ShapeGroupChild> {
+  return (chart.shapesOver ?? []).map(({ shape, x, y, width, height }) => ({
+    shape:
+      width === undefined || height === undefined
+        ? shape
+        : { ...shape, width: pt(width * widthPt), height: pt(height * heightPt) },
+    xPt: pt(x * widthPt),
+    yPt: pt(y * heightPt),
+  }));
 }

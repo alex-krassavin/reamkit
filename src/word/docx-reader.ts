@@ -24,7 +24,7 @@ import type { HyperlinkResolver, ImageResolver, ParseContext, ResolvedDiagram } 
 import type { ChartSurroundings } from '@/core/drawingml/chart-part';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
-import { parseXml } from '@/pptx/pptx-reader';
+import { parseXml } from '@/core/opc/part-xml';
 import { packageHasPart } from '@/core/bytes';
 import {
   applyNumbering,
@@ -47,6 +47,7 @@ import { chartHostOf } from '@/core/drawingml/chart-parser';
 import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
 import { shapeLosses } from '@/core/drawingml/shape-losses';
 import { parseChartPart } from '@/core/drawingml/chart-part';
+import { parseChartShapes } from '@/excel/chart-shape-parser';
 import { DEFAULT_THEME_PALETTE, makeColorResolver } from '@/core/drawingml/colors';
 import {
   parseTheme,
@@ -319,7 +320,13 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   const charts = loadCharts(
     pkg,
     chartOwningParts(pkg, sections, main.path),
-    { resolveColor, textDefaults: chartText, host: chartHost },
+    {
+      resolveColor,
+      textDefaults: chartText,
+      host: chartHost,
+      ...(themeStyles ? { styles: themeStyles } : {}),
+      readShapes: parseChartShapes,
+    },
     resources,
   );
   for (const part of framed) {

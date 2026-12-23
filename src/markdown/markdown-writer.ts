@@ -102,6 +102,7 @@ export function writeMarkdown(source: FlowDoc, options: MarkdownWriteOptions = {
     mediaNames: new Map<ResourceId, string>(),
     drawn: new Set<BodyElement>(),
     ...(flow.numbering ? { numbering: flow.numbering } : {}),
+    ...(flow.charts ? { charts: flow.charts } : {}),
   };
 
   if (flow.headersFooters && flow.headersFooters.size > 0) {
@@ -153,6 +154,8 @@ interface EmitCtx {
   readonly notes: NoteNumbers;
   /** The drawings over a spreadsheet grid already written, each once (TableOverlay). */
   readonly drawn: Set<BodyElement>;
+  /** The charts by the name their frames give them, for the shapes drawn over them. */
+  readonly charts?: FlowDoc['charts'];
 }
 
 /** Footnote, endnote and comment ids numbered by where they are referenced. */
@@ -268,6 +271,8 @@ function emitOtherBlock(
     if (img.length > 0) out.push(img);
   } else if (el.kind === 'chart') {
     lose(ctx, 'dropped', FEATURES.charts, 'markdown cannot draw a chart');
+    const over = ctx.charts?.get(el.chart.chartRelId)?.shapesOver;
+    for (const { shape } of over ?? []) emitShape(out, shape, ctx);
   } else {
     emitShape(out, el.shape, ctx);
   }

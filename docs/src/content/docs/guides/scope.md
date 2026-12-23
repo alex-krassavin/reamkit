@@ -1201,9 +1201,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   only to a binary `.bin` (the MorphData control family — check box / option / toggle
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).
-- **Parts of charts.** Trend lines, error bars, a data table under the plot, a stacked
-  chart's series lines and shapes drawn over a chart are left out; 3-D bubbles are drawn
-  as discs, a 3-D surface in flat colours without light and shade, a 3-D line or area
+- **Parts of charts.** Trend lines, error bars, a data table under the plot and a stacked
+  chart's series lines are left out; shapes drawn over a chart are drawn, but not written
+  back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs, a 3-D surface in flat colours without light and shade, a 3-D line or area
   chart flat, a 3-D bar that is a cylinder or a cone as a box, and a logarithmic axis
   linear. A pattern that fills a part of a chart is its even tone, and so is a gradient along
   a line or over a band of a surface; a picture is not stacked up a bar nor put on the sides of a

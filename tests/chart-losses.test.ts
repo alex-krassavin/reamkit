@@ -166,9 +166,13 @@ describe('what is drawn over a chart, or how', () => {
       );
       return said(Ream.parse(zipSync(parts)).losses);
     };
-    expect(over('<cdr:relSizeAnchor></cdr:relSizeAnchor>')).toEqual([
-      'dropped: the shapes drawn over a chart are left out',
+    const anchored = (inside: string) =>
+      `<cdr:relSizeAnchor><cdr:from><cdr:x>0.1</cdr:x><cdr:y>0.1</cdr:y></cdr:from><cdr:to><cdr:x>0.5</cdr:x><cdr:y>0.5</cdr:y></cdr:to>${inside}</cdr:relSizeAnchor>`;
+    expect(over(anchored('<cdr:graphicFrame/>'))).toEqual([
+      'dropped: what is drawn over a chart besides shapes and pictures is left out',
     ]);
+    expect(over(anchored('<cdr:sp><cdr:spPr/></cdr:sp>'))).toEqual([]);
+    expect(over('<cdr:relSizeAnchor></cdr:relSizeAnchor>')).toEqual([]);
     expect(over('')).toEqual([]);
   });
 

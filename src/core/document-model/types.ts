@@ -3240,11 +3240,27 @@ export interface ChartDateAxis {
   readonly max?: number;
 }
 
+/**
+ * A shape an author drew over a chart. It stands in the chart's frame, on top of
+ * all the chart draws, and is placed by shares of the frame from its top left, so
+ * that it goes with the chart at whatever size that is drawn.
+ */
+export interface ChartShape {
+  readonly shape: ShapeBlock;
+  readonly x: number;
+  readonly y: number;
+  /** Its size, in shares of the frame's too; absent, the size `shape` states. */
+  readonly width?: number;
+  readonly height?: number;
+}
+
 /** A parsed chart (§21.2): its type, title, categories, series and rendering options. */
 export interface Chart {
   readonly type: ChartType;
   /** What its reader found and nothing draws, for the loss report; absent, nothing. */
   readonly undrawn?: ReadonlyArray<ChartUndrawn>;
+  /** The shapes drawn over it, in the order they are painted; absent, none. */
+  readonly shapesOver?: ReadonlyArray<ChartShape>;
   readonly title?: string;
   /**
    * The chart's text, role by role, as its application sets it. Absent when

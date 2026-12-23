@@ -37,7 +37,7 @@ import {
   poText,
 } from '@/core/po-helpers';
 import { shapeEffects } from '@/core/drawingml/shape-effects';
-import { parseXml } from '@/pptx/pptx-reader';
+import { parseXml } from '@/core/opc/part-xml';
 import { parseGeometry, parseTxBody } from '@/pptx/slide-parser';
 import { parseLine, parseXfrm } from '@/word/drawing-parser';
 import { groupMembers, unanchored } from '@/excel/drawing-group';
@@ -68,9 +68,10 @@ interface SheetShape {
 /**
  * The namespace a shape's own children carry. A sheet drawing writes them under
  * `xdr:`; the fallback drawing of a SmartArt diagram writes the SAME children
- * under `dsp:` (§ MS-ODRAWXML 2.1) — one reader serves both.
+ * under `dsp:` (§ MS-ODRAWXML 2.1), and a shape over a chart under `cdr:` — one
+ * reader serves all three.
  */
-type ShapeNs = 'xdr' | 'dsp';
+type ShapeNs = 'xdr' | 'dsp' | 'cdr';
 
 /** A relationship id of the drawing's own part → the picture it names. */
 type ImageResolver = (relId: string) => ResourceId | undefined;
@@ -78,8 +79,8 @@ type ImageResolver = (relId: string) => ResourceId | undefined;
 const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnchor'] as const;
 
 /**
- * One `xdr:sp` / `dsp:sp` as a {@link ShapeBlock} in the box it occupies, or
- * undefined when it would draw nothing at all.
+ * One `xdr:sp` / `dsp:sp` / `cdr:sp` as a {@link ShapeBlock} in the box it occupies,
+ * or undefined when it would draw nothing at all.
  *
  * @param sp     The shape element.
  * @param box    The box it occupies on the page.
@@ -93,8 +94,9 @@ const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnc
  * @param themeEffectStyles `a:effectStyleLst` nodes, indexed by `<a:effectRef idx>`.
  * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
  * @param resolveImage      The pictures shapes are filled with.
+ * @returns The shape, floating at its box's corner.
  */
-function buildShape(
+export function buildShape(
   sp: PoNode,
   box: AnchorBox,
   within: ShapeTransform | 'anchor',

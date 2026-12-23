@@ -109,6 +109,10 @@ export function chartSpaceLosses(
     const detail = 'a chart lost the pictures that fill its parts';
     out.push({ severity: 'dropped', detail });
   }
+  if (chart.shapesOver) {
+    const detail = 'a chart lost the shapes drawn over it';
+    out.push({ severity: 'dropped', detail });
+  }
   return out;
 }
 

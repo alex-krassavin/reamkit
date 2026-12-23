@@ -54,6 +54,7 @@ import {
 } from '@/excel';
 import { bytesInclude, packageHasPart } from '@/core/bytes';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
+import { parseChartShapes } from '@/excel/chart-shape-parser';
 import { langOfCharset } from '@/core/fonts/scripts';
 import { OLD_THEME_RULE_GREY } from '@/core/drawingml/chart-parser';
 import { noDiagramOverrideLoss } from '@/pptx/slide-parser';
@@ -706,7 +707,13 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
     workbookPrinter(sharedStrings, styles, date1904),
     date1904,
   );
-  const around = { resolveColor, textDefaults: chartText, host: { ...chartHost, cells } };
+  const around = {
+    resolveColor,
+    textDefaults: chartText,
+    host: { ...chartHost, cells },
+    styles: { fills: themeFillStyles, effects: themeEffectStyles },
+    readShapes: parseChartShapes,
+  };
   const unread = new Set<string>();
   for (const path of new Set(
     sheetsOut.flatMap((sheet) => (sheet.charts ?? []).map((c) => c.chartPartPath)),

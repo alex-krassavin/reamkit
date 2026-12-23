@@ -17,7 +17,8 @@ import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
 import { Ream } from '@/index';
 import { layoutStyledDocument } from '@/layout/styled-layout';
-import { parseXml, readPptx } from '@/pptx/pptx-reader';
+import { parseXml } from '@/core/opc/part-xml';
+import { readPptx } from '@/pptx/pptx-reader';
 
 const ROBOTO = new Uint8Array(
   readFileSync(new URL('./fixtures/fonts/Roboto-Regular.ttf', import.meta.url)),

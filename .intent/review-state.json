@@ -22,18 +22,18 @@
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "7081316e186dbf4d6481670f842e28e38f078d96041d58ce7254dca72a45e410",
+      "fingerprint": "140e9f8159d7ef30650204164b606c294b88efc33e1f3977e53082c1dd8e07f8",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
         "src/core/converter/ream.ts": "5d1a76488f305b15e11347b00464fee5a34eb2e827029fc4c391ddf2c5fd98ea",
-        "src/markdown/markdown-writer.ts": "600ae818233bf91c1913c3b65dabc344235754d7a841bbc96ee1bf2f4e185927"
+        "src/markdown/markdown-writer.ts": "662fba0a37747dc23798deeddbd61db8cfa07faaf2edfe0ab398ccac3e0f8c36"
       },
-      "head": "e801322b9ae3e8d0a3c192bb2302fd2d693121fb",
+      "head": "2b409eb46d4000da7649f78db87112f608a9e207",
       "outcome": "updated",
-      "reason": "Opening a protected file with its password and refusing a locked .xls: the guidance states both; rebased over chart fills and colours, which touch neither.",
+      "reason": "Put on top of 9938b53 as reviewed in a5f58b1; its spec entry is unchanged and no skill guidance is affected.",
       "evidence": [
-        "Changed: docs/src/content/docs/guides/examples.md, src/core/converter/ream.ts"
+        "Changed: src/markdown/markdown-writer.ts at 2b409eb46d4000da7649f78db87112f608a9e207"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "92a3ab8f2bb4f26a1df7278c234c4140148e7b1bcf0c00ea6f8d349a165ed890",
+      "fingerprint": "0af2d70cb46e380f65b8fef50df50bbce16072243c9c06ffcfb44424723d4b0e",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "7a476a34b7d82223d4ea0b25baf05b8f639757c743d18ea0335976c668288878",
+        "skills/_artifacts/skill_spec.md": "f52e12ab33a5cfaf4dd5635fdf2f18244fe08244557a7e14f6fc42c73caea91c",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "c0bf782fd93b57a7fe45f9852e273876d590f9a87803f44da9e1930746849766",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -103,16 +103,16 @@
         "src/core/style-cascade/word-default-font.ts": "9b155c3a1816e9d548929d45d89eb4ebc9c4a3d56704efaebe7ce2ec90ea8637",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c",
-        "src/markdown/markdown-writer.ts": "600ae818233bf91c1913c3b65dabc344235754d7a841bbc96ee1bf2f4e185927",
+        "src/markdown/markdown-writer.ts": "662fba0a37747dc23798deeddbd61db8cfa07faaf2edfe0ab398ccac3e0f8c36",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "281fade1110e736d2b1e01ff0627f2c0e25adcb1",
+      "head": "2b409eb46d4000da7649f78db87112f608a9e207",
       "outcome": "updated",
-      "reason": "Opening a protected file with its password and refusing a locked .xls: the guidance states both; rebased over chart fills and colours, which touch neither.",
+      "reason": "Put on top of 9938b53 as reviewed in a5f58b1; its spec entry is unchanged and no skill guidance is affected.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md"
+        "Changed: skills/_artifacts/skill_spec.md, src/markdown/markdown-writer.ts at 2b409eb46d4000da7649f78db87112f608a9e207"
       ]
     }
   }
