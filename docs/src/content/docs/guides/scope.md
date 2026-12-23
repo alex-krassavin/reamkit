@@ -1031,6 +1031,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   number before them does not, and an address becomes a clickable PDF annotation / HTML `<a>`. A jump to another
   slide leads to it; one to a hidden slide or to the end of the show leads nowhere, and neither does an action that
   starts a program, a macro or a film.
+- **Links on shapes and pictures** of a slide, by the same rules: a click anywhere on the shape follows it. A link on a
+  chart, a table or a diagram as a whole is left out and reported as a loss.
 - **Legacy `.ppt`** (PowerPoint 97–2003) — the binary `PowerPoint Document` stream
   inside the OLE2/CFB container, reached through the Current User → UserEditAtom →
   PersistDirectoryAtom indirection. Each slide becomes one page at the deck size

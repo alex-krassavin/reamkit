@@ -146,6 +146,7 @@ import type {
   PlacedFloat,
   Reach,
 } from '@/layout/float-position';
+import type { DrawingLink } from '@/layout/drawing-link';
 import type { LineDrawing } from '@/layout/line-drawings';
 import type { PlacedBox } from '@/layout/placed-boxes';
 import type { LineReach } from '@/layout/box-cut';
@@ -166,6 +167,7 @@ import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { scaledShape } from '@/core/document-model/scaled-shape';
 import { scaledText } from '@/core/metafile/text-size';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
+import { clickableSink, drawingLink } from '@/layout/drawing-link';
 import { inkSpan, lineInWindow } from '@/layout/page-cut';
 import { asReached, rowsOfRunningWords } from '@/layout/table-reach';
 import {
@@ -1273,6 +1275,11 @@ interface StandsForParagraph {
   readonly keepNext?: boolean;
 }
 
+/** A drawing that may be a link as a whole. */
+interface ClickableDrawing {
+  readonly link?: DrawingLink;
+}
+
 /** A drawing laid out as a block of its own: a picture, a shape or a chart. */
 type DrawingBlock = ImageBlockLaidOut | ShapeBlockLaidOut | ChartBlockLaidOut;
 
@@ -1343,7 +1350,7 @@ interface LaidOutMember {
   readonly yPt: number;
 }
 
-interface ChartBlockLaidOut extends StandsForParagraph {
+interface ChartBlockLaidOut extends StandsForParagraph, ClickableDrawing {
   readonly kind: 'chart';
   /**
    * What a tagged PDF should call this Figure when the drawing carries no
@@ -1365,7 +1372,7 @@ interface ChartBlockLaidOut extends StandsForParagraph {
   readonly altText?: string;
 }
 
-interface ImageBlockLaidOut extends StandsForParagraph {
+interface ImageBlockLaidOut extends StandsForParagraph, ClickableDrawing {
   readonly kind: 'image';
   readonly float?: PlacedFloat;
   readonly widthPt: number;
@@ -1409,7 +1416,7 @@ interface ImageBlockLaidOut extends StandsForParagraph {
 // y-up frame at (widthPt × heightPt); the page-placement transform (rotation
 // about the centre + flips + translate) is finalised at pagination, once the
 // shape's page position is known.
-interface ShapeBlockLaidOut extends StandsForParagraph {
+interface ShapeBlockLaidOut extends StandsForParagraph, ClickableDrawing {
   readonly kind: 'shape';
   readonly float?: PlacedFloat;
   readonly widthPt: number;
@@ -7795,6 +7802,7 @@ function layoutImageBlock(
     spacingAfterPt: (image.paragraphProperties.spacingAfter ?? 0) + lineExtraPt,
     ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     ...(image.altText ? { altText: image.altText } : {}),
+    ...drawingLink(image),
     ...anchored(image.float, { widthPt, heightPt, ...turnOf(image), picture: true }, options),
   };
 }
@@ -9043,6 +9051,7 @@ function layoutShapeBlock(
     ...(upright && vertical && shape.vml === true ? { verticalTurnsUpright: true } : {}),
     ...(vertical ? { vertical } : {}),
     ...(shape.altText ? { altText: shape.altText } : {}),
+    ...drawingLink(shape),
     ...anchored(
       shape.float,
       {
@@ -9113,6 +9122,7 @@ function layoutMetafileBlock(
     ...(lineExtraPt > 0 ? { lineExtraPt } : {}),
     figureRole: 'Image',
     ...(image.altText ? { altText: image.altText } : {}),
+    ...drawingLink(image),
     ...anchored(image.float, { widthPt, heightPt, ...turnOf(image), picture: true }, options),
   };
 }
@@ -25602,6 +25612,26 @@ class SheetView {
   }
 }
 
+/** The sink of a drawing on the page, where a click on it leads somewhere (see clickableSink). */
+function clickableAt(
+  sink: Array<PageItem>,
+  block: DrawingBlock,
+  x: number,
+  topYUp: number,
+  pageHeight: number,
+): Array<PageItem> {
+  const { link, kind, widthPt, heightPt } = block;
+  const turnDeg =
+    kind === 'image' ? block.rotationDeg : kind === 'shape' ? turnOf(block).turnDeg : 0;
+  return clickableSink(sink, link, {
+    x: pt(x),
+    y: pt(pageHeight - topYUp),
+    width: pt(widthPt),
+    height: pt(heightPt),
+    ...(turnDeg ? { turnDeg } : {}),
+  });
+}
+
 /** A sink that marks each item it takes as seen through `window` (PageItemBase.window). */
 const seenThrough = (target: Array<PageItem>, window: PageWindow): Array<PageItem> =>
   ({
@@ -27051,7 +27081,8 @@ function paginateSections(
       if (pb.pageBreakAfter) asm.pendingPageBreak = true;
     } else if (block.kind === 'image') {
       const figId = builder ? createFigure(builder, block.altText, 'Image') : undefined;
-      const emitImageAt = (x: number, topYUp: number, sink: Array<PageItem>) => {
+      const emitImageAt = (x: number, topYUp: number, layer: Array<PageItem>) => {
+        const sink = clickableAt(layer, block, x, topYUp, asm.ctx.pageHeight);
         const ins = block.drawInset;
         sink.push({
           type: 'image',
@@ -27108,8 +27139,11 @@ function paginateSections(
       // What stands behind a picture is no figure beside it.
       const figId =
         builder && !block.isBack ? createFigure(builder, block.altText, 'Shape') : undefined;
-      const emitShapeAt = (x: number, bottomYUp: number, sink: Array<PageItem>) =>
-        emitShapeItems(block, x, bottomYUp, sink, asm.ctx.pageHeight, figId);
+      const emitShapeAt = (x: number, bottomYUp: number, layer: Array<PageItem>) => {
+        const { pageHeight } = asm.ctx;
+        const sink = clickableAt(layer, block, x, bottomYUp + block.heightPt, pageHeight);
+        emitShapeItems(block, x, bottomYUp, sink, pageHeight, figId);
+      };
       if (block.float) {
         const at = placeAtAnchor(block, block.float);
         const { x: fx, topYUp: fy, sink } = at;
@@ -27158,8 +27192,11 @@ function paginateSections(
       const figId = builder
         ? createFigure(builder, block.altText, block.figureRole ?? 'Chart')
         : undefined;
-      const emitChartAt = (x: number, bottomYUp: number, sink: Array<PageItem>) => {
-        sink.push(...chartPageItems(block, x, bottomYUp, asm.ctx.pageHeight, figId));
+      const emitChartAt = (x: number, bottomYUp: number, layer: Array<PageItem>) => {
+        const topYUp = bottomYUp + block.heightPt;
+        clickableAt(layer, block, x, topYUp, asm.ctx.pageHeight).push(
+          ...chartPageItems(block, x, bottomYUp, asm.ctx.pageHeight, figId),
+        );
       };
       if (block.float) {
         const at = placeAtAnchor(block, block.float);

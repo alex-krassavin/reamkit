@@ -207,6 +207,23 @@ class Pictures {
   }
 }
 
+/**
+ * What an item has become, its link on one part of it. A button that is all
+ * see-through draws nothing and is clicked on all the same.
+ */
+function linkedOnce(item: PageItem, parts: ReadonlyArray<PageItem>): ReadonlyArray<PageItem> {
+  if (!item.link || parts.length === 1) return parts;
+  if (parts.length === 0) {
+    if (item.type !== 'shape') return [];
+    const { transform } = item.shape;
+    return [{ ...item, shape: { paths: [], transform } }];
+  }
+  return parts.map((part, i) => {
+    const { link: _again, ...plain } = part;
+    return i === 0 ? part : plain;
+  });
+}
+
 /** One page, gone through in the order it is painted in. */
 class PageFlattener {
   private readonly ground: PageGround;
@@ -247,7 +264,10 @@ class PageFlattener {
         for (const it of solid) this.paint(it);
       }
     }
-    return { ...page, commands: page.commands.flatMap((item) => this.now.get(item) ?? [item]) };
+    const commands = page.commands.flatMap((item) =>
+      linkedOnce(item, this.now.get(item) ?? [item]),
+    );
+    return { ...page, commands };
   }
 
   private paint(item: PageItem): void {

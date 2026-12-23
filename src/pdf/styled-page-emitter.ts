@@ -42,6 +42,7 @@ import type { PlacedScreen } from '@/pdf/dot-screen';
 import { pt } from '@/core/ir';
 import { preparePdfEncryption } from '@/pdf/encryption';
 import {
+  clipBounds,
   metafileItems,
   pageItemBounds,
   pageLayers,
@@ -1193,6 +1194,21 @@ interface LinkRegion {
   readonly structId?: number;
 }
 
+/** The link region of a drawing that leads somewhere, on a page of this height. */
+function drawingRegion({ link, structId }: PageItem, pageHeight: number): LinkRegion | undefined {
+  if (!link) return undefined;
+  const { href, anchor } = link.target;
+  const safe = href !== undefined ? sanitizeHref(href) : undefined;
+  if (safe === undefined && anchor === undefined) return undefined;
+  const { x0, y0, x1, y1 } = clipBounds(link.box);
+  return {
+    ...(safe !== undefined ? { href: safe } : { anchor: anchor! }),
+    text: link.text,
+    rect: [x0, pageHeight - y1, x1, pageHeight - y0],
+    ...(structId !== undefined ? { structId } : {}),
+  };
+}
+
 /**
  * The PDF dash array and phase a border is stroked with (ISO 32000-1 §8.4.3.6),
  * for a §18.18.3 / §17.18.2 pattern; an empty string means a solid rule.
@@ -1355,6 +1371,12 @@ function emitPageContent(
   // PageDoc coordinates are top-left/y-down (the frozen schema); PDF paints in
   // a y-up bottom-left frame, so every page-frame y converts as `H - y` here.
   const H = page.height;
+  // Drawings first: a viewer gives a click to the last of the links that lie over
+  // each other, and that is the words' own.
+  for (const item of commands) {
+    const region = drawingRegion(item, H);
+    if (region) links.push(region);
+  }
   const out: Array<string> = [];
 
   // Cell backgrounds (fills) first — they sit underneath text and borders.

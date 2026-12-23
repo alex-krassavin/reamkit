@@ -1,10 +1,10 @@
 // The links on the words of a slide's or a sheet's shape, `a:hlinkClick` and
 // `a:hlinkMouseOver`: where they lead and what they make of the words' look.
 
-import type { RunProperties } from '@/core/document-model';
+import type { LinkTarget, RunProperties } from '@/core/document-model';
 import type { ColorResolver } from '@/core/drawingml/colors';
 import type { PoNode } from '@/core/po-helpers';
-import type { LinkResolver, LinkTarget } from '@/pptx/slide-places';
+import type { LinkResolver } from '@/pptx/slide-places';
 import { poAttr, poChildren, poFindDescendant, poIs } from '@/core/po-helpers';
 import { settleRunProps } from '@/pptx/sp-helpers';
 

@@ -1,12 +1,6 @@
 // The slides of a deck as the places its links jump to.
 
-/** Where a click leads: outside by its URL, or to a slide by the bookmark it stands under. */
-export interface LinkTarget {
-  /** An external URL. */
-  readonly href?: string;
-  /** The bookmark of a slide of this deck. */
-  readonly anchor?: string;
-}
+import type { LinkTarget } from '@/core/document-model';
 
 /**
  * Finds where an `a:hlinkClick` leads.

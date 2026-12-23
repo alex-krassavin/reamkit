@@ -47,6 +47,7 @@ import type {
   ImageBlock,
   ImageCrop,
   LineEnd,
+  LinkTarget,
   NoteNumberRestart,
   NoteSeparatorKind,
   Numbering,
@@ -2408,7 +2409,7 @@ function drawingXml(
     float,
     cx,
     cy,
-    `<wp:docPr id="${id}" name="Image ${id}"${descr}/>`,
+    `<wp:docPr id="${id}" name="Image ${id}"${descr}${clickXml(look?.link, state, scope)}`,
     graphic,
     state,
     scope,
@@ -2483,6 +2484,7 @@ type PictureLook = Pick<
   | 'colorChange'
   | 'relativeSize'
   | 'effectExtent'
+  | 'link'
 > &
   Pick<ShapeFill, 'duotone'>;
 
@@ -2601,7 +2603,7 @@ function shapeDrawingXml(
     shape.float,
     cx,
     cy,
-    `<wp:docPr id="${id}" name="Shape ${id}"${descr}/>`,
+    `<wp:docPr id="${id}" name="Shape ${id}"${descr}${clickXml(shape.link, state, scope)}`,
     graphic,
     state,
     scope,
@@ -4024,21 +4026,44 @@ function paragraphXml(
 // w:hyperlink container: @r:id for an external target (allocates a rel),
 // @w:anchor for an internal bookmark reference.
 function hyperlinkXml(run: Run, inner: string, state: WriteState, scope: PartScope): string {
-  const target = run.href === undefined ? undefined : keptHref(run.href);
-  if (target !== undefined) {
-    const id = `rId${++scope.relSeq}`;
-    scope.rels.push({ id, type: REL_HYPERLINK, target, targetMode: 'External' });
-    return `<w:hyperlink r:id="${id}">${inner}</w:hyperlink>`;
-  }
   if (run.href !== undefined) {
-    state.losses.push({
-      severity: 'degraded',
-      feature: FEATURES.hyperlinks,
-      detail: 'a link whose target has a disallowed scheme is written as plain text',
-    });
-    return inner;
+    const id = externalLink(run.href, state, scope);
+    return id === undefined ? inner : `<w:hyperlink r:id="${id}">${inner}</w:hyperlink>`;
   }
   return `<w:hyperlink w:anchor="${escapeAttr(run.anchor!)}">${inner}</w:hyperlink>`;
+}
+
+/** The relationship of an external link; nothing for one a file may not have, which is told. */
+function externalLink(href: string, state: WriteState, scope: PartScope): string | undefined {
+  const target = keptHref(href);
+  if (target !== undefined) return linkRel(target, 'External', scope);
+  state.losses.push({
+    severity: 'degraded',
+    feature: FEATURES.hyperlinks,
+    detail: 'a link whose target has a disallowed scheme is written as plain text',
+  });
+  return undefined;
+}
+
+function linkRel(target: string, targetMode: 'External' | 'Internal', scope: PartScope): string {
+  const id = `rId${++scope.relSeq}`;
+  scope.rels.push({ id, type: REL_HYPERLINK, target, targetMode });
+  return id;
+}
+
+/**
+ * The end of a drawing's `wp:docPr`, with its link in it (§21.1.2.3.5). A bookmark
+ * is a target within the file, `#` and its name, as Word writes one (tdf127339.docx).
+ */
+function clickXml(link: LinkTarget | undefined, state: WriteState, scope: PartScope): string {
+  const id =
+    link?.href !== undefined
+      ? externalLink(link.href, state, scope)
+      : link?.anchor !== undefined
+        ? linkRel(`#${encodeURIComponent(link.anchor)}`, 'Internal', scope)
+        : undefined;
+  if (id === undefined) return '/>';
+  return `><a:hlinkClick xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" r:id="${id}"/></wp:docPr>`;
 }
 
 // §17.3.3.29 — the character the reader reads a `w:softHyphen` as.

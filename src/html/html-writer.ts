@@ -27,6 +27,7 @@ import type {
   ChartBlock,
   Comment,
   ImageBlock,
+  LinkTarget,
   Paragraph,
   ParagraphProperties,
   Run,
@@ -429,11 +430,14 @@ function collectReferencedAnchors(body: ReadonlyArray<BodyElement>): ReadonlySet
         for (const row of el.table.rows) for (const cell of row.cells) visit(cell.content);
       } else if (el.kind === 'shape') {
         visitShape(el.shape);
+      } else if (el.kind === 'image' && el.image.link?.anchor !== undefined) {
+        out.add(el.image.link.anchor);
       }
     }
   };
   // §20.5.2.17 — a group's members carry text of their own, however deep.
   const visitShape = (shape: ShapeBlock): void => {
+    if (shape.link?.anchor !== undefined) out.add(shape.link.anchor);
     if (shape.text) visit(shape.text.content);
     for (const child of shape.children ?? []) visitShape(child.shape);
   };
@@ -984,7 +988,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const figureCss = blockFigureCss(shape.paragraphProperties);
   const text = shape.text;
   if (!text || text.content.length === 0) {
-    out.push(`<figure${figureCss}>${svg.join('')}</figure>`);
+    out.push(`<figure${figureCss}>${inLink(svg.join(''), shape.link, ctx)}</figure>`);
     return;
   }
   // A text box: the geometry as a positioned backdrop, the content overlaid
@@ -1001,15 +1005,25 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const flow = columns
     ? `column-count:${String(columns.count)};column-gap:${fmt(columns.gap ?? 0)}pt;column-fill:auto`
     : `display:flex;flex-direction:column;justify-content:${justify}`;
-  out.push(
-    `<figure${figureCss}>` +
-      `<div style="position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt;max-width:100%">` +
-      `<div style="position:absolute;left:0;top:0">${svg.join('')}</div>` +
-      `<div style="position:absolute;left:${fmt(il)}pt;right:${fmt(ir)}pt;top:${fmt(it)}pt;bottom:${fmt(ib)}pt;` +
-      `${flow};overflow:hidden">`,
-  );
-  for (const child of text.content) emitBlock(out, child, ctx);
-  out.push('</div></div></figure>');
+  const words: Array<string> = [];
+  for (const child of text.content) emitBlock(words, child, ctx);
+  // A link cannot stand in a link: where the words have their own, the shape is one without them.
+  const isApart = words.some((html) => html.includes('<a href='));
+  const drawn = isApart ? inLink(svg.join(''), shape.link, ctx) : svg.join('');
+  const open =
+    `<div style="position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt;max-width:100%">` +
+    `<div style="position:absolute;left:0;top:0">${drawn}</div>` +
+    `<div style="position:absolute;left:${fmt(il)}pt;right:${fmt(ir)}pt;top:${fmt(it)}pt;bottom:${fmt(ib)}pt;` +
+    `${flow};overflow:hidden">`;
+  const close = '</div></div>';
+  if (!shape.link || isApart) {
+    out.push(`<figure${figureCss}>${open}`, ...words, `${close}</figure>`);
+    return;
+  }
+  // The words of a shape that is a link look like any others.
+  const look = 'color:inherit;text-decoration:none';
+  const whole = inLink([open, ...words, close].join('\n'), shape.link, ctx, look);
+  out.push(`<figure${figureCss}>${whole}</figure>`);
 }
 
 /** The picture a shape is filled with, where the page can show it; what it cannot is told. */
@@ -1170,24 +1184,35 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
   if (run.commentRangeRefs && run.commentRangeRefs.length > 0) {
     html = `<span class="comment-range">${html}</span>`;
   }
-  if (run.href === undefined && run.anchor !== undefined) {
+  return inLink(html, run, ctx);
+}
+
+/**
+ * Something in the link a click on it follows; as it is where it has none, or one
+ * a page may not have, which is told.
+ *
+ * @param html   What is clicked on.
+ * @param target Where the link leads, if there is one.
+ * @param ctx    The document.
+ * @param css    The looks of the link itself.
+ */
+function inLink(html: string, target: LinkTarget | undefined, ctx: EmitCtx, css = ''): string {
+  const style = css ? ` style="${css}"` : '';
+  const { href, anchor } = target ?? {};
+  if (href === undefined) {
     // Internal link: a #-fragment to the bookmark's id — a document-local
     // name, not a URL, so the scheme allowlist does not apply.
-    return `<a href="#bm-${encodeURIComponent(run.anchor)}">${html}</a>`;
+    if (anchor === undefined) return html;
+    return `<a href="#bm-${encodeURIComponent(anchor)}"${style}>${html}</a>`;
   }
-  if (run.href !== undefined) {
-    // Untrusted input: only allowlisted schemes become clickable (core/links).
-    const safe = sanitizeHref(run.href);
-    if (safe !== undefined) {
-      html = `<a href="${escapeAttr(safe)}">${html}</a>`;
-    } else {
-      ctx.losses.push({
-        severity: 'degraded',
-        feature: FEATURES.hyperlinks,
-        detail: `hyperlink target with a disallowed scheme rendered as plain text`,
-      });
-    }
-  }
+  // Untrusted input: only allowlisted schemes become clickable (core/links).
+  const safe = sanitizeHref(href);
+  if (safe !== undefined) return `<a href="${escapeAttr(safe)}"${style}>${html}</a>`;
+  ctx.losses.push({
+    severity: 'degraded',
+    feature: FEATURES.hyperlinks,
+    detail: `hyperlink target with a disallowed scheme rendered as plain text`,
+  });
   return html;
 }
 
@@ -2088,7 +2113,9 @@ function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): vo
   if (pp.spacingAfter !== undefined && pp.spacingAfter > 0) {
     css.push(`margin-bottom:${fmt(pp.spacingAfter)}pt`);
   }
-  out.push(`<figure${css.length > 0 ? ` style="${css.join(';')}"` : ''}>${picture}</figure>`);
+  out.push(
+    `<figure${css.length > 0 ? ` style="${css.join(';')}"` : ''}>${inLink(picture, image.link, ctx)}</figure>`,
+  );
 }
 
 /** What of a picture is shown, alone in its paragraph or in a line. */

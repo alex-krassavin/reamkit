@@ -74,6 +74,7 @@ export type {
   ImageBlock,
   ImageCrop,
   InlineImage,
+  LinkTarget,
   MathAccent,
   MathBar,
   MathBorderBox,

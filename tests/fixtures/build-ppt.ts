@@ -257,6 +257,8 @@ export interface PptBoxInput {
   }>;
   /** The links after the text: the words each is on and what its InteractiveInfoAtom says. */
   readonly links?: ReadonlyArray<PptTextLink>;
+  /** What a click on the shape itself does, and what the mouse over it does. */
+  readonly clicks?: ReadonlyArray<Omit<PptTextLink, 'from' | 'to'>>;
   /** A TextSpecialInfoAtom after the box's text, as for a slide's inline text. */
   readonly langRuns?: PptSlideInput['langRuns'];
   // A StyleTextPropAtom after the box's text, as for a slide's inline text:
@@ -1214,6 +1216,7 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
     ph[4] = box.placeholderId ?? 0;
     clientData.push(rec(RT_PLACEHOLDER_ATOM, 0, false, ph));
   }
+  clientData.push(...(box.clicks ?? []).map(interactiveInfo));
   if (box.props9) clientData.push(pp9Tags([styleTextProp9(box.props9)]));
   if (clientData.length > 0) parts.push(rec(FBT_CLIENT_DATA, 0, true, concat(clientData)));
   if (box.text === undefined && box.outlineRef !== undefined) {
@@ -1413,21 +1416,21 @@ function slideAtom(masterIdRef: number, flags = SLIDE_FLAG_MASTER_SCHEME, layout
 
 // A metacharacter atom (§2.9.47 to §2.9.52): its character's place, then for a
 // DateTimeMCAtom the format's number and for an RTFDateTimeMCAtom 64 characters.
-function textLink({ from, to, over = false, ...click }: PptTextLink): Uint8Array {
+function interactiveInfo(click: Omit<PptTextLink, 'from' | 'to'>): Uint8Array {
   const { action = 4, id = 0, jump = 0, linkTo = action === 4 ? 8 : 0xff } = click; // LT_Url, or LT_Nil
   const info = new Uint8Array(16); // soundIdRef, exHyperlinkIdRef, action … hyperlinkType
   new DataView(info.buffer).setUint32(4, id, true);
   info[8] = action;
   info[10] = jump;
   info[12] = linkTo;
+  return rec(0x0ff2, click.over ? 1 : 0, true, rec(0x0ff3, 0, false, info));
+}
+
+function textLink({ from, to, ...click }: PptTextLink): Uint8Array {
   const range = new Uint8Array(8);
   new DataView(range.buffer).setInt32(0, from, true);
   new DataView(range.buffer).setInt32(4, to, true);
-  const instance = over ? 1 : 0;
-  return concat([
-    rec(0x0ff2, instance, true, rec(0x0ff3, 0, false, info)),
-    rec(0x0fdf, instance, false, range),
-  ]);
+  return concat([interactiveInfo(click), rec(0x0fdf, click.over ? 1 : 0, false, range)]);
 }
 
 function hyperlink(link: NonNullable<BuildPptOptions['hyperlinks']>[number]): Uint8Array {

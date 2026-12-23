@@ -30,8 +30,8 @@
 import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
 import type { ArtGroup, ArtRect } from '@/core/ole/art-place';
-import type { ImageCrop } from '@/core/document-model';
-import type { LinkTarget, SlideJump } from '@/pptx/slide-places';
+import type { ImageCrop, LinkTarget } from '@/core/document-model';
+import type { SlideJump } from '@/pptx/slide-places';
 
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { decodeBmp, isBmp } from '@/core/bmp';
@@ -510,6 +510,8 @@ export interface PptShape {
   readonly paragraphs?: ReadonlyArray<PptParagraph>;
   readonly image?: PptImage;
   readonly autoShape?: PptAutoShape;
+  /** Where a click on the shape leads; its words may have links of their own. */
+  readonly link?: LinkTarget;
 }
 /**
  * A slide's background (PPT-12) — the fill on the shape MS-ODRAW marks with
@@ -1491,6 +1493,7 @@ function collectShapeContainers(
       let textInsetsPt: PptShape['textInsetsPt'];
       let noWrap = false;
       let textAnchor: number | undefined;
+      let link: LinkTarget | undefined;
       for (const child of shapeRecords(r.data)) {
         if (child.type === FBT_FSP) {
           shapeType = child.instance;
@@ -1502,6 +1505,12 @@ function collectShapeContainers(
           placeholder = ph !== undefined;
           placeholderId = ph !== undefined && ph.length > 4 ? ph[4] : undefined;
           props9 = findChild(pp9Records(child.data), (c) => c.type === RT_STYLE_TEXT_PROP9_ATOM);
+          // …with what a click on the shape does, and what the mouse over it does behind that.
+          const info = [...records(child.data)].find(
+            (c) => c.type === RT_INTERACTIVE_INFO && c.instance === 0,
+          );
+          const click = info && clickIn(info);
+          link = click && env.targetOf?.(click);
         } else if (child.type === FBT_CLIENT_TEXTBOX) textbox = child.data;
         else if (child.type === FBT_OPT) {
           pib = optProperty(child.data, child.instance, PROP_PIB);
@@ -1665,6 +1674,7 @@ function collectShapeContainers(
           ...(textParas ? { paragraphs: textParas } : {}),
           ...(image ? { image } : {}),
           ...(autoShape ? { autoShape } : {}),
+          ...(link ? { link } : {}),
         });
       }
     } else if (r.isContainer) {

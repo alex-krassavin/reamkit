@@ -23,6 +23,7 @@
 
 import type {
   BodyElement,
+  LinkTarget,
   Numbering,
   NumberingLevel,
   Paragraph,
@@ -276,7 +277,7 @@ function emitOtherBlock(
     }
   } else if (el.kind === 'image') {
     const img = pictureMarkdown(el.image.resource, el.image.altText, ctx);
-    if (img.length > 0) out.push(img);
+    if (img.length > 0) out.push(linkify(img, el.image.link ?? {}, ctx));
   } else if (el.kind === 'chart') {
     lose(ctx, 'dropped', FEATURES.charts, 'markdown cannot draw a chart');
     const over = ctx.charts?.get(el.chart.chartRelId)?.shapesOver;
@@ -284,6 +285,15 @@ function emitOtherBlock(
   } else {
     emitShape(out, el.shape, ctx);
   }
+}
+
+/** A paragraph of a shape that is a link: its words are all there is to click on. */
+function withLink(el: BodyElement, link: LinkTarget | undefined): BodyElement {
+  if (!link || el.kind !== 'paragraph') return el;
+  const isPlain = (run: Run): boolean =>
+    run.href === undefined && run.anchor === undefined && !run.listMarker;
+  const runs = el.paragraph.runs.map((run) => (isPlain(run) ? { ...run, ...link } : run));
+  return { kind: 'paragraph', paragraph: { ...el.paragraph, runs } };
 }
 
 /**
@@ -297,7 +307,7 @@ function emitShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void {
     lose(ctx, 'dropped', FEATURES.shapes, 'shape geometry dropped; the text inside it is kept');
   }
   if (shape.fill.kind === 'picture') losePicture(ctx, FILLS_A_SHAPE);
-  for (const el of shape.text?.content ?? []) emitBlock(out, el, ctx);
+  for (const el of shape.text?.content ?? []) emitBlock(out, withLink(el, shape.link), ctx);
   for (const child of shape.children ?? []) emitShape(out, child.shape, ctx);
 }
 
@@ -654,12 +664,6 @@ function flatten(blocks: ReadonlyArray<BodyElement>, ctx: EmitCtx): string {
 // Links, bookmarks and pictures
 // ---------------------------------------------------------------------------
 
-/** A link target as written in the source: either an external URL or a bookmark. */
-interface LinkTarget {
-  readonly href?: string;
-  readonly anchor?: string;
-}
-
 /**
  * Wrap already-rendered inline content in the link it carries. An external
  * target passes the scheme allowlist first (`core/links`) — untrusted input
@@ -713,10 +717,12 @@ function referencedAnchors(body: ReadonlyArray<BodyElement>): ReadonlySet<string
   const out = new Set<string>();
   const visitShape = (shape: ShapeBlock): void => {
     if (shape.text) visit(shape.text.content);
+    if (shape.link?.anchor !== undefined) out.add(shape.link.anchor);
     for (const child of shape.children ?? []) visitShape(child.shape);
   };
   const visit = (els: ReadonlyArray<BodyElement>): void => {
     for (const el of els) {
+      if (el.kind === 'image' && el.image.link?.anchor !== undefined) out.add(el.image.link.anchor);
       if (el.kind === 'paragraph') {
         for (const r of el.paragraph.runs) if (r.anchor !== undefined) out.add(r.anchor);
       } else if (el.kind === 'table') {

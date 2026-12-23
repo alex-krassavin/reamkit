@@ -633,6 +633,14 @@ export interface PictureTones {
   readonly threshold?: number;
 }
 
+/** Where a link leads: outside the document by its URL, or to a bookmark in it. */
+export interface LinkTarget {
+  /** An external URL. */
+  readonly href?: string;
+  /** The name of a bookmark of this document. */
+  readonly anchor?: string;
+}
+
 export interface InlineImage {
   /** §20.4.2.5 `wp:docPr @descr` — what the picture shows, in words. */
   readonly altText?: string;
@@ -2270,6 +2278,8 @@ export interface ImageBlock {
   readonly runProperties?: RunProperties;
   /** `wp:docPr @descr/@title` — alternate text for the tagged-PDF Figure (`/Alt`). */
   readonly altText?: string;
+  /** §21.1.2.3.5 `a:hlinkClick` of its name — where a click on the picture leads. */
+  readonly link?: LinkTarget;
 }
 
 // ECMA-376 Part 1 §20 — DrawingML shapes (wps:wsp inside a w:drawing).
@@ -2827,6 +2837,8 @@ export interface ShapeBlock {
   readonly runProperties?: RunProperties;
   /** `wp:docPr @descr/@title` — alternate text for the tagged-PDF Figure (`/Alt`). */
   readonly altText?: string;
+  /** §21.1.2.3.5 `a:hlinkClick` of its name — where a click on the shape leads. Links of its words' own come first. */
+  readonly link?: LinkTarget;
 }
 
 /**

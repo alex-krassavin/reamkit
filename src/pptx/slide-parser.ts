@@ -22,6 +22,7 @@ import type {
   ChartBlock,
   FloatAnchor,
   ImageBlock,
+  LinkTarget,
   Paragraph,
   ParagraphProperties,
   Run,
@@ -252,6 +253,8 @@ interface GroupFrame {
   readonly place: GroupTransform;
   /** The turn and flips of the groups, all together. */
   readonly turn: ShapeTransform;
+  /** Where a click on a member without a link of its own leads: the group's link. */
+  readonly link?: LinkTarget;
 }
 const NO_GROUP: GroupFrame = { place: (box) => box, turn: {} };
 
@@ -311,11 +314,44 @@ export function parseSlideShapes(
       }
     } else if (poIs(child, 'p:graphicFrame')) {
       out.push(...parseGraphicFrame(child, ctx, group.place));
+      if (linkOfDrawing(child, ctx, group)) ctx.onLoss?.(FRAME_LINK_LOSS);
     } else if (poIs(child, 'p:grpSp')) {
-      out.push(...parseSlideShapes(child, ctx, frameWithin(child, group), skipPlaceholders));
+      const within = { ...frameWithin(child, group), ...linkOfDrawing(child, ctx, group) };
+      out.push(...parseSlideShapes(child, ctx, within, skipPlaceholders));
     }
   }
   return out;
+}
+
+/** A chart, a table and a diagram have no place in the output for a link of their own. */
+const FRAME_LINK_LOSS: Loss = {
+  severity: 'dropped',
+  feature: FEATURES.hyperlinks,
+  detail: 'a link on a chart, a table or a diagram as a whole is left out',
+};
+
+/**
+ * §21.1.2.3.5 — the link of a drawing as a whole, an `a:hlinkClick` in its name:
+ * of a shape, a connector, a picture or a group, else that of the group it is in.
+ *
+ * @param drawing Its node.
+ * @param ctx     The slide.
+ * @param group   The groups it stands in.
+ * @returns The link, ready to spread; nothing for a drawing that leads nowhere.
+ */
+function linkOfDrawing(
+  drawing: PoNode,
+  ctx: SlideContext,
+  group: GroupFrame,
+): { readonly link: LinkTarget } | undefined {
+  const nv = poChildren(drawing).find((c) => poTag(c)?.startsWith('p:nv') === true);
+  const name = nv && poChildren(nv).find((c) => poIs(c, 'p:cNvPr'));
+  const click = name && poChildren(name).find((c) => poIs(c, 'a:hlinkClick'));
+  // One that starts a program or a film, or does nothing, is the drawing's own all the same.
+  const link = click
+    ? ctx.resolveHyperlink?.(poAttr(click, 'id') ?? '', poAttr(click, 'action'))
+    : group.link;
+  return link && { link };
 }
 
 /**
@@ -574,7 +610,8 @@ function parseSp(
     ...effects,
     ...(Object.keys(spin).length > 0 ? { transform: spin } : {}),
     ...(text ? { text } : {}),
-    ...(picture ? { behindPicture: picture } : {}),
+    // …a picture's back leaves the link to the picture.
+    ...(picture ? { behindPicture: picture } : linkOfDrawing(sp, ctx, group)),
     paragraphProperties: {},
   };
 }
@@ -1244,6 +1281,7 @@ function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): Array<Body
     height: emuToPt(drawn.height),
     paragraphProperties: {},
     ...(altText ? { altText } : {}),
+    ...linkOfDrawing(pic, ctx, group),
   };
   const seen: BehindPicture = {
     ...(resource !== undefined ? { resource } : {}),

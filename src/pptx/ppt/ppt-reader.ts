@@ -23,6 +23,7 @@ import type {
   BodyElement,
   FloatAnchor,
   ImageBlock,
+  LinkTarget,
   ParagraphProperties,
   Run,
   RunProperties,
@@ -233,6 +234,9 @@ function buildBody(
     }
     for (const shape of slide.shapes) {
       if (shape.rectPt) {
+        const hasWords = shape.paragraphs?.some((p) => paragraphText(p).length > 0) === true;
+        // What of the shape lies on top is what is clicked on.
+        const link = shape.link && !hasWords ? { link: shape.link } : {};
         // The box first, then the picture, then the words on top of both.
         const box =
           shape.autoShape && positionedAutoShape(shape.rectPt, shape.autoShape, resources);
@@ -242,17 +246,17 @@ function buildBody(
           const { image, behind } = picture;
           floats.push(
             { kind: 'shape', shape: behindPicture(box, behind) },
-            { kind: 'image', image },
+            { kind: 'image', image: { ...image, ...link } },
           );
-        } else if (box && !shape.image) floats.push({ kind: 'shape', shape: box });
-        else if (picture) floats.push({ kind: 'image', image: picture.image });
+        } else if (box && !shape.image) floats.push({ kind: 'shape', shape: { ...box, ...link } });
+        else if (picture) floats.push({ kind: 'image', image: { ...picture.image, ...link } });
         // …turned with the box, but not by a flip: 41246-2's pyramid is of
         // trapezoids flipped top to bottom, their words upright.
-        if (shape.paragraphs?.some((p) => paragraphText(p).length > 0)) {
+        if (hasWords) {
           floats.push(
             positionedTextShape(
               shape.rectPt,
-              shape.paragraphs,
+              shape.paragraphs ?? [],
               pictures,
               shape.wordArt === true,
               shape.textInsetsPt,
@@ -260,6 +264,7 @@ function buildBody(
               turnOf({ rotationDeg: shape.rotationDeg ?? 0 }),
               shape.textAnchor,
               shape.autoShape,
+              shape.link,
             ),
           );
         }
@@ -470,6 +475,7 @@ function positionedTextShape(
   transform: ShapeTransform = {},
   textAnchor?: number,
   autoShape?: PptAutoShape,
+  link?: LinkTarget,
 ): BodyElement {
   const own = turnedBox(rect, transform);
   const within = centred ? null : textRectOf(autoShape, own);
@@ -507,6 +513,7 @@ function positionedTextShape(
       ...(insetBottom !== undefined ? { insetBottom } : {}),
       ...(noWrap ? { noWrap: true } : {}),
     },
+    ...(link ? { link } : {}),
     paragraphProperties: {},
   };
   return { kind: 'shape', shape };

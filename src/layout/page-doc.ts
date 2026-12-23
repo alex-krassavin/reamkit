@@ -14,6 +14,7 @@ import type { WarpPath } from '@/core/drawingml/text-warp';
 import type {
   BorderStyle,
   ImageCrop,
+  LinkTarget,
   PictureOutline,
   PictureTones,
   Run,
@@ -700,6 +701,17 @@ export interface PageItemBase {
    * not-yet-tagged body content so it is typed `/Artifact /Pagination`, never a P.
    */
   readonly artifact?: 'pagination';
+  /** Of the first item of a drawing that is a link: what of the page a click follows, and where. */
+  readonly link?: LinkArea;
+}
+
+/** The part of a page that is a link. */
+export interface LinkArea {
+  readonly target: LinkTarget;
+  /** What a reader who does not see it is told of it. */
+  readonly text: string;
+  /** Its box, turned clockwise about its middle. */
+  readonly box: PageWindow & { readonly turnDeg?: number };
 }
 
 /** A rectangle of the page, top-left frame: what a {@link PageItemBase.window} lets through. */

@@ -3753,7 +3753,33 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
-### Jumps from slide to slide, on words — 2026-12-23, reamkit 1.40.0 (v1 after 27a2074)
+### Links on a slide's shapes and pictures — 2026-12-23, reamkit 1.40.1 (v1 after f787297)
+
+- **Change, .pptx and .ppt:** a shape, a connector or a picture with a link of its own (`a:hlinkClick`, §21.1.2.3.5, in its
+  `p:cNvPr`; the MouseClickInteractiveInfoContainer in the client data of a .ppt's shape) is a link all over its box, to an
+  address or to a slide, by the rules of the words' links (next entry). Only words were links before.
+- **Where it is one:** in a PDF an annotation over the box, turned with it (its bounds), under the links of the shape's own
+  words, and in a tagged file under its Figure; in HTML an `<a>` round the figure, whose words keep their look, or round
+  the drawing alone where words have links of their own; in Markdown the picture and the words of the shape; in a written
+  .docx `a:hlinkClick` in `wp:docPr`, a slide as `Target="#slide3"`, the way Word writes a bookmark (tdf127339.docx).
+  LibreOffice follows such a picture in our .docx; for a shape it writes no link into its PDF.
+- **What is told** to a reader who does not see it: the alternative text, else the words, else where it leads.
+- **A group's link** is that of each member without one of its own (inferred: no deck of the corpus has one). One on a chart, a
+  table or a diagram as a whole is left out and told as a loss (none in the corpus). A shape with no fill, no line and no
+  words is not drawn and is no link; one with a fill that is all see-through is. A .ppt's group is not asked for its link.
+- **By LibreOffice's PDFs:** the same boxes and the same slides in tdf144616 and tdf141704.pptx. It differs in two: the slide
+  before the first is its first, where we lead nowhere, and it makes a link to slide 2 of a macro on words
+  (keyframes.pptx, pages 16 to 19), where we make none.
+- **SVG has no links**, of words or shapes. Word's and Excel's own drawings with a link are not read (`wp:docPr`, 18 in the
+  corpus's .docx).
+- **In the code** `link` of `ShapeBlock` and `ImageBlock`; `src/layout/drawing-link.ts` (`drawingLink`, `clickableSink`);
+  `PageItemBase.link`, on the first item of the drawing; `linkOfDrawing` in the slide parser.
+- **Counted:** 17 of 496 decks gain links with this and the next entry, 76 in PDF, 68 of them on shapes and pictures (keyframes 19, tdf150770 16,
+  customGeo 14, tdf141704 6, tdf144616 5); none is dead and none is lost. Every page of the 17 looks as it did, and the PDF
+  and the HTML of the other decks are the same bytes.
+- **Checks:** `tests/drawing-links.test.ts` (new, 28 tests; 24 fail on the code before, four hold what is no link).
+
+### Jumps from slide to slide, on words — 2026-12-23, reamkit 1.40.1 (v1 after f787297)
 
 - **Change:** words that jump to a slide lead there, in PDF, HTML, Markdown and a written .docx, from a .pptx and a .ppt: the
   slide stands under a bookmark, `slide3`, which only a slide has that something leads to. They only looked like links.

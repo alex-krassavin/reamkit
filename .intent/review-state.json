@@ -22,18 +22,18 @@
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "e94bc294e79e93672d758eecf9f4bc68cde7612895b0f50a8d11e8b613d02afc",
+      "fingerprint": "da596e8910985737f56343483aa52b121efa83762d2f6fa51d6db758406e952b",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
         "src/core/converter/ream.ts": "0743e3669cce461461544cc1629bc57da390f68858a3ea2f24cb2ee98d353144",
-        "src/markdown/markdown-writer.ts": "69720a38a19e7bfedfccf2db5638c78f842db2215f1789aec4e46e7d5bbd37f8"
+        "src/markdown/markdown-writer.ts": "cd2cda296337a56934f4dee05145fed1b5c60f2786661144188fc61b1c47f002"
       },
-      "head": "1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac",
-      "outcome": "updated",
-      "reason": "Main with release 1.40.1 merged into v1: library_version of the four skills and the planning records goes to 1.40.1; no skill's guidance changes.",
+      "head": "d17bbefe467204fede5930e0c6e7c09aca50b245",
+      "outcome": "no-change",
+      "reason": "Links on shapes and pictures and jumps between slides: spec entries and scope.md updated; no skill speaks of links",
       "evidence": [
-        "Changed: skills/documents-to-markdown/SKILL.md at 1e7aa08289e67a7d33e3db2d42a52b2279a8b7ac"
+        "Changed: skills/_artifacts/skill_spec.md at d17bbefe467204fede5930e0c6e7c09aca50b245"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "3b0aa0a879df79e1c2fa417713ce50a16f75c9baef4a9ebb00557bc378bea4ed",
+      "fingerprint": "5c51d7318ec45e2fce2949edbff94ce2e233fea131ee8333948e0aa37daa4154",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "b9935bad7b893be6b9906b740b8573f48cfa1b564e4fb8bfc74d306601cfe0a4",
+        "skills/_artifacts/skill_spec.md": "0b46bbcc371d1d1edfd924ac5de7225da37446f05e37f54025baf2deef8d419d",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
@@ -103,16 +103,16 @@
         "src/core/style-cascade/word-default-font.ts": "3a07597a3390862965d8237be169d220c34b27989c77a16f5abe66dc4b173ffd",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c",
-        "src/markdown/markdown-writer.ts": "69720a38a19e7bfedfccf2db5638c78f842db2215f1789aec4e46e7d5bbd37f8",
+        "src/markdown/markdown-writer.ts": "cd2cda296337a56934f4dee05145fed1b5c60f2786661144188fc61b1c47f002",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "5d416ca3242d4c112728f4da7d2879163a10541c",
+      "head": "d17bbefe467204fede5930e0c6e7c09aca50b245",
       "outcome": "updated",
-      "reason": "A crop in VML and in a .doc is read: scope.md and the spec say so; the skills say nothing of crops",
+      "reason": "Links on shapes and pictures and jumps between slides: spec entries and scope.md updated; no skill speaks of links",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 5d416ca3242d4c112728f4da7d2879163a10541c"
+        "Changed: skills/_artifacts/skill_spec.md at d17bbefe467204fede5930e0c6e7c09aca50b245"
       ]
     }
   }
