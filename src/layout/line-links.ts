@@ -2,8 +2,10 @@
 // lays an area over the page (the PDF's annotations, the SVG's <a>).
 
 import type { LinkTarget } from '@/core/document-model';
-import type { Line, LinkArea, PageItem, TextLineItem } from '@/layout/page-doc';
-import { pt } from '@/core/ir';
+import type { Loss } from '@/core/ir';
+import type { LaidOutPage, Line, LinkArea, PageItem, TextLineItem } from '@/layout/page-doc';
+import { FEATURES, pt } from '@/core/ir';
+import { REFUSED_LINK, sanitizeHref } from '@/core/links';
 import { clipBounds, lineBand } from '@/layout/page-doc';
 import {
   computeJustifyExtra,
@@ -114,4 +116,24 @@ export function lineLinkAreas(item: TextLineItem): ReadonlyArray<LinkArea> {
       },
     };
   });
+}
+
+/** Where the links of an item lead, as the file has it. */
+const targetsOf = (item: PageItem): ReadonlyArray<LinkTarget> => [
+  ...(item.link ? [item.link.target] : []),
+  ...(item.type === 'line' ? item.line.tokens.flatMap((t) => (t.kind === 'text' ? [t] : [])) : []),
+];
+
+/**
+ * What is told of the links no reader is led by, their address outside the allowlist (see
+ * {@link sanitizeHref}): once for all of a document, as the HTML writer says it.
+ *
+ * @param pages The laid-out pages.
+ * @returns The loss, or nothing where every address may be followed.
+ */
+export function refusedLinks(pages: ReadonlyArray<LaidOutPage>): ReadonlyArray<Loss> {
+  const isRefused = ({ href, anchor }: LinkTarget): boolean =>
+    href !== undefined && anchor === undefined && sanitizeHref(href) === undefined;
+  if (!pages.some(({ commands }) => commands.some((c) => targetsOf(c).some(isRefused)))) return [];
+  return [{ severity: 'degraded', feature: FEATURES.hyperlinks, detail: REFUSED_LINK }];
 }

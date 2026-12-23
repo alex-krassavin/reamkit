@@ -97,9 +97,17 @@ describe('a link in SVG', () => {
     expect(boxesOf(svg)[0]).toEqual([40, 40, 200, 100]);
   });
 
-  it('starts no program', async () => {
+  it('starts no program, and is told of, once for all of them, in every format', async () => {
+    const told = { severity: 'degraded', feature: 'hyperlinks' };
     for (const address of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd']) {
-      expect(await svgOf(word(p(away('go')), address))).not.toContain('<a ');
+      const doc = word(p(away('go')) + p(away('and go')), address);
+      expect(await svgOf(doc)).not.toContain('<a ');
+      for (const to of ['svg', 'pdf'] as const) {
+        const { losses } = await doc.convertWithReport(to, { fonts: FONTS });
+        expect(losses).toEqual([expect.objectContaining(told)]);
+      }
     }
+    const { losses } = await word(p(away('go'))).convertWithReport('svg', { fonts: FONTS });
+    expect(losses).toEqual([]);
   });
 });

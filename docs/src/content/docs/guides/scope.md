@@ -452,8 +452,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   reference is hidden is still printed, and a paragraph whose mark alone is
   hidden runs on into the next. Converted to `.docx`, a document keeps its
   hidden text, still hidden.
-- **Hyperlinks** — external (clickable PDF annotations, an `<a>` in HTML and SVG, scheme-allowlisted)
-  and internal: bookmarks become named destinations / `#`-anchors. A written `.docx` keeps
+- **Hyperlinks** — external (clickable PDF annotations, an `<a>` in HTML and SVG)
+  and internal: bookmarks become named destinations / `#`-anchors. In PDF, HTML, SVG and
+  Markdown a link leads to `http:`, `https:` and `mailto:` addresses only. One to a file
+  (`file:`, or a path beside the document) and one that would run something
+  (`javascript:`) keep their words and are reported, so `strict` stops at them. A written `.docx` keeps
   a link to a file as well, and none that would run something. A PDF link's
   address is written as the 7-bit ASCII URI §12.6.4.7 asks for: an IDNA host and
   percent-encoded UTF-8. Its description reads as written, in any script and in

@@ -4133,6 +4133,17 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### A refused link is told of on a page — 2026-12-23, reamkit 1.40.1 (v1 after links in SVG)
+
+- **Change:** PDF and SVG tell, once for all of a document, of links whose address is outside the allowlist (`refusedLinks`,
+  src/layout/line-links.ts), in the words HTML and Markdown have for it (`REFUSED_LINK`, src/core/links.ts). The words were
+  printed plain and nothing said, so `strict` let the file through.
+- **Counted:** 11 of 2235 corpus files, by the addresses in them: 5 .docx, 5 .xlsx and tdf148966.pptx. In six the address is a
+  path beside the document, in four a file's (`file:`), in one `javascript:`; no page changes. Two .docx have such an address
+  that no text uses, and two .xlsx have one on a chart or a text box of a sheet, whose links are not read (open).
+- **Skills, docs:** `scope.md` names the addresses that are followed and those that are not. No skill does.
+- **Checks:** one in `tests/svg-links.test.ts`, which fails on the code before.
+
 ### Links in SVG — 2026-12-23, reamkit 1.40.1 (v1 after the merges of a slide's table)
 
 - **Before:** the words of a web address stood in an `<a>` that no click reached. Over each line lies the line's text, unseen,
@@ -4144,7 +4155,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   (`bm-…`), a line across the page where the bookmark stands, and to nothing where no page has it.
 - **One rule for both page writers:** `lineLinkAreas` (`src/layout/line-links.ts`) says where a line's links are, and the PDF
   writer takes its annotations from it. So a turned line that one text matrix sets (`settableInOneMatrix`: no rule under it, no
-  tab) has its links in a PDF too; it had none. `LaidOutDocument.bookmarks` was `pdf.bookmarks`.
+  tab) has its links in a PDF too; it had none. `drawingLinks` beside it gives a drawing's, cut to the part of a sheet's
+  drawing its page shows. `LaidOutDocument.bookmarks` was `pdf.bookmarks`.
 - **Counted:** the SVG of 110 of 2235 corpus files changes (57 .docx, 24 .pptx, 15 .xlsx, 13 .pdf, one .ppt), by its links
   alone; 34 of them had none. 830 links, 174 of them jumps, each to an element of the same file. The PDFs of the 125 files with
   a link are the same but for the last digit of a corner in five.

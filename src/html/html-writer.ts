@@ -102,7 +102,7 @@ import { areaFillAttrs } from '@/html/chart-fills';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { shapePicture } from '@/html/shape-picture';
 import { flatScriptPlace, wordScriptOf } from '@/core/fonts/letter-scripts';
-import { sanitizeHref } from '@/core/links';
+import { REFUSED_LINK, sanitizeHref } from '@/core/links';
 import { askedColumns } from '@/layout/word-table-columns';
 import { FEATURES, pt } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
@@ -1300,7 +1300,7 @@ function inLink(html: string, target: LinkTarget | undefined, ctx: EmitCtx, css 
   ctx.losses.push({
     severity: 'degraded',
     feature: FEATURES.hyperlinks,
-    detail: `hyperlink target with a disallowed scheme rendered as plain text`,
+    detail: REFUSED_LINK,
   });
   return html;
 }

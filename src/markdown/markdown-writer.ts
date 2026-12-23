@@ -43,7 +43,7 @@ import { FEATURES } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
 import { BEHIND_THE_PAGES, FILLS_A_SHAPE, webPicture } from '@/core/web-picture';
 import { effectiveAbstract } from '@/core/numbering/state';
-import { sanitizeHref } from '@/core/links';
+import { REFUSED_LINK, sanitizeHref } from '@/core/links';
 import { toBase64 } from '@/core/bytes';
 import {
   EMPTY_STYLE_SHEET,
@@ -674,12 +674,7 @@ function linkify(inner: string, target: LinkTarget, ctx: EmitCtx): string {
   if (target.href !== undefined) {
     const safe = sanitizeHref(target.href);
     if (safe === undefined) {
-      lose(
-        ctx,
-        'degraded',
-        FEATURES.hyperlinks,
-        'hyperlink target with a disallowed scheme rendered as plain text',
-      );
+      lose(ctx, 'degraded', FEATURES.hyperlinks, REFUSED_LINK);
       return inner;
     }
     return `[${inner}](${destination(safe)})`;

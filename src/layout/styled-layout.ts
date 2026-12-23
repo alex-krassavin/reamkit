@@ -185,6 +185,7 @@ import {
   paragraphRuleDash,
   tokenPlaces,
 } from '@/layout/line-paint';
+import { refusedLinks } from '@/layout/line-links';
 import { FEATURES, ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
 import { hasCombiningMark, isCombiningMark } from '@/core/font/mark-shaper';
@@ -4385,6 +4386,7 @@ function layoutOnce(
     if (undrawn) options.losses.push(undrawn);
     options.losses.push(...cutAwayLosses(pages));
     options.losses.push(...offPaperLosses(pages));
+    options.losses.push(...refusedLinks(pages));
     const clear = new Set(
       [...imageResources.values()]
         .filter((r) => r.prepared?.smaskData !== undefined)

@@ -10,6 +10,9 @@
 
 const ALLOWED_SCHEMES = new Set(['http', 'https', 'mailto']);
 
+/** What is told of a link whose address {@link sanitizeHref} refuses. */
+export const REFUSED_LINK = 'hyperlink target with a disallowed scheme rendered as plain text';
+
 /**
  * Returns the trimmed URL when its scheme is on the allowlist, undefined
  * otherwise (including scheme-less/relative targets — those are not external
