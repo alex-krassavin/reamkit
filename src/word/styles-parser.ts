@@ -87,15 +87,18 @@ export function parseStyles(stylesXml: Uint8Array, themeFonts?: ThemeFonts): Sty
   for (const s of asArray(root['w:style'])) {
     const el = asElement(s);
     if (!el) continue;
-    const id = getAttr(el, 'styleId');
-    const typeAttr = getAttr(el, 'type');
-    if (!id || !typeAttr) continue;
+    const styleName = getVal(el['w:name']);
+    // §17.7.4.17 — a style that states no type is a paragraph's, and Word finds one that
+    // states no id by its name, as LibreOffice does (our probe styb15). One that has an id
+    // is not found by its name.
+    const id = getAttr(el, 'styleId') ?? styleName;
+    const typeAttr = getAttr(el, 'type') ?? 'paragraph';
+    if (!id) continue;
     if (!STYLE_TYPES.has(typeAttr as StyleType)) continue;
     const type = typeAttr as StyleType;
 
     const basedOnVal = getVal(el['w:basedOn']);
     const isDefault = getAttr(el, 'default') === '1';
-    const styleName = getVal(el['w:name']);
     const builtIn = type === 'paragraph' ? builtInHeadingLevel(styleName) : undefined;
     const paragraphProperties = parseParagraphProperties(el['w:pPr'], themeFonts);
 

@@ -59,6 +59,20 @@ describe('parseStyles', () => {
     expect(sheet.styles.size).toBe(0);
   });
 
+  it('knows a style without an id by its name, and one without a type as a paragraph’s', () => {
+    const named = '<w:name w:val="Spacer"/><w:rPr><w:sz w:val="2"/></w:rPr></w:style>';
+    for (const head of ['<w:style>', '<w:style w:type="paragraph">']) {
+      const style = parse(head + named).styles.get('Spacer');
+      expect(style).toMatchObject({ id: 'Spacer', type: 'paragraph', name: 'Spacer' });
+      expect(style!.runProperties).toEqual({ fontSizePt: halfPtToPt(2) });
+    }
+    // One that has an id is found by that alone.
+    const sheet = parse('<w:style w:styleId="s1">' + named);
+    expect(sheet.styles.get('s1')).toMatchObject({ type: 'paragraph', name: 'Spacer' });
+    expect(sheet.styles.has('Spacer')).toBe(false);
+    expect(parse('<w:style><w:rPr><w:sz w:val="2"/></w:rPr></w:style>').styles.size).toBe(0);
+  });
+
   it('parses multiple styles and a character style', () => {
     const sheet = parse(
       '<w:style w:type="paragraph" w:styleId="Normal"><w:rPr/></w:style>' +

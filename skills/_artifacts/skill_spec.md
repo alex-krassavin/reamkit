@@ -5824,6 +5824,17 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   where it would show. None has a value Word drops the number for.
 - **Checks:** `tests/list-restart.test.ts`, 9 cases, of which 7 fail without the change.
 
+### A style without an id, or without a type — 2026-12-23, reamkit 1.40.0 (v1 after a09e8cf)
+
+- **Change:** a style that states no `w:styleId` is found by its name, and one that states no `w:type` is a paragraph's
+  (`parseStyles`, `src/word/styles-parser.ts`). Both were passed over, and their paragraphs set as if unstyled.
+- **Measured** in Word for Mac, our probe styb15 (`w:pStyle` that names each): no id 20 pt, neither id nor type 25 pt, an
+  id and no type 30 pt, each as the style says. A style that has an id is not found by its name: Word leaves such a
+  paragraph 10 pt, where LibreOffice takes the style (35 pt).
+- **Counted:** one of the 1156 Word files of the corpus has such a style, 60329.docx. Its spacer rows are 9 pt high again.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/styles-parser.test.ts`.
+
 ### A list that links to a list style — 2026-12-22, reamkit 1.38.0 (v1 after 2ff6bcf)
 
 - **Change:** a list of a list style has its numbers, its bullets and its indents. Word
