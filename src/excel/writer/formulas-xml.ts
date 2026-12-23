@@ -41,15 +41,19 @@ export function formulaXml(formula: CellFormula | undefined): string {
  */
 export function calcPrXml(calculation: SheetCalculation | undefined): string {
   if (!calculation) return '';
-  const { version, onLoad, mode, iterate, asShown, r1c1 } = calculation;
+  const { version, calculated, onLoad, mode, iterate, asShown, r1c1 } = calculation;
+  // Every setting stated, by its default as well, and no version: that says that
+  // the results are there, as it does in a file of LibreOffice.
+  const all = calculated === true && version === undefined;
+  const { count, delta } = { ...(all ? { count: 100, delta: 0.001 } : {}), ...iterate };
   const attributes =
     (version !== undefined ? ` calcId="${version}"` : '') +
     (mode ? ` calcMode="${mode}"` : '') +
     (onLoad ? ' fullCalcOnLoad="1"' : '') +
-    (r1c1 ? ' refMode="R1C1"' : '') +
-    (iterate ? ' iterate="1"' : '') +
-    (iterate?.count !== undefined ? ` iterateCount="${iterate.count}"` : '') +
-    (iterate?.delta !== undefined ? ` iterateDelta="${iterate.delta}"` : '') +
+    (r1c1 ? ' refMode="R1C1"' : all ? ' refMode="A1"' : '') +
+    (iterate ? ' iterate="1"' : all ? ' iterate="0"' : '') +
+    (count !== undefined ? ` iterateCount="${count}"` : '') +
+    (delta !== undefined ? ` iterateDelta="${delta}"` : '') +
     (asShown ? ' fullPrecision="0"' : '');
   return attributes ? `<calcPr${attributes}/>` : '';
 }

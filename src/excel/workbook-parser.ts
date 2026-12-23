@@ -139,6 +139,10 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
   return { sheets: out, ...common };
 }
 
+// LibreOffice writes each of these, whatever program the document's properties
+// still name, and no version.
+const LIBREOFFICE_SETTINGS = ['iterateCount', 'refMode', 'iterate', 'iterateDelta'];
+
 function parseCalculation(node: unknown): SheetCalculation | undefined {
   if (!node || typeof node !== 'object') return undefined;
   const obj = node as Record<string, unknown>;
@@ -152,7 +156,11 @@ function parseCalculation(node: unknown): SheetCalculation | undefined {
   const delta = number('iterateDelta');
   const mode = strAttr(obj, 'calcMode');
   const calculation: SheetCalculation = {
-    ...(version !== undefined ? { version } : {}),
+    ...(version !== undefined
+      ? { version }
+      : LIBREOFFICE_SETTINGS.every((name) => strAttr(obj, name) !== undefined)
+        ? { calculated: true as const }
+        : {}),
     ...(on('fullCalcOnLoad') ? { onLoad: true as const } : {}),
     ...(mode === 'manual' || mode === 'autoNoTable' ? { mode } : {}),
     ...(on('iterate')

@@ -306,6 +306,11 @@ export interface Sheet {
 export interface SheetCalculation {
   /** `calcId`: the version of Excel's calculation that left the results. */
   readonly version?: number;
+  /**
+   * Its cells have results though no version is named: the file is an .xls, or
+   * LibreOffice's, which states every setting there is and stores what it worked out.
+   */
+  readonly calculated?: true;
   /** `fullCalcOnLoad`: every formula is to be worked out when it is opened. */
   readonly onLoad?: true;
   /** Worked out when its user says so, or all of it but the data tables. */

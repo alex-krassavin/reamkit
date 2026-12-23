@@ -398,7 +398,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     date1904,
     resources,
     ...(chartData.size > 0 ? { chartData } : {}),
-    ...(calculation ? { calculation } : {}),
+    calculation,
   };
 }
 
@@ -408,7 +408,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
 function parseCalculation(
   globals: ReadonlyArray<BiffRecord>,
   sheet: ReadonlyArray<BiffRecord>,
-): SheetCalculation | undefined {
+): SheetCalculation {
   const of = (records: ReadonlyArray<BiffRecord>, type: number): Uint8Array | undefined =>
     records.find((rec) => rec.type === type && rec.data.length >= 2)?.data;
   const word = (type: number): number | undefined => {
@@ -419,7 +419,8 @@ function parseCalculation(
   const count = word(REC.CALCCOUNT);
   const delta = of(sheet, REC.CALCDELTA);
   const precision = of(globals, REC.CALCPRECISION);
-  const calculation: SheetCalculation = {
+  return {
+    calculated: true,
     ...(mode === 0 ? { mode: 'manual' as const } : {}),
     ...(mode === 2 ? { mode: 'autoNoTable' as const } : {}),
     ...(word(REC.CALCITER) === 1
@@ -433,7 +434,6 @@ function parseCalculation(
     ...(precision && readU16(precision, 0) === 0 ? { asShown: true as const } : {}),
     ...(word(REC.CALCREFMODE) === 0 ? { r1c1: true as const } : {}),
   };
-  return Object.keys(calculation).length > 0 ? calculation : undefined;
 }
 
 // Concatenate a record's data with its immediately-following CONTINUE records'

@@ -4,7 +4,7 @@
 // ADDRESS); the figures of a loan; working days; rounding by CEILING.MATH and its
 // like. What a formula cannot do here it says to the context's `unread`.
 
-import type { Ev, List, RefVal } from '@/excel/formula/arguments';
+import type { Ev, List } from '@/excel/formula/arguments';
 import type { Ast, CellRef } from '@/excel/formula/parser';
 import type { EvalContext } from '@/excel/formula/context';
 import type { FErr, FValue, Scalar } from '@/excel/formula/value';
@@ -24,17 +24,7 @@ import {
 import { arrayOf } from '@/excel/formula/arrays';
 import { serialToParts } from '@/excel/formula/dates';
 import { MAX_COL, MAX_ROW, columnLetters, parse } from '@/excel/formula/parser';
-import {
-  arrEach,
-  deref,
-  err,
-  num,
-  numberOfText,
-  refEach,
-  str,
-  toBool,
-  toNumber,
-} from '@/excel/formula/value';
+import { deref, err, num, numberOfText, refEach, str, toBool } from '@/excel/formula/value';
 
 /** Calls a function of the library by its name. */
 type Call = (name: string, args: ReadonlyArray<Ast>) => FValue;

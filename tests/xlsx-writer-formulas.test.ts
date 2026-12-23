@@ -20,8 +20,12 @@ import { readXlsToSheetDoc } from '@/excel/xls/biff-reader';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { writeXlsx } from '@/excel/xlsx-writer';
 
+/** Says that Excel left the results, so that they are read as they are stored. */
+const byExcel = (xml: string): string =>
+  xml.replace('</workbook>', '<calcPr calcId="191029"/></workbook>');
+
 /** A workbook of one sheet with these rows, and its `workbook.xml` changed. */
-function book(rows: string, workbook: (xml: string) => string = (xml) => xml): Uint8Array {
+function book(rows: string, workbook: (xml: string) => string = byExcel): Uint8Array {
   const parts = unzipSync(buildXlsx({ rows: [[1]] }));
   const edit = (name: string, change: (xml: string) => string): void => {
     parts[name] = strToU8(change(strFromU8(parts[name]!)));
@@ -335,10 +339,22 @@ describe('the formulas of an .xls ([MS-XLS] §2.4.127)', () => {
       ],
     );
     expect(first.calculation).toEqual({
+      calculated: true,
       mode: 'manual',
       iterate: { count: 7, delta: 0.25 },
       r1c1: true,
     });
+    expect(second.calculation).toEqual(first.calculation);
+  });
+
+  it('have results that Excel left, which the copy says as well', () => {
+    const { first, second, part } = xls([formula(0, 0, 99, [...TWO])]);
+    expect(first.calculation).toEqual({ calculated: true });
+    // Every setting and no version, as LibreOffice has it: Excel works it out anew.
+    expect(part('xl/workbook.xml')).toContain(
+      '<calcPr refMode="A1" iterate="0" iterateCount="100" iterateDelta="0.001"/>',
+    );
+    expect(cellIn(second, 0, 0)?.rawValue).toBe('99');
     expect(second.calculation).toEqual(first.calculation);
   });
 });

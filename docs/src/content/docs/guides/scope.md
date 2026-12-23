@@ -803,6 +803,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   beside the ones the base schema declares. A cell with a format and no value is
   blank to a formula, and counts for nothing in a scale, a bar, an icon set, an
   average or a top ten; `cellIs` compares it as 0 with a number and as `""` with text.
+- **Formulas** — a cell shows the result its file stores. A program that writes formulas
+  without calculating them stores 0 or nothing; such an `.xlsx` (one that asks for
+  `fullCalcOnLoad`, that names no version of Excel's calculation, or a cell without a
+  result) is worked out as it is read, with the engine described above, and its charts,
+  Markdown and written `.xlsx` have the results too. A formula the engine cannot work out keeps
+  what is stored and is reported (`formulas`), never guessed; `TODAY()` takes `now`.
 - **Sparklines** — per-cell line / column / win-loss mini charts, including
   cross-sheet data ranges and blank-cell gaps.
 - **Excel tables** (`xl/tables`) — drawn in the style they name: the sixty styles Excel

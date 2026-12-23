@@ -211,9 +211,9 @@ describe('what a cell of an .xlsx plots as', () => {
     expect(read()?.values).toEqual([5, 7, 12]);
   });
 
-  // A formula of a file no program has worked out has no value to plot.
+  // A formula that neither its file nor this reader has worked out has no value to plot.
   it('keeps the cache of a formula the file gives no value of', () => {
-    const cells = [n('A1', 5), '<c r="A2"><f>A1*2</f></c>'];
+    const cells = [n('A1', 5), '<c r="A2"><f>NOSUCH(A1)</f></c>'];
     const cached = bookOf(cells, { val: 'Data!$A$1:$A$2', valCache: ['5', '10'] });
     expect(chartIn(cached).series[0]?.values).toEqual([5, 10]);
     expect(column(cells)).toMatchObject({ values: [5, 0], blanks: [1] });

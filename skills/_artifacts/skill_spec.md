@@ -1415,6 +1415,37 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Workbooks saved without results are worked out — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
+
+- **Change:** a formula whose result an `.xlsx` does not have is worked out as the file is read (`src/excel/calculate-on-opening.ts`,
+  `src/excel/recalculation.ts`), with the engine of the conditional formats. The cells, the charts and slicers, Markdown and an
+  `.xlsx` written from it have the results. Before, they showed the 0 the writing program had put there, or nothing.
+- **Which:** every formula, where the workbook asks for it (`fullCalcOnLoad`, §18.2.2) or names no version of Excel that calculated
+  it (no `calcId`); else only a cell that stores no result at all. One written by LibreOffice names no version either, but
+  has all of `iterateCount`, `refMode`, `iterate` and `iterateDelta`, and its results stand. One calculated by hand (`calcMode="manual"`)
+  keeps what it stores, and a cell without a result is told of: our choice.
+- **Never guessed:** a formula that cannot be worked out, and all that use it, keep what is stored. A loss (`formulas`) counts them
+  for each sheet and names the three commonest reasons; where nobody asked for the calculation, only those that store 0 or
+  nothing. `TODAY()` takes the `now` of the options, and is told of without it.
+- **Inferred, not asked of Excel:** that it works out a workbook without `calcId`. A list of twelve probe books is ready
+  (`.git/wip-excel-data/calc/probes`).
+- **LibreOffice** goes by the program `docProps/app.xml` names, measured on variants of tdf147955.xlsx: under "Apache POI" it
+  works out a stored 0 and lets a stored 7 stand, under "Microsoft Excel" the 0 stands too. A cell without a result it works out
+  always, and `fullCalcOnLoad` changes nothing.
+- **How:** each formula once, those it needs before it; a formula in a circle is told of. Shared formulas are moved to their
+  cells, an array formula fills its range, one in a single cell takes its own row or column of a range, as before Excel had
+  spilling. `SUBTOTAL` knows the rows that are hidden. A stored `#SPILL!` stays.
+- **A copy written again** says of an `.xls`, and of LibreOffice's files, that the results are there: every setting and no version, so
+  that reading it works nothing out, and Excel does (`calculated` in the tree).
+- **Not so:** an `.xls` keeps what it stores. `TODAY()` in a cell with a stored result stays the day it was saved. `NOW()` has no
+  hour.
+- **Both profiles:** the same.
+- **Skills:** none needed. **Docs:** `scope.md`.
+- **Checks:** `tests/xlsx-calculation.test.ts`, 15 cases, 14 failing on the code before. Of 654 workbooks four change:
+  tdf147955.xlsx has 892.75, 130.25 and 762.50 for its zeros, bug60858.xlsx 0.00 and 0 for four empty cells, and tdf98481.xlsx its
+  sums to the right as numbers, where they were text, all three as LibreOffice shows them. tdf76047_externalLink.xlsx looks
+  the same and says that six formulas point into another workbook.
+
 ### A workbook written again keeps its formulas — 2026-12-23, reamkit 1.40.0 (v1 after bac6c68)
 
 - **Change:** the formulas of an `.xlsx` and of an `.xls` are in the tree (`WorksheetCell.formula`) and are written beside their results. They were

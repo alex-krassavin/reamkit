@@ -217,7 +217,7 @@ export class Ream {
     private readonly readerId: string,
     private readonly flowing?: () => ReadResult<FlowDoc>,
     private readonly readLosses: ReadonlyArray<Loss> = losses,
-    private readonly dated?: (now: Date) => ReadResult<FlowDoc>,
+    private readonly dated?: (now: Date) => ReadResult<SourceDoc>,
   ) {}
 
   /** The flowing reading, once Markdown has asked for it. */
@@ -271,12 +271,7 @@ export class Ream {
       reader.id,
       reflow,
       losses,
-      dated
-        ? (now) => {
-            const read = dated(now);
-            return { doc: toFlowDoc(read.doc), losses: read.losses };
-          }
-        : undefined,
+      dated,
     );
   }
 
@@ -317,10 +312,16 @@ export class Ream {
     // A date the source leaves to the day it is opened takes the caller's day.
     if (options.now && this.dated) {
       const { doc, losses: read } = this.dated(options.now);
-      return new Ream(doc, undefined, read, this.source, this.readerId).convertWithReport(
-        to,
-        options,
-      );
+      const projected: Array<Loss> = [];
+      return new Ream(
+        toFlowDoc(doc, { losses: projected }),
+        doc.kind === 'sheet' ? doc : undefined,
+        [...read, ...projected],
+        this.source,
+        this.readerId,
+        undefined,
+        read,
+      ).convertWithReport(to, options);
     }
     const losses: Array<Loss> = [...this.readLosses];
     // What `flow` below leaves out of a workbook. A target that projects it

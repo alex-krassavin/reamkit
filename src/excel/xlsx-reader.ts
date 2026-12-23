@@ -104,6 +104,7 @@ import {
 } from '@/excel/sheet-shape-parser';
 
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
+import { calculateOnOpening, isUndated } from '@/excel/calculate-on-opening';
 import { columnUnitTwips, resolveCellText } from '@/excel/print-model';
 import { resolveTableStyleFormat } from '@/excel/table-style';
 import { INDEXED_COLORS } from '@/core/indexed-colors';
@@ -156,7 +157,8 @@ interface TableLoc {
 export function readXlsx(xlsx: Uint8Array, options: ProjectSheetOptions = {}): ReadResult<FlowDoc> {
   // The reader owns the sink so the report cannot be split across callers.
   const losses: Array<Loss> = [];
-  const doc = projectSheetDoc(readXlsxToSheetDoc(xlsx, losses), { ...options, losses });
+  const sheets = readXlsxToSheetDoc(xlsx, losses, options.now);
+  const doc = projectSheetDoc(sheets, { ...options, losses });
   return { doc, losses };
 }
 
@@ -169,10 +171,15 @@ export function readXlsx(xlsx: Uint8Array, options: ProjectSheetOptions = {}): R
  *
  * @param xlsx   The `.xlsx` (OPC ZIP) bytes.
  * @param losses Collects what the workbook holds and the tree has no place for.
+ * @param now    The day `TODAY()` is in a workbook whose formulas have no results yet.
  * @returns The parsed spreadsheet IR tree.
  * @throws Error when `xl/workbook.xml` is missing or the workbook has no sheets.
  */
-export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): SheetDoc {
+export function readXlsxToSheetDoc(
+  xlsx: Uint8Array,
+  losses: Array<Loss> = [],
+  now?: Date,
+): SheetDoc {
   const pkg = OpcPackage.open(xlsx);
   const workbookData = pkg.getPart(WORKBOOK_PART);
   if (!workbookData) throw new Error('Not a valid xlsx: missing xl/workbook.xml');
@@ -672,6 +679,25 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
       ...(formControls ? { formControls } : {}),
       ...(activeXControls ? { activeXControls } : {}),
     });
+  }
+
+  // Every sheet is in hand, so that a formula finds the cells it names. What comes
+  // after, slicers and charts, takes the results.
+  const calculated = calculateOnOpening({
+    grids: sheetsOut.map(({ name, grid }) => ({ name, grid })),
+    sharedStrings,
+    definedNames,
+    date1904,
+    calculation,
+    ...(now ? { now } : {}),
+  });
+  losses.push(...calculated.losses);
+  for (const [i, cells] of calculated.cells) {
+    const { grid, ...sheet } = sheetsOut[i]!;
+    for (const [id, table] of tableIndex) {
+      if (table.cells === grid.cells) tableIndex.set(id, { ...table, cells });
+    }
+    sheetsOut[i] = { ...sheet, grid: { ...grid, cells } };
   }
 
   // §SV2 — resolve slicer panels now that every table is indexed. Slicer caches
@@ -1405,9 +1431,14 @@ export const xlsxReader: DocumentReader<SheetDoc> = {
   supports: new Set([FEATURES.text, FEATURES.tables]),
   sniff: (bytes) =>
     bytes[0] === 0x50 && bytes[1] === 0x4b && packageHasPart(bytes, 'xl/workbook.xml'),
-  read: (bytes) => {
-    const losses: Array<Loss> = [];
-    return { doc: readXlsxToSheetDoc(bytes, losses), losses };
+  read: (bytes, options) => {
+    const read = (now?: Date): ReadResult<SheetDoc> => {
+      const losses: Array<Loss> = [];
+      return { doc: readXlsxToSheetDoc(bytes, losses, now), losses };
+    };
+    const result = read(options?.now);
+    const dated = !options?.now && result.losses.some(isUndated);
+    return dated ? { ...result, dated: read } : result;
   },
 };
 
