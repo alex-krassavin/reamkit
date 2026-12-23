@@ -442,6 +442,17 @@ function parseCellXfs(root: Record<string, unknown>): Array<XlsxCellXf> {
     if (applyFill !== undefined) xf.applyFill = applyFill;
     if (applyBorder !== undefined) xf.applyBorder = applyBorder;
     if (applyAlignment !== undefined) xf.applyAlignment = applyAlignment;
+    const applyProtection = boolAttr(obj, 'applyProtection');
+    if (applyProtection !== undefined) xf.applyProtection = applyProtection;
+    const locks = asObject(obj['protection']);
+    const isOpen = locks !== undefined && boolAttr(locks, 'locked') === false;
+    const isHidden = locks !== undefined && boolAttr(locks, 'hidden') === true;
+    if (isOpen || isHidden) {
+      xf.protection = {
+        ...(isOpen ? { locked: false } : {}),
+        ...(isHidden ? { hidden: true } : {}),
+      };
+    }
     const align = asObject(obj['alignment']);
     if (align) {
       const a: Mutable<XlsxCellAlignment> = {};

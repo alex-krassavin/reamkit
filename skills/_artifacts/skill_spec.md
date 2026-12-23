@@ -1431,6 +1431,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/xlsx-writer-texts.test.ts`, 8 cases, all failing on the code before.
 - **Open:** the readings of Japanese texts (`<rPh>`, 2 workbooks) are neither read nor told of; a run's double line is written single.
 
+### What is protected stays protected in a written workbook — 2026-12-23, reamkit 1.40.0 (v1 after 8cf763e)
+
+- **What was lost:** every written `.xlsx` came out with its sheets open, and nothing said so: `sheetProtection` (25 books of the corpus), `protectedRanges`
+  (7) and, of an `.xls`, all of it. Written from the tree, a style table lost what a protected sheet does with a cell, so that a copy showed
+  formulas their author had hidden.
+- **In the tree,** so that it lasts through a change of the sheet and a caller can take it away: `ParsedWorksheet.protection` (§18.3.1.85), `.protectedRanges`
+  (§18.3.1.71), `SheetDoc.protection` (§18.2.29), `XlsxCellXf.protection` (§18.8.33). An `.xlsx` states what is locked, `allows` says what is not.
+  A sheet that is not protected can say what it would allow (Excel keeps the last choice): that is kept too, `on` is false then.
+- **Passwords:** a file holds a hash. It goes back as it was, the sixteen bits of old as well as SHA-512 with its salt; nothing is worked out of it, nothing asked.
+- **An `.xls`** ([MS-XLS], published 2025-08-19): Protect (§2.4.207), Password (§2.4.191), ObjProtect, ScenarioProtect, WinProtect, and of Excel 2002 on what
+  is allowed as bits in FeatHdr (§2.4.112, EnhancedProtection). A set bit there allows, a set attribute of an `.xlsx` locks. The text puts these
+  bits in the globals and lets a sheet have the record as well; LibreOffice reads a sheet's. Here the sheet's own counts, then the globals'; without
+  either, choosing cells is allowed and nothing else, as in Excel 2000. **Inferred** from the text: only 15556.xls of the 12 is protected, without
+  FeatHdr, and none has a range or a protected workbook.
+- **Not written, and told by the loss `unread`:** the ranges of an `.xls` that name the users who may edit them. An `.xlsx` has the list as text
+  (SDDL), an `.xls` as bytes. Such a range stays locked: without its list everybody could edit it. Also a password for changing the file, the
+  advice to open it for reading only (an `.xlsx` keeps both), and a lock on a history of changes, since the history is not written.
+- **A PDF, HTML, SVG and Markdown** lack nothing by it and get no loss: no page shows what is locked. `SheetDoc.unread` holds such things for the writer.
+- **Compared:** in every `.xlsx` and `.xlsm` of the corpus that opens, what protects is the same in the original and in the copy, but for 71 empty `<workbookProtection/>` (they
+  lock nothing) and the one lock on a history. No part fails a schema it did not fail before. No page changes.
+- **Both profiles:** the same. **Docs:** `scope.md`. **Checks:** `tests/xlsx-writer-protection.test.ts`.
+
 ### What a written workbook gets back of the file it was read from: the conditions — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
 
 Decided by the maintainers on 2026-12-23, before the parts of sheets are given back; what is not built yet is marked "to come".

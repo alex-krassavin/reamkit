@@ -178,6 +178,10 @@ export interface ParsedWorksheet {
   readonly columns: ReadonlyArray<ColumnWidth>;
   readonly merges: ReadonlyArray<MergedRange>;
   readonly rowHeights: ReadonlyArray<RowHeight>;
+  /** What the sheet is protected against. */
+  readonly protection?: SheetProtection;
+  /** What of it can be edited all the same. */
+  readonly protectedRanges?: ReadonlyArray<ProtectedRange>;
   /** §18.3.1.13 `<col style>` — the default style of a whole column span. */
   readonly columnStyles?: ReadonlyArray<ColumnStyle>;
   /** §18.3.1.73 `<row s customFormat="1">` — the default style of a whole row. */
@@ -582,6 +586,77 @@ export interface XlsxCellXf {
   readonly applyBorder?: boolean;
   readonly applyAlignment?: boolean;
   readonly alignment?: XlsxCellAlignment;
+  readonly applyProtection?: boolean;
+  /**
+   * §18.8.33 — what a protected sheet does with the cell where that is not the usual,
+   * which is to lock it and to show its formula.
+   */
+  readonly protection?: { readonly locked?: false; readonly hidden?: true };
+}
+
+/**
+ * What the password that takes a protection away is checked against, as the file has it.
+ * The password itself is in no file, and nothing here works it out.
+ */
+export interface PasswordHash {
+  /** The sixteen bits of Excel 2010 and before, in hexadecimal digits. */
+  readonly verifier?: string;
+  /** …and the characters the password was in when a workbook's was made. */
+  readonly characterSet?: string;
+  /** …and of Excel 2013 on: the name of the hash, the hash, its salt, how often it ran. */
+  readonly algorithm?: string;
+  readonly hash?: string;
+  readonly salt?: string;
+  readonly spinCount?: number;
+}
+
+/** What a protected sheet can still allow its readers to do. */
+export type SheetAction =
+  | 'selectLockedCells'
+  | 'selectUnlockedCells'
+  | 'formatCells'
+  | 'formatColumns'
+  | 'formatRows'
+  | 'insertColumns'
+  | 'insertRows'
+  | 'insertHyperlinks'
+  | 'deleteColumns'
+  | 'deleteRows'
+  | 'sort'
+  | 'autoFilter'
+  | 'pivotTables';
+
+/** §18.3.1.85 `<sheetProtection>` — what a sheet is protected against. */
+export interface SheetProtection {
+  /** Whether it is protected now; one that is not can still say what it would allow. */
+  readonly on: boolean;
+  /** Whether its pictures, shapes and charts are locked with it. */
+  readonly objects: boolean;
+  /** …and its scenarios. */
+  readonly scenarios: boolean;
+  /** What it allows all the same. */
+  readonly allows: ReadonlyArray<SheetAction>;
+  readonly password?: PasswordHash;
+}
+
+/** §18.3.1.71 `<protectedRange>` — cells of a protected sheet that can be edited. */
+export interface ProtectedRange {
+  readonly name: string;
+  /** Where they are (`A1:B2`). */
+  readonly places: ReadonlyArray<string>;
+  /** The password that opens them; without it anybody can edit them. */
+  readonly password?: PasswordHash;
+  /** Who can without the password, as the system describes them (`securityDescriptor`). */
+  readonly users?: ReadonlyArray<string>;
+}
+
+/** §18.2.29 `<workbookProtection>` — what a workbook is protected against. */
+export interface WorkbookProtection {
+  /** Its sheets cannot be added, moved, renamed, hidden or taken away. */
+  readonly structure: boolean;
+  /** Its windows cannot be moved. */
+  readonly windows: boolean;
+  readonly password?: PasswordHash;
 }
 
 /**

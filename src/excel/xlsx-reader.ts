@@ -799,6 +799,7 @@ export function readXlsxToSheetDoc(
     themePalette,
     ...(theme ? { theme } : {}),
     ...(calculation ? { calculation } : {}),
+    ...(workbook.protection ? { protection: workbook.protection } : {}),
     // A copy: whoever gave the bytes may write others over them.
     source: new Uint8Array(xlsx),
     ...(workbook.macroNames || workbookRels.some((r) => MACRO_PART.test(r.type))

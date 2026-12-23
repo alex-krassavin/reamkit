@@ -15,6 +15,7 @@ import type {
   MergedRange,
   ParsedWorksheet,
   SheetRichRun,
+  WorkbookProtection,
   XlsxStyles,
 } from '@/core/spreadsheet-model';
 import type { ResourceId, ResourceStore } from '@/core/ir/resources';
@@ -402,6 +403,13 @@ export interface SheetDoc {
    */
   readonly theme?: SheetTheme;
   readonly calculation?: SheetCalculation;
+  /** What the workbook is protected against. */
+  readonly protection?: WorkbookProtection;
+  /**
+   * What the file has that this tree has not, in words: a workbook that is written
+   * from it says that it lacks them.
+   */
+  readonly unread?: ReadonlyArray<string>;
   /**
    * The `.xlsx` it was read from, for one that is written from the tree: a file holds
    * more than a page needs of it. What the tree has as well is written from here only

@@ -4,8 +4,10 @@
 
 import { XMLParser } from 'fast-xml-parser';
 
-import type { DefinedName } from '@/core/spreadsheet-model';
+import type { DefinedName, WorkbookProtection } from '@/core/spreadsheet-model';
 import type { SheetCalculation } from '@/core/ir/sheet';
+
+import { parseWorkbookProtection } from '@/excel/protection';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -77,6 +79,8 @@ export interface ParsedWorkbook {
   readonly activeTab: number;
   /** §18.2.2 `<calcPr>`; undefined where it says nothing. */
   readonly calculation?: SheetCalculation;
+  /** §18.2.29 `<workbookProtection>`; undefined where it locks nothing. */
+  readonly protection?: WorkbookProtection;
   /** §18.2.9 `<externalReferences>` — the other workbooks, by their relationships. */
   readonly externalBooks: ReadonlyArray<string>;
   /** It has names for macros (§18.2.5), which `definedNames` leaves out. */
@@ -118,6 +122,7 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
       : NaN;
   const themeVersion = Number.isFinite(stated) ? { themeVersion: stated } : {};
   const calculation = parseCalculation(wbObj['calcPr']);
+  const protection = parseWorkbookProtection(wbObj['workbookProtection']);
   const common = {
     date1904,
     definedNames,
@@ -125,6 +130,7 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     ...themeVersion,
     activeTab: parseActiveTab(wbObj['bookViews']),
     ...(calculation ? { calculation } : {}),
+    ...(protection ? { protection } : {}),
     externalBooks: parseExternalBooks(wbObj),
     macroNames,
   };

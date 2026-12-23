@@ -343,6 +343,12 @@ function parseXf(
 
   const fillId = internFill(fill);
   const borderId = internBorder(Object.keys(border).length > 0 ? border : undefined);
+  // §2.4.353 fLocked, fHidden — what a protected sheet does with the cell.
+  const [isOpen, isHidden] = [((d[4] ?? 1) & 1) === 0, ((d[4] ?? 1) & 2) !== 0];
+  const protection = {
+    ...(isOpen ? { locked: false as const } : {}),
+    ...(isHidden ? { hidden: true as const } : {}),
+  };
   return {
     numFmtId,
     fontId,
@@ -352,6 +358,7 @@ function parseXf(
     ...(fillId > 1 ? { applyFill: true } : {}),
     ...(borderId > 0 ? { applyBorder: true } : {}),
     ...(Object.keys(alignment).length > 0 ? { applyAlignment: true, alignment } : {}),
+    ...(isOpen || isHidden ? { applyProtection: true, protection } : {}),
   };
 }
 

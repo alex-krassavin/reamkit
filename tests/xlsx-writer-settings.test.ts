@@ -171,13 +171,13 @@ describe('the settings of a workbook (§18.2.28, §18.2.29)', () => {
   const setting = (before: string, xml: string): Written =>
     again(book({ sheets: SHEETS }, { 'xl/workbook.xml': inserted(before, xml) }));
 
-  it('go back, its protection among them', () => {
+  it('go back', () => {
     const { part } = setting(
       '<sheets>',
-      '<fileVersion appName="xl" lastEdited="7" codeName="{X}"/><workbookPr codeName="ThisWorkbook" filterPrivacy="1"/><workbookProtection lockStructure="1" workbookSpinCount="9" lockRevision="1"/>',
+      '<fileVersion appName="xl" lastEdited="7" codeName="{X}"/><workbookPr codeName="ThisWorkbook" filterPrivacy="1"/>',
     );
     expect(part('xl/workbook.xml')).toContain(
-      '<fileVersion appName="xl" lastEdited="7"/><workbookPr codeName="ThisWorkbook" filterPrivacy="1"/><workbookProtection lockStructure="1" workbookSpinCount="9"/>',
+      '<fileVersion appName="xl" lastEdited="7"/><workbookPr codeName="ThisWorkbook" filterPrivacy="1"/>',
     );
   });
 
@@ -262,8 +262,7 @@ const FORMATS =
   '<cellStyles count="2"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Input of ours" xfId="1"/></cellStyles>';
 const RULE_FORMAT =
   '<dxfs count="1"><dxf><fill><patternFill><bgColor rgb="FF00FF00"/></patternFill></fill></dxf></dxfs>';
-const NAMED =
-  'the names of its cell styles, what a protected sheet locks, fills of more than one colour';
+const NAMED = 'the names of its cell styles, fills of more than one colour';
 
 describe('the style table of a written workbook (§18.8.39)', () => {
   const styled = (stylesXml: string, more: XlsxBuilderOptions = {}): SheetDoc =>

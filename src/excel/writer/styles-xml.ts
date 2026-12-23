@@ -188,8 +188,7 @@ const STYLE_EXTENSIONS = new Set([
 
 /**
  * The style table as the file had it, which says more of it than the tree does: the
- * names of the cell styles, a colour by its place in the theme, a gradient, what a
- * protected sheet hides.
+ * names of the cell styles, a colour by its place in the theme, a gradient.
  *
  * @param part     The part.
  * @param styles   What was read of it.
@@ -255,7 +254,6 @@ export function leftOfStyles(part: Uint8Array): ReadonlyArray<string> {
   const named = openElement(stored.element('cellStyles'))?.children.length ?? 0;
   return [
     ...(named > 1 ? ['the names of its cell styles'] : []),
-    ...(has('cellXfs', /<(?:[\w.-]+:)?protection\s/) ? ['what a protected sheet locks'] : []),
     ...(has('fills', /<(?:[\w.-]+:)?gradientFill[\s/>]/) ? ['fills of more than one colour'] : []),
   ];
 }
@@ -363,6 +361,11 @@ function cellXfXml(xf: XlsxCellXf): string {
       (a.readingOrder ? ` readingOrder="${a.readingOrder === 'rtl' ? 2 : 1}"` : '') +
       '/>'
     : '';
+  const { locked, hidden } = xf.protection ?? {};
+  const protection =
+    locked === false || hidden
+      ? `<protection${locked === false ? ' locked="0"' : ''}${hidden ? ' hidden="1"' : ''}/>`
+      : '';
   return (
     `<xf numFmtId="${xf.numFmtId}" fontId="${xf.fontId}" fillId="${xf.fillId}" borderId="${xf.borderId}" xfId="0"` +
     apply('applyNumberFormat', xf.applyNumberFormat) +
@@ -370,7 +373,8 @@ function cellXfXml(xf: XlsxCellXf): string {
     apply('applyFill', xf.applyFill) +
     apply('applyBorder', xf.applyBorder) +
     apply('applyAlignment', xf.applyAlignment) +
-    `>${alignment}</xf>`
+    apply('applyProtection', xf.applyProtection) +
+    `>${alignment}${protection}</xf>`
   );
 }
 

@@ -51,6 +51,7 @@ import { parseCellRef } from '@/excel/cell-reference';
 import { parseAreaRef } from '@/excel/defined-name-ref';
 import { decodeXstring } from '@/excel/escaped-text';
 import { cellMarker } from '@/excel/sheet-drawing';
+import { parseProtectedRanges, parseSheetProtection } from '@/excel/protection';
 
 type MutableMerge = {
   -readonly [K in keyof MergedRange]: MergedRange[K];
@@ -153,6 +154,8 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
   const sparklines = parseSparklines(wsObj);
   const tablePartRelIds = parseTableParts(wsObj);
   const sheetFormat = parseSheetFormatPr(wsObj);
+  const protection = parseSheetProtection(wsObj['sheetProtection']);
+  const protectedRanges = parseProtectedRanges(wsObj['protectedRanges']);
   const printModel = {
     ...sheetFormat,
     ...(pageMargins ? { pageMargins } : {}),
@@ -176,6 +179,8 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     ...(oleObjects.length > 0 ? { oleObjects } : {}),
     ...(sparklines.length > 0 ? { sparklines } : {}),
     ...(tablePartRelIds.length > 0 ? { tablePartRelIds } : {}),
+    ...(protection ? { protection } : {}),
+    ...(protectedRanges.length > 0 ? { protectedRanges } : {}),
   };
   const colStyles = parseColumnStyles(wsObj);
   const sheetData = wsObj['sheetData'];

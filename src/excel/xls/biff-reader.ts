@@ -59,6 +59,11 @@ import { customGeometryOf, directColor, shapeFillOf, shapeLineOf } from '@/core/
 import { legacyGeometry } from '@/core/ole/legacy-shapes';
 import { textPathBody, textPathPaint } from '@/word/word-art';
 import { columnUnitTwips, resolveCellText } from '@/excel/print-model';
+import {
+  readSheetProtection,
+  readWorkbookProtection,
+  writeProtections,
+} from '@/excel/xls/biff-protection';
 import { biffFormulaText, columnLetters } from '@/excel/xls/biff-formula';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { parseSheetRules } from '@/excel/xls/biff-rules';
@@ -344,6 +349,16 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     (name: string): SheetLoss =>
     (severity, feature, detail) =>
       onLoss?.({ severity, feature, detail, where: `sheet "${name}"` });
+  // What a written workbook lacks of this one, and no page would show.
+  const unread = [...writeProtections(globals)];
+  const protectionOf = (
+    records: ReadonlyArray<BiffRecord>,
+  ): Pick<ParsedWorksheet, 'protection' | 'protectedRanges'> => {
+    const { usersLeftOut, ...protection } = readSheetProtection(records, globals);
+    if (usersLeftOut) unread.push('ranges that some users can edit in a protected sheet');
+    return protection;
+  };
+  const protection = readWorkbookProtection(globals);
   const placed: Array<{ readonly tab: number; readonly sheet: Sheet }> = [];
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_WORKSHEET) continue; // macro sheets and modules never print
@@ -352,7 +367,8 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   }
   for (const [tab, sheet] of read) {
     const bs = boundSheets[tab]!;
-    const { grid, hyperlinks } = sheet;
+    const { hyperlinks } = sheet;
+    const grid = { ...sheet.grid, ...protectionOf(sheet.records) };
     const { images, charts, shapes, shapeOrder, comments } = readDrawings(
       sheet,
       drawings,
@@ -385,6 +401,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
       chartData,
       chartHost,
       loseOn(bs.name),
+      protectionOf,
     );
     if (sheet) placed.push({ tab, sheet });
   }
@@ -421,6 +438,8 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     resources,
     ...(chartData.size > 0 ? { chartData } : {}),
     calculation,
+    ...(protection ? { protection } : {}),
+    ...(unread.length > 0 ? { unread: [...new Set(unread)] } : {}),
     ...(hasMacros ? { macros: true as const } : {}),
   };
 }
@@ -615,6 +634,7 @@ function readChartSheet(
   chartData: Map<string, Chart>,
   chartHost: BiffChartHost,
   lose: SheetLoss,
+  protectionOf: (records: ReadonlyArray<BiffRecord>) => Partial<ParsedWorksheet>,
 ): Sheet | undefined {
   const records = readSubstream(wb, view, bs.offset);
   const chart = parseBiffChart(records, { cells: [] }, sharedStrings, chartHost);
@@ -644,6 +664,7 @@ function readChartSheet(
       merges: [],
       rowHeights: [],
       ...print,
+      ...protectionOf(records),
       pageSetup: { orientation: 'landscape', ...print.pageSetup },
       chartSheet: true,
     },

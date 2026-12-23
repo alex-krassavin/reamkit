@@ -55,6 +55,7 @@ import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
 import { sharedStringsXml } from '@/excel/writer/strings-xml';
 import { leftOfWorkbook, workbookXml } from '@/excel/writer/workbook-xml';
 import { writeCarriedData, writeProperties } from '@/excel/writer/properties';
+import { protectionXml } from '@/excel/writer/protection-xml';
 import { workbookSource } from '@/excel/workbook-source';
 import { sameTree } from '@/core/same-tree';
 import { formatNumbers, leftOfStyles, storedStylesXml, stylesXml } from '@/excel/writer/styles-xml';
@@ -264,6 +265,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
     return relate(REL_EXTERNAL_LINK, place);
   });
   const left = [
+    ...(sheet.unread ?? []),
     ...(source ? leftOfWorkbook(source) : []),
     ...(stored && own === undefined ? leftOfStyles(stored.xml) : []),
   ];
@@ -528,6 +530,7 @@ function worksheetXml(
     sheetFormatXml(grid) +
     colsXml(grid) +
     `<sheetData>${rowsXml}</sheetData>` +
+    protectionXml(grid) +
     mergesXml +
     rules.main +
     validationsXml(grid.dataValidations) +
@@ -557,6 +560,7 @@ function chartSheetXml(grid: ParsedWorksheet, drawingRelId: string | undefined):
     XML_DECL +
     `<chartsheet xmlns="${MAIN_NS}" xmlns:r="${R_NS}">` +
     '<sheetViews><sheetView zoomToFit="1" workbookViewId="0"/></sheetViews>' +
+    protectionXml(grid, true) +
     pageMarginsXml(grid.pageMargins) +
     pageSetupXml({
       ...(paperSize !== undefined ? { paperSize } : {}),

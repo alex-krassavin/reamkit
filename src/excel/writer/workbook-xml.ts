@@ -17,6 +17,7 @@ import {
   vocabulary,
   withAttributes,
 } from '@/excel/writer/stored-elements';
+import { workbookProtectionXml } from '@/excel/writer/protection-xml';
 import { MAIN_NS, R_NS, XML_DECL, escapeAttr, escapeText } from '@/excel/writer/xml';
 
 /** §18.2.19 — the highest number a sheet can have. */
@@ -24,9 +25,8 @@ const MAX_SHEET_ID = 65534;
 
 /**
  * §18.2 — the elements that go back as they were, with their attributes. Left out are
- * those that fetch data (`refreshAllConnections`, `allowRefreshQuery`), those on whose
- * changes are kept, by which password (`lockRevision`), of a workbook that has no
- * history of them any more, and Strict's `dateCompatibility`.
+ * those that fetch data (`refreshAllConnections`, `allowRefreshQuery`) and Strict's
+ * `dateCompatibility`.
  */
 const WORDS = vocabulary({
   // Which Excel saved it last says what colour a chart's automatic lines have.
@@ -37,9 +37,6 @@ const WORDS = vocabulary({
     'date1904 showObjects showBorderUnselectedTables filterPrivacy promptedSolutions ' +
     'showInkAnnotation backupFile saveExternalLinkValues updateLinks codeName hidePivotFieldList ' +
     'showPivotChartFilter publishItems checkCompatibility autoCompressPictures defaultThemeVersion',
-  workbookProtection:
-    'workbookPassword workbookPasswordCharacterSet lockStructure lockWindows workbookAlgorithmName ' +
-    'workbookHashValue workbookSaltValue workbookSpinCount',
   bookViews: '',
   workbookView:
     'visibility minimized showHorizontalScroll showVerticalScroll showSheetTabs xWindow yWindow ' +
@@ -80,7 +77,7 @@ export function workbookXml(
     kept('fileVersion') +
     kept('fileSharing') +
     propertiesXml(kept('workbookPr'), doc.date1904, themeVersion) +
-    kept('workbookProtection') +
+    workbookProtectionXml(doc.protection) +
     viewsXml(doc, source, kept('bookViews')) +
     `<sheets>${sheetsXml(doc, source, links.sheets)}</sheets>` +
     externalReferencesXml(links.externalBooks) +
@@ -192,7 +189,14 @@ const EXTENSIONS = new Set([
 ]);
 
 /** The other elements that are written, from the tree. */
-const FROM_TREE = new Set(['sheets', 'externalReferences', 'definedNames', 'calcPr', 'extLst']);
+const FROM_TREE = new Set([
+  'workbookProtection',
+  'sheets',
+  'externalReferences',
+  'definedNames',
+  'calcPr',
+  'extLst',
+]);
 
 /** What tells of the file and not of the workbook: where it was saved, when, by what. */
 const OF_THE_FILE = new Set([
@@ -231,6 +235,9 @@ const NAMES: Readonly<Record<string, string>> = {
   rdRichValueTypes: 'linked data types',
 };
 
+/** §18.2.29 `lockRevision` — it holds for a history that is not written. */
+const HISTORY_LOCK = 'a lock on the history of its changes';
+
 // §22.2.2.10
 const statesLinkBase = ({ target }: StoredRelationship): boolean =>
   typeof target !== 'string' &&
@@ -257,6 +264,11 @@ export function leftOfWorkbook({
       .map(({ xml }) => extensionOf(xml))
       .filter((uri) => !EXTENSIONS.has(uri)),
     ...others,
+    ...(/\slockRevision\s{0,9}=\s{0,9}["'](?:1|true|on)["']/.test(
+      stored.element('workbookProtection'),
+    )
+      ? [HISTORY_LOCK]
+      : []),
     ...(properties.some(statesLinkBase) ? ['a base its links count from'] : []),
   ];
   return [...new Set(left.filter((name) => !OF_THE_FILE.has(name)).map((n) => NAMES[n] ?? n))];
