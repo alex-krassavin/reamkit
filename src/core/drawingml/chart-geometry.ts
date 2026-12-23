@@ -742,9 +742,10 @@ function titleLines(chart: Chart, wPt: number, measure: MeasureText): Array<stri
 /**
  * A chart as it is laid out. Under layoutProfile `'libreoffice'` its title, its
  * legend and the room both leave the plot are not those measured in Excel, and a
- * legend lists every entry.
+ * legend lists every entry. One whose categories run backwards has its points in
+ * that order (see {@link withReversedCategories}).
  */
-type LaidChart = Chart & { readonly byLibreOffice?: true };
+type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: true };
 
 /**
  * …and what LibreOffice reads otherwise: bars below zero are as the others
@@ -1041,9 +1042,10 @@ function seriesKey(chart: Chart, s: ChartSeries, i: number): LegendEntry {
 }
 
 /** …and of each point of one whose points vary their colours: named as its category, or its x. */
-function pointKeys(chart: Chart, s: ChartSeries): Array<LegendEntry> {
+function pointKeys(chart: LaidChart, s: ChartSeries): Array<LegendEntry> {
   const write = formatterOf(chart.xNumberFormat) ?? formatTick;
-  return s.values.map((_, idx) => {
+  return s.values.map((_, turn) => {
+    const idx = turnOfPoint(chart, s, turn);
     const paint = areaPaint(chart, s, 0, idx);
     const { fillHex: colorHex = 'FFFFFF', ...more } = paint;
     const key = { colorHex, ...more };
@@ -5136,14 +5138,22 @@ export function shadowAt(series: ChartSeries, idx?: number): ShapeShadow | undef
   return own ? own.shadow : series.shadow;
 }
 
+/** The place in the file of the point laid out at `idx`, and the other way round. */
+const turnOfPoint = (chart: LaidChart, series: ChartSeries, idx: number): number =>
+  chart.runsBack ? series.values.length - 1 - idx : idx;
+
 /** …a bar, an area or a bubble: its point's own fill, or its series'. */
-function areaPaint(chart: Chart, series: ChartSeries, order: number, idx?: number): ChartPaint {
+function areaPaint(chart: LaidChart, series: ChartSeries, order: number, idx?: number): ChartPaint {
   const own = idx === undefined ? undefined : atPoint(series.pointColors, idx);
   const shadow = shadowAt(series, idx);
   if (own) return painted(own.colorHex, own.fill, shadow);
   const color =
     series.varyColors && series.colorHex === undefined
-      ? turnColor(idx ?? 0, series.values.length, chart.seriesColorCycle)
+      ? turnColor(
+          turnOfPoint(chart, series, idx ?? 0),
+          series.values.length,
+          chart.seriesColorCycle,
+        )
       : seriesColor(chart, series, order);
   return painted(color, series.fill, shadow);
 }
@@ -6390,11 +6400,12 @@ export function buildChartScene(
  * @returns The same chart with its categories, values and per-point overrides
  *          in reverse.
  */
-function withReversedCategories(chart: Chart): Chart {
+function withReversedCategories(chart: Chart): LaidChart {
   const n = catCount(chart);
   const flip = (i: number): number => n - 1 - i;
   return {
     ...chart,
+    runsBack: true,
     // An empty category list is not a list of empty labels: the builders label
     // an unlabelled axis with the point index — which, run backwards, counts
     // down.
@@ -6427,6 +6438,12 @@ function withReversedCategories(chart: Chart): Chart {
         : {}),
       ...(s.pointColors
         ? { pointColors: s.pointColors.map((p) => ({ ...p, idx: flip(p.idx) })) }
+        : {}),
+      ...(s.pointShadows
+        ? { pointShadows: s.pointShadows.map((p) => ({ ...p, idx: flip(p.idx) })) }
+        : {}),
+      ...(s.pointInverts
+        ? { pointInverts: s.pointInverts.map((p) => ({ ...p, idx: flip(p.idx) })) }
         : {}),
       ...(s.pointLines
         ? { pointLines: s.pointLines.map((p) => ({ ...p, idx: flip(p.idx) })) }

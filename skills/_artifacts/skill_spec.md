@@ -6209,6 +6209,14 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
 - **Skills:** none speaks of what a chart leaves unsaid.
 - **Checks:** `tests/chart-unsaid.test.ts`, a case for each element, the same chart read as a file of 2007 and as one of today.
 
+### The points of a reversed category axis — 2026-12-23, after reamkit 1.40.0
+
+- **Change:** an axis that runs backwards (`c:orientation`, §21.2.2.130) is laid out by turning its categories round, and what a point has by its own index did not turn with them: the colours of a varied chart, the
+  order of its keys in the legend, a point's shadow and whether it turns white below zero. They do now (`turnOfPoint`, `withReversedCategories`).
+- **Inferred, not seen in Excel:** that the legend lists the points in the order of the file whichever way the axis runs.
+- **Counted:** one of the 71 corpus files with charts has such an axis, dataValidationTableRange.xlsx, and says nothing of single points: no page changes.
+- **Skills:** none names it. **Checks:** `tests/chart-reversed-points.test.ts` (2), both of which fail on the code before.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`
