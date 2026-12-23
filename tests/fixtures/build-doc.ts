@@ -92,6 +92,7 @@ export interface DocParaFormat {
   readonly spaceBeforeAuto?: boolean; // sprmPFDyaBeforeAuto
   readonly spaceAfterAuto?: boolean; // sprmPFDyaAfterAuto
   readonly contextualSpacing?: boolean; // sprmPFContextualSpacing
+  readonly noLineNumbers?: boolean; // sprmPFNoLineNumb
   // sprmPDyaLine — an LSPD: 240ths of a line with `multiple`, else twips (at
   // least, or exactly when negative).
   readonly lineSpacing?: { readonly dyaLine: number; readonly multiple?: boolean };
@@ -1198,6 +1199,7 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
   if (run.spaceBeforeAuto !== undefined) sprm(0x245b, run.spaceBeforeAuto ? 1 : 0);
   if (run.spaceAfterAuto !== undefined) sprm(0x245c, run.spaceAfterAuto ? 1 : 0);
   if (run.contextualSpacing !== undefined) sprm(0x246d, run.contextualSpacing ? 1 : 0);
+  if (run.noLineNumbers !== undefined) sprm(0x240c, run.noLineNumbers ? 1 : 0);
   if (run.lineSpacing) {
     const { dyaLine, multiple } = run.lineSpacing;
     sprm(0x6412, ...i16(dyaLine), ...i16(multiple ? 1 : 0)); // sprmPDyaLine

@@ -189,6 +189,7 @@ const SPRM_P_DYA_AFTER = 0xa414; // space after (twips)
 // The space before and the space after are the reader's own, HTML's (w:beforeAutospacing).
 const SPRM_P_F_DYA_BEFORE_AUTO = 0x245b;
 const SPRM_P_F_DYA_AFTER_AUTO = 0x245c;
+const SPRM_P_F_NO_LINE_NUMB = 0x240c; // no numbers beside its lines (w:suppressLineNumbers)
 const SPRM_P_F_CONTEXTUAL_SPACING = 0x246d; // no space between two of one style (w:contextualSpacing)
 const SPRM_P_DYA_LINE = 0x6412; // line spacing (LSPD)
 const SPRM_P_F_IN_TABLE = 0x2416; // paragraph is in a table
@@ -268,6 +269,13 @@ const SPRM_S_RNC_FTN = 0x303c;
 const SPRM_S_RNC_EDN = 0x303e;
 const SPRM_S_N_FTN = 0x503f;
 const SPRM_S_N_EDN = 0x5041;
+// The numbers beside the section's lines (w:lnNumType): every how many lines one is
+// printed (0: none), how many lines are passed over before the first, how far they
+// stand off the text in twips (0: Word's own) and where the count starts again.
+const SPRM_S_N_LNN_MOD = 0x5015;
+const SPRM_S_LNN_MIN = 0x501b;
+const SPRM_S_DXA_LNN = 0x9016;
+const SPRM_S_LNC = 0x3013;
 const SPRM_S_F_PGN_RESTART = 0x3011; // the section's page numbers start again
 const SPRM_S_PGN_START_97 = 0x501c; // the number they start again at
 const SPRM_S_XA_PAGE = 0xb01f; // section page width in twips (xaPage)
@@ -340,6 +348,7 @@ const ISTD_NIL = 0x0fff; // no style: the istdBase of a style based on none
 // Styles" of ECMA-376 Part 1 §17.7.4.9, which [MS-DOC] §2.9.260 points to).
 const STI_HEADING_1 = 1;
 const STI_HEADING_9 = 9;
+const STI_LINE_NUMBER = 40; // …and of the character style of its line numbers
 const MAX_STYLE_DEPTH = 16; // a chain of bases longer than this is a loop
 // What a run is set in when neither its CHPX nor its styles say: [MS-DOC]
 // §2.6.1 gives sprmCHps a default of 20 half-points. Word for Mac reads F13,
@@ -698,6 +707,8 @@ export interface DocParaProps {
   readonly spaceAfterAuto?: boolean;
   /** No space stands between it and one of its own style — `sprmPFContextualSpacing`. */
   readonly contextualSpacing?: boolean;
+  /** The numbers beside the section's lines pass it over — `sprmPFNoLineNumb`. */
+  readonly noLineNumbers?: boolean;
   /**
    * `sprmPDyaLine` — the LSPD (§2.9.150): with `multiple`, `dyaLine` is the
    * spacing in 240ths of a line (240 single, 360 one and a half); without it,
@@ -930,6 +941,18 @@ export interface DocSection {
   readonly footnoteStart?: number;
   readonly endnoteStart?: number;
   /**
+   * `sprmSNLnnMod` and its kin — the numbers beside the section's lines: every
+   * how many lines one is printed, how many are passed over before the first,
+   * how far they stand off the text where that is stated, and where the count
+   * starts again (`sprmSLnc`: 0 on each page, 1 at the section, 2 never).
+   */
+  readonly lineNumbers?: {
+    readonly countBy: number;
+    readonly passedOver: number;
+    readonly distanceTwips?: number;
+    readonly lnc: number;
+  };
+  /**
    * `sprmSBrcTop` … `sprmSBrcRight` (or Word 97's `…80` of each) and
    * `sprmSPgbProp`: the rules drawn around the section's pages, by side, and
    * whether their space is measured from the paper's edge or from the text.
@@ -1066,6 +1089,8 @@ export interface DocContent {
   readonly styleNames?: ReadonlyMap<number, string>;
   /** What Normal, the paragraph style at istd 0, says of its text. */
   readonly normalChars?: DocCharProps;
+  /** What the numbers beside its lines are printed in (see {@link DocSection.lineNumbers}). */
+  readonly lineNumberChars?: DocCharProps;
   /** `Dop.fFacingPages` — even pages show the even header and footer. */
   readonly facingPages?: boolean;
   /** Copts `fFtnLayoutLikeWW8` — footnotes are laid out as Word 97 did. */
@@ -1150,6 +1175,8 @@ interface DocStyles {
   readonly character: (istd: number, base: DocCharProps) => DocCharProps;
   /** What a style says of the code page of its runs' bytes (a Word 6 file's). */
   readonly codeHints: (istd: number) => CodeHints;
+  /** What Word prints line numbers in: its "line number" character style over Normal. */
+  readonly lineNumber: DocCharProps;
   /** The paragraph styles' names, by istd. */
   readonly names: ReadonlyMap<number, string>;
 }
@@ -1217,6 +1244,10 @@ function readSections(
     let rncEdn: number | undefined;
     let nFtn: number | undefined;
     let nEdn: number | undefined;
+    let lnnMod = 0;
+    let lnnMin = 0;
+    let dxaLnn = 0;
+    let lnc = 0;
     let restart = false;
     let pgnStart = 1;
     let xa = 0;
@@ -1253,6 +1284,10 @@ function readSections(
       else if (sprm === SPRM_S_RNC_EDN) rncEdn = grpprl[op];
       else if (sprm === SPRM_S_N_FTN) nFtn = u16(grpprl, op);
       else if (sprm === SPRM_S_N_EDN) nEdn = u16(grpprl, op);
+      else if (sprm === SPRM_S_N_LNN_MOD) lnnMod = u16(grpprl, op);
+      else if (sprm === SPRM_S_LNN_MIN) lnnMin = u16(grpprl, op);
+      else if (sprm === SPRM_S_DXA_LNN) dxaLnn = u16(grpprl, op);
+      else if (sprm === SPRM_S_LNC) lnc = grpprl[op]!;
       else if (sprm === SPRM_S_F_PGN_RESTART) restart = grpprl[op] !== 0;
       else if (sprm === SPRM_S_PGN_START_97) pgnStart = u16(grpprl, op);
       else if (sprm === SPRM_S_XA_PAGE) xa = u16(grpprl, op);
@@ -1312,6 +1347,16 @@ function readSections(
       ...(rncEdn !== undefined ? { endnoteRnc: rncEdn } : {}),
       ...(nFtn !== undefined ? { footnoteStart: nFtn } : {}),
       ...(nEdn !== undefined ? { endnoteStart: nEdn } : {}),
+      ...(lnnMod > 0
+        ? {
+            lineNumbers: {
+              countBy: lnnMod,
+              passedOver: lnnMin,
+              ...(dxaLnn > 0 && dxaLnn <= MAX_PAGE_TWIPS ? { distanceTwips: dxaLnn } : {}),
+              lnc,
+            },
+          }
+        : {}),
       ...(Object.keys(pageBorders).length > 0
         ? {
             pageBorders: {
@@ -1563,7 +1608,13 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     ...(endnoteStories.length > 0 ? { endnotes: endnoteStories } : {}),
     ...(footnoteSeparators ? { footnoteSeparators } : {}),
     ...(endnoteSeparators ? { endnoteSeparators } : {}),
-    ...(styles ? { styleNames: styles.names, normalChars: styles.paragraph(0).chars } : {}),
+    ...(styles
+      ? {
+          styleNames: styles.names,
+          normalChars: styles.paragraph(0).chars,
+          lineNumberChars: styles.lineNumber,
+        }
+      : {}),
     ...(facingPages ? { facingPages } : {}),
     ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8 } : {}),
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
@@ -1742,6 +1793,7 @@ function extractWord6Content(wd: Uint8Array): DocContent {
   );
   return {
     paragraphs: main,
+    ...(styles ? { lineNumberChars: styles.lineNumber } : {}),
     ...(headerFooters ? { headerFooters } : {}),
     ...(facingPages ? { facingPages } : {}),
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
@@ -2024,6 +2076,10 @@ function parseStyles(
     paragraph: (istd) => paragraph(istd),
     character: (istd, base) => character(istd, base),
     codeHints: (istd) => codeHints(istd),
+    lineNumber: character(
+      stds.findIndex((std) => std?.sti === STI_LINE_NUMBER),
+      paragraph(0).chars,
+    ),
     names: new Map(
       stds.flatMap((std, istd) =>
         std?.stk === STK_PARAGRAPH && std.name ? [[istd, std.name] as const] : [],
@@ -3058,6 +3114,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let spaceBeforeAuto: boolean | undefined;
   let spaceAfterAuto: boolean | undefined;
   let contextualSpacing: boolean | undefined;
+  let noLineNumbers: boolean | undefined;
   let lineSpacing: { dyaLine: number; multiple: boolean } | undefined;
   let inTable: boolean | undefined;
   let rowEnd: boolean | undefined;
@@ -3160,6 +3217,9 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         break;
       case SPRM_P_F_DYA_AFTER_AUTO:
         spaceAfterAuto = d[s.op] !== 0;
+        break;
+      case SPRM_P_F_NO_LINE_NUMB:
+        noLineNumbers = d[s.op] !== 0;
         break;
       case SPRM_P_F_CONTEXTUAL_SPACING:
         contextualSpacing = d[s.op] !== 0;
@@ -3347,6 +3407,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(spaceBeforeAuto !== undefined ? { spaceBeforeAuto } : {}),
     ...(spaceAfterAuto !== undefined ? { spaceAfterAuto } : {}),
     ...(contextualSpacing !== undefined ? { contextualSpacing } : {}),
+    ...(noLineNumbers !== undefined ? { noLineNumbers } : {}),
     ...(spaceAfterTwips !== undefined ? { spaceAfterTwips } : {}),
     ...(lineSpacing ? { lineSpacing } : {}),
     ...(inTable ? { inTable } : {}),

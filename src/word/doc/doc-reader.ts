@@ -596,6 +596,9 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       ...(footnoteNumberRestart ? { footnoteNumberRestart } : {}),
       ...(sec?.endnoteStart !== undefined ? { endnoteNumberStart: sec.endnoteStart } : {}),
       ...(endnoteNumberRestart ? { endnoteNumberRestart } : {}),
+      ...(sec?.lineNumbers
+        ? { lineNumbering: toLineNumbering(sec.lineNumbers, content.lineNumberChars) }
+        : {}),
       ...(sec?.pageBorders ? { pageBorders: toPageBorders(sec.pageBorders) } : {}),
     };
   };
@@ -1726,6 +1729,7 @@ function toParaProperties(p: DocParaProps): ParagraphProperties {
     ...(p.spaceBeforeAuto !== undefined ? { spacingBeforeAuto: autoSpace(p.spaceBeforeAuto) } : {}),
     ...(p.spaceAfterAuto !== undefined ? { spacingAfterAuto: autoSpace(p.spaceAfterAuto) } : {}),
     ...(p.contextualSpacing !== undefined ? { contextualSpacing: p.contextualSpacing } : {}),
+    ...(p.noLineNumbers !== undefined ? { suppressLineNumbers: p.noLineNumbers } : {}),
     ...(p.lineSpacing ? lineSpacingOf(p.lineSpacing) : {}),
     ...(p.widowControl !== undefined ? { widowControl: p.widowControl } : {}),
     ...(p.keepNext !== undefined ? { keepNext: p.keepNext } : {}),
@@ -1948,6 +1952,21 @@ function sectionStartOf(bkc: number): SectionProperties['sectionStart'] {
 function noteFormatOf(nfc: number): NumberingFormat | undefined {
   const format = NFC_FORMATS[nfc];
   return format === 'bullet' || format === 'none' ? undefined : format;
+}
+
+// The numbers beside a section's lines, printed in the run given.
+function toLineNumbering(
+  lines: NonNullable<DocSection['lineNumbers']>,
+  chars: DocCharProps | undefined,
+): NonNullable<SectionProperties['lineNumbering']> {
+  const { countBy, passedOver, distanceTwips, lnc } = lines;
+  return {
+    countBy,
+    start: passedOver + 1,
+    ...(distanceTwips !== undefined ? { distancePt: pt(distanceTwips / 20) } : {}),
+    restart: lnc === 1 ? 'newSection' : lnc === 2 ? 'continuous' : 'newPage',
+    ...(chars ? { runProperties: toRunProperties(chars) } : {}),
+  };
 }
 
 // Where a section's notes start their count again (sprmSRncFtn /

@@ -3642,11 +3642,12 @@ function withLineNumberFont(
 const LINE_NUMBER_DIGITS = '0123456789';
 
 /**
- * §17.6.8 — the face and run a section's line numbers are printed in under
- * `'word'`: the run its "line number" style gives (see `resolveLineNumberRun`),
- * whatever the line it numbers is set in. `undefined` under any other profile,
- * or for a section whose reader left no such run, where the number takes the
- * face and size of the line's first word.
+ * §17.6.8 — the face and run a section's line numbers are printed in: the run its
+ * "line number" style gives (see `resolveLineNumberRun`), whatever the line it
+ * numbers is set in. So does LibreOffice, whose style stands on the document
+ * defaults alone, not on Normal (probes lna to lnd): the same in every file of
+ * the corpus. `undefined` for a section whose reader left no such run, where the
+ * number takes the face and size of the line's first word.
  *
  * @param options    The render options.
  * @param properties The section's properties.
@@ -3657,7 +3658,7 @@ function lineNumberFace(
   properties: SectionProperties | undefined,
 ): { readonly run: ResolvedRunProperties; readonly face: KeyedFace } | undefined {
   const own = properties?.lineNumbering?.runProperties;
-  if (options.layoutProfile !== 'word' || own === undefined) return undefined;
+  if (own === undefined) return undefined;
   const run = resolveRunProperties(own, {}, options.styles);
   const primary = runFontKeyAndParsed(options, run.fontFamily.ascii, run.bold, run.italic);
   const face = runFaces(options, run, primary, LINE_NUMBER_DIGITS)(0x30);
@@ -12992,9 +12993,9 @@ function collectFontResources(
   };
   visit(body);
   // §17.6.8 — a section numbering its lines draws digits that may appear
-  // nowhere else in the document. Under 'word' they are set in the face its
-  // "line number" style gives (see `lineNumberFace`), and go into that face.
-  // Otherwise the number is set in the face of the line's first word (see
+  // nowhere else in the document. They are set in the face its "line number"
+  // style gives (see `lineNumberFace`), and go into that face. Where the reader
+  // left no style the number is set in the face of the line's first word (see
   // `emitLineNumber`), which may be any face the body drew, so the digits go
   // into each of them. Asking for them in the document's default font alone
   // lost every number of tdf131594.docx, whose lines are all SimSun.
@@ -13006,10 +13007,9 @@ function collectFontResources(
       for (const ch of LINE_NUMBER_DIGITS)
         bucket.gids.add(bucket.parsed.glyphForCodepoint(ch.codePointAt(0)!));
   }
-  // A body with no text has no line to number, and the face would be
-  // embedded for nothing (tdf121664.docx).
+  // An empty line has its number too (tdf121664.docx is nothing else).
   for (const own of numbered) {
-    if (own && used.size > 0) {
+    if (own) {
       addRun({ text: LINE_NUMBER_DIGITS, properties: own.run }, { properties: {}, runs: [] });
     }
   }
@@ -22218,8 +22218,8 @@ class PageAssembler extends RoomFlow {
    * 18 pt short of the text's left edge, `w:distance` when it is given).
    *
    * @param baselineY The line's baseline, in page (y-down) coordinates.
-   * @param line      The line being numbered — its font draws the digits,
-   *                  unless the section sets them in a face of their own.
+   * @param line      The line being numbered — its font draws the digits where
+   *                  the section sets them in no face of their own.
    */
   emitLineNumber = (baselineY: number, line: Line): void => {
     const ln = this.ctx.properties.lineNumbering;
@@ -22227,17 +22227,18 @@ class PageAssembler extends RoomFlow {
     const n = (this.lineNumber ?? ln.start - 1) + 1;
     this.lineNumber = n;
     if (n % ln.countBy !== 0) return;
-    // The number is set in the line's own first font, so a line of nothing but
-    // a picture carries none.
-    const token = line.tokens.find((t): t is TextToken => t.kind === 'text');
-    if (!token) return;
-    const text = String(n);
-    // Word's are in the run its "line number" style gives (see
-    // `lineNumberFace`): a Courier 24 line and an Arial 8 one alike carry the
-    // number in the default paragraph style's face and size.
+    // The number is in the run the "line number" style gives (see
+    // `lineNumberFace`): a Courier 24 line and an Arial 8 one alike carry it in
+    // the default paragraph style's face and size, and so do an empty line and
+    // one of nothing but a picture. Without that run it is set in the line's own
+    // first font, and such a line has none.
     const own = this.ctx.lineNumbers;
-    const font = own?.font ?? token.font;
-    const sizePt = own?.run.fontSizePt ?? token.fontSizePt;
+    const token = line.tokens.find((t): t is TextToken => t.kind === 'text');
+    const font = own?.font ?? token?.font;
+    const sizePt = own?.run.fontSizePt ?? token?.fontSizePt;
+    const run = own?.run ?? token?.resolvedRun;
+    if (font === undefined || sizePt === undefined || run === undefined) return;
+    const text = String(n);
     const widthPt = font.measure.textWidthPt(text, sizePt);
     // A token of that font and size, carrying nothing else the line's had —
     // no link, no tab, no note reference.
@@ -22245,7 +22246,7 @@ class PageAssembler extends RoomFlow {
       kind: 'text',
       text,
       isSpace: false,
-      resolvedRun: own?.run ?? token.resolvedRun,
+      resolvedRun: run,
       font,
       ...(own?.synthetic ? { synthetic: own.synthetic } : {}),
       fontSizePt: sizePt,
@@ -25377,7 +25378,7 @@ function paginateSections(
             ...(structId !== undefined ? { structId } : {}),
           });
         }
-        asm.emitLineNumber(baselineY, line);
+        if (pb.resolved.suppressLineNumbers !== true) asm.emitLineNumber(baselineY, line);
         // §17.11.23 — a separator mark's rule, on its own line.
         if (lineIdx === 0 && pb.rules) {
           const lineTop = asm.ctx.pageHeight - (asm.cursorY + h);

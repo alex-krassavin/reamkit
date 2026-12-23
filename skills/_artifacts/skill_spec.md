@@ -1415,6 +1415,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Which lines are numbered, and how — 2026-12-23, reamkit 1.40.0 (v1 after f27e385)
+
+- **Change:** where a section numbers its lines (`w:lnNumType`, §17.6.8):
+  - `w:suppressLineNumbers` (§17.3.1.35), by the paragraph or its style, passes the paragraph's lines over: no number,
+    and none counted. It was not read. It is written back to a .docx.
+  - An empty line and one of nothing but a drawing have their number. They were counted and showed none.
+  - The numbers are in the "line number" style over Normal and the defaults in every profile, as they were under
+    `'word'` alone. In the others they took the face and size of the line's first word.
+- **A `.doc`** has its line numbers now: how many lines apart, from which number, how far off and where they start again
+  (`sprmSNLnnMod`, `sprmSLnnMin`, `sprmSDxaLnn`, `sprmSLnc`), the paragraphs passed over (`sprmPFNoLineNumb`) and
+  the style (sti 40), of a Word 95 file too.
+- **Measured** in Word for Mac (probe lns, 24 cases; Ream agrees in all), and LibreOffice agrees but for the points
+  below. Lines of a table or a frame are not counted; a hidden paragraph is none; the number stands on its
+  line's baseline whatever the line holds. The `.doc` was compared with LibreOffice's page of its copy of the probe.
+- **LibreOffice** sets the number in its style over the document's defaults alone, without Normal, and counts by one
+  rule for the whole document. Ream follows Word in both, under `'libreoffice'` too: in the corpus they look alike.
+- **Counted:** of the 1156 corpus files three change under `'word'`, four in the other profiles, no line of text:
+  tdf121663, tdf121664 and tdf48658_transparentOLEheader gain seven numbers on empty lines, each of which LibreOffice
+  shows, and fdo79738's are smaller. No `.doc` of the corpus numbers its lines.
+- **Skills, docs:** none names the old behaviour.
+- **Checks:** `tests/line-numbers.test.ts`.
+
 ### Lines on a document grid — 2026-12-23, reamkit 1.40.0 (v1 after f27e385)
 
 - **Change:** the lines of a section with a document grid (`w:docGrid` of the type `lines` or `linesAndChars`, §17.6.5)

@@ -232,6 +232,12 @@ export function parseParagraphProperties(
     if (v !== undefined) out.snapToGrid = v;
   }
 
+  // §17.3.1.35 — the section's line numbers pass the paragraph over.
+  if ('w:suppressLineNumbers' in el) {
+    const v = parseToggle(el['w:suppressLineNumbers']);
+    if (v !== undefined) out.suppressLineNumbers = v;
+  }
+
   if ('w:contextualSpacing' in el) {
     const v = parseToggle(el['w:contextualSpacing']);
     if (v !== undefined) out.contextualSpacing = v;

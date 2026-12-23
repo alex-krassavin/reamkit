@@ -202,6 +202,8 @@ export interface ResolvedParagraphProperties {
   readonly textDirection?: 'btLr' | 'tbRl';
   /** §17.3.1.32 — whether these lines stand on the section's grid. Absent ⇒ they do. */
   readonly snapToGrid?: boolean;
+  /** §17.3.1.35 — the section's line numbers pass these lines over. Absent ⇒ they do not. */
+  readonly suppressLineNumbers?: boolean;
   /**
    * §17.6.17 — the paragraph mark carries the section break, so a paragraph
    * with no content of its own prints nothing at all.

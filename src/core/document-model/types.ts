@@ -438,6 +438,12 @@ export interface ParagraphProperties {
    * footer styles are what usually says otherwise.
    */
   readonly snapToGrid?: boolean;
+  /**
+   * §17.3.1.35 `w:suppressLineNumbers` — the paragraph's lines are passed over
+   * where the section numbers its lines (§17.6.8): they carry no number and are
+   * not counted.
+   */
+  readonly suppressLineNumbers?: boolean;
   readonly alignment?: Alignment;
   readonly spacingBefore?: Pt;
   readonly spacingAfter?: Pt;

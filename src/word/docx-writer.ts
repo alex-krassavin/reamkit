@@ -3911,7 +3911,7 @@ function pPrBody(
   // §17.3.1.26 CT_PPrBase is a SEQUENCE, and Word enforces it: a child out of
   // order is a file it refuses or a property it drops on the floor. The order
   // below is the schema's — pStyle, keepNext, keepLines, pageBreakBefore,
-  // framePr, widowControl, numPr, pBdr, shd, tabs, bidi, snapToGrid, spacing,
+  // framePr, widowControl, numPr, suppressLineNumbers, pBdr, shd, tabs, bidi, snapToGrid, spacing,
   // ind, contextualSpacing, jc, textDirection, outlineLvl — and it is not
   // the order these were written in until now: `w:pBdr` and `w:tabs` were
   // appended after `w:jc`, which LibreOffice reads anyway and Word does not.
@@ -3931,6 +3931,7 @@ function pPrBody(
       `<w:numPr><w:ilvl w:val="${p.numbering.ilvl}"/><w:numId w:val="${escapeAttr(p.numbering.numId)}"/></w:numPr>`,
     );
   }
+  if (p.suppressLineNumbers) out.push('<w:suppressLineNumbers/>');
   // §17.3.1.24 `w:pBdr` — the rules the paragraph is drawn with. A PDF has no
   // paragraph borders and draws lines; the reconstruction gives the line to the
   // paragraph it separates (see `pdf-reader/layout`).
