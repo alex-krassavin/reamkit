@@ -421,3 +421,24 @@ export function resolveColorNode(c: PoNode, resolveColor: ColorResolver): string
   const raw = isSrgb ? { srgb: v } : { scheme: v };
   return resolveColor(mods.length > 0 ? { ...raw, mods } : raw);
 }
+
+/**
+ * The colour that comes to `hex` when it is drawn at `alpha` over white.
+ *
+ * @param hex   What is seen, RRGGBB.
+ * @param alpha How opaque the colour is, `0..1`.
+ * @returns The colour itself, uppercase RRGGBB.
+ */
+export function unblendWhite(hex: string, alpha: number): string {
+  if (alpha <= 0.004) return hex;
+  const n = parseInt(hex, 16);
+  if (Number.isNaN(n)) return hex;
+  const ch = (shift: number): string => {
+    const v = ((n >> shift) & 255) / 255;
+    const raw = (v - (1 - alpha)) / alpha;
+    return Math.round(Math.max(0, Math.min(1, raw)) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return (ch(16) + ch(8) + ch(0)).toUpperCase();
+}

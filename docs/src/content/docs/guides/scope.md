@@ -910,6 +910,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   horizontal or vertical line with them; an outline that states only its width
   takes its colour from the layout or master shape that states one, and with
   none to take draws nothing.
+- **Shadows** — a shape's own, else the one its style names in the theme
+  (`a:effectRef`), else its layout or master shape's. A glow, a reflection, a
+  soft edge, an inner shadow, a bevel and a 3-D camera are not drawn: each is
+  reported as a loss, in a `.docx` and an `.xlsx` as well.
 - **WordArt** (`a:prstTxWarp`) — the text bent through the preset curve its body
   names and stretched onto the shape's box: thirty envelope presets and the two
   rings, each glyph placed on its own along the curve. Along an arch, a circle or

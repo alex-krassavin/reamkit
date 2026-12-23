@@ -12,7 +12,6 @@ import type {
   ShapeBlock,
   ShapeFill,
   ShapeLine,
-  ShapeShadow,
   ShapeTextBody,
   ShapeTransform,
 } from '@/core/document-model';
@@ -36,15 +35,10 @@ import {
   poTag,
   poText,
 } from '@/core/po-helpers';
+import { shapeEffects } from '@/core/drawingml/shape-effects';
 import { parseXml } from '@/pptx/pptx-reader';
 import { parseGeometry, parseTxBody } from '@/pptx/slide-parser';
-import {
-  parseFill,
-  parseLine,
-  parseShadow,
-  parseXfrm,
-  shadowFromOuterShdw,
-} from '@/word/drawing-parser';
+import { parseFill, parseLine, parseXfrm } from '@/word/drawing-parser';
 import { groupMembers, unanchored } from '@/excel/drawing-group';
 import {
   isSheetAnchor,
@@ -173,9 +167,10 @@ function buildShape(
     : undefined;
   const overflowClip = txBody ? textOverflowClip(txBody) : undefined;
   const text = styled && overflowClip ? { ...styled, overflowClip } : styled;
-  const shadow =
-    (spPr ? parseShadow(spPr, colors) : undefined) ??
-    styleShadow(sp, ns, colors, themeEffectStyles);
+  // 47504.xlsx names the second effect style of the theme and states nothing else:
+  // the soft shadow both references draw under its shape.
+  const style = poChildren(sp).find((c) => poIs(c, `${ns}:style`));
+  const effects = shapeEffects(spPr, style, colors, themeEffectStyles);
   const visibleLine = line !== undefined && line.fill !== 'none';
   if (!text && fill.kind === 'none' && !visibleLine) return undefined;
 
@@ -198,7 +193,7 @@ function buildShape(
     ...(Object.keys(transform).length > 0 ? { transform } : {}),
     ...(line ? { line } : {}),
     ...(text ? { text } : {}),
-    ...(shadow ? { shadow } : {}),
+    ...effects,
     paragraphProperties: {},
   };
 }
@@ -538,40 +533,6 @@ function styleFill(
   // reference names (§20.1.4.2.10).
   const themed = parseFill({ 'a:spPr': [slot] }, placeholderColors(colors, colorHex));
   return themed.kind === 'none' ? { kind: 'solid', colorHex } : themed;
-}
-
-/**
- * The shadow `<xdr:style><a:effectRef>` names, if it names one.
- *
- * §20.1.4.2.8, the same mechanism as the fill and the outline beside it: a
- * shape drawn from a gallery style carries no `a:effectLst`, only an index into
- * the theme's `a:effectStyleLst`, and the colour to put where the style says
- * `phClr`. 47504.xlsx asks for slot 2 that way — the soft shadow both
- * references draw under it, and which we drew not at all.
- *
- * @param sp                The `xdr:sp` node.
- * @param colors            The workbook's colour resolver.
- * @param themeEffectStyles The theme's `a:effectStyleLst` nodes.
- * @returns The shadow, or undefined when the shape names no effect style.
- */
-function styleShadow(
-  sp: PoNode,
-  ns: ShapeNs,
-  colors: ColorResolver,
-  themeEffectStyles: ReadonlyArray<PoNode>,
-): ShapeShadow | undefined {
-  const style = poChildren(sp).find((c) => poIs(c, `${ns}:style`));
-  const ref = style ? poChildren(style).find((c) => poIs(c, 'a:effectRef')) : undefined;
-  if (!ref) return undefined;
-  const idx = Number(poAttr(ref, 'idx') ?? '');
-  if (!Number.isFinite(idx) || idx < 1) return undefined;
-  const slot = themeEffectStyles[idx - 1];
-  const list = slot ? poFirstChild(slot, 'a:effectLst') : undefined;
-  const shdw = list ? poFirstChild(list, 'a:outerShdw') : undefined;
-  if (!shdw) return undefined;
-  const child = poFirstElement(ref);
-  const phHex = child ? resolveColorNode(child, colors) : undefined;
-  return shadowFromOuterShdw(shdw, phHex ? placeholderColors(colors, phHex) : colors);
 }
 
 /** The colour `<xdr:style><a:fontRef>` names, if it names one. */

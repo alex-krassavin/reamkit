@@ -41,6 +41,7 @@ import {
 import {
   parseTheme,
   parseThemeBgFillStyles,
+  parseThemeEffectStyles,
   parseThemeFillStyles,
   parseThemeFonts,
   parseThemeLineWidths,
@@ -268,6 +269,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
         ...(styles.themeFonts ? { themeFonts: styles.themeFonts } : {}),
         ...(styles.themeFills ? { themeFills: styles.themeFills } : {}),
         ...(styles.themeLineWidths ? { themeLineWidths: styles.themeLineWidths } : {}),
+        ...(styles.themeEffects ? { themeEffects: styles.themeEffects } : {}),
         resolveImage: makeSlideImageResolver(pkg, part.path, resources),
         resolveChart: makeSlideChartResolver(
           pkg,
@@ -703,6 +705,8 @@ interface SlideStyles {
   readonly themeFonts?: ThemeFonts;
   /** §20.1.4.1.21 — the widths an `a:lnRef` indexes, in points. */
   readonly themeLineWidths?: ReadonlyArray<number>;
+  /** §20.1.4.1.15 — the effects an `a:effectRef` indexes. */
+  readonly themeEffects?: ReadonlyArray<PoNode>;
   // The inherited background fill (layout, else master) for slides that have no
   // p:bg of their own (PX5b).
   readonly background?: ShapeFill;
@@ -760,6 +764,7 @@ function slideStylesFor(
       }
     : undefined;
   const themeLineWidths = theme ? parseThemeLineWidths(theme.data) : undefined;
+  const themeEffects = theme ? parseThemeEffectStyles(theme.data) : undefined;
   // §20.1.4.1.16 — the two typefaces the deck names once; a slide refers to
   // them by token (`+mn-lt`), which is what most of its runs actually say.
   const themeFonts = theme ? parseThemeFonts(theme.data) : undefined;
@@ -803,6 +808,7 @@ function slideStylesFor(
     cascade: inheritedColors === colors ? cascade : cascadeIn(inheritedColors),
     ...(themeFills ? { themeFills } : {}),
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeEffects ? { themeEffects } : {}),
     ...(themeFonts ? { themeFonts } : {}),
     ...(background ? { background } : {}),
   };
@@ -820,6 +826,7 @@ function slideStylesFor(
     ...(themeFonts ? { themeFonts } : {}),
     ...(themeFills ? { themeFills } : {}),
     ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeEffects ? { themeEffects } : {}),
     ...(background ? { background } : {}),
     ...(inheritedShapes.length > 0 ? { inheritedShapes } : {}),
   };
@@ -850,6 +857,7 @@ function partShapes(
     ...(deps.themeFonts ? { themeFonts: deps.themeFonts } : {}),
     ...(deps.themeFills ? { themeFills: deps.themeFills } : {}),
     ...(deps.themeLineWidths ? { themeLineWidths: deps.themeLineWidths } : {}),
+    ...(deps.themeEffects ? { themeEffects: deps.themeEffects } : {}),
     ...(deps.background ? { backgroundFill: deps.background } : {}),
     slideSize: deps.slideSize,
     resolveImage: makeSlideImageResolver(pkg, path, deps.resources),
@@ -877,6 +885,7 @@ interface PartDeps {
   readonly cascade: PlaceholderCascade;
   readonly themeFills?: ThemeFillStyles;
   readonly themeLineWidths?: ReadonlyArray<number>;
+  readonly themeEffects?: ReadonlyArray<PoNode>;
   /** The theme's typefaces, for their words and the text of their charts. */
   readonly themeFonts?: ThemeFonts;
   /** The background these shapes sit on, for a `useBgFill` one among them. */

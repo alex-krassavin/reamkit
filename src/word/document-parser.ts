@@ -1078,6 +1078,8 @@ function blocksForDrawing(
       ctx.resolveColor,
       undefined,
       diagram.resolveImage,
+      undefined,
+      ctx.themeStyles?.effects,
     );
     // One box holding the nodes at their offsets inside it, rather than a
     // scatter of floats each anchored to the paragraph: a diagram is a drawing

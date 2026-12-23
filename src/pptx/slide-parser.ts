@@ -46,6 +46,7 @@ import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/cor
 import { carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/group-turn';
 import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
+import { shapeEffects, statesEffects } from '@/core/drawingml/shape-effects';
 import { withComplexScriptFaces } from '@/core/drawingml/complex-script-text';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { followsPath, textWarp } from '@/core/drawingml/text-warp';
@@ -68,7 +69,6 @@ import {
   parseFill,
   parseLine,
   parsePrstGeom,
-  parseShadow,
   parseSrcRect,
   parseXfrm,
   statesFill,
@@ -131,6 +131,8 @@ export interface SlideContext {
   readonly themeFonts?: ThemeFonts;
   /** §20.1.4.1.21 `a:lnStyleLst` — the widths an `a:lnRef` indexes, in points. */
   readonly themeLineWidths?: ReadonlyArray<number>;
+  /** §20.1.4.1.15 `a:effectStyleLst` — the effects an `a:effectRef` indexes. */
+  readonly themeEffects?: ReadonlyArray<PoNode>;
   /**
    * §19.3.1.43 — the slide's own background fill, which a shape marked
    * `useBgFill` is painted with.
@@ -483,12 +485,9 @@ function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock |
     const lentProps = lentLine ? parseLine(lentLine, colors) : undefined;
     line = lentProps ? { ...lentProps, ...definedProps(line) } : undefined;
   }
-  // §20.1.8.45 `a:outerShdw` — the shadow a shape casts, which the pptx path
-  // read for a diagram's nodes and nowhere else: 547 of them across 37 decks
-  // went undrawn. It inherits like the fill does — tdf104015's title casts the
-  // master's.
-  const shadowFrom = from((n) => poChildren(n).some((c) => poIs(c, 'a:effectLst')));
-  const shadow = shadowFrom ? parseShadow(shadowFrom, colors) : undefined;
+  // Its effects come the way its fill does: tdf104015's title casts the master's
+  // shadow.
+  const effects = shapeEffects(spPr, style, colors, ctx.themeEffects, lent(statesEffects));
   const visibleLine = line !== undefined && line.fill !== 'none';
   if (!text && styled.kind === 'none' && !visibleLine) return undefined;
 
@@ -499,7 +498,7 @@ function parseSp(sp: PoNode, ctx: SlideContext, group: GroupFrame): ShapeBlock |
     geometry,
     fill: styled,
     ...(line ? { line } : {}),
-    ...(shadow ? { shadow } : {}),
+    ...effects,
     ...(Object.keys(spin).length > 0 ? { transform: spin } : {}),
     ...(text ? { text } : {}),
     paragraphProperties: {},
@@ -620,6 +619,7 @@ function parseGraphicFrame(
       ctx.resolveHyperlink,
       ctx.themeFonts,
       diagram.resolveImage,
+      ctx.themeEffects,
     );
     // A drawing override that holds no shapes is a stub — the producer left the
     // layout to the reader, which is the same position as having none at all.
@@ -705,6 +705,7 @@ export interface DiagramNode {
  *                     part's own relationships, or `undefined`.
  * @param themeFonts   The deck's two faces, which `<a:fontRef idx>` names;
  *                     absent, a run that names no face keeps none.
+ * @param themeEffects The theme's effect styles, which `<a:effectRef idx>` names.
  * @returns The diagram's visible nodes, in drawing order.
  */
 export function parseDiagramNodes(
@@ -714,6 +715,7 @@ export function parseDiagramNodes(
   resolveLink: LinkResolver,
   resolveImage?: (relId: string) => ResourceId | undefined,
   themeFonts?: ThemeFonts,
+  themeEffects?: ReadonlyArray<PoNode>,
 ): Array<DiagramNode> {
   const out: Array<DiagramNode> = [];
   for (const sp of poChildren(spTree)) {
@@ -737,7 +739,8 @@ export function parseDiagramNodes(
       ? { ...withDiagramFont(parsed, sp, colors, fill, themeFonts), insetFromEdge: true }
       : undefined;
     const line = spPr ? parseLine(spPr, colors) : undefined;
-    const shadow = spPr ? parseShadow(spPr, colors) : undefined;
+    const style = poChildren(sp).find((c) => poIs(c, 'dsp:style'));
+    const effects = shapeEffects(spPr, style, colors, themeEffects);
     const visibleLine = line !== undefined && line.fill !== 'none';
     if (!text && fill.kind === 'none' && !visibleLine) continue;
 
@@ -773,7 +776,7 @@ export function parseDiagramNodes(
         ...(line ? { line } : {}),
         ...(text && !txBox ? { text } : {}),
         ...(spin && Object.keys(spin).length > 0 ? { transform: spin } : {}),
-        ...(shadow ? { shadow } : {}),
+        ...effects,
         paragraphProperties: {},
       },
     });
@@ -808,6 +811,7 @@ export function parseDiagramNodes(
  * @param themeFonts  The deck's two faces, which `<a:fontRef idx>` names.
  * @param resolveImage The pictures its nodes are filled with, by the drawing's own
  *                    relationships.
+ * @param themeEffects The theme's effect styles, which `<a:effectRef idx>` names.
  * @returns The diagram's visible shapes as positioned {@link ShapeBlock}s.
  */
 export function parseDiagramDrawing(
@@ -818,13 +822,18 @@ export function parseDiagramDrawing(
   resolveLink: LinkResolver,
   themeFonts?: ThemeFonts,
   resolveImage?: (relId: string) => ResourceId | undefined,
+  themeEffects?: ReadonlyArray<PoNode>,
 ): Array<ShapeBlock> {
-  return parseDiagramNodes(spTree, transform, colors, resolveLink, resolveImage, themeFonts).map(
-    ({ box, shape }) => ({
-      ...shape,
-      float: makeFloat(box),
-    }),
+  const nodes = parseDiagramNodes(
+    spTree,
+    transform,
+    colors,
+    resolveLink,
+    resolveImage,
+    themeFonts,
+    themeEffects,
   );
+  return nodes.map(({ box, shape }) => ({ ...shape, float: makeFloat(box) }));
 }
 
 // The text body with the colour and the face of the node's

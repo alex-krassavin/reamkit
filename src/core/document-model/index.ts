@@ -140,4 +140,5 @@ export type {
   TurnedCellText,
   UnderlineStyle,
   VerticalAlign,
+  UndrawnEffect,
 } from '@/core/document-model/types';

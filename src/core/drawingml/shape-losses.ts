@@ -1,4 +1,4 @@
-import type { BodyElement, ShapeBlock } from '@/core/document-model';
+import type { BodyElement, ShapeBlock, UndrawnEffect } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss } from '@/core/ir';
 import { FEATURES } from '@/core/ir';
@@ -9,18 +9,21 @@ import { forEachElementInFlow } from '@/core/ir/walk-flow';
 /**
  * What of a document's shapes is not drawn as the file has it: an outline that
  * goes by a name §20.1.10.55 does not have is drawn as the box it fills, and the
- * shadow words cast where the shape has neither a fill nor a line is left out.
+ * shadow words cast where the shape has neither a fill nor a line is left out, as
+ * are the effects Ream does not draw.
  *
  * @param flow The parsed document.
- * @returns One loss for each such name, and one for the shadows.
+ * @returns One loss for each such name and each such effect, and one for the shadows.
  */
 export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
   const names = new Set<string>();
+  const effects = new Set<UndrawnEffect>();
   let castByWords = 0;
   forEachElementInFlow(flow, (element) => {
     if (element.kind !== 'shape') return;
     const { preset } = element.shape.geometry;
     if (preset !== undefined) names.add(preset);
+    for (const effect of element.shape.undrawnEffects ?? []) effects.add(effect);
     if (wordsCastShadow(element.shape)) castByWords++;
   });
   const unknown = [...names].filter((name) => !isKnownPreset(name));
@@ -29,6 +32,11 @@ export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
       severity: 'degraded' as const,
       feature: FEATURES.shapes,
       detail: `a shape named "${name}" is not one we know: it is drawn as its box`,
+    })),
+    ...[...effects].map((effect) => ({
+      severity: 'dropped' as const,
+      feature: FEATURES.shapes,
+      detail: `the ${effect} of a shape`,
     })),
     ...(castByWords > 0
       ? [

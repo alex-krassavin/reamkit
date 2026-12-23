@@ -2546,6 +2546,18 @@ export interface ShapeGroupChild {
   readonly yPt: Pt;
 }
 
+/** §20.1.8, §20.1.5 — an effect of a shape that is read and not drawn, in plain words. */
+export type UndrawnEffect =
+  | 'glow'
+  | 'reflection'
+  | 'soft edge'
+  | 'inner shadow'
+  | 'preset shadow'
+  | 'blur'
+  | 'fill overlay'
+  | 'bevel'
+  | '3-D camera';
+
 export interface ShapeBlock {
   /** §20.4.2.3 — present when the drawing is anchored (floating). */
   readonly float?: FloatAnchor;
@@ -2570,6 +2582,8 @@ export interface ShapeBlock {
   readonly vml?: true;
   /** §20.1.8.45 — the shape's drop shadow, direct or from its style reference. */
   readonly shadow?: ShapeShadow;
+  /** What else it asks for that is not drawn, each of which is a loss. */
+  readonly undrawnEffects?: ReadonlyArray<UndrawnEffect>;
   /** §20.4.2.6 `wp:effectExtent` — the space its line keeps round it (see {@link InlineImage}); an anchored one's is its anchor's. */
   readonly effectExtent?: InlineImage['effectExtent'];
   readonly paragraphProperties: ParagraphProperties;

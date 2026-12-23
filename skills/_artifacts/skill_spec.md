@@ -2329,6 +2329,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files three (tdf123435, tdf134902, groupshape-fontname), of 654 workbooks none; the other 48 only in their bytes.
   All 60 pass veraPDF as PDF/A-1b and PDF/A-2b.
 
+### Shadows a slide's shapes have from the theme — 2026-12-23, reamkit 1.40.0 (v1 after d57a4f2)
+
+- **Change:** a shape, a line and a connector of a .pptx cast the shadow their style names: `a:effectRef` (§20.1.4.2.8)
+  is a place in the theme's `a:effectStyleLst`, counted from 1, and its colour stands for `phClr` there. A .docx and an
+  .xlsx had it so; the deck's reader took the shape's own `a:effectLst` and its prototype's, and no other.
+- **The order** is that of a fill: the shape's own list, and an empty one says "none"; then the style's; then the layout
+  or master shape's. A reference to 0, to an empty style or to one the theme does not have says nothing. An empty
+  list of its own beside a reference (41 shapes and 12 diagram nodes of the corpus decks) kept a shadow in a .docx
+  and an .xlsx; the three read it alike now. That PowerPoint does so is inferred: from the rule of §20.1.4.2 that what
+  a shape states goes over its style, and from LibreOffice's page.
+- **A loss** now, `shapes`, `dropped`, one for each kind in a file: a glow, a reflection, a soft edge, an inner shadow, a
+  preset shadow, a blur, a fill overlay, a bevel or depth, and a 3-D camera that does not look from the front. None was
+  told, and the theme's third style mostly has a bevel. 28 corpus files say one, 25 of them had no loss before, so
+  `strict` refuses those now. A bevel of no width and a camera turned by nothing are none.
+- **In the code** `src/core/drawingml/shape-effects.ts` reads the effects of a shape for the three formats;
+  `ShapeBlock.undrawnEffects` holds what is not drawn.
+- **Open:** a group's own `a:effectLst` (`p:grpSpPr`) is not read. The effects of letters (`a:rPr`) are not told.
+- **Counted:** 19 decks have such a shape and ten of them change, all to the eye: keyframes.pptx (28 slides), customGeo.pptx
+  (36), 54542_cropped_bitmap, tdf114848, tdf114845_rotateShape, lineStyle, tdf154858, tdf152335, pptx2svg and tdf123684.
+  Every new shadow stands where LibreOffice has one. No Word file and no workbook changes.
+- **Checks:** `tests/shape-effects.test.ts` (new, six tests).
+
 ### What of a shape casts a shadow, how dark and how soft — 2026-12-23, reamkit 1.40.0 (v1 after 81d2710)
 
 - **Change:** an `a:outerShdw` (§20.1.8.45) is the shadow of what is painted: of the line alone where nothing is
@@ -2357,8 +2379,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   colours. Each has a name of its own.
 - **A loss** now, `shapes`, `dropped`: the shadow of the words of a shape with no fill and no line (27 shapes in 6 corpus
   decks; LibreOffice draws it, softened).
-- **Open:** a shadow stated for letters themselves (`a:effectLst` in `a:rPr`, 280 runs in 12 decks) is not drawn, nor told;
-  nor a glow, a reflection and a soft edge. A picture that lets the page through casts the shadow of its whole box
+- **Open:** a shadow stated for letters themselves (`a:effectLst` in `a:rPr`, 280 runs in 12 decks) is not drawn, nor told.
+  A picture that lets the page through casts the shadow of its whole box
   (tdf128596.pptx; LibreOffice casts that of what is seen). A picture in HTML casts none. Excel and Word round the
   corners of a line that states no join; Ream points them, in the shadow as in the line.
 - **Counted:** of 496 decks, 1133 Word files and 654 workbooks 31 change, 28 to the eye: 18 decks, 12 Word files and one

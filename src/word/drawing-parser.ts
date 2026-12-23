@@ -41,7 +41,12 @@ import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
 import { blendHex, patternCoverage } from '@/core/drawingml/flat-fill';
 import { buildStroke, overWhite } from '@/core/drawingml/shape-render';
-import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
+import {
+  placeholderColors,
+  readColorMods,
+  resolveColorNode,
+  unblendWhite,
+} from '@/core/drawingml/colors';
 import {
   changedColor,
   meanOfGradient,
@@ -52,6 +57,7 @@ import { emuToPt, pt } from '@/core/ir';
 import { chartFrame } from '@/core/document-model/chart-frame';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
+import { shapeEffects } from '@/core/drawingml/shape-effects';
 import { textWarp } from '@/core/drawingml/text-warp';
 import { OutlinePen } from '@/core/ole/outline-pen';
 import {
@@ -680,7 +686,7 @@ export function parseDrawing(
     const outline = spPr ? pictureOutline(parseLine(spPr, resolveColor)) : undefined;
     // §20.1.8.45 — and the shadow on that same `pic:spPr`, which is how Word
     // writes the drop shadow of a pasted screenshot (imgshadow.docx).
-    const shadow = spPr ? parseShadow(spPr, resolveColor) : undefined;
+    const { shadow } = shapeEffects(spPr, undefined, resolveColor);
     const wash = lumWash(blip);
     return {
       kind: 'image',
@@ -2657,9 +2663,7 @@ function parseWspNode(
   // the gallery style names through `a:effectRef` (§20.1.4.2.8). Word draws it
   // under every shape that asks; we read neither, so imgshadow.docx and
   // fdo78957.docx's boxes stood on the page with nothing under them.
-  const shadow =
-    (spPr ? parseShadow(spPr, resolveColor) : undefined) ??
-    (style ? styleRefShadow(style, resolveColor, themeStyles?.effects) : undefined);
+  const effects = shapeEffects(spPr, style, resolveColor, themeStyles?.effects);
 
   if (widthEmu === undefined || heightEmu === undefined) return null;
   return {
@@ -2668,7 +2672,7 @@ function parseWspNode(
     geometry,
     fill,
     ...(line ? { line } : {}),
-    ...(shadow ? { shadow } : {}),
+    ...effects,
     ...(transform ? { transform } : {}),
     ...(styled ? { text: styled } : {}),
   };
@@ -2725,34 +2729,6 @@ function apartFromDocument(text: ShapeTextBody): ShapeTextBody {
       };
     }),
   };
-}
-
-/**
- * §20.1.4.2.8 `<a:effectRef>` — the shadow a gallery style names: a 1-based
- * index into the theme's `a:effectStyleLst`, plus the colour to put wherever
- * that style says `phClr`. The same mechanism as the fill and the outline
- * beside it.
- *
- * @param style             The shape's `<wps:style>` node.
- * @param resolveColor      The document's colour resolver.
- * @param themeEffectStyles The theme's effect styles, in list order.
- * @returns The shadow, or undefined when the style names none.
- */
-function styleRefShadow(
-  style: PoNode,
-  resolveColor: ColorResolver,
-  themeEffectStyles?: ReadonlyArray<PoNode>,
-): ShapeShadow | undefined {
-  const ref = poChildren(style).find((c) => poIs(c, 'a:effectRef'));
-  const idx = ref ? Number(poAttr(ref, 'idx') ?? '') : NaN;
-  if (!ref || !Number.isFinite(idx) || idx < 1) return undefined;
-  const slot = themeEffectStyles?.[idx - 1];
-  const list = slot ? poChildren(slot).find((c) => poIs(c, 'a:effectLst')) : undefined;
-  const shdw = list ? poChildren(list).find((c) => poIs(c, 'a:outerShdw')) : undefined;
-  if (!shdw) return undefined;
-  const child = firstElementChild(ref);
-  const phHex = child ? resolveColorNode(child, resolveColor) : undefined;
-  return shadowFromOuterShdw(shdw, phHex ? placeholderColors(resolveColor, phHex) : resolveColor);
 }
 
 // wps:txbx/w:txbxContent (the text body) + wps:bodyPr (insets + vertical
@@ -3412,97 +3388,6 @@ function fillRectBox(blipFill: PoNode): ShapeFill['imageFillRect'] {
 }
 
 /**
- * Parse a shape's drop shadow from its `a:spPr` (§20.1.8.45 `a:effectLst` →
- * `a:outerShdw`).
- *
- * The spec states the displacement in polar form: `dist` in EMU and `dir` in
- * 60 000ths of a degree, measured clockwise from due east in a frame whose y
- * grows DOWNWARD — so the standard 2 700 000 (45°) puts the shadow down and to
- * the right, which is where every reader draws it.
- *
- * @param spPr         The shape's `spPr` node.
- * @param resolveColor Resolver for theme/scheme colours.
- * @returns The shadow, or undefined when the shape declares none.
- */
-export function parseShadow(spPr: PoNode, resolveColor: ColorResolver): ShapeShadow | undefined {
-  const list = poChildren(spPr).find((c) => poIs(c, 'a:effectLst'));
-  const shdw = list ? poChildren(list).find((c) => poIs(c, 'a:outerShdw')) : undefined;
-  return shdw ? shadowFromOuterShdw(shdw, resolveColor) : undefined;
-}
-
-/**
- * Build a {@link ShapeShadow} from an `a:outerShdw` node.
- *
- * @param shdw         The `a:outerShdw` node.
- * @param resolveColor Resolver for theme/scheme colours.
- * @returns The shadow, or undefined when its colour will not resolve.
- */
-export function shadowFromOuterShdw(
-  shdw: PoNode,
-  resolveColor: ColorResolver,
-): ShapeShadow | undefined {
-  const colorNode = poChildren(shdw).find((c) => resolveColorNode(c, resolveColor) !== undefined);
-  const colorHex = colorNode ? resolveColorNode(colorNode, resolveColor) : undefined;
-  if (!colorHex) return undefined;
-  const alphaMod = colorNode ? readColorMods(colorNode).find((m) => m.kind === 'alpha') : undefined;
-  const alpha = alphaMod ? alphaMod.val : 1;
-  const dist = emuToPt(poIntAttr(shdw, 'dist') ?? 0);
-  // §20.1.10.13 ST_PositiveFixedAngle — 60 000ths of a degree.
-  const dirDeg = (poIntAttr(shdw, 'dir') ?? 0) / 60000;
-  const rad = (dirDeg * Math.PI) / 180;
-  const warp = shadowWarp(shdw);
-  return {
-    dxPt: dist * Math.cos(rad),
-    dyPt: dist * Math.sin(rad),
-    blurPt: emuToPt(poIntAttr(shdw, 'blurRad') ?? 0),
-    // §20.1.2.3.1 — the resolver has already composited the transparency over
-    // the paper, and the shadow carries it a second time when it paints: black
-    // at 40 % came out as 40 % of a grey that was already 60 % white, a fringe
-    // barely darker than the page. The colour the shadow wants is the one
-    // BEFORE that wash (tdf104015's master casts exactly this).
-    colorHex: alpha < 1 ? unblendWhite(colorHex, alpha) : colorHex,
-    alpha,
-    ...(isHeldToPage(shdw) ? {} : { turnsWithShape: true as const }),
-    ...(warp ? { warp } : {}),
-  };
-}
-
-// `@rotWithShape` — a shadow turns with its shape unless the file says not to.
-const isHeldToPage = (shdw: PoNode): boolean =>
-  ['0', 'false', 'off'].includes(poAttr(shdw, 'rotWithShape') ?? '');
-
-// §20.1.10.53 ST_RectAlignment.
-const RECT_ALIGNMENTS: ReadonlySet<string> = new Set([
-  'tl',
-  't',
-  'tr',
-  'l',
-  'ctr',
-  'r',
-  'bl',
-  'b',
-  'br',
-] satisfies Array<ShadowWarp['align']>);
-
-/** How a shadow is scaled and skewed, or `undefined` for one of the shape's own size. */
-function shadowWarp(shdw: PoNode): ShadowWarp | undefined {
-  const share = (name: string): number => (poIntAttr(shdw, name) ?? 100000) / 100000;
-  const angle = (name: string): number => (poIntAttr(shdw, name) ?? 0) / 60000;
-  const [scaleX, scaleY] = [share('sx'), share('sy')];
-  const [skewXDeg, skewYDeg] = [angle('kx'), angle('ky')];
-  if (scaleX === 1 && scaleY === 1 && skewXDeg === 0 && skewYDeg === 0) return undefined;
-  const align = poAttr(shdw, 'algn') ?? '';
-  // Excel and Word scale one that names no point about the middle of its foot.
-  return {
-    scaleX,
-    scaleY,
-    skewXDeg,
-    skewYDeg,
-    align: RECT_ALIGNMENTS.has(align) ? (align as ShadowWarp['align']) : 'b',
-  };
-}
-
-/**
  * Parse a shape's outline (`a:ln`) from its `a:spPr` into a {@link ShapeLine}:
  * width, cap, solid colour, dash pattern, and an explicit `a:noFill` (an unstroked
  * outline). Returns `undefined` when the shape has no `a:ln`.
@@ -3644,22 +3529,6 @@ const DASH_VALUES = new Set<ShapeDash>([
 function normalizeDash(v: string | undefined): ShapeDash | undefined {
   if (!v) return undefined;
   return DASH_VALUES.has(v as ShapeDash) ? (v as ShapeDash) : undefined;
-}
-
-// First a:srgbClr / a:schemeClr child → resolved hex (with colour transforms).
-// The colour that, composited over white at `alpha`, gives `hex` back.
-function unblendWhite(hex: string, alpha: number): string {
-  if (alpha <= 0.004) return hex;
-  const n = parseInt(hex, 16);
-  if (Number.isNaN(n)) return hex;
-  const ch = (shift: number): string => {
-    const v = ((n >> shift) & 255) / 255;
-    const raw = (v - (1 - alpha)) / alpha;
-    return Math.round(Math.max(0, Math.min(1, raw)) * 255)
-      .toString(16)
-      .padStart(2, '0');
-  };
-  return (ch(16) + ch(8) + ch(0)).toUpperCase();
 }
 
 // §20.1.2.3.1 — the `a:alpha` on the colour a fill container wraps, as 0..1.
