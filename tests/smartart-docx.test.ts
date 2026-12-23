@@ -12,6 +12,7 @@ import { zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import type { ShapeGroupChild } from '@/core/document-model';
+import type { StyledRenderOptions } from '@/layout/styled-layout';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -45,6 +46,8 @@ function smartArtDocx(
     /** NodeA's own turn, and the frame its words are given. */
     readonly turnA?: number;
     readonly labelA?: string;
+    /** How NodeA's words are anchored, and what their one paragraph states. */
+    readonly wordsA?: { readonly body: string; readonly paragraph: string };
     /** `wp:anchor` with this in it, and not `wp:inline`. */
     readonly anchor?: string;
   } = {},
@@ -61,15 +64,23 @@ function smartArtDocx(
     `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>` +
     `<w:p><w:r>${drawing}</w:r></w:p></w:body></w:document>`;
 
-  const node = (text: string, x: number, fill: string, turn = 0, label = ''): string =>
+  const node = (
+    text: string,
+    x: number,
+    fill: string,
+    turn = 0,
+    label = '',
+    words: typeof opts.wordsA = undefined,
+  ): string =>
     `<dsp:sp><dsp:spPr>` +
     `<a:xfrm rot="${turn}"><a:off x="${x}" y="0"/><a:ext cx="2743200" cy="1371600"/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
     `${fill}</dsp:spPr>` +
-    `<dsp:txBody><a:bodyPr/><a:p><a:r><a:t>${text}</a:t></a:r></a:p></dsp:txBody>${label}</dsp:sp>`;
+    `<dsp:txBody><a:bodyPr${words?.body ?? ''}/><a:p>${words?.paragraph ?? ''}` +
+    `<a:r><a:t>${text}</a:t></a:r></a:p></dsp:txBody>${label}</dsp:sp>`;
   const drawingXml =
     `<?xml version="1.0"?>\n<dsp:drawing xmlns:dsp="${DSP}" xmlns:a="${A_NS}"><dsp:spTree>` +
-    node('NodeA', 0, opts.fillA ?? srgb('4472C4'), opts.turnA, opts.labelA) +
+    node('NodeA', 0, opts.fillA ?? srgb('4472C4'), opts.turnA, opts.labelA, opts.wordsA) +
     node('NodeB', 2743200, srgb('ED7D31')) +
     `</dsp:spTree></dsp:drawing>`;
   const rels = (inner: string): Uint8Array =>
@@ -253,6 +264,60 @@ describe('SmartArt diagrams in docx (E-SMARTART SA2/SA3)', () => {
       return line!.originX!;
     };
     expect(at('NodeB') - at('NodeA')).toBeCloseTo(216, 1);
+  });
+
+  it('leaves the space before the first paragraph and after the last out of a label', () => {
+    // LibreOffice, as PowerPoint does in a deck. A producer states 35 % of a line
+    // after every label, and one centred stood that much too high.
+    const spaced =
+      '<a:pPr><a:spcBef><a:spcPts val="3000"/></a:spcBef><a:spcAft><a:spcPts val="2000"/></a:spcAft></a:pPr>';
+    const baseline = (anchor: string, paragraph: string, typesetBy: 'word' | 'libreoffice') => {
+      const wordsA = { body: ` anchor="${anchor}"`, paragraph };
+      const flow = Ream.parse(smartArtDocx(true, { wordsA })).flow;
+      const { pages } = layoutStyledDocument(flow.body, {
+        registry: FontRegistry.fromBytes(FONTS),
+        ...flowRenderOptions(flow),
+        ...(typesetBy === 'libreoffice' ? { layoutProfile: 'libreoffice' as const } : {}),
+      });
+      return pages[0]!.commands.flatMap((c) =>
+        c.type === 'line' && c.line.tokens.some((t) => t.kind === 'text' && t.text === 'NodeA')
+          ? [c.baselineY]
+          : [],
+      )[0]!;
+    };
+    for (const by of ['word', 'libreoffice'] as const) {
+      for (const anchor of ['t', 'ctr', 'b']) {
+        expect(baseline(anchor, spaced, by)).toBeCloseTo(baseline(anchor, '', by), 3);
+      }
+      expect(baseline('b', '', by)).toBeGreaterThan(baseline('ctr', '', by) + 20);
+    }
+  });
+
+  it('adds up the spaces between two paragraphs of a label, under LibreOffice takes the larger', () => {
+    // Word for Mac (our probe dgc15, case u) and LibreOffice on the same file.
+    const between = (pPr: string, more: Partial<StyledRenderOptions>): number => {
+      const paragraph = `${pPr}<a:r><a:t>Over</a:t></a:r></a:p><a:p>${pPr}`;
+      const flow = Ream.parse(smartArtDocx(true, { wordsA: { body: '', paragraph } })).flow;
+      const { pages } = layoutStyledDocument(flow.body, {
+        registry: FontRegistry.fromBytes(FONTS),
+        ...flowRenderOptions(flow),
+        ...more,
+      });
+      const at = (word: string): number =>
+        pages[0]!.commands.flatMap((c) =>
+          c.type === 'line' && c.line.tokens.some((t) => t.kind === 'text' && t.text === word)
+            ? [c.baselineY]
+            : [],
+        )[0]!;
+      return at('NodeA') - at('Over');
+    };
+    const spaced =
+      '<a:pPr><a:spcBef><a:spcPts val="3000"/></a:spcBef><a:spcAft><a:spcPts val="2000"/></a:spcAft></a:pPr>';
+    const opened = (more: Partial<StyledRenderOptions>): number =>
+      between(spaced, more) - between('', more);
+    expect(opened({})).toBeCloseTo(50, 3);
+    expect(opened({ layoutProfile: 'word' })).toBeCloseTo(50, 3);
+    expect(opened({ layoutProfile: 'libreoffice' })).toBeCloseTo(30, 3);
   });
 
   it('sets a label in the frame the diagram gives it, turned as that frame is', () => {

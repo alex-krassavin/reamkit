@@ -496,7 +496,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   `quickStyle`) are laid out by the same engine the deck reader uses, so a
   document that cached no drawing renders rather than degrading; where a
   pre-rendered drawing (`diagrams/drawing#.xml`) is present it is used directly.
-  A picture put into a node is drawn in it either way.
+  A picture put into a node is drawn in it either way, and its words take their
+  look from the diagram alone, not from the document's defaults.
 - Inline and floating images (PNG / JPEG / JPEG2000 / GIF / **TIFF** / **BMP** —
   baseline TIFF 6.0 and Windows bitmaps are decoded to samples, since PDF has no
   filter that carries either; a BMP is read at every depth from one bit to

@@ -2063,6 +2063,32 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### The words of a diagram and of a canvas in a Word document — 2026-12-23, reamkit 1.40.0 (v1 after 47bc6de)
+
+- **Change:** a SmartArt node's words, and a locked canvas's, stand where the drawing engine puts them:
+  - The space above the first paragraph and under the last is left out, wherever the words are anchored; it was kept, as
+    a Word text box keeps it.
+  - Two paragraphs are apart by the space after the one and the space before the other together, not by the larger.
+  - A diagram's words take nothing of the document's defaults and Normal style, as a canvas's did already
+    (`apartFromDocument`). Where the diagram states no spacing they had the document's.
+  - A picture in a group is painted over the shapes that stand before it. fdo77718.docx's photographs lay under the
+    circles they fill.
+- **Measured** in Word for Mac (our probe dgc15, 21 labels in a canvas, printed 23.12, read off its pixels, for Word
+  prints a canvas as one picture): Ream agrees to 0.5 pt on 16 and to 0.9 on the two with spaces in percent. The other three state a rectangle of
+  their own (`a:txSp/a:xfrm`), below.
+- **LibreOffice** takes the larger of two spaces; followed under `'libreoffice'`. Ream agrees there to 0.5 pt on the same
+  labels, but for those of spaces in percent.
+- **Inferred:** that a diagram's words are set as a canvas's. Word laid our diagram out anew from its data and did not
+  use the drawing it caches (probe dgn15), so that print shows nothing about it.
+- **Counted:** 8 of the 1156 Word files change, the same under both profiles: fdo73227, fdo77718, fdo78284, fdo79822, smartart,
+  strict-smartart, strict and fdo87488. The words of fdo77718, fdo78284 and smartart stood 11, 9 and 5 pt off
+  LibreOffice's and stand 1.1, 0.8 and 0.3 off; strict-smartart's went from 15.3 to 3.0, strict's from 18.7 to 6.3.
+- **Open:** a space in percent of a line is a share of 1.2 times the size, PowerPoint's measure. Word takes the face's own
+  line for it, LibreOffice the size: for 12 pt Arial 13.8 and 12 where Ream has 14.4. A canvas text's own rectangle is not
+  read; Word sets such words off the shape, and no corpus file has one.
+- **Skills, docs:** `guides/scope.md` says so of diagrams; no skill speaks of it.
+- **Checks:** `tests/smartart-docx.test.ts`, `tests/diagram-pictures.test.ts`.
+
 ### Widow control beside a drawing up to mode 14 — 2026-12-23, reamkit 1.40.0 (v1 after 47bc6de)
 
 - **Change:** in a `.docx` of compatibility mode 14 or less, and a `.doc`, a paragraph beside a drawing that would leave

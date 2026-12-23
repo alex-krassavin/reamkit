@@ -46,6 +46,7 @@ import { pageFieldCode } from '@/core/numbering/page-fields';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { defaultColorResolver } from '@/core/drawingml/colors';
 import {
+  apartFromDocument,
   expandMcChildren,
   isPlacedVml,
   parseDrawing,
@@ -1092,8 +1093,9 @@ function blocksForDrawing(
         shape: {
           width: emuToPt(content.widthEmu),
           height: emuToPt(content.heightEmu),
+          // Its words are the drawing engine's, as a locked canvas's are.
           children: nodes.map(({ box, shape }) => ({
-            shape,
+            shape: shape.text ? { ...shape, text: apartFromDocument(shape.text) } : shape,
             xPt: emuToPt(box.x),
             yPt: emuToPt(box.y),
           })),

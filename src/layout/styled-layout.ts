@@ -159,7 +159,13 @@ import { scaledShape } from '@/core/document-model/scaled-shape';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { inkSpan, lineInWindow } from '@/layout/page-cut';
 import { asReached, rowsOfRunningWords } from '@/layout/table-reach';
-import { buriesWords, pageItemBounds, tokenStretch, underItsDrawings } from '@/layout/page-doc';
+import {
+  buriesWords,
+  laysPicturesOnShapes,
+  pageItemBounds,
+  tokenStretch,
+  underItsDrawings,
+} from '@/layout/page-doc';
 import {
   GLUE_SHRINK_RATIO,
   computeJustifyExtra,
@@ -8445,6 +8451,11 @@ function layoutShapeBlock(
   // stands where it stands with 11.5 pt after it or none, alone or under a
   // paragraph whose own 11.5 pt it keeps (probes i8i, i9e).
   let trailingAfterPt = 0;
+  // The drawing engine leaves the space after a box's last paragraph out of the
+  // text it sets at the middle or the foot (§21.1.2.1.1 `@spcFirstLastPara`), in a
+  // deck as in a diagram's label or a locked canvas of a document. A text box's
+  // `w:spacing` counts.
+  const leavesTrailOut = options.typesetBy === 'powerpoint' || text?.insetFromEdge === true;
   // §20.1.10.83 — text set along the box's long axis wraps to its HEIGHT, and
   // its lines stack across the width. btlr-textbox.docx reads bottom-to-top and
   // we set it flat, so it ran out of the box the wrong way.
@@ -8501,7 +8512,10 @@ function layoutShapeBlock(
         : text.insetFromEdge === true
           ? 'drawing'
           : 'text box';
-    const spacing = new SpacingStack(collapsesSpacing(options));
+    // Text the drawing engine sets adds up the space after a paragraph and the
+    // space before the next (our probe dgc15, case u); LibreOffice does not.
+    const addsUp = text.insetFromEdge === true && !byLibreOffice;
+    const spacing = new SpacingStack(collapsesSpacing(options) && !addsUp);
     // The box's paragraphs laid out first, for the box a bordered one makes to
     // see the paragraph after it: Word sets a text box's as the body's (fn-bdr2
     // xA–xF). Not in text set on its side or bent, which draws no rules, nor
@@ -8683,9 +8697,11 @@ function layoutShapeBlock(
       // Word keeps the space before a box's first paragraph too, at every
       // anchor, down the side of vertical text and in the height a box is
       // fitted to (tcj 1–14), and so does LibreOffice.
-      // An automatic one is none there (tcj 15).
+      // An automatic one is none there (tcj 15). The drawing engine keeps
+      // none in the text it sets, as under the last (dgn).
       const keepsFirst =
         options.typesetBy === 'word' &&
+        text.insetFromEdge !== true &&
         text.warp === undefined &&
         blk.resolved.spacingBeforeAuto === undefined;
       const before = (textLines.length > 0 || keepsFirst ? opened : 0) + (box?.topPt ?? 0);
@@ -8797,10 +8813,7 @@ function layoutShapeBlock(
           ),
         innerH / Math.max(1, high),
       );
-    const guess = roomFor(
-      textLines,
-      textHeightPt - (options.typesetBy === 'powerpoint' ? trailingAfterPt : 0),
-    );
+    const guess = roomFor(textLines, textHeightPt - (leavesTrailOut ? trailingAfterPt : 0));
     if (Number.isFinite(guess) && guess > 0.05 && guess < 0.98) {
       // Smaller words take fewer lines, so the guess is a size that fits and
       // often far from the largest that does: a title of three lines went to
@@ -9008,9 +9021,7 @@ function layoutShapeBlock(
     ...(textLineBoxes.size > 0 ? { textLineBoxes } : {}),
     ...(textLeadPt > 0 ? { textLeadPt } : {}),
     textHeightPt,
-    ...(options.typesetBy === 'powerpoint' && trailingAfterPt > 0
-      ? { textTrailPt: trailingAfterPt }
-      : {}),
+    ...(leavesTrailOut && trailingAfterPt > 0 ? { textTrailPt: trailingAfterPt } : {}),
     ...(text?.chain ? { textChain: text.chain } : {}),
     ...(textRectOffset ? { textRectOffset } : {}),
     ...(options.typesetBy !== 'word' ? { linesOverrun: true } : {}),
@@ -10977,7 +10988,11 @@ function emitShapeItems(
   // canvas, and it lay under the box's fill.
   const drawsIn = (c: PageItem): boolean =>
     c.type === 'line' && c.line.tokens.some((t) => isDrawingToken(t) && t.drawing.kind !== 'shape');
-  if (!items.some((c) => c.type === 'fill' || c.type === 'border' || drawsIn(c))) {
+  // …and a group whose pictures lie on shapes drawn before them: fdo77718.docx
+  // sets three round pictures on the outline of a large one, and the page, which
+  // paints its pictures first, drew that outline over them.
+  const inTurn = (sh.children?.length ?? 0) > 0 && laysPicturesOnShapes(items);
+  if (!inTurn && !items.some((c) => c.type === 'fill' || c.type === 'border' || drawsIn(c))) {
     sink.push(...items);
     return;
   }

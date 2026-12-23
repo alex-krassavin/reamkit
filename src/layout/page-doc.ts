@@ -1057,14 +1057,7 @@ function isCovered(
   const text = pageItemBounds(line);
   // A shape's bounds stand a point outside it (pageItemBounds), so a box that
   // only touches the words is not over them.
-  return covers.some(
-    ({ item, box }) =>
-      box.x0 + 1 < text.x1 &&
-      text.x0 < box.x1 - 1 &&
-      box.y0 + 1 < text.y1 &&
-      text.y0 < box.y1 - 1 &&
-      after(item),
-  );
+  return covers.some(({ item, box }) => overlaps(box, text) && after(item));
 }
 
 /**
@@ -1079,6 +1072,33 @@ export function buriesWords(items: ReadonlyArray<PageItem>): boolean {
   return items.some(
     (item, i) => item.type === 'line' && isCovered(item, covers, (c) => (at.get(c) ?? 0) > i),
   );
+}
+
+/**
+ * Whether a list painted in its own order lays a picture on a shape drawn
+ * before it. A page paints all its pictures before its shapes.
+ *
+ * @param items The items, in the order they paint.
+ */
+export function laysPicturesOnShapes(items: ReadonlyArray<PageItem>): boolean {
+  const under: Array<ReturnType<typeof pageItemBounds>> = [];
+  return items.some((item) => {
+    const box = pageItemBounds(item);
+    if (item.type === 'image') return under.some((shape) => overlaps(shape, box));
+    if (item.type !== 'shape') return false;
+    // A group paints nothing itself.
+    const { fillColorHex, fillGradient, stroke, shadow } = item.shape;
+    if (fillColorHex ?? fillGradient ?? stroke ?? shadow) under.push(box);
+    return false;
+  });
+}
+
+/** Whether two boxes share more than the point a shape's bounds stand outside it (pageItemBounds). */
+function overlaps(
+  a: ReturnType<typeof pageItemBounds>,
+  b: ReturnType<typeof pageItemBounds>,
+): boolean {
+  return a.x0 + 1 < b.x1 && b.x0 < a.x1 - 1 && a.y0 + 1 < b.y1 && b.y0 < a.y1 - 1;
 }
 
 /**

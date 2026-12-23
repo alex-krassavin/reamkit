@@ -6,6 +6,8 @@
 // own, and then it goes into the box the layout keeps for one (§21.4.3.5
 // `dgm:shape@blipPhldr`).
 
+import { readFileSync } from 'node:fs';
+
 import { zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
@@ -15,10 +17,17 @@ import { buildXlsx } from './fixtures/build-xlsx';
 import type { ShapeBlock, ShapeFill } from '@/core/document-model';
 import type { ResourceStore } from '@/core/ir';
 
+import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
+import { FontRegistry } from '@/core/font';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
+import { paintedInOrder } from '@/layout/page-doc';
+import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const enc = new TextEncoder();
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+};
 const RED = buildTinyPng(4, 4, [255, 0, 0, 255]);
 const BLUE = buildTinyPng(4, 4, [0, 0, 255, 255]);
 
@@ -215,6 +224,32 @@ describe('what the author set on one box of a SmartArt node', () => {
     Ream.parse(bytes).flow.body.flatMap((el) =>
       el.kind === 'shape' ? [el.shape.fill.colorHex] : [],
     );
+
+  it('draws a picture over the outline of the shape under it, as the drawing orders them', () => {
+    // fdo77718.docx: round pictures on the edge of a large one, which is outlined.
+    // A page paints all its pictures first, and the outline came out over them.
+    const node = (preset: string, x: number, size: number): string =>
+      `<dsp:sp><dsp:spPr><a:xfrm><a:off x="${x}" y="0"/><a:ext cx="${size}" cy="${size}"/></a:xfrm>` +
+      `<a:prstGeom prst="${preset}"><a:avLst/></a:prstGeom>${blipFill('rId1')}` +
+      `<a:ln w="25400"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln></dsp:spPr></dsp:sp>`;
+    const drawn = (x: number): ReadonlyArray<string> => {
+      const drawing = drawingXml.replace(
+        /<dsp:sp>.*<\/dsp:sp>/u,
+        node('rect', 0, 1828800) + node('ellipse', x, 914400),
+      );
+      const { flow } = Ream.parse(docx({ data: data(''), drawing }));
+      const { pages } = layoutStyledDocument(flow.body, {
+        ...flowRenderOptions(flow),
+        registry: FontRegistry.fromBytes(FONTS),
+      });
+      return paintedInOrder(pages[0]!.commands).flatMap((item) =>
+        item.type === 'image' || (item.type === 'shape' && item.shape.stroke) ? [item.type] : [],
+      );
+    };
+    expect(drawn(1371600)).toEqual(['image', 'shape', 'image', 'shape']);
+    // One that stands clear of it needs no order of its own.
+    expect(drawn(2743200)).toEqual(['image', 'image', 'shape', 'shape']);
+  });
 
   it("paints that box, whatever the node's own colour is", () => {
     const own = data(colour('00AA00'), pres('label', colour('C00000')));

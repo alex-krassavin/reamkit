@@ -2717,14 +2717,15 @@ const DRAWING_RUN: RunProperties = {
 };
 
 /**
- * The text of a locked canvas (§20.3) with DrawingML's defaults stated outright.
+ * The text of a locked canvas (§20.3), or of a diagram's node, with DrawingML's
+ * defaults stated outright.
  * It takes nothing of the document's: Word prints one alike, to the pixel, under
  * defaults and a Normal style of bold red italic, set right with space around it
  * and a double line (our probe lcv14s). Left unsaid, a property would be the
  * document's, and fdo78658.docx's labels stood above the middle of their boxes
  * by the space after its paragraphs.
  */
-function apartFromDocument(text: ShapeTextBody): ShapeTextBody {
+export function apartFromDocument(text: ShapeTextBody): ShapeTextBody {
   return {
     ...text,
     content: text.content.map((block) => {
