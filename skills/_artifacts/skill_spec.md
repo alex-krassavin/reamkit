@@ -1415,6 +1415,15 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (for 1.40.1)
+
+- **Change:** a table of a deck (or of a `.ppt`) is written so that Word draws it on its slide (a847656 on v1):
+  - It stays on its slide's page. Word hangs a floating table off the paragraph after it and stands it on that
+    paragraph's page; the one after a slide's last table opens the next slide's. Such a table gets a paragraph one point
+    high of its own.
+- **Skills, docs:** `guides/scope.md` says so of the `.docx` output; no skill speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
 ### Text a tracked change deleted, in a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 3f5f1bb)
 
 - **Change:** it is left out: a run with `sprmCFRMarkDel` (0x0800, [MS-DOC] §2.6.1; sprm 65 in a

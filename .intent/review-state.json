@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "65680d0fc8dee2122fdbfc2845425174326eee850d78bc02f502cb0709b06d0e",
+      "fingerprint": "716b61f0cbd71530992bcf80a40610407afe8bd21ea4decd5a673ad889e6b55e",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "640a62a5e76753c45a353f1c23aeafd17fdfb0f8cd18b9ff8268a9afa7e5e257",
+        "skills/_artifacts/skill_spec.md": "c3c75ad58f742df2cbd84ea253f26e1338de34ae31b981ab4273584110146378",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "330ab7c5f35b9e09797f3c6df6a063862d970ccc",
+      "head": "df1ecfa6fe56b01e764d892046e1c8338ab2b3e7",
       "outcome": "updated",
-      "reason": "Release 1.40.0: library_version of the four skills and the planning records goes from 1.39.0 to 1.40.0. The guidance was reviewed commit by commit in the entries of skill_spec.md; nothing else in it changes with the bump.",
+      "reason": "A slide's table stays on its slide's page in a written .docx; the scope guide and the record say so, and no skill's guidance changes.",
       "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/convert-documents/SKILL.md, skills/documents-to-markdown/SKILL.md, skills/pdf-compliance/SKILL.md, skills/supply-fonts/SKILL.md at 330ab7c5f35b9e09797f3c6df6a063862d970ccc"
+        "Changed: skills/_artifacts/skill_spec.md at df1ecfa6fe56b01e764d892046e1c8338ab2b3e7"
       ]
     }
   }
