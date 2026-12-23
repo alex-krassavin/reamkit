@@ -42,6 +42,7 @@ export function sceneAtScale(scene: ChartScene, k: number): ChartScene {
       w: r.w * k,
       h: r.h * k,
       ...(strokeWidthPt === undefined ? {} : { strokeWidthPt }),
+      ...(r.cornerPt === undefined ? {} : { cornerPt: r.cornerPt * k }),
     };
   };
   const line = (p: ChartPolyline): ChartPolyline => ({

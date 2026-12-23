@@ -810,7 +810,8 @@ type AreaFill = (paint: Pick<ChartRect, 'fillHex' | 'fill'>, box: PathBox | unde
 function rectSvg(r: ChartRect, fillOf: AreaFill): string {
   const fill = fillOf(r, { minX: r.x, minY: r.y, maxX: r.x + r.w, maxY: r.y + r.h });
   const stroke = chartStrokeAttrs(r.strokeHex, r.strokeWidthPt, r.strokeDash);
-  return `<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}"${fill}${stroke}/>`;
+  const rounded = r.cornerPt ? ` rx="${fmt(r.cornerPt)}"` : '';
+  return `<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}"${rounded}${fill}${stroke}/>`;
 }
 
 const pointsAttr = (points: ReadonlyArray<readonly [number, number]>): string =>

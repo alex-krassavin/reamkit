@@ -3748,6 +3748,8 @@ export interface Chart {
   /** The frame rule's width and dash, when it states them. */
   readonly frameLineWidthPt?: number;
   readonly frameLineDash?: ShapeDash;
+  /** §21.2.2.159 `c:roundedCorners` — the frame's corners are rounded, its fill with them. */
+  readonly roundedCorners?: true;
   /** The shadow the whole chart casts on its page. */
   readonly frameShadow?: ShapeShadow;
   /**

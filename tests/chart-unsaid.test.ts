@@ -74,6 +74,18 @@ describe('what a chart leaves unsaid', () => {
     expect(pie2007.pie3D).toEqual({ rotX: 15, rotY: 0 });
   });
 
+  it('is a frame with round corners, square in one of Office 2007 and for LibreOffice', () => {
+    const [today, in2007] = both({});
+    const cornerOf = (chart: Chart, byLibreOffice = false) =>
+      sceneOf(chart, byLibreOffice).background!.cornerPt;
+    expect(cornerOf(today)).toBe(10);
+    expect(cornerOf(in2007)).toBeUndefined();
+    expect(cornerOf(today, true)).toBeUndefined();
+    // No rounder than its shorter side is long.
+    const narrow = buildChartScene(today, 12, 300, () => 1)!;
+    expect(narrow.background!.cornerPt).toBe(6);
+  });
+
   it('are ticks across its axes, and outside alone in one of Office 2007', () => {
     const [today, in2007] = both({});
     expect(today.valAxisMarks).toEqual({ major: 'cross', minor: 'cross' });

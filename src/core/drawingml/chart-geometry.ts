@@ -84,6 +84,8 @@ export interface ChartRect {
   readonly strokeWidthPt?: number;
   /** §20.1.10.49 — the outline's preset dash, when it names one. */
   readonly strokeDash?: ShapeDash;
+  /** The radius of its corners, where they are rounded. */
+  readonly cornerPt?: number;
 }
 /** An open stroked polyline: line-chart series, gridlines and axis lines. */
 export interface ChartPolyline {
@@ -753,8 +755,8 @@ type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: tr
 
 /**
  * …and what LibreOffice reads otherwise: bars below zero are as the others
- * whatever the chart says of them, one smoothed line smooths all of its kind, and
- * where the chart says nothing its legend is beside the plot and its points are of
+ * whatever the chart says of them, one smoothed line smooths all of its kind, no
+ * frame is rounded, and where the chart says nothing its legend is beside the plot and its points are of
  * one colour.
  */
 function asLibreOfficeReads(chart: Chart): LaidChart {
@@ -768,8 +770,9 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
   };
   const smoothed = new Set(chart.series.map((s) => s.smooth && (s.type ?? chart.type)));
   const { legend, ...others } = chart.overlaid ?? {};
+  const { roundedCorners: _rounded, ...square } = chart;
   return {
-    ...chart,
+    ...square,
     overlaid: { ...others, ...(legend && !legendOver ? { legend } : {}) },
     series: chart.series
       .map((s, i) => upright(varied.includes(i) ? inOne(s) : s))
@@ -6402,7 +6405,7 @@ export function buildChartScene(
   const scene = chart.series.some((s) => s.values.length > 0)
     ? buildTypedScene(plotted, wPt, hPt, measure)
     : EMPTY_SCENE;
-  return scene && withFrame(scene, chart, wPt, hPt);
+  return scene && withFrame(scene, plotted, wPt, hPt);
 }
 
 /**
@@ -6501,6 +6504,9 @@ function buildTypedScene(
   return null;
 }
 
+/** The radius of a rounded frame, as Excel for Mac prints one 250 by 220 pt (our probe ch12). */
+const FRAME_CORNER_PT = 10;
+
 /**
  * §21.2.2.198 — the chart-space frame, first in the scene so everything else
  * draws over it. A chart that declares neither fill nor outline is returned
@@ -6522,6 +6528,7 @@ function withFrame(scene: ChartScene, chart: Chart, wPt: number, hPt: number): C
     ...(chart.frameFillHex ? { fillHex: chart.frameFillHex } : {}),
     ...withFill(chart.frameFill),
     ...withShadow(chart.frameShadow),
+    ...(chart.roundedCorners ? { cornerPt: Math.min(FRAME_CORNER_PT, wPt / 2, hPt / 2) } : {}),
     ...(chart.frameLineHex
       ? {
           strokeHex: chart.frameLineHex,

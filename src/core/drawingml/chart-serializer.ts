@@ -160,7 +160,7 @@ export function chartSpaceXml(source: Chart, cells?: ChartCellSource, keepsTheme
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<c:chartSpace xmlns:c="${C_NS}" xmlns:a="${A_NS}" xmlns:r="${R_NS}">` +
     (cells?.date1904 || chart.dateAxis?.date1904 ? '<c:date1904 val="1"/>' : '') +
-    '<c:roundedCorners val="0"/>' +
+    `<c:roundedCorners val="${chart.roundedCorners ? 1 : 0}"/>` +
     styleXml(automatic) +
     '<c:chart>' +
     titleXml(

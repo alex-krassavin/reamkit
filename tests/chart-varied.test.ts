@@ -60,7 +60,7 @@ const xmlOf = (kind: string, { vary, own = [''], group = '' }: Look = {}): strin
   const ids = kind === 'pie' ? '' : '<c:axId val="1"/><c:axId val="2"/>';
   const axes = kind === 'pie' ? '' : kind === 'bubble' ? XY_AXES : AXES;
   return (
-    `<c:chartSpace ${NS}><c:chart><c:plotArea><c:${kind}Chart>${HEAD[kind] ?? ''}${said}${series.join('')}` +
+    `<c:chartSpace ${NS}><c:roundedCorners val="0"/><c:chart><c:plotArea><c:${kind}Chart>${HEAD[kind] ?? ''}${said}${series.join('')}` +
     `${group}${ids}</c:${kind}Chart>${axes}</c:plotArea>` +
     '<c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend></c:chart></c:chartSpace>'
   );

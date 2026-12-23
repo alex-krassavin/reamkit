@@ -13,15 +13,26 @@ import { PathBuilder } from '@/core/vector';
 
 type Points = ChartPolyline['points'];
 
-/** The four sides of a rectangle, from its bottom left corner. */
-export const rectOutline = ({ x, y, w, h }: Pick<ChartRect, 'x' | 'y' | 'w' | 'h'>): VectorPath =>
-  new PathBuilder()
-    .moveTo(x, y)
-    .lineTo(x + w, y)
-    .lineTo(x + w, y + h)
-    .lineTo(x, y + h)
+/** The four sides of a rectangle, from its bottom left corner; of a rounded one, from past it. */
+export function rectOutline({
+  x,
+  y,
+  w,
+  h,
+  cornerPt: r = 0,
+}: Pick<ChartRect, 'x' | 'y' | 'w' | 'h' | 'cornerPt'>): VectorPath {
+  const b = new PathBuilder().moveTo(x + r, y);
+  const turn = (cx: number, cy: number, quarter: number): PathBuilder =>
+    b.append(arcToBeziers(cx, cy, r, r, (quarter * Math.PI) / 2, Math.PI / 2));
+  b.lineTo(x + w - r, y);
+  turn(x + w - r, y + r, 3).lineTo(x + w, y + h - r);
+  turn(x + w - r, y + h - r, 0).lineTo(x + r, y + h);
+  turn(x + r, y + h - r, 1);
+  if (r > 0) b.lineTo(x, y + r);
+  return turn(x + r, y + r, 2)
     .close()
     .build();
+}
 
 /** An open line through its points, straight from one to the next or along its curves. */
 export function polylineOutline({

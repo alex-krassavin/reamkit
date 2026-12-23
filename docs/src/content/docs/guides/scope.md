@@ -1136,7 +1136,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   axis not at all; a plot its author sized fills that box, and a title or a legend
   its author placed (`c:manualLayout`) stands there, an axis title turned or level
   as stated. A title or a legend stands on the box it states, filled, ruled and with its
-  shadow, and over the plot where the chart says so (`c:overlay`); a legend leaves out the
+  shadow, and over the plot where the chart says so (`c:overlay`); the corners of a chart's frame are
+  rounded where they are in Excel (`c:roundedCorners`); a legend leaves out the
   entries its author deleted and sets the others in the text they state. What a chart
   does not say is read as Excel reads it: as on in a file of today, as off in one that
   Office 2007 wrote.

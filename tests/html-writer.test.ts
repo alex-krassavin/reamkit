@@ -419,7 +419,7 @@ describe('html writer (FlowDoc adapter)', () => {
     </wp:inline>
   </w:drawing></w:r></w:p>`;
 
-  const BAR_CHART = `<c:chartSpace ${C_NS}>
+  const BAR_CHART = `<c:chartSpace ${C_NS}><c:roundedCorners val="0"/>
     <c:chart>
       <c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Quarterly Sales</a:t></a:r></a:p></c:rich></c:tx></c:title>
       <c:plotArea><c:barChart>

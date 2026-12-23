@@ -576,6 +576,9 @@ export function parseChart(
   // .docx, chart-size.docx). A chart that DOES state one is taken at its word,
   // `<a:noFill/>` included — chart-dupe.docx asks for neither and gets neither.
   const frameStyle = lineStyleOf(chartSpace, resolveColor);
+  // Unsaid, they are, but in a chart of Office 2007 (our probe ch12).
+  const isRounded =
+    poToggle(poChildren(chartSpace).find((c) => poIs(c, 'c:roundedCorners'))) ?? !by2007;
   const frameFillHex = spaceSpPr ? frameFillOf(spaceSpPr, resolveColor) : AUTO_FRAME_FILL;
   const frameFill = chartFillOf(spaceSpPr, resolveColor, resolveImage);
   // §21.2.2.145 — the plot rectangle carries its own fill and rule.
@@ -855,6 +858,7 @@ export function parseChart(
     ...(frameLineHex ? { frameLineHex } : {}),
     ...(frameLineWidthPt !== undefined ? { frameLineWidthPt } : {}),
     ...(frameStyle?.dash ? { frameLineDash: frameStyle.dash } : {}),
+    ...(isRounded ? { roundedCorners: true } : {}),
     ...(frameShadow ? { frameShadow } : {}),
     ...(plotFillHex ? { plotFillHex } : {}),
     ...withFillOf('plotFill', plotFill),
