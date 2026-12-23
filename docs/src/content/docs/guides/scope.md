@@ -562,7 +562,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   its colours in PDF and SVG by the rule Word prints them by; for a JPEG in PDF/A-2
   and -3, and for a JPEG 2000, a white or black veil stands in. HTML shows the picture
   plain, in its own colours and unturned, but cropped as it is in the file. A crop
-  that goes past the picture's edge leaves that part of its frame free. A picture that
+  that goes past the picture's edge leaves that part of its frame free, in DrawingML, in VML
+  and in a `.doc`. A picture that
   fills a shape stands in it in HTML too, stretched, cropped or repeated. What HTML and
   Markdown leave out is told of, once for each kind: in Markdown an EMF or WMF picture
   and one that fills a shape, one behind the pages, and one of a format no browser shows or whose

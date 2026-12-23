@@ -1623,6 +1623,27 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### The crop of a picture in VML and in a .doc — 2026-12-23, reamkit 1.40.1 (v1 after f787297)
+
+- **Change:** the part of a picture its frame shows is read from VML (§14.1.2.11 `v:imagedata @cropleft` and its like:
+  65536ths with an `f`, a fraction or per cent) and from the shape of a picture in a .doc (`cropFromLeft` and its like,
+  [MS-ODRAW] §2.3.23.1–.4): in a line of text, floating, and in a .doc's group. Below nought it leaves the frame free, as
+  elsewhere. The whole picture was pressed into the frame.
+- **The frame** is what is left after the cut in both. VML's box is; a .doc's is its natural size times `mx` and `my`, which
+  [MS-DOC] PICMID defines as the final size over the size before any cut. 53379.doc bears it out: 1195 by 1440 twips, 0.830,
+  where the part left of 2225 by 1765 is 0.835.
+- **How:** `vmlCrop` (src/word/drawing-parser.ts) and `pictureLook` (src/word/doc/doc-text.ts), both through `statedCrop`. A
+  picture in a line is built by one function for DrawingML and VML (`inlineImageOf`, src/word/document-parser.ts); VML's own
+  copy of it passed no crop on.
+- **Corpus:** of 1133 Word files 4 are read otherwise: tdf99135.docx (a picture whose lower half is cut off showed it),
+  n764745-alignment.docx, ole-anchor.docx and 53379.doc, whose arms on page 1 were squeezed to two thirds of their width.
+- **Assumed:** that Word prints them so; no print of one was made. LibreOffice cuts the first as Ream does now, and squeezes
+  the arms of 53379.doc, which the 'libreoffice' profile does not follow.
+- **Open:** a crop in the PICF of Word 6 and 95, whose four fields [MS-DOC] says are nought and to be ignored since Word 97; a
+  crop in the VML of an embedded object on a sheet or a slide. No corpus file states either.
+- **Skills, docs:** scope.md says it; the skills say nothing of crops.
+- **Checks:** tests/legacy-picture-crop.test.ts, 7 cases, 6 failing on the code before.
+
 ### EMF and WMF pictures are drawn in HTML — 2026-12-23, reamkit 1.40.0 (v1 after 27a2074)
 
 - **Change:** HTML holds an EMF or WMF picture as an `<svg>` of the same lines, areas, words and bitmaps a page draws
@@ -1719,8 +1740,7 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **Assumed:** that Word and Excel leave the room free as PowerPoint does; LibreOffice
   does so for Word's. The line round a Word picture stays round the whole frame, and so
   does its shadow.
-- **Open:** a crop in VML (`v:imagedata`, three .docx of the corpus: n764745-alignment,
-  ole-anchor, tdf99135) and any crop in a .doc are not read.
+- **Open** then: a crop in VML and in a .doc, read since the entry on them.
 - **Skills, docs:** scope.md says it; the skills say nothing of crops.
 - **Checks:** a case more in each of tests/image.test.ts, tests/html-picture-crop.test.ts,
   tests/pdfa-1-transparency.test.ts and two in tests/sheet-picture-crop.test.ts; all

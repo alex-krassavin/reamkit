@@ -64,6 +64,7 @@ import { isTurned, scaleOf } from '@/core/drawingml/group-turn';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
 import { shapeEffects } from '@/core/drawingml/shape-effects';
+import { statedCrop } from '@/core/drawingml/picture-frame';
 import { textWarp } from '@/core/drawingml/text-warp';
 import { OutlinePen } from '@/core/ole/outline-pen';
 import {
@@ -202,7 +203,7 @@ export type DrawingContent = {
       readonly shadow?: ShapeShadow;
       /** §14.1.2.10 `@gain`/`@blacklevel` — the wash the picture is drawn through. */
       readonly wash?: { readonly gain: number; readonly black: number };
-      /** §20.1.8.55 `a:srcRect` — the part of the source the frame shows. */
+      /** §20.1.8.55 `a:srcRect`, VML `@cropleft`… — the part of the source the frame shows. */
       readonly crop?: ImageCrop;
       /** §20.1.7.6 `a:xfrm @rot` — the picture's rotation (1/60000°, clockwise). */
       readonly rotation60k?: number;
@@ -797,6 +798,7 @@ export function parseVmlPicture(
   // contrast lifted 35%, and drawn at full strength the photograph sat behind
   // the text instead of a ghost of it.
   const wash = vmlWash(imagedata);
+  const crop = vmlCrop(imagedata);
   return {
     kind: 'image',
     imageId,
@@ -804,6 +806,7 @@ export function parseVmlPicture(
     height,
     ...(outline ? { outline } : {}),
     ...(wash ? { wash } : {}),
+    ...(crop ? { crop } : {}),
     ...(float ? { float } : {}),
     ...(altText ? { altText } : {}),
   };
@@ -1705,6 +1708,19 @@ function vmlWash(imagedata: PoNode): { gain: number; black: number } | undefined
   const g = Math.max(0, gain ?? 1);
   const b = black ?? 0;
   return Math.abs(g - 1) < 0.01 && Math.abs(b) < 0.01 ? undefined : { gain: g, black: b };
+}
+
+// §14.1.2.11 `@cropleft` and its like — the share of the picture cut off at each edge.
+// The shape's box is what is left: ole-anchor.docx and tdf99135.docx had the whole
+// picture pressed into it.
+function vmlCrop(imagedata: PoNode): ImageCrop | undefined {
+  const edge = (side: string): number => vmlFraction(poAttr(imagedata, `crop${side}`)) ?? 0;
+  return statedCrop({
+    left: edge('left'),
+    top: edge('top'),
+    right: edge('right'),
+    bottom: edge('bottom'),
+  });
 }
 
 // A VML fraction: "0.5", "50%", or the 1/65536ths Word writes ("19661f").

@@ -22,7 +22,7 @@
 // §2.9.260 (StdfBase), §2.6.1 (sprm), §2.6.2 (paragraph sprms). Every offset is
 // bounds-checked; a structurally odd file yields no text rather than throwing.
 
-import type { NoteSeparatorKind, PageField } from '@/core/document-model/types';
+import type { ImageCrop, NoteSeparatorKind, PageField } from '@/core/document-model/types';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
 import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { OfficeArtGeometry, OfficeArtLine } from '@/core/ole/office-art';
@@ -39,6 +39,7 @@ import {
   directColor,
   isQuarterTurned,
   optComplex,
+  pictureCrop,
   readFreeformGeometry,
   readOfficeArtPaint,
   readWrapPolygon,
@@ -518,6 +519,8 @@ export interface DocPicture extends DocSpin {
   readonly float?: DocFloat;
   /** The contrast and brightness it is drawn through; a watermark's washout. */
   readonly wash?: { readonly gain: number; readonly black: number };
+  /** The part of it its frame shows (see {@link pictureCrop}). */
+  readonly crop?: ImageCrop;
 }
 
 /**
@@ -541,6 +544,8 @@ export interface DocShape {
   readonly fillAlpha?: number;
   /** The picture the shape is filled with, or is (a picture in a group). */
   readonly picture?: Uint8Array;
+  /** The part of a picture in a group that its frame shows. */
+  readonly crop?: ImageCrop;
   /** The picture fill repeats at its own size (a texture) rather than stretching. */
   readonly tiled?: boolean;
   /** A shaded fill, as the shape states it. */
@@ -3618,7 +3623,8 @@ function toggleBool(v: number, style: boolean | undefined): boolean | undefined 
 
 // §2.9.158 PICF — the picture descriptor at a Data-stream offset: a header
 // (cbHeader bytes) then the image. dxaGoal/dyaGoal are the natural size in twips,
-// scaled by mx/my (per-mille). What follows the header depends on mfpf.mm: at
+// scaled by mx/my (per-mille) to what is shown of it, whatever its shape cuts off
+// ([MS-DOC] PICMID). What follows the header depends on mfpf.mm: at
 // MM_SHAPE / MM_SHAPEFILE an OfficeArtInlineSpContainer (§2.9.165), the shape
 // and then the FBSE records whose BLIPs hold the picture, which may be a raster
 // or a deflated metafile; at any other mapping mode the metafile itself, a WMF
@@ -3682,8 +3688,7 @@ function extractPicture(data: Uint8Array, fcPic: number): DocAnchored | undefine
     container?.type === ART_SP_CONTAINER ? artShape(region, container, 0)?.shape : undefined;
   const bytes = pictureBytes(region, mm);
   if (bytes) {
-    const wash = art ? pictureWash(art.props) : undefined;
-    return { picture: { bytes, widthTwips, heightTwips, ...(wash ? { wash } : {}) } };
+    return { picture: { bytes, widthTwips, heightTwips, ...(art ? pictureLook(art.props) : {}) } };
   }
   if (!art || !readTextPath(art.type, art.opt)) return undefined;
   const shape = docShape(art, widthTwips, heightTwips, 0, {
@@ -4093,7 +4098,6 @@ function readDrawings(
         notRead.pictures++; // a picture whose bytes are not there, or a PICT
         continue;
       }
-      const wash = pictureWash(props);
       floats.set(cp, {
         picture: {
           bytes,
@@ -4101,7 +4105,7 @@ function readDrawings(
           heightTwips: h,
           ...spin,
           float,
-          ...(wash ? { wash } : {}),
+          ...pictureLook(props),
         },
       });
       continue;
@@ -4183,6 +4187,7 @@ function docShape(
             heightTwips: h,
             shapeType: member.type,
             picture,
+            ...pictureCropOf(member.props),
             ...((member.flags & FSP_FLIP_H) !== 0 ? { flipH: true } : {}),
             ...((member.flags & FSP_FLIP_V) !== 0 ? { flipV: true } : {}),
           }
@@ -4235,11 +4240,21 @@ function docShape(
   };
 }
 
-/** The contrast and brightness a picture is drawn through, as VML's gain and black level. */
-function pictureWash(props: ReadonlyMap<number, number>): DocPicture['wash'] {
+/**
+ * How a picture's shape says it is shown: the part its frame has, and the contrast and
+ * brightness it is drawn through, as VML's gain and black level.
+ */
+function pictureLook(props: ReadonlyMap<number, number>): Pick<DocPicture, 'crop' | 'wash'> {
   const gain = (props.get(OPT_PICTURE_CONTRAST) ?? 0x10000) / 65536;
   const black = ((props.get(OPT_PICTURE_BRIGHTNESS) ?? 0) | 0) / 65536;
-  return Math.abs(gain - 1) < 0.01 && Math.abs(black) < 0.01 ? undefined : { gain, black };
+  const isPlain = Math.abs(gain - 1) < 0.01 && Math.abs(black) < 0.01;
+  return { ...pictureCropOf(props), ...(isPlain ? {} : { wash: { gain, black } }) };
+}
+
+/** [MS-ODRAW] §2.3.23.1–.4 — the part of a picture its frame shows, to spread. */
+function pictureCropOf(props: ReadonlyMap<number, number>): Pick<DocPicture, 'crop'> {
+  const crop = pictureCrop((id) => props.get(id));
+  return crop ? { crop } : {};
 }
 
 // A text box's words: the story its lTxid names (the story in its high word,

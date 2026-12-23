@@ -1007,6 +1007,33 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
   return out.length > 0 ? out : null;
 }
 
+/** How a parsed picture is shown, in a line of text or a block of its own. */
+const framedPicture = (
+  content: Extract<DrawingContent, { kind: 'image' }>,
+  resource: ResourceId | undefined,
+): InlineImage => ({
+  ...(resource ? { resource } : {}),
+  ...(content.outline ? { outline: content.outline } : {}),
+  ...(content.shadow ? { shadow: content.shadow } : {}),
+  ...(content.wash ? { wash: content.wash } : {}),
+  width: content.width,
+  height: content.height,
+  ...(content.crop ? { crop: content.crop } : {}),
+  ...(content.rotation60k ? { rotation60k: content.rotation60k } : {}),
+  ...(content.flipH ? { flipH: true } : {}),
+  ...(content.flipV ? { flipV: true } : {}),
+});
+
+/** A parsed picture that stands in a line of text, with its words and the room round it. */
+const inlineImageOf = (
+  content: Extract<DrawingContent, { kind: 'image' }>,
+  resource: ResourceId | undefined,
+): InlineImage => ({
+  ...framedPicture(content, resource),
+  ...(content.altText ? { altText: content.altText } : {}),
+  ...(content.effectExtent ? { effectExtent: content.effectExtent } : {}),
+});
+
 /**
  * One parsed drawing as the body elements it becomes: a picture, a chart, a
  * shape, or the several shapes a SmartArt diagram draws.
@@ -1038,16 +1065,7 @@ function blocksForDrawing(
       {
         kind: 'image',
         image: {
-          ...(resource ? { resource } : {}),
-          ...(content.outline ? { outline: content.outline } : {}),
-          ...(content.shadow ? { shadow: content.shadow } : {}),
-          ...(content.wash ? { wash: content.wash } : {}),
-          width: content.width,
-          height: content.height,
-          ...(content.crop ? { crop: content.crop } : {}),
-          ...(content.rotation60k ? { rotation60k: content.rotation60k } : {}),
-          ...(content.flipH ? { flipH: true } : {}),
-          ...(content.flipV ? { flipV: true } : {}),
+          ...framedPicture(content, resource),
           ...(content.relativeSize ? { relativeSize: content.relativeSize } : {}),
           paragraphProperties,
           ...frame,
@@ -1967,20 +1985,7 @@ function parseRun(
         // A run of its own: a run that carries a picture draws nothing else,
         // so the words beside it in one `w:r`, or a second picture, were lost.
         if (cuts) cut(false);
-        inlineImage = {
-          ...(resource ? { resource } : {}),
-          ...(content.altText ? { altText: content.altText } : {}),
-          ...(content.outline ? { outline: content.outline } : {}),
-          ...(content.shadow ? { shadow: content.shadow } : {}),
-          ...(content.wash ? { wash: content.wash } : {}),
-          width: content.width,
-          height: content.height,
-          ...(content.crop ? { crop: content.crop } : {}),
-          ...(content.rotation60k ? { rotation60k: content.rotation60k } : {}),
-          ...(content.flipH ? { flipH: true } : {}),
-          ...(content.flipV ? { flipV: true } : {}),
-          ...(content.effectExtent ? { effectExtent: content.effectExtent } : {}),
-        };
+        inlineImage = inlineImageOf(content, resource);
         if (cuts) cut(false);
       }
     } else if (poIs(child, 'w:pict') || poIs(child, 'w:object')) {
@@ -2005,15 +2010,7 @@ function parseRun(
         const resource = ctx.resolveImage?.(content.imageId);
         if (resource) {
           if (cuts) cut(false);
-          inlineImage = {
-            resource,
-            ...(content.altText ? { altText: content.altText } : {}),
-            ...(content.outline ? { outline: content.outline } : {}),
-            ...(content.shadow ? { shadow: content.shadow } : {}),
-            ...(content.wash ? { wash: content.wash } : {}),
-            width: content.width,
-            height: content.height,
-          };
+          inlineImage = inlineImageOf(content, resource);
           if (cuts) cut(false);
         }
       } else if (content && anchored) {

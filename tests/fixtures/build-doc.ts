@@ -338,6 +338,8 @@ export function buildDoc(
     // Floating shapes and text boxes (see DocShapeInput), in CP order; the
     // main text holds a 0x08 character at each one's CP.
     readonly shapes?: ReadonlyArray<DocShapeInput>;
+    // The PNG pictures the shapes name by pib (0x0104), counted from 1.
+    readonly pictures?: ReadonlyArray<Uint8Array>;
     readonly lists?: {
       readonly lfos: ReadonlyArray<DocLfoInput>;
       readonly lstfs: ReadonlyArray<{
@@ -380,7 +382,7 @@ export function buildDoc(
   }
   // The text boxes' stories: after the header story, each paragraph ending in
   // a CR, and one more CR closing the last (the PlcftxbxTxt's dummy entry).
-  const drawings = opts.shapes ? buildDrawings(opts.shapes, mainChars) : undefined;
+  const drawings = opts.shapes ? buildDrawings(opts.shapes, mainChars, opts.pictures) : undefined;
   if (drawings && drawings.storyText.length > 0) {
     if (cursor % 2 !== 0) cursor++;
     const bytes = encodeUtf16(drawings.storyText);
@@ -596,12 +598,13 @@ export function buildFopt(props: ReadonlyArray<DocShapeProp>): Uint8Array {
 }
 
 // The drawings of `shapes`: the PlcSpaMom (n+1 CPs, then n 26-byte FSPAs), the
-// OfficeArtContent (an empty drawing group, then drawing 0: a patriarch and
+// OfficeArtContent (a drawing group of the pictures alone, then drawing 0: a patriarch and
 // each shape, a group as an SpgrContainer of its own shape and its members'),
 // and the text boxes' stories with the PlcftxbxTxt that divides them.
 function buildDrawings(
   shapes: ReadonlyArray<DocShapeInput>,
   mainChars: number,
+  pictures: ReadonlyArray<Uint8Array> = [],
 ): { plcSpa: Uint8Array; content: Uint8Array; plcTxbx?: Uint8Array; storyText: string } {
   const stories: Array<{ text: string; spid: number }> = [];
   let nextSpid = 1026;
@@ -662,7 +665,8 @@ function buildDrawings(
     }
   }
   const dg = artRecord(0xf, 0, 0xf002, spgr(...containers));
-  const dgg = artRecord(0xf, 0, 0xf000, new Uint8Array(0));
+  const store = artRecord(0xf, pictures.length, 0xf001, concatParts(pictures.map(pictureEntry)));
+  const dgg = artRecord(0xf, 0, 0xf000, pictures.length > 0 ? store : new Uint8Array(0));
   const content = concatParts([dgg, Uint8Array.of(0), dg]);
 
   const n = shapes.length;
@@ -694,6 +698,18 @@ function buildDrawings(
   tv.setUint32(stories.length * 4, cp, true);
   tv.setUint32(m * 4, cp + 1, true);
   return { plcSpa, content, plcTxbx, storyText };
+}
+
+// A PNG in the drawing group's store: an OfficeArtFBSE and the BLIP inside it, which
+// starts with the picture's 16-byte name and a tag.
+function pictureEntry(png: Uint8Array): Uint8Array {
+  const blip = artRecord(0, 0x6e0, 0xf01e, concatParts([new Uint8Array(17), png]));
+  const head = new Uint8Array(36);
+  head[0] = 6; // btWin32: PNG
+  head[1] = 6;
+  new DataView(head.buffer).setUint32(20, blip.length, true); // size
+  new DataView(head.buffer).setUint32(24, 1, true); // cRef
+  return artRecord(2, 6, 0xf007, concatParts([head, blip]));
 }
 
 // An OfficeArt record: its 8-byte header (version and instance, type, length)

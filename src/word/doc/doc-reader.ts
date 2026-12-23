@@ -97,6 +97,7 @@ import {
   shapeLineOf,
   textAnchorOf,
 } from '@/core/ole/office-art';
+import { cropInFrame } from '@/core/drawingml/picture-frame';
 import { legacyGeometry } from '@/core/ole/legacy-shapes';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { isTextFrame } from '@/core/style-cascade/text-frame';
@@ -1368,6 +1369,7 @@ function pictureOf(pic: DocPicture, resources: ResourceStore): InlineImage {
     width: twipsToPt(pic.widthTwips),
     height: twipsToPt(pic.heightTwips),
     ...(pic.wash ? { wash: pic.wash } : {}),
+    ...(pic.crop ? { crop: pic.crop } : {}),
     ...(turn60k(pic) !== 0 ? { rotation60k: turn60k(pic) } : {}),
     ...(pic.flipH ? { flipH: true } : {}),
     ...(pic.flipV ? { flipV: true } : {}),
@@ -1408,12 +1410,15 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
         }
       : undefined;
   const area = !isLineShapeType(s.shapeType);
+  const { crop, part } = cropInFrame(s.crop);
   const fill: ShapeFill =
     s.picture && area
       ? {
           kind: 'picture',
           imageResource: resources.put(s.picture),
           ...(s.tiled ? { tiled: true } : {}),
+          ...(crop ? { imageCrop: crop } : {}),
+          ...(part ? { imageFillRect: part } : {}),
         }
       : area
         ? shapeFillOf(s)
