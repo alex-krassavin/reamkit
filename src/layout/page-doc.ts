@@ -160,6 +160,12 @@ export interface TextToken {
    */
   readonly writtenAs?: string;
   /**
+   * What the token reads as, where that is not its own text: the first letter
+   * of a word stacked letter under letter reads as the word, the others as
+   * nothing (ISO 32000-1 §14.9.4 /ActualText).
+   */
+  readonly readsAs?: string;
+  /**
    * §17.9.29 — the token is the space a list level's `w:suff="space"` puts
    * after its marker: a gap of fixed width with nothing drawn in it, which a
    * justified line does not stretch.
@@ -791,6 +797,11 @@ export interface FillItem extends PageItemBase {
   readonly width: Pt;
   readonly height: Pt;
   readonly fillColorHex: string;
+  /**
+   * The corners of what is filled, where that is not the whole box: the ground
+   * of a worksheet cell that leans with its text, inside the box round it.
+   */
+  readonly outline?: ReadonlyArray<{ readonly x: Pt; readonly y: Pt }>;
 }
 
 /**

@@ -84,8 +84,12 @@ describe('the lines a row of a sheet has no room for', () => {
       textOf(linesOf(sheet(value, 16, style)).find((l) => l.unseen)!);
     expect(unseen('one\ntwo\n\nthree')).toBe(' two three');
     expect(unseen('Incomprehensibilities of it')).toMatch(/^[a-z]+ibilities of it$/);
-    // Turned text, a letter to a line: words again.
-    expect(unseen('one two three', 2)).toBe('ne two three');
+    // Turned text is cut by its cell's sides and stays one text behind them.
+    const stack = linesOf(sheet('one two three', 16, 2)).filter((l) => l.clip && !l.unseen);
+    const reads = stack.flatMap((l) =>
+      l.line.tokens.flatMap((t) => ('readsAs' in t ? [t.readsAs] : [])),
+    );
+    expect(reads.filter(Boolean)).toEqual(['one', 'two', 'three']);
   });
 
   it('keep to their own cell, however many they are', () => {

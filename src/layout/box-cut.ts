@@ -3,6 +3,7 @@
 // and draws nothing of what stands past them.
 import type { Line, PageItem, PageWindow, TextLineItem } from '@/layout/page-doc';
 import { pageItemBounds } from '@/layout/page-doc';
+import { cutOutline } from '@/layout/turned-cell';
 import { rectPath } from '@/core/drawingml/preset-geometry';
 import { pt } from '@/core/ir';
 
@@ -199,7 +200,18 @@ function cutDrawing(item: Exclude<PageItem, TextLineItem>, cut: BoxCut): PageIte
   switch (item.type) {
     case 'fill':
       if (x1 <= x0 || y1 <= y0) return undefined;
-      return { ...item, ...windowOf({ x0, y0, x1, y1 }) };
+      return {
+        ...item,
+        ...windowOf({ x0, y0, x1, y1 }),
+        ...(item.outline
+          ? {
+              outline: cutOutline(item.outline, { x0, y0, x1, y1 }).map((p) => ({
+                x: pt(p.x),
+                y: pt(p.y),
+              })),
+            }
+          : {}),
+      };
     case 'border': {
       // A rule lies on one side of its box and is cut along itself; one whose
       // side stands past the cut is not drawn.

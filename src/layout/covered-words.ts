@@ -164,7 +164,15 @@ function hidesPoint(
   item: PageItem,
   isClear: (resourceName: string) => boolean,
 ): ((p: Point) => boolean) | undefined {
-  if (item.type === 'fill') return (p) => inBox(p, item);
+  if (item.type === 'fill') {
+    const { outline } = item;
+    if (!outline) return (p) => inBox(p, item);
+    const ring = outline.map((q, i) => ({
+      op: i === 0 ? ('move' as const) : ('line' as const),
+      ...q,
+    }));
+    return (p) => inPath(p, [...ring, { op: 'close' }], [1, 0, 0, 1, 0, 0]);
+  }
   if (item.type === 'image') {
     if ((item.alpha ?? 1) < 1 || item.imageResourceName === '' || isClear(item.imageResourceName)) {
       return undefined;

@@ -72,6 +72,7 @@ import type {
   TableCell,
   TableProperties,
   TableRow,
+  TurnedCellText,
 } from '@/core/document-model';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
 import type { ShapeGradient } from '@/core/vector';
@@ -3132,6 +3133,16 @@ function cellXml(
   state: WriteState,
   scope: PartScope,
 ): string {
+  const turnsHere = quarterTurn(cell.properties.turnedText);
+  if (cell.properties.turnedText && !turnsHere) {
+    losses.push({
+      severity: 'degraded',
+      feature: FEATURES.cellFormatting,
+      detail:
+        'a cell’s text turned by less than a quarter, or stacked, is set level in a Word table',
+    });
+  }
+  if (cell.properties.turnedText) cell = wordTurned(cell, turnsHere);
   const content: Array<string> = [];
   const { columnPt } = scope;
   scope.columnPt = undefined;
@@ -3154,6 +3165,40 @@ const CELL_LOSSES: ReadonlyArray<[keyof CellProperties, string]> = [
   ['showHashes', 'a cell shown as a row of # shows its number in a Word table'],
   ['stacked', 'a cell’s letters stacked one under another run along its line in a Word table'],
 ];
+
+/** A worksheet cell's quarter turn as a Word cell has it, or undefined for any other. */
+function quarterTurn(text: TurnedCellText | undefined): 'vert' | 'vert270' | undefined {
+  return text?.turn === 90 ? 'vert270' : text?.turn === -90 ? 'vert' : undefined;
+}
+
+/**
+ * A worksheet cell with turned text as a Word table has it. Turned through a
+ * quarter, its lines stand where they stood along the cell, and Word's vertical
+ * alignment, which counts from the side their tops face, is the sheet's
+ * horizontal one. At any other angle the text is level and aligned as stated.
+ */
+function wordTurned(cell: TableCell, textDirection: 'vert' | 'vert270' | undefined): TableCell {
+  const { across } = cell.properties.turnedText!;
+  if (textDirection) {
+    const first = textDirection === 'vert' ? 'right' : 'left';
+    const verticalAlign = across === 'center' ? 'center' : across === first ? 'top' : 'bottom';
+    return { ...cell, properties: { ...cell.properties, textDirection, verticalAlign } };
+  }
+  return {
+    ...cell,
+    content: cell.content.map((el) =>
+      el.kind === 'paragraph'
+        ? {
+            ...el,
+            paragraph: {
+              ...el.paragraph,
+              properties: { ...el.paragraph.properties, alignment: across },
+            },
+          }
+        : el,
+    ),
+  };
+}
 
 // §17.4.71 — the cell's quarter turn, as `w:textDirection` spells it.
 const CELL_TEXT_DIRECTION = { vert: 'tbRl', vert270: 'btLr' } as const;

@@ -14,6 +14,7 @@ import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { Loss } from '@/core/ir';
 import type {
   BorderItem,
+  FillItem,
   ImageItem,
   LaidOutDocument,
   LaidOutPage,
@@ -128,11 +129,7 @@ function emitLayer(out: Array<string>, commands: ReadonlyArray<PageItem>, ctx: S
   // What the page puts behind its content, in its own order.
   for (const item of plan.behind) emitPageItem(out, item, ctx);
 
-  for (const f of plan.fills) {
-    out.push(
-      `<rect x="${fmt(f.x)}" y="${fmt(f.y)}" width="${fmt(f.width)}" height="${fmt(f.height)}" fill="#${f.fillColorHex}"/>`,
-    );
-  }
+  for (const f of plan.fills) out.push(fillSvg(f));
 
   for (const img of plan.images) emitImage(out, img, ctx);
 
@@ -312,13 +309,20 @@ function emitPageItem(out: Array<string>, item: PageItem, ctx: SvgLineCtx): void
     return;
   }
   if (item.type === 'fill') {
-    out.push(
-      `<rect x="${fmt(item.x)}" y="${fmt(item.y)}" width="${fmt(item.width)}" height="${fmt(item.height)}" fill="#${item.fillColorHex}"/>`,
-    );
+    out.push(fillSvg(item));
     return;
   }
   // A rule inside a picture — a text box's own table (issue #136).
   out.push(borderSvg(item));
+}
+
+/** A ground: its box, or its outline where it is not the whole of that. */
+function fillSvg(f: FillItem): string {
+  if (f.outline) {
+    const points = f.outline.map((p) => `${fmt(p.x)},${fmt(p.y)}`).join(' ');
+    return `<polygon points="${points}" fill="#${f.fillColorHex}"/>`;
+  }
+  return `<rect x="${fmt(f.x)}" y="${fmt(f.y)}" width="${fmt(f.width)}" height="${fmt(f.height)}" fill="#${f.fillColorHex}"/>`;
 }
 
 /** A vector shape, behind the cut of the text box it stands in where that has one. */

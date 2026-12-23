@@ -129,6 +129,7 @@ export type {
   TableStyleConditionType,
   TableStyleLayer,
   TableRow,
+  TurnedCellText,
   UnderlineStyle,
   VerticalAlign,
 } from '@/core/document-model/types';

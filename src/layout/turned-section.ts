@@ -120,7 +120,18 @@ function turnItem(item: PageItem, sheetWidth: number): PageItem {
         side: TURNED_SIDE[item.side],
       };
     case 'fill':
-      return { ...item, ...box(item.x, item.y, item.width, item.height) };
+      return {
+        ...item,
+        ...box(item.x, item.y, item.width, item.height),
+        ...(item.outline
+          ? {
+              outline: item.outline.map((p) => {
+                const { x, y } = box(p.x, p.y, 0, 0);
+                return { x, y };
+              }),
+            }
+          : {}),
+      };
   }
 }
 

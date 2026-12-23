@@ -34,6 +34,7 @@ import type {
   ShapeDash,
   Table,
   TableCell,
+  TableRow,
 } from '@/core/document-model';
 import type {
   ChartLabel,
@@ -46,6 +47,7 @@ import type { StrokeStyle } from '@/core/vector';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FamilyKey } from '@/core/fonts/remote-fonts';
+import type { CellLean } from '@/core/document-model/leaned-row';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { NoteLabels } from '@/core/numbering';
 import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
@@ -67,6 +69,8 @@ import {
 import { PathBuilder, flipTransform, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
 import { languageTag } from '@/core/language-tag';
+import { leanedRow } from '@/core/document-model/leaned-row';
+import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { sanitizeHref } from '@/core/links';
 import { FEATURES, pt } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
@@ -1134,6 +1138,11 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
     css.push(`width:${fmt(table.grid.reduce((sum, w) => sum + w, 0))}pt`);
   }
   if (fixed) css.push('table-layout:fixed');
+  // What a leaned cell draws stands behind the table's text and no further.
+  if (table.rows.some((r) => r.cells.some((c) => c.properties.turnedText?.leans))) {
+    // The left edge is the sheet's: Excel cuts there what leans out over it.
+    css.push('clip-path:inset(-1pt -999pt -1pt -1pt)');
+  }
   // §17.4.1 — a table that reads from right to left begins at the right.
   const { alignment, rightToLeft } = table.properties;
   if (alignment === 'center') css.push('margin-left:auto;margin-right:auto');
@@ -1192,8 +1201,15 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
         ? `<tr style="height:${fmt(height)}pt">`
         : '<tr>',
     );
-    for (let ci = 0; ci < row.cells.length; ci++) {
-      const cell = row.cells[ci]!;
+    const { cells, leans } = leanedCells(row, colStarts[ri]!, table.grid);
+    // In a frozen row a cell's text that runs on to the right goes over the
+    // next cell's white ground, which stands in front of it otherwise.
+    const runsOn =
+      frozen !== undefined &&
+      ri < frozen.rows &&
+      cells.some(({ properties: { turnedText: t } }) => t && Number(t.turn) > 0 && t.turn !== 90);
+    for (let ci = 0; ci < cells.length; ci++) {
+      const cell = cells[ci]!;
       const merge = cell.properties.merge;
       // Continuation cells are covered by the start cell's rowspan.
       if (merge === 'middle' || merge === 'end') continue;
@@ -1203,7 +1219,22 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
         ? claimedEdges(cellGrid, ri, cs, cs + (cell.properties.colSpan ?? 1) - 1, rowSpan)
         : undefined;
       const flagInsetPt = noteFlagInset(cell, cs, table.grid);
+      const lean = leans.get(ci);
       emitCell(out, cell, table, ctx, {
+        ...(lean ? { lean } : {}),
+        ...(cell.properties.turnedText
+          ? {
+              boxPt: {
+                width: sumOf(table.grid.slice(cs, cs + (cell.properties.colSpan ?? 1))),
+                height: sumOf(
+                  table.rows.slice(ri, ri + rowSpan).map((r) => r.properties.height ?? 15),
+                ),
+                isFixed: heightRule === 'exact' || rowSpan > 1,
+              },
+            }
+          : {}),
+        ...(runsOn ? { inFrontOf: cells.length - ci } : {}),
+        ...(leans.size > 0 && !lean ? { byLeaned: true } : {}),
         ...(flagInsetPt > 0 ? { flagInsetPt } : {}),
         ...(claimed && claimed.size > 0 ? { claimed } : {}),
         isHeader: row.properties.isHeader === true,
@@ -1289,6 +1320,51 @@ function claimedEdges(
   return out;
 }
 
+/**
+ * A row's cells as they stand upright, and what those that lean with their
+ * text draw besides (leanedRow). An upright rule that a leaned cell runs over
+ * is left out, as the page leaves it out: from the foot of the cell's far side
+ * to its top, where that side has a rule or the cell a ground.
+ *
+ * @param row       The row.
+ * @param colStarts The grid column each cell begins at.
+ * @param grid      The columns' widths.
+ * @returns The cells, and what each leaned one draws by its place in the row.
+ */
+function leanedCells(
+  row: TableRow,
+  colStarts: ReadonlyArray<number>,
+  grid: ReadonlyArray<number>,
+): ReturnType<typeof leanedRow> {
+  const leaned = leanedRow(row.cells);
+  if (leaned.leans.size === 0) return leaned;
+  const edge = (ci: number): number => sumOf(grid.slice(0, colStarts[ci] ?? grid.length));
+  const under: Array<readonly [number, number]> = [];
+  for (const [ci, lean] of leaned.leans) {
+    const turn = Number(row.cells[ci]!.properties.turnedText!.turn);
+    const off = (row.properties.height ?? 15) / Math.tan((turn * Math.PI) / 180);
+    const [left, right] = [edge(ci), edge(ci + 1)];
+    if (off > 0 && (lean.shading || lean.right)) under.push([right, right + off]);
+    if (off < 0 && (lean.shading || lean.left)) under.push([left + off, left]);
+  }
+  const isUnder = (x: number): boolean =>
+    under.some(([from, to]) => x >= from - 0.01 && x <= to + 0.01);
+  const none: Border = { style: 'none' };
+  return {
+    leans: leaned.leans,
+    cells: leaned.cells.map((cell, ci) => {
+      const [left, right] = [isUnder(edge(ci)), isUnder(edge(ci + 1))];
+      if (!left && !right) return cell;
+      const borders = {
+        ...cell.properties.borders,
+        ...(left ? { left: none } : {}),
+        ...(right ? { right: none } : {}),
+      };
+      return { ...cell, properties: { ...cell.properties, borders } };
+    }),
+  };
+}
+
 function mergeRowSpan(
   table: Table,
   colStarts: ReadonlyArray<ReadonlyArray<number>>,
@@ -1321,6 +1397,14 @@ interface CellPos {
   readonly stickyLeft?: number;
   /** The sides whose edge a neighbour claims — see {@link claimedEdges}. */
   readonly claimed?: ReadonlySet<'top' | 'bottom' | 'left' | 'right'>;
+  /** What the cell draws along its slope where it leans (see leanedRow). */
+  readonly lean?: CellLean;
+  /** The cell's columns and rows together, for its turned text. */
+  readonly boxPt?: { readonly width: number; readonly height: number; readonly isFixed: boolean };
+  /** Whether it stands upright in a row where others lean, whose grounds go over its own. */
+  readonly byLeaned?: boolean;
+  /** How many cells of a frozen row this one stands in front of. */
+  readonly inFrontOf?: number;
   /**
    * How far in from its side a note's flag stands: a cell whose text ran on
    * over its neighbours spans them, and the flag belongs at its OWN edge.
@@ -1351,7 +1435,7 @@ function emitCell(
   // A worksheet's grid on a screen: whatever edge the cell's own borders and
   // the table's leave bare — unless the cell is filled, which covers it, or
   // the neighbour across the edge claims it.
-  const g = cell.properties.shading ? undefined : table.properties.gridlines;
+  const g = cell.properties.shading || pos.lean?.shading ? undefined : table.properties.gridlines;
   const gridOn = (side: 'top' | 'bottom' | 'left' | 'right'): Border | undefined =>
     pos.claimed?.has(side) ? undefined : g;
   pushBorder(css, 'top', c?.top ?? (pos.firstRow ? t?.top : t?.insideH) ?? gridOn('top'));
@@ -1362,7 +1446,10 @@ function emitCell(
   );
   pushBorder(css, 'left', c?.left ?? (pos.firstCol ? t?.left : t?.insideV) ?? gridOn('left'));
   pushBorder(css, 'right', c?.right ?? (pos.lastCol ? t?.right : t?.insideV) ?? gridOn('right'));
-  if (cell.properties.shading) css.push(`background-color:#${cell.properties.shading.colorHex}`);
+  const sticks = pos.stickyTop !== undefined || pos.stickyLeft !== undefined;
+  const ground = cell.properties.shading && `background-color:#${cell.properties.shading.colorHex}`;
+  const isGroundBehind = ground !== undefined && pos.byLeaned === true && !sticks;
+  if (ground !== undefined && !isGroundBehind) css.push(ground);
   // Where the content sits in a box taller than itself: the top unless the
   // cell says — and a spreadsheet cell says the bottom by default (§18.8.1).
   if (cell.properties.verticalAlign === 'center') css.push('vertical-align:middle');
@@ -1407,7 +1494,7 @@ function emitCell(
   // while the rest of the sheet scrolls. A corner cell (both) sits above a
   // row-only or column-only sticky cell; all need an opaque background so the
   // scrolled content does not show through.
-  if (pos.stickyTop !== undefined || pos.stickyLeft !== undefined) {
+  if (sticks) {
     css.push('position:sticky');
     if (pos.stickyTop !== undefined) css.push(`top:${fmt(pos.stickyTop)}pt`);
     if (pos.stickyLeft !== undefined) css.push(`left:${fmt(pos.stickyLeft)}pt`);
@@ -1417,7 +1504,7 @@ function emitCell(
         : pos.stickyTop !== undefined
           ? 2
           : 1;
-    css.push(`z-index:${z}`);
+    css.push(`z-index:${pos.inFrontOf === undefined ? z : z * 1000 + pos.inFrontOf}`);
     if (!cell.properties.shading) css.push('background-color:#fff');
   }
   // A cell carrying a note (E-SHEET W7): the window's corner flag, and the
@@ -1426,8 +1513,8 @@ function emitCell(
   const note = cell.properties.noteFlag;
   if (note) {
     attrs.push(`title="${escapeAttr(note.text)}"`);
-    if (pos.stickyTop === undefined && pos.stickyLeft === undefined) css.push('position:relative');
   }
+  if ((note || pos.lean || isGroundBehind) && !sticks) css.push('position:relative');
 
   out.push(`<${tag}${attrs.length > 0 ? ` ${attrs.join(' ')}` : ''} style="${css.join(';')}">`);
   if (note) out.push(cellNoteFlag(note, pos.flagInsetPt ?? 0));
@@ -1439,8 +1526,28 @@ function emitCell(
   if (cell.properties.icon) out.push(cellIconSvg(cell.properties.icon));
   // Sparkline (E-SHEET SC2): a mini inline-SVG chart in the cell.
   if (cell.properties.sparkline) out.push(cellSparklineSvg(cell.properties.sparkline));
+  const turn = cell.properties.turnedText?.turn;
+  if (isGroundBehind) {
+    out.push(`<div style="position:absolute;inset:0;z-index:-2;${ground}"></div>`);
+  }
+  if (pos.lean && typeof turn === 'number') out.push(leanHtml(pos.lean, turn, borderCss));
   if (cell.properties.showHashes === true) out.push(cellHashes(cell));
-  else for (const child of cell.content) emitBlock(out, child, ctx);
+  else if (turn !== undefined && pos.boxPt) {
+    const { width, height, isFixed } = pos.boxPt;
+    const frame = {
+      widthPt: width - padLeft - padRight,
+      heightPt: height - padTop - padBottom,
+      isFixed,
+      padBottomPt: padBottom,
+      sizePt: largestSize(cell),
+    };
+    const paragraphs = cell.content.map((child) => {
+      const part: Array<string> = [];
+      emitBlock(part, child, ctx);
+      return part.join('');
+    });
+    out.push(turnedCellHtml(cell, frame, paragraphs));
+  } else for (const child of cell.content) emitBlock(out, child, ctx);
   out.push(`</${tag}>`);
 }
 
@@ -1597,6 +1704,25 @@ function pieIconSvg(fill: CellIcon['fill'], color: string, empty: string): strin
       `A${r} ${r} 0 ${large} 1 ${round2(ex)} ${round2(ey)} Z" fill="${color}"/>`;
   }
   return out;
+}
+
+/** The largest letters of a worksheet cell's text, in points. */
+function largestSize(cell: TableCell): number {
+  const sizes = cell.content.flatMap((el) =>
+    el.kind === 'paragraph' ? el.paragraph.runs.map((r) => r.properties.fontSizePt ?? 0) : [],
+  );
+  return Math.max(0, ...sizes) || 11;
+}
+
+function sumOf(lengths: ReadonlyArray<number>): number {
+  return lengths.reduce((sum, n) => sum + n, 0);
+}
+
+/** A border's CSS, as {@link pushBorder} writes it. */
+function borderCss(side: string, border: Border): Array<string> {
+  const css: Array<string> = [];
+  pushBorder(css, side, border);
+  return css;
 }
 
 function pushBorder(css: Array<string>, side: string, border: Border | undefined): void {

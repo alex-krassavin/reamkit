@@ -32,6 +32,7 @@ import type {
   TableOverlay,
   TableProperties,
   TableRow,
+  TurnedCellText,
 } from '@/core/document-model';
 import type {
   CellRange,
@@ -56,6 +57,7 @@ import type { ExcelTable, TableStyleElementType } from '@/core/spreadsheet-model
 import type { CellConditionalFormatter, CfOverride } from '@/excel/conditional-format';
 import type { SheetHyperlink, SheetSlicer } from '@/core/ir/sheet';
 import type { Loss } from '@/core/ir/loss';
+import type { Pt } from '@/core/ir';
 import type { DrawingBox } from '@/excel/column-bands';
 import type { FormattedValue, NumberFormatPart } from '@/core/number-format';
 import { FEATURES } from '@/core/ir/features';
@@ -1331,6 +1333,10 @@ function gridBody(
     rowHeightMap.set(local, { heightTwips, heightRule: h.customHeight ? 'exact' : 'atLeast' });
   }
 
+  // The rows that state a height of their own, which turned text is set in;
+  // any other grows to hold it.
+  const statedRows = new Set(worksheet.rowHeights.map((h) => h.row - rowStart));
+
   // Index cells by LOCAL (row - rowStart, col - colStart).
   const cellMatrix: Array<Array<WorksheetCell | undefined>> = Array.from(
     { length: rowCount },
@@ -1663,6 +1669,21 @@ function gridBody(
       // A number under a format of its own is formatted once, as its pieces;
       // General is narrowed to its column below and leaves no blanks.
       const fmtId = ws ? (styles.cellXfs[ws.styleIndex ?? 0]?.numFmtId ?? 0) : 0;
+      // §18.8.1 textRotation — how the cell's text is turned, and how long a
+      // line of it the height its rows state holds. Where they state none the
+      // row grows to the text, and there is no such length.
+      const turn = ws
+        ? turnOf(styles.cellXfs[ws.styleIndex ?? 0]?.alignment?.textRotation)
+        : undefined;
+      const mergeEndRow = merge ? Math.min(merge.endRow, rowWindowEnd) - rowStart : r;
+      const rowIsStated = mergeEndRow > r || statedRows.has(r);
+      let turnedTwips: number | undefined;
+      if (turn !== undefined && rowIsStated) {
+        let heightTwips = 0;
+        for (let k = r; k <= mergeEndRow; k++) heightTwips += rowHeightMap.get(k)!.heightTwips;
+        const sizePt = styles.fonts[styles.cellXfs[ws!.styleIndex ?? 0]?.fontId ?? 0]?.sizePt ?? 11;
+        turnedTwips = turnedLengthTwips(heightTwips, sizePt, turn) * (scaled ? printScale : 1);
+      }
       let shown: FormattedValue | undefined =
         ws?.type === 'n' && ws.rawValue.length > 0 && fmtId !== 0
           ? formatNumberParts(ws.rawValue, fmtId, styles.numFmts, date1904)
@@ -1691,7 +1712,13 @@ function gridBody(
         ws.rawValue.length > 0 &&
         (styles.cellXfs[ws.styleIndex ?? 0]?.numFmtId ?? 0) === 0
       ) {
-        const unit = charTwips(styles.cellXfs[ws.styleIndex ?? 0], styles, textTwipsUnit);
+        // (A turned number's room is a height, which is no count of the
+        // document's digits: there it counts at the width it is drawn.)
+        const unit = (turn === undefined ? charTwips : drawnDigitTwips)(
+          styles.cellXfs[ws.styleIndex ?? 0],
+          styles,
+          textTwipsUnit,
+        );
         // Whether a General rendering fits is the DOCUMENT's question, not the
         // page's: §18.3.1.13 defines a column's unit as the width of its font's
         // widest digit, and Excel gives up decimals against that. Measuring in
@@ -1717,6 +1744,10 @@ function gridBody(
               if (i >= 0 && i < colCount && !hiddenCols.has(i)) widthTwips += columnWidths[i]!;
             }
           }
+          // …and a turned number's room is along its line: the row's height,
+          // where Excel for Mac narrows 123456789 to 1E+08 in 30 pt read
+          // upwards and to 1.2E+08 at 45 degrees (probe trC).
+          if (turn !== undefined) widthTwips = (turnedTwips ?? Infinity) + COL_PADDING_TWIPS;
           const room = (widthTwips - COL_PADDING_TWIPS) / unit;
           const fits = (candidate: string): boolean => estimateChars(candidate) / digit <= room;
           text = generalToWidth(ws.rawValue, fits);
@@ -1855,12 +1886,9 @@ function gridBody(
       // §18.8.1 wrapText (E-SHEET W6): a wrapped cell keeps its full text — the
       // table cell layout breaks it to the cell width and the row grows (atLeast).
       const wrapText = xf?.alignment?.wrapText === true;
-      // §18.8.1 textRotation (E-SHEET W6): a rotated / vertical cell renders its
-      // text stacked top-to-bottom (one glyph per line) — the faithful flowed
-      // rendering for the dominant vertical-header case (textRotation 255 exactly,
-      // ±90° in reading orientation). The row grows to fit, like Excel.
-      const rotation = xf?.alignment?.textRotation;
-      const rotated = rotation !== undefined && rotation !== 0 && text.length > 0;
+      // §18.8.1 textRotation — a cell whose text is turned, at any angle or
+      // stacked letter under letter (TurnedCellText).
+      const rotated = turn !== undefined && text.length > 0;
       // A shrinkToFit cell keeps its full text too — the layout scales the font to
       // fit rather than clipping (Excel shrinks instead of overflowing).
       const shrinkToFit = xf?.alignment?.shrinkToFit === true && !wrapText && !rotated;
@@ -2079,8 +2107,9 @@ function gridBody(
         // text longer than its column as a row of `#`, as it does a number.
         // The width is the text's as laid out, each blank as wide as the
         // character it stands for, not the space it reads as.
-        ...(!wrapText &&
-        !rotated &&
+        // Turned, a number is held against the row's height instead: Excel's
+        // PDF turns the `#` with it (probe trD). Stacked, it is cut.
+        ...((rotated ? turn !== 'stacked' && turnedTwips !== undefined : !wrapText) &&
         !shrinkToFit &&
         !merge &&
         text.length > 0 &&
@@ -2089,10 +2118,11 @@ function gridBody(
             ((xf?.numFmtId ?? 0) !== 0 &&
               tooWideToShow(
                 laidOutText(shown, text),
-                charTwips(xf, styles, textTwipsUnit),
-                columnWidths[c]!,
+                (rotated ? drawnDigitTwips : charTwips)(xf, styles, textTwipsUnit),
+                rotated ? turnedTwips! : columnWidths[c]!,
               )))) ||
           (fill !== undefined &&
+            !rotated &&
             tooWideToShow(
               laidOutText(shown, text),
               charTwips(xf, styles, textTwipsUnit),
@@ -2106,6 +2136,22 @@ function gridBody(
         // drew every cell against the top: on a sheet of 28.35pt rows the text
         // floated a line-height above where Excel and LibreOffice put it.
         verticalAlign: verticalAlignOf(xf),
+        ...(rotated
+          ? {
+              turnedText: turnedTextOf(turn, xf, {
+                // A number is narrowed and never wrapped (probe trC).
+                wraps: wrapText && ws?.type !== 'n' ? (rowIsStated ? 'row' : 'cell') : undefined,
+                indentPt: twipsToPt((xf?.alignment?.indent ?? 0) * indentTwips),
+                leans: !merge && (shading !== undefined || hasRule(borders)),
+              }),
+              // The margin a turned line keeps from the row's top and foot, as
+              // a level one does from the cell's sides.
+              margins: {
+                top: pt(EXCEL_CELL_INSET_PT * printScale),
+                bottom: pt(EXCEL_CELL_INSET_PT * printScale),
+              },
+            }
+          : {}),
       };
 
       // §18.8.1 indent (E-SHEET W6): N levels of three spaces each (see
@@ -2113,11 +2159,15 @@ function gridBody(
       // text is aligned to — a right-aligned cell is indented from its right
       // edge, and we pushed it right instead, out past its own column. A
       // centred cell takes none: Excel offers no indent for one.
-      const indentLevels = xf?.alignment?.indent ?? 0;
+      const indentLevels = rotated ? 0 : (xf?.alignment?.indent ?? 0);
       const rtlText = textDirection(xf, text) === 'rtl';
       // A filled cell runs from edge to edge whatever its alignment, which
       // instead says where the room the fill cannot use goes (fillAlignment).
-      const lineAlignment = fill ? fillAlignment(xf) : alignment;
+      const lineAlignment = properties.turnedText
+        ? turnedLineAlignment(properties.turnedText, verticalAlignOf(xf))
+        : fill
+          ? fillAlignment(xf)
+          : alignment;
       const baseParaProps = cellParaProps(
         lineAlignment,
         rtlText ? 'rtl' : xf?.alignment?.readingOrder === 'ltr' ? 'ltr' : 'context',
@@ -2158,8 +2208,7 @@ function gridBody(
             : text.length > 0
               ? [{ text, properties: runProps, ...(href ? { href } : {}) }]
               : [];
-      // A rotated cell stacks its glyphs vertically (one centred paragraph per
-      // character); every other cell is a single paragraph of its runs.
+      // A cell is a single paragraph of its runs, or one for each hard break.
       // An EMPTY cell contributes no content at all — not an empty paragraph.
       // A paragraph with no runs still lays out a line box the height of its
       // font, which puts a ~13pt floor under every row and makes a declared
@@ -2171,9 +2220,8 @@ function gridBody(
       // wrapping cell holds two lines. Drawn as text it came out as a
       // missing-glyph box mid-word. A cell that does not wrap shows one line in
       // Excel, so there the break reads as a space.
-      const content: Array<BodyElement> = rotated
-        ? stackedVerticalContent(text, runProps, href)
-        : cellRuns.length === 0
+      const content: Array<BodyElement> =
+        cellRuns.length === 0
           ? []
           : splitCellLines(cellRuns, wrapText).map((runs) => ({
               kind: 'paragraph' as const,
@@ -2573,26 +2621,94 @@ function runPropsFromXf(xf: XlsxCellXf, styles: XlsxStyles): RunProperties {
   return props;
 }
 
-// Stacked vertical cell text (E-SHEET W6): one centred paragraph per character so
-// the glyphs run top-to-bottom and the row grows to fit (Excel textRotation 255 /
-// ±90° vertical text). Combining marks would ideally stay with their base, but a
-// per-code-point split is a faithful approximation for the label text this targets.
-function stackedVerticalContent(
-  text: string,
-  runProps: RunProperties,
-  href: string | undefined,
-): Array<BodyElement> {
-  const out: Array<BodyElement> = [];
-  for (const ch of text) {
-    out.push({
-      kind: 'paragraph',
-      paragraph: {
-        properties: { alignment: 'center' },
-        runs: [{ text: ch, properties: runProps, ...(href ? { href } : {}) }],
-      },
-    });
-  }
-  return out;
+/**
+ * §18.8.1 `textRotation` as an angle: 1 to 90 is so many degrees
+ * counter-clockwise, 91 to 180 so many past 90 clockwise, 255 stacked.
+ *
+ * @param rotation The stated value.
+ * @returns The turn (TurnedCellText.turn), or undefined where there is none.
+ */
+function turnOf(rotation: number | undefined): TurnedCellText['turn'] | undefined {
+  if (rotation === 255) return 'stacked';
+  if (rotation === undefined || !(rotation >= 1 && rotation <= 180)) return undefined;
+  return rotation <= 90 ? rotation : 90 - rotation;
+}
+
+/**
+ * How long a line of turned text a row's height holds, as Excel for Mac counts
+ * it when it narrows a General number or shows `#` for another: at a quarter
+ * turn the height less a column's 5 px of padding, at a slant as far as the
+ * line's own height leaves it (probes trC and trD: five and seven `#` of Arial
+ * 10 in a row of 30 pt at 90 and at 45 degrees, in a PDF that sets its rows a
+ * third taller against its fonts than they are). Stacked text is narrowed as a
+ * quarter turn's and then cut.
+ */
+function turnedLengthTwips(
+  heightTwips: number,
+  sizePt: number,
+  turn: TurnedCellText['turn'],
+): number {
+  if (turn === 'stacked' || Math.abs(turn) === 90) return heightTwips - COL_PADDING_TWIPS;
+  const rad = (Math.abs(turn) * Math.PI) / 180;
+  const lineTwips = sizePt * 1.2 * TWIPS_PER_POINT;
+  return Math.max(1, (heightTwips - lineTwips * Math.cos(rad)) / Math.sin(rad));
+}
+
+/**
+ * A cell's turned text (TurnedCellText). `general` goes by the angle alone, for
+ * a number as for a word: against the right where the text reads straight up or
+ * slants down, against the left where it reads straight down or slants up, in
+ * the middle where it is stacked (Excel for Mac, probes trA and trB).
+ */
+function turnedTextOf(
+  turn: TurnedCellText['turn'],
+  xf: XlsxCellXf | undefined,
+  own: { wraps: TurnedCellText['wraps'] | undefined; indentPt: Pt; leans: boolean },
+): TurnedCellText {
+  const stated = xf?.alignment?.horizontal;
+  const across =
+    stated === undefined
+      ? turn === 'stacked'
+        ? 'center'
+        : turn === 90 || (turn < 0 && turn > -90)
+          ? 'right'
+          : 'left'
+      : stated === 'right'
+        ? 'right'
+        : stated === 'center' || stated === 'centerContinuous' || stated === 'distributed'
+          ? 'center'
+          : 'left';
+  const slants = turn !== 'stacked' && Math.abs(turn) < 90;
+  return {
+    turn,
+    across,
+    ...(own.indentPt > 0 && across !== 'center' ? { indent: own.indentPt } : {}),
+    // A slant in a row that states no height is set on one line: Excel leaves
+    // such a row a line high and lays a line of each letter across it.
+    ...(own.wraps && !(slants && own.wraps === 'cell') ? { wraps: own.wraps } : {}),
+    ...(own.leans && slants ? { leans: true as const } : {}),
+  };
+}
+
+/**
+ * How the paragraphs of turned text are aligned along their own lines: at a
+ * quarter turn and in a stack by the cell's vertical alignment, whose sides are
+ * the lines' ends, otherwise by the horizontal one.
+ */
+function turnedLineAlignment(
+  text: TurnedCellText,
+  vertical: 'top' | 'center' | 'bottom',
+): Alignment {
+  if (text.turn !== 'stacked' && Math.abs(text.turn) !== 90) return text.across;
+  if (vertical === 'center') return 'center';
+  return (vertical === 'top') === (text.turn !== 90) ? 'left' : 'right';
+}
+
+/** Whether a cell has a rule on any of its four sides. */
+function hasRule(borders: CellBorders | undefined): boolean {
+  return [borders?.top, borders?.right, borders?.bottom, borders?.left].some(
+    (b) => b !== undefined && b.style !== 'none',
+  );
 }
 
 // Layer a rich-text run's own <rPr> over the cell's base font (E-SHEET W6). The
@@ -3542,6 +3658,24 @@ function charTwips(xf: XlsxCellXf | undefined, styles: XlsxStyles, unit: number)
   const sizePt = (xf ? styles.fonts[xf.fontId]?.sizePt : undefined) ?? DEFAULT_FONT_PT;
   if (!Number.isFinite(sizePt) || sizePt <= 0) return unit;
   return (unit * sizePt) / DEFAULT_FONT_PT;
+}
+
+/**
+ * How wide a digit of a cell's font is drawn, in twips: its face's own advance
+ * (DIGIT_EM) where we know it, or else the one {@link charWidthUnits} measures.
+ *
+ * @param xf     The cell's style.
+ * @param styles The workbook's styles.
+ * @param unit   The column-width unit text is measured in.
+ * @returns The width.
+ */
+function drawnDigitTwips(xf: XlsxCellXf | undefined, styles: XlsxStyles, unit: number): number {
+  const perChar = charTwips(xf, styles, unit);
+  const name = (xf ? styles.fonts[xf.fontId]?.name : undefined)?.trim() ?? '';
+  const em = DIGIT_EM.find(([re]) => re.test(name))?.[1];
+  return em === undefined
+    ? perChar * charWidthUnits('0')
+    : (perChar / unit) * DEFAULT_FONT_PT * TWIPS_PER_POINT * em;
 }
 
 // How wide a character renders, in the column-width unit — Excel's Maximum

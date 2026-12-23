@@ -799,8 +799,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   the cell is aligned to); **non-solid pattern fills** (gray / hatch
   patterns blend foreground over background to a representative solid) and
   **gradient fills** (summarised to the mean of their stops); **diagonal cell
-  borders** (up / down strokes across the cell); **text rotation** (`textRotation`
-  — rotated / vertical cells render their text stacked top-to-bottom); and
+  borders** (up / down strokes across the cell); **text rotation** (`textRotation`,
+  PDF, SVG and HTML: 1 to 90 degrees up, 91 to 180 down, and 255, letter under letter,
+  placed, wrapped and cut as Excel does, with a cell that has a ground or a rule leaning
+  with its text; a number too long for its row shows `#`. HTML sets text that wraps on
+  one line where it slants or its row states no height, and cuts a number where the page
+  shows `#`. A Word table turns a cell by a quarter only, other text is level there); and
   **shrink-to-fit** (`shrinkToFit` scales the cell's font down to its column width).
 - **Cell comments / notes** — legacy notes (`xl/comments`) and modern threaded
   comments (`xl/threadedComments`, authors resolved through `xl/persons`) are read.

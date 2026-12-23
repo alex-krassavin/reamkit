@@ -12,6 +12,7 @@ import type { EmbeddedFont } from '@/pdf/cid-font';
 import type { PdfDict, PdfRef, PdfValue } from '@/pdf/objects';
 import type {
   BorderItem,
+  FillItem,
   FontResource,
   ImageItem,
   ImageResource,
@@ -1011,6 +1012,15 @@ function buildFontResourceDict(
   return dict(entries);
 }
 
+/** The path of a ground: its box, or its outline where it is not the whole of that. */
+function fillPath(f: FillItem, H: number): string {
+  if (!f.outline) {
+    return `${formatNumber(f.x)} ${formatNumber(H - f.y - f.height)} ${formatNumber(f.width)} ${formatNumber(f.height)} re`;
+  }
+  const corners = f.outline.map((p) => `${formatNumber(p.x)} ${formatNumber(H - p.y)}`);
+  return `${corners.join(' l ').replace(' l ', ' m ')} l h`;
+}
+
 /**
  * The operators that paint one picture: normally the XObject itself, but for a
  * §20.1.8.23 duotone the two colours it is recoloured between, composited
@@ -1970,7 +1980,8 @@ function emitPageContent(
     // (§6.2.11.7.2) and PDF/UA (§7.21.7) forbid.
     //
     // WordArt's words are bracketed too (`apart`): each of their letters is set
-    // on its own, turned or leant, and poppler reads every one for a word.
+    // on its own, turned or leant, and poppler reads every one for a word. So
+    // it does on a line that slants.
     const actualText = (tokens: ReadonlyArray<(typeof line.tokens)[number]>, apart = false) => {
       const open = tokens.map(() => '');
       const close = tokens.map(() => false);
@@ -1985,10 +1996,12 @@ function emitPageContent(
       // …and so is a symbol font's code drawn as what it reads as, where the
       // token keeps the code (`writtenAs`, under 'libreoffice'): LibreOffice's
       // PDF names each by its code (our probe sym1, 21.12).
+      // …and so is a stacked letter, by the word it begins or as nothing.
       const written = (t: TextToken): string | undefined =>
-        t.writtenAs !== undefined && [...t.writtenAs].length === [...t.text].length
+        t.readsAs ??
+        (t.writtenAs !== undefined && [...t.writtenAs].length === [...t.text].length
           ? t.writtenAs
-          : undefined;
+          : undefined);
       // A symbol font's blank (U+F020) is a space, and named by its code too.
       const shaped = (t: (typeof line.tokens)[number] | undefined): t is TextToken =>
         t?.kind === 'text' &&
@@ -2307,7 +2320,7 @@ function emitPageContent(
         `${cos} ${sin} ${formatNumber(-Math.sin(rad))} ${cos} ` +
           `${formatNumber(originX)} ${formatNumber(baselineY)} Tm`,
       );
-      const at = actualText(line.tokens);
+      const at = actualText(line.tokens, rotationDeg % 90 !== 0);
       line.tokens.forEach((tok, i) => {
         if (tok.kind !== 'text') return;
         const shows = !showsNothing(tok);
@@ -2515,8 +2528,7 @@ function emitPageContent(
       out.push(
         'q',
         `${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`,
-        `${formatNumber(item.x)} ${formatNumber(H - item.y - item.height)} ` +
-          `${formatNumber(item.width)} ${formatNumber(item.height)} re`,
+        fillPath(item, H),
         'f',
         'Q',
       );
@@ -2586,9 +2598,7 @@ function emitPageContent(
         out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`);
         lastFill = color;
       }
-      out.push(
-        `${formatNumber(f.x)} ${formatNumber(H - f.y - f.height)} ${formatNumber(f.width)} ${formatNumber(f.height)} re`,
-      );
+      out.push(fillPath(f, H));
       out.push('f');
     }
     out.push('Q');

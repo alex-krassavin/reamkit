@@ -1415,6 +1415,48 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Turned text in a cell of a sheet — 2026-12-23, reamkit 1.39.0 (v1 after 334cd44)
+
+- **Change:** a cell with a `textRotation` is set as Excel sets it. Every turn, 90 degrees and 30 alike, had
+  stood letter under letter. Now 1 to 90 turns the text up, 91 to 180 turns it down (a quarter at 180), and
+  255 alone stacks it, one text in each case, in PDF, SVG and HTML.
+- **Measured** in Excel for Mac's own PDF, on our probes trA to trD (`.git/wip-wsym/tr/mk.py` writes them):
+  - _Place._ The box of the turned text keeps 2 px from every side of the cell and is aligned by it. With no
+    horizontal alignment stated the angle decides, for a number as for a word: right at 90 and between 0 and
+    -90, left at -90 and between 0 and 90, the middle in a stack. The start of 96 texts comes out within 1.6 px
+    of Excel's, which rounds to whole ones.
+  - _Lines._ Wrapped lines of a slant begin on one level, each its height over sin(a) along from the last. At a
+    quarter turn they stand side by side, and vertical alignment is the side their ends keep to.
+  - _Row height._ A row that states none grows to the text. A quarter turn or a stack that wraps there breaks
+    as short as its lines still fit abreast. A merge never makes its rows taller.
+  - _Too long for the row._ Text keeps its foot, and its top when it reads straight down. A quarter turn and a
+    stack are cut at the cell. A slant is cut at the row's top and foot and runs on over the cells beside it,
+    whatever they hold.
+  - _Numbers_ never wrap. A General one is narrowed to the length the row's height leaves it, any other shows
+    `#`, in the middle of the cell. Excel's PDF sets its rows a third taller against its fonts than they are, so
+    how many digits it kept there does not carry over; that it narrows by the height does.
+  - _Leaning._ A cell with a ground or a rule leans with its slanted text: its ground, its two sides and its top
+    go with the slope, over the grounds of upright neighbours and under every text. Upright rules and gridlines
+    under the slope are left out. Between two such cells the later one's slope is drawn, and at equal weight the
+    earlier one's rule. A merged cell stays upright.
+- **Not followed:** wrapped slanted text in a row that states no height. Excel leaves the row a line high and
+  scatters letters over it; Ream sets one line and grows the row.
+- **Stacks on slides** stand closer too. Arimo's Windows cell is 1.432 of its size where Arial's is 1.117, so a
+  stack in Arial 14 had slots of 23.4 pt and has 18.25 now (Excel sets Arial 10 at 13.03 pt).
+- **Text layer:** a stack reads as its words, and a slanted line has an `/ActualText` for each word: poppler had
+  read "D A T A" and single letters.
+- **Formats:** HTML sets wrapped text on one line where it slants or its row states no height, and cuts a number
+  where the page shows `#`. A Word table turns a cell by a quarter only; other text is level there, reported as
+  a loss.
+- **Skills, docs:** `scope.md`, cell formatting. No SKILL.md names cell rotation.
+- **Checks:** `tests/turned-cell.test.ts` (35 tests, among them 108 places read from Excel's PDF; 46 changed lines of the
+  code each fail one). Of 654 corpus sheets six look different: forum-mso-en4-134670.xlsx (35 column heads; 89
+  pages are 87, as in LibreOffice), 47737, 49273, tdf119292, tdf120168 and FormulaEvalTestData_Copy.xlsx, each
+  as LibreOffice places it. Four more change in the text layer alone. Of 496 decks and 1156 Word files none looks
+  different; in ten the text layer alone changes.
+- **Open:** two upright cells that share an edge at equal weight: Excel draws the earlier one's rule, Ream the
+  later one's. The table of digit widths (`DIGIT_EM`) has Calibri at 1063/2048 where Carlito's digit is 1038.
+
 ### A word too wide in a stand-in for its font, on a slide — 2026-12-23, reamkit 1.39.0 (v1 after da54a4f)
 
 - **Change:** a word on a slide that is set in a stand-in for its font may stand up to a tenth past its line

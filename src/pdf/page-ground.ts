@@ -378,7 +378,15 @@ function coversOf(
   const box = pageItemBounds(item);
   switch (item.type) {
     case 'fill':
-      return [solid(box, boxOutline(box), rgbOf(item.fillColorHex))];
+      return [
+        solid(
+          box,
+          item.outline
+            ? { rings: [item.outline.map((p): Point => [p.x, p.y])], evenOdd: false }
+            : boxOutline(box),
+          rgbOf(item.fillColorHex),
+        ),
+      ];
     case 'border': {
       const half = item.borderSizePt / 2;
       const [x0, y0, x1, y1] = [item.x, item.y, item.x + item.width, item.y + item.height];

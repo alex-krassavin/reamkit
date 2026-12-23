@@ -62,6 +62,7 @@ import type {
   TableOverlay,
   TableProperties,
   TableRow,
+  TurnedCellText,
 } from '@/core/document-model';
 import type { BidiMarkGlyphs, FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
 import type { FamilyKey, SubstituteKey } from '@/core/fonts';
@@ -103,6 +104,7 @@ import type {
   PageWindow,
   ResolvedMathItem,
   SyntheticFace,
+  TextLineItem,
   TextToken,
   Token,
 } from '@/layout/page-doc';
@@ -122,6 +124,8 @@ import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import type { BidiSegment } from '@/core/bidi';
 import type { AnchoredDrawing, FloatFrame, PlacedFloat } from '@/layout/float-position';
 import type { LineReach } from '@/layout/box-cut';
+import type { CellLean } from '@/core/document-model/leaned-row';
+import type { TurnedLine } from '@/layout/turned-cell';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
@@ -289,6 +293,8 @@ import {
 } from '@/core/drawingml/shape-render';
 import { StructTreeBuilder } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnOntoSheet } from '@/layout/turned-section';
+import { cutOutline, leanOf, placeTurned, turnedHeight, turnedMeasure } from '@/layout/turned-cell';
+import { leanedRow } from '@/core/document-model/leaned-row';
 import {
   BAND_PAGE_INSET_PT,
   anchorOfDrawing,
@@ -528,6 +534,13 @@ const DIAGRAM_BREAKING: WordBreaking = { ...POWERPOINT_BREAKING, headroom: 0.005
 const FITTED_BREAKING: WordBreaking = { ...NO_WORD_BREAKING, headroom: Number.POSITIVE_INFINITY };
 
 /**
+ * A worksheet cell's turned text: a stack is a letter a line, and Excel cuts a
+ * word longer than the row is high after the last character that fits (Excel
+ * for Mac, probe trB).
+ */
+const TURNED_BREAKING: WordBreaking = { ...NO_WORD_BREAKING, cutAnyWord: true, headroom: 0 };
+
+/**
  * How far Word 2013 and later squeeze a justified line's spaces to keep one
  * more word on it: a quarter of each space's width. Measured by AppleScript in
  * Word for Mac (.git/wip-pt1751/word): a `jc="both"` line ten Times New Roman
@@ -543,9 +556,9 @@ export const WORD_SPACE_SHRINK = 0.25;
 /**
  * What a paragraph in a shape is the text of: a text box, a diagram's node or
  * another drawing the drawing engine sets, or either while it is `'fitted'`,
- * set at the size its words stand whole at.
+ * set at the size its words stand whole at. Or a worksheet cell's turned text.
  */
-type TextSetting = 'text box' | 'drawing' | 'fitted';
+type TextSetting = 'text box' | 'drawing' | 'fitted' | 'turned cell';
 
 /**
  * How much wider than its line a word may be that is set in a stand-in for its
@@ -584,13 +597,15 @@ const mostBefore = (breaking: WordBreaking, linePt: number, standIn = false): nu
  * fdo79822.docx's words came apart a letter or two a line.
  *
  * @param options The layout options.
- * @param inShape What the paragraph is the text of, when it is a shape's.
+ * @param inShape What the paragraph is the text of, when it is a shape's or a
+ *                worksheet cell's turned text.
  * @returns The rules.
  */
 function wordBreakingOf(
   options: StyledRenderOptions,
   inShape: TextSetting | undefined,
 ): WordBreaking {
+  if (inShape === 'turned cell') return TURNED_BREAKING;
   if (setsSlides(options)) {
     if (inShape === 'fitted') return FITTED_BREAKING;
     // LibreOffice cuts a diagram's words as it does any other, and a word by the
@@ -1714,6 +1729,14 @@ interface CellLayout {
    * of {@link lines} holds one character, upright in its slot.
    */
   readonly stack?: ReadonlyArray<StackColumn>;
+  /**
+   * §18.8.1 — a worksheet cell's turned text (CellProperties.turnedText): the
+   * lines are set by placeTurned, or, stacked, by {@link stack} with its
+   * columns placed as the cell is aligned.
+   */
+  readonly turnedText?: TurnedCellText;
+  /** What the cell draws along its slope where it leans (see leanedRow). */
+  readonly lean?: CellLean;
   readonly colStart: number;
   readonly colSpan: number;
   readonly mergeRole: MergeRole;
@@ -14896,7 +14919,12 @@ interface StackSlot {
  * (`usWinAscent` + `usWinDescent`) deep and as wide, the face's line centred
  * in it. PowerPoint sets Calibri 14 in 19.94 pt slots, Arial 14 in 18.25,
  * Times New Roman 14 in 18.09, Calibri 10 and 28 in 14.24 and 39.88, a W and
- * an i alike (probes i8v, i8w).
+ * an i alike (probes i8v, i8w), and Excel Arial 10 in 13 (trB).
+ *
+ * A twin may carry a deeper cell than the face it stands for: Arimo's is 1.432
+ * of its size where Arial's is 1.117, and set Arial 14 in slots of 23.4 pt. Its
+ * own line (`hhea`) is Arial's cell, so a cell past the line and its gap gives
+ * way to the line.
  */
 function stackedSlot(line: Line): { readonly depthPt: number; readonly baselinePt: number } {
   const t = line.tokens.find((k): k is TextToken => k.kind === 'text' && !k.isSpace);
@@ -14906,8 +14934,11 @@ function stackedSlot(line: Line): { readonly depthPt: number; readonly baselineP
   }
   const face = t.font.parsed;
   const scale = t.fontSizePt / face.unitsPerEm;
-  const ascent = face.vmetrics.winAscent * scale;
-  const cell = ascent + face.vmetrics.winDescent * scale;
+  const { winAscent, winDescent } = face.vmetrics;
+  const lineUnits = face.ascender - face.descender;
+  const isDeeper = winAscent + winDescent > lineUnits + face.lineGap;
+  const ascent = (isDeeper ? face.ascender : winAscent) * scale;
+  const cell = (isDeeper ? lineUnits : winAscent + winDescent) * scale;
   return { depthPt: cell * (7 / 6), baselinePt: cell / 12 + ascent };
 }
 
@@ -14970,6 +15001,30 @@ function stackColumns(
   return { columns, depthPt: deepest };
 }
 
+/**
+ * A stack's one-character lines, each word of them read as a word: its first
+ * letter carries it and the others nothing (TextToken.readsAs), or a reader
+ * takes every letter for a word of its own.
+ */
+function readAsWords(lines: ReadonlyArray<Line>): Array<Line> {
+  const out = [...lines];
+  const letterOf = (i: number): TextToken | undefined =>
+    out[i]!.tokens.find((t): t is TextToken => t.kind === 'text' && !t.isSpace);
+  for (let from = 0, i = 0; i < out.length; i++) {
+    const isLast = out[i]!.isLastInParagraph || spacesAfter(out[i]!) > 0;
+    if (!isLast && i + 1 < out.length) continue;
+    const word = Array.from({ length: i + 1 - from }, (_, k) => letterOf(from + k)?.text ?? '');
+    for (let k = from; word.length > 1 && k <= i; k++) {
+      const letter = letterOf(k);
+      const readsAs = k === from ? word.join('') : '';
+      const tokens = out[k]!.tokens.map((t) => (t === letter ? { ...letter, readsAs } : t));
+      out[k] = { ...out[k]!, tokens };
+    }
+    from = i + 1;
+  }
+  return out;
+}
+
 /** The spaces after a line's character: those it holds and those its break dropped. */
 function spacesAfter(line: Line): number {
   const held = line.tokens.reduce(
@@ -14985,6 +15040,100 @@ function lineMultiple(p: ResolvedParagraphProperties): number {
   const lineTwips = Math.round(p.spacingLine * 20);
   return lineTwips > 0 ? lineTwips / 240 : 1;
 }
+
+/** A line as {@link placeTurned} takes it. */
+function turnedLineOf(line: Line): TurnedLine {
+  return {
+    widthPt: line.contentWidthPt,
+    heightPt: computeLineHeight(line, line.resolved),
+    baselinePt: lineBaselineOffset(line, line.resolved),
+  };
+}
+
+/**
+ * §18.8.1 — the lines of a worksheet cell's turned text (TurnedCellText), and
+ * how much of the row's height they take. Text that wraps breaks at the height
+ * the row states; where it states none, a quarter turn's and a stack's break as
+ * short as they can while they still stand beside one another in the cell's
+ * width, and the row is as tall as that makes them (Excel for Mac, probe trB).
+ *
+ * @param cell       The cell; its paragraphs are the text as it reads.
+ * @param text       How it is turned.
+ * @param innerWidth The cell's width less its margins.
+ * @param roomPt     The height the row states less its margins.
+ * @param linesOf    Lays a paragraph out at a measure.
+ * @returns The lines, their height, and the columns of a stack.
+ */
+function layoutTurnedText(
+  cell: TableCell,
+  text: TurnedCellText,
+  innerWidth: number,
+  roomPt: number,
+  linesOf: (paragraph: Paragraph, measurePt: number) => ReadonlyArray<Line>,
+): {
+  readonly lines: ReadonlyArray<Line>;
+  readonly heightPt: number;
+  readonly stack?: ReadonlyArray<StackColumn>;
+  /** The text is a run of `#`, which stands in the middle of the cell (trD). */
+  readonly isHashes?: true;
+} {
+  const lay = (measurePt: number): Array<Line> =>
+    cell.content.flatMap((el) =>
+      el.kind === 'paragraph' ? [...linesOf(el.paragraph, measurePt)] : [],
+    );
+  if (text.turn === 'stacked') {
+    const lines = lay(STACKED_MEASURE_PT);
+    let stack = stackColumns(lines, text.wraps === 'row' ? roomPt : Number.POSITIVE_INFINITY);
+    if (text.wraps === 'cell') {
+      const slotPt = lines.reduce((d, l) => Math.max(d, stackedSlot(l).depthPt), 0);
+      for (let n = 1; n < lines.length; n++) {
+        const tried = stackColumns(lines, n * slotPt);
+        if (tried.columns.reduce((sum, c) => sum + c.pitchPt, 0) > innerWidth) continue;
+        stack = tried;
+        break;
+      }
+    }
+    return { lines: readAsWords(lines), heightPt: stack.depthPt, stack: stack.columns };
+  }
+  const { turn } = text;
+  let lines = lay(NO_WRAP_MEASURE_WIDTH);
+  let isHashes = false;
+  const lineHeight = lines.reduce((h, l) => Math.max(h, computeLineHeight(l, l.resolved)), 0);
+  if (cell.properties.showHashes === true || cell.properties.hashOnOverflow === true) {
+    const along = turnedMeasure(roomPt, lineHeight, turn);
+    const first = lines[0];
+    if (
+      first &&
+      Number.isFinite(along) &&
+      (cell.properties.showHashes === true || first.contentWidthPt > along)
+    ) {
+      isHashes = true;
+      lines = [hashFill(first, along)];
+    }
+  } else if (text.wraps === 'row') {
+    lines = lay(turnedMeasure(roomPt, lineHeight, turn));
+  } else if (text.wraps === 'cell' && lineHeight > 0) {
+    const most = Math.max(1, Math.floor(innerWidth / lineHeight + 1e-6));
+    if (lines.length < most) {
+      let short = 0;
+      let long = lines.reduce((w, l) => Math.max(w, l.contentWidthPt), 0) + 0.01;
+      for (let n = 0; n < TURNED_MEASURE_STEPS; n++) {
+        const middle = (short + long) / 2;
+        if (lay(Math.max(1, middle)).length <= most) long = middle;
+        else short = middle;
+      }
+      lines = lay(Math.max(1, long));
+    }
+  }
+  return {
+    lines,
+    heightPt: turnedHeight(lines.map(turnedLineOf), turn),
+    ...(isHashes ? { isHashes } : {}),
+  };
+}
+
+/** How many times the measure of turned text is halved: to a thousandth of its length. */
+const TURNED_MEASURE_STEPS = 10;
 
 function turnedLineStart(line: Line, length: number, overruns = false): number {
   return (
@@ -17703,13 +17852,15 @@ function layoutOverlay(
  * §17.4.85 `w:vMerge` — make every vertical merge fit. Each row is already as
  * tall as its own (unmerged) cells; a merge that needs more than its rows add
  * up to grows the LAST row of the run, which is where Word puts the slack.
+ * A worksheet's turned text is cut instead (Excel for Mac, probe trD): the
+ * height its rows state is what it was laid out in.
  *
  * @param rows The table's laid-out rows, adjusted in place.
  */
 function growRowsForMerges(rows: Array<RowLayout>): void {
   for (let r = 0; r < rows.length; r++) {
     for (const cell of rows[r]!.cells) {
-      if (cell.mergeRole !== 'start') continue;
+      if (cell.mergeRole !== 'start' || cell.turnedText) continue;
       // The run reaches down while the column below carries a continuation.
       let last = r;
       for (let k = r + 1; k < rows.length; k++) {
@@ -18704,6 +18855,8 @@ function layoutTableRow(
 ): RowLayout {
   const cells: Array<CellLayout> = [];
   const columnXOffsets: Array<number> = [];
+  const leaned = leanedRow(row.cells);
+  if (leaned.leans.size > 0) row = { ...row, cells: [...leaned.cells] };
   // §17.4.14 `w:gridBefore` — the row starts this many grid columns in, and
   // those columns hold nothing at all. gridbefore.docx puts its one cell in the
   // third column of three, and started at the first it sat over the row below.
@@ -18763,7 +18916,11 @@ function layoutTableRow(
             span,
           )
         : undefined;
-    const laidCell = topSegments ? { ...cellLayout, topSegments } : cellLayout;
+    const lean = leaned.leans.get(cellIdx);
+    const laidCell =
+      topSegments || lean
+        ? { ...cellLayout, ...(topSegments ? { topSegments } : {}), ...(lean ? { lean } : {}) }
+        : cellLayout;
     cells.push(
       paintWidthPt < widthPt
         ? { ...laidCell, paintWidthPt, ...(paintOffsetPt > 0 ? { paintOffsetPt } : {}) }
@@ -18921,6 +19078,8 @@ function withRowMargins(cells: ReadonlyArray<CellLayout>): Array<CellLayout> {
 function clipCellToHeight(cell: CellLayout, heightPt: number, byWord: boolean): CellLayout {
   const room = heightPt - cell.padTopPt - cell.padBottomPt;
   const tables = cell.nestedTables ?? [];
+  // Turned text is cut by the row's box, not line by line.
+  if (cell.turnedText) return cell;
   if ((cell.lines.length <= 1 && tables.length === 0) || cell.contentHeightPt <= room) return cell;
   const kept: Array<Line> = [];
   let used = 0;
@@ -19126,6 +19285,31 @@ function layoutTableCell(
   const widowParas: Array<number> = [];
   let paraOrdinal = 0;
   let contentHeightPt = 0;
+  // §18.8.1 — a worksheet cell's turned text is set on its own.
+  const turnedText =
+    mergeRole === 'middle' || mergeRole === 'end' ? undefined : cell.properties.turnedText;
+  const sheetText = turnedText
+    ? layoutTurnedText(
+        cell,
+        turnedText,
+        innerWidth,
+        statedRowHeightPt !== undefined
+          ? Math.max(1, statedRowHeightPt - padTopPt - padBottomPt)
+          : Number.POSITIVE_INFINITY,
+        (paragraph, measurePt) =>
+          layoutParagraphBlock(
+            paragraph,
+            options,
+            fontResources,
+            imageResources,
+            measurePt,
+            undefined,
+            false,
+            'turned cell',
+          ).lines,
+      )
+    : undefined;
+  if (sheetText) lines.push(...sheetText.lines);
   let clipped = false;
   let pendingGapPt = 0;
   // §17.3.1.24 — the room the box of the paragraph above takes under its text
@@ -19154,7 +19338,7 @@ function layoutTableCell(
   // The paragraph just laid out, while nothing else has come between it and
   // the next element.
   let abovePara: ParagraphBlock | undefined;
-  if (mergeRole !== 'middle' && mergeRole !== 'end') {
+  if (mergeRole !== 'middle' && mergeRole !== 'end' && !sheetText) {
     // A spreadsheet cell that does not ask to wrap never does (see below).
     const noWrap = cell.properties.noWrap === true;
     // The cell's paragraphs laid out first, for the box a bordered one makes to
@@ -19375,7 +19559,14 @@ function layoutTableCell(
           : Number.POSITIVE_INFINITY,
       )
     : undefined;
-  const heightPt = turned ? alongPt : stack ? stack.depthPt : contentHeightPt;
+  if (stack) lines.splice(0, lines.length, ...readAsWords(lines));
+  const heightPt = sheetText
+    ? sheetText.heightPt
+    : turned
+      ? alongPt
+      : stack
+        ? stack.depthPt
+        : contentHeightPt;
   const totalHeightPt =
     mergeRole === 'middle' || mergeRole === 'end' ? 0 : padTopPt + heightPt + padBottomPt;
   return {
@@ -19408,6 +19599,10 @@ function layoutTableCell(
     ...(turned ? { textDirection: turned } : {}),
     ...(turned && cell.properties.turnedMeasure === 'row' ? { stackAligned: true as const } : {}),
     ...(stack ? { stack: stack.columns } : {}),
+    ...(turnedText
+      ? { turnedText: sheetText?.isHashes ? { ...turnedText, across: 'center' } : turnedText }
+      : {}),
+    ...(sheetText?.stack ? { stack: sheetText.stack } : {}),
     ...(cell.properties.verticalAlign ? { verticalAlign: cell.properties.verticalAlign } : {}),
     colStart,
     colSpan,
@@ -24525,7 +24720,7 @@ function coalesceVerticalFills(commands: Array<PageItem>): void {
   const open = new Map<string, FillItem>();
   const dead = new Set<PageItem>();
   for (const item of commands) {
-    if (item.type !== 'fill') continue;
+    if (item.type !== 'fill' || item.outline) continue;
     const fill = item as FillItem;
     const k = `${fill.x.toFixed(2)}|${fill.width.toFixed(2)}|${fill.fillColorHex}`;
     const prev = open.get(k);
@@ -24596,6 +24791,239 @@ function tableCellRowSpan(
   }
   return span;
 }
+/** Where a row's last cell ends. */
+function rowRightOf(row: RowLayout, marginLeft: number): number {
+  const last = row.cells.length - 1;
+  return marginLeft + (row.columnXOffsets[last] ?? 0) + (row.cells[last]?.widthPt ?? 0);
+}
+
+/**
+ * §18.8.1 — the lines of a worksheet cell's turned text, placed on the page.
+ *
+ * A quarter turn's and a stack's are cut at the cell. A slant runs on over the
+ * cells beside it, whatever they hold, and is cut at the row's top and foot
+ * and at the sheet's sides (Excel for Mac, probes trA and trC).
+ *
+ * @param cell     The laid-out cell.
+ * @param cellX    Its left edge.
+ * @param topY     Its top, down from the page's.
+ * @param heightPt Its height, a vertical merge's whole.
+ * @param sides    The left and right edges of the row it is in.
+ * @returns The lines, each with the cut it needs.
+ */
+function turnedTextItems(
+  cell: CellLayout,
+  cellX: number,
+  topY: number,
+  heightPt: number,
+  sides: readonly [number, number],
+): Array<TextLineItem> {
+  const { turn, across, indent = 0 } = cell.turnedText!;
+  const down = cell.verticalAlign ?? 'bottom';
+  const box = {
+    x0: cellX,
+    y0: topY,
+    x1: cellX + cell.widthPt,
+    y1: topY + heightPt,
+    padLeft: cell.padLeftPt + (across === 'left' ? indent : 0),
+    padRight: cell.padRightPt + (across === 'right' ? indent : 0),
+    padTop: cell.padTopPt,
+    padBottom: cell.padBottomPt,
+  };
+  const cutAt = (x0: number, x1: number): Pick<TextLineItem, 'clip'> => ({
+    clip: { x: pt(x0), y: pt(topY), width: pt(x1 - x0), height: pt(heightPt) },
+  });
+  if (turn === 'stacked') {
+    const columns = cell.stack ?? [];
+    const widthPt = columns.reduce((sum, c) => sum + c.pitchPt, 0);
+    const spare = box.x1 - box.padRight - box.x0 - box.padLeft - widthPt;
+    let left =
+      box.x0 + box.padLeft + (across === 'left' ? 0 : across === 'right' ? spare : spare / 2);
+    const room = heightPt - box.padTop - box.padBottom;
+    const out: Array<TextLineItem> = [];
+    for (const { pitchPt, slots } of columns) {
+      const last = slots[slots.length - 1]!;
+      const slack = room - last.topPt - last.depthPt;
+      const top = topY + box.padTop + (down === 'top' ? 0 : down === 'bottom' ? slack : slack / 2);
+      const cut = slack < -CUT_SLACK_PT || spare < -CUT_SLACK_PT ? cutAt(box.x0, box.x1) : {};
+      for (const slot of slots) {
+        const line = cell.lines[slot.line]!;
+        out.push({
+          type: 'line',
+          line,
+          originX: pt(left + (pitchPt - line.contentWidthPt) / 2),
+          baselineY: pt(top + slot.topPt + slot.baselinePt),
+          ...cut,
+        });
+      }
+      left += pitchPt;
+    }
+    return out;
+  }
+  const places = placeTurned(
+    cell.lines.map(turnedLineOf),
+    { turnDeg: turn, across, down, leans: cell.lean !== undefined },
+    box,
+  );
+  const [x0, x1] = Math.abs(turn) === 90 ? [box.x0, box.x1] : sides;
+  const isCut =
+    places.x0 < x0 - CUT_SLACK_PT ||
+    places.x1 > x1 + CUT_SLACK_PT ||
+    places.y0 < box.y0 - CUT_SLACK_PT ||
+    places.y1 > box.y1 + CUT_SLACK_PT;
+  return cell.lines.map((line, i) => ({
+    type: 'line',
+    line,
+    originX: pt(places.origins[i]!.x),
+    baselineY: pt(places.origins[i]!.y),
+    rotationDeg: turn,
+    ...(isCut ? cutAt(x0, x1) : {}),
+  }));
+}
+
+/** How far turned text may stand past its box and not be cut: the noise of the sums. */
+const CUT_SLACK_PT = 0.01;
+
+/**
+ * §18.8.1 — what a row's leaned cells draw along their slope (see leanedRow):
+ * each one's ground, over the grounds of the cells it runs across, and its two
+ * sides and its top, which go over the row's upright rules. All of it ends at
+ * the row's own ends.
+ *
+ * @param out        The page's items.
+ * @param row        The row.
+ * @param marginLeft The table's left edge.
+ * @param rowTop     The row's top, up from the page's foot.
+ * @param pageHeight The page's height.
+ * @returns The slanted rules, to go after the row's own; and the stretches of
+ *   the row, from and to, whose upright rules a leaned cell runs over and Excel
+ *   leaves out: from the foot of a leaned cell's far side to its top, where
+ *   that side has a rule or the cell a ground (probes trA and trC). Undefined
+ *   where no cell leans.
+ */
+function emitLeans(
+  out: Array<PageItem>,
+  row: RowLayout,
+  marginLeft: number,
+  rowTop: number,
+  pageHeight: number,
+):
+  | {
+      readonly rules: ReadonlyArray<PageItem>;
+      readonly under: ReadonlyArray<readonly [number, number]>;
+    }
+  | undefined {
+  if (!row.cells.some((c) => c.lean)) return undefined;
+  const y0 = pageHeight - rowTop;
+  const y1 = y0 + row.heightPt;
+  const [x0, x1] = [marginLeft, rowRightOf(row, marginLeft)];
+  const under: Array<readonly [number, number]> = [];
+  const rules: Array<PageItem> = [];
+  for (const [i, cell] of row.cells.entries()) {
+    const { lean, turnedText } = cell;
+    if (!lean || typeof turnedText?.turn !== 'number') continue;
+    const left = marginLeft + (row.columnXOffsets[i] ?? 0);
+    const right = left + cell.widthPt;
+    const off = leanOf(row.heightPt, turnedText.turn);
+    if (lean.shading) {
+      const outline = cutOutline(
+        [
+          { x: left, y: y1 },
+          { x: right, y: y1 },
+          { x: right + off, y: y0 },
+          { x: left + off, y: y0 },
+        ],
+        { x0, y0, x1, y1 },
+      );
+      const xs = outline.map((p) => p.x);
+      if (outline.length > 2) {
+        out.push({
+          type: 'fill',
+          x: pt(Math.min(...xs)),
+          y: pt(y0),
+          width: pt(Math.max(...xs) - Math.min(...xs)),
+          height: pt(row.heightPt),
+          fillColorHex: lean.shading.colorHex,
+          outline: outline.map((p) => ({ x: pt(p.x), y: pt(p.y) })),
+        });
+      }
+    }
+    for (const [side, foot] of [
+      [lean.left, left],
+      [lean.right, right],
+    ] as const) {
+      if (!side) continue;
+      // The piece of it between the row's ends.
+      const at = (x: number): number => Math.max(0, Math.min(1, (x - foot) / off));
+      const [from, to] = off > 0 ? [at(x0), at(x1)] : [at(x1), at(x0)];
+      if (to - from < 1e-6) continue;
+      const dash = LEAN_DASH[side.style];
+      const widthPt = side.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT;
+      rules.push({
+        type: 'shape',
+        shape: {
+          paths: [
+            new PathBuilder()
+              .moveTo(foot + from * off, from * row.heightPt)
+              .lineTo(foot + to * off, to * row.heightPt)
+              .build(),
+          ],
+          stroke: {
+            colorHex: side.colorHex ?? '000000',
+            widthPt,
+            ...(dash ? { dash: dash.map((d) => d * widthPt) } : {}),
+          },
+          transform: flipTransform([1, 0, 0, 1, 0, rowTop - row.heightPt], pageHeight),
+        },
+      });
+    }
+    const [from, to] = [Math.max(x0, left + off), Math.min(x1, right + off)];
+    if (lean.top && to - from > 1e-6) {
+      rules.push({
+        type: 'border',
+        side: 'top',
+        x: pt(from),
+        y: pt(y0),
+        width: pt(to - from),
+        height: pt(row.heightPt),
+        borderSizePt: lean.top.width ?? DEFAULT_BORDER_SIZE_EIGHTH * EIGHTH_PT,
+        borderColorHex: lean.top.colorHex ?? '000000',
+        ...(lean.top.style !== 'single' ? { borderStyle: lean.top.style } : {}),
+      });
+    }
+    if (off > 0 && (lean.shading || lean.right)) under.push([right, right + off]);
+    if (off < 0 && (lean.shading || lean.left)) under.push([left + off, left]);
+  }
+  return { rules, under };
+}
+
+/** The dashes of a slanted side, in its own widths; any other style is drawn whole. */
+const LEAN_DASH: Partial<Record<BorderStyle, ReadonlyArray<number>>> = {
+  dashed: [3, 1],
+  dashSmallGap: [3, 1],
+  dotted: [1, 1],
+  dashDot: [3, 1, 1, 1],
+  dashDotDot: [3, 1, 1, 1, 1, 1],
+};
+
+/** A cell without the upright rules a leaned one runs over (see emitLeans). */
+function withoutRulesUnder(
+  cell: CellLayout,
+  cellX: number,
+  under: ReadonlyArray<readonly [number, number]>,
+): CellLayout {
+  const isUnder = (x: number): boolean =>
+    under.some(([from, to]) => x >= from - CUT_SLACK_PT && x <= to + CUT_SLACK_PT);
+  const { left, right, ...rest } = cell.borders;
+  return {
+    ...cell,
+    borders: {
+      ...rest,
+      ...(left && !isUnder(cellX) ? { left } : {}),
+      ...(right && !isUnder(cellX + cell.widthPt) ? { right } : {}),
+    },
+  };
+}
 
 function emitRowChunk(
   out: Array<PageItem>,
@@ -24657,6 +25085,7 @@ function emitRowChunk(
       i = j;
     }
   }
+  const leans = emitLeans(out, row, marginLeft, rowTop, pageHeight);
   for (let i = 0; i < row.cells.length; i++) {
     const cell = row.cells[i]!;
     const cellX = marginLeft + (row.columnXOffsets[i] ?? 0);
@@ -24813,7 +25242,7 @@ function emitRowChunk(
     }
     emitCellBorders(
       out,
-      cell,
+      leans ? withoutRulesUnder(cell, cellX, leans.under) : cell,
       cellX,
       rowBottom,
       row.heightPt,
@@ -24954,6 +25383,15 @@ function emitRowChunk(
     const drawAllNested = (): void => {
       for (let n = 0; n <= cell.lines.length; n++) drawNestedBefore(n);
     };
+    // §18.8.1 — a worksheet cell's turned text.
+    if (cell.turnedText) {
+      const sides = [marginLeft, rowRightOf(row, marginLeft)] as const;
+      for (const item of turnedTextItems(cell, cellX, pageHeight - rowTop, boxHeightPt, sides)) {
+        const lineId = lineStructIds?.get(item.line) ?? structId;
+        out.push(lineId !== undefined ? { ...item, structId: lineId } : item);
+      }
+      continue;
+    }
     // §21.1.3.17 — a stacked cell: each character upright in its slot, down
     // its column, the columns left to right from where the anchor puts them,
     // `top` at the left margin (CellProperties.stacked).
@@ -25183,6 +25621,7 @@ function emitRowChunk(
       out.push(...outOfSight(cell.unseenLines, cell.lines.at(-1), box, structId));
     }
   }
+  if (leans) out.push(...leans.rules);
 }
 
 /** Who sets a table a page break cuts, and so how its pieces are edged and what they keep. */

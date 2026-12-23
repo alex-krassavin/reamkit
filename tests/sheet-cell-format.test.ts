@@ -1,6 +1,6 @@
 // E-SHEET W6 — cell-format details beyond rich text: wrapText, non-solid /
 // gradient fills (summarised to a representative solid), left indent, diagonal
-// borders, textRotation (stacked vertical text) and shrinkToFit (the font scaled
+// borders, textRotation (see turned-cell.test.ts) and shrinkToFit (the font scaled
 // to the column width). All render; the alignment + border fields also round-trip.
 
 import { describe, expect, it } from 'vitest';
@@ -140,27 +140,17 @@ describe('diagonal borders (E-SHEET W6)', () => {
   });
 });
 
-describe('textRotation — stacked vertical text (E-SHEET W6)', () => {
-  it('stacks a rotated cell one centred glyph per line', () => {
-    const cell = firstCell(
-      buildXlsx({ rows: [[{ value: 'Hi', styleIndex: 7 }]], stylesXml: STYLES }),
-    );
-    expect(cell.content).toHaveLength(2);
-    const chars = cell.content.map((el) =>
-      el.kind === 'paragraph' ? el.paragraph.runs[0]?.text : '',
-    );
-    expect(chars).toEqual(['H', 'i']);
-    const aligns = cell.content.map((el) =>
-      el.kind === 'paragraph' ? el.paragraph.properties.alignment : undefined,
-    );
-    expect(aligns).toEqual(['center', 'center']);
-  });
-
-  it('leaves an unrotated cell as a single paragraph', () => {
-    const cell = firstCell(
-      buildXlsx({ rows: [[{ value: 'Hi', styleIndex: 0 }]], stylesXml: STYLES }),
-    );
-    expect(cell.content).toHaveLength(1);
+describe('textRotation — one text, turned where it is set', () => {
+  it('leaves the words of a turned cell whole, as an unturned one’s', () => {
+    for (const styleIndex of [0, 7]) {
+      const cell = firstCell(
+        buildXlsx({ rows: [[{ value: 'Hi', styleIndex }]], stylesXml: STYLES }),
+      );
+      expect(cell.content).toHaveLength(1);
+      const [only] = cell.content;
+      expect(only?.kind === 'paragraph' ? only.paragraph.runs[0]?.text : '').toBe('Hi');
+      expect(cell.properties.turnedText?.turn).toBe(styleIndex === 7 ? 90 : undefined);
+    }
   });
 });
 

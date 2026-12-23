@@ -1762,6 +1762,44 @@ export interface CellProperties {
    * across it, `top` at the left (PowerPoint, probes i8v, i8w).
    */
   readonly stacked?: true;
+  /**
+   * §18.8.1 `textRotation` — a worksheet cell's text is turned (see
+   * {@link TurnedCellText}). Its paragraphs are the text as it reads; who has
+   * no turned text sets them level.
+   */
+  readonly turnedText?: TurnedCellText;
+}
+
+/**
+ * §18.8.1 `textRotation` — how a worksheet cell's text is turned, as Excel sets
+ * it (measured in Excel for Mac, probes trA to trD). The cell's
+ * {@link CellProperties.verticalAlign} goes on placing it down the row.
+ */
+export interface TurnedCellText {
+  /**
+   * How far it is turned, in degrees counter-clockwise: 90 reads up the cell,
+   * -90 down it, never 0. `'stacked'` (255): the letters stand upright, one
+   * under another.
+   */
+  readonly turn: number | 'stacked';
+  /** Where the text stands between the sides of the cell. */
+  readonly across: 'left' | 'center' | 'right';
+  /** How far it is indented from the side it stands against. */
+  readonly indent?: Pt;
+  /**
+   * Where the lines of text that wraps break: `'row'` at the height the row
+   * states, `'cell'`, in a row that states none, so that as few stand under
+   * one another as the cell's width has room for. Absent: nowhere.
+   */
+  readonly wraps?: 'row' | 'cell';
+  /**
+   * The cell leans with its text: its sides, its top and its ground run along
+   * the slope from the row's foot (see `leanedRow`). Excel leans a cell that
+   * holds text turned by less than a quarter and has a ground or a rule of its
+   * own; never a merged one. The cell's shading and borders are those it would
+   * have upright, for who cannot lean it.
+   */
+  readonly leans?: true;
 }
 
 /** §17.4.81 `w:trPr` — a table row's properties: height, split/header flags. */
