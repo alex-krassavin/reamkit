@@ -5,7 +5,7 @@ import type { ColorResolver } from '@/core/drawingml/colors';
 import type { Run } from '@/core/document-model';
 import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 import type { PoNode } from '@/core/po-helpers';
-import { effectsOfWords, shapeEffects, undrawn3d } from '@/core/drawingml/shape-effects';
+import { cameraTurn, effectsOfWords, shapeEffects, undrawn3d } from '@/core/drawingml/shape-effects';
 import { FEATURES } from '@/core/ir';
 import { poAttr, poAttrLocal, poChildren, poIs, poPercentAttr } from '@/core/po-helpers';
 
@@ -25,7 +25,9 @@ export function tellOfBody(bodyPr: PoNode | undefined, tell: TellUndrawn): void 
   if (STACKED_LETTERS.has(poAttr(bodyPr, 'vert') ?? '')) {
     tell('degraded', FEATURES.text, 'letters that stand one under another are set in turned lines');
   }
+  const isTurnedOnly = cameraTurn(bodyPr) !== undefined;
   for (const effect of undrawn3d(bodyPr)) {
+    if (effect === '3-D camera' && isTurnedOnly) continue;
     tell('dropped', FEATURES.text, `the ${effect} of a shape’s words`);
   }
 }

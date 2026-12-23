@@ -2563,6 +2563,11 @@ export interface ShapeTextBody {
    */
   readonly rotation60k?: number;
   /**
+   * §20.1.5.5 `a:camera`, `a:rot @rev` — how far the words are turned, clockwise,
+   * about the middle of their own block by a camera that looks straight at them.
+   */
+  readonly cameraTurn60k?: number;
+  /**
    * §20.1.2.1.1 `a:bodyPr @wrap="none"` — the lines run as far as their words
    * do, whatever the box's width. A label placed where a page set it is sized
    * to the words it was measured from, and set in a face a little wider it

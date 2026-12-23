@@ -11,6 +11,7 @@ import {
   resolveColorNode,
   unblendWhite,
 } from '@/core/drawingml/colors';
+import { FULL_TURN_60K } from '@/core/drawingml/group-turn';
 import { emuToPt } from '@/core/ir';
 import { poAttr, poChildren, poIntAttr, poIs, poTag } from '@/core/po-helpers';
 
@@ -136,7 +137,25 @@ export function effectsOfWords(
 const isAskew = (rot: PoNode | undefined): boolean =>
   rot !== undefined && ['lat', 'lon', 'rev'].some((axis) => (poIntAttr(rot, axis) ?? 0) !== 0);
 
-// §20.1.5.12 `a:sp3d`, §20.1.5.5 `a:scene3d` — a shape with a depth, a bevel or an
+/**
+ * §20.1.5.5 `a:camera` — how far a camera that looks straight at a shape's words
+ * turns them, clockwise. The file has `a:rot @rev` the other way round, as the
+ * camera turns.
+ *
+ * @param node What holds the `a:scene3d`.
+ * @returns The turn in 60000ths of a degree; `undefined` for a camera that looks
+ *          from the side, and for none.
+ */
+export function cameraTurn(node: PoNode | undefined): number | undefined {
+  const camera = childOf(childOf(node, 'a:scene3d'), 'a:camera');
+  const rot = childOf(camera, 'a:rot');
+  if (!rot || poAttr(camera, 'prst') !== 'orthographicFront') return undefined;
+  if ((poIntAttr(rot, 'lat') ?? 0) !== 0 || (poIntAttr(rot, 'lon') ?? 0) !== 0) return undefined;
+  const turn = -(poIntAttr(rot, 'rev') ?? 0) % FULL_TURN_60K;
+  return turn < 0 ? turn + FULL_TURN_60K : turn;
+}
+
+// §20.1.5.12 `a:sp3d`, §20.1.5.5 `a:camera` — a shape with a depth, a bevel or an
 // edge of its own, and one looked at from the side.
 export function undrawn3d(node: PoNode | undefined): Array<UndrawnEffect> {
   const solid = childOf(node, 'a:sp3d');

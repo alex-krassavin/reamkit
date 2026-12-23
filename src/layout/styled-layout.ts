@@ -1648,6 +1648,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly anchorCtr?: true;
   /** §21.1.2.1.1 `@rot` — a turn of the words alone, on top of the box's. */
   readonly textRotation60k?: number;
+  /** A turn of the words about the middle of their own block (ShapeTextBody.cameraTurn60k). */
+  readonly cameraTurn60k?: number;
   /**
    * How far the middle of the preset's text rectangle stands from the box's, to
    * the right and down, where the words turn about it (PowerPoint, Excel).
@@ -9119,6 +9121,7 @@ function layoutShapeBlock(
     anchor: byLibreOffice && shape.vml === true ? 't' : (text?.anchor ?? 't'),
     ...(text?.anchorCtr === true ? { anchorCtr: true as const } : {}),
     ...(text?.rotation60k ? { textRotation60k: text.rotation60k } : {}),
+    ...(text?.cameraTurn60k ? { cameraTurn60k: text.cameraTurn60k } : {}),
     ...(upright ? { upright } : {}),
     ...(upright && vertical && shape.vml === true ? { verticalTurnsUpright: true } : {}),
     ...(vertical ? { vertical } : {}),
@@ -10437,8 +10440,11 @@ function emitShapeText(
   // box of our probe grp3, turned, flipped and in groups that are.
   const boxTurn = sh.upright ? 0 : (sh.rotation60k || 0) / 60000;
   const wordTurn = (sh.flipV && !sh.upright ? 180 : 0) + (sh.textRotation60k ?? 0) / 60000;
-  const turn = (((boxTurn + wordTurn) % 360) + 360) % 360;
-  const turnDeg = turn === 0 ? 0 : -turn;
+  const anticlockwise = (deg: number): number => {
+    const turn = ((deg % 360) + 360) % 360;
+    return turn === 0 ? 0 : -turn;
+  };
+  const turnDeg = anticlockwise(boxTurn + wordTurn);
   // The words' own turn is about the middle of their rectangle, which turned
   // with the box about its centre is a shift of them first.
   const off = sh.textRectOffset;
@@ -10449,9 +10455,26 @@ function emitShapeText(
   const centreX = x + sh.widthPt / 2;
   const centreY = bottomYUp + sh.heightPt / 2;
   const from = sink.length;
-  const placed = { turnDeg, centreX, centreY };
-  for (const column of textColumnsOf(sh)) {
-    setShapeText(column, x + shiftX, bottomYUp - shiftY, sink, pageHeight, figId, placed);
+  const set = (into: Array<PageItem>, deg: number, byX: number, byY: number): void => {
+    const placed = { turnDeg: deg, centreX, centreY };
+    for (const column of textColumnsOf(sh)) {
+      setShapeText(column, x + byX, bottomYUp - byY, into, pageHeight, figId, placed);
+    }
+  };
+  const byCamera = (sh.cameraTurn60k ?? 0) / 60000;
+  if (byCamera === 0) set(sink, turnDeg, shiftX, shiftY);
+  else {
+    // About the middle of the words, which about the box's is a shift again.
+    const level: Array<PageItem> = [];
+    set(level, 0, shiftX, shiftY);
+    const middle = middleOfLines(level) ?? { x: centreX, y: pageHeight - centreY };
+    const [dx, dy] = [middle.x - centreX, middle.y - (pageHeight - centreY)];
+    const rad = (byCamera * Math.PI) / 180;
+    const back = {
+      x: dx * Math.cos(rad) + dy * Math.sin(rad),
+      y: dy * Math.cos(rad) - dx * Math.sin(rad),
+    };
+    set(sink, anticlockwise(boxTurn + wordTurn + byCamera), shiftX + back.x - dx, shiftY + back.y - dy);
   }
   if (sh.textUnseen) {
     // In a box that is turned, along the foot of the largest square that stands
@@ -10507,6 +10530,30 @@ function emitShapeText(
     },
     lineReach,
   );
+}
+
+/** The middle of the lines set on a page, down from its top. */
+function middleOfLines(
+  items: ReadonlyArray<PageItem>,
+): { readonly x: number; readonly y: number } | undefined {
+  const corners = items.flatMap((item) => {
+    if (item.type !== 'line') return [];
+    const { line, originX, baselineY, rotationDeg = 0 } = item;
+    const below = lineBaselineOffset(line, line.resolved);
+    const above = computeLineHeight(line, line.resolved) - below;
+    const rad = (rotationDeg * Math.PI) / 180;
+    const [cos, sin] = [Math.cos(rad), Math.sin(rad)];
+    return [0, line.contentWidthPt].flatMap((along) =>
+      [above, -below].map((up) => ({
+        x: originX + along * cos - up * sin,
+        y: baselineY - along * sin - up * cos,
+      })),
+    );
+  });
+  if (corners.length === 0) return undefined;
+  const mid = (values: ReadonlyArray<number>): number =>
+    (Math.min(...values) + Math.max(...values)) / 2;
+  return { x: mid(corners.map((c) => c.x)), y: mid(corners.map((c) => c.y)) };
 }
 
 /** How far a line's letters reach over and under its baseline; a line of an exact height may be lower than they are. */
@@ -10687,7 +10734,8 @@ function setShapeText(
     return;
   }
   const shapeTop = bottomYUp + sh.heightPt;
-  const innerWidth = Math.max(1, sh.widthPt - sh.insetLeftPt - sh.insetRightPt);
+  const roomWidth = sh.widthPt - sh.insetLeftPt - sh.insetRightPt;
+  const innerWidth = Math.max(1, roomWidth);
   // §21.1.2.1.1 `anchorCtr` — the lines are aligned within the text's own
   // bounds, as wide as the widest line with its indents, and those bounds
   // stand in the middle of the box (LibreOffice 26.8 on 41246-2's pyramid).
@@ -10705,7 +10753,10 @@ function setShapeText(
       )
     : innerWidth;
   const alignWidth = boundsWidth > 0 ? boundsWidth : innerWidth;
-  const boundsLeft = sh.insetLeftPt + (innerWidth - alignWidth) / 2;
+  // Insets that leave less than no room on a slide or a sheet leave the place in
+  // the middle between them (tdf128206.pptx, LibreOffice and PowerPoint's thumbnail).
+  const crossed = sh.linesOverrun ? Math.min(0, roomWidth) / 2 : 0;
+  const boundsLeft = sh.insetLeftPt + crossed + (innerWidth - alignWidth) / 2;
   let textY: number;
   const anchoredHeight = sh.textHeightPt - (sh.textTrailPt ?? 0);
   const anchor = overflows(sh.heightPt - sh.insetTopPt - sh.insetBottomPt, anchoredHeight)

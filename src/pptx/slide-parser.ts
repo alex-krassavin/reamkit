@@ -55,10 +55,10 @@ import {
   parseSrcRect,
   srcRectBox,
 } from '@/core/drawingml/fill-parser';
-import { carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/group-turn';
+import { FULL_TURN_60K, carriedByGroup, isTurned, scaleOf, turnWithin } from '@/core/drawingml/group-turn';
 import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
-import { shapeEffects, statesEffects } from '@/core/drawingml/shape-effects';
+import { cameraTurn, shapeEffects, statesEffects } from '@/core/drawingml/shape-effects';
 import { withComplexScriptFaces } from '@/core/drawingml/complex-script-text';
 import { pictureInFrame } from '@/core/drawingml/picture-frame';
 import { pictureBulletRuns } from '@/core/drawingml/picture-bullet';
@@ -228,8 +228,6 @@ const ALGN_TO_ALIGNMENT: Readonly<Record<string, Alignment>> = {
   dist: 'distribute',
 };
 
-/** A whole turn in the 60 000ths of a degree of `a:xfrm@rot`. */
-const FULL_TURN_60K = 21600000;
 const RECT_GEOMETRY: ShapeGeometry = { kind: 'preset', preset: 'rect', adjust: new Map() };
 
 // A group transform maps a child-space EMU box to slide-space EMU (PX5c): a
@@ -1397,6 +1395,7 @@ export function parseTxBody(
   if (refs?.undrawn) tellOfBody(bodyPr, refs.undrawn);
   const anchorCtr = ['1', 'true'].includes((bodyPr && poAttr(bodyPr, 'anchorCtr')) ?? '');
   const rotation60k = ((bodyPr && poIntAttr(bodyPr, 'rot')) ?? 0) % FULL_TURN_60K;
+  const cameraTurn60k = cameraTurn(bodyPr);
   // A placeholder that states no anchor of its own sits where its prototype
   // says: a master title anchored `ctr` centres the slide's title in its box.
   const anchor: ShapeTextBody['anchor'] | undefined =
@@ -1422,6 +1421,7 @@ export function parseTxBody(
     ...(anchor ? { anchor } : {}),
     ...(anchorCtr ? { anchorCtr } : {}),
     ...(rotation60k !== 0 ? { rotation60k } : {}),
+    ...(cameraTurn60k ? { cameraTurn60k } : {}),
     ...(vertical ? { vertical } : {}),
     ...(upright ? { upright } : {}),
     ...(wrap === 'none' ? { noWrap: true } : {}),

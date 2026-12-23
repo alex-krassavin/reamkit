@@ -90,6 +90,7 @@ import { chartAtScale } from '@/core/drawingml/chart-scale';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { drawnGradient, mixesOnCurve } from '@/core/drawingml/office-shade';
+import { FULL_TURN_60K } from '@/core/drawingml/group-turn';
 import { isKnownPreset } from '@/core/drawingml/preset-geometry';
 import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
@@ -3135,7 +3136,12 @@ function bodyPrXml(text: ShapeTextBody | undefined, tag = 'wps:bodyPr'): string 
       ? '<a:spAutoFit/>'
       : text.shrinkToFit !== undefined && text.shrinkToFit !== false
         ? '<a:normAutofit/>'
-        : '');
+        : '') +
+    (text.cameraTurn60k !== undefined
+      ? '<a:scene3d><a:camera prst="orthographicFront">' +
+        `<a:rot lat="0" lon="0" rev="${String(FULL_TURN_60K - text.cameraTurn60k)}"/></a:camera>` +
+        '<a:lightRig rig="threePt" dir="t"/></a:scene3d>'
+      : '');
   return (
     `<${tag}` +
     turned +

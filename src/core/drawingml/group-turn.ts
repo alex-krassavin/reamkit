@@ -10,7 +10,7 @@ import { quarterTurns } from '@/core/drawingml/shape-render';
 import { pt } from '@/core/ir';
 
 /** A whole turn in the 60 000ths of a degree of `a:xfrm@rot`. */
-const FULL_TURN_60K = 21_600_000;
+export const FULL_TURN_60K = 21_600_000;
 
 /**
  * A member's turn and flips as it is drawn, its own under its group's. Each

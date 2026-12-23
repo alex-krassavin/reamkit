@@ -961,7 +961,8 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Shadows** — a shape's own, else the one its style names in the theme
   (`a:effectRef`), else its layout or master shape's. A glow, a reflection, a
   soft edge, an inner shadow, a bevel and a 3-D camera are not drawn: each is
-  reported as a loss, in a `.docx` and an `.xlsx` as well.
+  reported as a loss, in a `.docx` and an `.xlsx` as well. Only words that a camera
+  turns without looking at them from the side (`a:scene3d` in `a:bodyPr`) are turned.
 - **Letters** — their own fill, of one colour or of a sweep of them (`a:gradFill`),
   see-through or none at all, the line round them (`a:ln`) and the one through them.
   A sweep runs whole over each line of letters, and over the shape of WordArt, in

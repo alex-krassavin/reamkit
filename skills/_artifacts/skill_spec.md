@@ -3256,6 +3256,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### Words turned by the camera that looks at them — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
+
+- **Change, .pptx and .xlsx** (`a:bodyPr/a:scene3d/a:camera`, §20.1.5.5, with its `a:rot`, §20.1.5.11): the camera
+  `orthographicFront` turned about the line of sight alone (`rev`, with `lat` and `lon` 0) turns the words. PowerPoint writes
+  it where a text box says "do not rotate text" or is given an angle of its own. Such words were drawn level and told as a loss.
+- **They turn anticlockwise by `rev`**, on top of the turn of their shape and of the body's own `rot`, about the middle of the
+  block they make: as wide as the widest line, as high as all of them. SDK's page of `a:rot` names neither side nor middle, so
+  both are measured: PowerPoint's own thumbnails in tdf128206.pptx (`rev` 270°), tdf128212.pptx, tdf128213.pptx and
+  tdf128213-shaperot.pptx (90°) fit it to 1.5 pt, which is what a thumbnail can tell, and LibreOffice's pages of those four and
+  of 29 decks made of tdf128212.pptx (45, 90, 180, 270°; wrapped and not; anchored at the top, middle and foot; a turned
+  shape; `vert`) to 2 pt.
+- **Insets that leave the words no width** (212.6 pt from the right in a box of 114.8 pt, tdf128206.pptx) leave them at the
+  middle between the two, as LibreOffice and PowerPoint's thumbnail have it: ours went to the left one. Slides and sheets only.
+- **Inferred for Office:** the middle of words that wrap, and of words anchored at the middle or the foot of their shape.
+- **Not done:** a camera from any other side (`lat`, `lon` or another preset, tdf140865Wordart3D.pptx) is still a loss, and so
+  is that of a shape itself (`p:spPr/a:scene3d`). The .docx reader does not read a text's camera; whether Word turns words by
+  it is unknown (LibreOffice leaves them level in a .docx, those we write from a deck among them). Unwrapped `vert="vert"`
+  words stand 3.6 pt from LibreOffice's, as before.
+- **Counted:** 5 decks of the corpus state a text's camera; 4 change, and none is worse.
+- **Checks:** `tests/slide-text-camera.test.ts` (new, five tests, all of which fail on the code before).
+
 ### A picture on a slide: its frame, its crop, its colours and its shadow — 2026-12-23, reamkit 1.40.0 (v1 after fd9b0ed)
 
 - **Change, .pptx** (`p:pic`, §19.3.1.37): the fill the picture's `p:spPr` states stands behind it, and its line, or the one
@@ -4066,7 +4087,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   5864.pptx's covered labels on slide 33 are uncovered, and its words stand within 0.3 pt of LibreOffice's.
   Of 654 workbooks five change, one by the place of its words; none of 1133 Word files does.
 - **Open:** standing text wider than its box, assumed to run out so too; PowerPoint for a `.ppt`; the
-  presets Ream has no rectangle for (done, *Preset shapes*); the text a 3-D camera turns (`a:scene3d` in `a:bodyPr`, tdf128206.pptx).
+  presets Ream has no rectangle for (done, *Preset shapes*); the text a 3-D camera turns (`a:scene3d` in `a:bodyPr`,
+  tdf128206.pptx; done, *Words turned by the camera*).
 
 ### Bold, italic and underline from a .ppt's master — 2026-12-23, reamkit 1.39.0 (v1 after 042773c)
 
