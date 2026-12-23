@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "131524e1d42c50e976f4aba0e3116ae78b8021eb42eb64d9603a6a68cdcc342a",
+      "fingerprint": "a15f9be9dcc1356aa1b6af95768f87f05b3234717eeba889b467f5c6e2542013",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "46f23638d95d904a835d0fcf9b31ab85395209abb5171643433faf5112aeb631",
+        "skills/_artifacts/skill_spec.md": "64060ea4ebcf58a8ce78bf31b8f8a4c3d707a9fc4726877b187fa3713546c973",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b3e2c40faa414e01078aa5e787bcd9274eaf3782",
+      "head": "9bf6d226daba8f1f8b7fe6a2be4811f1bbadaf0d",
       "outcome": "updated",
-      "reason": "Put on top of 2a05baf as reviewed in de13012; its spec entry is unchanged and no skill guidance is affected.",
+      "reason": "skill_spec.md: text beside drawings further down",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at b3e2c40faa414e01078aa5e787bcd9274eaf3782"
+        "Changed: skills/_artifacts/skill_spec.md at 9bf6d226daba8f1f8b7fe6a2be4811f1bbadaf0d"
       ]
     }
   }

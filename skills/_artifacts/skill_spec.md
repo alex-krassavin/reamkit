@@ -1643,6 +1643,19 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Text beside drawings further down — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
+
+- **Fixed**, in every layout profile; both faults are in the published versions:
+  - A paragraph beside one drawing after another, with full lines between them, went round the first alone. The lines
+    beside the second had the column's width and ran across it.
+  - Of a line with text at both sides of a drawing, the second stretch went over to the next page where the line was the
+    last on its page.
+- **Measured:** our probe wfd (27 cases, modes 14 and 15): cases 1 and 2 are two drawings and a gap, 3 to 8 a page's foot.
+  Word for Mac and LibreOffice agree with Ream now, but for a word more or less in a line of LibreOffice's 1 and 2.
+- **Counted:** no document of the corpus changes with it.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/wrap-further-down.test.ts`.
+
 ### The outline of a tight wrap in a written .docx — 2026-12-23, reamkit 1.40.0 (v1 after 81d2710)
 
 - **Change:** a drawing whose text is wrapped `tight` (§20.4.2.18) or `through` (§20.4.2.19) is written with its

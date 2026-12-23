@@ -22056,6 +22056,13 @@ abstract class RoomFlow {
     }
     return y;
   };
+  /** Whether a drawing, frame or floating table of this column reaches under `yFoot`. */
+  private standsUnder = (yFoot: number): boolean => {
+    const cl = this.colLeft();
+    return this.exclusions.some(
+      (e) => e.bottomYUp < yFoot - 0.01 && e.x1 > cl && e.x0 < cl + this.colWidth(),
+    );
+  };
   /**
    * Estimated per-line widths for a paragraph starting at `startY`: narrowed
    * while lines (estimated at the first line's height) overlap an exclusion, then
@@ -22151,11 +22158,11 @@ abstract class RoomFlow {
         }
       }
       if (g.width < this.colWidth()) narrowed = true;
-      // The scan stops at the first full-width line PAST the float — stopping
-      // at any full-width line gave up before ever reaching one anchored part
-      // way down the paragraph (effect-extent-line-width.docx puts its box
-      // 109pt below the paragraph's own top).
-      else if (narrowed) break;
+      // The scan stops at the first full-width line PAST the last float —
+      // stopping at any full-width line gave up before ever reaching one
+      // anchored part way down the paragraph (effect-extent-line-width.docx puts
+      // its box 109pt below the paragraph's own top), or one after another.
+      else if (narrowed && !this.standsUnder(y - h0)) break;
       y -= h0;
     }
     if (!narrowed && !placed) return undefined;
@@ -25715,6 +25722,7 @@ function paginateSections(
       // move with its first line, and it goes round what stands there.
       const goOn = (lineIdx: number, turn: () => void): void => {
         openedHere = undefined;
+        pairPending = undefined;
         shadePart();
         turn();
         openPart();
@@ -25732,6 +25740,9 @@ function paginateSections(
       // line before which the lines widow control holds under one whose note
       // went on end (see heldLinesEnd).
       let openedHere: boolean | undefined;
+      // The x of the far side of a float, when the line before this one filled
+      // the near side of it and left this one its other half.
+      let pairPending: Parameters<typeof asm.lineIn>[0] | undefined;
       let heldUntil = pb.staysPut ? 1 : -1;
       let columnEnd = keptColumnEnd(0);
       let structId: number | undefined;
@@ -25764,9 +25775,6 @@ function paginateSections(
         if (lang && lang !== defaultLang) builder.node(structId).lang = lang;
       }
       let firstLineOfBlock = true;
-      // The x of the far side of a float, when the line before this one filled
-      // the near side of it and left this one its other half.
-      let pairPending: Parameters<typeof asm.lineIn>[0] | undefined;
       for (let lineIdx = 0; lineIdx < pb.lines.length; lineIdx++) {
         // §17.3.3.1 — the line after a page break starts the next page, from
         // whichever column of this one the break stands in…
@@ -25813,6 +25821,8 @@ function paginateSections(
         let moved = false;
         const held = lineIdx < heldUntil;
         const fits = (): boolean => {
+          // One on the far side of a float stands on the baseline before already.
+          if (pairPending) return asm.cursorY >= asm.lineLimit(asm.notesNeed(newNotes));
           const byFrames = asm.besideFrame() || asm.overPinned();
           const top = byFrames
             ? asm.lineTopFrom(asm.cursorY, h, metAfter)
