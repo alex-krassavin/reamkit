@@ -2349,7 +2349,15 @@ function gridBody(
           ? []
           : splitCellLines(cellRuns, wrapText).map((runs) => ({
               kind: 'paragraph' as const,
-              paragraph: { properties: paragraphProps, runs },
+              paragraph: {
+                // A line of blanks alone is as tall as the paragraph's mark,
+                // which is of the cell's font too: at the default size it made a
+                // row of a sheet printed small twice as tall as it is.
+                properties: runs.every((run) => run.text.trim() === '')
+                  ? { ...paragraphProps, runProperties: runs.at(-1)?.properties ?? runProps }
+                  : paragraphProps,
+                runs,
+              },
             }));
       // A right-aligned cell overflows the other way — leftwards — and the
       // widest label in a form column is routinely wider than the column it

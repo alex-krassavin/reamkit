@@ -23730,6 +23730,16 @@ class PageAssembler extends RoomFlow {
   };
 }
 
+/** Rows of a sheet that a page takes unbroken, by their place on the sheet and on the page. */
+interface SheetStretch {
+  sheetTop: number;
+  sheetBottom: number;
+  topYUp: number;
+  bottomYUp: number;
+  /** Its first row, and each that stands lower on the page than the sheet has it. */
+  readonly steps: Array<{ readonly sheetTop: number; readonly topYUp: number }>;
+}
+
 /**
  * §20.5 — one spreadsheet table's drawings as its pages show them
  * (TableBlock.overlay). The table lays its rows down page by page, and each
@@ -23740,15 +23750,12 @@ class PageAssembler extends RoomFlow {
  * every page that repeats them — which is what Excel prints.
  */
 class SheetView {
-  private runs: Array<{
-    sheetTop: number;
-    sheetBottom: number;
-    topYUp: number;
-    bottomYUp: number;
-  }> = [];
+  private runs: Array<SheetStretch> = [];
   private readonly figures = new Map<number, number>();
   /** How tall the last row laid down stands: the step of the rows past the grid. */
   private lastRowPt = 0;
+  /** Where the last row laid down begins on the sheet. */
+  private lastRowTop = Number.NEGATIVE_INFINITY;
 
   /**
    * @param overlay The table's drawings and the part of the sheet it prints.
@@ -23770,23 +23777,24 @@ class SheetView {
    */
   lay(sheetTop: number | undefined, topYUp: number, heightPt: number): void {
     if (sheetTop === undefined) return;
+    const rowAbove = this.lastRowTop;
     this.lastRowPt = heightPt;
+    this.lastRowTop = sheetTop;
     const last = this.runs[this.runs.length - 1];
-    if (
-      last &&
-      Math.abs(last.bottomYUp - topYUp) < 0.01 &&
-      Math.abs(last.sheetBottom - sheetTop) < 0.5
-    ) {
-      last.sheetBottom = sheetTop + heightPt;
-      last.bottomYUp = topYUp - heightPt;
-      return;
+    const row = { sheetTop, topYUp };
+    const foot = { sheetBottom: sheetTop + heightPt, bottomYUp: topYUp - heightPt };
+    if (last && Math.abs(last.bottomYUp - topYUp) < 0.01) {
+      const follows = Math.abs(last.sheetBottom - sheetTop) < 0.5;
+      // The row above came out taller than the sheet has it. The stretch goes on,
+      // and what lies over it is drawn once, where the row it begins on stands.
+      const isPushedDown = sheetTop > rowAbove && sheetTop < last.sheetBottom;
+      if (follows || isPushedDown) {
+        Object.assign(last, foot);
+        if (!follows) last.steps.push(row);
+        return;
+      }
     }
-    this.runs.push({
-      sheetTop,
-      sheetBottom: sheetTop + heightPt,
-      topYUp,
-      bottomYUp: topYUp - heightPt,
-    });
+    this.runs.push({ ...foot, ...row, steps: [row] });
   }
 
   /**
@@ -23840,7 +23848,8 @@ class SheetView {
         if (left - d.swingXPt > o.widthPt || left + block.widthPt + d.swingXPt < 0) return;
         const x = this.tableX + o.leftPt + (o.mirrored ? o.widthPt - left - block.widthPt : left);
         const items: Array<PageItem> = [];
-        emitDrawing(block, x, run.topYUp - (d.yPt - run.sheetTop), items, pageHeight, undefined);
+        const from = run.steps.filter((step) => step.sheetTop <= d.yPt + 1e-6).at(-1) ?? run;
+        emitDrawing(block, x, from.topYUp - (d.yPt - from.sheetTop), items, pageHeight, undefined);
         // Only what the window shows goes on the page: the rest of a chart cut
         // by a page break is invisible here, and its words would still be
         // found and copied from a page they are not on.

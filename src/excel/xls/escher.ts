@@ -182,6 +182,8 @@ export interface EscherTextBox {
   readonly insets: 'automatic' | { readonly [S in 'left' | 'top' | 'right' | 'bottom']?: number };
   /** Whether a line runs on for as long as its words do. */
   readonly noWrap: boolean;
+  /** Whether Excel has made the shape as large as its words (fFitShapeToText). */
+  readonly isFitted: boolean;
   /** §2.4.7 MSOTXDIR — which way they read. */
   readonly direction: 'left to right' | 'right to left' | 'by its letters';
 }
@@ -206,6 +208,7 @@ const PROP_TEXT_DIR = 0x008b; // §2.3.21.12
 const TEXT_DIRS = ['left to right', 'right to left', 'by its letters'] as const;
 const PROP_TEXT_BOOLS = 0x00bf; // §2.3.21.15
 const AUTO_TEXT_MARGIN = 0x0008; // fAutoTextMargin; whether it is stated, 16 bits up
+const FIT_SHAPE_TO_TEXT = 0x0002; // fFitShapeToText
 const EMU_PER_POINT = 12700;
 const PROP_DRAWINGML_COPY = 0x03a9; // §2.3.4.41 metroBlob
 const PROP_FILL_TYPE = 0x0180; // §2.3.7.1
@@ -305,6 +308,10 @@ export function isWholeDrawing(msoDrawing: Uint8Array): boolean {
 
 const TEXT_SIDES = [PROP_TEXT_LEFT, PROP_TEXT_TOP, PROP_TEXT_RIGHT, PROP_TEXT_BOTTOM];
 
+// Whether a set of flags states this one, 16 bits up, and as true.
+const says = (flags: number | undefined, flag: number): boolean =>
+  (((flags ?? 0) >>> 16) & (flags ?? 0) & flag) !== 0;
+
 // How a shape's words stand in it, by its own properties and, where it is silent,
 // the drawing's. A shape that states a margin has it, though the drawing leaves
 // margins to Excel, unless it does so itself: every book Excel for Mac saves says
@@ -317,8 +324,8 @@ function textBoxOf(
   hasDrawingMLCopy: boolean,
 ): EscherTextBox {
   const statesOne = TEXT_SIDES.some((id) => own(id) !== undefined);
-  const bools = (statesOne ? own : prop)(PROP_TEXT_BOOLS) ?? 0;
-  const isAutomatic = !hasDrawingMLCopy && ((bools >>> 16) & bools & AUTO_TEXT_MARGIN) !== 0;
+  const isAutomatic =
+    !hasDrawingMLCopy && says((statesOne ? own : prop)(PROP_TEXT_BOOLS), AUTO_TEXT_MARGIN);
   const side = (name: string, id: number): Record<string, number> => {
     const emu = prop(id);
     return emu === undefined ? {} : { [name]: (emu | 0) / EMU_PER_POINT };
@@ -333,6 +340,7 @@ function textBoxOf(
           ...side('bottom', PROP_TEXT_BOTTOM),
         },
     noWrap: prop(PROP_WRAP_TEXT) === WRAP_NONE,
+    isFitted: says(prop(PROP_TEXT_BOOLS), FIT_SHAPE_TO_TEXT),
     direction: TEXT_DIRS[prop(PROP_TEXT_DIR) ?? 0] ?? TEXT_DIRS[0],
   };
 }

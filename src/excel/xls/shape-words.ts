@@ -62,6 +62,9 @@ export function shapeWords(
     anchor: words.down === FOOT ? 'b' : words.down <= TOP ? 't' : 'ctr',
     ...(vertical ? { vertical } : {}),
     ...(box.noWrap ? { noWrap: true } : {}),
+    // Such a box is as large as its words in their own face. In a stand-in for it
+    // they may be a hair wider: a note of 15228.xls broke for a third of a point.
+    ...(box.isFitted ? { shrinkToFit: 'in stand-in' as const } : {}),
   };
 }
 
@@ -114,7 +117,7 @@ function statedInsets(
 // box into an .xlsx it states them, and only on the sides the words stand
 // against, both where they stand between two: 27432 EMU across and 18288 down in
 // Arial 10, Tahoma 8 and Segoe UI 8, 27432 and 22860 in Times New Roman 9, 36576
-// and 22860 in Arial 12, 27432 and 27432 in Calibri 11 (289 boxes in 11 workbooks
+// and 22860 in Arial 12, 27432 and 27432 in Calibri 11 (284 boxes in 9 workbooks
 // of our corpus). What the face does to them is not known: these are the sizes'.
 // 15228.xls has 24 one-line boxes fitted to Tahoma 8, 12.8 to 13.5 pt tall, which
 // the 3.6 pt over and under the words of any other box would not hold.

@@ -128,6 +128,13 @@ describe('the words of an .xls shape', () => {
     expect(wordsOf('x', { turn: 3 }).vertical).toBe('vert');
   });
 
+  it('are fitted to the box where Excel has fitted the box to them', () => {
+    // In a stand-in for their font they may be a hair wider than in their own.
+    expect(wordsOf('x').shrinkToFit).toBeUndefined();
+    expect(wordsOf('x', {}, [[TEXT_BOOLS, 0x00020002]]).shrinkToFit).toBe('in stand-in');
+    expect(wordsOf('x', {}, [[TEXT_BOOLS, 0x00020000]]).shrinkToFit).toBeUndefined();
+  });
+
   it('do not wrap where the shape says so', () => {
     expect(wordsOf('x', {}, [[WRAP, 0]]).noWrap).toBeUndefined();
     expect(wordsOf('x', {}, [[WRAP, 2]]).noWrap).toBe(true);

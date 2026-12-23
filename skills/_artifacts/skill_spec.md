@@ -1415,6 +1415,31 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A drawing over a row that came out taller, and a cell of blanks — 2026-12-23, reamkit 1.40.0 (v1 after ebd3872)
+
+- **Change, all workbooks:** a drawing that lies over a row which came out taller on the page than the sheet has it is
+  drawn once, where the row it begins on stands. Such a row ended the stretch of sheet a page shows, the next one began
+  a stretch that overlapped it, and what lay over both was drawn in both: 15228.xls had its note (G) twice, a strip of
+  it and the whole of it lower down, and its words twice in the text. The file has one. Title rows, hidden rows and a
+  page's end still part the stretches (`SheetView`, `src/layout/styled-layout.ts`).
+- **Change, all workbooks:** a line of blanks alone in a cell is as tall as the cell's own font. It took the default
+  11 pt, at whatever scale the sheet is printed, so a row with a cell of one blank in 5.9 pt stood 12.9 pt tall for its 7.5
+  (`src/excel/print-model.ts`). tdf171828_fail_to_import_file.xlsx states rows of 12 pt: they were 13.2, are 12.00, and
+  LibreOffice has 11.99.
+- **Change, .xls only:** a box Excel has fitted to its words (fFitShapeToText, [MS-ODRAW] §2.3.21.15) holds them where a
+  face stands in for theirs: they are set smaller by as much as the stand-in is too wide, by the rule a slide's
+  `normAutofit` has here (`shrinkToFit: 'in stand-in'`). The note (E) of 15228.xls is 242.33 pt wide in Tahoma for a room
+  of 242.43, and in Arimo it broke. All 24 notes keep their one line now; the entry below spoke of all when 23 did. In
+  its own face such a box is left as it is. An .xlsx says the same with `a:spAutoFit`, which is not read so: not counted,
+  not changed.
+- **Correction:** the margins left to Excel were read from 284 boxes in 9 workbooks, as the entry below says; a comment
+  in the code said 289 in 11.
+- **Checks:** three cases in `tests/sheet-overlay.test.ts` and `tests/xls-shape-words.test.ts`, each failing on the code
+  before. Of the 654 corpus workbooks 13 change: 15228.xls on four pages, tdf171828 on 32, six others on one or two by
+  less than a line's height, five in nothing to be seen. tdf171828's first sheet takes 21 pages for 23, LibreOffice's 17;
+  its recorded count goes from 36 to 34 in all. The words gone are two pages' headers and footers.
+- **Skills, docs:** none needed.
+
 ### The words of an .xls shape — 2026-12-23, reamkit 1.40.0 (v1 after 224f32d)
 
 - **Change:** the words of a shape or a text box of an .xls are set in the fonts the file names, stretch by stretch, a

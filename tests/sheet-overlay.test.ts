@@ -66,6 +66,57 @@ describe('a sheet drawing on paper (TableOverlay)', () => {
     expect(topOf(second, height)).toBeCloseTo(w2.y - shownFirst, 1);
   });
 
+  it('is drawn once where a row under it came out taller than the sheet has it', () => {
+    // Row 2 holds letters of 30 pt and says nothing of its height, so it stands
+    // taller than the 15 pt the shape is anchored by. 15228.xls had a note twice:
+    // cut at the foot of such a row, and whole below it.
+    const styles =
+      '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>' +
+      '<font><sz val="30"/><name val="Calibri"/></font></fonts>' +
+      '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>' +
+      '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>' +
+      '<cellXfs count="2"><xf fontId="0"/><xf fontId="1" applyFont="1"/></cellXfs>';
+    const at = (from: number, to: number): ReadonlyArray<ShapeItem> =>
+      drawn(
+        pages(
+          buildXlsx({
+            stylesXml: styles,
+            rows: Array.from({ length: 8 }, (_, i) => [
+              { value: `row ${i + 1}`, styleIndex: i === 1 ? 1 : 0 },
+            ]),
+            rowHeights: Array.from({ length: 8 }, (_, i) => {
+              return { row: i + 1, heightPt: 15, customHeight: false };
+            }),
+            sheetShape: { anchor: { from: [1, from], to: [3, to] } },
+          }),
+        )[0]!,
+      );
+    const [above, ...more] = at(1, 4);
+    expect(more).toEqual([]);
+    // One that begins on the row after stands where that row does.
+    const [below, ...others] = at(2, 5);
+    expect(others).toEqual([]);
+    expect(topOf(below!, 45) - topOf(above!, 45)).toBeGreaterThan(30);
+  });
+
+  it('stands by the rows its file states over a row of blanks printed small', () => {
+    // A line of blanks is as tall as its paragraph's mark, and the mark of a
+    // cell was left at the default 11 pt: at half size its row stood 13 pt tall
+    // instead of 7.5, and all under it lower.
+    const topsBelow = (value: string): Array<number> =>
+      drawn(
+        pages(
+          buildXlsx({
+            rows: [['a'], [value], ['b'], ['c']],
+            pageSetup: { scale: 50 },
+            sheetShape: { anchor: { from: [1, 2], to: [3, 4] } },
+          }),
+        )[0]!,
+      ).map((item) => Math.round(topOf(item, 15) * 100));
+    expect(topsBelow('  ')).toEqual(topsBelow('x'));
+    expect(topsBelow('x')).toHaveLength(1);
+  });
+
   it('prints in the print titles on every page that repeats them', () => {
     const laid = pages(
       buildXlsx({

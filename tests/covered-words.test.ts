@@ -37,13 +37,13 @@ const filled = (box: Box, hex: string) =>
   `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>`;
 
 /** What a page paints, in order: the fill of each shape and the words of each line. */
-function painted(bytes: Uint8Array): Array<string> {
+function painted(bytes: Uint8Array, page = 0): Array<string> {
   const flow = Ream.parse(bytes).flow;
   const laid = layoutStyledDocument(flow.body, {
     ...flowRenderOptions(flow),
     registry: FontRegistry.fromBytes(FONTS),
   });
-  const plan = paintPlan(laid.pages[0]!.commands);
+  const plan = paintPlan(laid.pages[page]!.commands);
   const order: Array<PageItem> = [
     ...plan.shapes,
     ...plan.pictures.flat(),
@@ -82,8 +82,8 @@ const slideBox = (box: Box, hex: string, text: string) =>
 
 const cell = (col: number, row: number) =>
   `<xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff>`;
-const sheetBox = (hex: string, text: string) =>
-  `<xdr:twoCellAnchor><xdr:from>${cell(0, 0)}</xdr:from><xdr:to>${cell(3, 5)}</xdr:to>` +
+const sheetBox = (hex: string, text: string, toRow = 5) =>
+  `<xdr:twoCellAnchor><xdr:from>${cell(0, 0)}</xdr:from><xdr:to>${cell(3, toRow)}</xdr:to>` +
   `<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Box"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr>${filled(UNDER, hex)}</xdr:spPr>` +
   `<xdr:txBody><a:bodyPr/><a:p><a:r><a:rPr sz="1000"/><a:t>${text}</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
 
@@ -199,17 +199,16 @@ describe('words of a slide or a sheet that no reader sees', () => {
     expect(await losses(bytes)).toEqual([hidden('1 word', 'page 1', 'one')]);
   });
 
-  it('are none of a drawing of a sheet that is drawn row by row', async () => {
-    // Rows stated lower than their words are tall: each shows its own strip of
-    // the box, and the last strips come after the word, which stands in one above.
-    const rows = Array.from({ length: 6 }, (_, i) => ['', '', '', '', String(i)]);
-    const alone = sheetBox('DDDDDD', 'Alone');
+  it('are none of a drawing of a sheet that a page shows in strips', async () => {
+    // The second page repeats the title rows and goes on below them, and shows a
+    // strip of the box over each: the lower comes after the word, which stands in
+    // the upper.
     const bytes = buildXlsx({
-      rows,
-      defaultRowHeightPt: 9,
-      sheetShape: { rawAnchorXml: alone },
+      rows: Array.from({ length: 70 }, (_, i) => ['', '', '', '', String(i)]),
+      definedNames: [{ name: '_xlnm.Print_Titles', localSheetId: 0, value: 'Sheet1!$1:$3' }],
+      sheetShape: { rawAnchorXml: sheetBox('DDDDDD', 'Alone', 65) },
     });
-    expect(painted(bytes).filter((s) => s === 'DDDDDD').length).toBeGreaterThan(1);
+    expect(painted(bytes, 1).filter((s) => s === 'DDDDDD')).toHaveLength(2);
     expect(await losses(bytes)).toEqual([]);
   });
 
