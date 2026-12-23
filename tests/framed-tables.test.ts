@@ -315,6 +315,41 @@ describe('a table whose paragraphs are framed (§17.3.1.11 w:framePr)', () => {
     ]);
   });
 
+  it('keeps the text as far off where it floats by w:tblpPr', () => {
+    // From its outer rules' own outer edges, half a point or the distance stated.
+    const seen = (off: string, mode: number, sz = '4', margins = true): ReadonlyArray<number> => {
+      const tblPr = `<w:tblpPr ${off} w:vertAnchor="text" w:horzAnchor="text" w:tblpX="2001" w:tblpY="1"/>`;
+      const table = all('', { tblPr, margins }).replaceAll('w:sz="4"', `w:sz="${sz}"`);
+      const [, right] = beside(p('b1') + table + words(), { mode });
+      const [left] = beside(p('b1') + table + words('<w:jc w:val="right"/>'), { mode });
+      return [left!, right!];
+    };
+    const far = 'w:leftFromText="200" w:rightFromText="200"';
+    const near = 'w:leftFromText="4" w:rightFromText="4"';
+    const by = (mode: number): ReadonlyArray<ReadonlyArray<number>> => [
+      seen('', mode, '4', false),
+      seen('', mode),
+      seen(near, mode),
+      seen(far, mode),
+      seen('', mode, '24'),
+    ];
+    // Up to mode 14 its cells' text stands in the box, from mode 15 its rules.
+    expect(by(14)).toEqual([
+      [134.75, 256.25],
+      [129.85, 251.35],
+      [129.85, 251.35],
+      [120.35, 260.85],
+      [128.6, 252.6],
+    ]);
+    expect(by(15)).toEqual([
+      [135.5, 257],
+      [135.5, 257],
+      [135.5, 257],
+      [126, 266.5],
+      [135.5, 259.5],
+    ]);
+  });
+
   it('is aligned with its frame, as wide as the table less a margin up to mode 14', () => {
     const x = (align: string, mode: number): number =>
       pagesOf(

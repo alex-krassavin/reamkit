@@ -85,9 +85,10 @@ describe('the text of a header beside what is anchored in it', () => {
   });
 
   it('goes round a frame and a floating table by the mode in LibreOffice too', () => {
-    for (const [first, x] of [
-      [frame, 122],
-      [floating, 372],
+    // Beside a table Word keeps half a point off: 372.5.
+    for (const [first, x, byLibreOffice] of [
+      [frame, 122, 122],
+      [floating, 373, 372],
     ] as const) {
       const from = (mode: Mode, profile: Profile): number =>
         Number(
@@ -95,7 +96,12 @@ describe('the text of a header beside what is anchored in it', () => {
             .find((s) => s.startsWith('n*'))!
             .split(' ')[1],
         );
-      expect(EVERY.map(([mode, profile]) => from(mode, profile))).toEqual([x, 72, x, 72]);
+      expect(EVERY.map(([mode, profile]) => from(mode, profile))).toEqual([
+        x,
+        72,
+        byLibreOffice,
+        72,
+      ]);
     }
   });
 
@@ -155,7 +161,7 @@ describe('the text of a page beside what its header and its footer hold', () => 
     );
     const lower = (s: string): string => s.replace(/(w:(tblpY|y)=)"720"/, '$1"1440"');
     expect(headed(lower(frame) + p(t('h')))).toContain('body 122 72');
-    expect(headed(lower(floating) + p(t('h')))).toContain('body 372 72');
+    expect(headed(lower(floating) + p(t('h')))).toContain('body 373 72');
   });
 
   it('goes round one that moved the header’s own lines, and one in its table', () => {

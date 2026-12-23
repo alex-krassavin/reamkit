@@ -22,18 +22,18 @@
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "74afa5d79f873008968e391f7c790cc1898eb7fac14b5a23848266cf0c23983a",
+      "fingerprint": "629f075f10a499e4aca7757cded5a4516e926eef133b4562d35b7204005f6eeb",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
         "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
-        "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484"
+        "src/markdown/markdown-writer.ts": "600ae818233bf91c1913c3b65dabc344235754d7a841bbc96ee1bf2f4e185927"
       },
-      "head": "67a21a755d93abafaeec0be49b3a4d75cba21131",
+      "head": "6b2c98fd49423689bac8b5f240e8cf5b6d848866",
       "outcome": "updated",
-      "reason": "Text over empty neighbours, centred selections and the empty cells of an .xls recorded in skill_spec.md with what Excel's print showed; no skill's guidance changes",
+      "reason": "Framed tables, the text after frames that fill a page, floating tables' distances, document grid, line numbers, VML shape types and numbered drawings of .docx and .doc: spec entries added, no skill names the old behaviour",
       "evidence": [
-        "Changed: src/core/converter/ream.ts at 67a21a755d93abafaeec0be49b3a4d75cba21131"
+        "Changed: src/markdown/markdown-writer.ts at 6b2c98fd49423689bac8b5f240e8cf5b6d848866"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
@@ -55,11 +55,11 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "3fd20690a8012a2c6d712dc74cb8016c45b1b6f47b15885679be458164847a94",
+      "fingerprint": "9825e4121fa58ca3ee911338a1b7d64dafa68cfddc106c3fce1f564e32b896eb",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "3b06c82aab251d20375e41b1e6c20868bb260a6a624fa463a08719fc4e81c866",
         "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
-        "src/core/converter/project.ts": "5ce4f6d397b4b13ce2c0480f2f0d625798070313023a9c95e5c5af47d5228f7c",
+        "src/core/converter/project.ts": "7383f084aed4cd1eecfa5d4016d6e7cf651d6e9fd9cf0a4b55cbb13a159bfab7",
         "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
@@ -69,28 +69,28 @@
         "src/core/style-cascade/word-default-font.ts": "9b155c3a1816e9d548929d45d89eb4ebc9c4a3d56704efaebe7ce2ec90ea8637",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "67a21a755d93abafaeec0be49b3a4d75cba21131",
+      "head": "6b2c98fd49423689bac8b5f240e8cf5b6d848866",
       "outcome": "updated",
-      "reason": "Text over empty neighbours, centred selections and the empty cells of an .xls recorded in skill_spec.md with what Excel's print showed; no skill's guidance changes",
+      "reason": "Framed tables, the text after frames that fill a page, floating tables' distances, document grid, line numbers, VML shape types and numbered drawings of .docx and .doc: spec entries added, no skill names the old behaviour",
       "evidence": [
-        "Changed: src/core/converter/ream.ts at 67a21a755d93abafaeec0be49b3a4d75cba21131"
+        "Changed: src/core/converter/project.ts at 6b2c98fd49423689bac8b5f240e8cf5b6d848866"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "d92d2818e413cfc373227fd00dca3574b7e454d4a7af96e41e5623a62f690aa0",
+      "fingerprint": "dbeca4fe1c88723dbabdb676d30ba5338ebe5556bf42e872816940e8c1ab2e8e",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "ad81d553a427243126049325c678c15e2e14d2825bdaed209fd7c9316816dbd2",
+        "skills/_artifacts/skill_spec.md": "47cf04c5f85337eb966ffcbf1810783a67d4fad3b45cfacbc5eea1f323d9325f",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
         "skills/pdf-compliance/SKILL.md": "187e24f1dcc2ec5741042d4da76fa3b1e8c57e057e3455cae7fa2d1f0eb3e52c",
         "skills/supply-fonts/SKILL.md": "3b06c82aab251d20375e41b1e6c20868bb260a6a624fa463a08719fc4e81c866",
         "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
-        "src/core/converter/project.ts": "5ce4f6d397b4b13ce2c0480f2f0d625798070313023a9c95e5c5af47d5228f7c",
+        "src/core/converter/project.ts": "7383f084aed4cd1eecfa5d4016d6e7cf651d6e9fd9cf0a4b55cbb13a159bfab7",
         "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -103,16 +103,16 @@
         "src/core/style-cascade/word-default-font.ts": "9b155c3a1816e9d548929d45d89eb4ebc9c4a3d56704efaebe7ce2ec90ea8637",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c",
-        "src/markdown/markdown-writer.ts": "3df04a2fdc3bfefcb879be169257d586e9a0157473af4b5ed9ec68f6ebe57484",
+        "src/markdown/markdown-writer.ts": "600ae818233bf91c1913c3b65dabc344235754d7a841bbc96ee1bf2f4e185927",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "a4ed60c37af1969a0bf898ab08c13189f990b043",
+      "head": "6b2c98fd49423689bac8b5f240e8cf5b6d848866",
       "outcome": "updated",
-      "reason": "Spec entry on cells merged down over fixed rows; no skill text speaks of them",
+      "reason": "Framed tables, the text after frames that fill a page, floating tables' distances, document grid, line numbers, VML shape types and numbered drawings of .docx and .doc: spec entries added, no skill names the old behaviour",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at a4ed60c37af1969a0bf898ab08c13189f990b043"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/converter/project.ts, src/markdown/markdown-writer.ts at 6b2c98fd49423689bac8b5f240e8cf5b6d848866"
       ]
     }
   }

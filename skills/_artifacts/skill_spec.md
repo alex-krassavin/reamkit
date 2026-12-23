@@ -1449,6 +1449,21 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### How far the text keeps off a floating table — 2026-12-23, reamkit 1.40.0 (v1 after 5061faf)
+
+- **Change:** the text beside a table with `w:tblpPr` begins at the table's outer rule, past the rule's own half, by the
+  distance stated (`w:leftFromText`, `w:rightFromText`), or half a point where that is less. Ream kept the distance
+  stated from the middle of the rule, and none where none was stated.
+- **Measured** in Word for Mac, modes 14 and 15 (our probes tfv 24 cases and tey 30: Ream agrees in all to a tenth of a
+  point). The distance above and below is as stated. It is the rule of a table in a frame, less the cells' margins that
+  one keeps off by besides.
+- **LibreOffice** keeps the distance stated and no more; so does Ream under `'libreoffice'`.
+- **Counted:** of the 1156 Word files seven change under `'word'` and `'ream'`, five of them to the eye
+  (table-floating.docx, table-floating-margins.docx, tdf125324.docx, fdo76583.docx and n775899.docx), and none under
+  `'libreoffice'`. No text gained or lost.
+- **Skills, docs:** none names the old behaviour.
+- **Checks:** `tests/framed-tables.test.ts`, `tests/wrap-in-bands.test.ts`; its mutants are among those of the entry above.
+
 ### Tables in text frames, and what a frame is — 2026-12-23, reamkit 1.40.0 (v1 after c63e48e)
 
 - **Change:** a table whose paragraphs state a `w:framePr` (§17.3.1.11) floats where the frame says, in a header too,

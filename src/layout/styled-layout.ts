@@ -5688,7 +5688,7 @@ function layoutFrameBlock(
   return build(Math.min(contentWidth, natural));
 }
 
-/** How far the text keeps off a frame with a table in it at the least, whatever `w:hSpace` it states. */
+/** How far the text beside a floating table, or a frame with one in it, keeps off it at the least, whatever is stated. */
 const TABLE_GAP_PT = 0.5;
 
 /**
@@ -18829,6 +18829,9 @@ function tableXOffset(
  *   begins by the number written: it is beside a table placed from the page,
  *   and over one placed from the text (our probes tfq and tfx, 23.12, in modes
  *   12, 14 and 15).
+ * - The text beside it keeps off its outer rules by the distance stated
+ *   (`w:leftFromText`, `w:rightFromText`), and by half a point where that is
+ *   less, in every mode (our probes tfv 19 to 21 and tey 1 to 9 and 19 to 28).
  *
  * LibreOffice takes the number written for the distance, and reads neither the
  * alignment nor the indent. It hangs an offset
@@ -18889,8 +18892,15 @@ function tableFloat(
     : stands === 'cell'
       ? { leftPt: 0, rightPt: 0 }
       : { leftPt: rightToLeft ? 0 : padLeft, rightPt: padRight };
+  const { topPt = 0, bottomPt = 0, leftPt = 0, rightPt = 0 } = float.wrapDist ?? {};
   return {
     ...float,
+    wrapDist: {
+      topPt: pt(topPt),
+      bottomPt: pt(bottomPt),
+      leftPt: pt(halfLeft + Math.max(leftPt, TABLE_GAP_PT)),
+      rightPt: pt(halfRight + Math.max(rightPt, TABLE_GAP_PT)),
+    },
     ...(posH ? { posH } : {}),
     ...(fromPaper ? { posV: apart(float.posV!) } : {}),
     past,
