@@ -2133,6 +2133,32 @@ describe("a slide table's cell text, as PowerPoint sets it", () => {
     }
   });
 
+  // table_test2.pptx: the rows beside the turned cell are higher than they state, for
+  // the level text in them, and PowerPoint's thumbnail has the turned words along all of
+  // the cell. Ream had broken them at the heights stated.
+  it.each([1, 2])('breaks turned text at the height its %i rows come to have', (span) => {
+    const level = tc('one', '', ' sz="1800"').replace(
+      '</a:p>',
+      '</a:p>'.concat('<a:p/>'.repeat(3)),
+    );
+    const rows = Array.from({ length: span }, (_, k) => {
+      const attrs = k > 0 ? ' vMerge="1"' : span > 1 ? ` rowSpan="${span}"` : '';
+      const words = k === 0 ? 'Grade Five Label' : '';
+      const turned = tc(words, k === 0 ? ' vert="vert270"' : '', ' sz="1000"');
+      return `<a:tr h="365760">${turned.replace('<a:tc>', `<a:tc${attrs}>`)}${level}</a:tr>`;
+    }).join('');
+    const doc = Ream.parse(buildPptx([frame(rows, 2, 548640)]));
+    const laid = layoutStyledDocument(doc.flow.body, {
+      ...flowRenderOptions(doc.flow),
+      registry: FontRegistry.fromBytes({ regular: FONTS.regular, bold: FONTS.bold }),
+    });
+    const up = laid.pages[0]!.commands.flatMap((c) =>
+      c.type === 'line' && c.rotationDeg === 90 ? [c] : [],
+    );
+    expect(up).toHaveLength(1);
+    expect(up[0]!.line.contentWidthPt).toBeGreaterThan(span * 28.8);
+  });
+
   // §21.1.3.17 `@anchor` — a cell's text at the top, middle or bottom of its
   // row; a turned cell's stack across the cell, from the side its lines' tops
   // face — the right of one read downwards, the left of one read upwards — and

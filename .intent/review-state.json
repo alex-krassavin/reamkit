@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "542d7a760022f8d0ea3269f838c003fcfb6dbce9aeb48be66934a77ba1b9fac3",
+      "fingerprint": "00347d7bb24e7eb78cc0f0c68604d69134ea385ecccb858c984bf9cee708db82",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "00465d4adc82c299b4bc2131e0080ade1ca84a2192c719b2ef1d7424f7be5750",
+        "skills/_artifacts/skill_spec.md": "170588d765e2cf09d11266d703af84b829897f1858c9ca832f5681e9162eb9a2",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "85150a48daa658d3e1d65c1d77b3bbf0f6ea1b5a",
+      "head": "8a445620e393a0e0b6e3671eca9716c9b37bc26a",
       "outcome": "updated",
-      "reason": "a slide's words stand on the baseline PowerPoint gives them, by their face, and a line spaced wider has a quarter of its height under them. They stood a size under the line's top w",
+      "reason": "turned text in a slide's cell merged over rows is broken at the whole cell's height. It was broken at its first row's, and ran over the cell beside it. 1 of 496 decks changes",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 85150a48daa658d3e1d65c1d77b3bbf0f6ea1b5a"
+        "Changed: skills/_artifacts/skill_spec.md at 8a445620e393a0e0b6e3671eca9716c9b37bc26a"
       ]
     }
   }

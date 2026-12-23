@@ -1940,10 +1940,11 @@ export interface CellProperties {
    */
   readonly textDirection?: 'vert' | 'vert270';
   /**
-   * Where a turned cell's lines break. `'row'`: at the height the cell's row
-   * states, less the cell's top and bottom margins, a word too long for it
-   * broken inside — PowerPoint's rule for a slide table, whose row then keeps
-   * that height. Absent: nowhere, the row growing to the longest line.
+   * Where a turned cell's lines break. `'row'`: at the height of the cell's rows,
+   * less the cell's top and bottom margins, a word too long for it broken inside —
+   * PowerPoint's rule for a slide table, whose rows are as high as they state or as
+   * their level text needs. Absent: at the height the row of a Word table comes to,
+   * and elsewhere nowhere, the row growing to the longest line.
    *
    * Under `'row'` the cell's {@link verticalAlign} places the stack of turned
    * lines ACROSS the cell, from the side the lines' tops face: `top` against

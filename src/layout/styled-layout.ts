@@ -20727,7 +20727,9 @@ function layoutTableRow(
           )
         : undefined;
     const lean = leaned.leans.get(cellIdx);
-    const isSideways = options.typesetBy === 'word' && cellLayout.textDirection !== undefined;
+    const isSideways =
+      cellLayout.textDirection !== undefined &&
+      (options.typesetBy === 'word' || cell.properties.turnedMeasure === 'row');
     const laidCell = {
       ...cellLayout,
       ...(topSegments ? { topSegments } : {}),
@@ -20879,7 +20881,7 @@ function sidewaysRowPt(
   cells: ReadonlyArray<CellLayout>,
   options: StyledRenderOptions,
 ): number {
-  if (options.layoutProfile === 'libreoffice') return 0;
+  if (options.typesetBy !== 'word' || options.layoutProfile === 'libreoffice') return 0;
   const holding = cells.flatMap((cell, i) =>
     cell.mergeRole === 'middle' || cell.mergeRole === 'end' ? [] : [{ cell, own: row.cells[i] }],
   );
@@ -21340,16 +21342,17 @@ function layoutTableCell(
   // §17.4.71 — a turned cell's lines run along its HEIGHT, which the row's other
   // cells and its stated height decide in a Word table: it asks for none itself,
   // and its lines are broken once the row has one (see setSidewaysCells).
-  // PowerPoint breaks them at the height the row asks for and keeps it
-  // (CellProperties.turnedMeasure): tdf100926's 119 pt header row stays 119 pt
-  // with its turned text in two lines.
+  // PowerPoint's ask for no more than the row states (CellProperties.turnedMeasure):
+  // tdf100926's 119 pt header row stays 119 pt with its turned text in two lines. A row
+  // that is higher for its level cells gives them its whole height.
   const turned =
     mergeRole === 'middle' || mergeRole === 'end' ? undefined : cell.properties.textDirection;
   const innerWidth = Math.max(1, widthPt - padLeftPt - padRightPt);
   const turnedWidth =
-    cell.properties.turnedMeasure === 'row' && statedRowHeightPt !== undefined
+    sidewaysPt ??
+    (cell.properties.turnedMeasure === 'row' && statedRowHeightPt !== undefined
       ? Math.max(1, statedRowHeightPt - padTopPt - padBottomPt)
-      : (sidewaysPt ?? NO_WRAP_MEASURE_WIDTH);
+      : NO_WRAP_MEASURE_WIDTH);
   // A stacked cell (CellProperties.stacked) is set a character to a line, its
   // columns made of those lines once they are laid.
   const stacked =

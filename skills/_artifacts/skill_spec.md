@@ -4476,6 +4476,19 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** `guides/scope.md` says it of a deck's text boxes; no skill speaks of a slide's lines.
 - **Checks:** `tests/slide-baselines.test.ts`.
 
+### Turned text in a slide's merged cell — 2026-12-23, reamkit 1.40.0 (v1 after ee57978)
+
+- **Change:** text on its side in a cell of a slide's table is broken at the height the cell comes to have, over all the
+  rows it is merged over and as high as their other cells make them. It was broken at the height the file states for its
+  first row, so the turned words of table_test2.pptx ("erat, sed diam voluptua…"), in a cell over three rows, stood in nine
+  lines that ran over the cell beside them; they stand in five inside their own.
+- **Inferred** from PowerPoint's rule for a cell of one row (probes i8p and i8r). No picture it leaves in a file shows a
+  merged one, and LibreOffice makes the rows higher until the words need two lines.
+- **Counted:** one of the 496 decks changes.
+- **Not done:** letters stacked one under another (`wordArtVert`) still break at the stated heights.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/pptx-slide.test.ts`, "breaks turned text at the height its rows come to have".
+
 ### What a slide's autofit takes off its lines — 2026-12-23, reamkit 1.40.0 (v1 after 05d0fd6)
 
 - **Change:** `a:normAutofit @lnSpcReduction` is subtracted from a spacing stated in percent and leaves one in points
