@@ -37,17 +37,19 @@ export interface Picture {
   /** The stand-off at the foot. */
   readonly under?: number;
   readonly inCell?: 0 | 1;
+  /** Whether it may overlap others. */
+  readonly overlap?: 0 | 1;
 }
 const TIGHT =
   '<wp:wrapTight wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrapTight>';
 export const picture = (f: Picture = {}): string => {
   const { w = 60, h = 50, x = 0, y = 0, from = 'column', wrap = 'Square', under = 0 } = f;
-  const { inCell = 1, behind = false, side = 'bothSides' } = f;
+  const { inCell = 1, behind = false, side = 'bothSides', overlap = 1 } = f;
   const across =
     typeof x === 'number' ? `<wp:posOffset>${emu(x)}</wp:posOffset>` : `<wp:align>${x}</wp:align>`;
   const down = from === 'column' ? 'paragraph' : from;
   return (
-    `<w:r><w:drawing><wp:anchor distT="0" distB="${emu(under)}" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="${behind ? '1' : '0'}" locked="0" layoutInCell="${String(inCell)}" allowOverlap="1">` +
+    `<w:r><w:drawing><wp:anchor distT="0" distB="${emu(under)}" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="${behind ? '1' : '0'}" locked="0" layoutInCell="${String(inCell)}" allowOverlap="${String(overlap)}">` +
     `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${from}">${across}</wp:positionH>` +
     `<wp:positionV relativeFrom="${down}"><wp:posOffset>${emu(y)}</wp:posOffset></wp:positionV>` +
     `<wp:extent cx="${emu(w)}" cy="${emu(h)}"/>${wrap === 'Tight' ? TIGHT : `<wp:wrap${wrap}${wrap === 'Square' ? ` wrapText="${side}"` : ''}/>`}<wp:docPr id="1" name="P1"/>` +

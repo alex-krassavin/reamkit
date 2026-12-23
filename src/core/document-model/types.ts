@@ -3570,6 +3570,12 @@ export interface FloatAnchor {
    */
   readonly inCell?: boolean;
   /**
+   * §20.4.2.3 `wp:anchor @allowOverlap` off, `o:allowoverlap` off in VML, or
+   * §17.4.56 `w:tblOverlap` `never` for a floating table: it may overlap no
+   * other that is anchored on its page. Absent means it may.
+   */
+  readonly noOverlap?: true;
+  /**
    * §20.4.2.3 `wp:anchor @distT/@distB/@distL/@distR` — how far the wrapped
    * text stands off each edge of the drawing. Absent sides are 0.
    */

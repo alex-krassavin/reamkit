@@ -2200,7 +2200,7 @@ function drawingFrame(
   const attrs =
     `${dist} simplePos="0" relativeHeight="${String(z)}"` +
     ` behindDoc="${float.behind ? '1' : '0'}" locked="0"` +
-    ` layoutInCell="${float.inCell === false ? '0' : '1'}" allowOverlap="1"`;
+    ` layoutInCell="${float.inCell === false ? '0' : '1'}" allowOverlap="${float.noOverlap ? '0' : '1'}"`;
   const pos = (
     tag: 'wp:positionH' | 'wp:positionV',
     p: { relativeFrom: string; offsetPt?: number; align?: string } | undefined,
@@ -3086,6 +3086,7 @@ function tblPrXml(p: TableProperties, style?: WrittenTableStyle): string {
   const out: Array<string> = [];
   if (style) out.push(`<w:tblStyle w:val="${style}"/>`);
   if (p.float) out.push(tblpPrXml(p.float));
+  if (p.float?.noOverlap) out.push('<w:tblOverlap w:val="never"/>');
   if (p.rightToLeft) out.push('<w:bidiVisual/>');
   if (p.widthType !== undefined) {
     const w =

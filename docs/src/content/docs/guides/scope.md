@@ -522,7 +522,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   reported as a loss. The text of the page goes round what is anchored in its
   **header or footer** as well, wherever on the page that stands; the text of the
   header goes round it from compatibility mode 15 on, and runs under it before, as
-  in Word (in LibreOffice, round frames and floating tables only). A drawing
+  in Word (in LibreOffice, round frames and floating tables only). Drawings and
+  floating tables that **may not overlap** (`allowOverlap="0"`, `w:tblOverlap`,
+  `o:allowoverlap`) stand beside or under each other, where Word sets them. A drawing
   **anchored inside
   a table cell** is placed against the cell (or against the page, where
   `layoutInCell` is off and the document is of Word 2010 or before), on the page its

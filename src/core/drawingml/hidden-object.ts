@@ -15,6 +15,8 @@ import { poAttr, poChildren, poIsLocal, poTag } from '@/core/po-helpers';
 export const ART_GROUP_SHAPE_BOOLS = 0x03bf;
 const F_HIDDEN = 0x00000002;
 const F_USE_HIDDEN = 0x00020000;
+const F_ALLOW_OVERLAP = 0x00000200;
+const F_USE_ALLOW_OVERLAP = 0x02000000;
 
 /**
  * §20.1.2.2.8 `cNvPr@hidden` — "Specifies whether this DrawingML object shall
@@ -65,4 +67,16 @@ export function isHiddenVmlStyle(style: string | undefined): boolean {
  */
 export function isHiddenArt(bools: number | undefined): boolean {
   return bools !== undefined && (bools & F_USE_HIDDEN) !== 0 && (bools & F_HIDDEN) !== 0;
+}
+
+/**
+ * Whether the same property says that a drawing may overlap no other:
+ * `fAllowOverlap` stated, by `fUsefAllowOverlap`, and off.
+ *
+ * @param bools The property's value; absent where the shape states none.
+ */
+export function isKeptApartArt(bools: number | undefined): boolean {
+  return (
+    bools !== undefined && (bools & F_USE_ALLOW_OVERLAP) !== 0 && (bools & F_ALLOW_OVERLAP) === 0
+  );
 }

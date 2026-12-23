@@ -105,6 +105,11 @@ export interface PlacedFloat extends FloatAnchor {
   readonly box?: Reach;
   /** The box the text keeps clear of, past the extent; the stand-off goes round it. */
   readonly room?: Reach;
+  /**
+   * How far past its sides no other may stand that may not overlap it, or that
+   * it may not: a table's (see clearOfPlaced).
+   */
+  readonly outer?: { readonly leftPt: number; readonly rightPt: number };
   /** How far from the place its offsets name the extent stands. */
   readonly shift?: { readonly leftPt: number; readonly topPt: number };
 }

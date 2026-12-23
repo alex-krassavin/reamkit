@@ -51,8 +51,9 @@ const Y_ALIGNMENTS = ['top', 'center', 'bottom', 'inside', 'outside'] as const;
 // §17.4.58 `w:tblpPr` → the anchor a drawing would state. `w:horzAnchor` and
 // `w:vertAnchor` name the frame; `w:tblpX`/`w:tblpY` an offset in twips, and
 // `w:tblpXSpec`/`w:tblpYSpec` an alignment instead. The four `…FromText`
-// attributes are the standoff the wrapped text keeps.
-function parseTablePosition(tblpPr: PoNode): FloatAnchor {
+// attributes are the standoff the wrapped text keeps. Beside it §17.4.56
+// `w:tblOverlap` says whether it may overlap others.
+function parseTablePosition(tblpPr: PoNode, overlap: string | undefined): FloatAnchor {
   const horz = poAttr(tblpPr, 'horzAnchor');
   const vert = poAttr(tblpPr, 'vertAnchor');
   const hRel = horz === 'page' ? 'page' : horz === 'margin' ? 'margin' : 'column';
@@ -70,6 +71,7 @@ function parseTablePosition(tblpPr: PoNode): FloatAnchor {
     // on both sides of it (Word and LibreOffice, our probe tcg 1–6).
     wrap: 'square',
     wrapSide: 'bothSides',
+    ...(overlap === 'never' ? { noOverlap: true as const } : {}),
     posH: { relativeFrom: hRel, ...(align ? { align } : { offsetPt: twipsToPt(x ?? 0) }) },
     posV: { relativeFrom: vRel, ...(alignV ? { align: alignV } : { offsetPt: twipsToPt(y ?? 0) }) },
     wrapDist: {
@@ -252,7 +254,10 @@ function parseTableProperties(tblPr: PoNode | undefined): TableProperties {
   // sat in the flow, taller than the page it should have shared, and left the
   // first page blank.
   const tblpPr = poFirstChild(tblPr, 'w:tblpPr');
-  if (tblpPr) out.float = parseTablePosition(tblpPr);
+  if (tblpPr) {
+    const overlap = poAttr(poFirstChild(tblPr, 'w:tblOverlap'), 'val');
+    out.float = parseTablePosition(tblpPr, overlap);
+  }
 
   const tblLayout = poFirstChild(tblPr, 'w:tblLayout');
   if (tblLayout) {

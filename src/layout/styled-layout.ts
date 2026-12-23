@@ -131,6 +131,7 @@ import type {
   Reach,
 } from '@/layout/float-position';
 import type { LineDrawing } from '@/layout/line-drawings';
+import type { PlacedBox } from '@/layout/placed-boxes';
 import type { LineReach } from '@/layout/box-cut';
 import type { CellLean } from '@/core/document-model/leaned-row';
 import type { TurnedLine } from '@/layout/turned-cell';
@@ -322,6 +323,7 @@ import {
 import { frameOf, sameFrame, withFramedTables } from '@/layout/framed-tables';
 import { blockOf, bodyInLines, drawingsInLines, lineDrawingOf } from '@/layout/line-drawings';
 import { outOfSight } from '@/layout/out-of-sight';
+import { clearOfPlaced } from '@/layout/placed-boxes';
 import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
 import { cutToBox } from '@/layout/box-cut';
 import { coveredLosses, offPaperLosses } from '@/layout/covered-words';
@@ -2217,6 +2219,13 @@ function hangsInCell(block: LaidOutBlock): boolean {
 /** Whether a block of the body stands at its own anchor on the page, out of the text's flow. */
 function standsAtAnchor(block: LaidOutBlock): boolean {
   return block.kind !== 'paragraph' && block.float !== undefined;
+}
+
+/** The paragraph, or the block in the flow, that what stands at its anchor at `from` hangs off. */
+function ownerOf(blocks: ReadonlyArray<LaidOutBlock>, from: number): LaidOutBlock | undefined {
+  let owner = from;
+  while (owner < blocks.length && standsAtAnchor(blocks[owner]!)) owner++;
+  return blocks[owner];
 }
 
 /**
@@ -4898,6 +4907,8 @@ interface HfBandEntry {
   readonly drawFor?: (page: BandPage) => Array<PageItem>;
   /** What of it the body of `page` goes round or below. Absent ⇒ nothing. */
   readonly roomsFor?: (page: BandPage) => RoomFlow['exclusions'];
+  /** What is anchored in it, for what in the body may not overlap it. Absent ⇒ nothing. */
+  readonly placedFor?: (page: BandPage) => ReadonlyArray<PlacedBox>;
   readonly renderDynamic?: (place: PageFieldPlace, page?: BandPage) => Array<PageItem>;
   /** Laid-out height of the band, so the body can be kept clear of it. */
   readonly heightPt?: number;
@@ -5096,7 +5107,12 @@ function layoutBandSet(
         heightPt: compose(blocks, firstPage).heightPt,
         renderDynamic: (place, page = firstPage) =>
           compose(layout(bandAt(content, place, options)), page).items,
-        ...(anchored(blocks) ? { roomsFor: perPage((page) => compose(blocks, page).rooms) } : {}),
+        ...(anchored(blocks)
+          ? {
+              roomsFor: perPage((page) => compose(blocks, page).rooms),
+              placedFor: perPage((page) => compose(blocks, page).placed),
+            }
+          : {}),
       };
     }
     const blocks = layout(content);
@@ -5107,6 +5123,7 @@ function layoutBandSet(
       commands,
       drawFor: (page) => composed(page).items,
       roomsFor: (page) => composed(page).rooms,
+      placedFor: (page) => composed(page).placed,
       heightPt,
     };
   };
@@ -10873,6 +10890,8 @@ interface BandLaid {
   readonly footYUp: number;
   /** The rooms those keep to themselves, which the text of the page goes round. */
   readonly rooms: RoomFlow['exclusions'];
+  /** What is anchored in it (see {@link clearOfPlaced}). */
+  readonly placed: ReadonlyArray<PlacedBox>;
 }
 
 /** A header or a footer as a page shows it. */
@@ -10985,13 +11004,15 @@ function setBand(
       widthPt: number,
     ): FloatPin | undefined => {
       if (!block.float) return undefined;
-      const pin = pins.get(block);
-      if (pin) return pin;
       flow.cursorY = cursorY;
-      return {
+      const at = pins.get(block) ?? {
         x: flow.floatX(block.float, widthPt),
         topYUp: flow.floatTopYUp(block.float, block.heightPt),
       };
+      return flow.settle(block.float, at, widthPt, block.heightPt, {
+        table: block.kind === 'table',
+        owner: ownerOf(blocks, blocks.indexOf(block)),
+      });
     };
     const layerOf = (float: FloatAnchor | undefined): Array<PageItem> =>
       float?.behind === true ? behind : out;
@@ -11259,6 +11280,7 @@ function setBand(
       items: front.size > 0 ? underItsDrawings(all, front) : all,
       footYUp: cursorY,
       rooms,
+      placed: flow.placed,
     };
   }
 }
@@ -18911,6 +18933,7 @@ function tableFloat(
       leftPt: pt(halfLeft + Math.max(leftPt, TABLE_GAP_PT)),
       rightPt: pt(halfRight + Math.max(rightPt, TABLE_GAP_PT)),
     },
+    outer: { leftPt: halfLeft + TABLE_GAP_PT, rightPt: halfRight + TABLE_GAP_PT },
     ...(posH ? { posH } : {}),
     ...(fromPaper ? { posV: apart(float.posV!) } : {}),
     past,
@@ -21267,6 +21290,54 @@ abstract class RoomFlow {
     const right = left + this.colWidth();
     return this.exclusions.some((e) => e.passed === true && e.x1 > left + 1 && e.x0 < right - 1);
   };
+  /** What is anchored on the page so far (see {@link settle}). */
+  placed: Array<PlacedBox> = [];
+  /**
+   * §20.4.2.3 `wp:anchor @allowOverlap`, §17.4.56 `w:tblOverlap` — where what is
+   * anchored stands for what was before it on its page (see
+   * {@link clearOfPlaced}), noted there for what comes after. A text frame and a
+   * drop cap take no part: Word has not been asked about them.
+   *
+   * @param f        Its anchor.
+   * @param at       Where that sets it.
+   * @param widthPt  Its width.
+   * @param heightPt Its height.
+   * @param hung     Whether it is a table, and the paragraph it hangs off.
+   */
+  settle = (
+    f: PlacedFloat,
+    at: FloatPin,
+    widthPt: number,
+    heightPt: number,
+    hung: Pick<PlacedBox, 'table' | 'owner'>,
+  ): FloatPin => {
+    if (f.textFrame === true || f.dropCap) return at;
+    const { leftPt = 0, rightPt = 0 } = f.outer ?? {};
+    const box = (x: number, topYUp: number): PlacedBox => ({
+      x0: x - leftPt,
+      x1: x + widthPt + rightPt,
+      topYUp,
+      bottomYUp: topYUp - heightPt,
+      wrapped: f.wrap !== 'none',
+      noOverlap: f.noOverlap === true,
+      ...hung,
+    });
+    const { pageLeft, pageWidth, pageTopYUp, pageBottomYUp } = this.floatFrame();
+    const paper = {
+      leftPt: pageLeft,
+      rightPt: pageLeft + pageWidth,
+      topYUp: pageTopYUp,
+      bottomYUp: pageBottomYUp,
+    };
+    const { drawingsUpTo2010, byLibreOffice } = this.sectionRules;
+    const move = clearOfPlaced(box(at.x, at.topYUp), this.placed, paper, {
+      upTo2010: drawingsUpTo2010 === true,
+      byLibreOffice: byLibreOffice === true,
+    });
+    const [x, topYUp] = [at.x + move.rightPt, at.topYUp + move.upPt];
+    this.placed.push(box(x, topYUp));
+    return { x, topYUp };
+  };
   /** The float's left edge on the page, resolved from its horizontal anchor. */
   floatX = (f: PlacedFloat, widthPt: number): number => floatXIn(this.floatFrame(), f, widthPt);
   /**
@@ -22961,7 +23032,8 @@ class PageAssembler extends RoomFlow {
    * below them, wherever on the page they stand, behind the text too (Word for Mac
    * in modes 14 and 15 and LibreOffice, our probes cwh, cwi and cwj, 23.12). Those
    * that leave a page's text no room at all are passed over; Word has not been
-   * asked what it does with them.
+   * asked what it does with them. What the body anchors on the page minds them
+   * too (see {@link settle}): a page begins with theirs alone.
    */
   claimBandRooms = (): void => {
     const last = this.bandRooms;
@@ -22970,9 +23042,10 @@ class PageAssembler extends RoomFlow {
     const margins = this.pageMargins();
     const page: BandPage = { evenPage: this.globalPageIdx % 2 === 1, margins };
     const band = this.pageBand();
-    const rooms = [headerSet, footerSet].flatMap(
-      (set) => pickBand(set, band).roomsFor?.(page) ?? [],
-    );
+    const bands = [headerSet, footerSet].map((set) => pickBand(set, band));
+    const placed = sheet ? [] : bands.flatMap((set) => set.placedFor?.(page) ?? []);
+    this.placed = placed.map((box) => ({ ...box, ofBand: true }));
+    const rooms = bands.flatMap((set) => set.roomsFor?.(page) ?? []);
     // A page number at the page's foot is beside none of its text, and asks
     // nothing of it: 53379.doc's lines are kept from standing alone over one.
     const top = this.pageTopY();
@@ -25009,9 +25082,12 @@ function paginateSections(
         topYUp = (asm.lastFootYUp ?? topYUp) - standOff(float).topPt;
       }
       const layer = float.behind ? asm.floatsBehind : asm.floatsFront;
+      const stands = asm.settle(float, { x, topYUp }, drawing.widthPt, drawing.heightPt, {
+        table: false,
+        owner: ownerOf(blocks, blockIdx),
+      });
       return {
-        x,
-        topYUp,
+        ...stands,
         sink: PageAssembler.zSink(layer, float.zOrder),
         pinned: pin !== undefined,
       };
@@ -25048,7 +25124,10 @@ function paginateSections(
      * @returns Its first piece's place, or undefined where it goes on to the
      *          next column or page.
      */
-    const standsHere = (table: TableBlock, float: PlacedFloat): FloatingStand | undefined => {
+    const standsHere = (
+      table: TableBlock,
+      float: PlacedFloat,
+    ): Omit<FloatingStand, 'overPt'> | undefined => {
       const legacy = (compatibilityMode ?? 0) < 15;
       const byLibreOffice = sections.byLibreOffice === true;
       const from = float.posV?.relativeFrom ?? 'paragraph';
@@ -25150,11 +25229,25 @@ function paginateSections(
       }
       return undefined;
     };
+    // Where it stands for what is anchored on the page before it. One that is
+    // broken there takes no part: Word has not been asked about it.
+    const settled = (
+      table: TableBlock,
+      float: PlacedFloat,
+      stand: Omit<FloatingStand, 'overPt'>,
+    ): Pick<FloatingStand, 'topYUp' | 'overPt'> => {
+      const { topYUp } = stand;
+      if (!stand.whole) return { topYUp, overPt: 0 };
+      const x = asm.floatX(float, table.totalWidthPt);
+      const at = { x, topYUp };
+      const to = asm.settle(float, at, table.totalWidthPt, stand.heightPt, { table: true });
+      return { topYUp: to.topYUp, overPt: to.x - x };
+    };
     const standFloating = (table: TableBlock, float: PlacedFloat): FloatingStand => {
       for (;;) {
         asm.beginsWith(() => String(blockIdx));
         const stand = standsHere(table, float);
-        if (stand) return stand;
+        if (stand) return { ...stand, ...settled(table, float, stand) };
         if (asm.framePins?.pinned.has(table) === true) asm.framePins.strays.add(table);
         asm.advanceColumn();
       }
@@ -25214,7 +25307,7 @@ function paginateSections(
       heightPt: number,
     ): void => {
       if (float.wrap === 'none' || stand.pinned) return;
-      const x = asm.floatX(float, table.totalWidthPt);
+      const x = asm.floatX(float, table.totalWidthPt) + stand.overPt;
       const { topYUp } = stand;
       asm.excludeFloat(float, x, topYUp, table.totalWidthPt, heightPt, true);
       const pins = asm.framePins;
@@ -26004,7 +26097,7 @@ function paginateSections(
         ? stand.whole
         : float !== undefined && anchorY - block.heightPt >= asm.ctx.marginBottom;
       if (float && standsWhole) {
-        const fx = asm.floatX(float, block.totalWidthPt);
+        const fx = asm.floatX(float, block.totalWidthPt) + (stand?.overPt ?? 0);
         const fy = anchorY;
         const sink = PageAssembler.zSink(
           float.behind ? asm.floatsBehind : asm.floatsFront,
@@ -28174,6 +28267,8 @@ function brokenAt(
 /** Where a floating table of a Word document begins (see `standFloating`). */
 interface FloatingStand {
   readonly topYUp: number;
+  /** How far across it stands from where its anchor says (see {@link RoomFlow.settle}). */
+  readonly overPt: number;
   /** The height of what stands there of it. */
   readonly heightPt: number;
   /** Whether that is all of it. */

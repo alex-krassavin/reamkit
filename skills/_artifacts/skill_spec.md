@@ -1536,6 +1536,38 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Drawings and floating tables that may not overlap — 2026-12-23, reamkit 1.40.0 (v1 after bc2499d)
+
+- **Change:** a drawing with `allowOverlap="0"` (§20.4.2.3), a VML shape with `o:allowoverlap="f"`, a table with
+  `w:tblOverlap` `never` (§17.4.56) and a `.doc` drawing with fAllowOverlap off no longer stand over one another
+  (`clearOfPlaced` in `src/layout/placed-boxes.ts`). The flag was read nowhere, and lost on the way to a `.docx`.
+- **Measured** in Word for Mac (our probes ovl 37 cases, ovm 39, ovn 18 and ovo 20 in modes 14 and 15, and ovq 7 in mode
+  14: 234 of 235 pages agree within 1.6 pt):
+  - It is enough that one of the two may not. The later one in the document moves, whichever it is, and whatever their
+    z-order, paragraphs or distances; touching is no overlap. One that text goes round and one it does not, never mind
+    each other. A drawing is met by its extent, a table half a point past its outer rules.
+  - It goes to the right, flush with what is in its way and past the next one there too, as long as it ends on the
+    paper, margins or not. From mode 15 it goes to the left else.
+  - Where neither has room it goes down and looks beside it again: from mode 15 to the nearest foot of what is in its
+    way; up to mode 14 by its own height each time, and up again to that foot where it has not gone aside. Up to mode
+    14 it goes over the paper's foot, from mode 15 it goes up instead.
+  - What the header or the footer holds counts too. Up to mode 14 a drawing that may overlap minds it only from the
+    first in the body on that may not.
+- **LibreOffice** (ovl to ovo, 224 of 228 pages) moves only one that may not itself, and only
+  down: a drawing under those of its own paragraph, where they touch at the side too, a table under the tables before it
+  in the body. It holds it on the paper. So does Ream under `'libreoffice'`.
+- **Cases that don't agree:** in ovq 2 a drawing beside one of the header that may not, with a second over both that
+  may: Word sets the second beside the header's and the first past it by twice its width; Ream sets them in their order.
+  In LibreOffice one behind the text in the body goes under those in front of it up to mode 14 (ovl 16 and 21), and VML's
+  flag is not read (ovm 28); Ream takes them in their order, and reads it.
+- **Inferred, not measured:** a text frame, a drop cap, a drawing in a table's cell and a floating table that the page
+  breaks take no part. One hardly high goes down a point at a time.
+- **Counted:** of the 1156 Word files one changes, in each profile: tdf124600b.docx, whose header stands its green
+  drawing under the red one as LibreOffice does, with the page's text below both. No text gained or lost.
+- **Skills, docs:** `guides/scope.md` names the three properties. No skill names the old behaviour.
+- **Checks:** `tests/placed-boxes.test.ts`, 20 cases; of 46 breaks of the rule 45 fail one of them or never end, and the
+  last, which takes `layoutInCell` for the flag, is the business of the tests of cells.
+
 ### How far the text keeps off a floating table — 2026-12-23, reamkit 1.40.0 (v1 after 5061faf)
 
 - **Change:** the text beside a table with `w:tblpPr` begins at the table's outer rule, past the rule's own half, by the
@@ -2154,7 +2186,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   special_styles.docx, floattable-anchorpos.docx and tdf124600b.docx.
 - **Checks:** `tests/wrap-in-bands.test.ts`, 22 cases; of 40 breaks of the rule 39 fail one, and the last is a
   call that changes nothing where the page is already the section's.
-- **Not done:** two drawings of a header that may not overlap (tdf124600b.docx, `allowOverlap="0"`) do.
+- **Not done** then: two drawings of a header that may not overlap (tdf124600b.docx, `allowOverlap="0"`) did. They no
+  longer do, see "Drawings and floating tables that may not overlap".
 
 ### A table in a header takes its table style — 2026-12-23, reamkit 1.39.0 (v1 after 7a996e5)
 

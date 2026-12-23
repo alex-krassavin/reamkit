@@ -309,12 +309,12 @@ function parseFloatAnchor(anchor: PoNode): FloatAnchor | undefined {
   // position is measured in. Turned off (tdf129888dml.docx) the object reaches
   // past the table to the page it names, which is how a page number ends up in
   // the corner of the paper rather than the corner of a cell.
-  const inCellRaw = poAttr(anchor, 'layoutInCell');
-  const inCell = !(inCellRaw === '0' || inCellRaw === 'false');
+  const isOff = (name: string): boolean => /^(?:0|false)$/u.test(poAttr(anchor, name) ?? '');
   return {
     wrap,
     ...(wrapSide ? { wrapSide } : {}),
-    ...(inCell ? {} : { inCell: false }),
+    ...(isOff('layoutInCell') ? { inCell: false } : {}),
+    ...(isOff('allowOverlap') ? { noOverlap: true as const } : {}),
     ...(behind ? { behind: true } : {}),
     ...(zOrder !== undefined ? { zOrder } : {}),
     ...(anyDist ? { wrapDist } : {}),
@@ -2041,6 +2041,7 @@ function vmlFloat(
     // shape is placed against the page it names rather than the cell it sits
     // in (tdf129888vml.docx rules the page edge from inside a cell).
     ...(poAttrLocal(shape, 'allowincell') === 'f' ? { inCell: false } : {}),
+    ...(poAttrLocal(shape, 'allowoverlap') === 'f' ? { noOverlap: true as const } : {}),
     ...(zIndex !== undefined && zIndex < 0 ? { behind: true } : {}),
     // One that states no order is at 0, the least a drawing in front can have.
     zOrder: Math.abs(zIndex ?? 0),

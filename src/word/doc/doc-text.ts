@@ -29,7 +29,7 @@ import type { OfficeArtGeometry, OfficeArtLine } from '@/core/ole/office-art';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { TextPath } from '@/word/word-art';
 import { pageFieldCode } from '@/core/numbering/page-fields';
-import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
+import { ART_GROUP_SHAPE_BOOLS, isHiddenArt, isKeptApartArt } from '@/core/drawingml/hidden-object';
 import { isWmf } from '@/core/metafile/wmf';
 import { isSymbolFace, symbolFontChar, symbolOwnGlyph } from '@/core/metafile/symbol-fonts';
 import { openCfb } from '@/core/ole/cfb';
@@ -469,6 +469,8 @@ export interface DocFloat {
   readonly wrk: number;
   /** FSPA `fBelowText` — behind the text. */
   readonly belowText: boolean;
+  /** Whether it may overlap no other anchored drawing. */
+  readonly noOverlap?: true;
   /** The shape's place among its drawing's, which lists them from the back to the front. */
   readonly order: number;
   /** The drawing is turned about its centre. */
@@ -4051,6 +4053,7 @@ function readDrawings(
       wr: (flags >> 5) & 0xf,
       wrk: (flags >> 9) & 0xf,
       belowText: (flags & 0x4000) !== 0,
+      ...(isKeptApartArt(props.get(ART_GROUP_SHAPE_BOOLS)) ? { noOverlap: true } : {}),
       order: orders.get(spid) ?? 0,
       ...(props.has(OPT_POSH) ? { posh: props.get(OPT_POSH)! } : {}),
       ...(props.has(OPT_POSRELH) ? { posrelh: props.get(OPT_POSRELH)! } : {}),

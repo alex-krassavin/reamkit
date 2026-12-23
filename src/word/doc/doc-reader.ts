@@ -1560,6 +1560,7 @@ function toFloatAnchor(f: DocFloat): FloatAnchor {
     wrap,
     ...(sideways ? { wrapSide: WRAP_SIDE_OF_WRK[f.wrk] ?? 'bothSides' } : {}),
     ...(wrap === 'none' && f.belowText ? { behind: true } : {}),
+    ...(f.noOverlap ? { noOverlap: true } : {}),
     zOrder: f.order,
     // It states no reach, and its box lies on its side with it (our probes
     // rwf15d and rwi15d, 23.12).
