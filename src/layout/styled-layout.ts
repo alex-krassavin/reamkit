@@ -22,6 +22,7 @@ import type {
   Border,
   BorderStyle,
   CellBorders,
+  CellCut,
   CellDataBar,
   CellIcon,
   CellNoteFlag,
@@ -139,6 +140,7 @@ import type { EndedLine } from '@/core/drawingml/line-ends';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
+import { lineInWindow } from '@/layout/page-cut';
 import { buriesWords, pageItemBounds, tokenStretch, underItsDrawings } from '@/layout/page-doc';
 import {
   GLUE_SHRINK_RATIO,
@@ -1844,6 +1846,11 @@ interface CellLayout {
    * being all of them together ({@link CellProperties.textAcross}).
    */
   readonly textAcross?: number;
+  /**
+   * The cell is a part of the box its words are set in ({@link CellProperties.cut}):
+   * {@link widthPt} is what of the box is here, and the lines are the whole box's.
+   */
+  readonly cut?: CellCut;
 }
 
 interface RowLayout {
@@ -18765,6 +18772,7 @@ function fitMerges(rows: Array<RowLayout>, byWord: boolean): void {
         if (cell.leavesRowHeight || (byWord && k < last)) continue;
         if (rows[k]!.exactHeight !== true) grows = k;
       }
+      have += outOfRows(cell.cut);
       const deficit = cell.totalHeightPt - have;
       if (deficit <= 0.01) continue;
       if (grows !== undefined) {
@@ -19753,6 +19761,16 @@ function topBorderAt(cell: CellLayout, end: 'start' | 'end'): Border | undefined
   return (end === 'start' ? segs[0] : segs[segs.length - 1])!.border;
 }
 
+/** How much of the box a cell is a part of its rows do not hold: a print area leaves it out. */
+function outOfRows(cut: CellCut | undefined): number {
+  return (cut?.abovePt ?? 0) + (cut?.belowPt ?? 0);
+}
+
+/** The height a cell's rows state, where they do, with what is left out of them. */
+function statedHeightPt(rowsPt: number | undefined, cut: CellCut | undefined): number | undefined {
+  return rowsPt === undefined ? undefined : rowsPt + outOfRows(cut);
+}
+
 function layoutTableRow(
   row: TableRow,
   rowIdx: number,
@@ -19801,12 +19819,14 @@ function layoutTableRow(
     const textAcross = cell.properties.textAcross ?? 0;
     const boxEnd = colIdx + span + textAcross;
     widthPt += totalPt(columnWidthsPt.slice(colIdx + span, boxEnd));
+    // …and so is what the page's edge cuts off it (CellCut).
+    const { cut } = cell.properties;
     const mergeRole = rowMergeRoles[cellIdx] ?? 'standalone';
     // The cell to the left, which takes the table's inside edge for its right
     // when it states no borders of its own.
     const leftNeighbor =
       cellIdx > 0 ? (row.cells[cellIdx - 1]!.properties.borders ?? {}) : undefined;
-    const cellWidthPt = widthPt;
+    const cellWidthPt = cut ? cut.beforePt + widthPt + cut.afterPt : widthPt;
     const colStart = colIdx;
     const layCell = (content: TableCell): CellLayout =>
       layoutTableCell(
@@ -19825,7 +19845,7 @@ function layoutTableRow(
         leftNeighbor,
         aboveOfSpan(aboveBordersByCol, colStart, span),
         // A vertical merge's cell, the height its rows state together.
-        spanHeightsPt[cellIdx] ?? row.properties.height,
+        statedHeightPt(spanHeightsPt[cellIdx] ?? row.properties.height, cut),
       );
     const cellLayout = wordsWhole(layCell(cell), standInSqueeze(cell, mergeRole, options, layCell));
     const topSegments =
@@ -19856,6 +19876,7 @@ function layoutTableRow(
       : undefined;
     cells.push({
       ...laidCell,
+      ...(cut ? { widthPt, cut } : {}),
       ...(paintWidthPt < widthPt ? { paintWidthPt } : {}),
       ...(paintWidthPt < widthPt && paintOffsetPt > 0 ? { paintOffsetPt } : {}),
       ...(textRoom ? { textRoom } : {}),
@@ -19901,7 +19922,9 @@ function layoutTableRow(
     return {
       heightPt,
       cells: cells.map((c) =>
-        c.mergeRole === 'start' ? c : clipCellToHeight(c, heightPt, options.typesetBy === 'word'),
+        c.mergeRole === 'start'
+          ? c
+          : clipCellToHeight(c, heightPt + outOfRows(c.cut), options.typesetBy === 'word'),
       ),
       columnXOffsets,
       rowIdx,
@@ -19926,7 +19949,9 @@ function layoutTableRow(
       : undefined;
   if (minHeightPt !== undefined) heightPt = Math.max(heightPt, minHeightPt);
   const cutToRow = (c: CellLayout): CellLayout =>
-    c.mergeRole === 'standalone' && leavesHeight(c) ? clipCellToHeight(c, heightPt, false) : c;
+    c.mergeRole === 'standalone' && leavesHeight(c)
+      ? clipCellToHeight(c, heightPt + outOfRows(c.cut), false)
+      : c;
   return {
     heightPt,
     cells: cells.map(cutToRow),
@@ -26257,6 +26282,8 @@ function paginateSections(
       // §20.5 — the drawings over a spreadsheet grid go down the pages with
       // it (TableBlock.overlay), each page showing what lies over its rows.
       const sheetView = table.overlay ? new SheetView(table.overlay, tableX, builder) : undefined;
+      // …and so do the cells merged down over its rows.
+      const merges = typesetByWord ? undefined : MergesOverPages.of(table.rows);
       // The table's row, or piece of one, set last, which closes the page
       // when a break comes before the next (emitPageBottomEdge).
       let lastPiece: RowLayout | undefined;
@@ -26536,15 +26563,17 @@ function paginateSections(
               asm.cursorY - headerHeightPt - chunk.heightPt < asm.bottomLimit() - 1e-6;
             if (!isLeadingHeader && headerRows.length > 0 && !headingLeftOut) {
               underHeader = headerRows[headerRows.length - 1];
-              for (const hr of headerRows) {
+              for (const [h, hr] of headerRows.entries()) {
+                const repeated = merges?.repeated(hr, h, headerRows.length);
                 emitRowChunk(
                   asm.current,
-                  hr,
+                  repeated?.row ?? hr,
                   tableX,
                   asm.cursorY,
                   asm.ctx.pageHeight,
                   colCount,
                   undefined,
+                  repeated?.heights,
                 );
                 sheetView?.lay(hr.sheetTopPt, asm.cursorY, hr.heightPt);
                 asm.cursorY -= hr.heightPt;
@@ -26576,15 +26605,19 @@ function paginateSections(
                     : undefined,
                 )
               : undefined;
+          const onPage =
+            chunks.length === 1
+              ? merges?.shown(piece, ri, opensPage, asm.cursorY, asm.bottomLimit(), cellStructIds)
+              : undefined;
           emitRowChunk(
             asm.current,
-            piece,
+            onPage?.row ?? piece,
             tableX,
             asm.cursorY,
             asm.ctx.pageHeight,
             colCount,
-            cellStructIds,
-            mergedHeights,
+            onPage?.structIds ?? cellStructIds,
+            onPage?.heights ?? mergedHeights,
             cellAnchorCtx(asm),
             lineStructIds,
           );
@@ -26784,6 +26817,155 @@ function mergedBoxHeightPt(
     if (cont.mergeRole === 'end') break;
   }
   return height;
+}
+
+/** A row as one page draws it, its merged cells the parts of them that stand there. */
+interface RowOnPage {
+  readonly row: RowLayout;
+  readonly heights: ReadonlyArray<number | undefined>;
+  readonly structIds?: ReadonlyArray<number | undefined>;
+}
+
+/** A sheet's merged cell that goes on to the next page. */
+interface MergeGoingOn {
+  readonly cell: CellLayout;
+  readonly structId: number | undefined;
+  /** How tall its rows are in all, and those the pages so far have shown. */
+  readonly heightPt: number;
+  readonly shownPt: number;
+}
+
+/**
+ * The cells of a sheet merged down over its rows, page by page. The sheet is
+ * laid out whole and then cut into pages (Excel for Mac, probe edge1, and
+ * LibreOffice): a merged cell the foot of a page cuts is aligned in its whole
+ * height, and each page shows what of its words stands in its part of it.
+ */
+class MergesOverPages {
+  /** The cells that go on, by the column they begin in. */
+  private readonly goingOn = new Map<number, MergeGoingOn>();
+
+  private constructor(private readonly rows: ReadonlyArray<RowLayout>) {}
+
+  /** The merges of a table, or undefined where it is not a sheet's or has none. */
+  static of(rows: ReadonlyArray<RowLayout>): MergesOverPages | undefined {
+    const isSheets = (c: CellLayout): boolean =>
+      c.mergeRole === 'start' && c.leavesRowHeight === true;
+    return rows.some((row) => row.cells.some(isSheets)) ? new MergesOverPages(rows) : undefined;
+  }
+
+  /**
+   * A row where a page draws it.
+   *
+   * @param row       The row.
+   * @param ri        Which of the table's it is.
+   * @param opensPage Whether it is the first of them on the page, but for the
+   *   title rows repeated over it.
+   * @param topYUp    Where its top stands.
+   * @param footYUp   Where the page ends.
+   * @param structIds The elements its cells' words are tagged with.
+   * @returns The row with its merged cells as the page shows them, or undefined
+   *   where that is as they are.
+   */
+  shown(
+    row: RowLayout,
+    ri: number,
+    opensPage: boolean,
+    topYUp: number,
+    footYUp: number,
+    structIds: ReadonlyArray<number | undefined> | undefined,
+  ): RowOnPage | undefined {
+    const cells = [...row.cells];
+    const heights: Array<number | undefined> = cells.map(() => undefined);
+    const ids = cells.map((_, i) => structIds?.[i]);
+    let isCut = false;
+    for (const [i, cell] of row.cells.entries()) {
+      const here = this.heightHere(ri, cell.colStart, topYUp, footYUp);
+      if (cell.mergeRole === 'start') {
+        heights[i] = here;
+        if (cell.leavesRowHeight !== true) continue;
+        const heightPt = mergedBoxHeightPt(this.rows, ri, cell.colStart, Infinity);
+        this.goingOn.delete(cell.colStart);
+        if (here >= heightPt - CUT_SLACK_PT) continue;
+        this.goingOn.set(cell.colStart, { cell, structId: ids[i], heightPt, shownPt: here });
+        cells[i] = partDown(cell, cell, 0, heightPt - here);
+        isCut = true;
+        continue;
+      }
+      const merge = opensPage ? this.goingOn.get(cell.colStart) : undefined;
+      if (!merge || (cell.mergeRole !== 'middle' && cell.mergeRole !== 'end')) continue;
+      const shownPt = merge.shownPt + here;
+      cells[i] = partDown(merge.cell, cell, merge.shownPt, merge.heightPt - shownPt);
+      heights[i] = here;
+      ids[i] = merge.structId;
+      isCut = true;
+      if (shownPt >= merge.heightPt - CUT_SLACK_PT) this.goingOn.delete(cell.colStart);
+      else this.goingOn.set(cell.colStart, { ...merge, shownPt });
+    }
+    return isCut ? { row: { ...row, cells }, heights, structIds: ids } : undefined;
+  }
+
+  /**
+   * A title row where a page repeats it: its merged cells have the title rows
+   * they reach over, and the rest of one that goes on under them is not there.
+   *
+   * @param row   The row.
+   * @param ri    Which of the title rows it is.
+   * @param count How many of them there are.
+   * @returns The row as the page shows it, or undefined where it merges none.
+   */
+  repeated(row: RowLayout, ri: number, count: number): RowOnPage | undefined {
+    const titles = this.rows.slice(0, count);
+    const isMerged = (c: CellLayout): boolean =>
+      c.mergeRole === 'start' && c.leavesRowHeight === true;
+    if (!row.cells.some(isMerged)) return undefined;
+    const heights = row.cells.map((c) =>
+      isMerged(c) ? mergedBoxHeightPt(titles, ri, c.colStart, Infinity) : undefined,
+    );
+    const cells = row.cells.map((c, i) => {
+      if (!isMerged(c)) return c;
+      const under = mergedBoxHeightPt(this.rows, ri, c.colStart, Infinity) - heights[i]!;
+      return under > CUT_SLACK_PT ? partDown(c, c, 0, under) : c;
+    });
+    return { row: { ...row, cells }, heights };
+  }
+
+  /** How much of the page the rows a cell is merged over take from one of them on. */
+  private heightHere(ri: number, colStart: number, topYUp: number, footYUp: number): number {
+    let y = topYUp - this.rows[ri]!.heightPt;
+    for (let r = ri + 1; r < this.rows.length; r++) {
+      const { cells, heightPt, breakBefore } = this.rows[r]!;
+      const goesOn = cells.some(
+        (c) => c.colStart === colStart && (c.mergeRole === 'middle' || c.mergeRole === 'end'),
+      );
+      if (!goesOn || breakBefore === true || y - heightPt < footYUp) break;
+      y -= heightPt;
+    }
+    return topYUp - y;
+  }
+}
+
+/** A merged cell's words over the place of it a row further down has, `abovePt` of it shown before. */
+function partDown(
+  words: CellLayout,
+  place: CellLayout,
+  abovePt: number,
+  belowPt: number,
+): CellLayout {
+  const { shadingColorHex: _ground, topSegments: _pieces, ...rest } = words;
+  const cut = words.cut ?? { beforePt: pt(0), afterPt: pt(0) };
+  return {
+    ...rest,
+    mergeRole: place.mergeRole,
+    borders: place.borders,
+    ...(place.shadingColorHex !== undefined ? { shadingColorHex: place.shadingColorHex } : {}),
+    ...(place.topSegments ? { topSegments: place.topSegments } : {}),
+    cut: {
+      ...cut,
+      abovePt: pt((cut.abovePt ?? 0) + abovePt),
+      belowPt: pt((cut.belowPt ?? 0) + belowPt),
+    },
+  };
 }
 
 function tableCellRowSpan(
@@ -27042,6 +27224,8 @@ function totalPt(widthsPt: ReadonlyArray<number>): number {
 
 /** How far in a cell's line stands from where its paragraph begins, by its alignment. */
 function cellLineOffset(cell: CellLayout, line: Line): number {
+  const { cut } = cell;
+  const widthPt = cut ? cut.beforePt + cell.widthPt + cut.afterPt : cell.widthPt;
   return (cell.clipped === true ? overrunOffset : alignmentOffset)(
     lineAlignment(line),
     line.contentWidthPt,
@@ -27049,7 +27233,7 @@ function cellLineOffset(cell: CellLayout, line: Line): number {
       ? line.availableWidthPt
       : paragraphMaxWidth(
           line.resolved,
-          cell.widthPt - cell.padLeftPt - cell.padRightPt,
+          widthPt - cell.padLeftPt - cell.padRightPt,
           line.firstLine,
         ),
   );
@@ -27073,28 +27257,102 @@ function dropCrossedRules(cells: Array<CellLayout>): void {
     const cell = cells[i]!;
     const line = cell.lines[0];
     const across = cell.textAcross ?? 0;
+    const { beforePt = 0, afterPt = 0, comesFromBefore, goesOnAfter } = cell.cut ?? {};
     for (let k = i; k < i + across; k++) {
       bare(k, 'right');
       bare(k + 1, 'left');
     }
-    if (!cell.textRoom || cell.clipped !== true || !line) continue;
-    const { beforePt, afterPt } = cell.textRoom;
+    // The cells a text is centred across go on over the page's edge.
+    if (cell.cut && afterPt > -cell.widthPt && beforePt > -cell.widthPt) {
+      if (beforePt > 0) bare(i, 'left');
+      if (afterPt > 0) bare(i + across, 'right');
+    }
+    if (!(cell.textRoom ?? cell.cut) || cell.clipped !== true || !line) continue;
+    const room = cell.textRoom ?? { beforePt: 0, afterPt: 0 };
     const start =
-      cell.padLeftPt + lineLeftPt(line.resolved, line.firstLine) + cellLineOffset(cell, line);
-    const over = Math.min(start + line.contentWidthPt - cell.widthPt, afterPt);
+      cell.padLeftPt +
+      lineLeftPt(line.resolved, line.firstLine) +
+      cellLineOffset(cell, line) -
+      beforePt;
+    const past = start + line.contentWidthPt - cell.widthPt;
+    const over = Math.min(past, room.afterPt);
     let edge = 0;
-    for (let k = i + across; edge < over && k + 1 < cells.length; k++) {
+    let k = i + across;
+    for (; edge < over && k + 1 < cells.length; k++) {
       bare(k, 'right');
       bare(k + 1, 'left');
       edge += cells[k + 1]!.widthPt;
     }
-    const under = Math.min(-start, beforePt);
+    if (goesOnAfter && past > room.afterPt) bare(k, 'right');
+    const under = Math.min(-start, room.beforePt);
     edge = 0;
-    for (let k = i; edge < under && k > 0; k--) {
+    for (k = i; edge < under && k > 0; k--) {
       bare(k, 'left');
       bare(k - 1, 'right');
       edge += cells[k - 1]!.widthPt;
     }
+    if (comesFromBefore && -start > room.beforePt) bare(k, 'left');
+  }
+}
+
+/**
+ * Draws the words of a cell that is a part of the box they are set in: the box
+ * is laid out whole, and the page shows of it what stands in the cell, and in
+ * the ones its words run on over ({@link CellCut}).
+ *
+ * @param out        What the page is drawn into.
+ * @param cell       The cell, `cut` its place in the box.
+ * @param place      Where its top left corner stands, y up, and how tall it is here.
+ * @param pageHeight The page's height.
+ * @param structId   The element its words are tagged with, if any.
+ */
+function emitWordsInPart(
+  out: Array<PageItem>,
+  cell: CellLayout & { readonly cut: CellCut },
+  place: { readonly x: number; readonly topYUp: number; readonly heightPt: number },
+  pageHeight: number,
+  structId: number | undefined,
+): void {
+  const { cut, unseenLines, textRoom, ...own } = cell;
+  const { beforePt, afterPt, abovePt = 0, belowPt = 0 } = cut;
+  const before = textRoom?.beforePt ?? 0;
+  const after = textRoom?.afterPt ?? 0;
+  const { shadingColorHex: _g, dataBar: _d, icon: _i, dropdown: _b, ...words } = own;
+  const { sparkline: _s, noteFlag: _n, paintWidthPt: _w, paintOffsetPt: _o, ...bare } = words;
+  const whole: CellLayout = {
+    ...bare,
+    borders: {},
+    mergeRole: 'standalone',
+    widthPt: beforePt + cell.widthPt + afterPt,
+    // What cuts its words is what cut them were it not for the page's edge.
+    textRoom: { beforePt: before - beforePt, afterPt: after - afterPt },
+  };
+  const row: RowLayout = {
+    heightPt: abovePt + place.heightPt + belowPt,
+    cells: [whole],
+    columnXOffsets: [0],
+    rowIdx: 0,
+    rowCount: 1,
+  };
+  const items: Array<PageItem> = [];
+  const ids = structId !== undefined ? [structId] : undefined;
+  emitRowChunk(items, row, place.x - beforePt, place.topYUp + abovePt, pageHeight, 1, ids);
+  const top = pageHeight - place.topYUp;
+  const shown = {
+    left: cut.comesFromBefore ? place.x - before : -Infinity,
+    right: cut.goesOnAfter ? place.x + cell.widthPt + after : Infinity,
+    top: abovePt > 0 ? top : -Infinity,
+    bottom: belowPt > 0 ? top + place.heightPt : Infinity,
+  };
+  for (const item of items) {
+    const seen = item.type === 'line' ? lineInWindow(item, shown) : item;
+    if (seen) out.push(seen);
+  }
+  // The lines it has no room for are found where the box ends.
+  if (unseenLines && !cut.goesOnAfter && belowPt <= 0) {
+    const [x, y, width] = [pt(place.x), pt(top), pt(cell.widthPt)];
+    const box = { x, y, width, height: pt(place.heightPt) };
+    out.push(...outOfSight(unseenLines, cell.lines.at(-1), box, structId));
   }
 }
 
@@ -27349,6 +27607,11 @@ function emitRowChunk(
       };
       if (diagDown) pushDiagonal(diagDown, h, 0);
       if (diagUp) pushDiagonal(diagUp, 0, h);
+    }
+    if (cell.cut) {
+      const part = { x: cellX, topYUp: rowTop, heightPt: mergedHeights?.[i] ?? row.heightPt };
+      emitWordsInPart(out, { ...cell, cut: cell.cut }, part, pageHeight, structId);
+      continue;
     }
     if (cell.mergeRole === 'middle' || cell.mergeRole === 'end') continue;
     // A box taller than its content: a spreadsheet cell sits at the BOTTOM of

@@ -1679,6 +1679,27 @@ export interface CellSparkline {
  */
 export type CellMerge = 'start' | 'middle' | 'end';
 
+/**
+ * Where a cell stands in the box its words are set in, when a page's edge cuts
+ * that box. A sheet is laid out whole and then cut into pages (Excel for Mac,
+ * probe edge1), so a merged cell on two pages is wrapped in its whole width and
+ * aligned in its whole height, and so are words that run on over empty cells.
+ */
+export interface CellCut {
+  /** How far before the cell, or after it where that is less than nothing, the box begins. */
+  readonly beforePt: Pt;
+  /** How far beyond the cell, and those its text is centred across, the box ends. */
+  readonly afterPt: Pt;
+  /** How much of the box is over the cell's first row: rows a print area leaves out. */
+  readonly abovePt?: Pt;
+  /** How much of it is under its last. */
+  readonly belowPt?: Pt;
+  /** The words may go on before the cell, on another page or on none. */
+  readonly comesFromBefore?: true;
+  /** …and beyond it, and the cells they run on over. */
+  readonly goesOnAfter?: true;
+}
+
 /** §17.4.30 `w:tcPr` — a cell's properties: span/merge, chrome, and CF overlays. */
 export interface CellProperties {
   readonly width?: Pt;
@@ -1748,6 +1769,12 @@ export interface CellProperties {
    * stands between them. {@link textRoom} counts from the last of them.
    */
   readonly textAcross?: number;
+  /**
+   * The cell is a part of a sheet's box that the edge of a page, or of the print
+   * area, cuts: its words are those of the whole box, set and aligned in all of
+   * it, and it shows the ones that stand over it (see {@link CellCut}).
+   */
+  readonly cut?: CellCut;
   /**
    * The row does not grow for the cell: what of its text the rows it stands in
    * have no room for is cut. So Excel treats every merged cell, also in a row

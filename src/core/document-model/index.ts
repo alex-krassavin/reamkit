@@ -15,6 +15,7 @@ export type {
   CellBorders,
   CellMerge,
   DocumentInfo,
+  CellCut,
   CellMargins,
   CellProperties,
   CellShading,

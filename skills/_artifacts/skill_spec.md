@@ -1415,6 +1415,45 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Text and merged cells over a page's edge — 2026-12-23, reamkit 1.40.0 (v1 after 8520343)
+
+- **Change:** a sheet on paper is laid out whole and then cut into pages. Words that run on over a page's side go on on the
+  next page, or on the one before, up to the first cell that holds something. A cell merged over the side, the foot or both is
+  wrapped in its whole width and aligned in its whole height, and each page shows the part of it that stands there: words,
+  fill and rules. No rule stands at a cut, and the fill goes up to it. Before, a text ended at the page's side, and a merged
+  cell was squeezed into the part of it on its first page, its rows growing for it, with nothing of it on the next.
+- **Measured** in Excel for Mac's own print of our edge1.xlsx (15 pages, ours 15 now and 13 before) and run2.xlsx: text
+  running left, right and to both sides, stopped on the next page; merges across, down and both, wrapped and not, top, centred
+  and bottom, rows of stated and of free height. A line the foot goes through is cut in two halves, one
+  on each page. LibreOffice prints edge1 the same, but that its fill runs out past the page's side, which is not built.
+- **How:** `CellProperties.cut` (`CellCut`) says how much of a cell's box is beside, over and under the cell. The bands of
+  columns are cut with it (`BandCutter`, `src/excel/column-bands.ts`), the rows of a merge while the pages are filled
+  (`MergesOverPages`, `src/layout/styled-layout.ts`), and `lineInWindow` (`src/layout/page-cut.ts`) keeps of each line
+  the words that show. A band is not made for words that only an estimate of their width puts there.
+- **The PDF's text** has on each page the words that page shows, one the edge goes through on both. Words no page shows,
+  because a filled neighbour or the end of the print range hides them, stay in the text once, as before.
+- **Repeated title rows** show of a merge what the first page does, its part in the title rows alone. A merge that
+  begins in them and goes on below is cut under them: its part in the title rows stands on every page, the one below them
+  on the page it is on. Assumed, and not asked of Excel. LibreOffice does the same with the box, but has its words once
+  on each page and does not cut them at the title rows.
+- **No row grows** for a merged cell any more, one over a page's edge included.
+- **Outputs:** PDF alone. SVG and HTML show a sheet whole, without pages, and `.docx`, Markdown and `.xlsx` have none:
+  they are the same byte for byte for all 654 workbooks. Under 'libreoffice' the PDF changes in the same 34.
+- **Not confirmed in Excel:** a print area that cuts a merged cell. LibreOffice shows the part of it in the area, set as in the
+  whole sheet, also of one that begins over it or left of it; ours does the same now. That a data bar, an icon, a
+  sparkline, a dropdown, a note's mark and diagonals stand in a cut cell's first part alone is assumed.
+- **Open:** words past the last used column still end there where Excel prints more pages for them (run2: 17, ours 9).
+  Words that run into a print area from a cell outside it: LibreOffice shows them where they come from the right, ours
+  does not. A row taller than its page keeps the older way. Title columns (`_xlnm.Print_Titles` with a column range)
+  are not repeated, and that is not reported. The rule under the last title row is missing on every page but the first,
+  merged or not, as before.
+- **Corrects** "Open" of the entry on text over empty cells and "Not yet right" of the one on merged cells, both below.
+- **Skills, docs:** the scope guide says it.
+- **Checks:** `tests/sheet-page-edge.test.ts`, seventeen cases, sixteen failing on the code before; each word of a cut sheet
+  is held against the same sheet on one page. Of 2283 corpus files 34 workbooks change, no Word file and no deck, from 1674
+  pages to 1682 and from 255 530 words to 256 430. bug66675.xlsx has 240 words fewer: its titles showed the start of a cell
+  that stands on the next page. 28 of the 34 pass veraPDF as PDF/A-1a and 2a, as before; the six longest were not asked.
+
 ### The rules of an .xls that are not read are reported — 2026-12-23, reamkit 1.40.0 (v1 after 8520343)
 
 - **Change:** a sheet of an .xls says how many of its conditional format rules are not read (`loseUnreadRules`,

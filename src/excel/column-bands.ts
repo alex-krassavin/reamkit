@@ -7,6 +7,9 @@
 
 import type {
   BodyElement,
+  Border,
+  CellBorders,
+  CellCut,
   CellProperties,
   TableCell,
   TableOverlay,
@@ -122,6 +125,16 @@ export interface ColumnBand {
 }
 
 /**
+ * The words of a cell that may stand on more pages than one, by the document's
+ * own count of its characters: how wide they come out, and which way they run.
+ */
+export interface WordsAcross {
+  readonly widthTwips: number;
+  /** The side of its box they are set against (flowAlignment). */
+  readonly flow: string;
+}
+
+/**
  * Greedy fill: accumulate column widths until the next column would overflow the
  * content width, then start a new band. A manual column break (`colBreaks` holds
  * local indices that begin a new page) always starts a new band. Every band keeps
@@ -161,10 +174,13 @@ export function computeColumnBands(
 /**
  * Build one table {@link BodyElement} per band from the fully materialised rows +
  * column widths (twips, local index). Bands after the first force a page break
- * before their first row, so each band starts on a fresh page. A horizontal span
- * that crosses a band boundary is clipped to the band it starts in; later bands
- * render the overlapped columns blank, matching Excel's split-at-the-break
- * behaviour.
+ * before their first row, so each band starts on a fresh page.
+ *
+ * With `words` a cell that crosses a band's edge, by a merge or by words that run
+ * on over empty cells, is in every band it reaches, each time as the part of the
+ * whole box it is there (CellCut): the layout then shows on each page the words
+ * that stand on it. Without it, for an output that has no box to cut words by,
+ * the cell is clipped to the band it starts in and blank in the later ones.
  *
  * @param rows         The full sheet rows (every band slices the same rows).
  * @param columnWidths Per-column widths in twips, by local index.
@@ -179,6 +195,7 @@ export function computeColumnBands(
  * @param sheet    §20.5 — where the grid's first column stands on the sheet and
  *   where its printed drawings lie, at the print scale: each band is framed
  *   for the drawings over it (TableOverlay) and keeps the rows they cover.
+ * @param words    The cells whose words may cross a band's edge.
  * @returns One table body element per band, in band order.
  */
 export function bandedTables(
@@ -194,7 +211,9 @@ export function bandedTables(
     readonly band?: HeadingBand;
   },
   sheet?: { readonly sheetLeftPt: number; readonly drawings: ReadonlyArray<DrawingBox> },
+  words?: ReadonlyMap<TableCell, WordsAcross>,
 ): Array<BodyElement> {
+  const cutter = words ? new BandCutter(columnWidths, words) : undefined;
   return bands.flatMap((band, bandIndex) => {
     const bandLeft = columnWidths.slice(0, band.start).reduce((sum, w) => sum + w, 0);
     const bandTwips = columnWidths.slice(band.start, band.end + 1);
@@ -230,7 +249,7 @@ export function bandedTables(
     };
     const bandRowNumbers = [...(headings?.rowNumbers ?? [])];
     const bandRows: Array<TableRow> = rows.map((row, rowIndex) => {
-      const cells = sliceRowCells(row.cells, band);
+      const cells = cutter?.partOf(row.cells, band) ?? sliceRowCells(row.cells, band);
       const rowProps =
         bandIndex > 0 && rowIndex === 0
           ? { ...row.properties, pageBreakBefore: true }
@@ -249,7 +268,9 @@ export function bandedTables(
     // dropped the page the chart prints on. A band the drawings reach into is
     // never empty, whatever its cells say.
     const hostsDrawing = bandLeft < drawingReachTwips;
-    if (bandIndex > 0 && !hostsDrawing && !bandRows.some(rowDrawsSomething)) return [];
+    const drawsSomething = (row: TableRow): boolean =>
+      row.cells.some((cell) => cellDrawsSomething(cell, cutter?.isBare(cell) !== true));
+    if (bandIndex > 0 && !hostsDrawing && !bandRows.some(drawsSomething)) return [];
     // Trailing rows that draw nothing IN THIS BAND still paginate, and a band
     // whose columns hold a couple of values near the top otherwise carries the
     // sheet's whole row count as blank pages: tdf171828.xlsx's second band has
@@ -258,7 +279,7 @@ export function bandedTables(
     // band — which spans it — this trims nothing.
     while (
       bandRows.length > 1 &&
-      !rowDrawsSomething(bandRows[bandRows.length - 1]!) &&
+      !drawsSomething(bandRows[bandRows.length - 1]!) &&
       !underDrawing(bandRows[bandRows.length - 1]!)
     ) {
       bandRows.pop();
@@ -306,20 +327,249 @@ export function bandedTables(
   });
 }
 
-/** Whether a row would put anything on the page — content, fill, border or mark. */
-function rowDrawsSomething(row: TableRow): boolean {
-  return row.cells.some((cell) => {
-    if (cell.content.length > 0) return true;
-    const p = cell.properties;
+/** Whether a cell would put anything on the page: words, where it has any there, fill, border or mark. */
+function cellDrawsSomething(cell: TableCell, hasWords: boolean): boolean {
+  if (hasWords && cell.content.length > 0) return true;
+  const p = cell.properties;
+  return (
+    p.shading !== undefined ||
+    p.borders !== undefined ||
+    p.dataBar !== undefined ||
+    p.icon !== undefined ||
+    p.sparkline !== undefined ||
+    p.dropdown === true
+  );
+}
+
+/**
+ * How far past the estimate of their width a cell's words may still come, by
+ * share: a page they are not expected on gets them, but is not made for them.
+ */
+const ESTIMATE_SLACK = 0.15;
+
+/** Splits a cell's properties into how it is painted and how its words are set. */
+function paintAndWords(properties: CellProperties): {
+  paint: CellProperties;
+  words: CellProperties;
+} {
+  const { shading, borders, dataBar, icon, sparkline, dropdown, noteFlag, ...words } = properties;
+  const paint: CellProperties = {
+    ...(shading ? { shading } : {}),
+    ...(borders ? { borders } : {}),
+    ...(dataBar ? { dataBar } : {}),
+    ...(icon ? { icon } : {}),
+    ...(sparkline ? { sparkline } : {}),
+    ...(dropdown ? { dropdown } : {}),
+    ...(noteFlag ? { noteFlag } : {}),
+  };
+  return { paint, words };
+}
+
+/**
+ * Cuts a sheet's rows at the sides of its pages as Excel cuts the sheet: a cell
+ * merged over a side, and words that run on over it, are on both pages, each
+ * page holding its part of the one box (Excel for Mac, probes edge1 and run2,
+ * and LibreOffice).
+ */
+class BandCutter {
+  /** Where each column begins, and the last one ends. */
+  private readonly lefts: ReadonlyArray<number>;
+  /** The parts none of whose words are expected to stand on their page. */
+  private readonly bare = new Set<TableCell>();
+  /** Of the last merged cell cut that begins in a column: whether its part is one of those. */
+  private readonly bareFrom = new Map<number, boolean>();
+
+  /**
+   * @param columnWidths Per-column widths in twips, by local index.
+   * @param words        The cells whose words may cross a side.
+   */
+  constructor(
+    columnWidths: ReadonlyArray<number>,
+    private readonly words: ReadonlyMap<TableCell, WordsAcross>,
+  ) {
+    const lefts = [0];
+    for (const w of columnWidths) lefts.push(lefts[lefts.length - 1]! + w);
+    this.lefts = lefts;
+  }
+
+  /** Whether a part shows no words, as far as can be told before they are laid out. */
+  isBare(cell: TableCell): boolean {
+    return this.bare.has(cell);
+  }
+
+  /** The cells of one row that stand in a band. */
+  partOf(cells: ReadonlyArray<TableCell>, band: ColumnBand): Array<TableCell> {
+    const out: Array<TableCell> = [];
+    const guests: Array<TableCell> = [];
+    const starts: Array<number> = [];
+    let col = 0;
+    for (const cell of cells) {
+      const start = col;
+      const span = cell.properties.colSpan ?? 1;
+      const end = start + span - 1;
+      col += span;
+      if (end >= band.start && start <= band.end) {
+        const isCut = start < band.start || end > band.end;
+        out.push(isCut ? this.mergedPart(cell, start, end, band) : this.ownPart(cell, start, band));
+        continue;
+      }
+      if (this.runsInto(cell, start, band)) {
+        guests.push(cell);
+        starts.push(start);
+      }
+    }
+    for (const [i, guest] of guests.entries()) this.seat(guest, starts[i]!, band, out);
+    return out;
+  }
+
+  /** The columns a cell's words may show in, and those of the box they are set in. */
+  private reachOf(cell: TableCell, start: number): { first: number; last: number; boxEnd: number } {
+    const { textRoom, textAcross = 0, colSpan = 1 } = cell.properties;
+    const boxEnd = start + colSpan - 1 + textAcross;
+    return {
+      first: start - (textRoom?.before ?? 0),
+      last: boxEnd + (textRoom?.after ?? 0),
+      boxEnd,
+    };
+  }
+
+  /** Whether words of a cell that is not in a band may stand in it. */
+  private runsInto(cell: TableCell, start: number, band: ColumnBand): boolean {
+    const { textRoom, textAcross } = cell.properties;
+    if (!textRoom && !textAcross) return false;
+    const { first, last } = this.reachOf(cell, start);
+    return first <= band.end && last >= band.start && this.standsIn(cell, start, band, true);
+  }
+
+  /** Whether the words of a cell come as far as a band, a little farther where `generously`. */
+  private standsIn(cell: TableCell, start: number, band: ColumnBand, generously: boolean): boolean {
+    const words = this.words.get(cell);
+    if (!words) return true;
+    const { boxEnd } = this.reachOf(cell, start);
+    // A box a print area cuts reaches out of it.
+    const { cut } = cell.properties;
+    const left = this.lefts[start]! - (cut?.beforePt ?? 0) / twipsToPt(1);
+    const right = this.lefts[boxEnd + 1]! + (cut?.afterPt ?? 0) / twipsToPt(1);
+    const isWrapped = cell.properties.noWrap !== true;
+    const width = isWrapped ? Math.min(words.widthTwips, right - left) : words.widthTwips;
+    const slack = generously ? words.widthTwips * ESTIMATE_SLACK : 0;
+    const from =
+      words.flow === 'right'
+        ? right - width
+        : words.flow === 'center'
+          ? (left + right - width) / 2
+          : left;
     return (
-      p.shading !== undefined ||
-      p.borders !== undefined ||
-      p.dataBar !== undefined ||
-      p.icon !== undefined ||
-      p.sparkline !== undefined ||
-      p.dropdown === true
+      from - slack < this.lefts[band.end + 1]! && from + width + slack > this.lefts[band.start]!
     );
-  });
+  }
+
+  /** How wide some columns are, in points: less than nothing from a later one back to an earlier. */
+  private between(from: number, to: number): Pt {
+    return twipsToPt(this.lefts[to]! - this.lefts[from]!);
+  }
+
+  /** The part of a merged cell that stands in a band. */
+  private mergedPart(cell: TableCell, start: number, end: number, band: ColumnBand): TableCell {
+    const [from, to] = [Math.max(start, band.start), Math.min(end, band.end)];
+    const { colSpan: _span, borders, cut: edge, ...rest } = cell.properties;
+    const beforePt = pt(this.between(start, from) + (edge?.beforePt ?? 0));
+    const afterPt = pt(this.between(to + 1, end + 1) + (edge?.afterPt ?? 0));
+    const none: Border = { style: 'none' };
+    const open: CellBorders = {
+      ...(from > start ? { left: none } : {}),
+      ...(to < end ? { right: none } : {}),
+    };
+    const cut: CellCut = {
+      ...edge,
+      beforePt,
+      afterPt,
+      ...(beforePt > 0 ? { comesFromBefore: true } : {}),
+      ...(afterPt > 0 ? { goesOnAfter: true } : {}),
+    };
+    const isOrigin = rest.merge === undefined || rest.merge === 'start';
+    // What stands in the cell beside its words is there once, where it begins.
+    const { shading } = rest;
+    const { diagonalUp: _up, diagonalDown: _down, ...edges } = borders ?? {};
+    const own = from > start ? edges : borders;
+    const part: TableCell = {
+      ...cell,
+      properties: {
+        ...(from > start
+          ? { ...paintAndWords(rest).words, ...(shading ? { shading } : {}) }
+          : rest),
+        ...(to > from ? { colSpan: to - from + 1 } : {}),
+        ...(borders ? { borders: { ...own, ...open } } : {}),
+        ...(isOrigin && cell.content.length > 0 ? { cut } : {}),
+      },
+    };
+    // The rows a merged cell goes on through have words where it has.
+    if (isOrigin) this.bareFrom.set(start, !this.standsIn(cell, start, band, false));
+    if (this.bareFrom.get(start) !== false) this.bare.add(part);
+    return part;
+  }
+
+  /** A cell of the band, its words cut at the band's sides where they run on over them. */
+  private ownPart(cell: TableCell, start: number, band: ColumnBand): TableCell {
+    if (!cell.properties.textRoom && !cell.properties.textAcross) return cell;
+    const { first, last } = this.reachOf(cell, start);
+    if (first >= band.start && last <= band.end) return cell;
+    const { textRoom: _room, textAcross: _across, ...rest } = cell.properties;
+    const { cut, ...room } = this.running(cell, start, band, start);
+    const isCut =
+      (first < band.start &&
+        this.standsIn(cell, start, { start: first, end: band.start - 1 }, true)) ||
+      (last > band.end && this.standsIn(cell, start, { start: band.end + 1, end: last }, true));
+    return { ...cell, properties: { ...rest, ...room, ...(isCut ? { cut } : {}) } };
+  }
+
+  /** Sets the words of a cell beside a band over the cell of it that is nearest to theirs. */
+  private seat(guest: TableCell, start: number, band: ColumnBand, out: Array<TableCell>): void {
+    const isFromBefore = start < band.start;
+    const at = isFromBefore ? 0 : out.length - 1;
+    const host = out[at];
+    // An empty cell, and one other words are seated over already is not.
+    if (!host || host.content.length > 0 || (host.properties.colSpan ?? 1) > 1) return;
+    const { paint } = paintAndWords(host.properties);
+    const {
+      textRoom: _room,
+      textAcross: _across,
+      ...words
+    } = paintAndWords(guest.properties).words;
+    const { cut, ...room } = this.running(guest, start, band, isFromBefore ? band.start : band.end);
+    const part: TableCell = {
+      content: guest.content,
+      properties: { ...words, ...paint, ...room, cut },
+    };
+    out[at] = part;
+    if (!this.standsIn(guest, start, band, false)) this.bare.add(part);
+  }
+
+  /**
+   * How the words of a cell stand over a column of a band, theirs or one they
+   * run on to: where their box is from there, and the room they have beside it.
+   */
+  private running(
+    cell: TableCell,
+    start: number,
+    band: ColumnBand,
+    column: number,
+  ): { cut: CellCut } & Pick<CellProperties, 'textRoom' | 'textAcross'> {
+    const { first, last, boxEnd } = this.reachOf(cell, start);
+    const to = column < start ? column : Math.max(column, Math.min(boxEnd, band.end));
+    const before = column - Math.max(first, band.start);
+    const after = Math.min(last, band.end) - to;
+    return {
+      ...(before > 0 || after > 0 ? { textRoom: { before, after } } : {}),
+      ...(to > column ? { textAcross: to - column } : {}),
+      cut: {
+        beforePt: this.between(start, column),
+        afterPt: this.between(to + 1, boxEnd + 1),
+        ...(first < band.start ? { comesFromBefore: true } : {}),
+        ...(last > band.end ? { goesOnAfter: true } : {}),
+      },
+    };
+  }
 }
 
 // The cells of one row restricted to a band. Walk the visible-slot list tracking

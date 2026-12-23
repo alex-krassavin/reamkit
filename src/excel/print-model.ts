@@ -15,6 +15,7 @@ import type {
   Border,
   BorderStyle,
   CellBorders,
+  CellCut,
   CellDataBar,
   CellIcon,
   CellNoteFlag,
@@ -58,7 +59,7 @@ import type { CellConditionalFormatter, CfOverride } from '@/excel/conditional-f
 import type { SheetHyperlink, SheetSlicer } from '@/core/ir/sheet';
 import type { Loss } from '@/core/ir/loss';
 import type { Pt } from '@/core/ir';
-import type { DrawingBox } from '@/excel/column-bands';
+import type { DrawingBox, WordsAcross } from '@/excel/column-bands';
 import type { FormattedValue, NumberFormatPart } from '@/core/number-format';
 import { FEATURES } from '@/core/ir/features';
 import { eighthPtToPt, halfPtToPt, pt, twipsToPt } from '@/core/ir';
@@ -199,6 +200,47 @@ function tracksBeforeTwips(
     total += t.twips - defaultTwips;
   }
   return total;
+}
+
+/** How far it is from the start of one column or row to that of another, in twips. */
+type TrackSpan = (from: number, to: number) => number;
+
+/**
+ * A sheet's columns or rows, to be measured across: {@link tracksBeforeTwips} for
+ * many questions about one sheet.
+ *
+ * @param defaultTwips What one takes that no range sizes.
+ * @param sized        The sized ones, the first of a repeated index counting.
+ * @returns The measure.
+ */
+function trackSpans(
+  defaultTwips: number,
+  sized: ReadonlyArray<{ readonly first: number; readonly last: number; readonly twips: number }>,
+): TrackSpan {
+  // Each range with what those before it differ from the default by, together.
+  const ranges: Array<{ first: number; last: number; twips: number; extra: number }> = [];
+  let extra = 0;
+  let next = 0;
+  for (const { first, last, twips } of [...sized].sort((a, b) => a.first - b.first)) {
+    const from = Math.max(first, next);
+    if (last < from) continue;
+    ranges.push({ first: from, last, twips, extra });
+    extra += (last - from + 1) * (twips - defaultTwips);
+    next = last + 1;
+  }
+  const before = (index: number): number => {
+    let [low, high] = [0, ranges.length];
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (ranges[mid]!.first < index) low = mid + 1;
+      else high = mid;
+    }
+    const at = ranges[low - 1];
+    if (!at) return index * defaultTwips;
+    const within = Math.min(index, at.last + 1) - at.first;
+    return index * defaultTwips + at.extra + within * (at.twips - defaultTwips);
+  };
+  return (from, to) => before(to) - before(from);
 }
 
 /**
@@ -1315,8 +1357,34 @@ function gridBody(
   // Absolute index of the last in-window row/column (for merge clamping).
   const rowWindowEnd = rowStart + rowCount - 1;
   const colWindowEnd = colStart + colCount - 1;
-  const isWholeOnPage = (m: MergedRange): boolean =>
+  const isWholeInWindow = (m: MergedRange): boolean =>
     m.endRow <= rowWindowEnd && m.endColumn <= colWindowEnd;
+  // Whether what a page's edge cuts is laid out whole and shown on each page as
+  // the part of it that stands there (CellCut).
+  const cutsBoxes = print.textRooms === true && print.screen !== true;
+  // A merge that begins before the window, over a print area's top or left edge,
+  // is there from its first cell in the window on: a part of it (see cutOf).
+  const wholeMerge = new Map<MergedRange, MergedRange>();
+  // One that goes on past where the memory guard stops ends there, words and all.
+  const heldRow = rowCount < wantRows ? rowWindowEnd : Infinity;
+  const heldColumn = colCount < wantCols ? colWindowEnd : Infinity;
+  const held = (m: MergedRange): MergedRange =>
+    m.endRow > heldRow || m.endColumn > heldColumn
+      ? { ...m, endRow: Math.min(m.endRow, heldRow), endColumn: Math.min(m.endColumn, heldColumn) }
+      : m;
+  const merges = worksheet.merges.map((range): MergedRange => {
+    if (!cutsBoxes) return range;
+    const m = held(range);
+    if (m.startRow >= rowStart && m.startColumn >= colStart) return m;
+    if (m.endRow < rowStart || m.endColumn < colStart) return m;
+    const part = {
+      ...m,
+      startRow: Math.max(m.startRow, rowStart),
+      startColumn: Math.max(m.startColumn, colStart),
+    };
+    wholeMerge.set(part, m);
+    return part;
+  });
 
   // Row heights keyed by LOCAL (window-relative) row index.
   //
@@ -1365,11 +1433,24 @@ function gridBody(
     }
   }
 
+  // …with the value and the format of the merge it is a part of.
+  if (wholeMerge.size > 0) {
+    const partAt = new Map(
+      [...wholeMerge].map(([part, m]) => [key(m.startRow, m.startColumn), part]),
+    );
+    for (const cell of worksheet.cells) {
+      const { startRow: row, startColumn: column } = partAt.get(key(cell.row, cell.column)) ?? {};
+      if (row === undefined || column === undefined) continue;
+      const line = cellMatrix[row - rowStart];
+      if (line && column <= colWindowEnd) line[column - colStart] = { ...cell, row, column };
+    }
+  }
+
   // Index merges by ABSOLUTE (startRow, startCol) and mark non-origin positions
   // (also absolute). Only merges that intersect the window matter.
   const mergeOrigins = new Map<string, MergedRange>();
   const insideMerge = new Set<string>();
-  for (const m of worksheet.merges) {
+  for (const m of merges) {
     if (m.endRow < rowStart || m.startRow > rowWindowEnd) continue;
     if (m.endColumn < colStart || m.startColumn > colWindowEnd) continue;
     mergeOrigins.set(key(m.startRow, m.startColumn), m);
@@ -1622,12 +1703,11 @@ function gridBody(
   }
 
   // The columns beside a cell its text may run on over: the ones that hold
-  // nothing, whatever they are filled or ruled with, as far as the page goes.
+  // nothing, whatever they are filled or ruled with, on this page or the next.
   // A merge is a box of its own, empty or not. (Excel's print of our probe
   // run1, which has each of them.) A hidden column is not on the page: it
   // neither stops the text nor gives it any room.
-  const isFree = (r: number, col: number, c: number): boolean => {
-    if (bandEndOfCol.get(col) !== bandEndOfCol.get(c)) return false;
+  const isFree = (r: number, col: number): boolean => {
     const at = key(r + rowStart, col + colStart);
     if (insideMerge.has(at) || mergeOrigins.has(at) || sparklineByCell.has(at)) return false;
     return !stopsText(cellMatrix[r]?.[col]);
@@ -1640,21 +1720,23 @@ function gridBody(
     let [before, after] = [0, 0];
     for (let col = first - 1; flow !== 'left' && col >= 0; col--) {
       if (hiddenCols.has(col)) continue;
-      if (!isFree(r, col, first)) break;
+      if (!isFree(r, col)) break;
       before++;
     }
     for (let col = last + 1; flow !== 'right' && col < colCount; col++) {
       if (hiddenCols.has(col)) continue;
-      if (!isFree(r, col, first)) break;
+      if (!isFree(r, col)) break;
       after++;
     }
     return before + after > 0 ? { before, after } : undefined;
   };
-  // The one cell to the left, where nothing stands in it and no rule between.
+  // The one cell to the left, on the same page, where nothing stands in it and
+  // no rule between.
   const overhangRoom = (r: number, c: number): { before: number; after: number } | undefined => {
     let left = c - 1;
     while (left >= 0 && hiddenCols.has(left)) left--;
-    if (left < 0 || !isFree(r, left, c)) return undefined;
+    if (left < 0 || bandEndOfCol.get(left) !== bandEndOfCol.get(c)) return undefined;
+    if (!isFree(r, left)) return undefined;
     const xf = styles.cellXfs[cellMatrix[r]?.[left]?.styleIndex ?? 0];
     if (xf && bordersFromXf(xf, styles)?.right) return undefined;
     return { before: 1, after: 0 };
@@ -1670,11 +1752,48 @@ function gridBody(
     let last = c;
     for (let col = c + 1; col < colCount; col++) {
       if (hiddenCols.has(col)) continue;
-      if (!isFree(r, col, c) || !isAcross(cellMatrix[r]?.[col])) break;
+      if (!isFree(r, col) || !isAcross(cellMatrix[r]?.[col])) break;
       last = col;
     }
     return last;
   };
+
+  // How far a merged cell reaches out of the window, on each side.
+  let across: TrackSpan | undefined;
+  let down: TrackSpan | undefined;
+  const cutOf = (part: MergedRange): CellCut | undefined => {
+    const m = wholeMerge.get(part) ?? part;
+    if (!cutsBoxes || (m === part && isWholeInWindow(m))) return undefined;
+    across ??= trackSpans(
+      defaultColTwips,
+      worksheet.columns.map((col) => ({
+        first: col.min - 1,
+        last: col.max - 1,
+        twips: col.hidden ? 0 : columnTwips(col.widthChars, charTwipsUnit),
+      })),
+    );
+    down ??= trackSpans(
+      defaultRowTwips,
+      worksheet.rowHeights.map((h) => ({
+        first: h.row,
+        last: h.row,
+        twips: h.hidden ? 0 : Math.round(h.heightPt * TWIPS_PER_POINT),
+      })),
+    );
+    const scaledPt = (twips: number): Pt => twipsToPt(Math.round(twips * printScale));
+    const beforePt = scaledPt(across(m.startColumn, part.startColumn));
+    const afterPt = scaledPt(across(Math.min(m.endColumn, colWindowEnd) + 1, m.endColumn + 1));
+    return {
+      beforePt,
+      afterPt,
+      abovePt: scaledPt(down(m.startRow, part.startRow)),
+      belowPt: scaledPt(down(Math.min(m.endRow, rowWindowEnd) + 1, m.endRow + 1)),
+      ...(beforePt > 0 ? { comesFromBefore: true } : {}),
+      ...(afterPt > 0 ? { goesOnAfter: true } : {}),
+    };
+  };
+  // How wide the words of a cell come out that may stand on two pages (see bandedTables).
+  const wordsOf = new Map<TableCell, WordsAcross>();
 
   const rows: Array<TableRow> = [];
   // §18.3.1.70 `headings` — the sheet row each emitted row IS, for the printed
@@ -1705,7 +1824,7 @@ function gridBody(
         // Origin sits to our left in the same row OR above in same column.
         // Above-in-same-column case becomes a vMerge=continue cell so the
         // visual column count of this row stays equal to colCount.
-        const verticalParent = verticalMergeParent(worksheet.merges, absR, absC);
+        const verticalParent = verticalMergeParent(merges, absR, absC);
         if (verticalParent && absC === verticalParent.startColumn) {
           // A merge is ONE box, and its continuation rows carried no paint at
           // all — so a two-row merge filled one row's worth and its outline had
@@ -1719,12 +1838,13 @@ function gridBody(
           const originXf = originCell ? styles.cellXfs[originCell.styleIndex ?? 0] : undefined;
           const own = cellMatrix[r]?.[c];
           const ownXf = own ? styles.cellXfs[own.styleIndex ?? 0] : undefined;
+          const rules =
+            (ownXf ? bordersFromXf(ownXf, styles) : undefined) ??
+            (originXf ? bordersFromXf(originXf, styles) : undefined);
           cells.push(
             makeVerticalContinuation(verticalParent, colWindowEnd, absR, rowWindowEnd, {
               shading: originXf ? shadingFromXf(originXf, styles) : undefined,
-              borders:
-                (ownXf ? bordersFromXf(ownXf, styles) : undefined) ??
-                (originXf ? bordersFromXf(originXf, styles) : undefined),
+              borders: openWhereCut(rules, cutOf(verticalParent)),
             }),
           );
         }
@@ -2181,6 +2301,8 @@ function gridBody(
                 : countedDigitTwips(xf, styles, charTwipsUnit),
               rotated ? turnedTwips! : boxTwips,
             )));
+      const cut = merge ? cutOf(merge) : undefined;
+      borders = openWhereCut(borders, cut);
       const properties: CellProperties = {
         ...(mergeSpan > 1
           ? { colSpan: mergeSpan }
@@ -2193,8 +2315,12 @@ function gridBody(
         ...(merge && Math.min(merge.endRow, rowWindowEnd) > merge.startRow
           ? { merge: 'start' as const }
           : {}),
-        // …unless the print area cuts the merge, as a page does (sliceRowCells).
-        ...(merge && isWholeOnPage(merge) ? { leavesRowHeight: true as const } : {}),
+        // …unless the print area cuts the merge, for an output that has no box to
+        // cut the words by.
+        ...(merge && (cutsBoxes || isWholeInWindow(merge))
+          ? { leavesRowHeight: true as const }
+          : {}),
+        ...(cut ? { cut } : {}),
         ...(shading ? { shading } : {}),
         ...(dataBar ? { dataBar } : {}),
         ...(icon ? { icon } : {}),
@@ -2389,7 +2515,11 @@ function gridBody(
         });
       }
       cellColumns.push(c);
-      cells.push({ properties, content });
+      const cell: TableCell = { properties, content };
+      if (cutsBoxes && !rotated && (mergeSpan > 1 || textRoom || textAcross > 0)) {
+        wordsOf.set(cell, { widthTwips: textTwips * printScale, flow });
+      }
+      cells.push(cell);
     }
     for (const at of crossings) {
       const { overTwips } = at;
@@ -2584,6 +2714,7 @@ function gridBody(
         sheetLeftPt !== undefined
           ? { sheetLeftPt, drawings: scaledBoxes(print.drawingBoxesPt, printScale) }
           : undefined,
+        cutsBoxes ? wordsOf : undefined,
       );
       reportHeadings();
       return banded;
@@ -2653,6 +2784,22 @@ function gridBody(
   };
 
   return [{ kind: 'table', table }];
+}
+
+/** A cell's rules without those at the sides where the window cuts it: it goes on there. */
+function openWhereCut(
+  borders: CellBorders | undefined,
+  cut: CellCut | undefined,
+): CellBorders | undefined {
+  if (!borders || !cut) return borders;
+  const none: Border = { style: 'none' };
+  return {
+    ...borders,
+    ...(cut.beforePt > 0 ? { left: none } : {}),
+    ...(cut.afterPt > 0 ? { right: none } : {}),
+    ...((cut.abovePt ?? 0) > 0 ? { top: none } : {}),
+    ...((cut.belowPt ?? 0) > 0 ? { bottom: none } : {}),
+  };
 }
 
 function verticalMergeParent(
@@ -4183,7 +4330,7 @@ function mirrorCell(cell: TableCell): TableCell {
   // An overflow span paints only the column its text came from, which is now
   // the span's last one.
   const paintAtEnd = p.paintColumns !== undefined && p.paintColumns < span;
-  if (!p.borders && !p.dataBar && !p.noteFlag && !p.textRoom && !paintAtEnd) return cell;
+  if (!p.borders && !p.dataBar && !p.noteFlag && !p.textRoom && !p.cut && !paintAtEnd) return cell;
   return {
     ...cell,
     properties: {
@@ -4194,7 +4341,19 @@ function mirrorCell(cell: TableCell): TableCell {
       ...(p.noteFlag ? { noteFlag: { ...p.noteFlag, atLeft: !p.noteFlag.atLeft } } : {}),
       ...(paintAtEnd ? { paintAtEnd: true } : {}),
       ...(p.textRoom ? { textRoom: { before: p.textRoom.after, after: p.textRoom.before } } : {}),
+      ...(p.cut ? { cut: mirrorCut(p.cut) } : {}),
     },
+  };
+}
+
+function mirrorCut(cut: CellCut): CellCut {
+  const { beforePt, afterPt, comesFromBefore, goesOnAfter, ...rest } = cut;
+  return {
+    ...rest,
+    beforePt: afterPt,
+    afterPt: beforePt,
+    ...(goesOnAfter ? { comesFromBefore: true } : {}),
+    ...(comesFromBefore ? { goesOnAfter: true } : {}),
   };
 }
 
