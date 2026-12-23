@@ -5,6 +5,7 @@ import { buildTinyPng } from './fixtures/build-png';
 import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
 
+import { pt } from '@/core/ir';
 import { Ream } from '@/index';
 import { writeDocx } from '@/word/docx-writer';
 
@@ -31,6 +32,8 @@ const table = (cells: ReadonlyArray<string>, margins = ''): string =>
     .join('') +
   `</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 
+/** A box's own colour, which shows how wide it is. */
+const filled = '<a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill>';
 const writtenFrom = async (deck: Uint8Array): Promise<string> =>
   strFromU8(unzipSync(await Ream.parse(deck).convert('docx'))['word/document.xml']!);
 const documentOf = (...slides: ReadonlyArray<string>): Promise<string> =>
@@ -191,7 +194,7 @@ describe('a deck written as a Word document', () => {
       return withDot(
         box(
           `<a:p><a:pPr algn="ctr"${para}>${bullet}</a:pPr>${runs}</a:p>`,
-          '',
+          filled,
           ` wrap="none"${body.includes('lIns') ? '' : ' lIns="0"'} rIns="0"${body}`,
         ).replace('prst="rect"', `prst="${geometry}"`),
       );
@@ -246,6 +249,93 @@ describe('a deck written as a Word document', () => {
     const { markersStand: _unset, ...flow } = Ream.parse(slide('a title')).flow;
     const { bytes } = writeDocx({ ...flow, typesetBy: 'word' });
     expect(strFromU8(unzipSync(bytes)['word/document.xml']!)).toContain('wrap="none"');
+  });
+
+  it('gives words that do not wrap the room they need, where a slide sets them', async () => {
+    // The box is 300 points wide and stands 72 from the left; "mm" has 1.666 of its size, with a
+    // fiftieth more 339.86 points at 200.
+    const words = (align = 'ctr', size = 200, text = 'mm'): string =>
+      `<a:p><a:pPr algn="${align}"/><a:r><a:rPr sz="${size * 100}"><a:latin typeface="Arial"/></a:rPr>` +
+      `<a:t>${text}</a:t></a:r></a:p>`;
+    const written = async (
+      paragraphs: string,
+      { sides = [0, 0], shape = '', prst = 'rect', turn = '' } = {},
+    ): Promise<string> => {
+      const [left, right] = sides.map((side) => Math.round(side * EMU));
+      const xml = await documentOf(
+        box(paragraphs, shape, ` wrap="none" lIns="${left}" rIns="${right}"`)
+          .replace('prst="rect"', `prst="${prst}"`)
+          .replace('<a:xfrm>', `<a:xfrm${turn}>`),
+      );
+      const at = (from: RegExp): string => (Number(from.exec(xml)?.[1]) / EMU).toFixed(1);
+      const place = `${at(/<wp:positionH[^>]*><wp:posOffset>(-?\d+)/u)}+${at(/<wp:extent cx="(\d+)"/u)}`;
+      const ins = `${at(/ lIns="(\d+)"/u)}/${at(/ rIns="(\d+)"/u)}`;
+      return `${place} ${ins}${xml.includes('wrap="none"') ? ' unwrapped' : ''}`;
+    };
+    // An invisible box is as wide as they need, on both sides or on the one they run out to.
+    expect(await written(words())).toBe('52.1+339.9 0.0/0.0');
+    expect(await written(words('r'))).toBe('32.1+339.9 0.0/0.0');
+    expect(await written(words('ctr', 200) + words('ctr', 10))).toBe('52.1+339.9 0.0/0.0');
+    // One that starts at the left has its left side where the slide has it.
+    expect(await written(words('l'))).toBe('72.0+300.0 0.0/0.0 unwrapped');
+    expect(await written(words('ctr') + words('r'))).toBe('72.0+300.0 0.0/0.0 unwrapped');
+    // Of lines set right to left the middle is known, the side is not.
+    const rtl = (line: string): string => line.replace('<a:pPr', '<a:pPr rtl="1"');
+    expect(await written(rtl(words()))).toBe('52.1+339.9 0.0/0.0');
+    expect(await written(rtl(words('r')))).toBe('72.0+300.0 0.0/0.0 unwrapped');
+    // The insets give way first, in a box that shows itself too.
+    expect(await written(words('ctr', 170), { sides: [20, 20] })).toBe('72.0+300.0 5.6/5.6');
+    expect(await written(words('ctr', 170), { sides: [20, 20], shape: filled })).toBe(
+      '72.0+300.0 5.6/5.6',
+    );
+    expect(await written(words('l', 170), { sides: [10, 20] })).toBe('72.0+300.0 10.0/1.1');
+    expect(await written(words('r', 170), { sides: [20, 10] })).toBe('72.0+300.0 1.1/10.0');
+    // Not further than the outline reaches, from whose inner edge Word counts them.
+    const outline = (width: number): string =>
+      `<a:ln w="${width * EMU}"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>`;
+    expect(await written(words('ctr', 170), { sides: [20, 20], shape: outline(10) })).toBe(
+      '72.0+300.0 0.6/0.6',
+    );
+    expect(await written(words('ctr', 170), { sides: [20, 20], shape: outline(12) })).toBe(
+      '72.0+300.0 14.0/14.0 unwrapped',
+    );
+    expect(await written(words('ctr', 170), { shape: outline(12) })).toBe(
+      '72.0+300.0 0.0/0.0 unwrapped',
+    );
+    // What shows the box, or turns it, keeps its size.
+    const kept = '72.0+300.0 0.0/0.0 unwrapped';
+    const shadow =
+      '<a:effectLst><a:outerShdw blurRad="0" dist="50800"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>';
+    expect(await written(words(), { shape: filled })).toBe(kept);
+    expect(await written(words(), { shape: outline(1) })).toBe(kept);
+    expect(await written(words(), { shape: `<a:noFill/>${shadow}` })).toBe(kept);
+    expect(await written(words(), { turn: ' rot="600000"' })).toMatch(/ unwrapped$/u);
+    expect(await written(words(), { prst: 'ellipse' })).toBe(kept);
+    // A member of a group gives way with its insets, and keeps its size.
+    const member = (size: number): string => {
+      const alone = box(words('ctr', size), '', ' wrap="none" lIns="254000" rIns="254000"');
+      const { flow } = Ream.parse(buildPptx([alone]));
+      const { shape } = flow.body.find((block) => block.kind === 'shape')!;
+      const { float: _float, ...inner } = shape;
+      const { text: _text, ...group } = inner;
+      const children = [{ shape: inner, xPt: pt(10), yPt: pt(20) }];
+      const body = [{ kind: 'shape' as const, shape: { ...group, children } }];
+      const { bytes } = writeDocx({ ...flow, body });
+      const xml = strFromU8(unzipSync(bytes)['word/document.xml']!);
+      const [place] = /<a:off x="[1-9]\d*" y="\d+"\/><a:ext cx="\d+"/u.exec(xml)!;
+      expect(place).toBe(`<a:off x="${10 * EMU}" y="${20 * EMU}"/><a:ext cx="${300 * EMU}"`);
+      return / lIns="\d+"/u.exec(xml)![0] + (xml.includes('wrap="none"') ? ' unwrapped' : '');
+    };
+    expect(member(170)).toBe(' lIns="70584"');
+    expect(member(200)).toBe(' lIns="254000" unwrapped');
+    // Word draws nothing wider than 22 inches.
+    expect(await written(words('ctr', 900))).toBe('-542.7+1529.4 0.0/0.0');
+    expect(await written(words('ctr', 960))).toBe(kept);
+    // Without words there is nothing to keep in one line.
+    const none = '<a:p><a:endParaRPr sz="1800"/></a:p>';
+    expect(await written(none, { sides: [200, 200], shape: filled })).toBe(
+      '72.0+300.0 200.0/200.0',
+    );
   });
 
   it('keeps the outer spaces of a table’s cell, and adds up the inner ones', async () => {

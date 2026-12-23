@@ -2568,11 +2568,12 @@ function srcRectXml(crop: ImageCrop | undefined): string {
 const WPS_URI = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape';
 
 function shapeDrawingXml(
-  shape: ShapeBlock,
+  stated: ShapeBlock,
   losses: Array<Loss>,
   state: WriteState,
   scope: PartScope,
 ): string {
+  const shape = scope.inTextBox ? stated : withRoomForWords(stated, state);
   const cx = Math.round(shape.width * EMU_PER_PT);
   const cy = Math.round(shape.height * EMU_PER_PT);
   const id = ++state.drawingSeq;
@@ -2646,13 +2647,7 @@ function wspXml(
     '<wps:cNvSpPr/>' +
     spPr +
     txbx +
-    bodyPrXml(
-      insideOutline(
-        unwrappedOrNot(shape, cx / EMU_PER_PT, cy / EMU_PER_PT, state),
-        shape.line,
-        state,
-      ),
-    ) +
+    bodyPrXml(insideOutline(boxTextOf(shape, state), shape.line, state)) +
     '</wps:wsp>'
   );
 }
@@ -2750,7 +2745,7 @@ function memberXml(
   state: WriteState,
   scope: PartScope,
 ): string {
-  const s = member.shape;
+  const s = scope.inTextBox ? member.shape : withRoomForWords(member.shape, state);
   const x = Math.round(member.xPt * EMU_PER_PT);
   const y = Math.round(member.yPt * EMU_PER_PT);
   const cx = Math.round(s.width * EMU_PER_PT);
@@ -3310,31 +3305,79 @@ function boxTextOf(shape: ShapeBlock, state: WriteState): ShapeTextBody | undefi
 }
 
 /**
- * The text of a shape as it goes into a box of Word's, with `wrap="none"` left
- * out where its lines surely fit. Word makes a box that does not wrap as wide as
- * its longest line and leaves its left side where it is: the words a slide
- * centres in such a box stood at its left, and its fill ended with them. A box
- * with room for every line looks the same wrapped.
+ * A shape whose text does not wrap (`wrap="none"`) as a box of Word's that
+ * leaves its words where a slide sets them. Word makes such a box as wide as its
+ * longest line and leaves its left side where it is: words centred in it stood
+ * at its left, and its fill ended with them. A box with room for every line
+ * looks the same wrapped, and so does one without words: it is written as one
+ * that wraps, and
+ *
+ * - where the words need the room of its insets too, these give way, on the side
+ *   or the sides the words run out to;
+ * - where they need more than the whole box, one that shows nothing but them is
+ *   written as wide as they need. Word leaves it in its place past the page's
+ *   sides as well (our probe bxe15).
+ *
+ * What is left does not wrap: words too wide for a box that shows itself or that
+ * stands in a group, and those that start at the left, where Word's side is the
+ * slide's.
  */
-function unwrappedOrNot(
-  shape: ShapeBlock,
-  widthPt: number,
-  heightPt: number,
-  state: WriteState,
-): ShapeTextBody | undefined {
-  const text = boxTextOf(shape, state);
-  if (!text || text.noWrap !== true || !setByDrawingEngine(text, state)) return text;
+function withRoomForWords(shape: ShapeBlock, state: WriteState): ShapeBlock {
+  const { text, line, fill, shadow, transform, float, width } = shape;
+  if (!text || text.noWrap !== true || !setByDrawingEngine(text, state)) return shape;
+  const { noWrap: _noWrap, ...wrapped } = text;
+  if (text.content.every(isEmptyParagraph)) return { ...shape, text: wrapped };
   // Words centred by their own bounds, set along the box or bent are not placed
   // by its sides.
-  if (text.anchorCtr || text.vertical || text.warp) return text;
-  const rect = shapeTextRect(shape.geometry, widthPt, heightPt);
-  const insets = (text.insetLeft ?? DEFAULT_INSET_LR_PT) + (text.insetRight ?? DEFAULT_INSET_LR_PT);
-  const room = widthPt - (rect ? rect.left + rect.right : 0) - insets;
-  if (!text.content.every((el) => el.kind === 'paragraph' && atMostWide(el.paragraph) <= room)) {
-    return text;
+  if (text.anchorCtr || text.vertical || text.warp) return shape;
+  const rect = shapeTextRect(shape.geometry, width, shape.height);
+  // Word counts the insets from the inner edge of the outline: they reach at
+  // least as far in as the outline does.
+  const drawn = line !== undefined && line.fill !== 'none';
+  const least = drawn ? (line.width ?? DEFAULT_LINE_PT) / 2 : 0;
+  const left = Math.max(least, text.insetLeft ?? DEFAULT_INSET_LR_PT);
+  const right = Math.max(least, text.insetRight ?? DEFAULT_INSET_LR_PT);
+  const lines = text.content.map((el) =>
+    el.kind === 'paragraph'
+      ? { width: atMostWide(el.paragraph), side: sideOf(el.paragraph) }
+      : { width: Infinity, side: undefined },
+  );
+  const room = width - (rect ? rect.left + rect.right : 0) - left - right;
+  const short = Math.max(0, ...lines.map((each) => each.width)) - room;
+  if (short <= 0) return { ...shape, text: wrapped };
+  const [side, ...others] = new Set(lines.map((each) => each.side));
+  if (side === undefined || others.length > 0 || !Number.isFinite(short)) return shape;
+  const over = { left: 0, center: short / 2, right: short }[side];
+  if (left - over >= least && right - (short - over) >= least) {
+    const insets = { insetLeft: pt(left - over), insetRight: pt(right - (short - over)) };
+    return { ...shape, text: { ...wrapped, ...insets } };
   }
-  const { noWrap: _noWrap, ...wrapped } = text;
-  return wrapped;
+  const offset = float?.posH?.offsetPt;
+  const alone = fill.kind === 'none' && !drawn && !rect && !shadow && !transform?.rotation60k;
+  if (side === 'left' || !alone || offset === undefined) return shape;
+  if (width + short > MOST_WIDE_PT) return shape;
+  return {
+    ...shape,
+    width: pt(width + short),
+    float: { ...float!, posH: { ...float!.posH!, offsetPt: pt(offset - over) } },
+    text: wrapped,
+  };
+}
+
+/** Whether a block is a paragraph that shows nothing. */
+function isEmptyParagraph(block: BodyElement): boolean {
+  if (block.kind !== 'paragraph') return false;
+  return block.paragraph.runs.every((run) => run.text === '' && !run.inlineImage);
+}
+
+/** The widest a drawing of Word's can be: 22 inches, as its pages. */
+const MOST_WIDE_PT = 22 * 72;
+
+/** The side of its box that a paragraph's lines stand at, or its middle; none for one set to both. */
+function sideOf({ properties }: Paragraph): 'left' | 'center' | 'right' | undefined {
+  const { alignment = 'left', bidi } = properties;
+  if (alignment === 'center') return 'center';
+  return bidi !== true && (alignment === 'left' || alignment === 'right') ? alignment : undefined;
 }
 
 /**

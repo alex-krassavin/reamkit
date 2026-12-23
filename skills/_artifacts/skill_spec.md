@@ -2451,10 +2451,29 @@ the leaning italic (cs1). The builder that repeats a row by language is
     writer does not know how wide it is.
   - What a bullet adds to the first line of its box has no space above it to come off, nor does what is more than that
     space: such lines stand up to 4 pt low.
-  - A box whose lines may be wider than it keeps `wrap="none"`, and Word its left side.
+  - What becomes of a box whose lines may be wider than it: the entry below.
   - Words that run over their box are cut in the copy, as Word cuts them (group.pptx p. 2, with_japanese.pptx). The
     writer does not know how high the words are.
   - A diagram never breaks a word that is too long for its box, and Word does (fdo79822's "Community").
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
+### Words wider than their box in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 3c4f493)
+
+- **Change:** a slide's box that does not wrap its words (`wrap="none"`) is written as one that wraps in more cases than
+  where every line surely fits (`withRoomForWords`, `src/word/docx-writer.ts`; the widths are those of the entry above):
+  - One without words always. An empty bar narrower than its own insets was left to Word's width.
+  - Where the lines need the room of the insets too, these give way: both for centred words, the one on the other side for
+    words at the left or the right. Not further than half the outline, from whose inner edge Word counts them.
+  - An invisible rectangle, unturned and in no group, whose words are centred or stand at the right, is written as wide as
+    they need, its side moved out by as much. The words overlap what they overlapped, and the box shows nothing.
+- **Measured in Word** (Word for Mac, mode 15, our probe bxe15, 13 boxes): a box stands where its offset says past either
+  side of the paper, or both, filled or not, and centres its words in its whole width. One that does not wrap keeps its
+  left side for words at the left, in the middle and at the right alike. Our own page has each within 0.1 pt.
+- **Counted** in the copies of 485 decks: 20 change. Of the 608 boxes that did not wrap and had centred words or words at
+  the right 21 are left; 948 of the 20 decks' 20096 words stand out of place, 1061 before, in no copy more.
+- **Open:** a box that shows itself, stands in a group or is no rectangle, and whose words are wider than it: Word makes
+  it as wide as they are (4 boxes). WordArt, words down the box and those centred by their own bounds (17).
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/deck-to-docx.test.ts`.
 
