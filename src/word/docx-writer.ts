@@ -83,7 +83,10 @@ import { framedChart } from '@/core/document-model/chart-frame';
 
 import { FEATURES, pt } from '@/core/ir';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
+import { presetTextRect } from '@/core/drawingml/preset-geometry';
+import { standardFace, standardWidth } from '@/pdf-reader/standard-widths';
 import { detectImageFormat } from '@/core/images';
+import { keptHref } from '@/core/links';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { CUSTOM_FORMATS } from '@/word/numbering-parser';
 import { REL_CORE_PROPERTIES, buildOpcPackage } from '@/core/opc';
@@ -321,6 +324,8 @@ interface WriteState {
   // drawings stand before the paragraph they are anchored in, a page-opening
   // one included (see `drawingsHungOff`).
   readonly typesetByWord: boolean;
+  // The text of the boxes is the drawing engine's, a deck's or a sheet's.
+  readonly drawnText: boolean;
   // The package's defaults do not state the model's own 11pt: some run or
   // paragraph mark of this Word document states its size nowhere (see
   // `sizeStatedNowhere`), its package leaves `w:rPrDefault` out, or states
@@ -435,6 +440,8 @@ export function writeDocx(flow: FlowDoc): WriteResult {
     numbered: flow.numbering !== undefined,
     ...(flow.numbering ? { numbering: flow.numbering } : {}),
     typesetByWord: flow.typesetBy === 'word',
+    drawnText:
+      flow.typesetBy === 'powerpoint' || flow.typesetBy === 'excel' || flow.markersStand === false,
     sizeStatedNowhere,
     rootCsPt: !sizeStatedNowhere
       ? DEFAULT_RUN.fontSizePt
@@ -1718,6 +1725,19 @@ function emitBody(
   blocks.forEach((el, idx) => {
     if (lifted.has(idx)) return;
     const closing = sectPrByClosingIndex.get(idx);
+    // A floating table hangs off the paragraph after it, and stands on the page
+    // that one opens. A slide's belongs to the page before: bug62513.pptx's
+    // accounts came out on the slide after their own. It gets a paragraph there.
+    const above = blocks[idx - 1];
+    if (
+      !state.typesetByWord &&
+      el.kind === 'paragraph' &&
+      el.paragraph.properties.pageBreakBefore === true &&
+      above?.kind === 'table' &&
+      above.table.properties.float
+    ) {
+      out.push(POINT_HIGH_PARAGRAPH);
+    }
     const anchored =
       closing === undefined ? floatingDrawingRun(el, losses, state, scope) : undefined;
     if (anchored !== undefined) {
@@ -2478,7 +2498,7 @@ function wspXml(
     '<wps:cNvSpPr/>' +
     spPr +
     txbx +
-    bodyPrXml(boxTextOf(shape)) +
+    bodyPrXml(unwrappedOrNot(shape, cx / EMU_PER_PT, cy / EMU_PER_PT, state)) +
     '</wps:wsp>'
   );
 }
@@ -2842,6 +2862,9 @@ function txbxXml(
   return `<wps:txbx${id}><w:txbxContent>${inner.join('')}</w:txbxContent></wps:txbx>`;
 }
 
+const POINT_HIGH_PARAGRAPH =
+  '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>';
+
 // A shape's text as a `wps:bodyPr` says it, where that says a thing otherwise
 // than the document the shape was read from.
 function boxTextOf(shape: ShapeBlock): ShapeTextBody | undefined {
@@ -2868,8 +2891,85 @@ function boxTextOf(shape: ShapeBlock): ShapeTextBody | undefined {
   };
 }
 
-// §21.1.2.1.1 `@tIns`/`@bIns` — what they are where the text states none.
+/**
+ * The text of a shape as it goes into a box of Word's, with `wrap="none"` left
+ * out where its lines surely fit. Word makes a box that does not wrap as wide as
+ * its longest line and leaves its left side where it is: the words a slide
+ * centres in such a box stood at its left, and its fill ended with them. A box
+ * with room for every line looks the same wrapped.
+ */
+function unwrappedOrNot(
+  shape: ShapeBlock,
+  widthPt: number,
+  heightPt: number,
+  state: WriteState,
+): ShapeTextBody | undefined {
+  const text = boxTextOf(shape);
+  if (text?.noWrap !== true || !state.drawnText) return text;
+  // Words centred by their own bounds, set along the box or bent are not placed
+  // by its sides.
+  if (text.anchorCtr || text.vertical || text.warp) return text;
+  const { geometry, line } = shape;
+  const preset = geometry.kind === 'preset' ? (geometry.preset ?? 'rect') : undefined;
+  if (preset === undefined) return text;
+  const rect = presetTextRect(preset, widthPt, heightPt, geometry.adjust ?? new Map());
+  // Which part of another shape Word sets its text in is not known here.
+  if (!rect && preset !== 'rect') return text;
+  // Word counts the insets from the inner edge of the line round the box.
+  const outline = line && line.fill !== 'none' ? (line.width ?? DEFAULT_LINE_PT) : 0;
+  const insets = (text.insetLeft ?? DEFAULT_INSET_LR_PT) + (text.insetRight ?? DEFAULT_INSET_LR_PT);
+  const room = widthPt - (rect ? rect.left + rect.right : 0) - insets - outline;
+  if (!text.content.every((el) => el.kind === 'paragraph' && atMostWide(el.paragraph) <= room)) {
+    return text;
+  }
+  const { noWrap: _noWrap, ...wrapped } = text;
+  return wrapped;
+}
+
+/**
+ * A width in points that the lines of a paragraph stay within, its indents
+ * included. The writer has no faces to measure with: it goes by the widths of
+ * the standard ones, and by a quarter more for a face that is none of them,
+ * which Verdana needs and Calibri does not. What it cannot tell the width of is
+ * as wide as can be.
+ */
+function atMostWide({ properties, runs }: Paragraph): number {
+  let [line, widest] = [0, 0];
+  for (const run of runs) {
+    const { fontSizePt, letterSpacingPt = 0, caps, smallCaps } = run.properties;
+    if (fontSizePt === undefined || run.inlineImage || run.text.includes('\t')) return Infinity;
+    const wide = atMostWideLetter(run.properties);
+    for (const char of caps || smallCaps ? run.text.toUpperCase() : run.text) {
+      line = char === '\n' ? 0 : line + wide(char) * fontSizePt + Math.max(0, letterSpacingPt);
+      widest = Math.max(widest, line);
+    }
+  }
+  const { indentLeft = 0, indentRight = 0, indentFirstLine = 0 } = properties;
+  return widest + Math.max(0, indentLeft) + Math.max(0, indentRight) + Math.max(0, indentFirstLine);
+}
+
+/** How wide a letter is at the most in a run's face, in shares of the size. */
+function atMostWideLetter({ fontFamily, bold }: RunProperties): (char: string) => number {
+  const family = (fontFamily?.ascii ?? '').trim();
+  const measured = /^(?:arial|helvetica|times new roman|times|courier new|courier)$/iu.test(family);
+  const even = !measured && /mono|consol|menlo|monaco|code|typewriter|courier/iu.test(family);
+  const face = (measured && standardFace(bold ? `${family} Bold` : family)) || undefined;
+  const standard = face ?? (bold ? 'Helvetica-Bold' : 'Helvetica');
+  // A fiftieth for the face that stands in for a measured one.
+  const share = (measured ? 1.02 : 1.25) / 1000;
+  return (char) => {
+    const width = standardWidth(standard, -1, char);
+    return width === undefined ? 1.2 : even ? 0.62 : width * share;
+  };
+}
+
+// §21.1.2.1.1 `@tIns`/`@bIns`, `@lIns`/`@rIns` — what they are where the text
+// states none.
 const DEFAULT_INSET_TB_PT = 3.6;
+const DEFAULT_INSET_LR_PT = 7.2;
+
+// §20.1.2.2.24 `a:ln@w` — how wide an outline is that does not say.
+const DEFAULT_LINE_PT = 0.75;
 
 function bodyPrXml(text: ShapeTextBody | undefined): string {
   if (!text) return '<wps:bodyPr/>';
@@ -2986,7 +3086,11 @@ function tableXml(
   }
   const grid = table.grid.map((w) => `<w:gridCol w:w="${twips(w)}"/>`).join('');
   const rows = table.rows.map((row) => rowXml(row, table.grid, losses, state, scope)).join('');
-  return `<w:tbl>${tblPrXml(table.properties, style)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
+  // A slide's table keeps the widths of its grid, whatever its cells hold.
+  const properties: TableProperties = state.drawnText
+    ? { layout: 'fixed', ...table.properties }
+    : table.properties;
+  return `<w:tbl>${tblPrXml(properties, style)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 
 /**
@@ -3369,11 +3473,20 @@ function paragraphXml(
 
 // w:hyperlink container: @r:id for an external target (allocates a rel),
 // @w:anchor for an internal bookmark reference.
-function hyperlinkXml(run: Run, inner: string, _state: WriteState, scope: PartScope): string {
-  if (run.href !== undefined) {
+function hyperlinkXml(run: Run, inner: string, state: WriteState, scope: PartScope): string {
+  const target = run.href === undefined ? undefined : keptHref(run.href);
+  if (target !== undefined) {
     const id = `rId${++scope.relSeq}`;
-    scope.rels.push({ id, type: REL_HYPERLINK, target: run.href, targetMode: 'External' });
+    scope.rels.push({ id, type: REL_HYPERLINK, target, targetMode: 'External' });
     return `<w:hyperlink r:id="${id}">${inner}</w:hyperlink>`;
+  }
+  if (run.href !== undefined) {
+    state.losses.push({
+      severity: 'degraded',
+      feature: FEATURES.hyperlinks,
+      detail: 'a link whose target has a disallowed scheme is written as plain text',
+    });
+    return inner;
   }
   return `<w:hyperlink w:anchor="${escapeAttr(run.anchor!)}">${inner}</w:hyperlink>`;
 }

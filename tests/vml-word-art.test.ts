@@ -448,7 +448,9 @@ describe('a text watermark as Word writes it', () => {
     expect(svg).toContain(
       'fill="#CC0000" fill-opacity="0.25" stroke="#000080" stroke-width="0.75"',
     );
-    expect(svg).toContain('vector-effect="non-scaling-stroke"');
+    // Round the letters as they stand on the page, so the stretch leaves it so.
+    expect(svg).toMatch(/<path d="[^"]*" fill="#CC0000" fill-opacity="0.25" stroke="#000080"/u);
+    expect(svg).not.toContain('vector-effect');
     expect(new TextDecoder().decode(writeHtml(flow).bytes)).toContain('color:#CC000040');
   });
 });

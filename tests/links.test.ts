@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 
+import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { Ream } from '@/core/converter/ream';
 import { iriToUri } from '@/core/links';
+import { writeDocx } from '@/word/docx-writer';
 import { PdfName } from '@/pdf/objects';
 import { PdfFile } from '@/pdf-reader/document';
 
@@ -172,5 +174,47 @@ describe('iriToUri (RFC 3987 §3.1)', () => {
 
   it('encodes astral characters as four octets and a lone surrogate as U+FFFD', () => {
     expect(iriToUri('https://x.dev/\u{1F600}?\uD800')).toBe('https://x.dev/%F0%9F%98%80?%EF%BF%BD');
+  });
+});
+
+describe('the links of a written .docx', () => {
+  const written = (target: string): readonly [string | undefined, number, string] => {
+    const docx = buildDocxFromBody(
+      '<w:p><w:hyperlink r:id="rId31"><w:r><w:t>words</w:t></w:r></w:hyperlink></w:p>',
+      { hyperlinks: { rId31: target } },
+    );
+    const { bytes, losses } = writeDocx(Ream.parse(docx).flow);
+    const parts = unzipSync(bytes);
+    const rels = strFromU8(parts['word/_rels/document.xml.rels']!);
+    return [
+      /Target="([^"]*)" TargetMode="External"/.exec(rels)?.[1],
+      losses.filter((l) => l.feature === 'hyperlinks').length,
+      strFromU8(parts['word/document.xml']!),
+    ];
+  };
+
+  it.each([
+    'https://example.com/a',
+    'mailto:a@example.com',
+    'file:///C:/a%20b.docx',
+    'C:\\a.docx',
+    'New/test.docx',
+    'tel:+123456789',
+    '#place:1',
+  ])('keep %s', (target) => {
+    expect(written(target).slice(0, 2)).toEqual([target, 0]);
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    ' JavaScript:alert(1)',
+    'vbscript:x',
+    'data:text/html,x',
+    'ms-msdt:/id',
+  ])('do not lead to %s, and say so', (target) => {
+    const [kept, told, document] = written(target);
+    expect([kept, told]).toEqual([undefined, 1]);
+    expect(document).toContain('words');
+    expect(document).not.toContain('<w:hyperlink');
   });
 });

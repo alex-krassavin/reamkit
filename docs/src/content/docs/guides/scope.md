@@ -255,7 +255,8 @@ the page it belongs is written back as
 the `wp:anchor` that puts it there (§20.4.2.3) rather than flattened into the
 text flow. No image part the format cannot show goes into the package: JPEG
 2000 is not among the parts §15.2.14 admits, and is dropped with a loss that
-names it rather than written as a hole. The xlsx round-trip preserves the grid — cells, styles,
+names it rather than written as a hole. A slide's table is written as a
+floating one on its own slide's page, with its columns' widths fixed. The xlsx round-trip preserves the grid — cells, styles,
 merges, the print model, conditional formatting, sparklines, tables and embedded
 charts — and is byte-stable across a read↔write loop. A chart is written back into the
 cells it was anchored to (`xdr:twoCellAnchor`, `editAs` and all), or into those under
@@ -408,7 +409,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   hidden runs on into the next. Converted to `.docx`, a document keeps its
   hidden text, still hidden.
 - **Hyperlinks** — external (clickable PDF annotations + HTML `<a>`, scheme-allowlisted)
-  and internal: bookmarks become named destinations / `#`-anchors. A PDF link's
+  and internal: bookmarks become named destinations / `#`-anchors. A written `.docx` keeps
+  a link to a file as well, and none that would run something. A PDF link's
   address is written as the 7-bit ASCII URI §12.6.4.7 asks for: an IDNA host and
   percent-encoded UTF-8. Its description reads as written, in any script and in
   right-to-left order.

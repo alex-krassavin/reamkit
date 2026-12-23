@@ -1415,6 +1415,47 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (for 1.40.1)
+
+- **Change:** a table of a deck (or of a `.ppt`) is written so that Word draws it on its slide (a847656 on v1):
+  - It stays on its slide's page. Word hangs a floating table off the paragraph after it and stands it on that
+    paragraph's page; the one after a slide's last table opens the next slide's. Such a table gets a paragraph one point
+    high of its own.
+  - Its layout is written as fixed (8b0f470 on v1). With a grid alone the columns took their widths from the words in
+    them, and a table could run off the slide.
+- **Skills, docs:** `guides/scope.md` says so of the `.docx` output; no skill speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
+### A written .docx leads to nothing that runs — 2026-12-23, reamkit 1.40.0 (for 1.40.1)
+
+- **Change:** the `.docx` writer keeps a link whose target is a web or mail address, `file:`, `ftp:`, `ftps:`, `tel:`, or has no
+  scheme (a file beside the document, a drive's path). Any other (`javascript:`, `data:`, `ms-msdt:`) is written as plain
+  words and told as a loss (`hyperlinks`, degraded), as in HTML. It wrote whatever it was given; HTML, SVG, Markdown and PDF
+  have had their own, narrower list all along (`sanitizeHref`). In the code: `keptHref` in `src/core/links.ts`.
+- **Skills, docs:** `guides/scope.md` says so of links; no skill speaks of a written document's.
+- **Checks:** `tests/links.test.ts`.
+
+### The line round WordArt's letters in SVG — 2026-12-23, reamkit 1.40.0 (for 1.40.1)
+
+- **Change:** WordArt with a line round its letters is written as the outline of each letter as it stands on the page, with
+  the line in the page's points (20bd62c on v1). The letters were a `<use>` in a stretched group with
+  `vector-effect="non-scaling-stroke"`, which a `<use>` does not hand to the path it stands for, so the line was stretched
+  with the letter and the WordArt a blot. The PDF had it right, and WordArt without a line is written as before.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/vml-word-art.test.ts` asks for the path and its width.
+
+### Centred words of a slide's box that does not wrap, in a written `.docx` — 2026-12-23, reamkit 1.40.0 (for 1.40.1)
+
+- **Change:** `wrap="none"` is left out of a deck's or a sheet's box where every line surely fits it: by the widths of the
+  standard faces (Adobe's) for Arial, Times New Roman and Courier New, a quarter more than Arial's for another face, 0.62 of
+  the size a letter for one that sets all alike. Word makes a box that does not wrap as wide as its longest line and leaves
+  its left side where it is, so a centred title stood at the left of its box and the box's fill ended with it.
+- **Not as on v1** (69643dd): the box's line is taken off its room, for 1.40.0 does not write the insets from the line's
+  inner edge; and only a box, or a preset whose text rectangle was measured, wraps.
+- **Open:** a box whose lines may be wider than it keeps `wrap="none"`, and Word its left side.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
 ### Text a tracked change deleted, in a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 3f5f1bb)
 
 - **Change:** it is left out: a run with `sprmCFRMarkDel` (0x0800, [MS-DOC] §2.6.1; sprm 65 in a
@@ -7259,6 +7300,15 @@ what was done:
 - **Change:** `metadata.library_version` of all four skills, and the library
   version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.39.0 to
   1.40.0. The guidance the release changes was reviewed and recorded commit
+  by commit in the entries above. No skill changes with the bump.
+- **Checks:** the gate on the release commit, `tests/skills` among it, and
+  `intent maintainer check`.
+
+### Release 1.40.1 — 2026-12-23
+
+- **Change:** `metadata.library_version` of all four skills, and the library
+  version in `domain_map.yaml` and `skill_tree.yaml`, go from 1.40.0 to
+  1.40.1. The guidance the release changes was reviewed and recorded commit
   by commit in the entries above. No skill changes with the bump.
 - **Checks:** the gate on the release commit, `tests/skills` among it, and
   `intent maintainer check`.

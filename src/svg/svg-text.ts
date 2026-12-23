@@ -90,17 +90,27 @@ export class SvgGlyphs {
     const key = `g${String(face)}-${String(gid)}${shift === 0 ? '' : `s${fmtEm(shift)}`}`;
     const known = this.ids.get(key);
     if (known !== undefined) return known;
-    // A glyph the face keeps only to show a format control (a ZWNJ's bar, a
-    // ZWJ's crossed one) draws nothing, as the PDF's subset leaves it.
-    const outline = formatControlGlyphs(font.parsed).has(gid) ? undefined : source.path(gid);
-    if (!outline || outline.length === 0) {
+    const path = this.outline(font, gid);
+    if (path.length === 0) {
       this.ids.set(key, null);
       return null;
     }
-    const path = shift === 0 ? outline : outline.map((seg) => movedSegment(seg, shift));
     this.defs.push(`<path id="${key}" d="${svgPathData(path, fmtEm)}"/>`);
     this.ids.set(key, key);
     return key;
+  }
+
+  /**
+   * The outline of glyph `gid` of `font` in a one-unit em, y up: empty for a
+   * glyph with no ink.
+   */
+  outline(font: FontResource, gid: number): ReadonlyArray<PathSeg> {
+    // A glyph the face keeps only to show a format control (a ZWNJ's bar, a
+    // ZWJ's crossed one) draws nothing, as the PDF's subset leaves it.
+    if (formatControlGlyphs(font.parsed).has(gid)) return [];
+    const path = this.sourceOf(font)?.path(gid) ?? [];
+    const shift = (font.parsed.glyphShifts?.get(gid) ?? 0) / font.parsed.unitsPerEm;
+    return shift === 0 ? path : path.map((seg) => placedSegment(seg, [1, 0, 0, 1, shift, 0]));
   }
 
   /** The `<defs>` holding every glyph used, or nothing when none was. */
@@ -566,74 +576,99 @@ function emitMathToken(
  * measured at, as the PDF does, so the block still ends where the layout said.
  */
 function emitWarped(out: Array<string>, item: TextLineItem, ctx: SvgLineCtx): void {
-  const warp = item.warp!;
   let cursor: number = item.originX;
   for (const tok of item.line.tokens) {
-    if (tok.kind !== 'text' || tok.isSpace) {
-      cursor += tok.widthPt;
-      continue;
-    }
-    const size = tok.fontSizePt;
-    // The line round the letters is as wide as it is stated, however far they
-    // are stretched (ISO 32000-1 §9.3.6 has it in the page's units).
-    const { textOutline } = tok.resolvedRun;
-    const outlined = textOutline
-      ? ` stroke="#${textOutline.colorHex}" stroke-width="${fmt(textOutline.widthPt)}"`
-      : '';
-    const steady = textOutline ? ' vector-effect="non-scaling-stroke"' : '';
-    // The warp's matrix maps the glyph's text space (y up) into the page's
-    // top-left frame; the em is the size.
-    const group = (
-      m: readonly [number, number, number, number, number, number],
-      uses: string,
-      hex = tok.resolvedRun.colorHex,
-    ) =>
-      `<g transform="matrix(${fmt(m[0] * size)} ${fmt(m[1] * size)} ${fmt(m[2] * size)} ` +
-      `${fmt(m[3] * size)} ${fmt(m[4])} ${fmt(m[5])})"${fillOf(tok, hex)}${outlined}>` +
-      `${uses}</g>`;
-    // The scripts of India go onto the curve as the shaper set them, glyph by
-    // glyph in its order, a mark lifted off the baseline in its own matrix.
-    if (tok.font.measure.clustered(tok.text)) {
-      const glyphs = warpGlyphRun(
-        warp,
-        tok.font.measure.glyphRun(tok.text),
-        cursor,
-        tok.widthPt,
-        size / tok.font.parsed.unitsPerEm,
-        item.baselineY,
+    if (tok.kind === 'text' && !tok.isSpace) emitWarpedToken(out, tok, item, cursor, ctx);
+    cursor += tok.widthPt;
+  }
+}
+
+/** A glyph of a letter set on a warp's curve, and how far along the letter it stands, in ems. */
+interface WarpedGlyph {
+  readonly gid: number;
+  readonly pen: number;
+}
+
+/** One token of a warped line, which begins `cursor` along it. */
+function emitWarpedToken(
+  out: Array<string>,
+  tok: TextToken,
+  item: TextLineItem,
+  cursor: number,
+  ctx: SvgLineCtx,
+): void {
+  const warp = item.warp!;
+  const size = tok.fontSizePt;
+  const { textOutline } = tok.resolvedRun;
+  // The warp's matrix maps the glyph's text space (y up) into the page's
+  // top-left frame; the em is the size.
+  const show = (m: Matrix, glyphs: ReadonlyArray<WarpedGlyph>, hex?: string): void => {
+    const [a, b, c, d] = [m[0] * size, m[1] * size, m[2] * size, m[3] * size];
+    const fill = fillOf(tok, hex);
+    if (textOutline) {
+      // The line round the letters is as wide as it is stated, however far they
+      // are stretched (ISO 32000-1 §9.3.6 has it in the page's units), so it is
+      // drawn round them as they stand on the page.
+      const path = glyphs.flatMap(({ gid, pen }) =>
+        ctx.glyphs
+          .outline(tok.font, gid)
+          .map((seg) => placedSegment(seg, [a, b, c, d, m[4] + pen * a, m[5] + pen * b])),
       );
-      // A syllable a run boundary cut: each glyph in its first character's colour.
-      const colours = tok.charColorsHex;
-      const sources = colours ? tok.font.measure.glyphSources(tok.text) : undefined;
-      for (const g of glyphs) {
-        const id = ctx.glyphs.use(tok.font, g.gid);
-        const hex = sources ? colours?.[sources[g.index]!] : undefined;
-        if (id) out.push(group(g.matrix, `<use href="#${id}"${steady}/>`, hex));
-      }
-      cursor += tok.widthPt;
-      continue;
+      if (path.length === 0) return;
+      const width = fmt(textOutline.widthPt);
+      out.push(
+        `<path d="${svgPathData(path, fmt)}"${fill} ` +
+          `stroke="#${textOutline.colorHex}" stroke-width="${width}"/>`,
+      );
+      return;
     }
-    const chars = [...tok.text];
-    const raw = chars.map((c) => tok.font.measure.textWidthPt(c, size));
-    const total = raw.reduce((a, b) => a + b, 0);
-    const k = total > 0 ? tok.widthPt / total : 1;
-    for (let i = 0; i < chars.length; i++) {
-      const adv = raw[i]! * k;
-      const m = warpGlyphMatrix(warp, cursor, adv, item.baselineY);
-      cursor += adv;
-      if (!m) continue;
-      const run = tok.font.measure.glyphRun(chars[i]!);
-      const upem = tok.font.parsed.unitsPerEm;
-      const uses: Array<string> = [];
-      let pen = 0;
-      for (let g = 0; g < run.gids.length; g++) {
-        const id = ctx.glyphs.use(tok.font, run.gids[g]!);
-        if (id) uses.push(`<use href="#${id}"${pen !== 0 ? ` x="${fmtEm(pen)}"` : ''}${steady}/>`);
-        pen += (run.advances[g] ?? 0) / upem;
-      }
-      if (uses.length === 0) continue;
-      out.push(group(m, uses.join('')));
+    const uses = glyphs.flatMap(({ gid, pen }) => {
+      const id = ctx.glyphs.use(tok.font, gid);
+      return id ? [`<use href="#${id}"${pen !== 0 ? ` x="${fmtEm(pen)}"` : ''}/>`] : [];
+    });
+    if (uses.length === 0) return;
+    const matrix = [a, b, c, d, m[4], m[5]].map(fmt).join(' ');
+    out.push(`<g transform="matrix(${matrix})"${fill}>${uses.join('')}</g>`);
+  };
+  // The scripts of India go onto the curve as the shaper set them, glyph by
+  // glyph in its order, a mark lifted off the baseline in its own matrix.
+  if (tok.font.measure.clustered(tok.text)) {
+    const glyphs = warpGlyphRun(
+      warp,
+      tok.font.measure.glyphRun(tok.text),
+      cursor,
+      tok.widthPt,
+      size / tok.font.parsed.unitsPerEm,
+      item.baselineY,
+    );
+    // A syllable a run boundary cut: each glyph in its first character's colour.
+    const colours = tok.charColorsHex;
+    const sources = colours ? tok.font.measure.glyphSources(tok.text) : undefined;
+    for (const g of glyphs) {
+      const hex = sources ? colours?.[sources[g.index]!] : undefined;
+      show(g.matrix, [{ gid: g.gid, pen: 0 }], hex);
     }
+    return;
+  }
+  const chars = [...tok.text];
+  const raw = chars.map((c) => tok.font.measure.textWidthPt(c, size));
+  const total = raw.reduce((a, b) => a + b, 0);
+  const k = total > 0 ? tok.widthPt / total : 1;
+  let along = cursor;
+  for (let i = 0; i < chars.length; i++) {
+    const adv = raw[i]! * k;
+    const m = warpGlyphMatrix(warp, along, adv, item.baselineY);
+    along += adv;
+    if (!m) continue;
+    const run = tok.font.measure.glyphRun(chars[i]!);
+    const upem = tok.font.parsed.unitsPerEm;
+    let pen = 0;
+    const glyphs = run.gids.map((gid, g): WarpedGlyph => {
+      const at = pen;
+      pen += (run.advances[g] ?? 0) / upem;
+      return { gid, pen: at };
+    });
+    show(m, glyphs);
   }
 }
 
@@ -658,17 +693,15 @@ function fmt(n: number): string {
   return Object.is(r, -0) ? '0' : String(r);
 }
 
-/** A path segment moved `dx` right. */
-function movedSegment(seg: PathSeg, dx: number): PathSeg {
-  switch (seg.op) {
-    case 'move':
-    case 'line':
-      return { ...seg, x: seg.x + dx };
-    case 'cubic':
-      return { ...seg, x1: seg.x1 + dx, x2: seg.x2 + dx, x: seg.x + dx };
-    case 'close':
-      return seg;
-  }
+type Matrix = readonly [number, number, number, number, number, number];
+
+/** A path segment where a matrix takes it. */
+function placedSegment(seg: PathSeg, [a, b, c, d, e, f]: Matrix): PathSeg {
+  if (seg.op === 'close') return seg;
+  const at = (x: number, y: number) => ({ x: a * x + c * y + e, y: b * x + d * y + f });
+  if (seg.op !== 'cubic') return { ...seg, ...at(seg.x, seg.y) };
+  const [one, two] = [at(seg.x1, seg.y1), at(seg.x2, seg.y2)];
+  return { ...seg, ...at(seg.x, seg.y), x1: one.x, y1: one.y, x2: two.x, y2: two.y };
 }
 
 /** A coordinate in a one-unit em, to a ten-thousandth of it. */
