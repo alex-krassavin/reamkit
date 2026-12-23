@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "81f260cecf4d7e70c1c786877764c2f70b3b1a5a8524b4c168f1f2281fea5005",
+      "fingerprint": "eb3fd9fb2bf08127752bdf27a060afa0849b2bb02287e46197920200f6ed9655",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "6a1684cfe80eeff61d03959f774d00bb3e372bf1608349c254dc50da2581e30c",
+        "skills/_artifacts/skill_spec.md": "c6e71d6136d934e76b953e972b292f03e63d529b9c2c16ee7242b806ac0e42fb",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "6e064a4569c0f8e65cb26d83bedee38f49149449",
+      "head": "ac6a945f90e48812584053edf27c319a586de0e5",
       "outcome": "updated",
-      "reason": "The line round WordArt's letters in SVG is as wide as stated; the record says so, and no skill's guidance changes.",
+      "reason": "A slide's centred words stand in the middle of their box in a written .docx; the record says so, and no skill's guidance changes.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 6e064a4569c0f8e65cb26d83bedee38f49149449"
+        "Changed: skills/_artifacts/skill_spec.md at ac6a945f90e48812584053edf27c319a586de0e5"
       ]
     }
   }

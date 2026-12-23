@@ -1444,6 +1444,18 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/vml-word-art.test.ts` asks for the path and its width.
 
+### Centred words of a slide's box that does not wrap, in a written `.docx` — 2026-12-23, reamkit 1.40.0 (for 1.40.1)
+
+- **Change:** `wrap="none"` is left out of a deck's or a sheet's box where every line surely fits it: by the widths of the
+  standard faces (Adobe's) for Arial, Times New Roman and Courier New, a quarter more than Arial's for another face, 0.62 of
+  the size a letter for one that sets all alike. Word makes a box that does not wrap as wide as its longest line and leaves
+  its left side where it is, so a centred title stood at the left of its box and the box's fill ended with it.
+- **Not as on v1** (69643dd): the box's line is taken off its room, for 1.40.0 does not write the insets from the line's
+  inner edge; and only a box, or a preset whose text rectangle was measured, wraps.
+- **Open:** a box whose lines may be wider than it keeps `wrap="none"`, and Word its left side.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
 ### Text a tracked change deleted, in a .doc — 2026-12-23, reamkit 1.39.0 (v1 after 3f5f1bb)
 
 - **Change:** it is left out: a run with `sprmCFRMarkDel` (0x0800, [MS-DOC] §2.6.1; sprm 65 in a
