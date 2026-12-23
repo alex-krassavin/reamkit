@@ -52,7 +52,7 @@ describe('bookmarks + internal links (§17.13.6.2 / §17.16.22 @anchor)', () => 
       ...flowRenderOptions(flow),
     });
     expect(laid.pages.length).toBe(2);
-    const pos = laid.pdf.bookmarks.get('_Toc42');
+    const pos = laid.bookmarks?.get('_Toc42');
     expect(pos?.pageIdx).toBe(1);
     expect(pos!.yTopPt).toBeGreaterThan(0);
   });

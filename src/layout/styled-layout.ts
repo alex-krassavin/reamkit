@@ -106,6 +106,7 @@ import type {
 import type { MathCtx, MathDrawItem, MathVariant, MeasureMath } from '@/layout/math-layout';
 import type {
   BidiStretch,
+  BookmarkPosition,
   BorderItem,
   FontResource,
   ImageItem,
@@ -1971,15 +1972,6 @@ export interface OutlineMark extends OutlineSeed {
   readonly structId?: number;
 }
 
-/**
- * §17.13.6.2 — a bookmark's GoTo destination: the page (0-based) and the y-up
- * top of the anchoring paragraph's first line.
- */
-export interface BookmarkPosition {
-  readonly pageIdx: number;
-  readonly yTopPt: number;
-}
-
 /** A comment's `/Text` annotation payload: the author and the flattened body (CM2b). */
 export interface CommentNote {
   readonly author?: string;
@@ -1997,7 +1989,6 @@ export interface PdfLayoutAux {
   readonly sectionCtxs: ReadonlyArray<SectionRenderCtx>;
   readonly pdfaProfile: PdfAProfile | undefined;
   readonly tagged: boolean;
-  readonly bookmarks: ReadonlyMap<string, BookmarkPosition>;
   /**
    * The document outline's items in document order (ISO 32000-1 §12.3.3), one
    * per heading the body opens. Absent when `outline: false` asked for none.
@@ -4407,12 +4398,12 @@ function layoutOnce(
     resources: options.resources ?? new ResourceStore(),
     fontResources,
     imageResources,
+    bookmarks,
     pdf: {
       structBuilder,
       sectionCtxs,
       pdfaProfile,
       tagged,
-      bookmarks,
       ...(outline ? { outline } : {}),
       ...(commentNotes ? { commentNotes } : {}),
     },
@@ -25626,7 +25617,7 @@ function clickableAt(
     y: pt(pageHeight - topYUp),
     width: pt(widthPt),
     height: pt(heightPt),
-    ...(turnDeg ? { turnDeg } : {}),
+    ...(turnDeg ? { turnDeg: -turnDeg } : {}),
   });
 }
 

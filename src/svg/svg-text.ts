@@ -36,7 +36,6 @@ import { formatControlGlyphs } from '@/core/font';
 import { gradientSvgDef, pictureShadow } from '@/core/drawingml/shape-render';
 import { shadowSvg } from '@/core/drawingml/shadow-svg';
 import { warpDrop, warpGlyphRun, warpLetters } from '@/core/drawingml/text-warp';
-import { sanitizeHref } from '@/core/links';
 import { svgPathData } from '@/core/vector';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
 import { lineBand, metafileItems, tokenStretch } from '@/layout/page-doc';
@@ -302,7 +301,7 @@ function emitSwept(
     draw(out, tok);
     return;
   }
-  const { charColorsHex: _own, href, ...plain } = tok;
+  const { charColorsHex: _own, ...plain } = tok;
   const { textOutline, textAlpha, ...run } = tok.resolvedRun;
   const letters: Array<string> = [];
   draw(letters, { ...plain, resolvedRun: { ...run, colorHex: 'FFFFFF' } });
@@ -319,8 +318,7 @@ function emitSwept(
     `x="${fmt(box.minX - pad)}" y="${fmt(box.minY - pad)}" ` +
     `width="${fmt(box.maxX - box.minX + 2 * pad)}" ` +
     `height="${fmt(box.maxY - box.minY + 2 * pad)}" fill="url(#${id}g)"/></g>`;
-  const safe = href !== undefined ? sanitizeHref(href) : undefined;
-  out.push(safe !== undefined ? `<a href="${escapeXml(safe)}">${swept}</a>` : swept);
+  out.push(swept);
   if (textOutline) draw(out, { ...tok, resolvedRun: { ...tok.resolvedRun, textAlpha: 0 } });
 }
 
@@ -401,8 +399,7 @@ function emitTextToken(
     `<g transform="matrix(${fmt(size * scale)} 0 ${fmt(slant * size)} ${fmt(-size)} ` +
     `${fmt(x)} ${fmt(baseline - rise)})"${fillOf(tok)}${stroke}>` +
     `${uses.join('')}</g>`;
-  const href = tok.href !== undefined ? sanitizeHref(tok.href) : undefined;
-  out.push(href !== undefined ? `<a href="${escapeXml(href)}">${group}</a>` : group);
+  out.push(group);
 }
 
 /** A run of a face whose outlines cannot be read: its characters, for the viewer's fonts to set. */
@@ -726,7 +723,7 @@ function fillOf(tok: TextToken, hex = tok.resolvedRun.colorHex): string {
   return ` fill="#${hex}"${alpha < 1 ? ` fill-opacity="${String(Math.round(alpha * 1000) / 1000)}"` : ''}`;
 }
 
-function escapeXml(s: string): string {
+export function escapeXml(s: string): string {
   return s
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -735,7 +732,7 @@ function escapeXml(s: string): string {
 }
 
 /** A page coordinate, to the hundredth of a point. */
-function fmt(n: number): string {
+export function fmt(n: number): string {
   const r = Math.round(n * 100) / 100;
   return Object.is(r, -0) ? '0' : String(r);
 }

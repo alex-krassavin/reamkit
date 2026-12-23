@@ -4133,6 +4133,31 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### Links in SVG — 2026-12-23, reamkit 1.40.1 (v1 after the merges of a slide's table)
+
+- **Before:** the words of a web address stood in an `<a>` that no click reached. Over each line lies the line's text, unseen,
+  to be found and copied, and it took every click (headless Chrome, `elementFromPoint` over all of a page: no point in a link).
+  A jump, and a link on a shape or a picture, had nothing at all.
+- **Now:** over all a page draws lies an area for each link, an `<a>` round a rect without a colour (`src/svg/svg-links.ts`):
+  the drawings' first, then the words' own over them, as in a PDF, each turned as what it is on. `aria-label` says what a
+  PDF's /Contents does. An address passes `sanitizeHref`; a bookmark's name leads to an element with the id HTML gives it
+  (`bm-…`), a line across the page where the bookmark stands, and to nothing where no page has it.
+- **One rule for both page writers:** `lineLinkAreas` (`src/layout/line-links.ts`) says where a line's links are, and the PDF
+  writer takes its annotations from it. So a turned line that one text matrix sets (`settableInOneMatrix`: no rule under it, no
+  tab) has its links in a PDF too; it had none. `LaidOutDocument.bookmarks` was `pdf.bookmarks`.
+- **Counted:** the SVG of 110 of 2235 corpus files changes (57 .docx, 24 .pptx, 15 .xlsx, 13 .pdf, one .ppt), by its links
+  alone; 34 of them had none. 830 links, 174 of them jumps, each to an element of the same file. The PDFs of the 125 files with
+  a link are the same but for the last digit of a corner in five.
+- **Looked at** in headless Chrome, the areas tinted: tdf142648.pptx, tdf150770.pptx, PreserveWfieldTOC.docx, each over its words
+  or shapes; a click on a jump brings its line to the top of the window, with the hand over the link.
+- **Selecting words** (real mouse input, headless Chrome): a drag over a link and past it takes the words under it, and so does
+  "select all"; one that ends on a link runs to the end of the page, since the areas come after all its text. They stay there: a
+  drawing laid over an area would take its clicks.
+- **Open:** words set along a path have no area, in a PDF as in SVG. A jump in a .ppt arrives 36 pt under the top of the slide,
+  since that reader's pages have margins.
+- **Skills:** none speaks of links in SVG. **Docs:** `scope.md`.
+- **Checks:** `tests/svg-links.test.ts`, 6 cases, of which 5 fail on the code before.
+
 ### A merge down in a slide's banded table — 2026-12-23, reamkit 1.40.1 (v1 after the pictures that cannot be read)
 
 - **Change:** the rows under a cell merged down (`a:tc@rowSpan`, §21.1.3.16) paint their slice of the merge in the fill of the
@@ -4265,8 +4290,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **By LibreOffice's PDFs:** the same boxes and the same slides in tdf144616 and tdf141704.pptx. It differs in two: the slide
   before the first is its first, where we lead nowhere, and it makes a link to slide 2 of a macro on words
   (keyframes.pptx, pages 16 to 19), where we make none.
-- **SVG has no links**, of words or shapes. Word's and Excel's own drawings with a link are not read (`wp:docPr`, 18 in the
-  corpus's .docx).
+- **Not read:** Word's and Excel's own drawings with a link (`wp:docPr`, 18 in the corpus's .docx). In SVG see "Links in SVG".
 - **In the code** `link` of `ShapeBlock` and `ImageBlock`; `src/layout/drawing-link.ts` (`drawingLink`, `clickableSink`);
   `PageItemBase.link`, on the first item of the drawing; `linkOfDrawing` in the slide parser.
 - **Counted:** 17 of 496 decks gain links with this and the next entry, 76 in PDF, 68 of them on shapes and pictures (keyframes 19, tdf150770 16,

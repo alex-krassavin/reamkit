@@ -12,6 +12,7 @@ import type { ResourceId } from '@/core/ir';
 import type { EmbeddedFont } from '@/pdf/cid-font';
 import type { PdfDict, PdfRef, PdfValue } from '@/pdf/objects';
 import type {
+  BookmarkPosition,
   BorderItem,
   FillItem,
   FontResource,
@@ -21,6 +22,7 @@ import type {
   LaidOutDocument,
   LaidOutPage,
   Line,
+  LinkArea,
   MathToken,
   PageItem,
   ShapeItem,
@@ -51,6 +53,7 @@ import {
   tokenStretch,
 } from '@/layout/page-doc';
 import { formCheckBoxShapes } from '@/layout/form-check-box';
+import { drawingLinks, lineLinkAreas } from '@/layout/line-links';
 import { A4_HEIGHT, A4_WIDTH } from '@/layout/styled-layout';
 import {
   BORDER_DASHES,
@@ -646,7 +649,7 @@ function assembleStyledPdf(
   // referenced bookmark name to an explicit [page /FitH] destination (sorted →
   // byte determinism). Unresolvable anchors (no such bookmark) simply have no
   // entry — viewers treat the GoTo as a no-op.
-  const bookmarkDests = laid.pdf.bookmarks;
+  const bookmarkDests = laid.bookmarks ?? new Map<string, BookmarkPosition>();
   const destNames = [...referencedAnchors]
     .filter((n) => bookmarkDests.has(n))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -1197,25 +1200,27 @@ interface LinkRegion {
   readonly structId?: number;
 }
 
-/** The link region of a drawing that leads somewhere, on a page of this height. */
-function drawingRegion(item: PageItem, pageHeight: number): LinkRegion | undefined {
-  const { link, structId, window } = item;
-  if (!link) return undefined;
-  const { href, anchor } = link.target;
-  const safe = href !== undefined ? sanitizeHref(href) : undefined;
-  if (safe === undefined && anchor === undefined) return undefined;
-  const box = clipBounds(link.box);
-  // A page shows a part of a sheet's drawing at times, and only that is clicked.
-  const seen = window ? clipBounds(window) : box;
-  const [x0, y0] = [Math.max(box.x0, seen.x0), Math.max(box.y0, seen.y0)];
-  const [x1, y1] = [Math.min(box.x1, seen.x1), Math.min(box.y1, seen.y1)];
-  if (x1 <= x0 || y1 <= y0) return undefined;
-  return {
-    ...(safe !== undefined ? { href: safe } : { anchor: anchor! }),
-    text: link.text,
-    rect: [x0, pageHeight - y1, x1, pageHeight - y0],
-    ...(structId !== undefined ? { structId } : {}),
-  };
+/**
+ * The regions of an item's links on a page of this height, each the upright box its turned
+ * corners stand in. An address outside the allowlist (core/links) has none; a bookmark's
+ * name is no address.
+ */
+function regionsOf(
+  links: ReadonlyArray<LinkArea>,
+  structId: number | undefined,
+  pageHeight: number,
+): ReadonlyArray<LinkRegion> {
+  return links.flatMap(({ target: { href, anchor }, text, box }) => {
+    const safe = href !== undefined ? sanitizeHref(href) : undefined;
+    if (safe === undefined && anchor === undefined) return [];
+    const { x0, y0, x1, y1 } = clipBounds(box);
+    return {
+      ...(safe !== undefined ? { href: safe } : { anchor: anchor! }),
+      text,
+      rect: [x0, pageHeight - y1, x1, pageHeight - y0] as const,
+      ...(structId !== undefined ? { structId } : {}),
+    };
+  });
 }
 
 /**
@@ -1383,8 +1388,7 @@ function emitPageContent(
   // Drawings first: a viewer gives a click to the last of the links that lie over
   // each other, and that is the words' own.
   for (const item of commands) {
-    const region = drawingRegion(item, H);
-    if (region) links.push(region);
+    links.push(...regionsOf(drawingLinks(item), item.structId, H));
   }
   const out: Array<string> = [];
 
@@ -1829,8 +1833,7 @@ function emitPageContent(
   // by token, inside a CTM that turns it about its own origin — so its tabs,
   // its stretched spaces and the rules drawn under it turn with it. Turned by
   // its matrix alone, a line of tab-separated figures running down a sheet
-  // came back with every figure run up against the one before. Its links turn
-  // too: an annotation's rectangle is the box its turned corners stand in.
+  // came back with every figure run up against the one before.
   const emitTurned = (cmd: TextLineItem, sweeps: typeof lineSweeps): void => {
     if (inBT) {
       out.push('ET');
@@ -1850,7 +1853,6 @@ function emitPageContent(
     // (see emitClipped).
     const before = { faux: lastFauxWidth, hollow: lastHollow, tz: lastTz, tc: lastTc };
     forgetFontAndColour();
-    const from = links.length;
     const { rotationDeg: _turned, ...flat } = cmd;
     out.push('BT');
     inBT = true;
@@ -1867,25 +1869,6 @@ function emitPageContent(
     lastTextAlpha = 1;
     lastTz = before.tz;
     lastTc = before.tc;
-    for (let k = from; k < links.length; k++) {
-      const link = links[k]!;
-      const [x0, y0, x1, y1] = link.rect;
-      const corners = [
-        [x0, y0],
-        [x1, y0],
-        [x1, y1],
-        [x0, y1],
-      ].map(([x, y]) => [
-        ox + (x! - ox) * cos - (y! - oy) * sin,
-        oy + (x! - ox) * sin + (y! - oy) * cos,
-      ]);
-      const xs = corners.map((c) => c[0]!);
-      const ys = corners.map((c) => c[1]!);
-      links[k] = {
-        ...link,
-        rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
-      };
-    }
   };
   const emitOneLine = (cmd: TextLineItem, sweeps = textSweeps(cmd)): void => {
     if (cmd.rotationDeg && cmd.warp === undefined && !settableInOneMatrix(cmd.line)) {
@@ -1897,97 +1880,7 @@ function emitPageContent(
     const originX = cmd.originX;
     const baselineY = H - cmd.baselineY; // top-left frame → PDF y-up
     const rotationDeg = cmd.rotationDeg ?? 0;
-    // Link regions (ISO 32000-1 §12.5.6.5): contiguous tokens sharing an
-    // href become one clickable rect per line. The box mirrors the layout's
-    // line (see `lineBand`). Schemes are allowlisted here (core/links); the PDF path
-    // has no loss channel, so a disallowed scheme simply stays plain text —
-    // the same fallback the HTML writer reports as a degraded loss.
     const band = lineBand(line);
-    let linkHref: string | undefined;
-    let linkAnchor: string | undefined;
-    // The link's text, token by token with each token's place in the line as
-    // written. A right-to-left line is walked in the order it is DRAWN, and
-    // its text joined on that walk read the words backwards: a bidi
-    // paragraph's link "العنوان الرئيسي" came back from macOS PDFKit as
-    // "الرئيسي العنوان". The rectangle is the stretch drawn; the text, what
-    // was written, in the order it was written.
-    let linkText: Array<{ readonly at: number; readonly text: string }> = [];
-    let linkX0 = 0;
-    let linkX1 = 0;
-    // The line's links, each with the logical place of its first token. The
-    // same walk meets them drawn left to right, and in tagged output the
-    // annotations' Link elements follow that order — which is the reading
-    // order a screen reader lists links in and, under /Tabs /S, the order Tab
-    // visits them: on a right-to-left line, the link written second first.
-    const lineLinks: Array<{ readonly at: number; readonly region: LinkRegion }> = [];
-    const flushLink = () => {
-      if (linkHref === undefined && linkAnchor === undefined) return;
-      // External targets pass the scheme allowlist; an anchor is a bookmark
-      // name, not a URL — no scheme to sanitize.
-      const safe = linkHref !== undefined ? sanitizeHref(linkHref) : undefined;
-      const target =
-        safe !== undefined
-          ? { href: safe }
-          : linkAnchor !== undefined
-            ? { anchor: linkAnchor }
-            : undefined;
-      if (target) {
-        linkText.sort((a, b) => a.at - b.at);
-        lineLinks.push({
-          at: linkText[0]?.at ?? 0,
-          region: {
-            ...target,
-            text: linkText
-              .map((piece) => piece.text)
-              .join('')
-              .trim(),
-            rect: [linkX0, baselineY - band.below, linkX1, baselineY + band.above],
-            ...(cmd.structId !== undefined ? { structId: cmd.structId } : {}),
-          },
-        });
-      }
-      linkHref = undefined;
-      linkAnchor = undefined;
-      linkText = [];
-    };
-    /** Closes the line's last link and hands its links on in written order. */
-    const endLinks = () => {
-      flushLink();
-      lineLinks.sort((a, b) => a.at - b.at);
-      for (const l of lineLinks) links.push(l.region);
-    };
-    /**
-     * Extends the link being drawn by one token, or closes it and opens the
-     * next when the token's target differs.
-     *
-     * @param href   The token's external target, if any.
-     * @param anchor The token's bookmark target, if any.
-     * @param at     The token's index in `line.tokens` — its logical place.
-     * @param text   The token's text.
-     * @param x0     Where the token starts on the page.
-     * @param x1     Where it ends.
-     */
-    const trackLink = (
-      href: string | undefined,
-      anchor: string | undefined,
-      at: number,
-      text: string,
-      x0: number,
-      x1: number,
-    ) => {
-      if (href !== linkHref || anchor !== linkAnchor) {
-        flushLink();
-        if (href !== undefined || anchor !== undefined) {
-          linkHref = href;
-          linkAnchor = anchor;
-          linkX0 = x0;
-        }
-      }
-      if (href !== undefined || anchor !== undefined) {
-        linkX1 = x1;
-        linkText.push({ at, text });
-      }
-    };
     const extraPerSpace = computeJustifyExtra(line);
     const hasImageToken = line.tokens.some((t) => t.kind === 'image');
     const hasMathToken = line.tokens.some((t) => t.kind === 'math');
@@ -2431,13 +2324,11 @@ function emitPageContent(
       for (let oi = 0; oi < order.length; oi++) {
         const tok = line.tokens[order[oi]!]!;
         if (tok.kind === 'image') {
-          flushLink();
           emitPicture(tok, x, baselineY);
           x += tok.widthPt;
           continue;
         }
         if (tok.kind === 'math') {
-          flushLink();
           emitMathToken(tok, x, baselineY);
           x += tok.widthPt;
           continue;
@@ -2453,9 +2344,7 @@ function emitPageContent(
             for (const op of emitVectorShape(shape)) out.push(op);
           }
           forgetFontAndColour();
-          const tokenX0 = x;
           x += tok.widthPt;
-          trackLink(tok.href, tok.anchor, order[oi]!, tok.text, tokenX0, x);
           continue;
         }
         if (!inBT) {
@@ -2476,12 +2365,9 @@ function emitPageContent(
         if (at.open[oi]) out.push(at.open[oi] ?? '');
         if (shows) out.push(showToken(tok));
         if (at.close[oi]) out.push('EMC');
-        const tokenX0 = x;
         x += tok.widthPt;
         if (tok.isSpace) x += extraPerSpace;
-        trackLink(tok.href, tok.anchor, order[oi]!, tok.text, tokenX0, x);
       }
-      endLinks();
     } else {
       if (!inBT) {
         out.push('BT');
@@ -2489,7 +2375,6 @@ function emitPageContent(
       }
       out.push(`1 0 0 1 ${formatNumber(originX)} ${formatNumber(baselineY)} Tm`);
       const at = actualText(line.tokens);
-      let x: number = originX;
       for (let i = 0; i < line.tokens.length; i++) {
         const tok = line.tokens[i]!;
         if (tok.kind !== 'text') continue; // unreachable here, but TS-narrowed
@@ -2497,11 +2382,16 @@ function emitPageContent(
         if (at.open[i]) out.push(at.open[i] ?? '');
         out.push(showTextOf(tok, tok.text));
         if (at.close[i]) out.push('EMC');
-        trackLink(tok.href, tok.anchor, i, tok.text, x, x + tok.widthPt);
-        x += tok.widthPt;
       }
-      endLinks();
     }
+  };
+
+  // A line and its links (ISO 32000-1 §12.5.6.5), in written order: in tagged output the
+  // annotations' Link elements follow it, which is the order a screen reader lists links in
+  // and, under /Tabs /S, the order Tab visits them.
+  const emitLinkedLine = (cmd: TextLineItem): void => {
+    links.push(...regionsOf(lineLinkAreas(cmd), cmd.structId, H));
+    emitOneLine(cmd);
   };
 
   // The structure element whose line the text pass is in, where it tags one.
@@ -2555,7 +2445,7 @@ function emitPageContent(
         } else {
           out.push('/Artifact BMC');
         }
-        emitClipped(cmd, emitOneLine);
+        emitClipped(cmd, emitLinkedLine);
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- emitOneLine may leave text mode open (inBT true) via a closure; flow analysis can't track it.
         if (inBT) {
           out.push('ET');
@@ -2567,7 +2457,7 @@ function emitPageContent(
     } else {
       out.push('BT');
       inBT = true;
-      for (const cmd of lines) emitClipped(cmd, emitOneLine);
+      for (const cmd of lines) emitClipped(cmd, emitLinkedLine);
       // Ensure we exit text mode if the last line ended on an image token.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- emitOneLine toggles inBT via a closure; flow analysis can't see it and assumes it stays true.
       if (inBT) out.push('ET');
@@ -2674,7 +2564,7 @@ function emitPageContent(
     // is all a metafile's label ever is — a master's caption lost every word
     // after its first (WithMaster.pptx: "This" for "This text comes from the
     // Master Slide").
-    emitClipped(item, emitOneLine);
+    emitClipped(item, emitLinkedLine);
     if (inBT) {
       out.push('ET');
       inBT = false;

@@ -36,7 +36,8 @@ import { tellOnce } from '@/core/drawingml/shape-losses';
 import { shownPicture } from '@/core/web-picture';
 import { BORDER_DASHES, ruleDashPhase } from '@/layout/line-paint';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
-import { SvgGlyphs, emitSvgLine, windowSvg } from '@/svg/svg-text';
+import { SvgLinks } from '@/svg/svg-links';
+import { SvgGlyphs, emitSvgLine, fmt, windowSvg } from '@/svg/svg-text';
 
 const PAGE_GAP = 12;
 
@@ -79,6 +80,9 @@ export function writeSvg(laid: LaidOutDocument, opts: SvgWriteOptions = {}): Wri
     image: (out, placed) => emitPlaced(out, placed, ctx),
     shape: (out, shape) => emitShape(out, shape, ctx),
   };
+  // Every page's links before the first page is drawn: they say which bookmarks to mark.
+  const links = new SvgLinks(laid.bookmarks);
+  const areas = laid.pages.map((page) => links.onPage(page));
   let yOffset = 0;
   laid.pages.forEach((page, i) => {
     parts.push(`<g transform="translate(0 ${fmt(yOffset)})" data-page="${i + 1}">`);
@@ -87,7 +91,7 @@ export function writeSvg(laid: LaidOutDocument, opts: SvgWriteOptions = {}): Wri
       `<rect x="0" y="0" width="${fmt(page.width)}" height="${fmt(page.height)}" fill="#ffffff" stroke="#cccccc"/>`,
     );
     emitPage(parts, page, ctx);
-    parts.push('</g>');
+    parts.push(...areas[i]!, ...links.arrivals(i, page), '</g>');
     yOffset += page.height + gap;
   });
   parts.push('</svg>');
@@ -107,7 +111,13 @@ export function writeSvg(laid: LaidOutDocument, opts: SvgWriteOptions = {}): Wri
 export const svgWriter: DocumentWriter<LaidOutDocument> = {
   id: 'svg',
   consumes: 'page',
-  supports: new Set([FEATURES.text, FEATURES.tables, FEATURES.images, FEATURES.shapes]),
+  supports: new Set([
+    FEATURES.text,
+    FEATURES.tables,
+    FEATURES.images,
+    FEATURES.shapes,
+    FEATURES.hyperlinks,
+  ]),
   write: (doc, opts) => writeSvg(doc, opts ?? {}),
 };
 
@@ -416,9 +426,4 @@ function pictureHref(
     };
   }
   return {};
-}
-
-function fmt(n: number): string {
-  const r = Math.round(n * 100) / 100;
-  return Object.is(r, -0) ? '0' : String(r);
 }

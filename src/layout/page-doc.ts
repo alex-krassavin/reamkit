@@ -741,7 +741,7 @@ export interface LinkArea {
   readonly target: LinkTarget;
   /** What a reader who does not see it is told of it. */
   readonly text: string;
-  /** Its box, turned clockwise about its middle. */
+  /** Its box, turned as a {@link TextLineItem.clip} is. */
   readonly box: PageWindow & { readonly turnDeg?: number };
 }
 
@@ -1371,6 +1371,17 @@ export interface LaidOutDocument {
   readonly resources: ResourceStore;
   readonly fontResources: Map<string, FontResource>;
   readonly imageResources: Map<ResourceId, ImageResource>;
+  /** Where the bookmarks of the document stand, by name: a link may lead to one. */
+  readonly bookmarks?: ReadonlyMap<string, BookmarkPosition>;
+}
+
+/**
+ * §17.13.6.2 — a bookmark's GoTo destination: the page (0-based) and the y-up
+ * top of the anchoring paragraph's first line.
+ */
+export interface BookmarkPosition {
+  readonly pageIdx: number;
+  readonly yTopPt: number;
 }
 
 export interface LaidOutPage {

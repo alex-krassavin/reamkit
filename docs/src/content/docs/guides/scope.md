@@ -452,7 +452,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   reference is hidden is still printed, and a paragraph whose mark alone is
   hidden runs on into the next. Converted to `.docx`, a document keeps its
   hidden text, still hidden.
-- **Hyperlinks** — external (clickable PDF annotations + HTML `<a>`, scheme-allowlisted)
+- **Hyperlinks** — external (clickable PDF annotations, an `<a>` in HTML and SVG, scheme-allowlisted)
   and internal: bookmarks become named destinations / `#`-anchors. A written `.docx` keeps
   a link to a file as well, and none that would run something. A PDF link's
   address is written as the 7-bit ASCII URI §12.6.4.7 asks for: an IDNA host and
@@ -902,7 +902,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   aside for it and the pictures its nodes are filled with. A sheet's diagram
   without one is not laid out, and is reported.
 - **Cell hyperlinks** (`<hyperlinks>`) — an external `r:id` resolves to a URL and the
-  covered cell becomes a clickable link (PDF `/Link` annotation, HTML `<a>`).
+  covered cell becomes a clickable link (PDF `/Link` annotation, an `<a>` in HTML and SVG).
 - **Header/footer text** (`<headerFooter>`) — Excel's `&`-code mini-language (`&L`/`&C`/
   `&R` regions, `&P`/`&N` page-number fields resolved per page, `&A` sheet name,
   `&B`/`&I` bold/italic) renders in the page margins.
@@ -1052,7 +1052,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   mapped through their child transform, turned and mirrored as one piece.
 - **Links on words** (`a:hlinkClick`, `a:hlinkMouseOver`, the InteractiveInfo records of a `.ppt`), in tables too:
   the words stand in the theme's link colour (the seventh of a `.ppt`'s scheme) with a line under them, the bullet or
-  number before them does not, and an address becomes a clickable PDF annotation / HTML `<a>`. A jump to another
+  number before them does not, and an address becomes a clickable PDF annotation, or an `<a>` in HTML and SVG. A jump to another
   slide leads to it; one to a hidden slide or to the end of the show leads nowhere, and neither does an action that
   starts a program, a macro or a film.
 - **Links on shapes and pictures** of a slide, by the same rules: a click anywhere on the shape follows it. A link on a
