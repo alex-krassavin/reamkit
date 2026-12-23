@@ -402,9 +402,9 @@ export function parseBiffChart(
     const nameRef = refs.nameText === undefined ? referenceOf(refs.nameRef) : undefined;
     const xValuesRef = groupType === 'scatter' ? referenceOf(refs.categories) : undefined;
     const alone = plotted.filter((s) => s.group === group).length === 1;
-    const varied =
-      group?.varied === true && (groupType === 'pie' || (groupType === 'bar' && alone));
     const sized = bubblesOf(group?.typeRecord) !== undefined;
+    const varied =
+      group?.varied === true && (groupType === 'pie' || ((groupType === 'bar' || sized) && alone));
     const sizeCells = sized ? cellsOf(refs.sizes)?.flat() : undefined;
     const cachedSizes = sized ? dataCache(cache, SI_BUBBLE_SIZES).get(index) : undefined;
     const bubbleSizes = sizeCells
@@ -424,6 +424,7 @@ export function parseBiffChart(
       ...(blanks.length > 0 ? { blanks } : {}),
       ...(notAvailable.length > 0 ? { notAvailable } : {}),
       ...(name ? { name } : {}),
+      ...(varied === (groupType === 'pie') ? {} : { varyColors: varied }),
       ...paintOf(
         formatOf(index, group),
         groupType,
@@ -587,7 +588,8 @@ function chartGroups(
 
 /**
  * What of a chart nothing draws, by the records that say it: the light and shade of
- * a 3-D surface, the depth and the bar shapes of a 3-D one, series lines and an
+ * a 3-D surface, the depth and the bar shapes of a 3-D one, the colours of a line's
+ * points where they vary, series lines and an
  * area's drop lines, trendlines and error bars, the data table, a logarithmic axis.
  */
 function undrawnIn(
@@ -597,7 +599,7 @@ function undrawnIn(
   seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
 ): ReadonlyArray<ChartUndrawn> {
   const found = new Set<ChartUndrawn>();
-  for (const { kids, type, typeRecord } of groups) {
+  for (const { kids, type, typeRecord, varied } of groups) {
     if (type === 'surface' && surfaceOf(kids)) found.add('unlitSurface');
     const isSolid = (n: ChartNode): boolean =>
       n.type === REC_SERFMT && (u16(n.data, 0) & BUBBLES_IN_3D) !== 0;
@@ -608,6 +610,9 @@ function undrawnIn(
     if (deep && type === 'bar' && [...kids, ...seriesNodes.flat()].some(isShapedBar)) {
       found.add('barShape');
     }
+    const isLine = type === 'line' || type === 'scatter' || typeRecord?.type === REC_RADAR;
+    const isOne = groups.length === 1 && seriesNodes.length === 1;
+    if (isLine && isOne && varied && !bubblesOf(typeRecord)) found.add('oneColorLine');
     const lines = kids.filter((n) => n.type === REC_CRTLINE).map((n) => u16(n.data, 0));
     if (type === 'bar' && lines.includes(LINE_SERIES)) found.add('seriesLines');
     if (type === 'area' && lines.includes(LINE_DROP)) found.add('dropLines');

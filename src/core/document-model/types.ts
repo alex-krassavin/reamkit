@@ -2708,6 +2708,7 @@ export type ChartUndrawn =
   | 'evenTone'
   | 'stretchedPicture'
   | 'flatBubbles'
+  | 'oneColorLine'
   | 'flat'
   | 'barShape'
   | 'logScale';
@@ -2770,6 +2771,13 @@ export interface ChartSeries {
    * below zero where {@link ChartBubbles.showNegative} decides.
    */
   readonly bubbleSizes?: ReadonlyArray<number>;
+  /**
+   * §21.2.2.227 `c:varyColors` of its group — whether each point that names no
+   * colour, of a series that names none, takes its own turn of the colours, and
+   * a key of its own in the legend. Absent, a slice of a pie does and nothing
+   * else; a bar and a bubble do where the only series of a group says `true`.
+   */
+  readonly varyColors?: boolean;
   /** §21.2.2.86 `c:invertIfNegative` — its negative bubbles are white, not its own colour. */
   readonly invertsNegative?: boolean;
   readonly colorHex?: string; // c:spPr solidFill

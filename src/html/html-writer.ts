@@ -691,7 +691,12 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   for (const r of scene.rects) svg.push(rectSvg(r, fillOf));
   for (const pl of scene.polylines) svg.push(polylineSvg(pl));
   for (const m of scene.marks ?? []) svg.push(polygonSvg(m, fillOf));
-  for (const wd of scene.wedges) svg.push(wedgeSvg(wd, fillOf));
+  // A figure shows what runs past its edges, but a chart nothing: a viewport of its own cuts it.
+  const cuts = `<svg width="${fmt(w)}" height="${fmt(h)}" overflow="hidden">`;
+  for (const wd of scene.wedges) {
+    const disc = wedgeSvg(wd, fillOf);
+    svg.push(wd.cut ? `${cuts}${disc}</svg>` : disc);
+  }
   svg.push('</g>');
   const anchor = { left: 'start', center: 'middle', right: 'end' } as const;
   for (const l of scene.labels) svg.push(labelSvg(l, h, anchor[l.align]));

@@ -105,7 +105,11 @@ export function forEachChartText(
     // Its legend names the bands of its values.
     if (chart.hasLegend) format('legend', chart.numberFormat);
   }
-  if (chart.hasLegend) say('legend', ...(isPie ? chart.categories : names), NUMERALS);
+  // …and so does one whose points vary their colours, or their x values.
+  const keysPoints = isPie || chart.series[0]?.varyColors === true;
+  if (chart.hasLegend) say('legend', ...(keysPoints ? chart.categories : []), NUMERALS);
+  if (chart.hasLegend && !isPie) say('legend', ...names);
+  if (chart.hasLegend && keysPoints && chart.bubbles) format('legend', chart.xNumberFormat);
   say('dataLabels', NUMERALS);
   const typed = chart.series.flatMap((series) => series.pointLabels ?? []);
   say('dataLabels', ...typed.map((label) => label.text));

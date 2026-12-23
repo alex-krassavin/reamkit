@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "9b29884455318ca7d2d11c0935d85ac5befffd27dd3475c6a801c4d8004f59e3",
+      "fingerprint": "b96f5a9bdaae62a721b72faad3830e212f7442cd68255c929932aa44f78d2d4e",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "5c53f612831a7ab9dadd00c342d22b4bb2352e6f0470c1ab25c481b9801232e7",
+        "skills/_artifacts/skill_spec.md": "5263b6932158437f1c68fa1ce5ae8183223fad4138171d5cda8a9afef6cfb645",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "006a84fa59a7d784f987292706af32a0c4bd95f9",
+      "head": "b2a9f10a49f31e4854665077d4b4804e14649550",
       "outcome": "updated",
-      "reason": "The parts of a chart are filled as shapes are; the spec entry and the scope guide say how, no skill names chart fills",
+      "reason": "The points of bar and bubble charts vary their colours where the file says so; the spec entry says how, no skill names it",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 006a84fa59a7d784f987292706af32a0c4bd95f9"
+        "Changed: skills/_artifacts/skill_spec.md at b2a9f10a49f31e4854665077d4b4804e14649550"
       ]
     }
   }

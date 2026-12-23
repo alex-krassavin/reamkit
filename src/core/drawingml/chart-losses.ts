@@ -45,6 +45,10 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
     severity: 'degraded',
     detail: 'the 3-D bubbles of a chart are drawn as flat discs',
   },
+  oneColorLine: {
+    severity: 'degraded',
+    detail: 'a line whose points each have a colour of their own by their turn is drawn in one',
+  },
   flat: { severity: 'degraded', detail: 'a 3-D line or area chart is drawn flat' },
   barShape: {
     severity: 'degraded',

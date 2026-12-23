@@ -186,7 +186,8 @@ function groupXml(
   const series = group.series.map((s) => seriesXml(chart, group, first, s, cells)).join('');
   const labels = labelsXml(chart, type);
   const axIds = `<c:axId val="${ids.cat}"/><c:axId val="${ids.val}"/>`;
-  const varied = `<c:varyColors val="${type === 'pie' ? 1 : 0}"/>`;
+  const varies = group.series[0]?.series.varyColors ?? type === 'pie';
+  const varied = `<c:varyColors val="${varies ? 1 : 0}"/>`;
   if (type === 'pie') {
     if (first && chart.pie3D) return `<c:pie3DChart>${varied}${series}${labels}</c:pie3DChart>`;
     if (first && chart.ofPie) {
@@ -322,8 +323,8 @@ function seriesXml(
   const lined = drawsLines(chart, type) && !bubbles;
   // The turn of colours is the file's, by its theme or its colour part, and the
   // part written here has neither beside it.
-  const color =
-    s.colorHex ?? (type === 'pie' ? undefined : seriesColor(s, index, chart.seriesColorCycle));
+  const varies = s.varyColors ?? type === 'pie';
+  const color = s.colorHex ?? (varies ? undefined : seriesColor(s, index, chart.seriesColorCycle));
   const lineOf = (line: ChartLineStyle | undefined, own?: string): ChartLineStyle | undefined =>
     line?.none || own === undefined ? line : { colorHex: own, ...line };
   // …and so are the width of a line that states none, and the marks along it.
@@ -339,8 +340,8 @@ function seriesXml(
       ...(s.pointLines ?? []).map((p) => p.idx),
       ...(lined ? (s.pointMarkers ?? []).map((p) => p.idx) : []),
       ...(type === 'pie' ? (s.pointExplosions ?? []).map((p) => p.idx) : []),
-      // Each slice takes its turn too.
-      ...(type === 'pie' ? s.values.map((_, i) => i) : []),
+      // Each slice takes its turn too, and each bar or bubble that varies.
+      ...(type === 'pie' || varies ? s.values.map((_, i) => i) : []),
       // …and so does the one of all the second plot's points.
       ...(type === 'pie' && chart.ofPie ? [s.values.length] : []),
     ]),
@@ -349,7 +350,7 @@ function seriesXml(
   const dPts = (plain ? [] : points)
     .map((idx) => {
       const fill =
-        type === 'pie'
+        type === 'pie' || varies
           ? sliceColor(s, idx, chart.seriesColorCycle)
           : s.pointColors?.find((p) => p.idx === idx)?.colorHex;
       const more = s.pointColors?.find((p) => p.idx === idx)?.fill;

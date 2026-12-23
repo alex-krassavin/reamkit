@@ -118,6 +118,8 @@ export interface ChartWedge {
   readonly strokeHex?: string;
   /** The outline's width; absent, 1 pt. */
   readonly strokeWidthPt?: number;
+  /** It runs past the chart's frame, which shows nothing of it there. */
+  readonly cut?: boolean;
 }
 /** How a {@link ChartLabel} sits horizontally relative to its anchor point. */
 export type LabelAlign = 'left' | 'center' | 'right';
@@ -824,6 +826,54 @@ function pushAxisTitle(
   labels.push(...moved(moved([title], { x: 0, y: 0 }), across));
 }
 
+/** The key of a series in the legend. */
+function seriesKey(chart: Chart, s: ChartSeries, i: number): LegendEntry {
+  const colorHex = seriesColor(s, i, chart.seriesColorCycle);
+  const type = s.type ?? chart.type;
+  const name = legendSeriesName(s, i);
+  if (!drawsLines(chart, type))
+    return { name, colorHex, ...withFill(s.fill), outline: barOutline(s) };
+  // The key stands for what the series LOOKS like: its line at its own width
+  // and dash, its marker in the middle, or the marker alone where the line
+  // draws nothing (SimpleScatterChart.xlsx) — as Excel's PDF of our probe
+  // x9h draws them.
+  const marks = type === 'scatter' ? scatterMarks(chart) : chart.lineMarkers;
+  if (chart.bubbles) {
+    const disc = (sink: MarkerSink, cx: number, cy: number, mostPt: number): void => {
+      sink.wedges.push(bubbleDisc(s, undefined, [cx, cy], mostPt / 2, areaPaint(chart, s, i)));
+    };
+    return { name, colorHex, line: 'none' as const, mark: disc };
+  }
+  return {
+    name,
+    colorHex,
+    ...(joinsPoints(chart, s) ? { line: seriesStroke(chart, s) } : { line: 'none' as const }),
+    ...(marks
+      ? {
+          mark: (sink: MarkerSink, x: number, y: number, mostPt: number): void =>
+            pushMarker(sink, chart, s, i, x, y, colorHex, mostPt),
+        }
+      : {}),
+  };
+}
+
+/** …and of each point of one whose points vary their colours: named as its category, or its x. */
+function pointKeys(chart: Chart, s: ChartSeries): Array<LegendEntry> {
+  const write = formatterOf(chart.xNumberFormat) ?? formatTick;
+  return s.values.map((_, idx) => {
+    const paint = areaPaint(chart, s, 0, idx);
+    const key = { colorHex: paint.fillHex ?? 'FFFFFF', ...withFill(paint.fill) };
+    if (!chart.bubbles) {
+      const name = chart.categories[idx] ?? String(idx + 1);
+      return { name, ...key, outline: barOutline(s, idx) };
+    }
+    const mark = (sink: MarkerSink, cx: number, cy: number, mostPt: number): void => {
+      sink.wedges.push(bubbleDisc(s, undefined, [cx, cy], mostPt / 2, paint));
+    };
+    return { name: write(xOf(s, idx)), ...key, line: 'none', mark };
+  });
+}
+
 function buildLegendBlock(
   chart: Chart,
   wPt: number,
@@ -835,35 +885,11 @@ function buildLegendBlock(
   // and nothing on the page says which colour is which. Excel labels them
   // Series1, Series2… and so do we. chart_hyperlink.xlsx is two unnamed series
   // under a <c:legend legendPos="b">, and we drew no legend for it.
-  const legendEntries: Array<LegendEntry> = chart.series.map((s, i) => {
-    const colorHex = seriesColor(s, i, chart.seriesColorCycle);
-    const type = s.type ?? chart.type;
-    const name = legendSeriesName(s, i);
-    if (!drawsLines(chart, type))
-      return { name, colorHex, ...withFill(s.fill), outline: barOutline(s) };
-    // The key stands for what the series LOOKS like: its line at its own width
-    // and dash, its marker in the middle, or the marker alone where the line
-    // draws nothing (SimpleScatterChart.xlsx) — as Excel's PDF of our probe
-    // x9h draws them.
-    const marks = type === 'scatter' ? scatterMarks(chart) : chart.lineMarkers;
-    if (chart.bubbles) {
-      const disc = (sink: MarkerSink, cx: number, cy: number, mostPt: number): void => {
-        sink.wedges.push(bubbleDisc(s, undefined, [cx, cy], mostPt / 2, areaPaint(chart, s, i)));
-      };
-      return { name, colorHex, line: 'none' as const, mark: disc };
-    }
-    return {
-      name,
-      colorHex,
-      ...(joinsPoints(chart, s) ? { line: seriesStroke(chart, s) } : { line: 'none' as const }),
-      ...(marks
-        ? {
-            mark: (sink: MarkerSink, x: number, y: number, mostPt: number): void =>
-              pushMarker(sink, chart, s, i, x, y, colorHex, mostPt),
-          }
-        : {}),
-    };
-  });
+  const [only, ...others] = chart.series;
+  const legendEntries: Array<LegendEntry> =
+    only?.varyColors && others.length === 0
+      ? pointKeys(chart, only)
+      : chart.series.map((s, i) => seriesKey(chart, s, i));
   // Beside a stack its series are listed as they stand, the last on top: so
   // Excel prints our probe x9l's stacked columns and areas, and lists x9l's
   // clustered ones in order.
@@ -3171,7 +3197,10 @@ function scatterScene(
         });
         for (const { i, at } of drawn) {
           sink.wedges.push(
-            bubbleDisc(series, i, at, radiusOf(series, i), areaPaint(chart, series, s, i)),
+            cutTo(
+              [wPt, hPt],
+              bubbleDisc(series, i, at, radiusOf(series, i), areaPaint(chart, series, s, i)),
+            ),
           );
         }
         pushPointLabels(
@@ -3251,6 +3280,14 @@ function bubbleDisc(
     ...(isNegative && series.invertsNegative ? { fillHex: 'FFFFFF' } : paint),
     ...(strokeHex ? { strokeHex, strokeWidthPt: strokeWidthPt ?? 0.75 } : {}),
   };
+}
+
+/** A bubble, marked where it runs past the chart's frame. */
+function cutTo([wPt, hPt]: readonly [number, number], disc: ChartWedge): ChartWedge {
+  const reach = disc.r + (disc.strokeHex ? (disc.strokeWidthPt ?? 1) / 2 : 0);
+  const { cx, cy } = disc;
+  const fits = cx >= reach && cx <= wPt - reach && cy >= reach && cy <= hPt - reach;
+  return fits ? disc : { ...disc, cut: true };
 }
 
 /** How far up a value axis' scale another axis crosses it: at zero, or its end nearest it. */
@@ -3604,23 +3641,19 @@ export function buildLineScene(
 
 // ─── pie chart ──────────────────────────────────────────────────────────────
 /**
- * A slice's colour: its own, or its turn's. A pie's slices cycle the same
- * colours a bar chart's SERIES do — the chart's own cycle when it has one, which
- * is the workbook theme's accents.
+ * A slice's colour: its own, its series', or its turn's. A pie's slices cycle the
+ * same colours a bar chart's SERIES do — the chart's own cycle when it has one,
+ * which is the workbook theme's accents — unless the file says that they do not
+ * vary (§21.2.2.227). 45544.xlsx states the first of seven on its series and the
+ * rest on their points.
  *
  * @param series The pie's series.
  * @param i      The slice's index.
  * @param cycle  The chart's colour cycle.
  * @returns An RRGGBB hex string.
  */
-export const sliceColor = (
-  series: ChartSeries,
-  i: number,
-  cycle?: ReadonlyArray<string>,
-): string => {
-  const palette = cycle && cycle.length > 0 ? cycle : SERIES_COLORS;
-  return pointColor(series, i) ?? palette[i % palette.length]!;
-};
+export const sliceColor = (series: ChartSeries, i: number, cycle?: ReadonlyArray<string>): string =>
+  pointColor(series, i) ?? seriesColor(series, series.varyColors === false ? 0 : i, cycle);
 
 /**
  * The rule round a slice: the one its series states (§21.2.2.198), none where it
@@ -4833,17 +4866,20 @@ const painted = (colorHex: string, fill: ShapeFill | undefined): ChartPaint =>
 /** …a bar, an area or a bubble: its point's own fill, or its series'. */
 function areaPaint(chart: Chart, series: ChartSeries, order: number, idx?: number): ChartPaint {
   const own = idx === undefined ? undefined : atPoint(series.pointColors, idx);
+  const turn = series.varyColors ? (idx ?? 0) : order;
   return own
     ? painted(own.colorHex, own.fill)
-    : painted(seriesColor(series, order, chart.seriesColorCycle), series.fill);
+    : painted(seriesColor(series, turn, chart.seriesColorCycle), series.fill);
 }
 
 /** …a slice: its own, or its turn's of the colours. */
 const slicePaint = (chart: Chart, series: ChartSeries, idx: number): ChartPaint =>
   painted(sliceColor(series, idx, chart.seriesColorCycle), sliceFill(series, idx));
 
-const sliceFill = (series: ChartSeries, idx: number): ShapeFill | undefined =>
-  atPoint(series.pointColors, idx)?.fill;
+function sliceFill(series: ChartSeries, idx: number): ShapeFill | undefined {
+  const own = atPoint(series.pointColors, idx);
+  return own ? own.fill : series.fill;
+}
 
 /** …and a side of it turned from the light, at `share` of its brightness. */
 function shadedPaint({ fillHex, fill }: ChartPaint, share: number): ChartPaint {

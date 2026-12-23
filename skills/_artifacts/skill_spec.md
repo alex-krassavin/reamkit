@@ -4740,6 +4740,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none. `scope.md` says what is filled and what is not.
 - **Checks:** `tests/chart-fills.test.ts` (18 cases, 16 of which fail on the code before). The probe's chart parts are valid by dml-chart.xsd.
 
+### Points that vary their colours, and a chart cut at its frame — 2026-12-23, reamkit 1.40.0 (v1 after the fills)
+
+- **Change:** §21.2.2.227 `c:varyColors` was not read. Where the only series of a bar or a bubble chart says so, each point that
+  names no colour takes its turn of them and a key in the legend, named as its category or its x value; an .xls does so for
+  bubbles too ([MS-XLS] §2.4.48 fVaried). A pie that says 0 has all its slices in the first colour. The model says it as
+  `ChartSeries.varyColors`, and it is written again.
+  - A slice that names no colour takes the one its series states: Excel wrote 45544.xlsx so, `9999FF` on the series and six
+    `c:dPt` for slices two to seven. We drew the first slice in the theme's accent, and LibreOffice does too.
+  - A file of Office 2007 leaves the element out of a chart that does not vary (WithChartSheet.xlsx), so an absent one is 0 but in a pie.
+- **Change:** a bubble that runs past the chart's frame is cut there, in the PDF, in SVG and in HTML. A shape that a text box, a table row or a
+  sheet's page cuts too keeps what both show (`box-cut.ts`).
+- **A loss still:** the points of a varied line, scatter or radar are in one colour (degraded, `oneColorLine`).
+- **Inferred, not seen in Excel:** the legend of a varied bubble chart lists the x values (LibreOffice numbers them). `ch1-bubble.xlsx` holds one.
+- **Counted:** three of 71 corpus files with charts change, 45544.xlsx, 45540_classic_Header.xlsx and 45540_classic_Footer.xlsx, each by the
+  first slice of two pies. No corpus file has a varied chart of one series, nor a bubble past its frame.
+- **Open:** a doughnut of several series draws its first ring alone, and does not say so.
+- **Skills:** none, no guide names either.
+- **Checks:** `tests/chart-varied.test.ts` (17 cases, 15 of which fail on the code before).
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

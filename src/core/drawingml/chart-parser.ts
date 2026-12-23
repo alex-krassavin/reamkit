@@ -239,7 +239,9 @@ export function parseChart(
     const secondary = own.length > 0;
     const lines = lineGroupOf(g, secondary, resolveColor, autoLinePt, resolveImage);
     if (lines) lineGroups.push(lines);
-    for (const s of poChildren(g).filter((c) => poIs(c, 'c:ser'))) {
+    const sers = poChildren(g).filter((c) => poIs(c, 'c:ser'));
+    const varies = varyColorsOf(g, sers.length);
+    for (const s of sers) {
       serNodes.push(s);
       serGroups.push(g);
       series.push({
@@ -247,6 +249,7 @@ export function parseChart(
         ...(groupType === type ? {} : { type: groupType }),
         ...(secondary ? { secondaryAxis: true as const } : {}),
         ...(unmarked ? { marker: { symbol: 'none' as const } } : {}),
+        ...(varies !== undefined && !variesALine(g) ? { varyColors: varies } : {}),
       });
     }
     if (secondary && series.length > 0) {
@@ -807,6 +810,9 @@ function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
     if (group && !(TYPE_OF_TAG[tag] === 'surface' && beside)) found.add(group);
     if (TYPE_OF_TAG[tag] === 'surface' && beside) found.add('surfacePart');
     if (!(tag in TYPE_OF_TAG)) continue;
+    const sers = poChildren(part).filter((c) => poIs(c, 'c:ser'));
+    const isLine = ['line', 'scatter', 'radar'].includes(TYPE_OF_TAG[tag] ?? '');
+    if (isLine && variesALine(part) && varyColorsOf(part, sers.length)) found.add('oneColorLine');
     for (const own of poChildren(part)) {
       if (poIs(own, 'c:serLines') && tag !== 'c:ofPieChart') found.add('seriesLines');
       if (poIs(own, 'c:dropLines') && TYPE_OF_TAG[tag] === 'area') found.add('dropLines');
@@ -1121,6 +1127,23 @@ function plotBoxOf(plotArea: PoNode): Chart['plotBox'] {
     ...(val('c:layoutTarget') === 'inner' ? { inner: true } : {}),
   };
 }
+
+/**
+ * §21.2.2.227 — whether the points of a group's series take each its own turn of
+ * the colours, where that is not what its kind does unsaid: `false` for a pie,
+ * `true` for another kind, whose group must have one series alone. A chart of
+ * Office 2007 leaves the element out of the groups that do not vary.
+ */
+function varyColorsOf(group: PoNode, seriesCount: number): boolean | undefined {
+  const node = poChildren(group).find((c) => poIs(c, 'c:varyColors'));
+  const varies = node && poToggle(node) === true;
+  if (TYPE_OF_TAG[poTag(group) ?? ''] === 'pie') return varies === false ? false : undefined;
+  return varies && seriesCount === 1 ? true : undefined;
+}
+
+/** Whether the points of a group are marks along a line, or a line's or an area's own. */
+const variesALine = (group: PoNode): boolean =>
+  !['pie', 'bar'].includes(TYPE_OF_TAG[poTag(group) ?? ''] ?? '') && !poIs(group, 'c:bubbleChart');
 
 /** §21.2.2.20 — how a bubble chart sizes its bubbles, what is as Office has it unsaid left out. */
 function bubblesOf(group: PoNode): ChartBubbles {

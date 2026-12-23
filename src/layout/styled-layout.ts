@@ -1355,6 +1355,8 @@ interface ChartShapePrim {
   /** What fills it where that is more than one opaque colour. */
   readonly fill?: LaidFill;
   readonly stroke?: StrokeStyle;
+  /** It runs past the chart's frame and is cut there. */
+  readonly cut?: boolean;
 }
 interface ChartTextPrim {
   readonly line: Line;
@@ -9702,6 +9704,7 @@ function wedgePrim(w: ChartWedge, fillOf: FillLayout): ChartShapePrim {
     paths: [b.build()],
     ...areaFill(w, fillOf),
     ...(w.strokeHex ? { stroke: { colorHex: w.strokeHex, widthPt: w.strokeWidthPt ?? 1 } } : {}),
+    ...(w.cut ? { cut: true } : {}),
   };
 }
 
@@ -9932,14 +9935,14 @@ function chartPageItems(
     laid.layout.shapes.some((sh) => sh.seq !== undefined || sh.fill?.fillImageResourceName) ||
     (laid.layout.images?.length ?? 0) > 0;
   const picture = ordered ? { pictureId: nextPictureId++ } : {};
-  const shapes: Array<PageItem & { readonly seq: number }> = laid.layout.shapes.flatMap((sh) =>
-    chartShapeItems(sh, x, bottomYUp, pageHeight).map((item) => ({
-      ...item,
-      ...fig,
-      ...picture,
-      seq: sh.seq ?? 0,
-    })),
-  );
+  const foot = pageHeight - bottomYUp;
+  const frame = { x0: x, y0: foot - laid.heightPt, x1: x + laid.widthPt, y1: foot };
+  const level = { pictureX1: frame.x1, turnDeg: 0, centreX: 0, centreY: 0 };
+  const shapes: Array<PageItem & { readonly seq: number }> = laid.layout.shapes.flatMap((sh) => {
+    const items = chartShapeItems(sh, x, bottomYUp, pageHeight);
+    if (sh.cut) cutToBox(items, 0, { ...frame, ...level }, lineReach);
+    return items.map((item) => ({ ...item, ...fig, ...picture, seq: sh.seq ?? 0 }));
+  });
   const texts: Array<PageItem & { readonly seq: number }> = laid.layout.texts.map((t) => ({
     type: 'line',
     line: t.line,

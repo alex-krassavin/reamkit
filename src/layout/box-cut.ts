@@ -77,6 +77,15 @@ export function cutToBox(
   items.splice(from, items.length - from, ...kept);
 }
 
+/** What two windows both show. */
+const shared = (a: PageWindow, b: PageWindow): PageWindow =>
+  windowOf({
+    x0: Math.max(a.x, b.x),
+    y0: Math.max(a.y, b.y),
+    x1: Math.min(a.x + a.width, b.x + b.width),
+    y1: Math.min(a.y + a.height, b.y + b.height),
+  });
+
 /** A point turned counter-clockwise about another, y running down. */
 function turned(
   x: number,
@@ -143,14 +152,7 @@ function cutLine(item: TextLineItem, cut: BoxCut, reach: LineReach): TextLineIte
   if (item.clip) {
     // A box in this one, or a row of an exact height, has cut the line already.
     clip =
-      cut.turnDeg === 0 && item.clip.turnDeg === undefined
-        ? windowOf({
-            x0: Math.max(clip.x, item.clip.x),
-            y0: Math.max(clip.y, item.clip.y),
-            x1: Math.min(clip.x + clip.width, item.clip.x + item.clip.width),
-            y1: Math.min(clip.y + clip.height, item.clip.y + item.clip.height),
-          })
-        : item.clip;
+      cut.turnDeg === 0 && item.clip.turnDeg === undefined ? shared(clip, item.clip) : item.clip;
   }
   return { ...item, clip, ...(cutAway ? { cutAway } : {}) };
 }
@@ -232,7 +234,8 @@ function cutDrawing(item: Exclude<PageItem, TextLineItem>, cut: BoxCut): PageIte
       const cutAway = item.cutAway ?? (past ? (cut.of ?? 'box') : undefined);
       const lost = cutAway ? { cutAway } : {};
       const w = windowOf(cut);
-      if (item.type === 'shape') return { ...item, clip: item.clip ?? w, ...lost };
+      if (item.type === 'shape')
+        return { ...item, clip: item.clip ? shared(item.clip, w) : w, ...lost };
       return {
         ...item,
         clip: item.clip ?? {
