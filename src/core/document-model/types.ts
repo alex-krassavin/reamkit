@@ -2510,6 +2510,12 @@ export interface ShapeTextBody {
    */
   readonly insetFromEdge?: boolean;
   /**
+   * §20.1.4.2.14 — the shape's style has an `a:fontRef` that names no colour.
+   * LibreOffice judges the automatic colour of such text by its paragraphs'
+   * shading alone, not by the shape's fill.
+   */
+  readonly fontRefColorless?: true;
+  /**
    * What LibreOffice makes of the words of a `.doc`'s shape: a frame of a text
    * box, of the box's size, and none of any other shape. A table keeps clear of
    * its frames alone.

@@ -2865,7 +2865,10 @@ export function withStyleFontColor(
   resolveColor: ColorResolver,
 ): ShapeTextBody {
   const colorHex = styleRefFontColor(style, resolveColor);
-  if (colorHex === undefined) return text;
+  if (colorHex === undefined) {
+    const ref = poChildren(style).find((c) => poIs(c, 'a:fontRef'));
+    return ref && !firstElementChild(ref) ? { ...text, fontRefColorless: true } : text;
+  }
   return {
     ...text,
     content: text.content.map((block) =>

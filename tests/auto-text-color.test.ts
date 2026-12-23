@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import type { TextToken } from '@/layout/page-doc';
+import type { StyledRenderOptions } from '@/layout/styled-layout';
 import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
 import { FontRegistry } from '@/core/font';
@@ -35,12 +36,41 @@ const cell = (tcPr: string, paragraph: string) =>
 const para = (text: string, rPr = '', pPr = '') =>
   `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:rPr>${rPr}</w:rPr><w:t>${text}</w:t></w:r></w:p>`;
 
-/** The colour every word of the page is drawn in, by its text. */
-function drawnColours(body: string, numberingXml?: string): Map<string, string> {
+/** A floating text box holding one word, filled as `fill` says. */
+const textBox = (word: string, fill: string, style = '', pPr = '') => `<w:p><w:r><w:drawing>
+        <wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
+          <wp:extent cx="2540000" cy="635000"/>
+          <wp:positionH relativeFrom="page"><wp:posOffset>635000</wp:posOffset></wp:positionH>
+          <wp:positionV relativeFrom="page"><wp:posOffset>635000</wp:posOffset></wp:positionV>
+          <wp:wrapNone/><wp:docPr id="1" name="Box"/>
+          <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+            <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+              <wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                <wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="635000"/></a:xfrm>
+                  <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                  ${fill}</wps:spPr>${style}
+                <wps:txbx><w:txbxContent>${para(word, '', pPr)}</w:txbxContent></wps:txbx>
+                <wps:bodyPr/>
+              </wps:wsp>
+            </a:graphicData>
+          </a:graphic>
+        </wp:anchor>
+      </w:drawing></w:r></w:p>`;
+
+const SOLID = (hex: string, inner = '') =>
+  `<a:solidFill><a:srgbClr val="${hex}">${inner}</a:srgbClr></a:solidFill>`;
+
+/** The colour every word of the page is drawn in, by its text; `more` is laid over the options. */
+function drawnColours(
+  body: string,
+  numberingXml?: string,
+  more: Partial<StyledRenderOptions> = {},
+): Map<string, string> {
   const flow = Ream.parse(buildDocxFromBody(body, numberingXml ? { numberingXml } : {})).flow;
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
+    ...more,
   });
   const out = new Map<string, string>();
   for (const c of laid.pages[0]!.commands) {
@@ -155,26 +185,7 @@ describe('automatic text over a dark background (issue #137)', () => {
   });
 
   it('is drawn white on a text box filled dark', () => {
-    const box = `<w:p><w:r><w:drawing>
-        <wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
-          <wp:extent cx="2540000" cy="635000"/>
-          <wp:positionH relativeFrom="page"><wp:posOffset>635000</wp:posOffset></wp:positionH>
-          <wp:positionV relativeFrom="page"><wp:posOffset>635000</wp:posOffset></wp:positionV>
-          <wp:wrapNone/><wp:docPr id="1" name="Box"/>
-          <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
-            <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-              <wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                <wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2540000" cy="635000"/></a:xfrm>
-                  <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
-                  <a:solidFill><a:srgbClr val="25397D"/></a:solidFill></wps:spPr>
-                <wps:txbx><w:txbxContent>${para('boxed')}</w:txbxContent></wps:txbx>
-                <wps:bodyPr/>
-              </wps:wsp>
-            </a:graphicData>
-          </a:graphic>
-        </wp:anchor>
-      </w:drawing></w:r></w:p>`;
-    expect(colourOf(box, 'boxed')).toBe('FFFFFF');
+    expect(colourOf(textBox('boxed', SOLID('25397D')), 'boxed')).toBe('FFFFFF');
   });
 
   it('is left alone in a document Word did not set', () => {
@@ -188,6 +199,77 @@ describe('automatic text over a dark background (issue #137)', () => {
       c.type === 'line' ? c.line.tokens : [],
     ).find((t) => t.kind === 'text' && t.text === 'plain') as TextToken;
     expect(token.resolvedRun.colorHex).toBe('000000');
+  });
+});
+
+describe("automatic text under layoutProfile 'libreoffice', as LibreOffice sets it", () => {
+  const drawn = (body: string, more: Partial<StyledRenderOptions> = {}) =>
+    drawnColours(body, undefined, { layoutProfile: 'libreoffice', ...more });
+
+  it('is white where the ground’s linear luminance is below 88 of 255', () => {
+    // Each pair straddles the switch on LibreOffice's page.
+    for (const [dark, light] of [
+      ['9E9E9E', '9F9F9F'],
+      ['74AA91', '70AF43'],
+      ['FC737F', 'A791EC'],
+      ['B0A024', '97A739'],
+    ] as const) {
+      expect(isDarkBehindAutoText(dark, 'libreoffice'), dark).toBe(true);
+      expect(isDarkBehindAutoText(light, 'libreoffice'), light).toBe(false);
+    }
+    expect(isDarkBehindAutoText('FF0000', 'libreoffice')).toBe(true);
+    expect(isDarkBehindAutoText('00FF00', 'libreoffice')).toBe(false);
+  });
+
+  it('goes by the shading of run, paragraph and cell in Word’s order, and turns white sooner', () => {
+    const body =
+      cell(SHD('4472C4'), para('header')) +
+      cell(SHD('4472C4'), para('over', SHD('FFFF00'))) +
+      para('marked', '<w:highlight w:val="blue"/>') +
+      para('plain');
+    const colours = (more: Partial<StyledRenderOptions>) =>
+      [...drawnColours(body, undefined, more).values()].join(' ');
+    expect(colours({ layoutProfile: 'libreoffice' })).toBe('FFFFFF 000000 000000 000000');
+    expect(colours({ layoutProfile: 'word' })).toBe('000000 000000 000000 000000');
+  });
+
+  it('counts a clear fill as it looks on white, and a gradient by the mean of its ends', () => {
+    const gradient = (...greys: ReadonlyArray<number>) =>
+      `<a:gradFill><a:gsLst>${greys
+        .map((v, i) => {
+          const hex = v.toString(16).padStart(2, '0').repeat(3);
+          return `<a:gs pos="${(i * 100000) / (greys.length - 1)}"><a:srgbClr val="${hex}"/></a:gs>`;
+        })
+        .join('')}</a:gsLst><a:lin ang="0"/></a:gradFill>`;
+    const on = (fill: string) => drawn(textBox('boxed', fill)).get('boxed');
+    expect(on(SOLID('000080', '<a:alpha val="40000"/>'))).toBe('FFFFFF');
+    expect(on(SOLID('000080', '<a:alpha val="35000"/>'))).toBe('000000');
+    expect(on(gradient(96, 216))).toBe('FFFFFF');
+    expect(on(gradient(100, 220))).toBe('000000');
+    // One that is its own mirror image: its end and its middle.
+    expect(on(gradient(255, 0, 255))).toBe('FFFFFF');
+    expect(on(gradient(100, 0, 230))).toBe('000000');
+    expect(on('<a:noFill/>')).toBe('000000');
+  });
+
+  it('leaves out the fill of a shape whose style names a font and no colour', () => {
+    const style = (ref: string) =>
+      `<wps:style><a:lnRef idx="0"/><a:fillRef idx="0"/><a:effectRef idx="0"/>${ref}</wps:style>`;
+    const none = style('<a:fontRef idx="minor"/>');
+    const on = (...box: Parameters<typeof textBox>) => drawn(textBox(...box)).get('boxed');
+    expect(on('boxed', SOLID('000080'), none)).toBe('000000');
+    expect(on('boxed', SOLID('FFFFFF'), none, SHD('800000'))).toBe('FFFFFF');
+    const red = style('<a:fontRef idx="minor"><a:srgbClr val="FF0000"/></a:fontRef>');
+    expect(on('boxed', SOLID('000080'), red)).toBe('FF0000');
+    // Word was not asked; its rule goes by the fill.
+    expect(colourOf(textBox('boxed', SOLID('000080'), none), 'boxed')).toBe('FFFFFF');
+  });
+
+  it('is white on a page of a dark colour, where Word keeps it black', () => {
+    const page = { pageBackgroundColorHex: '000080' };
+    expect(drawn(para('plain'), page).get('plain')).toBe('FFFFFF');
+    expect(drawn(textBox('boxed', SOLID('FFFFFF')), page).get('boxed')).toBe('000000');
+    expect(drawnColours(para('plain'), undefined, page).get('plain')).toBe('000000');
   });
 });
 

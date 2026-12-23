@@ -3540,7 +3540,8 @@ function splitNote(note: PageNote, cut: NoteCut): readonly [PageNote, PageNote |
  * it (white over a dark background; see `resolveAutoTextColors`) in the body,
  * the header and footer bands and the notes. Drawn black whatever was behind
  * it, issue #137's header cell — words naming no colour on 25397D — could not
- * be read. Other sources state their colours, and are left as they are.
+ * be read. Under layoutProfile 'libreoffice' it is chosen as LibreOffice does.
+ * Other sources state their colours, and are left as they are.
  *
  * @param body    The document body.
  * @param options The render options, carrying the bands and the notes.
@@ -3551,10 +3552,13 @@ function withAutoTextColors(
   options: StyledRenderOptions,
 ): { body: ReadonlyArray<BodyElement>; options: StyledRenderOptions } {
   if (options.typesetBy !== 'word') return { body, options };
+  const { styles } = options;
+  const rule = options.layoutProfile === 'libreoffice' ? 'libreoffice' : 'word';
+  const page = rule === 'libreoffice' ? options.pageBackgroundColorHex : undefined;
   const each = <TKey extends string>(bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>) =>
-    resolveAutoTextColorsOfEach(bodies, options.styles);
+    resolveAutoTextColorsOfEach(bodies, styles, page, rule);
   return {
-    body: resolveAutoTextColors(body, options.styles),
+    body: resolveAutoTextColors(body, styles, page, rule),
     options: {
       ...options,
       ...(options.headersFooters ? { headersFooters: each(options.headersFooters) } : {}),

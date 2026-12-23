@@ -1799,6 +1799,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Automatic text colour as LibreOffice sets it — 2026-12-23, reamkit 1.40.0 (v1 after 990c50c)
+
+- **Change:** under `'libreoffice'` text of the automatic colour (§17.3.2.6) turns white by LibreOffice's rule, not by
+  Word's: black on an accent blue or on red is white there, as on LibreOffice's page.
+- **Measured** on LibreOffice's own pages (our probes atc to atj, 23.12):
+  - The switch is a linear luminance of 88 on the 0–255 scale (sRGB undone, 0.2126, 0.7152, 0.0722). Of 570 fills none
+    falls on the wrong side; the last white is at 87.992, the first black at 88.0003.
+  - The ground is the run's shading, else its paragraph's, its cell's, its box's fill, and at last the page's own colour,
+    where the page shows one. A highlight does not count. That is Word's order, but for the page's colour.
+  - A fill in part clear counts as it looks on white, in a dark cell too; a gradient by the mean of its two ends, one
+    that mirrors itself by the mean of its end and its middle.
+  - A shape whose style names a font (`a:fontRef`, §20.1.4.2.14) and no colour leaves its fill out, not its
+    paragraphs' shading. The model carries it as `fontRefColorless`.
+- **Counted:** 11 of the 1156 Word files change, 11 pages, under `'libreoffice'` alone, each closer to LibreOffice's:
+  table-alignment, table-position-15, NoFillAttrInImagedata, conditionalstyles-tbllook, para-shading, fdo73247,
+  tdf109184, tdf124600, tdf124600b, tdf126533\_axialAngle and axialAngle2.
+- **Not asked:** text on a picture fill, which stays black; what Word does with such an `a:fontRef`, or with a gradient.
+  Its rule is as it was. HTML follows Word's.
+- **Skills, docs:** `guides/scope.md` gives both thresholds; no skill speaks of it.
+- **Checks:** `tests/auto-text-color.test.ts`.
+
 ### Bytes and last paragraphs that Word needs in a written .docx — 2026-12-23, reamkit 1.40.0 (v1 after 990c50c)
 
 - **Change:** U+007F to U+009F in a text are written as the characters Windows-1252 has at those bytes ("\x92" is a
