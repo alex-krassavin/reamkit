@@ -192,7 +192,7 @@ function groupXml(
   if (type === 'pie') {
     if (first && chart.pie3D) return `<c:pie3DChart>${varied}${series}${labels}</c:pie3DChart>`;
     if (first && chart.ofPie) {
-      const pies = ofPieXml(chart.ofPie, chart.gapPercent ?? 150);
+      const pies = ofPieXml(chart.ofPie, chart.gapPercent ?? 100);
       return `<c:ofPieChart><c:ofPieType val="${chart.ofPie.asBar ? 'bar' : 'pie'}"/>${varied}${series}${labels}${pies}</c:ofPieChart>`;
     }
     const angle = `<c:firstSliceAng val="${whole(chart.firstSliceAngle ?? 0, 0, 360)}"/>`;

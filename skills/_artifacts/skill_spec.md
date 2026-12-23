@@ -4660,18 +4660,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - They are one slice of the first pie, turned to face the second plot. It is the point after the last, so that an
     override of that number is its own, and its label reads `Other` and the sum of their shares. The legend has no
     entry for it. Shares are of the whole in both plots.
-  - `c:secondPieSize` is in percent of the first pie, and the gap in percent of half the plots' mean width ([MS-XLS]
-    pcGap, 500 being 250%). `c:serLines` (§21.2.2.176) tie the slice's corners to the second plot, or run from where they
-    touch the pie, where the slice is over a half.
-- **Inferred, not seen in Excel:** the split left to the application, the last third rounded up (Microsoft's support page
-  has three points of its example there, a training page says two, and both agree with it); the bar half as wide as it is high,
-  its first point at the foot, and the second pie's at twelve o'clock (as LibreOffice 26.8 has them); a gap of 150 where none
-  is stated; that the slice's name stays inside it where the gap is too narrow. The probe is `ch2-ofpie.xlsx`, not printed yet.
+- **Measured on Excel for Mac's print of `ch2-ofpie.xlsx` (24 charts), and drawn so to 0.02 pt:**
+  - The plots stand 11 pt off the frame. `c:gapWidth` is in percent of the first pie's radius ([MS-XLS] pcGap says of half the
+    plots' mean width, which it is not), and half as wide before a bar; unsaid it is 100, and `c:secondPieSize` is 75.
+  - The slice of the others is turned to face the second plot, and the second pie begins where the first does. A bar is as high
+    as the second pie, half as wide, and is stacked from its top down.
+  - `c:serLines` (§21.2.2.176) are the tangents from the slice's corners to the second pie, or both pies' own tangents where the slice
+    is wider than those; to a bar they run to its corners. Unsaid they are as wide as the theme's first line.
+  - The split left to the application puts the last third of the points, rounded up, in the second plot.
+  - Labels that may stand outside take a sixteenth of the chart's width from each side. The name of the others stands in the gap.
+  - A label of a slice that shows its name and its share alone has them on two lines where no separator is stated.
+  - **A slice whose file states no line has none, in every pie:** a white one of 1 pt was drawn.
 - **LibreOffice 26.8** reads the kind and `splitPos`, but neither the other splits nor the sizes: it always draws the second pie
   half as large, the last two points in it unless a position is stated.
-- **No file of the corpus has the kind.** 71 files with charts were rendered before and after: none changes.
+- **Open:** the automatic legend, whose keys Excel sets 18 pt apart at 10 pt and we 14, and the room it takes from the plots; a label left to the
+  application that does not fit into its slice, which Excel sets outside.
+- **Counted:** no file of the corpus has the kind. Four of 71 files with charts change by the rule round a slice, WithThreeCharts.xlsx,
+  orderOfCNumFmtElements.xlsx, pie-chart.pptx and chart_pt_color_bg1.pptx, and look as LibreOffice has them.
 - **Skills:** none. `scope.md` names both kinds.
-- **Checks:** `tests/chart-of-pie.test.ts`; `tests/chart-losses.test.ts` no longer expects the loss.
+- **Checks:** `tests/chart-of-pie.test.ts`, whose numbers are Excel's; `tests/chart-losses.test.ts` no longer expects the loss.
 
 ### Surface charts — 2026-12-23, reamkit 1.40.0 (v1 after the pies of pie)
 

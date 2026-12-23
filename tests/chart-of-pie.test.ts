@@ -1,5 +1,6 @@
 // §21.2.2.126 `c:ofPieChart` and [MS-XLS] §2.4.25 BopPop — a pie some of whose
-// points stand in a second pie, or in a bar, beside it.
+// points stand in a second pie, or in a bar, beside it. The numbers are Excel for
+// Mac's, off its print of our probe ch2.
 
 import { describe, expect, it } from 'vitest';
 
@@ -99,6 +100,50 @@ describe('the first pie', () => {
   });
 });
 
+describe('the plots of a chart of 250 by 220 points', () => {
+  const setOut = (gap: number, size: number, kind = 'pie', wPt = 250, hPt = 220) => {
+    const group = `<c:gapWidth val="${gap}"/><c:secondPieSize val="${size}"/>`;
+    const { wedges, rects } = drawn(read(xmlOf(group, { kind })), wPt, hPt);
+    const [a, b] = [wedges[0]!, wedges.at(-1)!];
+    const next = kind === 'bar' ? [rects[0]!.x, rects[0]!.w] : [b.cx, b.r];
+    return [a.cx, a.r, ...next].map((v) => Math.round(v * 10) / 10);
+  };
+
+  it.each([
+    [100, 75, [61.7, 50.7, 201, 38]],
+    [0, 75, [76.1, 65.1, 190.1, 48.9]],
+    [500, 75, [37.8, 26.8, 218.9, 20.1]],
+    [100, 5, [84.5, 73.5, 235.3, 3.7]],
+    [100, 200, [43.6, 32.6, 173.9, 65.1]],
+  ])('stand as Excel has them: a gap of %i, a second pie of %i%%', (gap, size, expected) => {
+    expect(setOut(gap, size)).toEqual(expected);
+  });
+
+  it.each([
+    [100, 75, [81.2, 70.2, 186.4, 52.6]],
+    [100, 200, [63.1, 49.5, 137.4, 99]],
+    [0, 75, [93.9, 82.9, 176.8, 62.2]],
+    [500, 75, [54.4, 43.4, 206.4, 32.6]],
+  ])('and a bar: a gap of %i, a size of %i%%', (gap, size, expected) => {
+    expect(setOut(gap, size, 'bar')).toEqual(expected);
+  });
+
+  it('fill a flat chart and a narrow one as far', () => {
+    expect(setOut(100, 75, 'pie', 250, 110)).toEqual([70, 44, 191, 33]);
+    expect(setOut(100, 75, 'pie', 110, 220)).toEqual([30.6, 19.6, 84.3, 14.7]);
+  });
+
+  it('leave the labels that may stand outside them a sixteenth of its width', () => {
+    const radius = (position: string, kind = 'pie'): number => {
+      const labels = `<c:dLbls>${position}<c:showPercent val="1"/></c:dLbls>`;
+      return drawn(read(xmlOf('', { kind, labels })), 250, 220).wedges[0]!.r;
+    };
+    expect(radius('')).toBeCloseTo(43.72, 2);
+    expect(radius('', 'bar')).toBeCloseTo(60.54, 2);
+    expect(radius('<c:dLblPos val="ctr"/>')).toBeCloseTo(50.67, 2);
+  });
+});
+
 describe('the second plot', () => {
   const pair = (group: string) => {
     const { wedges } = sceneOf(group);
@@ -117,23 +162,28 @@ describe('the second plot', () => {
     }
   });
 
-  it('stands half the mean width of the two away for a gap of 100', () => {
-    for (const [val, share] of [
-      [0, 0],
-      [100, 0.5],
-      [500, 2.5],
+  it('stands a radius of the first away for a gap of 100, which is its gap unsaid', () => {
+    for (const [group, radii] of [
+      ['', 1],
+      ['<c:gapWidth val="0"/>', 0],
+      ['<c:gapWidth val="500"/>', 5],
     ] as const) {
-      const { r1, r2, gap } = pair(`<c:gapWidth val="${val}"/>`);
-      expect(gap / (r1 + r2)).toBeCloseTo(share, 9);
+      const { r1, gap } = pair(group);
+      expect(gap / r1).toBeCloseTo(radii, 9);
     }
   });
 
-  it('is a stacked bar of the same points where the chart says so', () => {
+  it('is turned as far as the first is', () => {
+    const { wedges } = sceneOf('<c:splitType val="pos"/><c:splitPos val="5"/>');
+    expect(wedges.find((w) => w.fillHex === COLORS[1])!.startRad).toBeCloseTo(-0.6 * Math.PI, 9);
+  });
+
+  it('is a stacked bar of the same points where the chart says so, the first at its top', () => {
     const { rects, wedges } = sceneOf('', { kind: 'bar' });
     expect(rects.map((r) => COLORS.indexOf(r.fillHex!))).toEqual([4, 5]);
     const [e, f] = [rects[0]!, rects[1]!];
     expect(e.h / f.h).toBeCloseTo(1.5, 9);
-    expect(f.y).toBeCloseTo(e.y + e.h, 9);
+    expect(e.y).toBeCloseTo(f.y + f.h, 9);
     expect(e.h + f.h).toBeCloseTo(2 * 0.75 * wedges[0]!.r, 9);
   });
 
@@ -167,15 +217,30 @@ describe('the series lines', () => {
     );
   });
 
-  it("run from the slice's corners to the top and the foot of the second plot", () => {
-    const { polylines, wedges } = lines('<c:serLines/>');
-    const slice = wedges.find((w) => w.fillHex === OTHER)!;
-    const next = wedges.at(-1)!;
-    const [top, foot] = polylines.map((l) => l.points);
-    expect(top![0]![1]).toBeCloseTo(slice.cy + slice.r * Math.sin(0.1 * Math.PI), 9);
-    expect(top![1]).toEqual([next.cx, next.cy + next.r]);
-    expect(foot![0]![1]).toBeCloseTo(slice.cy - slice.r * Math.sin(0.1 * Math.PI), 9);
-    expect(foot![1]).toEqual([next.cx, next.cy - next.r]);
+  const endsIn = (group: string, kind = 'pie') =>
+    drawn(read(xmlOf(`${group}<c:gapWidth val="100"/><c:serLines/>`, { kind })), 250, 220)
+      // From the top, as the numbers were read.
+      .polylines.map((l) => l.points.flatMap(([x, y]) => [x, 220 - y]).map((v) => v.toFixed(2)));
+
+  it("run from the slice's corners to where they touch the second pie", () => {
+    expect(endsIn('')).toEqual([
+      ['109.85', '94.34', '191.48', '73.21'],
+      ['109.85', '125.66', '191.48', '146.79'],
+    ]);
+  });
+
+  it('or to the corners of the bar', () => {
+    expect(endsIn('', 'bar')).toEqual([
+      ['147.87', '88.32', '186.38', '57.38'],
+      ['147.87', '131.68', '186.38', '162.62'],
+    ]);
+  });
+
+  it('touch both pies where the slice is wider than that', () => {
+    expect(endsIn('<c:splitType val="pos"/><c:splitPos val="5"/>')).toEqual([
+      ['66.27', '59.54', '204.45', '72.16'],
+      ['66.27', '160.46', '204.45', '147.84'],
+    ]);
   });
 
   it('do not cross the first pie, however wide its slice is', () => {
@@ -217,6 +282,22 @@ describe('the labels of a pie of pie', () => {
           expect(Math.hypot(x - cx, y + sizePt / 3 - cy)).toBeGreaterThan(r);
         }
       }
+    }
+  });
+
+  it('are a name over its share where the chart parts them with nothing', () => {
+    const said = labels('ctr').replace(/<c:separator>.*<\/c:separator>/, '');
+    const texts = sceneOf('', { labels: said }).labels.map((l) => l.text);
+    expect(texts.slice(0, 4)).toEqual(['A', '40%', 'B', '25%']);
+    const valued = said.replace('<c:showCatName', '<c:showVal val="1"/><c:showCatName');
+    expect(sceneOf('', { labels: valued }).labels[0]!.text).toBe('A, 40, 40%');
+  });
+
+  it('stand beside a bar where they are left to the chart', () => {
+    const { labels: names, rects } = sceneOf('', { kind: 'bar', labels: labels('') });
+    const right = rects[0]!.x + rects[0]!.w;
+    for (const name of names.slice(-2)) {
+      expect(name.x - measure(name.text, name.sizePt) / 2).toBeGreaterThan(right);
     }
   });
 

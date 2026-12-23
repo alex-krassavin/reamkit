@@ -2142,8 +2142,9 @@ function labelWord(chart: Chart, point: LabelledPoint, field: ChartLabelField): 
 /**
  * §21.2.2.49 — the text of a point's data label: what its author typed, its
  * fields filled in, or the parts its series' switches turn on, in Excel's order —
- * series name, category name, value, percentage, a bubble's size — joined by its separator, ", "
- * where it states none. LIBRE_OFFICE-100610-0.pptx's five pies show the 4, 6, 3
+ * series name, category name, value, percentage, a bubble's size — joined by its separator. One
+ * that states none is ", ", and a new line between a slice's name and its share alone, as Excel
+ * for Mac prints our probe ch2. LIBRE_OFFICE-100610-0.pptx's five pies show the 4, 6, 3
  * and 6 they ask for, 45540_classic_Footer.xlsx its functions' names over their
  * shares, and a pie whose labels show nothing — or that has none — shows nothing,
  * as Excel's.
@@ -2164,11 +2165,14 @@ export function pointLabelText(chart: Chart, point: LabelledPoint): string | und
   if (labels?.showCatName) parts.push(word('categoryName'));
   if (labels?.showVal ?? chart.showValues) parts.push(word('value'));
   // Only a pie has shares.
-  if (labels?.showPercent && chart.type === 'pie') parts.push(word('percentage'));
+  const hasShare = labels?.showPercent === true && chart.type === 'pie';
+  if (hasShare) parts.push(word('percentage'));
   if (labels?.showBubbleSize && chart.bubbles) {
     parts.push(generalLabel(point.series.bubbleSizes?.[point.idx] ?? 0));
   }
-  return parts.length > 0 ? parts.join(labels?.separator ?? ', ') : undefined;
+  const isNameAndShare = hasShare && labels.showCatName === true && parts.length === 2;
+  const separator = labels?.separator ?? (isNameAndShare ? '\n' : ', ');
+  return parts.length > 0 ? parts.join(separator) : undefined;
 }
 
 /** Where a data label stands: at a point, or at the end of its bar, and on which side. */
@@ -3699,16 +3703,15 @@ export function sliceColor(chart: Chart, series: ChartSeries, i: number): string
 }
 
 /**
- * The rule round a slice: the one its series states (§21.2.2.198), none where it
- * says none, and a white one where it says nothing.
+ * The rule round a slice: the one its series or its point states (§21.2.2.198), and
+ * none where they state none, as Excel for Mac prints our probe ch2.
  */
 function sliceOutline(
   series: ChartSeries,
   idx?: number,
 ): Pick<ChartWedge, 'strokeHex' | 'strokeWidthPt'> {
   const line = lineAt(series, idx);
-  if (line?.none) return {};
-  if (!line?.colorHex) return { strokeHex: 'FFFFFF' };
+  if (line?.none || !line?.colorHex) return {};
   return { strokeHex: line.colorHex, strokeWidthPt: line.widthPt ?? 0.75 };
 }
 
@@ -4170,8 +4173,16 @@ function secondPlotOf(
 export const OTHER_SLICE = 'Other';
 /** The second plot's bar, of its height. */
 const SECOND_BAR_WIDTH = 0.5;
-/** The gap between the plots, of their mean width, at a `c:gapWidth` of 100. */
-const PLOT_GAP = 0.5;
+/** The gap between the plots, of the first pie's radius, at a `c:gapWidth` of 100… */
+const PIE_PLOT_GAP = 1;
+/** …and before a bar. */
+const BAR_PLOT_GAP = 0.5;
+/** Between the plots and the edge of the room they have, over the 4 pt any chart keeps… */
+const OF_PIE_MARGIN_PT = 7;
+/** …and at either side for labels that may stand outside them, of the chart's width. */
+const OF_PIE_LABEL_ROOM = 1 / 16;
+/** Between the slice of the second plot's points and its name. */
+const OTHER_LABEL_GAP = 2;
 
 /** A pie, or the bar beside one: its points with something to show, and where they are. */
 interface PiePart {
@@ -4184,9 +4195,10 @@ interface PiePart {
 
 /**
  * §21.2.2.126 `c:ofPieChart` — the first pie, turned so that the slice of all the
- * second plot's points faces it, and that plot beside it: a pie, or a bar of them
- * stacked. Its size is of the first's (`c:secondPieSize`), and so is a share: a
- * point has the same percentage in either.
+ * second plot's points faces it, and that plot beside it: a pie turned as far, or a
+ * bar of them stacked from the top down. Its size is of the first's
+ * (`c:secondPieSize`), and so is a share: a point has the same percentage in either.
+ * Every length is as Excel for Mac prints our probe ch2, to a tenth of a point.
  */
 function ofPieScene(
   chart: Chart,
@@ -4229,28 +4241,30 @@ function ofPieScene(
   const next = partOf(
     values.map((v, i) => (second.has(i) ? v : 0)),
     rest,
-    Math.PI / 2,
+    -facing,
   );
 
   // Everything in radii of the first pie, and then as large as the room takes.
   const size = Math.min(200, Math.max(5, sizePercent)) / 100;
   const nextOut = asBar ? 0 : next.out;
   const nextW = asBar ? 2 * size * SECOND_BAR_WIDTH : 2 * size * (1 + nextOut);
-  const mean = (2 + (asBar ? nextW : 2 * size)) / 2;
-  const gap = (Math.min(500, chart.gapPercent ?? 150) / 100) * PLOT_GAP * mean;
+  const gapOf = asBar ? BAR_PLOT_GAP : PIE_PLOT_GAP;
+  const gap = (Math.min(500, chart.gapPercent ?? 100) / 100) * gapOf;
   const wide = 2 * (1 + first.out) + gap + nextW;
   const high = 2 * Math.max(1 + first.out, size * (1 + nextOut));
-  const fullR = Math.max(1, Math.min(availW / wide, availH / high) * (chart.plotBox ? 1 : 0.95));
+  const margin = chart.plotBox ? 0 : 2 * OF_PIE_MARGIN_PT;
+  const fitted = (besides: number): number =>
+    Math.max(1, Math.min((availW - margin - besides) / wide, (availH - margin) / high));
 
   /** Both plots for a radius of the first: their middles, their points and their labels. */
   const layoutAt = (r: number) => {
     const x1 = cx - (wide * r) / 2 + (1 + first.out) * r;
     const x2 = cx + (wide * r) / 2 - (nextW * r) / 2;
     const r2 = size * r;
-    const bar = { x: x2 - (nextW * r) / 2, w: nextW * r, bottom: cy - r2 };
+    const bar = { x: x2 - (nextW * r) / 2, w: nextW * r };
     const tall = (i: number): number => (next.values[i]! / rest) * 2 * r2;
-    let up = bar.bottom;
-    const bases = next.values.map((_, i) => (up += tall(i)) - tall(i));
+    let top = cy + r2;
+    const bases = next.values.map((_, i) => (top -= tall(i)));
     const slice = (part: PiePart, i: number) => {
       const own = part === first ? r : r2;
       const mid = part.starts[i]! + part.sweeps[i]! / 2;
@@ -4276,14 +4290,15 @@ function ofPieScene(
     };
     const onPie = (part: PiePart, box: PieLabelBox): PlacedPieLabel => {
       const { x0, y0, r: own, mid } = slice(part, box.index);
-      // The slice of the others faces the second plot: past its end is that
-      // plot's place, where the gap is too narrow for the name.
-      const crowded = box.index === other && box.width + 2 * PIE_LABEL_GAP > gap * r;
+      // The slice of the others faces the second plot: its name stands close by it
+      // in the gap, and on the slice where that is too narrow.
+      const isOther = box.index === other;
+      const crowded = isOther && box.width + OTHER_LABEL_GAP > gap * r;
       const outside = box.where === 'out' && !crowded;
       const at = (along: number) =>
         [x0 + Math.cos(mid) * along, y0 + Math.sin(mid) * along] as const;
       const inside = box.where === 'ctr' ? 0.5 : box.where === 'end' ? 0.75 : 0.6;
-      let [bx, by] = at(outside ? own + PIE_LABEL_GAP : own * inside);
+      let [bx, by] = at(outside ? own + (isOther ? OTHER_LABEL_GAP : PIE_LABEL_GAP) : own * inside);
       if (outside) {
         bx += (Math.cos(mid) >= 0 ? box.width : -box.width) / 2;
         by += (Math.sin(mid) * box.height) / 2;
@@ -4292,7 +4307,9 @@ function ofPieScene(
       const offAt = (y: number): boolean => Math.hypot(stands.bx - x0, y - y0) >= own;
       return { box, ...stands, offAt, end: at(own) };
     };
-    const onBar = (box: PieLabelBox): PlacedPieLabel => {
+    // Left to the chart, a bar's labels stand beside it, whether or not they would fit it.
+    const onBar = (fitted: PieLabelBox): PlacedPieLabel => {
+      const box = fitted.where === 'in' ? { ...fitted, where: 'out' as const } : fitted;
       const y = bases[box.index]! + tall(box.index) / 2;
       const right = bar.x + bar.w;
       const x = box.where === 'out' ? right + PIE_LABEL_GAP + box.width / 2 : bar.x + bar.w / 2;
@@ -4314,8 +4331,11 @@ function ofPieScene(
     box.placement !== undefined ||
     (Math.abs(bx - cx) + box.width / 2 <= availW / 2 &&
       Math.abs(by - cy) + box.height / 2 <= availH / 2);
+  let fullR = fitted(0);
+  let at = layoutAt(fullR);
+  const mayLeave = at.placed.some(({ box }) => box.where === 'in' || box.where === 'out');
+  if (mayLeave && !chart.plotBox) at = layoutAt((fullR = fitted(2 * OF_PIE_LABEL_ROOM * wPt)));
   let r = fullR;
-  let at = layoutAt(r);
   const gives = !chart.plotBox && at.placed.length <= MOST_SPREAD_LABELS;
   while (gives && r > fullR * 0.4 && !at.placed.every(inRoom)) at = layoutAt((r *= 0.95));
 
@@ -4344,25 +4364,33 @@ function ofPieScene(
     });
   }
 
-  // §21.2.2.176 — the slice's two corners tied to the second plot's top and foot; where
-  // the slice is so wide that a line from its corner would cross the pie, from where
-  // the line touches it.
-  const stroke = seriesLine ? groupStroke(seriesLine) : null;
+  // §21.2.2.176 — the slice's two corners tied to the second plot's: a bar's, or where
+  // the line touches the second pie; and where the slice is so wide that the line would
+  // cross its own pie, from where it touches that.
+  const stroke = seriesLine
+    ? groupStroke({ widthPt: chart.autoLinePt ?? 0.75, ...seriesLine })
+    : null;
   if (stroke) {
     const { x0, y0 } = at.slice(first, other);
-    const toX = asBar ? at.bar.x : at.x2;
+    const away = asBar ? at.bar.x - x0 : at.x2 - x0;
+    const span = Math.hypot(away, asBar ? at.r2 : 0);
+    const touching = asBar
+      ? Math.atan2(at.r2, away) + Math.acos(Math.min(1, r / span))
+      : Math.acos(Math.min(1, Math.max(-1, (r - at.r2) / away)));
+    const from = Math.min(facing, touching);
+    const start = [Math.cos(from) * r, Math.sin(from) * r] as const;
+    let end: readonly [number, number] = [away, at.r2];
+    if (!asBar) {
+      const [dx, dy] = [start[0] - away, start[1]];
+      const onSecond = Math.atan2(dy, dx) - Math.acos(Math.min(1, at.r2 / Math.hypot(dx, dy)));
+      end = [away + Math.cos(onSecond) * at.r2, Math.sin(onSecond) * at.r2];
+    }
     for (const side of [1, -1]) {
-      const toY = cy + side * at.r2;
-      const [dx, dy] = [toX - x0, side * (toY - y0)];
-      const touching = Math.atan2(dy, dx) + Math.acos(Math.min(1, r / Math.hypot(dx, dy)));
-      const angle = side * Math.min(facing, touching);
-      polylines.push({
-        points: [
-          [x0 + Math.cos(angle) * r, y0 + Math.sin(angle) * r],
-          [toX, toY],
-        ],
-        ...stroke,
-      });
+      const points = [start, end].map(([x, y]): readonly [number, number] => [
+        x0 + x,
+        y0 + side * y,
+      ]);
+      polylines.push({ points, ...stroke });
     }
   }
 
