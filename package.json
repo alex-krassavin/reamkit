@@ -101,8 +101,9 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.3",
-    "@tanstack/config": "^0.22.2",
+    "@tanstack/eslint-config": "0.3.3",
     "@tanstack/intent": "^0.5.6",
+    "@tanstack/vite-config": "0.4.1",
     "@types/node": "^22.10.0",
     "prettier": "^3.8.3",
     "publint": "^0.3.21",
@@ -116,13 +117,7 @@
       "lodash": "^4.18.1",
       "minimatch": "^3.1.5"
     },
-    "@tanstack/publish-config": {
-      "simple-git": "^4.0.2"
-    },
     "@vue/language-core": {
-      "minimatch": "^11.0.10"
-    },
-    "typedoc": {
       "minimatch": "^11.0.10"
     }
   },

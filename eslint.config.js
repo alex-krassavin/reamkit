@@ -1,4 +1,4 @@
-// Flat ESLint config, aligned to @tanstack/config.
+// Flat ESLint config, aligned to @tanstack/eslint-config.
 //
 // The base rule set is TanStack's shared `tanstackConfig` (correctness +
 // import hygiene + type-aware TypeScript rules + `node:` protocol). Formatting
@@ -8,7 +8,7 @@
 // tanstackConfig runs the type-checked rules with `parserOptions.project`, so
 // we point it at tsconfig.eslint.json (covers src + tests + scripts + configs).
 
-import { tanstackConfig } from '@tanstack/config/eslint';
+import { tanstackConfig } from '@tanstack/eslint-config';
 
 export default [
   {
