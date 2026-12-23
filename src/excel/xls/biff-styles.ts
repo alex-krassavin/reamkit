@@ -316,6 +316,16 @@ function parseXf(
   if (right) border.right = right;
   if (top) border.top = top;
   if (bottom) border.bottom = bottom;
+  // grbitDiag: 1 from the top left down, 2 from the bottom left up. The
+  // colour and the style of both are in the four bytes at 14.
+  const corners = (brd2 >>> 14) & 0x03;
+  const brdDiag = u32(d, 14);
+  const diagonal = edge((brdDiag >>> 21) & 0x0f, (brdDiag >>> 14) & 0x7f);
+  if (corners !== 0 && diagonal) {
+    border.diagonal = diagonal;
+    if ((corners & 1) !== 0) border.diagonalDown = true;
+    if ((corners & 2) !== 0) border.diagonalUp = true;
+  }
 
   // Fill. §2.4.353 packs the pattern into the TOP six bits of the four bytes at
   // 14 — which is bits 10–15 of the dword read at 16 — and the two colours into

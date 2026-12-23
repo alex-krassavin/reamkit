@@ -58,7 +58,8 @@ import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss } from '@/core/ir/loss';
 import type { SheetDoc } from '@/core/ir/sheet';
 import type { WorksheetCell } from '@/core/spreadsheet-model';
-import { decodeRk, readSst, readXlsToSheetDoc } from '@/excel/xls/biff-reader';
+import { decodeRk, readXlsToSheetDoc } from '@/excel/xls/biff-reader';
+import { readSst } from '@/excel/xls/shared-strings';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { resolvePrintArea, resolvePrintTitleRows } from '@/excel/print-model';
 
@@ -846,20 +847,20 @@ describe('SST continuation strings (XLS-2)', () => {
     const head = [...u32(1), ...u32(1)]; // cstTotal, cstUnique
     const block0 = Uint8Array.from([...head, ...u16(10), 0x00, ...ascii('HELLO')]); // cch=10, compressed
     const block1 = Uint8Array.from([0x00, ...ascii('WORLD')]); // CONTINUE: grbit=compressed
-    expect(readSst([block0, block1])).toEqual(['HELLOWORLD']);
+    expect(readSst([block0, block1]).texts).toEqual(['HELLOWORLD']);
   });
 
   it('re-reads the compression flag at the boundary (compressed → uncompressed)', () => {
     const head = [...u32(1), ...u32(1)];
     const block0 = Uint8Array.from([...head, ...u16(4), 0x00, ...ascii('AB')]); // 2 compressed chars
     const block1 = Uint8Array.from([0x01, ...utf16('CD')]); // CONTINUE: grbit=uncompressed
-    expect(readSst([block0, block1])).toEqual(['ABCD']);
+    expect(readSst([block0, block1]).texts).toEqual(['ABCD']);
   });
 
   it('reads an uncompressed (UTF-16) string', () => {
     const head = [...u32(1), ...u32(1)];
     const block = Uint8Array.from([...head, ...u16(3), 0x01, ...utf16('Ünï')]);
-    expect(readSst([block])).toEqual(['Ünï']);
+    expect(readSst([block]).texts).toEqual(['Ünï']);
   });
 });
 

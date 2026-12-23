@@ -6,7 +6,7 @@ import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
-import { buildXls, labelSstRec } from './fixtures/build-xls';
+import { buildXls, labelSstRec, rec } from './fixtures/build-xls';
 import { buildXlsx } from './fixtures/build-xlsx';
 import { convertDocxToPdfSync } from '@/core/converter';
 import { createConverter } from '@/core/converter/facade';
@@ -177,8 +177,15 @@ describe('pdf target, laid out as Ream lays it out', () => {
     expect(read).toContain('seven ways');
   });
 
+  // An autofilter's criteria are among what the reader does not keep ([MS-XLS] AutoFilterInfo).
+  const filteredXls = (): Uint8Array =>
+    buildXls({
+      sst: ['kept'],
+      sheets: [{ name: 'S', records: [labelSstRec(0, 0, 0), rec(0x009d, Uint8Array.of(1, 0))] }],
+    });
+
   it('tells what the reader lost, and strict stops at it', async () => {
-    const xls = await sources.xls!();
+    const xls = filteredXls();
     const lost = Ream.parse(xls).losses;
     expect(lost).not.toEqual([]);
     const { losses } = await createConverter().convert(xls, { fonts: FONTS });
@@ -190,7 +197,7 @@ describe('pdf target, laid out as Ream lays it out', () => {
 
   it('gives a sink the caller passes the losses it returns', async () => {
     const sink: Array<unknown> = [];
-    const { losses } = await createConverter().convert(await sources.xls!(), {
+    const { losses } = await createConverter().convert(filteredXls(), {
       fonts: FONTS,
       losses: sink as never,
     });

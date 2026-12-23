@@ -1834,6 +1834,22 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills, docs:** none needed.
 - **Checks:** `tests/sheet-rich-text.test.ts`, three cases, all failing on the code before.
 
+### An .xls: fonts inside a text, diagonal borders, and no loss where nothing is lost — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
+
+- **Change:** the pieces of a shared string of an .xls are read in the fonts they name ([MS-XLS] §2.4.265 SST, §2.5.132
+  FormatRun, §2.4.122 Font with its sss; index 4 is no font, §2.5.129) — `src/excel/xls/shared-strings.ts` — and so are a
+  cell's diagonal borders (§2.4.353 XF: grbitDiag, icvDiag, dgDiag). Both are written into an .xlsx too. Before, both were
+  dropped without a word: 12843-2.xls printed the tones of its Cantonese words as "sok8" for "sok⁸".
+- **The loss every .xls had** ("legacy .xls Excel tables / autofilter are not read"), with which `strict` refused them all, is told
+  of the sheets that have one: a table (Feature11, Feature12), whose style is not drawn, and an autofilter
+  (AutoFilterInfo), of which the rows it hides are read, as hidden rows.
+- **Counted:** of the 12 .xls of the corpus none has a table or an autofilter, six have texts in several fonts (351 cells),
+  none has a diagonal. Under `strict` 9 of 12 are converted, 0 before; the others lose parts of charts, notes or a cropping.
+- **Open:** a cell's colour that is a theme's or an rgb outside the palette (XFExt) is the palette's nearest, which the file gives beside it
+  and Excel 97 to 2003 shows; a cell's own superscript is not read. No corpus .xls has XFExt; the probe cfx1.xls will.
+- **Skills, docs:** `scope.md`, the paragraph on what is left out.
+- **Checks:** `tests/xls-styling.test.ts` (five cases) and `tests/xls-integration.test.ts` (five), failing on the code before.
+
 ### Formulas come to what Excel stores for them — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
 
 - **How it was found:** every formula of the 216 corpus workbooks that have any was worked out and compared with the result

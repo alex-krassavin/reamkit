@@ -99,3 +99,96 @@ describe('xls styling — resolved end to end (XLS-4)', () => {
     expect(firstRun(a1.content).text).toBe('50.00%');
   });
 });
+
+describe('the fonts inside a string of an .xls', () => {
+  const doc = readXlsToSheetDoc(
+    buildXls({
+      sst: [
+        'one font',
+        // The last begins where the text ends, as Excel may write it.
+        {
+          text: 'plain bold H2',
+          runs: [
+            [6, 1],
+            [10, 0],
+            [12, 5],
+            [13, 0],
+          ],
+        },
+        { text: 'Ωmega', runs: [[0, 1]] },
+      ],
+      styleRecords: [
+        fontRec({ name: 'Arial' }),
+        fontRec({ sizePt: 14, bold: true, colorIndex: 10, name: 'Tahoma' }),
+        fontRec({}),
+        fontRec({}),
+        fontRec({ sizePt: 8, sss: 2, name: 'Arial' }), // the fifth record is font 5
+        xfRec({}),
+      ],
+      sheets: [{ name: 'S', records: [0, 1, 2].map((i) => labelSstRec(i, 0, i)) }],
+    }),
+  );
+  const plain = { bold: false, italic: false, strike: false };
+  const tahoma = { ...plain, bold: true, colorHex: 'FF0000', sizePt: 14, fontName: 'Tahoma' };
+
+  it('reads each piece in the font it names, the first in the cell’s', () => {
+    expect(doc.sharedStringRuns).toEqual([
+      undefined,
+      [
+        { text: 'plain ' },
+        { text: 'bold', ...tahoma },
+        { text: ' H', ...plain, sizePt: 10, fontName: 'Arial' },
+        { text: '2', ...plain, sizePt: 8, fontName: 'Arial', vertAlign: 'subscript' },
+      ],
+      [{ text: 'Ωmega', ...tahoma }],
+    ]);
+  });
+
+  it('draws them so', () => {
+    const table = projectSheetDoc(doc).body.find((el) => el.kind === 'table');
+    if (table?.kind !== 'table') throw new Error('expected a grid');
+    const paragraph = table.table.rows[1]!.cells[0]!.content[0];
+    if (paragraph?.kind !== 'paragraph') throw new Error('expected text');
+    expect(
+      paragraph.paragraph.runs.map((r) => ('text' in r ? [r.text, r.properties.bold ?? false] : r)),
+    ).toEqual([
+      ['plain ', false],
+      ['bold', true],
+      [' H', false],
+      ['2', false],
+    ]);
+  });
+
+  it('has none where every string is in one font', () => {
+    expect(readXlsToSheetDoc(styledXls()).sharedStringRuns).toBeUndefined();
+  });
+});
+
+describe('the diagonal borders of an .xls', () => {
+  it.each([
+    [1, { diagonalDown: true }],
+    [2, { diagonalUp: true }],
+    [3, { diagonalDown: true, diagonalUp: true }],
+  ])('reads corners %i', (corners, sides) => {
+    const { styles } = readXlsToSheetDoc(
+      buildXls({
+        styleRecords: [
+          fontRec({}),
+          xfRec({
+            fill: { pattern: 1, fg: 13 },
+            top: { style: 2, colorIndex: 10 },
+            diagonal: { corners, style: 1, colorIndex: 10 },
+          }),
+        ],
+        sheets: [{ name: 'S', records: [numberRec(0, 0, 1)] }],
+      }),
+    );
+    const xf = styles.cellXfs[0]!;
+    expect(styles.borders[xf.borderId]).toEqual({
+      top: { style: 'medium', colorHex: 'FF0000' },
+      diagonal: { style: 'thin', colorHex: 'FF0000' },
+      ...sides,
+    });
+    expect(styles.fills[xf.fillId]).toMatchObject({ patternType: 'solid', fgColorHex: 'FFFF00' });
+  });
+});

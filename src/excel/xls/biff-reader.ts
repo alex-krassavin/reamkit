@@ -53,6 +53,7 @@ import type { RuleBook } from '@/excel/xls/biff-rules';
 import type { TextObject } from '@/excel/xls/shape-words';
 import type { ChartSheet } from '@/excel/chart-cells';
 import type { Feature, Loss, LossSeverity, ResourceId } from '@/core/ir';
+import type { SharedStrings } from '@/excel/xls/shared-strings';
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { customGeometryOf, directColor, shapeFillOf, shapeLineOf } from '@/core/ole/office-art';
 import { legacyGeometry } from '@/core/ole/legacy-shapes';
@@ -63,6 +64,7 @@ import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { parseSheetRules } from '@/excel/xls/biff-rules';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
+import { readSst, richTexts } from '@/excel/xls/shared-strings';
 import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
 import {
   FILL_PICTURE,
@@ -118,6 +120,9 @@ const REC = {
   MSODRAWING: 0x00ec, // per-sheet Escher shapes
   TXO: 0x01b6, // text object (text-box content)
   HLINK: 0x01b8, // cell/range hyperlink (§2.4.140)
+  AUTOFILTERINFO: 0x009d, // the sheet has an autofilter over this many columns
+  FEATURE11: 0x0872, // a table, as Excel 2003 has it
+  FEATURE12: 0x0878, // … and one that uses what Excel 2007 added
   NAME: 0x0018, // Lbl — workbook defined name (print area/titles, named range) XLS-10
   SUPBOOK: 0x01ae, // §2.4.271 a supporting link (this workbook, an add-in, another)
   EXTERNNAME: 0x0023, // a name of the supporting link before it
@@ -209,7 +214,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
 
   let date1904 = false;
   const boundSheets: Array<ReturnType<typeof parseBoundSheet>> = [];
-  let sharedStrings: ReadonlyArray<string> = [];
+  let shared: SharedStrings = { texts: [], formats: [] };
   const lblRecords: Array<Uint8Array> = []; // defined names (Lbl), resolved after the loop
   // The SupBooks that link this workbook to itself, by their place, and the
   // ExternSheet's XTIs: a 3-D reference's ixti → a SupBook and a sheet tab.
@@ -257,7 +262,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
         while (i + 1 < globals.length && globals[i + 1]!.type === REC.CONTINUE) {
           blocks.push(globals[++i]!.data);
         }
-        sharedStrings = readSst(blocks);
+        shared = readSst(blocks, MAX_STRINGS);
         break;
       }
     }
@@ -288,6 +293,8 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     return (selfBooks.has(xti.book) ? read.get(xti.tab)?.grid : undefined) ?? null;
   };
   const baseStyles = parseBiffStyles(globals);
+  const { texts: sharedStrings } = shared;
+  const sharedStringRuns = richTexts(shared, globals, baseStyles.fonts);
   const names = lblRecords.map(lblName);
   const formulas: FormulaBook = {
     name: (index) => names[index - 1]?.name,
@@ -396,6 +403,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     sheets,
     styles: dxfs.length > 0 ? { ...baseStyles, dxfs } : baseStyles,
     sharedStrings,
+    ...(sharedStringRuns ? { sharedStringRuns } : {}),
     definedNames: buildDefinedNames(
       lblRecords,
       boundSheets.map((bs, tab) => ({
@@ -874,6 +882,7 @@ function readSheet(
     }
   }
 
+  loseFilters(records, lose);
   const dataValidations = parseDataValidations(records, book.formulas);
   const { formats: conditionalFormats, unread } = parseSheetRules(records, book, dxfs);
   if (unread.length > 0) {
@@ -1450,6 +1459,26 @@ function parseLbl(
   return { name: own.name, value, ...(home ? { localSheetId: home.at } : {}) };
 }
 
+// What is read of a table and of an autofilter: their cells, and the rows a filter
+// hides, which are hidden rows. A table's style (List12) is not drawn.
+function loseFilters(records: ReadonlyArray<BiffRecord>, lose: SheetLoss): void {
+  const tables = records.filter(({ type }) => type === REC.FEATURE11 || type === REC.FEATURE12);
+  if (tables.length > 0) {
+    lose(
+      'degraded',
+      FEATURES.cellFormatting,
+      `${tables.length} Excel table(s) are read as cells: the style they are drawn in is not`,
+    );
+  }
+  if (records.some(({ type }) => type === REC.AUTOFILTERINFO)) {
+    lose(
+      'degraded',
+      FEATURES.cellFormatting,
+      'an autofilter is read as the rows it hides: its buttons and criteria are not',
+    );
+  }
+}
+
 // === Data validation (DV records) — XLS-12 ===================================
 
 // valType (DV flags bits 0–3) → the validation type; typOperator (bits 20–23) →
@@ -2022,113 +2051,6 @@ function decodeChars(d: Uint8Array, off: number, cch: number, highByte: boolean)
     for (let i = 0; i < cch && off + i < d.length; i++) s += String.fromCharCode(d[off + i]!);
   }
   return s;
-}
-
-/**
- * §2.4.265 SST — read the shared-string table: `cstTotal`/`cstUnique` then
- * `cstUnique` rich strings, via a continuation-aware reader (a string can split
- * across a CONTINUE boundary, and the byte after the boundary is a fresh
- * `fHighByte` flag for the rest). Exported for unit tests of the continuation
- * handling.
- *
- * @param blocks The SST record's data followed by each CONTINUE record's data.
- * @returns The unique shared strings, in index order.
- */
-export function readSst(blocks: ReadonlyArray<Uint8Array>): Array<string> {
-  const r = new SstReader(blocks);
-  r.u32(); // cstTotal (ignored — cstUnique drives the count)
-  const cstUnique = Math.min(r.u32(), MAX_STRINGS);
-  const out: Array<string> = [];
-  for (let i = 0; i < cstUnique && !r.atEnd(); i++) out.push(r.readString());
-  return out;
-}
-
-/**
- * A cursor over the SST's record blocks. Header/flag reads stay within a block
- * (the spec never splits them); only the character array crosses boundaries, and
- * each crossing re-reads the `fHighByte` flag.
- */
-class SstReader {
-  private bi = 0;
-  private off = 0;
-  /** @param blocks The SST record's data followed by each CONTINUE record's data. */
-  constructor(private readonly blocks: ReadonlyArray<Uint8Array>) {}
-
-  /** Whether the cursor has consumed every block. */
-  atEnd(): boolean {
-    this.settle();
-    return this.bi >= this.blocks.length;
-  }
-
-  /** Advance off the end of exhausted blocks (a "skip" crossing — no flag byte). */
-  private settle(): void {
-    while (this.bi < this.blocks.length && this.off >= this.blocks[this.bi]!.length) {
-      this.bi++;
-      this.off = 0;
-    }
-  }
-
-  /** Read one byte, advancing across exhausted blocks; 0 past the end. */
-  byte(): number {
-    this.settle();
-    if (this.bi >= this.blocks.length) return 0;
-    return this.blocks[this.bi]![this.off++]!;
-  }
-  /** Read a little-endian unsigned 16-bit integer. */
-  u16(): number {
-    return this.byte() | (this.byte() << 8);
-  }
-  /** Read a little-endian unsigned 32-bit integer. */
-  u32(): number {
-    return (this.u16() | (this.u16() << 16)) >>> 0;
-  }
-
-  /** Skip `n` bytes (used for the rich-run + phonetic tails, which carry no flags). */
-  private skip(n: number): void {
-    let left = n;
-    while (left > 0) {
-      this.settle();
-      if (this.bi >= this.blocks.length) return;
-      const take = Math.min(left, this.blocks[this.bi]!.length - this.off);
-      this.off += take;
-      left -= take;
-    }
-  }
-
-  /**
-   * Read one XLUnicodeRichExtendedString: a 16-bit char count, a flags byte, the
-   * optional rich-run / phonetic sizes, the (possibly continuation-split)
-   * characters, then the skipped rich-run + phonetic tails.
-   */
-  readString(): string {
-    const cch = this.u16();
-    const flags = this.byte();
-    let highByte = (flags & 0x01) !== 0;
-    const rich = (flags & 0x08) !== 0;
-    const phonetic = (flags & 0x04) !== 0;
-    const cRun = rich ? this.u16() : 0;
-    const cbExtRst = phonetic ? this.u32() : 0;
-    let s = '';
-    for (let i = 0; i < cch; i++) {
-      if (this.off >= this.blocks[this.bi]!.length) {
-        // Character-array boundary: the continuation starts with a fresh flag.
-        this.bi++;
-        this.off = 0;
-        if (this.bi >= this.blocks.length) break;
-        highByte = (this.blocks[this.bi]![this.off++]! & 0x01) !== 0;
-      }
-      const block = this.blocks[this.bi]!;
-      if (highByte) {
-        s += String.fromCharCode(block[this.off]! | (block[this.off + 1]! << 8));
-        this.off += 2;
-      } else {
-        s += String.fromCharCode(block[this.off]!);
-        this.off += 1;
-      }
-    }
-    this.skip(cRun * 4 + cbExtRst); // rich runs + phonetic block (no flag bytes)
-    return s;
-  }
 }
 
 function readU16(d: Uint8Array, off: number): number {

@@ -96,6 +96,8 @@ export function fontRec(opts: {
   colorIndex?: number;
   name?: string;
   charset?: number;
+  /** 1 raised, 2 lowered. */
+  sss?: number;
 }): Uint8Array {
   const nm = ascii(opts.name ?? 'Arial');
   const d = new Uint8Array(14 + 2 + nm.length);
@@ -104,6 +106,7 @@ export function fontRec(opts: {
   v.setUint16(2, (opts.italic ? 0x0002 : 0) | (opts.strike ? 0x0008 : 0), true); // grbit
   v.setUint16(4, opts.colorIndex ?? 0x7fff, true); // icv (0x7FFF = auto)
   v.setUint16(6, opts.bold ? 700 : 400, true); // bls
+  v.setUint16(8, opts.sss ?? 0, true); // sss
   d[10] = opts.underline ? 1 : 0; // uls
   d[12] = opts.charset ?? 0; // bCharSet
   d[14] = opts.name ? opts.name.length : 4; // cch
@@ -146,6 +149,8 @@ export function xfRec(opts: {
   right?: XfBorder;
   top?: XfBorder;
   bottom?: XfBorder;
+  /** grbitDiag: 1 from the top left down, 2 from the bottom left up, 3 both. */
+  diagonal?: XfBorder & { readonly corners: number };
 }): Uint8Array {
   const d = new Uint8Array(20);
   const v = new DataView(d.buffer);
@@ -174,6 +179,11 @@ export function xfRec(opts: {
     ? ((f.pattern & 0x3f) << 10) | (((f.fg ?? 0) & 0x7f) << 16) | (((f.bg ?? 0) & 0x7f) << 23)
     : 0;
   v.setUint32(16, brd3 >>> 0, true);
+  if (opts.diagonal) {
+    const { corners, style, colorIndex = 0 } = opts.diagonal;
+    v.setUint32(12, (v.getUint32(12, true) | (corners << 14)) >>> 0, true);
+    v.setUint32(14, (v.getUint32(14, true) | (colorIndex << 14) | (style << 21)) >>> 0, true);
+  }
   return rec(0x00e0, d);
 }
 
@@ -427,24 +437,33 @@ export function nameRec(opts: {
   return rec(0x0018, concat([head, Uint8Array.of(0x00), nameChars, rgce]));
 }
 
-function sstData(strings: ReadonlyArray<string>): Uint8Array {
+/** A shared string in more than one font: the character each begins at, and its index. */
+export interface RichString {
+  readonly text: string;
+  readonly runs: ReadonlyArray<readonly [at: number, font: number]>;
+}
+
+function sstData(strings: ReadonlyArray<string | RichString>): Uint8Array {
   const parts: Array<Uint8Array> = [];
   const head = new Uint8Array(8);
   const hv = new DataView(head.buffer);
   hv.setUint32(0, strings.length, true); // cstTotal
   hv.setUint32(4, strings.length, true); // cstUnique
   parts.push(head);
-  for (const s of strings) {
+  for (const given of strings) {
+    const { text: s, runs } = typeof given === 'string' ? { text: given, runs: [] } : given;
     // A string with a character past U+00FF is stored as UTF-16 (fHighByte).
     const wide = Array.from(s).some((c) => c.charCodeAt(0) > 0xff);
     const bytes = wide
       ? new Uint8Array(Uint16Array.from(s, (c) => c.charCodeAt(0)).buffer)
       : ascii(s);
-    const sd = new Uint8Array(3 + bytes.length);
-    new DataView(sd.buffer).setUint16(0, s.length, true);
-    sd[2] = wide ? 1 : 0;
-    sd.set(bytes, 3);
-    parts.push(sd);
+    const rich = runs.length > 0 ? 2 : 0;
+    const sd = new Uint8Array(3 + rich);
+    const v = new DataView(sd.buffer);
+    v.setUint16(0, s.length, true);
+    sd[2] = (wide ? 1 : 0) | (rich ? 8 : 0);
+    if (rich) v.setUint16(3, runs.length, true);
+    parts.push(sd, bytes, new Uint8Array(Uint16Array.from(runs.flat()).buffer));
   }
   return concat(parts);
 }
@@ -1316,7 +1335,7 @@ export interface XlsSheetInput {
 // Assemble the full Workbook stream and wrap it in a CFB → `.xls` bytes.
 export function buildXls(opts: {
   readonly sheets: ReadonlyArray<XlsSheetInput>;
-  readonly sst?: ReadonlyArray<string>;
+  readonly sst?: ReadonlyArray<string | RichString>;
   readonly date1904?: boolean;
   readonly styleRecords?: ReadonlyArray<Uint8Array>;
   readonly globalRecords?: ReadonlyArray<Uint8Array>;
@@ -1326,7 +1345,7 @@ export function buildXls(opts: {
 
 export function buildWorkbookStream(opts: {
   readonly sheets: ReadonlyArray<XlsSheetInput>;
-  readonly sst?: ReadonlyArray<string>;
+  readonly sst?: ReadonlyArray<string | RichString>;
   readonly date1904?: boolean;
   // FONT/FORMAT/XF/PALETTE records (already wrapped) injected into the globals.
   readonly styleRecords?: ReadonlyArray<Uint8Array>;

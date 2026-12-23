@@ -1243,9 +1243,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   preset bounds) or **WordArt's effects** (the word, its size, its face and its fill
   colour are drawn, centred in its box; the curve it is bent through, a texture
   through its glyphs and a shadow are not — a `.pptx`'s WordArt is bent through
-  its curve); in a legacy `.xls`, a 2007 **Excel table's** banded style / autofilter
-  (its shared-feature record is one even Apache POI leaves unparsed, so the cell
-  values still render — only the table's banding is absent); and an ActiveX **CommandButton / Label** whose caption is persisted
+  its curve); in a legacy `.xls`, an **Excel table's** banded style and an autofilter's
+  criteria (the cells and the rows a filter hides are read; the loss is told of the
+  sheets that have one, so an `.xls` without passes `strict`); and an ActiveX **CommandButton / Label** whose caption is persisted
   only to a binary `.bin` (the MorphData control family — check box / option / toggle
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).
