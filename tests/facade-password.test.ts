@@ -13,7 +13,7 @@ import { buildXlsx } from './fixtures/build-xlsx';
 import { encryptPackage } from './fixtures/encrypt-package';
 import type { ConvertOptions } from '@/index';
 
-import { Ream, WrongPasswordError, createConverter } from '@/index';
+import { ConversionLossError, Ream, WrongPasswordError, createConverter } from '@/index';
 
 const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
@@ -39,15 +39,35 @@ describe('createConverter opens a protected Office package', () => {
   const docx = encryptPackage(DOCX, PASSWORD);
   const xlsx = encryptPackage(XLSX, PASSWORD);
 
+  // A lock is the file's: a page has none to lack.
+  const UNLOCKED = {
+    severity: 'dropped',
+    feature: 'encryption',
+    detail: 'the source needs a password to open; the written file does not',
+  };
+
   it.each(['html', 'md', 'docx', 'svg', 'pdf'] as const)(
     'for %s, to what the plain document gives',
     async (to) => {
       const plain = await convert(DOCX, { to, fonts: FONTS });
       const opened = await convert(docx, { to, fonts: FONTS, password: PASSWORD });
       expect(Buffer.from(opened.bytes).equals(Buffer.from(plain.bytes))).toBe(true);
-      expect(opened.losses).toEqual(plain.losses);
+      expect(opened.losses).toEqual([...plain.losses, ...(to === 'docx' ? [UNLOCKED] : [])]);
     },
   );
+
+  it('tells that a written workbook is no longer locked, and refuses it under strict', async () => {
+    const { losses } = await convert(xlsx, { to: 'xlsx', password: PASSWORD });
+    expect(losses).toEqual([UNLOCKED]);
+    const again = await Ream.parse(xlsx, { password: PASSWORD }).convertWithReport('xlsx');
+    expect(again.losses).toEqual([UNLOCKED]);
+    expect(await failure(xlsx, { to: 'xlsx', password: PASSWORD, strict: true })).toBeInstanceOf(
+      ConversionLossError,
+    );
+    // Excel's own keeps nobody out, and is given by nobody.
+    const own = encryptPackage(XLSX, 'VelvetSweatshop');
+    expect((await convert(own, { to: 'xlsx' })).losses).toEqual([]);
+  });
 
   it('for xlsx, and a deck as well', async () => {
     const plain = await convert(XLSX, { to: 'xlsx' });

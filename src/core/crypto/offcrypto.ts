@@ -67,6 +67,17 @@ export function openPackage(bytes: Uint8Array, password = ''): Uint8Array {
 }
 
 /**
+ * Whether a file {@link openPackage} opens is locked by a password somebody chose.
+ *
+ * @param bytes    The file.
+ * @param password The password it was opened with, if the caller gave one.
+ * @returns False for a workbook that has only Excel's own, which keeps nobody out.
+ */
+export function isLocked(bytes: Uint8Array, password = ''): boolean {
+  return password !== '' && password !== EXCEL_OWN_PASSWORD && isEncryptedPackage(bytes);
+}
+
+/**
  * Decrypt an encrypted OOXML package into the plain OPC zip inside it.
  *
  * @param bytes    The compound file (`EncryptionInfo` + `EncryptedPackage`).

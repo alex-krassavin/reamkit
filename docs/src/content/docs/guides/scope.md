@@ -279,7 +279,9 @@ out, and all of it is reported. Functions that read the web when Excel works the
 (`WEBSERVICE`, `IMAGE`) and links (`HYPERLINK`) are the author's own and stay.
 An `.xlsx` that is written again opens on the sheet it opened on, keeps its very hidden
 sheets, its cell styles by name, its own properties and the data it carries for other
-programs. What is protected stays protected, in an `.xls` that is written as `.xlsx` too:
+programs. A cell that was changed does not live on elsewhere in the file: charts, the
+column names of tables and the texts follow the cells, and what Ream cannot read goes
+back only while every cell is what it was. What is protected stays protected, in an `.xls` that is written as `.xlsx` too:
 the workbook, its sheets, their cells and the ranges left open, by the passwords they had,
 of which a file holds only a hash. Pictures, shapes and comments are not written yet,
 and what else a workbook has that Ream neither reads nor writes (pivot tables, connections

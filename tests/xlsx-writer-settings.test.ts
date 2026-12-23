@@ -449,6 +449,14 @@ describe('what a workbook says of itself and the data it carries', () => {
     ]);
   });
 
+  it('has no base where that is a blank, as in books of the corpus', () => {
+    const parts = unzipSync(carrying('<form/>'));
+    parts['docProps/app.xml'] = strToU8(
+      APP.replace('</Manager>', '</Manager><HyperlinkBase> </HyperlinkBase>'),
+    );
+    expect(again(zipSync(parts)).losses).toEqual([]);
+  });
+
   it('leads nowhere outside the workbook', () => {
     expect(again(carrying('<form/>')).part('customXml/_rels/item1.xml.rels')).not.toContain(
       'elsewhere',

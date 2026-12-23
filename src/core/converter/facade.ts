@@ -15,6 +15,7 @@ import type { ConvertDocxOptions } from '@/word/docx-to-pdf';
 import { DEFAULT_READERS, toFlowDoc } from '@/core/converter/readers';
 import { Ream } from '@/core/converter/ream';
 import { isEncryptedPackage, openPackage } from '@/core/crypto/offcrypto';
+import { lockLosses } from '@/core/converter/lock-loss';
 import { ConversionLossError } from '@/core/ir';
 import { writeXlsx } from '@/excel/xlsx-writer';
 import { writeHtml } from '@/html/html-writer';
@@ -157,7 +158,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
       );
       losses.push(...readLosses);
       const out = writeDocx(flow);
-      losses.push(...out.losses);
+      losses.push(...out.losses, ...lockLosses(bytes, password));
       if (strict && losses.length > 0) throw new ConversionLossError(losses[0]!);
       return { bytes: out.bytes, losses };
     }
@@ -202,7 +203,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
         throw new Error("to: 'xlsx' requires a spreadsheet input; a flow document has no grid");
       }
       const out = writeXlsx(doc);
-      losses.push(...out.losses);
+      losses.push(...out.losses, ...lockLosses(bytes, password));
       if (strict && losses.length > 0) throw new ConversionLossError(losses[0]!);
       return { bytes: out.bytes, losses };
     }

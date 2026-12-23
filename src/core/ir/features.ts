@@ -25,6 +25,8 @@ export const FEATURES = {
   macros: 'macros',
   /** What a file holds that is neither read nor written, by name. */
   unread: 'unread',
+  /** The password a file needs to be opened. */
+  encryption: 'encryption',
   lists: 'lists',
   sections: 'sections',
   headersFooters: 'headersFooters',

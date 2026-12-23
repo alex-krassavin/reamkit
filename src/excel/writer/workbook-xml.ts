@@ -241,7 +241,7 @@ const HISTORY_LOCK = 'a lock on the history of its changes';
 // §22.2.2.10
 const statesLinkBase = ({ target }: StoredRelationship): boolean =>
   typeof target !== 'string' &&
-  /<(?:[\w.-]+:)?HyperlinkBase>[^<]/.test(new TextDecoder().decode(target.data));
+  /<(?:[\w.-]+:)?HyperlinkBase>\s{0,99}[^<\s]/.test(new TextDecoder().decode(target.data));
 
 /**
  * What a workbook had that is neither read nor written.

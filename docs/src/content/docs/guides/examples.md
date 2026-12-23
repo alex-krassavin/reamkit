@@ -209,6 +209,10 @@ const doc = Ream.parse(bytes, { password });
 One workbook needs no password though it is encrypted: Excel locks some with a
 password of its own, which it tries before it asks, and so does Ream.
 
+A Word or Excel file written from a locked one opens without a password. That is a
+loss of the feature `encryption`, so `strict` refuses it; a PDF or a page has no lock
+to lose.
+
 `createConverter` takes the same option next to the target, and throws the same
 class:
 

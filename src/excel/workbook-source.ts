@@ -2,13 +2,15 @@
 // the tree: taken from the package it was read from, when it is written.
 
 import type { DocumentInfo } from '@/core/document-model';
+import type { SheetDoc } from '@/core/ir/sheet';
 import type { StoredRelationship } from '@/core/opc';
 import type { XlsxStyles } from '@/core/spreadsheet-model';
 
 import { OpcPackage, PartKeeper, isOoxmlRel, parseCoreProperties } from '@/core/opc';
 import { parseXlsxStyles } from '@/excel/styles-parser';
 import { parseWorkbook } from '@/excel/workbook-parser';
-import { buildThemePalette, infoFromCore } from '@/excel/xlsx-reader';
+import { buildThemePalette, infoFromCore, readXlsxToSheetDoc } from '@/excel/xlsx-reader';
+import { sameTree } from '@/core/same-tree';
 
 const WORKBOOK_PART = 'xl/workbook.xml';
 
@@ -102,4 +104,21 @@ export function workbookSource(xlsx: Uint8Array): WorkbookSource | undefined {
     data: [...ofPackage.filter(({ type }) => DATA.test(type)), ...ofWorkbook],
     others,
   };
+}
+
+/**
+ * Whether the cells of a workbook hold what they did in its file. Data nobody here can
+ * read may repeat them, and is not to bring back what has been taken out of them.
+ *
+ * @param doc  The workbook.
+ * @param xlsx The file it was read from.
+ * @returns Whether every sheet is there, by its name, with the same cells.
+ */
+export function hasSameCells(doc: SheetDoc, xlsx: Uint8Array): boolean {
+  const said = ({ sheets, sharedStrings, sharedStringRuns }: SheetDoc): unknown => [
+    sheets.map(({ name, grid }) => [name, grid.cells]),
+    sharedStrings,
+    sharedStringRuns,
+  ];
+  return sameTree(said(readXlsxToSheetDoc(xlsx)), said(doc));
 }

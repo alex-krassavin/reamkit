@@ -620,6 +620,13 @@ describe('formula engine — structured references (§18.17.6.4)', () => {
     expect(ev('tblIncome[@Amount]>999', ctx, row6)).toBe(true);
   });
 
+  it('finds a column whose name ends in a blank, in the short form too', () => {
+    const blank = { ...ctx, table: () => ({ ...table, columns: ['Amount', 'Amount '] }) };
+    expect(ev('SUM(tblIncome[Amount ])=3750', blank)).toBe(true);
+    expect(ev('SUM(tblIncome[[Amount ]])=3750', blank)).toBe(true);
+    expect(ev('SUM(tblIncome[Amount])=0', blank)).toBe(true);
+  });
+
   it('is #REF! for a table or a column that is not there', () => {
     expect(ev('ISERROR(tblNone[Amount])', ctx)).toBe(true);
     expect(ev('ISERROR(tblIncome[Cost])', ctx)).toBe(true);

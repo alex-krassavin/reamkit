@@ -285,12 +285,19 @@ const fixtures: Array<{ name: string; xlsx: Uint8Array }> = [
     name: 'table parts (SD3b)',
     xlsx: buildXlsx({
       rows: [
-        [1, 2],
+        // Excel takes a table for broken whose header cells do not name its columns.
+        ['Item', 'Cost'],
         [3, 4],
         [5, 6],
       ],
       tables: [
-        { ref: 'A1:B3', name: 'Data', styleName: 'TableStyleMedium2', showRowStripes: true },
+        {
+          ref: 'A1:B3',
+          name: 'Data',
+          columns: ['Item', 'Cost'],
+          styleName: 'TableStyleMedium2',
+          showRowStripes: true,
+        },
       ],
     }),
   },

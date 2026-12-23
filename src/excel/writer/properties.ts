@@ -68,6 +68,35 @@ export function writeCarriedData(
   }
 }
 
+// §22.3.2.2 `linkTarget` — a property that repeats a cell, by its name.
+const isLinked = ({ target }: StoredRelationship): boolean =>
+  typeof target !== 'string' && /\slinkTarget\s{0,9}=/.test(new TextDecoder().decode(target.data));
+
+/**
+ * Take from what a workbook carries all that may repeat its cells: data only others
+ * can read, and properties that are linked to one.
+ *
+ * @param source The workbook as its file had it.
+ * @returns It without those, and their names in words.
+ */
+export function withoutRepeats(source: WorkbookSource): {
+  readonly source: WorkbookSource;
+  readonly left: ReadonlyArray<string>;
+} {
+  const properties = source.properties.filter((rel) => !isLinked(rel));
+  return {
+    source: { ...source, properties, data: [] },
+    left: [
+      ...(source.data.length > 0 ? ['data of other programs'] : []),
+      ...(properties.length < source.properties.length ? ['properties linked to its cells'] : []),
+    ],
+  };
+}
+
+/** Whether a workbook carries something that may repeat its cells. */
+export const mayRepeat = ({ data, properties }: WorkbookSource): boolean =>
+  data.length > 0 || properties.some(isLinked);
+
 /** §22.2.2 — whose the workbook is. */
 const OWNERS = new Set(['Company', 'Manager']);
 

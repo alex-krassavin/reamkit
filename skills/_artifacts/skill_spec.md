@@ -1455,7 +1455,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 
 ### What a written workbook gets back of the file it was read from: the conditions — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
 
-Decided by the maintainers on 2026-12-23, before the parts of sheets are given back; what is not built yet is marked "to come".
+Decided on 2026-12-23, before the parts of sheets are given back; what is not built yet is marked "to come".
 
 - **What it is about:** the tree says what a page needs, and a file holds more: the names of cell styles, what a sheet is protected against, how a
   table is filtered, a pivot table's cache. A workbook written from the tree alone lost that without a word. Now it is taken out of the file again
@@ -1463,11 +1463,13 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **What reading pays:** the tree keeps one copy of the `.xlsx` as it came (`SheetDoc.source`), and nothing else is done for it before a workbook is
   written. The five largest books of the corpus (0.85 to 2.7 MB) read in the same time within what the machine varies by, and take the file's own
   size more memory.
+- **A book that came locked:** `SheetDoc.source` holds the opened bytes, never the password. A written copy opens without one, a `.docx` of a locked
+  `.docx` too, and that is a loss (`FEATURES.encryption`, `converter/lock-loss.ts`). A book that only Excel's own password locks keeps nobody out
+  and loses nothing.
 - **1. An allow list.** What goes back is on a list: elements with their attributes, extensions by `uri`, parts by the kind of relationship that
   leads to them. What is not on it stays out and is a loss that names it, also what nobody has heard of yet. Lists: `WORDS`, `EXTENSIONS` in
   `writer/workbook-xml.ts`, `STYLE_WORDS`, `STYLE_EXTENSIONS` in `writer/styles-xml.ts`, `CARRIED`, `ABOUT_DATA` in `workbook-source.ts`.
-  - **Elements of a sheet, to come:** `sheetPr` (tab colour, outline, code name), `sheetViews`, `sheetCalcPr`, `sheetProtection`, `protectedRanges`,
-    `scenarios`, `autoFilter`, `sortState`, `dataConsolidate`, `phoneticPr`, `cellWatches`, `ignoredErrors`, `picture`, `drawing`, `legacyDrawing`,
+  - **Elements of a sheet, to come:** `sheetPr` (tab colour, outline, code name), `sheetViews`, `sheetCalcPr`, `scenarios`, `autoFilter`, `sortState`, `dataConsolidate`, `phoneticPr`, `cellWatches`, `ignoredErrors`, `picture`, `drawing`, `legacyDrawing`,
     `legacyDrawingHF`, `tableParts`, and `controls` where they are form controls. What the tree has of a sheet (its columns, merges, breaks, page
     setup, headers, rules, validations, links) is written from the tree, as now.
   - **Parts of a sheet, to come:** drawings with their charts, pictures and diagrams, comments, threaded comments with their persons, tables, pivot
@@ -1481,14 +1483,34 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **2. Unchanged means the content.** What the tree has as well is taken from the file only where the tree still says what the file does. The writer
   reads the part again and compares (`sameTree`), so that a change made in place counts, and a copy that says the same is no change. For a sheet
   that is all the tree holds of it (widths, merges, page setup, headers, rules, validations, pictures, shapes, notes, charts), but not what stands
-  in its cells: filling in a template is what most callers do, and no part of the list names a cell's content. Where a sheet has changed it is
+  in its cells: filling in a template is what most callers do. That holds for what does not repeat a cell's content; the next point is about what does. Where a sheet has changed it is
   written from the tree, and one loss names what the tree does not have.
+- **What repeats the cells brings nothing old back.** Someone who blacks out a sheet and saves it must not hand the old rows on in a part no sheet
+  shows. Proven by changing a cell, writing, and looking for the old text in every part of the package (`tests/xlsx-writer-changed.test.ts`; over the
+  corpus `.git/wip-excel-data/roundtrip/leak.mts` puts another number in every cell).
+  - **Texts** (`sharedStrings.xml`): one that no cell shows any more keeps its place, empty. Five books have some from the start.
+  - **Charts:** their copies of numbers, names and categories are written from the cells, wherever these are in the workbook and worked out
+    (`writer/chart-values.ts`). What is a chart's own stays with the tree's chart: a title or labels once taken from a cell, a pivot chart's copy
+    of its table, a list typed in.
+  - **Tables:** the header cells are the names of the columns. In 94 tables of the corpus 323 of 325 names are the header cell's text to the letter, blanks
+    at its end and line breaks (`_x000a_`) too; the two others are empty cells under `Column1` and `Column2`. So the names follow the cells, and the
+    formulas that name a column follow the names (`writer/table-names.ts`). Where two header cells say the same, or one holds a number, the table is
+    written without a header row and that is a loss. Inferred: that Excel offers to repair such a table; no book of ours has shown it yet.
+    To come, with the labels of a totals row: they go back only where the cells of that row still say them.
+  - **Another workbook's cells** (`sheetDataSet`, §18.14.12): only while a formula, a name, a rule, a validation, a sparkline or a chart of the tree
+    reads that workbook (`writer/external-books.ts`). The link keeps its place, for formulas name it by its number. A loss; in the corpus only five
+    books hold such values that nothing reads, all of them empty.
+  - **Data of other programs** (`customXml`), and properties linked to a cell (`linkTarget`): only where every sheet still has its name and its
+    cells, by a second reading of the file. Ream cannot tell what they repeat. Otherwise a loss.
+  - **Pivot tables, to come:** where a cell of the source range is no longer what the file had, or its sheet is gone, the records stay out and the
+    cache says `refreshOnLoad="1"`. Its `sharedItems` go back only if every value in them still stands in the source cells, else the pivot table stays
+    out with a loss. The same for slicers on such a cache.
 - **3. Numbers.** Cells are always written from the tree, with the tree's numbers of texts and styles. A part that names a format by its number (the
   `dxfId` of rules, tables, filters, pivot tables) or a cell style by its name goes back only together with the workbook's own style table; that
   one goes back only where it has as many formats as the tree, and gets the tree's own rule formats at its end. The numbers of sheets, tables and
   relationships stay where they are free.
-- **4. Proof.** Every written part of the corpus is held against the schemas of ISO 29500-4, before and after; the maintainers have LibreOffice print
-  the originals and the copies of 60 books; books of our own go through Excel.
+- **4. Proof.** Every written part of the corpus is held against the schemas of ISO 29500-4, before and after; the originals and the
+  copies of 60 books are printed through LibreOffice and compared; books of our own go through Excel.
 
 ### A written workbook opens as it did and keeps its cell styles — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
 
@@ -1506,7 +1528,7 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   from the tree it now names the style `Normal`, which it had left out; whether LibreOffice chose another font for that is to be seen in its next print.
 - **What the workbook says of itself:** `docProps/core.xml` while the tree still says the same, its own properties, its label of confidentiality, the
   data it carries (`customXml`); of `docProps/app.xml` the company and the manager. A base its
-  links count from (`HyperlinkBase`, in no book of the corpus) stays out, with a loss, until links pass a filter here.
+  links count from (`HyperlinkBase`; three books of the corpus have one, a single blank, which is none) stays out, with a loss, until links pass a filter here.
 - **Not claimed:** that Excel saved the file. LibreOffice reads `Application` and takes the stored results and row heights of a file by Excel as
   they are, others it works out again; a copy without it can print other words (`#NAME?` for `#REF!`) or another number of pages. Known, and left.
 - **A new loss, `unread`,** one for the workbook: "the workbook also has pivot tables; none of it is written". 60 books of the corpus get it, 29 for pivot

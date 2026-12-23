@@ -8,6 +8,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type { ExcelTable } from '@/core/spreadsheet-model';
 
 import { parseAreaRef } from '@/excel/defined-name-ref';
+import { decodeXstring } from '@/excel/escaped-text';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -24,6 +25,8 @@ const parser = new XMLParser({
   attributeNamePrefix: '@_',
   parseAttributeValue: false,
   parseTagValue: false,
+  // A header cell of `Name ` names its column so, blank and all.
+  trimValues: false,
   removeNSPrefix: true,
 });
 
@@ -80,9 +83,10 @@ export function parseTablePartFull(data: Uint8Array): ParsedTablePart | undefine
   const totalsRowCount = numAttr(t, 'totalsRowCount');
   // One name a column of the range, as Excel keeps them: one missing is named
   // the way Excel would name it.
-  const named = asArray(asObj(t['tableColumns'])?.['tableColumn']).map((c) =>
-    asObj(c) ? strAttr(asObj(c)!, 'name') : undefined,
-  );
+  const named = asArray(asObj(t['tableColumns'])?.['tableColumn']).map((c) => {
+    const spelled = asObj(c) && strAttr(asObj(c)!, 'name');
+    return spelled === undefined ? undefined : decodeXstring(spelled);
+  });
   const columns = Array.from(
     { length: ref.endColumn - ref.startColumn + 1 },
     (_, i) => named[i] ?? `Column${i + 1}`,

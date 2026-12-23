@@ -49,14 +49,22 @@ import { columnUnitTwips } from '@/excel/print-model';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { MediaParts } from '@/excel/writer/media';
 import { withoutPrograms } from '@/excel/writer/programs';
-import { SPILLS_XML, externalBookPart, formulaXml, isSpelled } from '@/excel/writer/formulas-xml';
+import { SPILLS_XML, formulaXml, isSpelled } from '@/excel/writer/formulas-xml';
+import { withValuesOf } from '@/excel/writer/chart-values';
+import { spelledName, withHeaderNames } from '@/excel/writer/table-names';
+import { booksRead, externalBookPart } from '@/excel/writer/external-books';
 import { hyperlinksXml } from '@/excel/writer/links-xml';
 import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
 import { sharedStringsXml } from '@/excel/writer/strings-xml';
 import { leftOfWorkbook, workbookXml } from '@/excel/writer/workbook-xml';
-import { writeCarriedData, writeProperties } from '@/excel/writer/properties';
+import {
+  mayRepeat,
+  withoutRepeats,
+  writeCarriedData,
+  writeProperties,
+} from '@/excel/writer/properties';
 import { protectionXml } from '@/excel/writer/protection-xml';
-import { workbookSource } from '@/excel/workbook-source';
+import { hasSameCells, workbookSource } from '@/excel/workbook-source';
 import { sameTree } from '@/core/same-tree';
 import { formatNumbers, leftOfStyles, storedStylesXml, stylesXml } from '@/excel/writer/styles-xml';
 import { extendedValidationsXml, validationsXml } from '@/excel/writer/validations-xml';
@@ -128,9 +136,14 @@ const CT_TABLE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.ta
  *   frame whose data could not be resolved).
  */
 export function writeXlsx(given: SheetDoc): WriteResult {
-  const { doc: sheet, losses: programs } = withoutPrograms(given);
-  const losses: Array<Loss> = [...programs];
-  const source = sheet.source && workbookSource(sheet.source);
+  const { doc: allowed, losses: programs } = withoutPrograms(given);
+  const { doc: sheet, losses: headers } = withHeaderNames(allowed);
+  const losses: Array<Loss> = [...programs, ...headers];
+  const file = sheet.source && workbookSource(sheet.source);
+  const { source, left: repeated } =
+    file && mayRepeat(file) && !hasSameCells(given, sheet.source)
+      ? withoutRepeats(file)
+      : { source: file, left: [] };
   const parts = new PartCollection();
   const media = new MediaParts(sheet.resources, parts);
   const workbookRels: Array<Relationship> = [];
@@ -223,7 +236,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
     return relate(chartOnly ? REL_CHARTSHEET : REL_WORKSHEET, place);
   });
 
-  const texts = sharedStringsXml(sheet.sharedStrings, sheet.sharedStringRuns, colors);
+  const texts = sharedStringsXml(sheet.sharedStrings, sheet.sharedStringRuns, sheet.sheets, colors);
   relate(REL_SHARED_STRINGS, parts.add('xl/sharedStrings.xml', CT_SHARED_STRINGS, texts));
   const { inline, formatId } = rules;
   const stored = source?.styles;
@@ -252,12 +265,13 @@ export function writeXlsx(given: SheetDoc): WriteResult {
   if (sheet.sheets.some((s) => s.grid.cells.some((c) => c.formula?.spills))) {
     relate(REL_METADATA, parts.add('xl/metadata.xml', CT_METADATA, SPILLS_XML));
   }
-  const externalBooks = (sheet.externalBooks ?? []).map((book) => {
-    const place = parts.add(
-      'xl/externalLinks/externalLink1.xml',
-      CT_EXTERNAL_LINK,
-      externalBookPart(book),
-    );
+  const read = booksRead(sheet);
+  const books = (sheet.externalBooks ?? []).map((book, i) => ({
+    book,
+    ...externalBookPart(book, read.has(i + 1)),
+  }));
+  const externalBooks = books.map(({ book, data }) => {
+    const place = parts.add('xl/externalLinks/externalLink1.xml', CT_EXTERNAL_LINK, data);
     parts.relate(
       place,
       book.targets.map((target) => parts.lead(place, target)),
@@ -266,6 +280,10 @@ export function writeXlsx(given: SheetDoc): WriteResult {
   });
   const left = [
     ...(sheet.unread ?? []),
+    ...repeated,
+    ...(books.some(({ leaves }) => leaves)
+      ? ['values of another workbook that no formula reads']
+      : []),
     ...(source ? leftOfWorkbook(source) : []),
     ...(stored && own === undefined ? leftOfStyles(stored.xml) : []),
   ];
@@ -273,7 +291,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
     losses.push({
       severity: 'dropped',
       feature: FEATURES.unread,
-      detail: `the workbook also has ${left.join(', ')}; none of it is written`,
+      detail: `the workbook also has ${[...new Set(left)].join(', ')}; none of it is written`,
     });
   }
   writeCarriedData(source?.data ?? [], parts, relate);
@@ -356,7 +374,7 @@ function emitSheetCharts(
       });
     }
     const cRel = `rIdChart${ci + 1}`;
-    const xml = chartSpaceXml(chart, ctx.cells, ctx.keepsTheme);
+    const xml = chartSpaceXml(withValuesOf(chart, ctx.cells), ctx.cells, ctx.keepsTheme);
     frames.push([cRel, ctx.parts.add('xl/charts/chart1.xml', CT_CHART, xml)]);
     anchors.push(chartAnchorXml(ref, cRel, ci, cellsOf, s.grid.chartSheet === true));
   });
@@ -655,7 +673,7 @@ function tableXml(t: ExcelTable, id: number): string {
   const columns = Array.from(
     { length: ncols },
     (_, c) =>
-      `<tableColumn id="${c + 1}" name="${escapeAttr(t.columns?.[c] ?? `Column${c + 1}`)}"/>`,
+      `<tableColumn id="${c + 1}" name="${escapeAttr(spelledName(t.columns?.[c] ?? `Column${c + 1}`))}"/>`,
   ).join('');
   const styleInfo = t.styleName
     ? `<tableStyleInfo name="${escapeAttr(t.styleName)}" showFirstColumn="${

@@ -205,8 +205,12 @@ function structuredRef(ref: StructuredRef, ctx: EvalContext, shift: Shift): FVal
   let left = c0;
   let right = c1;
   if (ref.columns) {
-    const at = (name: string): number =>
-      table.columns.findIndex((c) => c.toLowerCase() === name.toLowerCase());
+    const names = table.columns.map((c) => c.toLowerCase());
+    // A name can end in a blank, and one can stand in its brackets for looks.
+    const at = (name: string): number => {
+      const exact = names.indexOf(name.toLowerCase());
+      return exact < 0 ? names.indexOf(name.trim().toLowerCase()) : exact;
+    };
     const a = at(ref.columns[0]);
     const b = at(ref.columns[1]);
     if (a < 0 || b < 0) return err('#REF!');

@@ -9,13 +9,13 @@
 import type { Loss } from '@/core/ir';
 import type { Sheet, SheetDoc, SheetExternalBook } from '@/core/ir/sheet';
 import type {
-  CfRule,
   ConditionalFormat,
   DefinedName,
   ParsedWorksheet,
   WorksheetCell,
 } from '@/core/spreadsheet-model';
 
+import { formulasOfRule } from '@/excel/writer/external-books';
 import { FEATURES } from '@/core/ir';
 
 /** A workbook ready to be written. */
@@ -141,7 +141,7 @@ function withoutFormulas(
   const isRuleWritten = isKept('rule');
   const conditionalFormats = grid.conditionalFormats?.flatMap(
     (format): Array<ConditionalFormat> => {
-      const rules = format.rules.filter((rule) => isRuleWritten(...formulasOf(rule)));
+      const rules = format.rules.filter((rule) => isRuleWritten(...formulasOfRule(rule)));
       if (rules.length === format.rules.length) return [format];
       return rules.length > 0 ? [{ ...format, rules }] : [];
     },
@@ -167,15 +167,6 @@ function withoutFormulas(
         ...(dataValidations ? { dataValidations } : {}),
         ...(sparklines ? { sparklines } : {}),
       };
-}
-
-/** Every formula of a rule, those of the points of a scale among them. */
-function formulasOf(rule: CfRule): ReadonlyArray<string | undefined> {
-  return [
-    ...('formulas' in rule ? rule.formulas : []),
-    ...('formula' in rule ? [rule.formula] : []),
-    ...('cfvos' in rule ? rule.cfvos.map(({ val }) => val) : []),
-  ];
 }
 
 /** Tells which formulas of a workbook are not to be written, and why. */

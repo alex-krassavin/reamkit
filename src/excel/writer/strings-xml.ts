@@ -1,6 +1,7 @@
 // ECMA-376 Part 1 §18.4 — the texts of a written workbook: `xl/sharedStrings.xml`,
 // and the runs a text is of where its parts have fonts of their own.
 
+import type { Sheet } from '@/core/ir/sheet';
 import type { SheetRichRun } from '@/core/spreadsheet-model';
 import type { WorkbookColors } from '@/excel/styles-parser';
 
@@ -47,19 +48,27 @@ function runFontXml(font: Omit<SheetRichRun, 'text'>, colors: WorkbookColors): s
 }
 
 /**
- * Write the workbook's texts.
+ * Write the workbook's texts. One no cell shows keeps its place, empty: whoever took it
+ * out of the cells is not to pass it on here.
  *
  * @param strings The texts, by the numbers the cells name them by.
  * @param runs    The runs of those that have any, by the same numbers.
+ * @param sheets  The sheets, whose cells show them.
  * @param colors  What a colour of the written workbook can point at.
  * @returns The part's XML.
  */
 export function sharedStringsXml(
   strings: ReadonlyArray<string>,
   runs: ReadonlyArray<ReadonlyArray<SheetRichRun> | undefined> | undefined,
+  sheets: ReadonlyArray<Sheet>,
   colors: WorkbookColors,
 ): string {
+  const shown = new Set<number>();
+  for (const { grid } of sheets) {
+    for (const cell of grid.cells) if (cell.type === 's') shown.add(Number(cell.rawValue));
+  }
   const items = strings.map((text, i) => {
+    if (!shown.has(i)) return '<si><t/></si>';
     const own = runs?.[i];
     return `<si>${own && own.length > 0 ? richRunsXml(own, colors) : textXml(text)}</si>`;
   });

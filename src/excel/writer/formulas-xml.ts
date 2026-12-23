@@ -1,10 +1,9 @@
 // ECMA-376 Part 1 §18.3.1.40 `<f>`, §18.2.2 `<calcPr>` and §18.14, the other
 // workbooks formulas read: how the cells of a written workbook are worked out.
 
-import type { SheetCalculation, SheetExternalBook } from '@/core/ir/sheet';
+import type { SheetCalculation } from '@/core/ir/sheet';
 import type { CellFormula } from '@/core/spreadsheet-model';
 
-import { transitionalPart } from '@/core/opc';
 import { MAIN_NS, XML_DECL, escapeAttr, escapeCellText, rangeRef } from '@/excel/writer/xml';
 
 /** Whether a formula can be written: one its file does not spell out cannot. */
@@ -50,20 +49,6 @@ export function calcPrXml(calculation: SheetCalculation | undefined): string {
     (delta !== undefined ? ` iterateDelta="${delta}"` : '') +
     (asShown ? ' fullPrecision="0"' : '');
   return attributes ? `<calcPr${attributes}/>` : '';
-}
-
-/**
- * The part of another workbook. One that was missing from the file is written
- * without sheets: the formulas that name the books after it go by their places.
- *
- * @param book The other workbook.
- * @returns The part's bytes.
- */
-export function externalBookPart(book: SheetExternalBook): Uint8Array {
-  if (book.xml.length === 0) {
-    return new TextEncoder().encode(`${XML_DECL}<externalLink xmlns="${MAIN_NS}"/>`);
-  }
-  return transitionalPart(book.xml);
 }
 
 /**

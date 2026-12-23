@@ -41,6 +41,7 @@ import { companionsInFlow, scriptsInFlow } from '@/core/fonts/scripts';
 import { familiesInFlow } from '@/core/fonts/families';
 import { namesWithOwnFaces, resolveFacesViaChain } from '@/core/fonts/chain-faces';
 import { ConversionLossError } from '@/core/ir';
+import { lockLosses } from '@/core/converter/lock-loss';
 import { openPackage } from '@/core/crypto/offcrypto';
 import { writeDocx } from '@/word/docx-writer';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
@@ -208,6 +209,7 @@ export class Ream {
    *                   tells its own.
    * @param dated    The source read again with a day for its "today", where it
    *                 has one (see {@link ReadResult.dated}).
+   * @param unlocked What an Office file written from a locked source lacks.
    */
   private constructor(
     readonly flow: FlowDoc,
@@ -218,6 +220,7 @@ export class Ream {
     private readonly flowing?: () => ReadResult<FlowDoc>,
     private readonly readLosses: ReadonlyArray<Loss> = losses,
     private readonly dated?: (now: Date) => ReadResult<SourceDoc>,
+    private readonly unlocked: ReadonlyArray<Loss> = [],
   ) {}
 
   /** The flowing reading, once Markdown has asked for it. */
@@ -272,6 +275,7 @@ export class Ream {
       reflow,
       losses,
       dated,
+      lockLosses(bytes, options.password),
     );
   }
 
@@ -321,6 +325,8 @@ export class Ream {
         this.readerId,
         undefined,
         read,
+        undefined,
+        this.unlocked,
       ).convertWithReport(to, options);
     }
     const losses: Array<Loss> = [...this.readLosses];
@@ -405,7 +411,7 @@ export class Ream {
       // no fonts, zero I/O. Output is denormalized (resolved properties as
       // direct formatting) but valid; see docx-writer.ts.
       const docx = writeDocx(flow);
-      losses.push(...flowLosses, ...docx.losses);
+      losses.push(...flowLosses, ...docx.losses, ...this.unlocked);
       this.enforceStrict(options, losses);
       return { bytes: docx.bytes, losses };
     }
@@ -417,7 +423,7 @@ export class Ream {
         throw new Error("convert('xlsx') requires a spreadsheet source; this document has no grid");
       }
       const xlsx = writeXlsx(this.sheet);
-      losses.push(...xlsx.losses);
+      losses.push(...xlsx.losses, ...this.unlocked);
       this.enforceStrict(options, losses);
       return { bytes: xlsx.bytes, losses };
     }

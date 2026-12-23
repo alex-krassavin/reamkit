@@ -496,7 +496,8 @@ const AREAS: ReadonlyMap<string, TableArea> = new Map([
 export function parseStructuredRef(text: string): StructuredRef {
   const open = text.indexOf('[');
   const table = text.slice(0, open);
-  let inner = text.slice(open + 1, -1).trim();
+  const whole = text.slice(open + 1, -1);
+  let inner = whole.trim();
   const areas: Array<TableArea> = [];
   let columns: [string, string] | undefined;
   // `@` is `[#This Row],` in short: `[@Amount]`, `[@[Unit Price]]`, `[@]`.
@@ -505,8 +506,9 @@ export function parseStructuredRef(text: string): StructuredRef {
     inner = inner.slice(1).trim();
     if (inner.length > 0 && !inner.startsWith('[')) inner = `[${inner}]`;
   } else if (inner.length > 0 && !inner.startsWith('[')) {
-    // The short form: one part or one column, no brackets of its own.
-    inner = `[${inner}]`;
+    // The short form: one part or one column, whose name may end in a blank, no
+    // brackets of its own.
+    inner = `[${whole}]`;
   }
   for (const item of splitTopLevel(inner)) {
     const range = splitRange(item);
@@ -575,5 +577,5 @@ function splitRange(item: string): [string, string] | undefined {
 
 /** A column name as written in a reference, its `'` escapes undone. */
 function unescapeName(name: string): string {
-  return name.trim().replace(/'(.)/g, '$1');
+  return name.replace(/'(.)/gs, '$1');
 }
