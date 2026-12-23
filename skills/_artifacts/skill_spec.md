@@ -3769,8 +3769,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **A stated default row height is taken as it stands.** Excel for Mac writes 16 pt for a sheet that states none and lays
   it out with 15 on opening it again; the drawings were counted with the 16, and so are Ream's.
 - **Its print is no reference for rows:** it sets the rows of such a sheet 14 pt high for shapes without words only.
-- **Reported, by sheet:** a drawing that breaks off, a picture whose image cannot be read, a chart without a series, what
-  is drawn inside a chart, and a form control without words, as dropped; a cropped picture (shown whole), a control with
+- **Reported, by sheet:** a drawing that breaks off, a picture whose image cannot be read, a chart without a series (what
+  is drawn inside a chart is drawn since 2026-12-24), and a form control without words, as dropped; a cropped picture (shown whole), a control with
   words (drawn as its words), a drawing without a place, as degraded. A freeform whose path cannot be read is not drawn.
 - **Open:** shapes that are not to be printed (a picture's crop is read since, see above). The
   ground, the line and arcs in a path are done: see the entry on what an .xls shape is painted with.
@@ -6926,7 +6926,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Counted:** two of 71 corpus files with charts hold any, and only those change: tdf149985.pptx has its see-through ellipse with "$1.4B", and
   slide 9 of aascu.org_workarea_downloadasset.aspx_id=5864.pptx the red dashed line its arrow points at. Both stand where LibreOffice has them.
 - **Inferred:** where the frame's proportions matter (a turned shape, a group), they are taken from the size the shapes state, as no file says them.
-- **Open:** the shapes over an .xls chart are said to be lost, as before, and not drawn.
+- **.xls:** drawn since 2026-12-24, see "Shapes over a chart of an .xls".
 - **Skills:** none, no guide names them.
 - **Checks:** `tests/chart-shapes.test.ts` (12 cases) and one in `tests/chart-losses.test.ts`; none passes on the code before.
 
@@ -7301,6 +7301,22 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   - Counted: 12843-1.xls's 17 pages with a chart, the plots some 24 pt lower at the top, so that the titles of both value axes stand under the chart's title and no longer beside it. LibreOffice has them there.
 - **Skills:** none speaks of it. `scope.md` said already that a plot its author sized fills that box.
 - **Checks:** `tests/chart-plot-box.test.ts` (14, Excel's numbers), 11 of which fail without it; three cases of `tests/xls-chart-format.test.ts`.
+
+### Shapes over a chart of an .xls — 2026-12-24, after reamkit 1.40.1
+
+- **Change:** what an author draws over a chart of an .xls (its substream has MSODrawing, Obj and TxO records of its own) is drawn over it, in
+  a sheet and on a chart sheet: shapes with their words, pictures, the members of groups. It was reported as lost.
+- **Placed** by shares: [MS-XLS] OfficeArtClientAnchorChart holds, past its flags, left, top, right and bottom as four-byte numbers in 4000ths
+  of the chart. Its page could not be read, so no section is cited; the layout is what 12843-1.xls holds.
+- **How:** `parseChartShapes` (`src/excel/xls/escher.ts`) reads the drawing as a sheet's, only the anchor differs; `shapesOver`
+  (`src/excel/xls/biff-reader.ts`) puts them into `Chart.shapesOver`, so the page, HTML, SVG and Markdown have them as they have an .xlsx's.
+- **Counted:** one of 71 corpus files with charts holds any: 12843-1.xls, two callouts in each chart that has them. Their boxes stand where
+  LibreOffice has them, and their tips touch the last points of the lines they comment on, which also bears out the plot's rectangle.
+- **Markers of 12843-1:** its x and plus markers stand on a filled square in ours and not in LibreOffice: MarkerFormat states a ground and
+  neither fNotShowInt nor fNotShowBrd, so the ground is drawn as Excel draws one. Not printed by Excel: inferred.
+- **Lost, and said:** a picture whose image cannot be read, form controls, a ground with a pattern (drawn in one colour), as on a sheet.
+- **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
+- **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 

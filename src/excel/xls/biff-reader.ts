@@ -77,6 +77,7 @@ import {
   drawingDefaults,
   isWholeDrawing,
   parseBlipStore,
+  parseChartShapes,
   parseSheetShapes,
 } from '@/excel/xls/escher';
 import { shapeWords } from '@/excel/xls/shape-words';
@@ -399,16 +400,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   // nothing else, and reads its series from the sheets its ranges name.
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_CHART || bs.offset + 4 > wb.length) continue;
-    const sheet = readChartSheet(
-      wb,
-      view,
-      bs,
-      sharedStrings,
-      chartData,
-      chartHost,
-      loseOn(bs.name),
-      protectionOf,
-    );
+    const sheet = readChartSheet(wb, view, bs, drawings, loseOn(bs.name), protectionOf);
     if (sheet) placed.push({ tab, sheet });
   }
   placed.sort((a, b) => a.tab - b.tab);
@@ -636,27 +628,26 @@ function readChartSheet(
   wb: Uint8Array,
   view: DataView,
   bs: ReturnType<typeof parseBoundSheet>,
-  sharedStrings: ReadonlyArray<string>,
-  chartData: Map<string, Chart>,
-  chartHost: BiffChartHost,
+  context: DrawingContext,
   lose: SheetLoss,
   protectionOf: (records: ReadonlyArray<BiffRecord>) => Partial<ParsedWorksheet>,
 ): Sheet | undefined {
+  const { sharedStrings, chartData, chartHost } = context;
   const records = readSubstream(wb, view, bs.offset);
   const chart = parseBiffChart(records, { cells: [] }, sharedStrings, chartHost);
   if (!chart) {
     lose('dropped', FEATURES.charts, 'a chart sheet without a series that can be read is left out');
     return undefined;
   }
-  loseChartDrawings(records, lose);
-  const chartPartPath = `xls-chart-${chartData.size}`;
-  chartData.set(chartPartPath, chart);
   // §2.4.45 Chart — x, y, dx, dy as FixedPoint (16.16) points.
   const at = records.find((r) => r.type === REC.CHART);
   const size = (off: number, fallback: number): number =>
     at && at.data.length >= 16 && readU32(at.data, off) > 0
       ? readU32(at.data, off) / 65536
       : fallback;
+  const frame = { widthPt: size(8, 360), heightPt: size(12, 240) };
+  const chartPartPath = `xls-chart-${chartData.size}`;
+  chartData.set(chartPartPath, { ...chart, ...shapesOver(records, frame, context, lose) });
   const print = parsePrintModel(records);
   return {
     name: bs.name,
@@ -674,7 +665,7 @@ function readChartSheet(
       pageSetup: { orientation: 'landscape', ...print.pageSetup },
       chartSheet: true,
     },
-    charts: [{ chartPartPath, widthPt: size(8, 360), heightPt: size(12, 240) }],
+    charts: [{ chartPartPath, ...frame }],
   };
 }
 
@@ -973,17 +964,7 @@ type SheetLoss = (severity: LossSeverity, feature: Feature, detail: string) => v
 // MSODrawing (Escher), which references the workbook's BLIP store.
 function readDrawings(
   { records, nested, grid, notes }: ReadSheet,
-  {
-    blips,
-    defaults,
-    resources,
-    sharedStrings,
-    chartData,
-    chartHost,
-    fonts,
-    cutText,
-    unitTwips,
-  }: DrawingContext,
+  context: DrawingContext,
   lose: SheetLoss,
 ): {
   images: Array<SheetImageRef>;
@@ -992,6 +973,8 @@ function readDrawings(
   shapeOrder: Array<number>;
   comments: Array<SheetComment>;
 } {
+  const { blips, defaults, resources, sharedStrings, chartData, chartHost, cutText, unitTwips } =
+    context;
   const parts = [...drawingParts(records)];
   const drawing = concatBytes(parts.map((p) => p.data));
   if (!isWholeDrawing(drawing)) {
@@ -1000,18 +983,7 @@ function readDrawings(
   // Drawings are placed on the sheet's OWN grid: a cell anchor means nothing
   // without the column widths and row heights it counts.
   const tracks = sheetTracks(grid, unitTwips);
-  const all = parseSheetShapes(drawing, tracks.rectOf, defaults);
-  const texts = gatherTextObjects(records);
-  const objects = records.flatMap((r) => (r.type === REC.OBJ ? [objectOf(r.data)] : []));
-  // The sheet's texts and its objects follow the shapes that hold them, in the
-  // shapes' order, the hidden ones' and the groups' among them.
-  const drawn = all
-    .map((shape) => ({
-      shape,
-      words: shape.hasText ? texts.shift() : undefined,
-      object: shape.hasObject ? objects.shift() : undefined,
-    }))
-    .filter(({ shape }) => shape.isGroup !== true);
+  const drawn = withWords(parseSheetShapes(drawing, tracks.rectOf, defaults), records);
 
   // Embedded charts: a nested chart substream (BOF dt=0x20 … EOF) is plotted from
   // the sheet's own cells (XLS-6).
@@ -1032,10 +1004,12 @@ function readDrawings(
       lose('dropped', FEATURES.charts, 'a chart without a series that can be read is not drawn');
       continue;
     }
-    loseChartDrawings(sub, lose);
     const path = `xls-chart-${chartData.size}`;
-    chartData.set(path, chart);
     const box = host?.rect;
+    chartData.set(path, {
+      ...chart,
+      ...shapesOver(sub, { widthPt: box?.w ?? 360, heightPt: box?.h ?? 240 }, context, lose),
+    });
     const cells = box && tracks.cellsOf(box, host.anchor);
     charts.push({
       chartPartPath: path,
@@ -1088,36 +1062,8 @@ function readDrawings(
         lose('dropped', FEATURES.images, 'a picture whose image cannot be read is not drawn');
       continue;
     }
-    const control = object && CONTROL_KINDS.get(object.kind);
-    if (control !== undefined) {
-      if (words?.text) lose('degraded', FEATURES.shapes, `${control} is drawn as its words`);
-      else lose('dropped', FEATURES.shapes, `${control} is not drawn`);
-    }
-    if (shape.unreadPath) {
-      const instead = isDrawn(shape)
-        ? (['degraded', 'drawn as a box'] as const)
-        : (['dropped', 'not drawn'] as const);
-      lose(instead[0], FEATURES.shapes, `a freeform whose path cannot be read is ${instead[1]}`);
-    }
-    if (!isDrawn(shape)) continue;
-    const picture = shape.fillPicture && blips[shape.fillPicture.blipIndex - 1];
-    const isPicture = picture && PICTURE_FILLS.has(shape.fillPicture.type);
-    if (shape.fillPicture && !isPicture)
-      lose('degraded', FEATURES.shapes, 'a ground with a pattern is drawn in one colour');
-    const fill: ShapeFill = isPicture
-      ? {
-          kind: 'picture',
-          imageResource: resources.put(picture),
-          ...(shape.fillPicture.type === FILL_TEXTURE ? { tiled: true } : {}),
-        }
-      : shapeFillOf(shape.paint);
-    // A form's control is drawn by Excel: its shape only holds the room of it.
-    const paint =
-      control === undefined && shape.shapeType !== HOST_CONTROL
-        ? { fill, ...(shape.paint.line ? { line: shapeLineOf(shape.paint.line) } : {}) }
-        : { fill: { kind: 'none' as const } };
-    const text = words?.text ? shapeWords(words, shape.textBox, fonts) : undefined;
-    const block = shapeBlockOf(shape, text, paint);
+    const block = paintedShape({ shape, words, object }, context, lose);
+    if (!block) continue;
     if (note) {
       keepNote(block);
       continue;
@@ -1137,6 +1083,117 @@ function readDrawings(
       return [{ ...note.comment, ...box }];
     }),
   };
+}
+
+/** A shape of a drawing with the words and the object its substream holds for it. */
+interface DrawnShape {
+  readonly shape: EscherShape;
+  readonly words: TextObject | undefined;
+  readonly object: ReturnType<typeof objectOf>;
+}
+
+// The texts and the objects of a substream follow the shapes that hold them, in the
+// shapes' order, the hidden ones' and the groups' among them.
+function withWords(
+  shapes: ReadonlyArray<EscherShape>,
+  records: ReadonlyArray<BiffRecord>,
+): Array<DrawnShape> {
+  const texts = gatherTextObjects(records);
+  const objects = records.flatMap((r) => (r.type === REC.OBJ ? [objectOf(r.data)] : []));
+  return shapes
+    .map((shape) => ({
+      shape,
+      words: shape.hasText ? texts.shift() : undefined,
+      object: shape.hasObject ? objects.shift() : undefined,
+    }))
+    .filter(({ shape }) => shape.isGroup !== true);
+}
+
+// A shape that is no picture, as it is drawn; undefined for one that draws nothing.
+function paintedShape(
+  { shape, words, object }: DrawnShape,
+  { blips, resources, fonts }: Pick<DrawingContext, 'blips' | 'resources' | 'fonts'>,
+  lose: SheetLoss,
+): ShapeBlock | undefined {
+  const control = object && CONTROL_KINDS.get(object.kind);
+  if (control !== undefined) {
+    if (words?.text) lose('degraded', FEATURES.shapes, `${control} is drawn as its words`);
+    else lose('dropped', FEATURES.shapes, `${control} is not drawn`);
+  }
+  if (shape.unreadPath) {
+    const instead = isDrawn(shape)
+      ? (['degraded', 'drawn as a box'] as const)
+      : (['dropped', 'not drawn'] as const);
+    lose(instead[0], FEATURES.shapes, `a freeform whose path cannot be read is ${instead[1]}`);
+  }
+  if (!isDrawn(shape)) return undefined;
+  const picture = shape.fillPicture && blips[shape.fillPicture.blipIndex - 1];
+  const isPicture = picture && PICTURE_FILLS.has(shape.fillPicture.type);
+  if (shape.fillPicture && !isPicture)
+    lose('degraded', FEATURES.shapes, 'a ground with a pattern is drawn in one colour');
+  const fill: ShapeFill = isPicture
+    ? {
+        kind: 'picture',
+        imageResource: resources.put(picture),
+        ...(shape.fillPicture.type === FILL_TEXTURE ? { tiled: true } : {}),
+      }
+    : shapeFillOf(shape.paint);
+  // A form's control is drawn by Excel: its shape only holds the room of it.
+  const paint =
+    control === undefined && shape.shapeType !== HOST_CONTROL
+      ? { fill, ...(shape.paint.line ? { line: shapeLineOf(shape.paint.line) } : {}) }
+      : { fill: { kind: 'none' as const } };
+  const text = words?.text ? shapeWords(words, shape.textBox, fonts) : undefined;
+  return shapeBlockOf(shape, text, paint);
+}
+
+/**
+ * What an author drew over a chart, which its substream holds as a sheet's holds its
+ * own: 12843-1.xls comments its lines in callouts.
+ *
+ * @param records The chart's records.
+ * @param frame   The size of the chart, in points.
+ */
+function shapesOver(
+  records: ReadonlyArray<BiffRecord>,
+  frame: { readonly widthPt: number; readonly heightPt: number },
+  context: DrawingContext,
+  lose: SheetLoss,
+): Pick<Chart, 'shapesOver'> {
+  const { blips, defaults, resources } = context;
+  const drawing = concatBytes([...drawingParts(records)].map((p) => p.data));
+  const { widthPt, heightPt } = frame;
+  if (drawing.length === 0 || widthPt <= 0 || heightPt <= 0) return {};
+  const over = withWords(parseChartShapes(drawing, frame, defaults), records).flatMap((drawn) => {
+    const { shape } = drawn;
+    if (shape.hidden === true) return [];
+    if (!shape.rect) {
+      if (isDrawn(shape))
+        lose('dropped', FEATURES.shapes, 'a drawing in a chart that states no place is not drawn');
+      return [];
+    }
+    const picture = shape.blipIndex === undefined ? undefined : blips[shape.blipIndex - 1];
+    if (shape.blipIndex !== undefined && !picture) {
+      lose('dropped', FEATURES.images, 'a picture whose image cannot be read is not drawn');
+      return [];
+    }
+    const block = picture
+      ? pictureShape(shape, resources.put(picture))
+      : paintedShape(drawn, context, lose);
+    if (!block) return [];
+    const { float: _float, ...rest } = block;
+    const { x, y, w, h } = shape.rect;
+    const share = { x: x / widthPt, y: y / heightPt, width: w / widthPt, height: h / heightPt };
+    return [{ shape: rest, ...share }];
+  });
+  return over.length > 0 ? { shapesOver: over } : {};
+}
+
+// A picture over a chart is a box it fills: a chart's shapes are all shapes.
+function pictureShape(shape: EscherShape, imageResource: ResourceId): ShapeBlock {
+  const crop = shape.crop ? { crop: shape.crop } : {};
+  const fill: ShapeFill = { kind: 'picture', imageResource, ...crop };
+  return shapeBlockOf({ ...shape, shapeType: 1 }, undefined, { fill });
 }
 
 // Whether a shape has anything to draw. Type 0 is no preset: a freeform, which is
@@ -1196,18 +1253,6 @@ const CONTROL_KINDS: ReadonlyMap<number, string> = new Map([
   [0x13, 'a group box'],
   [0x14, 'a drop-down list'],
 ]);
-
-// What has been drawn into a chart, by its author's hand, is not read.
-function loseChartDrawings(records: ReadonlyArray<BiffRecord>, lose: SheetLoss): void {
-  const drawing = concatBytes([...drawingParts(records)].map((p) => p.data));
-  const nowhere = { x: 0, y: 0, w: 0, h: 0 };
-  const count = parseSheetShapes(drawing, () => nowhere).filter(
-    (s) => s.isGroup !== true && s.hidden !== true && isDrawn(s),
-  ).length;
-  if (count > 0) {
-    lose('dropped', FEATURES.shapes, `${count} drawing(s) inside a chart are not drawn`);
-  }
-}
 
 // HLink flags (the hlink object's hlinkFlags, [MS-OSHARED] §2.3.7.1).
 const HLINK_HAS_MONIKER = 0x00000001;

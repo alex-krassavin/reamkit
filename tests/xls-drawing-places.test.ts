@@ -21,7 +21,7 @@ import {
   selfSupBookRec,
   txoRecs,
 } from './fixtures/build-xls';
-import type { ShapeBlock } from '@/core/document-model';
+import type { ChartShape, ShapeBlock } from '@/core/document-model';
 import type { SheetDoc } from '@/core/ir/sheet';
 import { turnedBox } from '@/core/ole/art-place';
 import { columnUnitTwips } from '@/excel/print-model';
@@ -130,6 +130,13 @@ const IN_TURNED = [14, 15];
 // 1024ths of a column; a member of a group takes the rounding of both of its ends.
 const NEAR = 0.25;
 
+const wordsOf = (b: ShapeBlock): string =>
+  (b.text?.content ?? [])
+    .flatMap((el) =>
+      el.kind === 'paragraph' ? el.paragraph.runs.map((r) => ('text' in r ? r.text : '')) : [],
+    )
+    .join('');
+
 const placeOf = (b: ShapeBlock): Place => {
   const t = b.transform ?? {};
   const own = {
@@ -140,12 +147,9 @@ const placeOf = (b: ShapeBlock): Place => {
   };
   const { x, y, w, h } = turnedBox(own, t);
   const turn = `${(t.rotation60k ?? 0) / 60000 || ''}${t.flipH ? 'H' : ''}${t.flipV ? 'V' : ''}`;
-  const words = (b.text?.content ?? []).flatMap((el) =>
-    el.kind === 'paragraph' ? el.paragraph.runs.map((r) => ('text' in r ? r.text : '')) : [],
-  );
   const { geometry } = b;
   const what = (geometry.kind === 'preset' ? geometry.preset : undefined) ?? geometry.kind;
-  return [what, x, y, w, h, turn, words.join('')];
+  return [what, x, y, w, h, turn, wordsOf(b)];
 };
 
 describe('drawings of a sheet as Excel saves them', () => {
@@ -335,17 +339,12 @@ describe('what of an .xls sheet is not drawn is reported', () => {
     expect(book.losses).toEqual([]);
   });
 
-  it('a chart without a series, and a drawing inside a chart', () => {
+  it('a chart without a series', () => {
     const host = msoDrawingShapesRec([{ shapeType: 201 }]);
     const [bof, , , , ...end] = chartRecords({ values: { r0: 0, r1: 3, c0: 0, c1: 0 } });
     expect(read([host, bof!, ...end]).losses).toEqual([
       'dropped charts: a chart without a series that can be read is not drawn',
     ]);
-    const chart = chartRecords({ values: { r0: 0, r1: 3, c0: 0, c1: 0 } });
-    const drawn = [chart[0]!, msoDrawingShapesRec([{ shapeType: 202 }]), ...chart.slice(1)];
-    const book = read([host, ...drawn]);
-    expect(book.sheet.charts).toHaveLength(1);
-    expect(book.losses).toEqual(['dropped shapes: 1 drawing(s) inside a chart are not drawn']);
   });
 
   it('a drawing that breaks off', () => {
@@ -354,6 +353,77 @@ describe('what of an .xls sheet is not drawn is reported', () => {
     expect(sheet.shapes).toHaveLength(1);
     expect(losses).toEqual([
       'dropped shapes: the drawing breaks off: what stood after that is not drawn',
+    ]);
+  });
+});
+
+describe('what is drawn over a chart of an .xls', () => {
+  // A chart's drawing, in 4000ths of the chart, among the chart's own records.
+  const over = (
+    drawing: ReadonlyArray<Uint8Array>,
+    globals: ReadonlyArray<Uint8Array> = [],
+  ): { shapes: ReadonlyArray<ChartShape> | undefined; losses: Array<string>; doc: SheetDoc } => {
+    const [bof, ...rest] = chartRecords({ values: { r0: 0, r1: 3, c0: 0, c1: 0 } });
+    const host = msoDrawingShapesRec([{ shapeType: 201 }]);
+    const { doc, sheet, losses } = read([host, bof!, ...drawing, ...rest], globals);
+    const path = sheet.charts?.[0]?.chartPartPath;
+    return { doc, losses, shapes: path ? doc.chartData?.get(path)?.shapesOver : undefined };
+  };
+
+  it('a callout with its words, by shares of the chart', () => {
+    const { shapes, losses } = over([
+      msoDrawingShapesRec([
+        { shapeType: 61, hasText: true, anchorCells: [1000, 2000, 3000, 2500] },
+        { shapeType: 1, fillRgb: [255, 0, 0], anchorCells: [0, 0, 500, 4000] },
+      ]),
+      ...txoRecs('Why it fell'),
+    ]);
+    expect(losses).toEqual([]);
+    expect(shapes?.map(({ x, y, width, height }) => [x, y, width, height])).toEqual([
+      [0.25, 0.5, 0.5, 0.125],
+      [0, 0, 0.125, 1],
+    ]);
+    expect(shapes?.map(({ shape }) => wordsOf(shape))).toEqual(['Why it fell', '']);
+    expect(shapes?.[0]?.shape.geometry).toMatchObject({ preset: 'wedgeRectCallout' });
+    expect(shapes?.[1]?.shape.fill).toMatchObject({ kind: 'solid' });
+  });
+
+  it('a picture, and nothing of a hidden shape', () => {
+    const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 0);
+    const { shapes, losses } = over(
+      [
+        msoDrawingShapesRec([
+          { shapeType: 1, groupShapeBools: 0x00020002, anchorCells: [0, 0, 4000, 4000] },
+          { shapeType: 75, props: [[0x4104, 1]], anchorCells: [2000, 1000, 4000, 3000] },
+        ]),
+      ],
+      [msoDrawingGroupRec([png])],
+    );
+    expect(losses).toEqual([]);
+    expect(shapes).toHaveLength(1);
+    expect(shapes?.[0]).toMatchObject({ x: 0.5, y: 0.25, width: 0.5, height: 0.5 });
+    expect(shapes?.[0]?.shape.fill.kind).toBe('picture');
+  });
+
+  it('the members of a group, where the group puts them', () => {
+    const { shapes } = over([
+      msoDrawingShapesRec([{ shapeType: 1, childAnchor: [50, 0, 100, 100] }], {
+        box: [0, 0, 100, 100],
+        cells: [1000, 1000, 3000, 2000],
+      }),
+    ]);
+    expect(shapes).toHaveLength(1);
+    expect(shapes?.[0]?.x).toBeCloseTo(0.5, 6);
+    expect(shapes?.[0]?.width).toBeCloseTo(0.25, 6);
+    expect(shapes?.[0]?.height).toBeCloseTo(0.25, 6);
+  });
+
+  it('nothing where nothing is drawn, and a picture without its image is told of', () => {
+    expect(over([])).toMatchObject({ shapes: undefined, losses: [] });
+    const lost = over([msoDrawingShapesRec([{ shapeType: 75, props: [[0x4104, 1]] }])]);
+    expect(lost.shapes).toBeUndefined();
+    expect(lost.losses).toEqual([
+      'dropped images: a picture whose image cannot be read is not drawn',
     ]);
   });
 });

@@ -273,6 +273,61 @@ function withDefault(
 export function parseSheetShapes(
   msoDrawing: Uint8Array,
   rectOf: (anchor: EscherAnchor) => ArtRect,
+  defaults?: DrawingDefaults,
+): Array<EscherShape> {
+  const place = (data: Uint8Array): AnchorPlace | undefined => {
+    const anchor = parseAnchor(data);
+    return anchor && { anchor, rect: rectOf(anchor) };
+  };
+  return shapesOf(msoDrawing, place, defaults);
+}
+
+/**
+ * The shapes of the drawing over a chart, as {@link parseSheetShapes} has a sheet's.
+ *
+ * @param msoDrawing The chart's concatenated MSODrawing bytes.
+ * @param frame      The size of the chart, in points.
+ * @param defaults   What the workbook says of all its drawings.
+ * @returns The shapes, their places counted from the chart's top left.
+ */
+export function parseChartShapes(
+  msoDrawing: Uint8Array,
+  frame: { readonly widthPt: number; readonly heightPt: number },
+  defaults?: DrawingDefaults,
+): Array<EscherShape> {
+  // [MS-XLS] OfficeArtClientAnchorChart: past its flags, the shape's left, top, right
+  // and bottom, in 4000ths of the chart.
+  const place = (data: Uint8Array): AnchorPlace | undefined => {
+    if (data.length < 18) return undefined;
+    const [left = 0, top = 0, right = 0, bottom = 0] = [2, 6, 10, 14].map(
+      (at) => (u32(data, at) | 0) / PER_CHART,
+    );
+    const { widthPt, heightPt } = frame;
+    return {
+      rect: {
+        x: left * widthPt,
+        y: top * heightPt,
+        w: Math.max(0, right - left) * widthPt,
+        h: Math.max(0, bottom - top) * heightPt,
+      },
+    };
+  };
+  return shapesOf(msoDrawing, place, defaults);
+}
+
+const PER_CHART = 4000;
+
+/** Where an anchor puts its shape, in points, and the cells it names if it is a sheet's. */
+interface AnchorPlace {
+  readonly rect: ArtRect;
+  readonly anchor?: EscherAnchor;
+}
+
+type PlaceOf = (clientAnchor: Uint8Array) => AnchorPlace | undefined;
+
+function shapesOf(
+  msoDrawing: Uint8Array,
+  placeOf: PlaceOf,
   defaults: DrawingDefaults = { prop: () => undefined, color: directColor },
 ): Array<EscherShape> {
   const out: Array<EscherShape> = [];
@@ -282,7 +337,7 @@ export function parseSheetShapes(
     for (const r of records(d)) {
       if (r.type === FBT_SP_CONTAINER) {
         const at = { order: order++, offset: r.data.byteOffset - msoDrawing.byteOffset };
-        const shape = readShape(r.data, rectOf, defaults, group);
+        const shape = readShape(r.data, placeOf, defaults, group);
         out.push({ ...shape, ...at, ...(hidden || shape.hidden ? { hidden: true } : {}) });
       } else if (r.type === FBT_SPGR_CONTAINER) {
         // A grouped shape carries no cell anchor of its own — the GROUP does,
@@ -290,7 +345,7 @@ export function parseSheetShapes(
         // without the group, forty shapes of an engineering drawing had no
         // anchor at all and were laid out one after another down eleven blank
         // pages.
-        walk(r.data, depth + 1, hidden || isHiddenGroup(r), groupFrame(r.data, rectOf, group));
+        walk(r.data, depth + 1, hidden || isHiddenGroup(r), groupFrame(r.data, placeOf, group));
       } else if (r.isContainer) {
         walk(r.data, depth + 1, hidden, group);
       }
@@ -354,7 +409,7 @@ function textBoxOf(
 // What one shape container says of its shape.
 function readShape(
   sp: Uint8Array,
-  rectOf: (anchor: EscherAnchor) => ArtRect,
+  placeOf: PlaceOf,
   defaults: DrawingDefaults,
   group: ArtGroup | undefined,
 ): Omit<EscherShape, 'order' | 'offset'> {
@@ -395,8 +450,7 @@ function readShape(
     } else if (child.type === FBT_TERTIARY_OPT) {
       hasDrawingMLCopy = optComplex(child.data, child.instance, PROP_DRAWINGML_COPY) !== undefined;
     } else if (child.type === FBT_CLIENT_ANCHOR) {
-      anchor = parseAnchor(child.data);
-      box = anchor && rectOf(anchor);
+      ({ anchor, rect: box } = placeOf(child.data) ?? { anchor: undefined, rect: undefined });
     } else if (child.type === FBT_CHILD_ANCHOR && group) box = childRect(child.data, group);
     else if (child.type === FBT_CLIENT_DATA) hasObject = true;
     else if (child.type === FBT_CLIENT_TEXTBOX) hasText = true;
@@ -457,7 +511,7 @@ function isHiddenGroup(group: EscherRecord): boolean {
 // anchor where that space lands: on the sheet, or in the group round it.
 function groupFrame(
   spgr: Uint8Array,
-  rectOf: (anchor: EscherAnchor) => ArtRect,
+  placeOf: PlaceOf,
   parent: ArtGroup | undefined,
 ): ArtGroup | undefined {
   const sp = [...records(spgr)].find((r) => r.type === FBT_SP_CONTAINER);
@@ -472,8 +526,7 @@ function groupFrame(
     else if (child.type === FBT_OPT) {
       rotation = optProperty(child.data, child.instance, PROP_ROTATION);
     } else if (child.type === FBT_CLIENT_ANCHOR) {
-      const anchor = parseAnchor(child.data);
-      box = anchor && rectOf(anchor);
+      box = placeOf(child.data)?.rect;
     } else if (child.type === FBT_CHILD_ANCHOR && parent) box = childRect(child.data, parent);
   }
   return space && box ? artGroup(space, box, artTransform(rotation, flags), parent) : undefined;
