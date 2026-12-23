@@ -3632,6 +3632,39 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### The look of linked words on a slide — 2026-12-23, reamkit 1.40.0 (v1 after e31bf27)
+
+- **Change, .pptx, and shapes of an .xlsx and of a locked canvas in a .docx:** words with a link (`a:hlinkClick`,
+  `a:hlinkMouseOver`) are drawn in the theme's `hlink` colour with a line under them. Only their address was read before.
+  The same in a table's cells, where not even that was. **.ppt:** the links of the text (InteractiveInfo and
+  TextInteractiveInfoAtom, [MS-PPT]) are read: the words get the seventh colour of the slide's scheme, the line and, where
+  the ExHyperlink record has one, the address.
+- **By PowerPoint's own thumbnails:** tdf148966, tdf54037 and tdf65724.pptx (colour and line; a jump with an action and no
+  relationship is a link too; the bullet before the words is in the text's colour and has no line), with_japanese.pptx (the
+  link's colour wins over the run's own), tdf137367.pptx (`ahyp:hlinkClr val="tx"`, [MS-ODRAWXML] ST_HyperlinkColor, keeps
+  the words' own, still ruled). Microsoft's help page "Remove the underline from hyperlink text" knows no way to be rid of
+  the line but a link on a shape over the words, so a run's `u="none"` is not obeyed.
+- **By LibreOffice's page of a deck of ours** (18 lines), both profiles: the colour stands for a gradient and for `a:noFill`
+  as well, and leaves a see-through fill as clear as it was; a double rule stays double; a link with an empty or a dead
+  relationship and no action is none; an action that does nothing in a .ppt (action 0) is none.
+- **Under 'libreoffice'** the words of a run that itself says `u="none"` have no line, as LibreOffice has them; an inherited
+  `none` does not count. It keeps the words' colour for `hlinkClr val="hlink"` too, which [MS-ODRAWXML] says is the theme's:
+  not followed.
+- **The bullet or number** before linked words has the look they would have without the link, and no bullet is ruled or struck
+  through for the words after it, linked or not (LibreOffice's page and the thumbnails agree).
+- **Inferred:** that Excel draws linked words in a shape so (its own dialog links a shape, not words; LibreOffice does); what
+  PowerPoint makes of a link's transparency; the scheme's seventh colour in a .ppt, which [MS-PPT] does not name, by
+  LibreOffice's pages of 41246-1.ppt; and that a hollow run with a link (`a:noFill` and a line round the letters) is filled
+  with the link's colour (keyframes.pptx's "Score", slide 27), where LibreOffice has no line round letters to tell by.
+- **Not done:** the colour of a link already followed (`folHlink`: a deck does not say which were); a jump to another slide
+  leads nowhere in the PDF or HTML, and is not told.
+- **In the code** `src/pptx/text-links.ts`; `PlainColor.underline` for LibreOffice's missing line.
+- **Counted:** 16 of 496 decks change to the eye, 47 pages, two of them .ppt (41246-1, 2cade576), 7.8 % of a page at the most
+  (customGeo.pptx, p. 32), each now with LibreOffice's colour, line and bare bullets. On 13 of the pages only the line
+  under a bullet is gone, before words underlined without a link. No workbook or Word file of the corpus has linked
+  words in a shape.
+- **Checks:** `tests/slide-links.test.ts` (new, twenty tests; 17 fail on the code before, three hold what is no link).
+
 ### Gradients in a slide's table — 2026-12-23, reamkit 1.40.0 (v1 after 8b0f470)
 
 - **Change, .pptx:** a sweep of colours (`a:gradFill`, §20.1.8.33) is drawn in a table wherever one can be stated: in a cell

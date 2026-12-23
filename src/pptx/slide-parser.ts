@@ -136,6 +136,7 @@ import {
   withCellStyle,
   withoutFill,
 } from '@/pptx/table-style';
+import { linkedLook, textLinkOf } from '@/pptx/text-links';
 
 const CHART_URI = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 const OLE_URI = 'http://schemas.openxmlformats.org/presentationml/2006/ole';
@@ -655,6 +656,7 @@ function parseGraphicFrame(
       {
         ...(ctx.bulletPicture ? { bulletPicture: ctx.bulletPicture } : {}),
         ...(ctx.undrawn ? { undrawn: ctx.undrawn } : {}),
+        ...(ctx.resolveHyperlink ? { hyperlink: ctx.resolveHyperlink } : {}),
       },
     );
     return [
@@ -1570,6 +1572,8 @@ function parseSlideParagraph(
   const alignment = rtl && side === 'left' ? 'right' : rtl && side === 'right' ? 'left' : side;
 
   const runs: Array<Run> = [];
+  // What linked words look like but for the link.
+  const unlinked = new Map<Run, RunProperties>();
   for (const child of poChildren(aP)) {
     // §21.1.2.2.1 `a:br` — the break the author typed inside a paragraph. Read
     // as nothing, the two halves ran together and the box broke the result
@@ -1594,7 +1598,7 @@ function parseSlideParagraph(
       continue;
     }
     if (poIs(child, 'a:r') || poIs(child, 'a:fld')) {
-      runs.push(...parseSlideRun(child, layers, colors, refs, themeFonts));
+      runs.push(...parseSlideRun(child, layers, colors, refs, unlinked, themeFonts));
     }
   }
   // §21.1.2.2.3 `a:endParaRPr` — the properties of the paragraph MARK, over
@@ -1652,8 +1656,11 @@ function parseSlideParagraph(
   // its bullets with blank lines showed a dot on each of them.
   const picture = empty || bullet?.kind !== 'picture' ? undefined : bullet.picture?.();
   const marker = empty || picture ? undefined : bulletMarker(bullet, level, counters);
+  // The bullet of linked words is no part of the link: it is the text's colour
+  // in the thumbnail PowerPoint left in tdf54037.pptx.
+  const led = runs[0];
+  const base = (led && (unlinked.get(led) ?? led.properties)) ?? mark;
   if (picture && bullet) {
-    const base = runs[0]?.properties ?? mark;
     runs.unshift(
       ...pictureBulletRuns(picture, bulletProps(base, bullet, themeFonts), pt(Math.max(0, -hang))),
     );
@@ -1662,7 +1669,6 @@ function parseSlideParagraph(
     // scaled by `a:buSzPct` or overruled by `a:buSzPts`. Drawn at the level's
     // inherited size instead, ArtisticEffectSample's dots came out 48pt in
     // front of 18pt text and every line stood three times too tall.
-    const base = runs[0]?.properties ?? mark;
     runs.unshift({
       // The words begin the indent's length after the bullet does, or right
       // behind it. What the run ends in is for the formats that lay nothing out.
@@ -1769,8 +1775,16 @@ function bulletProps(
     (bullet.sizePct !== undefined && base.fontSizePt !== undefined
       ? base.fontSizePt * bullet.sizePct
       : undefined);
-  // A raised first word raises no bullet.
-  const { verticalAlign: _align, scriptRise: _rise, ...onLine } = base;
+  // A raised first word raises no bullet, and no line under it or through it
+  // runs on under the bullet: the same thumbnail, and LibreOffice.
+  const {
+    verticalAlign: _align,
+    scriptRise: _rise,
+    underline: _ruled,
+    underlineColorHex: _ruledIn,
+    strike: _struck,
+    ...onLine
+  } = base;
   const { textAlpha: _alpha, textGradient: _sweep, plainColor: _plain, ...filled } = onLine;
   return {
     ...(bullet.colorHex !== undefined ? filled : onLine),
@@ -1822,12 +1836,13 @@ function autoNumSuffix(type: string): string {
 
 // a:r / a:fld → Run. The placeholder defaults sit under the run's own a:rPr, so
 // direct formatting always wins. a:rPr/a:hlinkClick @r:id resolves to a run href
-// (PX6).
+// (PX6), and `unlinked` is told what linked words look like without it.
 function parseSlideRun(
   node: PoNode,
   defaults: RunProperties,
   colors: ColorResolver,
   refs: TextRefs | undefined,
+  unlinked: Map<Run, RunProperties>,
   themeFonts?: ThemeFonts,
 ): Array<Run> {
   const t = poChildren(node).find((c) => poIs(c, 'a:t'));
@@ -1835,22 +1850,22 @@ function parseSlideRun(
   if (text.length === 0) return [];
   const rPr = poChildren(node).find((c) => poIs(c, 'a:rPr'));
   if (refs?.undrawn && text.trim() !== '') tellOfLetters(rPr, refs.undrawn);
-  const hlink = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:hlinkClick')) : undefined;
-  const linkId = hlink ? poAttr(hlink, 'id') : undefined; // r:id
-  const href = linkId !== undefined ? refs?.hyperlink?.(linkId) : undefined;
+  const link = textLinkOf(rPr, refs?.hyperlink);
   const layered = layerRunProps(defaults, rPrToRunProps(rPr, colors, themeFonts));
   const run: Run = {
     text,
-    properties: settleRunProps(layered),
-    ...(href ? { href } : {}),
+    properties: link ? linkedLook(layered, link, colors) : settleRunProps(layered),
+    ...(link?.href ? { href: link.href } : {}),
   };
   const sym = rPr ? poChildren(rPr).find((c) => poIs(c, 'a:sym')) : undefined;
-  return withSymbolsRead(
+  const read = withSymbolsRead(
     run,
     sym ? resolveThemeFont(poAttr(sym, 'typeface')?.trim(), themeFonts) : undefined,
   ).flatMap((r) =>
     r.symbolsRead ? [r] : withComplexScriptFaces(r, layered.fontFamily?.cs, themeFonts),
   );
+  if (link && read[0]) unlinked.set(read[0], settleRunProps(layered));
+  return read;
 }
 
 // §21.1.3 a:tbl → a FlowDoc Table: grid column widths (a:tblGrid/a:gridCol @w),

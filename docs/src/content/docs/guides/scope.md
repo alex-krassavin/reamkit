@@ -1021,7 +1021,10 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Theme** colours (`a:clrScheme`) through the deck's own colour map
   (`p:clrMap`, and a layout's or slide's override), and groups (`p:grpSp`)
   mapped through their child transform, turned and mirrored as one piece.
-- Run hyperlinks (`a:hlinkClick`) → clickable PDF annotations / HTML `<a>`.
+- **Links on words** (`a:hlinkClick`, `a:hlinkMouseOver`, the InteractiveInfo records of a `.ppt`), in tables too:
+  the words stand in the theme's link colour (the seventh of a `.ppt`'s scheme) with a line under them, the bullet or
+  number before them does not, and an address becomes a clickable PDF annotation / HTML `<a>`. A jump to another
+  slide looks like a link and leads nowhere.
 - **Legacy `.ppt`** (PowerPoint 97–2003) — the binary `PowerPoint Document` stream
   inside the OLE2/CFB container, reached through the Current User → UserEditAtom →
   PersistDirectoryAtom indirection. Each slide becomes one page at the deck size

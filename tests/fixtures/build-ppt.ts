@@ -222,6 +222,18 @@ export interface PptSlideInput {
 }
 
 // A positioned drawing shape for the fixture.
+/** A link on words: an InteractiveInfoAtom in its container, and the TextInteractiveInfoAtom after it. */
+export interface PptTextLink {
+  readonly from: number;
+  readonly to: number;
+  /** InteractiveInfoActionEnum: 0 nothing, 1 a macro, 3 a jump, 4 (where unstated) a URL. */
+  readonly action?: number;
+  /** exHyperlinkIdRef, the number of one of `BuildPptOptions.hyperlinks`. */
+  readonly id?: number;
+  /** For the mouse over the words, not a click on them. */
+  readonly over?: boolean;
+}
+
 export interface PptBoxInput {
   readonly anchor?: {
     readonly x: number;
@@ -239,6 +251,8 @@ export interface PptBoxInput {
     readonly at: number;
     readonly format?: number;
   }>;
+  /** The links after the text: the words each is on and what its InteractiveInfoAtom says. */
+  readonly links?: ReadonlyArray<PptTextLink>;
   /** A TextSpecialInfoAtom after the box's text, as for a slide's inline text. */
   readonly langRuns?: PptSlideInput['langRuns'];
   // A StyleTextPropAtom after the box's text, as for a slide's inline text:
@@ -365,6 +379,13 @@ export interface BuildPptOptions {
   readonly omitCurrentUser?: boolean;
   // Deck images, stored in the Pictures stream and referenced by slide imageRef.
   readonly images?: ReadonlyArray<Uint8Array>;
+  /** Its ExObjListContainer: each link's number, its name, target and the place in the target. */
+  readonly hyperlinks?: ReadonlyArray<{
+    readonly id: number;
+    readonly name?: string;
+    readonly target?: string;
+    readonly location?: string;
+  }>;
   /** The pictures of its bullets, in its BlipCollection9Container. */
   readonly bulletPictures?: ReadonlyArray<Uint8Array>;
   /** §2.4.2 firstSlideNumber (1) and fOmitTitlePlace. */
@@ -796,6 +817,7 @@ export function buildPpt(
   ]);
   const docData = concat([
     docAtom,
+    ...(opts.hyperlinks ? [rec(0x0409, 0, true, concat(opts.hyperlinks.map(hyperlink)))] : []),
     environment(opts.fonts ?? [], opts.deckTextStyles ?? [], opts.languages),
     drawingGroup,
     hfRec,
@@ -1176,6 +1198,7 @@ function buildShapeContainer(box: PptBoxInput): Uint8Array {
             ? [rec(RT_TEXT_SPECIAL_INFO_ATOM, 0, false, buildSpecialInfo(box.langRuns))]
             : []),
           ...(box.fields ?? []).map((f) => fieldAtom(f.type, f.at, f.format)),
+          ...(box.links ?? []).map(textLink),
           ...(ruler ? [ruler] : []),
         ]),
       ),
@@ -1386,6 +1409,38 @@ function slideAtom(masterIdRef: number, flags = SLIDE_FLAG_MASTER_SCHEME, layout
 
 // A metacharacter atom (§2.9.47 to §2.9.52): its character's place, then for a
 // DateTimeMCAtom the format's number and for an RTFDateTimeMCAtom 64 characters.
+function textLink({ from, to, action = 4, id = 0, over = false }: PptTextLink): Uint8Array {
+  const info = new Uint8Array(16); // soundIdRef, exHyperlinkIdRef, action … hyperlinkType
+  new DataView(info.buffer).setUint32(4, id, true);
+  info[8] = action;
+  info[12] = action === 4 ? 8 : 0xff; // LT_Url, or LT_Nil
+  const range = new Uint8Array(8);
+  new DataView(range.buffer).setInt32(0, from, true);
+  new DataView(range.buffer).setInt32(4, to, true);
+  const instance = over ? 1 : 0;
+  return concat([
+    rec(0x0ff2, instance, true, rec(0x0ff3, 0, false, info)),
+    rec(0x0fdf, instance, false, range),
+  ]);
+}
+
+function hyperlink(link: NonNullable<BuildPptOptions['hyperlinks']>[number]): Uint8Array {
+  const id = new Uint8Array(4);
+  new DataView(id.buffer).setUint32(0, link.id, true);
+  const words = [link.name, link.target, undefined, link.location];
+  return rec(
+    0x0fd7,
+    0,
+    true,
+    concat([
+      rec(0x0fd3, 0, false, id),
+      ...words.flatMap((w, i) =>
+        w === undefined ? [] : [rec(RT_CSTRING, i, false, encodeUtf16(w))],
+      ),
+    ]),
+  );
+}
+
 function fieldAtom(type: number, at: number, format = 0): Uint8Array {
   const body = new Uint8Array(type === 0x0ff7 ? 8 : type === 0x1015 ? 132 : 4);
   new DataView(body.buffer).setInt32(0, at, true);

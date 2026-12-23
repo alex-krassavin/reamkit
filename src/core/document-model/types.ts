@@ -330,6 +330,8 @@ export interface PlainColor {
   readonly colorAuto?: boolean;
   /** How opaque it is, where not as the text effects have it. */
   readonly textAlpha?: number;
+  /** Linked words that say `u="none"`: PowerPoint rules them all the same, LibreOffice does not. */
+  readonly underline?: 'none';
 }
 
 /**

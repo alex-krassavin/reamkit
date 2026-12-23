@@ -343,14 +343,16 @@ function bulletedRuns(para: PptParagraph, pictures: BulletReader): Array<Run> {
   const picture = para.bulletPicture && pictures(para.bulletPicture);
   const bullet = para.bullet ?? (para.bulletPicture ? '•' : undefined);
   if (bullet === undefined) return runs;
-  // …and not raised where its first word is.
+  // …and not raised where its first word is, nor ruled, nor part of its link.
+  const { link: _link, ...led } = para.runs[0] ?? { text: '' };
   const {
     bold: _b,
     italic: _i,
+    underline: _ruled,
     verticalAlign: _align,
     scriptRise: _rise,
     ...first
-  } = runs[0]?.properties ?? {};
+  } = toRun(led).properties;
   // …in the face its bulletFontRef names, where that is no symbol face, and at
   // the size its bulletSize states: a percentage of the first run's, or points.
   const textSize = first.fontSizePt;
@@ -696,7 +698,9 @@ function u32be(d: Uint8Array, o: number): number {
 }
 
 function toRun(r: PptRun): Run {
-  const underline: UnderlineStyle | undefined = r.underline ? 'single' : undefined;
+  // Linked words are ruled and in the scheme's colour for them, over their own.
+  const underline: UnderlineStyle | undefined = r.underline || r.link ? 'single' : undefined;
+  const colorHex = r.link?.colorHex ?? r.colorHex;
   const properties: RunProperties = {
     ...(r.bold ? { bold: true } : {}),
     ...(r.italic ? { italic: true } : {}),
@@ -710,11 +714,11 @@ function toRun(r: PptRun): Run {
           },
         }
       : {}),
-    ...(r.colorHex ? { colorHex: r.colorHex } : {}),
+    ...(colorHex ? { colorHex } : {}),
     ...(r.eastAsianLang ? { eastAsianLang: r.eastAsianLang } : {}),
     ...(r.positionPct !== undefined ? textScript(r.positionPct / 100) : {}),
   };
-  return { text: r.text, properties };
+  return { text: r.text, properties, ...(r.link?.href ? { href: r.link.href } : {}) };
 }
 
 function toParaProperties(p: PptParagraph, breakBefore: boolean): ParagraphProperties {

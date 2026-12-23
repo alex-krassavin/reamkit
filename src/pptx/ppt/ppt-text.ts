@@ -76,6 +76,17 @@ const RT_TEXT_BYTES_ATOM = 0x0fa8;
 const RT_TEXT_SPECIAL_INFO_ATOM = 0x0faa; // TextSpecialInfoAtom — a text's language runs
 const RT_TEXT_SPECIAL_INFO_DEFAULT_ATOM = 0x0fa9; // TextSpecialInfoDefaultAtom — the deck's languages
 const RT_OUTLINE_TEXT_REF_ATOM = 0x0f9e; // OutlineTextRefAtom — points at the slide list's text
+const RT_INTERACTIVE_INFO = 0x0ff2; // MouseClickInteractiveInfoContainer (instance 0), MouseOver… (1)
+const RT_INTERACTIVE_INFO_ATOM = 0x0ff3; // InteractiveInfoAtom — what a click does
+const RT_TEXT_INTERACTIVE_INFO_ATOM = 0x0fdf; // …TextInteractiveInfoAtom — the words the container before it is of
+const RT_EXTERNAL_OBJECT_LIST = 0x0409; // ExObjListContainer — holds the deck's links
+const RT_EXTERNAL_HYPERLINK = 0x0fd7; // ExHyperlinkContainer — one of them
+const RT_EXTERNAL_HYPERLINK_ATOM = 0x0fd3; // ExHyperlinkAtom — its number
+const LINK_TARGET = 1; // the recInstance of a link's TargetAtom, a CString
+const LINK_LOCATION = 3; // …and of its LocationAtom, the place in it
+const LINK_ACTION_NONE = 0; // InteractiveInfoActionEnum II_NoAction
+const LINK_ACTION_URL = 4; // …II_HyperlinkAction
+const LINK_TO_URL = 8; // LinkToEnum LT_Url
 const RT_TEXT_RULER_ATOM = 0x0fa6; // TextRulerAtom — a text box's own margins by level (§2.9.29)
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3; // TextMasterStyleAtom — a master's per-level defaults
 const RT_SLIDE_ATOM = 0x03ef; // SlideAtom — carries masterIdRef + slideFlags (PPT-6)
@@ -265,6 +276,16 @@ export interface PptRun {
   readonly symbolFontFamily?: string;
   /** How far the run is set above the line, or below it, in hundredths of its size (`position`). */
   readonly positionPct?: number;
+  /** The link the run is part of. */
+  readonly link?: PptLink;
+}
+
+/** A link on words: [MS-PPT] InteractiveInfoAtom. */
+export interface PptLink {
+  /** The scheme's colour for links, which its words are drawn in. */
+  readonly colorHex?: string;
+  /** Its URL; a jump inside the deck or a macro has none. */
+  readonly href?: string;
 }
 
 /**
@@ -740,6 +761,7 @@ function readSlideList(
     text?: {
       rec: PptRecord;
       fields: TextFields | undefined;
+      links: TextLinks | undefined;
       style: Uint8Array | undefined;
       special: Uint8Array | undefined;
     };
@@ -747,6 +769,7 @@ function readSlideList(
   let pendingRef: number | undefined;
   let pendingId = 0;
   const bulletPictures = parseBulletPictures(docData);
+  const urls = parseHyperlinks(docData);
   const outlineProps9 = parseOutlineProps9(docData);
   const masters: MasterContext = {
     persist,
@@ -783,6 +806,7 @@ function readSlideList(
       ...(fonts.length > 0 ? { fonts } : {}),
       ...(languages ? { languages } : {}),
       bulletPictures,
+      urls,
     };
     const defaults = isSlide ? masterChain(slideRec.data, masters, scheme, fonts) : undefined;
     const boxDefaults = defaults && slideTextBoxDefaults(defaults, masters, scheme);
@@ -796,6 +820,7 @@ function readSlideList(
             text.special,
             text.fields,
             outlineProps9.get(pendingId)?.get(i),
+            text.links,
           )
         : [],
     );
@@ -853,6 +878,7 @@ function readSlideList(
           style: findFollowing(recs, i, RT_STYLE_TEXT_PROP_ATOM),
           special: findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
           fields: fieldsFollowing(recs, i),
+          links: linksFollowing(recs, i),
         },
       });
     }
@@ -889,6 +915,7 @@ function collectParagraphs(
           findFollowing(recs, i, RT_TEXT_SPECIAL_INFO_ATOM),
           fieldsFollowing(recs, i),
           props9,
+          linksFollowing(recs, i),
         ),
       );
     } else if (rec.isContainer) {
@@ -951,6 +978,64 @@ function fieldsFollowing(recs: ReadonlyArray<PptRecord>, i: number): TextFields 
   return fields.size > 0 ? fields : undefined;
 }
 
+/** The linked words of a text: each link's, from the first character to the one after the last. */
+type TextLinks = ReadonlyArray<{
+  readonly from: number;
+  readonly to: number;
+  /** The number of its URL among the deck's links, for one that leads to a URL. */
+  readonly urlId?: number;
+}>;
+
+// The links of the text atom at index `i`: a container that says what a click
+// (or the mouse over it) does, and behind it the atom that says on which words.
+// One that does nothing is no link: 23884_defense's, in the text's own look in
+// LibreOffice.
+function linksFollowing(recs: ReadonlyArray<PptRecord>, i: number): TextLinks | undefined {
+  const links: Array<TextLinks[number]> = [];
+  let info: PptRecord | undefined;
+  for (let j = i + 1; j < recs.length; j++) {
+    const rec = recs[j]!;
+    const { type, data } = rec;
+    if (
+      type === RT_TEXT_CHARS_ATOM ||
+      type === RT_TEXT_BYTES_ATOM ||
+      type === RT_TEXT_HEADER_ATOM
+    ) {
+      break;
+    }
+    if (type === RT_INTERACTIVE_INFO) info = rec;
+    if (type !== RT_TEXT_INTERACTIVE_INFO_ATOM || data.length < 8 || !info) continue;
+    const atom = findChild(info.data, (r) => r.type === RT_INTERACTIVE_INFO_ATOM);
+    const action = atom && atom.length >= 13 ? atom[8]! : LINK_ACTION_NONE;
+    if (action === LINK_ACTION_NONE) continue;
+    const toUrl = info.instance === 0 && action === LINK_ACTION_URL && atom![12] === LINK_TO_URL;
+    links.push({
+      from: i32(data, 0),
+      to: i32(data, 4),
+      ...(toUrl ? { urlId: u32(atom!, 4) } : {}),
+    });
+  }
+  return links.length > 0 ? links : undefined;
+}
+
+/** [MS-PPT] ExObjListContainer — the URLs of the deck's links, by their numbers. */
+function parseHyperlinks(docData: Uint8Array): Map<number, string> {
+  const out = new Map<number, string>();
+  const list = findChild(docData, (r) => r.type === RT_EXTERNAL_OBJECT_LIST);
+  for (const rec of records(list ?? new Uint8Array(0))) {
+    if (rec.type !== RT_EXTERNAL_HYPERLINK) continue;
+    const id = findChild(rec.data, (r) => r.type === RT_EXTERNAL_HYPERLINK_ATOM);
+    const words = (instance: number): string | undefined => {
+      const d = findChild(rec.data, (r) => r.type === RT_CSTRING && r.instance === instance);
+      return d && d.length > 0 ? decodeUtf16(d) : undefined;
+    };
+    const [target, location] = [words(LINK_TARGET), words(LINK_LOCATION)];
+    if (!id || id.length < 4 || target === undefined) continue;
+    out.set(u32(id, 0), location === undefined ? target : `${target}#${location}`);
+  }
+  return out;
+}
+
 // What a field shows on a slide, or `undefined` for a date that is not known.
 // PowerPoint keeps a "*" in its place, no result; a slide has no header (§2.9.48).
 function fieldResult(field: PptField, shown: SlideFurniture): string | undefined {
@@ -1006,6 +1091,7 @@ function styledParagraphs(
   specialData?: Uint8Array,
   fields?: TextFields,
   props9?: Uint8Array,
+  links?: TextLinks,
 ): Array<PptParagraph> {
   const text =
     textRec.type === RT_TEXT_CHARS_ATOM ? decodeUtf16(textRec.data) : decodeCp1252(textRec.data);
@@ -1021,7 +1107,7 @@ function styledParagraphs(
         return [at, { ...field, ...(lang !== undefined ? { lang } : {}) }];
       }),
     );
-  return buildStyledParagraphs(text, styleData, defaults, env, langs, told, props9);
+  return buildStyledParagraphs(text, styleData, defaults, env, langs, told, props9, links);
 }
 
 /** The language a text's TextSpecialInfoAtom states for the character at `at`. */
@@ -2608,6 +2694,8 @@ interface TextEnv {
   readonly languages?: TextLanguages;
   /** The pictures of its bullets (see `parseBulletPictures`). */
   readonly bulletPictures?: ReadonlyMap<number, PptImage>;
+  /** The URLs its links lead to (see `parseHyperlinks`). */
+  readonly urls?: ReadonlyMap<number, string>;
 }
 
 // The eight scheme colours as 6-hex RGB, indexed by COLORREF scheme slot (0 =
@@ -2700,6 +2788,8 @@ interface CharRun extends CharProps {
   pp9rt?: number;
   /** …and what that entry states (see `withProps9`). */
   props9?: ParaProps9;
+  /** The link the characters are part of. */
+  link?: PptLink;
 }
 /**
  * A colour as a file states it: 6-hex RGB, or the number of the scheme slot it
@@ -2771,20 +2861,29 @@ function buildStyledParagraphs(
   langs?: ReadonlyArray<string | undefined>,
   fields?: TextFields,
   props9?: Uint8Array,
+  links?: TextLinks,
 ): Array<PptParagraph> {
   const style = styleData ? parseStyleTextProp(styleData, text.length, env) : undefined;
   const stated = style?.charRuns ?? [{ count: text.length + 1 }];
   const charRuns = props9 ? withProps9(stated, props9) : style?.charRuns;
   const styled = charRuns ? expandCharProps(charRuns, text.length + 1) : undefined;
   // Each character's language joins its formatting, so a change of language
-  // starts a run as a change of size does.
-  const charProps = langs
-    ? Array.from({ length: text.length + 1 }, (_, i): CharRun => {
-        const props = styled?.[i] ?? { count: 0 };
-        const eastAsianLang = langs[i];
-        return eastAsianLang !== undefined ? { ...props, eastAsianLang } : props;
-      })
-    : styled;
+  // starts a run as a change of size does. So does the link it is part of.
+  const linked = links && linkAt(links, text.length, env);
+  const charProps =
+    langs || linked
+      ? Array.from({ length: text.length + 1 }, (_, i): CharRun => {
+          const props = styled?.[i] ?? { count: 0 };
+          const [eastAsianLang, link] = [langs?.[i], linked?.[i]];
+          return eastAsianLang === undefined && link === undefined
+            ? props
+            : {
+                ...props,
+                ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
+                ...(link !== undefined ? { link } : {}),
+              };
+        })
+      : styled;
   // A paragraph run's count is CHARACTERS, not paragraphs: one run routinely
   // covers a whole placeholder's worth of them. Taken as one run per paragraph,
   // every paragraph after the first fell through to the master's level style —
@@ -2928,6 +3027,22 @@ function buildStyledParagraphs(
   return paras;
 }
 
+// The link of each character that is part of one. Its words are in the colour of
+// the scheme's seventh slot, "accent and hyperlink".
+function linkAt(links: TextLinks, length: number, env: TextEnv | undefined): Array<PptLink> {
+  const out: Array<PptLink> = [];
+  const colorHex = env?.scheme?.[6];
+  for (const { from, to, urlId } of links) {
+    const href = urlId === undefined ? undefined : env?.urls?.get(urlId);
+    const link: PptLink = {
+      ...(colorHex !== undefined ? { colorHex } : {}),
+      ...(href !== undefined ? { href } : {}),
+    };
+    for (let i = Math.max(0, from); i < Math.min(to, length); i++) out[i] = link;
+  }
+  return out;
+}
+
 // A run + what its level's master style fills in. Its weight, slant and
 // underline too: 23884's titles state none and are bold by their master, as
 // LibreOffice 26.8 sets them, and a run that states "off" stays plain.
@@ -2967,6 +3082,7 @@ function toRun(text: string, props: CharRun | undefined): PptRun {
     ...(props.eastAsianLang ? { eastAsianLang: props.eastAsianLang } : {}),
     ...(props.symbolFontFamily ? { symbolFontFamily: props.symbolFontFamily } : {}),
     ...(props.positionPct !== undefined ? { positionPct: props.positionPct } : {}),
+    ...(props.link ? { link: props.link } : {}),
   };
 }
 
@@ -2983,7 +3099,8 @@ function sameProps(a: CharRun | undefined, b: CharRun | undefined): boolean {
     a.eastAsianFontFamily === b.eastAsianFontFamily &&
     a.eastAsianLang === b.eastAsianLang &&
     a.symbolFontFamily === b.symbolFontFamily &&
-    (a.positionPct ?? 0) === (b.positionPct ?? 0)
+    (a.positionPct ?? 0) === (b.positionPct ?? 0) &&
+    a.link === b.link
   );
 }
 
