@@ -44,7 +44,6 @@ import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
   PROP_ADJUST_VALUE,
-  connectorBends,
   isFilledByDefault,
   isLineShapeType,
   isQuarterTurned,
@@ -55,10 +54,10 @@ import {
   readOfficeArtLine,
   readShade,
   readShapeColor,
-  shapeTypeGeometry,
   signedLong,
   turnAfterFlips,
 } from '@/core/ole/office-art';
+import { binaryArc, statedAdjust } from '@/core/ole/legacy-shapes';
 
 // --- [MS-PPT] §2.13.24 record types (the ones the `.ppt` reader needs) --------
 const RT_DOCUMENT = 0x03e8;
@@ -410,8 +409,8 @@ export interface PptAutoShape {
    */
   readonly tileSizePt?: { readonly widthPt: number; readonly heightPt: number };
   readonly geometry?: PptCustomGeometry;
-  /** Where a connector bends, as its preset's guides, when the shape says. */
-  readonly adjust?: ReadonlyMap<string, number>;
+  /** The adjust values it states, in its type's own order (see {@link statedAdjust}). */
+  readonly adjust?: ReadonlyArray<number | undefined>;
   /**
    * §2.2.40 FSP `fFlipH` / `fFlipV` — the shape mirrored in its box. A
    * connector is drawn from one corner of its box to the other, and which
@@ -1362,8 +1361,8 @@ function collectShapeContainers(
           line = shapeLine(props, shapeType);
           geometry =
             readFreeformGeometry(child.data, child.instance) ??
-            shapeTypeGeometry(shapeType, { data: child.data, count: child.instance });
-          adjust = connectorBends(shapeType, (i) => props.get(PROP_ADJUST_VALUE + i));
+            binaryArc(shapeType, { data: child.data, count: child.instance });
+          adjust = statedAdjust((i) => props.get(PROP_ADJUST_VALUE + i));
           fillType = optProperty(child.data, child.instance, PROP_FILL_TYPE);
           fillBlip = optProperty(child.data, child.instance, PROP_FILL_BLIP);
           // §2.3.7.4 — the OTHER colour: the far end of a shade, and the
@@ -1473,7 +1472,7 @@ function collectShapeContainers(
               ...(fillImage && tiled ? { imageTiled: true } : {}),
               ...(fillImage && tiled && tileSizePt ? { tileSizePt } : {}),
               ...(geometry ? { geometry } : {}),
-              ...(adjust?.size ? { adjust } : {}),
+              ...(adjust?.length ? { adjust } : {}),
               ...(flipH ? { flipH } : {}),
               ...(flipV ? { flipV } : {}),
               ...(rotationDeg !== 0 ? { rotationDeg } : {}),

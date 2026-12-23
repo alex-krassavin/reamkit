@@ -54,6 +54,8 @@ import type { EscherAnchor, EscherShape } from '@/excel/xls/escher';
 import type { BiffChartHost } from '@/excel/xls/biff-chart';
 import type { ChartSheet } from '@/excel/chart-cells';
 import { ResourceStore, pt } from '@/core/ir';
+import { customGeometryOf } from '@/core/ole/office-art';
+import { legacyGeometry } from '@/core/ole/legacy-shapes';
 import { resolveCellText } from '@/excel/print-model';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
@@ -1780,7 +1782,13 @@ function buildShapes(
       },
       width: pt(widthPt),
       height: pt(heightPt),
-      geometry: { kind: 'preset', preset: shapePreset(s.shapeType) },
+      // A type with no geometry of its own is drawn as the box it stands in.
+      geometry: s.path
+        ? customGeometryOf(s.path)
+        : (legacyGeometry(s.shapeType, widthPt, heightPt, s.adjust) ?? {
+            kind: 'preset',
+            preset: 'rect',
+          }),
       fill: s.fillColorHex ? { kind: 'solid', colorHex: s.fillColorHex } : { kind: 'none' },
       ...(s.lineColorHex ? { line: { colorHex: s.lineColorHex } } : {}),
       ...(text.length > 0
@@ -1799,34 +1807,6 @@ function buildShapes(
     });
   }
   return out;
-}
-
-// §2.5.* MSOSPT shape type → a DrawingML preset-geometry name the renderer draws.
-function shapePreset(type: number): string {
-  switch (type) {
-    case 1:
-      return 'rect';
-    case 2:
-      return 'roundRect';
-    case 3:
-      return 'ellipse';
-    case 4:
-      return 'diamond';
-    case 5:
-      return 'triangle';
-    case 6:
-      return 'rtTriangle';
-    case 7:
-      return 'parallelogram';
-    case 8:
-      return 'trapezoid';
-    case 9:
-      return 'hexagon';
-    case 20:
-      return 'line';
-    default:
-      return 'rect'; // text boxes (202) and the long tail render as a rectangle
-  }
 }
 
 // Escher picture shapes → SheetImageRefs: pull each shape's BLIP bytes into the

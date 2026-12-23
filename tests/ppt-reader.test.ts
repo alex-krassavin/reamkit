@@ -2675,20 +2675,13 @@ describe('ppt shape types, flips and turns', () => {
       fillColorHex: '9933FF',
       props: [[0x0147, 2700]],
     });
-    expect(t?.geometry).toEqual({
-      kind: 'custom',
-      custom: {
-        pathWidth: 21600,
-        pathHeight: 21600,
-        commands: [
-          { cmd: 'move', x: 0, y: 0 },
-          { cmd: 'line', x: 21600, y: 0 },
-          { cmd: 'line', x: 18900, y: 21600 },
-          { cmd: 'line', x: 2700, y: 21600 },
-          { cmd: 'close' },
-        ],
-        evenOdd: true,
-      },
-    });
+    expect(t?.geometry.kind).toBe('custom');
+    expect(buildShapePaths(t!.geometry, 100, 50)[0]?.segments).toEqual([
+      { op: 'move', x: 0, y: 50 },
+      { op: 'line', x: 100, y: 50 },
+      { op: 'line', x: 87.5, y: 0 },
+      { op: 'line', x: 12.5, y: 0 },
+      { op: 'close' },
+    ]);
   });
 });

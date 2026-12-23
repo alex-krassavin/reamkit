@@ -1415,9 +1415,55 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Shape types of .ppt, .doc, .xls and VML, with their adjust values — 2026-12-23, reamkit 1.39.0 (v1 after d1dc53b)
+
+- **Change:** a legacy shape ([MS-ODRAW] §2.4.24 MSOSPT; VML `o:spt`) is drawn by its type and the values it is
+  adjusted to (`adjustValue` … §2.3.6.10 on; VML `adj`). They were read for the trapezoid, the arc and the connectors
+  only, and everything else stood with the defaults of the DrawingML preset, which are often not those of the old type:
+  a tall brace was nearly square at its corners, a callout's tip pointed elsewhere.
+- **Measured** in Excel for Mac, which rewrites each old type as today's shape: an .xls of our own (probe prs2) with
+  157 types at their defaults and 92 cases with moved values, each in two sizes, saved by Excel as .xlsx. Of the 498 shapes
+  Ream has 492 outlines and 490 text areas within 0.15 pt. The other way round, today's presets saved as .xls (prs1),
+  gives the same rules. 338 lines of what Excel wrote are kept in `tests/fixtures/excel-shape-types.ts`.
+- **Printed in Word** (probe spt1, 80 VML shapes that name their type by number only, at the defaults and moved):
+  the same outlines but for the ones named below. A line, an arc, a brace or a bracket is not filled there, though
+  the shape names a colour. The probe's 20 DrawingML presets agree with Ream's as well.
+- **The rules** (`src/core/ole/legacy-shapes.ts`): values count in 21600ths of the box, along the side they lie on;
+  the presets count from the shorter side, or from the middle. So most types are a preset with other numbers
+  (`PRESET_RULES`), and 15 are none and have an outline of their own (`OUTLINE_RULES`): 8, 23, 57, 74, 76, 83, 89, 90,
+  91, 93, 95, 99, 100, 101 and 182. An outline of its own goes into a .docx as a custom geometry.
+- **VML:** the number is read from the shape's type, from its own `o:spt`, or out of `type="#_x0000_tN"` where the
+  document defines no such type; a shape of that kind had been a box. Values come from the shape, then from its type,
+  then from the type's defaults. `v:roundrect` takes its `arcsize`, a fifth when it states none.
+- **.xls:** shapes are drawn by the same table; they had been a line, an ellipse or a box. A freeform's own path is
+  read too, and a shape is filled where it or its type says so.
+- **On purpose neither:** Excel for Mac mixes 65536ths and 60000ths of a degree in the text area of a block arc
+  (type 95), which sets the words of an arch standing on its feet 14 % of the box too low; Ream takes the same formula
+  with degrees all through. It drops the values of an arc (type 19); Ream draws the piece the file states. A heart
+  (type 74) is up to 0.56 pt off.
+- **Word is not Excel here:** a donut (23), a no-smoking sign (57) and a striped arrow (93) are as thick across as
+  along in Word, as today's presets are, where Excel keeps the old shapes, thicker along the longer side. Ream follows
+  Excel in every format: one case each at the default values is all we have of Word. An arc without a definition
+  ignores its values in Word, and Ream does not.
+- **Corrected:** the entry below spoke of 186 names; ST_ShapeType has 187. `upArrow` was missing from both references.
+  Ream draws it, as `downArrow` upside down. A gradient with no direction (tdf104788.pptx) runs from left to right in
+  Excel's print (probe shd1), as in Ream.
+- **Open:** the paths and formulas a VML type or a freeform brings with it (`v:formulas`, `pGuides`) are not
+  evaluated: the number decides. For an .xls: a shape's turn and mirroring are not read, a row offset is counted in
+  1024ths of the row where the file has 256ths, and drawings after the first text box of a large sheet can be missing.
+  A second Word probe (spt2: types the document defines, `arcsize`, 23, 57 and 93 with moved values, words in 20
+  types) is out to be printed. PowerPoint was not asked.
+- **Skills, docs:** `scope.md`: Word, .doc, .xls, .ppt, graphics.
+- **Checks:** `tests/legacy-shapes.test.ts` (new); four older tests now look at the drawn outline. Of 1133 Word files
+  four change, of the 12 .ppt four on 21 pages, of the 12 .xls none. Worst before: 119877.ppt (the tip of its callout
+  stood in the middle instead of at the corner, slides 1 to 3), 41246-2.ppt slides 2, 11, 14 and 15,
+  42474-2.ppt slides 4, 8, 12, 13, 14, 16, 29 and 44 (braces), 23884_defense.ppt slides 1, 4 and 30, n779627b.docx
+  (corners four times too round), vml-adjustments.docx, fdo76016.docx, tdf104115.docx. All eight pass veraPDF as
+  PDF/A-1b and PDF/A-2b.
+
 ### Preset shapes — 2026-12-23, reamkit 1.39.0 (v1 after acbe601)
 
-- **Change:** all 186 names of ST_ShapeType (§20.1.10.55) are drawn. Ream knew 85; the others, a sun, a funnel, a
+- **Change:** all 187 names of ST_ShapeType (§20.1.10.55) are drawn. Ream knew 85; the others, a sun, a funnel, a
   heart, most flowchart symbols, all curved and bent arrows, came out as a box with nothing reported. Of the 85, 16
   agreed with the reference below at every size and adjustment. Wrong with the adjustments left out: circular arrows,
   gears, braces and brackets, `snipRoundRect`, `can`, the punched tape, disk, drum and tape of the flowchart,
@@ -1440,7 +1486,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **On purpose neither:** at the ends of the scale, a `donut`, `blockArc` or `noSmoking` with no hole left, a circular
   arrow of no thickness and a callout with a corner of over a sixth of its side are drawn without the file's
   back-and-forth lines.
-- **A name that is none of the 186** is drawn as its box and reported as degraded (`shapes`), so `strict` stops at it.
+- **A name that is none of them** is drawn as its box and reported as degraded (`shapes`), so `strict` stops at it.
   It is written into a .docx as `rect`: Word refuses a file with a name it does not know. No file of the corpus has one.
 - **.ppt, .doc and VML** draw a shape type as the preset of its number: the VML reader (`o:spt`) knew eight of them,
   and now has the binary formats' table, the action buttons with it. An arc (type 19, [MS-ODRAW] §2.4.24) is the piece
@@ -1448,11 +1494,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   23884_defense.ppt, slide 4, were boxes.
 - **In the code** `drawnPreset` looks a name up in the tables of `preset-*.ts`, each written with the pen of
   `preset-pen.ts`; `presetPaths`, `presetTextRect` and the connectors ask it first.
-- **Open:** the adjustments of a legacy shape are counted in other units and from other places than the preset's
-  (a callout's tip from the corner, an arrow's head by the width), and are left unread but for the trapezoid, the
-  arc and the connectors, as are a VML shape type's own formulas; .xls shapes other than lines, boxes and
-  ellipses; connection sites; PowerPoint was not asked. A gradient that states no direction (tdf104788.pptx, slide 6)
-  runs across in Ream and down in LibreOffice: not measured.
+- **Open:** connection sites; PowerPoint was not asked. The adjustments of legacy shapes: see the entry above.
 - **Skills, docs:** `scope.md`, graphics.
 - **Checks:** `tests/preset-shapes.test.ts` (new) and tests in `shape`, `preset-geometry` and `ppt-reader`. Of 496
   corpus decks 29 change to the eye, of 1133 Word files four, of 654 workbooks two; 40 more files in their bytes only.

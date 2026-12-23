@@ -51,12 +51,13 @@ import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/h
 import { mergeRunPartial } from '@/core/style-cascade';
 import { textWarp } from '@/core/drawingml/text-warp';
 import {
-  connectorBends,
+  customGeometryOf,
+  isFilledByDefault,
   isLineShapeType,
   isRoundShapeType,
-  presetOfShapeType,
   turnAfterFlips,
 } from '@/core/ole/office-art';
+import { arcGeometry, legacyGeometry, statedAdjust } from '@/core/ole/legacy-shapes';
 import { textPathBody } from '@/word/word-art';
 import {
   poAttr,
@@ -957,14 +958,26 @@ function vmlTypeOf(
   return typeRef !== undefined ? shapeTypes?.get(typeRef) : undefined;
 }
 
+// §14.1.2.19 `o:spt` — the number of the type a shape is, the MSOSPT of the binary
+// drawing: its shapetype's, or the one it states itself. Word draws a shape by the
+// number in the name of its type too, `#_x0000_t32`, where no part of the document
+// says what that is (our probe spt1), and a connector was a box in ours.
+function vmlTypeNumber(shape: PoNode, shapeType: PoNode | undefined): number {
+  const stated =
+    (shapeType && poAttrLocal(shapeType, 'spt')) ??
+    poAttrLocal(shape, 'spt') ??
+    /^#?_x0000_t(\d+)$/u.exec(poAttr(shape, 'type') ?? '')?.[1];
+  const type = Number(stated ?? 0);
+  return Number.isInteger(type) ? type : 0;
+}
+
 // Whether a shape is a line, an arc or a connector rather than an area.
 function isVmlLine(
   shape: PoNode,
   tag: string,
   shapeTypes: ReadonlyMap<string, PoNode> | undefined,
 ): boolean {
-  const type = vmlTypeOf(shape, shapeTypes);
-  return tag === 'v:line' || isLineShapeType(Number(type ? poAttrLocal(type, 'spt') : 0));
+  return tag === 'v:line' || isLineShapeType(vmlTypeNumber(shape, vmlTypeOf(shape, shapeTypes)));
 }
 
 // The box a shape is drawn in, in points: at least one each way, but for a line,
@@ -992,6 +1005,7 @@ function vmlShapeData(
   shapeTypes?: ReadonlyMap<string, PoNode>,
 ): ShapeData | null {
   const shapeType = vmlTypeOf(shape, shapeTypes);
+  const type = vmlTypeNumber(shape, shapeType);
   const line = vmlLine(shape, shapeType);
   const text = parseBody ? vmlTextBox(shape, parseBody) : undefined;
   // §14.1.2.19 `style="rotation:N"` — VML turns a shape in whole degrees,
@@ -1020,7 +1034,10 @@ function vmlShapeData(
           ...(flipV ? { flipV: true } : {}),
         }
       : undefined;
-  const fill = vmlFill(shape, shapeType);
+  // A shape type the document does not define is what it is in Word: a line, an
+  // arc, a bracket or a brace has no fill, whatever colour the shape names.
+  const hollow = !shapeType && poAttr(shape, 'filled') === undefined && !isFilledByDefault(type);
+  const fill: ShapeFill = hollow ? { kind: 'none' } : vmlFill(shape, shapeType);
   // §14.1.2.22 — a shape with a `v:textpath` is WordArt, wherever it sits: its
   // words are what it draws, not the box they were written in. FDO78590.docx
   // puts two inside its landscape group and we filled two black rectangles
@@ -1043,20 +1060,15 @@ function vmlShapeData(
   // coordinates in its `@coordsize` space. FDO78590.docx draws a whole
   // landscape as 97 such shapes, and every one of them came out as the black
   // rectangle an unrecognised shape degrades to.
-  const custom = vmlCustomGeometry(shape, shapeType);
-  const spt = (shapeType && poAttrLocal(shapeType, 'spt')) ?? '';
   return {
     width,
     height,
-    geometry: custom ?? {
-      kind: 'preset',
-      // §14.1.2.19 — a `v:shape` is whatever its shapetype draws. The straight
-      // connector (`o:spt="32"`) is a LINE, and drawn as the rectangle every
-      // other `v:shape` degrades to, fdo67737.docx's arrow came out as a long
-      // thin box with the arrowhead on the wrong corner.
-      preset: vmlPreset(spt) ?? VML_PRESETS[tag] ?? 'rect',
-      adjust: connectorBends(Number(spt), vmlAdjust(shape)),
-    },
+    geometry: vmlCustomGeometry(shape, shapeType) ??
+      vmlTypeGeometry(shape, shapeType, type, width, height) ?? {
+        kind: 'preset',
+        preset: VML_PRESETS[tag] ?? 'rect',
+        adjust: new Map(tag === 'v:roundrect' ? [['adj', vmlCorner(shape)]] : []),
+      },
     fill,
     ...(line ? { line } : {}),
     ...(transform ? { transform } : {}),
@@ -1116,6 +1128,43 @@ function inPlaces(c: CustomPathCmd): FormulaPathCmd {
   }
 }
 
+/**
+ * §14.1.2.19 `o:spt` — what a shape of a numbered type draws. VML states the
+ * outline as a `path` of formulas we do not evaluate, but its types are those of
+ * the binary drawing. fdo76016.docx draws an up arrow this way, and we drew the
+ * rectangle every unrecognised `v:shape` degrades to. The straight connectors are
+ * a `line`, whose stated box is kept flat: as that rectangle fdo67737.docx's arrow
+ * came out as a long thin box with the arrowhead on the wrong corner.
+ *
+ * @param shape     The `v:shape`.
+ * @param shapeType Its `v:shapetype`, where the document has it.
+ * @param type      Its number.
+ * @param width     The shape's own box, across.
+ * @param height    And down.
+ * @returns The geometry, or `undefined` for a type with none.
+ */
+function vmlTypeGeometry(
+  shape: PoNode,
+  shapeType: PoNode | undefined,
+  type: number,
+  width: number,
+  height: number,
+): ShapeGeometry | undefined {
+  if (type === 20 || type === 32) return { kind: 'preset', preset: 'line', adjust: new Map() };
+  // Word draws nothing for this type, and Office writes any freeform as one.
+  if (type === 100) return undefined;
+  const own = vmlAdjust(shape);
+  const ofType = shapeType ? vmlAdjust(shapeType) : undefined;
+  const adjust = (i: number): number | undefined => own(i) ?? ofType?.(i);
+  if (type !== 19) return legacyGeometry(type, width, height, statedAdjust(adjust));
+  const pair = (name: string): [number, number] | undefined =>
+    pairOf(poAttr(shape, name) ?? (shapeType ? poAttr(shapeType, name) : undefined));
+  const [left, top] = pair('coordorigin') ?? [0, 0];
+  const [w, h] = pair('coordsize') ?? [21600, 21600];
+  if (w <= 0 || h <= 0) return undefined;
+  return customGeometryOf(arcGeometry(adjust, { left, top, right: left + w, bottom: top + h }));
+}
+
 // §14.1.2.19 `@adj` — the adjust values, comma separated; one left out has its default.
 function vmlAdjust(shape: PoNode): (index: number) => number | undefined {
   const values = (poAttr(shape, 'adj') ?? '').split(',').map((v) => v.trim());
@@ -1123,6 +1172,14 @@ function vmlAdjust(shape: PoNode): (index: number) => number | undefined {
     const value = values[index];
     return value !== undefined && /^-?\d+$/u.test(value) ? Number(value) : undefined;
   };
+}
+
+// `v:roundrect @arcsize` — how round it is, as a share of its shorter side: a
+// number, a percentage or 65536ths (`10923f`, a sixth), and a fifth unstated.
+function vmlCorner(shape: PoNode): number {
+  const [, digits, unit] = /^\s*([\d.]+)\s*(f|%)?\s*$/u.exec(poAttr(shape, 'arcsize') ?? '') ?? [];
+  const value = Number(digits ?? 0.2) / (unit === 'f' ? 65536 : unit === '%' ? 100 : 1);
+  return Number.isFinite(value) ? Math.round(Math.min(0.5, value) * 100000) : 20000;
 }
 
 // "x,y" (or "x y") → the pair, or undefined.
@@ -1383,17 +1440,6 @@ const VML_PRESETS: Readonly<Record<string, string>> = {
   'v:line': 'line',
   'v:shape': 'rect',
 };
-
-/**
- * §14.1.2.19 `o:spt` — the preset a shapetype's number stands for. VML states the
- * geometry as a `path` of formulas we do not evaluate, but its kinds are those of
- * the binary drawing. fdo76016.docx draws an up arrow this way, and we drew the
- * rectangle every unrecognised `v:shape` degrades to. The straight connectors are
- * a `line`, whose stated box is kept flat.
- */
-function vmlPreset(spt: string): string | undefined {
-  return spt === '20' || spt === '32' ? 'line' : presetOfShapeType(Number(spt));
-}
 
 /** A VML `from`/`to` point ("0,0" or "10pt,20pt"), in points. */
 function vmlPoint(raw: string | undefined): { x: number; y: number } | undefined {

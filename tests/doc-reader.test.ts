@@ -17,6 +17,7 @@ import type { TextLineItem } from '@/layout/page-doc';
 
 import { docReader, readDoc } from '@/word/doc/doc-reader';
 import { readDocx } from '@/word/docx-reader';
+import { buildShapePaths } from '@/core/drawingml/shape-render';
 import { writeDocx } from '@/word/docx-writer';
 import { OpcPackage } from '@/core/opc';
 import { Ream } from '@/core/converter/ream';
@@ -1931,11 +1932,12 @@ describe('doc reader: text boxes and autoshapes', () => {
     );
     const [shape] = shapesOf(doc);
     expect(shape?.geometry.kind).toBe('custom');
-    expect(shape?.geometry.custom?.commands.slice(0, 4)).toEqual([
-      { cmd: 'move', x: 0, y: 0 },
-      { cmd: 'line', x: 21600, y: 0 },
-      { cmd: 'line', x: 16200, y: 21600 },
-      { cmd: 'line', x: 5400, y: 21600 },
+    // Drawn from the foot up, in a box of 144 by 72: the long side is the upper one.
+    expect(buildShapePaths(shape!.geometry, 144, 72)[0]?.segments.slice(0, 4)).toEqual([
+      { op: 'move', x: 0, y: 72 },
+      { op: 'line', x: 144, y: 72 },
+      { op: 'line', x: 108, y: 0 },
+      { op: 'line', x: 36, y: 0 },
     ]);
   });
 

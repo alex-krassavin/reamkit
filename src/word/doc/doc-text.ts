@@ -36,9 +36,7 @@ import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
   PROP_ADJUST_VALUE,
-  connectorBends,
   isFilledByDefault,
-  isKnownShapeType,
   isQuarterTurned,
   optComplex,
   readFillAlpha,
@@ -46,9 +44,9 @@ import {
   readOfficeArtLine,
   readShade,
   readShapeColor,
-  shapeTypeGeometry,
   turnAfterFlips,
 } from '@/core/ole/office-art';
+import { binaryArc, isKnownShapeType, statedAdjust } from '@/core/ole/legacy-shapes';
 import { isTextPathType } from '@/word/word-art';
 import { shadingFillHex } from '@/word/shading';
 import {
@@ -522,8 +520,8 @@ export interface DocShape {
   readonly shapeType: number;
   /** A freeform's own path (pVertices and pSegmentInfo), in its geometry box. */
   readonly path?: OfficeArtGeometry;
-  /** Where a connector bends, as its preset's guides, when the shape says. */
-  readonly adjust?: ReadonlyMap<string, number>;
+  /** The adjust values it states, in its type's own order (see {@link statedAdjust}). */
+  readonly adjust?: ReadonlyArray<number | undefined>;
   /** The fill colour as 6-hex; absent when the shape is not filled. */
   readonly fillHex?: string;
   /** How opaque that colour is, `0..1`; absent, it is opaque. */
@@ -4139,7 +4137,7 @@ function docShape(
   const path =
     (s.opt && props.has(OPT_VERTICES)
       ? readFreeformGeometry(s.opt.data, s.opt.count)
-      : undefined) ?? shapeTypeGeometry(s.type, s.opt);
+      : undefined) ?? binaryArc(s.type, s.opt);
   const txid = props.get(OPT_LTXID);
   const text = txid !== undefined ? textBoxText(s, txid, ctx) : undefined;
   if (txid !== undefined && !text) ctx.notRead.textBoxes++;
@@ -4164,14 +4162,14 @@ function docShape(
     readShapeColor(prop, id, literalColor) ?? byFormat;
   const fromHex = color(OPT_FILL_COLOR, 'FFFFFF');
   const fillAlpha = readFillAlpha(prop);
-  const adjust = connectorBends(s.type, (i) => props.get(PROP_ADJUST_VALUE + i));
+  const adjust = statedAdjust((i) => props.get(PROP_ADJUST_VALUE + i));
   const gradient = filled
     ? readShade(prop, s.type, fromHex, color(OPT_FILL_BACK_COLOR, 'FFFFFF'))
     : undefined;
   return {
     ...placed,
     ...(path ? { path } : {}),
-    ...(adjust.size > 0 ? { adjust } : {}),
+    ...(adjust.length > 0 ? { adjust } : {}),
     ...(filled ? { fillHex: fromHex } : {}),
     ...(filled && fillAlpha !== undefined ? { fillAlpha } : {}),
     ...(gradient ? { gradient } : {}),

@@ -9,8 +9,16 @@
 // Records are `[verInstance:u16][type:u16][len:u32]` then `len` bytes; a record
 // is a container (children follow) when its version nibble is 0xF.
 
+import type { OfficeArtGeometry } from '@/core/ole/office-art';
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { readEscherBlip } from '@/core/ole/escher-blip';
+import {
+  PROP_ADJUST_VALUE,
+  isFilledByDefault,
+  optProperty,
+  readFreeformGeometry,
+} from '@/core/ole/office-art';
+import { binaryArc, statedAdjust } from '@/core/ole/legacy-shapes';
 
 const FBT_BSTORE_CONTAINER = 0xf001;
 const FBT_BSE = 0xf007;
@@ -158,6 +166,10 @@ function collectPictures(
 export interface EscherShape {
   /** The MSOSPT preset shape type (the Sp record's instance). */
   readonly shapeType: number;
+  /** The path a freeform or an arc draws. */
+  readonly path?: OfficeArtGeometry;
+  /** The adjust values it states, in its type's own order (see {@link statedAdjust}). */
+  readonly adjust?: ReadonlyArray<number | undefined>;
   /** Whether the shape carries a client text box. */
   readonly hasText: boolean;
   readonly anchor?: EscherAnchor;
@@ -180,6 +192,9 @@ const FBT_SPGR = 0xf009; // the group's coordinate space, which its children liv
 const FBT_CHILD_ANCHOR = 0xf00f; // a grouped shape's rectangle, in that space
 const PROP_FILL_COLOR = 0x0181;
 const PROP_LINE_COLOR = 0x01c0;
+const PROP_FILL_BOOLS = 0x01bf; // [MS-ODRAW] §2.3.7.43 Fill Style Boolean Properties
+const FILL_FILLED = 0x10;
+const FILL_USE_FILLED = 0x100000;
 
 /**
  * The non-picture shapes (autoshapes, text boxes) in a sheet's MSODrawing — every
@@ -271,12 +286,25 @@ function collectShapes(
       let anchor: EscherAnchor | undefined;
       let fill: string | undefined;
       let line: string | undefined;
+      let path: OfficeArtGeometry | undefined;
+      let adjust: EscherShape['adjust'];
       for (const child of records(r.data)) {
         if (child.type === FBT_SP)
           shapeType = child.instance; // Sp instance = shape type
         else if (child.type === FBT_OPT) {
           pib = optProperty(child.data, child.instance, PROP_PIB);
-          fill = optColor(child.data, child.instance, PROP_FILL_COLOR);
+          const own = (id: number): number | undefined =>
+            optProperty(child.data, child.instance, id);
+          const fills = own(PROP_FILL_BOOLS) ?? 0;
+          const filled =
+            (fills & FILL_USE_FILLED) === 0
+              ? isFilledByDefault(shapeType)
+              : (fills & FILL_FILLED) !== 0;
+          fill = filled ? optColor(child.data, child.instance, PROP_FILL_COLOR) : undefined;
+          path =
+            readFreeformGeometry(child.data, child.instance) ??
+            binaryArc(shapeType, { data: child.data, count: child.instance });
+          adjust = statedAdjust((i) => own(PROP_ADJUST_VALUE + i));
           line = optColor(child.data, child.instance, PROP_LINE_COLOR);
         } else if (child.type === FBT_CLIENT_ANCHOR) anchor = parseAnchor(child.data);
         else if (child.type === FBT_CHILD_ANCHOR && group) anchor = childAnchor(child.data, group);
@@ -285,6 +313,8 @@ function collectShapes(
       if (pib === undefined && shapeType !== 0) {
         out.push({
           shapeType,
+          ...(path ? { path } : {}),
+          ...(adjust?.length ? { adjust } : {}),
           hasText,
           ...(anchor ? { anchor } : {}),
           ...(fill ? { fillColorHex: fill } : {}),
@@ -367,16 +397,6 @@ function optColor(d: Uint8Array, count: number, wantId: number): string | undefi
 
 function hex2(n: number): string {
   return n.toString(16).padStart(2, '0').toUpperCase();
-}
-
-// §2.3.7.2 OfficeArtFOPT — `instance` is the property count; each entry is a
-// 2-byte id (low 14 bits) + 4-byte value. Returns the simple value of `wantId`.
-function optProperty(d: Uint8Array, count: number, wantId: number): number | undefined {
-  for (let i = 0; i < count && i * 6 + 6 <= d.length; i++) {
-    const id = u16(d, i * 6);
-    if ((id & 0x3fff) === wantId && (id & 0x8000) === 0) return u32(d, i * 6 + 2);
-  }
-  return undefined;
 }
 
 // §2.5.193 OfficeArtClientAnchorSheet — the from/to cell anchor (each cell index

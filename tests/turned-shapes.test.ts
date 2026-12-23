@@ -98,7 +98,7 @@ describe('an elbow connector', () => {
   });
 
   it('bends in the middle where nothing is said', () => {
-    expect(guides(pptShape(ELBOW, 'none', []))).toEqual([]);
+    expect(guides(pptShape(ELBOW, 'none', []))).toEqual([['adj1', 50000]]);
   });
 
   it('has no use for the adjust value of another shape', () => {
@@ -117,7 +117,7 @@ describe('an elbow connector', () => {
     const [thin, plain] = (group?.children ?? []).map((c) => c.shape);
     expect(thin?.width).toBeCloseTo(0.05, 6);
     expect(guides(thin)).toEqual([['adj1', -36000000]]);
-    expect(guides(plain)).toEqual([]);
+    expect(guides(plain)).toEqual([['adj1', 50000]]);
   });
 });
 

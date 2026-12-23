@@ -49,8 +49,11 @@ import type {
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { isTurned } from '@/core/drawingml/group-turn';
 import { officeGradient } from '@/core/drawingml/office-shade';
-import { presetTextRect } from '@/core/drawingml/preset-geometry';
-import { DEFAULT_INSET_LR_PT, DEFAULT_INSET_TB_PT } from '@/core/drawingml/shape-render';
+import {
+  DEFAULT_INSET_LR_PT,
+  DEFAULT_INSET_TB_PT,
+  shapeTextRect,
+} from '@/core/drawingml/shape-render';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
 import { inPaintOrder } from '@/pptx/paint-order';
@@ -60,11 +63,11 @@ import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
   customGeometryOf,
   isLineShapeType,
-  presetOfShapeType,
   shapeLineOf,
   textAnchorCentred,
   textAnchorOf,
 } from '@/core/ole/office-art';
+import { legacyGeometry } from '@/core/ole/legacy-shapes';
 import { isEmf } from '@/core/metafile/emf';
 import { isWmf } from '@/core/metafile/wmf';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
@@ -447,12 +450,13 @@ function positionedTextShape(
 }
 
 // The part of an autoshape its words are set in, as insets from its box: the
-// text rectangle of the preset that draws its type, where PowerPoint sets a
-// .pptx's (presetTextRect). A flip mirrors the rectangle; the words stay level.
+// text rectangle of what draws its type, where PowerPoint sets a .pptx's
+// (shapeTextRect). A flip mirrors the rectangle; the words stay level.
 function textRectOf(auto: PptAutoShape | undefined, box: PptRect): TextRectInsets | null {
-  const preset = auto && !auto.geometry ? presetOfShapeType(auto.shapeType) : undefined;
-  if (!auto || preset === undefined) return null;
-  const r = presetTextRect(preset, box.w, box.h, auto.adjust ?? new Map());
+  const geometry =
+    auto && !auto.geometry ? legacyGeometry(auto.shapeType, box.w, box.h, auto.adjust) : undefined;
+  if (!auto || !geometry) return null;
+  const r = shapeTextRect(geometry, box.w, box.h);
   return (
     r && {
       left: auto.flipH ? r.right : r.left,
@@ -537,11 +541,11 @@ function positionedAutoShape(
     height: pt(rect.h),
     geometry: auto.geometry
       ? customGeometryOf(auto.geometry)
-      : {
+      : (legacyGeometry(auto.shapeType, rect.w, rect.h, auto.adjust) ?? {
           kind: 'preset',
-          preset: presetOfShapeType(auto.shapeType) ?? 'rect',
-          adjust: auto.adjust ?? new Map(),
-        },
+          preset: 'rect',
+          adjust: new Map(),
+        }),
     fill,
     ...(auto.line ? { line: shapeLineOf(auto.line) } : {}),
     ...(isTurned(transform) ? { transform } : {}),

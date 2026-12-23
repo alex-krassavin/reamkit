@@ -571,8 +571,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   wide as its longest line. A box sized as a share of the page or its margins takes
   that size, and a locked canvas is drawn as one picture, its words at the scale of
   its shapes and apart from the document's styles. A legacy VML box keeps its
-  insets, its anchor, its vertical text and the size it is fitted to, and its gradient
-  runs as Word prints it.
+  insets, its anchor, its vertical text and the size it is fitted to, its gradient
+  runs as Word prints it, and its shape type is drawn by the values it is adjusted to,
+  whether the document defines the type or names it by its number alone.
 - Tracked changes (`w:ins` / `w:del`), read as accepted: what was inserted is text
   like any other, what was deleted is left out, a table row too, and nothing is
   reported. A paragraph whose mark was deleted runs into the next one, whose
@@ -609,8 +610,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   raster, or an EMF/WMF metafile unpacked from its deflated header — is pulled out
   and sized from the PICF), as are **floating pictures** (the `PlcfSpa` anchors
   joined to the OfficeArt drawing: a raster or a metafile placed and wrapped as
-  the anchor says), **autoshapes** (their shape type drawn as its DrawingML
-  preset, or a freeform's own path; a solid, picture or shaded fill, the last mixed
+  the anchor says), **autoshapes** (their shape type drawn as Office draws it, by
+  the values it is adjusted to, or a freeform's own path; a solid, picture or shaded fill, the last mixed
   and folded as Word prints it, the outline
   with its dashes and arrowheads, turned and mirrored, white and a black
   three-quarter-point line where the shape leaves them unsaid) and **text boxes**
@@ -636,8 +637,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   **Tracked changes** are read as accepted, as in a `.docx`: deleted text
   (`sprmCFRMarkDel`), deleted paragraph marks and deleted table rows are left out.
   So an old `.doc` renders to PDF/SVG/HTML and re-writes to `.docx`. Its WordArt
-  and its text and picture watermarks are drawn as a `.docx`'s are. Comments, a shape's adjust
-  handles, shadow and 3-D, a path built from shape formulas and Mac PICT pictures
+  and its text and picture watermarks are drawn as a `.docx`'s are. Comments, a shape's
+  shadow and 3-D, a path built from shape formulas and Mac PICT pictures
   are not read (re-save as `.docx` for full fidelity) — the
   drawn objects left out are counted in the loss report; an
   encrypted `.doc` yields no text — the binary formats lock themselves with the
@@ -698,7 +699,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   Office-Drawing/Escher BLIP store, metafiles included), **embedded charts** (the
   BIFF chart substream, plotted from the worksheet cells its AI records reference)
   and **drawing shapes** (autoshapes + text boxes, from the Escher shape records and
-  their TXO text) are read — each placed and sized on the sheet's own columns and
+  their TXO text) are read — drawn by their shape type and the values it is adjusted to,
+  or by a freeform's own path, each placed and sized on the sheet's own columns and
   rows, since a `.xls` drawing anchors to cells, and a grouped shape through the
   group that anchors it — plus **cell hyperlinks** (the HLINK record's URL moniker), the **page-setup
   print model** (orientation, scale, fit-to-page, margins, gridlines, centering,
@@ -946,12 +948,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   read as one, and turned and mirrored with its group. Each carries its fill: a literal or scheme colour, one made of
   another colour of the shape, a **shade** — along a line or out of a point, folded where the file says, its two
   colours mixed along Office's own curve — or a **picture, stretched or tiled**, including a picture stored inline on the shape
-  rather than in the deck's picture stream. An autoshape is drawn as the DrawingML
-  preset of its **shape type** — arrows, braces, connectors, flowchart symbols,
+  rather than in the deck's picture stream. An autoshape is drawn by its **shape type** and
+  the values it is adjusted to — arrows, braces, connectors, flowchart symbols,
   callouts — **turned and mirrored** as its anchor and flags say, a shade still
-  running across the slide the way the file states it; the binary trapezoid
-  stands on its short side, as PowerPoint draws it, and an arc is the piece of its circle
-  the shape states. **Lines, arrows and outlines** have
+  running across the slide the way the file states it. Most types are a DrawingML preset
+  under other numbers; those that are not, the trapezoid on its short side among them, have
+  outlines of their own, and an arc is the piece of its circle the shape states. **Lines, arrows and outlines** have
   the colour, the width, the dashes, the caps and the arrowheads the shape states, and
   a shape that says nothing of its fill or its line has the format's own: white, and a
   black line of three quarters of a point. What a slide holds is painted in the order
@@ -967,7 +969,7 @@ yourself, or `{ images: 'drop' }` to omit them.
 
 **Graphics & math**
 - DrawingML shapes (preset and custom geometry, gradients, group shapes, theme colors),
-  and connectors, elbow and curved, inside their box or round it. All 186 preset shapes
+  and connectors, elbow and curved, inside their box or round it. All 187 preset shapes
   are drawn, with their adjustments and their text area, as Excel prints them; a shape of
   a name that is none of them is drawn as its box and reported. A custom geometry is
   drawn by its own formulas at the size the shape has, in all its paths, each in the shade
@@ -1142,8 +1144,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   a legacy `.ppt` shape's
   **palette-relative colour** (literal, scheme- and system-relative colours resolve),
   a rare **arc / ellipse freeform segment** (it falls back to the path's preset
-  bounds), the **adjust handles** of a legacy callout, brace or star (it stands with
-  its default ones) or **WordArt's effects** (the word, its size, its face and its fill
+  bounds) or **WordArt's effects** (the word, its size, its face and its fill
   colour are drawn, centred in its box; the curve it is bent through, a texture
   through its glyphs and a shadow are not — a `.pptx`'s WordArt is bent through
   its curve); in a legacy `.xls`, a 2007 **Excel table's** banded style / autofilter

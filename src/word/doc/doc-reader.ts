@@ -95,10 +95,10 @@ import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
   customGeometryOf,
   isLineShapeType,
-  presetOfShapeType,
   shapeLineOf,
   textAnchorOf,
 } from '@/core/ole/office-art';
+import { legacyGeometry } from '@/core/ole/legacy-shapes';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 import { lcidTag } from '@/word/doc/lcid';
@@ -1474,11 +1474,11 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
       : {}),
     geometry: s.path
       ? customGeometryOf(s.path)
-      : {
+      : (legacyGeometry(s.shapeType, width, height, s.adjust) ?? {
           kind: 'preset',
-          preset: presetOfShapeType(s.shapeType) ?? 'rect',
-          adjust: s.adjust ?? new Map(),
-        },
+          preset: 'rect',
+          adjust: new Map(),
+        }),
     fill,
     ...(s.line && !s.children ? { line: shapeLineOf(s.line) } : {}),
     ...(transform ? { transform } : {}),

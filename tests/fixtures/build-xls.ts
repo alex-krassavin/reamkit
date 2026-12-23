@@ -622,6 +622,8 @@ export function msoDrawingShapesRec(
     childAnchor?: [number, number, number, number];
     // [MS-ODRAW] Group Shape Boolean Properties, as stored (0x00020002 hides it).
     groupShapeBools?: number;
+    // Any further simple FOPT properties: adjust values, fill booleans.
+    props?: ReadonlyArray<readonly [number, number]>;
   }>,
   // The group shape that opens the container: its coordinate space and the cells
   // it covers, so a child's ChildAnchor resolves (XLS-5).
@@ -657,6 +659,7 @@ export function msoDrawingShapesRec(
       props.push([0x0181, s.fillRgb[0] | (s.fillRgb[1] << 8) | (s.fillRgb[2] << 16)]); // fillColor
     }
     if (s.groupShapeBools !== undefined) props.push([0x03bf, s.groupShapeBools]);
+    if (s.props) props.push(...s.props);
     if (props.length > 0) children.push(opt(props));
     if (s.childAnchor) {
       const ca = new Uint8Array(16);
