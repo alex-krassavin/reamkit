@@ -396,6 +396,54 @@ describe('a deck written as a Word document', () => {
     expect(xml.slice(xml.indexOf('</w:tbl>'))).toMatch(/^<\/w:tbl><w:p><w:r><w:drawing>/u);
   });
 
+  it('gives a table’s rules the room Word takes for them, out of its rows', async () => {
+    const rule = (side: string, width: number): string =>
+      `<a:ln${side} w="${width * EMU}"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln${side}>`;
+    const cell = (rules: string, attrs = '', tc = ''): string =>
+      `<a:tc${tc}><a:txBody><a:bodyPr/>${paragraph('one')}</a:txBody><a:tcPr${attrs}>${rules}</a:tcPr></a:tc>`;
+    const written = async (...rows: ReadonlyArray<string>): Promise<ReadonlyArray<string>> => {
+      const slide = table([paragraph('one')]).replace(
+        /<a:tr .*<\/a:tr>/u,
+        rows.map((cells) => `<a:tr h="${30 * EMU}">${cells}</a:tr>`).join(''),
+      );
+      const xml = await documentOf(slide);
+      const all = (from: RegExp): string => [...xml.matchAll(from)].map((m) => m[1]).join(' ');
+      return [
+        all(/w:tblpY="(\d+)"/gu),
+        all(/<w:trHeight w:val="(\d+)"/gu),
+        all(/<w:top w:w="(\d+)"/gu),
+        all(/<w:bottom w:w="(\d+)"/gu),
+      ];
+    };
+    expect(await written(cell(''), cell(''))).toEqual(['2521', '456 456', '72 72', '72 72']);
+    // Rules of 4, 2 and 6 points: half of each off the rows it lies between, off the margins of
+    // 3.6 there, and off the table's place.
+    expect(await written(cell(rule('T', 4) + rule('B', 2)), cell(rule('B', 6)))).toEqual([
+      '2481',
+      '456 456',
+      '32 52',
+      '52 12',
+    ]);
+    // The widest of a row counts, whichever cell has it and whichever side of the edge.
+    const two = await written(cell(rule('B', 1)) + cell(''), cell('') + cell(rule('T', 3)));
+    expect(two.slice(0, 2)).toEqual(['2521', '456 456']);
+    // One margin gives what the other has too little of; neither is less than none.
+    const rules = rule('T', 4) + rule('B', 2);
+    expect(await written(cell(rules, ' marT="0"'))).toEqual(['2481', '528', '0', '12']);
+    expect(await written(cell(rules, ' marB="0"'))).toEqual(['2481', '528', '12', '0']);
+    expect((await written(cell(rules, ' marT="0" marB="0"'))).slice(1)).toEqual(['540', '0', '0']);
+    // A rule that is not drawn is none, and a row is no less than nothing high.
+    const undrawn = rule('T', 8).replace(/<a:solidFill>.*<\/a:solidFill>/u, '<a:noFill/>');
+    expect((await written(cell(undrawn)))[1]).toBe('456');
+    expect((await written(cell(rule('T', 80))))[1]).toBe('0');
+    // There is no rule inside a cell merged down.
+    const merged = await written(
+      cell(rule('B', 4), '', ' rowSpan="2"'),
+      cell(rule('T', 4), '', ' vMerge="1"'),
+    );
+    expect(merged[1]).toBe('456 600');
+  });
+
   it('states a row’s height less its cells’ margins, for Word adds them to it', async () => {
     const cell = (margins = '', tc = ''): string =>
       `<a:tc${tc}><a:txBody><a:bodyPr/>${paragraph('one')}</a:txBody><a:tcPr${margins}/></a:tc>`;

@@ -2721,6 +2721,20 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/deck-to-docx.test.ts`.
 
+### The rules of a slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after a09e8cf)
+
+- **Change:** a table of a deck states less height for its rows, and less margin over and under its cells' words, by half
+  the rule at that edge (`withRoomForRules`, `src/word/docx-writer.ts`), and stands higher by half its top rule.
+- **Why:** on a slide a rule lies on the edge between two rows and takes no room. In Word it lies in the row under the
+  edge, over the row's text, and is added to the least height the row states: 29 rows of 15.5 pt under rules of 1 pt
+  ended 20 pt lower than workarea.ppt's (page 23).
+- **Details:** the widest rule of any cell at the edge counts, from either row; there is none inside a merge. What one
+  margin has too little of the other gives; none is less than nothing.
+- **Counted** in the copies of 485 decks: 49 change; words out of place 691 before, 522 after, of 12395, and none
+  has more.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`.
+
 ### A slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8d5e07c)
 
 - **Change:** a table of a deck (or of a `.ppt`) is written so that Word draws it on its slide:

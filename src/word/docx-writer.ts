@@ -33,6 +33,7 @@
 import { omathXml } from './omml-serializer';
 import type {
   BodyElement,
+  Border,
   CellBorders,
   CellMargins,
   CellProperties,
@@ -3247,6 +3248,73 @@ function respaced(
   return { ...el, paragraph: { ...paragraph, properties: { ...paragraph.properties, ...spaces } } };
 }
 
+const ruleWidth = (b: Border | undefined): number =>
+  !b || b.style === 'none' ? 0 : (b.width ?? 0.5);
+
+/**
+ * The width of the rule at each edge of a slide's table's rows, its top first and
+ * its foot last: the widest any cell has there. Between two cells merged down there
+ * is none.
+ */
+function rowRules({ rows }: Table): Array<number> {
+  return Array.from({ length: rows.length + 1 }, (_, edge) => {
+    const under = (rows[edge]?.cells ?? [])
+      .filter(({ properties: { merge } }) => merge !== 'middle' && merge !== 'end')
+      .map((c) => c.properties.borders?.top);
+    const over = (rows[edge - 1]?.cells ?? [])
+      .filter(({ properties: { merge } }) => merge !== 'start' && merge !== 'middle')
+      .map((c) => c.properties.borders?.bottom);
+    return Math.max(0, ...[...under, ...over].map(ruleWidth));
+  });
+}
+
+/**
+ * A slide's table with the room in it that Word gives its rules. On a slide a
+ * rule lies on the edge between two rows, half its width in each, and takes none.
+ * In Word it lies in the row under that edge, over the row's text, and counts on
+ * top of the least height the row states: 29 rows of 15.5 pt under rules of 1 pt
+ * ended 20 pt lower than workarea.ppt's. So a row states its height, and the
+ * margins of its cells above and below their text, less half the rule there.
+ */
+function withRoomForRules(table: Table): Table {
+  const rules = rowRules(table);
+  if (rules.every((w) => w === 0)) return table;
+  const rows = table.rows.map((row, r): TableRow => {
+    const [over, under] = [rules[r]! / 2, rules[r + 1]! / 2];
+    const { height } = row.properties;
+    return {
+      properties: {
+        ...row.properties,
+        ...(height !== undefined ? { height: pt(height - over - under) } : {}),
+      },
+      cells: row.cells.map((cell) => {
+        const { margins } = cell.properties;
+        const top = (margins?.top ?? 0) - over;
+        const bottom = (margins?.bottom ?? 0) - under;
+        // What one margin has too little of, the other gives.
+        return {
+          ...cell,
+          properties: {
+            ...cell.properties,
+            margins: {
+              ...margins,
+              top: pt(Math.max(0, top + Math.min(0, bottom))),
+              bottom: pt(Math.max(0, bottom + Math.min(0, top))),
+            },
+          },
+        };
+      }),
+    };
+  });
+  const { float } = table.properties;
+  const down = float?.posV?.offsetPt;
+  const raised =
+    float?.posV && down !== undefined
+      ? { float: { ...float, posV: { ...float.posV, offsetPt: pt(down - rules[0]! / 2) } } }
+      : {};
+  return { ...table, rows, properties: { ...table.properties, ...raised } };
+}
+
 /**
  * §17.4.81 — a slide's table with the heights of its rows less the margins of their
  * cells: on a slide a row's height is the whole row's, and Word stands both margins
@@ -3604,7 +3672,7 @@ function tableXml(
       rows: table.rows.map((row) => ({ ...row, cells: [...row.cells].reverse() })),
     };
   }
-  if (state.onSlides) table = withHeightsLessMargins(table);
+  if (state.onSlides) table = withHeightsLessMargins(withRoomForRules(table));
   const grid = table.grid.map((w) => `<w:gridCol w:w="${twips(w)}"/>`).join('');
   const rows = table.rows.map((row) => rowXml(row, table.grid, losses, state, scope)).join('');
   const properties = state.drawnText ? slideTableProperties(table) : table.properties;
