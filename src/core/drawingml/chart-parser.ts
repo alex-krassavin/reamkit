@@ -50,6 +50,12 @@ import {
 } from '@/core/drawingml/chart-geometry';
 import { withCellCaches } from '@/core/drawingml/chart-caches';
 import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
+import {
+  chartShadowOf,
+  losesEffects,
+  seriesShadows,
+  withShadow,
+} from '@/core/drawingml/chart-effects';
 import { chartFillOf, withFill } from '@/core/drawingml/chart-fill';
 import { placementOf, titlePlacementOf } from '@/core/drawingml/chart-placement';
 import { chartTextStyles, seriesLabelStyles } from '@/core/drawingml/chart-text';
@@ -252,6 +258,7 @@ export function parseChart(
       series.push({
         ...(isFilled && autoOutline ? { line: autoOutline } : {}),
         ...parseSeries(s, resolveColor, most, turn, autoSeriesLinePt, resolveImage),
+        ...(isDeep(g) ? {} : seriesShadows(s, resolveColor)),
         ...(turn !== series.length ? { turn } : {}),
         ...(groupType === type ? {} : { type: groupType }),
         ...(secondary ? { secondaryAxis: true as const } : {}),
@@ -648,7 +655,14 @@ export function parseChart(
     .find((c) => poIs(c, 'c:overlap'));
   const overlapPercent = poPercentAttr(overlapNode, 'val', 1) ?? NaN;
 
-  const undrawn = [...undrawnIn(plotArea), ...undrawnFills(chart, chartSpace), ...lost];
+  const undrawn = [
+    ...undrawnIn(plotArea),
+    ...undrawnFills(chart, chartSpace),
+    ...(chartSpace && losesEffects(chartSpace, !groups.some(isDeep)) ? ['effects' as const] : []),
+    ...lost,
+  ];
+  const frameShadow = chartShadowOf(spaceSpPr, resolveColor);
+  const plotShadow = chartShadowOf(plotSpPr, resolveColor);
 
   return {
     type,
@@ -739,9 +753,11 @@ export function parseChart(
     ...(frameLineHex ? { frameLineHex } : {}),
     ...(frameLineWidthPt !== undefined ? { frameLineWidthPt } : {}),
     ...(frameStyle?.dash ? { frameLineDash: frameStyle.dash } : {}),
+    ...(frameShadow ? { frameShadow } : {}),
     ...(plotFillHex ? { plotFillHex } : {}),
     ...withFillOf('plotFill', plotFill),
     ...(plotLine && plotLine.none !== true ? { plotLine } : {}),
+    ...(plotShadow ? { plotShadow } : {}),
     ...(numberFormat ? { numberFormat } : {}),
     ...(catNumberFormat ? { catNumberFormat } : {}),
     ...(autoLinePt !== undefined ? { autoLinePt } : {}),
@@ -966,6 +982,10 @@ function withNode<TRole extends string>(
   return (node ? { [role]: node } : {}) as { [P in TRole]?: PoNode };
 }
 
+/** Whether a group is one of a 3-D chart, a surface included, whose parts cast no shadow here. */
+const isDeep = (group: PoNode): boolean =>
+  /3DChart$/u.test(poTag(group) ?? '') || TYPE_OF_TAG[poTag(group) ?? ''] === 'surface';
+
 /** §21.2.2.84 `c:idx` — whose turn of the automatic formats a series or a point takes. */
 function turnIn(node: PoNode): number | undefined {
   const idx = poIntAttr(
@@ -1109,6 +1129,7 @@ function seriesMarker(
     ...withFill(fill),
     ...(noFill ? { noFill } : {}),
     ...(line ? { line } : {}),
+    ...withShadow(chartShadowOf(spPr, resolveColor)),
   };
 }
 

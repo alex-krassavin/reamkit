@@ -2731,6 +2731,7 @@ export type ChartUndrawn =
   | 'stretchedPicture'
   | 'flatBubbles'
   | 'oneColorLine'
+  | 'effects'
   | 'flat'
   | 'barShape'
   | 'logScale';
@@ -2817,6 +2818,10 @@ export interface ChartSeries {
    */
   readonly fill?: ShapeFill;
   readonly pointColors?: ReadonlyArray<ChartDataPoint>; // c:dPt overrides (pie slices)
+  /** §20.1.8.45 — the shadow each of its bars, slices or bubbles, its area or its line casts. */
+  readonly shadow?: ShapeShadow;
+  /** …and what those of its points cast that say so themselves; one without a shadow casts none. */
+  readonly pointShadows?: ReadonlyArray<{ readonly idx: number; readonly shadow?: ShapeShadow }>;
   /**
    * `c:dPt/c:spPr/a:ln` and `c:dPt/c:marker` — one point's own rule and marker,
    * over its series': the outline of its slice or its column, or, in a line, the
@@ -2923,6 +2928,8 @@ export interface ChartMarker {
   readonly noFill?: boolean;
   /** `c:marker/c:spPr/a:ln` — its outline, or an x's, a star's, a plus's strokes. */
   readonly line?: ChartLineStyle;
+  /** The shadow it casts; see {@link ChartSeries.shadow}. */
+  readonly shadow?: ShapeShadow;
 }
 
 /** ST_TickMark (§21.2.3.48) — the side of its axis a tick mark stands on, `none` left out. */
@@ -3573,6 +3580,8 @@ export interface Chart {
   /** The frame rule's width and dash, when it states them. */
   readonly frameLineWidthPt?: number;
   readonly frameLineDash?: ShapeDash;
+  /** The shadow the whole chart casts on its page. */
+  readonly frameShadow?: ShapeShadow;
   /**
    * §21.2.2.145 `c:plotArea/c:spPr` — the plot rectangle's own fill and rule,
    * which sit inside the frame. Chart_Plot_BorderLine_Style.docx rules its plot
@@ -3582,6 +3591,8 @@ export interface Chart {
   /** What more the plot's fill is than one opaque colour, as {@link Chart.frameFill}. */
   readonly plotFill?: ShapeFill;
   readonly plotLine?: ChartLineStyle;
+  /** The shadow the plot rectangle casts. */
+  readonly plotShadow?: ShapeShadow;
   /**
    * §21.2.2.121 `c:valAx/c:numFmt@formatCode` — the number format the value
    * axis's tick labels are drawn in, in the same code grammar cells use

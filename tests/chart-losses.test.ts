@@ -231,6 +231,13 @@ describe('what is drawn over a chart, or how', () => {
     expect(undrawn({ chart: [rec(0x1063, new Uint8Array(2))] })).toEqual(['dataTable']);
     expect(undrawn({ axes: scale(0x20) })).toEqual(['logScale']);
     expect(undrawn({ axes: scale(0x1f) })).toBeUndefined();
+    // The shadow of a frame, and of the points of a group.
+    const frame = (kind: number) => block(0x1032, Uint8Array.of(kind, 0, 3, 0), []);
+    expect(undrawn({ chart: frame(4) })).toEqual(['effects']);
+    expect(undrawn({ chart: frame(0) })).toBeUndefined();
+    expect(undrawn({ typeData: [0, 0, 0, 0, 8, 0] })).toEqual(['effects']);
+    expect(undrawn({ kind: 0x1019, typeData: [0, 0, 0, 0, 1, 0] })).toEqual(['effects']);
+    expect(undrawn({ kind: 0x1019, typeData: [0, 0, 0, 0, 2, 0] })).toBeUndefined();
   });
 });
 

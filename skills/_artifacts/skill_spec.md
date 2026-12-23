@@ -5028,6 +5028,27 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none, no guide names them.
 - **Checks:** `tests/chart-shapes.test.ts` (12 cases) and one in `tests/chart-losses.test.ts`; none passes on the code before.
 
+### Shadows of a chart's parts — 2026-12-23, reamkit 1.40.0 (v1 after the shapes drawn over a chart)
+
+- **Change:** the shadow (§20.1.8.45 `a:outerShdw`) that the `c:spPr` of a chart's frame, plot, series, point or marker states is drawn, by
+  the code that draws a shape's: its softness, distance, slant and size, in PDF, SVG and HTML. `ChartSeries.shadow` and `pointShadows`,
+  `ChartMarker.shadow`, `Chart.frameShadow` and `plotShadow` hold it, and a written chart keeps it.
+- **Each part casts its own**, in the order the parts are drawn: a bar, a slice, a bubble, an area, a line, a marker, and the key in the legend.
+  A part that nothing fills casts its line's; one seen through, a fainter one.
+- **Lost, and said (`effects`):** a glow, a soft edge, a bevel and the like (`shape-effects.ts` names them) on any part, and the shadow of
+  words, axes, grid lines, a legend, up-down bars and the parts of a 3-D chart. A contour (`a:sp3d contourW`) alone is no loss: Excel writes it
+  beside a line of the same look round every 3-D part. In an .xls every shadow is lost, since its records only say that there is one: a
+  Frame's `frt` 4, a SerFmt's fArShadow, the fHasShadow of a group ([MS-XLS] §2.4.15 Bar, §2.4.155 Line, §2.4.194 Pie, §2.4.2 Area,
+  §2.4.213 RadarArea, §2.4.243 Scatter, §2.4.25 BopPop).
+- **LibreOffice draws none**, so the 'libreoffice' profile draws none.
+- **Counted:** three of 71 corpus files with charts change: the bars of dataValidationTableRange.xlsx, the line and markers of
+  StructuredRefs-lots-with-lookups.xlsx, the lowest bars of tdf149985.pptx. The charts of poi-xls/12843-1.xls now say that shadows are lost.
+- **Inferred, until Excel prints `.git/wip-charts/probes/ch8-shadow.xlsx`:** a point whose `c:spPr` states no effects casts its series'
+  shadow; a slice's or a bar's shadow falls on the one drawn before it; a legend's key casts one at full size.
+- **Open:** the shadow inside a doughnut's hole is hidden by the white disc that makes the hole; the fixed shadow of an .xls.
+- **Skills:** none, no guide names them.
+- **Checks:** `tests/chart-shadows.test.ts` (11 cases) and one in `tests/chart-losses.test.ts`; none passes on the code before.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

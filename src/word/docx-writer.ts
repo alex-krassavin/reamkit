@@ -88,7 +88,7 @@ import { framedChart } from '@/core/document-model/chart-frame';
 
 import { FEATURES, pt } from '@/core/ir';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
-import { gradFillXml, srgbXml } from '@/core/drawingml/fill-xml';
+import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { drawnGradient, mixesOnCurve } from '@/core/drawingml/office-shade';
 import { isKnownPreset } from '@/core/drawingml/preset-geometry';
 import { detectImageFormat } from '@/core/images';
@@ -2462,29 +2462,6 @@ function blipXml(
   return inner === ''
     ? `<a:blip r:embed="${relId}"/>`
     : `<a:blip r:embed="${relId}">${inner}</a:blip>`;
-}
-
-/**
- * §20.1.8.45 `a:outerShdw` — a drop shadow: how far off and which way (from due
- * east, clockwise), how soft, its colour, and how it is scaled and skewed. It is
- * measured on the page unless it turns with the drawing.
- */
-function shadowXml(s: ShapeShadow | undefined): string {
-  if (!s) return '';
-  const deg = ((Math.atan2(s.dyPt, s.dxPt) * 180) / Math.PI + 360) % 360;
-  const { warp } = s;
-  const scaled = warp
-    ? ` sx="${String(Math.round(warp.scaleX * 100000))}" sy="${String(Math.round(warp.scaleY * 100000))}"` +
-      ` kx="${String(Math.round(warp.skewXDeg * 60000))}" ky="${String(Math.round(warp.skewYDeg * 60000))}"` +
-      ` algn="${warp.align}"`
-    : '';
-  return (
-    `<a:effectLst><a:outerShdw blurRad="${String(Math.round(s.blurPt * EMU_PER_PT))}"` +
-    ` dist="${String(Math.round(Math.hypot(s.dxPt, s.dyPt) * EMU_PER_PT))}"` +
-    ` dir="${String(Math.round(deg * 60000) % 21600000)}"${scaled}` +
-    ` rotWithShape="${s.turnsWithShape ? '1' : '0'}">` +
-    `${srgbXml(s.colorHex, s.alpha)}</a:outerShdw></a:effectLst>`
-  );
 }
 
 /** §20.1.8.55 `a:srcRect` — each edge cut away, in thousandths of a percent. */

@@ -52,6 +52,12 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
     severity: 'degraded',
     detail: 'a line whose points each have a colour of their own by their turn is drawn in one',
   },
+  effects: {
+    severity: 'dropped',
+    detail:
+      'an effect of a part of a chart is left out: a glow, a bevel or the like, or the shadow ' +
+      'of its words, of an axis, of a 3-D part or of any part of an .xls chart',
+  },
   flat: { severity: 'degraded', detail: 'a 3-D line or area chart is drawn flat' },
   barShape: {
     severity: 'degraded',

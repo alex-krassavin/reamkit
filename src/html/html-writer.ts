@@ -43,7 +43,7 @@ import type {
   ChartRect,
   ChartWedge,
 } from '@/core/drawingml/chart-geometry';
-import type { PathBox, StrokeStyle } from '@/core/vector';
+import type { PathBox, StrokeStyle, VectorPath } from '@/core/vector';
 import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/style-cascade';
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FamilyKey } from '@/core/fonts/remote-fonts';
@@ -54,7 +54,6 @@ import type { NoteLabels } from '@/core/numbering';
 import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 
-import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { toBase64 } from '@/core/bytes';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { endedLine } from '@/core/drawingml/line-ends';
@@ -68,7 +67,7 @@ import {
   gradientSvgDef,
   paintedParts,
 } from '@/core/drawingml/shape-render';
-import { PathBuilder, flipTransform, svgPathData } from '@/core/vector';
+import { flipTransform, svgPathData } from '@/core/vector';
 import { detectImageFormat } from '@/core/images';
 import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
@@ -77,6 +76,13 @@ import { languageTag } from '@/core/language-tag';
 import { chartShapesAt } from '@/core/document-model/chart-frame';
 import { leanedRow } from '@/core/document-model/leaned-row';
 import { chartFills } from '@/core/drawingml/chart-fill';
+import { chartShadowSvg } from '@/html/chart-shadows';
+import {
+  polygonOutline,
+  polylineOutline,
+  rectOutline,
+  wedgeOutline,
+} from '@/core/drawingml/chart-outlines';
 import { areaFillAttrs } from '@/html/chart-fills';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { sanitizeHref } from '@/core/links';
@@ -684,18 +690,52 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   svg.push(`<g transform="matrix(1 0 0 -1 0 ${fmt(h)})">`);
   // The PDF's z-order: the chart's frame, its plot's own fill and rule, a 3-D
   // chart's walls, the gridlines, and the data over them all.
-  if (scene.background) svg.push(rectSvg(scene.background, fillOf));
-  if (scene.plotBackground) svg.push(rectSvg(scene.plotBackground, fillOf));
-  for (const w of scene.walls ?? []) svg.push(polygonSvg(w, fillOf));
+  const cast = (part: Casting, path: () => VectorPath, stroke: StrokeStyle | undefined): string => {
+    if (!part.shadow) return '';
+    const nextId = (): string => `chart-shadow-${String(++ctx.chartFills.count)}`;
+    const { shadow, fillHex, fill } = part;
+    const own = { ...(fillHex ? { fillHex } : {}), ...(fill ? { fill } : {}) };
+    return chartShadowSvg(
+      shadow,
+      { path: path(), ...own, ...(stroke ? { stroke } : {}) },
+      h,
+      nextId,
+      fmt,
+    );
+  };
+  const rect = (r: ChartRect): void => {
+    const rule = chartStroke(r.strokeHex, r.strokeWidthPt, r.strokeDash);
+    svg.push(
+      cast(r, () => rectOutline(r), rule),
+      rectSvg(r, fillOf),
+    );
+  };
+  const polygon = (p: ChartPolygon): void => {
+    const rule = chartStroke(p.strokeHex, p.widthPt, undefined);
+    svg.push(
+      cast(p, () => polygonOutline(p), rule),
+      polygonSvg(p, fillOf),
+    );
+  };
+  if (scene.background) rect(scene.background);
+  if (scene.plotBackground) rect(scene.plotBackground);
+  for (const w of scene.walls ?? []) polygon(w);
   for (const g of scene.gridlines ?? []) svg.push(polylineSvg(g));
-  for (const pg of scene.polygons ?? []) svg.push(polygonSvg(pg, fillOf));
-  for (const r of scene.rects) svg.push(rectSvg(r, fillOf));
-  for (const pl of scene.polylines) svg.push(polylineSvg(pl));
-  for (const m of scene.marks ?? []) svg.push(polygonSvg(m, fillOf));
+  for (const pg of scene.polygons ?? []) polygon(pg);
+  for (const r of scene.rects) rect(r);
+  for (const pl of scene.polylines) {
+    const rule = chartStroke(pl.strokeHex, pl.widthPt, pl.strokeDash);
+    svg.push(
+      cast(pl, () => polylineOutline(pl), rule),
+      polylineSvg(pl),
+    );
+  }
+  for (const m of scene.marks ?? []) polygon(m);
   // A figure shows what runs past its edges, but a chart nothing: a viewport of its own cuts it.
   const cuts = `<svg width="${fmt(w)}" height="${fmt(h)}" overflow="hidden">`;
   for (const wd of scene.wedges) {
-    const disc = wedgeSvg(wd, fillOf);
+    const rule = chartStroke(wd.strokeHex, wd.strokeWidthPt, undefined);
+    const disc = cast(wd, () => wedgeOutline(wd), rule) + wedgeSvg(wd, fillOf);
     svg.push(wd.cut ? `${cuts}${disc}</svg>` : disc);
   }
   svg.push('</g>');
@@ -733,14 +773,20 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
 }
 
 /** A chart rule's stroke, its preset dash as the pattern the PDF draws. */
-function chartStrokeAttrs(
+const chartStroke = (
   colorHex: string | undefined,
   widthPt: number | undefined,
   dash: ShapeDash | undefined,
-): string {
-  if (!colorHex) return '';
-  return strokeAttrs(buildStroke({ colorHex, width: pt(widthPt ?? 1), ...(dash ? { dash } : {}) }));
-}
+): StrokeStyle | undefined =>
+  colorHex
+    ? buildStroke({ colorHex, width: pt(widthPt ?? 1), ...(dash ? { dash } : {}) })
+    : undefined;
+
+const chartStrokeAttrs = (...rule: Parameters<typeof chartStroke>): string =>
+  strokeAttrs(chartStroke(...rule));
+
+/** What of a part of a chart its shadow is cast by. */
+type Casting = Pick<ChartRect, 'fillHex' | 'fill' | 'shadow'>;
 
 /** The `fill` attributes of one area of a chart in its box, y up. */
 type AreaFill = (paint: Pick<ChartRect, 'fillHex' | 'fill'>, box: PathBox | undefined) => string;
@@ -783,16 +829,10 @@ function polygonSvg(p: ChartPolygon, fillOf: AreaFill): string {
 // Pie/doughnut wedge — the same center→arc→close path the PDF emitter draws,
 // through the same bezier decomposition.
 function wedgeSvg(w: ChartWedge, fillOf: AreaFill): string {
-  const start = arcPoint(w.cx, w.cy, w.r, w.r, w.startRad);
-  const b = new PathBuilder();
-  // A whole disc is its rim alone: a rule out from its centre would show.
-  if (Math.abs(w.sweepRad) >= 2 * Math.PI) b.moveTo(start[0], start[1]);
-  else b.moveTo(w.cx, w.cy).lineTo(start[0], start[1]);
-  b.append(arcToBeziers(w.cx, w.cy, w.r, w.r, w.startRad, w.sweepRad)).close();
   const stroke = w.strokeHex
     ? ` stroke="#${w.strokeHex}" stroke-width="${fmt(w.strokeWidthPt ?? 1)}"`
     : '';
-  const path = b.build();
+  const path = wedgeOutline(w);
   return `<path d="${svgPathData(path.segments, fmt)}"${fillOf(w, pathsBox([path]))}${stroke}/>`;
 }
 

@@ -25,6 +25,7 @@ import type {
   ChartTitlePlacement,
   ChartType,
   ShapeFill,
+  ShapeShadow,
 } from '@/core/document-model';
 import type { ChartCell, ChartCellColumn, ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { Loss } from '@/core/ir';
@@ -44,11 +45,12 @@ import {
   scatterMarks,
   seriesColor,
   seriesStroke,
+  shadowAt,
   sliceColor,
   turnColor,
 } from '@/core/drawingml/chart-geometry';
 import { chartPictures } from '@/core/drawingml/chart-fill';
-import { gradFillXml, srgbXml } from '@/core/drawingml/fill-xml';
+import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { printsDate } from '@/core/drawingml/chart-date-axis';
 import { pointsPerSeries } from '@/core/drawingml/chart-parser';
 import { placementXml, titleTurn } from '@/core/drawingml/chart-placement';
@@ -133,7 +135,7 @@ export function chartSpaceXml(chart: Chart, cells?: ChartCellSource): string {
     layoutXml(chart) +
     groups.map((g, i) => groupXml(chart, g, i === 0, cells)).join('') +
     (hasAxes ? axesXml(chart, secondary) : '') +
-    shapeXml(chart.plotFillHex, chart.plotLine, true, chart.plotFill);
+    shapeXml(chart.plotFillHex, chart.plotLine, true, chart.plotFill, chart.plotShadow);
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<c:chartSpace xmlns:c="${C_NS}" xmlns:a="${A_NS}" xmlns:r="${R_NS}">` +
@@ -343,6 +345,7 @@ function seriesXml(
     ...new Set([
       ...(s.pointColors ?? []).map((p) => p.idx),
       ...(s.pointLines ?? []).map((p) => p.idx),
+      ...(lined ? [] : (s.pointShadows ?? []).map((p) => p.idx)),
       ...(lined ? (s.pointMarkers ?? []).map((p) => p.idx) : []),
       ...(type === 'pie' ? (s.pointExplosions ?? []).map((p) => p.idx) : []),
       // Each slice takes its turn too, and each bar or bubble that varies.
@@ -374,7 +377,7 @@ function seriesXml(
           : '') +
         (lined
           ? shapeXml(undefined, lineOf(line, fill), false)
-          : shapeXml(fill, line, false, more)) +
+          : shapeXml(fill, line, false, more, shadowAt(s, idx) ?? (s.shadow && 'none'))) +
         '</c:dPt>'
       );
     })
@@ -390,7 +393,9 @@ function seriesXml(
   return (
     `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>` +
     nameXml(s, at(s.nameRef, false) !== undefined) +
-    (lined ? shapeXml(undefined, ruled, false) : shapeXml(color, s.line, false, s.fill)) +
+    (lined
+      ? shapeXml(undefined, ruled, false, undefined, s.shadow)
+      : shapeXml(color, s.line, false, s.fill, s.shadow)) +
     (type === 'bar' || bubbles
       ? `<c:invertIfNegative val="${bubbles && s.invertsNegative ? 1 : 0}"/>`
       : '') +
@@ -899,7 +904,7 @@ function frameXml(chart: Chart): string {
         ...(chart.frameLineDash ? { dash: chart.frameLineDash } : {}),
       }
     : { none: true };
-  return shapeXml(chart.frameFillHex, line, true, chart.frameFill);
+  return shapeXml(chart.frameFillHex, line, true, chart.frameFill, chart.frameShadow);
 }
 
 /**
@@ -910,15 +915,18 @@ function frameXml(chart: Chart): string {
  * @param filled  Whether the absence of a fill is one of none: a surface's is,
  *                a series' or an axis' leaves it to the application.
  * @param more    What the fill is where that is more than the colour.
+ * @param shadow  The shadow the part casts; `none` for a point that casts none where its series does.
  */
 function shapeXml(
   fillHex: string | undefined,
   line: ChartLineStyle | undefined,
   filled = true,
   more?: ShapeFill,
+  shadow?: ShapeShadow | 'none',
 ): string {
   const fill = fillXml(more) || solidXml(fillHex) || (filled ? '<a:noFill/>' : '');
-  const inner = fill + lineXml(line);
+  const effects = shadow === 'none' ? '<a:effectLst/>' : shadowXml(shadow);
+  const inner = fill + lineXml(line) + effects;
   return inner === '' ? '' : `<c:spPr>${inner}</c:spPr>`;
 }
 
@@ -952,6 +960,7 @@ function markerXml(marker: ChartMarker): string {
       marker.line,
       marker.noFill === true,
       marker.fill,
+      marker.shadow,
     ) +
     '</c:marker>'
   );

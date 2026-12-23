@@ -624,6 +624,7 @@ function undrawnIn(
   const look = (nodes: ReadonlyArray<ChartNode>): void => {
     const lost = undrawnFill(formatRecords(nodes));
     if (lost) found.add(lost);
+    if (nodes.some(castsShadow)) found.add('effects');
     for (const { kids } of nodes) look(kids);
   };
   look(chart);
@@ -634,6 +635,31 @@ function undrawnIn(
   }
   return [...found];
 }
+
+/**
+ * Whether a record says that what it formats casts a shadow — Excel's own, without
+ * a measure: a Frame of that kind, a SerFmt's markers, or the points of a group
+ * (§2.4.15 Bar, §2.4.155 Line, §2.4.194 Pie, §2.4.2 Area, §2.4.213 RadarArea and a
+ * Radar like it, §2.4.243 Scatter, §2.4.25 BopPop).
+ */
+function castsShadow({ type, data }: ChartNode): boolean {
+  if (type === REC_FRAME) return u16(data, 0) === FRAME_WITH_SHADOW;
+  const flag = SHADOW_FLAGS.get(type);
+  return flag !== undefined && data.length >= flag.at + 2 && (u16(data, flag.at) & flag.bit) !== 0;
+}
+
+const FRAME_WITH_SHADOW = 0x0004;
+const SHADOW_FLAGS: ReadonlyMap<number, { readonly at: number; readonly bit: number }> = new Map([
+  [REC_SERFMT, { at: 0, bit: 0x0004 }],
+  [REC_BAR, { at: 4, bit: 0x0008 }],
+  [REC_LINE, { at: 0, bit: 0x0004 }],
+  [REC_PIE, { at: 4, bit: 0x0001 }],
+  [REC_AREA, { at: 0, bit: 0x0004 }],
+  [REC_RADAR, { at: 0, bit: 0x0002 }],
+  [REC_RADARAREA, { at: 0, bit: 0x0002 }],
+  [REC_SCATTER, { at: 4, bit: 0x0004 }],
+  [REC_BOPPOP, { at: 20, bit: 0x0001 }],
+]);
 
 /** §2.4.243 Scatter — how a group's bubbles are sized; undefined where its points are none. */
 function bubblesOf(record: ChartNode | undefined): ChartBubbles | undefined {

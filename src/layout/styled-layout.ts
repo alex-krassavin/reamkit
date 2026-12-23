@@ -310,6 +310,13 @@ import { PathBuilder, filledPaths, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { chartPictures } from '@/core/drawingml/chart-fill';
+import { withShadow } from '@/core/drawingml/chart-effects';
+import {
+  polygonOutline,
+  polylineOutline,
+  rectOutline,
+  wedgeOutline,
+} from '@/core/drawingml/chart-outlines';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { pathsBox } from '@/core/drawingml/gradient-axis';
 import { chartTextStylesOf, forEachChartText } from '@/core/drawingml/chart-strings';
@@ -1355,6 +1362,7 @@ interface ChartShapePrim {
   /** What fills it where that is more than one opaque colour. */
   readonly fill?: LaidFill;
   readonly stroke?: StrokeStyle;
+  readonly shadow?: ShapeShadow;
   /** It runs past the chart's frame and is cut there. */
   readonly cut?: boolean;
 }
@@ -9314,12 +9322,17 @@ function layoutChartBlock(
   const pieces = chart
     ? chartPieces(options, fontResources, fontResources.get(variant))
     : undefined;
-  const layout =
+  const isLibreOffice = options.layoutProfile === 'libreoffice';
+  const drawn =
     chart && pieces
       ? buildChartLayout(chart, widthPt, heightPt, pieces, (fill) =>
-          laidFill(fill, imageResources, options.layoutProfile === 'libreoffice'),
+          laidFill(fill, imageResources, isLibreOffice),
         )
       : { shapes: [], texts: [] };
+  // LibreOffice draws the shadow of no part of a chart.
+  const layout = isLibreOffice
+    ? { ...drawn, shapes: drawn.shapes.map(({ shadow: _shadow, ...shape }) => shape) }
+    : drawn;
   const over = (chart ? chartShapesAt(chart, widthPt, heightPt) : []).map((child) => ({
     laid: layoutShapeBlock(
       child.shape,
@@ -9725,27 +9738,23 @@ function areaFill(
 
 function rectPrim(r: ChartRect, fillOf: FillLayout): ChartShapePrim {
   return {
-    paths: [rectAtPath(r.x, r.y, r.w, r.h)],
+    paths: [rectOutline(r)],
     ...areaFill(r, fillOf),
+    ...withShadow(r.shadow),
     ...chartStroke(r.strokeHex, r.strokeWidthPt, r.strokeDash),
   };
 }
 
 function polylinePrim(p: ChartPolyline): ChartShapePrim {
-  const b = new PathBuilder();
-  p.points.forEach(([x, y], i) => (i === 0 ? b.moveTo(x, y) : b.lineTo(x, y)));
-  return { paths: [b.build()], ...chartStroke(p.strokeHex, p.widthPt, p.strokeDash) };
+  const stroke = chartStroke(p.strokeHex, p.widthPt, p.strokeDash);
+  return { paths: [polylineOutline(p)], ...stroke, ...withShadow(p.shadow) };
 }
 
 function polygonPrim(p: ChartPolygon, fillOf: FillLayout): ChartShapePrim {
-  const b = new PathBuilder();
-  for (const ring of [p.points, ...(p.others ?? [])]) {
-    ring.forEach(([x, y], i) => (i === 0 ? b.moveTo(x, y) : b.lineTo(x, y)));
-    b.close();
-  }
   return {
-    paths: [b.build()],
+    paths: [polygonOutline(p)],
     ...areaFill(p, fillOf),
+    ...withShadow(p.shadow),
     ...(p.strokeHex
       ? {
           stroke: {
@@ -9759,15 +9768,10 @@ function polygonPrim(p: ChartPolygon, fillOf: FillLayout): ChartShapePrim {
 }
 
 function wedgePrim(w: ChartWedge, fillOf: FillLayout): ChartShapePrim {
-  const start = arcPoint(w.cx, w.cy, w.r, w.r, w.startRad);
-  const b = new PathBuilder();
-  // A whole disc is its rim alone: a rule out from its centre would show.
-  if (Math.abs(w.sweepRad) >= 2 * Math.PI) b.moveTo(start[0], start[1]);
-  else b.moveTo(w.cx, w.cy).lineTo(start[0], start[1]);
-  b.append(arcToBeziers(w.cx, w.cy, w.r, w.r, w.startRad, w.sweepRad)).close();
   return {
-    paths: [b.build()],
+    paths: [wedgeOutline(w)],
     ...areaFill(w, fillOf),
+    ...withShadow(w.shadow),
     ...(w.strokeHex ? { stroke: { colorHex: w.strokeHex, widthPt: w.strokeWidthPt ?? 1 } } : {}),
     ...(w.cut ? { cut: true } : {}),
   };
@@ -10048,7 +10052,7 @@ function chartPageItems(
 
 /** One primitive of a chart or a drawing on the page: a shape, or the picture that fills it under its outline. */
 function chartShapeItems(
-  { paths, fillColorHex, fill, stroke }: ChartShapePrim,
+  { paths, fillColorHex, fill, stroke, shadow }: ChartShapePrim,
   x: number,
   bottomYUp: number,
   pageHeight: number,
@@ -10057,19 +10061,17 @@ function chartShapeItems(
   if (!box) {
     const { fillGradient, fillAlpha } = fill ?? {};
     const colorHex = fill?.fillColorHex ?? fillColorHex;
-    return [
-      {
-        type: 'shape',
-        shape: {
-          paths,
-          ...(colorHex ? { fillColorHex: colorHex } : {}),
-          ...(fillGradient ? { fillGradient } : {}),
-          ...(fillAlpha !== undefined ? { fillAlpha } : {}),
-          ...(stroke ? { stroke } : {}),
-          transform: flipTransform([1, 0, 0, 1, x, bottomYUp], pageHeight),
-        },
-      },
-    ];
+    const transform = flipTransform([1, 0, 0, 1, x, bottomYUp], pageHeight);
+    const outline = { paths, transform, ...(stroke ? { stroke } : {}) };
+    const shape: VectorShape = {
+      ...outline,
+      ...(colorHex ? { fillColorHex: colorHex } : {}),
+      ...(fillGradient ? { fillGradient } : {}),
+      ...(fillAlpha !== undefined ? { fillAlpha } : {}),
+    };
+    if (!shadow) return [{ type: 'shape', shape }];
+    const cast = { ...shape, shadow: castShadow(shadow, outline, {}) };
+    return paintedParts(cast).map((part) => ({ type: 'shape', shape: part }));
   }
   const items: Array<PageItem> = [];
   const shape: ShapeBlockLaidOut = {
@@ -10079,6 +10081,7 @@ function chartShapeItems(
     paths: paths.map((path) => movedPath(path, -box.minX, -box.minY)),
     ...fill,
     ...(stroke ? { stroke } : {}),
+    ...withShadow(shadow),
     rotation60k: 0,
     flipH: false,
     flipV: false,

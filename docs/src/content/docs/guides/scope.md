@@ -1213,7 +1213,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   chart flat, a 3-D bar that is a cylinder or a cone as a box, and a logarithmic axis
   linear. A pattern that fills a part of a chart is its even tone, and so is a gradient along
   a line or over a band of a surface; a picture is not stacked up a bar nor put on the sides of a
-  3-D one, and is left out of a chart written back. A surface beside another kind of chart in one
+  3-D one, and is left out of a chart written back. The shadows of a chart's frame, plot, series,
+  points and markers are drawn; those of its words, its axes, a 3-D chart's parts and an `.xls`
+  chart's parts are not, nor is a glow, a bevel or another effect. A surface beside another kind of chart in one
   plot is left out. The loss report names each.
 - **Inside a metafile**, a gradient fill and a flood fill are not drawn;
   everything else the file draws is — the arcs, pies and chords, the clipping
