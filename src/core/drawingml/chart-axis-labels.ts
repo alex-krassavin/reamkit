@@ -23,8 +23,12 @@ const BETWEEN = 0.25;
 export const LABEL_MARGIN_PT = 6.5;
 /** …and between its plot and its edge, on a side without labels. */
 export const PLOT_MARGIN_PT = 11;
-/** …and between an axis' title and its edge. */
-export const AXIS_TITLE_MARGIN_PT = 4;
+/** …and between the box of an axis' title and its edge. */
+export const AXIS_TITLE_MARGIN_PT = 11;
+/** What that box keeps free over its line and under it, and before the labels… */
+export const AXIS_TITLE_PAD_PT = 1.5;
+/** …and at either end of the line. */
+export const AXIS_TITLE_END_PT = 3;
 
 /**
  * The height of one line of labels.
@@ -66,6 +70,31 @@ export function faceLine({ family, sizePt }: { family?: string; sizePt: number }
 } {
   const [over, under] = FACE_LINES.get(family?.toLowerCase() ?? '') ?? [ASCENT, LINE - ASCENT];
   return { over: over * sizePt, under: under * sizePt };
+}
+
+/** The gap over a line in the faces that have one, which a title keeps, in shares of the size. */
+const FACE_GAPS: ReadonlyMap<string, number> = new Map([
+  ['arial', 0.0327],
+  ['helvetica', 0.0327],
+  ['times new roman', 0.0425],
+]);
+
+/**
+ * The line of a title: that of its face with the gap over it, as Excel and Word for Mac
+ * have it in Arial at 14 and at 18 pt (our probes ch10a, ch11 and chw).
+ *
+ * @param face The face's name and size.
+ * @returns How far it reaches over the baseline and under it, in points.
+ */
+export function titleLine(face: { family?: string; sizePt: number }): {
+  readonly over: number;
+  readonly under: number;
+} {
+  const { over, under } = faceLine(face);
+  return {
+    over: over + (FACE_GAPS.get(face.family?.toLowerCase() ?? '') ?? 0) * face.sizePt,
+    under,
+  };
 }
 
 /**

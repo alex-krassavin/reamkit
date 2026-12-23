@@ -44,6 +44,9 @@ import type {
 } from '@/core/drawingml/chart-data-table';
 import { applyColorMods } from '@/core/drawingml/colors';
 import {
+  AXIS_TITLE_END_PT,
+  AXIS_TITLE_MARGIN_PT,
+  AXIS_TITLE_PAD_PT,
   LABEL_MARGIN_PT,
   PLOT_MARGIN_PT,
   baselineOffset,
@@ -57,6 +60,7 @@ import {
   roomForNames,
   sideGap,
   sideMargin,
+  titleLine,
   wrapAtSpaces,
   wrapWithin,
 } from '@/core/drawingml/chart-axis-labels';
@@ -1067,13 +1071,18 @@ type AxisTitleRole = 'catAxisTitle' | 'valAxisTitle' | 'secondaryValAxisTitle' |
 const axisTitleOf = (chart: Chart, role: AxisTitleRole): string | undefined =>
   role === 'seriesAxisTitle' ? chart.surface?.seriesAxis?.title : chart[role];
 
+/** Whether an axis' title stands level beside an axis that stands upright. */
+const isLevel = (chart: Chart, role: AxisTitleRole, upright: boolean): boolean =>
+  upright && chart.placements?.[role]?.rotationDeg === 0;
+
 /**
- * The band an axis' title takes beside its labels: a line's height, or the
- * title's width where it stands level beside an upright axis. A title moved away
- * keeps the band it would have had turned, as LibreOffice keeps one.
+ * The band an axis' title takes beside its labels: the box of its line and the
+ * distance to them, or that of the title's width where it stands level beside an
+ * upright axis. Nothing where it lies over the plot. A title moved away keeps the
+ * band it would have had turned, as LibreOffice keeps one.
  */
 function axisTitleBand(
-  chart: Chart,
+  chart: LaidChart,
   role: AxisTitleRole,
   upright: boolean,
   measure: MeasureText,
@@ -1082,24 +1091,34 @@ function axisTitleBand(
   if (!text) return 0;
   const face = faceOf(chart, role);
   const place = chart.placements?.[role];
-  const level = upright && place?.rotationDeg === 0;
   const moved = place?.x !== undefined || place?.y !== undefined;
-  return level && !moved ? widthIn(measure, text, face) + face.sizePt * 0.5 : face.sizePt * 1.5;
+  const level = isLevel(chart, role, upright) && !moved;
+  if (chart.byLibreOffice)
+    return level ? widthIn(measure, text, face) + face.sizePt * 0.5 : face.sizePt * 1.5;
+  const { over, under } = titleLine(face);
+  const across = level
+    ? widthIn(measure, text, face) + 2 * AXIS_TITLE_END_PT
+    : over + under + 2 * AXIS_TITLE_PAD_PT;
+  return across + AXIS_TITLE_PAD_PT;
 }
+
+/** How far from the chart's edge, and what stands there before it, an axis' title begins. */
+const axisTitleEdge = (chart: LaidChart): number =>
+  chart.byLibreOffice ? PLAIN_EDGE_PT : AXIS_TITLE_MARGIN_PT;
 
 /**
  * An axis' title: reading upwards in the gutter outside an upright axis' labels,
  * level and centred under a lying one's; or turned and put as its author said.
  *
- * @param at Which gutter, its outer edge, and the middle of the axis and its length.
+ * @param at Which gutter, what the legend takes of it, and the middle of the axis and its length.
  */
 function pushAxisTitle(
   labels: Array<ChartLabel>,
-  chart: Chart,
+  chart: LaidChart,
   role: AxisTitleRole,
   at: {
     readonly side: 'left' | 'right' | 'foot';
-    readonly edge: number;
+    readonly beside: number;
     readonly middle: number;
     readonly length: number;
   },
@@ -1115,11 +1134,23 @@ function pushAxisTitle(
   const half = widthIn(measure, text, face) / 2;
   const along = place?.alongAxis;
   const middle = at.middle + (along ?? 0) * at.length;
-  const [x, y] = !upright
-    ? [middle, at.edge + 2]
-    : angle === 0
-      ? [at.side === 'left' ? at.edge + half : at.edge - half, middle - face.sizePt / 3]
-      : [at.side === 'left' ? at.edge + face.sizePt * 0.9 : at.edge, middle];
+  const plain = chart.byLibreOffice === true;
+  const out = axisTitleEdge(chart) + at.beside;
+  const { over, under } = titleLine(face);
+  const placed = (): readonly [number, number] => {
+    if (!upright) return [middle, plain ? at.beside + 2 : out + AXIS_TITLE_PAD_PT + under];
+    if (angle === 0) {
+      const reach = out + half + (plain ? 0 : AXIS_TITLE_END_PT);
+      const down = plain ? face.sizePt / 3 : (over - under) / 2;
+      return [at.side === 'left' ? reach : wPt - reach, middle - down];
+    }
+    if (plain) return [at.side === 'left' ? out + face.sizePt * 0.9 : wPt - out, middle];
+    // What is over the line is on the left where it reads upwards, on the right downwards.
+    const [before, after] = angle < 0 ? [under, over] : [over, under];
+    const pad = out + AXIS_TITLE_PAD_PT;
+    return [at.side === 'left' ? pad + before : wPt - pad - after, middle];
+  };
+  const [x, y] = placed();
   const title: ChartLabel = {
     text,
     x,
@@ -1803,12 +1834,13 @@ function buildFrame(
         : valAtEnd;
   const title = titleLines(chart, wPt, measure);
   const legend = buildLegendBlock(chart, wPt, hPt, measure);
-  const tick2W =
-    scale2 && !horizontal && !chart.secondaryValAxisDeleted
-      ? Math.max(0, ...tickVals2.map((v) => widthIn(measure, fmtVal2(v), val2Face))) +
-        sideGap(val2Face.sizePt) +
-        axisTitleBand(chart, 'secondaryValAxisTitle', true, measure)
-      : 0;
+  const has2 = scale2 !== undefined && !horizontal && !chart.secondaryValAxisDeleted;
+  const title2Pt = has2 ? axisTitleBand(chart, 'secondaryValAxisTitle', true, measure) : 0;
+  const tick2W = has2
+    ? Math.max(0, ...tickVals2.map((v) => widthIn(measure, fmtVal2(v), val2Face))) +
+      sideGap(val2Face.sizePt) +
+      (chart.byLibreOffice ? title2Pt : 0)
+    : 0;
   // A bar chart's value labels stand centred under their ticks along the
   // foot, so the last one reaches half its width past the plot's end: room is
   // kept for it inside the frame, or "80" is cut in two by the frame's edge.
@@ -1855,6 +1887,8 @@ function buildFrame(
       legend.rightWidth,
       tick2W +
         (horizontal ? (labelsAt === 'end' ? catLabelW : 0) : valLabelsAtEnd ? tickLabelW : 0),
+      PLOT_MARGIN_PT,
+      chart.byLibreOffice ? 0 : title2Pt,
     ) -
     (horizontal && labelsAt === 'end' ? 0 : lastTickHalf);
   const valDepth = horizontal && valLabelled ? lineDepth(valFace.sizePt) : 0;
@@ -1998,10 +2032,10 @@ function buildFrame(
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   const sheet = [wPt, hPt] as const;
   const upAxis = { middle: y0 + plotH / 2, length: plotH };
-  const besideLeft = { side: 'left', edge: 4 + legend.leftWidth, ...upAxis } as const;
+  const besideLeft = { side: 'left', beside: legend.leftWidth, ...upAxis } as const;
   pushAxisTitle(labels, chart, leftTitle, besideLeft, sheet, measure);
   const lying = { middle: x0 + plotW / 2, length: plotW };
-  const underFoot = { side: 'foot', edge: legend.bottomHeight, ...lying } as const;
+  const underFoot = { side: 'foot', beside: legend.bottomHeight, ...lying } as const;
   pushAxisTitle(labels, chart, footTitle, underFoot, sheet, measure);
 
   const front: FrontPlane = { x0, y0, plotW, plotH };
@@ -2085,7 +2119,7 @@ function buildFrame(
       units: valueUnits(scale2, chart.secondaryValAxisMarks, valueOffset2),
       sizePt: val2Face.sizePt,
     });
-    const beside = { side: 'right', edge: wPt - 4 - legend.rightWidth, ...upAxis } as const;
+    const beside = { side: 'right', beside: legend.rightWidth, ...upAxis } as const;
     pushAxisTitle(labels, chart, 'secondaryValAxisTitle', beside, sheet, measure);
   }
 
@@ -3870,10 +3904,10 @@ function scatterScene(
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   const sheet = [wPt, hPt] as const;
   const upAxis = { middle: y0 + plotH / 2, length: plotH };
-  const besideLeft = { side: 'left', edge: 4 + legend.leftWidth, ...upAxis } as const;
+  const besideLeft = { side: 'left', beside: legend.leftWidth, ...upAxis } as const;
   pushAxisTitle(labels, chart, 'valAxisTitle', besideLeft, sheet, measure);
   const lying = { middle: x0 + plotW / 2, length: plotW };
-  const underFoot = { side: 'foot', edge: legend.bottomHeight, ...lying } as const;
+  const underFoot = { side: 'foot', beside: legend.bottomHeight, ...lying } as const;
   pushAxisTitle(labels, chart, 'catAxisTitle', underFoot, sheet, measure);
   const plot: FrontPlane = { x0, y0, plotW, plotH };
   const xUnits = valueUnits(xScale, chart.catAxisMarks, (v) => fractionOf(v, xScale) * plotW);
@@ -6504,7 +6538,7 @@ const LEAST_AXIS_LINES = 2;
  *               than the chart's height did.
  */
 function buildSurfaceScene(
-  chart: Chart,
+  chart: LaidChart,
   wPt: number,
   hPt: number,
   measure: MeasureText,
@@ -6567,6 +6601,9 @@ function buildSurfaceScene(
   const turnedLeft = view !== undefined && Math.cos((view.rotY * Math.PI) / 180) < 0;
   const seriesBand = axisTitleBand(chart, 'seriesAxisTitle', true, measure);
   const valueBand = upright ? axisTitleBand(chart, 'valAxisTitle', true, measure) : 0;
+  const footBand = axisTitleBand(chart, 'catAxisTitle', false, measure);
+  const clear = (bandPt: number): number =>
+    bandPt + (bandPt > 0 && !chart.byLibreOffice ? AXIS_TITLE_MARGIN_PT : LABEL_MARGIN_PT);
   const outer = chart.plotBox && !own ? chart.plotBox : undefined;
   const room: SheetRoom = outer
     ? {
@@ -6576,13 +6613,10 @@ function buildSurfaceScene(
         foot: hPt - (outer.y + outer.h) * hPt,
       }
     : {
-        left: legend.leftWidth + valueBand + (turnedLeft ? seriesBand : 0) + LABEL_MARGIN_PT,
-        right: wPt - legend.rightWidth - (turnedLeft ? 0 : seriesBand) - LABEL_MARGIN_PT,
+        left: legend.leftWidth + clear(valueBand + (turnedLeft ? seriesBand : 0)),
+        right: wPt - legend.rightWidth - clear(turnedLeft ? 0 : seriesBand),
         top: hPt - titleHeight(title, chart) - legend.topHeight - LABEL_MARGIN_PT,
-        foot:
-          legend.bottomHeight +
-          axisTitleBand(chart, 'catAxisTitle', false, measure) +
-          LABEL_MARGIN_PT,
+        foot: legend.bottomHeight + clear(footBand),
       };
 
   // The box, fitted into the room its labels leave it: they hardly change with
@@ -6738,15 +6772,14 @@ function buildSurfaceScene(
   const box = boundsOf(cornersOfBox(at));
   const upAxis = { middle: (box.top + box.foot) / 2, length: box.top - box.foot };
   const lying = { middle: (box.left + box.right) / 2, length: box.right - box.left };
-  const foot = { side: 'foot', edge: legend.bottomHeight, ...lying } as const;
+  const foot = { side: 'foot', beside: legend.bottomHeight, ...lying } as const;
   pushAxisTitle(labels, chart, 'catAxisTitle', foot, page, measure);
-  const outerLeft = 4 + legend.leftWidth;
   if (upright)
     pushAxisTitle(
       labels,
       chart,
       'valAxisTitle',
-      { side: 'left', edge: outerLeft, ...upAxis },
+      { side: 'left', beside: legend.leftWidth, ...upAxis },
       page,
       measure,
     );
@@ -6755,8 +6788,8 @@ function buildSurfaceScene(
     chart,
     'seriesAxisTitle',
     turnedLeft
-      ? { side: 'left', edge: outerLeft + valueBand, ...upAxis }
-      : { side: 'right', edge: wPt - 4 - legend.rightWidth, ...upAxis },
+      ? { side: 'left', beside: legend.leftWidth + valueBand, ...upAxis }
+      : { side: 'right', beside: legend.rightWidth, ...upAxis },
     page,
     measure,
   );

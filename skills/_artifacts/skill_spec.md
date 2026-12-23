@@ -6763,7 +6763,14 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **A pie and a ring** fill what is left but for 11 pt at each side: we drew them 4 pt from it and then a twentieth smaller.
 - **Inferred, not seen in Office:** that PowerPoint does as Excel and Word do, though the author's own shapes over the plot of tdf149985.pptx stand on the plot's column now.
 - A line's key is 19.2 pt long at 6, 8, 14 and 18 pt too (`ch11-title`).
-- **Open:** the distance of an axis' title. The face and the size of a title that states none have an entry of their own.
+- **An axis' title** (measured 23.12 in Excel's prints `ch10a-legend2` and `ch11-title16` and in Word's `chw-12`; until then ours began 4 pt from the edge and took 1.5 of its size):
+  its box begins 11 pt from the chart's edge, past the legend; it is one line of the title's face and 1.5 pt over and under it, 3 pt longer than the text at each end; the labels stand 1.5 pt after it. The line has the
+  face's own gap over it, which the chart's title does not have in ours: Arial .0327 of the size, Times New Roman .0425, Calibri none (`titleLine`; the gaps are the installed fonts' own `hhea`, one value a face). Its baseline is where that
+  puts it, its middle the axis' middle; a title that stands level beside an upright axis is the same box, as wide as the text. Checked: Calibri 10, Arial 14 and 18 in Excel, Arial 18 upright and lying in Word, each
+  within 0.2 pt. The second value axis' title is the same on the right, a surface's too: inferred. A title its author moved keeps the band it had: inferred, the 17 charts of 12843-1.xls have it.
+- **Counted:** 8 of the 71 corpus files with charts change by it (123233_charts, 57362, 64450, DataTableCities, clone_sheet and shape-macro-ext-ref, all .xlsx, tdf124398_groupshapeChart.docx, 12843-1.xls), the plots of the last 8.7 pt to the right.
+  `libreoffice` keeps the numbers it had.
+- The face and the size of a title that states none have an entry of their own.
 - **LibreOffice 26.8** sets the rows closer and lists every entry.
 - **Under layoutProfile `'libreoffice'`** all of this is as it was before: the legend in one column or one row with every entry, the
   title's band and the plot's room (`layoutPlainLegend`, `marginOf`, `Chart` with `byLibreOffice` inside `chart-geometry.ts`). It is
