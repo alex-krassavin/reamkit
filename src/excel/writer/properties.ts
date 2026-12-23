@@ -12,6 +12,7 @@ import {
   openElement,
   transitional,
 } from '@/core/opc';
+import { keptHref } from '@/core/links';
 import { sameTree } from '@/core/same-tree';
 import { XML_DECL } from '@/excel/writer/xml';
 
@@ -105,11 +106,37 @@ const OWNERS = new Set(['Company', 'Manager']);
 // says Excel made it for one whose results need no second look.
 function ownersXml(part: StoredPart): string | undefined {
   const root = openElement(transitional(new TextDecoder().decode(part.data)));
-  const kept = root?.children.filter(({ name }) => OWNERS.has(name)) ?? [];
+  const kept =
+    root?.children.filter(
+      (child) => OWNERS.has(child.name) || (child.name === LINK_BASE && isKeptBase(child.xml)),
+    ) ?? [];
   if (kept.length === 0) return undefined;
   const values = kept.map(({ name, xml }) => {
     const text = openElement(xml);
     return text ? `<${name}>${xml.slice(text.start.length, -text.end.length)}</${name}>` : '';
   });
   return `${XML_DECL}<Properties xmlns="${EXTENDED_NS}">${values.join('')}</Properties>`;
+}
+
+/** §22.2.2.10 — what the addresses of a workbook's links count from. */
+const LINK_BASE = 'HyperlinkBase';
+
+/** Whether a base is an address a link may have; one that is blank is none. */
+function isKeptBase(xml: string): boolean {
+  const base = xml.replace(/<[^>]*>/g, '').trim();
+  return base !== '' && !/&(?!amp;)/.test(base) && keptHref(base) !== undefined;
+}
+
+/**
+ * Whether a part says what the links of its workbook count from, and that is no address
+ * a link may have.
+ *
+ * @param rel The way to a part about the workbook.
+ * @returns Whether it does.
+ */
+export function hasUnkeptBase({ target }: StoredRelationship): boolean {
+  if (typeof target === 'string') return false;
+  const root = openElement(transitional(new TextDecoder().decode(target.data)));
+  const base = root?.children.find(({ name }) => name === LINK_BASE)?.xml;
+  return base !== undefined && base.replace(/<[^>]*>/g, '').trim() !== '' && !isKeptBase(base);
 }

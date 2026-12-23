@@ -1527,8 +1527,11 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   (`knownElement`): a file by a program of its own can hold attributes Excel stops at (picture.xlsx), and a Strict one says `start` for `left`. Written
   from the tree it now names the style `Normal`, which it had left out; whether LibreOffice chose another font for that is to be seen in its next print.
 - **What the workbook says of itself:** `docProps/core.xml` while the tree still says the same, its own properties, its label of confidentiality, the
-  data it carries (`customXml`); of `docProps/app.xml` the company and the manager. A base its
-  links count from (`HyperlinkBase`; three books of the corpus have one, a single blank, which is none) stays out, with a loss, until links pass a filter here.
+  data it carries (`customXml`); of `docProps/app.xml` the company, the manager and the base its links count from (`HyperlinkBase`; three books of the
+  corpus have one, a single blank, which is none).
+- **Links pass the filter the links of a written `.docx` pass** (`keptHref`): web and mail addresses, files, servers' directories, telephone numbers and
+  what names no scheme. Another (`javascript:` in 53734.xlsx, the only one of the corpus) is left out: the cell keeps its words, and one loss a sheet
+  counts them. The base passes it too, and so does the address of a workbook formulas read, which else goes the way of a link to a program.
 - **Not claimed:** that Excel saved the file. LibreOffice reads `Application` and takes the stored results and row heights of a file by Excel as
   they are, others it works out again; a copy without it can print other words (`#NAME?` for `#REF!`) or another number of pages. Known, and left.
 - **A new loss, `unread`,** one for the workbook: "the workbook also has pivot tables; none of it is written". 60 books of the corpus get it, 29 for pivot

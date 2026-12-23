@@ -210,6 +210,14 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       wsRels.push({ id, type: REL_HYPERLINK, target, targetMode: 'External' });
       return id;
     });
+    if (hyperlinks.refused > 0) {
+      losses.push({
+        severity: 'degraded',
+        feature: FEATURES.hyperlinks,
+        detail: `${hyperlinks.refused} link(s) whose target has a disallowed scheme are written as plain text`,
+        where,
+      });
+    }
 
     const unspelled = s.grid.cells.filter((c) => c.formula && !isSpelled(c.formula)).length;
     if (unspelled > 0) {
@@ -227,7 +235,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       chartOnly
         ? chartSheetXml(s.grid, drawingRelId)
         : worksheetXml(s.grid, sheet.sharedStrings, rules, {
-            hyperlinks,
+            hyperlinks: hyperlinks.xml,
             drawingRelId,
             tableRelIds,
           }),

@@ -271,7 +271,8 @@ dates), its own table styles and a sheet that is nothing but a chart. Formulas a
 written beside their results, those of an `.xls` too, with the way the workbook is worked
 out and the other workbooks they read; a formula the file does not spell out (a data
 table's, or one of an `.xls` that reads another workbook) is reported and its cell keeps
-the result. Hyperlinks, the fonts inside a text and data validation are written as well. A
+the result. Hyperlinks, the fonts inside a text and data validation are written as well; a link
+whose address would run something (`javascript:`) leaves its words, and is reported. A
 written workbook starts nothing: links to other programs (DDE, OLE), functions that ask
 one (`RTD`, `CALL`) and macros are never written. A formula that needs one of them leaves
 its result, a defined name leads nowhere, a conditional format or a validation is left

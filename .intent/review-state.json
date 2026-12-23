@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "764df75e111737842d702ce1bd22ed4f47cb42abe98dbb50b8a7a5e4845cabdf",
+      "fingerprint": "98128e6b2638e1f147e5d56cf6d47cfe742e4e172e3dc4a1ab76694a087842b6",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "c860b507c2e39f8274a0fda7dcfd4a23956187ac3e0d235d416c016304a935f8",
+        "skills/_artifacts/skill_spec.md": "19a900bff08a34d7bf6ce8bbc846e2c6ad8da9fd4150526f4ae0ecbe6ea55148",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "2847f283ecd32f651edbf7171cb210578ef56ae622ae03bff4800afa4a3847f2",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "c950d8ec4c261d7eead960f857b69c767c0052d9",
+      "head": "bc704c53b7999193402269376d1afb673e55e3c5",
       "outcome": "updated",
       "reason": "Rebased on v1: links on slides and charts landed there; the guidance of the workbook writer is unchanged",
       "evidence": [
-        "Changed: docs/src/content/docs/guides/examples.md, skills/_artifacts/skill_spec.md, src/core/converter/facade.ts, src/core/converter/ream.ts, src/core/crypto/offcrypto.ts"
+        "Changed: skills/_artifacts/skill_spec.md"
       ]
     }
   }

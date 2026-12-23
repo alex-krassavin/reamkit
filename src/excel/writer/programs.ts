@@ -17,6 +17,7 @@ import type {
 
 import { formulasOfRule } from '@/excel/writer/external-books';
 import { FEATURES } from '@/core/ir';
+import { keptHref } from '@/core/links';
 
 /** A workbook ready to be written. */
 export interface Harmless {
@@ -226,14 +227,15 @@ class Grounds {
   }
 }
 
-/** Whether the part of a link is one to a workbook, and nothing else. */
-function isWorkbookLink({ xml }: SheetExternalBook): boolean {
+/** Whether the part of a link is one to a workbook, at an address a link may have, and nothing else. */
+function isWorkbookLink({ xml, targets }: SheetExternalBook): boolean {
   const text = new TextDecoder().decode(xml);
   return (
     /<(?:[\w.-]+:)?externalBook[\s/>]/.test(text) &&
     !/<(?:[\w.-]+:)?(?:ddeLink|oleLink)[\s/>]/.test(text) &&
     // What a part's own entities come to is seen only by who resolves them.
-    !text.includes('<!DOCTYPE')
+    !text.includes('<!DOCTYPE') &&
+    targets.every(({ target }) => keptHref(target) !== undefined)
   );
 }
 

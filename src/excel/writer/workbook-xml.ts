@@ -4,7 +4,6 @@
 // saved, how its last save went) and what would start something as it opens.
 
 import type { SheetDoc } from '@/core/ir/sheet';
-import type { StoredRelationship } from '@/core/opc';
 import type { WorkbookSource } from '@/excel/workbook-source';
 
 import { openElement } from '@/core/opc';
@@ -17,6 +16,7 @@ import {
   vocabulary,
   withAttributes,
 } from '@/excel/writer/stored-elements';
+import { hasUnkeptBase } from '@/excel/writer/properties';
 import { workbookProtectionXml } from '@/excel/writer/protection-xml';
 import { MAIN_NS, R_NS, XML_DECL, escapeAttr, escapeText } from '@/excel/writer/xml';
 
@@ -238,11 +238,6 @@ const NAMES: Readonly<Record<string, string>> = {
 /** §18.2.29 `lockRevision` — it holds for a history that is not written. */
 const HISTORY_LOCK = 'a lock on the history of its changes';
 
-// §22.2.2.10
-const statesLinkBase = ({ target }: StoredRelationship): boolean =>
-  typeof target !== 'string' &&
-  /<(?:[\w.-]+:)?HyperlinkBase>\s{0,99}[^<\s]/.test(new TextDecoder().decode(target.data));
-
 /**
  * What a workbook had that is neither read nor written.
  *
@@ -269,7 +264,7 @@ export function leftOfWorkbook({
     )
       ? [HISTORY_LOCK]
       : []),
-    ...(properties.some(statesLinkBase) ? ['a base its links count from'] : []),
+    ...(properties.some(hasUnkeptBase) ? ['a base its links count from'] : []),
   ];
   return [...new Set(left.filter((name) => !OF_THE_FILE.has(name)).map((n) => NAMES[n] ?? n))];
 }

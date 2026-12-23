@@ -6,6 +6,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 import { buildXls, hlinkRec, numberRec } from './fixtures/build-xls';
 import { buildXlsx } from './fixtures/build-xlsx';
+import type { Loss } from '@/core/ir';
 import type { SheetDoc } from '@/core/ir/sheet';
 import { readXlsToSheetDoc } from '@/excel/xls/biff-reader';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
@@ -25,12 +26,14 @@ function book(change: (parts: Record<string, string>) => Record<string, string>)
 
 function again(first: SheetDoc): {
   second: SheetDoc;
+  losses: ReadonlyArray<Loss>;
   part: (name: string) => string;
 } {
-  const { bytes } = writeXlsx(first);
+  const { bytes, losses } = writeXlsx(first);
   const parts = unzipSync(bytes);
   return {
     second: readXlsxToSheetDoc(bytes),
+    losses,
     part: (name) => strFromU8(parts[name] ?? new Uint8Array()),
   };
 }
@@ -172,6 +175,54 @@ describe('where cells lead (§18.3.1.47)', () => {
       ),
     );
     expect(second.sheets[0]!.hyperlinks?.map((h) => h.url)).toEqual(['https://example.com/']);
+  });
+
+  const plain = (count: number, where: string) => ({
+    severity: 'degraded',
+    feature: 'hyperlinks',
+    detail: `${count} link(s) whose target has a disallowed scheme are written as plain text`,
+    where,
+  });
+
+  it('is nowhere that runs something: the words stay, and one loss tells of the sheet’s links', () => {
+    const first = linked();
+    const [sheet] = first.sheets;
+    const at = (row: number) => ({ startRow: row, startColumn: 0, endRow: row, endColumn: 0 });
+    const [web] = sheet!.hyperlinks!;
+    const { losses, part } = again({
+      ...first,
+      sheets: [
+        {
+          ...sheet!,
+          hyperlinks: [
+            { ...web!, url: 'javascript://run()' },
+            { ref: at(5), url: 'ms-msdt:/id' },
+            { ref: at(6), url: 'other%20book.xlsx' },
+            { ref: at(7), url: 'C:\\files\\a.xlsx' },
+            { ref: at(8), url: 'file:///srv/a.xlsx' },
+          ],
+        },
+      ],
+    });
+    expect(losses).toEqual([plain(2, `sheet "${sheet!.name}"`)]);
+    expect(part(SHEET)).toContain(
+      '<hyperlinks><hyperlink ref="C3" location="\'Other one\'!A1" display="here"/><hyperlink ref="A7" r:id="rIdLink1"/>' +
+        '<hyperlink ref="A8" r:id="rIdLink2"/><hyperlink ref="A9" r:id="rIdLink3"/></hyperlinks>',
+    );
+    expect(part('xl/worksheets/_rels/sheet1.xml.rels')).not.toMatch(/javascript|msdt/);
+  });
+
+  it('is nowhere that runs something from an .xls either', () => {
+    const cells = { firstRow: 0, lastRow: 0, firstCol: 0, lastCol: 0, url: 'javascript:run()' };
+    const { second, losses, part } = again(
+      readXlsToSheetDoc(
+        buildXls({ sheets: [{ name: 'S', records: [numberRec(0, 0, 1), hlinkRec(cells)] }] }),
+      ),
+    );
+    expect(second.sheets[0]!.hyperlinks ?? []).toEqual([]);
+    expect(second.sheets[0]!.grid.cells[0]!.rawValue).toBe('1');
+    expect(part(SHEET)).not.toContain('<hyperlinks');
+    expect(losses).toEqual([plain(1, 'sheet "S"')]);
   });
 });
 

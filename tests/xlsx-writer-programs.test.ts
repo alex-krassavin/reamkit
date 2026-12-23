@@ -25,6 +25,8 @@ interface Book {
   /** The formulas of the first row, each with the result 7. */
   readonly formulas?: ReadonlyArray<string>;
   readonly links?: ReadonlyArray<string>;
+  /** Where the workbooks of the links stand. */
+  readonly target?: string;
   readonly names?: string;
   readonly relationships?: string;
   /** What stands in the sheet after its cells. */
@@ -34,6 +36,7 @@ interface Book {
 
 function book(given: Book): Uint8Array {
   const { formulas = [], links = [], names = '', relationships = '', after = '', chartXml } = given;
+  const { target = 'other.xlsx' } = given;
   const sheetChart = chartXml === undefined ? {} : { sheetChart: { chartXml } };
   const parts = unzipSync(buildXlsx({ rows: [[1]], ...sheetChart }));
   const edit = (name: string, change: (xml: string) => string): void => {
@@ -57,7 +60,7 @@ function book(given: Book): Uint8Array {
   links.forEach((link, i) => {
     parts[`xl/externalLinks/externalLink${i + 1}.xml`] = strToU8(link);
     parts[`xl/externalLinks/_rels/externalLink${i + 1}.xml.rels`] = strToU8(
-      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OFFICE}/externalLinkPath" Target="other.xlsx" TargetMode="External"/></Relationships>`,
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OFFICE}/externalLinkPath" Target="${target}" TargetMode="External"/></Relationships>`,
     );
   });
   edit('xl/_rels/workbook.xml.rels', (xml) =>
@@ -130,6 +133,16 @@ describe('a link of a workbook to another program (§18.14)', () => {
           '2 formula(s) leave their results, 1 name(s) lead nowhere',
       },
     ]);
+  });
+
+  it('is not written where the workbook it leads to stands at an address that runs something', () => {
+    const { losses, parts, formulas } = written(
+      book({ links: [BOOK_LINK], target: 'javascript:run()', formulas: ['<f>[1]S!A1</f>'] }),
+    );
+    expect(parts['xl/externalLinks/externalLink1.xml']).toMatch(EMPTY);
+    expect(Object.values(parts).join('')).not.toContain('javascript');
+    expect(formulas).toEqual(['7']);
+    expect(losses).toHaveLength(1);
   });
 
   it('is not written where its part has entities of its own, or cannot be read', () => {

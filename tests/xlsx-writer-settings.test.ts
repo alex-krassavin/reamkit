@@ -437,24 +437,36 @@ describe('what a workbook says of itself and the data it carries', () => {
     expect(losses).toEqual([]);
   });
 
-  it('has no base for its links, and tells where it had one', () => {
+  const withBase = (base: string) => {
     const parts = unzipSync(carrying('<form/>'));
     parts['docProps/app.xml'] = strToU8(
-      APP.replace('</Manager>', '</Manager><HyperlinkBase>http://ours.example/</HyperlinkBase>'),
+      APP.replace('</Manager>', `</Manager><HyperlinkBase>${base}</HyperlinkBase>`),
     );
     const { part, losses } = again(zipSync(parts));
-    expect(part('docProps/app.xml')).not.toContain('HyperlinkBase');
-    expect(losses.map((l) => l.detail)).toEqual([
-      'the workbook also has a base its links count from; none of it is written',
-    ]);
+    return { app: part('docProps/app.xml'), losses: losses.map((l) => l.detail) };
+  };
+
+  it('keeps what its links count from', () => {
+    const { app, losses } = withBase('http://ours.example/?a&amp;b');
+    expect(app).toContain('<HyperlinkBase>http://ours.example/?a&amp;b</HyperlinkBase>');
+    expect(losses).toEqual([]);
   });
 
+  it.each(['javascript:run()//', 'java&#115;cript:run()//'])(
+    'has no base that would run something, and tells: %s',
+    (base) => {
+      const { app, losses } = withBase(base);
+      expect(app).not.toContain('HyperlinkBase');
+      expect(losses).toEqual([
+        'the workbook also has a base its links count from; none of it is written',
+      ]);
+    },
+  );
+
   it('has no base where that is a blank, as in books of the corpus', () => {
-    const parts = unzipSync(carrying('<form/>'));
-    parts['docProps/app.xml'] = strToU8(
-      APP.replace('</Manager>', '</Manager><HyperlinkBase> </HyperlinkBase>'),
-    );
-    expect(again(zipSync(parts)).losses).toEqual([]);
+    const { app, losses } = withBase(' ');
+    expect(app).not.toContain('HyperlinkBase');
+    expect(losses).toEqual([]);
   });
 
   it('leads nowhere outside the workbook', () => {
