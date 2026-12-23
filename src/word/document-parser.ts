@@ -978,7 +978,7 @@ function tryExtractDrawingFromParagraph(p: PoNode, ctx: ParseContext): Array<Bod
 
   const own = runPropertiesOf(scan.runs[0]!, ctx);
   if (drawings.length === 0) {
-    const content = parseVmlPicture(vml[0]!, parseBody, ctx.vmlTypes);
+    const content = parseVmlPicture(vml[0]!, parseBody, ctx.vmlTypes, ctx.resolveImage);
     if (!content) return null;
     // A dangling VML <v:imagedata r:id> (referenced media absent from the
     // package) carries nothing to render; skip it so the paragraph stays empty
@@ -2011,6 +2011,7 @@ function parseRun(
         child,
         (children) => parseBodyElements(children, ctx),
         ctx.vmlTypes,
+        ctx.resolveImage,
       );
       if (content?.float && anchored) {
         // §14.1.2 — a POSITIONED VML drawing hangs off the paragraph, picture

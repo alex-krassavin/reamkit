@@ -145,6 +145,9 @@ export interface ShapeData {
   readonly vml?: true;
 }
 
+/** Finds the picture a relationship of the part leads to. */
+export type ResolveImage = (relId: string) => ResourceId | undefined;
+
 /**
  * Parses the body elements of a `w:txbxContent`. Injected by the caller to avoid
  * a module cycle with `document-parser` (which imports this module).
@@ -738,12 +741,14 @@ function emptyShape(width: Pt, height: Pt): ShapeData {
  * @param parseBody Body parser for a `v:textbox`.
  * @param declared  The shape types its part declares, for one the picture only names
  *                  (see {@link vmlShapeTypes}).
+ * @param resolveImage Resolver for the pictures of a group, and of a shape filled with one.
  * @returns The picture, or `null` when there is no embedded `v:imagedata` or no usable size.
  */
 export function parseVmlPicture(
   node: PoNode,
   parseBody?: ParseBody,
   declared?: VmlShapeTypes,
+  resolveImage?: ResolveImage,
 ): DrawingContent | null {
   // §14.1.2 — a `v:group` is a drawing of its own, whatever it holds. Reaching
   // for the first `v:imagedata` in the tree first collapsed a whole canvas to
@@ -755,7 +760,7 @@ export function parseVmlPicture(
   const drawn = poChildren(node).find((c) => VML_SHAPE_TAGS.has(poTag(c) ?? ''));
   if (isHiddenVmlStyle(poAttr(drawn, 'style'))) return null;
   const imagedata = grouped ? undefined : poFindDescendant(node, 'v:imagedata');
-  if (!imagedata) return parseVmlShape(node, parseBody, declared);
+  if (!imagedata) return parseVmlShape(node, parseBody, declared, resolveImage);
   // @r:id binds the embedded picture. An external @o:href/@r:href link we do
   // not embed, and an empty placeholder frame (a <v:shape> with no imagedata),
   // both leave this undefined and are skipped.
@@ -838,17 +843,20 @@ export function isPlacedVml(node: PoNode): boolean {
  *
  * @param node       The `w:pict` / `w:object` node.
  * @param parseBody  Body parser for a `v:textbox`'s content.
+ * @param declared     The shape types its part declares.
+ * @param resolveImage Resolver for the pictures it holds or is filled with.
  * @returns The shape, or `null` when nothing drawable is found.
  */
 function parseVmlShape(
   node: PoNode,
   parseBody?: ParseBody,
   declared?: VmlShapeTypes,
+  resolveImage?: ResolveImage,
 ): DrawingContent | null {
   const shape = poChildren(node).find((c) => VML_SHAPE_TAGS.has(poTag(c) ?? ''));
   if (!shape) return null;
   if (poIs(shape, 'v:group')) {
-    const data = parseVmlGroup(shape, parseBody, typesOf(node, declared));
+    const data = parseVmlGroup(shape, parseBody, typesOf(node, declared), resolveImage);
     if (!data) return null;
     const groupFloat = vmlFloat(poAttr(shape, 'style') ?? '', poIntAttr(shape, 'z-index'), shape);
     return {
@@ -879,7 +887,7 @@ function parseVmlShape(
   // One that draws nothing still takes its room in a line of text, as any drawing
   // there does: fdo76316.docx has empty picture frames where its icons were.
   const data =
-    vmlShapeData(shape, tag, w, h, parseBody, shapeTypes) ??
+    vmlShapeData(shape, tag, w, h, parseBody, shapeTypes, resolveImage) ??
     (float
       ? null
       : {
@@ -1066,6 +1074,7 @@ function vmlShapeData(
   height: Pt,
   parseBody?: ParseBody,
   shapeTypes?: VmlShapeTypes,
+  resolveImage?: ResolveImage,
 ): ShapeData | null {
   const shapeType = vmlTypeOf(shape, shapeTypes);
   const type = vmlTypeNumber(shape, shapeType);
@@ -1081,7 +1090,9 @@ function vmlShapeData(
   // arc, a bracket or a brace has no fill, whatever colour the shape names.
   const hollow =
     !shapeType && poAttr(shape, 'filled') === undefined && (bare || !isFilledByDefault(type));
-  const fill: ShapeFill = hollow ? { kind: 'none' } : vmlFill(shape, shapeType);
+  const fill: ShapeFill =
+    vmlPictureFill(shape, resolveImage) ??
+    (hollow ? { kind: 'none' } : vmlFill(shape, shapeType, resolveImage));
   // §14.1.2.22 — a shape with a `v:textpath` is WordArt, wherever it sits: its
   // words are what it draws, not the box they were written in. FDO78590.docx
   // puts two inside its landscape group and we filled two black rectangles
@@ -1369,6 +1380,7 @@ function parseVmlGroup(
   group: PoNode,
   parseBody?: ParseBody,
   shapeTypes?: VmlShapeTypes,
+  resolveImage?: ResolveImage,
   // A NESTED group's `@style` width/height are its parent's coordinate units,
   // not a CSS length: the caller has already scaled them to points.
   sizePt?: { readonly w: number; readonly h: number },
@@ -1404,7 +1416,7 @@ function parseVmlGroup(
     if (w === undefined || h === undefined) continue;
     const data =
       tag === 'v:group'
-        ? parseVmlGroup(child, parseBody, shapeTypes, {
+        ? parseVmlGroup(child, parseBody, shapeTypes, resolveImage, {
             w: Math.max(1, w * sx),
             h: Math.max(1, h * sy),
           })
@@ -1414,6 +1426,7 @@ function parseVmlGroup(
             ...vmlBox(child, tag, w * sx, h * sy, shapeTypes),
             parseBody,
             shapeTypes,
+            resolveImage,
           );
     if (!data) continue;
     children.push({
@@ -1718,6 +1731,27 @@ function vmlTones(imagedata: PoNode): PictureTones | undefined {
   const on = (name: string): boolean => /^(?:t|true)$/iu.test(poAttr(imagedata, name) ?? '');
   const tones = blackAndWhite(on('grayscale'), on('bilevel'));
   return tones && { ...tones, byOfficeOnly: true };
+}
+
+// §14.1.2.11 — a member of a group that is a picture: a frame filled with it, in the
+// colours and to the part its `v:imagedata` states, as a `pic:pic` is in a group.
+// fdo61343.docx kept the words round its drawing of a motor and lost the drawing.
+function vmlPictureFill(shape: PoNode, resolveImage?: ResolveImage): ShapeFill | undefined {
+  const imagedata = poChildren(shape).find((c) => poIs(c, 'v:imagedata'));
+  const imageId = poAttr(imagedata, 'id');
+  const resource = imageId !== undefined ? resolveImage?.(imageId) : undefined;
+  if (!imagedata || resource === undefined) return undefined;
+  const { crop, part } = cropInFrame(vmlCrop(imagedata));
+  const wash = vmlWash(imagedata);
+  const duotone = vmlTones(imagedata);
+  return {
+    kind: 'picture',
+    imageResource: resource,
+    ...(crop ? { imageCrop: crop } : {}),
+    ...(part ? { imageFillRect: part } : {}),
+    ...(wash ? { wash } : {}),
+    ...(duotone ? { duotone } : {}),
+  };
 }
 
 // §14.1.2.11 `@cropleft` and its like — the share of the picture cut off at each edge.

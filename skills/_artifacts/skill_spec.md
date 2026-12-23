@@ -3963,6 +3963,16 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   FileWithInvalidImageLink.docx.
 - **Checks:** `tests/word-picture-colours.test.ts` (21; 20 fail on the code before).
 
+### A picture inside a VML group — 2026-12-23, reamkit 1.40.1 (v1 after ba3e5e4)
+
+- **Change:** a `v:shape` of a `v:group` that holds a `v:imagedata` (§14.1.2.11) is drawn: cropped, washed out and in greys as
+  one that stands alone. The group kept its other members and left the picture out without a word. A VML shape filled
+  with a picture (`v:fill` with `@type` `frame` or `tile`) finds its picture too.
+- **Counted:** one file of the 1629, fdo61343.docx: the drawing of a motor stands over its words, grey as the file
+  says (`grayscale="t"`) and in colour in LibreOffice's profile, as LibreOffice draws it.
+- **Open:** a picture of a group whose part is missing, or that is only linked, is left out and not told of.
+- **Checks:** `tests/vml-group-pictures.test.ts` (5; 4 fail on the code before).
+
 ### A picture in HTML has the colours the file gives it — 2026-12-23, reamkit 1.40.1 (v1 after the links on shapes)
 
 - **Change:** HTML draws a photograph in two tones (`a:duotone`, §20.1.8.23), in greys (`a:grayscl`, §20.1.8.34), in black and
