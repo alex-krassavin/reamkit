@@ -106,6 +106,30 @@ describe('a manual row break', () => {
   });
 });
 
+describe('a column break', () => {
+  it('gives way on a sheet fitted to its pages, as a row break does', () => {
+    const flow = projectSheetDoc(
+      readXlsxToSheetDoc(
+        buildXlsx({
+          sheets: [
+            {
+              name: 'S',
+              rows: [Array.from({ length: 12 }, (_, c) => `c${String(c)}`)],
+              columns: [{ min: 1, max: 12, widthChars: 13 }],
+              colBreaks: [8],
+              fitToPage: true,
+              pageSetup: { fitToWidth: 2, fitToHeight: 1 },
+            },
+          ],
+        }),
+      ),
+      { textRooms: true },
+    );
+    const tables = flow.body.flatMap((el) => (el.kind === 'table' ? [el.table.grid.length] : []));
+    expect(tables).toHaveLength(2);
+  });
+});
+
 describe('a sheet of drawings whose cells hold nothing', () => {
   it('prints down to the last drawing where they hold a format', () => {
     const bold = { value: null, styleIndex: XF.bold };

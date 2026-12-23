@@ -1415,6 +1415,16 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Column breaks on a fitted sheet — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
+
+- **Change:** a sheet fitted to two or more pages across no longer breaks at its manual column breaks. The scale was found
+  without them (`honouredBreaks`), and the columns were then cut at them all the same: 15228.xls asks for two pages
+  and had three. LibreOffice prints two, and the row breaks went by this already.
+- **Checks:** one case in `tests/sheet-row-breaks.test.ts`, failing on the code before. Of 654 workbooks one has such breaks
+  on a sheet fitted to more than one page across: 15228.xls, 40 pages to 39.
+- **Seen beside it, open:** our scale for a fitted sheet of this workbook is larger than the one Excel stored in it, by
+  a fourteenth to a quarter (0.59 for 55 %, 0.49 for 43 %, 0.92 for 72 %).
+
 ### Title columns — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** the columns a sheet repeats (`_xlnm.Print_Titles`, `$A:$B`, alone or beside title rows) stand on every page to

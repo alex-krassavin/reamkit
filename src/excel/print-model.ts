@@ -1738,7 +1738,7 @@ function gridBody(
     const widthsForBands = scaledColumnWidths(visibleWidths, printScale, scaled);
     const total = widthsForBands.reduce((sum, w) => sum + w, 0);
     const breaks = new Set<number>();
-    for (const brk of worksheet.colBreaks ?? []) {
+    for (const brk of honouredBreaks(worksheet, 'cols')) {
       const local = brk - colStart;
       if (local > 0 && local < colCount) breaks.add(local);
     }
@@ -2732,7 +2732,7 @@ function gridBody(
     print.headingSink.dyPt = headings.dyPt;
   };
   const colBreaksLocal = new Set<number>();
-  for (const brk of worksheet.colBreaks ?? []) {
+  for (const brk of honouredBreaks(worksheet, 'cols')) {
     const local = brk - colStart;
     if (local > 0 && local < colCount) colBreaksLocal.add(local);
   }
