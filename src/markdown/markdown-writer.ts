@@ -776,7 +776,8 @@ function pictureMarkdown(
     lose(ctx, 'dropped', FEATURES.images, 'pictures omitted at the caller’s request');
     return '';
   }
-  const { shown, loss } = webPicture(resource, ctx.resources);
+  // One the page only names is written out by the caller, from the bytes of the file.
+  const { shown, loss } = webPicture(resource, ctx.resources, ctx.images === 'link');
   if (loss) losePicture(ctx, loss);
   if (!shown || resource === undefined) return '';
   const { bytes, format } = shown;

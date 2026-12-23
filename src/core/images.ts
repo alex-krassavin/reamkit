@@ -112,17 +112,31 @@ export function detectImageFormat(bytes: Uint8Array): ImageFormat | null {
  *   cannot be decoded to samples this can work on.
  */
 export function knockOutColor(bytes: Uint8Array, hex: string): Uint8Array | undefined {
+  const key = [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  if (key.some((c) => !Number.isFinite(c))) return undefined;
+  return asPng(bytes, (r, g, b) => r === key[0] && g === key[1] && b === key[2]);
+}
+
+/**
+ * A picture as a PNG: for a page that a browser shows, of a format it does not.
+ *
+ * @param bytes The picture, in any format {@link prepareImage} reads.
+ * @param isOut Whether a colour is left out of it, and seen through.
+ * @returns The PNG, or `undefined` where the picture cannot be decoded to samples here:
+ *   JPEG and JPEG 2000 pass through as their own codestreams, and a lossy format has no
+ *   exact colour to leave out.
+ */
+export function asPng(
+  bytes: Uint8Array,
+  isOut: (r: number, g: number, b: number) => boolean = () => false,
+): Uint8Array | undefined {
   let prepared: PreparedImage;
   try {
     prepared = prepareImage(bytes);
   } catch {
     return undefined;
   }
-  // JPEG and JPEG 2000 pass through as their own codestreams — there are no
-  // samples here to compare, and a lossy format has no exact colour to match.
   if (prepared.filter !== 'FlateDecode' || prepared.bitsPerComponent !== 8) return undefined;
-  const key = [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
-  if (key.some((c) => !Number.isFinite(c))) return undefined;
   const gray = prepared.colorSpace === 'DeviceGray';
   const src = unzlibSync(prepared.data);
   const existing = prepared.smaskData ? unzlibSync(prepared.smaskData) : undefined;
@@ -137,7 +151,7 @@ export function knockOutColor(bytes: Uint8Array, hex: string): Uint8Array | unde
     out[i * 4] = r;
     out[i * 4 + 1] = g;
     out[i * 4 + 2] = b;
-    out[i * 4 + 3] = r === key[0] && g === key[1] && b === key[2] ? 0 : (existing?.[i] ?? 255);
+    out[i * 4 + 3] = isOut(r, g, b) ? 0 : (existing?.[i] ?? 255);
   }
   return encodePng(w, h, 'rgba', out);
 }

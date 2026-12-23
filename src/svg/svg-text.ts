@@ -141,7 +141,8 @@ export interface SvgLineCtx {
   readonly glyphs: SvgGlyphs;
   /** The document-wide counter generated ids are numbered from. */
   readonly ids: { n: number };
-  readonly laid: LaidOutDocument;
+  /** The address a picture goes by, the picture itself in it; none where it cannot be drawn. */
+  readonly hrefOf: (resourceName: string) => string | undefined;
   /** A picture in a box, as the writer draws one. */
   readonly image: (out: Array<string>, placed: PlacedImage) => void;
   /** A vector shape, as the writer draws one. */

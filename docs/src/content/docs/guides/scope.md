@@ -575,7 +575,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   fills a shape stands in it in HTML too, stretched, cropped or repeated. What HTML and
   Markdown leave out is told of, once for each kind: in Markdown an EMF or WMF picture
   and one that fills a shape, one behind the pages, and one of a format no browser shows or whose
-  bytes the file does not hold; so is a TIFF or JPEG 2000, which they keep as it is.
+  bytes the file does not hold; so is a JPEG 2000, which they and SVG keep as it is. A TIFF
+  is a PNG in all three.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
   the sheet's parity.

@@ -1841,8 +1841,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   an EMF or WMF (HTML draws them since the entry on metafiles in HTML), one that fills a
   shape (Markdown alone since the entry on such pictures in HTML), one behind the pages, one whose bytes the file
   does not hold, and, in HTML, one whose format is not known, which Markdown told of
-  already. A TIFF or a JPEG 2000 goes out as it is and is told of as degraded, since few
-  browsers show one. The bytes of both outputs are what they were.
+  already. A JPEG 2000 goes out as it is and is told of as degraded, since few
+  browsers show one (a TIFF is a PNG there since the entry on it). The bytes of both outputs are what they were.
 - **Why:** slide 2 of 23884_defense_FINAL_OOimport_edit.ppt has a table that is a WMF. It
   was missing in HTML, and the report was empty.
 - **How:** `webPicture` (src/core/web-picture.ts) is the one rule of what a browser can be
@@ -3931,6 +3931,22 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   no scheme. 53734.xlsx has `javascript://` in a sheet: the `.xlsx` writer does not use this list.
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
+
+### A TIFF on a page a browser shows — 2026-12-23, reamkit 1.40.1 (v1 after the pictures of a VML group)
+
+- **Change:** a TIFF goes into HTML, SVG and Markdown as a PNG (`shownPicture`, src/core/web-picture.ts), decoded as the PDF
+  writer decodes it, with its alpha. It went out as it is, and Chrome shows a broken picture for one, in SVG none, and SVG
+  did not tell. The loss is gone with it.
+- **Kept as they are, and told of:** a JPEG 2000, for which Ream has no decoder, in SVG too now; in HTML and Markdown a TIFF
+  Ream does not decode (planes, a fax or a JPEG inside, floats). A JBIG2 comes only out of a PDF, whose reader makes a PNG of it.
+- **In Markdown with `images: 'link'`** the page only names a picture, and the caller writes its bytes from the document's
+  own: there the name stays `.tif`, and the loss stays.
+- **Skills:** none names a picture's format. **Docs:** `scope.md`.
+- **Counted:** 5 files of the corpus hold a TIFF and 4 show it: fdo77476.docx, tdf115094.docx, tdf115094v2.docx and
+  ArtisticEffectSample.pptx (bug65228.pptx has one on a layout no slide uses). Looked at in headless Chrome, before and after:
+  each shows where a broken picture was, the last as pale as the file says. Of the 400 .pdf of the corpus 2 have a JPEG 2000
+  (S2.pdf, bug_jpx.pdf), told of in SVG and HTML, and 97 a JBIG2.
+- **Checks:** three new in `tests/web-picture-losses.test.ts`.
 
 ### The colours of a picture in a Word file — 2026-12-23, reamkit 1.40.1 (v1 after ba3e5e4)
 

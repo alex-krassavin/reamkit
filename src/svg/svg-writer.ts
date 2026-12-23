@@ -22,6 +22,7 @@ import type {
   ShapeItem,
 } from '@/layout/page-doc';
 import type { PathSegment, VectorShape } from '@/core/vector';
+import type { PictureLoss } from '@/core/web-picture';
 import type { PlacedImage, SvgLineCtx } from '@/svg/svg-text';
 import { svgPathData } from '@/core/vector';
 
@@ -31,6 +32,8 @@ import { gradientBoxOf, hasFadingStops } from '@/core/drawingml/gradient-axis';
 import { gradientSvgDef } from '@/core/drawingml/shape-render';
 import { pictureFilter } from '@/core/drawingml/picture-filter';
 import { shadowSvg, strokeShapeSvg } from '@/core/drawingml/shadow-svg';
+import { tellOnce } from '@/core/drawingml/shape-losses';
+import { shownPicture } from '@/core/web-picture';
 import { BORDER_DASHES, ruleDashPhase } from '@/layout/line-paint';
 import { pageLayers, paintPlan } from '@/layout/page-doc';
 import { SvgGlyphs, emitSvgLine, windowSvg } from '@/svg/svg-text';
@@ -68,8 +71,12 @@ export function writeSvg(laid: LaidOutDocument, opts: SvgWriteOptions = {}): Wri
   const ctx: SvgLineCtx = {
     glyphs,
     ids,
-    laid,
-    image: (out, placed) => emitPlaced(out, placed, laid, ids),
+    hrefOf: (name) => {
+      const { href, loss } = pictureHref(name, laid);
+      if (loss) tellOnce(losses)(loss.severity, FEATURES.images, loss.detail);
+      return href;
+    },
+    image: (out, placed) => emitPlaced(out, placed, ctx),
     shape: (out, shape) => emitShape(out, shape, ctx),
   };
   let yOffset = 0;
@@ -197,8 +204,7 @@ function emitImage(out: Array<string>, img: ImageItem, ctx: SvgLineCtx): void {
       ...(img.wash ? { wash: img.wash } : {}),
       ...(img.duotone ? { duotone: img.duotone } : {}),
     },
-    ctx.laid,
-    ctx.ids,
+    ctx,
   );
   if (clipped) out.push('</g>');
 }
@@ -209,13 +215,8 @@ function emitImage(out: Array<string>, img: ImageItem, ctx: SvgLineCtx): void {
  * `a:srcRect` (§20.1.8.55) — drawn larger than the box with the box as its clip,
  * so the part that was kept fills it. The colours it is given are a filter over it.
  */
-function emitPlaced(
-  out: Array<string>,
-  placed: PlacedImage,
-  laid: LaidOutDocument,
-  ids: { n: number },
-): void {
-  const href = imageHref(placed.resourceName, laid);
+function emitPlaced(out: Array<string>, placed: PlacedImage, { hrefOf, ids }: SvgLineCtx): void {
+  const href = hrefOf(placed.resourceName);
   if (!href) return;
   const { x, y, width, height } = placed;
   const cx = x + width / 2;
@@ -347,7 +348,7 @@ function borderSvg(b: BorderItem): string {
   return gaps + line(b.borderColorHex, dashed);
 }
 
-function emitShape(out: Array<string>, shape: VectorShape, { ids, laid }: SvgLineCtx): void {
+function emitShape(out: Array<string>, shape: VectorShape, { ids, hrefOf }: SvgLineCtx): void {
   const [a, b, c, d, e, f] = shape.transform;
   // The stored CTM maps the shape's local y-up frame straight into the
   // top-left page frame — SVG's matrix() convention verbatim.
@@ -377,10 +378,7 @@ function emitShape(out: Array<string>, shape: VectorShape, { ids, laid }: SvgLin
       (s.alpha !== undefined ? ` stroke-opacity="${fmt(s.alpha)}"` : '')
     : '';
   // §20.1.8.45 — the drop shadow, drawn first so the shape lands on top of it.
-  if (shape.shadow) {
-    const hrefOf = (name: string): string | undefined => imageHref(name, laid);
-    out.push(shadowSvg(shape, `shadow${String(ids.n++)}`, fmt, hrefOf));
-  }
+  if (shape.shadow) out.push(shadowSvg(shape, `shadow${String(ids.n++)}`, fmt, hrefOf));
   if (fill === 'none' && !s) return;
   for (const path of shape.paths) {
     const d2 = pathData(path.segments);
@@ -397,18 +395,27 @@ function pathData(segments: ReadonlyArray<PathSegment>): string {
   return svgPathData(segments, fmt);
 }
 
-function imageHref(resourceName: string, laid: LaidOutDocument): string | undefined {
-  if (!resourceName) return undefined;
+function pictureHref(
+  resourceName: string,
+  laid: LaidOutDocument,
+): { readonly href?: string; readonly loss?: PictureLoss } {
+  if (!resourceName) return {};
   // resourceName (ImN) → ResourceId → bytes from the content-addressed store;
-  // the mime comes from the layout-time prepare (the image expert) instead of
+  // the format comes from the layout-time prepare (the image expert) instead of
   // re-sniffing the bytes here.
   for (const [resourceId, res] of laid.imageResources) {
     if (res.resourceName !== resourceName) continue;
     const bytes = res.bytes ?? laid.resources.get(resourceId);
-    if (!bytes || !res.prepared) return undefined;
-    return `data:${res.prepared.mimeType};base64,${toBase64(bytes)}`;
+    if (!bytes || !res.prepared) return {};
+    const { format, mimeType } = res.prepared;
+    const { shown, loss } = shownPicture(bytes, format);
+    const type = shown.format === format ? mimeType : `image/${shown.format}`;
+    return {
+      href: `data:${type};base64,${toBase64(shown.bytes)}`,
+      ...(loss ? { loss } : {}),
+    };
   }
-  return undefined;
+  return {};
 }
 
 function fmt(n: number): string {

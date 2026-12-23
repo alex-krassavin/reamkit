@@ -2,14 +2,18 @@
 // Markdown has no way to show, those a file only names and those that fill a shape went
 // without a word.
 
+import { readFileSync } from 'node:fs';
+
+import { unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
-import { buildWmf, meta, u16 } from './fixtures/build-wmf';
+import { buildWmf, meta, u16, u32 } from './fixtures/build-wmf';
 import type { Loss } from '@/core/ir';
 import { FEATURES } from '@/core/ir';
+import { prepareImage } from '@/core/images';
 import { readDocx } from '@/word/docx-reader';
 import { Ream } from '@/core/converter/ream';
 import { writeHtml } from '@/html/html-writer';
@@ -42,6 +46,66 @@ const told = async (file: Uint8Array): Promise<Array<Array<string>>> =>
   );
 const both = (...details: ReadonlyArray<string>): Array<ReadonlyArray<string>> =>
   FORMATS.map(() => details);
+
+/** One pixel, C8 64 32 and half see-through, as a TIFF 6.0 has it: §2, §18 `ExtraSamples` 2. */
+function pixelTiff(): Uint8Array {
+  // Tag, kind (3 is a number of two bytes, 4 of four), how many, and the number or its place.
+  const entries = [
+    [256, 3, 1, 1],
+    [257, 3, 1, 1],
+    [258, 3, 4, 134],
+    [259, 3, 1, 1],
+    [262, 3, 1, 2],
+    [273, 4, 1, 142],
+    [277, 3, 1, 4],
+    [278, 3, 1, 1],
+    [279, 4, 1, 4],
+    [338, 3, 1, 2],
+  ] as const;
+  const directory = entries.flatMap(([tag, kind, count, value]) => [
+    ...u16(tag, kind),
+    ...u32(count),
+    ...u32(value),
+  ]);
+  const head = [0x49, 0x49, 42, 0, ...u32(8), ...u16(entries.length)];
+  return Uint8Array.from([
+    ...[...head, ...directory, ...u32(0)],
+    ...u16(8, 8, 8, 8),
+    ...[200, 100, 50, 128],
+  ]);
+}
+
+describe('a TIFF, which few browsers show', () => {
+  const doc = Ream.parse(word(`<w:p>${drawing()}</w:p>`, pixelTiff(), 'tiff'));
+  const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+  it('goes out as a PNG, and nothing is lost', async () => {
+    const regular = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf'));
+    for (const to of ['html', 'svg', 'md'] as const) {
+      const { bytes, losses } = await doc.convertWithReport(to, { fonts: { regular } });
+      expect(losses).toEqual([]);
+      const [, data] = /data:image\/png;base64,([\w+/=]+)/u.exec(text(bytes))!;
+      const {
+        widthPx,
+        heightPx,
+        data: rgb,
+        smaskData,
+      } = prepareImage(Uint8Array.from(Buffer.from(data!, 'base64')));
+      expect([widthPx, heightPx]).toEqual([1, 1]);
+      // [200, 100, 50] and its opacity, filed line by line.
+      expect([...unzlibSync(rgb)].slice(-3)).toEqual([200, 100, 50]);
+      expect([...unzlibSync(smaskData!)].slice(-1)).toEqual([128]);
+    }
+  });
+
+  it('keeps its name in Markdown that only names it, for its bytes are written by the caller', async () => {
+    const { bytes, losses } = await doc.convertWithReport('md', { images: 'link' });
+    expect(text(bytes)).toContain('(./media/image1.tif)');
+    expect(pictures(losses)).toContain(
+      'degraded: a TIFF picture is kept as it is, and few browsers show one',
+    );
+  });
+});
 
 describe('a picture left out of HTML and Markdown', () => {
   it('is told of when it is a metafile, once for all of them, where it cannot be drawn', async () => {
@@ -107,6 +171,20 @@ describe('a picture left out of HTML and Markdown', () => {
     expect(new TextDecoder().decode(await Ream.parse(file).convert('html'))).toContain(
       'src="data:image/tiff;base64,',
     );
+  });
+
+  it('is told of in SVG too, and in Markdown that only names it', async () => {
+    const fonts = {
+      regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+    };
+    // A codestream of 64 × 128 (ISO/IEC 15444-1 §A.5.1).
+    const siz = [0xff, 0x4f, 0xff, 0x51, 0, 41, 0, 0, 0, 0, 0, 64, 0, 0, 0, 128];
+    const jp2 = Uint8Array.from([...siz, ...new Array<number>(40).fill(0)]);
+    const kept = 'degraded: a JPEG 2000 picture is kept as it is, and few browsers show one';
+    const doc = Ream.parse(word(`<w:p>${drawing()}</w:p>`.repeat(2), jp2, 'jp2'));
+    expect(pictures((await doc.convertWithReport('svg', { fonts })).losses)).toEqual([kept]);
+    const { losses } = await doc.convertWithReport('md', { images: 'link' });
+    expect(pictures(losses)).toContain(kept);
   });
 
   it('is not made up where every picture is shown', async () => {
