@@ -248,6 +248,7 @@ export function readXlsxToSheetDoc(
     ...(bookLang !== undefined ? { eastAsianLang: bookLang } : {}),
     // A book that says nothing of it is 2007's by its application's version (our probe ch12).
     office2007: office2007 || isOfOffice2007(pkg),
+    isWorkbook: true,
     ...(themeVersion !== undefined && themeVersion <= OFFICE_2010_THEME_VERSION
       ? { autoRuleGrey: OLD_THEME_RULE_GREY }
       : {}),

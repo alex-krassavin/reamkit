@@ -724,8 +724,11 @@ export function parseChart(
       return box ? [[part, box] as const] : [];
     }),
   );
-  const overTitle = overlayOf(titleNode) === true;
-  // Unsaid, a legend lies over the plot, but in a chart of Office 2007.
+  // Unsaid, a title and a legend lie over the plot, but in a chart of Office 2007: a
+  // legend wherever the chart is, a title in a workbook, as Excel has it. Word and
+  // PowerPoint have not been asked yet.
+  const overTitle =
+    titleNode !== undefined && (overlayOf(titleNode) ?? (!by2007 && host.isWorkbook === true));
   const overLegend = legend !== undefined && (overlayOf(legend) ?? !by2007);
   const upright = barDir === 'bar' ? 'cat' : 'val';
   const placed: ChartPlacements = {
@@ -787,6 +790,7 @@ export function parseChart(
         }
       : {}),
     ...(Object.keys(formats).length > 0 ? { formats } : {}),
+    ...(overTitle && overlayOf(titleNode) === undefined ? { titleOver: true } : {}),
     ...(overLegend && overlayOf(legend) === undefined ? { legendOver: true } : {}),
     ...(Object.keys(unsaidAxes).length > 0 ? { axes: unsaidAxes } : {}),
     ...(variedUnsaid.length > 0 ? { varied: variedUnsaid } : {}),
@@ -2833,6 +2837,8 @@ export interface ChartHost {
    * they leave unsaid is off, where a chart of any other file has it on.
    */
   readonly office2007?: boolean;
+  /** Whether it is a workbook, whose charts Excel lays out. */
+  readonly isWorkbook?: boolean;
   /** The grey of its charts' automatic rules, where it is not 898989. */
   readonly autoRuleGrey?: string;
   /** The language of the file's East Asian text, where the chart names none. */

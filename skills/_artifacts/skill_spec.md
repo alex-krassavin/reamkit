@@ -6522,7 +6522,10 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
 - **Tick marks** (`c:majorTickMark`, `c:minorTickMark`): the major ones outside and no minor ones in a file of 2007, both across the axis elsewhere. Measured in `ch12`. Ten corpus files change, all
   of 2007, each to what LibreOffice draws: 47813, 60255_extra_drawingparts, WithChart, WithChartSheet, WithThreeCharts, WithTwoCharts, chart_sheet (.xlsx), 5864 and the cooper deck (.pptx), chart-prop.docx.
 - **A legend** (`c:overlay`, §21.2.2.132) lies over the plot where it does not say, and beside it in a file of 2007. Measured in `ch12`. LibreOffice has it beside in both, and so has its profile. One corpus
-  file changes, clone_sheet.xlsx, which names no version: its two legends cover the right end of the plot now. A title without the element stays beside the plot until `ch13` tells.
+  file changes, clone_sheet.xlsx, which names no version: its two legends cover the right end of the plot now.
+- **A title** without the element lies over the plot too in a workbook, and above it in a file of 2007. Until `ch13` was printed it was believed to be above it in every file. Measured in `ch13`: the plot begins where it does
+  without a title, and the title is where it was. LibreOffice has it above in both, and so has its profile. In a document and a deck it stays above until Word has printed a probe (`ChartHost.isWorkbook`): fdo78474.docx,
+  which names no version, holds a screenshot of itself in Word 2007 with the title above the pie. One corpus file changes, clone_sheet.xlsx, which names no version. The titles of axes have the element too, not asked yet and not read.
 - **Points of a colour each** (`c:varyColors`, §21.2.2.227): a group that does not say varies them, a pie of 2007 has all its slices in one. Measured in `ch12`. LibreOffice has one colour in both. The points of
   a line, a scatter and a radar stay in one colour, a loss (`oneColorLine`), told now for a silent group too. A stock chart and a surface have no such element. No corpus file changes.
 - **The parts of a data label** (`c:showVal`, `c:showCatName`, `c:showSerName`, `c:showPercent`, `c:showLegendKey`) are shown where the labels do not name them, and are not in a file of 2007. Measured in `ch12`: "S1; a; 3; 15%"

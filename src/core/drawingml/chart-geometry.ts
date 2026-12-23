@@ -873,11 +873,17 @@ type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: tr
  * …and what LibreOffice reads otherwise: bars below zero are as the others
  * whatever the chart says of them, a logarithmic axis is one of 10 and crossed at
  * its foot, one smoothed line smooths all of its kind, no frame is rounded, a title
- * has a size of its own, and where the chart says nothing its legend is beside the
- * plot, its points are of one colour and its axes are there.
+ * has a size of its own, and where the chart says nothing its title and its legend are
+ * beside the plot, its points are of one colour and its axes are there.
  */
 function asLibreOfficeReads(chart: Chart): LaidChart {
-  const { legendOver, varied = [], titlesByLibreOffice, axes = {} } = chart.automatic ?? {};
+  const {
+    titleOver,
+    legendOver,
+    varied = [],
+    titlesByLibreOffice,
+    axes = {},
+  } = chart.automatic ?? {};
   const inOne = ({ varyColors, ...series }: ChartSeries): ChartSeries =>
     varyColors === undefined ? { ...series, varyColors: false } : series;
   const upright = (series: ChartSeries): ChartSeries => {
@@ -886,7 +892,7 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
     return plain;
   };
   const smoothed = new Set(chart.series.map((s) => s.smooth && (s.type ?? chart.type)));
-  const { legend, ...others } = chart.overlaid ?? {};
+  const { title, legend } = chart.overlaid ?? {};
   const { roundedCorners: _rounded, ...square } = chart;
   return {
     ...square,
@@ -916,7 +922,10 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
     ...(chart.surface && axes.seriesAxis
       ? { surface: { ...chart.surface, seriesAxis: axes.seriesAxis } }
       : {}),
-    overlaid: { ...others, ...(legend && !legendOver ? { legend } : {}) },
+    overlaid: {
+      ...(title && !titleOver ? { title } : {}),
+      ...(legend && !legendOver ? { legend } : {}),
+    },
     series: chart.series
       .map((s, i) => upright(varied.includes(i) ? inOne(s) : s))
       .map((s) => (smoothed.has(s.type ?? chart.type) ? { ...s, smooth: true } : s)),

@@ -3897,6 +3897,8 @@ export interface ChartAutomatic {
    * file that Office 2007 did not write. LibreOffice has it beside the plot.
    */
   readonly legendOver?: true;
+  /** …and its title. */
+  readonly titleOver?: true;
   /**
    * The axes that are deleted because they do not say (§21.2.2.40), in such a file, and
    * how LibreOffice draws them, which has them there.
