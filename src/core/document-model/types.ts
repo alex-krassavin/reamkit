@@ -1970,6 +1970,11 @@ export interface TableReach {
   readonly spareColumns: number;
   /** They are the first ones: the sheet reads from the right. */
   readonly atStart?: true;
+  /**
+   * How many grid columns at the other end repeat the sheet's title columns:
+   * words in them hold no page ({@link TableOverlay.titles}).
+   */
+  readonly titleColumns?: number;
   /** The table after this one is the rest of the same rows. */
   readonly goesOn?: true;
 }
@@ -2097,6 +2102,12 @@ export interface TableOverlay {
   readonly widthPt: Pt;
   /** Where they stand in the table, from its left edge (past a printed row-number column). */
   readonly leftPt: Pt;
+  /**
+   * §18.2.5 — the title columns (`_xlnm.Print_Titles`) this table repeats beside
+   * them: a second window on the sheet, a drawing over it on every page that
+   * repeats them.
+   */
+  readonly titles?: Pick<TableOverlay, 'sheetLeftPt' | 'widthPt' | 'leftPt'>;
   /** §18.3.1.87 — the sheet reads from the right: its first column stands at the right. */
   readonly mirrored?: boolean;
   /**

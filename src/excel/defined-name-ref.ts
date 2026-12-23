@@ -53,8 +53,7 @@ function parseSingleArea(token: string): CellRange | undefined {
 /**
  * Extract the repeated-row range from an `_xlnm.Print_Titles` value, e.g.
  * `"Sheet1!$1:$2"` (rows 1-2) or `"Sheet1!$A:$B,Sheet1!$1:$1"` (cols A-B + row 1).
- * Only the ROW range is recovered — column titles repeat across horizontal page
- * breaks, which the layout does not paginate.
+ * Its columns are {@link parseTitleColumnRange}'s.
  *
  * @param value The defined-name value.
  * @returns The 0-indexed inclusive row range, or `undefined` when no pure row
@@ -72,6 +71,27 @@ export function parseTitleRowRange(
     const b = m[2] !== undefined ? Number(m[2]) : a;
     if (!Number.isInteger(a) || a < 1 || !Number.isInteger(b) || b < 1) continue;
     return { startRow: Math.min(a, b) - 1, endRow: Math.max(a, b) - 1 };
+  }
+  return undefined;
+}
+
+/**
+ * The repeated columns of an `_xlnm.Print_Titles` value: 0 to 1 for
+ * `"Sheet1!$A:$B,Sheet1!$1:$1"`.
+ *
+ * @param value The defined-name value.
+ * @returns The 0-indexed inclusive column range, or `undefined` when no pure
+ *          column range is present.
+ */
+export function parseTitleColumnRange(
+  value: string,
+): { readonly startColumn: number; readonly endColumn: number } | undefined {
+  for (const token of value.split(',')) {
+    const m = /^([A-Z]{1,3})(?::([A-Z]{1,3}))?$/i.exec(stripQualifier(token));
+    if (!m) continue; // not a pure column range
+    const a = parseCellRef(`${m[1]!}1`).column;
+    const b = parseCellRef(`${m[2] ?? m[1]!}1`).column;
+    return { startColumn: Math.min(a, b), endColumn: Math.max(a, b) };
   }
   return undefined;
 }

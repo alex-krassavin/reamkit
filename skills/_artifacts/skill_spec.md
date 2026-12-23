@@ -1415,6 +1415,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Title columns — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
+
+- **Change:** the columns a sheet repeats (`_xlnm.Print_Titles`, `$A:$B`, alone or beside title rows) stand on every page to
+  the right of the one they are on, before that page's own columns. They were read past, and no loss said so.
+- **How:** `parseTitleColumnRange` beside the one for rows. A strip of columns after the titles begins with them and holds
+  what fits beside them (`ColumnBand.titles`, `computeColumnBands`); a sheet fitted to its pages counts them at each
+  page. A drawing over them shows on every page that repeats them, as one over the title rows does
+  (`TableOverlay.titles`). A merged cell or words that run out of them are cut at their edge, a strip's page is kept
+  only by its own columns, and printed headings have their letters.
+- **As LibreOffice prints them;** the same three workbooks have them there. Not measured in Excel: whether words that run out
+  of a title column go on over the column beside it on a later page, and what it does where a column has no room
+  beside the titles. There we leave them out, as a title row that leaves no room for its page.
+- **Open:** title rows or columns that lie outside a stated print area do not print, and nothing says so.
+- **Outputs:** PDF, and .docx from a workbook. HTML, SVG and Markdown show the sheet whole and do not change.
+- **Skills, docs:** `scope.md`: Excel, the print model.
+- **Checks:** `tests/sheet-title-columns.test.ts`, ten cases, seven failing on the code before. Of 654 workbooks three have
+  title columns (RepeatingRowsCols.xlsx, tdf112567.xlsx, 15228.xls), and one is wide enough to repeat them: 15228.xls, on
+  three pages of two sheets.
+
 ### Row breaks and charts over empty cells — 2026-12-23, reamkit 1.40.0 (v1 after 2a05baf)
 
 - **Change, breaks:** a row the file starts a page with starts one also where the rows above it on the page hold nothing

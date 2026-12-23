@@ -47,6 +47,7 @@ import {
   printableHeightPt,
   printableWidthPt,
   resolvePrintArea,
+  resolvePrintTitleColumns,
   resolvePrintTitleRows,
   sectionFromWorksheet,
   slicerTable,
@@ -287,6 +288,9 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // window shows the whole sheet, once.
     const printArea = screen ? undefined : resolvePrintArea(sheet.definedNames, sheetIdx);
     const titleRows = screen ? undefined : resolvePrintTitleRows(sheet.definedNames, sheetIdx);
+    const titleColumns = screen
+      ? undefined
+      : resolvePrintTitleColumns(sheet.definedNames, sheetIdx);
     const gridBody = worksheetToBody(ws.grid, sheet.sharedStrings, sheet.styles, sheet.date1904, {
       ...(screen ? { screen } : {}),
       ...(options.spill === false ? { spill: false } : {}),
@@ -294,6 +298,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
       ...(screen && options.wholeSheetPages === true ? { image: true } : {}),
       ...(printArea ? { printArea } : {}),
       ...(titleRows ? { titleRows } : {}),
+      ...(titleColumns ? { titleColumns } : {}),
       // The grid a window draws is the view's; the one paper gets is the print
       // options'.
       gridLines: screen
@@ -1213,7 +1218,10 @@ function intoOverlays(
     const over = drawings.filter((d) => {
       const span = floatSpanPt(d);
       return (
-        span !== undefined && span.left < o.sheetLeftPt + o.widthPt && span.right > o.sheetLeftPt
+        span !== undefined &&
+        [o, ...(o.titles ? [o.titles] : [])].some(
+          (seen) => span.left < seen.sheetLeftPt + seen.widthPt && span.right > seen.sheetLeftPt,
+        )
       );
     });
     for (const d of over) taken.add(d);

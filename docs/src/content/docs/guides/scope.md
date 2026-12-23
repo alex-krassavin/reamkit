@@ -739,7 +739,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   print titles, manual page breaks, horizontal/vertical centering, and **column-band
   pagination**: a sheet wider than the page (and not fit-to-width) splits across
   pages, all rows of the left columns first, then the next band ("down, then over"),
-  honouring manual column breaks — instead of being squeezed onto one page width.
+  honouring manual column breaks — instead of being squeezed onto one page width. The
+  title columns of a sheet stand before each later band, as its title rows over each page.
   Printed row and column headings shrink with a sheet the print scale fits; a chart
   sheet prints landscape unless it says otherwise, its chart filling the page.
   A workbook with a password to open is refused with an error that says so.

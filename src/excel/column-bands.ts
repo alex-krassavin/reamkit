@@ -127,6 +127,8 @@ export interface ColumnBand {
   readonly start: number;
   /** Last local column index (inclusive). */
   readonly end: number;
+  /** The title columns, further left on the sheet, that stand before it on its pages. */
+  readonly titles?: { readonly start: number; readonly end: number };
 }
 
 /**
@@ -146,33 +148,44 @@ export interface WordsAcross {
  * at least one column — a single column wider than the page stands alone (the
  * layout shrinks it, the one case where fitting is unavoidable).
  *
+ * Every band after the title columns repeats them, and has the room left beside
+ * them; one whose first column does not fit there goes without.
+ *
  * @param columnWidths     Per-column widths in twips, by local index.
  * @param contentWidthTwips The printable content width one band must fit within.
  * @param colBreaks        Local column indices that force a new band.
+ * @param titles           The title columns (§18.2.5 `_xlnm.Print_Titles`), if any are here.
  * @returns The bands in left-to-right order.
  */
 export function computeColumnBands(
   columnWidths: ReadonlyArray<number>,
   contentWidthTwips: number,
   colBreaks: ReadonlySet<number>,
+  titles?: ColumnBand,
 ): Array<ColumnBand> {
   const n = columnWidths.length;
   if (n === 0) return [];
+  const titleTwips = titles
+    ? columnWidths.slice(titles.start, titles.end + 1).reduce((sum, w) => sum + w, 0)
+    : 0;
   const bands: Array<ColumnBand> = [];
   let start = 0;
   let acc = 0;
+  let repeated: Pick<ColumnBand, 'titles'> = {};
   for (let c = 0; c < n; c++) {
     const w = columnWidths[c] ?? 0;
     const atBreak = c > start && colBreaks.has(c);
     const overflows = c > start && acc + w > contentWidthTwips;
     if (atBreak || overflows) {
-      bands.push({ start, end: c - 1 });
+      bands.push({ start, end: c - 1, ...repeated });
       start = c;
-      acc = 0;
+      const hasTitles = titles && c > titles.end && titleTwips + w <= contentWidthTwips;
+      repeated = hasTitles ? { titles } : {};
+      acc = hasTitles ? titleTwips : 0;
     }
     acc += w;
   }
-  bands.push({ start, end: n - 1 });
+  bands.push({ start, end: n - 1, ...repeated });
   return bands;
 }
 
@@ -220,10 +233,18 @@ export function bandedTables(
   spareColumns = 0,
 ): Array<BodyElement> {
   const cutter = words ? new BandCutter(columnWidths, words) : undefined;
+  // The title columns are cut by one of their own, which keeps count of the
+  // merged cells apart from the band's.
+  const titleCutter = words ? new BandCutter(columnWidths, words) : undefined;
+  const leftOf = (column: number): number =>
+    columnWidths.slice(0, column).reduce((sum, w) => sum + w, 0);
   const firstSpare = columnWidths.length - spareColumns;
   return bands.flatMap((band, bandIndex) => {
-    const bandLeft = columnWidths.slice(0, band.start).reduce((sum, w) => sum + w, 0);
+    const bandLeft = leftOf(band.start);
     const bandTwips = columnWidths.slice(band.start, band.end + 1);
+    const { titles } = band;
+    const titleTwips = titles ? columnWidths.slice(titles.start, titles.end + 1) : [];
+    const titlesPt = titleTwips.reduce((sum, w) => sum + twipsToPt(w), 0);
     const grid = bandTwips.map((w) => twipsToPt(w));
     // §20.5 — the part of the sheet this band prints, for the drawings over
     // it (TableOverlay): put in later, and empty until then.
@@ -235,7 +256,16 @@ export function bandedTables(
             overlay: {
               sheetLeftPt: pt(sheetLeftPt),
               widthPt: pt(sheetRightPt - sheetLeftPt),
-              leftPt: pt(leftPt),
+              leftPt: pt(leftPt + titlesPt),
+              ...(titles
+                ? {
+                    titles: {
+                      sheetLeftPt: pt(sheet.sheetLeftPt + twipsToPt(leftOf(titles.start))),
+                      widthPt: pt(titlesPt),
+                      leftPt: pt(leftPt),
+                    },
+                  }
+                : {}),
               drawings: [],
             },
           }
@@ -316,18 +346,41 @@ export function bandedTables(
     const spare = Math.max(0, band.end + 1 - Math.max(band.start, firstSpare));
     const isGuess = spare > 0 || (mayGo && !isCertain(bandRows[bandRows.length - 1]!));
     const reachOf = (goesOn: boolean): { reach?: TableReach } =>
-      isGuess ? { reach: { spareColumns: spare, ...(goesOn ? { goesOn: true } : {}) } } : {};
+      isGuess
+        ? {
+            reach: {
+              spareColumns: spare,
+              ...(titles ? { titleColumns: titleTwips.length } : {}),
+              ...(goesOn ? { goesOn: true } : {}),
+            },
+          }
+        : {};
     const marked = (row: TableRow): TableRow =>
       mayGo && !isCertain(row)
         ? { ...row, properties: { ...row.properties, ifReached: true } }
         : row;
     if (isGuess) for (const part of parts) part.rows = part.rows.map(marked);
+    // The titles go in front last: what the band prints hangs on its own cells.
+    if (titles) {
+      const titlesOf = ({ cells }: TableRow): Array<TableCell> =>
+        titleCutter?.partOf(cells, titles) ?? sliceRowCells(cells, titles);
+      let at = 0;
+      for (const part of parts) {
+        part.rows = part.rows.map((row) => ({
+          ...row,
+          cells: [...titlesOf(rows[at++]!), ...row.cells],
+        }));
+      }
+    }
     return parts.map((part, partIndex) => {
       const headed = headings
         ? withHeadingBand(
             part.rows,
-            bandTwips,
-            headings.columns.slice(band.start, band.end + 1),
+            [...titleTwips, ...bandTwips],
+            [
+              ...(titles ? headings.columns.slice(titles.start, titles.end + 1) : []),
+              ...headings.columns.slice(band.start, band.end + 1),
+            ],
             part.numbers,
             headings.band,
           )
@@ -337,7 +390,9 @@ export function bandedTables(
         table: {
           properties: { ...properties, ...reachOf(partIndex < parts.length - 1) },
           ...overlayAt(headed ? twipsToPt(headings?.band?.colTwips ?? HEADING_COL_TWIPS) : 0),
-          grid: headed ? headed.widths.map((w) => twipsToPt(w)) : grid,
+          grid: headed
+            ? headed.widths.map((w) => twipsToPt(w))
+            : [...titleTwips.map((w) => twipsToPt(w)), ...grid],
           // The break that starts a band belongs to whatever row comes FIRST.
           // Set on the band's own first row above, prepending the letters row
           // pushed it to second place: the heading printed at the top of a page

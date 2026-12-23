@@ -1,6 +1,6 @@
 export { parseCellRef, formatCellRef } from '@/excel/cell-reference';
 export type { CellAddress } from '@/excel/cell-reference';
-export { parseAreaRef, parseTitleRowRange } from '@/excel/defined-name-ref';
+export { parseAreaRef, parseTitleColumnRange, parseTitleRowRange } from '@/excel/defined-name-ref';
 export type { CellRange } from '@/excel/defined-name-ref';
 export { parseSharedStrings } from '@/excel/shared-strings-parser';
 export { parseWorkbook } from '@/excel/workbook-parser';

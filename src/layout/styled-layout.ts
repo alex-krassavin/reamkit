@@ -1936,6 +1936,8 @@ interface OverlayLaidOut {
   readonly sheetLeftPt: number;
   readonly widthPt: number;
   readonly leftPt: number;
+  /** The title columns repeated beside them ({@link TableOverlay.titles}). */
+  readonly titles?: TableOverlay['titles'];
   readonly mirrored: boolean;
   /** Each drawing, its top-left corner in the sheet's own frame. */
   readonly drawings: ReadonlyArray<{
@@ -19017,6 +19019,7 @@ function layoutOverlay(
     sheetLeftPt: overlay.sheetLeftPt,
     widthPt: overlay.widthPt,
     leftPt: overlay.leftPt,
+    ...(overlay.titles ? { titles: overlay.titles } : {}),
     mirrored: overlay.mirrored === true,
     drawings,
   };
@@ -24973,11 +24976,13 @@ class SheetView {
         lastRun.bottomYUp -= more;
       }
     }
-    for (const run of this.runs) {
+    const parts = o.titles ? [o.titles, o] : [o];
+    const windows = this.runs.flatMap((run) => parts.map((part) => ({ run, part })));
+    for (const { run, part } of windows) {
       const window: PageWindow = {
-        x: pt(this.tableX + o.leftPt),
+        x: pt(this.tableX + part.leftPt),
         y: pt(pageHeight - run.topYUp),
-        width: pt(o.widthPt),
+        width: pt(part.widthPt),
         height: pt(run.topYUp - run.bottomYUp),
       };
       o.drawings.forEach((d, i) => {
@@ -24991,9 +24996,10 @@ class SheetView {
         ) {
           return;
         }
-        const left = d.xPt - o.sheetLeftPt;
-        if (left - d.swingXPt > o.widthPt || left + block.widthPt + d.swingXPt < 0) return;
-        const x = this.tableX + o.leftPt + (o.mirrored ? o.widthPt - left - block.widthPt : left);
+        const left = d.xPt - part.sheetLeftPt;
+        if (left - d.swingXPt > part.widthPt || left + block.widthPt + d.swingXPt < 0) return;
+        const x =
+          this.tableX + part.leftPt + (o.mirrored ? part.widthPt - left - block.widthPt : left);
         const items: Array<PageItem> = [];
         const from = run.steps.filter((step) => step.sheetTop <= d.yPt + 1e-6).at(-1) ?? run;
         emitDrawing(block, x, from.topYUp - (d.yPt - from.sheetTop), items, pageHeight, undefined);

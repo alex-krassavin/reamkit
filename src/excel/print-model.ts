@@ -77,6 +77,7 @@ import {
   generalToWidth,
   numberFormatColorHex,
   parseAreaRef,
+  parseTitleColumnRange,
   parseTitleRowRange,
 } from '@/excel';
 import {
@@ -637,6 +638,17 @@ export function resolvePrintTitleRows(
   return undefined;
 }
 
+/** ECMA-376 §18.2.5 — `_xlnm.Print_Titles` → the repeated columns (0-indexed). */
+export function resolvePrintTitleColumns(
+  definedNames: ReadonlyArray<DefinedName>,
+  sheetIdx: number,
+): { readonly startColumn: number; readonly endColumn: number } | undefined {
+  const titles = definedNames.find(
+    (dn) => dn.name === PRINT_TITLES_NAME && dn.localSheetId === sheetIdx,
+  );
+  return titles && parseTitleColumnRange(titles.value);
+}
+
 // ECMA-376 §18.3.1.63/§18.3.1.65 — print scaling. Excel either honors an
 // explicit <pageSetup scale="N"> (percent) or, when <pageSetUpPr fitToPage="1">,
 // shrinks the sheet so it fits `fitToWidth` pages across. We model both as a
@@ -748,6 +760,8 @@ interface FitGeometry {
   readonly colTwips: ReadonlyArray<number>;
   /** Indices into `colTwips` that start a new band (manual `<colBreaks>`). */
   readonly colBreaks: ReadonlySet<number>;
+  /** Width of the `_xlnm.Print_Titles` columns, repeated on every page to the right of the first. */
+  readonly titleColTwips?: number;
 }
 
 /**
@@ -849,7 +863,13 @@ function computePrintScale(
     // and the row boundaries it also ignores mean only 50 % fits.
     if (fitW >= 1 && geometry.colTwips.length > 0) {
       sW = searchFitScale(sW, fitW, (scale) =>
-        pageCountAtScale(geometry.colTwips, geometry.colBreaks, 0, contentWidthTwips, scale),
+        pageCountAtScale(
+          geometry.colTwips,
+          geometry.colBreaks,
+          geometry.titleColTwips ?? 0,
+          contentWidthTwips,
+          scale,
+        ),
       );
     }
     if (fitH >= 1 && geometry.rowTwips.length > 0) {
@@ -927,6 +947,8 @@ interface PrintModelOptions {
   // Rows in this range are flagged isHeader so the renderer repeats them at the
   // top of each continuation page.
   readonly titleRows?: { readonly startRow: number; readonly endRow: number };
+  // …and its repeated columns, which every band after them begins with.
+  readonly titleColumns?: { readonly startColumn: number; readonly endColumn: number };
   // E-SHEET SC2 tail (TC3) — sheet name → grid, for sparklines whose data range
   // is sheet-qualified (Sheet2!A1:C1), and (W9 tail) an `expression` CF rule that
   // references another sheet or a defined name. Absent ⇒ same-sheet resolution only.
@@ -1540,6 +1562,16 @@ function gridBody(
     }
     fitRowTwips.push(twips);
   }
+  // §18.2.5 — the title columns that print, by their place among the visible ones.
+  const titleSpan = visibleCols.flatMap((c, i) =>
+    print.titleColumns &&
+    c + colStart >= print.titleColumns.startColumn &&
+    c + colStart <= print.titleColumns.endColumn
+      ? [i]
+      : [],
+  );
+  const titleColumns =
+    titleSpan.length > 0 ? { start: titleSpan[0]!, end: titleSpan.at(-1)! } : undefined;
   const manualColBreaks = new Set(honouredBreaks(worksheet, 'cols'));
   const fitColBreaks = new Set<number>();
   visibleCols.forEach((c, i) => {
@@ -1562,6 +1594,7 @@ function gridBody(
           titleTwips: fitTitleTwips,
           colTwips: visibleWidths,
           colBreaks: fitColBreaks,
+          titleColTwips: titleSpan.reduce((sum, i) => sum + visibleWidths[i]!, 0),
         },
       );
   const scaled = printScale < 0.999;
@@ -1718,7 +1751,7 @@ function gridBody(
       bandsAcross(worksheet, wide) &&
       (total > width || breaks.size > 0)
     ) {
-      for (const band of computeColumnBands(widthsForBands, width, breaks)) {
+      for (const band of computeColumnBands(widthsForBands, width, breaks, titleColumns)) {
         for (let i = band.start; i <= band.end; i++) {
           bandEndOfCol.set(visibleCols[i] ?? i, visibleCols[band.end] ?? band.end);
         }
@@ -2722,7 +2755,7 @@ function gridBody(
     bandsAcross(worksheet, fitWide) &&
     (bandTotal > contentWidthTwips || colBreaksLocal.size > 0)
   ) {
-    const bands = computeColumnBands(bandWidths, contentWidthTwips, colBreaksLocal);
+    const bands = computeColumnBands(bandWidths, contentWidthTwips, colBreaksLocal, titleColumns);
     if (bands.length > 1) {
       if (print.bandSink) {
         print.bandSink.lefts = bands.map((band) =>
@@ -4351,6 +4384,18 @@ function mirrorTable(table: Table, screen: boolean): Table {
                 table.overlay.leftPt -
                 table.overlay.widthPt,
             ),
+            ...(table.overlay.titles
+              ? {
+                  titles: {
+                    ...table.overlay.titles,
+                    leftPt: pt(
+                      table.grid.reduce((sum, w) => sum + w, 0) -
+                        table.overlay.titles.leftPt -
+                        table.overlay.titles.widthPt,
+                    ),
+                  },
+                }
+              : {}),
             mirrored: true,
           },
         }

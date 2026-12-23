@@ -40,9 +40,12 @@ export function asReached(
   parts: ReadonlyArray<Table>,
   shown: ReadonlyArray<ReadonlyArray<WordsShown>>,
 ): Array<Table | undefined> {
-  const { spareColumns = 0, atStart = false } = parts[0]?.properties.reach ?? {};
+  const { spareColumns = 0, atStart = false, titleColumns = 0 } = parts[0]?.properties.reach ?? {};
   const grid = parts[0]?.grid ?? [];
-  const words = shown.flat();
+  const isOwn = ({ column }: WordsShown): boolean =>
+    atStart ? column < grid.length - titleColumns : column >= titleColumns;
+  const own = shown.map((words) => words.filter(isOwn));
+  const words = own.flat();
   let unused = 0;
   const left = words.reduce((least, w) => Math.min(least, w.fromPt), Infinity);
   const right = words.reduce((most, w) => Math.max(most, w.toPt), -Infinity);
@@ -53,11 +56,11 @@ export function asReached(
     if (atStart ? left < edge - HAIR_PT : right > edge + HAIR_PT) break;
     unused++;
   }
-  if (unused === grid.length) return parts.map(() => undefined);
+  if (unused + titleColumns === grid.length) return parts.map(() => undefined);
   const out: Array<Table | undefined> = [];
   let isLast = true;
   for (let i = parts.length - 1; i >= 0; i--) {
-    const rows = isLast ? withoutBlankEnd(parts[i]!.rows, shown[i] ?? []) : parts[i]!.rows;
+    const rows = isLast ? withoutBlankEnd(parts[i]!.rows, own[i] ?? []) : parts[i]!.rows;
     if (rows.length > 0) isLast = false;
     out[i] = rows.length > 0 ? withColumns({ ...parts[i]!, rows }, unused, atStart) : undefined;
   }
@@ -113,7 +116,15 @@ function withColumns(table: Table, unused: number, atStart: boolean): Table {
     grid: table.grid.slice(from, to),
     rows: table.rows.map((row) => ({ ...row, cells: cellsOf(row) })),
     ...(overlay && gonePt > 0
-      ? { overlay: { ...overlay, leftPt: pt(overlay.leftPt - gonePt) } }
+      ? {
+          overlay: {
+            ...overlay,
+            leftPt: pt(overlay.leftPt - gonePt),
+            ...(overlay.titles
+              ? { titles: { ...overlay.titles, leftPt: pt(overlay.titles.leftPt - gonePt) } }
+              : {}),
+          },
+        }
       : {}),
   };
 }
