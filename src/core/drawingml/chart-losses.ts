@@ -63,6 +63,10 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
     severity: 'degraded',
     detail: 'the cylinders, cones or pyramids of a 3-D bar chart are drawn as boxes',
   },
+  labelKeys: {
+    severity: 'dropped',
+    detail: 'the keys of the legend beside the data labels of a chart are left out',
+  },
   logScale: { severity: 'degraded', detail: 'a logarithmic axis of a chart is drawn linear' },
 };
 

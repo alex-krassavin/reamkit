@@ -451,13 +451,15 @@ export function parseChart(
       ? Number(poVal(poChildren(group).find((c) => poIs(c, 'c:firstSliceAng'))))
       : Number.NaN;
   const firstSliceAngle = Number.isFinite(firstSliceRaw) ? firstSliceRaw : undefined;
-  const showValues = group ? chartShowsValues(group) : false;
+  const showValues = group ? chartShowsValues(group, by2007) : false;
   const firstSerNode = group ? poChildren(group).find((c) => poIs(c, 'c:ser')) : undefined;
-  const dataLabels = dataLabelsOf(group, firstSerNode, resolveColor);
+  const dataLabels = dataLabelsOf(group, firstSerNode, resolveColor, by2007);
   // Where its series do not all show the same, each says what it shows.
-  const seriesLabels = serNodes.map((ser, i) => dataLabelsOf(serGroups[i], ser, resolveColor));
+  const seriesLabels = serNodes.map((ser, i) =>
+    dataLabelsOf(serGroups[i], ser, resolveColor, by2007),
+  );
   for (const [i, ser] of serNodes.entries()) {
-    const points = pointDataLabels(ser, seriesLabels[i], resolveColor);
+    const points = pointDataLabels(ser, seriesLabels[i], resolveColor, by2007);
     if (points.length > 0) series[i] = { ...series[i]!, pointDataLabels: points };
   }
   const shown = seriesLabels.map((labels) => JSON.stringify({ ...NO_LABELS, ...labels }));
@@ -940,11 +942,13 @@ function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndraw
       if (poIs(own, 'c:dropLines') && TYPE_OF_TAG[tag] === 'area') found.add('dropLines');
       if (isShapedBar(own)) found.add('barShape');
       if (isSolidBubble(own)) found.add('flatBubbles');
+      if (showsKey(own, by2007)) found.add('labelKeys');
       if (!poIs(own, 'c:ser')) continue;
       for (const said of poChildren(own)) {
         if (poIs(said, 'c:trendline')) found.add('trendline');
         if (poIs(said, 'c:errBars')) found.add('errorBars');
         if (isShapedBar(said)) found.add('barShape');
+        if (showsKey(said, by2007)) found.add('labelKeys');
         if (tag === 'c:bubbleChart' && isSolidBubble(said)) found.add('flatBubbles');
       }
     }
@@ -986,6 +990,13 @@ const hasPicture = (spPr: PoNode): boolean => poChildren(spPr).some((c) => poIs(
 /** A `c:shape` that makes a 3-D bar something other than a box. */
 function isShapedBar(node: PoNode): boolean {
   return poIs(node, 'c:shape') && (poVal(node) ?? 'box') !== 'box';
+}
+
+/** §21.2.2.184 — whether data labels, or one of them, show the key of their series. */
+function showsKey(labels: PoNode, by2007: boolean): boolean {
+  if (!(poIs(labels, 'c:dLbls') || poIs(labels, 'c:dLbl')) || isDeleted(labels)) return false;
+  const said = poToggle(poChildren(labels).find((c) => poIs(c, 'c:showLegendKey')));
+  return (said ?? !by2007) || poChildren(labels).some((own) => showsKey(own, by2007));
 }
 
 /** A `c:bubble3D` that has bubbles drawn as balls. */
@@ -2092,10 +2103,10 @@ function cachedFormats(
 }
 
 // A c:dLbls with <c:showVal val="1"/> — group-level or on any series.
-function dLblsShowVal(dLbls: PoNode | undefined): boolean {
-  if (!dLbls) return false;
+function dLblsShowVal(dLbls: PoNode | undefined, by2007: boolean): boolean {
+  if (!dLbls || isDeleted(dLbls)) return false;
   const v = poVal(poChildren(dLbls).find((c) => poIs(c, 'c:showVal')));
-  return v === '1' || v === 'true';
+  return v === undefined ? !by2007 : v === '1' || v === 'true';
 }
 
 /** §21.2.2.49 — an element's own `c:dLbls`. */
@@ -2116,13 +2127,14 @@ function dataLabelsOf(
   group: PoNode | undefined,
   ser: PoNode | undefined,
   resolveColor: ColorResolver,
+  by2007: boolean,
 ): ChartDataLabels | undefined {
   const groupLabels = labelsNode(group);
   const seriesLabels = labelsNode(ser);
   if (!groupLabels && !seriesLabels) return undefined;
   return withSizes({
-    ...shownBy(groupLabels, resolveColor),
-    ...shownBy(seriesLabels, resolveColor),
+    ...shownBy(groupLabels, resolveColor, by2007),
+    ...shownBy(seriesLabels, resolveColor, by2007),
   });
 }
 
@@ -2131,14 +2143,25 @@ function withSizes({ showBubbleSize, ...labels }: ChartDataLabels): ChartDataLab
   return showBubbleSize ? { ...labels, showBubbleSize } : labels;
 }
 
-/** What one `c:dLbls` or `c:dLbl` says its labels show. */
-function shownBy(dLbls: PoNode | undefined, resolveColor: ColorResolver): ChartDataLabels {
+/**
+ * What one `c:dLbls` or `c:dLbl` says its labels show. A part it does not name is
+ * shown, but in a chart of Office 2007 (our probe ch12).
+ */
+function shownBy(
+  dLbls: PoNode | undefined,
+  resolveColor: ColorResolver,
+  by2007: boolean,
+): ChartDataLabels {
   if (!dLbls) return {};
   const kids = poChildren(dLbls);
   if (isDeleted(dLbls)) return NO_LABELS;
   const flag = (tag: string): Partial<Record<string, boolean>> => {
     const v = poVal(kids.find((c) => poIs(c, tag)));
     return v === undefined ? {} : { [tag.slice(2)]: v === '1' || v === 'true' };
+  };
+  const part = (tag: string): Partial<Record<string, boolean>> => {
+    const said = flag(tag);
+    return by2007 || Object.keys(said).length > 0 ? said : { [tag.slice(2)]: true };
   };
   const separatorNode = kids.find((c) => poIs(c, 'c:separator'));
   const numFmt = kids.find((c) => poIs(c, 'c:numFmt'));
@@ -2153,10 +2176,10 @@ function shownBy(dLbls: PoNode | undefined, resolveColor: ColorResolver): ChartD
     poFindDescendant(ext, 'c15:leaderLines') ?? kids.find((c) => poIs(c, 'c:leaderLines'));
   const leaderLine = lineStyleOf(lines, resolveColor);
   return {
-    ...flag('c:showVal'),
-    ...flag('c:showCatName'),
-    ...flag('c:showSerName'),
-    ...flag('c:showPercent'),
+    ...part('c:showVal'),
+    ...part('c:showCatName'),
+    ...part('c:showSerName'),
+    ...part('c:showPercent'),
     ...flag('c:showBubbleSize'),
     ...flag('c:showLeaderLines'),
     ...(newer ? { showLeaderLines: true } : {}),
@@ -2177,6 +2200,7 @@ function pointDataLabels(
   ser: PoNode,
   shown: ChartDataLabels | undefined,
   resolveColor: ColorResolver,
+  by2007: boolean,
 ): NonNullable<ChartSeries['pointDataLabels']> {
   const typed = new Set(customDataLabels(ser).map((label) => label.idx));
   const words = (l: ChartDataLabels): string =>
@@ -2188,7 +2212,7 @@ function pointDataLabels(
   const rest = { ...NO_LABELS, ...shown };
   return ownLabels(ser).flatMap(({ idx, dLbl }) => {
     if (typed.has(idx)) return [];
-    const own = withSizes({ ...rest, ...shownBy(dLbl, resolveColor) });
+    const own = withSizes({ ...rest, ...shownBy(dLbl, resolveColor, by2007) });
     return words(own) === words(rest) ? [] : [{ ...own, idx }];
   });
 }
@@ -2233,11 +2257,17 @@ function labelPlacements(ser: PoNode): NonNullable<ChartSeries['pointLabelPlacem
   });
 }
 
-function chartShowsValues(group: PoNode): boolean {
-  if (dLblsShowVal(poChildren(group).find((c) => poIs(c, 'c:dLbls')))) return true;
+function chartShowsValues(group: PoNode, by2007: boolean): boolean {
+  if (
+    dLblsShowVal(
+      poChildren(group).find((c) => poIs(c, 'c:dLbls')),
+      by2007,
+    )
+  )
+    return true;
   for (const ser of poChildren(group)) {
-    if (poIs(ser, 'c:ser') && dLblsShowVal(poChildren(ser).find((c) => poIs(c, 'c:dLbls'))))
-      return true;
+    const own = poIs(ser, 'c:ser') && poChildren(ser).find((c) => poIs(c, 'c:dLbls'));
+    if (own && dLblsShowVal(own, by2007)) return true;
   }
   return false;
 }

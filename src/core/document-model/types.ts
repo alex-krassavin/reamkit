@@ -2869,6 +2869,7 @@ export type ChartUndrawn =
   | 'effects'
   | 'flat'
   | 'barShape'
+  | 'labelKeys'
   | 'logScale';
 
 /** A per-point colour override (`c:dPt`) at series index `idx`. */

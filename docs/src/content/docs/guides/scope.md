@@ -1279,7 +1279,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).
 - **Parts of charts.** Trend lines, error bars, a data table under the plot and a stacked
-  chart's series lines are left out; shapes drawn over a chart are drawn, but not written
+  chart's series lines are left out, and so are the legend keys beside data labels; shapes drawn over a chart are drawn, but not written
   back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs, a 3-D surface in flat colours without light and shade, a 3-D line or area
   chart flat, a 3-D bar that is a cylinder or a cone as a box, and a logarithmic axis
   linear. A pattern that fills a part of a chart is its even tone, and so is a gradient along

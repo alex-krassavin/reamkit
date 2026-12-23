@@ -115,4 +115,19 @@ describe('what a chart leaves unsaid', () => {
     expect(both({ kind: 'stockChart', head: '' })[0].undrawn).toBeUndefined();
     expect(both({ kind: 'lineChart', head: '' })[0].undrawn).toEqual(['oneColorLine']);
   });
+
+  it('are the parts of its labels, and none but the stated in Office 2007', () => {
+    const labels = '<c:dLbls><c:showVal val="1"/></c:dLbls>';
+    const [today, in2007] = both({ labels });
+    const texts = (chart: Chart) => sceneOf(chart).labels.map((l) => l.text);
+    expect(texts(today)).toContain('S1, a, 4');
+    expect(texts(in2007)).toContain('4');
+    expect(texts(in2007).join()).not.toContain('S1');
+    // A key beside each is among them, and is not drawn.
+    expect(today.undrawn).toEqual(['labelKeys']);
+    expect(in2007.undrawn).toBeUndefined();
+    const [off] = both({ labels: '<c:dLbls><c:delete val="1"/></c:dLbls>' });
+    expect(texts(off).join()).not.toContain('S1');
+    expect(off.undrawn).toBeUndefined();
+  });
 });

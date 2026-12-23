@@ -6202,6 +6202,8 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
   file changes, clone_sheet.xlsx, which names no version: its two legends cover the right end of the plot now. A title without the element stays beside the plot until `ch13` tells.
 - **Points of a colour each** (`c:varyColors`, §21.2.2.227): a group that does not say varies them, a pie of 2007 has all its slices in one. Measured in `ch12`. LibreOffice has one colour in both. The points of
   a line, a scatter and a radar stay in one colour, a loss (`oneColorLine`), told now for a silent group too. A stock chart and a surface have no such element. No corpus file changes.
+- **The parts of a data label** (`c:showVal`, `c:showCatName`, `c:showSerName`, `c:showPercent`, `c:showLegendKey`) are shown where the labels do not name them, and are not in a file of 2007. Measured in `ch12`: "S1; a; 3; 15%"
+  beside the key. The key is not drawn, a loss of its own (`labelKeys`). No corpus file changes.
 - **Skills:** none speaks of what a chart leaves unsaid.
 - **Checks:** `tests/chart-unsaid.test.ts`, a case for each element, the same chart read as a file of 2007 and as one of today.
 
