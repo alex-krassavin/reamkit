@@ -6099,10 +6099,31 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   in LibreOffice (our probe trs15, both within 0.1 pt).
 - **Inferred:** the automatic space after (`w:afterAutospacing`); the space between two paragraphs in a slide's turned
   cell, which counts now too (no deck of the corpus has any).
-- **Not done:** the borders and the shading of a paragraph on its side; the first row of a document, which Word gives a
-  line though its marks are hidden (trv15).
+- **Not done:** the borders and the shading of a paragraph on its side.
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/sideways-cells.test.ts`, `tests/table-parser.test.ts`.
+
+### Cells that hide their end-of-cell mark — 2026-12-24, reamkit 1.40.1 (v1 after 85150a4)
+
+- **Change:** `w:hideMark` (§17.4.20) hides the line of the end-of-cell mark alone, that is of a cell's last paragraph where
+  nothing is in it.
+  - An empty paragraph over it counts like any other. We left out every empty one, so words under an empty line hung out of
+    their row, 24 pt and more over what came after the table (trz15, sixteen places within 0.3 pt of Word's).
+  - A last paragraph that holds a picture counts. Its height was left out.
+  - A document that opens with a table whose first cell holds nothing but its mark has the first row as high as that mark's
+    line, hidden or not. The marks beside it do not count, nor does one under text, one of a later table, section or
+    page, of a nested table, a header or a footer (trv15, trw15, trx15, trb16, and try15 with a cell on its side, each
+    within 0.3 pt).
+- **LibreOffice** leaves the marks out of a row only where each of its cells is one empty paragraph that hides its mark and none is merged with
+  a cell of another row; else it counts them all (trb16 and tra16, 0.5 pt of rules apart). The profile does so now.
+  It has no rule for the first row.
+- **Counted:** 20 of 1156 corpus files have such cells. Four change to the eye (fdo76316.docx, lvlPicBulletId.docx,
+  table-btlr-center.docx, tdf123104.docx), one in its bytes alone (bug59058.docx); under `'libreoffice'` bnc865381.docx too. No page
+  count does. There each comes nearer to LibreOffice's page: table-btlr-center from 56.6 to 1.5 pt, tdf123104 25.7 to 0.4,
+  lvlPicBulletId 15.2 to 10.0, bnc865381 1.7 to 0.5.
+- **Not done:** a `.doc` says it too (`sprmTCellFHideMark`); we don't read that. A row of bare marks is 1 pt higher than LibreOffice's.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/hidden-cell-marks.test.ts`.
 
 ### Where a Word table stands and how wide it is — 2026-12-22, reamkit 1.39.0 (v1 after the drawings lifted out of their lines)
 

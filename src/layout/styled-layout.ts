@@ -3900,6 +3900,58 @@ function withTablesInFrames(parts: DocumentParts): DocumentParts {
 }
 
 /**
+ * A Word document's body, the mark of its first cell counted though the cell hides it, where
+ * that mark is the document's very first paragraph. In Word a document that opens with such a
+ * table has its first row as high as that line, whatever the marks beside it (our probes trv15
+ * and trx15). A mark under text goes without (trb16), as does the first row of a later table,
+ * of a section, a page, a header, a footer or a nested table (trw15). LibreOffice knows no
+ * such row.
+ */
+function withFirstMark(
+  body: ReadonlyArray<BodyElement>,
+  options: StyledRenderOptions,
+): ReadonlyArray<BodyElement> {
+  const first = body[0];
+  if (options.typesetBy !== 'word' || options.layoutProfile === 'libreoffice') return body;
+  if (first?.kind !== 'table') return body;
+  const [row, ...rows] = first.table.rows;
+  const [cell, ...cells] = row?.cells ?? [];
+  if (row === undefined || cell === undefined || hiddenMarkAt(cell) !== 0) return body;
+  const opened = { ...cell, properties: { ...cell.properties, hideMark: false } };
+  const table = { ...first.table, rows: [{ ...row, cells: [opened, ...cells] }, ...rows] };
+  return [{ ...first, table }, ...body.slice(1)];
+}
+
+/**
+ * Which paragraph of a cell is but its hidden end-of-cell mark (§17.4.20 `w:hideMark`) and asks
+ * its row for no height: the last one, where nothing else is in it. An empty one before it
+ * counts like any other (Word, our probe trz15). -1 for none.
+ */
+function hiddenMarkAt(cell: TableCell): number {
+  const last = cell.content.at(-1);
+  if (cell.properties.hideMark !== true || last?.kind !== 'paragraph') return -1;
+  return last.paragraph.runs.every(holdsNothing) ? cell.content.length - 1 : -1;
+}
+
+/**
+ * A row as LibreOffice takes it: it leaves the hidden marks out of a row of nothing else, and
+ * counts every one of them where a cell of the row holds more (our probe trb16) or is merged
+ * with one of another row (tra16).
+ */
+function withMarksCounted(row: TableRow, roles: ReadonlyArray<MergeRole>): TableRow {
+  const alone = roles.every((role) => role === 'standalone');
+  if (alone && row.cells.every((cell) => hiddenMarkAt(cell) === 0)) return row;
+  if (row.cells.every((cell) => cell.properties.hideMark !== true)) return row;
+  return {
+    ...row,
+    cells: row.cells.map((cell) => ({
+      ...cell,
+      properties: { ...cell.properties, hideMark: false },
+    })),
+  };
+}
+
+/**
  * One layout of a document as it stands, its page fields' texts included.
  * Drives the whole pass — numbering and note numbering, per-section geometry,
  * per-block layout, the footnote/endnote/comment tails, then pagination — and
@@ -3927,7 +3979,7 @@ function layoutOnce(
     },
   );
   const held: DocumentParts = {
-    body: splitBreakMarks(noteAssigned.body, heldOptions),
+    body: splitBreakMarks(withFirstMark(noteAssigned.body, heldOptions), heldOptions),
     sections: heldSections,
     headersFooters: applyNumberingToHeadersFooters(
       heldOptions.headersFooters,
@@ -20519,6 +20571,7 @@ function layoutTableRow(
   const columnXOffsets: Array<number> = [];
   const leaned = leanedRow(row.cells);
   if (leaned.leans.size > 0) row = { ...row, cells: [...leaned.cells] };
+  if (options.layoutProfile === 'libreoffice') row = withMarksCounted(row, rowMergeRoles);
   // §17.4.14 `w:gridBefore` — the row starts this many grid columns in, and
   // those columns hold nothing at all. gridbefore.docx puts its one cell in the
   // third column of three, and started at the first it sat over the row below.
@@ -21343,6 +21396,7 @@ function layoutTableCell(
             sectionRules(options),
           )
         : undefined;
+    const hidden = hiddenMarkAt(cell);
     let elIdx = 0;
     const layAgain = (): void => {
       lines.length = nestedTables.length = cellFloats.length = widowParas.length = 0;
@@ -21429,10 +21483,7 @@ function layoutTableCell(
             : noWrap
               ? oneLineInBox(filled, cutAt, innerWidth, cell.properties)
               : filled;
-        // §17.4.20 — a cell that hides its end-of-cell mark contributes no
-        // height for an EMPTY paragraph: the mark is all such a line holds.
-        const markOnly =
-          cell.properties.hideMark === true && el.paragraph.runs.every((r) => r.text === '');
+        const markOnly = elIdx === hidden;
         // §17.3.1.9 — a list in a cell sits together as it does in the body
         // (see droppedSpaces). Applied to the body alone, the items of a list
         // set in a borderless one-cell table — a common way to lay out a form —
