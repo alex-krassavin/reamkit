@@ -61,6 +61,7 @@ import type { PictureColors } from '@/core/drawingml/picture-colors';
 import type { PictureLoss } from '@/core/web-picture';
 import type { SvgKit } from '@/html/metafile-svg';
 import type { AskedColumn } from '@/layout/word-table-columns';
+import type { LetterScript, ScriptPlace } from '@/core/fonts/letter-scripts';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 
 import { toBase64 } from '@/core/bytes';
@@ -100,6 +101,7 @@ import {
 import { areaFillAttrs } from '@/html/chart-fills';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { shapePicture } from '@/html/shape-picture';
+import { flatScriptPlace, wordScriptOf } from '@/core/fonts/letter-scripts';
 import { sanitizeHref } from '@/core/links';
 import { askedColumns } from '@/layout/word-table-columns';
 import { FEATURES, pt } from '@/core/ir';
@@ -262,6 +264,9 @@ const BASE_CSS = [
   'h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}',
   'a{color:inherit;text-decoration:none}',
   'a:hover{text-decoration:underline}',
+  // Raised and lowered letters stand off the line by themselves and leave it as it is.
+  'sup,sub{vertical-align:baseline}',
+  'sup span,sub span{line-height:0}',
   'table{border-collapse:collapse}',
   'td,th{vertical-align:top}',
   'th{text-align:inherit;font-weight:inherit}',
@@ -287,13 +292,11 @@ const BASE_CSS = [
 ].join('');
 
 /**
- * In a worksheet a raised or lowered letter does not make its line, and so its
- * row, higher. A text cut at the height of its row is not cut at its sides,
+ * In a worksheet a text cut at the height of its row is not cut at its sides,
  * where a browser can tell the two apart. A word too long for a cell whose text
  * wraps goes on on the next line, as in Excel, and not over the cell beside it.
  */
 const SHEETS_CSS = [
-  '.sheet sup,.sheet sub{line-height:0}',
   '.sheet .cut{overflow:hidden;overflow:visible clip}',
   '.sheet table{overflow-wrap:break-word}',
 ].join('');
@@ -1176,7 +1179,7 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
       return mark === '' ? `<a id="${prefix}ref-${n}"></a>` : `<a ${ids}>${mark}</a>`;
     }
     const label = (isFoot ? ctx.notes.labels.footnote : ctx.notes.labels.endnote).get(id) ?? '';
-    return `<sup><a ${ids}>${escapeText(label)}</a></sup>`;
+    return raisedMark(label, run, p, ctx, (html) => `<a ${ids}>${html}</a>`);
   }
   // §17.13.4.1 comment reference: a bracketed superscript marker linking to the
   // comment's entry in the end section. A dangling id (no comments part) → no
@@ -1184,7 +1187,8 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
   if (run.commentRef !== undefined) {
     const n = ctx.notes.comments.get(run.commentRef);
     if (n === undefined) return '';
-    return `<sup class="comment-ref"><a href="#cm-${n}" id="cmref-${n}">[${n}]</a></sup>`;
+    const mark = `<a href="#cm-${n}" id="cmref-${n}">`;
+    return raisedMark(`[${n}]`, run, p, ctx, (html) => `${mark}${html}</a>`, 'comment-ref');
   }
   // Inside note content the w:footnoteRef placeholder prints the note's own
   // label, which emitNotesSection has put in its text (substituteNoteNumber).
@@ -1215,19 +1219,61 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
   if (run.text.length === 0) return '';
 
   const resolved = resolveRunProperties(run.properties, p.properties, EMPTY_STYLE_SHEET);
-  const style = [
-    runCss(resolved),
-    ...(ctx.slides && asksForKerning(resolved) ? ['font-kerning:normal'] : []),
-  ].join(';');
-  const dir = resolved.rtl ? ' dir="rtl"' : '';
-  let html = `<span${dir}${style ? ` style="${escapeAttr(style)}"` : ''}>${textHtml(run.text)}</span>`;
-  if (resolved.verticalAlign === 'superscript') html = `<sup>${html}</sup>`;
-  else if (resolved.verticalAlign === 'subscript') html = `<sub>${html}</sub>`;
+  let html = lettersHtml(run.text, resolved, ctx);
   // §17.13.4 comment range: highlight the commented span (CM2c).
   if (run.commentRangeRefs && run.commentRangeRefs.length > 0) {
     html = `<span class="comment-range">${html}</span>`;
   }
   return inLink(html, run, ctx);
+}
+
+/** The mark of a note or a comment: raised, whatever its run says, as on the page. */
+function raisedMark(
+  text: string,
+  run: Run,
+  p: Paragraph,
+  ctx: EmitCtx,
+  linked: (html: string) => string,
+  className?: string,
+): string {
+  const own = resolveRunProperties(run.properties, p.properties, EMPTY_STYLE_SHEET);
+  return lettersHtml(text, { ...own, verticalAlign: 'superscript' }, ctx, linked, className);
+}
+
+/**
+ * Letters in their run's looks. Raised or lowered they are as small and as far off the
+ * line as on the page, in a tag of their run's own size: that is what the line is as
+ * high as, one of such letters alone too.
+ */
+function lettersHtml(
+  text: string,
+  r: ResolvedRunProperties,
+  ctx: EmitCtx,
+  within: (html: string) => string = (html) => html,
+  className?: string,
+): string {
+  const script = r.verticalAlign === 'baseline' ? undefined : r.verticalAlign;
+  const place = script && scriptPlaceOf(script, r, ctx);
+  const style = [
+    ...(place ? [`vertical-align:${fmt(place.risePt)}pt`] : []),
+    runCss(place ? { ...r, fontSizePt: pt(place.sizePt) } : r),
+    ...(ctx.slides && asksForKerning(r) ? ['font-kerning:normal'] : []),
+  ].join(';');
+  const dir = r.rtl ? ' dir="rtl"' : '';
+  const html = within(`<span${dir} style="${escapeAttr(style)}">${textHtml(text)}</span>`);
+  if (!place) return html;
+  const tag = script === 'superscript' ? 'sup' : 'sub';
+  const family = r.fontFamily.ascii;
+  const own = `${family ? `font-family:${fontStack(family)};` : ''}font-size:${fmt(r.fontSizePt)}pt`;
+  const named = className === undefined ? '' : ` class="${className}"`;
+  return `<${tag}${named} style="${escapeAttr(own)}">${html}</${tag}>`;
+}
+
+/** Where a run's raised or lowered letters stand: Word's rule in its documents, else one share. */
+function scriptPlaceOf(script: LetterScript, r: ResolvedRunProperties, ctx: EmitCtx): ScriptPlace {
+  return ctx.isWord
+    ? wordScriptOf(script, r.fontSizePt, r.fontFamily.ascii, r.bold, r.italic)
+    : flatScriptPlace(script, r.fontSizePt, r.scriptRise);
 }
 
 /**

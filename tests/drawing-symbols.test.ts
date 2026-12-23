@@ -183,8 +183,10 @@ describe('raised and lowered text of a slide', () => {
 
     it(`of a .${format} says so in HTML, Markdown and .docx`, async () => {
       const html = decoder.decode(await Ream.parse(bytes).convert('html'));
-      expect(html).toMatch(/<sub>.*?2.*?<\/sub>/su);
-      expect(html).toMatch(/<sup>.*?2.*?<\/sup>/su);
+      // As far off the line and as large as on the page.
+      const small = 'font-size:13\\.2pt[^"]*">2</span>';
+      expect(html).toMatch(new RegExp(`<sub [^>]*><span style="vertical-align:-5pt;[^"]*${small}`));
+      expect(html).toMatch(new RegExp(`<sup [^>]*><span style="vertical-align:6pt;[^"]*${small}`));
       const md = decoder.decode(await Ream.parse(bytes).convert('md'));
       expect(md).toContain('H<sub>2</sub>O m<sup>2</sup>');
       const docx = unzipSync(await Ream.parse(bytes).convert('docx'));

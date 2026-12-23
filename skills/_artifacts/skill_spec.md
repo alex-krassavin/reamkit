@@ -1727,6 +1727,21 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Raised and lowered letters in HTML are as small and as far off the line as on the page — 2026-12-24, reamkit 1.40.1 (v1 after the links in HTML)
+
+- **Change:** a super- or subscript is written at the size and the distance the page gives it. It had its run's full size, stood
+  where a browser puts a `sup`, and made its line higher. The marks of notes and comments have their run's looks as well.
+- **How:** the rules moved out of src/layout/styled-layout.ts into src/core/fonts/letter-scripts.ts, for the page and HTML alike:
+  Word's by the face (§17.3.2.42; `wordScriptPlace`, by its name alone in `wordScriptOf`, Arial's where the name is not known), and
+  two thirds of the size, a third up or a sixth down, elsewhere, or the distance a slide states (`flatScriptPlace`). The tag has the
+  run's own size and stays on the line, the letters in it are small, moved and of no height: so the line is as high as the page's.
+- **Corpus:** 96 of 2634 files have such letters, 609 paragraphs of 89 change their height in Chrome, freeculture.pdf's by 1,054 pt
+  in all. The PDF pages of the 85 that are no PDF themselves are the same byte for byte.
+- **Open:** a cell's whole font set in superscript (`vertAlign` of a font in styles.xml) is read by no output; the runs of a cell's
+  text are. HTML writes no `w:caps`, `w:smallCaps`, `w:spacing`, `w:position` and `w:w` of a run.
+- **Skills, docs:** none says how such letters look in HTML.
+- **Checks:** tests/html-raised-letters.test.ts, all four fail on the code before; tests/drawing-symbols.test.ts for slides.
+
 ### A link in HTML is blue and underlined where its letters are — 2026-12-24, reamkit 1.40.1 (v1 after the headings in HTML)
 
 - **Change:** an `a` has the colour of what it stands in and no line. A browser paints one blue and underlines it, so a link whose

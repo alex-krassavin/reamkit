@@ -84,7 +84,7 @@ describe('the rows of a worksheet in HTML', () => {
     });
     expect(html).toMatch(/\.nf-fill\{[^}]*height:1\.2em;margin:-0\.1em 0/u);
     expect(html).toContain('<svg width="7" height="7" viewBox="0 0 13 13"');
-    expect(html).toContain('.sheet sup,.sheet sub{line-height:0}');
+    expect(html).toContain('sup span,sub span{line-height:0}');
   });
 
   it('have a word too long for its column broken, and its lines counted', async () => {

@@ -728,8 +728,19 @@ export function wordLineOf(
   bold = false,
   italic = false,
 ): { readonly above: number; readonly below: number } | undefined {
-  const name = family.trim().toLowerCase();
-  const line =
-    wordFaceCutLine(name, bold, italic) ?? WORD_LINE_METRICS.get(name) ?? wordFaceLine(name);
+  const line = wordLineParts(family, bold, italic);
   return line && { above: (line[0] + line[1]) / 2048, below: line[2] / 2048 };
+}
+
+/**
+ * {@link wordLineOf} in its parts: the ascent, the gap above it and the descent, in
+ * 2048ths of the size.
+ */
+export function wordLineParts(
+  family: string,
+  bold = false,
+  italic = false,
+): readonly [number, number, number] | undefined {
+  const name = family.trim().toLowerCase();
+  return wordFaceCutLine(name, bold, italic) ?? WORD_LINE_METRICS.get(name) ?? wordFaceLine(name);
 }

@@ -72,8 +72,12 @@ describe('footnotes / endnotes (§17.11)', () => {
     const html = decode(
       await Ream.parse(buildDocxFromBody(BODY, { footnotesXml: FOOTNOTES })).convert('html'),
     );
-    expect(html).toContain('<sup><a href="#fn-1" id="fnref-1">1</a></sup>');
-    expect(html).toContain('<sup><a href="#fn-2" id="fnref-2">2</a></sup>');
+    expect(html).toMatch(
+      /<sup [^>]*><a href="#fn-1" id="fnref-1"><span[^>]*>1<\/span><\/a><\/sup>/u,
+    );
+    expect(html).toMatch(
+      /<sup [^>]*><a href="#fn-2" id="fnref-2"><span[^>]*>2<\/span><\/a><\/sup>/u,
+    );
     // Numbering follows reference order, not part order: id=1 → note 1.
     const fn1 = html.indexOf('<li id="fn-1">');
     const fn2 = html.indexOf('<li id="fn-2">');
@@ -91,7 +95,9 @@ describe('footnotes / endnotes (§17.11)', () => {
       await Ream.parse(buildDocxFromBody(body, { endnotesXml: endnotes })).convert('html'),
     );
     // Word prints endnotes i, ii, iii where the document names no numerals.
-    expect(html).toContain('<sup><a href="#en-1" id="enref-1">i</a></sup>');
+    expect(html).toMatch(
+      /<sup [^>]*><a href="#en-1" id="enref-1"><span[^>]*>i<\/span><\/a><\/sup>/u,
+    );
     expect(html).toContain('<li id="en-1">');
     expect(html).toContain('the endnote');
   });

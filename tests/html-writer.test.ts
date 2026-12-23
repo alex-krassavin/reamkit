@@ -629,8 +629,12 @@ describe('html writer: note labels', () => {
     expect(text).toContain('2 Third note.');
     // The anchors go by the notes' places, the custom one's included: the
     // mark links to its note, and the note back to it.
-    expect(html).toMatch(/<a href="#fn-2" id="fnref-2"><sup><span[^>]*>\*<\/span><\/sup><\/a>/);
-    expect(html).toContain('<sup><a href="#fn-3" id="fnref-3">2</a></sup>');
+    expect(html).toMatch(
+      /<a href="#fn-2" id="fnref-2"><sup [^>]*><span[^>]*>\*<\/span><\/sup><\/a>/,
+    );
+    expect(html).toMatch(
+      /<sup [^>]*><a href="#fn-3" id="fnref-3"><span[^>]*>2<\/span><\/a><\/sup>/,
+    );
     const second = html.slice(html.indexOf('<li id="fn-2">'), html.indexOf('<li id="fn-3">'));
     expect(second).toContain('Custom-marked note.');
     expect(second).toContain('<a href="#fnref-2">↩</a>');
