@@ -1415,6 +1415,31 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A sheet's words in a stand-in's wider letters — 2026-12-23, reamkit 1.40.0 (v1 after e9c5a94)
+
+- **Change:** where a sheet's cell would have a word cut inside, or a line its row has no room for, and its words are in a
+  face we have only a stand-in for, its letters are set narrower: as little as brings all of it in, and to 1/1.1 of their
+  width at the least (`standInSqueeze`, `wordsWhole`, `clipCellToHeight`, `src/layout/styled-layout.ts`). Where that is not
+  enough nothing changes. A slide's box has the same tenth and is set smaller; here the height of a line stays, so that no
+  row grows or shrinks for it.
+- **Why:** the lines are the author's face's, not ours. 15228.xls states a column of 48 pt for "Cumulative" in Tahoma,
+  which sets it 49.0 pt wide and our Arimo 50.0; the word was broken before its "e". "Valuation Date Remaining Inforce" takes
+  three lines in Tahoma and took four, the last out of sight.
+- **A choice, not measured in Excel:** by the outlines of a Mac's own Tahoma "Cumulative" is wider than its column too, 49.0 pt
+  in 48, so Excel itself may break it there. How wide Excel takes the word and the column on that sheet is not known: it
+  rounds letters to pixels, and Excel for Mac prints such a column 52 pt wide. Within that doubt the word is kept whole,
+  since a reader is better served by it than by "Cumulativ / e".
+- **Not** for text that does not wrap, for turned or stacked text, for a face of the document's own or with a metric twin,
+  and not under 'libreoffice', which measures in the face it has.
+- **Outputs:** PDF and SVG are drawn from the same laid-out page and have the same letters. HTML breaks its lines in the
+  browser and is as before.
+- **Assumed:** that the stand-in is the wider of the two. Half the faces of a Mac with Office come out wider in ours (see
+  `STAND_IN_HEADROOM`); one that is wider than its stand-in may have its word cut in Excel where we set it whole.
+- **Corrects** "Open" of the entry on merged cells below: "Inforce" is seen again.
+- **Skills, docs:** none needed.
+- **Checks:** `tests/stand-in-cells.test.ts`, seven cases, three failing on the code before and four for what stays. Of 654
+  workbooks one changes, 15228.xls, on pages 21 (letters at 0.977 of their width) and 28 (at 1/1.1).
+
 ### Which cell a rule's formula is written for — 2026-12-23, reamkit 1.40.0 (v1 after 98a0cea)
 
 - **Change:** the formula of a conditional format over several areas is written for the topmost row and the leftmost column

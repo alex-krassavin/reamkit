@@ -1801,6 +1801,12 @@ interface CellLayout {
   readonly mergeRole: MergeRole;
   /** A merged cell of a sheet: no row grows for it (CellProperties.leavesRowHeight). */
   readonly leavesRowHeight?: true;
+  /**
+   * The cell with the letters of its stand-in faces at this share of their
+   * width, where a cell that has no room for all its words may be set so (see
+   * {@link standInSqueeze}).
+   */
+  readonly squeezedTo?: (share: number) => CellLayout;
   readonly clipped?: boolean;
   /**
    * §17.4.81 — the lines a Word row of an exact height has no room for, after
@@ -19738,24 +19744,28 @@ function layoutTableRow(
     // when it states no borders of its own.
     const leftNeighbor =
       cellIdx > 0 ? (row.cells[cellIdx - 1]!.properties.borders ?? {}) : undefined;
-    const cellLayout = layoutTableCell(
-      cell,
-      tableProps,
-      widthPt,
-      options,
-      fontResources,
-      imageResources,
-      rowIdx,
-      colIdx,
-      span,
-      rowCount,
-      colCount,
-      mergeRole,
-      leftNeighbor,
-      aboveOfSpan(aboveBordersByCol, colIdx, span),
-      // A vertical merge's cell, the height its rows state together.
-      spanHeightsPt[cellIdx] ?? row.properties.height,
-    );
+    const cellWidthPt = widthPt;
+    const colStart = colIdx;
+    const layCell = (content: TableCell): CellLayout =>
+      layoutTableCell(
+        content,
+        tableProps,
+        cellWidthPt,
+        options,
+        fontResources,
+        imageResources,
+        rowIdx,
+        colStart,
+        span,
+        rowCount,
+        colCount,
+        mergeRole,
+        leftNeighbor,
+        aboveOfSpan(aboveBordersByCol, colStart, span),
+        // A vertical merge's cell, the height its rows state together.
+        spanHeightsPt[cellIdx] ?? row.properties.height,
+      );
+    const cellLayout = wordsWhole(layCell(cell), standInSqueeze(cell, mergeRole, options, layCell));
     const topSegments =
       (options.typesetBy === 'word' || (options.typesetBy === 'excel' && paintSpan === span)) &&
       rowIdx > 0 &&
@@ -19937,6 +19947,134 @@ function cellLineHeight(cell: CellLayout, line: Line): number {
   return cell.rooms?.get(line)?.besideLast === true ? 0 : computeLineHeight(line, line.resolved);
 }
 
+/** The least share of its width a letter of a stand-in is set at: one a tenth too wide is then as wide as it ought to be. */
+const STAND_IN_SQUEEZE = 1 / (1 + STAND_IN_HEADROOM);
+
+/**
+ * How a sheet's cell is laid out with its letters narrower, where our face
+ * stands in for the one it names and is of other widths. Such a face sets a
+ * word or a line wider than the author saw it: 15228.xls states a column of
+ * 48 pt for "Cumulative", which Tahoma sets 49 pt wide and our Arimo 50, and
+ * broke the word before its "e". A slide's box has the same allowance (see
+ * {@link STAND_IN_HEADROOM}), and is set smaller; here the letters alone give
+ * way, so that no row changes its height for them.
+ *
+ * Not for LibreOffice, which measures in the face it has itself.
+ *
+ * @param cell      The cell.
+ * @param mergeRole Its part in a merge.
+ * @param options   The render options (the loaded faces).
+ * @param layCell   Lays a cell out where this one stands.
+ * @returns The cell's layout by the share of their width its letters are set
+ *   at, or undefined where they are to stand as they are.
+ */
+function standInSqueeze(
+  cell: TableCell,
+  mergeRole: MergeRole,
+  options: StyledRenderOptions,
+  layCell: (cell: TableCell) => CellLayout,
+): ((share: number) => CellLayout) | undefined {
+  const { noWrap, stacked, textDirection, turnedText, showHashes } = cell.properties;
+  if (options.typesetBy !== 'excel' || options.layoutProfile === 'libreoffice') return undefined;
+  if (mergeRole === 'middle' || mergeRole === 'end') return undefined;
+  if (noWrap || stacked || textDirection || turnedText || showHashes) return undefined;
+  const inStandIn = (run: Paragraph['runs'][number]): boolean =>
+    run.text.trim() !== '' && !measuredAsItself(options, run.properties.fontFamily?.ascii);
+  const holdsOne = cell.content.some(
+    (el) => el.kind === 'paragraph' && el.paragraph.runs.some(inStandIn),
+  );
+  if (!holdsOne) return undefined;
+  return (share) =>
+    layCell({
+      ...cell,
+      content: cell.content.map((el) =>
+        el.kind === 'paragraph'
+          ? {
+              ...el,
+              paragraph: {
+                ...el.paragraph,
+                runs: el.paragraph.runs.map((run) =>
+                  inStandIn(run)
+                    ? {
+                        ...run,
+                        properties: {
+                          ...run.properties,
+                          widthScale: (run.properties.widthScale ?? 1) * share,
+                        },
+                      }
+                    : run,
+                ),
+              },
+            }
+          : el,
+      ),
+    });
+}
+
+/** Whether a word of the cell is cut from one line to the next. */
+function cutsWord(cell: CellLayout): boolean {
+  return cell.lines.some((line, i) => {
+    const ends = cell.lines[i - 1]?.tokens.at(-1);
+    const [begins] = line.tokens;
+    return (
+      ends?.kind === 'text' &&
+      ends.isPiece === true &&
+      begins?.kind === 'text' &&
+      begins.isPiece === true
+    );
+  });
+}
+
+/**
+ * A cell laid out at the widest letters at which it is as it should be.
+ *
+ * @param squeezedTo The cell by the share of their width its letters are set at.
+ * @param isRight    Whether a layout is as it should be.
+ * @returns The layout, or undefined where the narrowest letters do not do.
+ */
+function leastSqueezed(
+  squeezedTo: (share: number) => CellLayout,
+  isRight: (cell: CellLayout) => boolean,
+): CellLayout | undefined {
+  let best = squeezedTo(STAND_IN_SQUEEZE);
+  if (!isRight(best)) return undefined;
+  let holds = STAND_IN_SQUEEZE;
+  let fails = 1;
+  while (fails - holds > 0.01) {
+    const share = (holds + fails) / 2;
+    const cell = squeezedTo(share);
+    if (isRight(cell)) {
+      best = cell;
+      holds = share;
+    } else fails = share;
+  }
+  return best;
+}
+
+/**
+ * A cell none of whose words is cut for the width of our stand-in alone: its
+ * letters are narrowed until the word stands on its line, or as far as they may
+ * be where that is enough to keep it whole.
+ *
+ * @param cell       The cell as laid out.
+ * @param squeezedTo How it is laid out with narrower letters, where it may be.
+ * @returns The cell, which keeps the way for {@link clipCellToHeight}.
+ */
+function wordsWhole(
+  cell: CellLayout,
+  squeezedTo: ((share: number) => CellLayout) | undefined,
+): CellLayout {
+  if (!squeezedTo) return cell;
+  const roomPt = cell.widthPt - cell.padLeftPt - cell.padRightPt;
+  const onItsLine = (c: CellLayout): boolean =>
+    !cutsWord(c) && c.lines.every((line) => line.contentWidthPt <= roomPt + 0.01);
+  const whole = cutsWord(cell)
+    ? (leastSqueezed(squeezedTo, onItsLine) ??
+      [squeezedTo(STAND_IN_SQUEEZE)].find((c) => !cutsWord(c)))
+    : undefined;
+  return { ...(whole ?? cell), squeezedTo };
+}
+
 /**
  * A cell with only the lines that fit inside `heightPt`.
  *
@@ -19950,6 +20088,9 @@ function cellLineHeight(cell: CellLayout, line: Line): number {
  * a Word table; in a sheet it shows the middle lines or the last, and we do not.
  * A cell that holds a drawing or a table keeps its place: nobody has measured it.
  *
+ * Where our stand-in for the cell's font is what makes the lines too many, its
+ * letters are narrowed instead (see {@link standInSqueeze}).
+ *
  * @param cell     The laid-out cell.
  * @param heightPt The row's pinned height.
  * @param byWord   Whether it is a Word table's, whose cut lines are lost
@@ -19958,6 +20099,36 @@ function cellLineHeight(cell: CellLayout, line: Line): number {
  * @returns The cell, clipped.
  */
 function clipCellToHeight(cell: CellLayout, heightPt: number, byWord: boolean): CellLayout {
+  const cut = cutToHeight(cell, heightPt, byWord);
+  const { squeezedTo } = cell;
+  if (!squeezedTo || cut.lines.length === cell.lines.length) return cut;
+  const whole = leastSqueezed(
+    squeezedTo,
+    (c) => !cutsWord(c) && cutToHeight(c, heightPt, byWord).lines.length === c.lines.length,
+  );
+  if (!whole) return cut;
+  // The words anew, in the cell as its row made it.
+  const { lineGaps: _g, lineBoxes: _b, lineBefores: _s, afterPt: _a, ...frame } = cell;
+  const { lines, lineGaps, lineBoxes, lineBefores, afterPt, contentHeightPt, totalHeightPt } =
+    whole;
+  return cutToHeight(
+    {
+      ...frame,
+      lines,
+      ...(lineGaps ? { lineGaps } : {}),
+      ...(lineBoxes ? { lineBoxes } : {}),
+      ...(lineBefores ? { lineBefores } : {}),
+      ...(afterPt !== undefined ? { afterPt } : {}),
+      contentHeightPt,
+      totalHeightPt,
+    },
+    heightPt,
+    byWord,
+  );
+}
+
+/** {@link clipCellToHeight} of a cell set as it is. */
+function cutToHeight(cell: CellLayout, heightPt: number, byWord: boolean): CellLayout {
   const room = heightPt - cell.padTopPt - cell.padBottomPt;
   const tables = cell.nestedTables ?? [];
   // Turned text is cut by the row's box, not line by line.
