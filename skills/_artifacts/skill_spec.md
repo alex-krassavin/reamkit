@@ -2063,6 +2063,22 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Widow control beside a drawing up to mode 14 — 2026-12-23, reamkit 1.40.0 (v1 after 47bc6de)
+
+- **Change:** in a `.docx` of compatibility mode 14 or less, and a `.doc`, a paragraph beside a drawing that would leave
+  one line for the next page takes the line before it along only where that one stands at one side of the drawing, the
+  next would be as wide, and what is left fits in it. Where the last line on the page has text at both sides, or the
+  drawing ends under it, nothing moves.
+- **Measured** in Word for Mac (our probes wge, 42 cases, and wfd, 27, in modes 14 and 15, printed 23.12): Ream agrees on
+  41 and 24 in mode 14, and on all in mode 15. The others are notes, below.
+- **Counted:** no file of the corpus changes.
+- **Open:** in mode 14 two lines go over, not one, where the line that would stand alone holds a note's number (wfd 20 to
+  22, wge 42), but one in wge 37 to 41, which hold notes too. No rule was found that gives both.
+- **Not measured:** a line left over that stands in two stretches on the next page, beside a header's drawing: it is
+  left alone.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/wrap-further-down.test.ts`.
+
 ### The height of a text frame that states none — 2026-12-23, reamkit 1.40.0 (v1 after 47bc6de)
 
 - **Change:** a `w:framePr` with `w:hRule` `exact` or `atLeast` and no `w:h` is as high as it is wide, and one with
@@ -2263,10 +2279,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   since what is left would be one line of the next page's full width. Ream follows Word there.
 - **Counted:** 1 of the 1156 Word files changes, under `'word'` and `'ream'`: special\_styles.docx keeps a line of two
   words with the rest beside an envelope's frame. LibreOffice has both on the page before.
-- **Open:** up to mode 14 Word counts what is left as it would stand beside the drawing, were the page longer. Six words
-  or twelve left of a line of two stretches (wfd 3, 4), or two lines beside it that come to one across the page (wfd 16),
-  go on alone; Ream moves one line more, as in mode 15. With a note on such a line two lines go with it, not one (wfd 20
-  to 22). Probe wge is to settle both.
+- **Up to mode 14** Word counts what is left otherwise: "Widow control beside a drawing up to mode 14".
 - **Open:** a chain of kept titles whose last paragraph stands beside a drawing is asked without the drawing.
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/wrap-further-down.test.ts`.

@@ -86,15 +86,45 @@ describe('text beside drawings further down (§20.4.2.3 wp:anchor)', () => {
         // One line over would stand alone on the next page: it takes one along,
         // and the two of them fill more than a line there.
         const over = full - row + 2;
-        expect(down(4 * row + over, '<w:widowControl/>'), label).toEqual([3, 2]);
+        // …but not in Word up to mode 14, where the last has text at both sides.
+        const upTo2010 = profile === 'word' && mode === 14;
+        const alone = upTo2010 ? [4, 1] : [3, 2];
+        expect(down(4 * row + over, '<w:widowControl/>'), label).toEqual(alone);
         expect(down(4 * row + over, '<w:widowControl w:val="0"/>'), label).toEqual([4, 1]);
         expect(down(4 * row + full + 2, '<w:widowControl/>'), label).toEqual([4, 2]);
+        // A word or two over would fill one of two stretches there.
+        expect(down(4 * row + 1, '<w:widowControl/>'), label).toEqual(upTo2010 ? [4, 1] : [3, 1]);
         // One line at the foot, of two stretches, goes with the rest.
         expect(down(row + full + 2, '<w:widowControl/>', 30), label).toEqual([0, 2]);
         expect(down(row + full + 2, '<w:widowControl w:val="0"/>', 30), label).toEqual([1, 2]);
         expect(down(4 * row + full + 2, '<w:keepLines/>')[0], label).toBe(0);
       }
     }
+  });
+
+  it('counts the line left alone as it would stand beside the drawing, up to mode 14', () => {
+    // From the 29th line on at the left, so high; the page ends 4 lines down.
+    const foot = (n: number, h: number): string =>
+      p(picture({ from: 'page', x: 72, y: 630, w: 200, h }) + t('a')) +
+      lines('f', 27) +
+      p(t(words(n))).replace('<w:pPr>', '<w:pPr><w:widowControl/>');
+    const wordsOf = (page: ReadonlyArray<string>, y: number): number =>
+      page
+        .filter((s) => s.startsWith('n') && s.endsWith(` ${String(y)}`))
+        .reduce((sum, s) => sum + Number(/\d+/u.exec(s)), 0);
+    const down = (n: number, h: number, mode: 14 | 15): Array<number> =>
+      pagesOf(foot(n, h), mode).map((page) => stretches(page).length);
+    const row = wordsOf(pagesOf(foot(80, 140), 14)[0]!, 632);
+    expect(row).toBeGreaterThan(2);
+    // What is left fills no line there: it takes one along in both modes.
+    expect(down(4 * row + 2, 140, 14)).toEqual([3, 1]);
+    expect(down(4 * row + 2, 140, 15)).toEqual([3, 1]);
+    // It would be two lines there and is one on the next page.
+    expect(down(5 * row + 1, 140, 14)).toEqual([4, 1]);
+    expect(down(5 * row + 1, 140, 15)[0]).toBe(3);
+    // The drawing ends with the page's last line, and the next would be wider.
+    expect(down(4 * row + 2, 80, 14)).toEqual([4, 1]);
+    expect(down(4 * row + 2, 80, 15)).toEqual([3, 1]);
   });
 
   it('begins a page at its head after a page break beside a drawing', () => {

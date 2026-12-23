@@ -24456,12 +24456,48 @@ class PageAssembler extends RoomFlow {
       .map((_, k) => k)
       .filter((k) => k >= from && !set?.[k - from]?.besideLast);
     let at = opens.filter((k) => k <= end).length - 1;
-    if (at === opens.length - 1) at--;
+    if (at === opens.length - 1 && (!set || this.leavesOneLine(pb, opens, at, from, set))) at--;
     if (from === 0 && (at === 1 || (set && keepLines))) at = 0;
     // A column that holds nothing yet takes a line however the rest falls, or
     // nothing would ever be placed.
     if (at <= 0) return this.mayGoOn() ? from : (opens[1] ?? n);
     return opens[at];
+  };
+
+  /**
+   * Whether the one line left of a paragraph where a column ends stands alone
+   * for widow control, beside a drawing. Up to mode 14 Word counts it as it
+   * would stand under the last the column holds, beside the drawing still, and
+   * only where that is as wide a line: with text at both sides of the drawing,
+   * or with the drawing's end between them, it leaves the line alone (our probes
+   * wge14 and wfd14). In mode 15 it counts it as it stands in the next column.
+   *
+   * @param pb    The paragraph.
+   * @param opens The first line of each of its baselines.
+   * @param at    Which of these is the one left.
+   * @param from  The line `set` begins with.
+   * @param set   Where its lines come to stand.
+   */
+  private readonly leavesOneLine = (
+    pb: ParagraphBlock,
+    opens: ReadonlyArray<number>,
+    at: number,
+    from: number,
+    set: ReturnType<typeof this.linesBeside>,
+  ): boolean => {
+    const [last, left] = [opens[at - 1], opens[at]];
+    if (this.sectionRules.drawingsUpTo2010 !== true || last === undefined || left === undefined) {
+      return true;
+    }
+    if (left - last > 1 || pb.lines.length - left > 1) return false;
+    const p = pb.resolved;
+    const line = pb.lines[left]!;
+    const h = computeLineHeight(line, p);
+    const top = this.lineTopFrom(set[last - from]!.footYUp, h);
+    const { width } = this.lineIn(this.lineGeometryAt(top, h, p.indentLeft), p, false);
+    return (
+      Math.abs(width - pb.lines[last]!.availableWidthPt) < 1 && line.contentWidthPt < width + 0.01
+    );
   };
 
   /**
