@@ -163,6 +163,91 @@ describe('a deck written as a Word document', () => {
     expect(await bullet(' marL="342900" indent="-342900"')).toBe('•<w:tab/>');
   });
 
+  it('lets words that surely fit their box wrap in it, for Word narrows a box that does not', async () => {
+    interface Case {
+      readonly body?: string;
+      readonly size?: number;
+      readonly para?: string;
+      readonly bullet?: string;
+      readonly run?: string;
+      readonly latin?: string;
+      readonly geometry?: string;
+    }
+    const slide = (words: string, given: Case = {}): Uint8Array => {
+      const {
+        body = '',
+        size = 40,
+        para = '',
+        bullet = '',
+        run = '',
+        latin = '',
+        geometry = 'rect',
+      } = given;
+      const properties = `<a:rPr sz="${size * 100}"${run}>${latin}</a:rPr>`;
+      const runs = words
+        .split('|')
+        .map((line) => `<a:r>${properties}<a:t>${line}</a:t></a:r>`)
+        .join(`<a:br>${properties}</a:br>`);
+      return withDot(
+        box(
+          `<a:p><a:pPr algn="ctr"${para}>${bullet}</a:pPr>${runs}</a:p>`,
+          '',
+          ` wrap="none"${body.includes('lIns') ? '' : ' lIns="0"'} rIns="0"${body}`,
+        ).replace('prst="rect"', `prst="${geometry}"`),
+      );
+    };
+    const wraps = async (words: string, given?: Case): Promise<boolean> =>
+      !(await writtenFrom(slide(words, given))).includes('wrap="none"');
+    /** The largest size at which the words wrap. */
+    const upTo = async (words: string, given: Case = {}): Promise<number> => {
+      let size = 100;
+      while (size > 0 && !(await wraps(words, { ...given, size }))) size--;
+      return size;
+    };
+    const face = (name: string, more = ''): Case => ({
+      run: more,
+      latin: `<a:latin typeface="${name}"/>`,
+    });
+    const arial = face('Arial');
+    // The box is 300 points wide, and Arial's "a title of" 3.502 of its size: with a
+    // fiftieth more, 83 points fit.
+    expect(await upTo('a title of', arial)).toBe(83);
+    expect(await upTo('a title of', face('Arial', ' b="1"'))).toBe(76);
+    expect(await upTo('a title of', face('Arial', ' cap="all"'))).toBe(55);
+    expect(await upTo('a title of', face('Arial', ' cap="small"'))).toBe(55);
+    expect(await upTo('a title of', face('Arial', ' spc="1000"'))).toBe(55);
+    expect(await upTo('a title of', face('Times New Roman'))).toBe(88);
+    expect(await upTo('a title of', face('Courier New'))).toBe(49);
+    // Of no other face the widths are known: a quarter more than Arial's, or 0.62 a letter.
+    expect(await upTo('a title of', face('Verdana'))).toBe(68);
+    expect(await upTo('a title of', face('Verdana', ' b="1"'))).toBe(62);
+    expect(await upTo('a title of', face('Consolas'))).toBe(48);
+    expect(await upTo('漢字', arial)).toBe(100);
+    expect(await upTo('漢字漢字', arial)).toBe(62);
+    expect(await upTo('a title of|a', arial)).toBe(83);
+    expect(await upTo('a|a title of', arial)).toBe(83);
+    // Sides that take 30 points from the words, and an ellipse, 0.7071 of whose width they have.
+    expect(await upTo('a title of', { ...arial, body: ' lIns="381000"' })).toBe(75);
+    expect(await upTo('a title of', { ...arial, para: ' marL="381000"' })).toBe(75);
+    expect(await upTo('a title of', { ...arial, para: ' marR="381000"' })).toBe(75);
+    expect(await upTo('a title of', { ...arial, para: ' indent="381000"' })).toBe(75);
+    expect(await upTo('a title of', { ...arial, geometry: 'ellipse' })).toBe(59);
+    const small = { ...arial, size: 20 };
+    const [dot, picture] = [
+      '<a:buChar char="•"/>',
+      '<a:buBlip><a:blip r:embed="rId9"/></a:buBlip>',
+    ];
+    expect(await wraps('a title', { ...small, bullet: dot })).toBe(true);
+    expect(await wraps('a title', { ...small, bullet: picture })).toBe(false);
+    expect(await wraps('a\tb', small)).toBe(false);
+    expect(await wraps('a title', { ...small, body: ' vert="vert"' })).toBe(false);
+    expect(await wraps('a title', { ...small, body: ' anchorCtr="1"' })).toBe(false);
+    // Word's own box keeps it: there it says how wide the box is.
+    const { markersStand: _unset, ...flow } = Ream.parse(slide('a title')).flow;
+    const { bytes } = writeDocx({ ...flow, typesetBy: 'word' });
+    expect(strFromU8(unzipSync(bytes)['word/document.xml']!)).toContain('wrap="none"');
+  });
+
   it('keeps the outer spaces of a table’s cell, and adds up the inner ones', async () => {
     const cell = paragraph('one', 10, 6) + paragraph('two', 8, 12);
     expect(spacesOf(await documentOf(table([cell])))).toBe('10/14 0/12');

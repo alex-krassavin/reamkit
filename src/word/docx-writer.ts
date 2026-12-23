@@ -92,6 +92,8 @@ import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { drawnGradient, mixesOnCurve } from '@/core/drawingml/office-shade';
 import { FULL_TURN_60K } from '@/core/drawingml/group-turn';
 import { isKnownPreset } from '@/core/drawingml/preset-geometry';
+import { shapeTextRect } from '@/core/drawingml/shape-render';
+import { standardFace, standardWidth } from '@/pdf-reader/standard-widths';
 import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { canvasTextXml } from '@/word/canvas-text';
@@ -2641,7 +2643,13 @@ function wspXml(
     '<wps:cNvSpPr/>' +
     spPr +
     txbx +
-    bodyPrXml(insideOutline(boxTextOf(shape, state), shape.line, state)) +
+    bodyPrXml(
+      insideOutline(
+        unwrappedOrNot(shape, cx / EMU_PER_PT, cy / EMU_PER_PT, state),
+        shape.line,
+        state,
+      ),
+    ) +
     '</wps:wsp>'
   );
 }
@@ -3295,6 +3303,71 @@ function boxTextOf(shape: ShapeBlock, state: WriteState): ShapeTextBody | undefi
     ...text,
     insetTop: pt(both !== undefined ? top - both : text.anchor === 'b' ? 0 : top),
     insetBottom: pt(both !== undefined ? bottom - both : text.anchor === 'b' ? bottom : 0),
+  };
+}
+
+/**
+ * The text of a shape as it goes into a box of Word's, with `wrap="none"` left
+ * out where its lines surely fit. Word makes a box that does not wrap as wide as
+ * its longest line and leaves its left side where it is: the words a slide
+ * centres in such a box stood at its left, and its fill ended with them. A box
+ * with room for every line looks the same wrapped.
+ */
+function unwrappedOrNot(
+  shape: ShapeBlock,
+  widthPt: number,
+  heightPt: number,
+  state: WriteState,
+): ShapeTextBody | undefined {
+  const text = boxTextOf(shape, state);
+  if (!text || text.noWrap !== true || !setByDrawingEngine(text, state)) return text;
+  // Words centred by their own bounds, set along the box or bent are not placed
+  // by its sides.
+  if (text.anchorCtr || text.vertical || text.warp) return text;
+  const rect = shapeTextRect(shape.geometry, widthPt, heightPt);
+  const insets = (text.insetLeft ?? DEFAULT_INSET_LR_PT) + (text.insetRight ?? DEFAULT_INSET_LR_PT);
+  const room = widthPt - (rect ? rect.left + rect.right : 0) - insets;
+  if (!text.content.every((el) => el.kind === 'paragraph' && atMostWide(el.paragraph) <= room)) {
+    return text;
+  }
+  const { noWrap: _noWrap, ...wrapped } = text;
+  return wrapped;
+}
+
+/**
+ * A width in points that the lines of a paragraph stay within, its indents
+ * included. The writer has no faces to measure with: it goes by the widths of
+ * the standard ones, and by a quarter more for a face that is none of them,
+ * which Verdana needs and Calibri does not. What it cannot tell the width of is
+ * as wide as can be.
+ */
+function atMostWide({ properties, runs }: Paragraph): number {
+  let [line, widest] = [0, 0];
+  for (const run of runs) {
+    const { fontSizePt, letterSpacingPt = 0, caps, smallCaps } = run.properties;
+    if (fontSizePt === undefined || run.inlineImage || run.text.includes('\t')) return Infinity;
+    const wide = atMostWideLetter(run.properties);
+    for (const char of caps || smallCaps ? run.text.toUpperCase() : run.text) {
+      line = char === '\n' ? 0 : line + wide(char) * fontSizePt + Math.max(0, letterSpacingPt);
+      widest = Math.max(widest, line);
+    }
+  }
+  const { indentLeft = 0, indentRight = 0, indentFirstLine = 0 } = properties;
+  return widest + Math.max(0, indentLeft) + Math.max(0, indentRight) + Math.max(0, indentFirstLine);
+}
+
+/** How wide a letter is at the most in a run's face, in shares of the size. */
+function atMostWideLetter({ fontFamily, bold }: RunProperties): (char: string) => number {
+  const family = (fontFamily?.ascii ?? '').trim();
+  const measured = /^(?:arial|helvetica|times new roman|times|courier new|courier)$/iu.test(family);
+  const even = !measured && /mono|consol|menlo|monaco|code|typewriter|courier/iu.test(family);
+  const face = (measured && standardFace(bold ? `${family} Bold` : family)) || undefined;
+  const standard = face ?? (bold ? 'Helvetica-Bold' : 'Helvetica');
+  // A fiftieth for the face that stands in for a measured one.
+  const share = (measured ? 1.02 : 1.25) / 1000;
+  return (char) => {
+    const width = standardWidth(standard, -1, char);
+    return width === undefined ? 1.2 : even ? 0.62 : width * share;
   };
 }
 

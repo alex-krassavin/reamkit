@@ -2379,7 +2379,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
-### The words of a slide and of a diagram in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
+### The words of a slide and of a diagram in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8d5e07c)
 
 - **Change:** the drawing engine and Word set a box's words by different rules, and the writer now states what gives them
   the same place in Word:
@@ -2396,24 +2396,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     bullet counts with its own height, not with the size of its run.
   - A bullet with no indent stands right before its words, without the two blanks a text format shows there, and so does a
     picture as wide as its indent: Word's tab after it goes to the next stop.
+  - `wrap="none"` is left out where every line surely fits its box: by the widths of the standard faces (Adobe's) for
+    Arial, Times New Roman and Courier New, a quarter more than Arial's for another face, 0.62 of the size a letter for
+    one that sets all alike. Word makes a box that does not wrap as wide as its longest line and leaves its left side
+    where it is, so a centred title stood at the left of its box and the box's fill ended with it.
   - Of the insets above and below, a deck's or a sheet's box keeps what gives its words their place, as a diagram's did:
     Word cuts words at them and a slide does not. Not where the words run down the box.
-- **Counted** on our own pages of the copies: the words of fdo77718, smartart, strict-smartart, strict and fdo87488 stand
-  where the originals have them (they were 4 to 6 pt higher). In 24 decks with spaces between paragraphs the words are 4.9 pt off
-  on the average (9.4 before, the tables included).
+- **Measured in Word:** our own deck of eight slides, written to `.docx` and printed (dkt5): boxes at every anchor with
+  spaces, insets and outlines, lists, bullets with a taller line, large ones and pictures, lines at 80 and 90 %, a
+  centred title in a wide box that does not wrap, and three tables. Every word stands within 0.3 pt of our own page of
+  the copy, but for two faces that others stand in for here (Lucida Sans Unicode, Verdana).
+- **Counted** on our own pages of the copies of 485 decks, the tables included: 407 change, none in its number of pages.
+  Of their 35761 words 2589 stand more than 8 pt aside or 12 pt up or down from the slide's (5138 before), and the mean
+  distance is 3.85 pt (7.29). Two copies have more such words, by 5 and by 1. The words of the documents with diagrams
+  (fdo77718, smartart, strict-smartart, strict, fdo87488) stand where the originals have them; they were 4 to 6 pt higher.
 - **Open:**
   - In Arial a box's words stand 0.06 of their size higher than on the slide, the first line as much as the last.
   - A character for a bullet that is wider than its hanging indent has a tab after it that goes to Word's next stop. The
     writer does not know how wide it is.
   - What a bullet adds to the first line of its box has no space above it to come off, nor does what is more than that
     space: such lines stand up to 4 pt low.
+  - A box whose lines may be wider than it keeps `wrap="none"`, and Word its left side.
   - Words that run over their box are cut in the copy, as Word cuts them (group.pptx p. 2, with_japanese.pptx). The
     writer does not know how high the words are.
   - A diagram never breaks a word that is too long for its box, and Word does (fdo79822's "Community").
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/deck-to-docx.test.ts`.
 
-### A slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
+### A slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8d5e07c)
 
 - **Change:** a table of a deck (or of a `.ppt`) is written so that Word draws it on its slide:
   - It stays on its slide's page. Word hangs a floating table off the paragraph after it and stands it on that
@@ -2423,6 +2433,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
     could run off the slide.
   - Its position counts the left margin of its first cell and the twip Word takes off. A copy states no compatibility
     mode, and up to mode 14 it is the cell's text that stands at `w:tblpX` (see the floating tables).
+- **Measured in Word** (dkt1, dkt5): five tables, each on its own slide's page, with the columns and line breaks of the
+  slide and its words within 0.1 pt of theirs, rows of two paragraphs too.
 - **Counted:** 7 tables in 5 corpus decks stood on the next slide's page; all 85 tables of the decks were written without
   a layout. Of hbcu_leadershipsummit's 1248 words 380 were on the wrong slide or off the paper, and none is now.
 - **Skills, docs:** `guides/scope.md` says so of the `.docx` output; no skill speaks of it.
