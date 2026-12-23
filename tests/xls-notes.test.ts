@@ -22,6 +22,8 @@ import type { Loss } from '@/core/ir/loss';
 import type { SheetDoc } from '@/core/ir/sheet';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { readXlsToSheetDoc } from '@/excel/xls/biff-reader';
+import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
+import { writeXlsx } from '@/excel/xlsx-writer';
 
 const HIDDEN: ArtProp = [0x03bf, 0x00020002];
 const SHADOW: ArtProp = [0x023f, 0x00030003];
@@ -137,5 +139,66 @@ describe('a note of an .xls that is not shown', () => {
     expect(lost(doc)).toEqual([
       '1 cell note(s) not printed — "asDisplayed" prints the notes the sheet shows',
     ]);
+  });
+});
+
+describe('a note of an .xls written as .xlsx', () => {
+  // Bold up to the colon, then not; in the middle of its box.
+  const doc = readXlsToSheetDoc(
+    buildXls({
+      styleRecords: [
+        fontRec({ name: 'Arial', sizePt: 10 }),
+        fontRec({ name: 'Tahoma', sizePt: 8, bold: true }),
+        fontRec({ name: 'Tahoma', sizePt: 8 }),
+        msoDrawingGroupRec([], []),
+      ],
+      sheets: [
+        {
+          name: 'S',
+          records: [
+            numberRec(0, 0, 1),
+            msoDrawingShapesRec([
+              {
+                shapeType: 202,
+                hasText: true,
+                hasObject: true,
+                anchorCells: [3, 4, 5, 7],
+                props: [HIDDEN, YELLOW, SHADOW],
+              },
+            ]),
+            commentObjRec(7),
+            ...txoRecs('Q: Why', {
+              across: 2,
+              down: 3,
+              runs: [
+                [0, 1],
+                [2, 2],
+              ],
+            }),
+            noteRec({ row: 2, col: 1, idObj: 7, author: 'Q' }),
+          ],
+        },
+      ],
+    }),
+  );
+  const written = readXlsxToSheetDoc(writeXlsx(doc).bytes);
+
+  it('keeps its fonts, and the box a pointer over its cell brings up', () => {
+    const [note] = written.sheets[0]!.comments!;
+    expect(note).toMatchObject({
+      ref: 'B3',
+      author: 'Q',
+      runs: [
+        { text: 'Q:', bold: true, fontName: 'Tahoma', sizePt: 8 },
+        { text: ' Why', fontName: 'Tahoma', sizePt: 8 },
+      ],
+      hiddenBox: { fillHex: 'FFFFE1', shadow: true, textAlign: 'center', textAnchor: 'b' },
+    });
+    expect(note?.shown).toBeUndefined();
+    const { xPt, yPt, widthPt, heightPt } = doc.sheets[0]!.comments![0]!.hiddenBox!;
+    expect(note?.hiddenBox?.xPt).toBeCloseTo(xPt, 0);
+    expect(note?.hiddenBox?.yPt).toBeCloseTo(yPt, 0);
+    expect(note?.hiddenBox?.widthPt).toBeCloseTo(widthPt, 0);
+    expect(note?.hiddenBox?.heightPt).toBeCloseTo(heightPt, 0);
   });
 });

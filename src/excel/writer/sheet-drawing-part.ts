@@ -14,10 +14,14 @@ import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializ
 import { FEATURES } from '@/core/ir';
 import { keptHref } from '@/core/links';
 import { leadTo } from '@/core/opc';
-import { columnUnitTwips } from '@/excel/print-model';
-import { makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
 import { withValuesOf } from '@/excel/writer/chart-values';
-import { chartFrameXml, drawingXml, nameXml, pictureXml } from '@/excel/writer/drawing-xml';
+import {
+  chartFrameXml,
+  drawingGrid,
+  drawingXml,
+  nameXml,
+  pictureXml,
+} from '@/excel/writer/drawing-xml';
 
 const OFFICE_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const CT_DRAWING = 'application/vnd.openxmlformats-officedocument.drawing+xml';
@@ -124,14 +128,8 @@ class SheetDrawing {
     }
     if (this.objects.length === 0) return undefined;
     const { grid } = this.sheet;
-    const xml = drawingXml(
-      this.objects,
-      {
-        colWidthPt: makeColWidthPt(grid, columnUnitTwips(this.doc.styles)),
-        rowHeightPt: makeRowHeightPt(grid),
-      },
-      grid.chartSheet === true,
-    );
+    const tracks = drawingGrid(grid, this.doc.styles);
+    const xml = drawingXml(this.objects, tracks, grid.chartSheet === true);
     const place = this.ctx.parts.add('xl/drawings/drawing1.xml', CT_DRAWING, xml);
     this.ctx.parts.relate(
       place,

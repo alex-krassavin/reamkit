@@ -286,8 +286,10 @@ back only while every cell is what it was. What is protected stays protected, in
 the workbook, its sheets, their cells and the ranges left open, by the passwords they had,
 of which a file holds only a hash. Pictures stand where they stood, held by the same cells,
 with the part of them that is shown, their turn, their words and their link, and those of an
-`.xls` as well. Of an embedded object only the picture is written. Shapes, comments and
-controls are not written yet; each sheet reports how many of them it lost. What else a workbook has that Ream neither
+`.xls` as well. Of an embedded object only the picture is written. Comments keep their fonts,
+their boxes and whether they are shown; a conversation is written as a comment that names who
+said what, and reported. Shapes and controls are not written yet; each sheet reports how many
+of them it lost. What else a workbook has that Ream neither
 reads nor writes (pivot tables, connections to data, maps to XML) is reported by name.
 
 **Words no reader sees** — a page laid out for PDF or SVG can hold words that do

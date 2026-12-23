@@ -37,25 +37,28 @@ export function readSst(blocks: ReadonlyArray<Uint8Array>, most = Infinity): Sha
   return { texts, formats };
 }
 
+/** Where a text's stretches of one font begin, and the numbers of those fonts. */
+type Cuts = ReadonlyArray<{ readonly at: number; readonly font: number }>;
+
+/** Cuts a text into its pieces; undefined for one that is in one font, the cell's own. */
+export type TextCutter = (text: string, cuts: Cuts) => ReadonlyArray<SheetRichRun> | undefined;
+
 /**
- * The shared strings that are in more than one font, piece by piece.
+ * What cuts the workbook's texts into the pieces of one font.
  *
- * @param shared  The shared strings.
  * @param globals The workbook's records: a Font record says how its words stand.
  * @param fonts   The Font records, as they are numbered.
- * @returns The pieces of each string that has them, undefined when none has.
+ * @returns The cutter.
  */
-export function richTexts(
-  { texts, formats }: SharedStrings,
+export function textCutter(
   globals: ReadonlyArray<{ readonly type: number; readonly data: Uint8Array }>,
   fonts: ReadonlyArray<XlsxFont | undefined>,
-): ReadonlyArray<ReadonlyArray<SheetRichRun> | undefined> | undefined {
-  if (formats.every((runs) => runs.length === 0)) return undefined;
+): TextCutter {
   const positions = globals
     .filter(({ type }) => type === REC_FONT)
     .map(({ data }) => position(data));
-  return texts.map((text, i) => {
-    const cuts = formats[i]!.filter(({ at }) => at < text.length);
+  return (text, stated) => {
+    const cuts = stated.filter(({ at }) => at < text.length);
     if (cuts.length === 0) return undefined;
     // What stands before the first of them is in the cell's own font.
     const pieces: Array<SheetRichRun> =
@@ -67,7 +70,22 @@ export function richTexts(
       pieces.push({ text: words, ...runFont(fonts[font]), ...(vertAlign ? { vertAlign } : {}) });
     }
     return pieces;
-  });
+  };
+}
+
+/**
+ * The shared strings that are in more than one font, piece by piece.
+ *
+ * @param shared The shared strings.
+ * @param cut    What cuts a text into its pieces.
+ * @returns The pieces of each string that has them, undefined when none has.
+ */
+export function richTexts(
+  { texts, formats }: SharedStrings,
+  cut: TextCutter,
+): ReadonlyArray<ReadonlyArray<SheetRichRun> | undefined> | undefined {
+  if (formats.every((runs) => runs.length === 0)) return undefined;
+  return texts.map((text, i) => cut(text, formats[i]!));
 }
 
 // A piece's font is the whole of it: what it does not say, the piece has not.

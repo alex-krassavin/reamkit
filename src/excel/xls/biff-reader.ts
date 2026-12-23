@@ -53,7 +53,7 @@ import type { RuleBook } from '@/excel/xls/biff-rules';
 import type { TextObject } from '@/excel/xls/shape-words';
 import type { ChartSheet } from '@/excel/chart-cells';
 import type { Feature, Loss, LossSeverity, ResourceId } from '@/core/ir';
-import type { SharedStrings } from '@/excel/xls/shared-strings';
+import type { SharedStrings, TextCutter } from '@/excel/xls/shared-strings';
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { customGeometryOf, directColor, shapeFillOf, shapeLineOf } from '@/core/ole/office-art';
 import { legacyGeometry } from '@/core/ole/legacy-shapes';
@@ -69,7 +69,7 @@ import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { parseSheetRules } from '@/excel/xls/biff-rules';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
-import { readSst, richTexts } from '@/excel/xls/shared-strings';
+import { readSst, richTexts, textCutter } from '@/excel/xls/shared-strings';
 import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
 import {
   FILL_PICTURE,
@@ -300,7 +300,8 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   };
   const baseStyles = parseBiffStyles(globals);
   const { texts: sharedStrings } = shared;
-  const sharedStringRuns = richTexts(shared, globals, baseStyles.fonts);
+  const cutText = textCutter(globals, baseStyles.fonts);
+  const sharedStringRuns = richTexts(shared, cutText);
   const names = lblRecords.map(lblName);
   const formulas: FormulaBook = {
     name: (index) => names[index - 1]?.name,
@@ -343,6 +344,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     chartData,
     chartHost,
     fonts: baseStyles.fonts,
+    cutText,
     unitTwips: columnUnitTwips(baseStyles),
   };
   const loseOn =
@@ -959,6 +961,7 @@ interface DrawingContext {
   readonly chartHost: BiffChartHost;
   /** The workbook's fonts, as its Font records are numbered. */
   readonly fonts: ReadonlyArray<XlsxFont | undefined>;
+  readonly cutText: TextCutter;
   /** The width of a digit of the workbook's Normal font, in twips. */
   readonly unitTwips: number;
 }
@@ -978,6 +981,7 @@ function readDrawings(
     chartData,
     chartHost,
     fonts,
+    cutText,
     unitTwips,
   }: DrawingContext,
   lose: SheetLoss,
@@ -1053,9 +1057,23 @@ function readDrawings(
   const shapes: Array<ShapeBlock> = [];
   const shapeOrder: Array<number> = [];
   const noteOf = new Map(notes.map((note) => [note.object, note]));
-  const boxOf = new Map<ReadNote, SheetNoteBox>();
+  const boxOf = new Map<ReadNote, Pick<SheetComment, 'shown' | 'hiddenBox' | 'runs'>>();
   for (const { shape, words, object } of drawn) {
-    if (shape.hidden === true || chartHosts.has(shape)) continue;
+    // A note's box is the note's: it prints only where the sheet prints its notes.
+    const note = object?.kind === OBJECT_NOTE ? noteOf.get(object.id) : undefined;
+    const keepNote = (block?: ShapeBlock): void => {
+      if (!note) return;
+      const box = noteBoxOf(shape, words, block, tracks.cornerOf(note.row, note.column));
+      const runs = words && cutText(words.text, words.runs);
+      boxOf.set(note, {
+        ...(runs ? { runs } : {}),
+        ...(block ? { shown: box } : { hiddenBox: box }),
+      });
+    };
+    if (shape.hidden === true || chartHosts.has(shape)) {
+      keepNote();
+      continue;
+    }
     if (!shape.rect && isDrawn(shape)) {
       lose(
         'degraded',
@@ -1100,10 +1118,8 @@ function readDrawings(
         : { fill: { kind: 'none' as const } };
     const text = words?.text ? shapeWords(words, shape.textBox, fonts) : undefined;
     const block = shapeBlockOf(shape, text, paint);
-    // A note's box is the note's: it prints only where the sheet prints its notes.
-    const note = object?.kind === OBJECT_NOTE ? noteOf.get(object.id) : undefined;
     if (note) {
-      boxOf.set(note, noteBoxOf(shape, block, tracks.cornerOf(note.row, note.column)));
+      keepNote(block);
       continue;
     }
     shapes.push(block);
@@ -1115,10 +1131,10 @@ function readDrawings(
     shapes,
     shapeOrder,
     comments: notes.flatMap((note): Array<SheetComment> => {
-      const shown = boxOf.get(note);
-      // One without words is there only while its box is.
-      if (note.comment.text === '' && !shown) return [];
-      return [shown ? { ...note.comment, shown } : note.comment];
+      const box = boxOf.get(note);
+      // One without words is there only while its box is shown.
+      if (note.comment.text === '' && !box?.shown) return [];
+      return [{ ...note.comment, ...box }];
     }),
   };
 }
@@ -1831,26 +1847,41 @@ function shapeBlockOf(
   };
 }
 
-// A note's shape that is shown → its box, for the note to be drawn with.
+// A note's shape → its box, with what it is drawn as where it is shown.
 function noteBoxOf(
   s: EscherShape,
-  drawn: ShapeBlock,
+  words: TextObject | undefined,
+  drawn: ShapeBlock | undefined,
   corner: { readonly x: number; readonly y: number },
 ): SheetNoteBox {
   const { x, y, w, h } = s.rect ?? UNPLACED;
+  const textAlign = NOTE_ACROSS.get(words?.across ?? 0);
+  const textAnchor = NOTE_DOWN.get(words?.down ?? 0);
   return {
     xPt: x,
     yPt: y,
     widthPt: w,
     heightPt: h,
+    ...(textAlign ? { textAlign } : {}),
+    ...(textAnchor ? { textAnchor } : {}),
     cornerXPt: corner.x,
     cornerYPt: corner.y,
     fillHex: s.paint.fillHex ?? 'FFFFFF',
     lineHex: s.paint.line?.colorHex ?? '000000',
     shadow: s.castsShadow === true,
-    drawn,
+    ...(drawn ? { drawn } : {}),
   };
 }
+
+// §2.4.329 TxO, hAlignment and vAlignment, where a note says other than usual.
+const NOTE_ACROSS: ReadonlyMap<number, SheetNoteBox['textAlign']> = new Map([
+  [2, 'center'],
+  [3, 'right'],
+]);
+const NOTE_DOWN: ReadonlyMap<number, SheetNoteBox['textAnchor']> = new Map([
+  [2, 'ctr'],
+  [3, 'b'],
+]);
 
 // A picture shape → the image it shows, in its box.
 function pictureOf(s: EscherShape, resourceId: ResourceId): SheetImageRef {

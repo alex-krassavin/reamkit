@@ -169,6 +169,11 @@ export interface SheetComment {
    * `asDisplayed`. Absent ⇒ the note is only flagged in its cell.
    */
   readonly shown?: SheetNoteBox;
+  /**
+   * The box of a note that is not shown: it comes up under a pointer over the
+   * cell. No page has it; a workbook that is written keeps its place and size.
+   */
+  readonly hiddenBox?: SheetNoteBox;
 }
 
 /**

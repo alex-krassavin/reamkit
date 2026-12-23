@@ -25,6 +25,7 @@ import type {
   SheetFormControl,
   SheetHyperlink,
   SheetImageRef,
+  SheetNoteBox,
   SheetSlicer,
   SheetSlicerItem,
   SheetTheme,
@@ -558,7 +559,7 @@ export function readXlsxToSheetDoc(
     // the `Pict` shape that shares its `shapeId`, nowhere else.
     const legacyVml = readLegacyVml(pkg, resolved.path, wsRels, worksheet, colUnit);
     if (comments && legacyVml.notes.length > 0) {
-      comments = withShownNotes(comments, legacyVml.notes, worksheet, colUnit);
+      comments = withNoteBoxes(comments, legacyVml.notes, worksheet, colUnit);
     }
 
     let formControls: Array<SheetFormControl> | undefined;
@@ -1101,7 +1102,7 @@ function trackPt(index: number, offsetPx: number, track: (i: number) => number):
 const PT_PER_PX = 0.75;
 
 /**
- * §18.7 + the legacy VML drawing — a comment's box, where its shape SHOWS it.
+ * §18.7 + the legacy VML drawing — a comment's box, and whether it is shown.
  * The comments part holds what a note says; the VML shape says whether it is
  * shown and where, and the two meet at the cell (`<x:Row>`/`<x:Column>`
  * against the comment's `ref`).
@@ -1114,17 +1115,15 @@ const PT_PER_PX = 0.75;
  * @param comments The sheet's comments, legacy and threaded.
  * @param notes    The note shapes of the sheet's legacy VML drawing.
  * @param worksheet The sheet, for its column widths, row heights and merges.
- * @returns The comments, a shown one carrying its box.
+ * @returns The comments, each with its box.
  */
-function withShownNotes(
+function withNoteBoxes(
   comments: ReadonlyArray<SheetComment>,
   notes: ReadonlyArray<VmlNote>,
   worksheet: ParsedWorksheet,
   colUnitTwips?: number,
 ): Array<SheetComment> {
-  const shown = new Map<string, VmlNote>();
-  for (const n of notes) if (n.visible) shown.set(`${n.row}:${n.column}`, n);
-  if (shown.size === 0) return [...comments];
+  const byCell = new Map(notes.map((n) => [`${n.row}:${n.column}`, n]));
   const colWidthPt = makeColWidthPt(worksheet, colUnitTwips);
   const rowHeightPt = makeRowHeightPt(worksheet);
   const along = trackPt;
@@ -1136,7 +1135,7 @@ function withShownNotes(
     } catch {
       return c;
     }
-    const note = shown.get(`${cell.row}:${cell.column}`);
+    const note = byCell.get(`${cell.row}:${cell.column}`);
     if (!note) return c;
     let box = note.anchor ? anchoredBox(note.anchor, colWidthPt, rowHeightPt) : undefined;
     if (!box && note.box && note.box.xPt >= 0 && note.box.yPt >= 0) box = note.box;
@@ -1146,19 +1145,17 @@ function withShownNotes(
     const merge = worksheet.merges.find(
       (m) => m.startRow === cell.row && m.startColumn === cell.column,
     );
-    return {
-      ...c,
-      shown: {
-        ...box,
-        cornerXPt: along((merge?.endColumn ?? cell.column) + 1, 0, colWidthPt),
-        cornerYPt: along(cell.row, 0, rowHeightPt),
-        fillHex: note.fillHex,
-        lineHex: note.lineHex,
-        shadow: note.shadow,
-        ...(note.textAlign ? { textAlign: note.textAlign } : {}),
-        ...(note.textAnchor ? { textAnchor: note.textAnchor } : {}),
-      },
+    const placed: SheetNoteBox = {
+      ...box,
+      cornerXPt: along((merge?.endColumn ?? cell.column) + 1, 0, colWidthPt),
+      cornerYPt: along(cell.row, 0, rowHeightPt),
+      fillHex: note.fillHex,
+      lineHex: note.lineHex,
+      shadow: note.shadow,
+      ...(note.textAlign ? { textAlign: note.textAlign } : {}),
+      ...(note.textAnchor ? { textAnchor: note.textAnchor } : {}),
     };
+    return note.visible ? { ...c, shown: placed } : { ...c, hiddenBox: placed };
   });
 }
 

@@ -316,14 +316,131 @@ describe('the pictures of an .xls that stand for something else', () => {
   });
 });
 
-describe('what a written sheet lacks', () => {
-  it('tells of the notes of its cells, one to a cell', () => {
-    expect(lossesOf({ rows: [['a']], ...NOTES })).toContainEqual({
-      severity: 'dropped',
-      feature: 'comments',
-      detail: '2 note(s) of its cells are not written',
-      where: 'sheet "Sheet1"',
+describe('the notes of a written sheet', () => {
+  const RICH =
+    '<text><r><rPr><b/><sz val="9"/><color indexed="81"/><rFont val="Tahoma"/><family val="2"/>' +
+    '</rPr><t>Ann:</t></r><r><rPr><sz val="9"/><color rgb="FFFF0000"/><rFont val="Tahoma"/></rPr>' +
+    '<t xml:space="preserve">\nLook &amp; see</t></r></text>';
+  /** §19 — a note's shape: its cell, its box and what else its data says. */
+  const shape = (row: number, column: number, anchor: string, more = ''): string =>
+    `<v:shape id="_x0000_s${1025 + row}" type="#_x0000_t202" fillcolor="#ccffcc"` +
+    ' strokecolor="#0000ff"><v:shadow on="t"/><x:ClientData ObjectType="Note">' +
+    `<x:Anchor>${anchor}</x:Anchor><x:Row>${row}</x:Row><x:Column>${column}</x:Column>` +
+    `${more}</x:ClientData></v:shape>`;
+
+  function withNotes(comments: string, shapes: string): SheetDoc {
+    const parts = unzipSync(
+      buildXlsx({ rows: [['a', 'b']], comments: [{ ref: 'A1', author: 'Ann', text: 'x' }] }),
+    );
+    parts['xl/comments1.xml'] = strToU8(
+      '<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        `<authors><author>Ann</author><author>Bo &lt;b@c&gt;</author></authors>` +
+        `<commentList>${comments}</commentList></comments>`,
+    );
+    const rels = 'xl/worksheets/_rels/sheet1.xml.rels';
+    const VML = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing';
+    parts[rels] = strToU8(
+      strFromU8(parts[rels]!).replace(
+        '</Relationships>',
+        `<Relationship Id="rIdV" Type="${VML}" Target="../drawings/v.vml"/></Relationships>`,
+      ),
+    );
+    parts['xl/worksheets/sheet1.xml'] = strToU8(
+      strFromU8(parts['xl/worksheets/sheet1.xml']!).replace(
+        '</worksheet>',
+        '<legacyDrawing xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rIdV"/></worksheet>',
+      ),
+    );
+    parts['xl/drawings/v.vml'] = strToU8(
+      '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"' +
+        ` xmlns:x="urn:schemas-microsoft-com:office:excel">${shapes}</xml>`,
+    );
+    return readXlsxToSheetDoc(zipSync(parts));
+  }
+
+  it('say what they said, in the same fonts, by the same authors', () => {
+    const first = withNotes(
+      `<comment ref="A1" authorId="0">${RICH}</comment>` +
+        '<comment ref="B1" authorId="1"><text><t>Plain</t></text></comment>',
+      '',
+    );
+    const { sheet, losses } = again(first);
+    expect(first.sheets[0]!.comments).toHaveLength(2);
+    expect(sheet.comments?.map(({ hiddenBox: _, ...said }) => said)).toEqual(
+      first.sheets[0]!.comments,
+    );
+    expect(losses).toEqual([]);
+  });
+
+  it('stand in the boxes they stood in, shown or not, painted the same', () => {
+    const notes = ['A1', 'B1', 'A2']
+      .map((ref) => `<comment ref="${ref}" authorId="0"><text><t>x</t></text></comment>`)
+      .join('');
+    const first = withNotes(
+      notes,
+      shape(0, 0, '1, 12, 0, 4, 3, 20, 5, 8', '<x:TextHAlign>Center</x:TextHAlign>') +
+        shape(0, 1, '4, 0, 2, 0, 6, 0, 9, 0', '<x:TextVAlign>Bottom</x:TextVAlign><x:Visible/>'),
+    );
+    const { sheet, part } = again(first);
+    const [hidden, shown, unboxed] = first.sheets[0]!.comments!;
+    expect(hidden).toMatchObject({ hiddenBox: { fillHex: 'CCFFCC', textAlign: 'center' } });
+    expect(shown).toMatchObject({ shown: { lineHex: '0000FF', textAnchor: 'b' } });
+    expect(unboxed?.hiddenBox).toBeUndefined();
+    expect(sheet.comments?.slice(0, 2)).toEqual([hidden, shown]);
+    // One without a box gets what Excel gives a new note.
+    const boxes = part('xl/drawings/vmlDrawing1.vml');
+    expect([...boxes.matchAll(/<x:Anchor>([^<]*)</g)].map((m) => m[1])).toEqual([
+      '1, 12, 0, 4, 3, 20, 5, 8',
+      '4, 0, 2, 0, 6, 0, 9, 0',
+      '1, 15, 0, 10, 3, 15, 4, 4',
+    ]);
+    expect(part('xl/worksheets/sheet1.xml')).toContain('<legacyDrawing r:id="rIdBoxes"/>');
+    expect(part('[Content_Types].xml')).toContain('Extension="vml"');
+  });
+
+  it('number their boxes apart from those of other sheets', () => {
+    const { source: _, ...doc } = readXlsxToSheetDoc(buildXlsx({ rows: [['a']] }));
+    const comments = [{ ref: 'A1', text: 'x', threaded: false }];
+    const { part } = again({
+      ...doc,
+      sheets: ['One', 'Two'].map((name) => ({ ...doc.sheets[0]!, name, comments })),
     });
+    const ids = [1, 2].map(
+      (n) => /<v:shape id="([^"]*)"/.exec(part(`xl/drawings/vmlDrawing${n}.vml`))?.[1],
+    );
+    expect(ids).toEqual(['_x0000_s1025', '_x0000_s2049']);
+  });
+
+  it('hold a conversation under the names of who spoke, which is told', () => {
+    const { sheet, losses } = again(readXlsxToSheetDoc(buildXlsx({ rows: [['a']], ...NOTES })));
+    expect(sheet.comments?.map(({ ref, text }) => ({ ref, text }))).toEqual([
+      { ref: 'A1', text: 'Asked\nAnn: Answered' },
+      { ref: 'B2', text: 'Second' },
+    ]);
+    expect(losses).toEqual([
+      {
+        severity: 'degraded',
+        feature: 'comments',
+        detail: '1 conversation(s) are written as notes, without their dates',
+        where: 'sheet "Sheet1"',
+      },
+    ]);
+  });
+});
+
+describe('what a written sheet lacks', () => {
+  it('tells of a note that names no cell', () => {
+    const { source: _, ...doc } = readXlsxToSheetDoc(buildXlsx({ rows: [['a']] }));
+    const comments = [{ ref: '#REF!', text: 'x', threaded: false }];
+    const { losses } = writeXlsx({ ...doc, sheets: [{ ...doc.sheets[0]!, comments }] });
+    expect(losses).toEqual([
+      {
+        severity: 'dropped',
+        feature: 'comments',
+        detail: '1 note(s) that name no cell are not written',
+        where: 'sheet "Sheet1"',
+      },
+    ]);
   });
 
   it('tells of its shapes and its controls', () => {

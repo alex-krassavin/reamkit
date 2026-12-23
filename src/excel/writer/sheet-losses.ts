@@ -5,6 +5,7 @@ import type { Loss } from '@/core/ir';
 import type { Sheet } from '@/core/ir/sheet';
 
 import { FEATURES } from '@/core/ir';
+import { parseAreaRef } from '@/excel/defined-name-ref';
 
 /**
  * What of a sheet a written workbook lacks.
@@ -13,14 +14,13 @@ import { FEATURES } from '@/core/ir';
  * @returns A loss for its notes, its shapes, its controls and what is embedded in it, where it has any.
  */
 export function leftOfSheet(sheet: Sheet): ReadonlyArray<Loss> {
-  const { name, grid, comments, shapes, formControls, activeXControls } = sheet;
-  // A note and what was answered to it hold the same cell.
-  const notes = new Set((comments ?? []).map(({ ref }) => ref)).size;
+  const { name, grid, comments = [], shapes, formControls, activeXControls } = sheet;
+  const nowhere = comments.filter(({ ref }) => !parseAreaRef(ref)).length;
   const controls = (formControls?.length ?? 0) + (activeXControls?.length ?? 0);
   const objects = (grid.oleObjects ?? []).filter(({ progId }) => !/^Forms\./i.test(progId ?? ''));
   const where = `sheet "${name}"`;
   const left = [
-    [notes, 'note(s) of its cells', FEATURES.comments] as const,
+    [nowhere, 'note(s) that name no cell', FEATURES.comments] as const,
     [shapes?.length ?? 0, 'shape(s)', FEATURES.shapes] as const,
     [controls, 'control(s)', FEATURES.shapes] as const,
   ]

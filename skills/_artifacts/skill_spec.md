@@ -2461,6 +2461,32 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   no file of the corpus has any; of an SVG with a PNG beside it only the PNG is kept
   (tdf169496_hidden_graphic.xlsx); descriptions and links of an `.xls`'s drawings are not read.
 
+### The notes of a sheet are written — 2026-12-23, reamkit 1.40.0 (v1 after bcca996)
+
+- A written `.xlsx` had no note: 38 of 654 workbooks lost 118 of them. Their texts go into
+  the part of §18.7, run by run in their own fonts, their boxes into the older drawing
+  (Part 4 §19; `src/excel/writer/notes-xml.ts`, `sheet-notes-part.ts`), one block of 1024
+  shape numbers to a sheet.
+- **New in the tree:** the box of a note that is not shown (`SheetComment.hiddenBox`), with
+  its colours, its shadow and how its text is set. No page has it; Excel opens it under a
+  pointer, and a copy without it would have every note in the usual size. An `.xls`'s notes
+  carry the fonts of their text (`runs`) and how it is set as well.
+- A note no box is known of gets the one Excel gives a new note, beside its cell, two columns
+  wide and four rows high. LibreOffice writes boxes in negative columns on a sheet that reads
+  from the right (tdf66668.xlsx): those are not known.
+- **A conversation** becomes a note, each remark under the name of who made it, and that is
+  reported (`degraded`, `comments`): its dates are not in the
+  tree. What Excel leaves in a conversation's place for older versions ("[Threaded comment]
+  …") is not written. 3 workbooks have 4.
+- **Checked:** 33 of the 38 workbooks read back note for note as they were, two of them with
+  boxes rounded to a pixel; three have conversations, and in tdf66668.xlsx and
+  universal-content-strict.xlsx notes without a known box have the usual one. LibreOffice reads the notes of ten written workbooks
+  with the words, the places and the visibility of the originals. 15228.xls, whose sheets
+  print their notes, comes out on the same 39 pages, 3 of them other by at most 70 pixels at
+  60 dpi. No PDF, HTML or Markdown of the 56 workbooks with a note part changes.
+- **Open:** commentTest.xlsx, B8: `visibility:visible` without `<x:Visible/>`. LibreOffice
+  shows the note, we do not; Excel was not asked.
+
 ### What lies over the cells of a written workbook is told of by name — 2026-12-23, reamkit 1.40.0 (v1 after 05ae07e)
 
 - A written `.xlsx` had none of a sheet's notes, pictures, shapes and controls, and said

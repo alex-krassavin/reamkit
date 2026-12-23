@@ -5,13 +5,16 @@ import type {
   SheetCellAnchor,
   SheetCellPoint,
   SheetChartRef,
+  SheetDoc,
   SheetImageRef,
 } from '@/core/ir/sheet';
+import type { ParsedWorksheet } from '@/core/spreadsheet-model';
 import type { SheetBox } from '@/excel/drawing-group';
 
 import { srcRectXml, turnAttrs } from '@/core/drawingml/shape-xml';
 import { unanchored } from '@/excel/drawing-group';
-import { cellsUnder } from '@/excel/sheet-drawing';
+import { columnUnitTwips } from '@/excel/print-model';
+import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
 import { DRAWING_NS, R_NS, XML_DECL, escapeAttr } from '@/excel/writer/xml';
 
 const EMU_PER_PT = 12700; // §20.1.2.1
@@ -23,6 +26,18 @@ export interface DrawingGrid {
   readonly colWidthPt: (col: number) => number;
   readonly rowHeightPt: (row: number) => number;
 }
+
+/**
+ * The grid of a sheet.
+ *
+ * @param sheet  The sheet.
+ * @param styles The workbook's styles, whose Normal font its columns are measured in.
+ * @returns Its columns and rows.
+ */
+export const drawingGrid = (sheet: ParsedWorksheet, styles: SheetDoc['styles']): DrawingGrid => ({
+  colWidthPt: makeColWidthPt(sheet, columnUnitTwips(styles)),
+  rowHeightPt: makeRowHeightPt(sheet),
+});
 
 /** A drawing and what it is written as. */
 export interface DrawnObject {

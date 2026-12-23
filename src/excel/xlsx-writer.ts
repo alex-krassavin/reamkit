@@ -43,6 +43,7 @@ import { hyperlinksXml } from '@/excel/writer/links-xml';
 import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
 import { writeSheetDrawing } from '@/excel/writer/sheet-drawing-part';
 import { leftOfSheet } from '@/excel/writer/sheet-losses';
+import { CT_VML, writeSheetNotes } from '@/excel/writer/sheet-notes-part';
 import { sharedStringsXml } from '@/excel/writer/strings-xml';
 import { leftOfWorkbook, workbookXml } from '@/excel/writer/workbook-xml';
 import {
@@ -186,6 +187,12 @@ export function writeXlsx(given: SheetDoc): WriteResult {
     const drawingRelId = drawing === undefined ? undefined : 'rIdDraw';
     if (drawing !== undefined) wsRels.push(leadTo(wsPath, 'rIdDraw', REL_DRAWING, drawing));
 
+    // §18.3.1.51 — a chart sheet has no cells to note.
+    const notes = chartOnly
+      ? undefined
+      : writeSheetNotes(s, i + 1, wsPath, sheet, { parts, losses, colors });
+    wsRels.push(...(notes?.relationships ?? []));
+
     let linkCounter = 0;
     const hyperlinks = hyperlinksXml(s, (target) => {
       const id = `rIdLink${++linkCounter}`;
@@ -221,6 +228,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
         : worksheetXml(s.grid, sheet.sharedStrings, rules, {
             hyperlinks: hyperlinks.xml,
             drawingRelId,
+            boxesRelId: notes?.boxesRelId,
             tableRelIds,
           }),
     );
@@ -302,6 +310,9 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       { sourcePart: WORKBOOK_PART, relationships: workbookRels },
       ...parts.relationships,
     ],
+    ...(parts.parts.some(({ contentType }) => contentType === CT_VML)
+      ? { defaultsByExtension: { vml: CT_VML } }
+      : {}),
   });
 
   return { bytes, losses };
@@ -336,6 +347,8 @@ interface SheetLinks {
   /** The `<hyperlinks>` element. */
   readonly hyperlinks: string;
   readonly drawingRelId: string | undefined;
+  /** The boxes of its notes. */
+  readonly boxesRelId: string | undefined;
   readonly tableRelIds: ReadonlyArray<string>;
 }
 
@@ -343,7 +356,7 @@ function worksheetXml(
   grid: ParsedWorksheet,
   sharedStrings: ReadonlyArray<string>,
   tables: RuleTables,
-  { hyperlinks, drawingRelId, tableRelIds }: SheetLinks,
+  { hyperlinks, drawingRelId, boxesRelId, tableRelIds }: SheetLinks,
 ): string {
   const dimension =
     grid.maxRow >= 0 && grid.maxColumn >= 0
@@ -430,8 +443,9 @@ function worksheetXml(
     headerFooterXml(grid.headerFooter) +
     breaksXml('rowBreaks', grid.rowBreaks) +
     breaksXml('colBreaks', grid.colBreaks) +
-    // §18.3.1.99 child order: <drawing> precedes <tableParts>, both before extLst.
+    // §18.3.1.99 child order: the drawings, the tables, then extLst.
     (drawingRelId ? `<drawing r:id="${drawingRelId}"/>` : '') +
+    (boxesRelId ? `<legacyDrawing r:id="${boxesRelId}"/>` : '') +
     (tableRelIds.length > 0
       ? `<tableParts count="${tableRelIds.length}">${tableRelIds
           .map((id) => `<tablePart r:id="${id}"/>`)
