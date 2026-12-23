@@ -189,6 +189,41 @@ describe('a bubble chart written again', () => {
   });
 });
 
+describe('a bubble chart written for Excel', () => {
+  const sizesIn = (chart: Chart): Array<string> =>
+    [...chartSpaceXml(chart).matchAll(/<c:bubbleSize>.*?<\/c:bubbleSize>/g)].map((m) => m[0]);
+
+  it('gives a series that names no sizes one each, all alike', () => {
+    const chart = read([{ sizes: [4, 9, 16] }, {}]);
+    const [, without] = sizesIn(chart);
+    expect(without).toBe(
+      '<c:bubbleSize><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="3"/>' +
+        '<c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>1</c:v></c:pt><c:pt idx="2"><c:v>1</c:v></c:pt>' +
+        '</c:numLit></c:bubbleSize>',
+    );
+    expect(chartFaults(chartSpaceXml(chart))).toEqual([]);
+  });
+
+  it('keeps a size of nothing, and leaves a blank one out of those it counts', () => {
+    const chart = read([{ sizes: [4, 0, 16] }]);
+    const [series] = chart.series;
+    expect(sizesIn(chart)[0]).toContain('<c:pt idx="1"><c:v>0</c:v></c:pt>');
+    const blank = { ...chart, series: [{ ...series!, bubbleSizes: [4, NaN, 16] }] };
+    expect(sizesIn(blank)[0]).toContain(
+      '<c:ptCount val="3"/><c:pt idx="0"><c:v>4</c:v></c:pt><c:pt idx="2">',
+    );
+  });
+
+  it('says balls of no chart, the bounds of a scale, and widths only where they are meant', () => {
+    const [none, most] = [0, 900].map((n) =>
+      chartSpaceXml(read([{ sizes: [4, 9, 16] }], { group: `<c:bubbleScale val="${n}"/>` })),
+    );
+    expect(none).toContain('<c:bubbleScale val="0"/><c:showNegBubbles val="0"/><c:axId');
+    expect(most).toContain('<c:bubbleScale val="300"/>');
+    expect(none).not.toMatch(/<\/c:ser>.*<c:bubble3D/);
+  });
+});
+
 describe('the bubbles of an .xls chart', () => {
   const none = new Uint8Array(0);
   const block = (type: number, data: Uint8Array, body: ReadonlyArray<Uint8Array>) => [

@@ -302,7 +302,7 @@ function groupXml(
       `<c:bubbleChart>${varied}${series}${labels}` +
       `<c:bubbleScale val="${whole(scalePercent, 0, 300)}"/>` +
       `<c:showNegBubbles val="${showNegative ? 1 : 0}"/>` +
-      `<c:sizeRepresents val="${byWidth ? 'w' : 'area'}"/>${axIds}</c:bubbleChart>`
+      `${byWidth ? '<c:sizeRepresents val="w"/>' : ''}${axIds}</c:bubbleChart>`
     );
   }
   if (type === 'scatter') {
@@ -518,8 +518,9 @@ function seriesXml(
         : ''
       : categoriesXml(chart, at(chart.categoriesRef), at(s.valuesRef))) +
     (scatter ? `<c:yVal>${values}</c:yVal>` : `<c:val>${values}</c:val>`) +
-    (bubbles && s.bubbleSizes
-      ? `<c:bubbleSize>${numbersXml({}, s.bubbleSizes, at(s.bubbleSizesRef) && s.bubbleSizesRef)}</c:bubbleSize>`
+    // Excel has no bubbles without sizes: it gives a series that names none a list of ones.
+    (bubbles
+      ? `<c:bubbleSize>${numbersXml({}, s.bubbleSizes ?? s.values.map(() => 1), at(s.bubbleSizesRef) && s.bubbleSizesRef)}</c:bubbleSize>`
       : '') +
     (bubbles ? '<c:bubble3D val="0"/>' : '') +
     // Office smooths a line that does not say; a radar's never is.

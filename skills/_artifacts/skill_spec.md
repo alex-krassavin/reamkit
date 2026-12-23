@@ -5593,6 +5593,15 @@ A chart part says little of what is drawn: its colours, rules, faces and often i
 - Checked: a chart read from its copy is the chart read from its source, field by field, but for defaults written out and the theme's own values in a .docx (`copy-same.mts`, 121 charts of 71 files); LibreOffice prints 60509, WithThreeCharts, clone_sheet, 45544 and 47813 as it prints their copies, except where Ream reads a chart of Office 2007 by today's defaults (ticks across the axes, a 3-D pie edge on).
 - Not looked at in Office. Open: a title that is a formula (`c:tx/c:strRef`) is written as its words; `c:lang` and `c:showDLblsOverMax` are not kept; the automatic lines of drop lines, high-low lines and up-down bars are written out.
 
+### A bubble chart written for Excel — 2026-12-23, after reamkit 1.40.0
+
+Excel for Mac crashed on 23 December at a probe of ours, 21 bubble charts by hand (`ch1a-bubble.xlsx`), so what Ream's writer makes of a bubble chart was held against the standard and Microsoft's documents.
+
+- [MS-OI29500] on §21.2.2.20: Office does not take the `c:bubble3D` that the standard allows in a `c:bubbleChart`, and no more than 255 series. The last chart of the probe has the first. Ream has never written it: only in a series and a point, always 0. The schema check of the tests (`chart-schema.ts`) now refuses it in the group. That it is what crashed Excel is not shown.
+- A series whose file names no sizes had no `c:bubbleSize` in its copy; it has a list of ones now, one for each point, as Excel gives such a series (from memory, not measured here), and as Ream draws it.
+- A size of 0 is written as 0 and a blank one is left out of the points that are counted, the usual form of a cache; `c:bubbleScale` 0 stays, for Microsoft's `ChartGroup.BubbleScale` takes 0 to 300. `c:sizeRepresents` is written only for widths, `area` being its default (§21.2.2.193).
+- Not opened in Excel. `.git/wip-charts/probes/ch14-ream-bubble.xlsx` is one chart by Ream's own writer, for the user to decide on.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

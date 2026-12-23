@@ -39,8 +39,8 @@ const MODELS: Readonly<Record<string, string>> = {
   pie3DChart: 'varyColors? ser* dLbls?',
   doughnutChart: 'varyColors? ser* dLbls? firstSliceAng? holeSize?',
   scatterChart: 'scatterStyle varyColors? ser* dLbls? axId axId',
-  bubbleChart:
-    'varyColors? ser* dLbls? bubble3D? bubbleScale? showNegBubbles? sizeRepresents? axId axId',
+  // [MS-OI29500] §21.2.2.20 — Office does not take the `bubble3D` the standard lets stand here.
+  bubbleChart: 'varyColors? ser* dLbls? bubbleScale? showNegBubbles? sizeRepresents? axId axId',
   'barChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape? extLst?`,
   'bar3DChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape? extLst?`,
   'lineChart/ser': `${SER} marker? dPt* dLbls? trendline* errBars? cat? val? smooth?`,
@@ -59,7 +59,7 @@ const MODELS: Readonly<Record<string, string>> = {
   'pie3DChart/ser': `${SER} explosion? dPt* dLbls? cat? val?`,
   'doughnutChart/ser': `${SER} explosion? dPt* dLbls? cat? val?`,
   'scatterChart/ser': `${SER} marker? dPt* dLbls? trendline* errBars* xVal? yVal? smooth?`,
-  'bubbleChart/ser': `${SER} invertIfNegative? dPt* dLbls? trendline* errBars* xVal? yVal? bubbleSize? bubble3D?`,
+  'bubbleChart/ser': `${SER} invertIfNegative? dPt* dLbls? trendline* errBars* xVal? yVal? bubbleSize bubble3D?`,
   dPt: 'idx invertIfNegative? marker? bubble3D? explosion? spPr? pictureOptions?',
   'ser/marker': 'symbol? size? spPr?',
   'dPt/marker': 'symbol? size? spPr?',
