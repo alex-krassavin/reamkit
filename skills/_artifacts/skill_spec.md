@@ -4133,6 +4133,21 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### The slide's number in a master's own text box — 2026-12-24, reamkit 1.40.1 (v1 after a placeholder's insets)
+
+- **Before:** `a:fld type="slidenum"` (§21.1.2.2.4) was its saved text, which a master and a layout have as "‹#›": a deck
+  whose number stands in a text box of the master, and not in the placeholder each slide copies, printed that on every page.
+- **Now:** the number of the slide the box is drawn on, from `p:presentation @firstSlideNum` on and with the hidden slides
+  counted, on a slide itself too, where the saved text may be an older one. PowerPoint and LibreOffice leave a gap for a hidden
+  slide; the rule for a `.ppt` is the same (*Slide numbers, dates and footers of a .ppt*).
+- **In the code** a master's shapes are read once for all slides, and slide by slide only where one of them asks which it is on:
+  for a jump to the next one, and now for its number (`onSlide` in `src/pptx/pptx-reader.ts`).
+- **Dates** keep the text they were saved with, on a master as on a slide. No master of the corpus has one outside a placeholder.
+- **Counted:** 6 of 496 decks change, each number as LibreOffice prints it. The saved numbers of all 20 decks that have them on
+  their slides are right. In a seventh the box has no size and is not drawn.
+- **Skills:** none. **Docs:** `scope.md`.
+- **Checks:** `tests/slide-number.test.ts`, 5 cases, 4 fail on the code before.
+
 ### Where a placeholder's words stand, from its layout and its master — 2026-12-24, reamkit 1.40.1 (v1 after the lists in Markdown)
 
 - **Before:** of an inherited `a:bodyPr` (§21.1.2.1.1) only `anchor` and the columns were read. The insets, `wrap`, `vert`,

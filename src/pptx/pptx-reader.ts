@@ -163,6 +163,8 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   const slideParts: Array<{ path: string; data: Uint8Array }> = [];
   // Every slide of the deck by its number, the hidden ones among them.
   const numbered: Array<string> = [];
+  // …and the numbers of those that are shown, counted from the deck's first.
+  const numbers: Array<number> = [];
   if (presData) {
     const tree = parseXml(presData);
     const pres = tree.find((n) => poIs(n, 'p:presentation'));
@@ -183,6 +185,8 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
     );
     const lst = kids.find((c) => poIs(c, 'p:sldIdLst'));
     const ids = lst ? poChildren(lst).filter((c) => poIs(c, 'p:sldId')) : [];
+    // `p:presentation @firstSlideNum`: the number the first slide bears, 1 where it is not stated.
+    const firstNumber = (pres && poIntAttr(pres, 'firstSlideNum')) ?? 1;
     let hidden = 0;
     for (const sldId of ids) {
       const rid = poAttr(sldId, 'r:id');
@@ -197,6 +201,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
         continue;
       }
       slideParts.push(part);
+      numbers.push(firstNumber + numbered.length - 1);
     }
     if (hidden > 0) {
       losses.push({
@@ -226,6 +231,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
   const places: DeckPlaces = {
     shown: new SlidePlaces(slideParts.map((part) => part.path)),
     numbered,
+    numbers,
   };
   const slides: Array<{ readonly title: string; readonly content: Array<BodyElement> }> = [];
   for (let i = 0; i < slideCount; i++) {
@@ -276,6 +282,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
           onLoss,
         ),
         resolveHyperlink: makeLinkResolver(pkg, part.path, places, () => i),
+        slideNumber: () => numbers[i],
         resolveDiagram: makeSlideDiagramResolver(pkg, part.path, resources, onLoss),
         resolveOlePreview: makeOlePreviewResolver(pkg, part.path, resources),
         resolveTableStyle: tableStyles,
@@ -526,6 +533,8 @@ interface DeckPlaces {
   readonly shown: SlidePlaces<string>;
   /** Every slide's path by its number, the hidden ones among them. */
   readonly numbered: ReadonlyArray<string>;
+  /** The numbers of those it shows. */
+  readonly numbers: ReadonlyArray<number>;
 }
 
 /** The place of what stands on no slide in particular: neither next to one nor before one. */
@@ -737,8 +746,8 @@ interface SlideStyles {
   /**
    * §19.3.1.38 — the shapes a slide inherits: the master's, then the layout's,
    * both without their placeholders, in the order they are drawn UNDER the
-   * slide's own content. The slide matters only to a link to the next one or the
-   * one before.
+   * slide's own content. The slide matters only to its number, and to a link to
+   * the next one or the one before.
    */
   readonly inheritedBy: (slide: number) => ReadonlyArray<BodyElement>;
   /** The deck theme's `a:fillStyleLst`/`a:bgFillStyleLst`, for a `p:bgRef`. */
@@ -846,7 +855,7 @@ function slideStylesFor(
       : undefined);
   // The background is resolved FIRST: a shape among the inherited ones may be
   // painted with it (§19.3.1.43 `useBgFill`).
-  const deps: Omit<PartDeps, 'linksOf'> = {
+  const deps: Omit<PartDeps, 'linksOf' | 'slideNumber'> = {
     colors: inheritedColors,
     resources,
     charts,
@@ -871,15 +880,15 @@ function slideStylesFor(
       : []),
     ...partShapes(pkg, layout.path, layoutTree, 'p:sldLayout', told),
   ];
-  // They are the same for every slide unless a link of theirs asks which it is on.
+  // They are the same for every slide unless something of theirs asks which it is on.
   let asksSlide = false;
-  const linksFrom =
-    (from: () => number) =>
-    (path: string): LinkResolver =>
-      makeLinkResolver(pkg, path, places, from);
+  const onSlide = (from: () => number): Pick<PartDeps, 'linksOf' | 'slideNumber'> => ({
+    linksOf: (path) => makeLinkResolver(pkg, path, places, from),
+    slideNumber: () => places.numbers[from()],
+  });
   const shared = shapesOf({
     ...deps,
-    linksOf: linksFrom(() => {
+    ...onSlide(() => {
       asksSlide = true;
       return NO_SLIDE;
     }),
@@ -895,7 +904,7 @@ function slideStylesFor(
     ...(themeEffects ? { themeEffects } : {}),
     ...(background ? { background } : {}),
     inheritedBy: (slide) =>
-      asksSlide ? shapesOf({ ...deps, ...silent, linksOf: linksFrom(() => slide) }) : shared,
+      asksSlide ? shapesOf({ ...deps, ...silent, ...onSlide(() => slide) }) : shared,
   };
   cache.set(key, styles);
   return styles;
@@ -938,6 +947,7 @@ function partShapes(
       deps.onLoss,
     ),
     resolveHyperlink: deps.linksOf(path),
+    slideNumber: deps.slideNumber,
     resolveDiagram: makeSlideDiagramResolver(pkg, path, deps.resources, deps.onLoss),
     onLoss: deps.onLoss,
     undrawn: deps.undrawn,
@@ -965,6 +975,8 @@ interface PartDeps {
   readonly undrawn: TellUndrawn;
   /** What the links of a part lead to. */
   readonly linksOf: (path: string) => LinkResolver;
+  /** The number of the slide they are drawn on. */
+  readonly slideNumber: () => number | undefined;
 }
 
 /**

@@ -981,6 +981,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   their geometry, fill and outline from the layout → master prototype as well, and
   where their words stand: the insets, the anchor, the direction (a "Vertical Text"
   layout is set down the page), the turn, the wrap and the columns.
+- **Slide numbers** — on the slide and in a text box of its layout or master, counted
+  from the deck's first number, the hidden slides among them. A date is the one saved.
 - **Bullets** — a literal `a:buChar` (read out of the symbol face `a:buFont`
   names, so a Wingdings `l` is the circle it draws), a picture (`a:buBlip`, the
   slide's, its layout's or its master's), an automatic number (`a:buAutoNum`), or none; with the

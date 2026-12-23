@@ -194,6 +194,8 @@ export interface SlideContext {
   readonly colors?: ColorResolver;
   /** Where an `a:hlinkClick` leads (PX6). */
   readonly resolveHyperlink?: LinkResolver;
+  /** The number of the slide, which a field of the text may show. */
+  readonly slideNumber?: () => number | undefined;
   /** A bullet's picture (`a:buBlip/a:blip @r:embed`) and its proportions. */
   readonly bulletPicture?: BulletPictures;
   /**
@@ -221,6 +223,8 @@ export interface TextRefs {
   readonly hyperlink?: LinkResolver;
   /** `a:buBlip/a:blip @r:embed` → the picture of a bullet. */
   readonly bulletPicture?: BulletPictures;
+  /** The number of the slide it is drawn on, for an `a:fld` that shows it. */
+  readonly slideNumber?: () => number | undefined;
   /** Told of what the text asks for and does not get, in plain words. */
   readonly undrawn?: TellUndrawn;
 }
@@ -230,6 +234,7 @@ const textRefs = (ctx: SlideContext): TextRefs => ({
   ...(ctx.undrawn ? { undrawn: ctx.undrawn } : {}),
   ...(ctx.resolveHyperlink ? { hyperlink: ctx.resolveHyperlink } : {}),
   ...(ctx.bulletPicture ? { bulletPicture: ctx.bulletPicture } : {}),
+  ...(ctx.slideNumber ? { slideNumber: ctx.slideNumber } : {}),
 });
 
 const ALGN_TO_ALIGNMENT: Readonly<Record<string, Alignment>> = {
@@ -1882,7 +1887,10 @@ function parseSlideRun(
   themeFonts?: ThemeFonts,
 ): Array<Run> {
   const t = poChildren(node).find((c) => poIs(c, 'a:t'));
-  const text = t ? poText(t) : '';
+  // §21.1.2.2.4 `a:fld @type` — the saved text of a slide's number is "‹#›" on a
+  // master, whose own shapes every slide shows.
+  const number = poAttr(node, 'type') === 'slidenum' ? refs?.slideNumber?.() : undefined;
+  const text = number !== undefined ? String(number) : t ? poText(t) : '';
   if (text.length === 0) return [];
   const rPr = poChildren(node).find((c) => poIs(c, 'a:rPr'));
   if (refs?.undrawn && text.trim() !== '') tellOfLetters(rPr, refs.undrawn);

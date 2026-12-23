@@ -84,6 +84,8 @@ export interface BuildPptxOptions {
    * `a:lvl1pPr`… levels an ordinary text box is written in.
    */
   readonly defaultTextStyle?: string;
+  /** `p:presentation@firstSlideNum`: the number the first slide bears. */
+  readonly firstSlideNum?: number;
   /** Extra `<Relationship/>` XML for the presentation's .rels (e.g. tableStyles). */
   readonly presentationRels?: string;
 }
@@ -147,7 +149,7 @@ export function buildPptx(
 
   const presentation =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
-    `<p:presentation ${NS}>` +
+    `<p:presentation ${NS}${options.firstSlideNum === undefined ? '' : ` firstSlideNum="${options.firstSlideNum}"`}>` +
     `<p:sldIdLst>` +
     Array.from({ length: n }, (_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 1}"/>`).join('') +
     `</p:sldIdLst>` +
