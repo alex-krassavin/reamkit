@@ -1049,3 +1049,65 @@ describe('the places a .xls gives its titles and its legend', () => {
     expect([0, 1, 2, 3, 4].map(at)).toEqual(['b', 'tr', 't', 'r', 'l']);
   });
 });
+
+describe('the plot a .xls gives the place of', () => {
+  /** §2.4.261 ShtProps of its flags: 8, the Pos of the axes holds, and 16. */
+  const props = (flags: number): Rec => rec(0x1044, Uint8Array.of(...u16(flags), 0, 0));
+  /** The first of 12843-1.xls. */
+  const pos = rec(
+    0x104f,
+    Uint8Array.of(...u16(2, 2), ...[166, 490, 3724, 3425].flatMap((n) => u16(n, 0))),
+  );
+  /** §2.4.67 CrtLayout12A: its sum, whether it is the plot alone, its modes and numbers. */
+  const layout12a = (
+    sum: number,
+    inner: boolean,
+    modes: ReadonlyArray<number>,
+    at: ReadonlyArray<number> = [0, 0, 0, 0],
+  ): Rec =>
+    rec(
+      0x08a7,
+      Uint8Array.of(
+        ...u16(0x08a7, 0, 0, 0, 0, 0, sum, 0, inner ? 1 : 0, 97, 0xffff, 3612, 4000),
+        ...u16(...modes),
+        ...new Uint8Array(new Float64Array(at).buffer),
+        0,
+        0,
+      ),
+    );
+  const plotOf = (...chart: ReadonlyArray<Rec>) => chartOf({ chart, axes: [pos] }).plotBox;
+
+  it('is the box of its axes, labels and all, where the flag says so', () => {
+    const box = { x: 0.0415, y: 0.1225, w: 0.931, h: 0.85625, inner: false };
+    expect(plotOf(props(0x1f))).toEqual(box);
+    expect(plotOf(props(0x17))).toBeUndefined();
+    expect(plotOf()).toBeUndefined();
+    // A chart of 400 by 300: its values' labels begin 1.5 pt inside the box.
+    const chart = chartOf({ chart: [props(0x1f)], axes: [pos] });
+    const scene = buildChartScene(chart, 400, 300, (t, pt = 10) => t.length * pt * 0.5)!;
+    const top = scene.labels.find((l) => l.text === '10')!;
+    expect(top.x - top.sizePt).toBeCloseTo(16.6 + 1.5, 1);
+  });
+
+  it('is Excel’s own to place where its newer record says so', () => {
+    // As Excel for Mac saves every chart that nobody touched: both flags, a Pos, no modes.
+    expect(plotOf(props(0x1b), layout12a(1, false, [0, 0, 0, 0]))).toBeUndefined();
+    // The flags were changed after it: the older records stand.
+    expect(plotOf(props(0x1b), layout12a(0, false, [0, 0, 0, 0]))).toMatchObject({ x: 0.0415 });
+  });
+
+  it('is the newer record’s where it states one, with its labels or without', () => {
+    const at = [0.25, 0.125, 0.5, 0.75];
+    const box = { x: 0.25, y: 0.125, w: 0.5, h: 0.75 };
+    expect(plotOf(props(0x1b), layout12a(1, true, [2, 2, 1, 1], at))).toEqual({
+      ...box,
+      inner: true,
+    });
+    // Its size told by the far corner.
+    const corner = [0.25, 0.125, 0.75, 0.875];
+    expect(plotOf(props(0x1b), layout12a(1, false, [2, 2, 2, 2], corner))).toEqual({
+      ...box,
+      inner: false,
+    });
+  });
+});

@@ -63,7 +63,7 @@ import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { formatterOf } from '@/core/drawingml/chart-geometry';
 import { withFill } from '@/core/drawingml/chart-fill';
 import { AUTO_DOWN_BAR, AUTO_UP_BAR, pointsPerSeries } from '@/core/drawingml/chart-parser';
-import { legendPlace, titlePlace } from '@/excel/xls/biff-chart-places';
+import { legendPlace, plotPlace, titlePlace } from '@/excel/xls/biff-chart-places';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 
@@ -295,6 +295,7 @@ export function parseBiffChart(
   const main = onPrimary.find((g) => g.type === 'bar') ?? onPrimary[0] ?? groups[0];
   const type = main?.type ?? 'unknown';
   const shtProps = chart.find((n) => n.type === REC_SHTPROPS)?.data;
+  const plotBox = plotPlace(chart, primary);
   const mdBlank = shtProps?.[2];
   const dispBlanksAs = mdBlank === undefined ? undefined : BLANKS_AS[mdBlank];
 
@@ -495,6 +496,7 @@ export function parseBiffChart(
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
     ...(visibleOnly ? {} : { plotsHiddenCells: true }),
     ...(legendNode ? { legendPos: legendSide(legendNode) } : {}),
+    ...(plotBox ? { plotBox } : {}),
     ...placementsOf(
       chart,
       primary,

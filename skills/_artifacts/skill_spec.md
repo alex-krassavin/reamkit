@@ -7062,8 +7062,13 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **LibreOffice 26.8** fills the same box, the labels at its very edge, and sets the titles a fiftieth of the chart outside them; measured on the same probe and done so under `layoutProfile: 'libreoffice'`. Its steps are its own.
 - **Inferred:** that the steps of points go by the same rule; that names in two lines, level, count as two. A surface in a sized box is not followed yet, nor is an inner box of a 3-D chart checked.
 - **Counted:** one of the 71 corpus files with charts changes, tdf124398_groupshapeChart.docx, whose lying title stood 48 pt under its labels and stands beside them. 23 plots of the corpus' .xlsx, .docx and .pptx state an inner box, none that is seen an outer one.
+- **An `.xls` chart's plot** says the same in three records of [MS-XLS], none of which was read:
+  - Pos (§2.4.201) in the AxisParent of its primary axes: a place and a size in 4000ths of the chart, its labels in it. Of 12843-1.xls's 17 charts it is read now. The AxisParent itself holds the plot alone as Excel 97 drew it; ours comes within 54 of those 4000 across (9 pt) and 153 at its foot (18 pt), where the rows of our table are another height.
+  - ShtProps (§2.4.261): fManPlotArea says that the Pos holds. The note at Pos says that the numbers mean nothing there; in all 17 charts they lie round the AxisParent's plot with the room its labels take, so ShtProps was followed.
+  - CrtLayout12A (§2.4.67), which goes before them where its checksum holds, 1 where fManPlotArea and fAlwaysAutoPlotArea are equal. It is needed: Excel for Mac writes both flags and a Pos for a chart nobody touched, and only here that the plot is its own to place (six files it saved, `.git/wip-fn-band/patched-xls`).
+  - Counted: 12843-1.xls's 17 pages with a chart, the plots some 24 pt lower at the top, so that the titles of both value axes stand under the chart's title and no longer beside it. LibreOffice has them there.
 - **Skills:** none speaks of it. `scope.md` said already that a plot its author sized fills that box.
-- **Checks:** `tests/chart-plot-box.test.ts` (14, Excel's numbers), 11 of which fail without it.
+- **Checks:** `tests/chart-plot-box.test.ts` (14, Excel's numbers), 11 of which fail without it; three cases of `tests/xls-chart-format.test.ts`.
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
@@ -7675,9 +7680,8 @@ what was done:
   LibreOffice has them); that a title's box is as much higher than its text as
   it is wider; that what would run out of the chart is held inside it; one mode
   of edge and one of factor in a layout, taken as two offsets.
-- **Not read:** `c:overlay`, a legend's own frame, the `vert` of a title, an
-  `.xls` chart's plot area and its data table, over which 12843-1.xls's 17
-  legends lie: those stay where they were.
+- **Not read:** the `vert` of a title. (`c:overlay`, a legend's own frame, an `.xls`
+  chart's plot area and its data table were not either; they are now, see their entries.)
 - **Skills:** none speaks of a chart's layout. `scope.md` does, and says so now.
 - **Checks:** `tests/chart-placement.test.ts` and four cases of
   `tests/xls-chart-format.test.ts`, 13 of whose cases fail without it; the

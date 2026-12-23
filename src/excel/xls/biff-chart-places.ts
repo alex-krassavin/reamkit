@@ -1,7 +1,8 @@
-// Where a .xls chart's author put its titles and its legend, [MS-XLS] §2.4.201
-// Pos and §2.4.66 CrtLayout12, as an .xlsx chart's `c:manualLayout` says it.
+// Where a .xls chart's author put its titles, its legend and its plot, [MS-XLS] §2.4.201
+// Pos, §2.4.66 CrtLayout12 and §2.4.67 CrtLayout12A, as an .xlsx chart's `c:manualLayout`
+// says it.
 
-import type { ChartPlacement, ChartTitlePlacement } from '@/core/document-model';
+import type { Chart, ChartPlacement, ChartTitlePlacement } from '@/core/document-model';
 import { titleTurn } from '@/core/drawingml/chart-placement';
 
 interface PlacedNode {
@@ -13,6 +14,11 @@ interface PlacedNode {
 const REC_FRAME = 0x1032;
 const REC_POS = 0x104f;
 const REC_CRTLAYOUT12 = 0x089d;
+const REC_CRTLAYOUT12A = 0x08a7;
+const REC_SHTPROPS = 0x1044;
+/** §2.4.261 ShtProps: fManPlotArea, the Pos of the axes holds, and fAlwaysAutoPlotArea. */
+const MANUAL_PLOT = 0x0008;
+const ALWAYS_AUTO_PLOT = 0x0010;
 
 /** A chart's width or height in SPRC (§2.2.3.16). */
 const SPRC = 4000;
@@ -21,6 +27,10 @@ const PER_LENGTH = 1000;
 /** §2.5.205 PositionMode MDCHART, and MDABS for a size in points. */
 const FROM_CHART = 5;
 const STATED_SIZE = 1;
+/** …and MDPARENT, whose numbers are a plot's place and size in SPRC. */
+const FROM_PARENT = 2;
+/** §2.4.67 CrtLayout12A's fLayoutTargetInner: the plot without its axes' labels. */
+const INNER_PLOT = 0x0001;
 /** §2.5.62 CrtLayout12Mode: as the application has it, or counted from the chart's corner. */
 const MODE_AUTO = 0;
 const MODE_EDGE = 2;
@@ -65,19 +75,30 @@ function layout12Of(
   if (!data) return undefined;
   const v = view(data);
   if (v.getInt32(12, true) !== summed.reduce((sum, value) => sum ^ value, 0)) return undefined;
-  const [xMode, yMode, wMode, hMode] = [18, 20, 22, 24].map((at) => v.getUint16(at, true));
+  return placeIn(v, { modes: 18, numbers: 26 });
+}
+
+/**
+ * What the four numbers of a place state, by the mode of each (§2.5.62): `null` where
+ * the application chooses.
+ *
+ * @param v  The record.
+ * @param at Where in it the modes begin, and where the numbers do.
+ */
+function placeIn(v: DataView, at: { modes: number; numbers: number }): ChartPlacement | null {
+  const [xMode, yMode, wMode, hMode] = [0, 2, 4, 6].map((n) => v.getUint16(at.modes + n, true));
   if (xMode === MODE_AUTO && yMode === MODE_AUTO) return null;
-  const real = (at: number, mode: number | undefined): number | undefined => {
-    const value = v.getFloat64(at, true);
+  const real = (n: number, mode: number | undefined): number | undefined => {
+    const value = v.getFloat64(at.numbers + 8 * n, true);
     return mode === MODE_AUTO || !Number.isFinite(value) ? undefined : value;
   };
-  const [x, y] = [real(26, xMode), real(34, yMode)];
-  const size = (at: number, mode: number | undefined, from = 0): number | undefined => {
-    const value = real(at, mode);
+  const [x, y] = [real(0, xMode), real(1, yMode)];
+  const size = (n: number, mode: number | undefined, from = 0): number | undefined => {
+    const value = real(n, mode);
     const long = value !== undefined && mode === MODE_EDGE ? value - from : value;
     return long !== undefined && long > 0 ? long : undefined;
   };
-  const [w, h] = [size(42, wMode, x), size(50, hMode, y)];
+  const [w, h] = [size(2, wMode, x), size(3, hMode, y)];
   return {
     ...(x !== undefined ? { x } : {}),
     ...(y !== undefined ? { y } : {}),
@@ -85,6 +106,39 @@ function layout12Of(
     ...(h !== undefined ? { h } : {}),
     ...(xMode === MODE_EDGE && yMode === MODE_EDGE ? { edge: true } : {}),
   };
+}
+
+/**
+ * The plot its author sized. A CrtLayout12A holds where its checksum does, which is 1
+ * where the two flags of the ShtProps are equal; it alone says that a plot is Excel's
+ * own to place, for today's Excel writes a Pos and both flags for every chart. Without
+ * it the Pos holds where fManPlotArea has it hold: the plot with its axes' labels.
+ *
+ * @param chart     The records of the chart.
+ * @param axes      Those of its primary axes, whose Pos it is.
+ */
+export function plotPlace(
+  chart: ReadonlyArray<PlacedNode>,
+  axes: ReadonlyArray<PlacedNode>,
+): Chart['plotBox'] {
+  const props = chart.find((n) => n.type === REC_SHTPROPS && n.data.length >= 2)?.data;
+  const flags = props ? view(props).getUint16(0, true) : 0;
+  const isManual = (flags & MANUAL_PLOT) !== 0;
+  const newer = chart.find((n) => n.type === REC_CRTLAYOUT12A && n.data.length >= 66)?.data;
+  if (newer) {
+    const v = view(newer);
+    if (v.getInt32(12, true) === (isManual === ((flags & ALWAYS_AUTO_PLOT) !== 0) ? 1 : 0)) {
+      const { x, y, w, h, edge } = placeIn(v, { modes: 26, numbers: 34 }) ?? {};
+      if (!edge || x === undefined || y === undefined || !w || !h) return undefined;
+      return { x, y, w, h, inner: (v.getUint16(16, true) & INNER_PLOT) !== 0 };
+    }
+  }
+  const pos = axes.find((n) => n.type === REC_POS && n.data.length >= 20)?.data;
+  if (!pos || !isManual) return undefined;
+  const v = view(pos);
+  const [x = 0, y = 0, w = 0, h = 0] = [4, 8, 12, 16].map((at) => v.getInt16(at, true) / SPRC);
+  if (v.getInt16(0, true) !== FROM_PARENT || w <= 0 || h <= 0) return undefined;
+  return { x, y, w, h, inner: false };
 }
 
 /** Where a legend's author put it. */
