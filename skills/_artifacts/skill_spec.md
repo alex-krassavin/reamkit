@@ -5049,6 +5049,24 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none, no guide names them.
 - **Checks:** `tests/chart-shadows.test.ts` (11 cases) and one in `tests/chart-losses.test.ts`; none passes on the code before.
 
+### Charts on a sheet printed at a scale — 2026-12-23, reamkit 1.40.0 (v1 after the shadows of a chart's parts)
+
+- **Fault:** on a sheet that states a scale (§18.3.1.63 `pageSetup@scale`) or fits its pages, a chart's frame shrank and nothing in it did: at
+  53 % the words of the chart in dataValidationTableRange.xlsx were nearly twice as large as LibreOffice's, and two of every three labels of
+  its axis were left out for want of room.
+- **Change:** `ChartBlock.scale` says how large a chart is drawn against its own size. It is laid out at its own size, so that its lines break and
+  its labels are skipped as at 100 %, and the scene is then drawn at the scale (`sceneAtScale`, chart-scale.ts): places, rules, markers,
+  shadows, tiles and words alike, and the shapes over the chart with them (`scaledShape`). A `.docx` made from such a sheet has no scale to
+  draw a chart at and says each length at it (`chartAtScale`).
+- **Moved:** the scaling of a shape, from sheet-to-flow.ts to `core/document-model/scaled-shape.ts`, which a chart framed in a group goes by too.
+- **HTML of a sheet** is drawn at 100 %, as a window shows it, and does not change.
+- **Counted:** 9 sheets with charts in 6 corpus workbooks: the four sheets at 90 % of 45540_classic_Footer.xlsx and 45540_classic_Header.xlsx, two of
+  45544.xlsx, and the fitted ones of StructuredRefs-lots-with-lookups.xlsx, dataValidationTableRange.xlsx and simple-monthly-budget.xlsx.
+- **Evidence:** Excel prints a text box so (probe x8h, `tests/sheet-overlay.test.ts`), and LibreOffice prints these charts so. **Inferred** for
+  Excel's charts until it prints `.git/wip-charts/probes/ch9-scale.xlsx`.
+- **Skills:** none, no guide names them.
+- **Checks:** `tests/chart-scale.test.ts` (4 cases); none passes on the code before.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

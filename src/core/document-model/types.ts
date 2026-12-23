@@ -3635,6 +3635,12 @@ export interface ChartBlock {
   readonly chartRelId: string; // c:chart @r:id (resolve against the document's rels)
   readonly width: Pt;
   readonly height: Pt;
+  /**
+   * How large the chart is drawn against its own size, where a sheet is printed at
+   * a scale: `width` and `height` are at it already, and all that stands in the
+   * chart, its words and its rules, is drawn at it. Absent, its own size.
+   */
+  readonly scale?: number;
   /** §20.4.2.6 `wp:effectExtent` — the space its line keeps round it (see {@link InlineImage}); an anchored one's is its anchor's. */
   readonly effectExtent?: InlineImage['effectExtent'];
   readonly paragraphProperties: ParagraphProperties;

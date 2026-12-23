@@ -154,6 +154,7 @@ import type {
 } from '@/layout/wrap-outline';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
+import { scaledShape } from '@/core/document-model/scaled-shape';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { inkSpan, lineInWindow } from '@/layout/page-cut';
 import { asReached, rowsOfRunningWords } from '@/layout/table-reach';
@@ -311,6 +312,7 @@ import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { arcPoint, arcToBeziers } from '@/core/arc-to-bezier';
 import { chartPictures } from '@/core/drawingml/chart-fill';
 import { withShadow } from '@/core/drawingml/chart-effects';
+import { sceneAtScale } from '@/core/drawingml/chart-scale';
 import {
   polygonOutline,
   polylineOutline,
@@ -9323,26 +9325,33 @@ function layoutChartBlock(
     ? chartPieces(options, fontResources, fontResources.get(variant))
     : undefined;
   const isLibreOffice = options.layoutProfile === 'libreoffice';
+  const { scale = 1 } = block;
   const drawn =
     chart && pieces
-      ? buildChartLayout(chart, widthPt, heightPt, pieces, (fill) =>
-          laidFill(fill, imageResources, isLibreOffice),
+      ? buildChartLayout(
+          chart,
+          widthPt,
+          heightPt,
+          pieces,
+          (fill) => laidFill(fill, imageResources, isLibreOffice),
+          scale,
         )
       : { shapes: [], texts: [] };
   // LibreOffice draws the shadow of no part of a chart.
   const layout = isLibreOffice
     ? { ...drawn, shapes: drawn.shapes.map(({ shadow: _shadow, ...shape }) => shape) }
     : drawn;
-  const over = (chart ? chartShapesAt(chart, widthPt, heightPt) : []).map((child) => ({
+  const own = [widthPt / scale, heightPt / scale] as const;
+  const over = (chart ? chartShapesAt(chart, ...own) : []).map((child) => ({
     laid: layoutShapeBlock(
-      child.shape,
+      scale === 1 ? child.shape : scaledShape(child.shape, scale),
       options,
       fontResources,
       imageResources,
       Number.POSITIVE_INFINITY,
     ),
-    xPt: child.xPt,
-    yPt: child.yPt,
+    xPt: child.xPt * scale,
+    yPt: child.yPt * scale,
   }));
   const pp = block.paragraphProperties;
   const lineExtraPt = block.float ? 0 : pictureLineExtra(pp, options);
@@ -9470,10 +9479,12 @@ function buildChartLayout(
   heightPt: number,
   pieces: ChartPieces,
   fillOf: FillLayout,
+  scale: number,
 ): ChartLayout {
   const measure = (text: string, sizePt: number, font?: ChartFont): number =>
     pieces(text, font).reduce((sum, piece) => sum + pieceWidth(piece, sizePt), 0);
-  const scene = buildChartScene(chart, widthPt, heightPt, measure);
+  const own = buildChartScene(chart, widthPt / scale, heightPt / scale, measure);
+  const scene = own && sceneAtScale(own, scale);
   if (!scene) {
     return {
       shapes: [

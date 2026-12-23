@@ -67,7 +67,6 @@ import type {
   ShapeGroupChild,
   ShapeGuide,
   ShapeLine,
-  ShapeShadow,
   ShapeTextBody,
   ShapeTransform,
   TabStop,
@@ -87,6 +86,7 @@ import type { CanvasTextLoss } from '@/word/canvas-text';
 import { framedChart } from '@/core/document-model/chart-frame';
 
 import { FEATURES, pt } from '@/core/ir';
+import { chartAtScale } from '@/core/drawingml/chart-scale';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { drawnGradient, mixesOnCurve } from '@/core/drawingml/office-shade';
@@ -2151,7 +2151,7 @@ function chartGraphicXml(
   const cid = ++state.chartSeq;
   state.chartParts.push({
     path: `word/charts/chart${cid}.xml`,
-    data: encoder.encode(chartSpaceXml(data)),
+    data: encoder.encode(chartSpaceXml(chartAtScale(data, chart.scale ?? 1))),
     contentType: CHART_CONTENT_TYPE,
   });
   const relId = `rId${++scope.relSeq}`;
