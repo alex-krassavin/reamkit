@@ -539,6 +539,53 @@ describe('formula engine — Wave 4 (array constants)', () => {
   });
 });
 
+describe('formula engine — whole columns, omitted arguments, newer names', () => {
+  const ctx = makeCtx({ A1: 1, A2: 2, B1: 10, B9: 20, C3: 'x' });
+
+  it('reads whole columns and whole rows', () => {
+    expect(ev('SUM(A:A)=3', ctx)).toBe(true);
+    expect(ev('SUM($A:$B)=33', ctx)).toBe(true);
+    expect(ev('SUM(1:1)=11', ctx)).toBe(true);
+    expect(ev('SUM($1:$2)=13', ctx)).toBe(true);
+    expect(ev('ROWS(A:A)=1048576', ctx)).toBe(true);
+    expect(ev('COLUMNS(1:3)=16384', ctx)).toBe(true);
+    // Unanchored columns move with the cell.
+    expect(ev('SUM(A:A)=30', ctx, { dRow: 0, dCol: 1 })).toBe(true);
+  });
+
+  it('searches a whole column no further than the sheet goes', () => {
+    const last = { ...ctx, lastCell: () => ({ row: 8, col: 2 }) };
+    expect(ev('MATCH(20,B:B,0)=9', last)).toBe(true);
+    expect(ev('VLOOKUP(2,A:C,1,FALSE)=2', last)).toBe(true);
+    expect(ev('ISNA(MATCH(99,B:B,0))', last)).toBe(true);
+  });
+
+  it('takes an omitted argument for nothing', () => {
+    expect(ev('IF(TRUE,,5)=0', ctx)).toBe(true);
+    expect(ev('IF(FALSE,1,)=0', ctx)).toBe(true);
+    expect(ev('MATCH(2,A1:A2,)=2', ctx)).toBe(true);
+  });
+
+  it('reads a function newer than the file format by its own name', () => {
+    expect(ev('_xlfn.STDEV.P(A1:A2)=0.5', ctx)).toBe(true);
+    expect(ev('_xlfn._xlws.CONCAT("a","b")="ab"', ctx)).toBe(true);
+  });
+
+  it('INDEX gives the cells it names, a whole column for row 0', () => {
+    expect(ev('SUM(INDEX(A1:B9,0,2))=30', ctx)).toBe(true);
+    expect(ev('ROW(INDEX(A1:B9,9,2))=9', ctx)).toBe(true);
+  });
+
+  it('says what it cannot work out, and not what is an error of the formula', () => {
+    const said: Array<string> = [];
+    const told = { ...ctx, unread: (what: string) => said.push(what) };
+    ev('NOPE(1)', told);
+    ev('A1:A2+1', told);
+    ev('1/0', told);
+    expect(said).toEqual(['the function NOPE', 'a range of cells where one value is meant']);
+  });
+});
+
 describe('formula engine — structured references (§18.17.6.4)', () => {
   // tblIncome stands at B4:C8: a header row, three data rows, a totals row.
   const table = {

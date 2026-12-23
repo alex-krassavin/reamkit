@@ -750,7 +750,8 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Frozen panes** round-trip through the writer and become sticky header rows /
   columns in HTML output. They do not affect PDF — in Excel freezing is a view
   setting that does not print (the printed repeat is the print titles above).
-- **Conditional formatting** — the highlight rules: `cellIs` (compare-to-constant),
+- **Conditional formatting** — the highlight rules: `cellIs` (compare to a constant, a
+  cell or any other formula, the way `=A1>B1` compares: text is more than a number),
   `top10` (top/bottom N or N %), `aboveAverage` (mean, optionally shifted by N
   standard deviations), `duplicateValues` / `uniqueValues` (value frequency across
   the range, numbers by value and text case-insensitively) and the text tests
@@ -766,21 +767,22 @@ yourself, or `{ images: 'drop' }` to omit them.
   `SUMPRODUCT`/`STDEV`/`VAR`/`PERCENTILE` aggregates and the `COUNTIF(S)`/`SUMIF(S)`/
   `AVERAGEIF(S)` predicates; text; date / time; the `MATCH`/`INDEX`/`VLOOKUP`/
   `HLOOKUP` lookups and `ROW`/`COLUMN`), sheet-qualified references (`Sheet2!A1`),
-  defined names, inline array constants (`OR(A1={1,3,5})`) and the per-cell
+  whole columns and rows (`A:A`), defined names, inline array constants (`OR(A1={1,3,5})`) and the per-cell
   relative-reference shift. A construct genuinely beyond a deterministic per-cell
   predicate — a 3-D reference, a dynamic-array / `LAMBDA` idiom, or a volatile /
   dynamic-reference function (`RAND`/`INDIRECT`/`OFFSET`) — evaluates to an error, so
-  the rule simply does not paint rather than misrender. And `timePeriod` (today /
-  this-week / last-month … windows). Both stay deterministic: `timePeriod` and
-  `TODAY()`/`NOW()` read an explicit reference date you pass as `now` (never the
-  system clock), so without one those clock-relative rules simply don't paint. The
+  the rule does not paint rather than misrender, and is reported as a loss that names
+  the construct. The rules about blanks and errors are read as the formula they carry.
+  And `timePeriod` (today / this-week / last-month … windows). Both stay deterministic:
+  `timePeriod` and `TODAY()`/`NOW()` read an explicit reference date you pass as `now`
+  (never the system clock); without one those clock-relative rules don't paint and are
+  reported, so `strict` refuses such a workbook until you pass `now`. The
   highest-priority matching rule claims the cell's fill / font; a data bar or icon
   applies on top. Rules the 2009 extension carries in `<extLst>` (`x14:cfRule` —
   a child `<xm:sqref>`, `<xm:f>` formulas and an inline `<x14:dxf>`) are read
-  beside the ones the base schema declares; a `cellIs` operand may be text as
-  well as a number. A cell with a format and no value is blank to a formula, and
-  counts for nothing in a scale, a bar, an icon set, an average or a top ten;
-  only `cellIs` compares it as 0.
+  beside the ones the base schema declares. A cell with a format and no value is
+  blank to a formula, and counts for nothing in a scale, a bar, an icon set, an
+  average or a top ten; `cellIs` compares it as 0 with a number and as `""` with text.
 - **Sparklines** — per-cell line / column / win-loss mini charts, including
   cross-sheet data ranges and blank-cell gaps.
 - **Excel tables** (`xl/tables`) — drawn in the style they name: the sixty styles Excel

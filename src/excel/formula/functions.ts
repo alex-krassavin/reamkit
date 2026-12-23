@@ -195,7 +195,9 @@ export function callFn(
     case 'NOW':
       // NOW carries no time-of-day here (we keep the integer day) so the engine
       // stays deterministic; both read the injected reference serial.
-      return ctx.nowSerial === undefined ? err('#VALUE!') : num(ctx.nowSerial);
+      if (ctx.nowSerial !== undefined) return num(ctx.nowSerial);
+      ctx.unread?.(`${name}() without a date set as \`now\``);
+      return err('#VALUE!');
     case 'YEAR':
       return datePart(args, ev, ctx, (p) => p.year);
     case 'MONTH':
@@ -429,6 +431,7 @@ export function callFn(
       return unicodeFn(args, ev, ctx);
 
     default:
+      ctx.unread?.(`the function ${name}`);
       return err('#NAME?');
   }
 }
@@ -963,6 +966,18 @@ function escapeRe(ch: string): string {
 // whole-column reference cannot make a per-cell rule iterate millions of cells.
 // A range past the cap yields a graceful error (the rule no-ops), never a hang.
 const MAX_SCAN = 200_000;
+
+// How far along a row or column a search has to look: to its end, or to the last
+// cell the sheet holds anything in — `MATCH(A1,B:B,0)` names a million rows.
+function searched(range: RefVal, ctx: EvalContext, across: boolean): number {
+  const { r0, c0, r1, c1 } = range.rect;
+  const last = ctx.lastCell?.(range.sheet);
+  const end = across ? Math.min(c1, last?.col ?? c1) : Math.min(r1, last?.row ?? r1);
+  return Math.max(0, end - (across ? c0 : r0) + 1);
+}
+
+/** What an array of more cells than MAX_SCAN is reported as. */
+const TOO_LONG = `a search of more than ${MAX_SCAN} cells`;
 
 function isParity(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext, even: boolean): FValue {
   if (args.length !== 1) return err('#VALUE!');
@@ -1584,8 +1599,11 @@ function matchFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   const horizontal = rect.r0 === rect.r1;
   const vertical = rect.c0 === rect.c1;
   if (!horizontal && !vertical) return err('#N/A'); // MATCH wants a 1-D vector
-  const len = horizontal ? rect.c1 - rect.c0 + 1 : rect.r1 - rect.r0 + 1;
-  if (len > MAX_SCAN) return err('#N/A');
+  const len = searched(range, ctx, horizontal);
+  if (len > MAX_SCAN) {
+    ctx.unread?.(TOO_LONG);
+    return err('#N/A');
+  }
   const at = (i: number): Scalar =>
     horizontal
       ? refGet(range.sheet, ctx, rect.r0, rect.c0 + i)
@@ -1632,8 +1650,17 @@ function indexFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
     r = 1;
   }
   if (r < 0 || cn < 0 || r > rows || cn > cols) return err('#REF!');
-  if (r === 0 || cn === 0) return err('#VALUE!'); // whole row/column ⇒ an array
-  return refGet(range.sheet, ctx, rect.r0 + r - 1, rect.c0 + cn - 1);
+  // 0 takes the whole column, or the whole row.
+  return {
+    t: 'ref',
+    rect: {
+      r0: r === 0 ? rect.r0 : rect.r0 + r - 1,
+      r1: r === 0 ? rect.r1 : rect.r0 + r - 1,
+      c0: cn === 0 ? rect.c0 : rect.c0 + cn - 1,
+      c1: cn === 0 ? rect.c1 : rect.c0 + cn - 1,
+    },
+    ...(range.sheet !== undefined ? { sheet: range.sheet } : {}),
+  };
 }
 
 function lookupFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext, vh: 'v' | 'h'): FValue {
@@ -1656,9 +1683,12 @@ function lookupFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext, vh: 'v' | 
   const rows = rect.r1 - rect.r0 + 1;
   const cols = rect.c1 - rect.c0 + 1;
   const vertical = vh === 'v';
-  const vecLen = vertical ? rows : cols;
+  const vecLen = searched(table, ctx, !vertical);
   if (line < 1 || line > (vertical ? cols : rows)) return err('#REF!');
-  if (vecLen > MAX_SCAN) return err('#N/A');
+  if (vecLen > MAX_SCAN) {
+    ctx.unread?.(TOO_LONG);
+    return err('#N/A');
+  }
   const keyAt = (i: number): Scalar =>
     vertical ? refGet(sh, ctx, rect.r0 + i, rect.c0) : refGet(sh, ctx, rect.r0, rect.c0 + i);
   const resultAt = (i: number): Scalar =>

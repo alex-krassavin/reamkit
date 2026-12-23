@@ -11,6 +11,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
+import type { Loss } from '@/core/ir';
+import type { XlsxValue } from './fixtures/build-xlsx';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { writeXlsx } from '@/excel/xlsx-writer';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
@@ -29,6 +31,23 @@ const STYLES = `
   </dxfs>`;
 
 const RED = 'FF0000';
+
+// The resolved fill of every cell of a grid, row by row.
+function shadings(
+  rows: ReadonlyArray<ReadonlyArray<number | string>>,
+  cfXml: string,
+): Array<Array<string | undefined>> {
+  const sheet = readXlsxToSheetDoc(
+    buildXlsx({
+      rows: rows.map((r) => [...r]),
+      stylesXml: STYLES,
+      conditionalFormattingXml: cfXml,
+    }),
+  );
+  const table = projectSheetDoc(sheet, {}).body.find((el) => el.kind === 'table');
+  if (table?.kind !== 'table') throw new Error('expected a grid table');
+  return table.table.rows.map((row) => row.cells.map((c) => c.properties.shading?.colorHex));
+}
 
 // The resolved fill of every column-A cell, projecting with an optional
 // reference date (E-SHEET W9). Uses the SheetDoc → FlowDoc projection directly so
@@ -206,6 +225,115 @@ describe('conditional formatting — cross-sheet refs & defined names', () => {
       '<cfRule type="expression" dxfId="0" priority="1"><formula>Nope!A1&gt;0</formula></cfRule>' +
       '</conditionalFormatting>';
     expect(crossShadings([[0], [0]], [[10], [10]], cf)).toEqual([undefined, undefined]);
+  });
+});
+
+// §18.3.1.10 — a `cellIs` operand is a formula like any other. Read as the text
+// "$B$1", no cell ever equalled it: twenty rules of nine corpus workbooks.
+describe('conditional formatting — a cellIs operand that is a formula', () => {
+  const cellIs = (sqref: string, operator: string, ...formulas: Array<string>): string =>
+    `<conditionalFormatting sqref="${sqref}"><cfRule type="cellIs" dxfId="0" priority="1" operator="${operator}">` +
+    `${formulas.map((f) => `<formula>${f}</formula>`).join('')}</cfRule></conditionalFormatting>`;
+  /** Which column-A cells the rule paints, and what of it was not worked out. */
+  function painted(
+    rows: ReadonlyArray<ReadonlyArray<XlsxValue>>,
+    cf: string,
+    names: ReadonlyArray<{ name: string; value: string; localSheetId?: number }> = [],
+  ): { rows: Array<number>; losses: Array<string> } {
+    const losses: Array<Loss> = [];
+    const sheet = readXlsxToSheetDoc(
+      buildXlsx({
+        sheets: [
+          { name: 'Sheet1', rows: rows.map((r) => [...r]), conditionalFormattingXml: cf },
+          { name: 'Лист2', rows: [[7], [3]] },
+        ],
+        stylesXml: STYLES,
+        definedNames: [...names],
+      }),
+    );
+    const flow = projectSheetDoc(sheet, { losses });
+    const table = flow.body.find((el) => el.kind === 'table');
+    if (table?.kind !== 'table') throw new Error('expected a grid table');
+    return {
+      rows: table.table.rows.flatMap((r, i) =>
+        r.cells[0]?.properties.shading?.colorHex === RED ? [i + 1] : [],
+      ),
+      losses: losses.map((l) => l.detail),
+    };
+  }
+
+  it('compares with the cell it names, moved along with the cell it formats', () => {
+    const rows = [
+      [5, 5],
+      [5, 6],
+      ['Foo', 'foo'],
+      [true, true],
+      [1, true],
+    ];
+    expect(painted(rows, cellIs('A1:A5', 'equal', 'B1')).rows).toEqual([1, 3, 4]);
+    expect(painted(rows, cellIs('A1:A5', 'equal', '$B$1')).rows).toEqual([1, 2]);
+    expect(painted(rows, cellIs('A1:A5', 'between', '$B$2-2', 'MAX($B:$B)')).rows).toEqual([1, 2]);
+  });
+
+  it('reads a cell of another sheet, its name in any alphabet, and a name', () => {
+    const rows = [[7], [3], [9]];
+    expect(painted(rows, cellIs('A1:A3', 'equal', 'Лист2!$A$1')).rows).toEqual([1]);
+    expect(
+      painted(rows, cellIs('A1:A3', 'greaterThan', 'Лист2!Порог'), [
+        { name: 'Порог', value: 'Лист2!$A$2', localSheetId: 1 },
+        { name: 'Порог', value: '100' },
+      ]).rows,
+    ).toEqual([1, 3]);
+  });
+
+  it('compares as a formula does: number, then text, then TRUE; an error meets nothing', () => {
+    const rows = [[5], ['a word'], [true], [null], ['']];
+    expect(painted(rows, cellIs('A1:A5', 'greaterThan', '100')).rows).toEqual([2, 3, 5]);
+    // A number is not the text "5", and holds something.
+    expect(painted(rows, cellIs('A1:A5', 'equal', '"5"')).rows).toEqual([]);
+    expect(painted(rows, cellIs('A1:A5', 'notEqual', '""')).rows).toEqual([1, 2, 3]);
+    expect(painted(rows, cellIs('A1:A5', 'notEqual', '1/0')).rows).toEqual([]);
+  });
+
+  it('counts a reference round the edge of the grid', () => {
+    // Written for A1 and about the cell on its left, which for column B is A.
+    const cf =
+      '<conditionalFormatting sqref="A1:B2"><cfRule type="expression" dxfId="0" priority="1">' +
+      '<formula>XFD1="x"</formula></cfRule></conditionalFormatting>';
+    expect(
+      shadings(
+        [
+          ['x', 'y'],
+          ['z', 'y'],
+        ],
+        cf,
+      ),
+    ).toEqual([
+      [undefined, RED],
+      [undefined, undefined],
+    ]);
+  });
+
+  it('reads the rules about blanks and errors by the formula they carry', () => {
+    const rule = (type: string, formula: string): string =>
+      `<conditionalFormatting sqref="A1:A3"><cfRule type="${type}" dxfId="0" priority="1">` +
+      `<formula>${formula}</formula></cfRule></conditionalFormatting>`;
+    const rows = [['x'], [' '], [1]];
+    expect(painted(rows, rule('containsBlanks', 'LEN(TRIM(A1))=0')).rows).toEqual([2]);
+    expect(painted(rows, rule('notContainsBlanks', 'LEN(TRIM(A1))&gt;0')).rows).toEqual([1, 3]);
+    expect(painted(rows, rule('notContainsErrors', 'NOT(ISERROR(A1))')).rows).toEqual([1, 2, 3]);
+  });
+
+  it('reports what of a rule it cannot work out, once', () => {
+    const rows = [[1], [2]];
+    const out = painted(rows, cellIs('A1:A2', 'lessThan', 'WEBSERVICE("u")'));
+    expect(out.rows).toEqual([]);
+    expect(out.losses).toEqual(['a conditional format is not worked out: the function WEBSERVICE']);
+    expect(painted(rows, cellIs('A1:A2', 'lessThan', 'TODAY()')).losses).toEqual([
+      'a conditional format is not worked out: TODAY() without a date set as `now`',
+    ]);
+    // An error Excel has too is not a loss.
+    expect(painted(rows, cellIs('A1:A2', 'lessThan', 'NoSuchName')).losses).toEqual([]);
   });
 });
 

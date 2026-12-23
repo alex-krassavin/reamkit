@@ -57,13 +57,26 @@ export interface EvalContext {
   /**
    * Resolve a defined name (case-insensitive) to its target — a reference value (a
    * Rect, optionally on another sheet) or a literal scalar; undefined ⇒ `#NAME?`.
+   * `sheet` is the sheet it is qualified with (`Sheet2!Rate`), where it is.
    */
-  readonly resolveName?: (name: string) => FValue | undefined;
+  readonly resolveName?: (name: string, sheet?: string) => FValue | undefined;
   /**
    * §18.5 — a table by its name (case-insensitive), for a structured reference
    * (`tblIncome[Amount]`); undefined ⇒ `#REF!`.
    */
   readonly table?: (name: string) => FormulaTable | undefined;
+  /**
+   * The last row and column a sheet holds a value in (the current sheet when
+   * `sheet` is unset): what a search of whole columns need not look past.
+   */
+  readonly lastCell?: (sheet?: number) => { readonly row: number; readonly col: number };
+  /**
+   * Told what of a formula cannot be worked out here — a function or a construct
+   * this engine does not have, a clock nobody set — where Excel would have a
+   * result: its caller says that the formula was not read. An error Excel gives
+   * itself (`1/0`, a name the workbook does not define) is no such thing.
+   */
+  readonly unread?: (what: string) => void;
   /** The table a cell stands in, for a reference that names none (`[@Amount]`). */
   readonly tableAt?: (row: number, col: number) => FormulaTable | undefined;
 }

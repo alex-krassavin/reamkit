@@ -1415,6 +1415,33 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A comparison rule's operand is a formula — 2026-12-23, reamkit 1.40.0 (v1 after 81d2710)
+
+- **Change:** a `cellIs` rule's operands are worked out as formulas, moved along with each cell (`cellIsMatches`,
+  `src/excel/conditional-format.ts`; §18.3.1.10). `$B$1` was compared as the text "$B$1", so no such rule ever painted: 20
+  rules of nine corpus workbooks. The cell is compared as `=A1>B1` does it: number < text < TRUE, letters without their
+  case, an error meets nothing, a blank cell is 0 beside a number and `""` beside text. A word is therefore more than 100,
+  and a number is not equal to `""`; both were compared as text before.
+- **Change:** a rule that cannot be worked out for some cell is reported, once for each reason and sheet (`EvalContext.unread`,
+  the `onUnread` of `buildConditionalFormatter`; `dropped`, `cellFormatting`): a function the engine has not, a formula it
+  cannot parse, a range where one value is meant, `TODAY()` or a `timePeriod` rule without `now`. An error Excel would have
+  too (`1/0`, a name the workbook does not define) is none. In the corpus only the clock is left: three workbooks.
+- **Change:** `containsBlanks`, `notContainsBlanks`, `containsErrors` and `notContainsErrors` are read as the formula they
+  carry; they were dropped without a word (4 rules in the corpus).
+- **Change:** the formula engine reads whole columns and rows (`A:A`, `$1:$3`), an omitted argument (`IF(A1,,2)`), a name
+  qualified with a sheet, a name local to a sheet, names and sheets in any alphabet (`Лист1!A1` did not parse), the
+  `_xlfn.` and `_xlws.` prefixes, and `INDEX` with a row or column of 0; a search of a whole column stops at the last cell
+  the sheet holds.
+- **Inferred, not measured:** a relative reference that runs off the grid's edge goes round it, as in a defined name:
+  `XFD1` in a rule written for A1 is the cell on the left.
+- **Corpus:** 7 of the 74 workbooks with rules change (the other 580 have none). Five of them paint the cells LibreOffice
+  paints and did not before; tdf167019.xlsx no longer paints cells that hold `#NAME?` red;
+  StructuredRefs-lots-with-lookups.xlsx looks the same.
+- **Both profiles:** the rule is the same under `'libreoffice'`, which compares a word with a number as unequal and as nothing
+  else; no corpus file shows it.
+- **Skills:** none needed. **Docs:** `scope.md`.
+- **Checks:** `tests/conditional-format-expression.test.ts`, `tests/formula-eval.test.ts`.
+
 ### Words past a sheet's last used column — 2026-12-23, reamkit 1.40.0 (v1 after 5b58775)
 
 - **Change:** a text that runs on past all that its sheet holds goes on to its end, on as many more pages as it needs. Before,

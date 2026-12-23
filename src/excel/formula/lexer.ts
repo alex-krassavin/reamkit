@@ -44,12 +44,27 @@ function isDigit(ch: string): boolean {
   return ch >= '0' && ch <= '9';
 }
 
+// A name or a sheet may be in any language (`Лист1!A1`, `税率`); a letter outside
+// the first plane comes as two halves, each a part of the word.
+const LETTER = /[\p{L}\p{Cs}]/u;
+const LETTER_PART = /[\p{M}\p{N}]/u;
+
 function isWordStart(ch: string): boolean {
-  return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '_' || ch === '$';
+  if (ch < '\x80') {
+    return (
+      (ch >= 'A' && ch <= 'Z') ||
+      (ch >= 'a' && ch <= 'z') ||
+      ch === '_' ||
+      ch === '$' ||
+      ch === '\\'
+    );
+  }
+  return LETTER.test(ch);
 }
 
 function isWordPart(ch: string): boolean {
-  return isWordStart(ch) || isDigit(ch) || ch === '.';
+  if (isWordStart(ch) || isDigit(ch) || ch === '.' || ch === '?') return true;
+  return ch >= '\x80' && LETTER_PART.test(ch);
 }
 
 /**

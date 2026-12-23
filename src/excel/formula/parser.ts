@@ -52,8 +52,10 @@ export type Ast =
   | { readonly k: 'err'; readonly v: FErr }
   | { readonly k: 'cell'; readonly ref: CellRef; readonly sheet?: string }
   | { readonly k: 'range'; readonly a: CellRef; readonly b: CellRef; readonly sheet?: string }
-  | { readonly k: 'name'; readonly name: string }
+  | { readonly k: 'name'; readonly name: string; readonly sheet?: string }
   | { readonly k: 'sref'; readonly ref: StructuredRef }
+  /** An argument left out: `IF(A1,,2)`. */
+  | { readonly k: 'missing' }
   | { readonly k: 'array'; readonly rows: ReadonlyArray<ReadonlyArray<Ast>> }
   | { readonly k: 'unary'; readonly op: '-' | '+'; readonly x: Ast }
   | { readonly k: 'pct'; readonly x: Ast }
@@ -87,8 +89,15 @@ const MAX_DEPTH = 64;
 const MAX_ARGS = 255;
 
 const CELL_RE = /^(\$?)([A-Za-z]{1,3})(\$?)([0-9]{1,7})$/;
-const MAX_COL = 16383; // XFD
-const MAX_ROW = 1048575;
+const COLUMN_RE = /^(\$?)([A-Za-z]{1,3})$/;
+const ROW_RE = /^(\$?)([0-9]{1,7})$/;
+// How a file names a function newer than its format: `_xlfn.STDEV.P`,
+// `_xlfn._xlws.SORT`. The rest is its name.
+const FUNCTION_PREFIX = /^(?:_XLFN\.|_XLWS\.)+/;
+/** The last column of the grid, XFD, 0-indexed. */
+export const MAX_COL = 16383;
+/** The last row of the grid, 1048576, 0-indexed. */
+export const MAX_ROW = 1048575;
 
 /**
  * Parse a formula string into an {@link Ast}. Callers (the CF compiler) catch
@@ -187,7 +196,7 @@ class Parser {
       case 'num': {
         const v = Number(t.text);
         if (!Number.isFinite(v)) throw new ParseError(`bad number ${t.text}`);
-        return { k: 'num', v };
+        return this.parseBand(t.text) ?? { k: 'num', v };
       }
       case 'str':
         return { k: 'str', v: t.text };
@@ -233,8 +242,10 @@ class Parser {
       this.next();
       const args = this.parseArgs();
       this.expect(')');
-      return { k: 'call', name: word.toUpperCase(), args };
+      return { k: 'call', name: word.toUpperCase().replace(FUNCTION_PREFIX, ''), args };
     }
+    const band = this.parseBand(word);
+    if (band) return band;
     const upper = word.toUpperCase();
     if (upper === 'TRUE') return { k: 'bool', v: true };
     if (upper === 'FALSE') return { k: 'bool', v: false };
@@ -260,15 +271,42 @@ class Parser {
   }
 
   /**
-   * Parse a sheet-qualified cell or range — the `!` is already consumed; `sheet`
-   * is the (unquoted) sheet name. `Sheet2!A1` or `Sheet2!A1:B3`. The evaluator
-   * resolves the name against the workbook; an unknown sheet becomes `#REF!`.
+   * Whole columns (`A:C`, `$A:$C`) or whole rows (`1:3`, `$1:$3`):
+   * a range that runs to the grid's edges. The first of its two ends is already
+   * consumed.
+   *
+   * @param first The text of the first end.
+   * @param sheet The sheet it is on, where the reference names one.
+   * @returns The range, or undefined where the tokens spell none.
+   */
+  private parseBand(first: string, sheet?: string): Ast | undefined {
+    const colon = this.peek();
+    if (colon.kind !== 'op' || colon.text !== ':') return undefined;
+    const last = this.toks[this.pos + 1]!;
+    if (last.kind !== 'word' && last.kind !== 'num') return undefined;
+    const ends = bandEnds(COLUMN_RE, first, last.text) ?? bandEnds(ROW_RE, first, last.text);
+    if (!ends) return undefined;
+    this.pos += 2;
+    return { k: 'range', ...ends, ...(sheet !== undefined ? { sheet } : {}) };
+  }
+
+  /**
+   * Parse a sheet-qualified cell, range or name — the `!` is already consumed;
+   * `sheet` is the (unquoted) sheet name. `Sheet2!A1`, `Sheet2!A1:B3`, `Sheet2!A:B`
+   * or `Sheet2!Rate`. The evaluator resolves the name against the workbook; an
+   * unknown sheet becomes `#REF!`.
    */
   private parseSheetCell(sheet: string): Ast {
     const t = this.next();
-    if (t.kind !== 'word') throw new ParseError('expected a cell after !');
+    if (t.kind === 'err') return { k: 'err', v: t.text as FErr };
+    if (t.kind !== 'word' && t.kind !== 'num') throw new ParseError('expected a cell after !');
+    const band = this.parseBand(t.text, sheet);
+    if (band) return band;
     const a = parseCellRef(t.text);
-    if (!a) throw new ParseError('expected a cell reference after !');
+    if (!a) {
+      if (t.kind === 'num') throw new ParseError('expected a cell reference after !');
+      return { k: 'name', name: t.text.toUpperCase(), sheet };
+    }
     if (this.peek().kind === 'op' && this.peek().text === ':') {
       this.next();
       const rhs = this.next();
@@ -316,7 +354,9 @@ class Parser {
     const args: Array<Ast> = [];
     if (this.peek().kind === 'op' && this.peek().text === ')') return args;
     for (;;) {
-      args.push(this.parseExpr(0));
+      const next = this.peek();
+      const missing = next.kind === 'op' && (next.text === ',' || next.text === ')');
+      args.push(missing ? { k: 'missing' } : this.parseExpr(0));
       if (args.length > MAX_ARGS) throw new ParseError('too many arguments');
       const t = this.peek();
       if (t.kind === 'op' && t.text === ',') {
@@ -347,6 +387,27 @@ function parseCellRef(word: string): CellRef | undefined {
   const row = Number(m[4]) - 1;
   if (col > MAX_COL || row < 0 || row > MAX_ROW) return undefined;
   return { col: { index: col, abs: colAbs }, row: { index: row, abs: rowAbs } };
+}
+
+// The two ends of a run of whole columns or whole rows, or undefined where the
+// words are neither.
+function bandEnds(re: RegExp, first: string, last: string): { a: CellRef; b: CellRef } | undefined {
+  const m = re.exec(first);
+  const n = re.exec(last);
+  if (!m || !n) return undefined;
+  const columns = re === COLUMN_RE;
+  const axis = (e: RegExpExecArray): Axis => ({
+    index: columns ? columnToIndex(e[2]!) : Number(e[2]) - 1,
+    abs: e[1] === '$',
+  });
+  const from = axis(m);
+  const to = axis(n);
+  const most = columns ? MAX_COL : MAX_ROW;
+  if (from.index < 0 || to.index < 0 || from.index > most || to.index > most) return undefined;
+  const start: Axis = { index: 0, abs: true };
+  return columns
+    ? { a: { col: from, row: start }, b: { col: to, row: { index: MAX_ROW, abs: true } } }
+    : { a: { col: start, row: from }, b: { col: { index: MAX_COL, abs: true }, row: to } };
 }
 
 // Column letters → 0-indexed column (A→0, Z→25, AA→26, …).

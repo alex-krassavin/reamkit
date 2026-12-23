@@ -42,13 +42,16 @@ import type {
   FormulaTable,
   Rect,
   Scalar,
+  Shift,
 } from '@/excel/formula';
 
 import {
   BLANK,
   NO_SHIFT,
   bool,
+  compare,
   compileFormula,
+  deref,
   err,
   evaluate,
   evaluateToBool,
@@ -167,9 +170,11 @@ interface FlatRule {
   // expression (W9): the formula compiled once. undefined when it failed to
   // parse — the rule then never applies (graceful loss).
   readonly compiled?: CompiledFormula | undefined;
-  // expression (W9): the cell the rule's formula is written for (see
-  // formulaOrigin). A covered cell shifts the formula's unanchored refs by its
-  // offset from here, exactly as Excel anchors a conditional-format expression.
+  // cellIs: its one or two operands, each a formula as well (§18.3.1.10).
+  readonly operands?: ReadonlyArray<CompiledFormula> | undefined;
+  // The cell the rule's formulas are written for (see formulaOrigin). A covered
+  // cell shifts their unanchored refs by its offset from here, exactly as Excel
+  // anchors a conditional-format expression.
   readonly origin?: { readonly row: number; readonly col: number };
 }
 
@@ -198,6 +203,9 @@ interface FlatRule {
  *                           same-sheet references only.
  * @param currentSheet       The rule sheet's name, for resolving sheet-local names.
  * @param definedNames       The workbook defined names visible to `expression` rules.
+ * @param onUnread           Told of each rule that could not be worked out for some
+ *                           cell — once for each reason — because the engine has no
+ *                           such function or construct, or no clock was given.
  */
 export function buildConditionalFormatter(
   conditionalFormats: ReadonlyArray<ConditionalFormat> | undefined,
@@ -215,17 +223,21 @@ export function buildConditionalFormatter(
   >,
   currentSheet?: string,
   definedNames?: ReadonlyArray<DefinedName>,
+  onUnread?: (reason: string) => void,
 ): CellConditionalFormatter | undefined {
   if (!conditionalFormats || conditionalFormats.length === 0) return undefined;
   const dxfs = styles.dxfs ?? [];
 
   // W9: an `expression` rule can apply to a cell with no value of its own (it may
-  // reference neighbours), so when one is present we cannot take the empty-cell
-  // shortcut. The evaluator context (grid lookup) is built only then — or when a
-  // stop of a scale, bar or icon set is a formula (§18.3.1.11: a `num` stop's
-  // `val` may be a defined name or a cell as well as a number) — keeping every
-  // other sheet's path byte-identical. `nowSerial` is the injected day.
-  const hasExpr = conditionalFormats.some((cf) => cf.rules.some((r) => r.type === 'expression'));
+  // reference neighbours), and so can a `cellIs` one (`equal ""`), so when one is
+  // present we cannot take the empty-cell shortcut. The evaluator context (grid
+  // lookup) is built only then — or when a stop of a scale, bar or icon set is a
+  // formula (§18.3.1.11: a `num` stop's `val` may be a defined name or a cell as
+  // well as a number) — keeping every other sheet's path byte-identical.
+  // `nowSerial` is the injected day.
+  const hasExpr = conditionalFormats.some((cf) =>
+    cf.rules.some((r) => r.type === 'expression' || r.type === 'cellIs'),
+  );
   const formulaStops = conditionalFormats.some((cf) =>
     cf.rules.some(
       (r) =>
@@ -248,9 +260,16 @@ export function buildConditionalFormatter(
           definedNames: definedNames ?? [],
         }
       : undefined;
+  // A reason is told once, however many cells or rules it holds for.
+  const told = new Set<string>();
+  const unread = (reason: string): void => {
+    if (told.has(reason)) return;
+    told.add(reason);
+    onUnread?.(reason);
+  };
   const ctx =
     hasExpr || formulaStops
-      ? buildEvalContext(cells, resolveText, nowSerial, date1904, cross)
+      ? buildEvalContext(cells, resolveText, nowSerial, date1904, unread, cross)
       : undefined;
   // A formula stop's number: what it evaluates to, where that is a number — a
   // defined name that holds a cell, an expression over the sheet's cells. With
@@ -260,7 +279,7 @@ export function buildConditionalFormatter(
   // simple-monthly-budget.xlsx tops its bar at `SUM(tblIncome[Amount])`.)
   const stop: StopValue | undefined = ctx
     ? (formula) => {
-        const compiled = compileFormula(formula.startsWith('=') ? formula.slice(1) : formula);
+        const compiled = compileRule(formula, unread);
         if (!compiled) return undefined;
         const n = toNumber(evaluate(compiled.ast, ctx, NO_SHIFT), ctx);
         return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
@@ -305,11 +324,23 @@ export function buildConditionalFormatter(
         flat.push({
           ranges: cf.ranges,
           rule,
-          compiled: compileFormula(rule.formula),
+          compiled: compileRule(rule.formula, unread),
+          ...(origin ? { origin } : {}),
+        });
+      } else if (rule.type === 'cellIs') {
+        const origin = formulaOrigin(cf.ranges);
+        const operands = rule.formulas.map((f) => compileRule(f, unread));
+        flat.push({
+          ranges: cf.ranges,
+          rule,
+          operands: operands.every((o) => o !== undefined) ? operands : undefined,
           ...(origin ? { origin } : {}),
         });
       } else {
-        // cellIs / the text tests / timePeriod: matched per-cell, no precompute.
+        if (rule.type === 'timePeriod' && nowSerial === undefined) {
+          unread(`a rule about ${rule.timePeriod} without a date set as \`now\``);
+        }
+        // the text tests / timePeriod: matched per-cell, no precompute.
         flat.push({ ranges: cf.ranges, rule });
       }
     }
@@ -348,20 +379,23 @@ export function buildConditionalFormatter(
       threshold,
       dupKeys,
       compiled,
+      operands,
       origin,
     } of flat) {
       if (!coversCell(ranges, row, col)) continue;
+      // How far this cell is from the one the rule's formulas are written for.
+      const shift = (from: { readonly row: number; readonly col: number }): Shift => ({
+        dRow: row - from.row,
+        dCol: col - from.col,
+        curRow: row,
+        curCol: col,
+      });
       switch (rule.type) {
         case 'cellIs': {
-          if (textClaimed) break;
-          // A numeric cell against a numeric operand is arithmetic; anything
-          // else is a text comparison — see cellIsMatchesText.
-          const numeric =
-            value !== undefined && Number.isFinite(Number(operandText(rule.formulas[0])));
-          const hit = numeric
-            ? cellIsMatches(rule.operator, value, rule.formulas)
-            : text !== undefined && cellIsMatchesText(rule.operator, text, rule.formulas);
-          if (hit) claim(rule);
+          if (textClaimed || !operands || !ctx || !origin) break;
+          const at = shift(origin);
+          const [a, b] = operands.map((o) => deref(evaluate(o.ast, ctx, at), ctx));
+          if (a && cellIsMatches(rule.operator, ctx.getCell(row, col), a, b)) claim(rule);
           break;
         }
         case 'colorScale':
@@ -412,13 +446,7 @@ export function buildConditionalFormatter(
           // W9: evaluate the compiled formula at this cell, shifting unanchored
           // references by the cell's offset from the rule origin.
           if (!textClaimed && compiled && ctx && origin) {
-            const shift = {
-              dRow: row - origin.row,
-              dCol: col - origin.col,
-              curRow: row,
-              curCol: col,
-            };
-            if (evaluateToBool(compiled, ctx, shift)) claim(rule);
+            if (evaluateToBool(compiled, ctx, shift(origin))) claim(rule);
           }
           break;
         case 'timePeriod':
@@ -453,6 +481,8 @@ export function buildConditionalFormatter(
 interface SheetMap {
   readonly byKey: Map<number, Scalar>;
   readonly populated: Array<{ row: number; col: number; value: Scalar }>;
+  /** The last row and the last column that hold a value. */
+  readonly last: { readonly row: number; readonly col: number };
 }
 const COLS = 16384; // key stride: column is 0..16383 (XFD)
 
@@ -463,13 +493,16 @@ function indexCells(
 ): SheetMap {
   const byKey = new Map<number, Scalar>();
   const populated: Array<{ row: number; col: number; value: Scalar }> = [];
+  const last = { row: -1, col: -1 };
   for (const cell of cells) {
     const s = cellToScalar(cell, resolveText);
     if (s.t === 'blank') continue;
     byKey.set(cell.row * COLS + cell.column, s);
     populated.push({ row: cell.row, col: cell.column, value: s });
+    last.row = Math.max(last.row, cell.row);
+    last.col = Math.max(last.col, cell.column);
   }
-  return { byKey, populated };
+  return { byKey, populated, last };
 }
 
 function eachInMap(
@@ -489,6 +522,7 @@ function buildEvalContext(
   resolveText: ((cell: WorksheetCell) => string) | undefined,
   nowSerial: number | undefined,
   date1904: boolean,
+  unread: (what: string) => void,
   cross?: {
     readonly sheets: ReadonlyArray<{
       name: string;
@@ -503,6 +537,8 @@ function buildEvalContext(
   const base: EvalContext = {
     nowSerial,
     date1904,
+    unread,
+    lastCell: () => self.last,
     getCell: (row, col) => self.byKey.get(row * COLS + col) ?? BLANK,
     eachCell: (rect, visit) => eachInMap(self, rect, visit),
   };
@@ -519,13 +555,14 @@ function buildEvalContext(
       ? sheetByName.get(cross.currentSheet.toLowerCase())
       : undefined;
 
-  // A defined name (lower-cased) → its descriptor, preferring a name scoped to the
-  // current sheet over a workbook-scoped one; other sheets' local names are skipped.
+  // §18.2.5 — a defined name by its own (lower-cased) and the sheet it is local
+  // to. One met on a sheet, or qualified with it (`Sheet2!Rate`), is that sheet's
+  // where it has one, else the workbook's.
   const nameMap = new Map<string, DefinedName>();
+  const nameKey = (name: string, sheet?: number): string => `${sheet ?? ''}!${name.toLowerCase()}`;
   for (const dn of cross.definedNames) {
-    if (dn.localSheetId !== undefined && dn.localSheetId !== currentIdx) continue;
-    const key = dn.name.toLowerCase();
-    if (dn.localSheetId !== undefined || !nameMap.has(key)) nameMap.set(key, dn);
+    const key = nameKey(dn.name, dn.localSheetId);
+    if (!nameMap.has(key)) nameMap.set(key, dn);
   }
 
   // §18.5 — every table of the workbook by its name, where it stands, for a
@@ -550,6 +587,7 @@ function buildEvalContext(
   const resolving = new Set<string>(); // guards a name that references another name
   const ctx: EvalContext = {
     ...base,
+    lastCell: (sheet) => (sheet === undefined ? self : sheetData(sheet)).last,
     sheetIndex: (name) => sheetByName.get(name.toLowerCase()),
     getCellOn: (sheet, row, col) => sheetData(sheet).byKey.get(row * COLS + col) ?? BLANK,
     eachCellOn: (sheet, rect, visit) => eachInMap(sheetData(sheet), rect, visit),
@@ -558,12 +596,14 @@ function buildEvalContext(
       onThisSheet.find(
         (t) => row >= t.ref.r0 && row <= t.ref.r1 && col >= t.ref.c0 && col <= t.ref.c1,
       ),
-    resolveName: (rawName): FValue | undefined => {
-      const key = rawName.toLowerCase();
-      const dn = nameMap.get(key);
-      if (!dn || resolving.has(key)) return undefined;
-      const value = dn.value.startsWith('=') ? dn.value.slice(1) : dn.value;
-      const compiled = compileFormula(value);
+    resolveName: (rawName, sheet): FValue | undefined => {
+      const on = sheet === undefined ? currentIdx : sheetByName.get(sheet.toLowerCase());
+      const local = on === undefined ? undefined : nameMap.get(nameKey(rawName, on));
+      const dn = local ?? nameMap.get(nameKey(rawName));
+      if (!dn) return undefined;
+      const key = nameKey(dn.name, dn.localSheetId);
+      if (resolving.has(key)) return undefined;
+      const compiled = compileRule(dn.value, unread);
       if (!compiled) return undefined;
       const ast = compiled.ast;
       if (ast.k === 'num') return num(ast.v);
@@ -582,6 +622,22 @@ function buildEvalContext(
     },
   };
   return ctx;
+}
+
+/**
+ * Compile one of a rule's formulas, and say so where that cannot be done.
+ *
+ * @param formula The formula, with or without the `=` in front of it.
+ * @param unread  Told of a formula that is spelled in a way we do not read.
+ * @returns The formula, or undefined.
+ */
+function compileRule(
+  formula: string,
+  unread: (reason: string) => void,
+): CompiledFormula | undefined {
+  const compiled = compileFormula(formula.startsWith('=') ? formula.slice(1) : formula);
+  if (!compiled) unread(`the formula ${formula}`);
+  return compiled;
 }
 
 /**
@@ -697,78 +753,48 @@ function coversCell(ranges: ReadonlyArray<MergedRange>, row: number, col: number
   return false;
 }
 
-/** A `cellIs` operand: a bare number, or a quoted string literal. */
-function operandText(raw: string | undefined): string {
-  const t = (raw ?? '').trim();
-  const quoted = /^"(.*)"$/su.exec(t);
-  return quoted ? (quoted[1] ?? '') : t;
-}
-
 /**
- * §18.3.1.11 — a `cellIs` rule compares the cell against one or two operands,
- * and the comparison is not always arithmetic: `notEqual ""` over a sheet of
- * words is how a document asks to format every cell that HOLDS something.
- * Reading only numbers, that rule matched nothing, and
- * tdf152581_bordercolorNotExportedToXLSX.xlsx lost the border and fill its two
- * cells carry. Both sides numeric ⇒ compare numbers, as before; otherwise
- * compare text, case-insensitively, the way Excel collates it.
+ * §18.3.1.10 — whether a cell meets a `cellIs` rule: what `=A1>5` comes to, with
+ * the cell for A1 and the operand for 5. So text is more than any number and a
+ * logical more than any text, letters compare without their case, an error meets
+ * nothing, and a cell that holds nothing is 0 beside a number and `""` beside
+ * text: 48539.xlsx paints its whole Pass/Fail column red with `equal 0`, and
+ * tdf152581_bordercolorNotExportedToXLSX.xlsx frames with `notEqual ""` every
+ * cell that holds something, a number or a word.
+ *
+ * @param operator The comparison.
+ * @param cell     What the cell holds.
+ * @param a        The operand.
+ * @param b        The second one, for the two that take a span; its ends may come
+ *                 in either order.
+ * @returns Whether the rule applies.
  */
-function cellIsMatchesText(
-  operator: CfOperator,
-  text: string,
-  formulas: ReadonlyArray<string>,
-): boolean {
-  const a = operandText(formulas[0]).toLowerCase();
-  const v = text.toLowerCase();
-  switch (operator) {
-    case 'lessThan':
-      return v < a;
-    case 'lessThanOrEqual':
-      return v <= a;
-    case 'equal':
-      return v === a;
-    case 'notEqual':
-      return v !== a;
-    case 'greaterThanOrEqual':
-      return v >= a;
-    case 'greaterThan':
-      return v > a;
-    case 'between':
-    case 'notBetween': {
-      const b = operandText(formulas[1]).toLowerCase();
-      const lo = a <= b ? a : b;
-      const hi = a <= b ? b : a;
-      const inside = v >= lo && v <= hi;
-      return operator === 'between' ? inside : !inside;
-    }
-  }
-}
-
 function cellIsMatches(
   operator: CfOperator,
-  value: number,
-  formulas: ReadonlyArray<string>,
+  cell: Scalar,
+  a: Scalar,
+  b: Scalar | undefined,
 ): boolean {
-  const a = Number(formulas[0]);
-  if (!Number.isFinite(a)) return false;
+  const vsA = compare(cell, a);
+  if (typeof vsA === 'string') return false;
   switch (operator) {
     case 'lessThan':
-      return value < a;
+      return vsA < 0;
     case 'lessThanOrEqual':
-      return value <= a;
+      return vsA <= 0;
     case 'equal':
-      return value === a;
+      return vsA === 0;
     case 'notEqual':
-      return value !== a;
+      return vsA !== 0;
     case 'greaterThanOrEqual':
-      return value >= a;
+      return vsA >= 0;
     case 'greaterThan':
-      return value > a;
+      return vsA > 0;
     case 'between':
     case 'notBetween': {
-      const b = Number(formulas[1]);
-      if (!Number.isFinite(b)) return false;
-      const inside = value >= Math.min(a, b) && value <= Math.max(a, b);
+      const vsB = b === undefined ? '#VALUE!' : compare(cell, b);
+      if (typeof vsB === 'string') return false;
+      const inside = (vsA >= 0 && vsB <= 0) || (vsA <= 0 && vsB >= 0);
       return operator === 'between' ? inside : !inside;
     }
   }

@@ -1654,6 +1654,13 @@ function gridBody(
     print.sheetGrids,
     print.sheetName,
     print.definedNames,
+    (what) =>
+      print.losses?.push({
+        severity: 'dropped',
+        feature: FEATURES.cellFormatting,
+        detail: `a conditional format is not worked out: ${what}`,
+        ...(print.sheetName ? { where: `sheet "${print.sheetName}"` } : {}),
+      }),
   );
 
   // Sparklines (E-SHEET SC2): host-cell (absolute key) → resolved value series.

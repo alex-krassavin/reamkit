@@ -92,6 +92,7 @@ export function deref(v: FValue, ctx: EvalContext): Scalar {
   if (v.t !== 'ref') return v;
   const { r0, c0, r1, c1 } = v.rect;
   if (r0 === r1 && c0 === c1) return refGet(v.sheet, ctx, r0, c0);
+  ctx.unread?.('a range of cells where one value is meant');
   return err('#VALUE!');
 }
 

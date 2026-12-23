@@ -881,7 +881,13 @@ function parseCfRule(
     case 'beginsWith':
     case 'endsWith':
       return parseTextRule(type, obj, priority);
+    // §18.3.1.10 — a rule about blanks or errors is its formula, and Excel writes
+    // it out: `LEN(TRIM(A1))=0`, `NOT(ISERROR(A1))`.
     case 'expression':
+    case 'containsBlanks':
+    case 'notContainsBlanks':
+    case 'containsErrors':
+    case 'notContainsErrors':
       return parseExpressionRule(obj, priority);
     case 'timePeriod':
       return parseTimePeriodRule(obj, priority);
@@ -993,11 +999,11 @@ function parseTextRule(
   type: 'containsText' | 'notContainsText' | 'beginsWith' | 'endsWith',
   obj: Record<string, unknown>,
   priority: number,
-): CfRuleText | undefined {
+): CfRuleText | CfRuleExpression | undefined {
   const dxfId = parseNumericAttr(obj, 'dxfId');
   if (dxfId === undefined) return undefined;
   const text = strAttr(obj, 'text');
-  if (text === undefined) return undefined;
+  if (text === undefined) return parseExpressionRule(obj, priority);
   const formula = formulaText(obj['formula']);
   return { type, priority, text, dxfId, ...(formula !== undefined ? { formula } : {}) };
 }

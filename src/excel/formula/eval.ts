@@ -11,7 +11,8 @@ import type { EvalContext } from '@/excel/formula/context';
 import type { FErr, FValue, Scalar } from '@/excel/formula/value';
 
 import { callFn } from '@/excel/formula/functions';
-import { bool, deref, err, num, str, toNumber, toText } from '@/excel/formula/value';
+import { MAX_COL, MAX_ROW } from '@/excel/formula/parser';
+import { BLANK, bool, deref, err, num, str, toNumber, toText } from '@/excel/formula/value';
 
 /**
  * The cell's offset from the rule origin, added to UNANCHORED reference axes.
@@ -57,7 +58,6 @@ export function evaluate(ast: Ast, ctx: EvalContext, shift: Shift): FValue {
       const sheet = sheetIdx(ast.sheet, ctx);
       if (sheet === false) return err('#REF!');
       const r = resolveRef(ast.ref, shift);
-      if (!r) return err('#REF!');
       return {
         t: 'ref',
         rect: { r0: r.row, c0: r.col, r1: r.row, c1: r.col },
@@ -69,7 +69,6 @@ export function evaluate(ast: Ast, ctx: EvalContext, shift: Shift): FValue {
       if (sheet === false) return err('#REF!');
       const a = resolveRef(ast.a, shift);
       const b = resolveRef(ast.b, shift);
-      if (!a || !b) return err('#REF!');
       return {
         t: 'ref',
         rect: {
@@ -84,7 +83,9 @@ export function evaluate(ast: Ast, ctx: EvalContext, shift: Shift): FValue {
     case 'name':
       // A defined name resolves against the workbook (a reference or a literal);
       // an unknown name — or no workbook wired in — is #NAME?.
-      return ctx.resolveName?.(ast.name) ?? err('#NAME?');
+      return ctx.resolveName?.(ast.name, ast.sheet) ?? err('#NAME?');
+    case 'missing':
+      return BLANK;
     case 'sref':
       return structuredRef(ast.ref, ctx, shift);
     case 'array':
@@ -164,13 +165,17 @@ function structuredRef(ref: StructuredRef, ctx: EvalContext, shift: Shift): FVal
 }
 
 // Resolve a reference axis with the shift: an anchored ($) axis stays put, an
-// unanchored axis moves by the cell's offset from the origin. Returns the
-// absolute (row, col) or undefined when the shift pushes it off the grid (#REF!).
-function resolveRef(ref: CellRef, shift: Shift): { row: number; col: number } | undefined {
+// unanchored axis moves by the cell's offset from the origin — round the grid
+// where it runs off its edge: a rule about the cell on the left, written for
+// column A, names column XFD, and in column B that is A.
+function resolveRef(ref: CellRef, shift: Shift): { row: number; col: number } {
   const row = ref.row.abs ? ref.row.index : ref.row.index + shift.dRow;
   const col = ref.col.abs ? ref.col.index : ref.col.index + shift.dCol;
-  if (row < 0 || col < 0) return undefined;
-  return { row, col };
+  return { row: around(row, MAX_ROW + 1), col: around(col, MAX_COL + 1) };
+}
+
+function around(index: number, size: number): number {
+  return ((index % size) + size) % size;
 }
 
 // Resolve a sheet-qualifier name to a workbook sheet index: undefined ⇒ the
@@ -277,11 +282,17 @@ function compareOp(op: BinOp, a: Scalar, b: Scalar): FValue {
   }
 }
 
-// Three-way compare two scalars per Excel ordering: number < text < logical.
-// Text compares case-insensitively; a blank takes the neutral element of the
-// other operand's category (0 vs a number, "" vs text, FALSE vs a logical).
-// Either operand being an error short-circuits to that error.
-function compare(a: Scalar, b: Scalar): number | FErr {
+/**
+ * Compare two values as Excel orders them: number < text < logical.
+ * Text compares case-insensitively; a blank takes the neutral element of the
+ * other operand's category (0 vs a number, "" vs text, FALSE vs a logical).
+ *
+ * @param a The left value.
+ * @param b The right value.
+ * @returns Below, at or above zero as `a` is less than, equal to or greater than
+ *          `b`; the error, where either is one.
+ */
+export function compare(a: Scalar, b: Scalar): number | FErr {
   if (a.t === 'err') return a.v;
   if (b.t === 'err') return b.v;
   const na = normalizeBlank(a, b);

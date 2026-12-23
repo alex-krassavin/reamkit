@@ -6,8 +6,8 @@
 // timePeriod windows reading an injected reference day, so the same bytes plus
 // the same options.now always produce identical output and the wall clock is
 // never read. A formula that uses a construct the engine does not model
-// (sheet-qualified ref, an unknown function, a defined name) yields an error and
-// the rule simply does not apply — Ream never misrenders.
+// (an unknown function, a range where one value is meant) yields an error, tells
+// the context's `unread`, and the rule does not apply — Ream never misrenders.
 
 import type { Ast } from '@/excel/formula/parser';
 import type { EvalContext } from '@/excel/formula/context';
@@ -20,9 +20,9 @@ import { toBool } from '@/excel/formula/value';
 export type { EvalContext, FormulaTable } from '@/excel/formula/context';
 export type { Shift } from '@/excel/formula/eval';
 export type { Scalar, FValue, Rect, FErr } from '@/excel/formula/value';
-export { num, str, bool, err, BLANK, toNumber } from '@/excel/formula/value';
+export { num, str, bool, err, BLANK, deref, toNumber } from '@/excel/formula/value';
 export { serialFromDate, serialToParts, timePeriodMatches } from '@/excel/formula/dates';
-export { NO_SHIFT, evaluate } from '@/excel/formula/eval';
+export { NO_SHIFT, compare, evaluate } from '@/excel/formula/eval';
 
 /**
  * A parsed formula, ready to evaluate against many cells (the AST is compiled once
