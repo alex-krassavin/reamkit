@@ -233,6 +233,35 @@ describe("automatic text under layoutProfile 'libreoffice', as LibreOffice sets 
     expect(colours({ layoutProfile: 'word' })).toBe('000000 000000 000000 000000');
   });
 
+  it('counts a gradient in Word by its mean colour along its length, however clear', () => {
+    const on = (...stops: ReadonlyArray<readonly [pos: number, hex: string, alpha?: number]>) => {
+      const gs = stops.map(([pos, hex, alpha]) => {
+        const clear = alpha === undefined ? '' : `<a:alpha val="${String(alpha * 1000)}"/>`;
+        return `<a:gs pos="${String(pos * 1000)}"><a:srgbClr val="${hex}">${clear}</a:srgbClr></a:gs>`;
+      });
+      const fill = `<a:gradFill><a:gsLst>${gs.join('')}</a:gsLst><a:lin ang="0"/></a:gradFill>`;
+      return drawnColours(textBox('boxed', fill), undefined, { layoutProfile: 'word' }).get(
+        'boxed',
+      );
+    };
+    const WHITE = 'FFFFFF';
+    const BLACK = '000000';
+    // Probe atx15, cases 1, 10, 3 and 5: 59.5 of 255 counts as 60.
+    expect(on([0, '000000'], [100, '707070'])).toBe(WHITE);
+    expect(on([0, '000000'], [100, '808080'])).toBe(BLACK);
+    expect(on([0, '3B3B3B'], [100, '3C3C3C'])).toBe(BLACK);
+    expect(on([0, '3B3B3B'], [100, '3B3B3A'])).toBe(WHITE);
+    // 6 and 7: a white end that takes a tenth of the length.
+    expect(on([0, '000000'], [90, '000000'], [100, 'FFFFFF'])).toBe(WHITE);
+    expect(on([0, 'FFFFFF'], [10, '000000'], [100, '000000'])).toBe(WHITE);
+    // The first stop's colour goes on to the start, the last one's to the end.
+    expect(on([60, 'FFFFFF'], [100, '000000'])).toBe(BLACK);
+    expect(on([0, 'FFFFFF'], [30, '000000'])).toBe(WHITE);
+    // 13 and 14.
+    expect(on([0, '000080', 20], [100, '400000', 20])).toBe(WHITE);
+    expect(on([0, '000080'], [100, '400000', 20])).toBe(WHITE);
+  });
+
   it('counts a clear fill as it looks on white, and a gradient by the mean of its ends', () => {
     const gradient = (...greys: ReadonlyArray<number>) =>
       `<a:gradFill><a:gsLst>${greys

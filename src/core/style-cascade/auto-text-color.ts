@@ -54,7 +54,7 @@ import type {
 } from '@/core/document-model';
 import type { ShapeGradient } from '@/core/vector';
 
-import { blendHex } from '@/core/drawingml/flat-fill';
+import { blendHex, meanHex } from '@/core/drawingml/flat-fill';
 import { resolveParagraphProperties, resolveRunProperties } from '@/core/style-cascade/resolver';
 
 /** Whose choice of an automatic text colour to follow. */
@@ -228,15 +228,33 @@ function visitShape(shape: ShapeBlock, judge: Judge, behind: string | undefined)
   };
 }
 
-/**
- * The one colour a shape's fill is judged by, if it has one: Word's rule was
- * asked of solid fills alone.
- */
+/** The one colour a shape's fill is judged by, if it has one. */
 function fillGround(fill: ShapeFill, rule: AutoTextColorRule): string | undefined {
-  if (rule === 'word') return fill.kind === 'solid' ? fill.colorHex : undefined;
+  if (rule === 'word') {
+    if (fill.kind === 'gradient') return fill.gradient && meanAlong(fill.gradient);
+    return fill.kind === 'solid' ? fill.colorHex : undefined;
+  }
   if (fill.kind === 'gradient') return fill.gradient && meanOfEnds(fill.gradient);
   if (fill.kind !== 'solid' || fill.colorHex === undefined) return undefined;
   return fill.alpha === undefined ? fill.colorHex : blendHex(fill.colorHex, 'FFFFFF', fill.alpha);
+}
+
+/**
+ * A gradient's mean colour over its length, the colour of its first stop going
+ * on to the start and that of its last to the end; how clear it is counts for
+ * nothing (Word for Mac, our probes atw and atx, 25 gradients).
+ */
+function meanAlong({ stops }: ShapeGradient): string | undefined {
+  if (stops.length === 0) return undefined;
+  return meanHex(
+    stops.map(({ colorHex, offset }, i) => {
+      const before = stops[i - 1]?.offset;
+      const after = stops[i + 1]?.offset;
+      const from = before === undefined ? 0 : (before + offset) / 2;
+      const to = after === undefined ? 1 : (offset + after) / 2;
+      return [colorHex, to - from] as const;
+    }),
+  );
 }
 
 /**

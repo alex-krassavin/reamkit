@@ -409,7 +409,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   columns runs on into the next column at that column's left.
   Automatic text colour turns white over a dark background, as Word turns it:
   the run's, the paragraph's or the cell's shading, or the text box's fill, at
-  Rec. 601 luma below 59.77 of 255; under `'libreoffice'` at a linear luminance
+  Rec. 601 luma below 59.77 of 255 (a gradient's is its mean colour's); under `'libreoffice'` at a linear luminance
   below 88, the page's own colour counting too.
 - Lists and numbering (`abstractNum`, level overrides, lists that link to a list
   style), multi-level. A bullet set in a symbol face — Symbol, Wingdings — is the

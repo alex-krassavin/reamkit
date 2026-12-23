@@ -2561,8 +2561,13 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Counted:** 11 of the 1156 Word files change, 11 pages, under `'libreoffice'` alone, each closer to LibreOffice's:
   table-alignment, table-position-15, NoFillAttrInImagedata, conditionalstyles-tbllook, para-shading, fdo73247,
   tdf109184, tdf124600, tdf124600b, tdf126533\_axialAngle and axialAngle2.
-- **Not asked:** text on a picture fill, which stays black; what Word does with such an `a:fontRef`, or with a gradient.
-  Its rule is as it was. HTML follows Word's.
+- **Word's rule for a gradient**, measured in Word for Mac (our probes atw and atx, 26 gradients, DrawingML and VML,
+  linear and path): the ground is the mean colour along the gradient's length, each channel rounded, against the same
+  59.77; so a white end that takes a tenth of the length changes nothing, and 3B3B3B to 3C3C3C counts as 3C3C3C. How
+  clear the fill is counts for nothing, in a solid fill too. Word leaves text black on a dark picture, takes a pattern for
+  the colour it looks, and goes by the fill whatever the `a:fontRef` says, as we do. A gradient never turned the text
+  before. No corpus file changes: the 11 with words on a gradient are drawn as they were.
+- **Not asked:** text on a picture fill in LibreOffice, which stays black. HTML follows Word's rule.
 - **Skills, docs:** `guides/scope.md` gives both thresholds; no skill speaks of it.
 - **Checks:** `tests/auto-text-color.test.ts`.
 

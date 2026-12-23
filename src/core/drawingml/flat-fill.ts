@@ -47,6 +47,18 @@ export function blendHex(a: string, b: string, t: number): string {
   return hexOf(channels(a).map((c, i) => c * t + from[i]! * (1 - t)));
 }
 
+/**
+ * The mean of several colours.
+ *
+ * @param parts Each colour, as 6-hex, and its share; the shares make up 1.
+ * @returns The mean, as 6-hex.
+ */
+export function meanHex(parts: ReadonlyArray<readonly [hex: string, share: number]>): string {
+  return hexOf(
+    [0, 1, 2].map((i) => parts.reduce((sum, [hex, share]) => sum + channels(hex)[i]! * share, 0)),
+  );
+}
+
 /** A colour's red, green and blue, 0..255. */
 function channels(hex: string): Array<number> {
   return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
