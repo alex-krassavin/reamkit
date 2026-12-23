@@ -164,6 +164,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
   const slides = flow.typesetBy === 'powerpoint' || flow.markersStand === false;
   const ctx: EmitCtx = {
     ...(slides ? { slides } : {}),
+    ...(flow.typesetBy === 'word' ? { marginsOverHeights: true } : {}),
     resources: flow.resources,
     losses,
     notes,
@@ -363,6 +364,8 @@ interface EmitCtx {
   readonly back: { of?: ShapeBlock | undefined };
   /** The text is a deck's, kerned only where a run asks for it (SLIDES_CSS). */
   readonly slides?: true;
+  /** A Word document's rows: their cells' margins stand on top of their heights. */
+  readonly marginsOverHeights?: true;
 }
 
 /**
@@ -1428,9 +1431,11 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
     // spreadsheet row is always given one, and its default is not a browser's
     // line — Calibri 11's row is 15pt where the text needs about 13.
     const { height, heightRule } = row.properties;
+    const besidePt =
+      ctx.marginsOverHeights && height !== undefined ? marginsBesideHeight(row, table) : 0;
     out.push(
       height !== undefined && heightRule !== 'auto'
-        ? `<tr style="height:${fmt(height)}pt">`
+        ? `<tr style="height:${fmt(height + besidePt)}pt">`
         : '<tr>',
     );
     const { cells, leans } = leanedCells(row, colStarts[ri]!, table.grid);
@@ -1609,6 +1614,26 @@ function leanedCells(
       return { ...cell, properties: { ...cell.properties, borders } };
     }),
   };
+}
+/**
+ * §17.4.81 — what a Word document's row has beside its stated height, in points: the
+ * margins of its cells, the one under the text alone where the height is an exact one.
+ * A browser counts a cell's padding in the row's height.
+ *
+ * @param row   The row.
+ * @param table Its table, which states the margins its cells do not.
+ * @returns The margins every cell of the row stands in.
+ */
+function marginsBesideHeight(row: TableRow, table: Table): number {
+  const around = table.properties.defaultCellMargins;
+  const widest = (side: 'top' | 'bottom'): number =>
+    Math.max(
+      0,
+      ...row.cells
+        .filter(({ properties: { merge } }) => merge !== 'middle' && merge !== 'end')
+        .map(({ properties: { margins } }) => margins?.[side] ?? around?.[side] ?? 0),
+    );
+  return widest('bottom') + (row.properties.heightRule === 'exact' ? 0 : widest('top'));
 }
 
 function mergeRowSpan(

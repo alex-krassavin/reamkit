@@ -20698,6 +20698,17 @@ function layoutTableRow(
   const borderBands = bandSpread
     ? { borderBands: { topPt: bandSpread.topPt, bottomPt: bandSpread.bottomPt } }
     : {};
+  // §17.4.81 — the cells' margins are not in a stated height: a least one has both on
+  // top of it, an exact one that under the text (Word for Mac and LibreOffice, our probes
+  // trh and trm: 50pt under margins of 8 and 4 stand 62, and exactly 54).
+  const opened = cells.find((c) => c.mergeRole !== 'middle' && c.mergeRole !== 'end');
+  const marginsPt =
+    options.typesetBy === 'word' && opened
+      ? {
+          top: opened.padTopPt - (bandSpread?.topPt ?? 0),
+          bottom: opened.padBottomPt - (bandSpread?.bottomPt ?? 0),
+        }
+      : { top: 0, bottom: 0 };
   const isStated = row.properties.height !== undefined && row.properties.height > 0;
   const leavesHeight = (c: CellLayout): boolean =>
     isStated && c.leavesRowHeight === true && !c.turnedText;
@@ -20718,7 +20729,7 @@ function layoutTableRow(
     // 34pt rows 33.98pt apart; the paragraph after the table 34.05pt below
     // the last row's text, which stands 3.2pt below the row's top — a 37.25pt
     // last row.
-    heightPt = row.properties.height + (bandSpread ? bandSpread.bottomPt : 0);
+    heightPt = row.properties.height + (bandSpread ? bandSpread.bottomPt : 0) + marginsPt.bottom;
     // A row pinned to a height keeps it, and what does not fit is CUT — Excel
     // and Word both clip a cell to its row rather than run it over the row
     // below. Drawing the overflow instead put tdf118668.xlsx's second lines on
@@ -20750,7 +20761,10 @@ function layoutTableRow(
   // well: the paragraph after stands 36.4pt below its text, a 39.6pt row.
   const minHeightPt =
     row.properties.height && row.properties.heightRule === 'atLeast'
-      ? row.properties.height + (bandSpread ? bandSpread.topPt + bandSpread.bottomPt : 0)
+      ? row.properties.height +
+        (bandSpread ? bandSpread.topPt + bandSpread.bottomPt : 0) +
+        marginsPt.top +
+        marginsPt.bottom
       : undefined;
   if (minHeightPt !== undefined) heightPt = Math.max(heightPt, minHeightPt);
   // A sheet's row grows no higher than Excel lets one (TableProperties.tallestRow),
@@ -21362,13 +21376,13 @@ function layoutTableCell(
       }
     }
     const pins = new Map<number, FloatPin>();
-    const insetPt = padTopPt + padBottomPt;
     const flow =
       wrapped.size > 0
         ? new CellFlow(
             { leftPt: -padLeftPt, rightPt: widthPt - padLeftPt },
             innerWidth,
-            Math.max(0, (statedRowHeightPt ?? 0) - insetPt),
+            // The margins are not in a stated height (see layoutTableRow).
+            statedRowHeightPt ?? 0,
             sectionRules(options),
           )
         : undefined;

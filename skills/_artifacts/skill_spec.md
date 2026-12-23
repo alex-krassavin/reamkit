@@ -5456,6 +5456,30 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   `mso-layout-flow-alt:top-to-bottom` is set as vertical and Word sets it level
   (tbz 20). A VML share of the size is 0.6 to 1.4 pt too much.
 
+### A stated row height is without the cells' margins — 2026-12-23, reamkit 1.40.0 (v1 after a09e8cf)
+
+- **Change:** in a Word document a row's least height (`w:hRule="atLeast"`, or none) has the top and the bottom margin of
+  its cells on top of it, an exact one the bottom margin alone (`layoutTableRow`, `src/layout/styled-layout.ts`). Both
+  are the widest any cell of the row has, a cell merged into the one above not counted, as for the row's text. The rules
+  come on top, as before. In HTML the row's `height` has the margins in it, for a browser counts the padding there.
+- **Measured** (our probes trh15, trm15 and trp15, trp14, trp12; Word for Mac, modes 15, 14 and 12, all alike; ours is
+  within 0.3 pt of each table):
+  - Under margins of 8 and 4 pt a row of at least 50 pt stands 62 pt high, whether both cells state them, one of them, or
+    one states the upper and the other the lower; one of exactly 50 pt stands 54. Text has the stated height to itself:
+    four lines of 11.5 pt leave it.
+  - The margins of the table, of its style (`w:tblCellMar`) and of the cell (`w:tcMar`) count alike.
+  - `w:vAlign` places the text in the higher row.
+  - A row broken over two pages needs its least height with the margins on the first: one of at least 60 pt goes to the
+    next page whole where 58 or 66 pt are left, and is broken where 76 are. LibreOffice breaks it at 58 and 66 too.
+  - LibreOffice stands the rows as high, the 11 tables of trn (no rules, spans, tables in cells) as well.
+- **Counted:** 4 of the 1156 Word files of the corpus change, in every layout profile alike, and none has more pages.
+  tdf123104 and 60329.docx come nearer LibreOffice's page, tdf102466 and tdf105688 move by less than 2 pt.
+- **Not touched:** slides, sheets and PDFs, whose rows have their margins in their height. The rule holds for a Word
+  document in every layout profile.
+- **Inferred:** a drawing that stands by its cell's bottom goes by the stated height.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/stated-row-heights.test.ts`.
+
 ### Where a Word table stands and how wide it is — 2026-12-22, reamkit 1.39.0 (v1 after the drawings lifted out of their lines)
 
 - **Change, measured in Word for Mac** (22.12, our probes nst, nsb, nsc, nsd,
