@@ -123,19 +123,25 @@ export interface PictureMask {
   readonly alpha: Uint8Array;
 }
 
+/** Where in a tile a place in a row of them is, every second one of them mirrored or none. */
+function inTile(at: number, mirrored = false): number {
+  const tile = Math.floor(at);
+  return mirrored && tile % 2 !== 0 ? tile + 1 - at : at - tile;
+}
+
 /** How opaque a picture is at a point of the page, 0…1; nothing where it does not reach. */
 function pictureField(
   picture: ShadowPicture,
   [a, b, c, d]: Matrix,
   mask: PictureMask | undefined,
 ): (x: number, y: number) => { readonly alpha: number } {
-  const { map, repeats, crop, alpha: most = 1 } = picture;
+  const { map, repeats, flip, crop, alpha: most = 1 } = picture;
   const { left = 0, top = 0, right = 0, bottom = 0 } = crop ?? {};
   const det = a * d - b * c;
   return (x, y) => {
     let u = ((d * x - c * y) / det - map[4]) / map[0];
     let v = ((a * y - b * x) / det - map[5]) / map[3];
-    if (repeats) [u, v] = [u - Math.floor(u), v - Math.floor(v)];
+    if (repeats) [u, v] = [inTile(u, flip?.includes('x')), inTile(v, flip?.includes('y'))];
     if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return { alpha: 0 };
     if (!mask) return { alpha: most };
     const pixel = (at: number, from: number, to: number, count: number): number =>

@@ -90,7 +90,7 @@ function picturePattern(
 const NO_INSETS = { left: 0, top: 0, right: 0, bottom: 0 };
 
 /** The size one copy of a repeated picture has, in points: its pixels at its own resolution. */
-function tileOf(
+export function tileOf(
   { tileSizePt, tileScale }: ShapeFill,
   bytes: Uint8Array,
 ): { readonly width: number; readonly height: number } | undefined {

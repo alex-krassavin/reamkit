@@ -1623,10 +1623,37 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A picture that fills a shape, in HTML — 2026-12-23, reamkit 1.40.0 (v1 after bcea54b)
+
+- **Change:** the picture a shape is filled with (`a:blipFill`, §20.1.8.14; its like in VML, a `.doc` and a `.ppt`)
+  stands in the shape in HTML: stretched, or into a part of its box (`a:fillRect`), cropped (§20.1.8.55), laid side by
+  side from its anchor and mirrored by turns (§20.1.8.58), and as see-through as the file says. So does a slide's picture
+  with an outline of its own (`p:pic`, §19.3.1.37), the ground of a slide, and the picture nodes of SmartArt. The shadow
+  is that of what is seen of it. HTML drew the outline and the line with nothing in them.
+- **Why now:** customshape-bitmapfill-srcrect.pptx had its picture until the outline of a `p:pic` was read (see "A picture
+  on a slide: its frame, its crop, its colours and its shadow"). It is the one corpus file that lost a picture that way; the others had never shown theirs.
+- **How:** `shapePicture` (src/html/shape-picture.ts) says where the picture lies, `pictureSvgDef`
+  (src/core/drawingml/shadow-svg.ts) makes the SVG pattern of it; shadows in SVG are painted with the same one.
+- **A mistake of ours in that pattern,** in SVG shadows too: browsers count what a `<pattern>` holds from the corner of
+  its cell, so a cell at `x="-20"` took the picture 20 back, and one that starts away from the corner of its box lay in
+  it. The cell is at nought now and `patternTransform` alone moves it. Seen in headless Chrome beside the PDF, on eight
+  shapes (tiles from three anchors, mirrored each way, insets, a mirrored shape) and dml-shape-fillbitmapcrop.docx.
+- **The shadow of a mirrored tile** is mirrored with it, in PDF, SVG and HTML.
+- **Losses,** `images`, `degraded`: a picture shown in its own colours that the file recolours (tdf123684, themes,
+  greysscale-graphic, tdf112209.pptx), and one held level in a turned shape, which turns with it (no corpus file). An EMF
+  or WMF is told of as everywhere in HTML.
+- **Skills:** `convert-documents` read anew, says nothing of it. **Docs:** `scope.md`.
+- **Counted:** 57 of 2283 corpus files show more pictures in HTML (41 .pptx, 3 .ppt, 13 .docx; 256 pictures), none fewer. 24 of them
+  looked at in headless Chrome before and after; tdf134174.pptx and dml-shape-fillbitmapcrop.docx have the picture where
+  our PDF has it, LibreOffice's page of the first too. A picture shows as large as the slide where it is the slide's
+  ground, since HTML lays the parts of a slide under each other.
+- **Checks:** `tests/html-shape-pictures.test.ts` (eight), two in `tests/slide-pictures.test.ts`.
+
 ### Pictures that HTML and Markdown leave out are told of — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
 
 - **Change:** a loss for every picture HTML or Markdown leaves out, once for each kind:
-  an EMF or WMF, one that fills a shape, one behind the pages, one whose bytes the file
+  an EMF or WMF, one that fills a shape (Markdown alone since the entry on such pictures
+  in HTML), one behind the pages, one whose bytes the file
   does not hold, and, in HTML, one whose format is not known, which Markdown told of
   already. A TIFF or a JPEG 2000 goes out as it is and is told of as degraded, since few
   browsers show one. The bytes of both outputs are what they were.
@@ -1685,8 +1712,7 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **Not `object-view-box`**, which not every browser has.
 - **Open:** the bytes of the hidden part are in the file, as they are in a PDF. The
   picture's turn, mirror and opacity are still not drawn in HTML. Nor is a
-  metafile (tdf149206.pptx) or a picture that fills a shape (crop-position.pptx), and
-  no loss tells of either.
+  metafile (tdf149206.pptx).
 - **Skills, docs:** scope.md says it.
 - **Checks:** tests/html-picture-crop.test.ts, 6 cases, 5 failing on the code before.
   Corpus: 22 of the 50 files that state a crop anywhere change in HTML (4 .docx, 14
@@ -3955,8 +3981,7 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
 - **A loss** now, `shapes`, `dropped`: the shadow of the words of a shape with no fill and no line (27 shapes in 6 corpus
   decks; LibreOffice draws it, softened).
 - **Open:** a shadow stated for letters themselves (`a:effectLst` in `a:rPr`, 280 runs in 12 decks) is not drawn, nor told.
-  A picture that lets the page through casts the shadow of its whole box
-  (tdf128596.pptx; LibreOffice casts that of what is seen). A picture in HTML casts none. Excel and Word round the
+  Excel and Word round the
   corners of a line that states no join; Ream points them, in the shadow as in the line.
 - **Counted:** of 496 decks, 1133 Word files and 654 workbooks 31 change, 28 to the eye: 18 decks, 12 Word files and one
   workbook. Every one is nearer to LibreOffice's page, but for tdf114848.pptx, slide 3, whose skewed shadow

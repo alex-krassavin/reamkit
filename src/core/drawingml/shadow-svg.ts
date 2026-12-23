@@ -100,9 +100,9 @@ function inOneColour(hex: string): string {
  * @param box     The box of those paths, all of which one that lies once is to fill.
  * @param hrefOf  Where the picture is to be had.
  */
-function pictureSvgDef(
+export function pictureSvgDef(
   id: string,
-  { resourceName, map, repeats, crop, alpha = 1 }: ShadowPicture,
+  { resourceName, map, repeats, flip, crop, alpha = 1 }: ShadowPicture,
   box: PathBox | undefined,
   hrefOf: ((resourceName: string) => string | undefined) | undefined,
 ): string {
@@ -116,18 +116,33 @@ function pictureSvgDef(
   const [sx, sy] = [Math.sign(map[0]), Math.sign(map[3])];
   const xs = [box.minX, box.maxX].map((x) => (x - map[4]) * sx);
   const ys = [box.minY, box.maxY].map((y) => (y - map[5]) * sy);
-  const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
+  const [across, down] = [flip?.includes('x'), flip?.includes('y')];
+  // The paint's cell: one picture, or one of each way it is mirrored; where it lies
+  // once, the whole box. What a cell holds is counted from its corner, which is
+  // therefore moved by the transform alone.
+  const [x0, y0] = repeats ? [0, 0] : [Math.min(...xs), Math.min(...ys)];
   const cell = repeats
-    ? area(0, 0, w, h)
-    : area(x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0);
+    ? area(0, 0, across ? 2 * w : w, down ? 2 * h : h)
+    : area(0, 0, Math.max(...xs) - x0, Math.max(...ys) - y0);
+  const corner = [map[4] + sx * x0, map[5] + sy * y0] as const;
   const { left, top, right, bottom } = crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
   const [fullW, fullH] = [w / (1 - left - right), h / (1 - top - bottom)];
   const faint = alpha < 1 ? ` opacity="${n(alpha)}"` : '';
+  // A cell of tiles that are mirrored by turns holds one of each.
+  const mirrored = (dx: number, dy: number): string => {
+    const place = [dx, 0, 0, dy, dx < 0 ? 2 * w : 0, dy < 0 ? 2 * h : 0];
+    return `<use href="#${id}t" transform="matrix(${place.map(n).join(' ')})"/>`;
+  };
   return (
     `<pattern id="${id}" patternUnits="userSpaceOnUse" ${cell} ` +
-    `patternTransform="matrix(${[sx, 0, 0, sy, map[4], map[5]].map(n).join(' ')})">` +
-    `<svg ${area(0, 0, w, h)}><image ${area(-left * fullW, -top * fullH, fullW, fullH)} ` +
-    `href="${href}" preserveAspectRatio="none"${faint}/></svg></pattern>`
+    `patternTransform="matrix(${[sx, 0, 0, sy, ...corner].map(n).join(' ')})">` +
+    `<svg${flip ? ` id="${id}t"` : ''} ${area(-x0, -y0, w, h)}>` +
+    `<image ${area(-left * fullW, -top * fullH, fullW, fullH)} ` +
+    `href="${href}" preserveAspectRatio="none"${faint}/></svg>` +
+    (across ? mirrored(-1, 1) : '') +
+    (down ? mirrored(1, -1) : '') +
+    (across && down ? mirrored(-1, -1) : '') +
+    '</pattern>'
   );
 }
 

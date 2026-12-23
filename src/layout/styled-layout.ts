@@ -10259,10 +10259,22 @@ function castPicture(sh: ShapeBlockLaidOut): ShadowPicture | undefined {
     const box = { x: 0, y: 0, width: w, height: h };
     const [first] = PageAssembler.tileItems(look.resourceName, tile, box, sh.fillImageTileFrom);
     if (first?.type !== 'image') return undefined;
+    const { width, height, x, flipH, flipV } = first;
+    const y = h - first.y;
+    const flip = sh.fillImageTileFrom?.flip;
     return {
       ...look,
-      map: [first.width, 0, 0, -first.height, first.x, h - first.y],
+      // The first may be a mirrored one, and those beside it are not then.
+      map: [
+        flipH ? -width : width,
+        0,
+        0,
+        flipV ? height : -height,
+        flipH ? x + width : x,
+        flipV ? y - height : y,
+      ],
       repeats: true,
+      ...(flip ? { flip } : {}),
     };
   }
   const { left = 0, top = 0, right = 0, bottom = 0 } = part ?? {};

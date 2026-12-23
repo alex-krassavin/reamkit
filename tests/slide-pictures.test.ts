@@ -8,9 +8,11 @@ import { buildIndexedPng, buildTinyPng } from './fixtures/build-png';
 import { buildPptx } from './fixtures/build-pptx';
 import type { PptBoxInput } from './fixtures/build-ppt';
 import type { ImageItem, PageItem, ShapeItem } from '@/layout/page-doc';
+import type { PathSegment } from '@/core/vector';
 import { FontRegistry } from '@/core/font';
 import { Ream } from '@/core/converter/ream';
 import { layoutStyledDocument } from '@/layout/styled-layout';
+import { silhouetteOf } from '@/pdf/silhouette';
 
 // §19.3.1.37 `p:pic` — a picture on a slide in its frame: what stands behind it and
 // round it, which part of it is shown, how it is recoloured and what shadow it
@@ -323,6 +325,66 @@ describe('the shadow of a picture', () => {
     // The picture itself, and once more in the shadow's colour under it.
     expect(solidOne.match(/<image /gu)).toHaveLength(1);
     expect(clearOne.match(/<image /gu)!.length).toBeGreaterThan(1);
+  });
+});
+
+describe('the shadow of a picture that repeats', () => {
+  it('has every second copy mirrored where the file says so', () => {
+    // Ten points a copy, the left half of each solid and the right half clear.
+    const mask = { widthPx: 2, heightPx: 1, alpha: Uint8Array.of(255, 0) };
+    const castAt = (flip?: 'x'): Array<number> => {
+      const [w, h] = [40, 10];
+      const segments: ReadonlyArray<PathSegment> = [
+        { op: 'move', x: 0, y: 0 },
+        { op: 'line', x: w, y: 0 },
+        { op: 'line', x: w, y: h },
+        { op: 'line', x: 0, y: h },
+        { op: 'close' },
+      ];
+      const seen = silhouetteOf(
+        {
+          paths: [{ segments }],
+          transform: [1, 0, 0, 1, 0, 0],
+          shadow: {
+            dxPt: 0,
+            dyPt: 0,
+            blurPt: 0,
+            colorHex: '000000',
+            alpha: 1,
+            fillPicture: {
+              resourceName: 'P',
+              map: [10, 0, 0, -10, 0, 10],
+              repeats: true,
+              ...(flip ? { flip } : {}),
+            },
+          },
+        },
+        () => mask,
+      )!;
+      const row = Math.floor((h / 2 - seen.y) / seen.step) * seen.columns;
+      return [2.5, 7.5, 12.5, 17.5, 22.5, 27.5].map(
+        (x) => seen.values[row + Math.floor((x - seen.x) / seen.step)]!,
+      );
+    };
+    expect(castAt()).toEqual([255, 0, 255, 0, 255, 0]);
+    expect(castAt('x')).toEqual([255, 0, 0, 255, 255, 0]);
+  });
+
+  it('starts from the copy the file places, whichever way the first one seen lies', async () => {
+    const tile = (flip: string): string =>
+      `<a:tile sx="1000000" sy="1000000" algn="ctr" flip="${flip}"/>`;
+    const shape = (flip: string): string =>
+      '<p:sp><p:nvSpPr><p:cNvPr id="5" name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>' +
+      `<a:xfrm><a:off x="0" y="0"/><a:ext cx="${String(60 * EMU)}" cy="${String(60 * EMU)}"/></a:xfrm>` +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>' +
+      `<a:blipFill><a:blip r:embed="rId7"/>${tile(flip)}</a:blipFill>${SHADOW}</p:spPr></p:sp>`;
+    const pattern = async (flip: string): Promise<string> =>
+      /patternTransform="([^"]*)"/u.exec(
+        text(await convert(deck(shape(flip), buildTinyPng(4, 4, [200, 60, 60, 128])), 'svg')),
+      )![1]!;
+    // 30 points a copy, the middle one at 15: the first seen is the one before it, at -15.
+    expect(await pattern('none')).toContain('matrix(1 0 0 -1 -15 75)');
+    expect(await pattern('xy')).toContain('matrix(-1 0 0 1 15 45)');
   });
 });
 

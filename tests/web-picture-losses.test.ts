@@ -62,7 +62,7 @@ describe('a picture left out of HTML and Markdown', () => {
     );
   });
 
-  it('is told of when it fills a shape', async () => {
+  it('is told of when it fills a shape, which HTML shows', async () => {
     const shape =
       '<p:sp><p:nvSpPr><p:cNvPr id="2" name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>' +
       '<a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm>' +
@@ -72,7 +72,7 @@ describe('a picture left out of HTML and Markdown', () => {
       media: { 'ppt/media/image1.png': PNG },
       slideRels: [`<Relationship Id="rId7" Type="${REL}/image" Target="../media/image1.png"/>`],
     });
-    expect(await told(deck)).toEqual(both('dropped: a picture that fills a shape is left out'));
+    expect(await told(deck)).toEqual([[], ['dropped: a picture that fills a shape is left out']]);
   });
 
   it('is told of when it lies behind the pages, unless no picture is asked for', () => {

@@ -49,6 +49,7 @@ import type { ResolvedParagraphProperties, ResolvedRunProperties } from '@/core/
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FamilyKey } from '@/core/fonts/remote-fonts';
 import type { FillPage } from '@/html/chart-fills';
+import type { ShapePicture } from '@/html/shape-picture';
 import type { CellLean } from '@/core/document-model/leaned-row';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { NoteLabels } from '@/core/numbering';
@@ -70,11 +71,11 @@ import {
   gradientToSolid,
   paintedParts,
 } from '@/core/drawingml/shape-render';
-import { flipTransform, svgPathData } from '@/core/vector';
-import { BEHIND_THE_PAGES, FILLS_A_SHAPE, webPicture } from '@/core/web-picture';
+import { filledPaths, flipTransform, svgPathData } from '@/core/vector';
+import { BEHIND_THE_PAGES, webPicture } from '@/core/web-picture';
 import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
-import { shadowSvg } from '@/core/drawingml/shadow-svg';
+import { pictureSvgDef, shadowSvg } from '@/core/drawingml/shadow-svg';
 import { languageTag } from '@/core/language-tag';
 import { chartShapesAt } from '@/core/document-model/chart-frame';
 import { leanedRow } from '@/core/document-model/leaned-row';
@@ -88,6 +89,7 @@ import {
 } from '@/core/drawingml/chart-outlines';
 import { areaFillAttrs } from '@/html/chart-fills';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
+import { shapePicture } from '@/html/shape-picture';
 import { sanitizeHref } from '@/core/links';
 import { FEATURES, pt } from '@/core/ir';
 import { headingLevelOf } from '@/core/outline';
@@ -897,11 +899,11 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
     shape.fill.kind === 'gradient' && shape.fill.gradient
       ? drawnGradient(shape.fill.gradient)
       : undefined;
-  if (shape.fill.kind === 'picture') losePicture(ctx, FILLS_A_SHAPE);
   const solid = shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
   const strokeStyle = buildStroke(shape.line);
   const fillGradient = gradient ? { fillGradient: gradient } : {};
-  const isFilled = solid !== undefined || gradient !== undefined;
+  const picture = pictureOf(shape, ctx);
+  const isFilled = solid !== undefined || gradient !== undefined || picture !== undefined;
   // The line stops short of the heads it ends in; a note's line points at its cell with one.
   const ended = endedLine(paths, shape.line, strokeStyle, isFilled);
   const heads = ended?.heads ?? [];
@@ -935,8 +937,19 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   if (shape.shadow) {
     const shadow = { ...castShadow(shape.shadow, { ...outline, paths }, t ?? {}), heads };
     const alpha = shape.fill.alpha !== undefined ? { fillAlpha: shape.fill.alpha } : {};
-    const cast = shadowParts({ ...outline, ...fillGradient, ...alpha, shadow }, isFilled);
-    svg.push(...cast.map((part, i) => shadowSvg(part, `${id}s${String(i)}`, fmt)));
+    const seen = picture?.isClear ? picture.paint : isFilled;
+    const cast = shadowParts({ ...outline, ...fillGradient, ...alpha, shadow }, seen);
+    svg.push(...cast.map((part, i) => shadowSvg(part, `${id}s${String(i)}`, fmt, (uri) => uri)));
+  }
+  if (picture) {
+    const box = { minX: 0, minY: 0, maxX: w, maxY: h };
+    svg.push(`<defs>${pictureSvgDef(`${id}p`, picture.paint, box, (uri) => uri)}</defs>`);
+    for (const path of filledPaths(paths)) {
+      const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
+      svg.push(
+        `<path d="${svgPathData(path.segments, fmt)}" fill="url(#${id}p)"${rule}${transform}/>`,
+      );
+    }
   }
   parts.forEach((part, i) => {
     const fill = part.fillGradient
@@ -987,6 +1000,25 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   );
   for (const child of text.content) emitBlock(out, child, ctx);
   out.push('</div></div></figure>');
+}
+
+/** The picture a shape is filled with, where the page can show it; what it cannot is told. */
+function pictureOf(shape: ShapeBlock, ctx: EmitCtx): ShapePicture | undefined {
+  const { fill, transform } = shape;
+  if (fill.kind !== 'picture') return undefined;
+  const uri = pictureSrc(fill.imageResource, ctx);
+  const bytes = fill.imageResource && ctx.resources.get(fill.imageResource);
+  if (!uri || !bytes) return undefined;
+  const degraded = (detail: string): void => {
+    losePicture(ctx, { severity: 'degraded', detail });
+  };
+  if (fill.duotone || fill.wash) {
+    degraded('a picture that fills a shape is shown in its own colours');
+  }
+  if (fill.imageHeldToPage && transform?.rotation60k) {
+    degraded('a picture held level in a turned shape is turned with it');
+  }
+  return shapePicture(shape, bytes, uri);
 }
 
 // ---------------------------------------------------------------------------

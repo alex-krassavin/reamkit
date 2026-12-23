@@ -129,6 +129,8 @@ export interface ShadowPicture {
   readonly map: readonly [number, number, number, number, number, number];
   /** It is laid side by side with itself both ways. */
   readonly repeats?: true;
+  /** §20.1.8.58 `a:tile @flip` — which way every second copy of it is mirrored. */
+  readonly flip?: 'x' | 'y' | 'xy';
   /** §20.1.8.55 `a:srcRect` — the part of it that is shown. */
   readonly crop?: {
     readonly left: number;
