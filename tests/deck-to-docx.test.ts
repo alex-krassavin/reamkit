@@ -16,12 +16,14 @@ const box = (paragraphs: string): string =>
   `<p:spPr><a:xfrm><a:off x="${72 * EMU}" y="${72 * EMU}"/><a:ext cx="${300 * EMU}" cy="${200 * EMU}"/></a:xfrm>` +
   `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
   `<p:txBody><a:bodyPr/>${paragraphs}</p:txBody></p:sp>`;
-const table = (cells: ReadonlyArray<string>): string =>
+const table = (cells: ReadonlyArray<string>, margins = ''): string =>
   `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>` +
   `<p:xfrm><a:off x="${36 * EMU}" y="${126 * EMU}"/><a:ext cx="${400 * EMU}" cy="${60 * EMU}"/></p:xfrm>` +
   `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/>` +
   `<a:tblGrid>${cells.map(() => `<a:gridCol w="${200 * EMU}"/>`).join('')}</a:tblGrid><a:tr h="${30 * EMU}">` +
-  cells.map((text) => `<a:tc><a:txBody><a:bodyPr/>${text}</a:txBody><a:tcPr/></a:tc>`).join('') +
+  cells
+    .map((text) => `<a:tc><a:txBody><a:bodyPr/>${text}</a:txBody><a:tcPr${margins}/></a:tc>`)
+    .join('') +
   `</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 
 const documentOf = async (...slides: ReadonlyArray<string>): Promise<string> =>
@@ -40,6 +42,12 @@ describe('a deck written as a Word document', () => {
     const xml = await documentOf(table([paragraph('one'), paragraph('two')]));
     expect(xml).toContain('<w:tblLayout w:type="fixed"/>');
     expect(xml).toContain('<w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>');
+  });
+
+  it('stands a table at its place by its first cell’s text, as Word does', async () => {
+    const xml = await documentOf(table([paragraph('one')], ` marL="${10 * EMU}"`));
+    // 36 and 10 points across, 126 down, and the twip Word takes off.
+    expect(xml).toContain('w:tblpX="921" w:tblpY="2521"');
   });
 
   it('hangs a table that something follows on its slide off that', async () => {

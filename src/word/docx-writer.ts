@@ -3067,6 +3067,38 @@ function txbxXml(
   return `<wps:txbx${id}><w:txbxContent>${inner.join('')}</w:txbxContent></wps:txbx>`;
 }
 
+/**
+ * A slide's table as Word is to be told of it. Its columns keep the widths of
+ * its grid whatever its cells hold, and its edge stands at its place: in a
+ * document of no stated mode Word stands the first cell's text there, and takes
+ * the number written for a twip past the distance.
+ */
+function slideTableProperties(table: Table): TableProperties {
+  const { properties, rows } = table;
+  const { float } = properties;
+  const across = float?.posH?.offsetPt;
+  const down = float?.posV?.offsetPt;
+  const margin =
+    rows[0]?.cells[0]?.properties.margins?.left ?? properties.defaultCellMargins?.left ?? 0;
+  return {
+    layout: 'fixed',
+    ...properties,
+    ...(float
+      ? {
+          float: {
+            ...float,
+            ...(float.posH && across !== undefined
+              ? { posH: { ...float.posH, offsetPt: pt(across + margin + 1 / 20) } }
+              : {}),
+            ...(float.posV && down !== undefined
+              ? { posV: { ...float.posV, offsetPt: pt(down + 1 / 20) } }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 // A shape's text as a `wps:bodyPr` says it, where that says a thing otherwise
 // than the document the shape was read from.
 function boxTextOf(shape: ShapeBlock): ShapeTextBody | undefined {
@@ -3225,10 +3257,7 @@ function tableXml(
   }
   const grid = table.grid.map((w) => `<w:gridCol w:w="${twips(w)}"/>`).join('');
   const rows = table.rows.map((row) => rowXml(row, table.grid, losses, state, scope)).join('');
-  // A slide's table keeps the widths of its grid, whatever its cells hold.
-  const properties: TableProperties = state.drawnText
-    ? { layout: 'fixed', ...table.properties }
-    : table.properties;
+  const properties = state.drawnText ? slideTableProperties(table) : table.properties;
   return `<w:tbl>${tblPrXml(properties, style)}<w:tblGrid>${grid}</w:tblGrid>${rows}</w:tbl>`;
 }
 

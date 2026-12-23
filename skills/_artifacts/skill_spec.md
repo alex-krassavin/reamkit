@@ -2387,6 +2387,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
     high of its own.
   - Its layout is written as fixed. With a grid alone the columns took their widths from the words in them, and a table
     could run off the slide.
+  - Its position counts the left margin of its first cell and the twip Word takes off. A copy states no compatibility
+    mode, and up to mode 14 it is the cell's text that stands at `w:tblpX` (see the floating tables).
 - **Counted:** 7 tables in 5 corpus decks stood on the next slide's page; all 85 tables of the decks were written without
   a layout. Of hbcu_leadershipsummit's 1248 words 380 were on the wrong slide or off the paper, and none is now.
 - **Skills, docs:** `guides/scope.md` says so of the `.docx` output; no skill speaks of it.
