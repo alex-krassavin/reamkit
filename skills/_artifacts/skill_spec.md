@@ -3204,6 +3204,16 @@ the leaning italic (cs1). The builder that repeats a row by language is
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### The line round WordArt's letters in SVG — 2026-12-23, reamkit 1.40.0 (v1 after 93e7830)
+
+- **Change:** WordArt with a line round its letters is written as the outline of each letter as it stands on the page, with
+  the line in the page's points. The letters were a `<use>` in a stretched group with `vector-effect="non-scaling-stroke"`,
+  which a `<use>` does not hand to the path it stands for, so the line was stretched with the letter: at 1 pt it was as wide
+  as the letter is tall, and the WordArt a blot.
+- **Seen** in the SVG of WordWithAttachments.docx, fdo78663.docx and fdo79540.docx through WebKit: each is as the PDF has it
+  now. The PDF had it right (ISO 32000-1 §9.3.6), and WordArt without a line is written as before.
+- **Checks:** `tests/vml-word-art.test.ts` asks for the path and its width.
+
 ### Whose line a slide's shape has — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** the line comes as the fill does: what the shape states, then what its own style names (`a:lnRef`), then what
