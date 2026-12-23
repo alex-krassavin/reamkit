@@ -241,6 +241,11 @@ export interface ParsedWorksheet {
    */
   readonly dataValidations?: ReadonlyArray<DataValidation>;
   /**
+   * [MS-XLSX] §2.6.9 `<x14:dataValidations>` — the constraints Office 2010 keeps
+   * apart, in the worksheet's `<extLst>`: those whose formulas read another sheet.
+   */
+  readonly extendedValidations?: ReadonlyArray<DataValidation>;
+  /**
    * §18.3.1.47 `<hyperlinks>` — raw cell hyperlinks (E-SHEET W3). The reader
    * resolves each `relId` to an external URL; render-only (not written back).
    */
@@ -470,6 +475,8 @@ export interface XlsxFont {
    * ideograph its cells are in (see `langOfCharset`).
    */
   readonly charset?: number;
+  /** §18.8.18 `<family>` — the kind of face: 1 with serifs, 2 without, 3 of one width. */
+  readonly family?: number;
 }
 
 /** §18.8.20 `<fill>` — one fill record: pattern type plus foreground/background colours. */
@@ -598,6 +605,11 @@ export interface XlsxStyles {
    * by name; their regions point into {@link XlsxStyles.dxfs}.
    */
   readonly tableStyles?: ReadonlyMap<string, XlsxTableStyle>;
+  /**
+   * §18.8.27 `<indexedColors>` — the colours that go by numbers, 6-hex, where the
+   * workbook has its own in place of Excel's.
+   */
+  readonly palette?: ReadonlyArray<string>;
 }
 
 /** §18.8.14 `<dxf>` — a differential (override) format a `cfRule` applies on match. */
@@ -998,6 +1010,12 @@ export interface SheetRichRun {
   readonly fontName?: string;
   /** §18.4.1 `<charset>` — the character set the run's font is for (see {@link XlsxFont.charset}). */
   readonly charset?: number;
+  /** How its `<color>` names the colour (see {@link XlsxFont.colorRef}). */
+  readonly colorRef?: string;
+  /** §18.8.35 `<scheme>` — the theme font this one stands for (see {@link XlsxFont.scheme}). */
+  readonly scheme?: 'major' | 'minor';
+  /** §18.8.18 `<family>` (see {@link XlsxFont.family}). */
+  readonly family?: number;
 }
 
 /**

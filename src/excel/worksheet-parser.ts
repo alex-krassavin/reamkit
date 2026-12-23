@@ -144,7 +144,8 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
       indexed: INDEXED_COLORS,
     }),
   ];
-  const dataValidations = parseDataValidations(wsObj);
+  const dataValidations = parseDataValidations(asObjectNode(wsObj['dataValidations']));
+  const extendedValidations = parseExtendedValidations(wsObj);
   const hyperlinks = parseHyperlinks(wsObj);
   const headerFooter = parseHeaderFooter(wsObj);
   const formControls = parseFormControls(wsObj);
@@ -168,6 +169,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     ...(legacyDrawingRelId !== undefined ? { legacyDrawingRelId } : {}),
     ...(conditionalFormats.length > 0 ? { conditionalFormats } : {}),
     ...(dataValidations.length > 0 ? { dataValidations } : {}),
+    ...(extendedValidations.length > 0 ? { extendedValidations } : {}),
     ...(hyperlinks.length > 0 ? { hyperlinks } : {}),
     ...(headerFooter ? { headerFooter } : {}),
     ...(formControls.length > 0 ? { formControls } : {}),
@@ -728,16 +730,15 @@ const DV_TYPES: ReadonlySet<string> = new Set<DataValidationType>([
 // §18.3.1.32 <dataValidations> / §18.3.1.33 <dataValidation> — per-range input
 // constraints (E-SHEET SV1). Reads the main-namespace validations: the visual
 // signal is `type="list"` (an in-cell dropdown), but every field rides through
-// for a faithful read→write round-trip. x14 (cross-sheet list source)
-// validations carried in <extLst> are a documented v1 omission.
-function parseDataValidations(ws: Record<string, unknown>): Array<DataValidation> {
-  const node = asObjectNode(ws['dataValidations']);
+// for a faithful read→write round-trip.
+function parseDataValidations(node: Record<string, unknown> | undefined): Array<DataValidation> {
   if (!node) return [];
   const out: Array<DataValidation> = [];
   for (const dv of toArray(node['dataValidation'])) {
     const obj = asObjectNode(dv);
     if (!obj) continue;
-    const sqref = strAttr(obj, 'sqref');
+    // [MS-XLSX] §2.6.10 — the extension's says its cells and formulas in elements.
+    const sqref = strAttr(obj, 'sqref') ?? formulaText(obj['sqref']);
     if (!sqref) continue;
     const ranges = parseSqref(sqref);
     if (ranges.length === 0) continue;
@@ -746,8 +747,8 @@ function parseDataValidations(ws: Record<string, unknown>): Array<DataValidation
       typeRaw && DV_TYPES.has(typeRaw) ? (typeRaw as DataValidationType) : 'none';
     const operator = strAttr(obj, 'operator');
     const errorStyle = strAttr(obj, 'errorStyle');
-    const formula1 = formulaText(obj['formula1']);
-    const formula2 = formulaText(obj['formula2']);
+    const formula1 = validationFormula(obj['formula1']);
+    const formula2 = validationFormula(obj['formula2']);
     const promptTitle = strAttr(obj, 'promptTitle');
     const prompt = strAttr(obj, 'prompt');
     const errorTitle = strAttr(obj, 'errorTitle');
@@ -770,6 +771,16 @@ function parseDataValidations(ws: Record<string, unknown>): Array<DataValidation
     });
   }
   return out;
+}
+
+const validationFormula = (node: unknown): string | undefined =>
+  formulaText(asObjectNode(node)?.['f'] ?? node);
+
+/** [MS-XLSX] §2.6.9 — the validations of the worksheet's `<extLst>`. */
+function parseExtendedValidations(ws: Record<string, unknown>): Array<DataValidation> {
+  return toArray(asObjectNode(ws['extLst'])?.['ext']).flatMap((ext) =>
+    parseDataValidations(asObjectNode(asObjectNode(ext)?.['dataValidations'])),
+  );
 }
 
 function boolAttr(obj: Record<string, unknown>, key: string): boolean {

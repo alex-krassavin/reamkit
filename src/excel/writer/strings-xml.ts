@@ -1,0 +1,72 @@
+// ECMA-376 Part 1 §18.4 — the texts of a written workbook: `xl/sharedStrings.xml`,
+// and the runs a text is of where its parts have fonts of their own.
+
+import type { SheetRichRun } from '@/core/spreadsheet-model';
+import type { WorkbookColors } from '@/excel/styles-parser';
+
+import { fontColorXml } from '@/excel/writer/styles-xml';
+import { MAIN_NS, XML_DECL, escapeAttr, escapeCellText } from '@/excel/writer/xml';
+
+const textXml = (text: string): string => `<t xml:space="preserve">${escapeCellText(text)}</t>`;
+
+/**
+ * §18.4.4 `<r>` — a text's runs, each with its font whole: what a run's font
+ * does not say, the cell's has no part in.
+ *
+ * @param runs   The runs.
+ * @param colors What a colour of the written workbook can point at.
+ * @returns The elements, for a shared text or for a note's.
+ */
+export function richRunsXml(runs: ReadonlyArray<SheetRichRun>, colors: WorkbookColors): string {
+  return runs
+    .map(({ text, ...font }) => {
+      // A font that says nothing is still one: not the cell's, bold where that is.
+      const own = Object.keys(font).length > 0 ? runFontXml(font, colors) || '<b val="0"/>' : '';
+      return `<r>${own && `<rPr>${own}</rPr>`}${textXml(text)}</r>`;
+    })
+    .join('');
+}
+
+// §18.4.7 — CT_Font by another name, and `rFont` for the face's.
+function runFontXml(font: Omit<SheetRichRun, 'text'>, colors: WorkbookColors): string {
+  const { bold, italic, strike, underline, vertAlign, sizePt, fontName } = font;
+  const { family, charset, scheme } = font;
+  return (
+    (bold ? '<b/>' : '') +
+    (italic ? '<i/>' : '') +
+    (strike ? '<strike/>' : '') +
+    (underline ? '<u/>' : '') +
+    (vertAlign ? `<vertAlign val="${vertAlign}"/>` : '') +
+    (sizePt !== undefined ? `<sz val="${sizePt}"/>` : '') +
+    fontColorXml(font, colors) +
+    (fontName ? `<rFont val="${escapeAttr(fontName)}"/>` : '') +
+    (family !== undefined ? `<family val="${family}"/>` : '') +
+    (charset !== undefined ? `<charset val="${charset}"/>` : '') +
+    (scheme ? `<scheme val="${scheme}"/>` : '')
+  );
+}
+
+/**
+ * Write the workbook's texts.
+ *
+ * @param strings The texts, by the numbers the cells name them by.
+ * @param runs    The runs of those that have any, by the same numbers.
+ * @param colors  What a colour of the written workbook can point at.
+ * @returns The part's XML.
+ */
+export function sharedStringsXml(
+  strings: ReadonlyArray<string>,
+  runs: ReadonlyArray<ReadonlyArray<SheetRichRun> | undefined> | undefined,
+  colors: WorkbookColors,
+): string {
+  const items = strings.map((text, i) => {
+    const own = runs?.[i];
+    return `<si>${own && own.length > 0 ? richRunsXml(own, colors) : textXml(text)}</si>`;
+  });
+  return (
+    XML_DECL +
+    `<sst xmlns="${MAIN_NS}" count="${strings.length}" uniqueCount="${strings.length}">` +
+    items.join('') +
+    '</sst>'
+  );
+}

@@ -70,7 +70,7 @@ export function stylesXml(
     (styles.dxfs?.length ?? 0) +
     (styles.tableStyles?.size ?? 0) +
     inline.length;
-  if (said === 0) return undefined;
+  if (said === 0 && !styles.palette) return undefined;
   const dxfs = [...(styles.dxfs ?? []), ...inline].map((d) => dxfXml(d, formatId, colors));
   const list = (tag: string, items: ReadonlyArray<string>): string =>
     `<${tag} count="${items.length}">${items.join('')}</${tag}>`;
@@ -103,8 +103,18 @@ export function stylesXml(
     list('cellXfs', orPlain(styles.cellXfs, PLAIN).map(cellXfXml)) +
     (dxfs.length > 0 ? list('dxfs', dxfs) : '') +
     tableStylesXml(styles.tableStyles) +
+    paletteXml(styles.palette) +
     '</styleSheet>'
   );
+}
+
+/** §18.8.27 — how many colours a palette has, before those of the system. */
+const PALETTE_SIZE = 64;
+
+function paletteXml(palette: ReadonlyArray<string> | undefined): string {
+  if (!palette) return '';
+  const colors = palette.slice(0, PALETTE_SIZE).map((hex) => `<rgbColor rgb="00${hex}"/>`);
+  return `<colors><indexedColors>${colors.join('')}</indexedColors></colors>`;
 }
 
 function numFmtXml(id: number, code: string): string {
@@ -126,6 +136,7 @@ function fontXml(f: XlsxFont, colors: WorkbookColors, rule = false): string {
     (f.sizePt !== undefined ? `<sz val="${f.sizePt}"/>` : '') +
     fontColorXml(f, colors) +
     (f.name ? `<name val="${escapeAttr(f.name)}"/>` : '') +
+    (f.family !== undefined ? `<family val="${f.family}"/>` : '') +
     (f.charset !== undefined ? `<charset val="${f.charset}"/>` : '') +
     (f.scheme ? `<scheme val="${f.scheme}"/>` : '')
   );
@@ -135,7 +146,10 @@ function fontXml(f: XlsxFont, colors: WorkbookColors, rule = false): string {
 // comes to the colour the font has: Excel lets a table style colour the text of
 // a cell that names its colour as the Normal style does (XlsxFont.colorRef),
 // and another theme colours only what was named by the theme.
-function fontColorXml(f: XlsxFont, colors: WorkbookColors): string {
+export function fontColorXml(
+  f: Pick<XlsxFont, 'colorHex' | 'colorRef'>,
+  colors: WorkbookColors,
+): string {
   const [kind, value = '', tint = '0'] = f.colorRef?.split(':') ?? [];
   if (kind === 'auto' && f.colorHex === undefined) return '<color auto="1"/>';
   if (kind === 'theme' || kind === 'indexed' || kind === 'rgb') {

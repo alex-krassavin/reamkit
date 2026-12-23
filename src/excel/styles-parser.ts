@@ -84,6 +84,9 @@ export interface WorkbookColors {
   readonly indexed: ReadonlyArray<string>;
 }
 
+/** The colours of a workbook without a theme or a palette of its own. */
+export const DEFAULT_WORKBOOK_COLORS: WorkbookColors = { indexed: INDEXED_COLORS };
+
 /**
  * Parse `xl/styles.xml` (§18.8) into the {@link XlsxStyles} table the renderer
  * consumes: custom number formats, fonts, fills, borders, the cell formats
@@ -115,6 +118,7 @@ export function parseXlsxStyles(data: Uint8Array, theme?: ThemePalette): XlsxSty
     cellXfs: parseCellXfs(root),
     ...(dxfs.length > 0 ? { dxfs } : {}),
     ...(tableStyles.size > 0 ? { tableStyles } : {}),
+    ...(colors.indexed === INDEXED_COLORS ? {} : { palette: colors.indexed }),
   };
 }
 
@@ -362,6 +366,8 @@ function parseFonts(root: Record<string, unknown>, colors: WorkbookColors): Arra
     if (scheme === 'minor' || scheme === 'major') font.scheme = scheme;
     const charset = Number(childValAttr(obj, 'charset'));
     if (Number.isInteger(charset)) font.charset = charset;
+    const family = Number(childValAttr(obj, 'family'));
+    if (Number.isInteger(family)) font.family = family;
     out.push(font);
   }
   return out;
@@ -566,6 +572,17 @@ function colorOf(
   // colour is named: Excel lightens `rgb="FF4472C4" tint="0.8"` to D9E1F2 as
   // it does the theme slot of that colour. We tinted theme colours only.
   return base === undefined ? undefined : applyTint(base, Number(strAttr(node, 'tint') ?? '0'));
+}
+
+/**
+ * How a `<color>` names its colour, whatever that comes to.
+ *
+ * @param node The element, parsed.
+ * @returns The name (see {@link XlsxFont.colorRef}); undefined for no element.
+ */
+export function workbookColorRef(node: unknown): string | undefined {
+  const color = asObject(node);
+  return color && colorRefOf(color);
 }
 
 /** A `<color>` element's own spelling of its colour (see {@link XlsxFont.colorRef}). */

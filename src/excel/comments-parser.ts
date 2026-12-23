@@ -14,8 +14,11 @@ import { XMLParser } from 'fast-xml-parser';
 
 import type { SheetComment } from '@/core/ir/sheet';
 import type { SheetRichRun } from '@/core/spreadsheet-model';
+import type { WorkbookColors } from '@/excel/styles-parser';
+
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { richRun as richRunOf } from '@/excel/shared-strings-parser';
+import { DEFAULT_WORKBOOK_COLORS } from '@/excel/styles-parser';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -44,8 +47,15 @@ const parser = new XMLParser({
  * `authorId` indexes the `<authors>` list; the text is rich (`<r><t>`) so it
  * flattens like a shared string. Excel stores a bold "Author:\n" run at the head
  * of the text — stripped here so the resolved author is not shown twice.
+ *
+ * @param data   The part.
+ * @param colors What a run's colour can point at: the workbook's own.
+ * @returns The notes.
  */
-export function parseLegacyComments(data: Uint8Array): Array<SheetComment> {
+export function parseLegacyComments(
+  data: Uint8Array,
+  colors: WorkbookColors = DEFAULT_WORKBOOK_COLORS,
+): Array<SheetComment> {
   const tree = parser.parse(resolveInternalEntities(decoder.decode(data))) as Record<
     string,
     unknown
@@ -63,7 +73,7 @@ export function parseLegacyComments(data: Uint8Array): Array<SheetComment> {
     const author = Number.isInteger(authorIdx) ? authors[authorIdx] : undefined;
     const text = stripAuthorPrefix(richText(obj['text']), author);
     if (text.length === 0 && !author) continue;
-    const runs = richRuns(obj['text']);
+    const runs = richRuns(obj['text'], colors);
     out.push({
       ref,
       ...(author ? { author } : {}),
@@ -143,7 +153,7 @@ function richText(node: unknown): string {
 
 // The same <text>, run by run with each run's own font — the note's box shows
 // it exactly so, the bold "Author:" line included.
-function richRuns(node: unknown): Array<SheetRichRun> {
+function richRuns(node: unknown, colors: WorkbookColors): Array<SheetRichRun> {
   const obj = asObject(node);
   if (!obj) {
     const plain = textOf(node);
@@ -155,7 +165,7 @@ function richRuns(node: unknown): Array<SheetRichRun> {
   for (const r of toArray(obj['r'])) {
     const run = asObject(r);
     const text = textOf(run?.['t']);
-    if (text.length > 0) out.push(richRunOf(text, run?.['rPr']));
+    if (text.length > 0) out.push(richRunOf(text, run?.['rPr'], colors));
   }
   return out;
 }

@@ -28,7 +28,6 @@ import type { Loss } from '@/core/ir';
 import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { OpcPart, OpcPartRelationships, Relationship } from '@/core/opc';
 import type {
-  DataValidation,
   ExcelTable,
   HeaderFooter,
   ParsedWorksheet,
@@ -58,8 +57,11 @@ import {
   formulaXml,
   isSpelled,
 } from '@/excel/writer/formulas-xml';
+import { hyperlinksXml } from '@/excel/writer/links-xml';
 import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
+import { sharedStringsXml } from '@/excel/writer/strings-xml';
 import { formatNumbers, stylesXml } from '@/excel/writer/styles-xml';
+import { extendedValidationsXml, validationsXml } from '@/excel/writer/validations-xml';
 import {
   DRAWING_NS,
   MAIN_NS,
@@ -88,6 +90,8 @@ const REL_CHARTSHEET =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet';
 const REL_EXTERNAL_LINK =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink';
+const REL_HYPERLINK =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink';
 const REL_METADATA =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata';
 const REL_THEME = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme';
@@ -152,7 +156,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
   const theme = themePart(sheet.theme);
   const colors: WorkbookColors = {
     theme: (theme && sheet.themePalette) ?? OFFICE_2023_THEME_PALETTE,
-    indexed: INDEXED_COLORS,
+    indexed: sheet.styles.palette ?? INDEXED_COLORS,
   };
   let ruleCounter = 0;
   const rules: RuleTables = {
@@ -202,6 +206,13 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       cells,
     });
 
+    let linkCounter = 0;
+    const hyperlinks = hyperlinksXml(s, (target) => {
+      const id = `rIdLink${++linkCounter}`;
+      wsRels.push({ id, type: REL_HYPERLINK, target, targetMode: 'External' });
+      return id;
+    });
+
     const unspelled = s.grid.cells.filter((c) => c.formula && !isSpelled(c.formula)).length;
     if (unspelled > 0) {
       losses.push({
@@ -218,7 +229,11 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       data: encoder.encode(
         chartOnly
           ? chartSheetXml(s.grid, drawingRelId)
-          : worksheetXml(s.grid, sheet.sharedStrings, rules, tableRelIds, drawingRelId),
+          : worksheetXml(s.grid, sheet.sharedStrings, rules, {
+              hyperlinks,
+              drawingRelId,
+              tableRelIds,
+            }),
       ),
       contentType: chartOnly ? CT_CHARTSHEET : CT_WORKSHEET,
     });
@@ -294,7 +309,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       ...drawingParts,
       {
         path: 'xl/sharedStrings.xml',
-        data: encoder.encode(sharedStringsXml(sheet.sharedStrings)),
+        data: encoder.encode(sharedStringsXml(sheet.sharedStrings, sheet.sharedStringRuns, colors)),
         contentType: CT_SHARED_STRINGS,
       },
       ...(styles !== undefined
@@ -523,12 +538,19 @@ function workbookXml(
 
 // ── worksheet.xml ──────────────────────────────────────────────────────────
 
+/** What of a worksheet stands in parts of its own, by the relationships to them. */
+interface SheetLinks {
+  /** The `<hyperlinks>` element. */
+  readonly hyperlinks: string;
+  readonly drawingRelId: string | undefined;
+  readonly tableRelIds: ReadonlyArray<string>;
+}
+
 function worksheetXml(
   grid: ParsedWorksheet,
   sharedStrings: ReadonlyArray<string>,
   tables: RuleTables,
-  tableRelIds: ReadonlyArray<string> = [],
-  drawingRelId?: string,
+  { hyperlinks, drawingRelId, tableRelIds }: SheetLinks,
 ): string {
   const dimension =
     grid.maxRow >= 0 && grid.maxColumn >= 0
@@ -588,7 +610,10 @@ function worksheetXml(
       : '';
 
   const rules = rulesXml(grid.conditionalFormats, tables);
-  const extensions = rules.extension + sparklinesXml(grid.sparklines);
+  const extensions =
+    rules.extension +
+    extendedValidationsXml(grid.extendedValidations) +
+    sparklinesXml(grid.sparklines);
 
   // Worksheet child order follows the ECMA-376 §18.3.1.99 sequence so the output
   // opens in Excel and round-trips through the reader (E-SHEET SD3a).
@@ -603,7 +628,8 @@ function worksheetXml(
     `<sheetData>${rowsXml}</sheetData>` +
     mergesXml +
     rules.main +
-    dataValidationsXml(grid.dataValidations) +
+    validationsXml(grid.dataValidations) +
+    hyperlinks +
     printOptionsXml(grid.printOptions) +
     pageMarginsXml(grid.pageMargins) +
     pageSetupXml(grid.pageSetup) +
@@ -746,37 +772,6 @@ function tableXml(t: ExcelTable, id: number): string {
   );
 }
 
-// §18.3.1.32 <dataValidations> — per-range input constraints written back so the
-// SheetDoc stays a byte-stable fixpoint (E-SHEET SV1). Every field round-trips;
-// `showDropDown` keeps ECMA's inverted sense (the attr is "1" to HIDE the in-cell
-// dropdown). Sits between <conditionalFormatting> and <printOptions> per
-// §18.3.1.99 child order.
-function dataValidationsXml(dvs: ReadonlyArray<DataValidation> | undefined): string {
-  if (!dvs || dvs.length === 0) return '';
-  return `<dataValidations count="${dvs.length}">${dvs.map(dataValidationXml).join('')}</dataValidations>`;
-}
-
-function dataValidationXml(dv: DataValidation): string {
-  const sqref = dv.ranges.map(rangeRef).join(' ');
-  const attrs =
-    (dv.type !== 'none' ? ` type="${dv.type}"` : '') +
-    (dv.operator !== undefined ? ` operator="${escapeAttr(dv.operator)}"` : '') +
-    (dv.allowBlank ? ' allowBlank="1"' : '') +
-    (dv.showDropDown ? ' showDropDown="1"' : '') +
-    (dv.showInputMessage ? ' showInputMessage="1"' : '') +
-    (dv.showErrorMessage ? ' showErrorMessage="1"' : '') +
-    (dv.errorStyle !== undefined ? ` errorStyle="${escapeAttr(dv.errorStyle)}"` : '') +
-    (dv.promptTitle !== undefined ? ` promptTitle="${escapeAttr(dv.promptTitle)}"` : '') +
-    (dv.prompt !== undefined ? ` prompt="${escapeAttr(dv.prompt)}"` : '') +
-    (dv.errorTitle !== undefined ? ` errorTitle="${escapeAttr(dv.errorTitle)}"` : '') +
-    (dv.error !== undefined ? ` error="${escapeAttr(dv.error)}"` : '') +
-    ` sqref="${sqref}"`;
-  const children =
-    (dv.formula1 !== undefined ? `<formula1>${escapeText(dv.formula1)}</formula1>` : '') +
-    (dv.formula2 !== undefined ? `<formula2>${escapeText(dv.formula2)}</formula2>` : '');
-  return `<dataValidation${attrs}>${children}</dataValidation>`;
-}
-
 function printOptionsXml(po: XlsxPrintOptions | undefined): string {
   if (!po) return '';
   const flag = (name: string, v: boolean | undefined): string =>
@@ -851,18 +846,4 @@ function cellXml(cell: WorksheetCell, sharedStrings: ReadonlyArray<string>): str
   }
   const inner = formulaTag + (value === '' ? '' : `<v>${escapeCellText(value)}</v>`);
   return inner === '' ? `${start}/>` : `${start}>${inner}</c>`;
-}
-
-// ── sharedStrings.xml ──────────────────────────────────────────────────────
-
-function sharedStringsXml(strings: ReadonlyArray<string>): string {
-  const items = strings
-    .map((s) => `<si><t xml:space="preserve">${escapeCellText(s)}</t></si>`)
-    .join('');
-  return (
-    XML_DECL +
-    `<sst xmlns="${MAIN_NS}" count="${strings.length}" uniqueCount="${strings.length}">` +
-    items +
-    '</sst>'
-  );
 }

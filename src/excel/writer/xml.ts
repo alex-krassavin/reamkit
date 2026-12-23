@@ -3,13 +3,13 @@
 
 import { escapeXmlText } from '@/core/opc/xml-entities';
 
-/** The declaration every part opens with. */
 /** §22.8 — the relationships a part names by their ids. */
 export const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /** §20.1 — DrawingML's own elements, a theme's among them. */
 export const DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 
+/** The declaration every part opens with. */
 export const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 /** SpreadsheetML's own namespace. */
 export const MAIN_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';

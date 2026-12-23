@@ -5,8 +5,11 @@
 import { XMLParser } from 'fast-xml-parser';
 
 import type { SheetRichRun } from '@/core/spreadsheet-model';
+import type { WorkbookColors } from '@/excel/styles-parser';
+
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { decodeXstring } from '@/excel/escaped-text';
+import { DEFAULT_WORKBOOK_COLORS, workbookColorHex, workbookColorRef } from '@/excel/styles-parser';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -58,8 +61,15 @@ export interface SharedStrings {
  * Parse `xl/sharedStrings.xml` (§18.4.8) into the deduplicated string table plus,
  * for rich strings, their per-run formatting. Each string is capped to the Excel
  * cell limit (32 767 chars).
+ *
+ * @param data   The part.
+ * @param colors What a run's colour can point at: the workbook's own.
+ * @returns The strings.
  */
-export function parseSharedStrings(data: Uint8Array): SharedStrings {
+export function parseSharedStrings(
+  data: Uint8Array,
+  colors: WorkbookColors = DEFAULT_WORKBOOK_COLORS,
+): SharedStrings {
   const xml = resolveInternalEntities(decoder.decode(data));
   const tree = parser.parse(xml) as Record<string, unknown>;
   const sst = tree['sst'];
@@ -74,7 +84,7 @@ export function parseSharedStrings(data: Uint8Array): SharedStrings {
   const texts: Array<string> = [];
   const runs: Array<ReadonlyArray<SheetRichRun> | undefined> = [];
   for (const item of items) {
-    const parsed = extractSi(item);
+    const parsed = extractSi(item, colors);
     texts.push(capLen(parsed.text));
     runs.push(parsed.runs);
   }
@@ -87,7 +97,7 @@ interface ParsedSi {
   readonly runs: ReadonlyArray<SheetRichRun> | undefined;
 }
 
-function extractSi(si: unknown): ParsedSi {
+function extractSi(si: unknown, colors: WorkbookColors): ParsedSi {
   if (typeof si === 'string') return { text: si, runs: undefined };
   if (typeof si === 'number') return { text: String(si), runs: undefined };
   if (!si || typeof si !== 'object') return { text: '', runs: undefined };
@@ -105,7 +115,7 @@ function extractSi(si: unknown): ParsedSi {
     const ro = rr as Record<string, unknown> | undefined;
     const text = textOf(ro?.['t']);
     if (text.length === 0) continue;
-    const run = richRun(text, ro?.['rPr']);
+    const run = richRun(text, ro?.['rPr'], colors);
     if (Object.keys(run).length > 1) anyFormatting = true; // more than just `text`
     runs.push(run);
   }
@@ -117,13 +127,19 @@ function extractSi(si: unknown): ParsedSi {
 
 /**
  * §18.4.7 `<rPr>` — a run's own font properties (NOT a cellXf index): bold,
- * italic, underline, strike, colour (rgb), size, vertical alignment and face.
+ * italic, underline, strike, colour, size, vertical alignment and face.
  * Shared with the comments part, whose `<text>` is the same rich string.
  *
  * @param text The run's text.
  * @param rPr  The parsed `<rPr>` node, if the run has one.
+ * @param colors What its colour can point at.
+ * @returns The run.
  */
-export function richRun(text: string, rPr: unknown): SheetRichRun {
+export function richRun(
+  text: string,
+  rPr: unknown,
+  colors: WorkbookColors = DEFAULT_WORKBOOK_COLORS,
+): SheetRichRun {
   const p = rPr && typeof rPr === 'object' ? (rPr as Record<string, unknown>) : undefined;
   if (!p) return { text };
   const out: { -readonly [K in keyof SheetRichRun]: SheetRichRun[K] } = { text };
@@ -141,8 +157,10 @@ export function richRun(text: string, rPr: unknown): SheetRichRun {
   // reader skipped: 58315.xlsx crosses out "-338" in the middle of a cell that
   // reads "320-338 350", and we printed all three runs plain.
   out.strike = has(p, 'strike');
-  const color = colorRgb(p['color']);
+  const color = workbookColorHex(p['color'], colors);
   if (color) out.colorHex = color;
+  const colorRef = workbookColorRef(p['color']);
+  if (colorRef !== undefined) out.colorRef = colorRef;
   const sz = attrNum(p['sz'], 'val');
   if (sz !== undefined) out.sizePt = sz;
   const vert = attrStr(p['vertAlign'], 'val');
@@ -151,6 +169,10 @@ export function richRun(text: string, rPr: unknown): SheetRichRun {
   if (face) out.fontName = face;
   const charset = attrNum(p['charset'], 'val');
   if (charset !== undefined && Number.isInteger(charset)) out.charset = charset;
+  const family = attrNum(p['family'], 'val');
+  if (family !== undefined && Number.isInteger(family)) out.family = family;
+  const scheme = attrStr(p['scheme'], 'val');
+  if (scheme === 'minor' || scheme === 'major') out.scheme = scheme;
   return out;
 }
 
@@ -173,15 +195,6 @@ function attrNum(node: unknown, key: string): number | undefined {
   if (s === undefined) return undefined;
   const n = Number(s);
   return Number.isFinite(n) ? n : undefined;
-}
-
-// <color rgb="FFRRGGBB"/> → "RRGGBB" (ARGB alpha stripped). Theme/indexed colours
-// (no rgb) are not resolved here — a run without a usable rgb keeps the cell font.
-function colorRgb(node: unknown): string | undefined {
-  const rgb = attrStr(node, 'rgb');
-  if (!rgb) return undefined;
-  const hex = rgb.length === 8 ? rgb.slice(2) : rgb;
-  return /^[0-9A-Fa-f]{6}$/.test(hex) ? hex.toUpperCase() : undefined;
 }
 
 function textOf(node: unknown): string {

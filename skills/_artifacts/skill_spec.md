@@ -1415,6 +1415,22 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A workbook written again keeps its links, the runs of its texts and Office 2010's validations — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
+
+- **Change:** `writeXlsx` writes the links of the cells (20 workbooks of the corpus, those of an `.xls` too), with the place in what they lead to and
+  the hint they show, and those to a place in the workbook itself, which the tree has among the grid's; the runs of a text (22 workbooks), each
+  with its font whole; the palette a workbook has in place of Excel's (39); and the validations that Office 2010 keeps in the worksheet's
+  `<extLst>` because their formulas read another sheet (7 workbooks), which were not read. All of it went without a word.
+- **Drawn, too:** a run's colour is now that of the theme or the palette it names. It was read only where it is stated as `rgb`, and the run took the
+  cell's: of 53 workbooks with fonts in their texts or notes two change, sample.xlsx and its strict twin, by "jumps" in orange and "dog" in blue.
+- **A link that was taken out of the tree is not written,** nor one whose relationship is missing. One without an address and a place (customxml.xlsx)
+  leads nowhere and is left out.
+- **Validations of 2010** are in `ParsedWorksheet.extendedValidations`, apart from the others: no drop-down button is drawn for them, as before.
+  Excel prints none for any.
+- **Both profiles:** the same. **Skills:** `convert-documents` read anew, says nothing of it. **Docs:** `scope.md`.
+- **Checks:** `tests/xlsx-writer-texts.test.ts`, 8 cases, all failing on the code before.
+- **Open:** the readings of Japanese texts (`<rPh>`, 2 workbooks) are neither read nor told of; a run's double line is written single.
+
 ### A written workbook starts nothing: no DDE or OLE link, no macro — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
 
 - **Change:** `writeXlsx` leaves out what makes Excel ask or start another program, and tells of it. The parts of external links were

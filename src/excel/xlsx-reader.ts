@@ -5,6 +5,7 @@
 // Document-derived state only; caller conversion options stay with the
 // converter/facade.
 
+import type { WorkbookColors } from '@/excel/styles-parser';
 import type { Chart, DocumentInfo, ShapeBlock } from '@/core/document-model';
 import type { CoreProperties, Relationship } from '@/core/opc';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
@@ -59,6 +60,7 @@ import {
 import { bytesInclude, packageHasPart } from '@/core/bytes';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { parseChartShapes } from '@/excel/chart-shape-parser';
+import { DEFAULT_WORKBOOK_COLORS } from '@/excel/styles-parser';
 import { langOfCharset } from '@/core/fonts/scripts';
 import { OLD_THEME_RULE_GREY } from '@/core/drawingml/chart-parser';
 import { noDiagramOverrideLoss } from '@/pptx/slide-parser';
@@ -188,13 +190,6 @@ export function readXlsxToSheetDoc(
   const { calculation, externalBooks } = workbook;
   if (sheets.length === 0) throw new Error('xlsx has no sheets');
 
-  const sharedStringsData = pkg.getPart(SHARED_STRINGS_PART);
-  // texts feed every consumer (round-trip, value resolution); runs (W6) carry
-  // per-run rich formatting for the strings that have it — render-only.
-  const { texts: sharedStrings, runs: sharedStringRuns } = sharedStringsData
-    ? parseSharedStrings(sharedStringsData)
-    : { texts: [] as ReadonlyArray<string>, runs: [] as ReadonlyArray<undefined> };
-
   const workbookRels = pkg.getPartRelationships(WORKBOOK_PART);
   // §18.8.3 `<color theme="N">` resolves against the workbook theme, and Excel
   // writes it for anything picked from the standard palette. Without the theme
@@ -216,6 +211,17 @@ export function readXlsxToSheetDoc(
 
   const stylesData = pkg.getPart(STYLES_PART);
   const styles = stylesData ? parseXlsxStyles(stylesData, themePalette) : EMPTY_XLSX_STYLES;
+  // What a colour outside the style table can point at: a run's of a text, a note's.
+  const colors: WorkbookColors = {
+    theme: themePalette,
+    indexed: styles.palette ?? DEFAULT_WORKBOOK_COLORS.indexed,
+  };
+  const sharedStringsData = pkg.getPart(SHARED_STRINGS_PART);
+  // texts feed every consumer (round-trip, value resolution); runs (W6) carry
+  // per-run rich formatting for the strings that have it.
+  const { texts: sharedStrings, runs: sharedStringRuns } = sharedStringsData
+    ? parseSharedStrings(sharedStringsData, colors)
+    : { texts: [] as ReadonlyArray<string>, runs: [] as ReadonlyArray<undefined> };
   // §18.3.1.13 — what a drawing's anchor counts its columns in: the grid's own
   // unit, so that it lands on the cells the grid draws (columnUnitTwips).
   const colUnit = columnUnitTwips(styles);
@@ -503,7 +509,7 @@ export function readXlsxToSheetDoc(
       for (const rel of wsRels) {
         if (!isOoxmlRel(rel.type, 'comments')) continue;
         const part = pkg.resolveRelatedPart(resolved.path, rel);
-        if (part) resolvedComments.push(...parseLegacyComments(part.data));
+        if (part) resolvedComments.push(...parseLegacyComments(part.data, colors));
       }
       for (const rel of wsRels) {
         if (!rel.type.endsWith(THREADED_COMMENTS_REL_TAIL)) continue;

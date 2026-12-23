@@ -269,9 +269,10 @@ dates), its own table styles and a sheet that is nothing but a chart. Formulas a
 written beside their results, those of an `.xls` too, with the way the workbook is worked
 out and the other workbooks they read; a formula the file does not spell out (a data
 table's, or one of an `.xls` that reads another workbook) is reported and its cell keeps
-the result. A written workbook starts nothing: links to other programs (DDE, OLE) and macros
-are never written, a formula that asks such a link leaves its result, and both are reported.
-Pictures, shapes, comments and hyperlinks are not written yet.
+the result. Hyperlinks, the fonts inside a text and data validation are written as well. A
+written workbook starts nothing: links to other programs (DDE, OLE) and macros are never
+written, a formula that asks such a link leaves its result, and both are reported.
+Pictures, shapes and comments are not written yet.
 
 **Words no reader sees** — a page laid out for PDF or SVG can hold words that do
 not show: under a shape or a picture drawn over them, past the edge of the paper
