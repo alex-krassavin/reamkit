@@ -980,8 +980,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   their geometry, fill and outline from the layout → master prototype as well.
 - **Bullets** — a literal `a:buChar` (read out of the symbol face `a:buFont`
   names, so a Wingdings `l` is the circle it draws), a picture (`a:buBlip`, the
-  slide's, its layout's or its master's), an auto-numbered `a:buAutoNum`, or none; with the colour and size the level gives them
-  (`a:buClr`, `a:buSzPct`/`a:buSzPts`). The words begin the hanging indent's length
+  slide's, its layout's or its master's), an automatic number (`a:buAutoNum`), or none; with the
+  colour and size the level gives them (`a:buClr`, `a:buSzPct`/`a:buSzPts`). A number is written in
+  any of PowerPoint's 41 ways — letters, Roman numerals, circles, the numerals of East Asia, Arabic,
+  Hebrew, Thai and Hindi — and counted as PowerPoint counts: from its `startAt`, past the lines of
+  the levels below, and afresh after a line of its own level without one. Markdown writes it in
+  digits, and reports that. The words begin the hanging indent's length
   after it, or right behind it where there is none; a first line never begins outside
   the text area.
 - **Tabs** — to the paragraph's own stops (`a:tabLst`: left, centre, right, decimal),
@@ -1079,7 +1083,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   bullet is a character, translated out of the symbol face that states it, and it
   **hangs** on the margins the paragraph or its master states — the body indent and the
   first-line indent; a **picture bullet** (PowerPoint 2000 and later) is drawn, the paragraph's
-  own or its master's. Lines the deck numbers automatically show no number, which is reported. A **tab** goes to the stops
+  own or its master's; lines the deck numbers automatically are numbered as a `.pptx`'s are. A **tab** goes to the stops
   the text's own ruler, its paragraph or its master states, and a line break inside a paragraph
   breaks the line. A **slide number, a date or
   a footer** in any text shows the slide's number, counted from the one the deck starts at,

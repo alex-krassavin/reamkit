@@ -126,12 +126,6 @@ const PPT_DATE_LOSS: Loss = {
     'a date that follows the day the presentation is opened is left empty: the file does not state it, and `now` tells it in US English only',
 };
 
-const PPT_NUMBER_LOSS: Loss = {
-  severity: 'degraded',
-  feature: FEATURES.text,
-  detail: 'paragraphs numbered automatically show their bullet and no number',
-};
-
 const PPT_ENCRYPTED_LOSS: Loss = {
   severity: 'dropped',
   feature: FEATURES.text,
@@ -145,9 +139,8 @@ const PPT_ENCRYPTED_LOSS: Loss = {
  * per-shape placement and decorative autoshapes. Always reports a
  * {@link Loss} — degraded (the format is read best-effort; re-save as `.pptx` for
  * full fidelity), or dropped when the file is encrypted/obfuscated — and another
- * for a date that follows the day the deck is opened, where it is left empty, for
- * lines numbered automatically, which show no number, and for a bullet's picture
- * that cannot be read.
+ * for a date that follows the day the deck is opened, where it is left empty, and for
+ * a bullet's picture that cannot be read.
  *
  * @param bytes   The raw `.ppt` (CFB) bytes.
  * @param options Its `now` is the day such a date tells.
@@ -209,7 +202,6 @@ function buildBody(
 ): Array<BodyElement> {
   const body: Array<BodyElement> = [];
   const paragraphs = content.slides.flatMap((s) => s.shapes.flatMap((sh) => sh.paragraphs ?? []));
-  if (paragraphs.some((p) => p.lacksNumber)) losses.push(PPT_NUMBER_LOSS);
   const read = new Map<PptImage, BulletPicture | undefined>();
   const pictures: BulletReader = (image) => {
     if (!read.has(image)) {
@@ -349,6 +341,7 @@ function flowParagraph(para: PptParagraph, pictures: BulletReader): BodyElement 
         ...(mark && Object.keys(mark).length > 0 ? { runProperties: mark } : {}),
       },
       runs: text.length === 0 ? [] : bulletedRuns(para, pictures),
+      ...(para.number !== undefined ? { listNumber: para.number } : {}),
     },
   };
 }

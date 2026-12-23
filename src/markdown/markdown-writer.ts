@@ -363,7 +363,7 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
     // the second, whose shape Markdown cannot draw, the third read 2.
     const { numId = '', ilvl = 0 } = resolved.numbering ?? {};
     if (!empty || isOrdered(marker, numberingLevel(numId, ilvl, ctx.numbering))) {
-      emitListItem(out, resolved, marker, empty ? '' : inline, ctx);
+      emitListItem(out, resolved, marker, empty ? '' : inline, ctx, p.listNumber);
     }
     return;
   }
@@ -440,6 +440,7 @@ function emitListItem(
   marker: string,
   inline: string,
   ctx: EmitCtx,
+  number?: number,
 ): void {
   const ref = resolved.numbering;
   const numId = ref?.numId ?? '';
@@ -461,7 +462,10 @@ function emitListItem(
   }
   top.counter += 1;
 
-  const bullet = listBullet(marker, numId, ilvl, top.counter, ctx);
+  const bullet =
+    number !== undefined
+      ? slideNumber(marker, number, ctx)
+      : listBullet(marker, numId, ilvl, top.counter, ctx);
   top.markerWidth = bullet.length + 1;
   const pad = ' '.repeat(top.indent);
   const cont = ' '.repeat(top.indent + top.markerWidth);
@@ -501,6 +505,14 @@ function listBullet(
     lose(ctx, 'degraded', FEATURES.lists, 'multi-level list marker flattened to one number');
   }
   return `${digits !== undefined ? Number(digits) : counter}.`;
+}
+
+/** The markdown marker of a line PowerPoint numbers: "b.", "II." and "②" are all `2.`. */
+function slideNumber(marker: string, number: number, ctx: EmitCtx): string {
+  if (!/\d/.test(marker)) {
+    lose(ctx, 'degraded', FEATURES.lists, 'numbers of a list not in digits render as decimal');
+  }
+  return `${number}.`;
 }
 
 /** Whether a list counts at a level, or by an item's marker where the level is not known. */

@@ -32,6 +32,7 @@ import type { OfficeShade } from '@/core/drawingml/office-shade';
 import type { OfficeArtGeometry, OfficeArtLine, OfficeArtPathCmd } from '@/core/ole/office-art';
 import type { ArtGroup, ArtRect } from '@/core/ole/art-place';
 import type { ImageCrop, LinkTarget } from '@/core/document-model';
+import type { AutoNumbering } from '@/pptx/auto-numbers';
 import type { SlideJump } from '@/pptx/slide-places';
 
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
@@ -43,6 +44,7 @@ import { spacingFromLineFraction } from '@/pptx/placeholder-cascade';
 import { applyNumberFormat, excelSerialFromUtcParts } from '@/core/number-format';
 import { lcidTag } from '@/word/doc/lcid';
 import { isCfb, openCfb } from '@/core/ole/cfb';
+import { AutoCount, DEFAULT_SCHEME, SCHEMES_BY_NUMBER, autoNumberText } from '@/pptx/auto-numbers';
 import { SlidePlaces } from '@/pptx/slide-places';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
@@ -326,8 +328,8 @@ export interface PptParagraph {
   readonly bullet?: string;
   /** The picture that leads it in place of that character ([MS-PPT] BlipRef). */
   readonly bulletPicture?: PptImage;
-  /** Its lines are numbered automatically, which is not done: `bullet` leads it. */
-  readonly lacksNumber?: true;
+  /** The number `bullet` writes, where the lines are numbered automatically. */
+  readonly number?: number;
   /**
    * The face the bullet is drawn in, where its bulletFontRef names one that
    * is not a symbol face (§2.9.22 fBulletHasFont): 41246-2's hyphens are
@@ -1877,6 +1879,8 @@ interface ParaProps9 {
   bulletPictureRef?: number | null;
   /** Its lines are numbered automatically (fBulletHasAutoNumber). */
   numbered?: boolean;
+  /** …so (bulletAutoNumberScheme). */
+  numbering?: AutoNumbering;
 }
 
 /**
@@ -1896,7 +1900,13 @@ function readTextProps9(d: Uint8Array, at: number): ParaProps9 & { end: number }
     props.numbered = off + 2 <= d.length && u16(d, off) !== 0;
     off += 2;
   }
-  if ((mask & 0x01000000) !== 0) off += 4; // the scheme of the numbers and the first
+  if ((mask & 0x01000000) !== 0) {
+    if (off + 4 <= d.length) {
+      const scheme = SCHEMES_BY_NUMBER[u16(d, off)] ?? DEFAULT_SCHEME;
+      props.numbering = { scheme, startAt: u16(d, off + 2) };
+    }
+    off += 4;
+  }
   const cfMask = off + 4 <= d.length ? u32(d, off) : 0;
   off += 4;
   if ((cfMask & 0x00100000) !== 0) off += 4; // pp10ext
@@ -2997,6 +3007,7 @@ function buildStyledParagraphs(
   let cur = '';
   let curProps: CharRun | undefined;
   let paraStart = 0;
+  const counts = new AutoCount();
   let hasField = false;
   let lacksDate = false;
 
@@ -3026,7 +3037,7 @@ function buildStyledParagraphs(
       hasFont === true && fontRef !== undefined ? env?.fonts?.[fontRef] : undefined;
     const char =
       code === undefined ? set.bullet : bulletCharacterIn(code, hasFont, bulletFace || undefined);
-    const bullet = on === false ? undefined : on === true ? (char ?? '•') : char;
+    const drawn = on === false ? undefined : on === true ? (char ?? '•') : char;
     // …or a picture stands in the character's place. The picture is the master's
     // where the paragraph names none: 37625's sixty-two name only a character.
     const { bulletPictureRef: ref } = set;
@@ -3034,6 +3045,14 @@ function buildStyledParagraphs(
       on === false || typeof ref !== 'number'
         ? undefined
         : (env?.bulletPictures?.get(ref) ?? UNREADABLE);
+    // …or a number, which has the face of the line's first words as a .pptx's has.
+    const numbering =
+      set.numbered === true && on !== false && !bulletPicture
+        ? (set.numbering ?? { scheme: DEFAULT_SCHEME, startAt: 1 })
+        : undefined;
+    const number = counts.step(meta?.level ?? 0, numbering, runs.length > 0);
+    const bullet =
+      numbering && number !== undefined ? autoNumberText(numbering.scheme, number) : drawn;
     // …at the size its bulletSize states, unless fBulletHasSize says it has
     // none: 41246-1's dots are 45% of their text and its dashes 75%, as
     // LibreOffice 26.8 draws them, where we drew every one at its text's size.
@@ -3074,11 +3093,9 @@ function buildStyledParagraphs(
       ...(rtl !== undefined ? { rtl } : {}),
       ...(meta?.level !== undefined ? { level: meta.level } : {}),
       ...(bullet !== undefined ? { bullet } : {}),
+      ...(number !== undefined ? { number } : {}),
       ...(bulletPicture ? { bulletPicture } : {}),
-      ...(set.numbered === true && on !== false && !bulletPicture && runs.length > 0
-        ? { lacksNumber: true as const }
-        : {}),
-      ...(bullet !== undefined && bulletFace && !isSymbolFont(bulletFace)
+      ...(numbering === undefined && bullet !== undefined && bulletFace && !isSymbolFont(bulletFace)
         ? { bulletFont: bulletFace }
         : {}),
       ...((bullet ?? bulletPicture) !== undefined && bulletSize !== undefined

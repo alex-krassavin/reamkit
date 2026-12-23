@@ -4133,6 +4133,32 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### The numbers of a slide's list — 2026-12-24, reamkit 1.40.1 (v1 after refused links)
+
+- **Before:** `a:buAutoNum` was written in digits whatever its scheme ("a." and "II." as "1." and "2."), "(1)" as "1)", and
+  counted on past lines without a number and into another scheme. A `.ppt`'s showed its bullet, and a loss.
+- **The schemes** (`src/pptx/auto-numbers.ts`): the 41 of §20.1.10.61, which [MS-PPT] TextAutoNumberSchemeEnum has by number in
+  the same words. A name says its numerals by its start and the marks round them by its end; the numerals are Word's
+  (`formatCounter`). The standard's own text of `@startAt` has 27 as "aa" and 53 as "aaa": a letter is repeated, as in Word,
+  and not counted on as "ab", which is LibreOffice's way.
+- **How they count**, read off the thumbnails PowerPoint left in two decks. NumberedList-12ab-ab-34.pptx: 1. 2. a. b., a line of
+  the second level without a number, a. b. 3. 4. So a line without one begins its level afresh, and one of a level below does
+  not. n90255.pptx: 3. 4. II. III. C. D. iv. v. f) g), each line of a pair with the same `startAt`. So lines that state the same
+  scheme and start count on, and another scheme begins at its own. LibreOffice begins at the stated start on each line there
+  (3. 3. II. II.; "6." five times on slide 22 of customGeo.pptx). A line without words has no number and takes none (probe i8n).
+- **Inferred:** lines of one scheme with another `startAt` begin afresh; a line without words or a number does so too;
+  `ea1Chs`, `ea1Cht` and `ea1Jpn` are the plain numerals 一 二 三, by the "1" in the name (LibreOffice has 壹 贰 叁 in the Chinese
+  ones); `hindiAlpha` is the vowels, by Aspose's reference, and so `hindiAlpha1` the consonants; circles past the font's last
+  (20 white, 10 white or black of Wingdings) are digits; a `.ppt` that states a number and no scheme has arabicPeriod from 1.
+- **Not settled:** the face of a number whose `a:buFont` is not the text's. It is drawn in the text's, as LibreOffice does; one
+  corpus deck could show it (tdf95932.pptx, `+mj-lt` over Calibri Light), and its thumbnail is too small to tell.
+- **LibreOffice** draws no number for 11 of the 41, black circles as white, and Thai numerals as letters (probe of all).
+- **Markdown** writes every number in digits, and tells of one that was not: `Paragraph.listNumber` carries it past its text.
+- **Counted:** 3 of the 14 numbered decks change, in every output: the two above, each as its thumbnail now, and n83889.pptx
+  ("B.", which was "2."). No corpus `.ppt` has a number; the records are those of [MS-PPT] and a fixture's.
+- **Skills:** none lists the schemes. **Docs:** `scope.md`.
+- **Checks:** `tests/auto-numbers.test.ts`, 11 cases, all failing on the code before.
+
 ### A refused link is told of on a page — 2026-12-23, reamkit 1.40.1 (v1 after links in SVG)
 
 - **Change:** PDF and SVG tell, once for all of a document, of links whose address is outside the allowlist (`refusedLinks`,
@@ -4642,7 +4668,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   `OutlineTextProps9Container` (§2.9.60). An entry of the last two is for a stretch of runs with one `pp9rt`.
   - A level takes no picture from the one above it: 37625.ppt states one at its first level alone, and LibreOffice draws
     the others' characters. The master's picture stands even where the paragraph states a character (62 paragraphs).
-  - Numbers a `.ppt` counts itself (`fBulletHasAutoNumber`, no corpus file) are not drawn; now a loss (`text`, `degraded`).
+  - Numbers a `.ppt` counts itself (`fBulletHasAutoNumber`, no corpus file): see "The numbers of a slide's list".
 - **Skills:** none; no option changes. **Docs:** scope.md.
 - **Counted:** 5 of the 31 corpus files with such a bullet, or a `.ppt`, change: tdf114913, tdf138148, tdf90626 and
   customGeo.pptx (slide 42), and 15 of the 29 slides of 37625.ppt. Every one now has LibreOffice's pictures. KEY02,

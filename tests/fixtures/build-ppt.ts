@@ -110,6 +110,8 @@ export interface PptProps9 {
   /** bulletBlipRef, 0xFFFF for no picture. */
   readonly blipRef?: number;
   readonly numbered?: boolean;
+  /** The scheme of its numbers and the first of them; `false` leaves both out. */
+  readonly scheme?: readonly [scheme: number, startNum: number] | false;
 }
 
 export interface PptStyleRun {
@@ -503,24 +505,32 @@ function pp9Tags(records: ReadonlyArray<Uint8Array>): Uint8Array {
 
 /** TextPFException9, and a TextCFException9 that states nothing. */
 function props9(p: PptProps9): Uint8Array {
+  const { blipRef, numbered } = p;
+  // arabicPeriod from one, where a line is numbered and says no more.
+  const scheme = p.scheme ?? (numbered === undefined ? false : [3, 1]);
   const out = new Uint8Array(
-    8 + (p.blipRef === undefined ? 0 : 2) + (p.numbered === undefined ? 0 : 6),
+    8 + (blipRef === undefined ? 0 : 2) + (numbered === undefined ? 0 : 2) + (scheme ? 4 : 0),
   );
   const dv = new DataView(out.buffer);
   dv.setUint32(
     0,
-    (p.blipRef === undefined ? 0 : 0x00800000) | (p.numbered === undefined ? 0 : 0x03000000),
+    (blipRef === undefined ? 0 : 0x00800000) |
+      (numbered === undefined ? 0 : 0x02000000) |
+      (scheme ? 0x01000000 : 0),
     true,
   );
   let off = 4;
-  if (p.blipRef !== undefined) {
-    dv.setUint16(off, p.blipRef, true);
+  if (blipRef !== undefined) {
+    dv.setUint16(off, blipRef, true);
     off += 2;
   }
-  if (p.numbered !== undefined) {
-    dv.setUint16(off, p.numbered ? 1 : 0, true);
-    dv.setUint16(off + 2, 3, true); // arabicPeriod
-    dv.setUint16(off + 4, 1, true); // from one
+  if (numbered !== undefined) {
+    dv.setUint16(off, numbered ? 1 : 0, true);
+    off += 2;
+  }
+  if (scheme) {
+    dv.setUint16(off, scheme[0], true);
+    dv.setUint16(off + 2, scheme[1], true);
   }
   return out;
 }

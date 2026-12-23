@@ -307,7 +307,7 @@ describe('a picture bullet of a .ppt', () => {
     expect(led(slide)).toEqual([undefined, ['green', 19.6, 19.6], ['green', 19.6, 19.6]]);
   });
 
-  it('is a dot, and a loss, where the deck does not hold it, and so are numbers', () => {
+  it('is a dot, and a loss, where the deck does not hold it', () => {
     const details = (levels: ReadonlyArray<PptProps9>): ReadonlyArray<string> =>
       read(inline, levels)
         .losses.map((l) => l.detail)
@@ -316,9 +316,7 @@ describe('a picture bullet of a .ppt', () => {
     expect(details([{ blipRef: 7 }])).toEqual([
       'the picture of a bullet cannot be read, and a dot is drawn in its place',
     ]);
-    expect(details([{ blipRef: NONE, numbered: true }])).toEqual([
-      'paragraphs numbered automatically show their bullet and no number',
-    ]);
+    expect(details([{ blipRef: NONE, numbered: true }])).toEqual([]);
     expect(details([{ blipRef: 0, numbered: false }])).toEqual([]);
   });
 });

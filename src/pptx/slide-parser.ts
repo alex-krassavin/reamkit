@@ -43,6 +43,7 @@ import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type { PoNode } from '@/core/po-helpers';
+import type { AutoNumbering } from '@/pptx/auto-numbers';
 import type { LevelBullet, PlaceholderCascade } from '@/pptx/placeholder-cascade';
 import type { LinkResolver } from '@/pptx/slide-places';
 import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
@@ -136,6 +137,7 @@ import {
   withCellStyle,
   withoutFill,
 } from '@/pptx/table-style';
+import { AutoCount, DEFAULT_SCHEME, autoNumberText } from '@/pptx/auto-numbers';
 import { linkedLook, textLinkOf } from '@/pptx/text-links';
 
 const CHART_URI = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
@@ -1300,7 +1302,7 @@ function txBodyParagraphs(
   themeFonts?: ThemeFonts,
 ): Array<BodyElement> {
   const content: Array<BodyElement> = [];
-  const counters: Array<number> = []; // per-level a:buAutoNum counters (PX6b)
+  const counters = new AutoCount();
   const marks: ParagraphMarks = {}; // the mark an empty paragraph carries on
   // The body's own `a:lstStyle` is the nearest of its level styles, over what
   // the shape's or the table's style gives the text (probes i8l, i8o). Never
@@ -1561,7 +1563,7 @@ function parseSlideParagraph(
   cascade: PlaceholderCascade | undefined,
   colors: ColorResolver,
   refs: TextRefs | undefined,
-  counters: Array<number>,
+  counters: AutoCount,
   marks: ParagraphMarks,
   styleRun?: RunProperties,
   themeFonts?: ThemeFonts,
@@ -1678,7 +1680,8 @@ function parseSlideParagraph(
   // LibreOffice draws nothing in front of it either. Drawn, a deck that spaces
   // its bullets with blank lines showed a dot on each of them.
   const picture = empty || bullet?.kind !== 'picture' ? undefined : bullet.picture?.();
-  const marker = empty || picture ? undefined : bulletMarker(bullet, level, counters);
+  const number = counters.step(level, numberingOf(bullet), !empty);
+  const marker = empty || picture ? undefined : bulletMarker(bullet, number);
   // The bullet of linked words is no part of the link: it is the text's colour
   // in the thumbnail PowerPoint left in tdf54037.pptx.
   const led = runs[0];
@@ -1743,6 +1746,7 @@ function parseSlideParagraph(
       ...(markProps && markProps.fontSizePt !== undefined ? { runProperties: markProps } : {}),
     },
     runs,
+    ...(number !== undefined ? { listNumber: number } : {}),
   };
 }
 
@@ -1819,12 +1823,11 @@ function bulletProps(
 
 // a:pPr bullet → the marker text to prepend, or undefined for no bullet (the
 // gap after it is the caller's, since only a hanging indent earns a tab).
-// a:buNone suppresses; a:buChar is literal; a:buAutoNum advances the per-level
-// counter and formats it (PX6b).
+// a:buNone suppresses; a:buChar is literal; a:buAutoNum writes the number its
+// text's count has come to.
 function bulletMarker(
   bullet: LevelBullet | undefined,
-  level: number,
-  counters: Array<number>,
+  number: number | undefined,
 ): string | undefined {
   // A paragraph states a bullet only where it differs from the one its level
   // already carries — from the prototype, the master's family style or the
@@ -1842,20 +1845,14 @@ function bulletMarker(
   if (bullet.kind === 'char') {
     return fromSymbolFont(bullet.char ?? '•', bullet.faceFollowsText ? undefined : bullet.face);
   }
-  const prev = counters[level];
-  const n = (prev === undefined ? (bullet.startAt ?? 1) - 1 : prev) + 1;
-  counters[level] = n;
-  counters.length = level + 1; // deeper levels restart
-  return `${n}${autoNumSuffix(bullet.type ?? 'arabicPeriod')}`;
+  return autoNumberText(bullet.type ?? DEFAULT_SCHEME, number ?? 1);
 }
 
-// The trailing punctuation of an a:buAutoNum type (…Period → '.', …ParenR/Both →
-// ')', …Plain → ''). v1 numbers arabic; alpha/roman folds onto arabic.
-function autoNumSuffix(type: string): string {
-  if (type.endsWith('ParenR') || type.endsWith('ParenBoth')) return ')';
-  if (type.endsWith('Period')) return '.';
-  return '';
-}
+/** What a bullet states of a number, where it is one. */
+const numberingOf = (bullet: LevelBullet | undefined): AutoNumbering | undefined =>
+  bullet?.kind === 'autoNum'
+    ? { scheme: bullet.type ?? DEFAULT_SCHEME, startAt: bullet.startAt ?? 1 }
+    : undefined;
 
 // a:r / a:fld → Run. The placeholder defaults sit under the run's own a:rPr, so
 // direct formatting always wins. a:rPr/a:hlinkClick @r:id resolves to a run href
