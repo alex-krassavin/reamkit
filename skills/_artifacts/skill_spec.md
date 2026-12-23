@@ -2063,6 +2063,19 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### The height of a text frame that states none — 2026-12-23, reamkit 1.40.0 (v1 after 47bc6de)
+
+- **Change:** a `w:framePr` with `w:hRule` `exact` or `atLeast` and no `w:h` is as high as it is wide, and one with
+  `w:h="0"`, or with neither side stated, as high as its text. Under `exact` it was as high as its text in the first case
+  and of no height in the second.
+- **Measured** in Word for Mac (our probe texf15, 12 cases over lines 2 pt high, printed 23.12): Ream agrees on all 12, to
+  the line. A frame 60 pt wide keeps 60 pt of text off, one 30 wide 30; `w:vSpace` and a place further down are added as
+  to a stated height; under `atLeast` seven lines of 12.65 pt make it higher, under `exact` they do not.
+- **LibreOffice** has no such height; its profile is as it was.
+- **Counted:** no file of the corpus changes: the two that have such a frame state it 0 wide and 0 high round nothing.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/text-frames.test.ts`.
+
 ### Turned groups, and pictures and tiles that fill a shape, in Word — 2026-12-23, reamkit 1.40.0 (v1 after 47bc6de)
 
 - **Change:** a group's turn and flips (§20.1.7.5) are read in a `.docx` too, of a `wpg:wgp`, a `wpg:grpSp`, a locked
@@ -2400,8 +2413,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - tfu 4, and tfs 34 in mode 15: Word leaves out the words of a cell or row that the frame cuts off. Ream draws them
     under the clip: they show nowhere, but are in the text layer.
   - tgb 1 in mode 15: Word prints nothing at all of a table that runs from the right and is framed by its first cell.
-    Ream sets it as in mode 14. tgb 9: a frame with `w:hRule="exact"` and no height keeps three lines off in Word, two
-    in Ream.
+    Ream sets it as in mode 14.
 - **Inferred, not measured:** a table alone in a frame of no stated size goes on over the foot of the page, as one with
   `w:tblpPr` does; one paragraph's height rule over another's height; and the whole of the `.doc`'s, for no file of the
   corpus has such a table. LibreOffice gives cells without stated margins 5.4 pt where the document has no table style;

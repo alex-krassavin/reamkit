@@ -5767,6 +5767,7 @@ function layoutFrameBlock(
   const { frame, content } = group;
   const lead = content[0]!;
   const width = frame.widthPt === 0 ? undefined : frame.widthPt;
+  const heightPt = frameHeightPt(frame, options);
   const tabled = content.find((el) => el.kind === 'table');
   const held =
     tabled &&
@@ -5774,12 +5775,12 @@ function layoutFrameBlock(
       layoutTableBlock(table, options, fontResources, imageResources, contentWidth),
     );
   if (held && content.length === 1 && !width && !frame.heightPt) return held.alone;
-  const exact = frame.heightRule === 'exact' && frame.heightPt !== undefined;
+  const exact = frame.heightRule === 'exact' && heightPt !== undefined;
   const chrome =
     lead.kind === 'paragraph' ? frameChrome(frame, lead.paragraph.properties) : undefined;
   const raw = (widthPt: number, pin: boolean): LaidOutBlock => {
     const laid = layoutShapeBlock(
-      frameShape(group, options, widthPt, pin, held?.beside),
+      frameShape(group, options, widthPt, pin ? heightPt : undefined, held?.beside),
       options,
       fontResources,
       imageResources,
@@ -5791,8 +5792,7 @@ function layoutFrameBlock(
   // DRAWN at, and the text only fills it: the box is at least that tall.
   // Dropped for want of a rule, tdf103544.docx's framed note came out at the
   // height of its one line, half the box every reader draws.
-  const atLeast =
-    !exact && frame.heightPt !== undefined && frame.heightRule !== 'auto' ? frame.heightPt : 0;
+  const atLeast = !exact && heightPt !== undefined && frame.heightRule !== 'auto' ? heightPt : 0;
   const build = (widthPt: number): LaidOutBlock => {
     const laid = raw(widthPt, exact);
     return laid.kind === 'shape' && atLeast > laid.heightPt ? raw(widthPt, true) : laid;
@@ -5810,6 +5810,21 @@ function layoutFrameBlock(
       ? Math.max(1, ...measured.textLines.map((l) => l.contentWidthPt))
       : contentWidth;
   return build(Math.min(contentWidth, natural));
+}
+
+/**
+ * §17.3.1.11 `w:h` — the height a text frame states. Under `w:hRule` `exact` or
+ * `atLeast` one that states none is as high as it is wide in Word for Mac, and
+ * one that states 0, or neither side, as high as its text (our probe texf15).
+ */
+function frameHeightPt(
+  { heightPt, heightRule, widthPt }: FrameProperties,
+  { layoutProfile }: StyledRenderOptions,
+): Pt | undefined {
+  const isRuled = heightRule === 'exact' || heightRule === 'atLeast';
+  if (!isRuled || layoutProfile === 'libreoffice') return heightPt;
+  const height = heightPt ?? widthPt;
+  return height === 0 ? undefined : height;
 }
 
 /** How far the text beside a floating table, or a frame with one in it, keeps off it at the least, whatever is stated. */
@@ -7227,7 +7242,8 @@ function frameShape(
   { frame, content }: FrameGroup,
   options: StyledRenderOptions,
   widthPt: number,
-  exact: boolean,
+  // The height it is held to, where it does not grow with its text.
+  heldPt: Pt | undefined,
   // How much farther than its sides it keeps the text for a table in it.
   beside: { readonly left: number; readonly right: number } = { left: 0, right: 0 },
 ): ShapeBlock {
@@ -7269,12 +7285,12 @@ function frameShape(
     insetTop: pt(inset(top)),
     insetBottom: pt(inset(bottom)),
     ...(vertical ? { vertical } : {}),
-    ...(exact ? {} : { autoFit: true as const }),
+    ...(heldPt !== undefined ? {} : { autoFit: true as const }),
   };
   frameTexts.add(text);
   return {
     width: pt(widthPt),
-    height: pt(exact ? (frame.heightPt ?? 0) : 0),
+    height: heldPt ?? pt(0),
     // The box draws nothing itself: its shading and rules are painted at the
     // size it settles on (`frameChrome`).
     geometry: { kind: 'custom', custom: { pathWidth: 0, pathHeight: 0, commands: [] } },

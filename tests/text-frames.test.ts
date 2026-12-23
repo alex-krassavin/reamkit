@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import type { LayoutProfile } from '@/layout/styled-layout';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -61,12 +62,12 @@ interface LineAt {
   readonly baseline: number;
 }
 
-function linesOf(body: string): Array<LineAt> {
+function linesOf(body: string, layoutProfile: LayoutProfile = 'word'): Array<LineAt> {
   const flow = Ream.parse(buildDocxFromBody(body + SECT, { settingsXml: MODE_15 })).flow;
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
-    layoutProfile: 'word',
+    layoutProfile,
   });
   return laid.pages[0]!.commands.filter((c) => c.type === 'line')
     .map((c) => {
@@ -173,5 +174,27 @@ describe('the text beside a frame (§17.3.1.11 w:framePr)', () => {
     expect(all[0]!.map((l) => l.x)).toEqual([expect.closeTo(232.9, 2)]);
     const flush = rows(linesOf(frame({ w: 2880, ruled: true }) + text(many('lorem'))));
     expect(flush[0]!.map((l) => l.x)).toEqual([expect.closeTo(218.5, 2)]);
+  });
+
+  it('is as high as it is wide under w:hRule exact or atLeast with no w:h', () => {
+    // Word for Mac (our probe texf15): 60 pt of a frame 60 wide, 30 of one 30 wide;
+    // one of `w:h="0"`, or with neither side stated, goes by its text.
+    const beside = (attrs: string, profile?: LayoutProfile): number => {
+      const framed = p(
+        'F',
+        `<w:framePr ${attrs} w:wrap="around" w:hAnchor="margin" w:vAnchor="text" w:x="2880" w:y="0"/>`,
+      );
+      const all = rows(linesOf(framed + text(many('lorem')), profile));
+      return all.findIndex((row) => row.length === 1);
+    };
+    expect(beside('w:w="2000" w:hRule="exact"')).toBe(5);
+    expect(beside('w:w="1000" w:hRule="exact"')).toBe(3);
+    expect(beside('w:w="2000" w:hRule="atLeast"')).toBe(5);
+    expect(beside('w:w="2000" w:hRule="auto"')).toBe(1);
+    expect(beside('w:w="2000"')).toBe(1);
+    expect(beside('w:w="2000" w:h="0" w:hRule="exact"')).toBe(1);
+    expect(beside('w:hRule="exact"')).toBe(1);
+    // LibreOffice knows no such height.
+    expect(beside('w:w="2000" w:hRule="exact"', 'libreoffice')).toBe(1);
   });
 });
