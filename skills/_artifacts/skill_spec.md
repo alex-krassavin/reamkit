@@ -1549,6 +1549,17 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### The outline of a tight wrap in a written .docx — 2026-12-23, reamkit 1.40.0 (v1 after 81d2710)
+
+- **Change:** a drawing whose text is wrapped `tight` (§20.4.2.18) or `through` (§20.4.2.19) is written with its
+  `wp:wrapPolygon` (§20.4.2.16), which the schema asks for and which was left out up to 1.40.0. The points a `.docx`
+  states are read into `FloatAnchor.wrapPolygon` and written back; a drawing that states none, a `.doc`'s among them, is
+  written with its box.
+- **Seen in Word for Mac:** a file of ours whose polygon was empty (probe twr15, 23.12) opened to an alert. What Word
+  makes of one that is missing was not tried, for it may be the same alert.
+- **Skills, docs:** no change of guidance; `guides/scope.md` names the wraps already.
+- **Checks:** `tests/wrap-polygon.test.ts`.
+
 ### Fixed paragraph spacing in place of HTML's — 2026-12-23, reamkit 1.40.0 (v1 after 8520343)
 
 - **Change:** `w:compat/w:doNotUseHTMLParagraphAutoSpacing` (§17.15.3) of a `.docx` and `fDontUseHTMLParagraphAutoSpacing`

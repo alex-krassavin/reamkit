@@ -3579,6 +3579,12 @@ export interface FloatAnchor {
    */
   readonly wrapSide?: 'bothSides' | 'left' | 'right' | 'largest';
   /**
+   * §20.4.2.16 `wp:wrapPolygon` — the outline that text hugging the drawing
+   * (`tight`, `through`) keeps clear of, whatever the drawing shows: its points
+   * in 21600ths of the extent, from the top left of the drawing unturned.
+   */
+  readonly wrapPolygon?: ReadonlyArray<readonly [x: number, y: number]>;
+  /**
    * §20.4.2.3 `wp:anchor @layoutInCell` (VML `o:allowincell`) — present and
    * false when a drawing anchored inside a TABLE CELL is placed against the
    * page rather than against the cell. Absent means the default: the cell is

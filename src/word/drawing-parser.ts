@@ -238,6 +238,17 @@ function parseEffectExtent(drawing: PoNode): InlineImage['effectExtent'] {
   return Object.values(box).some((v) => v > 0) ? box : undefined;
 }
 
+// §20.4.2.16 — the points of a tight or through wrap, the first and those a line
+// goes on to; fewer than three make no outline.
+function parseWrapPolygon(wrap: PoNode): FloatAnchor['wrapPolygon'] {
+  const polygon = poChildren(wrap).find((c) => poIs(c, 'wp:wrapPolygon'));
+  if (!polygon) return undefined;
+  const points = poChildren(polygon)
+    .filter((c) => poIs(c, 'wp:start') || poIs(c, 'wp:lineTo'))
+    .map((c) => [poIntAttr(c, 'x') ?? 0, poIntAttr(c, 'y') ?? 0] as const);
+  return points.length > 2 ? points : undefined;
+}
+
 // §20.4.2.3 — the anchor's placement: position children + wrap mode.
 function parseFloatAnchor(anchor: PoNode): FloatAnchor | undefined {
   if (!poIs(anchor, 'wp:anchor')) return undefined;
@@ -245,6 +256,7 @@ function parseFloatAnchor(anchor: PoNode): FloatAnchor | undefined {
   // §20.4.2.3 `@wrapText` — which side(s) the text may stand on. `bothSides`
   // is the default, and the one that fills the gap on EACH side of a drawing.
   let wrapSide: FloatAnchor['wrapSide'];
+  let wrapPolygon: FloatAnchor['wrapPolygon'];
   for (const child of poChildren(anchor)) {
     if (poIs(child, 'wp:wrapSquare')) wrap = 'square';
     else if (poIs(child, 'wp:wrapTight')) wrap = 'tight';
@@ -253,6 +265,7 @@ function parseFloatAnchor(anchor: PoNode): FloatAnchor | undefined {
     else continue;
     const side = poAttr(child, 'wrapText');
     wrapSide = side === 'left' || side === 'right' || side === 'largest' ? side : 'bothSides';
+    wrapPolygon = parseWrapPolygon(child);
   }
   // §20.4.2.3 `@behindDoc` — behind the text only where the text does not
   // wrap round it. Word reads `behindDoc="1"` beside `wp:wrapTight` or
@@ -313,6 +326,7 @@ function parseFloatAnchor(anchor: PoNode): FloatAnchor | undefined {
   return {
     wrap,
     ...(wrapSide ? { wrapSide } : {}),
+    ...(wrapPolygon ? { wrapPolygon } : {}),
     ...(isOff('layoutInCell') ? { inCell: false } : {}),
     ...(isOff('allowOverlap') ? { noOverlap: true as const } : {}),
     ...(behind ? { behind: true } : {}),

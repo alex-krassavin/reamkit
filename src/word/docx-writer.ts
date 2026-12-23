@@ -1321,6 +1321,25 @@ function fontNames(flow: FlowDoc): Map<string, string> {
 }
 
 /**
+ * §20.4.2.16 — the outline of a drawing the text hugs, which the schema asks for:
+ * the one it states, or its extent.
+ */
+function wrapPolygonXml(float: FloatAnchor): string {
+  const box: NonNullable<FloatAnchor['wrapPolygon']> = [
+    [0, 0],
+    [0, 21600],
+    [21600, 21600],
+    [21600, 0],
+    [0, 0],
+  ];
+  const points = (float.wrapPolygon ?? box).map(
+    ([x, y], i) =>
+      `<wp:${i === 0 ? 'start' : 'lineTo'} x="${String(Math.round(x))}" y="${String(Math.round(y))}"/>`,
+  );
+  return `<wp:wrapPolygon edited="0">${points.join('')}</wp:wrapPolygon>`;
+}
+
+/**
  * §20.4.2.3 `relativeHeight` — a float's z-order, written the way Word writes
  * it: a rank over every z-order the document states, counted up from Word's
  * own floor.
@@ -2226,9 +2245,9 @@ function drawingFrame(
     float.wrap === 'square'
       ? `<wp:wrapSquare${side}/>`
       : float.wrap === 'tight'
-        ? `<wp:wrapTight${side}/>`
+        ? `<wp:wrapTight${side}>${wrapPolygonXml(float)}</wp:wrapTight>`
         : float.wrap === 'through'
-          ? `<wp:wrapThrough${side}/>`
+          ? `<wp:wrapThrough${side}>${wrapPolygonXml(float)}</wp:wrapThrough>`
           : float.wrap === 'topAndBottom' || float.wrap === 'notBeside'
             ? '<wp:wrapTopAndBottom/>'
             : '<wp:wrapNone/>';

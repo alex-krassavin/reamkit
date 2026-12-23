@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "a7f7a6a2f39fe558845ddaa958f64811f8c47496c7b8ecf4e5cfb23d6ffae612",
+      "fingerprint": "4df828987a6ea09d15dba4e8d0f656fe1b15be7a809e3f8c56677852cfe80da6",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "e2f653289535a2e0ebb058b9f0b9fcacdf2a59f37be24731f8ca59634d468649",
+        "skills/_artifacts/skill_spec.md": "77dee3c60455e419f30fd953c574d3118aefa675ddb13ef2a3ff48d7a315aa27",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "05679b53078080e4f89452904e95bb522678d846",
+      "head": "602aaa4e62bb50f66f1d56ad1bf53a96cdac73cb",
       "outcome": "updated",
-      "reason": "Fixed paragraph spacing: the length stated stands for an automatic space under w:doNotUseHTMLParagraphAutoSpacing; scope.md names it, no skill speaks of spacing",
+      "reason": "A written tight or through wrap carries its wp:wrapPolygon; no skill or guide speaks of it",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, src/core/converter/project.ts at 05679b53078080e4f89452904e95bb522678d846"
+        "Changed: skills/_artifacts/skill_spec.md at 602aaa4e62bb50f66f1d56ad1bf53a96cdac73cb"
       ]
     }
   }
