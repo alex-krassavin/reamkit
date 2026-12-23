@@ -83,6 +83,7 @@ import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { FaceFamily, FaceOutlines, FlowDoc } from '@/core/ir/flow';
 import type { Loss, Pt, ResourceId, ResourceStore } from '@/core/ir';
 import type { OpcPart, Relationship } from '@/core/opc';
+import type { CanvasTextLoss } from '@/word/canvas-text';
 import { framedChart } from '@/core/document-model/chart-frame';
 
 import { FEATURES, pt } from '@/core/ir';
@@ -91,6 +92,7 @@ import { drawnGradient, mixesOnCurve, statedStops } from '@/core/drawingml/offic
 import { isKnownPreset } from '@/core/drawingml/preset-geometry';
 import { detectImageFormat } from '@/core/images';
 import { effectiveAbstract } from '@/core/numbering/state';
+import { canvasTextXml } from '@/word/canvas-text';
 import { CUSTOM_FORMATS } from '@/word/numbering-parser';
 import { REL_CORE_PROPERTIES, buildOpcPackage } from '@/core/opc';
 import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
@@ -98,6 +100,7 @@ import { HIGHLIGHT_COLORS } from '@/word/run-properties';
 import { stBorderName, stBorderSz } from '@/word/st-border';
 import { WORD_THEME_MINOR_FACE } from '@/word/styles-parser';
 import { REL_THEME, THEME_CONTENT_TYPE, THEME_PART, themeXml } from '@/word/theme-writer';
+import { escapeAttr, escapeXml } from '@/word/xml-escape';
 import {
   EMPTY_STYLE_SHEET,
   resolveParagraphProperties,
@@ -383,6 +386,9 @@ interface PartScope {
   // How wide the column is that a header's or a footer's paragraphs are set in
   // (see `tabsXml`); nothing in any other part, and in a cell of theirs.
   columnPt: number | undefined;
+  // Set inside a text box, whose text holds no floating drawing and no shape of
+  // Word's own: only pictures, charts and locked canvases in its lines.
+  inTextBox?: boolean;
   // ResourceId → the rId allocated FOR THIS PART (distinct from the shared file).
   readonly relIdByResource: Map<ResourceId, string>;
 }
@@ -2119,6 +2125,7 @@ function chartBlockXml(
     `<wp:docPr id="${id}" name="Chart ${id}"${descr}/>`,
     graphic,
     state,
+    scope,
     chart,
   );
 }
@@ -2195,6 +2202,7 @@ function drawingFrame(
   head: string,
   graphic: string,
   state: WriteState,
+  scope: PartScope,
   look: {
     readonly rotation60k?: number;
     readonly relativeSize?: RelativeSize;
@@ -2203,7 +2211,15 @@ function drawingFrame(
 ): string {
   const WP_NS =
     ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
-  if (!float) {
+  // A text box holds its drawings in its lines: Word anchors none there.
+  if (float && scope.inTextBox) {
+    state.losses.push({
+      severity: 'degraded',
+      feature: FEATURES.shapes,
+      detail: 'a floating drawing inside a text box, set in its lines',
+    });
+  }
+  if (!float || scope.inTextBox) {
     // §20.4.2.8 — the four distances a drawing keeps from the text around it.
     // Absent, Word reads them as zero and LibreOffice supplies its own frame
     // spacing: bug1708040.pdf's logo, an inline picture at the margin, came
@@ -2368,6 +2384,7 @@ function drawingXml(
     `<wp:docPr id="${id}" name="Image ${id}"${descr}/>`,
     graphic,
     state,
+    scope,
     look,
   );
 }
@@ -2496,14 +2513,23 @@ function shapeDrawingXml(
   const id = ++state.drawingSeq;
   const descr = shape.altText ? ` descr="${escapeAttr(shape.altText)}"` : '';
   const members = shape.children ?? [];
+  const box = { x: 0, y: 0, cx, cy };
+  const data = scope.inTextBox
+    ? `<a:graphicData uri="${CANVAS_URI}">` +
+      groupXml(
+        'lc:lockedCanvas',
+        members.length > 0 ? members : [{ shape, xPt: pt(0), yPt: pt(0) }],
+        box,
+        losses,
+        state,
+        scope,
+      )
+    : members.length > 0
+      ? `<a:graphicData uri="${WPG_URI}">` + groupXml('wpg:wgp', members, box, losses, state, scope)
+      : `<a:graphicData uri="${WPS_URI}">` + wspXml(shape, cx, cy, undefined, losses, state, scope);
   const graphic =
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
-    (members.length > 0
-      ? `<a:graphicData uri="${WPG_URI}">` +
-        groupXml('wpg:wgp', members, { x: 0, y: 0, cx, cy }, losses, state, scope)
-      : `<a:graphicData uri="${WPS_URI}">` +
-        wspXml(shape, cx, cy, undefined, losses, state, scope)) +
-    '</a:graphicData></a:graphic>';
+    `${data}</a:graphicData></a:graphic>`;
   return drawingFrame(
     shape.float,
     cx,
@@ -2511,6 +2537,7 @@ function shapeDrawingXml(
     `<wp:docPr id="${id}" name="Shape ${id}"${descr}/>`,
     graphic,
     state,
+    scope,
     {
       ...(shape.transform?.rotation60k !== undefined
         ? { rotation60k: shape.transform.rotation60k }
@@ -2539,6 +2566,7 @@ function wspXml(
     `<wps:spPr>${xfrmXml(shape.transform, cx, cy, member)}${geomXml(shape.geometry)}` +
     `${fillXml(shape.fill, losses, state, scope)}${shape.line ? lineXml(shape.line) : ''}` +
     `${shadowXml(shape.shadow)}</wps:spPr>`;
+  if (scope.inTextBox) return canvasShapeXml(shape, spPr, member?.id ?? 0, losses);
   const txbx = shape.text ? txbxXml(shape.text, losses, state, scope) : '';
   return (
     `<wps:wsp xmlns:wps="${WPS_URI}">` +
@@ -2551,6 +2579,29 @@ function wspXml(
   );
 }
 
+/**
+ * §20.1.2.2.33 `a:sp` — a shape of a locked canvas, its words DrawingML's. It is
+ * what Word keeps a shape as inside a text box.
+ */
+function canvasShapeXml(shape: ShapeBlock, spPr: string, id: number, losses: Array<Loss>): string {
+  const text = boxTextOf(shape);
+  const lose = (what: CanvasTextLoss): void => {
+    const gone = what === 'a drawing' || what === 'an equation' || what === 'a note';
+    losses.push({
+      severity: gone ? 'dropped' : 'degraded',
+      feature: FEATURES.shapes,
+      detail: `${what} in the text of a shape inside a text box`,
+    });
+  };
+  return (
+    `<a:sp><a:nvSpPr><a:cNvPr id="${id}" name="Shape ${id}"/><a:cNvSpPr/></a:nvSpPr>` +
+    spPr.replace('<wps:spPr>', '<a:spPr>').replace(/<\/wps:spPr>$/u, '</a:spPr>') +
+    (text ? canvasTextXml(text, bodyPrXml(text, 'a:bodyPr'), lose) : '') +
+    '</a:sp>'
+  );
+}
+
+const CANVAS_URI = 'http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas';
 const WPG_URI = 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup';
 
 /**
@@ -2563,7 +2614,7 @@ const WPG_URI = 'http://schemas.microsoft.com/office/word/2010/wordprocessingGro
  * and labels were thrown away with it.
  */
 function groupXml(
-  tag: 'wpg:wgp' | 'wpg:grpSp',
+  tag: 'wpg:wgp' | 'wpg:grpSp' | 'lc:lockedCanvas',
   members: ReadonlyArray<ShapeGroupChild>,
   box: { readonly x: number; readonly y: number; readonly cx: number; readonly cy: number },
   losses: Array<Loss>,
@@ -2575,6 +2626,16 @@ function groupXml(
     `<a:xfrm><a:off x="${box.x}" y="${box.y}"/><a:ext cx="${box.cx}" cy="${box.cy}"/>` +
     `<a:chOff x="0" y="0"/><a:chExt cx="${box.cx}" cy="${box.cy}"/></a:xfrm>`;
   const inner = members.map((m) => memberXml(m, losses, state, scope)).join('');
+  if (scope.inTextBox) {
+    // §20.3 — a canvas holds its members under DrawingML's own names.
+    const canvas = tag === 'lc:lockedCanvas';
+    const id = canvas ? 0 : ++state.drawingSeq;
+    return (
+      (canvas ? `<${tag} xmlns:lc="${CANVAS_URI}">` : '<a:grpSp>') +
+      `<a:nvGrpSpPr><a:cNvPr id="${id}" name=""/><a:cNvGrpSpPr/></a:nvGrpSpPr>` +
+      `<a:grpSpPr>${xfrm}</a:grpSpPr>${inner}${canvas ? `</${tag}>` : '</a:grpSp>'}`
+    );
+  }
   return `<${tag}${ns}><wpg:cNvGrpSpPr/><wpg:grpSpPr>${xfrm}</wpg:grpSpPr>${inner}</${tag}>`;
 }
 
@@ -2619,6 +2680,13 @@ function memberXml(
     if (graphic === '') return '';
     const frame = ++state.drawingSeq;
     const descr = chart.altText ? ` descr="${escapeAttr(chart.altText)}"` : '';
+    if (scope.inTextBox) {
+      return (
+        `<a:graphicFrame><a:nvGraphicFramePr><a:cNvPr id="${frame}" name="Chart ${frame}"${descr}/>` +
+        `<a:cNvGraphicFramePr/></a:nvGraphicFramePr>${graphic}` +
+        `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm></a:graphicFrame>`
+      );
+    }
     return (
       `<wpg:graphicFrame><wpg:cNvPr id="${frame}" name="Chart ${frame}"${descr}/><wpg:cNvFrPr/>` +
       `<wpg:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></wpg:xfrm>` +
@@ -2641,7 +2709,7 @@ function memberXml(
   }
   const { alpha, duotone, imageCrop } = s.fill;
   const { line, shadow } = s;
-  return pictureXml(
+  const picture = pictureXml(
     relId,
     id,
     {
@@ -2658,6 +2726,10 @@ function memberXml(
     cy,
     { x, y },
   );
+  // §20.1.2.2.30 `a:pic` — in a canvas, a picture too goes by DrawingML's name.
+  return scope.inTextBox
+    ? picture.replace(/ xmlns:pic="[^"]*"/u, '').replace(/(<\/?)pic:/gu, '$1a:')
+    : picture;
 }
 
 // §20.1.7.6 a:xfrm — rotation/flips plus the off+ext the reader uses as a size
@@ -2948,7 +3020,9 @@ function txbxXml(
     return `<wps:linkedTxbx id="${escapeAttr(chain.id)}" seq="${String(chain.seq)}"/>`;
   }
   const inner: Array<string> = [];
+  scope.inTextBox = true;
   emitBlocks(inner, text.content, losses, state, scope);
+  scope.inTextBox = false;
   const id = chain ? ` id="${escapeAttr(chain.id)}"` : '';
   return `<wps:txbx${id}><w:txbxContent>${inner.join('')}</w:txbxContent></wps:txbx>`;
 }
@@ -2982,14 +3056,15 @@ function boxTextOf(shape: ShapeBlock): ShapeTextBody | undefined {
 // §21.1.2.1.1 `@tIns`/`@bIns` — what they are where the text states none.
 const DEFAULT_INSET_TB_PT = 3.6;
 
-function bodyPrXml(text: ShapeTextBody | undefined): string {
-  if (!text) return '<wps:bodyPr/>';
+function bodyPrXml(text: ShapeTextBody | undefined, tag = 'wps:bodyPr'): string {
+  if (!text) return `<${tag}/>`;
   const ins = (v: number | undefined, name: string): string =>
     v !== undefined ? ` ${name}="${Math.round(v * EMU_PER_PT)}"` : '';
   const anchor = text.anchor ? ` anchor="${text.anchor}"` : '';
   // Word makes a box that does not wrap as wide as its longest line. A locked
   // canvas's text leaves its box as wide as it states, and so must its copy.
-  const wrap = text.noWrap === true && text.insetFromEdge !== true ? ' wrap="none"' : '';
+  const keeps = text.insetFromEdge === true && tag === 'wps:bodyPr';
+  const wrap = text.noWrap === true && !keeps ? ' wrap="none"' : '';
   // §20.1.10.83 — the reader keeps 'vert270' and reads every other stacked
   // mode as 'vert'; §20.1.10.55 upright text; §20.1.10.28 a box that grows to
   // its text, which went back a box of its stated height.
@@ -3018,7 +3093,7 @@ function bodyPrXml(text: ShapeTextBody | undefined): string {
         ? '<a:normAutofit/>'
         : '');
   return (
-    '<wps:bodyPr' +
+    `<${tag}` +
     turned +
     clipped +
     vert +
@@ -3030,7 +3105,7 @@ function bodyPrXml(text: ShapeTextBody | undefined): string {
     anchor +
     centred +
     upright +
-    (inner !== '' ? `>${inner}</wps:bodyPr>` : '/>')
+    (inner !== '' ? `>${inner}</${tag}>` : '/>')
   );
 }
 
@@ -4614,63 +4689,3 @@ function colsXml(cols: SectionColumns): string {
 }
 
 const twips = (pt: number): number => Math.round(pt * 20);
-
-/**
- * XML 1.0 §2.2 — the characters a document may contain at all.
- *
- * Everything below U+0020 except tab, newline and return is FORBIDDEN, and no
- * escape exists for them: `&#2;` is as ill-formed as the byte. A package with
- * one in it is not a document — LibreOffice says "source file could not be
- * loaded" and Word says nothing useful either.
- *
- * They reach here from the PDF reader. A subset font that states neither a
- * `/ToUnicode` nor an `/Encoding /Differences` says nothing about what its
- * codes mean, and the codes of a subset start at 1, 2, 3 — so the last-resort
- * Latin-1 reading turns a page of text into control characters. Reading it
- * better is `font.ts`'s business; what this must guarantee is that nothing the
- * reader believes can produce a package that will not open.
- *
- * A lone surrogate is the same case: a half of a pair is not a character.
- */
-/**
- * XML 1.0 §2.2 — whether a code point may appear in a document at all.
- *
- * Everything below U+0020 except tab, newline and return is forbidden, and no
- * escape exists for them: `&#2;` is as ill-formed as the byte itself. So is a
- * lone surrogate — half a pair is not a character — and so are U+FFFE/U+FFFF.
- */
-function xmlAllows(cp: number): boolean {
-  if (cp === 0x9 || cp === 0xa || cp === 0xd) return true;
-  if (cp < 0x20) return false;
-  if (cp >= 0xd800 && cp <= 0xdfff) return false;
-  if (cp === 0xfffe || cp === 0xffff) return false;
-  return cp <= 0x10ffff;
-}
-
-/**
- * Escape text for XML, and drop what XML cannot carry.
- *
- * The dropping is not fussiness: a package with one control character in it is
- * not a document. LibreOffice answers "source file could not be loaded" and
- * Word refuses it too, so the whole conversion is lost over one byte.
- *
- * They reach here from the PDF reader. A subset font that states neither a
- * `/ToUnicode` nor an `/Encoding /Differences` says nothing about what its
- * codes mean, and a subset's codes start at 1, 2, 3 — so the last-resort
- * Latin-1 reading turns a page of prose into control characters. Reading such
- * a font better is `font.ts`'s business; what this guarantees is that nothing
- * the reader believes can produce a package that will not open.
- */
-function escapeXml(s: string): string {
-  let out = '';
-  for (const ch of s) {
-    const cp = ch.codePointAt(0) ?? 0;
-    if (!xmlAllows(cp)) continue;
-    out += ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch;
-  }
-  return out;
-}
-
-function escapeAttr(s: string): string {
-  return escapeXml(s).replace(/"/g, '&quot;');
-}

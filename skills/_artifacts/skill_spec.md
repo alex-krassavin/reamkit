@@ -1770,6 +1770,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Drawings inside a text box in a written .docx — 2026-12-23, reamkit 1.40.0 (v1 after 990c50c)
+
+- **Change:** a shape or a group inside a text box is written as a locked canvas (§20.3, `lc:lockedCanvas`): its shapes
+  `a:sp`, its pictures `a:pic`, its groups `a:grpSp`, its charts `a:graphicFrame`, and their words DrawingML text
+  (§20.1.2.2.41 `a:txSp`) with each run's size, weight, slant, underline, colour, faces, spacing and raise. Up to 1.40.0
+  they were written as `wpg:wgp` and `wps:wsp`, and a drawing that floats as `wp:anchor`, inside `w:txbxContent`.
+- **Why:** Word keeps neither there. Of 1121 corpus `.docx` files 13 hold a DrawingML drawing in a text box: ten
+  pictures, two charts and a locked canvas (two files), each `wp:inline`; three more hold VML. A probe of ours that
+  nested shapes and a group (lsd14, 23.12) did not open in Word for Mac, and no other cause was found. The nested form
+  has not been sent there again, nor has the new one been printed: it is the form of Word's own files.
+- **Reported as losses:** a drawing that floated and stands in the text box's lines now; and in the words of such a
+  shape a table (its text stays), a list marker, a border or a fill, a field (its last result stays), a link, and,
+  dropped, a drawing, an equation and a note.
+- **Counted:** of 2683 corpus files of every format 2633 can be read and were written as `.docx`. Four held a shape
+  inside a text box, all of them Word files (fdo76249, fdo78300, fdo78658, fdo78663); none does now. No deck, sheet,
+  `.doc` or PDF of the corpus comes out with one. Ream lays the four copies out as their originals, by eye.
+- **Skills, docs:** `guides/scope.md` says how shapes in a text box are written; no skill speaks of it.
+- **Checks:** `tests/drawings-in-text-boxes.test.ts`.
+
 ### Two frames at one place — 2026-12-23, reamkit 1.40.0 (v1 after the tables beside a shape)
 
 - **Change:** text beside two text frames (`w:framePr`, §17.3.1.11) that overlap keeps off both: they are one to it, as

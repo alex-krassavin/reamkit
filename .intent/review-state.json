@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "3a2c4316818e1875359f2d5a9c14d380cfb93d5079a166aaf8d0db6784b07ebc",
+      "fingerprint": "847b5b18345faf3a79a7455396ce7e38ef1104fd8d3c69fb5b85d9117821c750",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "792e67bfb2643f11a2fe9b3963de488b06c1127ed4f8787f81fcdb99a2bf2ca5",
+        "skills/_artifacts/skill_spec.md": "0289ead650dd2d8cf4a57221f1607f78ac87e693d4eef845128c669dca9a1128",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "194e2e8aaf739cb252da4e58e6597977f6a63784",
+      "head": "93e7830cb45bbd17e34d6b9aaf81a1b69a420a0b",
       "outcome": "updated",
-      "reason": "Rebased onto v1 990c50c, whose commits are about text beside drawings in Word files; the guidance was read again for this commit and still says what the code does",
+      "reason": "Shapes and groups inside a text box are written to .docx as a locked canvas; scope.md says so",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md"
+        "Changed: skills/_artifacts/skill_spec.md at 93e7830cb45bbd17e34d6b9aaf81a1b69a420a0b"
       ]
     }
   }

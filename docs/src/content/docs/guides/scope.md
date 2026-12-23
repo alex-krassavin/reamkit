@@ -580,7 +580,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   in may take more room than the font's own. A box that does not wrap its text is as
   wide as its longest line. A box sized as a share of the page or its margins takes
   that size, and a locked canvas is drawn as one picture, its words at the scale of
-  its shapes and apart from the document's styles. A legacy VML box keeps its
+  its shapes and apart from the document's styles. Shapes inside a text box are
+  written to `.docx` as such a canvas, the form Word keeps them in, and its other
+  drawings stand in its lines. A legacy VML box keeps its
   insets, its anchor, its vertical text and the size it is fitted to, its gradient
   runs as Word prints it, and its shape type is drawn by the values it is adjusted to,
   whether the document defines the type or names it by its number alone.
