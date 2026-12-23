@@ -127,6 +127,12 @@ const PPT_DATE_LOSS: Loss = {
     'a date that follows the day the presentation is opened is left empty: the file does not state it, and `now` tells it in US English only',
 };
 
+const hiddenSlidesLoss = (hidden: number): Loss => ({
+  severity: 'dropped',
+  feature: FEATURES.text,
+  detail: `${String(hidden)} hidden slide(s) omitted`,
+});
+
 const PPT_ENCRYPTED_LOSS: Loss = {
   severity: 'dropped',
   feature: FEATURES.text,
@@ -140,7 +146,8 @@ const PPT_ENCRYPTED_LOSS: Loss = {
  * per-shape placement and decorative autoshapes. Always reports a
  * {@link Loss} — degraded (the format is read best-effort; re-save as `.pptx` for
  * full fidelity), or dropped when the file is encrypted/obfuscated — and another
- * for a date that follows the day the deck is opened, where it is left empty, and for
+ * for a date that follows the day the deck is opened, where it is left empty, for the
+ * slides the deck hides, which are left out as those of a `.pptx` are, and for
  * a bullet's picture that cannot be read.
  *
  * @param bytes   The raw `.ppt` (CFB) bytes.
@@ -183,6 +190,7 @@ export function readPpt(bytes: Uint8Array, options: ReadOptions = {}): ReadResul
     losses: [
       content.encrypted ? PPT_ENCRYPTED_LOSS : PPT_TEXT_LOSS,
       ...(lacksDate ? [PPT_DATE_LOSS] : []),
+      ...(content.hiddenSlides === undefined ? [] : [hiddenSlidesLoss(content.hiddenSlides)]),
       ...losses,
     ],
     ...(lacksDate && !options.now ? { dated: (now) => readPpt(bytes, { now }) } : {}),

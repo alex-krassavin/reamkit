@@ -14,6 +14,7 @@ import { buildCfb } from './build-cfb';
 const RT_DOCUMENT = 0x03e8;
 const RT_DOCUMENT_ATOM = 0x03e9;
 const RT_SLIDE_LIST_WITH_TEXT = 0x0ff0;
+const RT_SLIDE_SHOW_INFO_ATOM = 0x03f9;
 const RT_SLIDE_PERSIST_ATOM = 0x03f3;
 const RT_SLIDE = 0x03ee;
 const RT_USER_EDIT_ATOM = 0x0ff5;
@@ -172,6 +173,8 @@ export interface PptParaStyleRun extends PptParaProps {
 }
 
 export interface PptSlideInput {
+  /** The flags of a SlideShowSlideInfoAtom (0x04 hides the slide, 0x01 waits for a click). */
+  readonly showFlags?: number;
   // Inline drawing text (a TextCharsAtom, UTF-16), paragraphs split by '\r'.
   readonly text?: string;
   /** A TextHeaderAtom before the inline text, stating its §2.13.33 text type. */
@@ -860,6 +863,11 @@ export function buildPpt(
         (slide.followMasterObjects ? SLIDE_FLAG_MASTER_OBJECTS : 0) |
         (slide.followMasterBackground ? SLIDE_FLAG_MASTER_BACKGROUND : 0);
       parts.push(slideAtom(masterPersistIds[slide.masterIndex ?? 0] ?? 0, flags, slide.layout));
+    }
+    if (slide.showFlags !== undefined) {
+      const info = new Uint8Array(16);
+      info[10] = slide.showFlags;
+      parts.push(rec(RT_SLIDE_SHOW_INFO_ATOM, 0, false, info));
     }
     const block = slideTextBlock(slide);
     if (block) parts.push(slide.nested ? rec(RT_PP_DRAWING, 0, true, block) : block);

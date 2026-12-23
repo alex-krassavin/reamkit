@@ -4133,6 +4133,17 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### The hidden slides of a .ppt — 2026-12-24, reamkit 1.40.1 (v1 after turned pictures in HTML)
+
+- **Before:** a slide that a `.ppt` hides was a page like the rest, while one of a `.pptx` (`p:sld @show="0"`) is left out and
+  told of.
+- **Now:** both alike. The flag is `fHidden`, bit C of [MS-PPT] §2.6.6 `SlideShowSlideInfoAtom` (`isHiddenSlide` in
+  `src/pptx/ppt/ppt-text.ts`). The slide counts in the numbers of those after it, a jump to the next slide passes over it, and
+  a link to it leads nowhere. Where all slides are hidden, the stream is not searched for slides any more.
+- **Counted:** 120 such records in 6 of the 12 corpus decks, none of them hidden: no corpus file changes.
+- **Skills:** none. **Docs:** `scope.md`.
+- **Checks:** `tests/ppt-hidden-slides.test.ts`, 6 cases, 4 fail on the code before.
+
 ### A turned or mirrored picture in HTML — 2026-12-24, reamkit 1.40.1 (v1 after the slide's number)
 
 - **Before:** HTML set every picture upright, whatever its `a:xfrm` says of `@rot`, `@flipH` and `@flipV` (§20.1.7.6), and told

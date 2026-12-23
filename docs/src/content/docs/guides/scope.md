@@ -1069,6 +1069,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   starts a program, a macro or a film.
 - **Links on shapes and pictures** of a slide, by the same rules: a click anywhere on the shape follows it. A link on a
   chart, a table or a diagram as a whole is left out and reported as a loss.
+- **Hidden slides** of a `.pptx` and a `.ppt` are left out and told of, and count in the numbers of the others.
 - **Legacy `.ppt`** (PowerPoint 97–2003) — the binary `PowerPoint Document` stream
   inside the OLE2/CFB container, reached through the Current User → UserEditAtom →
   PersistDirectoryAtom indirection. Each slide becomes one page at the deck size

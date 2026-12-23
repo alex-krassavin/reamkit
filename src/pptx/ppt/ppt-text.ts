@@ -100,6 +100,8 @@ const SLIDE_JUMPS: ReadonlyArray<SlideJump> = ['next', 'previous', 'first', 'las
 const RT_TEXT_RULER_ATOM = 0x0fa6; // TextRulerAtom — a text box's own margins by level (§2.9.29)
 const RT_TEXT_MASTER_STYLE_ATOM = 0x0fa3; // TextMasterStyleAtom — a master's per-level defaults
 const RT_SLIDE_ATOM = 0x03ef; // SlideAtom — carries masterIdRef + slideFlags (PPT-6)
+const RT_SLIDE_SHOW_INFO_ATOM = 0x03f9; // SlideShowSlideInfoAtom — how the show runs it
+const SHOW_HIDDEN = 0x04; // its fHidden
 const RT_MAIN_MASTER = 0x03f8; // MainMasterContainer — its colour scheme is inherited
 const RT_ENVIRONMENT = 0x03f2; // DocumentTextInfoContainer — the deck-wide text defaults
 const RT_FONT_COLLECTION = 0x07d5; // FontCollectionContainer — the deck's typefaces
@@ -550,6 +552,8 @@ interface ImageContext {
 /** The extracted content of a `.ppt`: its slides, deck page size and encryption flag. */
 export interface PptContent {
   readonly slides: ReadonlyArray<PptSlide>;
+  /** How many slides the deck hides, which are not among them. */
+  readonly hiddenSlides?: number;
   /** The deck page size in points, when the DocumentAtom gives a sane slide size. */
   readonly slideWidthPt?: number;
   readonly slideHeightPt?: number;
@@ -654,11 +658,12 @@ export function extractPptContent(bytes: Uint8Array, now?: Date): PptContent {
 
   // If the slide list resolved no content (an unresolvable persist directory, say),
   // fall back to scanning the stream for slide containers directly.
-  const slides = readSlideList(stream, docRec.data, persist, img, now);
-  const hasContent = slides.some(slideHasContent);
+  const { slides, hidden } = readSlideList(stream, docRec.data, persist, img, now);
+  const hasContent = hidden > 0 || slides.some(slideHasContent);
   const size = readSlideSize(docRec.data);
   return {
     slides: hasContent ? slides : slidesByScan(stream, img),
+    ...(hidden > 0 ? { hiddenSlides: hidden } : {}),
     ...(size ?? {}),
     encrypted: false,
   };
@@ -751,23 +756,25 @@ function mergePersistDirectory(
 // PptSlide per SlidePersistAtom, in document order. Each SlidePersistAtom's
 // persistIdRef (its first u32) resolves through the persist directory to a
 // SlideContainer; the slide's text is read from there, falling back to the outline
-// text that follows the SlidePersistAtom in the list when the slide stores none.
+// text that follows the SlidePersistAtom in the list when the slide stores none. A
+// hidden slide is left out and counted.
 function readSlideList(
   stream: Uint8Array,
   docData: Uint8Array,
   persist: Map<number, number>,
   img: ImageContext,
   now: Date | undefined,
-): Array<PptSlide> {
+): { readonly slides: ReadonlyArray<PptSlide>; readonly hidden: number } {
   const fonts = parseFontCollection(docData);
   const languages = deckLanguages(docData);
   const slwt = findChild(
     docData,
     (r) => r.type === RT_SLIDE_LIST_WITH_TEXT && r.instance === SLWT_INSTANCE_SLIDES,
   );
-  if (!slwt) return [];
+  if (!slwt) return { slides: [], hidden: 0 };
 
   const slides: Array<PptSlide> = [];
+  let hidden = 0;
   // One entry per TextHeaderAtom, in list order: an OutlineTextRefAtom on a shape
   // names one of them (§2.9.78), so the entries must stay separate and keep their
   // places, that of an empty text too, whose header no text follows. The type the
@@ -788,8 +795,18 @@ function readSlideList(
   const links = parseHyperlinks(docData);
   const recs = [...records(slwt)];
   const slideIdOf = (rec: PptRecord): number => (rec.data.length >= 16 ? u32(rec.data, 12) : 0);
+  const persistIdOf = (rec: PptRecord): number | undefined =>
+    rec.data.length >= 4 ? u32(rec.data, 0) : undefined;
+  const slideAt = (persistId: number | undefined): PptRecord | undefined => {
+    const off = persistId === undefined ? undefined : persist.get(persistId);
+    const rec = off === undefined ? undefined : recordAt(stream, off);
+    return rec?.type === RT_SLIDE ? rec : undefined;
+  };
   const places = new SlidePlaces(
-    recs.filter((rec) => rec.type === RT_SLIDE_PERSIST_ATOM).map(slideIdOf),
+    recs
+      .filter((rec) => rec.type === RT_SLIDE_PERSIST_ATOM)
+      .filter((rec) => !isHiddenSlide(slideAt(persistIdOf(rec))))
+      .map(slideIdOf),
   );
   const outlineProps9 = parseOutlineProps9(docData);
   const masters: MasterContext = {
@@ -805,14 +822,19 @@ function readSlideList(
 
   const flush = (): void => {
     if (pendingRef === undefined) return;
-    const slideOff = persist.get(pendingRef);
-    const slideRec = slideOff !== undefined ? recordAt(stream, slideOff) : undefined;
-    const isSlide = slideRec !== undefined && slideRec.type === RT_SLIDE;
+    const slideRec = slideAt(pendingRef);
+    if (isHiddenSlide(slideRec)) {
+      hidden++;
+      outline = [];
+      pendingRef = undefined;
+      return;
+    }
+    const isSlide = slideRec !== undefined;
     const scheme = isSlide ? resolveScheme(slideRec.data, masters) : undefined;
     // §2.4.15 — the date, number and footer the slide shows. A slide may state
     // its own; otherwise it takes the deck's, which is the usual case.
     const at = slides.length;
-    const number = numbering.first + at;
+    const number = numbering.first + at + hidden;
     const own = isSlide ? headersFooters(slideRec.data, HF_INSTANCE_PER_SLIDE) : undefined;
     const stated = own ?? deckFurniture;
     const fieldText: SlideFurniture = {
@@ -886,7 +908,7 @@ function readSlideList(
     const rec = recs[i]!;
     if (rec.type === RT_SLIDE_PERSIST_ATOM) {
       flush(); // close the previous slide before starting the next
-      pendingRef = rec.data.length >= 4 ? u32(rec.data, 0) : undefined;
+      pendingRef = persistIdOf(rec);
       pendingId = slideIdOf(rec);
     } else if (rec.type === RT_TEXT_HEADER_ATOM) {
       outline.push({ textType: rec.data.length >= 4 ? u32(rec.data, 0) : TEXT_TYPE_OTHER });
@@ -906,7 +928,7 @@ function readSlideList(
   }
   flush();
   // Which slides are led to is known when all of them are read.
-  return slides.map((slide, i) => ({ ...slide, ...places.bookmarksOf(i) }));
+  return { slides: slides.map((slide, i) => ({ ...slide, ...places.bookmarksOf(i) })), hidden };
 }
 
 // Recursively gather the text atoms inside a slide container (its drawing's client
@@ -1377,6 +1399,12 @@ function readSlideNumbering(docData: Uint8Array): { first: number; notOnTitle: b
   const atom = findChild(docData, (r) => r.type === RT_DOCUMENT_ATOM);
   if (!atom || atom.length < 38) return { first: 1, notOnTitle: false };
   return { first: u16(atom, 32), notOnTitle: atom[37] !== 0 };
+}
+
+// §2.6.6 SlideShowSlideInfoAtom: a slide the show passes over, as `p:sld @show="0"` says it.
+function isHiddenSlide(slide: PptRecord | undefined): boolean {
+  const atom = slide && findChild(slide.data, (r) => r.type === RT_SLIDE_SHOW_INFO_ATOM);
+  return atom !== undefined && atom.length >= 12 && (u16(atom, 10) & SHOW_HIDDEN) !== 0;
 }
 
 // §2.5.10 SlideAtom — whether a slide has the title slide's layout (§2.13.25).
