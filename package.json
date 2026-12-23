@@ -118,6 +118,12 @@
     },
     "@tanstack/publish-config": {
       "simple-git": "^4.0.2"
+    },
+    "@vue/language-core": {
+      "minimatch": "^11.0.10"
+    },
+    "typedoc": {
+      "minimatch": "^11.0.10"
     }
   },
   "engines": {
