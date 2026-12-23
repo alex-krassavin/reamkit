@@ -3632,6 +3632,18 @@ Decided by the maintainers on 2026-12-23, before the parts of sheets are given b
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### A written .docx leads to nothing that runs — 2026-12-23, reamkit 1.40.0 (v1 after e31bf27)
+
+- **Change:** the `.docx` writer keeps a link whose target is a web or mail address, `file:`, `ftp:`, `ftps:`, `tel:`, or has no
+  scheme (a file beside the document, a drive's path). Any other (`javascript:`, `data:`, `ms-msdt:`) is written as plain
+  words and told as a loss (`hyperlinks`, degraded), as in HTML. It wrote whatever it was given, from a `.docx`, a deck or a
+  workbook; HTML, SVG, Markdown and PDF have had their own, narrower list all along (`sanitizeHref`).
+- **In the code** `keptHref` in `src/core/links.ts`.
+- **Counted:** no `.docx` or `.pptx` of the corpus has such a target; theirs are http, https, mailto, five `file:` and three with
+  no scheme. 53734.xlsx has `javascript://` in a sheet: the `.xlsx` writer does not use this list.
+- **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
+  HTML, Markdown, PDF and `.docx`.
+
 ### The look of linked words on a slide — 2026-12-23, reamkit 1.40.0 (v1 after e31bf27)
 
 - **Change, .pptx, and shapes of an .xlsx and of a locked canvas in a .docx:** words with a link (`a:hlinkClick`,

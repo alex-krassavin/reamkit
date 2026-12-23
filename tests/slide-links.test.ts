@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+
+import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { buildPpt } from './fixtures/build-ppt';
@@ -14,6 +17,7 @@ import { Ream } from '@/core/converter/ream';
 // theme's colour for links and a line under them, by the thumbnails PowerPoint left in
 // tdf148966, tdf54037 and tdf137367.pptx, and by LibreOffice's page of a deck of ours.
 
+const FONTS = { regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')) };
 const LINK = '0563C1';
 const BLACK = '000000';
 const RED = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
@@ -36,14 +40,11 @@ const table = (paragraph: string): string =>
   '<a:tblGrid><a:gridCol w="3000000"/></a:tblGrid><a:tr h="900000"><a:tc><a:txBody><a:bodyPr/><a:lstStyle/>' +
   `<a:p>${paragraph}</a:p></a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 
-const deck = (shape: string): FlowDoc =>
-  Ream.parse(
-    buildPptx([shape], {
-      slideRels: [
-        `<Relationship Id="rId9" Type="${REL}" Target="https://example.com/" TargetMode="External"/>`,
-      ],
-    }),
-  ).flow;
+const file = (shape: string, target = 'https://example.com/'): Uint8Array =>
+  buildPptx([shape], {
+    slideRels: [`<Relationship Id="rId9" Type="${REL}" Target="${target}" TargetMode="External"/>`],
+  });
+const deck = (shape: string): FlowDoc => Ream.parse(file(shape)).flow;
 function runsOf(flow: FlowDoc): ReadonlyArray<Run> {
   const [el] = flow.body.filter((e) => e.kind === 'shape' || e.kind === 'table');
   const [text] =
@@ -139,8 +140,12 @@ it('the words of a link in a sheet’s text box are ruled and in its colour too'
 
 describe('the words of a link in a .ppt', () => {
   const SCHEME = ['FFFFFF', '000000', '808080', '000000', 'BBE0E3', '333399', '009999', '99CC00'];
-  const words = (links: ReadonlyArray<PptTextLink>, more: Partial<PptBoxInput> = {}) => {
-    const file = buildPpt(
+  const ppt = (
+    links: ReadonlyArray<PptTextLink>,
+    more: Partial<PptBoxInput> = {},
+    target = 'https://example.com/a',
+  ): Uint8Array =>
+    buildPpt(
       [
         {
           colorScheme: SCHEME,
@@ -151,13 +156,13 @@ describe('the words of a link in a .ppt', () => {
       ],
       {
         hyperlinks: [
-          { id: 3, name: 'here', target: 'https://example.com/a', location: 'b' },
+          { id: 3, name: 'here', target, location: 'b' },
           { id: 4, name: 'nowhere' },
         ],
       },
     );
-    return runsOf(Ream.parse(file).flow).map((r) => [r.text, ...look(r), r.href]);
-  };
+  const words = (links: ReadonlyArray<PptTextLink>, more?: Partial<PptBoxInput>) =>
+    runsOf(Ream.parse(ppt(links, more)).flow).map((r) => [r.text, ...look(r), r.href]);
 
   it('are ruled and in the seventh colour of the scheme', () => {
     expect(words([{ from: 4, to: 8, id: 3 }])).toEqual([
@@ -185,5 +190,26 @@ describe('the words of a link in a .ppt', () => {
     });
     expect(marker!.slice(1)).toEqual(['FF0000', 'none', undefined]);
     expect(linked!.slice(1, 3)).toEqual(['009999', 'single']);
+  });
+
+  it.each([
+    ['a .ppt', (target: string) => ppt([{ from: 4, to: 8, id: 3 }], {}, target)],
+    ["a slide's table", (target: string) => file(table(run(CLICK)), target)],
+    ['a shape of a slide', (target: string) => file(box(run(CLICK)), target)],
+  ])('lead from %s to no address that runs something', async (_where, made) => {
+    const outputs = async (target: string): Promise<ReadonlyArray<string>> => {
+      const parsed = Ream.parse(made(target));
+      const pdf = await parsed.convert('pdf', { fonts: FONTS });
+      const docx = unzipSync(await parsed.convert('docx'));
+      return [
+        strFromU8(await parsed.convert('html')),
+        strFromU8(await parsed.convert('md')),
+        Buffer.from(pdf).toString('latin1'),
+        strFromU8(docx['word/_rels/document.xml.rels']!) + strFromU8(docx['word/document.xml']!),
+      ];
+    };
+    for (const out of await outputs('https://example.com/x'))
+      expect(out).toContain('example.com/x');
+    for (const out of await outputs('javascript:alert(1)')) expect(out).not.toMatch(/javascript:/i);
   });
 });

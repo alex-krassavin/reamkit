@@ -5,7 +5,8 @@
 // `javascript:…` (or data:/file:/vbscript:) would turn a converted document
 // into an execution vector the moment a browser or viewer follows it. Only
 // plain web/mail targets pass through; everything else renders as plain text
-// and the writer reports a degraded-hyperlink loss.
+// and the writer reports a degraded-hyperlink loss. A written .docx may lead to
+// a little more (`keptHref`).
 
 const ALLOWED_SCHEMES = new Set(['http', 'https', 'mailto']);
 
@@ -19,6 +20,25 @@ export function sanitizeHref(href: string): string | undefined {
   const m = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(url);
   if (!m) return undefined;
   return ALLOWED_SCHEMES.has(m[1]!.toLowerCase()) ? url : undefined;
+}
+
+// What an office program may open from a document of ours besides: a file, a
+// server's directory, a telephone number.
+const OPENED_SCHEMES = new Set([...ALLOWED_SCHEMES, 'file', 'ftp', 'ftps', 'tel']);
+
+/**
+ * The target a link of a written document may keep. A program of the reader's
+ * own opens it, so a file or an address beside the document will do too, which
+ * `sanitizeHref` has no use for; but no scheme that runs something
+ * (`javascript:`, `ms-msdt:`), nor any we do not know.
+ *
+ * @param href The link's target, as its file has it.
+ * @returns The same target, or undefined where it may not be kept.
+ */
+export function keptHref(href: string): string | undefined {
+  // One letter before the colon is a drive's.
+  const scheme = /^([^:/?#\\]{2,}):/.exec(href.trim())?.[1];
+  return scheme === undefined || OPENED_SCHEMES.has(scheme.toLowerCase()) ? href : undefined;
 }
 
 // Any UTF-16 code unit above U+007F, surrogate halves included.

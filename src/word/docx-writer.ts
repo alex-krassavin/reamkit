@@ -95,6 +95,7 @@ import { isKnownPreset } from '@/core/drawingml/preset-geometry';
 import { shapeTextRect } from '@/core/drawingml/shape-render';
 import { standardFace, standardWidth } from '@/pdf-reader/standard-widths';
 import { detectImageFormat } from '@/core/images';
+import { keptHref } from '@/core/links';
 import { effectiveAbstract } from '@/core/numbering/state';
 import { canvasTextXml } from '@/word/canvas-text';
 import { CUSTOM_FORMATS } from '@/word/numbering-parser';
@@ -4022,11 +4023,20 @@ function paragraphXml(
 
 // w:hyperlink container: @r:id for an external target (allocates a rel),
 // @w:anchor for an internal bookmark reference.
-function hyperlinkXml(run: Run, inner: string, _state: WriteState, scope: PartScope): string {
-  if (run.href !== undefined) {
+function hyperlinkXml(run: Run, inner: string, state: WriteState, scope: PartScope): string {
+  const target = run.href === undefined ? undefined : keptHref(run.href);
+  if (target !== undefined) {
     const id = `rId${++scope.relSeq}`;
-    scope.rels.push({ id, type: REL_HYPERLINK, target: run.href, targetMode: 'External' });
+    scope.rels.push({ id, type: REL_HYPERLINK, target, targetMode: 'External' });
     return `<w:hyperlink r:id="${id}">${inner}</w:hyperlink>`;
+  }
+  if (run.href !== undefined) {
+    state.losses.push({
+      severity: 'degraded',
+      feature: FEATURES.hyperlinks,
+      detail: 'a link whose target has a disallowed scheme is written as plain text',
+    });
+    return inner;
   }
   return `<w:hyperlink w:anchor="${escapeAttr(run.anchor!)}">${inner}</w:hyperlink>`;
 }
@@ -4473,7 +4483,7 @@ function pPrBody(
   //
   // The header and footer path hands this raw properties rather than resolved
   // ones, so the field the type promises may not be there.
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+
   const tabs = tabsXml(withAutomaticStops(p), level?.tabs, columnPt);
   if (tabs) out.push(tabs);
   // A drawing's carrier and a band's lines come with RAW properties, where a

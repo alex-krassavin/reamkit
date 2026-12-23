@@ -444,7 +444,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   hidden runs on into the next. Converted to `.docx`, a document keeps its
   hidden text, still hidden.
 - **Hyperlinks** — external (clickable PDF annotations + HTML `<a>`, scheme-allowlisted)
-  and internal: bookmarks become named destinations / `#`-anchors. A PDF link's
+  and internal: bookmarks become named destinations / `#`-anchors. A written `.docx` keeps
+  a link to a file as well, and none that would run something. A PDF link's
   address is written as the 7-bit ASCII URI §12.6.4.7 asks for: an IDNA host and
   percent-encoded UTF-8. Its description reads as written, in any script and in
   right-to-left order.
