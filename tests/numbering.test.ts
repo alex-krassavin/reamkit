@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { expectLinear } from './fixtures/cost-growth';
 import type { Numbering, NumberingFormat } from '@/core/document-model';
 import type { ResourceId } from '@/core/ir';
 import type { Line, TextLineItem } from '@/layout/page-doc';
@@ -61,13 +62,11 @@ describe('parseNumbering', () => {
 
   it('a picture bullet sized by a length with a long run of blanks reads in linear time', () => {
     // The two `\s*` round an empty unit split the run every way between them.
-    const width = `0${' '.repeat(100_000)}!`;
-    const start = performance.now();
-    const numbering = parse(
-      `
+    expectLinear((n) => {
+      const xml = `
       <w:numPicBullet w:numPicBulletId="3">
         <w:pict>
-          <v:shape style="width:${width};height:9pt" o:bullet="t">
+          <v:shape style="width:0${' '.repeat(n)}!;height:9pt" o:bullet="t">
             <v:imagedata r:id="rId7"/>
           </v:shape>
         </w:pict>
@@ -79,12 +78,15 @@ describe('parseNumbering', () => {
           <w:lvlPicBulletId w:val="3"/>
         </w:lvl>
       </w:abstractNum>
-      <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`,
-      (relId) => (relId === 'rId7' ? ('res-1' as ResourceId) : undefined),
-    );
-    expect(performance.now() - start).toBeLessThan(1000);
-    expect(numbering.abstractNums.get('0')!.levels.get(0)!.picBullet?.widthPt).toBeUndefined();
-  });
+      <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`;
+      return () => {
+        const numbering = parse(xml, (relId) =>
+          relId === 'rId7' ? ('res-1' as ResourceId) : undefined,
+        );
+        expect(numbering.abstractNums.get('0')!.levels.get(0)!.picBullet?.widthPt).toBeUndefined();
+      };
+    }, 100_000);
+  }, 60_000);
 
   it('a picture bullet with no picture is not a bullet', () => {
     // §17.9.21 — lvlPicBulletId.docx declares a three-inch `v:shape` with no

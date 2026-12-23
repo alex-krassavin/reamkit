@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildCfb } from './fixtures/build-cfb';
+import { expectLinear } from './fixtures/cost-growth';
 import {
   WrongPasswordError as PublicWrongPasswordError,
   isEncryptedPackage as publicIsEncryptedPackage,
@@ -98,20 +99,22 @@ describe('the agile encryption descriptor', () => {
   // quadratic in its length: seconds here, a hundred times that at ten times the
   // length.
   it('reads past a long run of name characters no `=` follows, in one pass', () => {
-    const bytes = agileWith(
-      `<encryption><keyData ${'0'.repeat(100_000)} hashAlgorithm="Whirlpool"/>`,
-    );
-    const start = performance.now();
-    expect(() => decryptPackage(bytes, 'abc')).toThrow('OOXML hash (whirlpool)');
-    expect(performance.now() - start).toBeLessThan(1000);
-  });
+    expectLinear((n) => {
+      const bytes = agileWith(`<encryption><keyData ${'0'.repeat(n)} hashAlgorithm="Whirlpool"/>`);
+      return () => {
+        expect(() => decryptPackage(bytes, 'abc')).toThrow('OOXML hash (whirlpool)');
+      };
+    }, 100_000);
+  }, 60_000);
 
   it('gives up at the first element nothing closes', () => {
-    const bytes = agileWith(`<encryption>${'<p:encryptedKey spinCount="1"'.repeat(20_000)}`);
-    const start = performance.now();
-    expect(() => decryptPackage(bytes, 'abc')).toThrow('No password key encryptor');
-    expect(performance.now() - start).toBeLessThan(1000);
-  });
+    expectLinear((n) => {
+      const bytes = agileWith(`<encryption>${'<p:encryptedKey spinCount="1"'.repeat(n)}`);
+      return () => {
+        expect(() => decryptPackage(bytes, 'abc')).toThrow('No password key encryptor');
+      };
+    }, 20_000);
+  }, 60_000);
 });
 
 describe('Ream.parse on an encrypted source', () => {

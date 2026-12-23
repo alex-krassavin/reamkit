@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { expectLinear } from './fixtures/cost-growth';
 import type { BodyElement } from '@/core/document-model';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
@@ -177,19 +178,20 @@ describe('MACROBUTTON (§17.16.5.44)', () => {
 
   it('trims a display text with a long run of blanks inside in time linear in it', () => {
     // `\s+$` tried every blank of the run before giving up at the word after it.
-    const blanks = ' '.repeat(100_000);
-    const instr = ` MACROBUTTON Go x${blanks}y `;
-    const docx = buildDocxFromBody(
-      '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
-        `<w:r><w:instrText xml:space="preserve">${instr}</w:instrText></w:r>` +
-        '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>',
-    );
-    const start = performance.now();
-    const el = Ream.parse(docx).flow.body[0] as BodyElement;
-    expect(performance.now() - start).toBeLessThan(1000);
-    if (el.kind !== 'paragraph') throw new Error('expected a paragraph');
-    expect(el.paragraph.runs.map((r) => r.text).join('')).toBe(`x${blanks}y`);
-  });
+    expectLinear((n) => {
+      const shown = `x${' '.repeat(n)}y`;
+      const docx = buildDocxFromBody(
+        '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+          `<w:r><w:instrText xml:space="preserve"> MACROBUTTON Go ${shown} </w:instrText></w:r>` +
+          '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>',
+      );
+      return () => {
+        const el = Ream.parse(docx).flow.body[0] as BodyElement;
+        if (el.kind !== 'paragraph') throw new Error('expected a paragraph');
+        expect(el.paragraph.runs.map((r) => r.text).join('')).toBe(shown);
+      };
+    }, 100_000);
+  }, 60_000);
 
   it('leaves a field that caches its own result alone', () => {
     const body =

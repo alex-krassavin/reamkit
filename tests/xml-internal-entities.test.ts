@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { expectLinear } from './fixtures/cost-growth';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 
 const BOMB = `<?xml version="1.0"?>
@@ -78,13 +79,17 @@ describe('internal DTD subset (§4.2.2)', () => {
   // text the file decides. Searched for by one expression, a part of
   // `<!DOCTYPE ` written over and over was read to its end from each of them.
   it('gives up on declarations that never close in time linear in them', () => {
-    for (const unclosed of [
-      `${'<!DOCTYPE '.repeat(40_000)}r`,
-      `${'<!DOCTYPE [ '.repeat(80_000)}<r/>`,
-    ]) {
-      const start = performance.now();
-      expect(resolveInternalEntities(unclosed)).toBe(unclosed);
-      expect(performance.now() - start).toBeLessThan(1000);
+    const parts: ReadonlyArray<(n: number) => string> = [
+      (n) => `${'<!DOCTYPE '.repeat(n)}r`,
+      (n) => `${'<!DOCTYPE [ '.repeat(n)}<r/>`,
+    ];
+    for (const part of parts) {
+      expectLinear((n) => {
+        const unclosed = part(n);
+        return () => {
+          expect(resolveInternalEntities(unclosed)).toBe(unclosed);
+        };
+      }, 60_000);
     }
-  });
+  }, 60_000);
 });

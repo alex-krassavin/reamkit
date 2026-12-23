@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildXlsx } from './fixtures/build-xlsx';
+import { expectLinear } from './fixtures/cost-growth';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { createConverter } from '@/core/converter/facade';
@@ -221,19 +222,19 @@ describe('markdown writer — lists', () => {
   it('numbers an item by the last figure of its marker, however long the rest', () => {
     // `(\d+)\D*$` tried every digit of a long run as its start; the template
     // is the file's own, and every item of the list read it.
-    const { doc } = readDocx(
-      buildDocxFromBody(item('a'), {
-        numberingXml: numbering([
-          { ilvl: 0, format: 'decimal', text: `${'9'.repeat(100_000)}.%1` },
-        ]),
-      }),
-    );
-    const start = performance.now();
-    const { bytes, losses } = writeMarkdown(doc);
-    expect(performance.now() - start).toBeLessThan(1000);
-    expect(decode(bytes)).toBe('1. a\n');
-    expect(losses.some((l) => l.detail.includes('flattened'))).toBe(true);
-  });
+    expectLinear((n) => {
+      const { doc } = readDocx(
+        buildDocxFromBody(item('a'), {
+          numberingXml: numbering([{ ilvl: 0, format: 'decimal', text: `${'9'.repeat(n)}.%1` }]),
+        }),
+      );
+      return () => {
+        const { bytes, losses } = writeMarkdown(doc);
+        expect(decode(bytes)).toBe('1. a\n');
+        expect(losses.some((l) => l.detail.includes('flattened'))).toBe(true);
+      };
+    }, 100_000);
+  }, 60_000);
 
   it('reports a marker alphabet markdown cannot keep', () => {
     const { doc } = readDocx(
@@ -765,33 +766,32 @@ describe('markdown writer — a long run of blanks', () => {
   // blank began a fresh search for the line's end. A hundred thousand of them
   // took tens of seconds; the text is the document's, so its length is the
   // sender's.
-  const blanks = ' '.repeat(100_000);
+  const text = (n: number): string => `x${' '.repeat(n)}x`;
   const bullets =
     '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>' +
     '<w:numFmt w:val="bullet"/><w:lvlText w:val=""/></w:lvl></w:abstractNum>' +
     '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>';
 
-  /** Markdown for the body, and how long the writer alone took over it. */
-  function timed(bodyXml: string, options?: Parameters<typeof buildDocxFromBody>[1]) {
-    const { doc } = readDocx(buildDocxFromBody(bodyXml, options));
-    const start = performance.now();
-    const out = decode(writeMarkdown(doc).bytes);
-    return { out, ms: performance.now() - start };
-  }
+  /** The writer alone at work on a paragraph of so many blanks. */
+  const written =
+    (paragraphOf: (n: number) => string, mark: string, options?: { numberingXml: string }) =>
+    (n: number) => {
+      const { doc } = readDocx(buildDocxFromBody(paragraphOf(n), options));
+      return () => {
+        expect(decode(writeMarkdown(doc).bytes)).toBe(`${mark}${text(n)}\n`);
+      };
+    };
 
   it('is written in time linear in its length', () => {
-    const { out, ms } = timed(p(t(`x${blanks}x`)));
-    expect(out).toBe(`x${blanks}x\n`);
-    expect(ms).toBeLessThan(1000);
-  });
+    expectLinear(
+      written((n) => p(t(text(n))), ''),
+      100_000,
+    );
+  }, 60_000);
 
   it('…in a list item as well', () => {
-    const item = p(
-      '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' +
-        t(`x${blanks}x`),
-    );
-    const { out, ms } = timed(item, { numberingXml: bullets });
-    expect(out).toBe(`- x${blanks}x\n`);
-    expect(ms).toBeLessThan(1000);
-  });
+    const item = (n: number): string =>
+      p('<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' + t(text(n)));
+    expectLinear(written(item, '- ', { numberingXml: bullets }), 100_000);
+  }, 60_000);
 });

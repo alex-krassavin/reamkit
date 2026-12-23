@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
+import { expectLinear } from './fixtures/cost-growth';
 import { Ream } from '@/core/converter/ream';
 import { applyTextFormat } from '@/core/number-format';
 import { applyNumberFormat, generalToWidth, numberFormatColorHex } from '@/excel';
@@ -652,13 +653,16 @@ describe('applyNumberFormat — a format code built to stall it', () => {
   // The code is the workbook's own, read again in every cell that names it.
   // Each of these took the expressions that read it time quadratic in the
   // code's length: seconds at a hundred thousand characters, in each cell.
-  function timed(code: string, value: string): { out: string; ms: number } {
-    const fmt = new Map([[164, code]]);
-    const start = performance.now();
-    const out = applyNumberFormat(value, 164, fmt);
-    numberFormatColorHex(value, 164, fmt);
-    return { out, ms: performance.now() - start };
-  }
+  const shows =
+    (value: string, codeOf: (n: number) => string, wanted: (n: number) => string) =>
+    (n: number) => {
+      const fmt = new Map([[164, codeOf(n)]]);
+      const out = wanted(n);
+      return () => {
+        expect(applyNumberFormat(value, 164, fmt)).toBe(out);
+        numberFormatColorHex(value, 164, fmt);
+      };
+    };
   /** Digits with a comma before every third from the right. */
   const grouped = (digits: string): string => {
     const parts: Array<string> = [];
@@ -674,29 +678,39 @@ describe('applyNumberFormat — a format code built to stall it', () => {
   });
 
   it('groups a hundred thousand of them in time linear in the code', () => {
-    const { out, ms } = timed(`#,${'0'.repeat(99_999)}`, '1234.5');
-    expect(out).toBe(grouped(`${'0'.repeat(99_995)}1235`));
-    expect(ms).toBeLessThan(1000);
-  });
+    const code = (n: number): string => `#,${'0'.repeat(n)}`;
+    expectLinear(
+      shows('1234.5', code, (n) => grouped(`${'0'.repeat(n - 4)}1235`)),
+      100_000,
+    );
+  }, 60_000);
 
   it('finds a fraction after a long head in time linear in it', () => {
-    const { out, ms } = timed(`${'0'.repeat(99_998)}x0 ?/?`, '1.5');
-    expect(out).toBe(`${'0'.repeat(99_998)}x1 1/2`);
-    expect(ms).toBeLessThan(1000);
-  });
+    expectLinear(
+      shows(
+        '1.5',
+        (n) => `${'0'.repeat(n)}x0 ?/?`,
+        (n) => `${'0'.repeat(n)}x1 1/2`,
+      ),
+      100_000,
+    );
+  }, 60_000);
 
   it('gives up on a scientific code with a line end in time linear in it', () => {
-    const code = `0.0${'E+'.repeat(50_000)}\n`;
-    const { out, ms } = timed(code, '1234.5');
-    expect(out).toBe(code);
-    expect(ms).toBeLessThan(1000);
-  });
+    const code = (n: number): string => `0.0${'E+'.repeat(n)}\n`;
+    expectLinear(shows('1234.5', code, code), 50_000);
+  }, 60_000);
 
   it('reads past brackets that never close in time linear in them', () => {
-    const { out, ms } = timed(`${'['.repeat(100_000)}0`, '1234.5');
-    expect(out).toBe(`${'['.repeat(100_000)}1235`);
-    expect(ms).toBeLessThan(1000);
-  });
+    expectLinear(
+      shows(
+        '1234.5',
+        (n) => `${'['.repeat(n)}0`,
+        (n) => `${'['.repeat(n)}1235`,
+      ),
+      100_000,
+    );
+  }, 60_000);
 });
 
 describe('applyNumberFormat — the text around the digits, as Excel lays it out (#132)', () => {

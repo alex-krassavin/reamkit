@@ -926,6 +926,8 @@ function ruleStroke(
 /** A tick mark's length for each point of its axis' labels, and a minor one's share of that. */
 const MARK_LENGTH = 0.3175;
 const MINOR_MARK_SHARE = 0.75;
+/** The most minor units an axis is cut into: more would lie one over another. */
+const MOST_MINOR_UNITS = MOST_INTERVALS * 5;
 
 /** Where an axis is marked, in points along it from the plot's edge. */
 interface AxisUnits {
@@ -993,7 +995,7 @@ function valueUnits(
   const step = marks?.minorUnit ?? scale.step / 5;
   const fine: Scale = { ...scale, step };
   const drawn = marks?.minor !== undefined || marks?.minorGridLine !== undefined;
-  const minor = drawn && intervalsOf(fine) <= MOST_INTERVALS * 5 ? ticks(fine) : [];
+  const minor = drawn && intervalsOf(fine) <= MOST_MINOR_UNITS ? ticks(fine) : [];
   return { major: ticks(scale).map(offset), minor: minor.map(offset) };
 }
 
@@ -1783,10 +1785,12 @@ function categoryPlaces(chart: Chart, nCats: number, boxed: boolean): CategoryPl
       const end = chart.catAxisReversed === true ? 0 : 1;
       const major = [...from.filter((p) => p < last).map(share), end];
       // Halfway between two marks, and at the plot's end; where the names of an
-      // axis of dates stand further apart than its units, at each unit.
+      // axis of dates stand further apart than its units, at each unit, or where
+      // those are too many to be told apart, at as many as fill the plot.
+      const nth = Math.ceil(count / MOST_MINOR_UNITS);
       const minor =
         named && named.length < count
-          ? Array.from({ length: count }, (_, i) => share(i))
+          ? Array.from({ length: Math.ceil(count / nth) }, (_, i) => share(i * nth))
           : from.filter((p) => p + skip / 2 < last).map((p) => share(p + skip / 2));
       return { major, minor: [...minor, end] };
     },

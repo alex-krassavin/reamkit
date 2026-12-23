@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
+import { expectLinear } from './fixtures/cost-growth';
 import { sheetDrawings } from './fixtures/sheet-drawings';
 import type { BodyElement } from '@/core/document-model';
 import { parseFormControlProps } from '@/excel/form-control-parser';
@@ -67,14 +68,14 @@ describe('legacy VML "Print object" (E-SHEET W8)', () => {
 
   it('reads a length with a long run of blanks inside in time linear in it', () => {
     // The two `\s*` round an empty unit split the run every way between them.
-    const xml = new TextDecoder()
-      .decode(vml(''))
-      .replace('width:106.5pt', `width:0${' '.repeat(100_000)}!`);
-    const start = performance.now();
-    const drawing = parseVmlDrawing(enc(xml));
-    expect(performance.now() - start).toBeLessThan(1000);
-    expect(drawing.boxes.get('1025')).toBeUndefined();
-  });
+    const xml = new TextDecoder().decode(vml(''));
+    expectLinear((n) => {
+      const part = enc(xml.replace('width:106.5pt', `width:0${' '.repeat(n)}!`));
+      return () => {
+        expect(parseVmlDrawing(part).boxes.get('1025')).toBeUndefined();
+      };
+    }, 100_000);
+  }, 60_000);
 
   it('drops one that clears it, and names the shape so its <control> goes too', () => {
     const drawing = parseVmlDrawing(vml('<x:PrintObject>False</x:PrintObject>'));

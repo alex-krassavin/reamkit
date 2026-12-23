@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { expectLinear } from './fixtures/cost-growth';
 import type { BodyElement } from '@/core/document-model';
 import type { PdfValue } from '@/pdf/objects';
 import { dict, name as pdfName, stream } from '@/pdf/objects';
@@ -2534,28 +2535,33 @@ describe('a line whose text holds a long run of blanks', () => {
     // The blanks a line ends in are measured off its last run; `\s*$` tried
     // every blank of a run that a word follows before giving up on it. The
     // face is set small enough that the run stays on the page as one line.
-    const doc = new PdfDocument();
-    const font = doc.add(
-      dict({ Type: pdfName('Font'), Subtype: pdfName('Type1'), BaseFont: pdfName('Helvetica') }),
-    );
-    const show = `BT /F1 0.002 Tf 20 100 Td (x${' '.repeat(100_000)}y) Tj ET`;
-    const content = doc.add(stream({}, new TextEncoder().encode(show)));
-    const pagesMap = dict({ Type: pdfName('Pages'), Kids: [], Count: 1 });
-    const pagesRef = doc.add(pagesMap);
-    const page = doc.add(
-      dict({
-        Type: pdfName('Page'),
-        Parent: pagesRef,
-        MediaBox: [0, 0, 300, 300],
-        Resources: dict({ Font: dict({ F1: font }) }),
-        Contents: content,
-      }),
-    );
-    (pagesMap.get('Kids') as Array<PdfValue>).push(page);
-    const pdf = doc.build(doc.add(dict({ Type: pdfName('Catalog'), Pages: pagesRef })));
-    const start = performance.now();
-    const flow = reconstructByLayout(PdfFile.parse(pdf)).doc;
-    expect(performance.now() - start).toBeLessThan(1000);
-    expect(JSON.stringify(flow.body)).toContain('x');
-  });
+    const pdfOf = (blanks: number): Uint8Array => {
+      const doc = new PdfDocument();
+      const font = doc.add(
+        dict({ Type: pdfName('Font'), Subtype: pdfName('Type1'), BaseFont: pdfName('Helvetica') }),
+      );
+      const show = `BT /F1 0.002 Tf 20 100 Td (x${' '.repeat(blanks)}y) Tj ET`;
+      const content = doc.add(stream({}, new TextEncoder().encode(show)));
+      const pagesMap = dict({ Type: pdfName('Pages'), Kids: [], Count: 1 });
+      const pagesRef = doc.add(pagesMap);
+      const page = doc.add(
+        dict({
+          Type: pdfName('Page'),
+          Parent: pagesRef,
+          MediaBox: [0, 0, 300, 300],
+          Resources: dict({ Font: dict({ F1: font }) }),
+          Contents: content,
+        }),
+      );
+      (pagesMap.get('Kids') as Array<PdfValue>).push(page);
+      return doc.build(doc.add(dict({ Type: pdfName('Catalog'), Pages: pagesRef })));
+    };
+    expectLinear((n) => {
+      const pdf = pdfOf(n);
+      return () => {
+        const flow = reconstructByLayout(PdfFile.parse(pdf)).doc;
+        expect(JSON.stringify(flow.body)).toContain('x');
+      };
+    }, 100_000);
+  }, 60_000);
 });

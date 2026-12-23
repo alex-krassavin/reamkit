@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { costGrowth } from './fixtures/cost-growth';
 import type { Chart, ChartDateAxis } from '@/core/document-model';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
@@ -209,12 +210,21 @@ describe('an axis in dates', () => {
   });
 
   it('is laid out as fast over three thousand years as over three days', () => {
-    const began = performance.now();
-    const scene = sceneOf(chartOf([1, 2_958_465], { baseUnit: 'days' }));
-    expect(scene.labels.length).toBeLessThan(200);
-    sceneOf(chartOf([1, 2_958_465], { majorUnit: { count: 1, unit: 'days' } }));
-    expect(performance.now() - began).toBeLessThan(5000);
-  });
+    const all = 2_958_465;
+    expect(sceneOf(chartOf([1, all], { baseUnit: 'days' })).labels.length).toBeLessThan(200);
+    const axes: ReadonlyArray<Partial<ChartDateAxis>> = [
+      { baseUnit: 'days' },
+      { majorUnit: { count: 1, unit: 'days' } },
+    ];
+    for (const axis of axes) {
+      // Sixteen times as many days: 1 for a cost the same over any, 16 for one of each day.
+      const growth = costGrowth((n) => {
+        const chart = chartOf([1, n], axis);
+        return () => sceneOf(chart);
+      }, all);
+      expect(growth).toBeLessThan(5);
+    }
+  }, 60_000);
 
   it('hands over the characters of every date it names, not of its points alone', () => {
     const said = new Set<string>();

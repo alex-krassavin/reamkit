@@ -4152,6 +4152,23 @@ the leaning italic (cs1). The builder that repeats a row by language is
   loss once, PDF and SVG too) and `tests/font-provider.test.ts` (kana no face holds are told
   of); 10 cases fail without the change.
 
+### Tests of linear time, and an axis of many days — 2026-12-23, reamkit 1.40.0 (v1 after 8520343)
+
+- **Change:** 25 tests in 15 files held a stretch of work under a second, or one timing under thirty times
+  another, on the wall clock. Beside other jobs they failed with nothing wrong. None does now:
+  - The overrides of a chart's points are counted: how often each entry of the list is asked which point it is for. A
+    map asks at most eight times, a search through the list a hundred times at 200 points.
+  - The rest go through `expectLinear` (`tests/fixtures/cost-growth.ts`): the same work at two sizes, one sixteen times
+    the other, in the processor's time and not the clock's, the least of four rounds or more. Linear is 16 or less,
+    the square 256, the limit 64. On 8 cores under a load of 137 the steepest was 22.
+  - `tests/cost-growth.test.ts` holds the judge itself: it passes a map, and fails a list searched through and an
+    expression that tries every blank of a run.
+- **Found by it:** a chart with an axis of dates took time by the days it spans, not by its points, 17 times as long for
+  16 times the days, which five seconds of allowance hid: a minor unit was placed at every day whether drawn or not. No
+  axis has more than 2500 minor units now, as a value axis had not; more lie one over another.
+- **Skills:** none. No page of the corpus changes: its three axes of dates have few enough.
+- **Checks:** the tests named; `tests/chart-date-axis.test.ts` fails without the change to the axis.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

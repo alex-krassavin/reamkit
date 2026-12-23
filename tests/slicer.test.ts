@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
+import { expectLinear } from './fixtures/cost-growth';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { Ream } from '@/core/converter/ream';
 import { convertXlsxToPdfSync } from '@/core/converter';
@@ -144,11 +145,12 @@ describe('slicers — render (E-SHEET SV2)', () => {
     // 330 000 characters, a length the XML parser could not even read before
     // fast-xml-parser 5.7.2.
     const plain = firstSlicer(regionXlsx({ styleName: 'SlicerStyle' }))?.headerHex;
-    const long = regionXlsx({ styleName: 'SlicerStyle'.repeat(30_000) });
-    const start = performance.now();
-    const slicer = firstSlicer(long);
-    expect(performance.now() - start).toBeLessThan(1000);
-    expect(slicer?.headerHex).toBe(plain);
+    expectLinear((n) => {
+      const long = regionXlsx({ styleName: 'SlicerStyle'.repeat(n) });
+      return () => {
+        expect(firstSlicer(long)?.headerHex).toBe(plain);
+      };
+    }, 30_000);
     expect(firstSlicer(regionXlsx({ styleName: 'SlicerStyleDark4' }))?.headerHex).not.toBe(plain);
-  });
+  }, 60_000);
 });

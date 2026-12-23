@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { expectLinear } from './fixtures/cost-growth';
 import { Ream } from '@/core/converter/ream';
 import { familyOfFace } from '@/pdf-reader/font';
 
@@ -83,9 +84,11 @@ describe('the family a PDF face belongs to', () => {
   it('reads a name of a hundred thousand capitals in time linear in it', () => {
     // From every capital of a run, `([A-Z]+)([A-Z][a-z])` read the rest of the
     // run again before giving up; the name is the file's own, any length.
-    const name = 'Z'.repeat(100_000);
-    const start = performance.now();
-    expect(familyOfFace(name)).toBe(name);
-    expect(performance.now() - start).toBeLessThan(1000);
-  });
+    expectLinear((n) => {
+      const name = 'Z'.repeat(n);
+      return () => {
+        expect(familyOfFace(name)).toBe(name);
+      };
+    }, 100_000);
+  }, 60_000);
 });

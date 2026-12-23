@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { expectLinear } from './fixtures/cost-growth';
 import type { EvalContext, Rect, Scalar, Shift } from '@/excel/formula';
 import {
   BLANK,
@@ -206,12 +207,15 @@ describe('formula engine — function library (W9)', () => {
     // As one expression, `^.*a.*a.*a.*a.*a.*b$` backtracked through every way
     // of placing its stars: a hundred letters took seconds, and every star more
     // multiplied that by the length again.
-    const c = makeCtx({ A1: 'a'.repeat(100), B1: 'a'.repeat(1_000_000) });
-    const start = performance.now();
-    expect(ev('COUNTIF(A1,"*a*a*a*a*a*b")=0', c)).toBe(true);
-    expect(ev('COUNTIF(B1,"*a*a*a*a*a*")=1', c)).toBe(true);
-    expect(performance.now() - start).toBeLessThan(1000);
-  });
+    const counts = (criteria: string, matched: number) => (length: number) => {
+      const c = makeCtx({ A1: 'a'.repeat(length) });
+      return () => {
+        expect(ev(`COUNTIF(A1,"${criteria}")=${String(matched)}`, c)).toBe(true);
+      };
+    };
+    expectLinear(counts('*a*a*a*a*a*b', 0), 100);
+    expectLinear(counts('*a*a*a*a*a*', 1), 1_000_000);
+  }, 60_000);
 
   it('text: LEN / LEFT / RIGHT / MID / SEARCH / EXACT / CONCATENATE / VALUE', () => {
     expect(ev('LEN(B1)=5', ctx)).toBe(true);

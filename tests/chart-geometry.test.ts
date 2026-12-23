@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import type { Chart, ChartLineStyle, ChartMarkerSymbol } from '@/core/document-model';
+import type {
+  Chart,
+  ChartDataPoint,
+  ChartLineStyle,
+  ChartMarkerSymbol,
+  ChartPointLabel,
+} from '@/core/document-model';
 import type { ChartScene } from '@/core/drawingml/chart-geometry';
 import { lineHeight } from '@/core/drawingml/chart-axis-labels';
 import { FontRegistry } from '@/core/font';
@@ -570,60 +576,63 @@ describe('a series that overrides many of its points', () => {
   it("finds each point's own colour and label in time linear in them", () => {
     // §21.2.2.52 c:dPt, §21.2.2.47 c:dLbl — every point's override was searched
     // for through the whole list: 100 000 of them took four seconds a chart.
-    // Timed against the same chart without the overrides, built in turn with
-    // it, so a busy machine slows both alike: found at once, the overrides
-    // cost a few times the chart (bars 2, the pie's labels 7); searched for,
-    // two hundred times at this size.
-    const n = 40_000;
-    const values = Array.from({ length: n }, () => 1);
-    const pointColors = Array.from({ length: n }, (_, idx) => ({
-      idx,
-      colorHex: idx % 2 === 1 ? 'FF0000' : '00FF00',
-    }));
-    const pointLabels = Array.from({ length: n }, (_, idx) => ({ idx, text: `p${String(idx)}` }));
-    const bars = (overridden: boolean) =>
+    // Counted, not timed: how often each entry of the list says which point it
+    // is for. Searched for, that is once for about every second point.
+    const askedPerEntry = <T extends object>(
+      n: number,
+      entry: (idx: number) => T,
+      build: (entries: ReadonlyArray<T & { readonly idx: number }>) => unknown,
+    ): number => {
+      let asked = 0;
+      build(
+        Array.from({ length: n }, (_, idx) => ({
+          ...entry(idx),
+          get idx() {
+            asked++;
+            return idx;
+          },
+        })),
+      );
+      return asked / n;
+    };
+    const values = (n: number): Array<number> => Array.from({ length: n }, () => 1);
+    const bars = (pointColors: ReadonlyArray<ChartDataPoint>) =>
       buildBarScene(
         {
           type: 'bar',
           barDir: 'col',
           hasLegend: false,
           categories: [],
-          series: [{ name: 'S', values, ...(overridden ? { pointColors } : {}) }],
+          series: [{ name: 'S', values: values(pointColors.length), pointColors }],
         },
         W,
         H,
         measure,
       );
-    const pie = (overridden: boolean) =>
+    const pie = (pointLabels: ReadonlyArray<ChartPointLabel>) =>
       buildPieScene(
         {
           type: 'pie',
           hasLegend: false,
           categories: [],
-          series: [{ name: 'S', values, ...(overridden ? { pointLabels } : {}) }],
+          series: [{ name: 'S', values: values(pointLabels.length), pointLabels }],
         },
         W,
         H,
         measure,
       );
-    // The fastest of five runs each: the least disturbed by anything else running.
-    const cost = (build: (overridden: boolean) => unknown): number => {
-      const fastest = { with: Infinity, without: Infinity };
-      for (let run = 0; run < 5; run++) {
-        let start = performance.now();
-        build(true);
-        fastest.with = Math.min(fastest.with, performance.now() - start);
-        start = performance.now();
-        build(false);
-        fastest.without = Math.min(fastest.without, performance.now() - start);
-      }
-      return fastest.with / fastest.without;
-    };
-    expect(cost(bars)).toBeLessThan(30);
-    expect(cost(pie)).toBeLessThan(30);
-    expect(bars(true).rects.filter((r) => r.fillHex === 'FF0000')).toHaveLength(n / 2);
-    expect(pie(true).labels.filter((l) => l.text.startsWith('p'))).toHaveLength(n);
-  }, 60_000);
+    const colour = (idx: number) => ({ colorHex: idx % 2 === 1 ? 'FF0000' : '00FF00' });
+    const label = (idx: number) => ({ text: `p${String(idx)}` });
+    for (const n of [200, 3200]) {
+      expect(askedPerEntry(n, colour, bars)).toBeLessThanOrEqual(8);
+      expect(askedPerEntry(n, label, pie)).toBeLessThanOrEqual(8);
+    }
+    const n = 200;
+    const each = <T>(entry: (idx: number) => T) =>
+      Array.from({ length: n }, (_, idx) => ({ idx, ...entry(idx) }));
+    expect(bars(each(colour)).rects.filter((r) => r.fillHex === 'FF0000')).toHaveLength(n / 2);
+    expect(pie(each(label)).labels.filter((l) => l.text.startsWith('p'))).toHaveLength(n);
+  });
 });
 
 describe('buildBarScene', () => {
