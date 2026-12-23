@@ -122,7 +122,14 @@ import type { PageFieldPlace } from '@/core/numbering/page-fields';
 import type { CellSet } from '@/core/fonts/word-cell-widths';
 import type { RuleBand, RuleStrokes } from '@/layout/stroked-rules';
 import type { BidiSegment } from '@/core/bidi';
-import type { AnchoredDrawing, FloatFrame, PlacedFloat } from '@/layout/float-position';
+import type {
+  AnchorRules,
+  AnchoredDrawing,
+  FloatFrame,
+  PlacedFloat,
+  Reach,
+} from '@/layout/float-position';
+import type { LineDrawing } from '@/layout/line-drawings';
 import type { LineReach } from '@/layout/box-cut';
 import type { CellLean } from '@/core/document-model/leaned-row';
 import type { TurnedLine } from '@/layout/turned-cell';
@@ -130,7 +137,12 @@ import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import { shapeAtSize } from '@/core/document-model/chart-frame';
 import { nearestDot, strokedRuleItem, wholeDots } from '@/layout/stroked-rules';
 import { buriesWords, pageItemBounds, tokenStretch, underItsDrawings } from '@/layout/page-doc';
-import { GLUE_SHRINK_RATIO, computeJustifyExtra, paragraphRuleDash } from '@/layout/line-paint';
+import {
+  GLUE_SHRINK_RATIO,
+  computeJustifyExtra,
+  paragraphRuleDash,
+  tokenPlaces,
+} from '@/layout/line-paint';
 import { ResourceStore, halfPtToPt, pt } from '@/core/ir';
 import { headingLevelOf, outlineLevelOf, outlineTitleOf } from '@/core/outline';
 import { hasCombiningMark, isCombiningMark } from '@/core/font/mark-shaper';
@@ -295,7 +307,7 @@ import {
   shapeTextRect,
 } from '@/core/drawingml/shape-render';
 import { StructTreeBuilder } from '@/pdf/struct-tree';
-import { floatIntoFrame, turnOntoSheet } from '@/layout/turned-section';
+import { floatIntoFrame, turnAboutCorner, turnOntoSheet } from '@/layout/turned-section';
 import { cutOutline, leanOf, placeTurned, turnedHeight, turnedMeasure } from '@/layout/turned-cell';
 import { leanedRow } from '@/core/document-model/leaned-row';
 import {
@@ -303,8 +315,10 @@ import {
   anchorOfDrawing,
   floatTopYUpIn,
   floatXIn,
+  reachInLine,
   standOff,
 } from '@/layout/float-position';
+import { bodyInLines, drawingsInLines, lineDrawingOf } from '@/layout/line-drawings';
 import { outOfSight } from '@/layout/out-of-sight';
 import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
 import { cutToBox } from '@/layout/box-cut';
@@ -3816,6 +3830,38 @@ function pagesOfPlaces(pages: ReadonlyArray<LaidOutPage>): ReadonlyMap<number, n
   return out;
 }
 
+/** What a document is laid out from, its lists and its notes numbered. */
+interface DocumentParts {
+  readonly body: ReadonlyArray<BodyElement>;
+  readonly sections: ReadonlyArray<Section>;
+  readonly headersFooters: ReadonlyMap<string, ReadonlyArray<BodyElement>>;
+  /** …and its notes among them. */
+  readonly options: StyledRenderOptions;
+}
+
+/** A document with each drawing that stands in a line put there (see {@link bodyInLines}). */
+function withDrawingsInLines(parts: DocumentParts): DocumentParts {
+  const { options, sections } = parts;
+  const each = <TKey extends string>(
+    bodies: ReadonlyMap<TKey, ReadonlyArray<BodyElement>>,
+  ): ReadonlyMap<TKey, ReadonlyArray<BodyElement>> =>
+    new Map([...bodies].map(([key, content]) => [key, drawingsInLines(content)]));
+  const { body, ends } = bodyInLines(
+    parts.body,
+    sections.map((s) => s.endIndex),
+  );
+  return {
+    body,
+    sections: sections.map((s, i) => ({ ...s, endIndex: ends[i]! })),
+    headersFooters: each(parts.headersFooters),
+    options: {
+      ...options,
+      ...(options.footnotes ? { footnotes: each(options.footnotes) } : {}),
+      ...(options.endnotes ? { endnotes: each(options.endnotes) } : {}),
+    },
+  };
+}
+
 /**
  * One layout of a document as it stands, its page fields' texts included.
  * Drives the whole pass — numbering and note numbering, per-section geometry,
@@ -3831,40 +3877,52 @@ function layoutOnce(
   documentOptions: StyledRenderOptions,
 ): LaidOutPdfDocument {
   const typeset = withWordDefaultFonts(documentBody, documentOptions);
-  const { body, options } = withAutoTextColors(typeset.body, typeset.options);
-  const sectionList = resolveSectionList(body, options);
+  const { body, options: heldOptions } = withAutoTextColors(typeset.body, typeset.options);
+  const heldSections = resolveSectionList(body, heldOptions);
 
   const noteAssigned = assignNoteNumbers(
-    applyNumbering(body, options.numbering, options.styles),
-    options.comments ? new Set(options.comments.keys()) : undefined,
-    noteFormatsOf(options),
+    applyNumbering(body, heldOptions.numbering, heldOptions.styles),
+    heldOptions.comments ? new Set(heldOptions.comments.keys()) : undefined,
+    noteFormatsOf(heldOptions),
     {
-      numberings: noteNumberingsOf(sectionList.map((s) => s.properties)),
-      ends: sectionList.map((s) => s.endIndex),
+      numberings: noteNumberingsOf(heldSections.map((s) => s.properties)),
+      ends: heldSections.map((s) => s.endIndex),
     },
   );
-  const numberedBody = splitBreakMarks(noteAssigned.body, options);
-  const numberedHeadersFooters = applyNumberingToHeadersFooters(
-    options.headersFooters,
-    options.numbering,
-    options.styles,
-    wordBandOrder(sectionList.map((s) => s.properties)),
-  );
+  const held: DocumentParts = {
+    body: splitBreakMarks(noteAssigned.body, heldOptions),
+    sections: heldSections,
+    headersFooters: applyNumberingToHeadersFooters(
+      heldOptions.headersFooters,
+      heldOptions.numbering,
+      heldOptions.styles,
+      wordBandOrder(heldSections.map((s) => s.properties)),
+    ),
+    options: heldOptions,
+  };
 
   // Tagged PDF (ISO 32000-1 §14.8) — implied by PDF/A-1a. When on, paginate
   // builds a logical structure tree and emit marks body text / artifacts.
-  const pdfaProfile = options.pdfA ? parsePdfAProfile(options.pdfA) : undefined;
+  const pdfaProfile = heldOptions.pdfA ? parsePdfAProfile(heldOptions.pdfA) : undefined;
   const tagged =
-    options.tagged === true || options.pdfUA === true || (pdfaProfile?.tagged ?? false);
+    heldOptions.tagged === true || heldOptions.pdfUA === true || (pdfaProfile?.tagged ?? false);
   // The images come first: a METAFILE carries words of its own, and the font
   // walk has to ask for their glyphs like any other text's.
-  const imageResources = collectImageResources(numberedBody, numberedHeadersFooters, options);
+  const imageResources = collectImageResources(held.body, held.headersFooters, held.options);
   const fontResources = collectFontResources(
-    numberedBody,
-    numberedHeadersFooters,
-    options,
+    held.body,
+    held.headersFooters,
+    held.options,
     imageResources,
   );
+  // Those walks read the drawings as the document holds them; the lines take
+  // theirs from here on.
+  const {
+    body: numberedBody,
+    sections: sectionList,
+    headersFooters: numberedHeadersFooters,
+    options,
+  } = withDrawingsInLines(held);
 
   // Pre-compute per-section render context (geometry + header/footer bands).
   const sectionCtxs: Array<SectionRenderCtx> = sectionsLaidOut(sectionList, options).map(
@@ -7436,14 +7494,127 @@ function anchored(
 ): { readonly float?: PlacedFloat } {
   if (!float) return {};
   if (options?.typesetBy !== 'word') return { float };
+  return { float: anchorOfDrawing(float, drawing, anchorRules(options)) };
+}
+
+/** Whose rules place a document's drawings. */
+function anchorRules(options: StyledRenderOptions): AnchorRules {
   return {
-    float: anchorOfDrawing(float, drawing, {
-      ...(options.compatibilityMode !== undefined
-        ? { compatibilityMode: options.compatibilityMode }
-        : {}),
-      byLibreOffice: options.layoutProfile === 'libreoffice',
-    }),
+    ...(options.compatibilityMode !== undefined
+      ? { compatibilityMode: options.compatibilityMode }
+      : {}),
+    byLibreOffice: options.layoutProfile === 'libreoffice',
   };
+}
+
+/** A shape, a group or a chart that stands in a line, laid out, and the room the line keeps for it. */
+interface DrawingInLine {
+  readonly block: ShapeBlockLaidOut | ChartBlockLaidOut;
+  readonly reach: Reach;
+}
+
+/** The token of such a drawing: a picture's, with nothing to show (see {@link lineDrawingItems}). */
+interface DrawingToken extends ImageToken {
+  readonly drawing: DrawingInLine['block'];
+}
+
+/**
+ * Lays out a drawing that stands in a line. It keeps its size where that is wider
+ * than the line, as a picture does.
+ */
+function layoutLineDrawing(
+  drawing: LineDrawing,
+  options: StyledRenderOptions,
+  fontResources: ReadonlyMap<string, FontResource>,
+  imageResources: ReadonlyMap<string, ImageResource> | undefined,
+  contentWidth: number,
+): DrawingInLine {
+  const stated = drawing.kind === 'shape' ? drawing.shape : drawing.chart;
+  const room = Math.max(contentWidth, stated.width);
+  const block =
+    drawing.kind === 'shape'
+      ? layoutShapeBlock(drawing.shape, options, fontResources, imageResources, room)
+      : layoutChartBlock(drawing.chart, options, fontResources, room, undefined, imageResources);
+  const turnDeg =
+    drawing.kind === 'shape' ? (drawing.shape.transform?.rotation60k ?? 0) / 60000 : 0;
+  const { widthPt, heightPt } = block;
+  return {
+    block,
+    reach: reachInLine({ widthPt, heightPt, turnDeg }, undefined, anchorRules(options)),
+  };
+}
+
+/**
+ * The drawings that stand in a page's lines, put on the page: each on its line's
+ * baseline, where its token stands, with the line and turned as it is. Done once
+ * the pages are made, when each line has the place it keeps.
+ *
+ * @param page    The page; its items gain the drawings'.
+ * @param builder The document's structure tree, where it is tagged: a drawing is a
+ *                figure of its line's paragraph.
+ */
+function drawLineDrawings(page: LaidOutPage, builder: StructTreeBuilder | undefined): void {
+  const { commands } = page;
+  // A drawing's own text may hold drawings, so what is put in is read as well.
+  for (let i = 0; i < commands.length; i++) {
+    const item = commands[i]!;
+    if (item.type !== 'line' || item.unseen === true || !item.line.tokens.some(isDrawingToken)) {
+      continue;
+    }
+    commands.splice(i + 1, 0, ...lineDrawingItems(item, page.height, builder));
+  }
+}
+
+function isDrawingToken(token: Token): token is DrawingToken {
+  return token.kind === 'image' && 'drawing' in token;
+}
+
+/** The items of the drawings in one line of a page. */
+function lineDrawingItems(
+  item: TextLineItem,
+  pageHeight: number,
+  builder: StructTreeBuilder | undefined,
+): Array<PageItem> {
+  const places = tokenPlaces(item.line);
+  // The line runs level from here once the page is turned about its corner.
+  const turn = item.rotationDeg ?? 0;
+  const { x, y } =
+    turn === 0
+      ? { x: item.originX, y: item.baselineY }
+      : spinAboutCentre(item.originX, item.baselineY, 0, 0, turn);
+  // The drawing lies in the layer its line does.
+  const under = {
+    ...(item.z !== undefined ? { z: item.z } : {}),
+    ...(item.behind !== undefined ? { behind: item.behind } : {}),
+    ...(item.over !== undefined ? { over: item.over } : {}),
+    ...(item.pictureId !== undefined ? { pictureId: item.pictureId } : {}),
+    ...(item.window ? { window: item.window } : {}),
+  };
+  const out: Array<PageItem> = [];
+  item.line.tokens.forEach((token, i) => {
+    if (!isDrawingToken(token)) return;
+    const { drawing, drawBox } = token;
+    const role = drawing.kind === 'chart' ? (drawing.figureRole ?? 'Chart') : 'Shape';
+    const figId =
+      builder && item.structId !== undefined
+        ? createFigure(builder, drawing.altText, role, builder.node(item.structId))
+        : undefined;
+    const own: Array<PageItem> = [];
+    const topYUp = pageHeight - y + (drawBox?.dyPt ?? 0) + drawing.heightPt;
+    emitDrawing(drawing, x + places[i]! + (drawBox?.dxPt ?? 0), topYUp, own, pageHeight, figId);
+    for (const part of own) {
+      out.push({ ...(turn === 0 ? part : turnAboutCorner(part, -turn)), ...under });
+    }
+  });
+  const { clip, cutAway } = item;
+  if (clip && clip.turnDeg === undefined) {
+    const { x: x0, y: y0 } = clip;
+    const [x1, y1] = [x0 + clip.width, y0 + clip.height];
+    const of = cutAway === 'row' ? { of: cutAway } : {};
+    const level = { turnDeg: 0, centreX: 0, centreY: 0 };
+    cutToBox(out, 0, { x0, y0, x1, y1, pictureX1: x1, ...of, ...level }, lineReach);
+  }
+  return out;
 }
 
 /**
@@ -13346,6 +13517,8 @@ interface RunPlan {
   readonly imageFlipV?: boolean;
   /** §20.4.2.6 — the picture's own rect inside the reserved (effect-extended) box. */
   readonly imageDrawBox?: ImageToken['drawBox'];
+  /** The shape, the group or the chart that stands there in a picture's stead. */
+  readonly drawing?: DrawingInLine['block'];
   /** The formula, in the stretches it may be broken into and the room between them. */
   readonly math?: ReadonlyArray<Omit<MathToken, 'bidiLevel' | 'bidiStretch'>>;
   /**
@@ -13972,6 +14145,40 @@ function tokenizeParagraph(
   const runs = displayCapsRuns(paragraph, options);
   // First pass — resolve each run's style and decide image vs text.
   const plans: Array<RunPlan> = runs.map((run) => {
+    const lineDrawing = lineDrawingOf(run);
+    if (lineDrawing) {
+      const { block, reach } = layoutLineDrawing(
+        lineDrawing,
+        options,
+        fontResources,
+        imageResources,
+        contentWidth,
+      );
+      const resolvedRun = resolveRunProperties(
+        run.properties,
+        paragraph.properties,
+        options.styles,
+      );
+      const { fontKey } = runFontKeyAndParsed(
+        options,
+        resolvedRun.fontFamily.ascii,
+        resolvedRun.bold,
+        resolvedRun.italic,
+      );
+      const { widthPt, heightPt } = block;
+      return {
+        run,
+        resolvedRun,
+        font: lookupFont(fontResources, fontKey),
+        fontSizePt: resolvedRun.fontSizePt,
+        isImage: true,
+        imageWidthPt: widthPt + reach.leftPt + reach.rightPt,
+        imageHeightPt: heightPt + reach.topPt + reach.bottomPt,
+        imageResourceName: '',
+        imageDrawBox: { dxPt: reach.leftPt, dyPt: reach.bottomPt, widthPt, heightPt },
+        drawing: block,
+      };
+    }
     if (run.inlineImage) {
       // §20.4.2.6 — the line reserves the picture PLUS its effect extent, and
       // the picture is drawn inset by it. Neither shrinks to the column (see
@@ -14402,6 +14609,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
         ...(plan.imageFlipH ? { flipH: true } : {}),
         ...(plan.imageFlipV ? { flipV: true } : {}),
         ...(plan.imageDrawBox ? { drawBox: plan.imageDrawBox } : {}),
+        ...(plan.drawing ? { drawing: plan.drawing } : {}),
         isSpace: false,
         bidiLevel: 0,
       });
@@ -14770,6 +14978,7 @@ function tokenizePlansBidi(
         ...(plan.imageFlipH ? { flipH: true } : {}),
         ...(plan.imageFlipV ? { flipV: true } : {}),
         ...(plan.imageDrawBox ? { drawBox: plan.imageDrawBox } : {}),
+        ...(plan.drawing ? { drawing: plan.drawing } : {}),
         isSpace: false,
         bidiLevel: realLevels[realIdx] ?? 0,
         ...inStretch,
@@ -25548,7 +25757,10 @@ function paginateSections(
     if (d.position === 'header') page.commands.unshift(...cmds);
     else page.commands.push(...cmds);
   }
-  for (const page of asm.pages) coalesceVerticalFills(page.commands);
+  for (const page of asm.pages) {
+    drawLineDrawings(page, builder);
+    coalesceVerticalFills(page.commands);
+  }
   return asm.pages;
 }
 

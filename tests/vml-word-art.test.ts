@@ -126,11 +126,34 @@ describe('the letters of a VML WordArt (§14.1.2.22)', () => {
           ),
         ).x0,
       );
-    for (const rest of ['', '<w:br/>', '<w:t>and words</w:t>']) {
+    for (const rest of ['', '<w:br/>']) {
       expect([rest, left('', rest)]).toEqual([rest, 72]);
       expect([rest, left('<w:jc w:val="center"/>', rest)]).toEqual([rest, 206]);
       expect([rest, left('<w:jc w:val="right"/>', rest)]).toEqual([rest, 340]);
     }
+    // Words in the line go with them: the two together stand at its side.
+    const ends = (jc: string): Array<number> => {
+      const flow = Ream.parse(
+        buildDocxFromBody(
+          p(
+            `<w:pPr>${jc}</w:pPr>${art('HEAD', 'width:200pt;height:40pt')}<w:r><w:t>and words</w:t></w:r>`,
+          ),
+        ),
+      ).flow;
+      const { pages } = layoutStyledDocument(flow.body, {
+        ...flowRenderOptions(flow),
+        registry: FontRegistry.fromBytes(FONTS),
+        layoutProfile: 'word',
+      });
+      const lines = pages[0]!.commands.filter((c) => c.type === 'line');
+      const set = lines.find((c) => !c.warp)!;
+      const box = lines.find((c) => c.warp)!.warp!;
+      return [box.boxX, set.originX + set.line.contentWidthPt].map((x) => Math.round(x));
+    };
+    const [from, to] = ends('');
+    expect(from).toBe(72);
+    expect(to).toBeGreaterThan(272 + 40);
+    expect(ends('<w:jc w:val="right"/>')).toEqual([540 - (to! - 72), 540]);
   });
 
   it('open the page their paragraph opens, and stand on it with its words', () => {

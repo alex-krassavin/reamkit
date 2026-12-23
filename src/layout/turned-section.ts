@@ -51,6 +51,57 @@ export function turnOntoSheet(item: PageItem, sheetWidth: number): PageItem {
   return w ? { ...turned, window: turnBox(w.x, w.y, w.width, w.height, sheetWidth) } : turned;
 }
 
+/**
+ * One item turned clockwise about the page's top-left corner, as {@link turnOntoSheet}
+ * turns one by a quarter. By any other angle a table's rules and shading, which
+ * are boxes of the page's own frame, stay as they are.
+ *
+ * @param item The item.
+ * @param deg  How far to turn it, in degrees clockwise.
+ * @returns The item, turned.
+ */
+export function turnAboutCorner(item: PageItem, deg: number): PageItem {
+  const turn = withinTurn(deg);
+  if (turn % 90 === 0) {
+    let turned = item;
+    for (let quarter = 0; quarter < turn / 90; quarter++) turned = turnOntoSheet(turned, 0);
+    return turned;
+  }
+  const cos = Math.cos((turn * Math.PI) / 180);
+  const sin = Math.sin((turn * Math.PI) / 180);
+  const at = (x: number, y: number) => ({ x: x * cos - y * sin, y: x * sin + y * cos });
+  const spun = ([a, b, c, d, e, f]: Matrix): Matrix => {
+    const [i, j, k] = [at(a, b), at(c, d), at(e, f)];
+    return [i.x, i.y, j.x, j.y, k.x, k.y];
+  };
+  if (item.type === 'line') {
+    const origin = at(item.originX, item.baselineY);
+    return {
+      ...item,
+      originX: pt(origin.x),
+      baselineY: pt(origin.y),
+      rotationDeg: withinTurn((item.rotationDeg ?? 0) - turn),
+    };
+  }
+  if (item.type === 'image') {
+    const centre = at(item.x + item.width / 2, item.y + item.height / 2);
+    return {
+      ...item,
+      x: pt(centre.x - item.width / 2),
+      y: pt(centre.y - item.height / 2),
+      rotationDeg: withinTurn((item.rotationDeg ?? 0) + turn),
+      ...(item.clip
+        ? { clip: { paths: item.clip.paths, transform: spun(item.clip.transform) } }
+        : {}),
+    };
+  }
+  if (item.type !== 'shape') return item;
+  return { ...item, shape: { ...item.shape, transform: spun(item.shape.transform) } };
+}
+
+/** A local→page matrix `[a b c d e f]`. */
+type Matrix = readonly [number, number, number, number, number, number];
+
 /** A top-left-frame box of the frame, as it stands on the sheet once turned a quarter clockwise. */
 function turnBox(x: number, y: number, w: number, h: number, sheetWidth: number): PageWindow {
   return { x: pt(sheetWidth - y - h), y: pt(x), width: pt(h), height: pt(w) };

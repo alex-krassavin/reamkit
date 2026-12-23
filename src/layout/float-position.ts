@@ -204,6 +204,31 @@ export function anchorOfDrawing(
   };
 }
 
+/**
+ * How far past its extent the room reaches that a line keeps for a drawing
+ * standing in it.
+ *
+ * Word for Mac in modes 14 and 15, and LibreOffice (our probes ila and ilb,
+ * 23.12, for pictures, shapes and groups): the box an anchored drawing keeps the
+ * text clear of. The extent lies on its side where the drawing is turned nearer
+ * to a quarter than to none, and `wp:effectExtent` goes round it. Word lets a
+ * drawing turned by less reach over the words beside it, where LibreOffice makes
+ * the line as tall as it stands.
+ *
+ * @param drawing      The drawing.
+ * @param effectExtent How far it says that its effects reach.
+ * @param rules        Whose rules hold.
+ * @returns The reach; less than nothing where the room stops short of the extent.
+ */
+export function reachInLine(
+  drawing: AnchoredDrawing,
+  effectExtent: FloatAnchor['effectExtent'],
+  rules: AnchorRules,
+): Reach {
+  const anchor: FloatAnchor = { wrap: 'square', ...(effectExtent ? { effectExtent } : {}) };
+  return anchorOfDrawing(anchor, drawing, rules).room ?? evenReach(0, 0);
+}
+
 /** The same reach on facing sides. */
 function evenReach(acrossPt: number, downPt: number): Reach {
   return { leftPt: acrossPt, topPt: downPt, rightPt: acrossPt, bottomPt: downPt };

@@ -1900,20 +1900,21 @@ function parseRun(
         (content?.kind === 'chart' || content?.kind === 'shape' || content?.kind === 'diagram') &&
         anchored
       ) {
-        // A chart is block-sized: it takes a line of its own, so it leaves the
-        // run and becomes a block ahead of the paragraph. chart-dupe.docx sets
-        // one beside a trailing space, and keeping it in the run dropped it.
-        // A DRAWN shape in a run of text goes the same way. The line model
-        // carries pictures and nothing else, so the alternative is to lose it:
-        // fdo82492.docx sets an ellipse beside its title and we printed the
-        // title alone. It stands a line above where Word draws it, and it is
-        // there. A SmartArt diagram is block-sized in exactly the same way:
-        // strict.docx writes its diagram beside "And this is a smart-art:" and
-        // we printed the sentence alone.
+        // A chart, a drawn shape or a SmartArt diagram in a line of text leaves
+        // the run and becomes a block ahead of the paragraph: a run carries
+        // pictures and nothing else. The run keeps its place, and the page's
+        // lines take it back there (`bodyInLines`). fdo82492.docx sets an
+        // ellipse beside its title, chart-dupe.docx a chart beside a space and
+        // strict.docx a diagram beside "And this is a smart-art:".
         const lifted = blocksOf(content, inLineProperties(ctx.paragraph));
-        if (liftedDrawing && cuts) cut(false);
-        anchored.push(...lifted);
-        liftedDrawing = lifted.length > 0;
+        if (lifted.length > 0) {
+          // A run of its own, as a picture's is: the words of one `w:r` stand
+          // on either side of it.
+          if (cuts) cut(false);
+          anchored.push(...lifted);
+          liftedDrawing = true;
+          if (cuts) cut(false);
+        }
       } else if (content && content.kind === 'image') {
         const resource = ctx.resolveImage?.(content.imageId);
         // A run of its own: a run that carries a picture draws nothing else,
@@ -1967,9 +1968,14 @@ function parseRun(
         // the way an anchored drawing is. drawinglayer-pic-pos.docx frames its
         // title in one beside the paragraph's text.
         const lifted = blocksOf(content, inLineProperties(ctx.paragraph));
-        if (liftedDrawing && cuts) cut(false);
-        anchored.push(...lifted);
-        liftedDrawing = lifted.length > 0;
+        if (lifted.length > 0) {
+          // A run of its own, as a picture's is: the words of one `w:r` stand
+          // on either side of it.
+          if (cuts) cut(false);
+          anchored.push(...lifted);
+          liftedDrawing = true;
+          if (cuts) cut(false);
+        }
       }
     }
   }

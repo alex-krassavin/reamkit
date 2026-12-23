@@ -140,6 +140,25 @@ export function lineVisualOrder(line: Line): Array<number> {
 }
 
 /**
+ * Where each token of a line stands along it, as the writers set them: in the
+ * order they are drawn, a justified line's spaces stretched.
+ *
+ * @param line The laid-out line.
+ * @returns How far right of the line's origin each begins, by its index.
+ */
+export function tokenPlaces(line: Line): Array<number> {
+  const extraPerSpace = computeJustifyExtra(line);
+  const places: Array<number> = [];
+  let x = 0;
+  for (const i of lineReorders(line) ? lineVisualOrder(line) : line.tokens.keys()) {
+    const tok = line.tokens[i]!;
+    places[i] = x;
+    x += tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
+  }
+  return places;
+}
+
+/**
  * Whether a line is drawn in an order of its own: a token of it runs right to
  * left, or it holds two stretches Word keeps apart in a right-to-left
  * paragraph, which it sets from the right (see {@link lineVisualOrder}).

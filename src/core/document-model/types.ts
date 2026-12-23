@@ -1020,9 +1020,10 @@ export interface Run {
   /** When set, the run renders this image inline in the line; `text` is ignored. */
   readonly inlineImage?: InlineImage;
   /**
-   * A shape, a chart or a diagram stood in the line here. Lines hold pictures
+   * A shape, a chart or a diagram stood in the line here. A run holds pictures
    * and nothing else, so it is a block just ahead of the paragraph, the first
-   * such run's the first of them; a writer puts it back in the line.
+   * such run's the first of them. A page's lines take it back, and so does a
+   * writer.
    */
   readonly liftedDrawing?: true;
   /** When set, the run is an inline OfficeMath object; `text` is ignored. */
