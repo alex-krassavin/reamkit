@@ -35,6 +35,7 @@ import type {
   Run,
   ShapeBlock,
   ShapeDash,
+  ShapeTransform,
   Table,
   TableCell,
   TableRow,
@@ -386,6 +387,8 @@ interface EmitCtx {
   // Inside a worksheet's surface (Section.sheet): a float is placed where it
   // is anchored, from the surface's top-left corner, instead of in line.
   readonly surface?: boolean;
+  /** The drawing has its place there. */
+  readonly isPlaced?: true;
   /** The height of a worksheet cell's one line, where its letters are taller than the row. */
   readonly linePt?: number;
   /** The metafiles drawn so far: one that comes again is shown again, not written again. */
@@ -629,7 +632,7 @@ function emitBlock(out: Array<string>, el: BodyElement, ctx: EmitCtx): void {
       `<div class="drawing" style="position:absolute;left:${fmt(at.x)}pt;top:${fmt(at.y)}pt;` +
         `width:${fmt(at.width)}pt;height:${fmt(at.height)}pt">`,
     );
-    emitBlock(out, el, { ...ctx, surface: false });
+    emitBlock(out, el, { ...ctx, surface: false, isPlaced: true });
     out.push('</div>');
     return;
   }
@@ -2203,8 +2206,52 @@ function cssColor(hex: string, alpha = 1): string {
   return `#${hex}${seen < 255 ? seen.toString(16).padStart(2, '0') : ''}`;
 }
 
-/** What stands behind a picture as the look of the picture's own box. */
-function backCss(back: ShapeBlock): Array<string> {
+const UNTURNED: PictureTurn = { angle: 0, across: 1, down: 1 };
+
+/** How a picture is turned, clockwise in radians, and which of its sides are mirrored. */
+interface PictureTurn {
+  readonly angle: number;
+  readonly across: 1 | -1;
+  readonly down: 1 | -1;
+}
+
+/** §20.1.7.6 — how a picture is turned and mirrored, or `undefined` for one that is neither. */
+function pictureTurn(image: ShapeTransform): PictureTurn | undefined {
+  const { rotation60k = 0, flipH = false, flipV = false } = image;
+  const angle = ((rotation60k % 21600000) / 60000) * (Math.PI / 180);
+  if (angle === 0 && !flipH && !flipV) return undefined;
+  return { angle, across: flipH ? -1 : 1, down: flipV ? -1 : 1 };
+}
+
+/**
+ * Sets a picture turned about its middle, first mirrored, in a box as large as it reaches —
+ * or as large as it is, `inPlace`, where the page has a place for it and no line makes room.
+ *
+ * @param setAs Writes the picture, with this look of its outermost element.
+ */
+function turnedHtml(
+  { angle, across, down }: PictureTurn,
+  { width, height }: Pick<ImageBlock, 'width' | 'height'>,
+  inPlace: boolean,
+  setAs: (turn: ReadonlyArray<string>) => string,
+): string {
+  const mirrored = across === 1 && down === 1 ? '' : `scale(${across},${down})`;
+  if (angle === 0) return setAs([`transform:${mirrored}`]);
+  const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+  const w = inPlace ? width : width * cos + height * sin;
+  const h = inPlace ? height : width * sin + height * cos;
+  const moves = `translate(-50%,-50%) rotate(${fmt((angle * 180) / Math.PI)}deg) ${mirrored}`;
+  const inside = setAs(['position:absolute;left:50%;top:50%', `transform:${moves.trim()}`]);
+  return `<span style="display:inline-block;position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt">${inside}</span>`;
+}
+
+/**
+ * What stands behind a picture as the look of the picture's own box.
+ *
+ * @param back The shape behind it.
+ * @param turn How the box is turned, and with it all that this says.
+ */
+function backCss(back: ShapeBlock, turn: PictureTurn | undefined): Array<string> {
   const { fill, line, shadow, behindPicture } = back;
   const css: Array<string> = [];
   const ground =
@@ -2224,7 +2271,11 @@ function backCss(back: ShapeBlock): Array<string> {
   }
   if (shadow) {
     const { dxPt, dyPt, blurPt } = shadow;
-    const cast = `${[dxPt, dyPt, blurPt].map((v) => `${fmt(v)}pt`).join(' ')} ${cssColor(shadow.colorHex, shadow.alpha)}`;
+    // §20.1.8.45 `@rotWithShape="0"` — it falls as stated, however the box is turned.
+    const { angle, across, down } = turn && !shadow.turnsWithShape ? turn : UNTURNED;
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    const falls = [across * (cos * dxPt + sin * dyPt), down * (cos * dyPt - sin * dxPt)];
+    const cast = `${[...falls, blurPt].map((v) => `${fmt(v)}pt`).join(' ')} ${cssColor(shadow.colorHex, shadow.alpha)}`;
     // One with no ground casts the shadow of what is seen of it.
     css.push(ground ? `box-shadow:${cast}` : `filter:drop-shadow(${cast})`);
   }
@@ -2239,12 +2290,14 @@ const NO_CROP: ImageCrop = { left: 0, top: 0, right: 0, bottom: 0 };
  *
  * @param look  What stands behind the picture, as {@link backCss} has it.
  * @param drawn How the picture itself is drawn, and what stands behind it is not.
+ * @param turn  How all of it is turned.
  */
 function imgHtml(
   src: string,
   image: Pick<ImageBlock, 'width' | 'height' | 'altText' | 'crop'>,
   look: ReadonlyArray<string>,
   drawn: ReadonlyArray<string>,
+  turn: ReadonlyArray<string>,
 ): string {
   const { width, height } = image;
   // A crop that leaves nothing is none.
@@ -2254,24 +2307,27 @@ function imgHtml(
   const size = (w: number, h: number): string => `width:${fmt(w)}pt;height:${fmt(h)}pt`;
   const [across, down] = [1 - crop.left - crop.right, 1 - crop.top - crop.bottom];
   if (crop === NO_CROP && (look.length === 0 || drawn.length === 0)) {
-    const css = [size(width, height), ...look, ...drawn];
+    const css = [size(width, height), ...look, ...drawn, ...turn];
     return `<img src="${src}" style="${css.join(';')}" alt="${alt}"/>`;
   }
   const [w, h] = [width / across, height / down];
   const margins = `margin:${fmt(-crop.top * h)}pt 0 0 ${fmt(-crop.left * w)}pt`;
   const display = look.length > 0 ? 'block' : 'inline-block';
+  const window = [`display:${display};overflow:hidden`, size(width, height)];
+  if (look.length === 0) window.push(...turn);
   const part =
-    `<span style="display:${display};overflow:hidden;${size(width, height)}">` +
+    `<span style="${window.join(';')}">` +
     `<img src="${src}" style="${['display:block;max-width:none', size(w, h), margins, ...drawn].join(';')}" alt="${alt}"/></span>`;
   return look.length > 0
-    ? `<span style="display:inline-block;${look.join(';')}">${part}</span>`
+    ? `<span style="${['display:inline-block', ...look, ...turn].join(';')}">${part}</span>`
     : part;
 }
 
 function emitImageBlock(out: Array<string>, image: ImageBlock, ctx: EmitCtx): void {
   const back = ctx.back.of;
   ctx.back.of = undefined;
-  const picture = pictureHtml(image, ctx, back ? backCss(back) : []);
+  const inPlace = ctx.isPlaced === true && surfaceBox({ kind: 'image', image }) !== undefined;
+  const picture = pictureHtml(image, ctx, back, inPlace);
   if (picture === '') return;
   const pp = image.paragraphProperties;
   const align = pp.alignment === 'center' || pp.alignment === 'right' ? pp.alignment : undefined;
@@ -2293,11 +2349,34 @@ type FramedPicture = Pick<
   ImageBlock,
   'width' | 'height' | 'altText' | 'crop' | 'resource' | 'alpha'
 > &
-  PictureColors;
+  PictureColors &
+  ShapeTransform;
 
-/** A picture of the document in its frame, or nothing where the page cannot show it. */
-function pictureHtml(image: FramedPicture, ctx: EmitCtx, look: ReadonlyArray<string> = []): string {
-  const lines = metafileHtml(image, ctx, look);
+/**
+ * A picture of the document in its frame, or nothing where the page cannot show it.
+ *
+ * @param back    What stands behind it, if anything.
+ * @param inPlace Whether the page has a place for it, and no line makes room.
+ */
+function pictureHtml(
+  image: FramedPicture,
+  ctx: EmitCtx,
+  back?: ShapeBlock,
+  inPlace = false,
+): string {
+  const turn = pictureTurn(image);
+  const look = back ? backCss(back, turn) : [];
+  const setAs = (how: ReadonlyArray<string>): string => framedHtml(image, ctx, look, how);
+  return turn ? turnedHtml(turn, image, inPlace, setAs) : setAs([]);
+}
+
+function framedHtml(
+  image: FramedPicture,
+  ctx: EmitCtx,
+  look: ReadonlyArray<string>,
+  turn: ReadonlyArray<string>,
+): string {
+  const lines = metafileHtml(image, ctx, [...look, ...turn]);
   if (lines !== undefined) return lines;
   const src = pictureSrc(image.resource, ctx);
   if (!src) return '';
@@ -2309,7 +2388,7 @@ function pictureHtml(image: FramedPicture, ctx: EmitCtx, look: ReadonlyArray<str
   if (image.alpha !== undefined && image.alpha < 1) drawn.push(`opacity:${fmt(image.alpha)}`);
   // A filter is of no size and out of the way of what stands beside the picture.
   const kept = filter && `<svg style="position:absolute;width:0;height:0">${filter}</svg>`;
-  return kept + imgHtml(src, image, look, drawn);
+  return kept + imgHtml(src, image, look, drawn, turn);
 }
 
 /** A metafile the page holds: the id it is named by, and the size it was drawn at. */

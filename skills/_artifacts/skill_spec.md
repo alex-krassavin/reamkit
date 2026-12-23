@@ -4133,6 +4133,22 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### A turned or mirrored picture in HTML — 2026-12-24, reamkit 1.40.1 (v1 after the slide's number)
+
+- **Before:** HTML set every picture upright, whatever its `a:xfrm` says of `@rot`, `@flipH` and `@flipV` (§20.1.7.6), and told
+  nothing of it. PDF, SVG and `.docx` turn them.
+- **Now:** it is mirrored and then turned about its middle, as in the PDF (`turnedHtml` in `src/html/html-writer.ts`), with the
+  window of its crop, its line and its ground. In a flow it has the room it reaches over, so that no words run under it. On a
+  sheet it turns in its place. The shadow turns with it unless `rotWithShape="0"` (§20.1.8.45), which CSS would turn: it is
+  turned back.
+- **Counted:** 16 of 2283 corpus files (10 .docx, 4 .pptx, 2 .xlsx), nine looked at in Chrome beside our PDF. Two more have a turned
+  or mirrored picture cut to a shape, which was drawn right: that is a shape filled with it.
+- **Open:** a turned *shape* has the room of its upright box in HTML and lies over what is beside it, or past the page's left
+  edge (tdf134174.pptx). A mirrored EMF or WMF is mirrored in HTML, while the loss for it, which holds for a page, is told of
+  all outputs alike; no corpus file has one.
+- **Skills:** none. **Docs:** `scope.md`.
+- **Checks:** `tests/html-picture-turn.test.ts`, 9 cases, 8 fail on the code before.
+
 ### The slide's number in a master's own text box — 2026-12-24, reamkit 1.40.1 (v1 after a placeholder's insets)
 
 - **Before:** `a:fld type="slidenum"` (§21.1.2.2.4) was its saved text, which a master and a layout have as "‹#›": a deck
@@ -4345,7 +4361,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **`washLine`** and `PictureWash` moved from src/layout/line-paint.ts to src/core/drawingml/picture-colors.ts, beside the
   other colours of a picture. No PDF changes by a byte.
 - **Open:** one colour changed for another (`a:clrChange`; tdf113163.pptx) a photograph keeps in every format, and the loss
-  says so. A picture in HTML is neither turned nor mirrored. A picture that fills a part of a chart keeps its colours and tells.
+  says so. A picture that fills a part of a chart keeps its colours and tells.
 - **Skills:** none speaks of a picture's colours. **Docs:** `scope.md`.
 - **Counted:** 9 of 2283 corpus files change in HTML (eight .pptx, msobrightnesscontrast.docx), 8 in SVG of the 22 that recolour a
   picture or let the page through one, none in PDF. Eight looked at in headless Chrome beside our PDF or LibreOffice's (the ninth,

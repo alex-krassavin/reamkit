@@ -577,7 +577,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   black and white and its opacity (`a:duotone`, `a:grayscl`, `a:biLevel`, `a:alphaModFix`, VML's
   `@grayscale` and `@bilevel`, and those of a `.doc`) are drawn in every one of the three; one colour
   changed for another (`a:clrChange`) only in an EMF or WMF, and told of in a photograph. HTML shows the picture
-  unturned, but cropped, coloured and as see-through as it is in the file. A crop
+  cropped, turned, mirrored, coloured and as see-through as it is in the file. A crop
   that goes past the picture's edge leaves that part of its frame free, in DrawingML, in VML
   and in a `.doc`. A picture that
   fills a shape stands in it in HTML too, stretched, cropped or repeated. What HTML and
