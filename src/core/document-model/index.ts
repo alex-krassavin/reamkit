@@ -43,6 +43,7 @@ export type {
   ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
+  ChartBarShape,
   ChartMarkerSymbol,
   ChartPlacement,
   ChartPlacements,

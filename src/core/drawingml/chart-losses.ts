@@ -59,10 +59,6 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
       'of its words, of an axis, of a 3-D part or of any part of an .xls chart',
   },
   flat: { severity: 'degraded', detail: 'a 3-D line or area chart is drawn flat' },
-  barShape: {
-    severity: 'degraded',
-    detail: 'the cylinders, cones or pyramids of a 3-D bar chart are drawn as boxes',
-  },
   labelKeys: {
     severity: 'dropped',
     detail: 'the keys of the legend beside the data labels of a chart are left out',

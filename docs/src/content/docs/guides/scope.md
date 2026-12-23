@@ -1124,7 +1124,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   walls, its bars, areas, slices, bubbles and markers, and their keys in the legend — are
   filled as shapes are: with a gradient, a picture stretched or tiled, a colour one sees
   through, or nothing.
-- **3-D charts in three dimensions.** A 3-D bar or column chart stands as boxes in a
+- **3-D charts in three dimensions.** A 3-D bar or column chart stands as boxes, cylinders, cones or pyramids in a
   box of walls and a floor, seen as its view (`c:view3D`) turns and tilts it: each
   bar `depthPercent` of its width deep, its top and side shaded as Excel shades
   them, the gridlines round the walls, the walls and floor filled and ruled as the
@@ -1288,8 +1288,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   caption and value).
 - **Parts of charts.** Trend lines, error bars, a data table under the plot and a stacked
   chart's series lines are left out, and so are the legend keys beside data labels; shapes drawn over a chart are drawn, but not written
-  back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs, a 3-D surface in flat colours without light and shade, a 3-D line or area
-  chart flat, and a 3-D bar that is a cylinder or a cone as a box. A pattern that fills a part of a chart is its even tone, and so is a gradient along
+  back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs, a 3-D surface in flat colours without light and shade, and a 3-D line or area
+  chart flat. A pattern that fills a part of a chart is its even tone, and so is a gradient along
   a line or over a band of a surface; a picture is not stacked up a bar nor put on the sides of a
   3-D one, and is left out of a chart written back. The shadows of a chart's frame, plot, series,
   points and markers are drawn; those of its words, its axes, a 3-D chart's parts and an `.xls`

@@ -609,6 +609,47 @@ describe('the groups and axes of an .xls chart', () => {
     expect(categories(0x01, 3)).not.toHaveProperty('catTickLabelPos');
   });
 
+  it('stands bars and a pie in space, as Chart3d says (§2.4.46)', () => {
+    const solid = (...fields: ReadonlyArray<number>): Rec =>
+      rec(0x103a, Uint8Array.of(...u16(...fields)));
+    // Turned 20, from 15 above, 80 % deep with a gap of 40 %.
+    const seen = solid(20, 15, 30, 100, 80, 40, 0x16);
+    const group = [seen];
+    expect(chartOf({ group }).bar3D).toEqual({
+      rotX: 15,
+      rotY: 20,
+      depthPercent: 80,
+      gapDepth: 40,
+    });
+    expect(chartOf({ group: [solid(0, -20, 0, 0, 5, 0, 0)] }).bar3D).toMatchObject({
+      rotX: -20,
+      depthPercent: 20,
+    });
+    const pie = chartOf({ kind: 'pie', group: [solid(90, 30, 0, 0, 100, 0, 0)] });
+    expect(pie.pie3D).toEqual({ rotX: 30, rotY: 90 });
+    expect(chartOf({}).bar3D).toBeUndefined();
+    // The walls and the floor stand among the axes' lines (§2.4.12 AxisLine, id 3).
+    const axes = [
+      ...axis(0, axisLine(3, lineFormat({ icv: 0x17 }), areaFormat(0x16))),
+      ...axis(1, axisLine(3, AUTO_LINE, AUTO_AREA)),
+    ];
+    const wall = { fillHex: 'C0C0C0', line: { colorHex: '808080', widthPt: 0.25 } };
+    expect(chartOf({ group, axes })).toMatchObject({ backWall: wall, sideWall: wall, floor: {} });
+    expect(chartOf({ axes })).not.toHaveProperty('backWall');
+  });
+
+  it('gives 3-D bars the shapes of Chart3DBarShape, the group’s and a series’ own (§2.4.47)', () => {
+    const shape = (riser: number, taper: number) => rec(0x105f, Uint8Array.of(riser, taper));
+    const group = [
+      rec(0x103a, Uint8Array.of(...u16(20, 15, 30, 100, 100, 150, 0x16))),
+      ...dataFormat([shape(1, 1)]),
+    ];
+    const chart = chartOf({ series: [[], dataFormat([shape(0, 2)], { yi: 1 })], group });
+    expect(chart.bar3D!.shape).toBe('cone');
+    expect(chart.series.map((s) => s.barShape)).toEqual([undefined, 'pyramidToMax']);
+    expect(chart.undrawn).toBeUndefined();
+  });
+
   it('labels an axis that states no format in its values’ own', () => {
     const linked = chartRecords({ values: { r0: 0, r1: 2, c0: 0, c1: 0 } })[3]!.slice();
     linked[8] = 9;

@@ -6387,6 +6387,22 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Skills:** none. `scope.md` says it now.
 - **Checks:** `tests/chart-log-axis.test.ts` (13), one in `tests/xls-chart-format.test.ts`, two of `tests/chart-losses.test.ts` turned round.
 
+### The shapes of 3-D bars, and 3-D charts from .xls — 2026-12-23, after reamkit 1.40.0
+
+- **Change:** the bars of a 3-D chart are cylinders, cones and pyramids where the group's §21.2.2.177 `c:shape` or a series' own says so (`Chart.bar3D.shape`, `ChartSeries.barShape`; `chart-bar-shapes.ts`), and are written back so. They
+  were boxes, and the loss `barShape` said it; it is gone.
+- **Measured** in Excel for Mac 16.118's print of our probe `ch7b` (eight charts): a round bar is seen as wide as the hypotenuse of its box's width and depth on the page (12.5 pt for 11.6 and 4.2), brightest in the middle (1.06 of its colour) and
+  falling with the square of the way to its sides (0.66); one that lies is brightest a third of the way down (1.12 to 0.66). Tops are 0.76, right ends 0.635, as a box's. A cone or a pyramid runs to a point at its value, a stack of them is one, and
+  what leans back catches more light: a pyramid's front 0.45 of the tangent of its lean, a cone's highlight 2.4 times as fast. One `ToMax` is cut off where the greatest bar's would go on, as [MS-OI29500] says of §21.2.3.42 ST_Shape.
+- **Inferred:** bars below zero hang with their base up; lying cones have no light from leaning; a series' rule goes round the outline and the cap.
+- **LibreOffice 26.8** draws the same shapes but none cut off (`coneToMax` is a cone); its profile follows it.
+- **.xls:** a bar or pie group with §2.4.46 Chart3d is drawn in space: its turn, height of the eye, depth and gap; its walls and floor from §2.4.12 AxisLine's id 3, its shapes from §2.4.47 Chart3DBarShape. Both were drawn flat, and nothing said so.
+  No .xls, .doc or .ppt of the corpus holds a Chart3d record; checked on LibreOffice's .xls of `ch7b`. An automatic wall is left unfilled: inferred.
+- **Open:** a chart seen in perspective (`c:rAngAx` 0) is drawn with right angles; the front plane of the box stands up to 4 pt off Excel's.
+- **Counted** in the 71 corpus files with charts: chart-prop.docx changes, in both profiles: its boxes are cylinders, as in LibreOffice's.
+- **Skills:** none. `scope.md` says it now.
+- **Checks:** `tests/chart-bar-shapes.test.ts` (10), two in `tests/xls-chart-format.test.ts`, two of `tests/chart-losses.test.ts` turned round.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`
@@ -6400,7 +6416,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
     the shapes drawn over a chart, where their part anchors any (drawn since 1.40.0).
   - **Degraded:** an .xls bubble chart drawn as a scatter (§2.4.243 Scatter's fBubbles), a
     3-D line or area chart drawn flat, bars that are cylinders, cones or pyramids drawn as
-    boxes (§2.4.47 Chart3DBarShape), a logarithmic axis drawn linear (drawn since 1.40.0; §2.4.341 ValueRange's
+    boxes (drawn since 1.40.0; §2.4.47 Chart3DBarShape), a logarithmic axis drawn linear (drawn since 1.40.0; §2.4.341 ValueRange's
     fLog).
   - **A frame whose part holds no chart we can read**, in a document, a deck or a sheet; on
     a sheet a chart of a kind Office 2016 brought too, and a diagram without a cached

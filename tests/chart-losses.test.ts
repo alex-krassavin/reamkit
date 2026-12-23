@@ -148,10 +148,8 @@ describe('what is drawn over a chart, or how', () => {
       'degraded: a 3-D line or area chart is drawn flat',
     ]);
     const shaped = (shape: string) => inPlot(group('bar3DChart', `${ser()}${shape}`));
-    expect(shaped('<c:shape val="cone"/>')).toEqual([
-      'degraded: the cylinders, cones or pyramids of a 3-D bar chart are drawn as boxes',
-    ]);
-    expect(shaped('<c:shape val="box"/>')).toEqual([]);
+    // Cylinders, cones and pyramids are drawn.
+    expect(shaped('<c:shape val="cone"/>')).toEqual([]);
   });
 
   it('is reported where shapes are drawn over it', () => {
@@ -225,8 +223,8 @@ describe('what is drawn over a chart, or how', () => {
     expect(undrawn({ kind: 0x101a, group: [line(0)] })).toEqual(['dropLines']);
     expect(undrawn({ kind: 0x1018, group: [line(0)] })).toBeUndefined();
     expect(undrawn({ kind: 0x1018, group: [chart3d] })).toEqual(['flat']);
-    expect(undrawn({ group: [chart3d, ...bars(1, 0)] })).toEqual(['barShape']);
-    expect(undrawn({ group: [chart3d, ...bars(0, 0)] })).toBeUndefined();
+    // Cylinders, cones and pyramids are drawn.
+    expect(undrawn({ group: [chart3d, ...bars(1, 0)] })).toBeUndefined();
     expect(undrawn({ chart: [rec(0x1063, new Uint8Array(2))] })).toEqual(['dataTable']);
     // A logarithmic axis is drawn as one.
     expect(undrawn({ axes: scale(0x20) })).toBeUndefined();

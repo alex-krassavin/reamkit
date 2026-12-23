@@ -11,6 +11,7 @@
 import type {
   Chart,
   ChartAxisMarks,
+  ChartBarShape,
   ChartBox,
   ChartBubbles,
   ChartDataPoint,
@@ -208,6 +209,7 @@ const AXIS_SERIES = 2;
 const LINE_AXIS = 0;
 const LINE_MAJOR_GRIDLINES = 1;
 const LINE_MINOR_GRIDLINES = 2;
+const LINE_WALLS = 3;
 const REC_NUMBER = 0x0203;
 const REC_BEGIN = 0x1033;
 const REC_END = 0x1034;
@@ -409,6 +411,7 @@ export function parseBiffChart(
     const sized = bubblesOf(group?.typeRecord) !== undefined;
     const varied =
       group?.varied === true && (groupType === 'pie' || ((groupType === 'bar' || sized) && alone));
+    const barShape = main && groupType === 'bar' ? barShapeOf(seriesNodes[index]!) : undefined;
     const sizeCells = sized ? cellsOf(refs.sizes)?.flat() : undefined;
     const cachedSizes = sized ? dataCache(cache, SI_BUBBLE_SIZES).get(index) : undefined;
     const bubbleSizes = sizeCells
@@ -429,6 +432,7 @@ export function parseBiffChart(
       ...(notAvailable.length > 0 ? { notAvailable } : {}),
       ...(name ? { name } : {}),
       ...(varied === (groupType === 'pie') ? {} : { varyColors: varied }),
+      ...(barShape ? { barShape } : {}),
       ...paintOf(
         formatOf(index, group),
         groupType,
@@ -530,6 +534,7 @@ export function parseBiffChart(
       ? secondaryAxisOf(secondary, formats, linked)
       : {}),
     ...arrangementOf(main?.typeRecord),
+    ...solidOf(main, primary, formats),
   };
 }
 
@@ -623,9 +628,6 @@ function undrawnIn(
       found.add('flatBubbles');
     const deep = kids.some((n) => n.type === REC_CHART3D);
     if (deep && (type === 'line' || type === 'area')) found.add('flat');
-    if (deep && type === 'bar' && [...kids, ...seriesNodes.flat()].some(isShapedBar)) {
-      found.add('barShape');
-    }
     const isLine = type === 'line' || type === 'scatter' || typeRecord?.type === REC_RADAR;
     const isOne = groups.length === 1 && seriesNodes.length === 1;
     if (isLine && isOne && varied && !bubblesOf(typeRecord)) found.add('oneColorLine');
@@ -740,11 +742,67 @@ function surfaceSheet(
   };
 }
 
-/** A DataFormat whose bars taper, or stand on a round base (§2.4.47 Chart3DBarShape). */
-function isShapedBar(format: ChartNode): boolean {
-  if (format.type !== REC_DATAFORMAT) return false;
-  const shape = format.kids.find((n) => n.type === REC_CHART3DBARSHAPE);
-  return shape !== undefined && (shape.data[0] !== 0 || shape.data[1] !== 0);
+/** §2.4.46 Chart3d — how the bars or the pie of a group stand in space, and the walls round the bars. */
+function solidOf(
+  group: ChartGroup | undefined,
+  axes: ReadonlyArray<ChartNode>,
+  host: FormatHost,
+): Partial<Chart> {
+  const data = group?.kids.find((n) => n.type === REC_CHART3D)?.data;
+  if (!group || !data || data.length < 14) return {};
+  const rotX = Math.min(90, Math.max(-90, (u16(data, 2) << 16) >> 16));
+  const rotY = u16(data, 0) % 360;
+  if (group.type === 'pie') return { pie3D: { rotX, rotY } };
+  if (group.type !== 'bar') return {};
+  const shape = barShapeOf(group.kids);
+  const walls = wallOf(axes, AXIS_CATEGORY, host);
+  const floor = wallOf(axes, AXIS_VALUE, host);
+  return {
+    bar3D: {
+      rotX,
+      rotY,
+      depthPercent: Math.min(2000, Math.max(20, u16(data, 8))),
+      gapDepth: Math.min(500, u16(data, 10)),
+      ...(shape && shape !== 'box' ? { shape } : {}),
+    },
+    ...(walls ? { backWall: walls, sideWall: walls } : {}),
+    ...(floor ? { floor } : {}),
+  };
+}
+
+/** §2.4.12 AxisLine's id 3: after a category axis the walls of a 3-D chart, after a value axis its floor. */
+function wallOf(
+  axes: ReadonlyArray<ChartNode>,
+  wType: number,
+  host: FormatHost,
+): ChartSurface | undefined {
+  const kids = axes.find((n) => n.type === REC_AXIS && u16(n.data, 0) === wType)?.kids ?? [];
+  const at = kids.findIndex((n) => n.type === REC_AXISLINE && u16(n.data, 0) === LINE_WALLS);
+  if (at < 0) return undefined;
+  const next = kids.findIndex((n, i) => i > at && n.type === REC_AXISLINE);
+  const formats = formatRecords(kids.slice(at + 1, next < 0 ? undefined : next));
+  const fillHex = fillOf(formats, 'none', host);
+  return {
+    ...(fillHex === 'none' ? {} : { fillHex }),
+    ...withFill(areaFillOf(formats, host)),
+    ...(formats.line && (u16(formats.line, 8) & 1) === 0
+      ? { line: lineOf(formats, autoRule(host.theme), host) }
+      : {}),
+  };
+}
+
+const BAR_SHAPES: ReadonlyArray<ReadonlyArray<ChartBarShape>> = [
+  ['box', 'pyramid', 'pyramidToMax'],
+  ['cylinder', 'cone', 'coneToMax'],
+];
+
+/** §2.4.47 Chart3DBarShape — whether bars stand on a round base, and how they taper; of a group or a series. */
+function barShapeOf(nodes: ReadonlyArray<ChartNode>): ChartBarShape | undefined {
+  const shape = nodes
+    .filter((n) => n.type === REC_DATAFORMAT && u16(n.data, 0) === WHOLE_SERIES)
+    .flatMap((n) => n.kids)
+    .find((n) => n.type === REC_CHART3DBARSHAPE);
+  return shape && BAR_SHAPES[shape.data[0] ?? 0]?.[shape.data[1] ?? 0];
 }
 
 /**

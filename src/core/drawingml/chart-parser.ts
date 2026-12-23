@@ -12,6 +12,7 @@ import type {
   ChartAutomatic,
   ChartAxisMarks,
   ChartBand,
+  ChartBarShape,
   ChartBox,
   ChartBubbles,
   ChartDataLabels,
@@ -404,6 +405,7 @@ export function parseChart(
           1,
         ) ?? NaN)
       : NaN;
+  const groupShape = group ? barShapeOf(group) : undefined;
   const bar3D =
     group && poIs(group, 'c:bar3DChart')
       ? {
@@ -411,6 +413,7 @@ export function parseChart(
           rotY: ((viewAngle('c:rotY', plainRotY) % 360) + 360) % 360,
           depthPercent: Math.min(2000, Math.max(20, viewPercent('c:depthPercent', 100))),
           gapDepth: Number.isFinite(gapDepthRaw) ? Math.min(500, Math.max(0, gapDepthRaw)) : 150,
+          ...(groupShape && groupShape !== 'box' ? { shape: groupShape } : {}),
         }
       : undefined;
   const serAxNode =
@@ -945,14 +948,12 @@ function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndraw
     for (const own of poChildren(part)) {
       if (poIs(own, 'c:serLines') && tag !== 'c:ofPieChart') found.add('seriesLines');
       if (poIs(own, 'c:dropLines') && TYPE_OF_TAG[tag] === 'area') found.add('dropLines');
-      if (isShapedBar(own)) found.add('barShape');
       if (isSolidBubble(own)) found.add('flatBubbles');
       if (showsKey(own, by2007)) found.add('labelKeys');
       if (!poIs(own, 'c:ser')) continue;
       for (const said of poChildren(own)) {
         if (poIs(said, 'c:trendline')) found.add('trendline');
         if (poIs(said, 'c:errBars')) found.add('errorBars');
-        if (isShapedBar(said)) found.add('barShape');
         if (showsKey(said, by2007)) found.add('labelKeys');
         if (tag === 'c:bubbleChart' && isSolidBubble(said)) found.add('flatBubbles');
       }
@@ -992,9 +993,20 @@ function undrawnFills(chart: PoNode, chartSpace: PoNode | undefined): ReadonlyAr
 
 const hasPicture = (spPr: PoNode): boolean => poChildren(spPr).some((c) => poIs(c, 'a:blipFill'));
 
-/** A `c:shape` that makes a 3-D bar something other than a box. */
-function isShapedBar(node: PoNode): boolean {
-  return poIs(node, 'c:shape') && (poVal(node) ?? 'box') !== 'box';
+/** §21.2.3.42 ST_Shape. */
+const BAR_SHAPES: ReadonlySet<string | undefined> = new Set<ChartBarShape>([
+  'box',
+  'cylinder',
+  'cone',
+  'coneToMax',
+  'pyramid',
+  'pyramidToMax',
+]);
+
+/** §21.2.2.177 `c:shape` — what a group's or a series' 3-D bars are. */
+function barShapeOf(node: PoNode): ChartBarShape | undefined {
+  const shape = poVal(poChildren(node).find((c) => poIs(c, 'c:shape')));
+  return BAR_SHAPES.has(shape) ? (shape as ChartBarShape) : undefined;
 }
 
 /** §21.2.2.184 — whether data labels, or one of them, show the key of their series. */
@@ -1147,6 +1159,7 @@ function parseSeries(
   const bubbleSizes = sizeNode ? denseNumbers(sizeNode, most) : undefined;
   const bubbleSizesRef = refFormula(sizeNode);
   const invertsNegative = inverts(ser) ?? invertsUnsaid;
+  const barShape = barShapeOf(ser);
   const pointInverts = poChildren(ser).flatMap((dPt) => {
     const own = poIs(dPt, 'c:dPt') ? inverts(dPt) : undefined;
     const idx = poIntAttr(
@@ -1202,6 +1215,7 @@ function parseSeries(
     ...(bubbleSizes ? { bubbleSizes } : {}),
     ...(bubbleSizesRef ? { bubbleSizesRef } : {}),
     ...(invertsNegative ? { invertsNegative } : {}),
+    ...(barShape ? { barShape } : {}),
     ...(pointInverts.length > 0 ? { pointInverts } : {}),
     ...(negativeHex && negativeHex !== 'FFFFFF' ? { negativeHex } : {}),
     ...(name ? { name } : {}),

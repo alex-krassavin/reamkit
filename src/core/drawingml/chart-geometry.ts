@@ -8,6 +8,7 @@
 import type {
   Chart,
   ChartAxisMarks,
+  ChartBarShape,
   ChartBox,
   ChartDataLabels,
   ChartLabelField,
@@ -30,6 +31,7 @@ import type {
 } from '@/core/document-model';
 
 import type { FittedNames, NameStep } from '@/core/drawingml/chart-axis-labels';
+import type { BarSolid } from '@/core/drawingml/chart-bar-shapes';
 import type { InsideSpot } from '@/core/drawingml/chart-pie-labels';
 import type { PlacedBox } from '@/core/drawingml/chart-placement';
 import type { SeenBox, SheetLine, SheetPoint } from '@/core/drawingml/chart-surface';
@@ -56,6 +58,7 @@ import { excelCurve, naturalSpline } from '@/core/drawingml/chart-curves';
 import { dateScale } from '@/core/drawingml/chart-date-axis';
 import { shadedFill, withFill } from '@/core/drawingml/chart-fill';
 import { withShadow } from '@/core/drawingml/chart-effects';
+import { facesOf, isRound, widthAt } from '@/core/drawingml/chart-bar-shapes';
 import {
   LABEL_INSET_PT,
   insideEnd,
@@ -2698,7 +2701,7 @@ function barOutline(series: ChartSeries, idx?: number): Partial<ChartRect> {
 }
 
 export function buildBarScene(
-  chart: Chart,
+  chart: LaidChart,
   wPt: number,
   hPt: number,
   measure: MeasureText,
@@ -2760,8 +2763,15 @@ export function buildBarScene(
   const barW = Math.max(f.slot * barShare, chart.dateAxis ? LEAST_BAR_PT : 0);
   // In 3-D the bars are gathered and drawn back to front once all are placed.
   const boxes: Array<BarBox> = [];
-  const put = (rect: ChartRect, lift: readonly [number, number] = [0, 0]): void => {
-    if (f.depth) boxes.push({ rect, lift });
+  const shapes = chart.series.map(({ barShape }) => {
+    const shape = barShape ?? view?.shape ?? 'box';
+    // LibreOffice has none that are cut off.
+    if (!chart.byLibreOffice || !shape.endsWith('ToMax')) return shape;
+    return shape === 'coneToMax' ? 'cone' : 'pyramid';
+  });
+  // A bar runs from `base` to `end`, and it or its stack to `own`, from where the axis is crossed.
+  const put = (rect: ChartRect, s: number, base: number, end: number, own: number): void => {
+    if (f.depth) boxes.push({ rect, shape: shapes[s]!, base, end, own });
     else f.rects.push(cutToPlot(rect, f));
   };
   const values: Array<{
@@ -2779,6 +2789,11 @@ export function buildBarScene(
       const denom = percent
         ? barIdx.reduce((a, i) => a + Math.abs(chart.series[i]!.values[c] ?? 0), 0) || 1
         : 1;
+      const reach = [0, 0];
+      for (const s of barIdx) {
+        const v = plots[s]!(c) === 'value' ? (chart.series[s]!.values[c] ?? 0) / denom : 0;
+        reach[v >= 0 ? 0 : 1]! += v;
+      }
       let cumPos = 0;
       let cumNeg = 0;
       for (const s of barIdx) {
@@ -2792,8 +2807,12 @@ export function buildBarScene(
         const lo = Math.min(o0, o1);
         const span = Math.abs(o1 - o0);
         const look = barLook(chart, series, s, c);
-        if (horizontal) put({ x: f.x0 + lo, y: along, w: span, h: barW, ...look });
-        else put({ x: along, y: f.y0 + lo, w: barW, h: span, ...look });
+        const zero = f.valueOffset(0);
+        const whole = f.valueOffset(reach[v >= 0 ? 0 : 1]!) - zero;
+        const rect = horizontal
+          ? { x: f.x0 + lo, y: along, w: span, h: barW }
+          : { x: along, y: f.y0 + lo, w: barW, h: span };
+        put({ ...rect, ...look }, s, o0 - zero, o1 - zero, whole);
         // A label the chart sets itself is left out of a bar too thin for it.
         const own =
           atPoint(series.pointLabels, c) !== undefined ||
@@ -2829,10 +2848,10 @@ export function buildBarScene(
         const along = slotStart + b * pitch;
         if (horizontal) {
           const bx = f.x0 + f.zeroOffset + Math.min(0, len);
-          put({ x: bx, y: along, w: Math.abs(len), h: barW, ...look });
+          put({ x: bx, y: along, w: Math.abs(len), h: barW, ...look }, s, 0, len, len);
         } else {
           const by = f.y0 + f.zeroOffset + Math.min(0, len);
-          put({ x: along, y: by, w: barW, h: Math.abs(len), ...look });
+          put({ x: along, y: by, w: barW, h: Math.abs(len), ...look }, s, 0, len, len);
         }
         if (!labelled) continue;
         const base = (horizontal ? f.x0 : f.y0) + f.zeroOffset;
@@ -2873,10 +2892,26 @@ export function buildBarScene(
     boxes.sort(
       (a, b) => first * (across(a.rect) - across(b.rect)) || then * (up(a.rect) - up(b.rect)),
     );
-    for (const { rect } of boxes) {
+    const boxed = shapes.every((shape) => shape === 'box');
+    const most = boxes.reduce((m, box) => Math.max(m, Math.abs(box.own)), 0);
+    for (const box of boxes) {
+      const { rect } = box;
       const front = { ...rect, x: rect.x + shift.dx, y: rect.y + shift.dy };
-      pushBarFaces(polygons, front, own);
-      f.rects.push(front);
+      if (boxed) {
+        pushBarFaces(polygons, front, own);
+        f.rects.push(front);
+        continue;
+      }
+      const widths = [box.base, box.end].map((at) => widthAt(box.shape, at, box.own, most));
+      const [low, high] = box.end < box.base ? widths.reverse() : widths;
+      pushSolid(polygons, front, {
+        front,
+        lying: horizontal,
+        back: own,
+        deepPt: barW * (view.depthPercent / 100),
+        round: isRound(box.shape),
+        ends: [low!, high!],
+      });
     }
   }
   for (const { point, spot, lift } of values) {
@@ -2923,7 +2958,30 @@ function cutToPlot(r: ChartRect, f: CartesianFrame): ChartRect {
 /** A 3-D bar, its front as a flat chart would draw it. */
 interface BarBox {
   readonly rect: ChartRect;
-  readonly lift: readonly [number, number];
+  readonly shape: ChartBarShape;
+  /** Where it begins and ends, and where it or its stack does, from where the axis is crossed. */
+  readonly base: number;
+  readonly end: number;
+  readonly own: number;
+}
+
+/** A bar of a chart whose bars are not all boxes: every side of it in turn, its front too. */
+function pushSolid(polygons: Array<ChartPolygon>, look: ChartRect, solid: BarSolid): void {
+  const rule = look.strokeHex
+    ? {
+        strokeHex: look.strokeHex,
+        widthPt: look.strokeWidthPt ?? 0.75,
+        ...(look.strokeDash ? { strokeDash: look.strokeDash } : {}),
+      }
+    : undefined;
+  for (const { points, share, edge } of facesOf(solid)) {
+    if (share === undefined && !rule) continue;
+    polygons.push({
+      points,
+      ...(share !== undefined ? shadedPaint(look, share) : {}),
+      ...(edge ? rule : {}),
+    });
+  }
 }
 
 /**

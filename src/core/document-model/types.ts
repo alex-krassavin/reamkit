@@ -2862,7 +2862,7 @@ export type ChartType =
 /**
  * What a chart holds and nothing draws: a part of one, a chart of another kind
  * beside it (`surfacePart`), or a look it is drawn without (`flatBubbles`, `flat`,
- * `unlitSurface`, `barShape`, `evenTone`, `stretchedPicture`).
+ * `unlitSurface`, `evenTone`, `stretchedPicture`).
  */
 export type ChartUndrawn =
   | 'surfacePart'
@@ -2880,7 +2880,6 @@ export type ChartUndrawn =
   | 'oneColorLine'
   | 'effects'
   | 'flat'
-  | 'barShape'
   | 'labelKeys';
 
 /** A per-point colour override (`c:dPt`) at series index `idx`. */
@@ -2960,6 +2959,8 @@ export interface ChartSeries {
    * other end. Bubbles are white below zero whatever it says ([MS-OI29500]).
    */
   readonly invertsNegative?: boolean;
+  /** §21.2.2.177 `c:shape` — what its own bars are in a 3-D chart; absent, what the chart's are. */
+  readonly barShape?: ChartBarShape;
   /** The points that say otherwise than their series whether they are turned round. */
   readonly pointInverts?: ReadonlyArray<{ readonly idx: number; readonly inverts: boolean }>;
   /** `c14:invertSolidFillFmt` — the colour of its bars that are; absent, white. */
@@ -3051,6 +3052,9 @@ export interface ChartSeries {
    */
   readonly line?: ChartLineStyle;
 }
+
+/** §21.2.3.42 ST_Shape — a 3-D bar's: one `ToMax` is cut off where the greatest bar's would go on. */
+export type ChartBarShape = 'box' | 'cylinder' | 'cone' | 'coneToMax' | 'pyramid' | 'pyramidToMax';
 
 /**
  * §21.2.2.107 `c:symbol` (ST_MarkerStyle) — the shape of a scatter/line
@@ -3523,6 +3527,8 @@ export interface Chart {
     readonly rotY: number;
     readonly depthPercent: number;
     readonly gapDepth: number;
+    /** §21.2.2.177 `c:shape` — what its bars are, where they are no boxes. */
+    readonly shape?: ChartBarShape;
   };
   /** §21.2.2.204 — what a surface chart says beyond its series. */
   readonly surface?: ChartSurfaceSheet;

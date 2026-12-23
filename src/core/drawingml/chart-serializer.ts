@@ -342,7 +342,7 @@ function groupXml(
     `<c:gapWidth val="${whole(chart.gapPercent ?? 150, 0, 500)}"/>`;
   if (first && chart.bar3D) {
     const depth = `<c:gapDepth val="${whole(chart.bar3D.gapDepth, 0, 500)}"/>`;
-    return `<c:bar3DChart>${head}${depth}<c:shape val="box"/>${axIds}<c:axId val="0"/></c:bar3DChart>`;
+    return `<c:bar3DChart>${head}${depth}<c:shape val="${chart.bar3D.shape ?? 'box'}"/>${axIds}<c:axId val="0"/></c:bar3DChart>`;
   }
   // Stacked bars lie in one column only where they overlap whole.
   const overlap = whole(chart.overlapPercent ?? (stacked ? 100 : 0), -100, 100);
@@ -521,6 +521,7 @@ function seriesXml(
       ? `<c:bubbleSize>${numbersXml({}, s.bubbleSizes ?? s.values.map(() => 1), at(s.bubbleSizesRef) && s.bubbleSizesRef)}</c:bubbleSize>`
       : '') +
     (bubbles ? '<c:bubble3D val="0"/>' : '') +
+    (type === 'bar' && s.barShape ? `<c:shape val="${s.barShape}"/>` : '') +
     // Office smooths a line that does not say; a radar's never is.
     (lined && type !== 'radar' ? `<c:smooth val="${s.smooth ? 1 : 0}"/>` : '') +
     (type === 'bar' && s.negativeHex ? negativeColorXml(s.negativeHex) : '') +
