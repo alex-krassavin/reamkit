@@ -49,16 +49,27 @@ import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawi
 import { columnUnitTwips } from '@/excel/print-model';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { MediaParts } from '@/excel/writer/media';
+import {
+  SPILLS_XML,
+  calcPrXml,
+  externalBookPart,
+  externalReferencesXml,
+  formulaXml,
+  isSpelled,
+} from '@/excel/writer/formulas-xml';
 import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
 import { formatNumbers, stylesXml } from '@/excel/writer/styles-xml';
 import {
+  DRAWING_NS,
   MAIN_NS,
+  R_NS,
   XML_DECL,
   cellRef,
   escapeAttr,
   escapeCellText,
   escapeText,
   rangeRef,
+  transitional,
 } from '@/excel/writer/xml';
 
 const encoder = new TextEncoder();
@@ -74,6 +85,10 @@ const REL_STYLES = 'http://schemas.openxmlformats.org/officeDocument/2006/relati
 const REL_TABLE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/table';
 const REL_CHARTSHEET =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet';
+const REL_EXTERNAL_LINK =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink';
+const REL_METADATA =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata';
 const REL_THEME = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme';
 const REL_IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
 const REL_DRAWING = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing';
@@ -87,14 +102,15 @@ const C_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
 const CT_WORKBOOK = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
 const CT_WORKSHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
 const CT_CHARTSHEET = 'application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml';
+const CT_EXTERNAL_LINK =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml';
+const CT_METADATA = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml';
 const CT_THEME = 'application/vnd.openxmlformats-officedocument.theme+xml';
 const CT_CORE_PROPERTIES = 'application/vnd.openxmlformats-package.core-properties+xml';
 const CT_SHARED_STRINGS =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml';
 const CT_STYLES = 'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml';
 const CT_TABLE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml';
-
-const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /**
  * Serialize a {@link SheetDoc} back to a `.xlsx` (E-SHEET SD1). The first writer
@@ -184,6 +200,15 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
       cells,
     });
 
+    const unspelled = s.grid.cells.filter((c) => c.formula && !isSpelled(c.formula)).length;
+    if (unspelled > 0) {
+      losses.push({
+        severity: 'degraded',
+        feature: FEATURES.formulas,
+        detail: `${unspelled} formula(s) could not be written; their cells keep the results`,
+        where: `sheet "${s.name}"`,
+      });
+    }
     if (wsRels.length > 0) worksheetRels.push({ sourcePart: wsPath, relationships: wsRels });
 
     worksheetParts.push({
@@ -191,7 +216,7 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
       data: encoder.encode(
         chartOnly
           ? chartSheetXml(s.grid, drawingRelId)
-          : worksheetXml(s.grid, rules, tableRelIds, drawingRelId),
+          : worksheetXml(s.grid, sheet.sharedStrings, rules, tableRelIds, drawingRelId),
       ),
       contentType: chartOnly ? CT_CHARTSHEET : CT_WORKSHEET,
     });
@@ -215,21 +240,51 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
   }
   const properties = corePropertiesXml(sheet.info);
 
-  // Shared strings + styles come after the sheets in the relationship list.
-  const sstRid = `rId${sheet.sheets.length + 1}`;
-  const stylesRid = `rId${sheet.sheets.length + 2}`;
-  workbookRels.push(rel(sstRid, REL_SHARED_STRINGS, 'sharedStrings.xml'));
+  // Shared strings, styles and the rest come after the sheets in the relationship list.
+  const relate = (type: string, target: string): string => {
+    const id = `rId${workbookRels.length + 1}`;
+    workbookRels.push(rel(id, type, target));
+    return id;
+  };
+  relate(REL_SHARED_STRINGS, 'sharedStrings.xml');
   const styles = stylesXml(sheet.styles, rules.inline, rules.formatId, colors);
-  if (styles !== undefined) workbookRels.push(rel(stylesRid, REL_STYLES, 'styles.xml'));
-  if (theme) {
-    workbookRels.push(rel(`rId${sheet.sheets.length + 3}`, REL_THEME, 'theme/theme1.xml'));
+  if (styles !== undefined) relate(REL_STYLES, 'styles.xml');
+  if (theme) relate(REL_THEME, 'theme/theme1.xml');
+  const formulaParts: Array<OpcPart> = [];
+  if (sheet.sheets.some((s) => s.grid.cells.some((c) => c.formula?.spills))) {
+    relate(REL_METADATA, 'metadata.xml');
+    formulaParts.push({
+      path: 'xl/metadata.xml',
+      data: encoder.encode(SPILLS_XML),
+      contentType: CT_METADATA,
+    });
   }
+  const externalBooks = (sheet.externalBooks ?? []).map((book, i) => {
+    const path = `externalLinks/externalLink${i + 1}.xml`;
+    formulaParts.push({
+      path: `xl/${path}`,
+      data: externalBookPart(book),
+      contentType: CT_EXTERNAL_LINK,
+    });
+    drawingRels.push({
+      sourcePart: `xl/${path}`,
+      relationships: book.targets.map(({ id, type, target }) => ({
+        id,
+        type: transitional(type),
+        target,
+        targetMode: 'External',
+      })),
+    });
+    return relate(REL_EXTERNAL_LINK, path);
+  });
 
   const bytes = buildOpcPackage({
     parts: [
       {
         path: 'xl/workbook.xml',
-        data: encoder.encode(workbookXml(sheetEntries, sheet, theme && sheet.theme?.version)),
+        data: encoder.encode(
+          workbookXml(sheetEntries, sheet, externalBooks, theme && sheet.theme?.version),
+        ),
         contentType: CT_WORKBOOK,
       },
       ...worksheetParts,
@@ -243,6 +298,7 @@ export function writeXlsx(sheet: SheetDoc): WriteResult {
       ...(styles !== undefined
         ? [{ path: 'xl/styles.xml', data: encoder.encode(styles), contentType: CT_STYLES }]
         : []),
+      ...formulaParts,
       ...media.parts,
       ...(properties
         ? [
@@ -419,20 +475,14 @@ function themePart(theme: SheetTheme | undefined): Uint8Array | undefined {
   if (!theme) return undefined;
   const text = new TextDecoder().decode(theme.xml);
   if (text.includes(DRAWING_NS)) return theme.xml;
-  if (!text.includes(STRICT_DRAWING_NS)) return undefined;
-  return encoder.encode(
-    text
-      .replaceAll(STRICT_DRAWING_NS, DRAWING_NS)
-      .replaceAll('http://purl.oclc.org/ooxml/officeDocument/relationships', R_NS),
-  );
+  const named = transitional(text);
+  return named.includes(DRAWING_NS) ? encoder.encode(named) : undefined;
 }
-
-const DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
-const STRICT_DRAWING_NS = 'http://purl.oclc.org/ooxml/drawingml/main';
 
 function workbookXml(
   sheets: ReadonlyArray<{ name: string; sheetId: number; rid: string; hidden: boolean }>,
-  { definedNames, date1904 }: SheetDoc,
+  { definedNames, date1904, calculation }: SheetDoc,
+  externalBooks: ReadonlyArray<string>,
   themeVersion: number | undefined,
 ): string {
   const sheetTags = sheets
@@ -462,7 +512,9 @@ function workbookXml(
     `<workbook xmlns="${MAIN_NS}" xmlns:r="${R_NS}">` +
     (properties ? `<workbookPr${properties}/>` : '') +
     `<sheets>${sheetTags}</sheets>` +
+    externalReferencesXml(externalBooks) +
     definedNamesXml +
+    calcPrXml(calculation) +
     '</workbook>'
   );
 }
@@ -471,6 +523,7 @@ function workbookXml(
 
 function worksheetXml(
   grid: ParsedWorksheet,
+  sharedStrings: ReadonlyArray<string>,
   tables: RuleTables,
   tableRelIds: ReadonlyArray<string> = [],
   drawingRelId?: string,
@@ -514,7 +567,7 @@ function worksheetXml(
       const style = styleByRow.get(r);
       const format = style === undefined ? '' : ` s="${style}" customFormat="1"`;
       return `<row r="${r + 1}"${format}${heightAttrs}${hidden}>${cells
-        .map(cellXml)
+        .map((c) => cellXml(c, sharedStrings))
         .join('')}</row>`;
     })
     .join('');
@@ -773,17 +826,29 @@ function breaksXml(tag: string, breaks: ReadonlyArray<number> | undefined): stri
   return `<${tag} count="${breaks.length}" manualBreakCount="${breaks.length}">${brks}</${tag}>`;
 }
 
-function cellXml(cell: WorksheetCell): string {
-  const ref = cellRef(cell.row, cell.column);
-  const sAttr = cell.styleIndex !== undefined ? ` s="${cell.styleIndex}"` : '';
-  // `n` is the default type and is emitted without a t attribute (round-trips).
-  const tAttr = cell.type === 'n' ? '' : ` t="${cell.type}"`;
-  if (cell.type === 'inlineStr') {
-    const text = cell.inlineText ?? '';
-    return `<c r="${ref}"${sAttr}${tAttr}><is><t xml:space="preserve">${escapeCellText(text)}</t></is></c>`;
+function cellXml(cell: WorksheetCell, sharedStrings: ReadonlyArray<string>): string {
+  const { formula, styleIndex, inlineText } = cell;
+  const formulaTag = formulaXml(formula);
+  // §18.18.11 — the text a formula comes to stands in its cell (`str`), not among
+  // the workbook's own.
+  const isResult = formulaTag !== '' && (cell.type === 's' || cell.type === 'inlineStr');
+  const type = isResult ? 'str' : cell.type;
+  const value = !isResult
+    ? cell.rawValue
+    : cell.type === 's'
+      ? (sharedStrings[Number(cell.rawValue)] ?? '')
+      : (inlineText ?? '');
+  const start =
+    `<c r="${cellRef(cell.row, cell.column)}"` +
+    (styleIndex !== undefined ? ` s="${styleIndex}"` : '') +
+    // `n` is the default type and is emitted without a t attribute (round-trips).
+    (type === 'n' ? '' : ` t="${type}"`) +
+    (formula?.spills ? ' cm="1"' : '');
+  if (type === 'inlineStr') {
+    return `${start}><is><t xml:space="preserve">${escapeCellText(inlineText ?? '')}</t></is></c>`;
   }
-  if (cell.rawValue === '') return `<c r="${ref}"${sAttr}${tAttr}/>`;
-  return `<c r="${ref}"${sAttr}${tAttr}><v>${escapeCellText(cell.rawValue)}</v></c>`;
+  const inner = formulaTag + (value === '' ? '' : `<v>${escapeCellText(value)}</v>`);
+  return inner === '' ? `${start}/>` : `${start}>${inner}</c>`;
 }
 
 // ── sharedStrings.xml ──────────────────────────────────────────────────────

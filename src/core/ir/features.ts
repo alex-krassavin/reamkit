@@ -21,6 +21,7 @@ export const FEATURES = {
   tables: 'tables',
   tablesNested: 'tables.nested',
   cellFormatting: 'cellFormatting',
+  formulas: 'formulas',
   lists: 'lists',
   sections: 'sections',
   headersFooters: 'headersFooters',

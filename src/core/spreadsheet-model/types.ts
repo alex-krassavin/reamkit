@@ -10,6 +10,28 @@ import type { SheetCellAnchor } from '@/core/ir/sheet';
 /** ECMA-376 §18.3.1.4 — `<c t="...">` cell value type. */
 export type CellType = 'n' | 's' | 'str' | 'b' | 'd' | 'e' | 'inlineStr';
 
+/**
+ * §18.3.1.40 `<f>` — the formula of a cell, whose value is its result. With
+ * neither `text` nor `shared` the cell has one that is not spelled out: a data
+ * table's, or one of an `.xls` whose tokens the reader has no words for.
+ */
+export interface CellFormula {
+  /** The formula as the file has it, without the `=`. */
+  readonly text?: string;
+  /**
+   * `t="shared"`, `si` — the number of a formula many cells share. The first of
+   * them has its text, and the others move its references as far as they are away.
+   */
+  readonly shared?: number;
+  /** The cells the results of an array formula fill, or those that share this one. */
+  readonly range?: MergedRange;
+  /**
+   * An array formula whose results take as many cells as they need, as those of
+   * Excel 365 do; it is not entered as an array (`cm`, [MS-XLSX] §2.6.217).
+   */
+  readonly spills?: true;
+}
+
 /** §18.3.1.4 `<c>` — one parsed cell: its position, type, raw value and style index. */
 export interface WorksheetCell {
   readonly column: number;
@@ -32,6 +54,8 @@ export interface WorksheetCell {
    * the workbook, and until then no one knows what the cell holds.
    */
   readonly uncalculated?: true;
+  /** The formula that `rawValue` is the result of. */
+  readonly formula?: CellFormula;
 }
 
 /** §18.3.1.13 `<col>` — a width (in character units) for the column span `min..max`. */

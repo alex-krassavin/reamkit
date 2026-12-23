@@ -1415,6 +1415,30 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A workbook written again keeps its formulas — 2026-12-23, reamkit 1.40.0 (v1 after bac6c68)
+
+- **Change:** the formulas of an `.xlsx` and of an `.xls` are in the tree (`WorksheetCell.formula`) and are written beside their results. They were
+  left out without a word: 217 of the corpus's `.xlsx` have any, and a workbook read and written was one of numbers alone.
+- **As the file has them:** a shared formula stays shared, by its number, so that reading a workbook to print it works no formula out for
+  each cell (no slower with 13,176 of them, 51710.xlsx); an array formula keeps its cells, and one that spills (`cm`, 3 workbooks) its part
+  `metadata.xml`. The text of a result stands in its cell, `t="str"`.
+- **`.xls`:** the texts are those the rules of conditional formats are read with, `biffFormulaText`; formulas that share one (`SHRFMLA`)
+  each get their own, an array's (`ARRAY`) stands in its first cell. It costs 5 µs a formula, 50 ms for the 10,197 of 15228.xls. A cell
+  whose formula comes to a text without a character is kept: it was left out, with its borders (15556.xls, 1,047 cells in two files).
+- **How a workbook is worked out** (`<calcPr>`, §18.2.2) is written as it was stated: by hand, in circles, with the digits shown. `calcId` says
+  which Excel left the results, and stays. An `.xls` has none, and Excel works through what is written from one as it opens it.
+- **Other workbooks** (§18.14, 26 files): `[1]` in a formula is the first of the workbook's external parts, so these are kept as they are, each
+  at its place, also one whose part is missing. Nine files were written with names that read `[1]` and nothing for it to mean.
+- **Told of:** formulas the file does not spell out, by sheet, their results kept: a data table's, a shared one without its first cell, and
+  those of an `.xls` that read another workbook or have tokens without words here (10 in 13796.xls and 14330-1.xls).
+- **Checked:** the trees of 637 workbooks have the same formulas before and after; of 26,128 formulas none names a sheet, a table or
+  a workbook that is not there, but for those whose own file has none (empty_ext_defined_name.xlsx and five more).
+- **Inferred:** that Excel takes them. No written workbook was opened in Excel.
+- **Left out:** `ca`, which says a formula is to be worked out each time: a volatile function is in any case.
+- **Both profiles:** the same. **Skills:** `convert-documents` read anew, says nothing of it. **Docs:** `scope.md`.
+- **Checks:** `tests/xlsx-writer-formulas.test.ts`, 15 cases, 14 failing on the code before. Two of the 12 `.xls` print otherwise: 15556.xls has
+  the rule under a cell it had lost, 15228.xls the same picture.
+
 ### A workbook written again keeps its theme, its page bands and what it says of itself — 2026-12-23, reamkit 1.40.0 (v1 after bac6c68)
 
 - **How it was found:** each of the 654 corpus workbooks was read, written with `writeXlsx` and read again, and the two trees were
@@ -1437,7 +1461,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checked against the schemas** of ECMA-376: 3,977 parts of 637 workbooks. What is left is what the file had (an attribute `panose` of
   one digit, a cell of type `d`, which the first edition's schema does not have) and `xml:space`, which Excel writes as well.
 - **Inferred:** that Excel opens them. No written workbook was opened in Excel.
-- **Open, not written and not told of yet:** formulas (217 workbooks), shapes (43), notes (38), pivot tables (29), pictures (28), runs of a
+- **Open, not written and not told of yet:** formulas (217 workbooks, the entry above), shapes (43), notes (38), pivot tables (29), pictures (28), runs of a
   text (23), links (20), controls and embedded objects. A fill's or a border's colour by its name: the colour itself is written.
 - **Both profiles:** the same; a profile has no part in it.
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.

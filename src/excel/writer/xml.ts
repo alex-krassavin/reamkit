@@ -4,6 +4,12 @@
 import { escapeXmlText } from '@/core/opc/xml-entities';
 
 /** The declaration every part opens with. */
+/** §22.8 — the relationships a part names by their ids. */
+export const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+/** §20.1 — DrawingML's own elements, a theme's among them. */
+export const DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+
 export const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 /** SpreadsheetML's own namespace. */
 export const MAIN_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -63,4 +69,22 @@ export function escapeAttr(s: string): string {
  */
 export function escapeCellText(s: string): string {
   return markup(s.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replaceAll('\r', '_x000D_'));
+}
+
+// ISO 29500 Strict calls the same elements by other namespaces.
+const STRICT: ReadonlyArray<readonly [strict: string, transitional: string]> = [
+  ['http://purl.oclc.org/ooxml/spreadsheetml/main', MAIN_NS],
+  ['http://purl.oclc.org/ooxml/drawingml/main', DRAWING_NS],
+  ['http://purl.oclc.org/ooxml/officeDocument/relationships', R_NS],
+];
+
+/**
+ * A part, or a relationship's type, as a transitional workbook has it: a part of
+ * the other kind inside one is a part Excel does not know.
+ *
+ * @param text What a strict or a transitional workbook says.
+ * @returns The same in the transitional names.
+ */
+export function transitional(text: string): string {
+  return STRICT.reduce((out, [strict, name]) => out.replaceAll(strict, name), text);
 }

@@ -302,6 +302,37 @@ export interface Sheet {
   readonly activeXControls?: ReadonlyArray<SheetActiveXControl>;
 }
 
+/** §18.2.2 `<calcPr>` — how a workbook is worked out, and who did it last. */
+export interface SheetCalculation {
+  /** `calcId`: the version of Excel's calculation that left the results. */
+  readonly version?: number;
+  /** `fullCalcOnLoad`: every formula is to be worked out when it is opened. */
+  readonly onLoad?: true;
+  /** Worked out when its user says so, or all of it but the data tables. */
+  readonly mode?: 'manual' | 'autoNoTable';
+  /** Formulas that come round to themselves are gone through again and again. */
+  readonly iterate?: { readonly count?: number; readonly delta?: number };
+  /** `fullPrecision="0"`: with the digits a cell shows, not those it has. */
+  readonly asShown?: true;
+  /** `refMode="R1C1"`: columns go by numbers in what its user sees and types. */
+  readonly r1c1?: true;
+}
+
+/**
+ * §18.14 — another workbook the formulas of this one read, `[1]` in their text
+ * being the first: where it is, its sheets and names, and what its cells held.
+ */
+export interface SheetExternalBook {
+  /** The part's XML, as it was stored. */
+  readonly xml: Uint8Array;
+  /** Where it points: a file, by the id its XML names it by. */
+  readonly targets: ReadonlyArray<{
+    readonly id: string;
+    readonly type: string;
+    readonly target: string;
+  }>;
+}
+
 /** A workbook's theme as its file holds it. */
 export interface SheetTheme {
   /** The theme part's XML, as it was stored. */
@@ -359,6 +390,9 @@ export interface SheetDoc {
    * needed; what is in the file stays the one place that has them all.
    */
   readonly theme?: SheetTheme;
+  readonly calculation?: SheetCalculation;
+  /** The other workbooks its formulas read, in the order their numbers have. */
+  readonly externalBooks?: ReadonlyArray<SheetExternalBook>;
   /**
    * §18.3.1.59 — how many embedded objects (`<oleObject progId="Package">` and the
    * like) the workbook keeps no preview of. The others are among a sheet's

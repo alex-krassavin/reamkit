@@ -5,6 +5,7 @@
 import { XMLParser } from 'fast-xml-parser';
 
 import type { DefinedName } from '@/core/spreadsheet-model';
+import type { SheetCalculation } from '@/core/ir/sheet';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -70,6 +71,10 @@ export interface ParsedWorkbook {
    * theme the workbook was made with: 124226 in Excel 2007's and 2010's.
    */
   readonly themeVersion?: number;
+  /** §18.2.2 `<calcPr>`; undefined where it says nothing. */
+  readonly calculation?: SheetCalculation;
+  /** §18.2.9 `<externalReferences>` — the other workbooks, by their relationships. */
+  readonly externalBooks: ReadonlyArray<string>;
 }
 
 /**
@@ -82,7 +87,13 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
   const tree = parser.parse(xml) as Record<string, unknown>;
   const workbook = tree['workbook'];
   if (!workbook || typeof workbook !== 'object') {
-    return { sheets: [], date1904: false, definedNames: [], office2007: false };
+    return {
+      sheets: [],
+      date1904: false,
+      definedNames: [],
+      office2007: false,
+      externalBooks: [],
+    };
   }
   const wbObj = workbook as Record<string, unknown>;
   const date1904 = parseDate1904(wbObj);
@@ -98,9 +109,18 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
       ? Number(strAttr(properties as Record<string, unknown>, 'defaultThemeVersion') ?? NaN)
       : NaN;
   const themeVersion = Number.isFinite(stated) ? { themeVersion: stated } : {};
+  const calculation = parseCalculation(wbObj['calcPr']);
+  const common = {
+    date1904,
+    definedNames,
+    office2007,
+    ...themeVersion,
+    ...(calculation ? { calculation } : {}),
+    externalBooks: parseExternalBooks(wbObj),
+  };
   const sheets = wbObj['sheets'];
   if (!sheets || typeof sheets !== 'object') {
-    return { sheets: [], date1904, definedNames, office2007, ...themeVersion };
+    return { sheets: [], ...common };
   }
   const sheetRaw = (sheets as Record<string, unknown>)['sheet'];
   const items = Array.isArray(sheetRaw) ? sheetRaw : sheetRaw !== undefined ? [sheetRaw] : [];
@@ -116,7 +136,54 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     const hidden = state === 'hidden' || state === 'veryHidden';
     out.push({ name, sheetId: sheetId ?? '', relationshipId: rId, ...(hidden ? { hidden } : {}) });
   }
-  return { sheets: out, date1904, definedNames, office2007, ...themeVersion };
+  return { sheets: out, ...common };
+}
+
+function parseCalculation(node: unknown): SheetCalculation | undefined {
+  if (!node || typeof node !== 'object') return undefined;
+  const obj = node as Record<string, unknown>;
+  const on = (name: string): boolean => ['1', 'true'].includes(strAttr(obj, name) ?? '');
+  const number = (name: string): number | undefined => {
+    const value = Number(strAttr(obj, name) ?? NaN);
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+  };
+  const version = number('calcId');
+  const count = number('iterateCount');
+  const delta = number('iterateDelta');
+  const mode = strAttr(obj, 'calcMode');
+  const calculation: SheetCalculation = {
+    ...(version !== undefined ? { version } : {}),
+    ...(on('fullCalcOnLoad') ? { onLoad: true as const } : {}),
+    ...(mode === 'manual' || mode === 'autoNoTable' ? { mode } : {}),
+    ...(on('iterate')
+      ? {
+          iterate: {
+            ...(count !== undefined ? { count } : {}),
+            ...(delta !== undefined ? { delta } : {}),
+          },
+        }
+      : {}),
+    ...(['0', 'false'].includes(strAttr(obj, 'fullPrecision') ?? '')
+      ? { asShown: true as const }
+      : {}),
+    ...(strAttr(obj, 'refMode') === 'R1C1' ? { r1c1: true as const } : {}),
+  };
+  return Object.keys(calculation).length > 0 ? calculation : undefined;
+}
+
+function parseExternalBooks(wbObj: Record<string, unknown>): Array<string> {
+  const node = wbObj['externalReferences'];
+  if (!node || typeof node !== 'object') return [];
+  const raw = (node as Record<string, unknown>)['externalReference'];
+  const items = Array.isArray(raw) ? raw : raw !== undefined ? [raw] : [];
+  // One without its relationship still counts: the numbers go by their places.
+  return items.map((item) =>
+    item && typeof item === 'object'
+      ? (strAttr(item as Record<string, unknown>, 'r:id') ??
+        strAttr(item as Record<string, unknown>, 'id') ??
+        '')
+      : '',
+  );
 }
 
 function parseDefinedNames(wbObj: Record<string, unknown>): Array<DefinedName> {

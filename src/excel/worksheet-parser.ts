@@ -5,6 +5,7 @@
 import { XMLParser } from 'fast-xml-parser';
 
 import type {
+  CellFormula,
   CellType,
   CfOperator,
   CfRule,
@@ -202,6 +203,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
   // column + 1" in the current row. Track running positions so r-less producers
   // (e.g. 56278.xlsx) don't render empty.
   let currentRow = -1;
+  const shared = new Set<number>();
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue;
     const obj = row as Record<string, unknown>;
@@ -220,7 +222,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     const rowCells = Array.isArray(cellRaw) ? cellRaw : cellRaw !== undefined ? [cellRaw] : [];
     let prevCol = -1;
     for (const c of rowCells) {
-      const parsed = parseCell(c, currentRow, prevCol + 1);
+      const parsed = parseCell(c, currentRow, prevCol + 1, shared);
       if (!parsed) continue;
       prevCol = parsed.column;
       cells.push(parsed);
@@ -1328,7 +1330,49 @@ function parseTableParts(ws: Record<string, unknown>): Array<string> {
   return out;
 }
 
-function parseCell(c: unknown, fallbackRow: number, fallbackCol: number): WorksheetCell | null {
+/**
+ * §18.3.1.40 `<f>` — a cell's formula.
+ *
+ * @param node   The element, or its text alone.
+ * @param spills Whether the cell is one that spills (`cm`).
+ * @param shared The numbers of the shared formulas met so far; the cell that has
+ *               the text of one adds its own.
+ * @returns The formula, undefined for an element that says nothing.
+ */
+function parseFormula(
+  node: unknown,
+  spills: boolean,
+  shared: Set<number>,
+): CellFormula | undefined {
+  // The lines of a formula end as XML ends them, whatever the file had.
+  const text = textOf(node).replace(/\r\n?/g, '\n').trim();
+  const obj = asObjectNode(node);
+  const kind = obj ? strAttr(obj, 't') : undefined;
+  const ref = obj ? strAttr(obj, 'ref') : undefined;
+  const range = ref !== undefined ? parseAreaRef(ref) : undefined;
+  if (kind === 'dataTable') return {};
+  if (obj && kind === 'shared') {
+    const index = Number(strAttr(obj, 'si') ?? NaN);
+    if (text === '') return shared.has(index) ? { shared: index } : {};
+    if (!Number.isInteger(index) || !range || shared.has(index)) return { text };
+    shared.add(index);
+    return { text, shared: index, range };
+  }
+  if (text === '') return undefined;
+  if (kind !== 'array') return { text };
+  return {
+    text,
+    ...(range ? { range } : {}),
+    ...(range && spills ? { spills: true as const } : {}),
+  };
+}
+
+function parseCell(
+  c: unknown,
+  fallbackRow: number,
+  fallbackCol: number,
+  shared: Set<number>,
+): WorksheetCell | null {
   if (!c || typeof c !== 'object') return null;
   const obj = c as Record<string, unknown>;
   const ref = strAttr(obj, 'r');
@@ -1369,10 +1413,15 @@ function parseCell(c: unknown, fallbackRow: number, fallbackCol: number): Worksh
   // that is the only place the index is worth carrying.
   const vmStr = type === 'e' ? strAttr(obj, 'vm') : undefined;
   const vm = vmStr !== undefined ? Number(vmStr) : undefined;
+  const formula =
+    obj['f'] === undefined
+      ? undefined
+      : parseFormula(obj['f'], strAttr(obj, 'cm') !== undefined, shared);
   const base = {
     column: address.column,
     row: address.row,
     type,
+    ...(formula ? { formula } : {}),
     ...(vm !== undefined && Number.isInteger(vm) && vm > 0 ? { valueMetadataIndex: vm } : {}),
   } as const;
   if (type === 'inlineStr') {

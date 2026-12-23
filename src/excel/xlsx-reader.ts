@@ -20,6 +20,7 @@ import type {
   SheetChartRef,
   SheetComment,
   SheetDoc,
+  SheetExternalBook,
   SheetFormControl,
   SheetHyperlink,
   SheetImageRef,
@@ -171,7 +172,8 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
   const pkg = OpcPackage.open(xlsx);
   const workbookData = pkg.getPart(WORKBOOK_PART);
   if (!workbookData) throw new Error('Not a valid xlsx: missing xl/workbook.xml');
-  const { sheets, date1904, definedNames, office2007, themeVersion } = parseWorkbook(workbookData);
+  const { sheets, date1904, definedNames, office2007, themeVersion, calculation, externalBooks } =
+    parseWorkbook(workbookData);
   if (sheets.length === 0) throw new Error('xlsx has no sheets');
 
   const sharedStringsData = pkg.getPart(SHARED_STRINGS_PART);
@@ -753,6 +755,10 @@ export function readXlsxToSheetDoc(xlsx: Uint8Array, losses: Array<Loss> = []): 
     resources,
     themePalette,
     ...(theme ? { theme } : {}),
+    ...(calculation ? { calculation } : {}),
+    ...(externalBooks.length > 0
+      ? { externalBooks: storedExternalBooks(pkg, workbookRels, externalBooks) }
+      : {}),
     ...(embeddedObjects > 0 ? { embeddedObjects } : {}),
     ...(metafilePictures > 0 ? { metafilePictures } : {}),
     ...(info ? { info } : {}),
@@ -1098,6 +1104,25 @@ function buildThemePalette(
     break;
   }
   return palette;
+}
+
+// §18.14 — the parts of the other workbooks, one for each number a formula may
+// have in its brackets: a part that is missing leaves an empty one.
+function storedExternalBooks(
+  pkg: OpcPackage,
+  workbookRels: ReadonlyArray<Relationship>,
+  ids: ReadonlyArray<string>,
+): Array<SheetExternalBook> {
+  return ids.map((id) => {
+    const rel = workbookRels.find((r) => r.id === id);
+    const part = rel ? pkg.resolveRelatedPart(WORKBOOK_PART, rel) : undefined;
+    if (!part) return { xml: new Uint8Array(), targets: [] };
+    const targets = pkg
+      .getPartRelationships(part.path)
+      .filter((r) => r.targetMode === 'External')
+      .map((r) => ({ id: r.id, type: r.type, target: r.target }));
+    return { xml: part.data, targets };
+  });
 }
 
 // §20.1.6.9 — the theme part, and the pictures its fills name.

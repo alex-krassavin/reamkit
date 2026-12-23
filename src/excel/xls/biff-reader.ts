@@ -14,6 +14,7 @@
 import type { Chart, ShapeBlock, ShapeFill, ShapeTextBody } from '@/core/document-model';
 import type {
   Sheet,
+  SheetCalculation,
   SheetCellAnchor,
   SheetCellPoint,
   SheetChartRef,
@@ -24,6 +25,7 @@ import type {
   SheetNoteBox,
 } from '@/core/ir/sheet';
 import type {
+  CellFormula,
   ColumnStyle,
   ColumnWidth,
   DataValidation,
@@ -46,7 +48,7 @@ import type { ArtRect } from '@/core/ole/art-place';
 import type { DrawingDefaults, EscherAnchor, EscherShape } from '@/excel/xls/escher';
 
 import type { BiffChartHost } from '@/excel/xls/biff-chart';
-import type { FormulaBook } from '@/excel/xls/biff-formula';
+import type { FormulaBook, FormulaCell } from '@/excel/xls/biff-formula';
 import type { RuleBook } from '@/excel/xls/biff-rules';
 import type { TextObject } from '@/excel/xls/shape-words';
 import type { ChartSheet } from '@/excel/chart-cells';
@@ -91,7 +93,15 @@ const REC = {
   LABEL: 0x0204,
   RSTRING: 0x00d6,
   BOOLERR: 0x0205,
+  CALCCOUNT: 0x000c, // §2.4.32 how often circular formulas are gone through
+  CALCMODE: 0x000d, // §2.4.35 when the workbook is worked out
+  CALCPRECISION: 0x000e, // §2.4.36 with the digits a cell has, or those it shows
+  CALCREFMODE: 0x000f, // §2.4.37 whether columns go by letters
+  CALCDELTA: 0x0010, // §2.4.33 the change circular formulas end at
+  CALCITER: 0x0011, // §2.4.34 whether they are gone through again
   FORMULA: 0x0006,
+  ARRAY: 0x0221, // §2.4.4 the formula of an array, after its first cell
+  SHRFMLA: 0x04bc, // §2.4.277 the formula many cells share, after their first
   STRING: 0x0207,
   BLANK: 0x0201, // §2.4.20 a cell that holds nothing but its format
   MULBLANK: 0x00be, // §2.4.174 a run of them in one row
@@ -368,6 +378,8 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   }
   placed.sort((a, b) => a.tab - b.tab);
   const sheets = placed.map((p) => p.sheet);
+  const [first] = read.values();
+  const calculation = parseCalculation(globals, first?.records ?? []);
   if (sheets.length === 0) throw new Error('.xls has no worksheets');
 
   return {
@@ -386,7 +398,42 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     date1904,
     resources,
     ...(chartData.size > 0 ? { chartData } : {}),
+    ...(calculation ? { calculation } : {}),
   };
+}
+
+// §2.4.32 to §2.4.37 — how the workbook is worked out: each sheet says it, and
+// all say the same. No version of a calculation is known: Excel works through
+// such a workbook as it opens it.
+function parseCalculation(
+  globals: ReadonlyArray<BiffRecord>,
+  sheet: ReadonlyArray<BiffRecord>,
+): SheetCalculation | undefined {
+  const of = (records: ReadonlyArray<BiffRecord>, type: number): Uint8Array | undefined =>
+    records.find((rec) => rec.type === type && rec.data.length >= 2)?.data;
+  const word = (type: number): number | undefined => {
+    const data = of(sheet, type);
+    return data && readU16(data, 0);
+  };
+  const mode = word(REC.CALCMODE);
+  const count = word(REC.CALCCOUNT);
+  const delta = of(sheet, REC.CALCDELTA);
+  const precision = of(globals, REC.CALCPRECISION);
+  const calculation: SheetCalculation = {
+    ...(mode === 0 ? { mode: 'manual' as const } : {}),
+    ...(mode === 2 ? { mode: 'autoNoTable' as const } : {}),
+    ...(word(REC.CALCITER) === 1
+      ? {
+          iterate: {
+            ...(count !== undefined ? { count } : {}),
+            ...(delta && delta.length >= 8 ? { delta: readF64(delta, 0) } : {}),
+          },
+        }
+      : {}),
+    ...(precision && readU16(precision, 0) === 0 ? { asShown: true as const } : {}),
+    ...(word(REC.CALCREFMODE) === 0 ? { r1c1: true as const } : {}),
+  };
+  return Object.keys(calculation).length > 0 ? calculation : undefined;
 }
 
 // Concatenate a record's data with its immediately-following CONTINUE records'
@@ -650,6 +697,8 @@ function readSheet(
     if (cell.column > maxColumn) maxColumn = cell.column;
   };
 
+  const cellFormula = sheetFormulas(records, book.formulas);
+
   for (let i = 0; i < records.length; i++) {
     const rec = records[i]!;
     const d = rec.data;
@@ -713,7 +762,8 @@ function readSheet(
       }
       case REC.FORMULA: {
         const cell = formulaCell(d, records[i + 1]);
-        if (cell) add(cell);
+        const formula = cellFormula(d, cell);
+        add(formula ? { ...cell, formula } : cell);
         break;
       }
       case REC.MERGECELLS: {
@@ -1807,10 +1857,62 @@ function strCell(row: number, column: number, style: number, text: string): Work
   return { column, row, type: 'inlineStr', rawValue: '', inlineText: text, styleIndex: style };
 }
 
+// §2.4.127 — a cell's formula stands in its record, or in one of its own where
+// many cells have the same (SHRFMLA) or one fills many (ARRAY): PtgExp names the
+// cell it follows. A table of trials (PtgTbl) is spelled out nowhere.
+function sheetFormulas(
+  records: ReadonlyArray<BiffRecord>,
+  book: FormulaBook,
+): (formula: Uint8Array, cell: FormulaCell) => CellFormula | undefined {
+  const own = new Map<string, { readonly data: Uint8Array; readonly array: boolean }>();
+  const key = (row: number, column: number): string => `${row},${column}`;
+  let last = '';
+  for (const { type, data } of records) {
+    if (type === REC.FORMULA && data.length >= 4) last = key(readU16(data, 0), readU16(data, 2));
+    else if (type === REC.SHRFMLA && data.length >= 10) own.set(last, { data, array: false });
+    else if (type === REC.ARRAY && data.length >= 14) own.set(last, { data, array: true });
+  }
+  const text = (
+    data: Uint8Array,
+    lengthAt: number,
+    cell: FormulaCell,
+  ): { readonly text?: string } => {
+    const from = lengthAt + 2;
+    const formula = biffFormulaText(
+      data.subarray(from, from + readU16(data, lengthAt)),
+      book,
+      cell,
+    );
+    return formula === undefined ? {} : { text: formula };
+  };
+  return (data, cell) => {
+    if (data.length < 24) return {};
+    if (data[22] !== PTG_EXP || data.length < 27) return text(data, 20, cell);
+    const at = key(readU16(data, 23), readU16(data, 25));
+    const shared = own.get(at);
+    if (!shared) return {};
+    if (!shared.array) return text(shared.data, 8, cell);
+    // The other cells of an array have the results alone.
+    if (at !== key(cell.row, cell.column)) return undefined;
+    return {
+      ...text(shared.data, 12, cell),
+      range: {
+        startRow: readU16(shared.data, 0),
+        endRow: readU16(shared.data, 2),
+        startColumn: shared.data[4] ?? 0,
+        endColumn: shared.data[5] ?? 0,
+      },
+    };
+  };
+}
+
+/** §2.5.198.58 PtgExp — the formula is in the record that follows the cell it names. */
+const PTG_EXP = 0x01;
+
 // §2.4.127 FORMULA — the cached result. When the last two bytes are 0xFFFF the
 // result is non-numeric: a string (the following STRING record), a boolean, an
 // error, or blank; otherwise the 8 bytes are an IEEE double.
-function formulaCell(d: Uint8Array, next: BiffRecord | undefined): WorksheetCell | undefined {
+function formulaCell(d: Uint8Array, next: BiffRecord | undefined): WorksheetCell {
   const row = readU16(d, 0);
   const col = readU16(d, 2);
   const style = readU16(d, 4);
@@ -1826,7 +1928,8 @@ function formulaCell(d: Uint8Array, next: BiffRecord | undefined): WorksheetCell
     if (kind === 2) {
       return { column: col, row, type: 'e', rawValue: errorText(d[8] ?? 0), styleIndex: style };
     }
-    return undefined; // 3 = blank string → no cell
+    // 3 is a text without a character: `=""`. The cell has its format and its formula.
+    return { column: col, row, type: 'str', rawValue: '', styleIndex: style };
   }
   return numCell(row, col, style, String(readF64(d, 6)));
 }

@@ -264,8 +264,11 @@ it where only its place in points is known, and a sheet keeps its default column
 and row height, so the two line up whatever program opens them. The formats of whole
 columns and rows are written with them. So are the workbook's theme, its headers and
 footers, whether notes and headings are printed, what it says of itself (title, author,
-dates), its own table styles and a sheet that is nothing but a chart. Formulas, pictures,
-shapes, comments and hyperlinks are not written yet: a cell keeps its result.
+dates), its own table styles and a sheet that is nothing but a chart. Formulas are
+written beside their results, those of an `.xls` too, with the way the workbook is worked
+out and the other workbooks they read; a formula the file does not spell out (a data
+table's, or one of an `.xls` that reads another workbook) is reported and its cell keeps
+the result. Pictures, shapes, comments and hyperlinks are not written yet.
 
 **Words no reader sees** — a page laid out for PDF or SVG can hold words that do
 not show: under a shape or a picture drawn over them, past the edge of the paper
