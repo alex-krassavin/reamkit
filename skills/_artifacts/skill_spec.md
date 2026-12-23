@@ -1770,6 +1770,21 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Bytes and last paragraphs that Word needs in a written .docx — 2026-12-23, reamkit 1.40.0 (v1 after 990c50c)
+
+- **Change:** U+007F to U+009F in a text are written as the characters Windows-1252 has at those bytes ("\x92" is a
+  curly apostrophe), and the five it leaves undefined are left out. A text box or a cell that ends in a table gets a last
+  paragraph of one point, an empty one a plain one.
+- **Why:** Word for Mac opened no file that held such a character (our probe zapf1, 16.12), and the schema wants a
+  paragraph last in a cell; a text box takes the same content. Whether Word refuses a text box without one was not
+  tried.
+- **Counted:** 5 of the 2633 written corpus files change: three with such a character (forum-mso-en4-134670.xlsx,
+  bug1795263.pdf, a `.ppt` of POI's) and two with a text box that ended in a table (tblppr-shape, tdf102466).
+- **Left as they are:** two copies hold a page wider than Word's 22 inches (function_based_shading_cmyk.pdf, 26 inches,
+  bug65228.pptx, 27); what Word does with them was not tried.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/docx-writer.test.ts`, `tests/drawings-in-text-boxes.test.ts`.
+
 ### Drawings inside a text box in a written .docx — 2026-12-23, reamkit 1.40.0 (v1 after 990c50c)
 
 - **Change:** a shape or a group inside a text box is written as a locked canvas (§20.3, `lc:lockedCanvas`): its shapes

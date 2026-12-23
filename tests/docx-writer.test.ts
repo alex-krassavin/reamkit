@@ -919,6 +919,19 @@ describe('the package is a document XML can carry', () => {
     // And the package parses as XML, which is the whole point.
     expect(() => readDocx(bytes)).not.toThrow();
   });
+
+  it('writes a byte of Windows’ code page as the character it stands for', () => {
+    // forum-mso-en4-134670.xlsx holds U+0092 where an apostrophe was meant, and
+    // Word for Mac opens no file with a character of U+007F to U+009F in it.
+    const { doc: flow } = readDocx(buildDocxFromBody('<w:p><w:r><w:t>x</w:t></w:r></w:p>'));
+    const para = flow.body.find((b) => b.kind === 'paragraph');
+    if (para?.kind !== 'paragraph') throw new Error('expected a paragraph');
+    const text = String.fromCodePoint(0x4f, 0x92, 0x20, 0x96, 0x20, 0x9c, 0x81, 0x7f, 0xa0, 0x2e);
+    const runs = [{ ...para.paragraph.runs[0]!, text }];
+    const dirty = { ...flow, body: [{ ...para, paragraph: { ...para.paragraph, runs } }] };
+    const xml = decode(OpcPackage.open(writeDocx(dirty).bytes).getMainDocument().data);
+    expect(xml).toContain(`<w:t xml:space="preserve">O’ – œ${String.fromCodePoint(0xa0)}.</w:t>`);
+  });
 });
 
 describe('the package carries no picture the format cannot show', () => {

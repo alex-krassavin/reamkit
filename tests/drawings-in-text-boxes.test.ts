@@ -177,12 +177,26 @@ describe('what a text box cannot hold as it is', () => {
     ]);
   });
 
+  const table = read(
+    buildDocxFromBody(
+      '<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>',
+    ),
+  ).body[0]!;
+
+  it('ends in a paragraph where its text ends in a table, as a cell does', () => {
+    expect(insideBoxes(written(holding([words!, table])).xml)).toMatch(
+      /<\/w:tbl><w:p>(?:(?!<w:t[ >]).)*<\/w:p><\/w:txbxContent>$/u,
+    );
+    if (table.kind !== 'table') throw new Error('no table');
+    const { table: t } = table;
+    const [row] = t.rows;
+    const cell = { ...row!.cells[0]!, content: [words!, table] };
+    const nested = { ...t, rows: [{ ...row!, cells: [cell] }] };
+    const { xml } = written({ ...source, body: [{ kind: 'table', table: nested }, words!] });
+    expect(xml).toMatch(/<\/w:tbl><w:p>(?:(?!<w:t[ >]).)*<\/w:p><\/w:tc>/u);
+  });
+
   it('keeps the words of a table in such a shape, and says the table is lost', () => {
-    const table = read(
-      buildDocxFromBody(
-        '<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>',
-      ),
-    ).body[0]!;
     const { xml, losses } = written(
       holding([{ kind: 'shape', shape: { ...note, text: { content: [table] } } }, words!]),
     );

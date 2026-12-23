@@ -3023,6 +3023,7 @@ function txbxXml(
   scope.inTextBox = true;
   emitBlocks(inner, text.content, losses, state, scope);
   scope.inTextBox = false;
+  endInParagraph(inner);
   const id = chain ? ` id="${escapeAttr(chain.id)}"` : '';
   return `<wps:txbx${id}><w:txbxContent>${inner.join('')}</w:txbxContent></wps:txbx>`;
 }
@@ -3293,6 +3294,19 @@ function rowXml(
   return `<w:tr>${trPrXml}${cells}</w:tr>`;
 }
 
+/**
+ * §17.4.66 — a cell's text ends in a paragraph, and a text box's: one that holds
+ * nothing gets an empty one, one that ends in a table a line a point high under it.
+ */
+function endInParagraph(content: Array<string>): void {
+  const last = content.at(-1);
+  if (last === undefined) content.push('<w:p/>');
+  else if (last.endsWith('</w:tbl>'))
+    content.push(
+      '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>',
+    );
+}
+
 function cellXml(
   cell: TableCell,
   losses: Array<Loss>,
@@ -3314,8 +3328,7 @@ function cellXml(
   scope.columnPt = undefined;
   emitBlocks(content, cell.content, losses, state, scope);
   scope.columnPt = columnPt;
-  // §17.4.66 — a w:tc must contain at least one block, ending in a paragraph.
-  if (content.length === 0) content.push('<w:p/>');
+  endInParagraph(content);
   for (const [key, what] of CELL_LOSSES) {
     if (cell.properties[key] === undefined || cell.properties[key] === false) continue;
     losses.push({ severity: 'degraded', feature: FEATURES.cellFormatting, detail: what });
