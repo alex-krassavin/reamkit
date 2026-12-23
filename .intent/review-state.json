@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "d4e167c60f2757b942f8ed8eca2a7d655584a0cc786d7b7ba33fc1dd88ebe218",
+      "fingerprint": "95a688f83855af4f078660da60810f039b96c04267972b6b2ad49cb7d40b64d4",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "adebbcb2903c715ccb9388463a681928779780e6b171592e11171627dd0c397e",
+        "skills/_artifacts/skill_spec.md": "57b32fcad44d94120e35c0da640fb2fc0fa7c7dc1b95aef7499fec69600e574c",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,7 +108,7 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "d607bd778e10b5bb3e7c3718a04a54946d017ea2",
+      "head": "1889cb77ede1506ac87a74ce50b1926948293480",
       "outcome": "updated",
       "reason": "Rebased onto v1 990c50c, whose commits are about text beside drawings in Word files; the guidance was read again for this commit and still says what the code does",
       "evidence": [

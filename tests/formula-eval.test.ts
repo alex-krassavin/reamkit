@@ -349,7 +349,8 @@ describe('formula engine — extended function library', () => {
     expect(ev('CEILING(2.5,1)=3', g)).toBe(true);
     expect(ev('FLOOR(2.5,1)=2', g)).toBe(true);
     expect(ev('CEILING(-2.5,-1)=-3', g)).toBe(true);
-    expect(ev('ISERROR(CEILING(-2.5,1))', g)).toBe(true); // mixed sign ⇒ #NUM!
+    expect(ev('CEILING(-2.5,1)=-2', g)).toBe(true); // up is towards 0
+    expect(ev('ISERROR(CEILING(2.5,-1))', g)).toBe(true); // #NUM!
   });
 
   it('statistics / IFS aggregates: MEDIAN/LARGE/SMALL/COUNTBLANK/SUMPRODUCT/COUNTIFS/SUMIFS/AVERAGEIF(S)', () => {

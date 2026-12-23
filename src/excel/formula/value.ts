@@ -7,6 +7,8 @@
 
 import type { EvalContext } from '@/excel/formula/context';
 
+import { serialFromYmd, serialToParts } from '@/excel/formula/dates';
+
 /**
  * §18.17.2 — the seven error values a formula can carry. Stored as their literal
  * display text so they round-trip and read naturally in diagnostics.
@@ -49,7 +51,12 @@ export type Scalar =
 export type FValue =
   | Scalar
   | { readonly t: 'ref'; readonly rect: Rect; readonly sheet?: number }
-  | { readonly t: 'arr'; readonly rows: ReadonlyArray<ReadonlyArray<Scalar>> };
+  | {
+      readonly t: 'arr';
+      readonly rows: ReadonlyArray<ReadonlyArray<Scalar>>;
+      /** Whole columns or rows, of which only what the sheet fills is here. */
+      readonly cut?: true;
+    };
 
 /** The blank scalar (an empty / absent cell). */
 export const BLANK: Scalar = { t: 'blank' };
@@ -92,6 +99,11 @@ export function deref(v: FValue, ctx: EvalContext): Scalar {
   if (v.t !== 'ref') return v;
   const { r0, c0, r1, c1 } = v.rect;
   if (r0 === r1 && c0 === c1) return refGet(v.sheet, ctx, r0, c0);
+  // A formula of one cell takes the cell of a column in its own row,
+  // or the one of a row in its own column.
+  const at = ctx.intersect?.(v.rect);
+  if (at === 'none') return err('#VALUE!');
+  if (at) return refGet(v.sheet, ctx, at.row, at.col);
   ctx.unread?.('a range of cells where one value is meant');
   return err('#VALUE!');
 }
@@ -143,12 +155,8 @@ export function toNumber(v: FValue, ctx: EvalContext): number | FErr {
       return 0;
     case 'err':
       return s.v;
-    case 'str': {
-      const trimmed = s.v.trim();
-      if (trimmed === '') return '#VALUE!';
-      const n = Number(trimmed);
-      return Number.isFinite(n) ? n : '#VALUE!';
-    }
+    case 'str':
+      return numberOfText(s.v, ctx) ?? '#VALUE!';
   }
 }
 
@@ -157,7 +165,7 @@ export function toNumber(v: FValue, ctx: EvalContext): number | FErr {
  * representation, a logical as `TRUE`/`FALSE`, blank as the empty string. Errors
  * propagate (returned as the {@link FErr}).
  */
-export function toText(v: FValue, ctx: EvalContext): string | FErr {
+export function toText(v: FValue, ctx: EvalContext): string | { readonly v: FErr } {
   const s = deref(v, ctx);
   switch (s.t) {
     case 'str':
@@ -169,8 +177,22 @@ export function toText(v: FValue, ctx: EvalContext): string | FErr {
     case 'blank':
       return '';
     case 'err':
-      return s.v;
+      // An error is an error whatever is made of it: `LEN(#N/A)` is not 4.
+      return { v: s.v };
   }
+}
+
+/**
+ * A number to a power, with Excel's errors: `0^0` is none, `0^-1` divides by 0.
+ *
+ * @param base     The number.
+ * @param exponent The power.
+ * @returns The result.
+ */
+export function raised(base: number, exponent: number): Scalar {
+  if (base === 0 && exponent < 0) return err('#DIV/0!');
+  const r = base === 0 && exponent === 0 ? NaN : Math.pow(base, exponent);
+  return Number.isNaN(r) ? err('#NUM!') : num(r);
 }
 
 // §18.17.3 — logical coercion for IF/AND/OR and a rule's final truth test. A
@@ -191,11 +213,56 @@ export function toBool(v: FValue, ctx: EvalContext): boolean | FErr {
       const u = s.v.trim().toUpperCase();
       if (u === 'TRUE') return true;
       if (u === 'FALSE') return false;
-      const n = Number(s.v.trim());
-      if (s.v.trim() !== '' && Number.isFinite(n)) return n !== 0;
       return '#VALUE!';
     }
   }
+}
+
+// A number written out: `1,234.50`, `$5`, `(5)`, `12%`, `1e3`, `.5`.
+const NUMBER_TEXT =
+  /^([-+(]?)\s*(?:[$€£¥]\s*)?([-+]?)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(e[-+]?\d+)?\s*(%?)(\)?)$/i;
+const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
+const CLOCK = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
+
+/**
+ * The number a text stands for where one is asked for, as Excel reads what is
+ * typed into a cell. A date written the way of one country is told to `unread`:
+ * which day `3/4/2026` is the file does not say.
+ *
+ * @param text The text.
+ * @param ctx  The context, for the epoch and for what cannot be read.
+ * @returns The number, or undefined where the text is none.
+ */
+export function numberOfText(text: string, ctx: EvalContext): number | undefined {
+  const trimmed = text.trim();
+  const m = NUMBER_TEXT.exec(trimmed);
+  if (m) {
+    const [, before, sign, digits, exponent = '', percent, after] = m;
+    const bracketed = before === '(';
+    if (bracketed !== (after === ')')) return undefined;
+    const n = Number(digits!.replaceAll(',', '') + exponent) / (percent === '%' ? 100 : 1);
+    if (!Number.isFinite(n)) return undefined;
+    const minus = (bracketed ? 1 : 0) + (before === '-' ? 1 : 0) + (sign === '-' ? 1 : 0);
+    return minus % 2 === 1 ? -n : n;
+  }
+  const date = ISO_DATE.exec(trimmed);
+  if (date) {
+    const [year, month, day] = [Number(date[1]), Number(date[2]), Number(date[3])];
+    const serial = serialFromYmd(year, month, day, ctx.date1904);
+    return month >= 1 && month <= 12 && serialToParts(serial, ctx.date1904).day === day
+      ? serial
+      : undefined;
+  }
+  const clock = CLOCK.exec(trimmed);
+  if (clock && Number(clock[2]) < 60 && Number(clock[3] ?? 0) < 60) {
+    return (Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3] ?? 0)) / 86400;
+  }
+  if (
+    /^\d{1,4}\s?[-/. ]\s?(?:\d{1,2}|\p{L}{3,})\.?(?:\s?[-/. ,]\s?\d{1,4})?(?:\s|$)/u.test(trimmed)
+  ) {
+    ctx.unread?.('a date written as text');
+  }
+  return undefined;
 }
 
 // The shortest text for a number that still round-trips — JS `String` already

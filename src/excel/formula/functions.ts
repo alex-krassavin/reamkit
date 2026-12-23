@@ -29,14 +29,18 @@ import type { EvalContext } from '@/excel/formula/context';
 import type { Shift } from '@/excel/formula/eval';
 import type { FErr, FValue, Rect, Scalar } from '@/excel/formula/value';
 
+import { arrayOf, lifted } from '@/excel/formula/arrays';
 import { serialFromYmd, serialToParts } from '@/excel/formula/dates';
 import {
+  BLANK,
   arrEach,
   bool,
   deref,
   err,
   isErr,
   num,
+  numberOfText,
+  raised,
   refEach,
   refGet,
   str,
@@ -45,7 +49,8 @@ import {
   toText,
 } from '@/excel/formula/value';
 
-type Ev = (a: Ast) => FValue;
+/** Works an argument out; `whole` where the function takes ranges cell by cell. */
+type Ev = (a: Ast, whole?: true) => FValue;
 
 /**
  * Dispatch a built-in formula function by name, evaluating its arguments through
@@ -154,9 +159,9 @@ export function callFn(
     case 'COUNTA':
       return countFn(args, ev, ctx, true);
     case 'COUNTIF':
-      return countSumIf(args, ev, ctx, false);
+      return ifFn(args, ev, ctx, shift, 'count');
     case 'SUMIF':
-      return countSumIf(args, ev, ctx, true);
+      return ifFn(args, ev, ctx, shift, 'sum');
 
     // --- text ----------------------------------------------------------------
     case 'LEN': {
@@ -174,7 +179,12 @@ export function callFn(
     case 'UPPER':
       return text1(args, ev, ctx, (s) => s.toUpperCase());
     case 'TRIM':
-      return text1(args, ev, ctx, (s) => s.replace(/\s+/g, ' ').trim());
+      return text1(args, ev, ctx, (s) =>
+        s
+          .split(' ')
+          .filter((word) => word !== '')
+          .join(' '),
+      );
     case 'CONCATENATE':
       return concat(args, ev, ctx);
     case 'EXACT':
@@ -186,8 +196,8 @@ export function callFn(
     case 'VALUE': {
       const t = textArg(args, ev, ctx, 0);
       if (typeof t !== 'string') return err(t.v);
-      const n = Number(t.trim());
-      return t.trim() !== '' && Number.isFinite(n) ? num(n) : err('#VALUE!');
+      const n = numberOfText(t, ctx);
+      return n !== undefined ? num(n) : err('#VALUE!');
     }
 
     // --- date ----------------------------------------------------------------
@@ -281,13 +291,13 @@ export function callFn(
     case 'COUNTBLANK':
       return countBlank(args, ev, ctx);
     case 'COUNTIFS':
-      return countSumAvgIfs(args, ev, ctx, 'count');
+      return ifsOverRanges(args, ev, ctx, shift, 'count');
     case 'SUMIFS':
-      return countSumAvgIfs(args, ev, ctx, 'sum');
+      return ifsOverRanges(args, ev, ctx, shift, 'sum');
     case 'AVERAGEIFS':
-      return countSumAvgIfs(args, ev, ctx, 'avg');
+      return ifsOverRanges(args, ev, ctx, shift, 'avg');
     case 'AVERAGEIF':
-      return averageIf(args, ev, ctx);
+      return ifFn(args, ev, ctx, shift, 'avg');
 
     // --- extended text ------------------------------------------------------
     case 'CONCAT':
@@ -348,7 +358,7 @@ export function callFn(
       return math1(args, ev, ctx, Math.atan);
     case 'ATAN2':
       // Excel ATAN2(x, y) is the angle of the point (x, y) — JS atan2 takes (y, x).
-      return math2(args, ev, ctx, (x, y) => (x === 0 && y === 0 ? NaN : Math.atan2(y, x)));
+      return math2(args, ev, ctx, (x, y) => (x === 0 && y === 0 ? '#DIV/0!' : Math.atan2(y, x)));
     case 'SINH':
       return math1(args, ev, ctx, Math.sinh);
     case 'COSH':
@@ -464,8 +474,7 @@ function textArg(
   ctx: EvalContext,
   i: number,
 ): string | { v: FErr } {
-  const t = toText(ev(args[i]!), ctx);
-  return typeof t === 'string' ? t : { v: t };
+  return toText(ev(args[i]!), ctx);
 }
 
 function math1(
@@ -509,8 +518,7 @@ function power(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   if (typeof a !== 'number') return err(a.e);
   const b = numArg(args, ev, ctx, 1);
   if (typeof b !== 'number') return err(b.e);
-  const r = Math.pow(a, b);
-  return Number.isNaN(r) ? err('#NUM!') : num(r);
+  return raised(a, b);
 }
 
 function roundFn(
@@ -528,12 +536,18 @@ function roundFn(
     if (typeof d !== 'number') return err(d.e);
     digits = Math.trunc(d);
   }
-  const f = Math.pow(10, digits);
-  const x = Math.abs(a) * f;
-  const sign = Math.sign(a);
-  // Excel rounds half away from zero; ROUNDUP/DOWN are ceil/trunc on magnitude.
+  // Excel rounds half away from zero; ROUNDUP/DOWN are ceil/trunc on magnitude. It
+  // rounds the fifteen digits it would show, not the binary fraction behind them:
+  // 0.764275 is a hair less, and goes up to 0.76428.
+  const x = scaled(Number(Math.abs(a).toPrecision(15)), digits);
   const m = mode === 'round' ? Math.round(x) : mode === 'up' ? Math.ceil(x) : Math.floor(x);
-  return num((sign * m) / f);
+  return num(Math.sign(a) * scaled(m, -digits));
+}
+
+// A number with its point moved, exact where a product with a power of ten is not.
+function scaled(x: number, places: number): number {
+  const [mantissa, exponent = '0'] = String(x).split('e');
+  return Number(`${mantissa}e${Number(exponent) + places}`);
 }
 
 function andOr(name: 'AND' | 'OR', args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
@@ -575,35 +589,35 @@ function andOr(name: 'AND' | 'OR', args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalCo
   return any ? bool(acc) : err('#VALUE!');
 }
 
-// Collect the numeric values across the arguments (range cells contribute their
-// numbers; a direct logical counts as 1/0; text and blanks are ignored). An
-// error anywhere short-circuits to that error. The caller decides whether an
-// empty set is valid (AVERAGE turns it into #DIV/0!).
-function gatherNumbers(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): Array<number> | FErr {
+// Collect the numeric values across the arguments. Of a range or an array only its
+// numbers count. A value given directly counts whatever it is: a logical as 1 or
+// 0, a text as the number it spells, nothing between two commas as 0. An error
+// anywhere short-circuits to that error. The caller decides whether an empty set
+// is valid (AVERAGE turns it into #DIV/0!).
+function gatherNumbers(
+  args: ReadonlyArray<Ast>,
+  ev: Ev,
+  ctx: EvalContext,
+  texts: 'read' | 'refused' = 'read',
+): Array<number> | FErr {
   const out: Array<number> = [];
   for (const a of args) {
     const v = ev(a);
-    if (v.t === 'ref') {
+    if (v.t === 'ref' || v.t === 'arr') {
       let e: FErr | undefined;
-      refEach(v, ctx, (_r, _c, s) => {
+      const take = (s: Scalar): void => {
         if (s.t === 'num') out.push(s.v);
         else if (s.t === 'err') e ??= s.v;
-      });
+      };
+      if (v.t === 'arr') arrEach(v.rows, take);
+      else refEach(v, ctx, (_r, _c, s) => take(s));
       if (e) return e;
-    } else if (v.t === 'arr') {
-      let e: FErr | undefined;
-      arrEach(v.rows, (s) => {
-        if (s.t === 'num') out.push(s.v);
-        else if (s.t === 'bool') out.push(s.v ? 1 : 0);
-        else if (s.t === 'err') e ??= s.v;
-      });
-      if (e) return e;
-    } else {
-      const s = deref(v, ctx);
-      if (s.t === 'err') return s.v;
-      if (s.t === 'num') out.push(s.v);
-      else if (s.t === 'bool') out.push(s.v ? 1 : 0);
+      continue;
     }
+    if (v.t === 'str' && texts === 'refused') return '#VALUE!';
+    const n = toNumber(v, ctx);
+    if (typeof n === 'string') return n;
+    out.push(n);
   }
   return out;
 }
@@ -634,9 +648,9 @@ function countFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext, nonBlank: b
       arrEach(v.rows, (s) => {
         if (nonBlank ? s.t !== 'blank' : s.t === 'num') count++;
       });
-    } else {
-      const s = deref(v, ctx);
-      if (nonBlank ? s.t !== 'blank' : s.t === 'num') count++;
+    } else if (nonBlank || typeof toNumber(v, ctx) === 'number') {
+      // Given directly, a logical, a number in quotes and nothing at all count.
+      count++;
     }
   }
   return num(count);
@@ -695,9 +709,9 @@ function findSearch(
   caseSensitive: boolean,
 ): FValue {
   if (args.length < 2 || args.length > 3) return err('#VALUE!');
-  let needle = textArg(args, ev, ctx, 0);
+  const needle = textArg(args, ev, ctx, 0);
   if (typeof needle !== 'string') return err(needle.v);
-  let hay = textArg(args, ev, ctx, 1);
+  const hay = textArg(args, ev, ctx, 1);
   if (typeof hay !== 'string') return err(hay.v);
   let start = 1;
   if (args.length === 3) {
@@ -706,11 +720,11 @@ function findSearch(
     start = Math.trunc(s);
     if (start < 1) return err('#VALUE!');
   }
-  if (!caseSensitive) {
-    needle = needle.toLowerCase();
-    hay = hay.toLowerCase();
-  }
-  const idx = hay.indexOf(needle, start - 1);
+  if (start > hay.length + 1) return err('#VALUE!');
+  // SEARCH takes `*` and `?`, FIND the text as it is.
+  const idx = caseSensitive
+    ? hay.indexOf(needle, start - 1)
+    : wildcard(needle).find(hay, start - 1);
   return idx < 0 ? err('#VALUE!') : num(idx + 1);
 }
 
@@ -739,16 +753,10 @@ function weekday(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
     type = Math.trunc(t);
   }
   const dow = serialToParts(a, ctx.date1904).dow; // 0 = Sun … 6 = Sat
-  switch (type) {
-    case 1:
-      return num(dow + 1); // Sun=1 … Sat=7
-    case 2:
-      return num(((dow + 6) % 7) + 1); // Mon=1 … Sun=7
-    case 3:
-      return num((dow + 6) % 7); // Mon=0 … Sun=6
-    default:
-      return err('#NUM!');
-  }
+  if (type === 3) return num((dow + 6) % 7); // Mon=0 … Sun=6
+  // 1 and 17 count from Sunday, 2 and 11 from Monday, 12 from Tuesday, …
+  const first = weekStartDow(type);
+  return first === undefined ? err('#NUM!') : num(((dow - first + 7) % 7) + 1);
 }
 
 function dateFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
@@ -759,7 +767,15 @@ function dateFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   if (typeof m !== 'number') return err(m.e);
   const d = numArg(args, ev, ctx, 2);
   if (typeof d !== 'number') return err(d.e);
-  const serial = serialFromYmd(Math.trunc(y), Math.trunc(m), Math.trunc(d), ctx.date1904);
+  // A year before 1900 counts from there: DATE(108,1,2) is in 2008.
+  const year = Math.trunc(y);
+  if (year < 0 || year > 9999) return err('#NUM!');
+  const serial = serialFromYmd(
+    year < 1900 ? year + 1900 : year,
+    Math.trunc(m),
+    Math.trunc(d),
+    ctx.date1904,
+  );
   return serial < 0 ? err('#NUM!') : num(serial);
 }
 
@@ -774,7 +790,8 @@ function edate(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext, endOfMonth: b
   const idx = p.year * 12 + (p.month - 1) + Math.trunc(m);
   const ty = Math.floor(idx / 12);
   const tm = (idx % 12) + 1; // 1-indexed
-  const dim = daysInMonth(ty, tm);
+  // Excel's 1900 is a leap year.
+  const dim = !ctx.date1904 && ty === 1900 && tm === 2 ? 29 : daysInMonth(ty, tm);
   const day = endOfMonth ? dim : Math.min(p.day, dim);
   const serial = serialFromYmd(ty, tm, day, ctx.date1904);
   return serial < 0 ? err('#NUM!') : num(serial);
@@ -784,36 +801,104 @@ function daysInMonth(year: number, month1: number): number {
   return new Date(Date.UTC(year, month1, 0)).getUTCDate();
 }
 
-function countSumIf(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext, sum: boolean): FValue {
-  const minArgs = sum ? 2 : 2;
-  const maxArgs = sum ? 3 : 2;
-  if (args.length < minArgs || args.length > maxArgs) return err('#VALUE!');
-  const range = ev(args[0]!);
-  if (range.t !== 'ref') return err('#VALUE!');
-  const crit = parseCriteria(deref(ev(args[1]!), ctx));
-  if ('e' in crit) return err(crit.e);
-  // SUMIF's optional sum-range is offset-aligned to the test range; we resolve
-  // each matching test cell's position into the sum-range by the same delta.
-  const sumRect = sum && args.length === 3 ? asRef(ev(args[2]!)) : undefined;
-  if (sum && args.length === 3 && !sumRect) return err('#VALUE!');
+// COUNTIF / SUMIF / AVERAGEIF — one range and one criterion; the values, where they
+// are not the tested cells themselves, are the same number of cells from the value
+// range's first one on, whatever that range's own size.
+function ifFn(
+  args: ReadonlyArray<Ast>,
+  ev: Ev,
+  ctx: EvalContext,
+  shift: Shift,
+  mode: 'count' | 'sum' | 'avg',
+): FValue {
+  if (args.length < 2 || args.length > (mode === 'count' ? 2 : 3)) return err('#VALUE!');
+  const range = refArg(args[0]!, ev, ctx);
+  if ('v' in range) return err(range.v);
+  let values: RefVal | undefined;
+  if (mode !== 'count') {
+    const given = args.length === 3 ? refArg(args[2]!, ev, ctx) : range;
+    if ('v' in given) return err(given.v);
+    const { r0, c0 } = given.rect;
+    const { rect } = range;
+    values = {
+      ...given,
+      rect: { r0, c0, r1: r0 + rect.r1 - rect.r0, c1: c0 + rect.c1 - rect.c0 },
+    };
+  }
+  return lifted([ev(args[1]!)], ctx, shift.array, ([crit]) =>
+    overMatches([{ range, crit: criteriaOf(deref(crit!, ctx), ctx) }], values, ctx, mode),
+  );
+}
+
+/** One of the ranges a …IF function tests, and what its cells must be. */
+interface Test {
+  readonly range: RefVal;
+  readonly crit: Criteria;
+}
+
+/**
+ * Count, add up or average over the places where every range fits its criterion.
+ *
+ * @param tests  The ranges, all of one shape, and their criteria.
+ * @param values The range of that shape whose cells are added up; unset for a count.
+ * @param ctx    The evaluation context.
+ * @param mode   What is asked for.
+ * @returns The number, or the first error among the cells added up.
+ */
+function overMatches(
+  tests: ReadonlyArray<Test>,
+  values: RefVal | undefined,
+  ctx: EvalContext,
+  mode: 'count' | 'sum' | 'avg',
+): FValue {
   let count = 0;
   let total = 0;
+  let numbers = 0;
   let e: FErr | undefined;
-  refEach(range, ctx, (r, c, s) => {
-    if (!matchCriteria(s, crit)) return;
-    count++;
-    if (!sum) return;
-    let target = s;
-    if (sumRect) {
-      const sr = sumRect.rect.r0 + (r - range.rect.r0);
-      const sc = sumRect.rect.c0 + (c - range.rect.c0);
-      target = refGet(sumRect.sheet, ctx, sr, sc);
+  const visit = (dr: number, dc: number): void => {
+    for (const { range, crit } of tests) {
+      const { r0, c0 } = range.rect;
+      if (!crit.fits(refGet(range.sheet, ctx, r0 + dr, c0 + dc))) return;
     }
-    if (target.t === 'num') total += target.v;
-    else if (target.t === 'err') e ??= target.v;
-  });
+    count++;
+    if (!values) return;
+    const value = refGet(values.sheet, ctx, values.rect.r0 + dr, values.rect.c0 + dc);
+    if (value.t === 'num') {
+      total += value.v;
+      numbers++;
+    } else if (value.t === 'err') e ??= value.v;
+  };
+  // A criterion an empty cell does not fit is met among the cells that hold
+  // something. Where all are met by empty cells too, every place counts: those of
+  // the sheets' filled part are looked at, and the rest are empty in all of them.
+  const picky = tests.find((t) => !t.crit.fits(BLANK));
+  if (picky) {
+    const { r0, c0 } = picky.range.rect;
+    refEach(picky.range, ctx, (r, c) => visit(r - r0, c - c0));
+  } else {
+    const { rect } = tests[0]!.range;
+    const height = rect.r1 - rect.r0 + 1;
+    const width = rect.c1 - rect.c0 + 1;
+    let rows = 0;
+    let columns = 0;
+    for (const { rect: at, sheet } of values
+      ? [...tests.map((t) => t.range), values]
+      : tests.map((t) => t.range)) {
+      const last = ctx.lastCell?.(sheet);
+      rows = Math.max(rows, Math.min(height, (last?.row ?? at.r1) - at.r0 + 1));
+      columns = Math.max(columns, Math.min(width, (last?.col ?? at.c1) - at.c0 + 1));
+    }
+    if (rows * columns > MAX_SCAN) {
+      ctx.unread?.(TOO_LONG);
+      return err('#VALUE!');
+    }
+    for (let dr = 0; dr < rows; dr++) for (let dc = 0; dc < columns; dc++) visit(dr, dc);
+    count += height * width - rows * columns;
+  }
   if (e) return err(e);
-  return num(sum ? total : count);
+  if (mode === 'count') return num(count);
+  if (mode === 'sum') return num(total);
+  return numbers === 0 ? err('#DIV/0!') : num(total / numbers);
 }
 
 // A reference value reduced to its rectangle + (optional cross-sheet) sheet index;
@@ -826,65 +911,96 @@ function asRef(v: FValue): RefVal | undefined {
     : undefined;
 }
 
-interface NumCrit {
-  readonly kind: 'num';
-  readonly op: '=' | '<>' | '>' | '>=' | '<' | '<=';
-  readonly n: number;
-}
-interface TextCrit {
-  readonly kind: 'text';
-  readonly negate: boolean;
-  readonly wildcard: Wildcard;
+// The range an argument names; the error it is, where it is one.
+function refArg(arg: Ast, ev: Ev, ctx: EvalContext): RefVal | { readonly v: FErr } {
+  const v = ev(arg);
+  const ref = asRef(v);
+  if (ref) return ref;
+  if (v.t === 'err') return { v: v.v };
+  if (v.t === 'arr') ctx.unread?.('an array where a range of cells is meant');
+  return { v: '#VALUE!' };
 }
 
-// Parse a COUNTIF/SUMIF criteria scalar into a predicate spec. A bare number or
-// logical is an equality test; a string may carry a leading comparison operator
-// and (for equality) `*`/`?` wildcards. A blank criteria matches blanks/zero.
-function parseCriteria(s: Scalar): NumCrit | TextCrit | { e: FErr } {
-  if (s.t === 'err') return { e: s.v };
-  if (s.t === 'num') return { kind: 'num', op: '=', n: s.v };
-  if (s.t === 'bool') return { kind: 'num', op: '=', n: s.v ? 1 : 0 };
-  if (s.t === 'blank') return { kind: 'num', op: '=', n: 0 };
-  let text = s.v;
-  let op: NumCrit['op'] = '=';
-  const m = /^(<>|>=|<=|>|<|=)/.exec(text);
-  if (m) {
-    op = m[1] as NumCrit['op'];
-    text = text.slice(m[1]!.length);
+/** What a …IF function asks of a cell. */
+interface Criteria {
+  readonly fits: (cell: Scalar) => boolean;
+}
+
+/**
+ * A criterion of COUNTIF and its like. A number, a logical or an error is met by
+ * its equals; a text may begin with a comparison and end in a number, a logical,
+ * an error or a text with `*` and `?`. "Not equal" is met by every other cell, the
+ * empty ones too, and an order only by cells of the same kind.
+ *
+ * @param s   The value given; an empty cell asks for 0.
+ * @param ctx The evaluation context.
+ * @returns The criterion.
+ */
+function criteriaOf(s: Scalar, ctx: EvalContext): Criteria {
+  if (s.t === 'blank') return criteriaOf(num(0), ctx);
+  if (s.t !== 'str') return { fits: equalTo(s, ctx) };
+  const [, op = '', rest = ''] = /^(<>|>=|<=|>|<|=|)([\s\S]*)$/.exec(s.v)!;
+  if (rest === '') {
+    // "" is met by what looks empty, "=" by what is, "<>" by everything else.
+    if (op === '') return { fits: (c) => c.t === 'blank' || (c.t === 'str' && c.v === '') };
+    if (op === '=') return { fits: (c) => c.t === 'blank' };
+    return { fits: (c) => op === '<>' && c.t !== 'blank' };
   }
-  const n = Number(text.trim());
-  if (text.trim() !== '' && Number.isFinite(n)) return { kind: 'num', op, n };
-  return { kind: 'text', negate: op === '<>', wildcard: wildcard(text) };
+  const n = numberOfText(rest, ctx);
+  const upper = rest.trim().toUpperCase();
+  const value: Scalar =
+    n !== undefined
+      ? num(n)
+      : upper === 'TRUE' || upper === 'FALSE'
+        ? bool(upper === 'TRUE')
+        : upper in ERROR_TYPE_CODES
+          ? err(upper as FErr)
+          : str(rest);
+  if (op === '' || op === '=') return { fits: equalTo(value, ctx) };
+  if (op === '<>') {
+    const equal = equalTo(value, ctx);
+    return { fits: (c) => !equal(c) };
+  }
+  return {
+    fits(c) {
+      const order = cmpScalar(c, value);
+      if (order === undefined) return false;
+      if (order === 0) return op === '>=' || op === '<=';
+      return order < 0 === op.startsWith('<');
+    },
+  };
 }
 
-function matchCriteria(cell: Scalar, crit: NumCrit | TextCrit): boolean {
-  if (crit.kind === 'num') {
-    const v = cell.t === 'num' ? cell.v : cell.t === 'bool' ? (cell.v ? 1 : 0) : undefined;
-    if (v === undefined) return false;
-    switch (crit.op) {
-      case '=':
-        return v === crit.n;
-      case '<>':
-        return v !== crit.n;
-      case '>':
-        return v > crit.n;
-      case '>=':
-        return v >= crit.n;
-      case '<':
-        return v < crit.n;
-      case '<=':
-        return v <= crit.n;
+// The cells that equal a criterion: a number also where it is written as text.
+function equalTo(value: Scalar, ctx: EvalContext): (cell: Scalar) => boolean {
+  switch (value.t) {
+    case 'num':
+      return (c) =>
+        c.t === 'num'
+          ? c.v === value.v
+          : c.t === 'str' && numberOfText(c.v, silent(ctx)) === value.v;
+    case 'str': {
+      const pattern = wildcard(value.v);
+      return (c) => c.t === 'str' && pattern.test(c.v);
     }
+    default:
+      return (c) =>
+        scalarEquals(c, value) || (c.t === 'err' && value.t === 'err' && c.v === value.v);
   }
-  const text = cell.t === 'str' ? cell.v : cell.t === 'blank' ? '' : undefined;
-  if (text === undefined) return false;
-  const hit = crit.wildcard.test(text);
-  return crit.negate ? !hit : hit;
+}
+
+// A cell that is no number is no question left open.
+function silent(ctx: EvalContext): EvalContext {
+  const { unread: _, ...rest } = ctx;
+  return rest;
 }
 
 /** A text matched against an Excel wildcard pattern. */
 interface Wildcard {
+  /** Whether the whole text is one the pattern describes. */
   readonly test: (text: string) => boolean;
+  /** Where in the text one begins, looked for from a place on; −1 for nowhere. */
+  readonly find: (text: string, from: number) => number;
 }
 
 /** A piece of a wildcard pattern between two stars, and how many units it spans. */
@@ -935,12 +1051,30 @@ function wildcard(pattern: string): Wildcard {
     return piece.at.test(text);
   };
   const first = all[0]!;
+  // The first run at its earliest place leaves the most room for the others.
+  const find = (text: string, from: number): number => {
+    let begin = -1;
+    let at = from;
+    for (const piece of all) {
+      if (piece.width === 0) {
+        if (begin < 0) begin = at;
+        continue;
+      }
+      piece.search.lastIndex = at;
+      const found = piece.search.exec(text);
+      if (found === null) return -1;
+      if (begin < 0) begin = found.index;
+      at = found.index + piece.width;
+    }
+    return begin;
+  };
   if (all.length === 1) {
-    return { test: (text) => text.length === first.width && fits(first, text, 0) };
+    return { find, test: (text) => text.length === first.width && fits(first, text, 0) };
   }
   const last = all[all.length - 1]!;
   const between = all.slice(1, -1).filter((piece) => piece.width > 0);
   return {
+    find,
     test(text) {
       const end = text.length - last.width;
       if (end < first.width || !fits(first, text, 0) || !fits(last, text, end)) return false;
@@ -1067,9 +1201,9 @@ function quotient(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   return num(Math.trunc(a / b));
 }
 
-// CEILING / FLOOR (legacy two-argument form): round the magnitude to a multiple
-// of |significance|, away from zero (ceil) or toward zero (floor). A number and
-// significance of opposite signs is #NUM! (we never guess the modern variant).
+// CEILING / FLOOR of two arguments: up or down to a multiple of the significance.
+// With a significance below 0, which only a number below 0 may have, up and down
+// are away from 0 and towards it.
 function ceilingFloor(
   args: ReadonlyArray<Ast>,
   ev: Ev,
@@ -1081,12 +1215,12 @@ function ceilingFloor(
   if (typeof a !== 'number') return err(a.e);
   const sig = numArg(args, ev, ctx, 1);
   if (typeof sig !== 'number') return err(sig.e);
-  if (sig === 0) return num(0);
-  if (a !== 0 && a > 0 !== sig > 0) return err('#NUM!');
-  const q = Math.abs(a) / Math.abs(sig);
+  if (a === 0) return num(0);
+  if (sig === 0) return mode === 'ceil' ? num(0) : err('#DIV/0!');
+  if (a > 0 && sig < 0) return err('#NUM!');
+  const q = a / sig;
   const snapped = Math.abs(q - Math.round(q)) < 1e-9 ? Math.round(q) : q;
-  const mag = (mode === 'ceil' ? Math.ceil(snapped) : Math.floor(snapped)) * Math.abs(sig);
-  return num(a < 0 ? -mag : mag);
+  return num((mode === 'ceil' ? Math.ceil(snapped) : Math.floor(snapped)) * sig);
 }
 
 // Round a non-negative ratio half-away-from-zero, snapping a value within a
@@ -1179,8 +1313,8 @@ function largeSmall(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext, large: b
 
 function countBlank(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   if (args.length !== 1) return err('#VALUE!');
-  const r = asRef(ev(args[0]!));
-  if (!r) return err('#VALUE!');
+  const r = refArg(args[0]!, ev, ctx);
+  if ('v' in r) return err(r.v);
   const area = (r.rect.r1 - r.rect.r0 + 1) * (r.rect.c1 - r.rect.c0 + 1);
   let filled = 0;
   refEach(r, ctx, (_x, _y, s) => {
@@ -1190,151 +1324,85 @@ function countBlank(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue 
   return num(Math.max(0, area - filled));
 }
 
-// COUNTIFS / SUMIFS / AVERAGEIFS — multiple aligned (range, criteria) pairs, AND
-// across them. The value range (sum/average) is the first argument for the IFS
-// variants. Iterates the first range's POPULATED cells, aligning the others by
-// offset — matching the existing COUNTIF/SUMIF semantics over the sparse grid.
-function countSumAvgIfs(
+// COUNTIFS / SUMIFS / AVERAGEIFS — pairs of a range and a criterion, all met at the
+// same place. The value range is the first argument but for a count.
+function ifsOverRanges(
   args: ReadonlyArray<Ast>,
   ev: Ev,
   ctx: EvalContext,
+  shift: Shift,
   mode: 'count' | 'sum' | 'avg',
 ): FValue {
-  const isCount = mode === 'count';
-  let valueRef: RefVal | undefined;
-  let pairStart = 0;
-  if (!isCount) {
-    const vr = asRef(ev(args[0]!));
-    if (!vr) return err('#VALUE!');
-    valueRef = vr;
-    pairStart = 1;
-  }
-  const pairs = args.length - pairStart;
-  if (pairs < 2 || pairs % 2 !== 0) return err('#VALUE!');
+  const from = mode === 'count' ? 0 : 1;
+  if (args.length < from + 2 || (args.length - from) % 2 !== 0) return err('#VALUE!');
+  const values = from === 1 ? refArg(args[0]!, ev, ctx) : undefined;
+  if (values && 'v' in values) return err(values.v);
   const ranges: Array<RefVal> = [];
-  const crits: Array<NumCrit | TextCrit> = [];
-  for (let i = pairStart; i + 1 < args.length; i += 2) {
-    const rng = asRef(ev(args[i]!));
-    if (!rng) return err('#VALUE!');
-    const crit = parseCriteria(deref(ev(args[i + 1]!), ctx));
-    if ('e' in crit) return err(crit.e);
-    ranges.push(rng);
-    crits.push(crit);
+  const wanted: Array<FValue> = [];
+  for (let i = from; i < args.length; i += 2) {
+    const range = refArg(args[i]!, ev, ctx);
+    if ('v' in range) return err(range.v);
+    ranges.push(range);
+    wanted.push(ev(args[i + 1]!));
   }
-  const base = ranges[0]!.rect;
-  const h = base.r1 - base.r0;
-  const w = base.c1 - base.c0;
-  for (const r of ranges)
-    if (r.rect.r1 - r.rect.r0 !== h || r.rect.c1 - r.rect.c0 !== w) {
-      return err('#VALUE!');
-    }
-  if (valueRef) {
-    const vr = valueRef.rect;
-    if (vr.r1 - vr.r0 !== h || vr.c1 - vr.c0 !== w) return err('#VALUE!');
-  }
-  let count = 0;
-  let total = 0;
-  let numCount = 0;
-  let e: FErr | undefined;
-  refEach(ranges[0]!, ctx, (r, c, s0) => {
-    if (!matchCriteria(s0, crits[0]!)) return;
-    for (let k = 1; k < ranges.length; k++) {
-      const rk = ranges[k]!;
-      const cell = refGet(rk.sheet, ctx, rk.rect.r0 + (r - base.r0), rk.rect.c0 + (c - base.c0));
-      if (!matchCriteria(cell, crits[k]!)) return;
-    }
-    count++;
-    if (isCount) return;
-    const vref = valueRef!;
-    const target = refGet(
-      vref.sheet,
+  const { rect } = ranges[0]!;
+  const alike = (r: RefVal): boolean =>
+    r.rect.r1 - r.rect.r0 === rect.r1 - rect.r0 && r.rect.c1 - r.rect.c0 === rect.c1 - rect.c0;
+  if (!ranges.every(alike) || (values && !alike(values))) return err('#VALUE!');
+  // A list of criteria, `{"a","b"}`, gives a list of results.
+  return lifted(wanted, ctx, shift.array, (crits) =>
+    overMatches(
+      ranges.map((range, i) => ({ range, crit: criteriaOf(deref(crits[i]!, ctx), ctx) })),
+      values,
       ctx,
-      vref.rect.r0 + (r - base.r0),
-      vref.rect.c0 + (c - base.c0),
-    );
-    if (target.t === 'num') {
-      total += target.v;
-      numCount++;
-    } else if (target.t === 'err') e ??= target.v;
-  });
-  if (e) return err(e);
-  if (isCount) return num(count);
-  if (mode === 'sum') return num(total);
-  return numCount === 0 ? err('#DIV/0!') : num(total / numCount);
+      mode,
+    ),
+  );
 }
 
-function averageIf(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
-  if (args.length < 2 || args.length > 3) return err('#VALUE!');
-  const range = asRef(ev(args[0]!));
-  if (!range) return err('#VALUE!');
-  const crit = parseCriteria(deref(ev(args[1]!), ctx));
-  if ('e' in crit) return err(crit.e);
-  const avgRef = args.length === 3 ? asRef(ev(args[2]!)) : range;
-  if (!avgRef) return err('#VALUE!');
-  const rr = range.rect;
-  const ar = avgRef.rect;
-  let total = 0;
-  let count = 0;
-  let e: FErr | undefined;
-  refEach(range, ctx, (r, c, s) => {
-    if (!matchCriteria(s, crit)) return;
-    const target =
-      avgRef === range ? s : refGet(avgRef.sheet, ctx, ar.r0 + (r - rr.r0), ar.c0 + (c - rr.c0));
-    if (target.t === 'num') {
-      total += target.v;
-      count++;
-    } else if (target.t === 'err') e ??= target.v;
-  });
-  if (e) return err(e);
-  return count === 0 ? err('#DIV/0!') : num(total / count);
-}
-
-// SUMPRODUCT of equal-dimension ranges (the dot-product form). Iterates the first
-// range's populated cells; a blank/text/zero factor at a position contributes a
-// zero term. The array-condition idiom (SUMPRODUCT((A=x)*(B))) needs array
-// semantics we do not model, so it gracefully #VALUE!s rather than misrender.
+// SUMPRODUCT: the products of the values at the same place, added up. Ranges and
+// arrays are taken cell by cell, conditions over them included
+// (`SUMPRODUCT((A1:A9="x")*B1:B9)`); of what an argument holds only numbers count,
+// a logical or a text is a 0.
 function sumProduct(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   if (args.length === 0) return err('#VALUE!');
-  const vals = args.map((a) => ev(a));
-  const refs = vals.map((v) => asRef(v));
-  if (refs.every((r) => r === undefined)) {
-    let p = 1;
-    for (const v of vals) {
+  const given = args.map((a) => ev(a, true));
+  const failed = given.find(isErr);
+  if (failed) return failed;
+  const arrays = given.map((v) => arrayOf(v, ctx));
+  if (arrays.every((v) => v.t !== 'arr' && v.t !== 'ref')) {
+    let product = 1;
+    for (const v of arrays) {
+      if (v.t === 'err') return v;
+      if (v.t === 'str') return err('#VALUE!');
       const n = toNumber(v, ctx);
       if (typeof n === 'string') return err(n);
-      p *= n;
+      product *= n;
     }
-    return num(p);
+    return num(product);
   }
-  if (refs.some((r) => r === undefined)) return err('#VALUE!');
-  const base = refs[0]!.rect;
-  const h = base.r1 - base.r0;
-  const w = base.c1 - base.c0;
-  for (const r of refs)
-    if (r!.rect.r1 - r!.rect.r0 !== h || r!.rect.c1 - r!.rect.c0 !== w) {
-      return err('#VALUE!');
+  const rows = arrays.map((v) => (v.t === 'arr' ? v.rows : [[deref(v, ctx)]]));
+  const height = rows[0]!.length;
+  const width = rows[0]![0]!.length;
+  if (rows.some((v) => v.length !== height || v[0]!.length !== width)) {
+    if (arrays.some((v) => v.t === 'arr' && v.cut)) {
+      ctx.unread?.('whole columns of different sheets');
     }
+    return err('#VALUE!');
+  }
   let total = 0;
-  let e: FErr | undefined;
-  refEach(refs[0]!, ctx, (r, c, s0) => {
-    if (s0.t === 'err') {
-      e ??= s0.v;
-      return;
+  for (let r = 0; r < height; r++) {
+    for (let c = 0; c < width; c++) {
+      let product = 1;
+      for (const v of rows) {
+        const s = v[r]![c]!;
+        if (s.t === 'err') return s;
+        product *= s.t === 'num' ? s.v : 0;
+      }
+      total += product;
     }
-    if (s0.t !== 'num') return;
-    let term = s0.v;
-    for (let k = 1; k < refs.length && term !== 0; k++) {
-      const rk = refs[k]!;
-      const cell = refGet(rk.sheet, ctx, rk.rect.r0 + (r - base.r0), rk.rect.c0 + (c - base.c0));
-      if (cell.t === 'num') term *= cell.v;
-      else if (cell.t === 'err') {
-        e ??= cell.v;
-        term = 0;
-      } else term = 0;
-    }
-    total += term;
-  });
-  return e ? err(e) : num(total);
+  }
+  return num(total);
 }
 
 function concatFlatten(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
@@ -1347,14 +1415,14 @@ function concatFlatten(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FVal
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
           const t = toText(refGet(v.sheet, ctx, r, c), ctx);
-          if (typeof t !== 'string') return err(t);
+          if (typeof t !== 'string') return err(t.v);
           out += t;
           if (out.length > 32767) return err('#VALUE!');
         }
       }
     } else {
       const t = toText(v, ctx);
-      if (typeof t !== 'string') return err(t);
+      if (typeof t !== 'string') return err(t.v);
       out += t;
     }
   }
@@ -1376,13 +1444,13 @@ function textJoin(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
           const t = toText(refGet(v.sheet, ctx, r, c), ctx);
-          if (typeof t !== 'string') return err(t);
+          if (typeof t !== 'string') return err(t.v);
           if (!(ignore && t === '')) parts.push(t);
         }
       }
     } else {
       const t = toText(v, ctx);
-      if (typeof t !== 'string') return err(t);
+      if (typeof t !== 'string') return err(t.v);
       if (!(ignore && t === '')) parts.push(t);
     }
   }
@@ -1442,8 +1510,13 @@ function rept(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
 
 // PROPER: capitalise the first letter of each run of letters, lowercase the rest.
 function properCase(s: string): string {
-  return s.replace(/[A-Za-z]+/g, (w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase());
+  return s.replace(/\p{L}+/gu, (w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase());
 }
+
+// The 256 characters CHAR and CODE count: the code page of Windows.
+const WINDOWS_1252 = new TextDecoder('windows-1252').decode(
+  Uint8Array.from({ length: 256 }, (_, i) => i),
+);
 
 function charFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   if (args.length !== 1) return err('#VALUE!');
@@ -1451,14 +1524,15 @@ function charFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   if (typeof n !== 'number') return err(n.e);
   const code = Math.trunc(n);
   if (code < 1 || code > 255) return err('#VALUE!');
-  return str(String.fromCharCode(code));
+  return str(WINDOWS_1252[code]!);
 }
 
 function codeFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   const t = textArg(args, ev, ctx, 0);
   if (typeof t !== 'string') return err(t.v);
   if (t.length === 0) return err('#VALUE!');
-  return num(t.charCodeAt(0));
+  const code = WINDOWS_1252.indexOf(t[0]!);
+  return num(code < 0 ? 63 : code); // 63: a `?`, for a character the code page has not
 }
 
 // CLEAN: drop the non-printing control characters (code < 32).
@@ -1587,52 +1661,112 @@ function matchFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   if (args.length < 2 || args.length > 3) return err('#VALUE!');
   const target = deref(ev(args[0]!), ctx);
   if (target.t === 'err') return target;
-  const range = asRef(ev(args[1]!));
-  if (!range) return err('#VALUE!');
-  const rect = range.rect;
+  const list = listOf(ev(args[1]!, true), ctx);
+  if ('v' in list) return err(list.v);
   let type = 1;
   if (args.length === 3) {
     const t = numArg(args, ev, ctx, 2);
     if (typeof t !== 'number') return err(t.e);
-    type = Math.trunc(t);
+    type = Math.sign(t);
   }
-  const horizontal = rect.r0 === rect.r1;
-  const vertical = rect.c0 === rect.c1;
-  if (!horizontal && !vertical) return err('#N/A'); // MATCH wants a 1-D vector
-  const len = searched(range, ctx, horizontal);
-  if (len > MAX_SCAN) {
-    ctx.unread?.(TOO_LONG);
-    return err('#N/A');
+  const { length, at } = list;
+  if (type >= 0) {
+    const found = type === 0 ? findEqual(length, at, target) : findSorted(length, at, target);
+    return found < 0 ? err('#N/A') : num(found + 1);
   }
-  const at = (i: number): Scalar =>
-    horizontal
-      ? refGet(range.sheet, ctx, rect.r0, rect.c0 + i)
-      : refGet(range.sheet, ctx, rect.r0 + i, rect.c0);
-  if (type === 0) {
-    const wild = target.t === 'str' ? wildcard(target.v) : undefined;
-    for (let i = 0; i < len; i++) {
-      const cell = at(i);
-      if (wild ? cell.t === 'str' && wild.test(cell.v) : scalarEquals(cell, target))
-        return num(i + 1);
-    }
-    return err('#N/A');
-  }
-  // Approximate: type 1 ⇒ largest ≤ target (ascending), -1 ⇒ smallest ≥ (descending).
+  // −1: the smallest value that is not less, in a list that descends.
   let best = -1;
-  for (let i = 0; i < len; i++) {
+  for (let i = 0; i < length; i++) {
     const cmp = cmpScalar(at(i), target);
     if (cmp === undefined) continue;
-    if (type === 1 ? cmp <= 0 : cmp >= 0) best = i;
-    else break;
+    if (cmp < 0) break;
+    best = i;
   }
   return best < 0 ? err('#N/A') : num(best + 1);
 }
 
+/** The cells of one row or column, first to last. */
+interface List {
+  readonly length: number;
+  readonly at: (i: number) => Scalar;
+}
+
+// A row or a column to search, of a range or of an array.
+function listOf(v: FValue, ctx: EvalContext): List | { readonly v: FErr } {
+  if (v.t === 'err') return { v: v.v };
+  if (v.t === 'arr') {
+    const { rows } = v;
+    if (rows.length === 1) return { length: rows[0]!.length, at: (i) => rows[0]![i]! };
+    if (rows[0]!.length !== 1) return { v: '#N/A' };
+    return { length: rows.length, at: (i) => rows[i]![0]! };
+  }
+  const range = asRef(v);
+  if (!range) return { v: '#N/A' };
+  const { r0, c0, r1, c1 } = range.rect;
+  if (r0 !== r1 && c0 !== c1) return { v: '#N/A' };
+  const across = r0 === r1;
+  const length = searched(range, ctx, across);
+  if (length > MAX_SCAN) {
+    ctx.unread?.(TOO_LONG);
+    return { v: '#N/A' };
+  }
+  return {
+    length,
+    at: (i) => refGet(range.sheet, ctx, across ? r0 : r0 + i, across ? c0 + i : c0),
+  };
+}
+
+// The first place that equals the target, a text taken as a pattern; −1 for none.
+function findEqual(length: number, at: (i: number) => Scalar, target: Scalar): number {
+  const wanted = target.t === 'blank' ? num(0) : target;
+  const pattern = wanted.t === 'str' ? wildcard(wanted.v) : undefined;
+  for (let i = 0; i < length; i++) {
+    const cell = at(i);
+    if (pattern ? cell.t === 'str' && pattern.test(cell.v) : scalarEquals(cell, wanted)) return i;
+  }
+  return -1;
+}
+
+// The last place that is not greater than the target, in a list that ascends: by
+// halves, as Excel looks, so that in one that does not the same cell is found.
+// Cells of another kind are passed over. −1 where even the first is greater.
+function findSorted(length: number, at: (i: number) => Scalar, target: Scalar): number {
+  const wanted = target.t === 'blank' ? num(0) : target;
+  let low = 0;
+  let high = length - 1;
+  let best = -1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    let i = middle;
+    let cmp = cmpScalar(at(i), wanted);
+    while (cmp === undefined && i < high) cmp = cmpScalar(at(++i), wanted);
+    if (cmp === undefined) {
+      high = middle - 1;
+    } else if (cmp > 0) {
+      high = middle - 1;
+    } else {
+      best = i;
+      low = i + 1;
+      if (cmp === 0) {
+        while (low < length && cmpScalar(at(low), wanted) === 0) best = low++;
+        return best;
+      }
+    }
+  }
+  return best;
+}
+
 function indexFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
   if (args.length < 2 || args.length > 3) return err('#VALUE!');
-  const range = asRef(ev(args[0]!));
-  if (!range) return err('#VALUE!');
-  const rect = range.rect;
+  const from = ev(args[0]!);
+  if (from.t === 'err') return from;
+  const range = asRef(from);
+  const rect = range?.rect ?? {
+    r0: 0,
+    c0: 0,
+    r1: from.t === 'arr' ? from.rows.length - 1 : 0,
+    c1: from.t === 'arr' ? from.rows[0]!.length - 1 : 0,
+  };
   const rn = numArg(args, ev, ctx, 1);
   if (typeof rn !== 'number') return err(rn.e);
   let r = Math.trunc(rn);
@@ -1650,6 +1784,11 @@ function indexFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
     r = 1;
   }
   if (r < 0 || cn < 0 || r > rows || cn > cols) return err('#REF!');
+  if (!range) {
+    const rowsOf = from.t === 'arr' ? from.rows : [[deref(from, ctx)]];
+    const picked = r === 0 ? rowsOf : [rowsOf[r - 1]!];
+    return { t: 'arr', rows: cn === 0 ? picked : picked.map((row) => [row[cn - 1]!]) };
+  }
   // 0 takes the whole column, or the whole row.
   return {
     t: 'ref',
@@ -1667,8 +1806,8 @@ function lookupFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext, vh: 'v' | 
   if (args.length < 3 || args.length > 4) return err('#VALUE!');
   const target = deref(ev(args[0]!), ctx);
   if (target.t === 'err') return target;
-  const table = asRef(ev(args[1]!));
-  if (!table) return err('#VALUE!');
+  const table = refArg(args[1]!, ev, ctx);
+  if ('v' in table) return err(table.v);
   const rect = table.rect;
   const sh = table.sheet;
   const idx = numArg(args, ev, ctx, 2);
@@ -1695,22 +1834,8 @@ function lookupFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext, vh: 'v' | 
     vertical
       ? refGet(sh, ctx, rect.r0 + i, rect.c0 + line - 1)
       : refGet(sh, ctx, rect.r0 + line - 1, rect.c0 + i);
-  if (!approx) {
-    const wild = target.t === 'str' ? wildcard(target.v) : undefined;
-    for (let i = 0; i < vecLen; i++) {
-      const k = keyAt(i);
-      if (wild ? k.t === 'str' && wild.test(k.v) : scalarEquals(k, target)) return resultAt(i);
-    }
-    return err('#N/A');
-  }
-  let best = -1;
-  for (let i = 0; i < vecLen; i++) {
-    const cmp = cmpScalar(keyAt(i), target);
-    if (cmp === undefined) continue;
-    if (cmp <= 0) best = i;
-    else break;
-  }
-  return best < 0 ? err('#N/A') : resultAt(best);
+  const found = approx ? findSorted(vecLen, keyAt, target) : findEqual(vecLen, keyAt, target);
+  return found < 0 ? err('#N/A') : resultAt(found);
 }
 
 // === Wave 4 helpers — broadening the library toward the full CF surface ======
@@ -1720,7 +1845,7 @@ function math2(
   args: ReadonlyArray<Ast>,
   ev: Ev,
   ctx: EvalContext,
-  f: (a: number, b: number) => number,
+  f: (a: number, b: number) => number | FErr,
 ): FValue {
   if (args.length !== 2) return err('#VALUE!');
   const a = numArg(args, ev, ctx, 0);
@@ -1728,6 +1853,7 @@ function math2(
   const b = numArg(args, ev, ctx, 1);
   if (typeof b !== 'number') return err(b.e);
   const r = f(a, b);
+  if (typeof r === 'string') return err(r);
   return Number.isNaN(r) ? err('#NUM!') : num(r);
 }
 
@@ -1788,7 +1914,8 @@ function statSpread(
   const ns = gatherNumbers(args, ev, ctx);
   if (!Array.isArray(ns)) return err(ns);
   const n = ns.length;
-  if (n === 0 || (sample && n < 2)) return err('#DIV/0!');
+  if (n === 0) return err(kind === 'avedev' || kind === 'devsq' ? '#NUM!' : '#DIV/0!');
+  if (sample && n < 2) return err('#DIV/0!');
   const mean = ns.reduce((a, b) => a + b, 0) / n;
   if (kind === 'avedev') return num(ns.reduce((a, b) => a + Math.abs(b - mean), 0) / n);
   const ss = ns.reduce((a, b) => a + (b - mean) * (b - mean), 0);
@@ -1825,7 +1952,12 @@ function aggregateA(
   for (const a of args) {
     const v = ev(a);
     if (v.t === 'ref') refEach(v, ctx, (_r, _c, s) => take(s));
-    else take(deref(v, ctx));
+    else if (v.t === 'arr') arrEach(v.rows, take);
+    else {
+      // Given directly, a text is the number it spells.
+      const n = toNumber(v, ctx);
+      take(typeof n === 'string' ? err(n) : num(n));
+    }
   }
   if (e) return err(e);
   if (ns.length === 0) return kind === 'avg' ? err('#DIV/0!') : num(0);
@@ -1836,7 +1968,7 @@ function aggregateA(
 // MODE — the most frequent number, ties broken by earliest occurrence; #N/A when
 // every value is unique.
 function modeFn(args: ReadonlyArray<Ast>, ev: Ev, ctx: EvalContext): FValue {
-  const ns = gatherNumbers(args, ev, ctx);
+  const ns = gatherNumbers(args, ev, ctx, 'refused');
   if (!Array.isArray(ns)) return err(ns);
   const counts = new Map<number, number>();
   for (const x of ns) counts.set(x, (counts.get(x) ?? 0) + 1);

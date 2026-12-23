@@ -768,9 +768,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   `SUMPRODUCT`/`STDEV`/`VAR`/`PERCENTILE` aggregates and the `COUNTIF(S)`/`SUMIF(S)`/
   `AVERAGEIF(S)` predicates; text; date / time; the `MATCH`/`INDEX`/`VLOOKUP`/
   `HLOOKUP` lookups and `ROW`/`COLUMN`), sheet-qualified references (`Sheet2!A1`),
-  whole columns and rows (`A:A`), defined names, inline array constants (`OR(A1={1,3,5})`) and the per-cell
-  relative-reference shift. A construct genuinely beyond a deterministic per-cell
-  predicate — a 3-D reference, a dynamic-array / `LAMBDA` idiom, or a volatile /
+  whole columns and rows (`A:A`), defined names, inline array constants (`OR(A1={1,3,5})`), conditions
+  over ranges in `SUMPRODUCT` and the per-cell relative-reference shift. The results are Excel's: a number
+  is rounded and compared at its fifteen digits, and the days of early 1900 are counted as Excel counts
+  them. A construct genuinely beyond a deterministic per-cell
+  predicate — a 3-D reference, one to another workbook, a dynamic-array / `LAMBDA` idiom, or a volatile /
   dynamic-reference function (`RAND`/`INDIRECT`/`OFFSET`) — evaluates to an error, so
   the rule does not paint rather than misrender, and is reported as a loss that names
   the construct. The rules about blanks and errors are read as the formula they carry.

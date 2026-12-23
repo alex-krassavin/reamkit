@@ -20,11 +20,19 @@ export interface DateParts {
 }
 
 /**
- * Decompose an Excel serial into UTC calendar parts. A fractional serial is
- * floored to its day first (the calendar date is time-of-day independent).
+ * Decompose an Excel serial into calendar parts, as Excel's own functions name
+ * them. A fractional serial is floored to its day first. In the 1900 system the
+ * first two months are a day out against the calendar: serial 60 is 29 February
+ * 1900, which never was, 1 is 1 January, a Sunday, and 0 is "0 January 1900".
  */
 export function serialToParts(serial: number, date1904: boolean): DateParts {
-  const d = excelSerialToDate(Math.floor(serial), date1904);
+  const day = Math.floor(serial);
+  if (!date1904 && day <= 60 && day >= 0) {
+    const dow = (day + 6) % 7;
+    if (day > 31) return { year: 1900, month: 2, day: day - 31, dow };
+    return { year: 1900, month: 1, day, dow };
+  }
+  const d = excelSerialToDate(day, date1904);
   return {
     year: d.getUTCFullYear(),
     month: d.getUTCMonth() + 1,
@@ -44,8 +52,8 @@ export function serialFromDate(d: Date, date1904: boolean): number {
 
 /**
  * `(year, month1, day)` → integer serial. Excel's `DATE` rolls out-of-range
- * months and days (`DATE(2024,13,1)` = 2025-01-01); `Date.UTC` already
- * normalises, so this inherits the same behaviour.
+ * months and days (`DATE(2024,13,1)` = 2025-01-01): it takes the first of the
+ * month and counts the days on from there, over 29 February 1900 as well.
  */
 export function serialFromYmd(
   year: number,
@@ -53,7 +61,8 @@ export function serialFromYmd(
   day: number,
   date1904: boolean,
 ): number {
-  return excelSerialFromUtcParts(year, month1 - 1, day, date1904);
+  const first = excelSerialFromUtcParts(year, month1 - 1, 1, date1904);
+  return (!date1904 && first < 61 ? first - 1 : first) + day - 1;
 }
 
 /**

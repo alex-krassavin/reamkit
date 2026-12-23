@@ -1415,6 +1415,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Formulas come to what Excel stores for them — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
+
+- **How it was found:** every formula of the 216 corpus workbooks that have any was worked out and compared with the result
+  its file stores: 38,408 formulas, of which 299 (and more behind them) came to something else. Now none does but those of
+  the files listed under "Left". The engine is the one the conditional formats use.
+- **Change, values given directly:** a text counts as the number it spells (`SUM("1","2")` is 3, `SUM("x",1)` is #VALUE!), but
+  is a logical only as "TRUE" or "FALSE" (`AND("1",1)` is #VALUE!). A number is read the way it is typed: `$1,000`, `12%`,
+  `(5)`, `6:00`, `2008-02-29`. `+A1` leaves a text as it is.
+- **Change, errors:** an error stays one in `&` and in every function of text; `LEN(#N/A)` was 4. `ATAN2(0,0)`, `FLOOR(1,0)` and
+  `0^-1` divide by zero, `0^0` and the deviation of nothing are #NUM!.
+- **Change, numbers:** `ROUND` rounds the fifteen digits a number shows (0.764275 to 0.76428), and `=`, `<` and the like compare
+  them. `FLOOR` and `CEILING` of a number below 0 go down and up. Serial 60 is 29 February 1900, 0 is the 0th of January;
+  `DATE(108,1,2)` is in 2008; `WEEKDAY` knows types 11 to 17.
+- **Change, ranges:** `SUMPRODUCT` works conditions out cell by cell (`SUMPRODUCT((A1:A9="x")*B1:B9)`), and a list of criteria
+  gives a list of results. A criterion is met by a number written as text, an error, a logical and, for `<>` and `""`, an empty
+  cell; `SUMIF` adds as many cells as it tests. `MATCH`, `VLOOKUP` and `HLOOKUP` look by halves where the list is sorted, so
+  that one that is not gives the cell Excel finds. `SEARCH` takes `*` and `?`.
+- **Change:** a cell or a name of another workbook (`[1]Sheet1!A1`, `[1]!Rate`) is told of, not taken for #REF! or for a name of this
+  one. A name whose formula asks for a cell that uses the same name is no circle.
+- **Left:** tdf171828 and named-ranges-global hold results their own formulas do not give, saved by LibreOffice; bug-fixes and
+  bug67784 a `#NAME?` for a wrong number of arguments; tdf147955 zeros (the next item); Spill.xlsx a `#SPILL!`;
+  `MODE(B9,2,D7)` with an empty D7 is #VALUE! in Excel 2013 and 2 here.
+- **Both profiles:** the same.
+- **Skills:** none needed. **Docs:** `scope.md`.
+- **Checks:** `tests/formula-results.test.ts`, whose results are those Excel 2013 stored in FormulaEvalTestData_Copy.xlsx where
+  it has the case, else what Microsoft's description of the function says; 20 of its 23 tests fail on 934602a.
+- **Corpus:** none of the 74 workbooks with rules changes a page.
+
 ### The rules of an .xls that are formulas are read — 2026-12-23, reamkit 1.40.0 (v1 after e1ac89d)
 
 - **Change:** the formulas of an .xls are read as the text an .xlsx has (`biffFormulaText`, `src/excel/xls/biff-formula.ts`):

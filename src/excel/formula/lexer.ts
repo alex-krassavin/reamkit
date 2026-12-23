@@ -20,6 +20,8 @@ export type TokenKind =
 export interface Token {
   readonly kind: TokenKind;
   readonly text: string;
+  /** Where in the source it begins. */
+  readonly start: number;
 }
 
 // Conditional-format formulas are short; cap the source so a crafted workbook
@@ -115,6 +117,7 @@ export function tokenize(src: string): Array<Token> {
     // before a `!` (Sheet2!A1 / 'My Sheet'!A1); the parser enforces that.
     if (ch === "'") {
       let s = '';
+      const start = i;
       i++;
       while (i < n) {
         if (src[i] === "'") {
@@ -129,12 +132,13 @@ export function tokenize(src: string): Array<Token> {
         s += src[i];
         i++;
       }
-      out.push({ kind: 'sheetq', text: s });
+      out.push({ kind: 'sheetq', text: s, start });
       continue;
     }
     // Quoted string — "" is an escaped quote inside the literal.
     if (ch === '"') {
       let s = '';
+      const start = i;
       i++;
       while (i < n) {
         if (src[i] === '"') {
@@ -149,7 +153,7 @@ export function tokenize(src: string): Array<Token> {
         s += src[i];
         i++;
       }
-      out.push({ kind: 'str', text: s });
+      out.push({ kind: 'str', text: s, start });
       continue;
     }
     // Error literal — read the maximal run of error characters after '#'.
@@ -158,7 +162,7 @@ export function tokenize(src: string): Array<Token> {
       while (j < n && /[A-Za-z0-9/!?]/.test(src[j]!)) j++;
       const lit = src.slice(i, j).toUpperCase();
       if (!KNOWN_ERRORS.has(lit)) throw new LexError(`bad error literal ${lit}`);
-      out.push({ kind: 'err', text: lit });
+      out.push({ kind: 'err', text: lit, start: i });
       i = j;
       continue;
     }
@@ -179,7 +183,7 @@ export function tokenize(src: string): Array<Token> {
           j = k;
         }
       }
-      out.push({ kind: 'num', text: src.slice(i, j) });
+      out.push({ kind: 'num', text: src.slice(i, j), start: i });
       i = j;
       continue;
     }
@@ -191,11 +195,11 @@ export function tokenize(src: string): Array<Token> {
       while (j < n && isWordPart(src[j]!)) j++;
       if (src[j] === '[') {
         const end = bracketsEnd(src, j);
-        out.push({ kind: 'sref', text: src.slice(i, end) });
+        out.push({ kind: 'sref', text: src.slice(i, end), start: i });
         i = end;
         continue;
       }
-      out.push({ kind: 'word', text: src.slice(i, j) });
+      out.push({ kind: 'word', text: src.slice(i, j), start: i });
       i = j;
       continue;
     }
@@ -203,35 +207,44 @@ export function tokenize(src: string): Array<Token> {
     // (`[@Amount]`).
     if (ch === '[') {
       const end = bracketsEnd(src, i);
-      out.push({ kind: 'sref', text: src.slice(i, end) });
+      // …but `[1]Sheet1!A1` is a cell of another workbook, and `[1]!Rate` a name
+      // of its own.
+      let j = end;
+      while (j < n && isWordPart(src[j]!)) j++;
+      if (src[j] === '!') {
+        out.push({ kind: 'sheetq', text: src.slice(i, j), start: i });
+        i = j;
+        continue;
+      }
+      out.push({ kind: 'sref', text: src.slice(i, end), start: i });
       i = end;
       continue;
     }
     // Two-character comparison operators.
     if (ch === '<' && src[i + 1] === '=') {
-      out.push({ kind: 'op', text: '<=' });
+      out.push({ kind: 'op', text: '<=', start: i });
       i += 2;
       continue;
     }
     if (ch === '>' && src[i + 1] === '=') {
-      out.push({ kind: 'op', text: '>=' });
+      out.push({ kind: 'op', text: '>=', start: i });
       i += 2;
       continue;
     }
     if (ch === '<' && src[i + 1] === '>') {
-      out.push({ kind: 'op', text: '<>' });
+      out.push({ kind: 'op', text: '<>', start: i });
       i += 2;
       continue;
     }
     // Single-character operators / punctuation (`!` separates a sheet qualifier;
     // `{ } ;` delimit an inline array constant).
     if ('+-*/^&=<>%:(),!{};'.includes(ch)) {
-      out.push({ kind: 'op', text: ch });
+      out.push({ kind: 'op', text: ch, start: i });
       i++;
       continue;
     }
     throw new LexError(`unexpected character ${JSON.stringify(ch)}`);
   }
-  out.push({ kind: 'eof', text: '' });
+  out.push({ kind: 'eof', text: '', start: n });
   return out;
 }

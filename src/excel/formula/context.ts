@@ -57,9 +57,10 @@ export interface EvalContext {
   /**
    * Resolve a defined name (case-insensitive) to its target — a reference value (a
    * Rect, optionally on another sheet) or a literal scalar; undefined ⇒ `#NAME?`.
-   * `sheet` is the sheet it is qualified with (`Sheet2!Rate`), where it is.
+   * `sheet` is the sheet it is qualified with (`Sheet2!Rate`), where it is; `from`
+   * is the cell the name is used in, which its relative references count from.
    */
-  readonly resolveName?: (name: string, sheet?: string) => FValue | undefined;
+  readonly resolveName?: (name: string, sheet?: string, from?: CallingCell) => FValue | undefined;
   /**
    * §18.5 — a table by its name (case-insensitive), for a structured reference
    * (`tblIncome[Amount]`); undefined ⇒ `#REF!`.
@@ -77,8 +78,22 @@ export interface EvalContext {
    * itself (`1/0`, a name the workbook does not define) is no such thing.
    */
   readonly unread?: (what: string) => void;
+  /**
+   * The cell of a range that a formula of one cell means by it: the one in its own
+   * row or column, `'none'` where the range has none there. Unset, or undefined,
+   * where the formula is one that takes ranges whole.
+   */
+  readonly intersect?: (
+    rect: Rect,
+  ) => { readonly row: number; readonly col: number } | 'none' | undefined;
   /** The table a cell stands in, for a reference that names none (`[@Amount]`). */
   readonly tableAt?: (row: number, col: number) => FormulaTable | undefined;
+}
+
+/** The cell a formula is worked out for, 0-indexed; neither is known for a rule's stop. */
+export interface CallingCell {
+  readonly curRow?: number;
+  readonly curCol?: number;
 }
 
 /** What a structured reference needs of a table (§18.5.1.2). */

@@ -6,7 +6,7 @@
 // anchors recorded per axis for the conditional-format relative shift), TRUE/
 // FALSE a logical literal, anything else a defined name (unsupported → #NAME?).
 
-import type { FErr } from '@/excel/formula/value';
+import type { FErr, FValue } from '@/excel/formula/value';
 import type { Token } from '@/excel/formula/lexer';
 
 import { tokenize } from '@/excel/formula/lexer';
@@ -56,6 +56,8 @@ export type Ast =
   | { readonly k: 'sref'; readonly ref: StructuredRef }
   /** An argument left out: `IF(A1,,2)`. */
   | { readonly k: 'missing' }
+  /** A value already worked out, in place of the argument it is of; never parsed. */
+  | { readonly k: 'value'; readonly v: FValue }
   | { readonly k: 'array'; readonly rows: ReadonlyArray<ReadonlyArray<Ast>> }
   | { readonly k: 'unary'; readonly op: '-' | '+'; readonly x: Ast }
   | { readonly k: 'pct'; readonly x: Ast }
@@ -418,6 +420,55 @@ function columnToIndex(letters: string): number {
     idx = idx * 26 + (up.charCodeAt(i) - 64); // 'A' = 65
   }
   return idx - 1;
+}
+
+// …and back.
+function columnLetters(column: number): string {
+  let out = '';
+  for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
+  }
+  return out;
+}
+
+/**
+ * Whether a word is the reference of a cell: `B7`, `$B$7`.
+ *
+ * @param word The word.
+ * @returns True for a cell of the grid.
+ */
+export function isCellReference(word: string): boolean {
+  return parseCellRef(word) !== undefined;
+}
+
+/**
+ * A cell, a column or a row named from another place: the part without a `$`
+ * moves, round the grid where it runs off its edge.
+ *
+ * @param word    `B7`, `$B7`, or one end of `B:B` or `7:7`.
+ * @param rows    How far it moves down.
+ * @param columns How far it moves to the right.
+ * @returns The reference, or undefined where the word is none.
+ */
+export function shiftedReference(word: string, rows: number, columns: number): string | undefined {
+  const m = /^(?:(\$?)([A-Za-z]{1,3}))?(?:(\$?)([0-9]{1,7}))?$/.exec(word);
+  if (!m) return undefined;
+  const move = (index: number, by: number, last: number): number => {
+    const size = last + 1;
+    return (((index + by) % size) + size) % size;
+  };
+  let out = '';
+  if (m[2] !== undefined) {
+    const column = columnToIndex(m[2]);
+    if (column > MAX_COL) return undefined;
+    out += m[1] === '$' ? `$${m[2]}` : columnLetters(move(column, columns, MAX_COL));
+  }
+  if (m[4] !== undefined) {
+    const row = Number(m[4]) - 1;
+    if (row < 0 || row > MAX_ROW) return undefined;
+    out += m[3] === '$' ? `$${m[4]}` : String(move(row, rows, MAX_ROW) + 1);
+  }
+  return out;
 }
 
 const AREAS: ReadonlyMap<string, TableArea> = new Map([

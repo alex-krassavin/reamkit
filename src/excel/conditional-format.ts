@@ -34,16 +34,8 @@ import type {
   XlsxBorder,
   XlsxStyles,
 } from '@/core/spreadsheet-model';
-import type {
-  CompiledFormula,
-  EvalContext,
-  FErr,
-  FValue,
-  FormulaTable,
-  Rect,
-  Scalar,
-  Shift,
-} from '@/excel/formula';
+import type { CompiledFormula, EvalContext, FErr, Rect, Scalar, Shift } from '@/excel/formula';
+import type { FormulaGrid } from '@/excel/formula/workbook';
 
 import {
   BLANK,
@@ -61,6 +53,7 @@ import {
   timePeriodMatches,
   toNumber,
 } from '@/excel/formula';
+import { formulaContext } from '@/excel/formula/workbook';
 
 type Rgb = readonly [number, number, number];
 
@@ -535,95 +528,40 @@ function buildEvalContext(
     readonly definedNames: ReadonlyArray<DefinedName>;
   },
 ): EvalContext {
-  const self = indexCells(cells, resolveText);
-  const base: EvalContext = {
+  const grid = (of: ReadonlyArray<WorksheetCell>): FormulaGrid => {
+    // Indexed on first use: a workbook has sheets no rule names.
+    let map: SheetMap | undefined;
+    const get = (): SheetMap => (map ??= indexCells(of, resolveText));
+    return {
+      last: () => get().last,
+      get: (row, col) => get().byKey.get(row * COLS + col) ?? BLANK,
+      each: (rect, visit) => {
+        eachInMap(get(), rect, visit);
+      },
+    };
+  };
+  const name = cross?.currentSheet?.toLowerCase();
+  const current = cross?.sheets.findIndex((s) => s.name.toLowerCase() === name) ?? -1;
+  return formulaContext({
+    self: grid(cells),
+    ...(cross
+      ? {
+          book: {
+            sheets: cross.sheets.map((s) => ({
+              name: s.name,
+              grid: grid(s.cells),
+              ...(s.tables ? { tables: s.tables } : {}),
+            })),
+            ...(current >= 0 ? { current } : {}),
+            definedNames: cross.definedNames,
+          },
+        }
+      : {}),
     nowSerial,
     date1904,
     unread,
-    lastCell: () => self.last,
-    getCell: (row, col) => self.byKey.get(row * COLS + col) ?? BLANK,
-    eachCell: (rect, visit) => eachInMap(self, rect, visit),
-  };
-  if (!cross) return base;
-
-  // A sheet name (lower-cased) → its index; its scalar map is built on first use.
-  const sheetByName = new Map<string, number>();
-  cross.sheets.forEach((s, i) => sheetByName.set(s.name.toLowerCase(), i));
-  const maps: Array<SheetMap | undefined> = new Array<SheetMap | undefined>(cross.sheets.length);
-  const sheetData = (idx: number): SheetMap =>
-    (maps[idx] ??= indexCells(cross.sheets[idx]!.cells, resolveText));
-  const currentIdx =
-    cross.currentSheet !== undefined
-      ? sheetByName.get(cross.currentSheet.toLowerCase())
-      : undefined;
-
-  // §18.2.5 — a defined name by its own (lower-cased) and the sheet it is local
-  // to. One met on a sheet, or qualified with it (`Sheet2!Rate`), is that sheet's
-  // where it has one, else the workbook's.
-  const nameMap = new Map<string, DefinedName>();
-  const nameKey = (name: string, sheet?: number): string => `${sheet ?? ''}!${name.toLowerCase()}`;
-  for (const dn of cross.definedNames) {
-    const key = nameKey(dn.name, dn.localSheetId);
-    if (!nameMap.has(key)) nameMap.set(key, dn);
-  }
-
-  // §18.5 — every table of the workbook by its name, where it stands, for a
-  // structured reference (`tblIncome[Amount]`). A table on another sheet is
-  // read there.
-  const tables = new Map<string, FormulaTable>();
-  const onThisSheet: Array<FormulaTable> = [];
-  cross.sheets.forEach((s, i) => {
-    for (const t of s.tables ?? []) {
-      const table: FormulaTable = {
-        ...(i !== currentIdx ? { sheet: i } : {}),
-        ref: { r0: t.ref.startRow, c0: t.ref.startColumn, r1: t.ref.endRow, c1: t.ref.endColumn },
-        headerRowCount: t.headerRowCount,
-        totalsRowCount: t.totalsRowCount ?? 0,
-        columns: t.columns ?? [],
-      };
-      if (t.name !== undefined) tables.set(t.name.toLowerCase(), table);
-      if (i === currentIdx) onThisSheet.push(table);
-    }
+    compile: (formula) => compileRule(formula, unread)?.ast,
   });
-
-  const resolving = new Set<string>(); // guards a name that references another name
-  const ctx: EvalContext = {
-    ...base,
-    lastCell: (sheet) => (sheet === undefined ? self : sheetData(sheet)).last,
-    sheetIndex: (name) => sheetByName.get(name.toLowerCase()),
-    getCellOn: (sheet, row, col) => sheetData(sheet).byKey.get(row * COLS + col) ?? BLANK,
-    eachCellOn: (sheet, rect, visit) => eachInMap(sheetData(sheet), rect, visit),
-    table: (name) => tables.get(name.toLowerCase()),
-    tableAt: (row, col) =>
-      onThisSheet.find(
-        (t) => row >= t.ref.r0 && row <= t.ref.r1 && col >= t.ref.c0 && col <= t.ref.c1,
-      ),
-    resolveName: (rawName, sheet): FValue | undefined => {
-      const on = sheet === undefined ? currentIdx : sheetByName.get(sheet.toLowerCase());
-      const local = on === undefined ? undefined : nameMap.get(nameKey(rawName, on));
-      const dn = local ?? nameMap.get(nameKey(rawName));
-      if (!dn) return undefined;
-      const key = nameKey(dn.name, dn.localSheetId);
-      if (resolving.has(key)) return undefined;
-      const compiled = compileRule(dn.value, unread);
-      if (!compiled) return undefined;
-      const ast = compiled.ast;
-      if (ast.k === 'num') return num(ast.v);
-      if (ast.k === 'str') return str(ast.v);
-      if (ast.k === 'bool') return bool(ast.v);
-      // A name that holds a formula is that formula's value: simple-monthly-
-      // budget.xlsx tops its bar at `TotalMonthlyIncome`, which is
-      // `SUM(tblIncome[Amount])`. Evaluated without a cell of its own, the
-      // way a name with absolute references always reads.
-      resolving.add(key);
-      try {
-        return evaluate(ast, ctx, NO_SHIFT);
-      } finally {
-        resolving.delete(key);
-      }
-    },
-  };
-  return ctx;
 }
 
 /**

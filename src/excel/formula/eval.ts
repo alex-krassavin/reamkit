@@ -10,9 +10,10 @@ import type { Ast, BinOp, CellRef, StructuredRef, TableArea } from '@/excel/form
 import type { EvalContext } from '@/excel/formula/context';
 import type { FErr, FValue, Scalar } from '@/excel/formula/value';
 
+import { lifted } from '@/excel/formula/arrays';
 import { callFn } from '@/excel/formula/functions';
 import { MAX_COL, MAX_ROW } from '@/excel/formula/parser';
-import { BLANK, bool, deref, err, num, str, toNumber, toText } from '@/excel/formula/value';
+import { BLANK, bool, deref, err, num, raised, str, toNumber, toText } from '@/excel/formula/value';
 
 /**
  * The cell's offset from the rule origin, added to UNANCHORED reference axes.
@@ -29,6 +30,11 @@ export interface Shift {
   readonly curRow?: number;
   /** The absolute current column, for no-arg `COLUMN()`; absent ⇒ `#VALUE!`. */
   readonly curCol?: number;
+  /**
+   * Ranges are taken whole and worked on cell by cell: an array formula, and what
+   * `SUMPRODUCT` is given.
+   */
+  readonly array?: true;
 }
 
 /** The zero shift — no offset and no current cell (no-arg `ROW`/`COLUMN` → `#VALUE!`). */
@@ -82,8 +88,13 @@ export function evaluate(ast: Ast, ctx: EvalContext, shift: Shift): FValue {
     }
     case 'name':
       // A defined name resolves against the workbook (a reference or a literal);
-      // an unknown name — or no workbook wired in — is #NAME?.
-      return ctx.resolveName?.(ast.name, ast.sheet) ?? err('#NAME?');
+      // an unknown name — or no workbook wired in — is #NAME?. `[1]!Rate` is one
+      // of another workbook, whatever this one calls Rate.
+      if (ast.sheet?.includes('[')) {
+        ctx.unread?.(ANOTHER_WORKBOOK);
+        return err('#REF!');
+      }
+      return ctx.resolveName?.(ast.name, ast.sheet, shift) ?? err('#NAME?');
     case 'missing':
       return BLANK;
     case 'sref':
@@ -94,16 +105,36 @@ export function evaluate(ast: Ast, ctx: EvalContext, shift: Shift): FValue {
         t: 'arr',
         rows: ast.rows.map((row) => row.map((el) => deref(evaluate(el, ctx, shift), ctx))),
       };
+    case 'value':
+      return ast.v;
     case 'unary':
-      return evalUnary(ast.op, evaluate(ast.x, ctx, shift), ctx);
-    case 'pct': {
-      const n = toNumber(evaluate(ast.x, ctx, shift), ctx);
-      return typeof n === 'string' ? err(n) : num(n / 100);
-    }
+      return lifted([evaluate(ast.x, ctx, shift)], ctx, shift.array, ([x]) =>
+        evalUnary(ast.op, x!, ctx),
+      );
+    case 'pct':
+      return lifted([evaluate(ast.x, ctx, shift)], ctx, shift.array, ([x]) => {
+        const n = toNumber(x!, ctx);
+        return typeof n === 'string' ? err(n) : num(n / 100);
+      });
     case 'bin':
       return evalBin(ast.op, ast.a, ast.b, ctx, shift);
-    case 'call':
-      return callFn(ast.name, ast.args, (a) => evaluate(a, ctx, shift), ctx, shift);
+    case 'call': {
+      const call = (args: ReadonlyArray<Ast>): FValue =>
+        callFn(
+          ast.name,
+          args,
+          (a, whole) => evaluate(a, ctx, whole ? { ...shift, array: true } : shift),
+          ctx,
+          shift,
+        );
+      if (!shift.array || !ONE_BY_ONE.has(ast.name)) return call(ast.args);
+      return lifted(
+        ast.args.map((a) => evaluate(a, ctx, shift)),
+        ctx,
+        shift.array,
+        (args) => call(args.map((v) => ({ k: 'value', v }))),
+      );
+    }
   }
 }
 
@@ -179,26 +210,40 @@ function around(index: number, size: number): number {
 }
 
 // Resolve a sheet-qualifier name to a workbook sheet index: undefined ⇒ the
-// rule's own sheet (no qualifier); a number ⇒ that sheet; false ⇒ an unknown
-// sheet (or no workbook wired in), which the caller turns into #REF!.
+// rule's own sheet (no qualifier); a number ⇒ that sheet; false ⇒ a sheet the
+// workbook has not (or no workbook wired in), which the caller turns into #REF!.
+// Excel writes none such but for a sheet of another workbook, `[1]Sheet1!A1`.
 function sheetIdx(name: string | undefined, ctx: EvalContext): number | undefined | false {
   if (name === undefined) return undefined;
   const idx = ctx.sheetIndex?.(name);
-  return idx === undefined ? false : idx;
+  if (idx !== undefined) return idx;
+  ctx.unread?.(name.includes('[') ? ANOTHER_WORKBOOK : `the sheet ${name}, which is not there`);
+  return false;
 }
 
+const ANOTHER_WORKBOOK = 'another workbook';
+
+/** The functions of single values, which over a range give a value for each of its cells. */
+const ONE_BY_ONE: ReadonlySet<string> = new Set(
+  (
+    'ABS SIGN SQRT INT MOD POWER ROUND ROUNDUP ROUNDDOWN TRUNC QUOTIENT CEILING FLOOR MROUND EVEN ' +
+    'ODD EXP LN LOG LOG10 SIN COS TAN ASIN ACOS ATAN ATAN2 SINH COSH TANH DEGREES RADIANS FACT ' +
+    'IF IFERROR IFNA NOT ISBLANK ISNUMBER ISTEXT ISNONTEXT ISLOGICAL ISERROR ISERR ISNA ISEVEN ' +
+    'ISODD LEN LEFT RIGHT MID LOWER UPPER TRIM CLEAN PROPER EXACT SEARCH FIND SUBSTITUTE REPLACE ' +
+    'REPT CHAR CODE UNICHAR UNICODE VALUE TEXT DATE YEAR MONTH DAY WEEKDAY HOUR MINUTE SECOND TIME'
+  ).split(' '),
+);
+
+// Plus leaves its operand as it is, a text a text; minus makes a number of it.
 function evalUnary(op: '-' | '+', x: FValue, ctx: EvalContext): FValue {
+  if (op === '+') return deref(x, ctx);
   const n = toNumber(x, ctx);
-  if (typeof n === 'string') return err(n);
-  return num(op === '-' ? -n : n);
+  return typeof n === 'string' ? err(n) : num(-n);
 }
 
 function evalBin(op: BinOp, aAst: Ast, bAst: Ast, ctx: EvalContext, shift: Shift): FValue {
-  const a = evaluate(aAst, ctx, shift);
-  const b = evaluate(bAst, ctx, shift);
-  // An array operand broadcasts the operator element-wise (e.g. A1={1,3,5}).
-  if (a.t === 'arr' || b.t === 'arr') return broadcastBin(op, a, b, ctx);
-  return applyBin(op, a, b, ctx);
+  const operands = [evaluate(aAst, ctx, shift), evaluate(bAst, ctx, shift)];
+  return lifted(operands, ctx, shift.array, ([a, b]) => applyBin(op, a!, b!, ctx));
 }
 
 // Apply a binary operator to a (scalar/reference) operand pair — the core scalar
@@ -206,9 +251,9 @@ function evalBin(op: BinOp, aAst: Ast, bAst: Ast, ctx: EvalContext, shift: Shift
 function applyBin(op: BinOp, a: FValue, b: FValue, ctx: EvalContext): FValue {
   if (op === '&') {
     const ta = toText(a, ctx);
-    if (typeof ta !== 'string') return err(ta);
+    if (typeof ta !== 'string') return err(ta.v);
     const tb = toText(b, ctx);
-    if (typeof tb !== 'string') return err(tb);
+    if (typeof tb !== 'string') return err(tb.v);
     return str(ta + tb);
   }
   if (op === '=' || op === '<>' || op === '<' || op === '>' || op === '<=' || op === '>=') {
@@ -228,37 +273,9 @@ function applyBin(op: BinOp, a: FValue, b: FValue, ctx: EvalContext): FValue {
       return num(na * nb);
     case '/':
       return nb === 0 ? err('#DIV/0!') : num(na / nb);
-    case '^': {
-      const r = Math.pow(na, nb);
-      return Number.isNaN(r) ? err('#NUM!') : num(r);
-    }
+    case '^':
+      return raised(na, nb);
   }
-}
-
-// Broadcast a binary operator over an array operand: a scalar (or 1×1) pairs with
-// every element; two equal-shaped arrays combine element-wise; a 1-row/1-col
-// operand stretches along that axis. Mismatched shapes → #VALUE!.
-function broadcastBin(op: BinOp, a: FValue, b: FValue, ctx: EvalContext): FValue {
-  const ar = a.t === 'arr' ? a.rows : [[deref(a, ctx)]];
-  const br = b.t === 'arr' ? b.rows : [[deref(b, ctx)]];
-  const nRows = Math.max(ar.length, br.length);
-  const out: Array<Array<Scalar>> = [];
-  for (let r = 0; r < nRows; r++) {
-    const arow = ar[ar.length === 1 ? 0 : r];
-    const brow = br[br.length === 1 ? 0 : r];
-    if (!arow || !brow) return err('#VALUE!');
-    const nCols = Math.max(arow.length, brow.length);
-    const row: Array<Scalar> = [];
-    for (let c = 0; c < nCols; c++) {
-      const ea = arow[arow.length === 1 ? 0 : c];
-      const eb = brow[brow.length === 1 ? 0 : c];
-      if (ea === undefined || eb === undefined) return err('#VALUE!');
-      const res = applyBin(op, ea, eb, ctx);
-      row.push(res.t === 'ref' || res.t === 'arr' ? err('#VALUE!') : res);
-    }
-    out.push(row);
-  }
-  return { t: 'arr', rows: out };
 }
 
 function compareOp(op: BinOp, a: Scalar, b: Scalar): FValue {
@@ -307,7 +324,9 @@ export function compare(a: Scalar, b: Scalar): number | FErr {
   }
   const va = scalarNumber(na);
   const vb = scalarNumber(nb);
-  return va < vb ? -1 : va > vb ? 1 : 0;
+  // Fifteen digits are compared: `0.1+0.2=0.3` is true.
+  if (va === vb || va.toPrecision(15) === vb.toPrecision(15)) return 0;
+  return va < vb ? -1 : 1;
 }
 
 // A blank operand mirrors the other's category so 0 = blank-vs-number, "" =
