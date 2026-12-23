@@ -364,9 +364,24 @@ function computeParagraphProperties(
   // (see `Style.builtInOutlineLevel`): Word reads a Heading 2 paragraph whose
   // own `w:outlineLvl` says body text as level 2 all the same.
   const fixed = styleId !== undefined ? sheet.styles.get(styleId)?.builtInOutlineLevel : undefined;
-  return fixed !== undefined && resolved.outlineLevel !== fixed
-    ? { ...resolved, outlineLevel: fixed }
-    : resolved;
+  const spaced = sheet.statesSpacing === true ? withStatedSpacing(resolved) : resolved;
+  return fixed !== undefined && spaced.outlineLevel !== fixed
+    ? { ...spaced, outlineLevel: fixed }
+    : spaced;
+}
+
+/** The lengths stated in place of the automatic spaces (see `StyleSheet.statesSpacing`). */
+function withStatedSpacing(p: ResolvedParagraphProperties): ResolvedParagraphProperties {
+  const { spacingBeforeAuto, spacingBeforeStated, spacingAfterAuto, spacingAfterStated, ...own } =
+    p;
+  if (spacingBeforeAuto === undefined && spacingAfterAuto === undefined) return p;
+  return {
+    ...own,
+    spacingBefore: spacingBeforeStated ?? p.spacingBefore,
+    spacingAfter: spacingAfterStated ?? p.spacingAfter,
+    ...(spacingBeforeAuto !== undefined ? { spacingBeforeAutoIdle: true } : {}),
+    ...(spacingAfterAuto !== undefined ? { spacingAfterAutoIdle: true } : {}),
+  };
 }
 
 /**
@@ -642,6 +657,8 @@ function mergePar(
   // §17.3.1.33 — the automatic space before (after) and the stated one beside it
   // are inherited apart, and the automatic one beats the stated whichever layer
   // each comes from, until a layer turns it off.
+  const beforeIdle = override.spacingBeforeAutoIdle ?? base.spacingBeforeAutoIdle;
+  const afterIdle = override.spacingAfterAutoIdle ?? base.spacingAfterAutoIdle;
   const beforeAuto = (override.spacingBeforeAuto ?? base.spacingBeforeAuto) || undefined;
   const afterAuto = (override.spacingAfterAuto ?? base.spacingAfterAuto) || undefined;
   const before = override.spacingBefore ?? base.spacingBeforeStated ?? base.spacingBefore;
@@ -685,6 +702,8 @@ function mergePar(
       ? { spacingBeforeAuto: beforeAuto, spacingBeforeStated: before }
       : {}),
     ...(afterAuto !== undefined ? { spacingAfterAuto: afterAuto, spacingAfterStated: after } : {}),
+    ...(beforeIdle === true ? { spacingBeforeAutoIdle: true } : {}),
+    ...(afterIdle === true ? { spacingAfterAutoIdle: true } : {}),
     ...(afterDefault === true ? { spacingAfterDefault: true } : {}),
     ...(lineDefault === true ? { spacingLineDefault: true } : {}),
   };

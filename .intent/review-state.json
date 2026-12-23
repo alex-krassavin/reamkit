@@ -55,11 +55,11 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "9825e4121fa58ca3ee911338a1b7d64dafa68cfddc106c3fce1f564e32b896eb",
+      "fingerprint": "313784b684712a534018af89e458aa5ae1279137a38b2c0934e44a184af154e7",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "3b06c82aab251d20375e41b1e6c20868bb260a6a624fa463a08719fc4e81c866",
         "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
-        "src/core/converter/project.ts": "7383f084aed4cd1eecfa5d4016d6e7cf651d6e9fd9cf0a4b55cbb13a159bfab7",
+        "src/core/converter/project.ts": "94d94d15527c17d07cfd8a9c50290a938cf20e42dba5c60e60959af032359413",
         "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
@@ -69,28 +69,28 @@
         "src/core/style-cascade/word-default-font.ts": "9b155c3a1816e9d548929d45d89eb4ebc9c4a3d56704efaebe7ce2ec90ea8637",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "6b2c98fd49423689bac8b5f240e8cf5b6d848866",
+      "head": "05679b53078080e4f89452904e95bb522678d846",
       "outcome": "updated",
-      "reason": "Framed tables, the text after frames that fill a page, floating tables' distances, document grid, line numbers, VML shape types and numbered drawings of .docx and .doc: spec entries added, no skill names the old behaviour",
+      "reason": "Fixed paragraph spacing: the length stated stands for an automatic space under w:doNotUseHTMLParagraphAutoSpacing; scope.md names it, no skill speaks of spacing",
       "evidence": [
-        "Changed: src/core/converter/project.ts at 6b2c98fd49423689bac8b5f240e8cf5b6d848866"
+        "Changed: src/core/converter/project.ts at 05679b53078080e4f89452904e95bb522678d846"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "2c79d885f4c19e496bbc0e909e610ab2a5c4b1d099fbeba64999285a89f8ee4b",
+      "fingerprint": "a7f7a6a2f39fe558845ddaa958f64811f8c47496c7b8ecf4e5cfb23d6ffae612",
       "snapshot": {
         "README.md": "7c55bdd16e025e36e4dd29df6a4253181129786665a855ff6c532613fbbf22fe",
         "docs/src/content/docs/guides/examples.md": "4e5ead89f86c67c24fde1d781360cfd5e4ee127833b91af9fef7d3683a5346a2",
         "docs/src/content/docs/guides/getting-started.md": "5f03704c67be59150906aa92b44ed9df5d7e47c5db00f3ea098dbe82ef40b9c6",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "046ea11bda0034e85deb0c0e963096d14d092d603fb87ce0bb9a5c43b89aadfd",
+        "skills/_artifacts/skill_spec.md": "e2f653289535a2e0ebb058b9f0b9fcacdf2a59f37be24731f8ca59634d468649",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "1597503cec59cd991ba6e8abc2c732a4321a10e225c1f07e669f647626a49367",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
         "skills/pdf-compliance/SKILL.md": "187e24f1dcc2ec5741042d4da76fa3b1e8c57e057e3455cae7fa2d1f0eb3e52c",
         "skills/supply-fonts/SKILL.md": "3b06c82aab251d20375e41b1e6c20868bb260a6a624fa463a08719fc4e81c866",
         "src/core/converter/facade.ts": "d718402f6b358bf1f918c0fb99c3e7e3d48c2c6143fecf5188a1982cee129984",
-        "src/core/converter/project.ts": "7383f084aed4cd1eecfa5d4016d6e7cf651d6e9fd9cf0a4b55cbb13a159bfab7",
+        "src/core/converter/project.ts": "94d94d15527c17d07cfd8a9c50290a938cf20e42dba5c60e60959af032359413",
         "src/core/converter/ream.ts": "7dcad8ed7b75baccaa40a4e4f91e2d886364faaa7d9bf27f0bab78b796b61785",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "8cb4fc98161ab168e053a8c3e4468a2f9b021df3cca3d861e5e7e09d82cce722",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "8520343d7da1e33ef307ca4b137c9607f9c6b73d",
+      "head": "05679b53078080e4f89452904e95bb522678d846",
       "outcome": "updated",
-      "reason": "conditional formats of an .xls that are not read are reported; spec entry and scope updated, no skill text concerned",
+      "reason": "Fixed paragraph spacing: the length stated stands for an automatic space under w:doNotUseHTMLParagraphAutoSpacing; scope.md names it, no skill speaks of spacing",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/converter/project.ts at 05679b53078080e4f89452904e95bb522678d846"
       ]
     }
   }

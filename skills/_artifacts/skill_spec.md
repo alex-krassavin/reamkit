@@ -1549,6 +1549,40 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/framed-tables.test.ts`, and `tests/wrap-in-bands.test.ts` for the drawing; 30 of 33 mutants caught,
   the other three cost only further passes.
 
+### Fixed paragraph spacing in place of HTML's — 2026-12-23, reamkit 1.40.0 (v1 after 8520343)
+
+- **Change:** `w:compat/w:doNotUseHTMLParagraphAutoSpacing` (§17.15.3) of a `.docx` and `fDontUseHTMLParagraphAutoSpacing`
+  of a `.doc`'s Dop ([MS-DOC] Copts, the bit after fFtnLayoutLikeWW8) are read, and written to a `.docx`. Under it the
+  space after a paragraph and the space before the next add up, where the larger of the two stood before, and an
+  automatic space (`w:beforeAutospacing`, `w:afterAutospacing`) is none: the length stated beside the flag, or by a
+  style below, is the space, and there is none where none is stated. The items of one list keep theirs, and it stands
+  at a cell's edges and over the document's and a text box's first paragraph, as any stated space does. The head of a
+  page takes a space before as it did. A copy keeps flag and length.
+- **Measured in Word for Mac**, modes 14 and 15 alike, page for page (our probes asn 1–8, atn 1–14, asr 1–18 and
+  asu 1–13, printed 23.12): Ream agrees on 104 of 106 pages. The 2 are asu 10, spacing stated in lines
+  (`w:beforeLines`), which nothing here reads.
+- **Three answers to how much an automatic space is under the setting:**
+  - the standard (ECMA-376, "Use Fixed Paragraph Spacing for HTML Auto Setting"): 5 pt before and 10 pt after;
+  - LibreOffice: 5 pt before and 5 pt after, whatever is stated, and none between two items of one list;
+  - Word: the length stated. Beside a flag of its own Word writes `w:before="100"`, 5 pt, which is where the 5 comes
+    from. asu 1–4 and 6 state none, or 0, or 24, and that is what stands.
+  Ream goes by Word, and by LibreOffice under `'libreoffice'`.
+- **Measured in LibreOffice** (asn, atn, asr): Ream agrees on 76 of 80 pages under `'libreoffice'`. The other 4 are two
+  cases (asn 5 and atn 13) in both modes: a length on the paragraph over a flag its style states, and a style's length
+  where the paragraph turns the flag off. LibreOffice takes the paragraph's length for both, and leaves nothing. The
+  same two cases without the setting (as 5 and at 13, 4 pages more) differ in the same way. Ream goes by Word there:
+  Word for Mac printed as and at on 22.12 and asn and atn on 23.12, and the standard says the same (§17.3.1.33, a
+  style's attributes are inherited one by one; see "Automatic spacing a style asks for").
+- **Inferred:** a `.doc` whose Dop ends before that bit, Word 97's and Word 6's, is taken as set, as in LibreOffice.
+- **Counted:** of the 1156 Word files 16 `.docx` and 3 `.doc` state it, and 3 `.doc` are older than it. Two change.
+  53379.doc: 339 of 359 gaps between successive lines are LibreOffice's now and 305 of 357 were before, under `'word'`,
+  over 30 pages as before; under `'libreoffice'` 307 of 363 and 293 of 374, over 30 pages for 28 (LibreOffice's 28 are in
+  a narrower stand-in for its font). n778140.docx moves only under `'libreoffice'`: its one line from 72 to 77 pt, LibreOffice's
+  place.
+- **Skills, docs:** `guides/scope.md` names it. No skill speaks of spacing.
+- **Checks:** `tests/auto-spacing.test.ts`, `tests/doc-reader.test.ts`, `tests/doc-word6.test.ts`,
+  `tests/docx-writer.test.ts`.
+
 ### Drawings and floating tables that may not overlap — 2026-12-23, reamkit 1.40.0 (v1 after bc2499d)
 
 - **Change:** a drawing with `allowOverlap="0"` (§20.4.2.3), a VML shape with `o:allowoverlap="f"`, a table with
@@ -5068,7 +5102,7 @@ what was done:
   clearing-break.docx, drawing.docx: in LibreOffice the text after
   FDO76248's floating table stands under the original's and beside the copy's);
   a `.doc`'s line numbers (`sprmSNLnnMod`), `w:doNotUseHTMLParagraphAutoSpacing`
-  and `w14:textOutline` are not read.
+  (read since, see "Fixed paragraph spacing in place of HTML's") and `w14:textOutline` are not read.
 - **Not measured:** Word. Its alert is not cleared, and no copy has been opened
   in it: floating tables, page borders, line numbers at a `w:start`, and
   `w14:textOutline` first.

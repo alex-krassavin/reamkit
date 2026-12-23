@@ -151,6 +151,9 @@ export interface ResolvedParagraphProperties {
   readonly spacingAfterAuto?: Pt;
   /** The `w:after` the automatic space stands over (see {@link spacingBeforeStated}). */
   readonly spacingAfterStated?: Pt;
+  /** See {@link ParagraphProperties.spacingBeforeAutoIdle}. */
+  readonly spacingBeforeAutoIdle?: true;
+  readonly spacingAfterAutoIdle?: true;
   readonly spacingLine: Pt;
   readonly spacingLineRule: 'auto' | 'exact' | 'atLeast';
   /**

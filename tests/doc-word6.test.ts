@@ -215,6 +215,8 @@ describe('doc reader: Word 6.0 / Word 95 files', () => {
     expect(doc.section!.margins!.left).toBeCloseTo(70.85);
     expect(doc.sections).toHaveLength(2);
     expect(doc.defaultTabStopPt).toBeCloseTo(35.4);
+    // Its Dop has no place for the setting: the spaces add up, as in LibreOffice.
+    expect(doc.doNotUseHTMLParagraphAutoSpacing).toBe(true);
   });
 
   it('reads the header stories its sections say they have, the rest as the section before’s', () => {

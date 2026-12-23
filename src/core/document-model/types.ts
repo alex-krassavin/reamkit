@@ -515,6 +515,13 @@ export interface ParagraphProperties {
    */
   readonly spacingBeforeAuto?: Pt | false;
   readonly spacingAfterAuto?: Pt | false;
+  /**
+   * The side asks for an automatic space in a document that gives none (see
+   * {@link StyleSheet.statesSpacing}): the length stated there is the space. For
+   * a copy to ask again, and for LibreOffice, which gives one all the same.
+   */
+  readonly spacingBeforeAutoIdle?: true;
+  readonly spacingAfterAutoIdle?: true;
   readonly numbering?: NumberingReference;
   /**
    * §17.9.4 — a `w:numPr` that names a LEVEL and no `w:numId`: the instance is
@@ -1457,6 +1464,15 @@ export interface StyleSheet {
    * and so does what another paragraph style states.
    */
   readonly tableStyleOverNormal?: true;
+  /**
+   * §17.15.3 `w:doNotUseHTMLParagraphAutoSpacing` — an automatic space
+   * (§17.3.1.3) is none: the length stated beside its flag, or by a layer below,
+   * is the space, and there is none where none is stated. Word for Mac in modes
+   * 14 and 15, our probes asn, atn, asr and asu (58 cases), 23.12; the
+   * standard's 5 pt before and 10 pt after are not what it gives. Word writes
+   * 5 pt beside a flag of its own.
+   */
+  readonly statesSpacing?: true;
   /**
    * §17.7.5 — what Word sets a Word package in where it leaves a half of
    * `w:docDefaults` out (no `w:rPrDefault` or no `w:pPrDefault`, or no styles

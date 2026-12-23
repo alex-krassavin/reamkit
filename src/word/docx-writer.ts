@@ -861,7 +861,8 @@ function vmlGradientXml(g: ShapeGradient): string {
  * `w:defaultTabStop` (§17.15.1.25), `w:evenAndOddHeaders` (§17.15.1.36, which a
  * section carries in the model), and inside `w:compat` §17.15.3.4's
  * `w:doNotExpandShiftReturn`, `w:footnoteLayoutLikeWW8`,
- * `w:adjustLineHeightInTable` and `w:splitPgBreakAndParaMark` before the version of Word the document is laid
+ * `w:adjustLineHeightInTable`, `w:doNotUseHTMLParagraphAutoSpacing` and
+ * `w:splitPgBreakAndParaMark` before the version of Word the document is laid
  * out for ([MS-DOCX] `w:compatSetting` `compatibilityMode`), which CT_Compat
  * keeps last.
  *
@@ -912,6 +913,9 @@ function settingsXml(
     ...(flow.doNotExpandShiftReturn === true ? ['<w:doNotExpandShiftReturn/>'] : []),
     ...(flow.footnoteLayoutLikeWW8 === true ? ['<w:footnoteLayoutLikeWW8/>'] : []),
     ...(flow.adjustLineHeightInTable === true ? ['<w:adjustLineHeightInTable/>'] : []),
+    ...(flow.doNotUseHTMLParagraphAutoSpacing === true
+      ? ['<w:doNotUseHTMLParagraphAutoSpacing/>']
+      : []),
     ...(flow.splitPgBreakAndParaMark === true ? ['<w:splitPgBreakAndParaMark/>'] : []),
     ...(flow.compatibilityMode !== undefined
       ? [
@@ -4147,8 +4151,12 @@ function spacingXml(p: ResolvedParagraphProperties, template: boolean): string {
     ? p.spacingAfterDefault !== true
     : after !== DEFAULT_PARA.spacingAfter;
   if (stated(after) && afterStated) attrs.push(`w:after="${twips(after)}"`);
-  if (p.spacingBeforeAuto !== undefined) attrs.push('w:beforeAutospacing="1"');
-  if (p.spacingAfterAuto !== undefined) attrs.push('w:afterAutospacing="1"');
+  if ((p.spacingBeforeAuto ?? p.spacingBeforeAutoIdle) !== undefined) {
+    attrs.push('w:beforeAutospacing="1"');
+  }
+  if ((p.spacingAfterAuto ?? p.spacingAfterAutoIdle) !== undefined) {
+    attrs.push('w:afterAutospacing="1"');
+  }
   // A line below zero is written too: Word's own files hold them.
   const lineStated = template
     ? p.spacingLineDefault !== true

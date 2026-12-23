@@ -470,6 +470,9 @@ const DOC_WORD6_LOSS: Loss = {
     'legacy .doc is a Word 6.0/95 file: the document text, run formatting, paragraph formatting, styles, tables, inline pictures, fields and the sections with their headers/footers are read; drawing objects, automatic paragraph numbering, footnotes, endnotes and comments are not (re-save as .docx for full fidelity)',
 };
 
+// The cascade of a file whose settings give no automatic space (§17.15.3).
+const STATED_SPACING: StyleSheet = { ...EMPTY_STYLE_SHEET, statesSpacing: true };
+
 /**
  * Read a legacy Word 6.0–2003 `.doc` (DOC-1..11) into the same {@link FlowDoc} the
  * OOXML docx reader produces: paragraphs of formatted runs, tables (column widths,
@@ -504,6 +507,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
   // header. A story a section takes from the one before is counted once, where
   // it first appears. Mapped without a count, every band's list item stood
   // behind a generic bullet.
+  const sheet = content.doNotUseHTMLParagraphAutoSpacing ? STATED_SPACING : EMPTY_STYLE_SHEET;
   const bandMarkers = createListMarkers(content.listTables);
   const bandBodies = new Map<ReadonlyArray<DocParagraph>, Array<BodyElement>>();
   for (const hf of content.headerFooters ?? []) {
@@ -543,7 +547,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
           id,
           resolveBodyStyles(
             bandBodies.get(story) ?? story.flatMap((p) => mapParagraph(p, resources, bandMarkers)),
-            EMPTY_STYLE_SHEET,
+            sheet,
           ),
         );
       }
@@ -629,13 +633,13 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
   const only = sectionEnds.length === 0 ? Math.max(docSections.length - 1, 0) : 0;
   const section = sectionProperties(docSections[only], only);
   const lastSection = sections[sections.length - 1]?.properties ?? section;
-  const footnotes = noteBodies(content.footnotes, content.listTables, resources);
-  const endnotes = noteBodies(content.endnotes, content.listTables, resources);
-  const footnoteSeparators = separatorBodies(content.footnoteSeparators, resources);
-  const endnoteSeparators = separatorBodies(content.endnoteSeparators, resources);
+  const footnotes = noteBodies(content.footnotes, content.listTables, resources, sheet);
+  const endnotes = noteBodies(content.endnotes, content.listTables, resources, sheet);
+  const footnoteSeparators = separatorBodies(content.footnoteSeparators, resources, sheet);
+  const endnoteSeparators = separatorBodies(content.endnoteSeparators, resources, sheet);
   const doc: FlowDoc = {
     kind: 'flow',
-    body: resolveBodyStyles(body, EMPTY_STYLE_SHEET),
+    body: resolveBodyStyles(body, sheet),
     sections,
     section,
     styles: namedStyles(content.styleNames, content.normalChars),
@@ -652,6 +656,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       ? { defaultTabStopPt: twipsToPt(content.defaultTabTwips) }
       : {}),
     ...(content.footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true } : {}),
+    ...(content.doNotUseHTMLParagraphAutoSpacing ? { doNotUseHTMLParagraphAutoSpacing: true } : {}),
     ...(content.fontTable ? { fontTable: content.fontTable } : {}),
     typesetBy: 'word',
     directionStated: true,
@@ -678,15 +683,13 @@ function noteBodies(
   stories: ReadonlyArray<ReadonlyArray<DocParagraph>> | undefined,
   listTables: DocListTables | undefined,
   resources: ResourceStore,
+  sheet: StyleSheet,
 ): ReadonlyMap<string, ReadonlyArray<BodyElement>> | undefined {
   if (!stories || stories.length === 0) return undefined;
   const markers = createListMarkers(listTables);
   const notes = new Map<string, ReadonlyArray<BodyElement>>();
   stories.forEach((story, i) => {
-    notes.set(
-      String(i + 1),
-      resolveBodyStyles(groupTables(story, resources, markers, []), EMPTY_STYLE_SHEET),
-    );
+    notes.set(String(i + 1), resolveBodyStyles(groupTables(story, resources, markers, []), sheet));
   });
   return notes;
 }
@@ -695,15 +698,13 @@ function noteBodies(
 function separatorBodies(
   separators: DocNoteSeparators | undefined,
   resources: ResourceStore,
+  sheet: StyleSheet,
 ): ReadonlyMap<NoteSeparatorKind, ReadonlyArray<BodyElement>> | undefined {
   if (!separators) return undefined;
   return new Map(
     [...separators].map(([kind, story]) => [
       kind,
-      resolveBodyStyles(
-        groupTables(story, resources, createListMarkers(undefined), []),
-        EMPTY_STYLE_SHEET,
-      ),
+      resolveBodyStyles(groupTables(story, resources, createListMarkers(undefined), []), sheet),
     ]),
   );
 }

@@ -1396,6 +1396,27 @@ describe('doc reader: styles', () => {
     expect(runsOf(doc)).toEqual([[['Title', 16, true, false]], [['Body', 12, false, false]]]);
   });
 
+  it('reads whether the spaces between paragraphs add up from the Dop', () => {
+    // [MS-DOC] Copts fDontUseHTMLParagraphAutoSpacing. LibreOffice adds the two
+    // up in 53379.doc, whose Dop sets it, and in a file of Word 97 (53446.doc),
+    // whose Dop ends before it.
+    const read = (dop: { copts?: number; dxaTab?: number }): FlowDoc =>
+      readDoc(
+        buildDoc([{ text: 'a\rb\r', compressed: false }], {
+          ...dop,
+          paraRuns: [{ length: 2, spaceBeforeAuto: true, spaceAfterAuto: false }, { length: 2 }],
+        }),
+      ).doc;
+    const said = (flow: FlowDoc): ReadonlyArray<unknown> => [
+      flow.doNotUseHTMLParagraphAutoSpacing,
+      paragraphs(flow)[0]!.paragraph.properties.spacingBeforeAuto,
+    ];
+    expect(said(read({ copts: 0x04 }))).toEqual([true, undefined]);
+    expect(said(read({ copts: 0x02 }))).toEqual([undefined, 14]);
+    expect(said(read({ dxaTab: 720 }))).toEqual([true, undefined]);
+    expect(said(read({}))).toEqual([undefined, 14]);
+  });
+
   it('knows two paragraphs of one style, for the space their style drops between them', () => {
     // sprmPFContextualSpacing, and the automatic spaces of sprmPFDyaBeforeAuto
     // and sprmPFDyaAfterAuto; a .docx says the same.

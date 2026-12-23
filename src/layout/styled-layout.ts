@@ -1217,6 +1217,12 @@ export interface StyledRenderOptions {
    */
   readonly splitPgBreakAndParaMark?: boolean;
   /**
+   * ECMA-376 §17.15.3 `w:doNotUseHTMLParagraphAutoSpacing` — when set, two
+   * paragraphs stand their two spaces apart, not the larger of them (see
+   * {@link SpacingStack}).
+   */
+  readonly doNotUseHTMLParagraphAutoSpacing?: boolean;
+  /**
    * ECMA-376 §17.2.1 `w:background` — the colour every page is painted before
    * anything else is drawn on it. Absent ⇒ the paper's own white.
    */
@@ -2525,7 +2531,8 @@ const KEEP_BOTH: DroppedSpaces = { after: false, before: false };
  * §17.3.1.1/§17.3.1.3 — nor does an automatic space stand between two items of
  * one list, the upper one's or the lower one's. Two lists keep theirs. (Word
  * for Mac's PDFs of our probe at, 22.12. LibreOffice keeps the lower one's
- * under an item whose own space after is not automatic.)
+ * under an item whose own space after is not automatic, and drops them in a
+ * document that gives no automatic space too, where Word does not: atn.)
  *
  * @param above         The upper paragraph, laid out.
  * @param below         The lower one.
@@ -2539,14 +2546,25 @@ function droppedSpaces(
 ): DroppedSpaces {
   const list = above.resolved.numbering?.numId;
   if (list !== undefined && list === below.resolved.numbering?.numId) {
-    const after = above.resolved.spacingAfterAuto !== undefined;
-    const before = below.resolved.spacingBeforeAuto !== undefined && (after || !byLibreOffice);
+    const idle = byLibreOffice && above.resolved.spacingAfterAutoIdle === true;
+    const after = idle || above.resolved.spacingAfterAuto !== undefined;
+    const automatic = byLibreOffice
+      ? (below.resolved.spacingBeforeAuto ?? below.resolved.spacingBeforeAutoIdle)
+      : below.resolved.spacingBeforeAuto;
+    const before = automatic !== undefined && (after || !byLibreOffice);
     if (after || before) return { after, before };
   }
   if (!above.resolved.contextualSpacing && !below.resolved.contextualSpacing) return KEEP_BOTH;
   if (above.source?.properties.styleId !== below.source?.properties.styleId) return KEEP_BOTH;
   return { after: above.resolved.contextualSpacing, before: below.resolved.contextualSpacing };
 }
+
+/**
+ * §17.15.3 — what LibreOffice gives a paragraph that asks for an automatic space
+ * in a document that has none (our probes asn, atn, asr and asu); Word gives it
+ * the length stated.
+ */
+const LIBREOFFICE_IDLE_AUTO_PT = 5;
 
 /**
  * Drop the spaces that go between each two paragraphs that stand next to each
@@ -4349,7 +4367,7 @@ function layoutOnce(
       bookmarks,
       reflowParagraph,
       backgroundImageOf(options, imageResources),
-      collapsesSpacing(options),
+      options.typesetBy === 'word',
       options.compatibilityMode,
       outlineMarks,
       tail,
@@ -5276,7 +5294,10 @@ function bandCutsOf(
  * apart, not the two together. Measured in Word for Mac, in modes 14 and 15
  * alike: 10pt after and 10pt before stand 10pt apart; 10 and 24 stand 24,
  * whichever comes first; 6 and 12 stand 12 either way. An empty paragraph
- * between takes its share of both sides. Elsewhere the two add up.
+ * between takes its share of both sides. Elsewhere the two add up, and so they
+ * do in a Word document that will not have HTML's spacing
+ * (`w:doNotUseHTMLParagraphAutoSpacing`; Word for Mac and LibreOffice, our
+ * probe asr).
  */
 class SpacingStack {
   /** The space after the last block, which a paragraph right below may share. */
@@ -5311,7 +5332,7 @@ function addsNoteNumber(options: StyledRenderOptions): boolean {
 
 /** Whether a layout stacks paragraph spacing as Word does (see {@link SpacingStack}). */
 function collapsesSpacing(options: StyledRenderOptions): boolean {
-  return options.typesetBy === 'word';
+  return options.typesetBy === 'word' && options.doNotUseHTMLParagraphAutoSpacing !== true;
 }
 
 /** A block's space after, less the line a drawing's spacing adds under it: the part a paragraph below shares. */
@@ -13757,13 +13778,20 @@ function layoutParagraphBlock(
   let heightPt = 0;
   for (const line of lines) heightPt += computeLineHeight(line, resolved);
   const numbering = paragraph.properties.numbering;
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
   return {
     kind: 'paragraph',
     resolved,
     lines,
     heightPt,
-    spacingBeforePt: resolved.spacingBefore,
-    spacingAfterPt: resolved.spacingAfter,
+    spacingBeforePt:
+      byLibreOffice && resolved.spacingBeforeAutoIdle
+        ? LIBREOFFICE_IDLE_AUTO_PT
+        : resolved.spacingBefore,
+    spacingAfterPt:
+      byLibreOffice && resolved.spacingAfterAutoIdle
+        ? LIBREOFFICE_IDLE_AUTO_PT
+        : resolved.spacingAfter,
     ...(numbering ? { list: { numId: numbering.numId, level: numbering.ilvl } } : {}),
     ...(flow.pageBreakBefore ? { pageBreakBefore: true } : {}),
     ...(flow.pageBreakAfter ? { pageBreakAfter: true } : {}),
@@ -20586,8 +20614,8 @@ function layoutTableCell(
         if (drop.after) pendingGapPt = 0;
         const box = markOnly ? undefined : boxes[elIdx];
         // An automatic space stands neither over a cell's first paragraph nor
-        // under its last, unless that one is a list's item (LibreOffice, our
-        // probes as and at; Word not measured).
+        // under its last, unless that one is a list's item (Word and
+        // LibreOffice, our probes as and at).
         const opens = elIdx === 0 && block.resolved.spacingBeforeAuto !== undefined;
         const closes =
           elIdx === cell.content.length - 1 &&
@@ -22387,6 +22415,8 @@ class PageAssembler extends RoomFlow {
   pendingPageBreak = false;
   /** Whether paragraph spacing stacks as Word stacks it (see {@link SpacingStack}). */
   collapseSpacing = false;
+  /** Whether a page's top takes the space before a paragraph as Word has it ({@link beforeOver}). */
+  dropsBeforeAtTop = false;
   /**
    * Where the last block's space after ended, on which page, and how much of
    * it a paragraph right below may share — nothing once the cursor has moved
@@ -22445,13 +22475,13 @@ class PageAssembler extends RoomFlow {
     opensBand: boolean,
   ): number {
     const mark = this.spacingMark;
-    if (!this.collapseSpacing) return beforePt;
+    if (!this.dropsBeforeAtTop) return beforePt;
     const underAnother = opensBand && (this.sectionRules.byWord || this.pageHasContent());
     if (!this.colHasContent() && !underAnother) {
       return opensSection || (ownBreak && this.keepsBeforeAtOwnBreak) ? beforePt : 0;
     }
     if (!mark || mark.page !== this.current || mark.y !== this.cursorY) return beforePt;
-    return Math.max(0, beforePt - mark.shared);
+    return this.collapseSpacing ? Math.max(0, beforePt - mark.shared) : beforePt;
   }
 
   /** @param sharedPt The space after the block just placed, as far as a paragraph below may share it. */
@@ -24680,7 +24710,8 @@ function paginateSections(
   asm.claimPinnedFrames();
   asm.outlineMarks = outlineMarks;
   const cut: TableCut = { word: typesetByWord, libreOffice: sections.byLibreOffice === true };
-  asm.collapseSpacing = typesetByWord;
+  asm.collapseSpacing = typesetByWord && sections.addsSpacing !== true;
+  asm.dropsBeforeAtTop = typesetByWord;
   asm.keepsBeforeAtOwnBreak = (compatibilityMode ?? 0) < 15;
   asm.wideNoteBand = (compatibilityMode ?? 0) >= 15;
   asm.carriesUnderSeparator = (compatibilityMode ?? 0) >= 15;
@@ -24931,7 +24962,13 @@ function paginateSections(
       asm.cursorY -= before;
       stepClear(drawing.heightPt, before);
       const kept = drawing.keepNext
-        ? keptTogetherHeight(blocks, blockIdx, keepEnd(blockIdx), typesetByWord, sections.byWord)
+        ? keptTogetherHeight(
+            blocks,
+            blockIdx,
+            keepEnd(blockIdx),
+            asm.collapseSpacing,
+            sections.byWord,
+          )
         : undefined;
       if (
         kept !== undefined &&
@@ -24983,7 +25020,7 @@ function paginateSections(
         blocks,
         owner,
         keepEnd(owner),
-        typesetByWord,
+        asm.collapseSpacing,
         sections.byWord,
       );
       return top - (kept ?? h) < asm.bottomLimit() - 0.01;
@@ -25419,7 +25456,7 @@ function paginateSections(
         blocks,
         blockIdx,
         keepEnd(blockIdx),
-        typesetByWord,
+        asm.collapseSpacing,
         sections.byWord,
       );
       // In Word it is measured under the frames before it that leave it no room.
@@ -28124,6 +28161,11 @@ function splitRowIntoChunks(
  */
 interface SectionRules {
   /**
+   * The space after a paragraph and the space before the next add up, where
+   * Word takes the larger: `w:doNotUseHTMLParagraphAutoSpacing`.
+   */
+  readonly addsSpacing?: true;
+  /**
    * The section begins on the next page where this one holds a footnote or a
    * part of one: Word up to 2010 (mode 14 and none), whatever the sections'
    * columns, margins and numbering. Under `w:footnoteLayoutLikeWW8` only a
@@ -28217,6 +28259,13 @@ interface SectionRules {
  */
 function sectionRules(options: StyledRenderOptions): SectionRules {
   if (options.typesetBy !== 'word') return {};
+  return collapsesSpacing(options)
+    ? versionRules(options)
+    : { ...versionRules(options), addsSpacing: true };
+}
+
+/** The part of {@link sectionRules} that goes by who sets the document, and the version it is set for. */
+function versionRules(options: StyledRenderOptions): SectionRules {
   const upTo2010 = (options.compatibilityMode ?? 0) < 15;
   if (options.layoutProfile === 'libreoffice')
     return {

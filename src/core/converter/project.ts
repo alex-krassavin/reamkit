@@ -68,6 +68,7 @@ export function flowRenderOptions(flow: FlowDoc): FlowRenderOptions {
     ...(flow.footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true } : {}),
     ...(flow.adjustLineHeightInTable ? { adjustLineHeightInTable: true } : {}),
     ...(flow.splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true } : {}),
+    ...(flow.doNotUseHTMLParagraphAutoSpacing ? { doNotUseHTMLParagraphAutoSpacing: true } : {}),
     ...(flow.pageBackgroundColorHex ? { pageBackgroundColorHex: flow.pageBackgroundColorHex } : {}),
     ...(flow.pageBackgroundFill ? { pageBackgroundFill: flow.pageBackgroundFill } : {}),
     ...(flow.gutterAtTop ? { gutterAtTop: true } : {}),

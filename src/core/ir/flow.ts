@@ -200,6 +200,12 @@ export interface FlowDoc {
    */
   readonly splitPgBreakAndParaMark?: boolean;
   /**
+   * ECMA-376 §17.15.3 `w:doNotUseHTMLParagraphAutoSpacing` — the space after a
+   * paragraph and the space before the next add up, where HTML takes the
+   * larger. An automatic space is none (see `StyleSheet.statesSpacing`).
+   */
+  readonly doNotUseHTMLParagraphAutoSpacing?: boolean;
+  /**
    * ECMA-376 §17.2.1 `w:background` — the colour every page is painted, when
    * the document asks for one AND §17.15.1.28 `w:displayBackgroundShape` says
    * to draw it.

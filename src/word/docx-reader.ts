@@ -163,10 +163,12 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   const stylesData = pkg.getPart(STYLES_PART);
   const sheet = stylesData ? parseStyles(stylesData, themeFonts) : stylesWithoutPart(themeFonts);
   // Word 2013 and later take the setting as on where it is not written.
-  const styles: StyleSheet =
-    (settings.overrideTableStyle ?? (settings.compatibilityMode ?? 0) >= 15)
-      ? sheet
-      : { ...sheet, tableStyleOverNormal: true };
+  const overNormal = !(settings.overrideTableStyle ?? (settings.compatibilityMode ?? 0) >= 15);
+  const styles: StyleSheet = {
+    ...sheet,
+    ...(overNormal ? { tableStyleOverNormal: true } : {}),
+    ...(settings.doNotUseHTMLParagraphAutoSpacing ? { statesSpacing: true } : {}),
+  };
   // §17.3.2.41 — hidden text may be so by a style, the run's or its paragraph's.
   const isHiddenRun: ParseContext['isHiddenRun'] = (run, paragraph) =>
     resolveRunProperties(run, paragraph, styles).hidden === true;
@@ -390,6 +392,9 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     ...(settings.footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true } : {}),
     ...(settings.adjustLineHeightInTable ? { adjustLineHeightInTable: true } : {}),
     ...(settings.splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true } : {}),
+    ...(settings.doNotUseHTMLParagraphAutoSpacing
+      ? { doNotUseHTMLParagraphAutoSpacing: true }
+      : {}),
     // §17.2.1 / §17.15.1.28 — the page background is a colour AND a flag: Word
     // keeps the colour in every document that ever had one and prints it only
     // when `w:displayBackgroundShape` is set.

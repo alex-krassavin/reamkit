@@ -316,6 +316,9 @@ export function buildDoc(
     readonly headerFooter?: DocBands | ReadonlyArray<DocBands>;
     readonly facingPages?: boolean; // Dop.fFacingPages — even pages have their own bands
     readonly dxaTab?: number; // Dop.dxaTab — the automatic tab stops' interval, in twips
+    // The byte of Dop2000's Copts after its Copts80: bit 1 fFtnLayoutLikeWW8, bit 2
+    // fDontUseHTMLParagraphAutoSpacing. Without it the Dop is as short as Word 97's.
+    readonly copts?: number;
     // List tables (DOC-10): `lfos` maps each 1-based ilfo to a list's lsid; `lstfs`
     // gives each list its levels (nfc + iStartAt + the xst number-text code units
     // + the ixchFollow after it).
@@ -455,10 +458,11 @@ export function buildDoc(
     headerCps.forEach((cp, i) => hv.setUint32(i * 4, cp, true));
     fibFields.push({ fc: 0xf2, off: addBinTable(plcfHdd), lcb: plcfHdd.length }); // PlcfHdd
   }
-  if (opts.facingPages || opts.dxaTab !== undefined) {
+  if (opts.facingPages || opts.dxaTab !== undefined || opts.copts !== undefined) {
     // A Dop of its first bits only: fFacingPages is bit 0 of byte 0. With a
     // dxaTab it runs on to the u16 at byte 10, past copts60.
-    const dop = new Uint8Array(opts.dxaTab !== undefined ? 12 : 4);
+    const dop = new Uint8Array(opts.copts !== undefined ? 544 : opts.dxaTab !== undefined ? 12 : 4);
+    if (opts.copts !== undefined) dop[512] = opts.copts;
     if (opts.facingPages) dop[0] = 0x01;
     if (opts.dxaTab !== undefined) {
       dop[10] = opts.dxaTab & 0xff;

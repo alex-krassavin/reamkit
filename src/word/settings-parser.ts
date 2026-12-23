@@ -58,6 +58,12 @@ export interface DocumentSettings {
    */
   readonly splitPgBreakAndParaMark?: true;
   /**
+   * ECMA-376 §17.15.3 — `w:compat/w:doNotUseHTMLParagraphAutoSpacing`: the
+   * space between paragraphs is not HTML's. An automatic one is none, and the
+   * space after one paragraph and the space before the next add up.
+   */
+  readonly doNotUseHTMLParagraphAutoSpacing?: true;
+  /**
    * ECMA-376 §17.15.1.28 — `w:displayBackgroundShape`. The page background
    * (§17.2.1 `w:background`) is drawn only when this is set; without it Word
    * keeps the colour but prints white.
@@ -152,6 +158,7 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
   let footnoteLayoutLikeWW8 = false;
   let adjustLineHeightInTable = false;
   let splitPgBreakAndParaMark = false;
+  let doNotUseHTMLParagraphAutoSpacing = false;
   let displayBackgroundShape = false;
   let gutterAtTop = false;
   let compatibilityMode: number | undefined;
@@ -206,6 +213,8 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
         else if (poIs(flag, 'w:footnoteLayoutLikeWW8')) footnoteLayoutLikeWW8 = onOff(flag);
         else if (poIs(flag, 'w:adjustLineHeightInTable')) adjustLineHeightInTable = onOff(flag);
         else if (poIs(flag, 'w:splitPgBreakAndParaMark')) splitPgBreakAndParaMark = onOff(flag);
+        else if (poIs(flag, 'w:doNotUseHTMLParagraphAutoSpacing'))
+          doNotUseHTMLParagraphAutoSpacing = onOff(flag);
         else if (poIs(flag, 'w:compatSetting') && poAttr(flag, 'name') === 'compatibilityMode') {
           const n = Number(poAttr(flag, 'val'));
           if (Number.isFinite(n)) compatibilityMode = n;
@@ -226,6 +235,9 @@ export function parseSettings(data: Uint8Array): DocumentSettings {
     ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8: true as const } : {}),
     ...(adjustLineHeightInTable ? { adjustLineHeightInTable: true as const } : {}),
     ...(splitPgBreakAndParaMark ? { splitPgBreakAndParaMark: true as const } : {}),
+    ...(doNotUseHTMLParagraphAutoSpacing
+      ? { doNotUseHTMLParagraphAutoSpacing: true as const }
+      : {}),
     ...(compatibilityMode !== undefined ? { compatibilityMode } : {}),
     ...(overrideTableStyle !== undefined ? { overrideTableStyle } : {}),
     ...(defaultTabStopPt !== undefined ? { defaultTabStopPt } : {}),

@@ -80,9 +80,11 @@ const OFF_FCDOP = 0x192; // fibRgFcLcb97.fcDop — the document properties (Dop)
 const OFF_LCBDOP = 0x196;
 const DOP_DXATAB = 0x0a; // DopBase.dxaTab — the automatic tab stops' interval, in twips
 // Dop2000.copts, 508 bytes in, starts with the Copts80 a Word 97 file has too;
-// the byte after it holds fFtnLayoutLikeWW8, its second bit.
+// the byte after it holds fFtnLayoutLikeWW8, its second bit, and
+// fDontUseHTMLParagraphAutoSpacing, its third.
 const DOP_COPTS_LAYOUT = 512;
 const COPTS_FTN_LAYOUT_LIKE_WW8 = 0x02;
+const COPTS_NO_HTML_AUTO_SPACING = 0x04;
 const OFF_FCSTSHF = 0xa2; // fibRgFcLcb97.fcStshf — the style sheet (STSH)
 const OFF_LCBSTSHF = 0xa6;
 const OFF_FCSTTBFFFN = 0x112; // fibRgFcLcb97.fcSttbfFfn — the font table
@@ -1098,6 +1100,12 @@ export interface DocContent {
   /** Copts `fFtnLayoutLikeWW8` — footnotes are laid out as Word 97 did. */
   readonly footnoteLayoutLikeWW8?: boolean;
   /**
+   * Copts `fDontUseHTMLParagraphAutoSpacing` — the spaces between paragraphs add
+   * up, and an automatic one is none. A file of Word 97 and before, which has no
+   * place for it, was set so.
+   */
+  readonly doNotUseHTMLParagraphAutoSpacing?: boolean;
+  /**
    * `Dop.dxaTab` — the interval of the automatic tab stops, in twips: what a
    * .docx states as §17.15.1.25 `w:defaultTabStop`. Absent when the Dop is too
    * short to hold it.
@@ -1590,7 +1598,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
     listTables,
     sectionsGone(ends, main),
   );
-  const { facingPages, dxaTab, footnoteLayoutLikeWW8 } = readDop(
+  const { facingPages, dxaTab, footnoteLayoutLikeWW8, doNotUseHTMLParagraphAutoSpacing } = readDop(
     table,
     u32(wd, OFF_FCDOP),
     u32(wd, OFF_LCBDOP),
@@ -1619,6 +1627,7 @@ export function extractDocContent(bytes: Uint8Array): DocContent {
       : {}),
     ...(facingPages ? { facingPages } : {}),
     ...(footnoteLayoutLikeWW8 ? { footnoteLayoutLikeWW8 } : {}),
+    ...(doNotUseHTMLParagraphAutoSpacing ? { doNotUseHTMLParagraphAutoSpacing } : {}),
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
     ...(listTables ? { listTables } : {}),
     ...(sections.length > 0 ? { sections } : {}),
@@ -1701,6 +1710,7 @@ function readDop(
   facingPages: boolean;
   dxaTab?: number;
   footnoteLayoutLikeWW8: boolean;
+  doNotUseHTMLParagraphAutoSpacing: boolean;
   grpfIhdt: number;
 } {
   const facingPages = lcb > 0 && fc < table.length && (table[fc]! & 0x01) !== 0;
@@ -1709,14 +1719,18 @@ function readDop(
       ? u16(table, fc + DOP_DXATAB)
       : undefined;
   const grpfIhdt = lcb >= 2 && fc + 2 <= table.length ? table[fc + 1]! : 0;
-  const footnoteLayoutLikeWW8 =
-    lcb > DOP_COPTS_LAYOUT &&
-    fc + DOP_COPTS_LAYOUT < table.length &&
-    (table[fc + DOP_COPTS_LAYOUT]! & COPTS_FTN_LAYOUT_LIKE_WW8) !== 0;
+  const copts =
+    lcb > DOP_COPTS_LAYOUT && fc + DOP_COPTS_LAYOUT < table.length
+      ? table[fc + DOP_COPTS_LAYOUT]!
+      : undefined;
+  const footnoteLayoutLikeWW8 = ((copts ?? 0) & COPTS_FTN_LAYOUT_LIKE_WW8) !== 0;
+  const doNotUseHTMLParagraphAutoSpacing =
+    lcb > 0 && ((copts ?? COPTS_NO_HTML_AUTO_SPACING) & COPTS_NO_HTML_AUTO_SPACING) !== 0;
   return {
     facingPages,
     ...(dxaTab !== undefined ? { dxaTab } : {}),
     footnoteLayoutLikeWW8,
+    doNotUseHTMLParagraphAutoSpacing,
     grpfIhdt,
   };
 }
@@ -1765,6 +1779,7 @@ function extractWord6Content(wd: Uint8Array): DocContent {
   const {
     facingPages,
     dxaTab,
+    doNotUseHTMLParagraphAutoSpacing,
     grpfIhdt: separators,
   } = readDop(wd, u32(wd, WORD6_FIB.fcDop), u32(wd, WORD6_FIB.lcbDop));
   const hddCps = readHddCps(
@@ -1799,6 +1814,7 @@ function extractWord6Content(wd: Uint8Array): DocContent {
     ...(headerFooters ? { headerFooters } : {}),
     ...(facingPages ? { facingPages } : {}),
     ...(dxaTab !== undefined ? { defaultTabTwips: dxaTab } : {}),
+    ...(doNotUseHTMLParagraphAutoSpacing ? { doNotUseHTMLParagraphAutoSpacing } : {}),
     ...(sections.length > 0 ? { sections } : {}),
     ...(inlineNotRead > 0
       ? { drawingsNotRead: { textBoxes: 0, shapes: 0, pictures: inlineNotRead } }

@@ -443,7 +443,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   down, whatever its faces. Two paragraphs stand the larger of their spacings apart, not the
   sum, and a space before is dropped at the head of a page or column where Word
   drops it; automatic spacing is 14pt in every compatibility mode, whether the
-  paragraph asks for it or its style, and none between the items of a list. A paragraph's
+  paragraph asks for it or its style, and none between the items of a list. Under
+  `w:doNotUseHTMLParagraphAutoSpacing` the two spacings add up and the stated one stands
+  for an automatic one. A paragraph's
   first and last lines never stand alone (§17.3.1.44 widow control), a heading
   goes to the next page with what it heads (`w:keepNext`), and a paragraph asked
   to stay whole does (`w:keepLines`). A table's horizontal borders take the room
