@@ -6675,6 +6675,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   - Standing stacks are listed from the top one down, lying clusters from the last series, all others in order.
 - **LibreOffice 26.8** has rows 15.7 pt high in 10 pt, lists the series in order always, and reads no table from an .xls: its profile has none there either.
 - **Not under a pie, doughnut, radar, scatter or bubble chart** ([MS-XLS] §2.2.3.14). Under a surface it stays a loss.
+- **Its characters** go to the font's subset (`forEachChartText`): a name of a series that stood in the table alone was drawn with gaps, as were the words of a number format, until the print of `ch16-table` was laid beside ours. A test asks that every character of the scene is among them.
 - **Inferred:** which rules each of the first three switches governs alone (the probe has all or none); that categories stand between the axis' marks whatever `c:crossBetween` says, and an axis of dates by its columns; a name or a value wider than its column goes on in another line, broken in a word where it must, and its row is as high; `#N/A` is written so. Our probe `ch15b` asks these.
 - **Open:** Excel ruled the table without keys at every unit where our rule for the steps of an axis takes every second (its plot is 133.3 pt high, ten steps of 1.092 lines, and the rule asks for 1.1).
 - **Counted** in the 71 corpus files with charts: 12843-1.xls changes, its 17 charts. Under `libreoffice` it loses the legend made up for it, as LibreOffice has none.

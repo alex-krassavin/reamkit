@@ -9,6 +9,7 @@ import type { ChartScene } from '@/core/drawingml/chart-geometry';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { parseChart } from '@/core/drawingml/chart-parser';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
+import { forEachChartText } from '@/core/drawingml/chart-strings';
 import { defaultColorResolver } from '@/core/drawingml/colors';
 
 const NS =
@@ -206,5 +207,19 @@ describe('the table under a chart', () => {
     const xml = new TextEncoder().encode(bare);
     const old = parseChart(xml, defaultColorResolver, undefined, undefined, { office2007: true });
     expect(old?.dataTable).toMatchObject({ rowRules: false, outline: false, keys: false });
+  });
+
+  // A character left out of a font's subset is a gap on the page.
+  it('hands the font every character it writes, in its own face', () => {
+    const named = series([5, 5, 4, 8, 9], 0, '0"kg"').replace('<c:v>S1</c:v>', '<c:v>Wörk</c:v>');
+    const chart = read(spaceOf({ sers: named }));
+    const said: Array<string> = [];
+    forEachChartText({ ...chart, text: { dataTable: { family: 'T' } } }, (text, style) => {
+      if (style?.family === 'T') said.push(text);
+    });
+    const { labels } = buildChartScene(chart, 250, 220, measure)!;
+    expect(labels.map((l) => l.text)).toEqual(expect.arrayContaining(['Wörk', '5kg']));
+    const written = [...labels.map((l) => l.text).join('')];
+    expect(written.filter((char) => !said.join('').includes(char))).toEqual([]);
   });
 });

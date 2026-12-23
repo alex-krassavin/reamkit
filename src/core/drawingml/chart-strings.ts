@@ -147,6 +147,19 @@ export function forEachChartText(
   format('valAxis', chart.numberFormat);
   format('catAxis', chart.xNumberFormat);
   format('secondaryValAxis', chart.secondaryNumberFormat);
+  // The table under the plot names every category and series, and writes every value.
+  if (chart.dataTable) {
+    say('dataTable', ...chart.categories, ...names, NUMERALS);
+    for (const code of new Set([
+      chart.numberFormat,
+      chart.secondaryNumberFormat,
+      ...chart.series.flatMap((series) => [
+        series.numberFormat,
+        ...(series.pointNumberFormats ?? []).map((point) => point.formatCode),
+      ]),
+    ]))
+      format('dataTable', code);
+  }
   // A label's number is in the labels' own format, or in that of its cell.
   const labelled = labelsAnything(chart) ? chart.series : [];
   const codes = labelled.flatMap((series) => [
