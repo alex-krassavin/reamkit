@@ -1415,6 +1415,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### The words of a cell merged down over rows of a fixed height — 2026-12-23, reamkit 1.40.0 (v1 after 7793e39)
+
+- **Change:** a cell merged down over rows that all have a fixed height is cut at the foot of the last of them, not of the
+  first. tdf118668.xlsx's headings over three rows of 11.45, 11.45 and 41.1 pt showed their first line alone, "Номер" of
+  "Номер по порядку". The words had been in the PDF's text all along, out of sight. Where some of the rows may
+  grow, the last of those takes what is missing; before, the merge's last row did, fixed or not (`fitMerges`,
+  `src/layout/styled-layout.ts`).
+- **By** §17.4.81 and §18.3.1.73: a fixed height is the row's, and the cell has all its rows. As LibreOffice draws it. For
+  a Word table it is assumed and not yet printed; no Word file of the corpus has such a cell.
+- **Counted** in 1787 files (654 workbooks, 1133 Word files): 21 such cells lose lines, in three workbooks:
+  tdf118668.xlsx 12, 15556.xls 8, XSSFSheet.copyRows.xlsx 1. All of them hold every line in the rows they have.
+- **Seen beside it:** "Расчет произвел" (A9:C9 of the same sheet) loses half a letter at its cell's edge. It is 55.66 pt wide
+  in Times New Roman 8 itself and its columns are 54.75 pt, so it is not our face. A merged cell does not run on over its
+  neighbours. LibreOffice's columns are a twentieth wider, and it has the whole word.
+- **Not taken:** `a:spAutoFit` of an .xlsx, which says what fFitShapeToText says in an .xls (the entry below). Six boxes of
+  the corpus state it, all in Calibri or Arial, whose stand-ins have the same widths: none breaks a line for its face.
+- **Open:** such a cell that a page's end cuts keeps the part of its box that is on the page, and lines past that run on
+  under it, as they did over rows that may grow.
+- **Skills, docs:** none needed.
+- **Checks:** a case in `tests/sheet-cut-lines.test.ts` that fails on the code before. Of 2283 corpus files the three
+  change, on five pages, and no other.
+
 ### A drawing over a row that came out taller, and a cell of blanks — 2026-12-23, reamkit 1.40.0 (v1 after ebd3872)
 
 - **Change, all workbooks:** a drawing that lies over a row which came out taller on the page than the sheet has it is

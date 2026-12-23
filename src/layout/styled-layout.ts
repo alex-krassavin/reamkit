@@ -18204,7 +18204,7 @@ function layoutTableBlock(
         : rl,
     );
   }
-  growRowsForMerges(rows);
+  fitMerges(rows, options.typesetBy === 'word');
   const heightPt = rows.reduce((s, r) => s + r.heightPt, 0);
   const totalWidthPt = columnWidthsPt.reduce((s, w) => s + w, 0);
   const xOffsetPt = tableXOffset(table, rows, contentWidth, totalWidthPt, options, stands);
@@ -18393,15 +18393,19 @@ function layoutOverlay(
 /**
  * §17.4.85 `w:vMerge` — make every vertical merge fit. Each row is already as
  * tall as its own (unmerged) cells; a merge that needs more than its rows add
- * up to grows the LAST row of the run, which is where Word puts the slack.
+ * up to grows the last row of the run that may grow, which is where Word puts
+ * the slack. Where every row has a fixed height none does, and the text is cut
+ * at the foot of them all: cut at the foot of the first, a heading of
+ * tdf118668.xlsx over three rows showed one word of its three.
  * A worksheet's turned text is cut instead (Excel for Mac, probe trD): the
  * height its rows state is what it was laid out in.
  *
- * @param rows The table's laid-out rows, adjusted in place.
+ * @param rows   The table's laid-out rows, adjusted in place.
+ * @param byWord Whether it is a Word table (see clipCellToHeight).
  */
-function growRowsForMerges(rows: Array<RowLayout>): void {
+function fitMerges(rows: Array<RowLayout>, byWord: boolean): void {
   for (let r = 0; r < rows.length; r++) {
-    for (const cell of rows[r]!.cells) {
+    for (const [i, cell] of rows[r]!.cells.entries()) {
       if (cell.mergeRole !== 'start' || cell.turnedText) continue;
       // The run reaches down while the column below carries a continuation.
       let last = r;
@@ -18412,9 +18416,20 @@ function growRowsForMerges(rows: Array<RowLayout>): void {
         if (below.mergeRole === 'end') break;
       }
       let have = 0;
-      for (let k = r; k <= last; k++) have += rows[k]!.heightPt;
+      let grows: number | undefined;
+      for (let k = r; k <= last; k++) {
+        have += rows[k]!.heightPt;
+        if (rows[k]!.exactHeight !== true) grows = k;
+      }
       const deficit = cell.totalHeightPt - have;
-      if (deficit > 0.01) rows[last] = { ...rows[last]!, heightPt: rows[last]!.heightPt + deficit };
+      if (deficit <= 0.01) continue;
+      if (grows !== undefined) {
+        rows[grows] = { ...rows[grows]!, heightPt: rows[grows]!.heightPt + deficit };
+      } else {
+        const cells = [...rows[r]!.cells];
+        cells[i] = clipCellToHeight(cell, have, byWord);
+        rows[r] = { ...rows[r]!, cells };
+      }
     }
   }
 }
@@ -19519,9 +19534,12 @@ function layoutTableRow(
     // and Word both clip a cell to its row rather than run it over the row
     // below. Drawing the overflow instead put tdf118668.xlsx's second lines on
     // top of the next row's text: a form of 9.75pt rows whose labels wrap.
+    // A cell merged down has the rows below as well: see fitMerges.
     return {
       heightPt,
-      cells: cells.map((c) => clipCellToHeight(c, heightPt, options.typesetBy === 'word')),
+      cells: cells.map((c) =>
+        c.mergeRole === 'start' ? c : clipCellToHeight(c, heightPt, options.typesetBy === 'word'),
+      ),
       columnXOffsets,
       rowIdx,
       rowCount,

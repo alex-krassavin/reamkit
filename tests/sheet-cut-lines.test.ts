@@ -123,6 +123,38 @@ describe('the lines a row of a sheet has no room for', () => {
     expect(linesOf(sheet(NUMBERS, 120)).filter((l) => l.unseen)).toEqual([]);
   });
 
+  it('are those past the foot of all its rows in a cell merged down over them', () => {
+    // Cut at the foot of the first, a heading of tdf118668.xlsx over three rows
+    // showed one word of its three.
+    const laid = (words: ReadonlyArray<string>, lastIsFixed = true): Array<string> => {
+      const lines = linesOf(
+        buildXlsx({
+          rows: [
+            [{ value: words.join('\n'), styleIndex: 1 }, 'a'],
+            [{ value: '', styleIndex: 1 }, 'b'],
+            [{ value: '', styleIndex: 1 }, 'c'],
+            ['under', 'd'],
+          ],
+          mergeRefs: ['A1:A3'],
+          rowHeights: [0, 1, 2, 3].map((row) => {
+            return { row, heightPt: 16, customHeight: row !== 2 || lastIsFixed };
+          }),
+          stylesXml: STYLES,
+        }),
+      );
+      const top = lines.find((l) => textOf(l) === 'a')!.baselineY;
+      const down = Math.round(lines.find((l) => textOf(l) === 'under')!.baselineY - top);
+      return [...lines.map((l) => (l.unseen ? `(${textOf(l)})` : textOf(l))), String(down)];
+    };
+    const others = ['a', 'b', 'c', 'under', 'd'];
+    expect(laid(['one', 'two', 'three'])).toEqual(['one', 'two', 'three', ...others, '48']);
+    // The rows are all of a fixed height, and what they have no room for is cut.
+    const six = ['one', 'two', 'three', 'four', 'five', 'six'];
+    expect(laid(six)).toEqual(['one', 'two', 'three', '(fourfivesix)', ...others, '48']);
+    // One that may grow does.
+    expect(laid(six, false).slice(0, -1)).toEqual([...six, ...others]);
+  });
+
   it('read back in their own cell, and are no loss', async () => {
     const { bytes, losses } = await Ream.parse(sheet()).convertWithReport('pdf', {
       fonts: FONTS,

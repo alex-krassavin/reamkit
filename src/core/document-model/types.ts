@@ -2435,7 +2435,8 @@ export interface ShapeTextBody {
    * than from a cached drawing. A slide's text is `'in stand-in'`: PowerPoint
    * fitted it and wrote down what it settled on, applied at parse, so it is
    * fitted again only where a face that is not on hand is stood in for by one
-   * of other widths, in which it may need more lines.
+   * of other widths, in which it may need more lines. So is the text of a box
+   * of an .xls that Excel has made as large as its words (fFitShapeToText).
    */
   readonly shrinkToFit?: boolean | 'in stand-in';
   /**
