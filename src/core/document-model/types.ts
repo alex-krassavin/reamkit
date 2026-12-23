@@ -2195,7 +2195,8 @@ export interface TableOverlay {
 /**
  * §20.1.8.55 `a:srcRect` — how much of each edge of the source picture is cut
  * away before it is fitted to its frame, as a fraction of the source (so 0.25
- * on `left` drops its left quarter). Absent edges are zero.
+ * on `left` drops its left quarter). Absent edges are zero; one below nought
+ * leaves that much more than the picture free in the frame.
  */
 export interface ImageCrop {
   readonly left: number;

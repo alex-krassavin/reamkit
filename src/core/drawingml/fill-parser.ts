@@ -9,7 +9,7 @@ import type { PoNode } from '@/core/po-helpers';
 import type { ResourceId } from '@/core/ir';
 import { blendHex, patternCoverage } from '@/core/drawingml/flat-fill';
 import { emuToPt } from '@/core/ir';
-import { partPastCrop } from '@/core/drawingml/picture-frame';
+import { cropInFrame, statedCrop } from '@/core/drawingml/picture-frame';
 import { mixesOnCurve } from '@/core/drawingml/office-shade';
 import {
   poAttr,
@@ -65,9 +65,9 @@ export function fillFromNode(
       const relId = blip ? poAttr(blip, 'embed') : undefined;
       const resource = relId !== undefined ? resolveImage?.(relId) : undefined;
       if (resource === undefined) return { kind: 'none' };
-      const srcRect = poFindDescendant(child, 'a:srcRect');
-      const crop = parseSrcRect(srcRect) ?? fillRectCrop(child);
-      const rect = fillRectBox(child) ?? srcRectBox(srcRect);
+      const own = cropInFrame(parseSrcRect(poFindDescendant(child, 'a:srcRect')));
+      const crop = own.crop ?? fillRectCrop(child);
+      const rect = fillRectBox(child) ?? own.part;
       const duotone = blip ? duotoneOf(blip, resolveColor) : undefined;
       const wash = lumWash(blip);
       // §20.1.8.58 `a:tile` — the picture REPEATS at its own size instead of
@@ -192,7 +192,9 @@ export function fillRectCrop(blipFill: PoNode): ImageCrop | undefined {
 /**
  * §20.1.8.55 `a:srcRect` — the picture's own edges, cut away before it is
  * fitted to its frame. Each is a percentage in thousandths (ST_Percentage), so
- * `l="14711"` drops the left 14.711%.
+ * `l="14711"` drops the left 14.711%, and `b="-17647"` leaves that share of the
+ * picture's height free below it: the thumbnail PowerPoint saved with
+ * 54542_cropped_bitmap.pptx has its logos end above the foot of theirs.
  *
  * @param node The `a:srcRect` element, or `undefined` when the fill declares none.
  * @returns The crop, or `undefined` when nothing is cut away.
@@ -208,34 +210,8 @@ export function parseSrcRect(node: PoNode | undefined): ImageCrop | undefined {
  * @returns The crop, or `undefined` when nothing is cut away.
  */
 export function srcRectCrop(stated: (edge: string) => number | undefined): ImageCrop | undefined {
-  const edge = (name: string): number => {
-    const v = stated(name) ?? NaN;
-    // A negative one is no cut: the frame shows more than the picture there
-    // (see srcRectBox).
-    return Number.isFinite(v) && v > 0 ? v / 100000 : 0;
-  };
-  const crop = { left: edge('l'), top: edge('t'), right: edge('r'), bottom: edge('b') };
-  if (crop.left + crop.top + crop.right + crop.bottom === 0) return undefined;
-  // A crop that leaves nothing of either axis would divide by zero below; a
-  // file that asks for it is asking for an empty frame, which is what it gets.
-  if (crop.left + crop.right >= 1 || crop.top + crop.bottom >= 1) return undefined;
-  return crop;
-}
-
-/**
- * §20.1.8.55 `a:srcRect` with negative edges — the part of its frame a picture
- * fills, where the frame shows more than there is of the picture and nothing
- * stands in the rest: the thumbnail PowerPoint saved with
- * 54542_cropped_bitmap.pptx has its logos end above the foot of theirs.
- *
- * @param node The `a:srcRect` element, or `undefined` when the fill declares none.
- * @returns The frame's sides past the picture as fractions of the frame, or
- *          `undefined` when the picture fills it.
- */
-export function srcRectBox(node: PoNode | undefined): ShapeFill['imageFillRect'] {
-  if (!node) return undefined;
-  const side = (name: string): number => (poPercentAttr(node, name, 1000) ?? 0) / 100000;
-  return partPastCrop({ left: side('l'), top: side('t'), right: side('r'), bottom: side('b') });
+  const edge = (name: string): number => (stated(name) ?? 0) / 100000;
+  return statedCrop({ left: edge('l'), top: edge('t'), right: edge('r'), bottom: edge('b') });
 }
 
 /**

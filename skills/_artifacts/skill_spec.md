@@ -1554,6 +1554,34 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### One reading of a crop, past the picture's edge too — 2026-12-23, reamkit 1.40.0 (v1 after 8d5e07c)
+
+- **Change:** a crop below nought (`a:srcRect` with a negative edge, §20.1.8.55; a
+  negative `cropFrom…`, [MS-ODRAW] §2.3.23.1–.4) leaves that part of the frame free in
+  .docx and .xlsx as well. There it was read as no cut, and the picture filled the
+  frame; .pptx, .ppt and .xls had it right.
+- **How:** `statedCrop` (src/core/drawingml/picture-frame.ts) is the one reading, signed,
+  behind `parseSrcRect`, `srcRectCrop` and `pictureCrop`. The page, HTML and the
+  written .docx take the signed crop as it is. `cropInFrame` parts it into what is cut
+  and what of the frame is filled, for slides and for shapes filled with a picture,
+  whose ground, line and shadow need the two apart.
+- **No crop** is one that leaves nothing of the picture in the frame, whichever way its
+  edges add up (`l="120000" r="-60000"`): the picture is shown whole, as before.
+- **PDF/A-1:** what is see-through over the free part is mixed with what lies under the
+  picture, not with a colour of it (src/pdf/page-ground.ts).
+- **Assumed:** that Word and Excel leave the room free as PowerPoint does; LibreOffice
+  does so for Word's. The line round a Word picture stays round the whole frame, and so
+  does its shadow.
+- **Open:** a crop in VML (`v:imagedata`, three .docx of the corpus: n764745-alignment,
+  ole-anchor, tdf99135) and any crop in a .doc are not read.
+- **Skills, docs:** scope.md says it; the skills say nothing of crops.
+- **Checks:** a case more in each of tests/image.test.ts, tests/html-picture-crop.test.ts,
+  tests/pdfa-1-transparency.test.ts and two in tests/sheet-picture-crop.test.ts; all
+  but the .xls one fail on the code before. Corpus: of the 61 files that state a crop
+  or are a .ppt or an .xls, two change in PDF: tdf125657.docx, whose picture ends short
+  of its line as in LibreOffice, and fdo76803.docx, by less than a point. Only the first
+  changes in HTML; the other's picture is in its header.
+
 ### A cropped picture is cropped in HTML too — 2026-12-23, reamkit 1.40.0 (v1 after 5ebb6d5)
 
 - **Change:** HTML shows the part of a picture its crop leaves, for every format that
@@ -3509,7 +3537,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   on a photograph (JPEG).
 - **In the code** `src/pptx/picture-back.ts` makes the shape behind a picture (`ShapeBlock.behindPicture`),
   `src/core/drawingml/picture-frame.ts` says where in its frame a picture stands, `picture-colors.ts` recolours a metafile.
-- **Open:** Word's own inline and floating pictures keep the reader they had; a compound line round a picture is
+- **Open:** a compound line round a picture is
   drawn single. LibreOffice lays some panels over the pictures of a .docx made from 23884_defense.ppt (slides 2 and 18),
   as it did before.
 - **Checks:** `tests/slide-pictures.test.ts` (new, 25 tests, 23 of which fail before).

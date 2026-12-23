@@ -23,7 +23,6 @@ import type {
   BodyElement,
   FloatAnchor,
   ImageBlock,
-  ImageCrop,
   ParagraphProperties,
   Run,
   RunProperties,
@@ -62,7 +61,7 @@ import {
   pictureBulletRuns,
   unreadBulletLoss,
 } from '@/core/drawingml/picture-bullet';
-import { partPastCrop, pictureInFrame } from '@/core/drawingml/picture-frame';
+import { cropInFrame, pictureInFrame } from '@/core/drawingml/picture-frame';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
 import { inPaintOrder } from '@/pptx/paint-order';
@@ -532,10 +531,9 @@ function positionedImage(
   if (!isMetafile(image.bytes) && !imagePixelSize(image.bytes)) return undefined;
   const own = turnedBox(rect, transform);
   const frame = { x: own.x, y: own.y, width: own.w, height: own.h };
-  const part = image.crop && partPastCrop(image.crop);
+  const { crop, part } = cropInFrame(image.crop);
   const { x, y, width, height } = pictureInFrame(frame, part, transform);
   const resource = resources.put(drawnBytes(image));
-  const cut = image.crop ? { crop: cutOf(image.crop) } : {};
   return {
     image: {
       float: floatAt({ x, y, w: width, h: height }),
@@ -543,24 +541,16 @@ function positionedImage(
       width: pt(width),
       height: pt(height),
       ...transform,
-      ...cut,
+      ...(crop ? { crop } : {}),
       paragraphProperties: {},
     },
     behind: {
       resource,
       ...(part ? { imageFillRect: part } : {}),
-      ...(image.crop ? { imageCrop: cutOf(image.crop) } : {}),
+      ...(crop ? { imageCrop: crop } : {}),
     },
   };
 }
-
-/** What a crop takes off a picture: nothing where it goes past the picture's edge. */
-const cutOf = ({ left, top, right, bottom }: ImageCrop): ImageCrop => ({
-  left: Math.max(0, left),
-  top: Math.max(0, top),
-  right: Math.max(0, right),
-  bottom: Math.max(0, bottom),
-});
 
 // How a shape is mirrored and turned, in DrawingML's terms.
 function turnOf(shape: Pick<PptShape, 'rotationDeg' | 'flipH' | 'flipV'>): ShapeTransform {

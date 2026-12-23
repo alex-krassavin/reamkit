@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "e7ece867c65399dee06a12299213155878b399021e4dca28f0a12851cf362fc5",
+      "fingerprint": "a04a88945bb927dd69d9dc8ea3c8f70b36d63597b70c835abbb8cdd5bcf62b6e",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "c8b16444371a4dc509ba700ac326ca125f2481dc942876d7c714e6f75c577bb2",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "b8956239c7a0989de600c50c61019b46e094cb011ba16dc829c7c5ec6d63ced6",
-        "skills/_artifacts/skill_spec.md": "d3c4fc31412e6d70cbd3f04972e86d3a925f719fba1005502174796cdfc35786",
+        "skills/_artifacts/skill_spec.md": "ecefd1e4288b3317da9dc6caf15edb392178cd56851a4e0f168a470d7e2a5194",
         "skills/_artifacts/skill_tree.yaml": "2d202900b420d8ac76818bd20cacf64821ad6fe642ddafce4f39930abbc5d797",
         "skills/convert-documents/SKILL.md": "c0bf782fd93b57a7fe45f9852e273876d590f9a87803f44da9e1930746849766",
         "skills/documents-to-markdown/SKILL.md": "766aabfefedee38f929dd9a3313d72154b8b36c34a699ffc4c9682e49442e80b",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b3265d424b8f1a6ea20f44027aab81dddc7b6748",
+      "head": "57dd10e22d382b0d066df2c62aab60843382dfb3",
       "outcome": "updated",
-      "reason": "Words turned by a camera and gradients in slide tables: spec entries and scope say what is drawn; no public option changed.",
+      "reason": "The spec records eight changes: the sides of merged ranges, crops on sheets, in HTML and past the picture's edge, title columns, 1024 letters, words into a print area, and Excel for Mac's row heights. scope.md says what a reader sees of them. The skills say nothing of them, so none changes.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at b3265d424b8f1a6ea20f44027aab81dddc7b6748"
+        "Changed: skills/_artifacts/skill_spec.md at 57dd10e22d382b0d066df2c62aab60843382dfb3"
       ]
     }
   }

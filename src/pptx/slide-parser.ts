@@ -54,7 +54,6 @@ import {
   lumWash,
   parseFill,
   parseSrcRect,
-  srcRectBox,
 } from '@/core/drawingml/fill-parser';
 import {
   FULL_TURN_60K,
@@ -67,7 +66,7 @@ import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { cameraTurn, shapeEffects, statesEffects } from '@/core/drawingml/shape-effects';
 import { withComplexScriptFaces } from '@/core/drawingml/complex-script-text';
-import { pictureInFrame } from '@/core/drawingml/picture-frame';
+import { cropInFrame, pictureInFrame } from '@/core/drawingml/picture-frame';
 import { pictureBulletRuns } from '@/core/drawingml/picture-bullet';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { followsPath, textWarp } from '@/core/drawingml/text-warp';
@@ -1218,8 +1217,9 @@ function parsePic(pic: PoNode, ctx: SlideContext, group: GroupFrame): Array<Body
   // A crop past the picture's edge leaves that part of the frame free, and so does
   // a rectangle of its own to be stretched over (§20.1.8.30 `a:fillRect`).
   const srcRect = blipFill ? poFindDescendant(blipFill, 'a:srcRect') : undefined;
-  const crop = parseSrcRect(srcRect) ?? (blipFill ? fillRectCrop(blipFill) : undefined);
-  const part = (blipFill ? fillRectBox(blipFill) : undefined) ?? srcRectBox(srcRect);
+  const stated = cropInFrame(parseSrcRect(srcRect));
+  const crop = stated.crop ?? (blipFill ? fillRectCrop(blipFill) : undefined);
+  const part = (blipFill ? fillRectBox(blipFill) : undefined) ?? stated.part;
   const frame = { x: box.x, y: box.y, width: box.cx, height: box.cy };
   const drawn = pictureInFrame(frame, part, spin);
   const duotone = blip ? duotoneOf(blip, colors) : undefined;

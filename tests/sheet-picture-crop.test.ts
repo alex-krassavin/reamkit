@@ -59,6 +59,15 @@ describe('a cropped picture on a sheet of an .xlsx', () => {
     expect(cropsOf(book(pic('<a:srcRect/>')))).toEqual([undefined, undefined]);
   });
 
+  it('leaves the frame free where the crop goes past the picture', async () => {
+    const wide = book(pic('<a:srcRect l="-50000" b="25000"/>'));
+    expect(cropsOf(wide)).toEqual([undefined, { left: -0.5, top: 0, right: 0, bottom: 0.25 }]);
+    const xml = new TextDecoder().decode(
+      unzipSync(await wide.convert('docx'))['word/document.xml'],
+    );
+    expect(xml.match(/<a:srcRect[^>]*>/g)).toEqual(['<a:srcRect l="-50000" b="25000"/>']);
+  });
+
   it('does so inside a group', () => {
     const group =
       '<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="8" name="G"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr>' +
@@ -116,6 +125,14 @@ describe('a cropped picture on a sheet of an .xls', () => {
     ]);
     expect(cropsOf(doc)).toEqual([{ left: 0.125, top: 0.5, right: 0.0625, bottom: 0.25 }]);
     expect(doc.losses.filter((loss) => loss.feature === FEATURES.images)).toEqual([]);
+  });
+
+  it('leaves the frame free where a fraction is below nought', () => {
+    const doc = picture([
+      [LEFT, 0xffff8000],
+      [BOTTOM, 0x4000],
+    ]);
+    expect(cropsOf(doc)).toEqual([{ left: -0.5, top: 0, right: 0, bottom: 0.25 }]);
   });
 
   it('is whole where it states none, or one that leaves nothing', () => {

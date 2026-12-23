@@ -55,6 +55,14 @@ describe('a cropped picture in HTML', () => {
     expect(await pictures(docx(CROP, '<w:r><w:t>before </w:t></w:r>'))).toEqual([CUT]);
   });
 
+  it('leaves its frame free where the crop goes past it', async () => {
+    const window = '<span style="display:inline-block;overflow:hidden;width:72pt;height:72pt">';
+    const look = 'display:block;max-width:none;width:48pt;height:96pt;margin:0pt 0 0 24pt';
+    expect(await pictures(docx('<a:srcRect l="-50000" b="25000"/>'))).toEqual([
+      `${window}<img src="…" style="${look}" alt=""/></span>`,
+    ]);
+  });
+
   it('is as it was where nothing is cut off it, or everything', async () => {
     expect(await pictures(docx(''))).toEqual([WHOLE]);
     expect(await pictures(docx('<a:srcRect l="60000" r="40000"/>'))).toEqual([WHOLE]);

@@ -553,7 +553,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   and any other brightness and contrast (`@gain`/`@blacklevel`, `a:lum`) change
   its colours in PDF and SVG by the rule Word prints them by; for a JPEG in PDF/A-2
   and -3, and for a JPEG 2000, a white or black veil stands in. HTML shows the picture
-  plain, in its own colours and unturned, but cropped as it is in the file.
+  plain, in its own colours and unturned, but cropped as it is in the file. A crop
+  that goes past the picture's edge leaves that part of its frame free.
   A header's or footer's drawing is placed as a body drawing is, against what
   its anchor names: the page, the margin, or the inside or outside margin by
   the sheet's parity.
@@ -846,7 +847,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   items live in a pivot cache degrades to a caption-only box.
 - Charts, **pictures and shapes** anchored to the sheet (the worksheet drawing part)
   stand where they are anchored, over the cells — a picture keeps its bytes and shows the
-  part of it its crop leaves (`a:srcRect`; in an .xls its `cropFrom*` properties); a shape
+  part of it its crop leaves (`a:srcRect`; in an .xls its `cropFrom*` properties), and
+  leaves the frame free where that goes past the picture's edge; a shape
   its preset/custom geometry, fill, outline, text body and `a:xfrm` rotation/flips
   (reusing the DrawingML shape readers); a line, an arrow or a connector (`xdr:cxnSp`)
   its path and its arrowheads. One that is hidden is left out. All three anchor kinds place a drawing:

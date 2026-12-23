@@ -314,6 +314,17 @@ describe('a cropped picture (§20.1.8.55 a:srcRect)', () => {
     expect(Number(re[2]) - Number(cm[2])).toBeCloseTo(72, 3);
   });
 
+  it('leaves the frame free where the crop goes past the picture', () => {
+    // Half the picture's width free on its left, a quarter cut off its foot: 48 by 96,
+    // 24 in from the left of the frame and as far below its foot.
+    const text = cropped('<a:srcRect l="-50000" b="25000"/>');
+    expect(text).toMatch(/[\d.]+ [\d.]+ 72 72 re\nW\nn\n48 0 0 96 /u);
+    const cm = /48 0 0 96 ([\d.]+) ([\d.]+) cm/u.exec(text)!;
+    const re = /([\d.]+) ([\d.]+) 72 72 re/u.exec(text)!;
+    expect(Number(cm[1]) - Number(re[1])).toBeCloseTo(24, 3);
+    expect(Number(re[2]) - Number(cm[2])).toBeCloseTo(24, 3);
+  });
+
   it('leaves a picture with no crop alone', () => {
     // Every edge zero is no crop at all — no clip, and the unit square scaled
     // straight to the frame.
@@ -323,6 +334,7 @@ describe('a cropped picture (§20.1.8.55 a:srcRect)', () => {
 
   it('ignores a crop that would leave nothing of the picture', () => {
     expect(cropped('<a:srcRect l="60000" r="60000"/>')).toMatch(/\n72 0 0 72 /u);
+    expect(cropped('<a:srcRect l="120000" r="-60000"/>')).toMatch(/\n72 0 0 72 /u);
   });
 });
 

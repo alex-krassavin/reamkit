@@ -43,6 +43,52 @@ export function pictureInFrame(
 }
 
 /**
+ * §20.1.8.55 `a:srcRect`, [MS-ODRAW] §2.3.23 `cropFrom*` — a crop as every format
+ * states it: the share of the picture cut off at each edge, and below nought what
+ * the frame shows past that edge, where nothing stands.
+ *
+ * @param stated The four shares as the file has them.
+ * @returns The crop, or `undefined` when it cuts nothing, or leaves nothing of the
+ *          picture in the frame: a file that asks for that asks for an empty frame.
+ */
+export function statedCrop(stated: ImageCrop): ImageCrop | undefined {
+  const edges = [stated.left, stated.top, stated.right, stated.bottom];
+  if (edges.every((edge) => edge === 0) || edges.some((edge) => !Number.isFinite(edge))) {
+    return undefined;
+  }
+  const { left, top, right, bottom } = cutOf(stated);
+  return left + right < 1 && top + bottom < 1 ? stated : undefined;
+}
+
+/** What a crop takes off a picture: nothing where it goes past the picture's edge. */
+const cutOf = ({ left, top, right, bottom }: ImageCrop): ImageCrop => ({
+  left: Math.max(0, left),
+  top: Math.max(0, top),
+  right: Math.max(0, right),
+  bottom: Math.max(0, bottom),
+});
+
+/**
+ * A crop as what it takes off the picture and the part of the frame that what is
+ * left fills, for a picture that is laid in its frame apart from it.
+ *
+ * @param crop The crop, below nought where it goes past the picture.
+ * @returns The cut and the part, each absent where there is none.
+ */
+export function cropInFrame(crop: ImageCrop | undefined): {
+  readonly crop?: ImageCrop;
+  readonly part?: PartOfFrame;
+} {
+  if (!crop) return {};
+  const cut = cutOf(crop);
+  const part = partPastCrop(crop);
+  return {
+    ...(Object.values(cut).some((share) => share > 0) ? { crop: cut } : {}),
+    ...(part ? { part } : {}),
+  };
+}
+
+/**
  * §20.1.8.55 `a:srcRect`, [MS-ODRAW] §2.3.23 `cropFrom*` — the part of its frame a
  * picture fills whose crop goes past its own edges: the frame shows more than
  * there is of the picture, and nothing of it stands in the rest.
@@ -50,7 +96,7 @@ export function pictureInFrame(
  * @param crop The crop in fractions of the picture, below nought where it goes past.
  * @returns The part, or `undefined` where the picture fills the frame.
  */
-export function partPastCrop(crop: ImageCrop): PartOfFrame | undefined {
+function partPastCrop(crop: ImageCrop): PartOfFrame | undefined {
   const { left, top, right, bottom } = crop;
   const [across, down] = [1 - left - right, 1 - top - bottom];
   if (across <= 0 || down <= 0) return undefined;

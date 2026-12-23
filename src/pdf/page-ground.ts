@@ -427,7 +427,10 @@ function coversOf(
         if (!isInside(outline, x, y) || (clip && !isInside(clip, x, y))) return undefined;
         const look = looks(item.imageResourceName);
         if (!look) return { rgb: UNKNOWN, alpha: 1, flat: false };
-        const seen = look(...placeInPicture(item, x, y));
+        const [u, v] = placeInPicture(item, x, y);
+        // A crop past the picture's edge leaves that part of the frame free.
+        if (item.crop && (u < 0 || u > 1 || v < 0 || v > 1)) return undefined;
+        const seen = look(u, v);
         return seen && { ...seen, flat: false };
       };
       return [{ box, at }];

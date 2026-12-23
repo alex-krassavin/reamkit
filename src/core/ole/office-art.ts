@@ -16,6 +16,7 @@ import type {
 } from '@/core/document-model';
 import type { ColorChange, OfficeShade } from '@/core/drawingml/office-shade';
 import { changedColor, officeGradient } from '@/core/drawingml/office-shade';
+import { statedCrop } from '@/core/drawingml/picture-frame';
 import { pt } from '@/core/ir';
 import { OutlinePen } from '@/core/ole/outline-pen';
 
@@ -167,14 +168,12 @@ const PROP_CROP_RIGHT = 0x0103;
  */
 export function pictureCrop(stated: (id: number) => number | undefined): ImageCrop | undefined {
   const edge = (id: number): number => ((stated(id) ?? 0) | 0) / 65536;
-  const crop = {
+  return statedCrop({
     left: edge(PROP_CROP_LEFT),
     top: edge(PROP_CROP_TOP),
     right: edge(PROP_CROP_RIGHT),
     bottom: edge(PROP_CROP_BOTTOM),
-  };
-  if (crop.left === 0 && crop.top === 0 && crop.right === 0 && crop.bottom === 0) return undefined;
-  return 1 - crop.left - crop.right > 0 && 1 - crop.top - crop.bottom > 0 ? crop : undefined;
+  });
 }
 
 /**

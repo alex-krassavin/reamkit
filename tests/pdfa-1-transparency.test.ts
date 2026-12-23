@@ -6,9 +6,11 @@ import { unzlibSync } from 'fflate';
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildTinyPng } from './fixtures/build-png';
+import type { ImageItem } from '@/layout/page-doc';
 import type { Loss } from '@/core/ir';
 import { Ream } from '@/core/converter/ream';
 import { DotScreens, dotMask } from '@/pdf/dot-screen';
+import { PageGround, boxOutline } from '@/pdf/page-ground';
 import { PdfDocument } from '@/pdf/writer';
 
 const FONTS = {
@@ -318,5 +320,19 @@ describe('a screen of dots', () => {
       for (let bits = ~(byte | b![i]!) & 255; bits > 0; bits >>= 1) both += bits & 1;
     });
     expect(both / (64 * 64)).toBeCloseTo(0.25, 2);
+  });
+});
+
+describe('what lies under a see-through part of the page', () => {
+  it('is the paper where a crop goes past its picture', () => {
+    const ground = new PageGround(() => () => ({ rgb: [255, 0, 0], alpha: 1 }));
+    // The right two thirds of the frame are the picture, the left third is free.
+    const crop = { left: -0.5, top: 0, right: 0, bottom: 0 };
+    const at = { x: 0, y: 0, width: 90, height: 90, imageResourceName: 'Im1' };
+    ground.add({ type: 'image', ...at, crop } as unknown as ImageItem);
+    const under = (x0: number, x1: number): ReadonlyArray<number> =>
+      ground.under({ outline: boxOutline({ x0, y0: 10, x1, y1: 80 }) }).rgb;
+    expect(under(5, 25)).toEqual([255, 255, 255]);
+    expect(under(35, 85)).toEqual([255, 0, 0]);
   });
 });
