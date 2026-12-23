@@ -62,7 +62,6 @@ describe('a chart of a kind nothing draws', () => {
   const KINDS = {
     surfaceChart: 'surface',
     surface3DChart: 'surface',
-    bubbleChart: 'bubble',
     ofPieChart: 'pie-of-pie or bar-of-pie',
   };
   for (const [format, build] of Object.entries(FILES)) {
@@ -115,8 +114,8 @@ describe('a chart of a kind nothing draws', () => {
   });
 
   it('is reported beside a kind that is drawn', () => {
-    expect(inPlot(group('barChart') + group('bubbleChart'))).toEqual([
-      'dropped: the bubble part of a chart is left out',
+    expect(inPlot(group('barChart') + group('surfaceChart'))).toEqual([
+      'dropped: the surface part of a chart is left out',
     ]);
   });
 });
@@ -216,9 +215,7 @@ describe('what is drawn over a chart, or how', () => {
       ]);
 
     expect(undrawn({})).toBeUndefined();
-    // Bubbles come out as a scatter's points, all of one size.
-    expect(undrawn({ kind: 0x101b, typeData: [100, 0, 1, 0, 1, 0] })).toEqual(['bubbleSizes']);
-    expect(undrawn({ kind: 0x101b, typeData: [100, 0, 1, 0, 0, 0] })).toBeUndefined();
+    expect(undrawn({ kind: 0x101b, typeData: [100, 0, 1, 0, 1, 0] })).toBeUndefined();
     expect(undrawn({ series: [rec(0x104b, new Uint8Array(28))] })).toEqual(['trendline']);
     expect(undrawn({ series: [rec(0x105b, new Uint8Array(14))] })).toEqual(['errorBars']);
     expect(undrawn({ group: [line(2)] })).toEqual(['seriesLines']);
@@ -267,8 +264,8 @@ describe('a chart whose part cannot be read', () => {
 });
 
 describe("what a workbook's pages leave out", () => {
-  const book = FILES.xlsx(chartXml(group('bubbleChart')));
-  const LOST = 'dropped: a bubble chart is left out: its frame is empty';
+  const book = FILES.xlsx(chartXml(group('surfaceChart')));
+  const LOST = 'dropped: a surface chart is left out: its frame is empty';
   const timesTold = (losses: ReadonlyArray<Loss>): number =>
     said(losses).filter((loss) => loss === LOST).length;
 

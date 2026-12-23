@@ -26,6 +26,7 @@ export type {
   Chart,
   ChartAxisMarks,
   ChartBlock,
+  ChartBubbles,
   ChartDataLabels,
   ChartDataPoint,
   ChartDateAxis,

@@ -1010,7 +1010,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   a group is left blank, as Word prints them.
 - Drawings are painted in their order, words included: a later shape, picture or
   chart covers the words of an earlier one.
-- Charts — bar/column, line, stock, pie/doughnut, area, scatter, radar, stacked. A value axis Excel
+- Charts — bar/column, line, stock, pie/doughnut, area, scatter, bubble, radar, stacked. A value axis Excel
   is left to scale takes Excel's ends and step; the category axis lies where it
   crosses (`crosses`, `crossesAt`) with its labels where `tickLblPos` puts them, a
   reversed one keeps its values at its start, and the labels of a crowded one are
@@ -1181,10 +1181,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   only to a binary `.bin` (the MorphData control family — check box / option / toggle
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).
-- **Parts of charts.** A surface, a bubble, a pie-of-pie or bar-of-pie chart leaves its
+- **Parts of charts.** A surface, a pie-of-pie or bar-of-pie chart leaves its
   frame empty, and trend lines, error bars, a data table under the plot, a stacked
-  chart's series lines and shapes drawn over a chart are left out; a legacy `.xls`
-  bubble chart is drawn as a scatter, a 3-D line or area chart flat, a 3-D bar that is
+  chart's series lines and shapes drawn over a chart are left out; 3-D bubbles are drawn
+  as discs, a 3-D line or area chart flat, a 3-D bar that is
   a cylinder or a cone as a box, and a logarithmic axis linear. The loss report names
   each.
 - **Inside a metafile**, a gradient fill and a flood fill are not drawn;

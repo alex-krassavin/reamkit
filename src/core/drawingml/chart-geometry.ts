@@ -817,6 +817,12 @@ function buildLegendBlock(
     // draws nothing (SimpleScatterChart.xlsx) — as Excel's PDF of our probe
     // x9h draws them.
     const marks = type === 'scatter' ? scatterMarks(chart) : chart.lineMarkers;
+    if (chart.bubbles) {
+      const disc = (sink: MarkerSink, cx: number, cy: number, mostPt: number): void => {
+        sink.wedges.push(bubbleDisc(s, undefined, [cx, cy], mostPt / 2, colorHex));
+      };
+      return { name, colorHex, line: 'none' as const, mark: disc };
+    }
     return {
       name,
       colorHex,
@@ -2006,21 +2012,23 @@ interface LabelledPoint {
   readonly percentage?: string;
 }
 
+/** A number as a label prints one that has no format of its own. */
+const generalLabel = (v: number): string =>
+  generalToWidth(String(v), (t) => t.replace('-', '').length <= GENERAL_LABEL_CHARS);
+
 /** What one field of a label prints of its point. */
 function labelWord(chart: Chart, point: LabelledPoint, field: ChartLabelField): string {
   const { series, order, idx } = point;
-  const general = (v: number): string =>
-    generalToWidth(String(v), (t) => t.replace('-', '').length <= GENERAL_LABEL_CHARS);
   switch (field) {
     case 'seriesName':
       return series.name ?? legendSeriesName(series, order);
     case 'categoryName':
       // Of a scatter's point, its x.
       return chart.type === 'scatter'
-        ? general(xOf(series, idx))
+        ? generalLabel(xOf(series, idx))
         : (chart.categories[idx] ?? String(idx + 1));
     case 'xValue':
-      return general(xOf(series, idx));
+      return generalLabel(xOf(series, idx));
     case 'percentage': {
       if (point.percentage !== undefined) return point.percentage;
       const sizes = series.values.map(Math.abs);
@@ -2035,7 +2043,7 @@ function labelWord(chart: Chart, point: LabelledPoint, field: ChartLabelField): 
 /**
  * §21.2.2.49 — the text of a point's data label: what its author typed, its
  * fields filled in, or the parts its series' switches turn on, in Excel's order —
- * series name, category name, value, percentage — joined by its separator, ", "
+ * series name, category name, value, percentage, a bubble's size — joined by its separator, ", "
  * where it states none. LIBRE_OFFICE-100610-0.pptx's five pies show the 4, 6, 3
  * and 6 they ask for, 45540_classic_Footer.xlsx its functions' names over their
  * shares, and a pie whose labels show nothing — or that has none — shows nothing,
@@ -2058,6 +2066,9 @@ export function pointLabelText(chart: Chart, point: LabelledPoint): string | und
   if (labels?.showVal ?? chart.showValues) parts.push(word('value'));
   // Only a pie has shares.
   if (labels?.showPercent && chart.type === 'pie') parts.push(word('percentage'));
+  if (labels?.showBubbleSize && chart.bubbles) {
+    parts.push(generalLabel(point.series.bubbleSizes?.[point.idx] ?? 0));
+  }
   return parts.length > 0 ? parts.join(labels?.separator ?? ', ') : undefined;
 }
 
@@ -2212,6 +2223,7 @@ const positionOf = (
  * @param order  Which of the chart's series they are of.
  * @param run    Which of its points each is…
  * @param points …and where that stands.
+ * @param reach  How far from there it is drawn, a bubble's radius: its label stands clear of it.
  */
 function pushPointLabels(
   into: { readonly labels: Array<ChartLabel>; readonly polylines: Array<ChartPolyline> },
@@ -2221,6 +2233,7 @@ function pushPointLabels(
   points: ReadonlyArray<readonly [number, number]>,
   size: readonly [number, number],
   measure: MeasureText,
+  reach?: (idx: number) => number,
 ): void {
   const series = chart.series[order]!;
   for (const [k, at] of points.entries()) {
@@ -2231,7 +2244,7 @@ function pushPointLabels(
       into,
       chart,
       { series, order, idx },
-      { at, side, gap: POINT_LABEL_GAP },
+      { at, side, gap: reach ? reach(idx) : POINT_LABEL_GAP },
       size,
       measure,
     );
@@ -3113,6 +3126,7 @@ function scatterScene(
   // straight — the curve is a fit we do not compute.
   const marks = scatterMarks(chart);
   const sink: MarkerSink = { marks: [], wedges: [] };
+  const radiusOf = chart.bubbles && bubbleRadii(chart, Math.min(plotW, plotH));
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
     const color = seriesColor(series, s, chart.seriesColorCycle);
@@ -3121,6 +3135,28 @@ function scatterScene(
         xAt(xOf(series, i)),
         yAt(series.values[i] ?? 0),
       ]);
+      if (radiusOf) {
+        const drawn = [...run.entries()].flatMap(([k, i]) => {
+          const [x, y] = pts[k]!;
+          const isIn =
+            x >= x0 - 0.01 && x <= x0 + plotW + 0.01 && y >= y0 - 0.01 && y <= y0 + plotH + 0.01;
+          return isIn && radiusOf(series, i) > 0 ? [{ i, at: pts[k]! }] : [];
+        });
+        for (const { i, at } of drawn) {
+          sink.wedges.push(bubbleDisc(series, i, at, radiusOf(series, i), color));
+        }
+        pushPointLabels(
+          { labels, polylines },
+          chart,
+          s,
+          drawn.map((p) => p.i),
+          drawn.map((p) => p.at),
+          [wPt, hPt],
+          measure,
+          (i) => radiusOf(series, i),
+        );
+        continue;
+      }
       if (marks) {
         pts.forEach(([px, py], k) => {
           pushMarker(sink, chart, markedAt(series, run[k]!), s, px, py, color);
@@ -3134,6 +3170,59 @@ function scatterScene(
   }
   legend.emit({ rects, labels, polylines, ...sink });
   return { rects, polylines, gridlines, ...sink, labels };
+}
+
+/**
+ * §21.2.2.20 — how large the bubbles of a chart are: the largest of all its
+ * series a quarter as wide as the plot's shorter side, at `c:bubbleScale` 100,
+ * and the rest in proportion, by their area or, where `c:sizeRepresents` says
+ * so, by their width.
+ *
+ * @param chart   The chart.
+ * @param shortPt The shorter side of its plot.
+ * @returns A point's radius: 0 for one not drawn, of no size or a hidden negative one.
+ */
+function bubbleRadii(chart: Chart, shortPt: number): (series: ChartSeries, idx: number) => number {
+  const { scalePercent = 100, byWidth, showNegative } = chart.bubbles ?? {};
+  // A series that names no sizes has bubbles all of one.
+  const sizeOf = (series: ChartSeries, idx: number): number => {
+    const size = series.bubbleSizes ? (series.bubbleSizes[idx] ?? 0) : 1;
+    return size < 0 && !showNegative ? 0 : Math.abs(size);
+  };
+  const largest = chart.series.reduce(
+    (most, s) => s.values.reduce((m, _, i) => Math.max(m, sizeOf(s, i)), most),
+    0,
+  );
+  const mostPt = (shortPt * LARGEST_BUBBLE * scalePercent) / 100 / 2;
+  return (series, idx) => {
+    const share = largest > 0 ? sizeOf(series, idx) / largest : 0;
+    return mostPt * (byWidth ? share : Math.sqrt(share));
+  };
+}
+
+/** How wide the largest bubble is at a scale of 100%, of the plot's shorter side. */
+const LARGEST_BUBBLE = 0.25;
+
+/** One bubble, or the key of a series of them, as the series and the point are filled and outlined. */
+function bubbleDisc(
+  series: ChartSeries,
+  idx: number | undefined,
+  [cx, cy]: readonly [number, number],
+  r: number,
+  color: string,
+): ChartWedge {
+  const isNegative = idx !== undefined && (series.bubbleSizes?.[idx] ?? 0) < 0;
+  const own = idx === undefined ? undefined : pointColor(series, idx);
+  const { strokeHex, strokeWidthPt } = barOutline(series, idx);
+  return {
+    cx,
+    cy,
+    r,
+    startRad: 0,
+    sweepRad: -2 * Math.PI,
+    fillHex: isNegative && series.invertsNegative ? 'FFFFFF' : (own ?? color),
+    ...(strokeHex ? { strokeHex, strokeWidthPt: strokeWidthPt ?? 0.75 } : {}),
+  };
 }
 
 /** How far up a value axis' scale another axis crosses it: at zero, or its end nearest it. */

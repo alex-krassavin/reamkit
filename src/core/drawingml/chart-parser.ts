@@ -10,6 +10,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type {
   Chart,
   ChartAxisMarks,
+  ChartBubbles,
   ChartDataLabels,
   ChartDataPoint,
   ChartLabelField,
@@ -93,6 +94,7 @@ const TYPE_OF_TAG: Readonly<Record<string, ChartType>> = {
   'c:areaChart': 'area',
   'c:area3DChart': 'area',
   'c:scatterChart': 'scatter',
+  'c:bubbleChart': 'scatter',
   'c:radarChart': 'radar',
 };
 
@@ -140,7 +142,7 @@ function inItsOwnMap(tree: ReadonlyArray<PoNode>, colors: ColorResolver): ColorR
  * Parse a DrawingML chart part (chart1.xml) into a {@link Chart}, reading the
  * CACHED data (`c:numCache` / `c:strCache`) rather than the embedded spreadsheet
  * — the cache holds the last-computed categories and values, exactly what Word
- * renders. Supports bar/column, line, stock, pie/doughnut, area, scatter and radar;
+ * renders. Supports bar/column, line, stock, pie/doughnut, area, scatter, bubble and radar;
  * other chart types parse with `type: 'unknown'` (the renderer reserves the box but
  * draws nothing), and {@link Chart.undrawn} names them. Categories are shared and taken from the first series carrying
  * them.
@@ -292,6 +294,7 @@ export function parseChart(
   const scatterStyle = SCATTER_STYLES.has(scatterStyleRaw ?? '')
     ? (scatterStyleRaw as Chart['scatterStyle'])
     : undefined;
+  const bubbles = group && poIs(group, 'c:bubbleChart') ? bubblesOf(group) : undefined;
   const barDir = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:barDir'))) : undefined;
   const grouping = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:grouping'))) : undefined;
   const doughnut = group ? poIs(group, 'c:doughnutChart') : false;
@@ -646,6 +649,7 @@ export function parseChart(
     ...(valAxisTitle ? { valAxisTitle } : {}),
     ...(secondaryValAxisTitle ? { secondaryValAxisTitle } : {}),
     ...(scatterStyle ? { scatterStyle } : {}),
+    ...(bubbles ? { bubbles } : {}),
     ...(lineMarkers ? { lineMarkers: true } : {}),
     ...(lineGroups.length > 0 ? { lineGroups } : {}),
     ...(catAxisLine ? { catAxisLine } : {}),
@@ -732,7 +736,6 @@ function chartStyle(tree: ReadonlyArray<PoNode>): number {
 const UNDRAWN_GROUPS: Readonly<Record<string, ChartUndrawn>> = {
   'c:surfaceChart': 'surface',
   'c:surface3DChart': 'surface',
-  'c:bubbleChart': 'bubble',
   'c:ofPieChart': 'ofPie',
   'c:line3DChart': 'flat',
   'c:area3DChart': 'flat',
@@ -740,9 +743,9 @@ const UNDRAWN_GROUPS: Readonly<Record<string, ChartUndrawn>> = {
 
 /**
  * What of a plot area nothing draws: §21.2.2.204 `c:surfaceChart`, §21.2.2.203
- * `c:surface3DChart`, §21.2.2.20 `c:bubbleChart` and §21.2.2.126 `c:ofPieChart`,
- * of which no series is read, and in the groups that are, §21.2.2.211
- * `c:trendline`, §21.2.2.55 `c:errBars` and the like.
+ * `c:surface3DChart` and §21.2.2.126 `c:ofPieChart`, of which no series is read,
+ * and in the groups that are, §21.2.2.211 `c:trendline`, §21.2.2.55 `c:errBars`
+ * and the like.
  */
 function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
   const found = new Set<ChartUndrawn>();
@@ -758,11 +761,13 @@ function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
       if (poIs(own, 'c:serLines')) found.add('seriesLines');
       if (poIs(own, 'c:dropLines') && TYPE_OF_TAG[tag] === 'area') found.add('dropLines');
       if (isShapedBar(own)) found.add('barShape');
+      if (isSolidBubble(own)) found.add('flatBubbles');
       if (!poIs(own, 'c:ser')) continue;
       for (const said of poChildren(own)) {
         if (poIs(said, 'c:trendline')) found.add('trendline');
         if (poIs(said, 'c:errBars')) found.add('errorBars');
         if (isShapedBar(said)) found.add('barShape');
+        if (tag === 'c:bubbleChart' && isSolidBubble(said)) found.add('flatBubbles');
       }
     }
   }
@@ -773,6 +778,10 @@ function undrawnIn(plotArea: PoNode): ReadonlyArray<ChartUndrawn> {
 function isShapedBar(node: PoNode): boolean {
   return poIs(node, 'c:shape') && (poVal(node) ?? 'box') !== 'box';
 }
+
+/** A `c:bubble3D` that has bubbles drawn as balls. */
+const isSolidBubble = (node: PoNode): boolean =>
+  poIs(node, 'c:bubble3D') && poToggle(node) === true;
 
 /** A chart's `c:style` and `c14:style` elements, in the order it writes them. */
 function styleNodes(tree: ReadonlyArray<PoNode>): Array<PoNode> {
@@ -874,6 +883,11 @@ function parseSeries(
   const values = valNode ? denseNumbers(valNode, most) : [];
   const xValNode = xValuesOf(ser);
   const xValues = xValNode ? scatterXs(xValNode, values.length, most) : undefined;
+  const sizeNode = poChildren(ser).find((c) => poIs(c, 'c:bubbleSize'));
+  const bubbleSizes = sizeNode ? denseNumbers(sizeNode, most) : undefined;
+  const bubbleSizesRef = refFormula(sizeNode);
+  const invertsNegative =
+    sizeNode && poToggle(poChildren(ser).find((c) => poIs(c, 'c:invertIfNegative'))) === true;
   const name = seriesName(ser);
   const colorHex = fillColorOf(
     poChildren(ser).find((c) => poIs(c, 'c:spPr')),
@@ -916,6 +930,9 @@ function parseSeries(
     ...(nameRef ? { nameRef } : {}),
     ...(xValuesRef ? { xValuesRef } : {}),
     ...(xValues && xValues.length > 0 ? { xValues } : {}),
+    ...(bubbleSizes ? { bubbleSizes } : {}),
+    ...(bubbleSizesRef ? { bubbleSizesRef } : {}),
+    ...(invertsNegative ? { invertsNegative } : {}),
     ...(name ? { name } : {}),
     ...(colorHex ? { colorHex } : {}),
     ...(pointColors.length > 0 ? { pointColors } : {}),
@@ -1016,6 +1033,20 @@ function plotBoxOf(plotArea: PoNode): Chart['plotBox'] {
     w: w!,
     h: h!,
     ...(val('c:layoutTarget') === 'inner' ? { inner: true } : {}),
+  };
+}
+
+/** §21.2.2.20 — how a bubble chart sizes its bubbles, what is as Office has it unsaid left out. */
+function bubblesOf(group: PoNode): ChartBubbles {
+  const part = (tag: string): PoNode | undefined => poChildren(group).find((c) => poIs(c, tag));
+  // ST_BubbleScale — whole percents, `"150%"` as well as `150`, and 300 the most.
+  const scale = poPercentAttr(part('c:bubbleScale'), 'val', 1);
+  return {
+    ...(scale !== undefined && scale !== 100
+      ? { scalePercent: Math.min(300, Math.max(0, scale)) }
+      : {}),
+    ...(poVal(part('c:sizeRepresents')) === 'w' ? { byWidth: true } : {}),
+    ...(poToggle(part('c:showNegBubbles')) ? { showNegative: true } : {}),
   };
 }
 
@@ -1630,7 +1661,15 @@ function dataLabelsOf(
   const groupLabels = labelsNode(group);
   const seriesLabels = labelsNode(ser);
   if (!groupLabels && !seriesLabels) return undefined;
-  return { ...shownBy(groupLabels, resolveColor), ...shownBy(seriesLabels, resolveColor) };
+  return withSizes({
+    ...shownBy(groupLabels, resolveColor),
+    ...shownBy(seriesLabels, resolveColor),
+  });
+}
+
+/** Labels without what most charts say and only a bubble chart's have: that they show no size. */
+function withSizes({ showBubbleSize, ...labels }: ChartDataLabels): ChartDataLabels {
+  return showBubbleSize ? { ...labels, showBubbleSize } : labels;
 }
 
 /** What one `c:dLbls` or `c:dLbl` says its labels show. */
@@ -1659,6 +1698,7 @@ function shownBy(dLbls: PoNode | undefined, resolveColor: ColorResolver): ChartD
     ...flag('c:showCatName'),
     ...flag('c:showSerName'),
     ...flag('c:showPercent'),
+    ...flag('c:showBubbleSize'),
     ...flag('c:showLeaderLines'),
     ...(newer ? { showLeaderLines: true } : {}),
     ...(leaderLine ? { leaderLine } : {}),
@@ -1682,14 +1722,14 @@ function pointDataLabels(
   const typed = new Set(customDataLabels(ser).map((label) => label.idx));
   const words = (l: ChartDataLabels): string =>
     JSON.stringify([
-      ...[l.showSerName, l.showCatName, l.showVal, l.showPercent].map(Boolean),
+      ...[l.showSerName, l.showCatName, l.showVal, l.showPercent, l.showBubbleSize].map(Boolean),
       l.separator,
       l.numberFormat,
     ]);
   const rest = { ...NO_LABELS, ...shown };
   return ownLabels(ser).flatMap(({ idx, dLbl }) => {
     if (typed.has(idx)) return [];
-    const own = { ...rest, ...shownBy(dLbl, resolveColor) };
+    const own = withSizes({ ...rest, ...shownBy(dLbl, resolveColor) });
     return words(own) === words(rest) ? [] : [{ ...own, idx }];
   });
 }

@@ -10,7 +10,6 @@ type Said = Pick<Loss, 'severity' | 'detail'>;
 /** The kinds of chart nothing draws, as a reader of the report knows them. */
 const KINDS = {
   surface: 'surface',
-  bubble: 'bubble',
   ofPie: 'pie-of-pie or bar-of-pie',
 } as const satisfies Partial<Record<ChartUndrawn, string>>;
 
@@ -24,9 +23,9 @@ const OTHERS: Readonly<Record<Exclude<ChartUndrawn, keyof typeof KINDS>, Said>> 
   dropLines: { severity: 'dropped', detail: 'the drop lines of an area chart are left out' },
   dataTable: { severity: 'dropped', detail: 'the data table under a chart is left out' },
   shapes: { severity: 'dropped', detail: 'the shapes drawn over a chart are left out' },
-  bubbleSizes: {
+  flatBubbles: {
     severity: 'degraded',
-    detail: 'a bubble chart is drawn as a scatter chart, its bubbles all of one size',
+    detail: 'the 3-D bubbles of a chart are drawn as flat discs',
   },
   flat: { severity: 'degraded', detail: 'a 3-D line or area chart is drawn flat' },
   barShape: {

@@ -11,6 +11,7 @@
 import type {
   Chart,
   ChartAxisMarks,
+  ChartBubbles,
   ChartDataPoint,
   ChartDateAxis,
   ChartLineGroup,
@@ -83,6 +84,8 @@ interface SeriesRefs {
   readonly categories?: Ranges;
   /** The number format its categories AI states over their cells' own. */
   readonly categoryFormat?: number;
+  /** The cells its bubbles' sizes stand in. */
+  readonly sizes?: Ranges;
   readonly nameRef?: Ranges;
   readonly nameText?: string;
 }
@@ -146,8 +149,14 @@ const UNDRAWN_OF_RECORD: Readonly<Record<number, ChartUndrawn>> = {
   0x1061: 'ofPie',
 };
 const REC_SCATTER = 0x101b;
-// MS-XLS §2.4.243 Scatter's fBubbles: the points are bubbles.
+// MS-XLS §2.4.243 Scatter's fBubbles, the points are bubbles, and
+// fShowNegBubbles; and its wBubbleSize where a size is a bubble's width.
 const SCATTERS_BUBBLES = 1;
+const SCATTER_SHOWS_NEGATIVE = 2;
+const SIZE_IS_WIDTH = 2;
+// MS-XLS §2.4.251 SerFmt's f3DBubbles.
+const REC_SERFMT = 0x105d;
+const BUBBLES_IN_3D = 2;
 const REC_CHART3D = 0x103a;
 const REC_CHART3DBARSHAPE = 0x105f;
 const REC_CRTLINE = 0x101c;
@@ -223,6 +232,7 @@ const AI_UNLINKED_FORMAT = 1;
 const PLOTS_VISIBLE_ONLY = 2;
 // MS-XLS SIIndex's numIndex: the cache block that holds the series' values.
 const SI_VALUES = 1;
+const SI_BUBBLE_SIZES = 3;
 
 /**
  * Parse a BIFF chart substream (XLS-6) into a {@link Chart}. The series values
@@ -266,7 +276,8 @@ export function parseBiffChart(
   const dispBlanksAs = mdBlank === undefined ? undefined : BLANKS_AS[mdBlank];
 
   // The data cache's values block: per series (a Number's col), its points (rw).
-  const cached = dataCache(top === chart ? top : [...chart, ...top]);
+  const cache = top === chart ? top : [...chart, ...top];
+  const cached = dataCache(cache, SI_VALUES);
   const source = new ChartCells(
     {
       text: (cell) => {
@@ -377,12 +388,21 @@ export function parseBiffChart(
     const alone = plotted.filter((s) => s.group === group).length === 1;
     const varied =
       group?.varied === true && (groupType === 'pie' || (groupType === 'bar' && alone));
+    const sized = bubblesOf(group?.typeRecord) !== undefined;
+    const sizeCells = sized ? cellsOf(refs.sizes)?.flat() : undefined;
+    const cachedSizes = sized ? dataCache(cache, SI_BUBBLE_SIZES).get(index) : undefined;
+    const bubbleSizes = sizeCells
+      ? sizeCells.map((cell) => cell?.value ?? 0)
+      : cachedSizes && Array.from(cachedSizes, (n: number | undefined) => n ?? 0);
+    const bubbleSizesRef = sizeCells ? referenceOf(refs.sizes) : undefined;
     series.push({
       values,
       ...(valuesRef ? { valuesRef } : {}),
       ...(nameRef ? { nameRef } : {}),
       ...(xValuesRef ? { xValuesRef } : {}),
       ...(xValues ? { xValues } : {}),
+      ...(bubbleSizes ? { bubbleSizes } : {}),
+      ...(bubbleSizesRef ? { bubbleSizesRef } : {}),
       ...(groupType === type ? {} : { type: groupType }),
       ...(group?.secondary ? { secondaryAxis: true } : {}),
       ...(blanks.length > 0 ? { blanks } : {}),
@@ -391,7 +411,7 @@ export function parseBiffChart(
       ...paintOf(
         formatOf(index, group),
         groupType,
-        group?.typeRecord?.type !== REC_RADARAREA,
+        !sized && group?.typeRecord?.type !== REC_RADARAREA,
         varied ? values.length : 0,
         formats,
       ),
@@ -428,6 +448,7 @@ export function parseBiffChart(
   const lineGroups = groups.flatMap((g) => (g.type === 'line' ? lineGroupOf(g, formats) : []));
   const linked = { primary: sourceFormat(false), secondary: sourceFormat(true), formatCode };
   const undrawn = undrawnIn(chart, [...primary, ...(secondary ?? [])], groups, seriesNodes);
+  const bubbles = type === 'scatter' ? bubblesOf(main?.typeRecord) : undefined;
   return {
     type,
     ...(undrawn.length > 0 ? { undrawn } : {}),
@@ -445,7 +466,8 @@ export function parseBiffChart(
       ? { lineMarkers: true }
       : {}),
     ...(lineGroups.length > 0 ? { lineGroups } : {}),
-    ...(type === 'scatter' ? { scatterStyle: 'lineMarker' } : {}),
+    ...(type === 'scatter' && !bubbles ? { scatterStyle: 'lineMarker' } : {}),
+    ...(bubbles ? { bubbles } : {}),
     ...(dispBlanksAs ? { dispBlanksAs } : {}),
     ...(visibleOnly ? {} : { plotsHiddenCells: true }),
     ...(legendNode ? { legendPos: legendSide(legendNode) } : {}),
@@ -561,9 +583,10 @@ function undrawnIn(
       const kind = UNDRAWN_OF_RECORD[record];
       if (kind) found.add(kind);
     }
-    if (typeRecord?.type === REC_SCATTER && (u16(typeRecord.data, 4) & SCATTERS_BUBBLES) !== 0) {
-      found.add('bubbleSizes');
-    }
+    const isSolid = (n: ChartNode): boolean =>
+      n.type === REC_SERFMT && (u16(n.data, 0) & BUBBLES_IN_3D) !== 0;
+    if (bubblesOf(typeRecord) && [...kids, ...seriesNodes.flat()].some((n) => n.kids.some(isSolid)))
+      found.add('flatBubbles');
     const deep = kids.some((n) => n.type === REC_CHART3D);
     if (deep && (type === 'line' || type === 'area')) found.add('flat');
     if (deep && type === 'bar' && [...kids, ...seriesNodes.flat()].some(isShapedBar)) {
@@ -583,6 +606,19 @@ function undrawnIn(
     found.add('logScale');
   }
   return [...found];
+}
+
+/** §2.4.243 Scatter — how a group's bubbles are sized; undefined where its points are none. */
+function bubblesOf(record: ChartNode | undefined): ChartBubbles | undefined {
+  if (record?.type !== REC_SCATTER) return undefined;
+  const flags = u16(record.data, 4);
+  if ((flags & SCATTERS_BUBBLES) === 0) return undefined;
+  const scale = u16(record.data, 0);
+  return {
+    ...(scale === 100 ? {} : { scalePercent: Math.min(300, scale) }),
+    ...(u16(record.data, 2) === SIZE_IS_WIDTH ? { byWidth: true } : {}),
+    ...((flags & SCATTER_SHOWS_NEGATIVE) !== 0 ? { showNegative: true } : {}),
+  };
 }
 
 /** A DataFormat whose bars taper, or stand on a round base (§2.4.47 Chart3DBarShape). */
@@ -814,23 +850,29 @@ function seriesRefs(parts: ReadonlyArray<ChartNode>): SeriesRefs {
   const values = rangeOf(link(1));
   const labels = link(2);
   const categories = rangeOf(labels);
+  const sizes = rangeOf(link(3));
   const unlinked = labels !== undefined && (u16(labels, 2) & AI_UNLINKED_FORMAT) !== 0;
   return {
     literal: link(1)?.[1] === AI_RT_LITERAL,
     ...(values ? { values } : {}),
     ...(categories ? { categories } : {}),
     ...(unlinked ? { categoryFormat: u16(labels, 4) } : {}),
+    ...(sizes ? { sizes } : {}),
     ...(nameRef ? { nameRef } : {}),
     ...(text ? { nameText: parseSeriesText(text.data) } : {}),
   };
 }
 
-function dataCache(nodes: ReadonlyArray<ChartNode>): ReadonlyMap<number, Array<number>> {
+/** What the stream itself holds of its series' numbers, `kept` saying which: §2.4.262 SIIndex. */
+function dataCache(
+  nodes: ReadonlyArray<ChartNode>,
+  kept: number,
+): ReadonlyMap<number, Array<number>> {
   const cached = new Map<number, Array<number>>();
   let block: number | undefined;
   for (const { type, data } of nodes) {
     if (type === REC_SIINDEX) block = u16(data, 0);
-    if (type !== REC_NUMBER || block !== SI_VALUES || data.length < 14) continue;
+    if (type !== REC_NUMBER || block !== kept || data.length < 14) continue;
     const n = new DataView(data.buffer, data.byteOffset + 6, 8).getFloat64(0, true);
     const points = cached.get(u16(data, 2)) ?? [];
     points[u16(data, 0)] = Number.isFinite(n) ? n : 0;
@@ -879,8 +921,8 @@ function seriesFormats(
 }
 
 /**
- * How a series of `type` is painted; `isOpen`, whether a radar's is a line and no
- * area; `variedPoints`, how many of its points vary in colour.
+ * How a series of `type` is painted; `isOpen`, whether a scatter's or a radar's is
+ * a line, not bubbles or an area; `variedPoints`, how many of its points vary in colour.
  */
 function paintOf(
   { whole, iss, points }: SeriesFormats,
@@ -889,7 +931,7 @@ function paintOf(
   variedPoints: number,
   host: FormatHost,
 ): Partial<ChartSeries> {
-  if (type === 'line' || type === 'scatter' || (type === 'radar' && isOpen)) {
+  if (type === 'line' || ((type === 'scatter' || type === 'radar') && isOpen)) {
     const auto = autoSeriesLine(iss, host);
     const line = lineOf(whole, auto, host);
     const marker = markerOf(whole, iss, host);
@@ -924,10 +966,16 @@ function paintOf(
     ...(pointColors.length > 0 ? { pointColors } : {}),
     line,
     ...pointLinesOf(points, line, AUTO_BAR_OUTLINE, host),
+    ...(type === 'scatter' && whole.area && (u16(whole.area, 10) & AREA_INVERTS) !== 0
+      ? { invertsNegative: true }
+      : {}),
     ...(type === 'pie' && explosion > 0 ? { explosion } : {}),
     ...(type === 'pie' && pointExplosions.length > 0 ? { pointExplosions } : {}),
   };
 }
+
+// MS-XLS §2.4.3 AreaFormat's fInvertNeg.
+const AREA_INVERTS = 2;
 
 // The points whose own rule or marker is not their series': a pie's every slice
 // has a DataFormat, most of them restating the series'.

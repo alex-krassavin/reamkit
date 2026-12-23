@@ -14,7 +14,7 @@ const LABEL =
 const AXIS =
   'axId scaling delete? axPos majorGridlines? minorGridlines? title? numFmt? majorTickMark? minorTickMark? tickLblPos? spPr? txPr? crossAx (crosses|crossesAt)?';
 const GROUPS =
-  'areaChart|lineChart|scatterChart|pieChart|pie3DChart|doughnutChart|barChart|bar3DChart';
+  'areaChart|lineChart|scatterChart|bubbleChart|pieChart|pie3DChart|doughnutChart|barChart|bar3DChart';
 
 /** Each element's children as a pattern over their names; one not listed is not looked into. */
 const MODELS: Readonly<Record<string, string>> = {
@@ -39,6 +39,8 @@ const MODELS: Readonly<Record<string, string>> = {
   pie3DChart: 'varyColors? ser* dLbls?',
   doughnutChart: 'varyColors? ser* dLbls? firstSliceAng? holeSize?',
   scatterChart: 'scatterStyle varyColors? ser* dLbls? axId axId',
+  bubbleChart:
+    'varyColors? ser* dLbls? bubble3D? bubbleScale? showNegBubbles? sizeRepresents? axId axId',
   'barChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape?`,
   'bar3DChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape?`,
   'lineChart/ser': `${SER} marker? dPt* dLbls? trendline* errBars? cat? val? smooth?`,
@@ -47,6 +49,7 @@ const MODELS: Readonly<Record<string, string>> = {
   'pie3DChart/ser': `${SER} explosion? dPt* dLbls? cat? val?`,
   'doughnutChart/ser': `${SER} explosion? dPt* dLbls? cat? val?`,
   'scatterChart/ser': `${SER} marker? dPt* dLbls? trendline* errBars* xVal? yVal? smooth?`,
+  'bubbleChart/ser': `${SER} invertIfNegative? dPt* dLbls? trendline* errBars* xVal? yVal? bubbleSize? bubble3D?`,
   dPt: 'idx invertIfNegative? marker? bubble3D? explosion? spPr? pictureOptions?',
   'ser/marker': 'symbol? size? spPr?',
   'dPt/marker': 'symbol? size? spPr?',

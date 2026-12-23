@@ -2578,13 +2578,12 @@ export interface ShapeBlock {
 export type ChartType = 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'radar' | 'unknown';
 
 /**
- * What a chart holds and nothing draws: a kind of chart (`surface`; `bubble`;
- * `ofPie`, a pie of pie or a bar of pie), a part of one, or a look it is drawn
- * without (`bubbleSizes`, `flat`, `barShape`, `logScale`).
+ * What a chart holds and nothing draws: a kind of chart (`surface`; `ofPie`, a
+ * pie of pie or a bar of pie), a part of one, or a look it is drawn without
+ * (`flatBubbles`, `flat`, `barShape`, `logScale`).
  */
 export type ChartUndrawn =
   | 'surface'
-  | 'bubble'
   | 'ofPie'
   | 'trendline'
   | 'errorBars'
@@ -2592,7 +2591,7 @@ export type ChartUndrawn =
   | 'dropLines'
   | 'dataTable'
   | 'shapes'
-  | 'bubbleSizes'
+  | 'flatBubbles'
   | 'flat'
   | 'barShape'
   | 'logScale';
@@ -2647,6 +2646,14 @@ export interface ChartSeries {
     readonly formatCode: string;
   }>;
   readonly xValues?: ReadonlyArray<number>; // c:xVal numCache (scatter — paired with values)
+  /**
+   * §21.2.2.22 `c:bubbleSize` — how large the bubble of each point is, by the
+   * same index as {@link ChartSeries.values}: 0 where the file states none,
+   * below zero where {@link ChartBubbles.showNegative} decides.
+   */
+  readonly bubbleSizes?: ReadonlyArray<number>;
+  /** §21.2.2.86 `c:invertIfNegative` — its negative bubbles are white, not its own colour. */
+  readonly invertsNegative?: boolean;
   readonly colorHex?: string; // c:spPr solidFill
   readonly pointColors?: ReadonlyArray<ChartDataPoint>; // c:dPt overrides (pie slices)
   /**
@@ -2705,6 +2712,8 @@ export interface ChartSeries {
   readonly nameRef?: string;
   /** `c:xVal/c:numRef/c:f` — where a scatter's series reads its x values from. */
   readonly xValuesRef?: string;
+  /** `c:bubbleSize/c:numRef/c:f` — …and where its bubbles' sizes stand. */
+  readonly bubbleSizesRef?: string;
   /**
    * §21.2.2.106 `c:marker` — the symbol this series stamps on each of its
    * points. Absent ⇒ the reader's own default.
@@ -2945,6 +2954,8 @@ export interface ChartDataLabels {
   readonly showCatName?: boolean;
   readonly showSerName?: boolean;
   readonly showPercent?: boolean;
+  /** §21.2.2.178 `c:showBubbleSize`. */
+  readonly showBubbleSize?: boolean;
   /** §21.2.2.166 `c:separator` — between the parts; absent, Excel's ", ". */
   readonly separator?: string;
   /** `c:dLbls/c:numFmt@formatCode`, when the labels have their own. */
@@ -2959,6 +2970,16 @@ export interface ChartDataLabels {
   readonly showLeaderLines?: boolean;
   /** How those lines are drawn (`c:leaderLines`), where the labels say. */
   readonly leaderLine?: ChartLineStyle;
+}
+
+/** §21.2.2.20 `c:bubbleChart` — how the bubbles of a chart are sized. */
+export interface ChartBubbles {
+  /** §21.2.2.21 `c:bubbleScale` — in percent of the application's own size; absent, 100. */
+  readonly scalePercent?: number;
+  /** §21.2.2.193 `c:sizeRepresents` `w` — a size is a bubble's width; absent, its area. */
+  readonly byWidth?: boolean;
+  /** §21.2.2.185 `c:showNegBubbles` — those of a negative size are drawn, as large as without its sign. */
+  readonly showNegative?: boolean;
 }
 
 /** §21.2.3.49 ST_TimeUnit — what a date axis counts in. */
@@ -3151,6 +3172,11 @@ export interface Chart {
    * `lineMarker` for the chart most people insert.
    */
   readonly scatterStyle?: 'none' | 'line' | 'lineMarker' | 'marker' | 'smooth' | 'smoothMarker';
+  /**
+   * §21.2.2.20 `c:bubbleChart` — a scatter whose points are bubbles, each as
+   * large as its series' {@link ChartSeries.bubbleSizes} has it.
+   */
+  readonly bubbles?: ChartBubbles;
   /**
    * §21.2.2.106 `c:marker` on a `c:lineChart` — whether the group's series mark
    * their data points. WithChart.xlsx asks for them and we drew bare lines.

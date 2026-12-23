@@ -4169,6 +4169,30 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills:** none. No page of the corpus changes: its three axes of dates have few enough.
 - **Checks:** the tests named; `tests/chart-date-axis.test.ts` fails without the change to the axis.
 
+### Bubble charts — 2026-12-23, reamkit 1.40.0 (v1 after 81d2710)
+
+- **Change:** `c:bubbleChart` (§21.2.2.20) left its frame empty, and an .xls scatter of bubbles was drawn as marked
+  points. Both are drawn now, and written again: `Chart.bubbles` on a chart of type `scatter`, as `doughnut` is on a
+  pie, with each series' `bubbleSizes`, read from the cells of the workbook as its values are.
+  - Sizes go by area, or by width (`c:sizeRepresents`, §21.2.2.193), against the largest of all the chart's series, times
+    `c:bubbleScale` (§21.2.2.21). A size of 0 or none draws no bubble, nor does a negative one but under
+    `c:showNegBubbles` (§21.2.2.185); `c:invertIfNegative` leaves that white.
+  - A label has the size after its other parts (`c:showBubbleSize`), and stands clear of the bubble. A legend's key is
+    a disc.
+  - .xls: [MS-XLS] §2.4.243 Scatter (pcBubbleSizeRatio, wBubbleSize, fBubbles, fShowNegBubbles), the sizes through the
+    BRAI (§2.4.29) of id 3, or SIIndex 3 of the cache where no cell is to be had.
+  - A bubble with an effect of depth (`c:bubble3D`, §2.4.251 SerFmt's f3DBubbles) is drawn as a flat disc, a loss.
+- **Measured in LibreOffice 26.8** (24 charts of a probe): the largest bubble is 0.250 of the plot's shorter side wide,
+  sizes go by area, a negative one is left out. It reads neither the scale, nor the width, nor `showNegBubbles`, nor
+  `invertIfNegative`; for the value of a label it prints the size, for its x the number of the point; its axes do not
+  start at 0.
+- **Inferred, not seen in Excel:** that quarter; that the scale is of the width; that a series of no sizes has bubbles
+  all of one; that labels stand to the right; that a bubble is not cut at the edge of the plot; that its size makes the
+  axes no longer. The probe is `ch1-bubble.xlsx`, not printed yet.
+- **No file of the corpus has a bubble chart**, so no page of it changes.
+- **Skills:** none. `scope.md` names the kind among those drawn.
+- **Checks:** `tests/chart-bubbles.test.ts`; `tests/chart-losses.test.ts` no longer expects the loss.
+
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
 - **Change:** what a chart holds and no page shows is a loss, and stops a `strict`

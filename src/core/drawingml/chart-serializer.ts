@@ -178,6 +178,15 @@ function groupXml(
       ? `<c:doughnutChart>${varied}${series}${labels}${angle}<c:holeSize val="50"/></c:doughnutChart>`
       : `<c:pieChart>${varied}${series}${labels}${angle}</c:pieChart>`;
   }
+  if (type === 'scatter' && chart.bubbles) {
+    const { scalePercent = 100, showNegative, byWidth } = chart.bubbles;
+    return (
+      `<c:bubbleChart>${varied}${series}${labels}` +
+      `<c:bubbleScale val="${whole(scalePercent, 0, 300)}"/>` +
+      `<c:showNegBubbles val="${showNegative ? 1 : 0}"/>` +
+      `<c:sizeRepresents val="${byWidth ? 'w' : 'area'}"/>${axIds}</c:bubbleChart>`
+    );
+  }
   if (type === 'scatter') {
     const style = `<c:scatterStyle val="${chart.scatterStyle ?? 'marker'}"/>`;
     return `<c:scatterChart>${style}${varied}${series}${labels}${axIds}</c:scatterChart>`;
@@ -240,8 +249,9 @@ function seriesXml(
   cells: ChartCellSource | undefined,
 ): string {
   const { type } = group;
-  const lined = drawsLines(chart, type);
   const scatter = type === 'scatter';
+  const bubbles = scatter && chart.bubbles !== undefined;
+  const lined = drawsLines(chart, type) && !bubbles;
   // The turn of colours is the file's, by its theme or its colour part, and the
   // part written here has neither beside it.
   const color =
@@ -276,7 +286,9 @@ function seriesXml(
       const explosion = s.pointExplosions?.find((p) => p.idx === idx)?.percent;
       return (
         `<c:dPt><c:idx val="${idx}"/>` +
-        (type === 'bar' ? '<c:invertIfNegative val="0"/>' : '') +
+        (type === 'bar' || bubbles
+          ? `<c:invertIfNegative val="${bubbles && s.invertsNegative ? 1 : 0}"/>`
+          : '') +
         (lined && ownMark ? markerXml(markOf(markedAt(s, idx))) : '') +
         '<c:bubble3D val="0"/>' +
         (type === 'pie' && explosion !== undefined
@@ -299,7 +311,9 @@ function seriesXml(
     `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>` +
     nameXml(s, at(s.nameRef, false) !== undefined) +
     (lined ? shapeXml(undefined, ruled, false) : shapeXml(color, s.line, false)) +
-    (type === 'bar' ? '<c:invertIfNegative val="0"/>' : '') +
+    (type === 'bar' || bubbles
+      ? `<c:invertIfNegative val="${bubbles && s.invertsNegative ? 1 : 0}"/>`
+      : '') +
     (lined ? markerXml(markOf(s)) : '') +
     (type === 'pie' && s.explosion !== undefined
       ? `<c:explosion val="${whole(s.explosion, 0, 400)}"/>`
@@ -312,6 +326,10 @@ function seriesXml(
         : ''
       : categoriesXml(chart, at(chart.categoriesRef), at(s.valuesRef))) +
     (scatter ? `<c:yVal>${values}</c:yVal>` : `<c:val>${values}</c:val>`) +
+    (bubbles && s.bubbleSizes
+      ? `<c:bubbleSize>${numbersXml({}, s.bubbleSizes, at(s.bubbleSizesRef) && s.bubbleSizesRef)}</c:bubbleSize>`
+      : '') +
+    (bubbles ? '<c:bubble3D val="0"/>' : '') +
     // Office smooths a line that does not say; a radar's never is.
     (lined && type !== 'radar'
       ? `<c:smooth val="${scatter && /^smooth/.test(chart.scatterStyle ?? '') ? 1 : 0}"/>`
@@ -449,7 +467,7 @@ function labelSwitches(
     flag('showCatName', l.showCatName) +
     flag('showSerName', l.showSerName) +
     flag('showPercent', l.showPercent) +
-    flag('showBubbleSize', false) +
+    flag('showBubbleSize', l.showBubbleSize) +
     (l.separator !== undefined ? `<c:separator>${esc(l.separator)}</c:separator>` : '')
   );
 }
