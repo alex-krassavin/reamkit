@@ -282,6 +282,7 @@ export function readXlsxToSheetDoc(
   // found per OUTPUT sheet — both consumed after the loop, once all tables index.
   const tableIndex = new Map<number, TableLoc>();
   const pendingSlicers: Array<{ outIdx: number; defs: ReadonlyArray<SlicerDef> }> = [];
+  let activeSheet = 0;
   for (let sheetIdx = 0; sheetIdx < sheets.length; sheetIdx++) {
     const sheet = sheets[sheetIdx]!;
     const sheetRel = workbookRels.find((r) => r.id === sheet.relationshipId);
@@ -665,9 +666,11 @@ export function readXlsxToSheetDoc(
       tables || pivotTables
         ? { ...worksheet, ...(tables ? { tables } : {}), ...(pivotTables ? { pivotTables } : {}) }
         : worksheet;
+    if (sheetIdx === workbook.activeTab) activeSheet = sheetsOut.length;
     sheetsOut.push({
       name: sheet.name,
       ...(sheet.hidden ? { hidden: true } : {}),
+      ...(sheet.veryHidden ? { veryHidden: true as const } : {}),
       grid,
       ...(charts.length > 0 ? { charts } : {}),
       ...(images.length > 0 ? { images } : {}),
@@ -788,12 +791,15 @@ export function readXlsxToSheetDoc(
     // the common plain-text workbook's SheetDoc unchanged.
     ...(sharedStringRuns.some((r) => r !== undefined) ? { sharedStringRuns } : {}),
     definedNames,
+    ...(activeSheet > 0 ? { activeSheet } : {}),
     date1904,
     ...(chartData.size > 0 ? { chartData } : {}),
     resources,
     themePalette,
     ...(theme ? { theme } : {}),
     ...(calculation ? { calculation } : {}),
+    // A copy: whoever gave the bytes may write others over them.
+    source: new Uint8Array(xlsx),
     ...(workbook.macroNames || workbookRels.some((r) => MACRO_PART.test(r.type))
       ? { macros: true as const }
       : {}),
@@ -1144,7 +1150,14 @@ function withShownNotes(
   });
 }
 
-function buildThemePalette(
+/**
+ * The colours the slots of a workbook's theme have.
+ *
+ * @param pkg          The workbook's package.
+ * @param workbookRels What its workbook leads to.
+ * @returns The colours by slot; those of the theme Excel starts from where it has none.
+ */
+export function buildThemePalette(
   pkg: OpcPackage,
   workbookRels: ReadonlyArray<Relationship>,
 ): Map<string, string> {
@@ -1486,7 +1499,13 @@ function unreadOf(
   ];
 }
 
-function infoFromCore(core: CoreProperties | undefined): DocumentInfo | undefined {
+/**
+ * What a document says of itself in its core properties.
+ *
+ * @param core The properties; undefined where the document has none.
+ * @returns What there is of what the tree has a place for.
+ */
+export function infoFromCore(core: CoreProperties | undefined): DocumentInfo | undefined {
   if (!core) return undefined;
   return {
     ...(core.title ? { title: core.title } : {}),

@@ -26,7 +26,7 @@ import type { WorkbookColors } from '@/excel/styles-parser';
 import type { RuleTables } from '@/excel/writer/rules-xml';
 import type { Loss } from '@/core/ir';
 import type { ChartCellSource } from '@/core/drawingml/chart-caches';
-import type { OpcPart, OpcPartRelationships, Relationship } from '@/core/opc';
+import type { OpcPart, Relationship } from '@/core/opc';
 import type {
   ExcelTable,
   HeaderFooter,
@@ -41,7 +41,7 @@ import type {
 import { FEATURES } from '@/core/ir';
 import { chartLosses } from '@/core/drawingml/chart-losses';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
-import { REL_CORE_PROPERTIES, buildOpcPackage, corePropertiesXml } from '@/core/opc';
+import { PartCollection, buildOpcPackage, leadTo, transitional } from '@/core/opc';
 import { OFFICE_2023_THEME_PALETTE } from '@/core/drawingml/colors';
 import { INDEXED_COLORS } from '@/core/indexed-colors';
 import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
@@ -49,18 +49,15 @@ import { columnUnitTwips } from '@/excel/print-model';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { MediaParts } from '@/excel/writer/media';
 import { withoutPrograms } from '@/excel/writer/programs';
-import {
-  SPILLS_XML,
-  calcPrXml,
-  externalBookPart,
-  externalReferencesXml,
-  formulaXml,
-  isSpelled,
-} from '@/excel/writer/formulas-xml';
+import { SPILLS_XML, externalBookPart, formulaXml, isSpelled } from '@/excel/writer/formulas-xml';
 import { hyperlinksXml } from '@/excel/writer/links-xml';
 import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
 import { sharedStringsXml } from '@/excel/writer/strings-xml';
-import { formatNumbers, stylesXml } from '@/excel/writer/styles-xml';
+import { leftOfWorkbook, workbookXml } from '@/excel/writer/workbook-xml';
+import { writeCarriedData, writeProperties } from '@/excel/writer/properties';
+import { workbookSource } from '@/excel/workbook-source';
+import { sameTree } from '@/core/same-tree';
+import { formatNumbers, leftOfStyles, storedStylesXml, stylesXml } from '@/excel/writer/styles-xml';
 import { extendedValidationsXml, validationsXml } from '@/excel/writer/validations-xml';
 import {
   DRAWING_NS,
@@ -72,10 +69,10 @@ import {
   escapeCellText,
   escapeText,
   rangeRef,
-  transitional,
 } from '@/excel/writer/xml';
 
 const encoder = new TextEncoder();
+const WORKBOOK_PART = 'xl/workbook.xml';
 const EMU_PER_PT = 12700; // §20.1.2.1
 
 const REL_OFFICE_DOCUMENT =
@@ -111,7 +108,6 @@ const CT_EXTERNAL_LINK =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml';
 const CT_METADATA = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml';
 const CT_THEME = 'application/vnd.openxmlformats-officedocument.theme+xml';
-const CT_CORE_PROPERTIES = 'application/vnd.openxmlformats-package.core-properties+xml';
 const CT_SHARED_STRINGS =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml';
 const CT_STYLES = 'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml';
@@ -133,17 +129,16 @@ const CT_TABLE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.ta
 export function writeXlsx(given: SheetDoc): WriteResult {
   const { doc: sheet, losses: programs } = withoutPrograms(given);
   const losses: Array<Loss> = [...programs];
-
-  const worksheetParts: Array<OpcPart> = [];
-  const tableParts: Array<OpcPart> = [];
-  const drawingParts: Array<OpcPart> = []; // drawingN.xml + chartN.xml (WT1)
-  const worksheetRels: Array<OpcPartRelationships> = [];
-  const drawingRels: Array<OpcPartRelationships> = [];
-  const sheetEntries: Array<Parameters<typeof workbookXml>[0][number]> = [];
+  const source = sheet.source && workbookSource(sheet.source);
+  const parts = new PartCollection();
+  const media = new MediaParts(sheet.resources, parts);
   const workbookRels: Array<Relationship> = [];
+  const relate = (type: string, target: string): string => {
+    const id = `rId${workbookRels.length + 1}`;
+    workbookRels.push(leadTo(WORKBOOK_PART, id, type, target));
+    return id;
+  };
   let tableCounter = 0;
-  let drawingCounter = 0;
-  let chartCounter = 0;
   const cells = chartCellSource(
     sheet.sheets,
     sheet.definedNames,
@@ -166,42 +161,30 @@ export function writeXlsx(given: SheetDoc): WriteResult {
     formatId: formatNumbers(sheet.styles),
     nextId: () => ++ruleCounter,
   };
-  const media = new MediaParts(sheet.resources);
 
-  sheet.sheets.forEach((s, i) => {
-    const idx = i + 1;
-    const rid = `rId${idx}`;
+  const sheets = sheet.sheets.map((s, i): string => {
+    const where = `sheet "${s.name}"`;
     // §18.3.1.12 — a sheet that is nothing but its chart, as long as it has one.
     const chartOnly =
       s.grid.chartSheet === true &&
       (s.charts ?? []).some((c) => sheet.chartData?.has(c.chartPartPath) === true);
-    const wsPath = `xl/${chartOnly ? 'chartsheets' : 'worksheets'}/sheet${idx}.xml`;
-
+    const wsPath = `xl/${chartOnly ? 'chartsheets' : 'worksheets'}/sheet${i + 1}.xml`;
     const wsRels: Array<Relationship> = [];
 
     // §18.5 table parts (E-SHEET SD3b): one tableN.xml per table + a worksheet
     // relationship; the worksheet's <tableParts> references them by rId.
-    const tableRelIds: Array<string> = [];
-    for (const t of s.grid.tables ?? []) {
-      const tid = ++tableCounter;
-      const tRid = `rIdTbl${tid}`;
-      tableRelIds.push(tRid);
-      tableParts.push({
-        path: `xl/tables/table${tid}.xml`,
-        data: encoder.encode(tableXml(t, tid)),
-        contentType: CT_TABLE,
-      });
-      wsRels.push(rel(tRid, REL_TABLE, `../tables/table${tid}.xml`));
-    }
+    const tableRelIds = (s.grid.tables ?? []).map((t) => {
+      const id = ++tableCounter;
+      const place = parts.add('xl/tables/table1.xml', CT_TABLE, tableXml(t, id));
+      wsRels.push(leadTo(wsPath, `rIdTbl${id}`, REL_TABLE, place));
+      return `rIdTbl${id}`;
+    });
 
     // §20.5 embedded charts (WT1): one drawingN.xml carrying the sheet's chart
     // frames, each referencing a chartN.xml part the chart-serializer emits.
-    const drawingRelId = emitSheetCharts(s, sheet, idx, {
-      drawingParts,
-      drawingRels,
+    const drawingRelId = emitSheetCharts(s, sheet, wsPath, {
+      parts,
       wsRels,
-      nextDrawing: () => ++drawingCounter,
-      nextChart: () => ++chartCounter,
       losses,
       cells,
       keepsTheme: theme !== undefined,
@@ -220,122 +203,92 @@ export function writeXlsx(given: SheetDoc): WriteResult {
         severity: 'degraded',
         feature: FEATURES.formulas,
         detail: `${unspelled} formula(s) could not be written; their cells keep the results`,
-        where: `sheet "${s.name}"`,
+        where,
       });
     }
-    if (wsRels.length > 0) worksheetRels.push({ sourcePart: wsPath, relationships: wsRels });
 
-    worksheetParts.push({
-      path: wsPath,
-      data: encoder.encode(
-        chartOnly
-          ? chartSheetXml(s.grid, drawingRelId)
-          : worksheetXml(s.grid, sheet.sharedStrings, rules, {
-              hyperlinks,
-              drawingRelId,
-              tableRelIds,
-            }),
-      ),
-      contentType: chartOnly ? CT_CHARTSHEET : CT_WORKSHEET,
-    });
-    workbookRels.push(
-      rel(rid, chartOnly ? REL_CHARTSHEET : REL_WORKSHEET, wsPath.slice('xl/'.length)),
+    const place = parts.add(
+      wsPath,
+      chartOnly ? CT_CHARTSHEET : CT_WORKSHEET,
+      chartOnly
+        ? chartSheetXml(s.grid, drawingRelId)
+        : worksheetXml(s.grid, sheet.sharedStrings, rules, {
+            hyperlinks,
+            drawingRelId,
+            tableRelIds,
+          }),
     );
-    sheetEntries.push({ name: s.name, sheetId: idx, rid, hidden: s.hidden === true });
+    parts.relate(place, wsRels);
+    return relate(chartOnly ? REL_CHARTSHEET : REL_WORKSHEET, place);
   });
 
+  const texts = sharedStringsXml(sheet.sharedStrings, sheet.sharedStringRuns, colors);
+  relate(REL_SHARED_STRINGS, parts.add('xl/sharedStrings.xml', CT_SHARED_STRINGS, texts));
+  const { inline, formatId } = rules;
+  const stored = source?.styles;
+  // By the theme too: the colours of the part go by it.
+  const isStored =
+    sameTree(stored?.read, sheet.styles) &&
+    sameTree(source?.theme, sheet.theme?.xml) &&
+    !theme === !sheet.theme;
+  const own =
+    stored && isStored
+      ? storedStylesXml(stored.xml, sheet.styles, inline, formatId, colors)
+      : undefined;
+  const styles = own ?? stylesXml(sheet.styles, inline, formatId, colors);
+  if (styles !== undefined) relate(REL_STYLES, parts.add('xl/styles.xml', CT_STYLES, styles));
   if (theme) {
-    const relationships = [...(sheet.theme?.pictures ?? [])].flatMap(([id, picture]) => {
-      const name = media.nameOf(picture);
-      return name === undefined ? [] : [rel(id, REL_IMAGE, `../media/${name}`)];
-    });
-    drawingRels.push({ sourcePart: 'xl/theme/theme1.xml', relationships });
-    drawingParts.push({
-      path: 'xl/theme/theme1.xml',
-      data: theme,
-      contentType: CT_THEME,
-    });
+    const place = parts.add('xl/theme/theme1.xml', CT_THEME, theme);
+    parts.relate(
+      place,
+      [...(sheet.theme?.pictures ?? [])].flatMap(([id, picture]) => {
+        const image = media.placeOf(picture);
+        return image === undefined ? [] : [leadTo(place, id, REL_IMAGE, image)];
+      }),
+    );
+    relate(REL_THEME, place);
   }
-  const properties = corePropertiesXml(sheet.info);
-
-  // Shared strings, styles and the rest come after the sheets in the relationship list.
-  const relate = (type: string, target: string): string => {
-    const id = `rId${workbookRels.length + 1}`;
-    workbookRels.push(rel(id, type, target));
-    return id;
-  };
-  relate(REL_SHARED_STRINGS, 'sharedStrings.xml');
-  const styles = stylesXml(sheet.styles, rules.inline, rules.formatId, colors);
-  if (styles !== undefined) relate(REL_STYLES, 'styles.xml');
-  if (theme) relate(REL_THEME, 'theme/theme1.xml');
-  const formulaParts: Array<OpcPart> = [];
   if (sheet.sheets.some((s) => s.grid.cells.some((c) => c.formula?.spills))) {
-    relate(REL_METADATA, 'metadata.xml');
-    formulaParts.push({
-      path: 'xl/metadata.xml',
-      data: encoder.encode(SPILLS_XML),
-      contentType: CT_METADATA,
+    relate(REL_METADATA, parts.add('xl/metadata.xml', CT_METADATA, SPILLS_XML));
+  }
+  const externalBooks = (sheet.externalBooks ?? []).map((book) => {
+    const place = parts.add(
+      'xl/externalLinks/externalLink1.xml',
+      CT_EXTERNAL_LINK,
+      externalBookPart(book),
+    );
+    parts.relate(
+      place,
+      book.targets.map((target) => parts.lead(place, target)),
+    );
+    return relate(REL_EXTERNAL_LINK, place);
+  });
+  const left = [
+    ...(source ? leftOfWorkbook(source) : []),
+    ...(stored && own === undefined ? leftOfStyles(stored.xml) : []),
+  ];
+  if (left.length > 0) {
+    losses.push({
+      severity: 'dropped',
+      feature: FEATURES.unread,
+      detail: `the workbook also has ${left.join(', ')}; none of it is written`,
     });
   }
-  const externalBooks = (sheet.externalBooks ?? []).map((book, i) => {
-    const path = `externalLinks/externalLink${i + 1}.xml`;
-    formulaParts.push({
-      path: `xl/${path}`,
-      data: externalBookPart(book),
-      contentType: CT_EXTERNAL_LINK,
-    });
-    drawingRels.push({
-      sourcePart: `xl/${path}`,
-      relationships: book.targets.map(({ id, type, target }) => ({
-        id,
-        type: transitional(type),
-        target,
-        targetMode: 'External',
-      })),
-    });
-    return relate(REL_EXTERNAL_LINK, path);
-  });
+  writeCarriedData(source?.data ?? [], parts, relate);
+  const properties = writeProperties(sheet.info, source, parts);
 
+  const links = { sheets, externalBooks };
+  const workbook: OpcPart = {
+    path: WORKBOOK_PART,
+    data: encoder.encode(workbookXml(sheet, source, links, theme && sheet.theme?.version)),
+    contentType: CT_WORKBOOK,
+  };
   const bytes = buildOpcPackage({
-    parts: [
-      {
-        path: 'xl/workbook.xml',
-        data: encoder.encode(
-          workbookXml(sheetEntries, sheet, externalBooks, theme && sheet.theme?.version),
-        ),
-        contentType: CT_WORKBOOK,
-      },
-      ...worksheetParts,
-      ...tableParts,
-      ...drawingParts,
-      {
-        path: 'xl/sharedStrings.xml',
-        data: encoder.encode(sharedStringsXml(sheet.sharedStrings, sheet.sharedStringRuns, colors)),
-        contentType: CT_SHARED_STRINGS,
-      },
-      ...(styles !== undefined
-        ? [{ path: 'xl/styles.xml', data: encoder.encode(styles), contentType: CT_STYLES }]
-        : []),
-      ...formulaParts,
-      ...media.parts,
-      ...(properties
-        ? [
-            {
-              path: 'docProps/core.xml',
-              data: encoder.encode(properties),
-              contentType: CT_CORE_PROPERTIES,
-            },
-          ]
-        : []),
-    ],
-    rootRelationships: [
-      rel('rId1', REL_OFFICE_DOCUMENT, 'xl/workbook.xml'),
-      ...(properties ? [rel('rId2', REL_CORE_PROPERTIES, 'docProps/core.xml')] : []),
-    ],
+    parts: [workbook, ...parts.parts],
+    rootRelationships: [leadTo('', 'rId1', REL_OFFICE_DOCUMENT, WORKBOOK_PART), ...properties],
     partRelationships: [
-      { sourcePart: 'xl/workbook.xml', relationships: workbookRels },
-      ...worksheetRels,
-      ...drawingRels,
+      { sourcePart: WORKBOOK_PART, relationships: workbookRels },
+      ...parts.relationships,
     ],
   });
 
@@ -350,18 +303,11 @@ export const xlsxWriter: DocumentWriter<SheetDoc> = {
   write: (doc) => writeXlsx(doc),
 };
 
-function rel(id: string, type: string, target: string): Relationship {
-  return { id, type, target, targetMode: 'Internal' };
-}
-
 // ── embedded charts (WT1) ──────────────────────────────────────────────────
 
 interface ChartEmitCtx {
-  readonly drawingParts: Array<OpcPart>;
-  readonly drawingRels: Array<OpcPartRelationships>;
+  readonly parts: PartCollection;
   readonly wsRels: Array<Relationship>;
-  readonly nextDrawing: () => number;
-  readonly nextChart: () => number;
   readonly losses: Array<Loss>;
   /** The workbook's cells, which its charts name. */
   readonly cells: ChartCellSource;
@@ -375,16 +321,14 @@ interface ChartEmitCtx {
 function emitSheetCharts(
   s: Sheet,
   doc: SheetDoc,
-  idx: number,
+  wsPath: string,
   ctx: ChartEmitCtx,
 ): string | undefined {
   const refs = s.charts ?? [];
   if (refs.length === 0 || !doc.chartData) return undefined;
 
-  const did = ctx.nextDrawing();
-  const drawingPath = `xl/drawings/drawing${did}.xml`;
   const anchors: Array<string> = [];
-  const dRels: Array<Relationship> = [];
+  const frames: Array<readonly [id: string, chart: string]> = [];
   const colWidthPt = makeColWidthPt(s.grid, columnUnitTwips(doc.styles));
   const rowHeightPt = makeRowHeightPt(s.grid);
   const cellsOf = (box: SheetBox): SheetCellAnchor | undefined =>
@@ -409,29 +353,24 @@ function emitSheetCharts(
         detail: `sheet "${s.name}": ${detail}`,
       });
     }
-    const cid = ctx.nextChart();
-    ctx.drawingParts.push({
-      path: `xl/charts/chart${cid}.xml`,
-      data: encoder.encode(chartSpaceXml(chart, ctx.cells, ctx.keepsTheme)),
-      contentType: CT_CHART,
-    });
     const cRel = `rIdChart${ci + 1}`;
-    dRels.push(rel(cRel, REL_CHART, `../charts/chart${cid}.xml`));
+    const xml = chartSpaceXml(chart, ctx.cells, ctx.keepsTheme);
+    frames.push([cRel, ctx.parts.add('xl/charts/chart1.xml', CT_CHART, xml)]);
     anchors.push(chartAnchorXml(ref, cRel, ci, cellsOf, s.grid.chartSheet === true));
   });
   if (anchors.length === 0) return undefined;
 
-  ctx.drawingParts.push({
-    path: drawingPath,
-    data: encoder.encode(
-      `${XML_DECL}<xdr:wsDr xmlns:xdr="${XDR_NS}" xmlns:a="${A_NS}">${anchors.join('')}</xdr:wsDr>`,
-    ),
-    contentType: CT_DRAWING,
-  });
-  ctx.drawingRels.push({ sourcePart: drawingPath, relationships: dRels });
-  const dRid = `rIdDraw${idx}`;
-  ctx.wsRels.push(rel(dRid, REL_DRAWING, `../drawings/drawing${did}.xml`));
-  return dRid;
+  const drawing = ctx.parts.add(
+    'xl/drawings/drawing1.xml',
+    CT_DRAWING,
+    `${XML_DECL}<xdr:wsDr xmlns:xdr="${XDR_NS}" xmlns:a="${A_NS}">${anchors.join('')}</xdr:wsDr>`,
+  );
+  ctx.parts.relate(
+    drawing,
+    frames.map(([id, chart]) => leadTo(drawing, id, REL_CHART, chart)),
+  );
+  ctx.wsRels.push(leadTo(wsPath, 'rIdDraw', REL_DRAWING, drawing));
+  return 'rIdDraw';
 }
 
 // One chart frame where it stands on the sheet: held by the cells it was
@@ -497,46 +436,6 @@ function themePart(theme: SheetTheme | undefined): Uint8Array | undefined {
   if (text.includes(DRAWING_NS)) return theme.xml;
   const named = transitional(text);
   return named.includes(DRAWING_NS) ? encoder.encode(named) : undefined;
-}
-
-function workbookXml(
-  sheets: ReadonlyArray<{ name: string; sheetId: number; rid: string; hidden: boolean }>,
-  { definedNames, date1904, calculation }: SheetDoc,
-  externalBooks: ReadonlyArray<string>,
-  themeVersion: number | undefined,
-): string {
-  const sheetTags = sheets
-    .map(
-      (s) =>
-        `<sheet name="${escapeAttr(s.name)}" sheetId="${s.sheetId}"${
-          s.hidden ? ' state="hidden"' : ''
-        } r:id="${s.rid}"/>`,
-    )
-    .join('');
-  const definedNamesXml =
-    definedNames.length > 0
-      ? `<definedNames>${definedNames
-          .map(
-            (d) =>
-              `<definedName name="${escapeAttr(d.name)}"${
-                d.localSheetId !== undefined ? ` localSheetId="${d.localSheetId}"` : ''
-              }${d.hidden ? ' hidden="1"' : ''}>${escapeText(d.value)}</definedName>`,
-          )
-          .join('')}</definedNames>`
-      : '';
-  const properties =
-    (date1904 ? ' date1904="1"' : '') +
-    (themeVersion !== undefined ? ` defaultThemeVersion="${themeVersion}"` : '');
-  return (
-    XML_DECL +
-    `<workbook xmlns="${MAIN_NS}" xmlns:r="${R_NS}">` +
-    (properties ? `<workbookPr${properties}/>` : '') +
-    `<sheets>${sheetTags}</sheets>` +
-    externalReferencesXml(externalBooks) +
-    definedNamesXml +
-    calcPrXml(calculation) +
-    '</workbook>'
-  );
 }
 
 // ── worksheet.xml ──────────────────────────────────────────────────────────

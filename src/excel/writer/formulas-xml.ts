@@ -4,14 +4,8 @@
 import type { SheetCalculation, SheetExternalBook } from '@/core/ir/sheet';
 import type { CellFormula } from '@/core/spreadsheet-model';
 
-import {
-  MAIN_NS,
-  XML_DECL,
-  escapeAttr,
-  escapeCellText,
-  rangeRef,
-  transitional,
-} from '@/excel/writer/xml';
+import { transitionalPart } from '@/core/opc';
+import { MAIN_NS, XML_DECL, escapeAttr, escapeCellText, rangeRef } from '@/excel/writer/xml';
 
 /** Whether a formula can be written: one its file does not spell out cannot. */
 export const isSpelled = (formula: CellFormula): boolean =>
@@ -69,9 +63,7 @@ export function externalBookPart(book: SheetExternalBook): Uint8Array {
   if (book.xml.length === 0) {
     return new TextEncoder().encode(`${XML_DECL}<externalLink xmlns="${MAIN_NS}"/>`);
   }
-  const text = new TextDecoder().decode(book.xml);
-  const named = transitional(text);
-  return named === text ? book.xml : new TextEncoder().encode(named);
+  return transitionalPart(book.xml);
 }
 
 /**

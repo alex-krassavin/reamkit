@@ -114,6 +114,7 @@ const REC = {
   DXGCOL: 0x0099, // §2.4.98 the default column's width, in 256ths of a character
   DEFAULTROWHEIGHT: 0x0225, // §2.4.87 the height of a row that has no record
   ROW: 0x0208, // per-row record — carries the custom row height (XLS-VIEW)
+  WINDOW1: 0x003d, // the workbook's window: which sheet is in front (itabCur)
   WINDOW2: 0x023e, // sheet window options — the frozen-pane flag (XLS-VIEW)
   PANE: 0x0041, // pane split / freeze position (XLS-VIEW)
   MSODRAWINGGROUP: 0x00eb, // workbook-globals Escher BLIP store
@@ -362,6 +363,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
       sheet: {
         name: bs.name,
         ...(bs.hidden ? { hidden: true } : {}),
+        ...(bs.veryHidden ? { veryHidden: true as const } : {}),
         grid,
         ...(images.length > 0 ? { images } : {}),
         ...(charts.length > 0 ? { charts } : {}),
@@ -388,6 +390,8 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   }
   placed.sort((a, b) => a.tab - b.tab);
   const sheets = placed.map((p) => p.sheet);
+  const window = globals.find(({ type, data }) => type === REC.WINDOW1 && data.length >= 12);
+  const activeSheet = placed.findIndex((p) => window && p.tab === readU16(window.data, 10));
   const [first] = read.values();
   const calculation = parseCalculation(globals, first?.records ?? []);
   if (sheets.length === 0) throw new Error('.xls has no worksheets');
@@ -412,6 +416,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
       })),
       formulas,
     ),
+    ...(activeSheet > 0 ? { activeSheet } : {}),
     date1904,
     resources,
     ...(chartData.size > 0 ? { chartData } : {}),
@@ -605,7 +610,7 @@ function parseExternSheet(data: Uint8Array): Array<{ book: number; tab: number }
 function readChartSheet(
   wb: Uint8Array,
   view: DataView,
-  bs: { readonly name: string; readonly offset: number; readonly hidden: boolean },
+  bs: ReturnType<typeof parseBoundSheet>,
   sharedStrings: ReadonlyArray<string>,
   chartData: Map<string, Chart>,
   chartHost: BiffChartHost,
@@ -630,6 +635,7 @@ function readChartSheet(
   return {
     name: bs.name,
     ...(bs.hidden ? { hidden: true } : {}),
+    ...(bs.veryHidden ? { veryHidden: true as const } : {}),
     grid: {
       cells: [],
       maxRow: -1,
@@ -653,12 +659,13 @@ function parseBoundSheet(data: Uint8Array): {
   offset: number;
   type: number;
   hidden: boolean;
+  veryHidden: boolean;
 } {
   const offset = readU32(data, 0);
-  const hidden = ((data[4] ?? 0) & 0x03) !== 0; // hsState
+  const state = (data[4] ?? 0) & 0x03; // hsState
   const type = data[5] ?? 0; // dt, the sheet type
   const name = readShortString(data, 6);
-  return { name, offset, type, hidden };
+  return { name, offset, type, hidden: state !== 0, veryHidden: state === 2 };
 }
 
 /** The size of the columns and the rows a sheet says nothing about. */

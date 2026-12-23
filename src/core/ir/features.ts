@@ -23,6 +23,8 @@ export const FEATURES = {
   cellFormatting: 'cellFormatting',
   formulas: 'formulas',
   macros: 'macros',
+  /** What a file holds that is neither read nor written, by name. */
+  unread: 'unread',
   lists: 'lists',
   sections: 'sections',
   headersFooters: 'headersFooters',

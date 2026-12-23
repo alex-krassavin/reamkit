@@ -258,6 +258,8 @@ export interface Sheet {
    * it; the paginated projection skips it, as Excel and LibreOffice do.
    */
   readonly hidden?: boolean;
+  /** …`veryHidden`, which Excel does not list among the sheets it can show again. */
+  readonly veryHidden?: true;
   /**
    * The grid + per-sheet geometry exactly as parsed: cells, columns, rows,
    * merges, dimensions, pageSetup/printOptions, manual breaks, drawingRelId.
@@ -377,6 +379,8 @@ export interface SheetDoc {
   readonly sharedStringRuns?: ReadonlyArray<ReadonlyArray<SheetRichRun> | undefined>;
   /** §18.2.5 workbook defined names (print areas/titles, named ranges). */
   readonly definedNames: ReadonlyArray<DefinedName>;
+  /** §18.2.30 `activeTab` — which of the sheets is in front when the workbook opens, if not the first. */
+  readonly activeSheet?: number;
   /** §18.2.28 1904 date system (serial-to-date epoch). */
   readonly date1904: boolean;
   /** Parsed charts keyed by part path (SheetChartRef.chartPartPath). */
@@ -398,6 +402,12 @@ export interface SheetDoc {
    */
   readonly theme?: SheetTheme;
   readonly calculation?: SheetCalculation;
+  /**
+   * The `.xlsx` it was read from, for one that is written from the tree: a file holds
+   * more than a page needs of it. What the tree has as well is written from here only
+   * where the tree still says the same.
+   */
+  readonly source?: Uint8Array;
   /** The other workbooks its formulas read, in the order their numbers have. */
   readonly externalBooks?: ReadonlyArray<SheetExternalBook>;
   /**

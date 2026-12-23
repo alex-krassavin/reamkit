@@ -70,21 +70,3 @@ export function escapeAttr(s: string): string {
 export function escapeCellText(s: string): string {
   return markup(s.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replaceAll('\r', '_x000D_'));
 }
-
-// ISO 29500 Strict calls the same elements by other namespaces.
-const STRICT: ReadonlyArray<readonly [strict: string, transitional: string]> = [
-  ['http://purl.oclc.org/ooxml/spreadsheetml/main', MAIN_NS],
-  ['http://purl.oclc.org/ooxml/drawingml/main', DRAWING_NS],
-  ['http://purl.oclc.org/ooxml/officeDocument/relationships', R_NS],
-];
-
-/**
- * A part, or a relationship's type, as a transitional workbook has it: a part of
- * the other kind inside one is a part Excel does not know.
- *
- * @param text What a strict or a transitional workbook says.
- * @returns The same in the transitional names.
- */
-export function transitional(text: string): string {
-  return STRICT.reduce((out, [strict, name]) => out.replaceAll(strict, name), text);
-}

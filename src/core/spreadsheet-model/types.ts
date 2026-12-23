@@ -641,6 +641,8 @@ export interface DefinedName {
   readonly value: string;
   /** §18.2.5 `hidden` — kept out of Excel's list of names, as the range of a filter is. */
   readonly hidden?: true;
+  /** §18.2.5 `comment` — what its author says of it, which Excel's list of names shows. */
+  readonly comment?: string;
 }
 
 // ECMA-376 Part 1 §18.3.1 — conditional formatting (E-SHEET SC1). A

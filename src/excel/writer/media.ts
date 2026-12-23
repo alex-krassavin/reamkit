@@ -2,7 +2,7 @@
 // show it: the parts, the names they go by and what the package calls them.
 
 import type { ResourceId, ResourceStore } from '@/core/ir/resources';
-import type { OpcPart } from '@/core/opc';
+import type { PartCollection } from '@/core/opc';
 
 import { detectImageFormat } from '@/core/images';
 import { isEmf } from '@/core/metafile/emf';
@@ -21,28 +21,29 @@ const KINDS: Readonly<Record<string, readonly [extension: string, contentType: s
 
 /** Collects the pictures a workbook is written with. */
 export class MediaParts {
-  readonly parts: Array<OpcPart> = [];
-  private readonly names = new Map<ResourceId, string>();
+  private readonly places = new Map<ResourceId, string>();
 
-  constructor(private readonly resources: ResourceStore) {}
+  constructor(
+    private readonly resources: ResourceStore,
+    private readonly parts: PartCollection,
+  ) {}
 
   /**
-   * The name of a picture's part under `xl/media/`, written if it was not yet.
+   * The place of a picture's part, which is put in if it was not yet.
    *
    * @param id The picture.
-   * @returns The name; undefined for bytes no workbook can hold as a picture.
+   * @returns The place; undefined for bytes no workbook can hold as a picture.
    */
-  nameOf(id: ResourceId): string | undefined {
-    const known = this.names.get(id);
+  placeOf(id: ResourceId): string | undefined {
+    const known = this.places.get(id);
     if (known !== undefined) return known;
     const data = this.resources.get(id);
     if (!data) return undefined;
     const kind = isEmf(data) ? 'emf' : isWmf(data) ? 'wmf' : detectImageFormat(data);
     const [extension, contentType] = KINDS[kind ?? ''] ?? [];
     if (extension === undefined || contentType === undefined) return undefined;
-    const name = `image${this.parts.length + 1}.${extension}`;
-    this.parts.push({ path: `xl/media/${name}`, data, contentType });
-    this.names.set(id, name);
-    return name;
+    const place = this.parts.add(`xl/media/image1.${extension}`, contentType, data);
+    this.places.set(id, place);
+    return place;
   }
 }

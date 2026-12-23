@@ -6,10 +6,12 @@
 import { unzipSync } from 'fflate';
 
 import type { Relationship } from '@/core/opc/relationships';
+import { parseContentTypes } from '@/core/opc/content-types';
 import { parseRelationships } from '@/core/opc/relationships';
 import { isOoxmlRel } from '@/core/opc/relationship-types';
 
 const ROOT_RELS_PATH = '_rels/.rels';
+const CONTENT_TYPES_PATH = '[Content_Types].xml';
 
 const MIB = 1024 * 1024;
 
@@ -46,6 +48,7 @@ export class OpcPackage {
 
   private readonly relsCache = new Map<string, ReadonlyArray<Relationship>>();
   private folded: ReadonlyMap<string, Uint8Array> | undefined;
+  private contentTypes: ReadonlyMap<string, string> | undefined;
 
   /**
    * Unzip and validate a package's bytes. Rejects an OLE compound file (an
@@ -173,6 +176,23 @@ export class OpcPackage {
     const data = this.getPart(path);
     if (!data) throw new Error(`OPC part not found: ${path}`);
     return data;
+  }
+
+  /**
+   * ECMA-376 Part 2 §10.1.2.4 — what kind of part stands at `path`: what the
+   * package says of that part, or of its extension.
+   *
+   * @param path The part's path.
+   * @returns The content type; that of bytes nobody named, if none is stated.
+   */
+  contentTypeOf(path: string): string {
+    this.contentTypes ??= parseContentTypes(this.getPart(CONTENT_TYPES_PATH));
+    const name = normalizePath(path).toLowerCase();
+    return (
+      this.contentTypes.get(`/${name}`) ??
+      this.contentTypes.get(name.slice(name.lastIndexOf('.') + 1)) ??
+      'application/octet-stream'
+    );
   }
 
   /** Every part path in the package (ZIP convention, no leading slash). */

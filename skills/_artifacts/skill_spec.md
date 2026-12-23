@@ -1431,12 +1431,74 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Checks:** `tests/xlsx-writer-texts.test.ts`, 8 cases, all failing on the code before.
 - **Open:** the readings of Japanese texts (`<rPh>`, 2 workbooks) are neither read nor told of; a run's double line is written single.
 
+### What a written workbook gets back of the file it was read from: the conditions — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
+
+Decided by the maintainers on 2026-12-23, before the parts of sheets are given back; what is not built yet is marked "to come".
+
+- **What it is about:** the tree says what a page needs, and a file holds more: the names of cell styles, what a sheet is protected against, how a
+  table is filtered, a pivot table's cache. A workbook written from the tree alone lost that without a word. Now it is taken out of the file again
+  when the workbook is written, or it is reported as lost, by name. There is no third way.
+- **What reading pays:** the tree keeps one copy of the `.xlsx` as it came (`SheetDoc.source`), and nothing else is done for it before a workbook is
+  written. The five largest books of the corpus (0.85 to 2.7 MB) read in the same time within what the machine varies by, and take the file's own
+  size more memory.
+- **1. An allow list.** What goes back is on a list: elements with their attributes, extensions by `uri`, parts by the kind of relationship that
+  leads to them. What is not on it stays out and is a loss that names it, also what nobody has heard of yet. Lists: `WORDS`, `EXTENSIONS` in
+  `writer/workbook-xml.ts`, `STYLE_WORDS`, `STYLE_EXTENSIONS` in `writer/styles-xml.ts`, `CARRIED`, `ABOUT_DATA` in `workbook-source.ts`.
+  - **Elements of a sheet, to come:** `sheetPr` (tab colour, outline, code name), `sheetViews`, `sheetCalcPr`, `sheetProtection`, `protectedRanges`,
+    `scenarios`, `autoFilter`, `sortState`, `dataConsolidate`, `phoneticPr`, `cellWatches`, `ignoredErrors`, `picture`, `drawing`, `legacyDrawing`,
+    `legacyDrawingHF`, `tableParts`, and `controls` where they are form controls. What the tree has of a sheet (its columns, merges, breaks, page
+    setup, headers, rules, validations, links) is written from the tree, as now.
+  - **Parts of a sheet, to come:** drawings with their charts, pictures and diagrams, comments, threaded comments with their persons, tables, pivot
+    tables with their caches, slicers, the settings of form controls and of printers.
+  - **Never:** macros and names of macros, ActiveX controls, embedded objects, links by DDE and OLE, connections and query tables, maps to XML. What
+    leans on one of them goes with it or becomes plain: the table of a query becomes a table, a pivot table over a connection its cells.
+  - **No XML that can reach outside:** a part with a document type, or in another encoding than UTF-8, in which one could be hidden, stays out.
+  - **No address outside the file** but those of hyperlinks, which pass the filter all links pass, and of the workbooks formulas read. A picture
+    linked from outside stays out.
+  - **Every formula in a part that goes back** passes the test the tree's formulas pass (the entry on what asks a program).
+- **2. Unchanged means the content.** What the tree has as well is taken from the file only where the tree still says what the file does. The writer
+  reads the part again and compares (`sameTree`), so that a change made in place counts, and a copy that says the same is no change. For a sheet
+  that is all the tree holds of it (widths, merges, page setup, headers, rules, validations, pictures, shapes, notes, charts), but not what stands
+  in its cells: filling in a template is what most callers do, and no part of the list names a cell's content. Where a sheet has changed it is
+  written from the tree, and one loss names what the tree does not have.
+- **3. Numbers.** Cells are always written from the tree, with the tree's numbers of texts and styles. A part that names a format by its number (the
+  `dxfId` of rules, tables, filters, pivot tables) or a cell style by its name goes back only together with the workbook's own style table; that
+  one goes back only where it has as many formats as the tree, and gets the tree's own rule formats at its end. The numbers of sheets, tables and
+  relationships stay where they are free.
+- **4. Proof.** Every written part of the corpus is held against the schemas of ISO 29500-4, before and after; the maintainers have LibreOffice print
+  the originals and the copies of 60 books; books of our own go through Excel.
+
+### A written workbook opens as it did and keeps its cell styles — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
+
+- **Found by** LibreOffice's print of 60 originals and copies: customIndexedColors.xlsx opened on its hidden sheet, five books had a cell in another
+  font or a row of another height, 40 cells of one showed `TRUE` for `0`.
+- **In the tree:** `Sheet.veryHidden` (§18.18.68; `hidden` is set with it, as before), `SheetDoc.activeSheet` (`activeTab`, §18.2.30), a defined name's
+  `comment` (§18.2.5), `SheetDoc.source`. An `.xls` says the first two in BoundSheet8's `hsState` (2 is very hidden) and in Window1's `itabCur`.
+- **`xl/workbook.xml`** gets back which program saved it, who may write it, its settings, its protection with the hashes of the passwords as they
+  are, its window and the numbers of its sheets. The window opens on the sheet that was in front, or on the first that is shown where that one is
+  hidden. Left out in silence, because it tells of the file and not of the workbook: the folder it lay in, the marks of its last save, its
+  thumbnail, the order of its last calculation, what `docProps/app.xml` counts.
+- **What fetches data as a workbook opens is not given back:** `updateLinks="always"`, `refreshAllConnections`, `allowRefreshQuery`.
+- **`xl/styles.xml`** goes back whole where it still says what the tree does. It is taken apart and put together from the words of the standard
+  (`knownElement`): a file by a program of its own can hold attributes Excel stops at (picture.xlsx), and a Strict one says `start` for `left`. Written
+  from the tree it now names the style `Normal`, which it had left out; whether LibreOffice chose another font for that is to be seen in its next print.
+- **What the workbook says of itself:** `docProps/core.xml` while the tree still says the same, its own properties, its label of confidentiality, the
+  data it carries (`customXml`); of `docProps/app.xml` the company and the manager. A base its
+  links count from (`HyperlinkBase`, in no book of the corpus) stays out, with a loss, until links pass a filter here.
+- **Not claimed:** that Excel saved the file. LibreOffice reads `Application` and takes the stored results and row heights of a file by Excel as
+  they are, others it works out again; a copy without it can print other words (`#NAME?` for `#REF!`) or another number of pages. Known, and left.
+- **A new loss, `unread`,** one for the workbook: "the workbook also has pivot tables; none of it is written". 60 books of the corpus get it, 29 for pivot
+  tables, 17 for maps to XML, 11 for connections. Power Query keeps its queries in `customXml` in UTF-16; those go with the connections.
+- **Compared:** all 654 books written before and after: no part fails a schema it did not fail before. The reading of the copy differs in nothing it did
+  not differ in before; the core properties of 6 books, the empty tables of tdf100709.xlsx and an alignment of bug60858.xlsx are kept now.
+- **Both profiles:** the same. **Docs:** `scope.md`. **Checks:** `tests/xlsx-writer-settings.test.ts`.
+
 ### The left and right rules of a Strict workbook's cells — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
 
 - **What is true.** ISO/IEC 29500-1 Strict names the sides of a `border` (§18.8.4) `start` and `end` where a transitional file says `left` and `right`; `top`, `bottom`, `diagonal`, `vertical` and `horizontal` are the same in both. That is seen in the seven Strict workbooks of the corpus, all saved by Excel. The reader knew the transitional names only, so a cell, a rule's format and a table style of a Strict workbook had no rule at its left or right.
 - **Now** `parseXlsxStyles` takes `start` for `left` and `end` for `right`, in `borders` and in `dxfs`, where the transitional name is missing.
 - **Evidence.** One of the seven states such rules (57914.xlsx) and only for cell styles no cell has: no page of the corpus changes. `tests/xlsx-dialect.test.ts` reads the same border by both names; it fails on the old code.
-- **Not looked at.** Whether `start` is the right side on a sheet that runs from right to left: no file of ours has one. Inferred: the left, as Excel writes `left` for it in a transitional file of either direction.
+- **Not looked at.** Whether `start` is the right side on a sheet that runs from right to left: no file of ours has one. Assumed: the left.
 
 ### What asks a program is found in every formula of a written workbook — 2026-12-23, reamkit 1.40.0 (v1 after 8b0f470)
 

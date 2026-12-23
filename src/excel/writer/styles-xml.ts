@@ -13,7 +13,14 @@ import type {
 } from '@/core/spreadsheet-model';
 import type { WorkbookColors } from '@/excel/styles-parser';
 
+import { openElement } from '@/core/opc';
 import { workbookColorHex } from '@/excel/styles-parser';
+import {
+  StoredElements,
+  extensionsXml,
+  knownElement,
+  vocabulary,
+} from '@/excel/writer/stored-elements';
 import { MAIN_NS, XML_DECL, escapeAttr } from '@/excel/writer/xml';
 
 /** §18.8.30 — the first number a format of the workbook's own may have. */
@@ -101,11 +108,156 @@ export function stylesXml(
     ) +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
     list('cellXfs', orPlain(styles.cellXfs, PLAIN).map(cellXfXml)) +
+    // §18.8.7 — the style of a cell that has no other, which those above are of.
+    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
     (dxfs.length > 0 ? list('dxfs', dxfs) : '') +
     tableStylesXml(styles.tableStyles) +
     paletteXml(styles.palette) +
     '</styleSheet>'
   );
+}
+
+/** §18.8.39 — what a style table is made of, in this order; its extensions follow. */
+const TABLES = [
+  'numFmts',
+  'fonts',
+  'fills',
+  'borders',
+  'cellStyleXfs',
+  'cellXfs',
+  'cellStyles',
+  'dxfs',
+  'tableStyles',
+  'colors',
+];
+
+const COLOR = 'auto indexed rgb theme tint';
+/** §18.8 — the elements of the tables and their attributes. */
+const STYLE_WORDS = vocabulary({
+  numFmts: 'count',
+  numFmt: 'numFmtId formatCode',
+  fonts: 'count',
+  font: '',
+  ...Object.fromEntries(
+    'b i strike condense extend outline shadow u vertAlign scheme sz name charset family'
+      .split(' ')
+      .map((name) => [name, 'val']),
+  ),
+  color: COLOR,
+  fills: 'count',
+  fill: '',
+  patternFill: 'patternType',
+  fgColor: COLOR,
+  bgColor: COLOR,
+  gradientFill: 'type degree left right top bottom',
+  stop: 'position',
+  borders: 'count',
+  border: 'diagonalUp diagonalDown outline',
+  ...Object.fromEntries(
+    'left right top bottom start end diagonal vertical horizontal'
+      .split(' ')
+      .map((name) => [name, 'style']),
+  ),
+  cellStyleXfs: 'count',
+  cellXfs: 'count',
+  xf:
+    'numFmtId fontId fillId borderId xfId quotePrefix pivotButton applyNumberFormat applyFont ' +
+    'applyFill applyBorder applyAlignment applyProtection',
+  alignment:
+    'horizontal vertical textRotation wrapText indent relativeIndent justifyLastLine shrinkToFit ' +
+    'readingOrder',
+  protection: 'locked hidden',
+  cellStyles: 'count',
+  cellStyle: 'name xfId builtinId iLevel hidden customBuiltin',
+  dxfs: 'count',
+  dxf: '',
+  tableStyles: 'count defaultTableStyle defaultPivotStyle',
+  tableStyle: 'name pivot table count',
+  tableStyleElement: 'type size dxfId',
+  colors: '',
+  indexedColors: '',
+  mruColors: '',
+  rgbColor: 'rgb',
+});
+
+/** The extensions of a style table that go back: the styles of slicers and of timelines. */
+const STYLE_EXTENSIONS = new Set([
+  '{EB79DEF2-80B8-43e5-95BD-54CBDDF9020C}',
+  '{9260A510-F301-46a8-8635-F512D64BE5F5}',
+]);
+
+/**
+ * The style table as the file had it, which says more of it than the tree does: the
+ * names of the cell styles, a colour by its place in the theme, a gradient, what a
+ * protected sheet hides.
+ *
+ * @param part     The part.
+ * @param styles   What was read of it.
+ * @param inline   See {@link stylesXml}.
+ * @param formatId See {@link formatNumbers}.
+ * @param colors   See {@link stylesXml}.
+ * @returns The part's XML; undefined where the numbers the cells and the rules go by
+ *          are not those of the part, or where it holds what no style table can.
+ */
+export function storedStylesXml(
+  part: Uint8Array,
+  styles: XlsxStyles,
+  inline: ReadonlyArray<Dxf>,
+  formatId: (code: string) => number,
+  colors: WorkbookColors,
+): string | undefined {
+  const stored = new StoredElements(part);
+  const tables = new Map<string, string>();
+  for (const name of stored.names) {
+    if (name === 'extLst') continue;
+    const xml = TABLES.includes(name) ? knownElement(stored.element(name), STYLE_WORDS) : undefined;
+    if (xml === undefined) return undefined;
+    // Some programs leave the alpha of a colour out, which §18.18.86 has no form for.
+    tables.set(name, xml.replace(/(\srgb=["'])(?=[0-9A-Fa-f]{6}["'])/g, '$1FF'));
+  }
+  const inTable = (name: string): ReadonlyArray<string> =>
+    openElement(tables.get(name) ?? '')?.children.map(({ xml }) => xml) ?? [];
+  const formats = inTable('dxfs');
+  if (
+    styles.cellXfs.length === 0 ||
+    inTable('cellXfs').length !== styles.cellXfs.length ||
+    formats.length !== (styles.dxfs?.length ?? 0)
+  ) {
+    return undefined;
+  }
+  if (inline.length > 0) {
+    // The part may call its elements by a prefix, so each of these says whose it is.
+    const own = inline.map((dxf) =>
+      dxfXml(dxf, formatId, colors).replace('<dxf', `<dxf xmlns="${MAIN_NS}"`),
+    );
+    const all = [...formats, ...own];
+    tables.set('dxfs', `<dxfs count="${all.length}">${all.join('')}</dxfs>`);
+  }
+  return (
+    XML_DECL +
+    `<styleSheet xmlns="${MAIN_NS}"${stored.namespaces}>` +
+    TABLES.map((name) => tables.get(name) ?? '').join('') +
+    extensionsXml(stored.element('extLst'), STYLE_EXTENSIONS) +
+    '</styleSheet>'
+  );
+}
+
+/**
+ * What a style table says that the tree does not, for a workbook that is written with
+ * the tree's.
+ *
+ * @param part The part as the file had it.
+ * @returns What goes with it, in words.
+ */
+export function leftOfStyles(part: Uint8Array): ReadonlyArray<string> {
+  const stored = new StoredElements(part);
+  const has = (table: string, what: RegExp): boolean => what.test(stored.element(table));
+  const named = openElement(stored.element('cellStyles'))?.children.length ?? 0;
+  return [
+    ...(named > 1 ? ['the names of its cell styles'] : []),
+    ...(has('cellXfs', /<(?:[\w.-]+:)?protection\s/) ? ['what a protected sheet locks'] : []),
+    ...(has('fills', /<(?:[\w.-]+:)?gradientFill[\s/>]/) ? ['fills of more than one colour'] : []),
+  ];
 }
 
 /** §18.8.27 — how many colours a palette has, before those of the system. */
@@ -157,7 +309,6 @@ export function fontColorXml(
     // …to none at all, too: index 81 is whatever the system writes its hints in.
     if (workbookColorHex(named, colors) === f.colorHex) {
       const shade = Number(tint) === 0 ? '' : ` tint="${escapeAttr(tint)}"`;
-      // Some programs leave the alpha out, which §18.18.86 has no form for.
       const stated = kind === 'rgb' ? value.padStart(8, 'F') : value;
       return `<color ${kind}="${escapeAttr(stated)}"${shade}/>`;
     }
@@ -213,7 +364,7 @@ function cellXfXml(xf: XlsxCellXf): string {
       '/>'
     : '';
   return (
-    `<xf numFmtId="${xf.numFmtId}" fontId="${xf.fontId}" fillId="${xf.fillId}" borderId="${xf.borderId}"` +
+    `<xf numFmtId="${xf.numFmtId}" fontId="${xf.fontId}" fillId="${xf.fillId}" borderId="${xf.borderId}" xfId="0"` +
     apply('applyNumberFormat', xf.applyNumberFormat) +
     apply('applyFont', xf.applyFont) +
     apply('applyFill', xf.applyFill) +

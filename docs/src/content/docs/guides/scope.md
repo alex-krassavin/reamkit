@@ -275,8 +275,13 @@ the result. Hyperlinks, the fonts inside a text and data validation are written 
 written workbook starts nothing: links to other programs (DDE, OLE), functions that ask
 one (`RTD`, `CALL`) and macros are never written. A formula that needs one of them leaves
 its result, a defined name leads nowhere, a conditional format or a validation is left
-out, and all of it is reported.
-Pictures, shapes and comments are not written yet.
+out, and all of it is reported. Functions that read the web when Excel works them out
+(`WEBSERVICE`, `IMAGE`) and links (`HYPERLINK`) are the author's own and stay.
+An `.xlsx` that is written again opens on the sheet it opened on, keeps its very hidden
+sheets, its cell styles by name, the protection of its structure, its own properties and
+the data it carries for other programs. Pictures, shapes and comments are not written yet,
+and what else a workbook has that Ream neither reads nor writes (pivot tables, connections
+to data, maps to XML) is reported by name.
 
 **Words no reader sees** — a page laid out for PDF or SVG can hold words that do
 not show: under a shape or a picture drawn over them, past the edge of the paper

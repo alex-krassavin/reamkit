@@ -44,6 +44,8 @@ export interface SheetReference {
    * Excel and LibreOffice print only visible sheets.
    */
   readonly hidden?: boolean;
+  /** …`veryHidden`. */
+  readonly veryHidden?: true;
 }
 
 // DefinedName (the workbook's named ranges — print areas/titles ride these)
@@ -71,6 +73,8 @@ export interface ParsedWorkbook {
    * theme the workbook was made with: 124226 in Excel 2007's and 2010's.
    */
   readonly themeVersion?: number;
+  /** §18.2.30 `workbookView/@activeTab` of its first window — the place of the sheet in front. */
+  readonly activeTab: number;
   /** §18.2.2 `<calcPr>`; undefined where it says nothing. */
   readonly calculation?: SheetCalculation;
   /** §18.2.9 `<externalReferences>` — the other workbooks, by their relationships. */
@@ -94,6 +98,7 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
       date1904: false,
       definedNames: [],
       office2007: false,
+      activeTab: 0,
       externalBooks: [],
       macroNames: false,
     };
@@ -118,6 +123,7 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     definedNames,
     office2007,
     ...themeVersion,
+    activeTab: parseActiveTab(wbObj['bookViews']),
     ...(calculation ? { calculation } : {}),
     externalBooks: parseExternalBooks(wbObj),
     macroNames,
@@ -138,9 +144,24 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     if (!name || !rId) continue;
     const state = strAttr(obj, 'state');
     const hidden = state === 'hidden' || state === 'veryHidden';
-    out.push({ name, sheetId: sheetId ?? '', relationshipId: rId, ...(hidden ? { hidden } : {}) });
+    out.push({
+      name,
+      sheetId: sheetId ?? '',
+      relationshipId: rId,
+      ...(hidden ? { hidden } : {}),
+      ...(state === 'veryHidden' ? { veryHidden: true as const } : {}),
+    });
   }
   return { sheets: out, ...common };
+}
+
+function parseActiveTab(node: unknown): number {
+  if (!node || typeof node !== 'object') return 0;
+  const views = (node as Record<string, unknown>)['workbookView'];
+  const first: unknown = Array.isArray(views) ? views[0] : views;
+  if (!first || typeof first !== 'object') return 0;
+  const tab = Number(strAttr(first as Record<string, unknown>, 'activeTab') ?? 0);
+  return Number.isInteger(tab) && tab > 0 ? tab : 0;
 }
 
 // LibreOffice writes each of these, whatever program the document's properties
@@ -222,12 +243,14 @@ function parseDefinedNames(
     }
     const value = textOf(obj['#text']);
     const localRaw = strAttr(obj, 'localSheetId');
+    const comment = strAttr(obj, 'comment');
     const localSheetId = localRaw !== undefined ? Number(localRaw) : undefined;
     out.push({
       name,
       value,
       ...(localSheetId !== undefined && Number.isInteger(localSheetId) ? { localSheetId } : {}),
       ...(['1', 'true'].includes(strAttr(obj, 'hidden') ?? '') ? { hidden: true as const } : {}),
+      ...(comment ? { comment } : {}),
     });
   }
   return { definedNames: out, macroNames };
