@@ -1415,6 +1415,33 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A merged range has the right side its last cells state — 2026-12-23, reamkit 1.40.0 (v1 after bac6c68)
+
+- **Change:** the right side of a merged range on a sheet is the rule the last
+  cell of each of its rows states. It was the first cell's, so a range whose
+  outline is spread over its cells stood open on the right.
+- **Why:** a file states the outline of a merged range on the cells it runs
+  along (§18.3.1.55 merges cells, each of which keeps its own format), and
+  Excel writes it so. LibreOffice draws those pages closed.
+- **How:** `withRightOf` in src/excel/print-model.ts, for the first row and for
+  the ones below it. A last cell without a rule there leaves the first cell's.
+  The rules of the lower rows are now scaled with the sheet too: at 50 % they
+  stood twice as heavy as the first row's.
+- **Outputs:** the PDF, SVG and HTML of .xlsx and .xls.
+- **Assumed:** where both cells state a rule, the last one's shows; and the
+  first one's where the last states none. Neither was printed from Excel.
+- **Open:** a top or a foot whose cells state different rules is drawn whole by
+  the first of them (15556.xls, tdf134769.xlsx and the two 45540_form books).
+- **Corrects** the entry below on words and merged cells over a page's side: its
+  open point on the sides of a merged cell. And "the box on page 4 of
+  45540_form_Footer.xlsx has a gap" is no more.
+- **Skills, docs:** none; no skill or guide speaks of a merged cell's rules.
+- **Checks:** tests/sheet-merged-sides.test.ts (four of five fail on the code
+  before); tests/sheet-page-count.test.ts holds that `&N` counts the pages there
+  are where a sheet's empty ones are left out. Corpus: of 92 workbooks with
+  merged cells 18 change, 43 pages, all by sides that were missing or too heavy;
+  ten looked at beside LibreOffice's.
+
 ### A Word cell merged down over a page's end goes on on the next page — 2026-12-23, reamkit 1.40.0 (v1 after 990c50c)
 
 - **Change:** each page's part of such a cell shows the whole lines that fit in it, and the rest go on at the top of the next

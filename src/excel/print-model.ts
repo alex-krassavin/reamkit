@@ -1798,6 +1798,18 @@ function gridBody(
     if (xf && bordersFromXf(xf, styles)?.right) return undefined;
     return { before: 1, after: 0 };
   };
+  // A merged range's outline is on the cells it runs along: its right side is
+  // the one the last cell of each row states, whatever the first says.
+  const withRightOf = (
+    merge: MergedRange,
+    r: number,
+    borders: CellBorders | undefined,
+  ): CellBorders | undefined => {
+    const last = cellMatrix[r]?.[Math.min(merge.endColumn, colWindowEnd) - colStart];
+    const xf = last && styles.cellXfs[last.styleIndex ?? 0];
+    const right = xf && scaleBorders(bordersFromXf(xf, styles), printScale)?.right;
+    return right ? { ...borders, right } : borders;
+  };
   // §18.18.40 `centerContinuous` — the last column a cell's text is centred
   // across: the empty cells after it that say the same. Excel (probe run2)
   // sets the text in all of them as in one cell, a number too, and lets it run
@@ -1895,9 +1907,15 @@ function gridBody(
           const originXf = originCell ? styles.cellXfs[originCell.styleIndex ?? 0] : undefined;
           const own = cellMatrix[r]?.[c];
           const ownXf = own ? styles.cellXfs[own.styleIndex ?? 0] : undefined;
-          const rules =
-            (ownXf ? bordersFromXf(ownXf, styles) : undefined) ??
-            (originXf ? bordersFromXf(originXf, styles) : undefined);
+          const rules = withRightOf(
+            verticalParent,
+            r,
+            scaleBorders(
+              (ownXf ? bordersFromXf(ownXf, styles) : undefined) ??
+                (originXf ? bordersFromXf(originXf, styles) : undefined),
+              printScale,
+            ),
+          );
           cells.push(
             makeVerticalContinuation(verticalParent, colWindowEnd, absR, rowWindowEnd, {
               shading: originXf ? shadingFromXf(originXf, styles) : undefined,
@@ -2369,6 +2387,7 @@ function gridBody(
               rotated ? turnedTwips! : boxTwips,
             )));
       const cut = merge ? cutOf(merge) : undefined;
+      if (merge) borders = withRightOf(merge, r, borders);
       borders = openWhereCut(borders, cut);
       const properties: CellProperties = {
         ...(mergeSpan > 1
