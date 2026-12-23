@@ -1670,6 +1670,25 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### No row of a sheet grows past 409.5 points — 2026-12-23, reamkit 1.40.1 (v1 after a09e8cf)
+
+- **Change:** a row that grows with its wrapped text ends at 409.5 pt, scaled as the sheet is, and shows the whole lines
+  that fit in it from the first. It grew to the text's height, over as many pages as that took.
+- **Measured** in Excel for Mac 16.118 (our probe hgt1, 23.12, sheets top, foot and longer): the row of a text of 30 lines
+  and that of one of 72 both print 381 to 382 pt high where an automatic row of 15 pt prints 14, which makes 409.5.
+- **Why:** 409.5 is also the greatest height Excel lets a row be set to.
+- **How:** `TableProperties.tallestRow`, set in src/excel/print-model.ts; `layoutTableRow` in src/layout/styled-layout.ts ends
+  the row there and cuts its cells as those of a row of an exact height. A row that states more than that has it.
+- **LibreOffice** has no such end: its row fills the page. The 'libreoffice' profile keeps that.
+- **Known difference:** of the lines there are Excel sets as many as fill the row, the last in part, beginning with the
+  first, and aligns that block: at the cell's foot it cuts the first line and in the middle the first and the last alike.
+  Ream shows whole lines from the first, so that a cell never ends in half a line.
+- **Outputs:** PDF and SVG of .xlsx and .xls.
+- **Open:** the texts of a merged range, which grow no row in Excel either.
+- **Skills, docs:** scope.md says it; the skills say nothing of row heights.
+- **Checks:** tests/sheet-page-edges.test.ts, "a row that grows with its text": two of three fail on the code before. Of
+  654 workbooks one changes: CVLKRA-KYC_Download_File_Structure_V3.1.xlsx, page 18, whose cell of 42 lines ends 23 pt sooner.
+
 ### What a cell states of the rules at a page's end — 2026-12-23, reamkit 1.40.1 (v1 after a09e8cf)
 
 - **Change:** the first row of a page has at its top what its own cells state there. It also had the foot of the row before

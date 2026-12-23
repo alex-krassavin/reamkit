@@ -20753,8 +20753,16 @@ function layoutTableRow(
       ? row.properties.height + (bandSpread ? bandSpread.topPt + bandSpread.bottomPt : 0)
       : undefined;
   if (minHeightPt !== undefined) heightPt = Math.max(heightPt, minHeightPt);
+  // A sheet's row grows no higher than Excel lets one (TableProperties.tallestRow),
+  // and LibreOffice lets it.
+  const tallestPt =
+    tableProps.tallestRow === undefined || options.layoutProfile === 'libreoffice'
+      ? Infinity
+      : Math.max(tableProps.tallestRow, minHeightPt ?? 0);
+  const isTooTall = heightPt > tallestPt;
+  if (isTooTall) heightPt = tallestPt;
   const cutToRow = (c: CellLayout): CellLayout =>
-    c.mergeRole === 'standalone' && leavesHeight(c)
+    (isTooTall && c.mergeRole !== 'start') || (c.mergeRole === 'standalone' && leavesHeight(c))
       ? clipCellToHeight(c, heightPt + outOfRows(c.cut), false)
       : c;
   return {

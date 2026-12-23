@@ -2111,6 +2111,11 @@ export interface TableProperties {
    */
   readonly gridlines?: Border;
   /**
+   * How high a row of a worksheet gets that grows with its text: what of the text
+   * stands below is cut. A row that states a greater height has it.
+   */
+  readonly tallestRow?: Pt;
+  /**
    * ECMA-376 §17.4.27 (`w:jc`) / xlsx `<printOptions horizontalCentered>`.
    * Centers or right-aligns a table narrower than the content width; absent ⇒ left.
    */

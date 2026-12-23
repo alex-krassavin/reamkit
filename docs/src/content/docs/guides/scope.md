@@ -777,6 +777,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   pages, all rows of the left columns first, then the next band ("down, then over"),
   honouring manual column breaks — instead of being squeezed onto one page width. The
   title columns of a sheet stand before each later band, as its title rows over each page.
+  A row that grows with its text grows to 409.5 points, as in Excel, and shows the lines
+  that fit.
   Printed row and column headings shrink with a sheet the print scale fits; a chart
   sheet prints landscape unless it says otherwise, its chart filling the page.
   A workbook with a password to open is refused with an error that says so.

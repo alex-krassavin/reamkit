@@ -297,6 +297,13 @@ function columnTwipsOf(chars: number, charTwips: number): number {
 const EXCEL_CELL_INSET_PT = 1.5;
 
 /**
+ * How high Excel lets a row be, and so how high one gets that grows with its
+ * text. Excel for Mac prints a row of a text of thirty lines 381 to 382 pt high
+ * where a line is 14, as it prints a row of 15 pt: 409.5 (probe hgt1).
+ */
+const EXCEL_TALLEST_ROW_PT = 409.5;
+
+/**
  * Excel's default column width is 8.43 "characters" ≈ 64px ≈ 960 twips. Used for
  * columns without an explicit `<col width="..">`.
  */
@@ -2856,6 +2863,7 @@ function gridBody(
     // reference render on a four-column sheet whose columns were all declared
     // the same width.
     layout: 'fixed',
+    tallestRow: pt(EXCEL_TALLEST_ROW_PT * printScale),
     ...(print.gridLines && print.screen ? { gridlines: SCREEN_GRIDLINE } : {}),
     ...(print.gridLines && !print.screen
       ? {
