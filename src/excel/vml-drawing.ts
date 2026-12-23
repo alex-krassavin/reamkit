@@ -100,8 +100,10 @@ export interface VmlNote {
   readonly lineHex: string;
   /** `<v:shadow on="t">` — the hard shadow a note casts down and to the right. */
   readonly shadow: boolean;
-  /** `<v:textbox><div style="text-align">` — the side its text is set to. */
+  /** `<x:TextHAlign>`, or `<v:textbox><div style="text-align">`: the side its text is set to. */
   readonly textAlign?: 'left' | 'center' | 'right';
+  /** `<x:TextVAlign>`: where its text stands from top to foot; absent ⇒ at the top. */
+  readonly textAnchor?: 'ctr' | 'b';
 }
 
 /** The picture a shape shows (§14.1.2.11 `v:imagedata`): an embedded object's preview. */
@@ -297,9 +299,16 @@ function noteOf(
   const anchor = anchorOf(client);
   const shadowNode = asObject(shape['shadow']);
   const shadowOn = shadowNode ? strAttr(shadowNode, 'on') : undefined;
-  const textAlign = /text-align:\s*(left|center|right)/i
-    .exec(styleWithin(shape['textbox']) ?? '')?.[1]
-    ?.toLowerCase() as VmlNote['textAlign'];
+  const said = flatText(client['TextHAlign'])?.trim().toLowerCase();
+  const textAlign = (
+    said === 'left' || said === 'center' || said === 'right'
+      ? said
+      : /text-align:\s*(left|center|right)/i
+          .exec(styleWithin(shape['textbox']) ?? '')?.[1]
+          ?.toLowerCase()
+  ) as VmlNote['textAlign'];
+  const down = flatText(client['TextVAlign'])?.trim().toLowerCase();
+  const textAnchor = down === 'center' ? 'ctr' : down === 'bottom' ? 'b' : undefined;
   return {
     row,
     column,
@@ -311,6 +320,7 @@ function noteOf(
     lineHex: vmlColorHex(strAttr(shape, 'strokecolor')) ?? '000000',
     shadow: shadowOn === 't' || shadowOn === 'true',
     ...(textAlign ? { textAlign } : {}),
+    ...(textAnchor ? { textAnchor } : {}),
   };
 }
 

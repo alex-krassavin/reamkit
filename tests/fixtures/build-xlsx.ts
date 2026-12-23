@@ -206,6 +206,8 @@ export interface XlsxBuilderOptions {
      * any comment has one, a vmlDrawing part is written for all of them.
      */
     readonly shownAnchor?: string;
+    /** What else its `<x:ClientData>` says, as XML. */
+    readonly noteXml?: string;
   }>;
   /**
    * Raw legacy VML shapes (the inside of `<xml>`, `v:`/`o:`/`x:` prefixes) for
@@ -915,7 +917,7 @@ ${rels.join('\n')}
           '<v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox>' +
           '<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/>' +
           `<x:Anchor>${c.shownAnchor ?? '1, 15, 0, 2, 3, 15, 4, 16'}</x:Anchor>` +
-          `<x:AutoFill>False</x:AutoFill><x:Row>${row}</x:Row><x:Column>${column}</x:Column>` +
+          `<x:AutoFill>False</x:AutoFill>${c.noteXml ?? ''}<x:Row>${row}</x:Row><x:Column>${column}</x:Column>` +
           `${c.shownAnchor === undefined ? '' : '<x:Visible/>'}</x:ClientData></v:shape>`
         );
       });

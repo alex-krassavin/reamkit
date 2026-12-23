@@ -184,6 +184,8 @@ export interface EscherTextBox {
   readonly noWrap: boolean;
   /** Whether Excel has made the shape as large as its words (fFitShapeToText). */
   readonly isFitted: boolean;
+  /** Whether an Excel that knows DrawingML left its own copy of the shape beside it. */
+  readonly hasDrawingMLCopy: boolean;
   /** §2.4.7 MSOTXDIR — which way they read. */
   readonly direction: 'left to right' | 'right to left' | 'by its letters';
 }
@@ -341,6 +343,7 @@ function textBoxOf(
         },
     noWrap: prop(PROP_WRAP_TEXT) === WRAP_NONE,
     isFitted: says(prop(PROP_TEXT_BOOLS), FIT_SHAPE_TO_TEXT),
+    hasDrawingMLCopy,
     direction: TEXT_DIRS[prop(PROP_TEXT_DIR) ?? 0] ?? TEXT_DIRS[0],
   };
 }

@@ -355,6 +355,20 @@ const DIGIT_EM: ReadonlyArray<readonly [RegExp, number, number?]> = [
   ],
 ];
 
+/** A digit of a face we do not know, as a fraction of the em: about that of Arial and of Tahoma. */
+const USUAL_DIGIT_EM = 0.55;
+
+/**
+ * How wide a digit of a face is, as a fraction of the em.
+ *
+ * @param face The face's name, or `undefined` where the file names none.
+ * @returns Its digit, or the usual one where we do not know the face.
+ */
+export function digitEm(face: string | undefined): number {
+  const name = face?.trim() ?? '';
+  return DIGIT_EM.find(([re]) => re.test(name))?.[1] ?? USUAL_DIGIT_EM;
+}
+
 /**
  * The space advance, as a fraction of the em, of the faces a spreadsheet names
  * for its normal style — §18.8.1 measures a cell's indent in them. Read off

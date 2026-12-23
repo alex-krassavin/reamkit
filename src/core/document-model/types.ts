@@ -2569,9 +2569,14 @@ export interface ShapeTextBody {
    * anchors those as though they were all the text, and cuts what they draw
    * at the box's top and foot; under `horizontal`, at its sides too (probes
    * x8j–x8l). Under `ellipsis`, where lines are left out, the last it keeps
-   * ends in "…" (probe x8q).
+   * ends in "…" (probe x8q). The words left out stay in the page's text, unseen.
+   *
+   * Excel does so with a note, and with a box of an .xls it has no DrawingML
+   * copy of, though no file says it (`isExcelsOwn`; probe old1): LibreOffice
+   * shows all their lines.
    */
   readonly overflowClip?: {
+    readonly isExcelsOwn?: true;
     readonly vertical?: boolean;
     readonly horizontal?: boolean;
     readonly ellipsis?: boolean;

@@ -716,8 +716,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   and **drawing shapes** (autoshapes + text boxes, from the Escher shape records and
   their TXO text) are read — drawn by their shape type and the values it is adjusted to,
   or by a freeform's own path, filled and lined in the shape's own words or in the
-  workbook's defaults, with their words in the workbook's fonts, turned and mirrored as
-  the file says, each placed and
+  workbook's defaults, with their words in the workbook's fonts, as many lines as the box has
+  room for (the rest are in the text of a PDF alone), turned and mirrored as the file
+  says, each placed and
   sized on the sheet's own columns and rows, since a `.xls` drawing anchors to cells,
   and a grouped shape through the group that anchors it. The loss report names, sheet by
   sheet, what is not drawn: form controls, drawings inside a chart, a picture whose
@@ -860,7 +861,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   comments (`xl/threadedComments`, authors resolved through `xl/persons`) are read.
   A note the sheet shows (its VML shape visible) is drawn where Excel draws it: in its
   `x:Anchor` box, the comment's runs in their own faces, VML's hard shadow and a line
-  to the cell's corner. A window always shows them; paper follows the page setup's
+  to the cell's corner. It shows the lines its box has room for, and the first always; the
+  rest are in the text of a PDF alone. A window always shows them; paper follows the page setup's
   `cellComments` — nothing by default (reported as a loss), the shown notes in place
   under `asDisplayed`, and under `atEnd` a "Comments" section after the grid, one
   line per comment: `<cell> — <author>: <text>`.

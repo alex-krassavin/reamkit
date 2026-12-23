@@ -177,6 +177,8 @@ export interface SheetNoteBox {
   readonly shadow: boolean;
   /** The side the note's text is set to; absent ⇒ its start. */
   readonly textAlign?: 'left' | 'center' | 'right';
+  /** Where the note's text stands from top to foot; absent ⇒ at the top. */
+  readonly textAnchor?: 'ctr' | 'b';
 }
 
 /**

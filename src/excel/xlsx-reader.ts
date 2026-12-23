@@ -1075,6 +1075,7 @@ function withShownNotes(
         lineHex: note.lineHex,
         shadow: note.shadow,
         ...(note.textAlign ? { textAlign: note.textAlign } : {}),
+        ...(note.textAnchor ? { textAnchor: note.textAnchor } : {}),
       },
     };
   });

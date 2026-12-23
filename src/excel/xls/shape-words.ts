@@ -4,6 +4,7 @@ import type { EscherTextBox } from '@/excel/xls/escher';
 import { pt } from '@/core/ir';
 import { firstStrongDirection } from '@/core/bidi';
 import { runPropsOfFont } from '@/excel/print-model';
+import { automaticMargins } from '@/excel/text-margins';
 
 /** [MS-XLS] §2.4.329 TxO: the words of a text object, and how they are set. */
 export interface TextObject {
@@ -22,6 +23,8 @@ const LEFT = 1;
 const CENTRE = 2;
 const RIGHT = 3;
 const TOP = 1;
+/** A font that names no size is counted at Excel's old usual one. */
+const USUAL_PT = 10;
 const FOOT = 3;
 const ACROSS: ReadonlyMap<number, Alignment> = new Map([
   [LEFT, 'left'],
@@ -65,6 +68,10 @@ export function shapeWords(
     // Such a box is as large as its words in their own face. In a stand-in for it
     // they may be a hair wider: a note of 15228.xls broke for a third of a point.
     ...(box.isFitted ? { shrinkToFit: 'in stand-in' as const } : {}),
+    // Any other shows the lines it has room for, and the first always.
+    ...(box.isFitted || box.hasDrawingMLCopy
+      ? {}
+      : { overflowClip: { vertical: true, isExcelsOwn: true as const } }),
   };
 }
 
@@ -113,26 +120,18 @@ function statedInsets(
   };
 }
 
-// The margins Excel gives a box that leaves them to it. Where it writes such a
-// box into an .xlsx it states them, and only on the sides the words stand
-// against, both where they stand between two: 27432 EMU across and 18288 down in
-// Arial 10, Tahoma 8 and Segoe UI 8, 27432 and 22860 in Times New Roman 9, 36576
-// and 22860 in Arial 12, 27432 and 27432 in Calibri 11 (284 boxes in 9 workbooks
-// of our corpus). What the face does to them is not known: these are the sizes'.
-// 15228.xls has 24 one-line boxes fitted to Tahoma 8, 12.8 to 13.5 pt tall, which
-// the 3.6 pt over and under the words of any other box would not hold.
-const LARGE_PT = 12;
+// The margins Excel gives a box that leaves them to it.
 function automaticInsets(
   { runs, across, down }: TextObject,
   fonts: ReadonlyArray<XlsxFont | undefined>,
 ): Partial<ShapeTextBody> {
-  const isLarge = (fonts[runs[0]?.font ?? 0]?.sizePt ?? 0) >= LARGE_PT;
-  const x = isLarge ? 2.88 : 2.16;
-  const y = isLarge ? 1.8 : 1.44;
-  return {
-    insetLeft: pt(across === RIGHT ? 0 : x),
-    insetTop: pt(down === FOOT ? 0 : y),
-    insetRight: pt(across <= LEFT ? 0 : x),
-    insetBottom: pt(down <= TOP ? 0 : y),
-  };
+  const font = fonts[runs[0]?.font ?? 0];
+  return automaticMargins({
+    face: font?.name,
+    sizePt: font?.sizePt ?? USUAL_PT,
+    left: across !== RIGHT,
+    right: across > LEFT,
+    top: down !== FOOT,
+    bottom: down > TOP,
+  });
 }

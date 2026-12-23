@@ -53,6 +53,7 @@ import {
   worksheetToBody,
 } from '@/excel/print-model';
 import { parseCellRef } from '@/excel/cell-reference';
+import { automaticMargins } from '@/excel/text-margins';
 
 // Synthetic relationship ids keying each sheet's header/footer band content in
 // FlowDoc.headersFooters (E-SHEET W4). The sheet's index is appended — the map
@@ -724,9 +725,7 @@ function noteFlagsOf(comments: ReadonlyArray<SheetComment>): Map<string, CellNot
   return out;
 }
 
-// Excel's note box: the text stands this far in from the outline, and the
-// hard shadow falls VML's own default distance down and to the right.
-const NOTE_INSET_PT = 1.5;
+// The hard shadow of a note falls VML's own default distance down and to the right.
 const NOTE_SHADOW_PT = 2;
 const NOTE_LINE_PT = 0.75;
 // What a note's runs fall back to: the face and size Excel writes its notes in.
@@ -737,7 +736,8 @@ const NOTE_SIZE_PT = 9;
  * A shown note as Excel draws it: a pale box at the place its VML anchor
  * names, holding the note's text run by run (the bold "Author:" line first),
  * with a hard shadow down and to the right — and a thin line from the box to
- * its cell's top-right corner, ending there in a small arrowhead.
+ * its cell's top-right corner, ending there in a small arrowhead. It shows the
+ * lines it has room for and the first always, as Excel does (probe old1).
  *
  * Built in the file's column order like every other drawing. On a sheet that
  * reads from the right mirrorDrawings moves both, and the line, which has a
@@ -774,11 +774,16 @@ function noteShapes(comment: SheetComment, rtl: boolean): Array<ShapeBlock> {
       : {}),
     text: {
       content: noteParagraphs(runs, box.textAlign),
-      insetLeft: pt(NOTE_INSET_PT),
-      insetTop: pt(NOTE_INSET_PT),
-      insetRight: pt(NOTE_INSET_PT),
-      insetBottom: pt(NOTE_INSET_PT),
-      anchor: 't',
+      ...automaticMargins({
+        face: runs[0]?.fontName ?? NOTE_FACE,
+        sizePt: runs[0]?.sizePt ?? NOTE_SIZE_PT,
+        left: box.textAlign !== 'right',
+        right: box.textAlign === 'center' || box.textAlign === 'right',
+        top: box.textAnchor !== 'b',
+        bottom: box.textAnchor !== undefined,
+      }),
+      anchor: box.textAnchor ?? 't',
+      overflowClip: { vertical: true, isExcelsOwn: true },
     },
     paragraphProperties: {},
   };

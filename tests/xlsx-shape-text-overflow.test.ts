@@ -107,8 +107,8 @@ function faceOf(style: string | null): string | undefined {
 const textOf = (item: TextLineItem): string =>
   item.line.tokens.map((t) => ('text' in t ? t.text : '')).join('');
 
-/** The lines the box's words are set on, as laid out. */
-function laidLines(anchor: string): Array<TextLineItem> {
+/** The lines the box's words are set on, as laid out, or those it leaves out. */
+function laidLines(anchor: string, unseen = false): Array<TextLineItem> {
   const flow = parse(anchor);
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
@@ -117,8 +117,9 @@ function laidLines(anchor: string): Array<TextLineItem> {
   return laid.pages
     .flatMap((p) => p.commands)
     .filter((c): c is TextLineItem => c.type === 'line')
+    .filter((c) => (c.unseen === true) === unseen)
     .filter((c) =>
-      /One|two|three|four|five|six|seven|eight|line|Enterprise|Super/u.test(textOf(c)),
+      /One|two|three|four|five|six|seven|eight|line|State|Enterprise|Super/u.test(textOf(c)),
     );
 }
 
@@ -169,19 +170,35 @@ describe('vertOverflow="clip" on a sheet text box', () => {
     expect(lines[0]!.clip?.height).toBeCloseTo(20, 2);
   });
 
+  it('keeps the words of the lines it leaves out in the text of the page', () => {
+    const box = textBox({
+      heightPt: 44,
+      style: 'minor',
+      bodyPr: 'vertOverflow="clip" wrap="square"',
+      text: LONG,
+    });
+    const all = [...boxLines(box).map((l) => l.text), ...laidLines(box, true).map(textOf)];
+    expect(all.join(' ').replace(/\s+/gu, ' ')).toBe(LONG);
+  });
+
   it('keeps no line in a box with no height', () => {
     // As 45540_form_Footer.xlsx anchors its labels: from a row to the same row.
     const flat = (bodyPr: string): string =>
       textBox({ heightPt: 44, style: 'minor', bodyPr, text: 'State-Owned Enterprise' })
         .replace(
-          /^<xdr:absoluteAnchor>.*?<\/xdr:ext>/u,
+          /^<xdr:absoluteAnchor>.*?<xdr:ext [^>]*\/>/u,
           '<xdr:twoCellAnchor>' +
             '<xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>' +
             '<xdr:to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>',
         )
         .replace('</xdr:absoluteAnchor>', '</xdr:twoCellAnchor>');
-    expect(boxLines(flat('vertOverflow="overflow" wrap="square"'))).toHaveLength(1);
-    expect(boxLines(flat('vertOverflow="clip" wrap="square"'))).toHaveLength(0);
+    expect(boxLines(flat('vertOverflow="overflow" wrap="square"'))).not.toHaveLength(0);
+    const box = flat('vertOverflow="clip" wrap="square"');
+    expect(shapeOf(box)?.height).toBe(0);
+    expect(boxLines(box)).toHaveLength(0);
+    // The words are in the page's text all the same.
+    const words = laidLines(box, true).map(textOf).join('');
+    expect(words.replace(/\s+/gu, ' ').trim()).toBe('State-Owned Enterprise');
   });
 
   it('lets the lines run out of a box that says overflow', () => {

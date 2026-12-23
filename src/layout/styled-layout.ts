@@ -1578,6 +1578,8 @@ interface ShapeBlockLaidOut extends StandsForParagraph {
   readonly textChain?: { readonly id: string; readonly seq: number };
   /** What the box cuts its lines at (ShapeTextBody.overflowClip). */
   readonly textClip?: { readonly vertical: boolean; readonly horizontal: boolean };
+  /** The lines it leaves out for that, which only a search finds (see outOfSight). */
+  readonly textUnseen?: ReadonlyArray<Line>;
   /**
    * A Word text box shows nothing of its text past its insets above and below
    * and past the edges of its text rectangle at the sides: how far in from the
@@ -8797,11 +8799,17 @@ function layoutShapeBlock(
   }
   // A box that cuts its text keeps the lines whose foot stands within it, and
   // always the first; the anchor then places those as though they were all
-  // the text (ShapeTextBody.overflowClip). Cut to a box with no height, that
-  // first line shows nothing, as Excel prints nothing of the labels
-  // 45540_form_Footer.xlsx sets in boxes none tall (probe x8m).
+  // the text (ShapeTextBody.overflowClip). A box with no height keeps none, as
+  // Excel prints nothing of the labels 45540_form_Footer.xlsx sets in such
+  // (probe x8m).
+  let textUnseen: ReadonlyArray<Line> | undefined;
   const textClip =
-    text?.overflowClip && !vertical && !crosswise && warp === undefined && text.autoFit !== true
+    text?.overflowClip &&
+    !(byLibreOffice && text.overflowClip.isExcelsOwn === true) &&
+    !vertical &&
+    !crosswise &&
+    warp === undefined &&
+    text.autoFit !== true
       ? {
           vertical: text.overflowClip.vertical === true,
           horizontal: text.overflowClip.horizontal === true,
@@ -8812,16 +8820,40 @@ function layoutShapeBlock(
     let reach = textLeadPt;
     for (const [i, line] of textLines.entries()) {
       const foot = reach + computeLineHeight(line, line.resolved);
-      if (i > 0 && foot > room + 1e-6) {
-        textLines.length = i;
+      if ((i > 0 && foot > room + 1e-6) || heightPt <= 0) {
+        textUnseen = textLines.splice(i);
         textHeightPt = reach;
         // …and under `ellipsis` ends the last it keeps in "…" (probe x8q).
-        if (text?.overflowClip?.ellipsis === true) {
-          textLines[i - 1] = endInEllipsis(textLines[i - 1]!);
+        const last = textLines[i - 1];
+        if (last && text?.overflowClip?.ellipsis === true) {
+          textLines[i - 1] = endInEllipsis(last);
         }
         break;
       }
       reach = foot + (textLineGaps.get(i) ?? 0);
+    }
+    // A line too many that our stand-in's wider letters alone make is not left
+    // out: the letters are narrowed, as in a cell (see standInSqueeze).
+    if (textUnseen && !sized && text && options.typesetBy === 'excel') {
+      const whole = leastSqueezed(
+        (share) =>
+          layoutShapeBlock(
+            {
+              ...shape,
+              text: { ...text, content: withStandInsNarrowed(text.content, options, share) },
+            },
+            documentOptions,
+            fontResources,
+            imageResources,
+            contentWidth,
+            maxHeight,
+            box,
+            fitPass,
+            true,
+          ),
+        (laid) => laid.textUnseen === undefined,
+      );
+      if (whole) return whole;
     }
   }
   // Word cuts what a text box has no room for: at its insets above and below, at
@@ -8940,6 +8972,7 @@ function layoutShapeBlock(
     ...(textRectOffset ? { textRectOffset } : {}),
     ...(options.typesetBy !== 'word' ? { linesOverrun: true } : {}),
     ...(textClip ? { textClip } : {}),
+    ...(textUnseen ? { textUnseen } : {}),
     ...(textCut ? { textCut } : {}),
     insetLeftPt,
     insetRightPt,
@@ -10084,7 +10117,7 @@ function emitShapeText(
   pageHeight: number,
   figId: number | undefined,
 ): void {
-  if (sh.textLines.length === 0) return;
+  if (sh.textLines.length === 0 && !sh.textUnseen) return;
   // §20.1.10.55 — upright words in a box turned toward a quarter stand level
   // in the text rectangle turned that quarter about the box's centre: each
   // side's inset moves on to the next side round, and an odd quarter swaps the
@@ -10169,6 +10202,19 @@ function emitShapeText(
   const from = sink.length;
   const placed = { turnDeg, centreX, centreY };
   setShapeText(sh, x + shiftX, bottomYUp - shiftY, sink, pageHeight, figId, placed);
+  if (sh.textUnseen) {
+    // In a box that is turned, along the foot of the largest square that stands
+    // in it at any angle.
+    const width = turnDeg === 0 ? sh.widthPt : Math.min(sh.widthPt, sh.heightPt) * Math.SQRT1_2;
+    const height = turnDeg === 0 ? sh.heightPt : width;
+    const box: PageWindow = {
+      x: pt(centreX - width / 2),
+      y: pt(pageHeight - centreY - height / 2),
+      width: pt(width),
+      height: pt(height),
+    };
+    sink.push(...outOfSight(sh.textUnseen, sh.textLines.at(-1), box, figId));
+  }
   const cut = sh.textCut;
   if (!cut) return;
   // Vertical lines stack across the box, so it is its left and right insets
@@ -20302,37 +20348,40 @@ function standInSqueeze(
   if (options.typesetBy !== 'excel' || options.layoutProfile === 'libreoffice') return undefined;
   if (mergeRole === 'middle' || mergeRole === 'end') return undefined;
   if (noWrap || stacked || textDirection || turnedText || showHashes) return undefined;
-  const inStandIn = (run: Paragraph['runs'][number]): boolean =>
-    run.text.trim() !== '' && !measuredAsItself(options, run.properties.fontFamily?.ascii);
   const holdsOne = cell.content.some(
-    (el) => el.kind === 'paragraph' && el.paragraph.runs.some(inStandIn),
+    (el) => el.kind === 'paragraph' && el.paragraph.runs.some((run) => isInStandIn(run, options)),
   );
   if (!holdsOne) return undefined;
   return (share) =>
-    layCell({
-      ...cell,
-      content: cell.content.map((el) =>
-        el.kind === 'paragraph'
-          ? {
-              ...el,
-              paragraph: {
-                ...el.paragraph,
-                runs: el.paragraph.runs.map((run) =>
-                  inStandIn(run)
-                    ? {
-                        ...run,
-                        properties: {
-                          ...run.properties,
-                          widthScale: (run.properties.widthScale ?? 1) * share,
-                        },
-                      }
-                    : run,
-                ),
-              },
-            }
-          : el,
-      ),
-    });
+    layCell({ ...cell, content: withStandInsNarrowed(cell.content, options, share) });
+}
+
+/** Whether a run's words are measured in a face that stands in for the one it names (see {@link measuredAsItself}). */
+function isInStandIn(run: Run, options: StyledRenderOptions): boolean {
+  return run.text.trim() !== '' && !measuredAsItself(options, run.properties.fontFamily?.ascii);
+}
+
+/** The content of a cell or a box, the letters of its stand-ins at a share of their width. */
+function withStandInsNarrowed(
+  content: ReadonlyArray<BodyElement>,
+  options: StyledRenderOptions,
+  share: number,
+): Array<BodyElement> {
+  const narrower = (run: Run): Run => ({
+    ...run,
+    properties: { ...run.properties, widthScale: (run.properties.widthScale ?? 1) * share },
+  });
+  return content.map((el) =>
+    el.kind === 'paragraph'
+      ? {
+          ...el,
+          paragraph: {
+            ...el.paragraph,
+            runs: el.paragraph.runs.map((run) => (isInStandIn(run, options) ? narrower(run) : run)),
+          },
+        }
+      : el,
+  );
 }
 
 /** Whether a word of the cell is cut from one line to the next. */
@@ -20350,25 +20399,25 @@ function cutsWord(cell: CellLayout): boolean {
 }
 
 /**
- * A cell laid out at the widest letters at which it is as it should be.
+ * A cell or a box laid out at the widest letters at which it is as it should be.
  *
- * @param squeezedTo The cell by the share of their width its letters are set at.
+ * @param squeezedTo The layout by the share of their width its letters are set at.
  * @param isRight    Whether a layout is as it should be.
  * @returns The layout, or undefined where the narrowest letters do not do.
  */
-function leastSqueezed(
-  squeezedTo: (share: number) => CellLayout,
-  isRight: (cell: CellLayout) => boolean,
-): CellLayout | undefined {
+function leastSqueezed<TLaid>(
+  squeezedTo: (share: number) => TLaid,
+  isRight: (laid: TLaid) => boolean,
+): TLaid | undefined {
   let best = squeezedTo(STAND_IN_SQUEEZE);
   if (!isRight(best)) return undefined;
   let holds = STAND_IN_SQUEEZE;
   let fails = 1;
   while (fails - holds > 0.01) {
     const share = (holds + fails) / 2;
-    const cell = squeezedTo(share);
-    if (isRight(cell)) {
-      best = cell;
+    const laid = squeezedTo(share);
+    if (isRight(laid)) {
+      best = laid;
       holds = share;
     } else fails = share;
   }

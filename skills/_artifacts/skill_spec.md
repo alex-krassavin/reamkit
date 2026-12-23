@@ -1415,6 +1415,39 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Lines that do not fit an old box or a note — 2026-12-23, reamkit 1.40.0 (v1 after 975399c)
+
+- **Change:** a text box of an .xls and a shown note show the lines they have room for, and the first always; what they show
+  stands by the box's anchor as though it were all of the text. Before, every line was set, out over the box's foot and
+  top. The lines left out are in the page's text, unseen, as those of a cell are (`outOfSight`), and no loss is told, as
+  Excel cuts them too. A box that says `vertOverflow="clip"` or `"ellipsis"` lost such words from the PDF altogether:
+  they are in its text now, those of a box with no height included.
+- **Measured** in Excel for Mac's own prints of our old1.xls and old1.xlsx (7 boxes, 31 notes): of six lines in a box
+  of 40 pt two, whatever the anchor; in a box of 8 pt the upper part of the first line. Of six in a note of three rows,
+  three. The same boxes in the .xlsx, where nothing is said of what does not fit, show every line: as before.
+- **A note's alignment** (`x:TextHAlign`, `x:TextVAlign`), read from the same print. No note that a corpus file shows
+  says either. The `text-align` of the note's own `div` stands where the first is absent.
+- **The margins Excel leaves round these words are one rule** (`automaticMargins`, `src/excel/text-margins.ts`). At the
+  sides the words stand against: a quarter of the font's digit in whole pixels, rounded up, and one more, in whole
+  hundredths of an inch. With a pixel a point, as on a Mac, that gives all 20 margins measured, five faces in four sizes
+  (1.44, 2.16 and 2.88 pt); at 96 to the inch all six that the 284 boxes of the entry on .xls words state. Ream counts at 96, as it does a column,
+  so a note in 8 pt has 2.16 where the Mac's print has 1.44. Notes had 1.5 pt on every side.
+- **Left whole:** a box Excel has fitted to its words, one that an Excel with DrawingML left its own copy beside, and
+  turned text (vertical), none of them measured. Where our stand-in for the font makes a line too many, the letters are
+  narrowed, by a tenth at most, as in a cell.
+- **Under 'libreoffice'** every line shows: LibreOffice cuts none, neither of these boxes nor of a note, which it makes
+  as tall as its words.
+- **Outputs:** PDF and SVG; in HTML only the notes' margins move, and its boxes let the lines run out as before. .docx,
+  Markdown and .xlsx are the same.
+- **Corrects** the entry on the words of an .xls shape: the margins do hang on the face, by the rule above, and the words
+  that do not fit are left out now. The rule above and below the words is still not known: 1.44, 1.8 or 2.16 pt.
+- **Checks:** `tests/sheet-old-box-text.test.ts` (new) and `tests/xlsx-shape-text-overflow.test.ts`, whose case of a box
+  with no height had never made one. 8 of their cases fail on the code before. Of the 654 corpus workbooks two change,
+  in their text alone (45540_form_Footer.xlsx, 45540_form_Header.xlsx: the labels in boxes none tall); the 24 boxes of
+  15228.xls are fitted to their words. In SVG six more: the six that show a note, whose words move by under a point; in
+  copies of them that print their notes none loses a word.
+- **Skills, docs:** `scope.md`: Excel, notes and .xls.
+
 ### A locked .xls is refused for its password — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** an `.xls` with a `FilePass` record ([MS-XLS] §2.4.117) throws an error that names the password and the way out. Before,
