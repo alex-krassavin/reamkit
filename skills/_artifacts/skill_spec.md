@@ -1415,6 +1415,25 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### A written workbook starts nothing: no DDE or OLE link, no macro — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
+
+- **Change:** `writeXlsx` leaves out what makes Excel ask or start another program, and tells of it. The parts of external links were
+  written as they were since the formulas are kept (`externalBookPart`), so a link to a program would have come through; a workbook
+  with macros was written without them and without a word.
+- **Links:** §18.14 has three kinds: to a workbook (`externalBook`), by DDE (`ddeLink`, a service and a topic: any program) and by OLE
+  (`oleLink`). Only the first is written. The others leave an empty part in their place, since a formula names a link by its number.
+  A part that has entities of its own, or that is no such part, is not written either.
+- **What reads them:** a formula that names such a link, or spells one out (`program|'topic'!item`, LibreOffice's `DDE(…)`), leaves its result;
+  a defined name that does comes to `#REF!`. A bar in a text, a quoted sheet's name or a column's is no link.
+- **Macros:** `SheetDoc.macros` says that the file has a Visual Basic project, a macro sheet of Excel 4.0 or names for macros (§18.2.5 `function`,
+  `vbProcedure`, `xlm`; [MS-XLS] ObProj, BoundSheet8's type, Lbl's flags). Such names are left out of the tree of an `.xlsx` too, as they were of
+  an `.xls`'s.
+- **Told of:** one loss for the links and what read them (`formulas`), one for the macros (`macros`); `strict` refuses the workbook.
+- **Decided, not measured:** ActiveX controls and embedded objects stay out for the same reason when controls and pictures are written.
+- **Both profiles:** the same. **Skills:** `convert-documents` read anew, says nothing of it. **Docs:** `scope.md`.
+- **Checks:** `tests/xlsx-writer-programs.test.ts`, seven cases, all failing on the code before. No corpus workbook has a DDE or OLE link
+  (43 link parts, all to workbooks); four `.xls` have macros and say so now.
+
 ### Workbooks saved without results are worked out — 2026-12-23, reamkit 1.40.0 (v1 after 8197a9c)
 
 - **Change:** a formula whose result an `.xlsx` does not have is worked out as the file is read (`src/excel/calculate-on-opening.ts`,

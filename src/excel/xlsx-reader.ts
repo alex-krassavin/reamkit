@@ -183,8 +183,9 @@ export function readXlsxToSheetDoc(
   const pkg = OpcPackage.open(xlsx);
   const workbookData = pkg.getPart(WORKBOOK_PART);
   if (!workbookData) throw new Error('Not a valid xlsx: missing xl/workbook.xml');
-  const { sheets, date1904, definedNames, office2007, themeVersion, calculation, externalBooks } =
-    parseWorkbook(workbookData);
+  const workbook = parseWorkbook(workbookData);
+  const { sheets, date1904, definedNames, office2007, themeVersion } = workbook;
+  const { calculation, externalBooks } = workbook;
   if (sheets.length === 0) throw new Error('xlsx has no sheets');
 
   const sharedStringsData = pkg.getPart(SHARED_STRINGS_PART);
@@ -786,6 +787,9 @@ export function readXlsxToSheetDoc(
     themePalette,
     ...(theme ? { theme } : {}),
     ...(calculation ? { calculation } : {}),
+    ...(workbook.macroNames || workbookRels.some((r) => MACRO_PART.test(r.type))
+      ? { macros: true as const }
+      : {}),
     ...(externalBooks.length > 0
       ? { externalBooks: storedExternalBooks(pkg, workbookRels, externalBooks) }
       : {}),
@@ -1149,6 +1153,9 @@ function buildThemePalette(
   }
   return palette;
 }
+
+// [MS-OFFMACRO2] §2.2.1 — a Visual Basic project, or a macro sheet of Excel 4.0.
+const MACRO_PART = /\/(?:vbaProject|xl(?:Intl)?Macrosheet)$/;
 
 // §18.14 — the parts of the other workbooks, one for each number a formula may
 // have in its brackets: a part that is missing leaves an empty one.

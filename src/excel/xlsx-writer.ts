@@ -49,6 +49,7 @@ import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawi
 import { columnUnitTwips } from '@/excel/print-model';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { MediaParts } from '@/excel/writer/media';
+import { withoutPrograms } from '@/excel/writer/programs';
 import {
   SPILLS_XML,
   calcPrXml,
@@ -121,12 +122,13 @@ const CT_TABLE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.ta
  * formatting, sparklines, table parts and embedded charts — through the core OPC
  * writer.
  *
- * @param sheet The spreadsheet IR tree to write.
+ * @param given The spreadsheet IR tree to write.
  * @returns The encoded `.xlsx` bytes and any write-time losses (e.g. a chart
  *   frame whose data could not be resolved).
  */
-export function writeXlsx(sheet: SheetDoc): WriteResult {
-  const losses: Array<Loss> = [];
+export function writeXlsx(given: SheetDoc): WriteResult {
+  const { doc: sheet, losses: programs } = withoutPrograms(given);
+  const losses: Array<Loss> = [...programs];
 
   const worksheetParts: Array<OpcPart> = [];
   const tableParts: Array<OpcPart> = [];

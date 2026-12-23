@@ -399,6 +399,11 @@ export interface SheetDoc {
   /** The other workbooks its formulas read, in the order their numbers have. */
   readonly externalBooks?: ReadonlyArray<SheetExternalBook>;
   /**
+   * The file has macros: a Visual Basic project, a macro sheet of Excel 4.0, or names
+   * for either. None is read, and none is written.
+   */
+  readonly macros?: true;
+  /**
    * §18.3.1.59 — how many embedded objects (`<oleObject progId="Package">` and the
    * like) the workbook keeps no preview of. The others are among a sheet's
    * `images`; the projection reports these.

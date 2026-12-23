@@ -81,6 +81,7 @@ const REC = {
   BOF: 0x0809,
   EOF: 0x000a,
   BOUNDSHEET8: 0x0085,
+  OBPROJ: 0x00d3, // §2.4.187 the workbook has a Visual Basic project
   SST: 0x00fc,
   CONTINUE: 0x003c,
   DATEMODE: 0x0022,
@@ -145,7 +146,9 @@ const REC = {
 
 // §2.4.28 BoundSheet8's dt: a worksheet (or dialog sheet), a chart sheet.
 const SHEET_WORKSHEET = 0x00;
+const SHEET_MACRO = 0x01;
 const SHEET_CHART = 0x02;
+const SHEET_VB_MODULE = 0x06;
 // §2.4.271 SupBook's cch where the link is this workbook itself.
 const SUPBOOK_SELF = 0x0401;
 // …and where it is the add-ins, whose names are the functions they add.
@@ -382,6 +385,12 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   const calculation = parseCalculation(globals, first?.records ?? []);
   if (sheets.length === 0) throw new Error('.xls has no worksheets');
 
+  // Excel 4.0's macros are sheets, Excel 5's modules are too, and a later project
+  // is named in the globals; names stand for what each of them has.
+  const hasMacros =
+    boundSheets.some(({ type }) => type === SHEET_MACRO || type === SHEET_VB_MODULE) ||
+    globals.some(({ type }) => type === REC.OBPROJ) ||
+    lblRecords.some((d) => d.length >= 2 && (readU16(d, 0) & LBL_MACRO) !== 0);
   return {
     kind: 'sheet',
     sheets,
@@ -399,6 +408,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     resources,
     ...(chartData.size > 0 ? { chartData } : {}),
     calculation,
+    ...(hasMacros ? { macros: true as const } : {}),
   };
 }
 

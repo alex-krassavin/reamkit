@@ -22,6 +22,7 @@ export const FEATURES = {
   tablesNested: 'tables.nested',
   cellFormatting: 'cellFormatting',
   formulas: 'formulas',
+  macros: 'macros',
   lists: 'lists',
   sections: 'sections',
   headersFooters: 'headersFooters',

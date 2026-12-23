@@ -75,6 +75,8 @@ export interface ParsedWorkbook {
   readonly calculation?: SheetCalculation;
   /** §18.2.9 `<externalReferences>` — the other workbooks, by their relationships. */
   readonly externalBooks: ReadonlyArray<string>;
+  /** It has names for macros (§18.2.5), which `definedNames` leaves out. */
+  readonly macroNames: boolean;
 }
 
 /**
@@ -93,11 +95,12 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
       definedNames: [],
       office2007: false,
       externalBooks: [],
+      macroNames: false,
     };
   }
   const wbObj = workbook as Record<string, unknown>;
   const date1904 = parseDate1904(wbObj);
-  const definedNames = parseDefinedNames(wbObj);
+  const { definedNames, macroNames } = parseDefinedNames(wbObj);
   const version = wbObj['fileVersion'];
   const office2007 =
     typeof version === 'object' &&
@@ -117,6 +120,7 @@ export function parseWorkbook(data: Uint8Array): ParsedWorkbook {
     ...themeVersion,
     ...(calculation ? { calculation } : {}),
     externalBooks: parseExternalBooks(wbObj),
+    macroNames,
   };
   const sheets = wbObj['sheets'];
   if (!sheets || typeof sheets !== 'object') {
@@ -194,9 +198,16 @@ function parseExternalBooks(wbObj: Record<string, unknown>): Array<string> {
   );
 }
 
-function parseDefinedNames(wbObj: Record<string, unknown>): Array<DefinedName> {
+// §18.2.5 — what a name of a macro says it is: a command, a function, or one of
+// Excel 4.0's.
+const MACRO_NAME = ['function', 'vbProcedure', 'xlm'];
+
+function parseDefinedNames(
+  wbObj: Record<string, unknown>,
+): Pick<ParsedWorkbook, 'definedNames' | 'macroNames'> {
   const node = wbObj['definedNames'];
-  if (!node || typeof node !== 'object') return [];
+  if (!node || typeof node !== 'object') return { definedNames: [], macroNames: false };
+  let macroNames = false;
   const raw = (node as Record<string, unknown>)['definedName'];
   const items = Array.isArray(raw) ? raw : raw !== undefined ? [raw] : [];
   const out: Array<DefinedName> = [];
@@ -205,6 +216,10 @@ function parseDefinedNames(wbObj: Record<string, unknown>): Array<DefinedName> {
     const obj = item as Record<string, unknown>;
     const name = strAttr(obj, 'name');
     if (!name) continue;
+    if (MACRO_NAME.some((kind) => ['1', 'true'].includes(strAttr(obj, kind) ?? ''))) {
+      macroNames = true;
+      continue;
+    }
     const value = textOf(obj['#text']);
     const localRaw = strAttr(obj, 'localSheetId');
     const localSheetId = localRaw !== undefined ? Number(localRaw) : undefined;
@@ -215,7 +230,7 @@ function parseDefinedNames(wbObj: Record<string, unknown>): Array<DefinedName> {
       ...(['1', 'true'].includes(strAttr(obj, 'hidden') ?? '') ? { hidden: true as const } : {}),
     });
   }
-  return out;
+  return { definedNames: out, macroNames };
 }
 
 function textOf(node: unknown): string {
