@@ -17,6 +17,10 @@ export interface FormulaGrid {
   readonly get: (row: number, col: number) => Scalar;
   /** Visits every cell of a rectangle that holds something, in no order that is promised. */
   readonly each: (rect: Rect, visit: (row: number, col: number, value: Scalar) => void) => void;
+  /** Whether a cell holds a subtotal; unset where the grid does not know. */
+  readonly isSubtotal?: (row: number, col: number) => boolean;
+  /** Whether a row is hidden; unset where the grid does not know. */
+  readonly isRowHidden?: (row: number) => boolean;
   /** The last row and the last column that hold a value. */
   readonly last: () => { readonly row: number; readonly col: number };
 }
@@ -44,6 +48,8 @@ export interface FormulaWorkbook {
   readonly date1904: boolean;
   /** Told of what cannot be worked out here. */
   readonly unread: (what: string) => void;
+  /** The cell of a range a formula of one cell means (see {@link EvalContext.intersect}). */
+  readonly intersect?: EvalContext['intersect'];
   /** Parses a formula, and tells `unread` of one it cannot; undefined for that. */
   readonly compile: (formula: string) => Ast | undefined;
 }
@@ -55,7 +61,9 @@ export interface FormulaWorkbook {
  * @returns The context for `evaluate`.
  */
 export function formulaContext(of: FormulaWorkbook): EvalContext {
-  const { self, book, nowSerial, date1904, unread, compile } = of;
+  const { self, book, nowSerial, date1904, unread, compile, intersect } = of;
+  const on = (sheet: number | undefined): FormulaGrid =>
+    sheet === undefined ? self : book!.sheets[sheet]!.grid;
   const base: EvalContext = {
     nowSerial,
     date1904,
@@ -63,6 +71,13 @@ export function formulaContext(of: FormulaWorkbook): EvalContext {
     lastCell: () => self.last(),
     getCell: self.get,
     eachCell: self.each,
+    ...(intersect ? { intersect } : {}),
+    ...(self.isSubtotal && self.isRowHidden
+      ? {
+          isSubtotal: (sheet, row, col) => on(sheet).isSubtotal?.(row, col) ?? false,
+          isRowHidden: (sheet, row) => on(sheet).isRowHidden?.(row) ?? false,
+        }
+      : {}),
   };
   if (!book) return base;
   const { sheets, current } = book;
@@ -101,7 +116,7 @@ export function formulaContext(of: FormulaWorkbook): EvalContext {
   const resolving = new Set<string>(); // guards a name that references another name
   const ctx: EvalContext = {
     ...base,
-    lastCell: (sheet) => (sheet === undefined ? self : sheets[sheet]!.grid).last(),
+    lastCell: (sheet) => on(sheet).last(),
     sheetIndex: (name) => sheetByName.get(name.toLowerCase()),
     getCellOn: (sheet, row, col) => sheets[sheet]!.grid.get(row, col),
     eachCellOn: (sheet, rect, visit) => {
@@ -113,8 +128,8 @@ export function formulaContext(of: FormulaWorkbook): EvalContext {
         (t) => row >= t.ref.r0 && row <= t.ref.r1 && col >= t.ref.c0 && col <= t.ref.c1,
       ),
     resolveName: (rawName, sheet, from): FValue | undefined => {
-      const on = sheet === undefined ? current : sheetByName.get(sheet.toLowerCase());
-      const local = on === undefined ? undefined : names.get(nameKey(rawName, on));
+      const home = sheet === undefined ? current : sheetByName.get(sheet.toLowerCase());
+      const local = home === undefined ? undefined : names.get(nameKey(rawName, home));
       const dn = local ?? names.get(nameKey(rawName));
       if (!dn) return undefined;
       // The formula of a cell may use the name its neighbour uses, whose value it

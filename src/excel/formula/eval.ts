@@ -86,6 +86,31 @@ export function evaluate(ast: Ast, ctx: EvalContext, shift: Shift): FValue {
         ...(sheet !== undefined ? { sheet } : {}),
       };
     }
+    case 'span': {
+      if (ast.a.k === 'name' && 'sheet' in ast.b) {
+        // `SUM(First:Last!A1)`: a cell of every sheet from one to another.
+        ctx.unread?.('a reference across several sheets');
+        return err('#REF!');
+      }
+      const a = evaluate(ast.a, ctx, shift);
+      const b = evaluate(ast.b, ctx, shift);
+      if (a.t === 'err') return a;
+      if (b.t === 'err') return b;
+      if (a.t !== 'ref' || b.t !== 'ref') return err('#VALUE!');
+      // The second end of `Sheet2!A1:B3` is on the sheet of the first.
+      const { sheet } = a;
+      if (b.sheet !== undefined && b.sheet !== sheet) return err('#REF!');
+      return {
+        t: 'ref',
+        rect: {
+          r0: Math.min(a.rect.r0, b.rect.r0),
+          c0: Math.min(a.rect.c0, b.rect.c0),
+          r1: Math.max(a.rect.r1, b.rect.r1),
+          c1: Math.max(a.rect.c1, b.rect.c1),
+        },
+        ...(sheet !== undefined ? { sheet } : {}),
+      };
+    }
     case 'name':
       // A defined name resolves against the workbook (a reference or a literal);
       // an unknown name — or no workbook wired in — is #NAME?. `[1]!Rate` is one

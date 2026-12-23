@@ -39,6 +39,7 @@ import type { FormulaGrid } from '@/excel/formula/workbook';
 
 import {
   BLANK,
+  NO_DAY,
   NO_SHIFT,
   bool,
   compare,
@@ -333,7 +334,7 @@ export function buildConditionalFormatter(
         });
       } else {
         if (rule.type === 'timePeriod' && nowSerial === undefined) {
-          unread(`a rule about ${rule.timePeriod} without a date set as \`now\``);
+          unread(`a rule about ${rule.timePeriod} ${NO_DAY}`);
         }
         // the text tests / timePeriod: matched per-cell, no precompute.
         flat.push({ ranges: cf.ranges, rule });

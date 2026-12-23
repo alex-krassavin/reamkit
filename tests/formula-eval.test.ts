@@ -407,7 +407,7 @@ describe('formula engine — extended function library', () => {
   });
 
   it('an unsupported function still no-ops gracefully (#NAME?)', () => {
-    expect(ev('XLOOKUP(1,A1:A5,B1:B5)=10', g)).toBe(false); // not in the library
+    expect(ev('BESSELJ(1,A1)=10', g)).toBe(false); // not in the library
   });
 });
 

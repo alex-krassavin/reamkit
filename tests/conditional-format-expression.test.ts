@@ -124,12 +124,19 @@ describe('conditional formatting — expression (E-SHEET W9)', () => {
     expect(out[2]).toBeUndefined(); // row 3 (odd)
   });
 
-  it('an unsupported construct simply does not apply (graceful loss)', () => {
-    // INDIRECT is a dynamic, volatile reference — intentionally not modelled (it
-    // cannot be deterministic) → #NAME? → the rule never paints.
+  it('a reference made of a text is the cell the text names, for every cell of the rule', () => {
     const cf =
       '<conditionalFormatting sqref="A1:A3">' +
       '<cfRule type="expression" dxfId="0" priority="1"><formula>INDIRECT("A2")=2</formula></cfRule>' +
+      '</conditionalFormatting>';
+    expect(columnShadings([[1], [2], [3]], cf)).toEqual(['FF0000', 'FF0000', 'FF0000']);
+  });
+
+  it('an unsupported construct simply does not apply (graceful loss)', () => {
+    // RAND is another number each time, which no fixed page can be.
+    const cf =
+      '<conditionalFormatting sqref="A1:A3">' +
+      '<cfRule type="expression" dxfId="0" priority="1"><formula>RAND()&lt;2</formula></cfRule>' +
       '</conditionalFormatting>';
     expect(columnShadings([[1], [2], [3]], cf)).toEqual([undefined, undefined, undefined]);
   });

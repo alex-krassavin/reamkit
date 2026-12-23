@@ -86,9 +86,16 @@ export interface EvalContext {
   readonly intersect?: (
     rect: Rect,
   ) => { readonly row: number; readonly col: number } | 'none' | undefined;
+  /** Whether a cell holds a subtotal, which another one passes over; unset where nobody knows. */
+  readonly isSubtotal?: (sheet: number | undefined, row: number, col: number) => boolean;
+  /** Whether a row is hidden; unset where nobody knows. */
+  readonly isRowHidden?: (sheet: number | undefined, row: number) => boolean;
   /** The table a cell stands in, for a reference that names none (`[@Amount]`). */
   readonly tableAt?: (row: number, col: number) => FormulaTable | undefined;
 }
+
+/** What {@link EvalContext.unread} is told of a formula that asks for the day where none is set. */
+export const NO_DAY = 'without a date set as `now`';
 
 /** The cell a formula is worked out for, 0-indexed; neither is known for a rule's stop. */
 export interface CallingCell {

@@ -1415,6 +1415,32 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### Functions of worksheets in the formula engine — 2026-12-23, reamkit 1.40.0 (v1 after 2a05baf)
+
+- **Change:** the engine of the conditional formats has 195 functions, 37 more: `TEXT` and `FIXED`, `SUBTOTAL`, `MINIFS` and `MAXIFS`,
+  `LOOKUP`, `XLOOKUP` and `TRANSPOSE`, `OFFSET`, `INDIRECT`, `ADDRESS` and `HYPERLINK`, the figures of a loan (`PMT`, `IPMT`, `PPMT`, `PV`,
+  `FV`, `NPER`, `NPV`), `WORKDAY`, `NETWORKDAYS`, `DAYS360`, `DATEVALUE` and `TIMEVALUE`, `CEILING.MATH` and its like
+  (`src/excel/formula/more-functions.ts`). A range may run to a reference that is worked out: `SUM(H2:INDEX(H:H,9))`.
+- **Why:** the next item works a whole workbook out, and these are what the corpus uses most. Of its 38,408 formulas 34,917 come to
+  what is stored, 30,319 before; 1,907 are not worked out, 6,543 before. The others are those of files that hold results of
+  LibreOffice, a wrong number of arguments or zeros, which the entry below lists, and tdf167019.xlsx, whose `MINIFS` are
+  #NAME? from a program that did not have it.
+- **`TEXT`** writes a number as a cell of the format would. The 980 stored results of Apache POI's eight books of formats are
+  what it was measured by: 493 are the same, and 487 of formats Excel has its own ways with are told of, not guessed: an
+  exponent cut by a literal, a fraction after one, hours over 24 that are not the first part. The letters of another
+  language (`TT.MM.JJJJ`) are told of too, for nothing says which it was, and so is a time before the first day.
+- **`SUBTOTAL`** passes over other subtotals and, from 101 on, hidden rows. The first eleven take the rows hidden by hand and
+  not those a filter hides, and a file does not say which it was: with a hidden row among its cells one is told of. A rule
+  of a conditional format does not know the rows, so there it is told of always.
+- **`XLOOKUP`** by halves (±2) of a list that is not sorted finds what Excel's steps happen on (xlookup.xlsx, 0.22): told of.
+- **Fixed on the way:** `T` of a range is its first cell; `ROWS` and `COLUMNS` count an array; `0:5` is a time; a reference across
+  sheets (`SUM(Sheet1:Sheet3!A1)`) is told of, and was #NAME?.
+- **Left out:** `AGGREGATE` (348 uses), `FREQUENCY` (273), the forecasts, the distributions, matrices, `CELL`, `HEX2DEC`, `DOLLAR`, `RAND`.
+- **Both profiles:** the same.
+- **Skills:** none needed. **Docs:** `scope.md`.
+- **Checks:** `tests/formula-results.test.ts`, eleven cases more with the results Excel stored in the corpus or Microsoft's
+  description gives, all failing on the code before.
+
 ### A time of day is taken to the whole second — 2026-12-23, reamkit 1.40.0 (v1 after 2a05baf)
 
 - **Change:** a cell with a time in its number format shows the second nearest to its number, or the nearest tenth, hundredth

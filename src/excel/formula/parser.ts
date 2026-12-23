@@ -52,6 +52,8 @@ export type Ast =
   | { readonly k: 'err'; readonly v: FErr }
   | { readonly k: 'cell'; readonly ref: CellRef; readonly sheet?: string }
   | { readonly k: 'range'; readonly a: CellRef; readonly b: CellRef; readonly sheet?: string }
+  /** `H2:INDEX(…)` — from one reference to another that has to be worked out. */
+  | { readonly k: 'span'; readonly a: Ast; readonly b: Ast }
   | { readonly k: 'name'; readonly name: string; readonly sheet?: string }
   | { readonly k: 'sref'; readonly ref: StructuredRef }
   /** An argument left out: `IF(A1,,2)`. */
@@ -177,9 +179,13 @@ class Parser {
     return this.parsePostfix();
   }
 
-  /** Parse a primary then fold any trailing postfix `%` percent operators. */
+  /** Parse a primary, the `:` that spans it to another, and any trailing `%`. */
   private parsePostfix(): Ast {
     let x = this.parsePrimary();
+    while (this.peek().kind === 'op' && this.peek().text === ':') {
+      this.next();
+      x = { k: 'span', a: x, b: this.parsePrimary() };
+    }
     while (this.peek().kind === 'op' && this.peek().text === '%') {
       this.next();
       x = { k: 'pct', x };
@@ -423,7 +429,7 @@ function columnToIndex(letters: string): number {
 }
 
 // …and back.
-function columnLetters(column: number): string {
+export function columnLetters(column: number): string {
   let out = '';
   for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26)) {
     out = String.fromCharCode(65 + ((n - 1) % 26)) + out;

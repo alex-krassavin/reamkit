@@ -222,7 +222,7 @@ export function toBool(v: FValue, ctx: EvalContext): boolean | FErr {
 const NUMBER_TEXT =
   /^([-+(]?)\s*(?:[$€£¥]\s*)?([-+]?)((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(e[-+]?\d+)?\s*(%?)(\)?)$/i;
 const ISO_DATE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
-const CLOCK = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
+const CLOCK = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/;
 
 /**
  * The number a text stands for where one is asked for, as Excel reads what is

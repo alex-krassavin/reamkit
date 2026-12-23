@@ -396,3 +396,219 @@ describe('formula results: another workbook', () => {
     }
   });
 });
+
+describe('formula results: the functions of worksheets', () => {
+  it('writes a number out as a cell of the format would', () => {
+    check([
+      ['TEXT(1234.567,"#,##0.00")', '1,234.57'],
+      ['TEXT(0.285,"0.0%")', '28.5%'],
+      ['TEXT(1234567898,"(###) ###-####")', '(123) 456-7898'],
+      ['TEXT(1234,"0000000")', '0001234'],
+      ['TEXT(12200000,"0.00E+00")', '1.22E+07'],
+      ['TEXT(1.2345678912,"General")', '1.234567891'],
+      ['TEXT(110000000000,"General")', '1.1E+11'],
+      ['TEXT(DATE(2026,12,23),"dddd, d mmmm yyyy")', 'Wednesday, 23 December 2026'],
+      ['TEXT("2008-02-29","yyyy")', '2008'],
+      ['TEXT("abc","0.00")', 'abc'],
+      ['TEXT("abc","0;0;0;-@-")', '-abc-'],
+      ['TEXT(TRUE,";;;-@-")', '-TRUE-'],
+      ['TEXT(#N/A,"0")', '#N/A'],
+      ['TEXT(1,"")', ''],
+      ['FIXED(1234.567,1)', '1,234.6'],
+      ['FIXED(1234.567,-1)', '1,230'],
+      ['FIXED(-1234.567,-1,TRUE)', '-1230'],
+      ['FIXED(44.332)', '44.33'],
+    ]);
+  });
+
+  it('tells of a format it would only guess at', () => {
+    const told: Array<string> = [];
+    const ctx = sheet([], told);
+    result('TEXT(45000,"TT.MM.JJJJ")', ctx);
+    result('TEXT(1234.5,"#.#|E+|#")', ctx);
+    result('TEXT(-0.5,"h:mm")', ctx);
+    result('TEXT(3.14,"s @ [h]")', ctx);
+    expect(told).toEqual([
+      'a number format in the letters of another language',
+      'the number format #.#|E+|#',
+      'a time before the first day, written out',
+      'the number format s @ [h]',
+    ]);
+  });
+
+  it('finds the last that is not greater with LOOKUP', () => {
+    const ctx = sheet([
+      [1, 'one', 5],
+      [3, 'three', 6],
+      [7, 'seven', 7],
+    ]);
+    check(
+      [
+        ['LOOKUP(5,A1:A3,B1:B3)', 'three'],
+        ['LOOKUP(0,A1:A3,B1:B3)', '#N/A'],
+        ['LOOKUP(9,A1:A3)', 7],
+        ['LOOKUP(4,A1:C3)', 6],
+        ['LOOKUP(6,{0,5,8},{"a","b","c"})', 'b'],
+        ['LOOKUP("C",{"a","b","c","d";1,2,3,4})', 3],
+      ],
+      ctx,
+    );
+  });
+
+  it('finds an equal, the next smaller or greater, or a pattern with XLOOKUP', () => {
+    const ctx = sheet([
+      [10, 'ten', 1],
+      [20, 'twenty', 2],
+      [10, 'again', 3],
+      [40, 'forty', 4],
+    ]);
+    check(
+      [
+        ['XLOOKUP(10,A1:A4,B1:B4)', 'ten'],
+        ['XLOOKUP(10,A1:A4,B1:B4,,0,-1)', 'again'],
+        ['XLOOKUP(30,A1:A4,B1:B4)', '#N/A'],
+        ['XLOOKUP(30,A1:A4,B1:B4,"none")', 'none'],
+        ['XLOOKUP(30,A1:A4,B1:B4,,-1)', 'twenty'],
+        ['XLOOKUP(30,A1:A4,B1:B4,,1)', 'forty'],
+        ['XLOOKUP(5,A1:A4,B1:B4,,-1)', '#N/A'],
+        ['XLOOKUP("t*y",B1:B4,A1:A4,,2)', 20],
+        ['SUM(XLOOKUP("forty",B1:B4,A1:C4))', 44],
+        ['XLOOKUP(40,A1:A4,B1:B4,,3)', '#VALUE!'],
+      ],
+      ctx,
+    );
+    const told: Array<string> = [];
+    result('XLOOKUP(20,A1:A3,B1:B3,,0,2)', sheet([[30], [20], [40]], told));
+    expect(told).toEqual(['a search by halves of a list that is not sorted']);
+  });
+
+  it('takes the least and the greatest of what fits', () => {
+    const ctx = sheet([
+      [89, 'a'],
+      [93, 'b'],
+      [96, 'b'],
+      [85, 'a'],
+    ]);
+    check(
+      [
+        ['MINIFS(A1:A4,B1:B4,"b")', 93],
+        ['MAXIFS(A1:A4,B1:B4,"a")', 89],
+        ['MAXIFS(A1:A4,B1:B4,"c")', 0],
+      ],
+      ctx,
+    );
+  });
+
+  it('makes references of numbers and texts', () => {
+    const ctx = sheet([
+      [1, 2, 'B1'],
+      [3, 4, 'A1:B2'],
+      [5, 6, 'no such'],
+    ]);
+    check(
+      [
+        ['OFFSET(A1,1,1)', 4],
+        ['OFFSET(A1,"2.1","1.9")', 6],
+        ['SUM(OFFSET(A1:B2,1,0))', 18],
+        ['SUM(OFFSET(A1:B2,0,0,3,1))', 9],
+        ['SUM(OFFSET(B3,0,0,-2,-2))', 18],
+        ['OFFSET(A1,-1,0)', '#REF!'],
+        ['INDIRECT(C1)', 2],
+        ['SUM(INDIRECT(C2))', 10],
+        ['INDIRECT(C3)', '#REF!'],
+        ['SUM(A1:INDEX(B1:B3,2))', 10],
+        ['SUM(A1:INDIRECT(ADDRESS(2,2)))', 10],
+        ['ADDRESS(2,3)', '$C$2'],
+        ['ADDRESS(2,3,2)', 'C$2'],
+        ['ADDRESS(2,3,2,FALSE)', 'R2C[3]'],
+        ['ADDRESS(2,3,3,TRUE,"[Book1]Sheet1")', '[Book1]Sheet1!$C2'],
+        ['ADDRESS(2,3,1,FALSE,"EXCEL SHEET")', "'EXCEL SHEET'!R2C3"],
+        ['ADDRESS(0,3)', '#VALUE!'],
+        ['HYPERLINK("http://poi.apache.org")', 'http://poi.apache.org'],
+        ['HYPERLINK("http://poi.apache.org","POI")', 'POI'],
+      ],
+      ctx,
+    );
+  });
+
+  it('works a loan out', () => {
+    check([
+      ['PMT(0.01,10,1)', -0.10558207655117136],
+      ['PMT("0.01","12","200","-300",TRUE)', 5.82661274042987],
+      ['PMT(0,10,1000)', -100],
+      ['FV(0.01,10,100)', -1046.2212541120473],
+      ['PV(0.1,10,1)', -6.1445671057046853],
+      ['NPER(0.01,1,10)', -9.5785940398131615],
+      ['ROUND(NPER(0.12/12,-100,-1000,10000,1),7)', 59.6738657],
+      ['ROUND(IPMT(0.1/12,1,36,8000),2)', -66.67],
+      ['ROUND(IPMT(0.1,3,3,8000),2)', -292.45],
+      ['ROUND(PPMT(0.1/12,1,24,2000),2)', -75.62],
+      ['ROUND(PPMT(0.08,10,10,200000),2)', -27598.05],
+      ['PPMT(0.08,11,10,200000)', '#NUM!'],
+      ['ROUND(NPV(10%,-10000,3000,4200,6800),2)', 1188.44],
+    ]);
+  });
+
+  it('counts working days and years of 360 days', () => {
+    check([
+      ['WORKDAY(DATE(2008,10,1),151)', 39933],
+      ['WORKDAY(DATE(2008,10,1),151,{39778,39786,39834})', 39938],
+      ['WORKDAY(DATE(2026,12,21),-1)', 46374],
+      ['NETWORKDAYS(DATE(2012,10,1),DATE(2013,3,1))', 110],
+      ['NETWORKDAYS(DATE(2012,10,1),DATE(2013,3,1),DATE(2012,11,22))', 109],
+      ['NETWORKDAYS(DATE(2013,3,1),DATE(2012,10,1))', -110],
+      ['DAYS360(DATE(1972,2,16),DATE(2012,2,16))', 14400],
+      ['DAYS360(DATE(2011,1,30),DATE(2011,2,1))', 1],
+      ['DAYS360(DATE(2011,1,1),DATE(2011,12,31))', 360],
+      ['DAYS360(DATE(2011,1,31),DATE(2011,12,31),TRUE)', 330],
+      ['TIMEVALUE("0:5")', 5 / 1440],
+      ['DATEVALUE("2008-02-29")', 39507],
+      ['DATEVALUE("39507")', '#VALUE!'],
+    ]);
+  });
+
+  it('rounds towards and away from 0 as the mode says', () => {
+    check([
+      ['CEILING.MATH(24.3,5)', 25],
+      ['CEILING.MATH(6.7)', 7],
+      ['CEILING.MATH(-8.1,2)', -8],
+      ['CEILING.MATH(-5.5,2,-1)', -6],
+      ['FLOOR.MATH(24.3,5)', 20],
+      ['FLOOR.MATH(-8.1,2)', -10],
+      ['FLOOR.MATH(-5.5,2,-1)', -4],
+      ['FLOOR.PRECISE(-3.2,-1)', -4],
+      ['ISO.CEILING(-4.3,-2)', -4],
+      ['CEILING.MATH(6.3,0.7)', 6.3],
+    ]);
+  });
+
+  it('turns a table on its side', () => {
+    const ctx = sheet([
+      [1, 2, 3],
+      [4, 5, 6],
+    ]);
+    check(
+      [
+        ['INDEX(TRANSPOSE(A1:C2),3,2)', 6],
+        ['ROWS(TRANSPOSE(A1:C2))', 3],
+        ['T(A1:C2)', ''],
+      ],
+      ctx,
+    );
+  });
+
+  it('tells what it cannot work out', () => {
+    const told: Array<string> = [];
+    const ctx = sheet([[1]], told);
+    result('SUBTOTAL(9,A1:A2)', ctx);
+    result('SUM(First:Last!A1)', ctx);
+    result('INDIRECT("R1C1",FALSE)', ctx);
+    result('WORKDAY(1,1E+9)', ctx);
+    expect(told).toEqual([
+      'the function SUBTOTAL',
+      'a reference across several sheets',
+      'INDIRECT of a reference written R1C1',
+      'a day too many working days away',
+    ]);
+  });
+});
