@@ -368,8 +368,7 @@ export function parseChart(
   const doughnut = group ? poIs(group, 'c:doughnutChart') : false;
   const radarStyle = type === 'radar' ? radarStyleOf(group!) : undefined;
   // §21.2.2.140/§21.2.2.228 — a 3-D pie is a tilted disc, by its view's
-  // elevation and turn; Excel writes `rotX="30"` for the one it inserts, and
-  // that is its view where the part states none.
+  // elevation and turn; Excel writes `rotX="30"` for the one it inserts.
   const view3D = poChildren(chart).find((c) => poIs(c, 'c:view3D'));
   const viewAngle = (tag: string, fallback: number): number => {
     const v = Number(poVal(view3D ? poChildren(view3D).find((c) => poIs(c, tag)) : undefined));
@@ -380,16 +379,16 @@ export function parseChart(
     poPercentAttr(view3D ? poChildren(view3D).find((c) => poIs(c, tag)) : undefined, 'val', 1) ??
     fallback;
   // An absent `c:rotX` is the schema's 0 — the disc seen edge on, as Excel's
-  // own PDF draws a 3-D pie whose view says only its perspective.
+  // own PDF draws a 3-D pie whose view says only its perspective. Office 2007
+  // leaves out the angles it sets by itself: 15 up and, but for a pie, 20 round.
+  const [plainRotX, plainRotY] = by2007 ? [15, 20] : [0, 0];
   const pie3D =
     group && poIs(group, 'c:pie3DChart')
-      ? { rotX: viewAngle('c:rotX', 0), rotY: viewAngle('c:rotY', 0) }
+      ? { rotX: viewAngle('c:rotX', plainRotX), rotY: viewAngle('c:rotY', 0) }
       : undefined;
   // §21.2.2.15 — 3-D bars are boxes, seen by the same view; the bars' depth is
   // the view's (§21.2.2.41, a percentage of a bar's width, 100 unsaid) and the
-  // room before and behind them the group's (§21.2.2.74, 150 unsaid). An
-  // angle unsaid is again 0, which Excel's PDF draws flat: aascu 5864.pptx's
-  // view says only that its axes are square.
+  // room before and behind them the group's (§21.2.2.74, 150 unsaid).
   const gapDepthRaw =
     group && poIs(group, 'c:bar3DChart')
       ? (poPercentAttr(
@@ -401,8 +400,8 @@ export function parseChart(
   const bar3D =
     group && poIs(group, 'c:bar3DChart')
       ? {
-          rotX: Math.min(90, Math.max(-90, viewAngle('c:rotX', 0))),
-          rotY: ((viewAngle('c:rotY', 0) % 360) + 360) % 360,
+          rotX: Math.min(90, Math.max(-90, viewAngle('c:rotX', plainRotX))),
+          rotY: ((viewAngle('c:rotY', plainRotY) % 360) + 360) % 360,
           depthPercent: Math.min(2000, Math.max(20, viewPercent('c:depthPercent', 100))),
           gapDepth: Number.isFinite(gapDepthRaw) ? Math.min(500, Math.max(0, gapDepthRaw)) : 150,
         }
@@ -416,6 +415,7 @@ export function parseChart(
           view3D,
           seriesAxisOf(serAxNode, resolveColor, autoRules?.axis),
           resolveColor,
+          [plainRotX, plainRotY],
         )
       : undefined;
   // §21.2.2.69/§21.2.2.11/§21.2.2.191 — its floor and walls, as they are filled
@@ -1862,6 +1862,7 @@ function surfaceSheetOf(
   view3D: PoNode | undefined,
   seriesAxis: ChartSeriesAxis | undefined,
   resolveColor: ColorResolver,
+  [plainRotX, plainRotY]: readonly [number, number],
 ): ChartSurfaceSheet {
   const own = (owner: PoNode | undefined, tag: string): PoNode | undefined =>
     owner && poChildren(owner).find((c) => poIs(c, tag));
@@ -1884,8 +1885,8 @@ function surfaceSheetOf(
   const height = number('c:hPercent', NaN);
   const view: ChartView3D | undefined = poIs(group, 'c:surface3DChart')
     ? {
-        rotX: Math.min(90, Math.max(-90, number('c:rotX', 0))),
-        rotY: ((number('c:rotY', 0) % 360) + 360) % 360,
+        rotX: Math.min(90, Math.max(-90, number('c:rotX', plainRotX))),
+        rotY: ((number('c:rotY', plainRotY) % 360) + 360) % 360,
         ...(Number.isFinite(height) ? { heightPercent: Math.min(500, Math.max(5, height)) } : {}),
         depthPercent: Math.min(2000, Math.max(20, number('c:depthPercent', 100))),
         ...(poToggle(own(view3D, 'c:rAngAx')) === true ? { rightAngles: true as const } : {}),

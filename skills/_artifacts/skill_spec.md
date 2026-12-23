@@ -6193,6 +6193,9 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
 - **Bars below zero** (`c:invertIfNegative`, §21.2.2.86) are turned round where nothing is said. Measured on `ch7a-rest`: absent, without a `val` and with 1 alike, white
   with a black rule of 0.75 pt, whatever the theme's rules are; a gradient runs the other way and has no such rule. Inferred: that a bar whose series states a rule keeps it, and
   that a colour of `c14:invertSolidFillFmt` has none. LibreOffice 26.8 never turns a bar, not even for 1, so under its profile none is. No page of the 71 corpus files with charts changes.
+- **The angles of a 3-D view** (`c:rotX`, `c:rotY`, §21.2.2.228) are 15 up and 20 round in a file of 2007, a pie's 15 and 0; elsewhere 0, as measured before. Inferred for 2007, whose files
+  LibreOffice 26.8 draws so; the probe `ch13-unsaid12` asks. Five corpus files change: the flat strips of 45544.xlsx and of
+  45540_classic_Header.xlsx and _Footer.xlsx are tilted discs now, and the columns of chart-prop.docx and of slide 5 of 5864.pptx boxes seen from the side, all as in LibreOffice.
 - **Skills:** none speaks of what a chart leaves unsaid.
 - **Checks:** `tests/chart-unsaid.test.ts`, a case for each element, the same chart read as a file of 2007 and as one of today.
 

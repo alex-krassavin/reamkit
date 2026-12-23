@@ -63,4 +63,14 @@ describe('what a chart leaves unsaid', () => {
     expect(colours(today).filter((hex) => hex === 'FFFFFF')).toHaveLength(2);
     expect(colours(in2007)).not.toContain('FFFFFF');
   });
+
+  it('is a view square on, and 15 degrees up and 20 round in Office 2007', () => {
+    const view = '<c:view3D><c:perspective val="30"/></c:view3D>';
+    const [bars, bars2007] = both({ kind: 'bar3DChart', before: view });
+    expect(bars.bar3D).toMatchObject({ rotX: 0, rotY: 0 });
+    expect(bars2007.bar3D).toMatchObject({ rotX: 15, rotY: 20 });
+    const [pie, pie2007] = both({ kind: 'pie3DChart', before: view });
+    expect(pie.pie3D).toEqual({ rotX: 0, rotY: 0 });
+    expect(pie2007.pie3D).toEqual({ rotX: 15, rotY: 0 });
+  });
 });
