@@ -3,8 +3,10 @@
 // the same things of it, and Word draws them alike.
 
 import type { Pt } from '@/core/ir';
-import type { RunProperties, ShapeLine, ShapeTextBody } from '@/core/document-model';
+import type { RunProperties, ShapeFill, ShapeLine, ShapeTextBody } from '@/core/document-model';
 import { followsPath, isTextWarp } from '@/core/drawingml/text-warp';
+import { optComplex, optProperty } from '@/core/ole/office-art';
+import { meanOfGradient } from '@/core/drawingml/office-shade';
 import { pt } from '@/core/ir';
 
 /** The words a text path draws, and how. */
@@ -27,6 +29,29 @@ export interface TextPathPaint {
   /** How opaque the fill is, `0..1`; 0 where the shape has none. */
   readonly alpha?: number;
   readonly line?: ShapeLine;
+}
+
+/**
+ * What a text path's letters are drawn in: the shape's ground, a gradient's mean
+ * colour and black for a picture, as VML's are (see `vmlWordArtBody`), and its line.
+ *
+ * @param fill The shape's ground.
+ * @param line Its line, where it has one.
+ * @returns The letters' paint.
+ */
+export function textPathPaint(fill: ShapeFill, line: ShapeLine | undefined): TextPathPaint {
+  const colorHex =
+    fill.kind === 'picture'
+      ? '000000'
+      : fill.gradient
+        ? meanOfGradient(fill.gradient)
+        : fill.colorHex;
+  const alpha = fill.kind === 'none' ? 0 : fill.alpha;
+  return {
+    ...(colorHex ? { colorHex } : {}),
+    ...(alpha !== undefined ? { alpha } : {}),
+    ...(line ? { line } : {}),
+  };
 }
 
 /**
@@ -91,6 +116,56 @@ export function textPathBody(
     warp: warpOf(path),
     ...(path.trimmed ? none : {}),
   };
+}
+
+const PROP_GTEXT_STRING = 0x00c0; // a text path's words (gtextUNICODE)
+const PROP_GTEXT_FONT = 0x00c5; // …and the face they are in
+const PROP_GTEXT_BOOLS = 0x00ff; // its values below, each stated by a flag 16 bits up
+const GTEXT_ON = 0x4000; // fGtext: the shape is a text path
+const GTEXT_TRIMMED = 0x0200; // gtextFShrinkFit: its box is that of the letters' ink
+const GTEXT_BOLD = 0x0020;
+const GTEXT_ITALIC = 0x0010;
+
+/**
+ * [MS-ODRAW] §2.3.22 — the words of a binary shape that is a text path: WordArt,
+ * and the watermark Word's own Design > Watermark puts in a header. One says so
+ * by fGtext or by its shape type, whose default that is.
+ *
+ * @param shapeType The MSOSPT.
+ * @param opt       The shape's FOPT body and property count, where it has one.
+ * @returns The text path, or `undefined` for a shape that is none.
+ */
+export function readTextPath(
+  shapeType: number,
+  opt: { readonly data: Uint8Array; readonly count: number } | undefined,
+): TextPath | undefined {
+  if (!opt) return undefined;
+  const bools = optProperty(opt.data, opt.count, PROP_GTEXT_BOOLS) ?? 0;
+  const flag = (bit: number): boolean | undefined =>
+    (bools & (bit << 16)) === 0 ? undefined : (bools & bit) !== 0;
+  if (!(flag(GTEXT_ON) ?? isTextPathType(shapeType))) return undefined;
+  const string = utf16Text(optComplex(opt.data, opt.count, PROP_GTEXT_STRING));
+  if (string.trim() === '') return undefined;
+  const fontFamily = utf16Text(optComplex(opt.data, opt.count, PROP_GTEXT_FONT));
+  return {
+    string,
+    ...(fontFamily !== '' ? { fontFamily } : {}),
+    bold: flag(GTEXT_BOLD) ?? false,
+    italic: flag(GTEXT_ITALIC) ?? false,
+    trimmed: flag(GTEXT_TRIMMED) ?? false,
+    shapeType,
+  };
+}
+
+/** A property's UTF-16 string, up to its NUL; empty where it has none. */
+function utf16Text(blob: Uint8Array | undefined): string {
+  let out = '';
+  for (let i = 0; blob && i + 1 < blob.length; i += 2) {
+    const unit = (blob[i] ?? 0) | ((blob[i + 1] ?? 0) << 8);
+    if (unit === 0) break;
+    out += String.fromCharCode(unit);
+  }
+  return out;
 }
 
 /** Whether a shape type is one of the text paths: `o:spt` 136 to 175. */

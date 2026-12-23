@@ -836,6 +836,25 @@ function circularArrow(v: (index: number) => number): Outline {
   };
 }
 
+// …and those of them Word draws as thick across as down, by a preset after all: a
+// ring's thickness is that share of its box's harmonic mean, and the arrow's
+// stripes go by its shorter side (Word's print of our probe spt2, 100 by 60 pt
+// and 60 by 100, two values each).
+const evenRing: Guides = ({ at, wide, tall }) => ({
+  adj: (at(0) * 2 * wide * tall) / (wide + tall),
+});
+const WORD_RULES: ReadonlyMap<number, readonly [preset: string, rule: PresetRule]> = new Map([
+  [23, ['donut', [[5400], evenRing]]],
+  [57, ['noSmoking', [[2700], evenRing]]],
+  [
+    93,
+    [
+      'stripedRightArrow',
+      [[16200, 5400], ({ at, wide }) => ({ adj1: 1 - 2 * at(1), adj2: (1 - at(0)) * wide })],
+    ],
+  ],
+]);
+
 /** §20.1.9.12 — `value` 21600ths of the shape's width or height, as a guide. */
 const guide = (name: string, of: 'w' | 'h', value: number): ShapeGuide => ({
   name,
@@ -851,6 +870,7 @@ const guide = (name: string, of: 'w' | 'h', value: number): ShapeGuide => ({
  * @param heightPt  Its height.
  * @param adjust    The adjust values it states (see {@link statedAdjust}); one left out has the
  *                  type's default.
+ * @param reader    Whose drawing it is: Word's differs in three types.
  * @returns A DrawingML preset with its values, an outline with its text rectangle where no
  *          preset draws the type, or `undefined` for a type with neither.
  */
@@ -859,8 +879,10 @@ export function legacyGeometry(
   widthPt: number,
   heightPt: number,
   adjust: ReadonlyArray<number | undefined> = [],
+  reader: 'excel' | 'word' = 'excel',
 ): ShapeGeometry | undefined {
-  const outline = OUTLINE_RULES.get(shapeType);
+  const byWord = reader === 'word' ? WORD_RULES.get(shapeType) : undefined;
+  const outline = byWord ? undefined : OUTLINE_RULES.get(shapeType);
   if (outline) {
     const [defaults, draw] = outline;
     const { commands, text } = draw((i) => adjust[i] ?? defaults[i] ?? 0);
@@ -880,9 +902,8 @@ export function legacyGeometry(
       },
     };
   }
-  const preset = SHAPE_TYPE_PRESETS.get(shapeType);
+  const [preset, rule] = byWord ?? [SHAPE_TYPE_PRESETS.get(shapeType), PRESET_RULES.get(shapeType)];
   if (preset === undefined) return undefined;
-  const rule = PRESET_RULES.get(shapeType);
   if (!rule) return { kind: 'preset', preset, adjust: new Map() };
   const [defaults, guides] = rule;
   const short = Math.min(widthPt, heightPt);
@@ -957,7 +978,13 @@ export function arcGeometry(
     pathWidth: right - left,
     pathHeight: bottom - top,
     commands,
-    face: [...commands, { kind: 'line', x: cx, y: cy }, { kind: 'close' }],
+    parts: [
+      {
+        commands: [...commands, { kind: 'line', x: cx, y: cy }, { kind: 'close' }],
+        unstroked: true,
+      },
+      { commands, unfilled: true },
+    ],
   };
 }
 

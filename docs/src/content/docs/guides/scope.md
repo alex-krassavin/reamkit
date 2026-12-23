@@ -705,11 +705,13 @@ yourself, or `{ images: 'drop' }` to omit them.
   BIFF chart substream, plotted from the worksheet cells its AI records reference)
   and **drawing shapes** (autoshapes + text boxes, from the Escher shape records and
   their TXO text) are read — drawn by their shape type and the values it is adjusted to,
-  or by a freeform's own path, turned and mirrored as the file says, each placed and
+  or by a freeform's own path, filled and lined in the shape's own words or in the
+  workbook's defaults, turned and mirrored as the file says, each placed and
   sized on the sheet's own columns and rows, since a `.xls` drawing anchors to cells,
   and a grouped shape through the group that anchors it. The loss report names, sheet by
   sheet, what is not drawn: form controls, drawings inside a chart, a picture whose
-  image cannot be read or that is cropped, a freeform with arcs in its path — plus **cell hyperlinks** (the HLINK record's URL moniker), the **page-setup
+  image cannot be read or that is cropped, a ground with a pattern, a freeform whose path
+  cannot be read — plus **cell hyperlinks** (the HLINK record's URL moniker), the **page-setup
   print model** (orientation, scale, fit-to-page, margins, gridlines, centering,
   header/footer and manual page breaks), **defined names** (named ranges plus the
   print area and repeated titles, from the NAME records), **cell comments** (the
@@ -1158,8 +1160,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   format for byte-exact fidelity, but each is a _missing detail, never a wrong one_:
   a legacy `.ppt` shape's
   **palette-relative colour** (literal, scheme- and system-relative colours resolve),
-  a rare **arc / ellipse freeform segment** (it falls back to the path's preset
-  bounds) or **WordArt's effects** (the word, its size, its face and its fill
+  a rare **freeform with an ellipse given by its angles** (it falls back to the path's
+  preset bounds) or **WordArt's effects** (the word, its size, its face and its fill
   colour are drawn, centred in its box; the curve it is bent through, a texture
   through its glyphs and a shadow are not — a `.pptx`'s WordArt is bent through
   its curve); in a legacy `.xls`, a 2007 **Excel table's** banded style / autofilter

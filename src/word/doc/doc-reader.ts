@@ -87,14 +87,13 @@ import type {
   DocTc,
 } from '@/word/doc/doc-text';
 
-import type { TextPathPaint } from '@/word/word-art';
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
 import { formatCounter, startsAgain } from '@/core/numbering';
-import { meanOfGradient, officeGradient } from '@/core/drawingml/office-shade';
 import { isCfb, openCfb } from '@/core/ole/cfb';
 import {
   customGeometryOf,
   isLineShapeType,
+  shapeFillOf,
   shapeLineOf,
   textAnchorOf,
 } from '@/core/ole/office-art';
@@ -102,7 +101,7 @@ import { legacyGeometry } from '@/core/ole/legacy-shapes';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { extractDocContent, listLevel } from '@/word/doc/doc-text';
 import { lcidTag } from '@/word/doc/lcid';
-import { textPathBody } from '@/word/word-art';
+import { textPathBody, textPathPaint } from '@/word/word-art';
 import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
 import { stBorderRule } from '@/word/st-border';
 
@@ -1403,22 +1402,13 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
           imageResource: resources.put(s.picture),
           ...(s.tiled ? { tiled: true } : {}),
         }
-      : s.gradient && area
-        ? {
-            kind: 'gradient',
-            gradient: officeGradient(s.gradient),
-          }
-        : s.fillHex !== undefined && area
-          ? {
-              kind: 'solid',
-              colorHex: s.fillHex,
-              ...(s.fillAlpha !== undefined ? { alpha: s.fillAlpha } : {}),
-            }
-          : { kind: 'none' };
+      : area
+        ? shapeFillOf(s)
+        : { kind: 'none' };
   const width = twipsToPt(s.widthTwips);
   const height = twipsToPt(s.heightTwips);
   const letters = s.textPath
-    ? textPathBody(s.textPath, textPathPaint(s, fill), width, height)
+    ? textPathBody(s.textPath, textPathPaint(fill, s.line && shapeLineOf(s.line)), width, height)
     : undefined;
   if (letters) {
     return {
@@ -1478,7 +1468,7 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
       : {}),
     geometry: s.path
       ? customGeometryOf(s.path)
-      : (legacyGeometry(s.shapeType, width, height, s.adjust) ?? {
+      : (legacyGeometry(s.shapeType, width, height, s.adjust, 'word') ?? {
           kind: 'preset',
           preset: 'rect',
           adjust: new Map(),
@@ -1488,22 +1478,6 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
     ...(transform ? { transform } : {}),
     ...(body ? { text: body } : {}),
     paragraphProperties: {},
-  };
-}
-
-// What a text path's letters are drawn in: the shape's fill, a gradient's mean
-// colour and black for a picture, as VML's are (see `vmlWordArtBody`), and its line.
-function textPathPaint(s: DocShape, fill: ShapeFill): TextPathPaint {
-  const colorHex = s.picture
-    ? '000000'
-    : fill.gradient
-      ? meanOfGradient(fill.gradient)
-      : fill.colorHex;
-  const alpha = fill.kind === 'none' ? 0 : fill.alpha;
-  return {
-    ...(colorHex ? { colorHex } : {}),
-    ...(alpha !== undefined ? { alpha } : {}),
-    ...(s.line ? { line: shapeLineOf(s.line) } : {}),
   };
 }
 

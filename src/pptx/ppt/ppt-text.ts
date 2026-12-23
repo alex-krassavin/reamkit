@@ -43,6 +43,7 @@ import { isCfb, openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
   PROP_ADJUST_VALUE,
+  directColor,
   isFilledByDefault,
   isLineShapeType,
   optComplex,
@@ -211,9 +212,6 @@ const SLIDE_FLAG_MASTER_SCHEME = 0x0002;
 // OfficeArtCOLORREF flags byte (§2.2.2): fSchemeIndex ⇒ the red byte is an index
 // (0–7) into the colour scheme; flags 0 ⇒ a literal sRGB value.
 const COLORREF_SCHEME_INDEX = 0x08;
-// OfficeArtCOLORREF fSysIndex (§2.2.2): the low 16 bits are a Windows system-colour
-// index; values < 0xF0 map directly, 0xF0–0xF7 are procedural (PPT-8).
-const COLORREF_SYS_INDEX = 0x10;
 const FBSE_FODELAY_OFFSET = 28; // foDelay in the FBSE data (record offset 36 − 8-byte header)
 // OfficeArtFSP flags (§2.2.40): skip groups, the patriarch and the background shape.
 const FSP_FLAG_GROUP = 0x0001;
@@ -2453,25 +2451,6 @@ function parsePictureCrop(d: Uint8Array, count: number): PptImage['crop'] {
   return 1 - crop.left - crop.right > 0 && 1 - crop.top - crop.bottom > 0 ? crop : undefined;
 }
 
-// The Windows system colours an OfficeArtCOLORREF fSysIndex can name (the default
-// scheme every offline renderer falls back to), by GetSysColor index. Only the
-// values an actual shape fill / line uses in practice are mapped; an index of
-// 0xF0–0xF7 names another colour of the shape (`readShapeColor`).
-const SYS_COLORS: ReadonlyMap<number, string> = new Map([
-  [5, 'FFFFFF'], // WINDOW
-  [6, '000000'], // WINDOWFRAME
-  [7, '000000'], // MENUTEXT
-  [8, '000000'], // WINDOWTEXT
-  [13, '0078D7'], // HIGHLIGHT
-  [14, 'FFFFFF'], // HIGHLIGHTTEXT
-  [15, 'F0F0F0'], // BTNFACE / 3DFACE
-  [16, 'A0A0A0'], // BTNSHADOW
-  [18, '000000'], // BTNTEXT
-  [20, 'FFFFFF'], // 3DHIGHLIGHT
-  [23, '000000'], // INFOTEXT
-  [24, 'FFFFE1'], // INFOBK
-]);
-
 // An OPT colour property → 6-hex RGB. A literal sRGB value (flags byte 0) is taken
 // directly; a scheme-relative value (fSchemeIndex) resolves through the slide's
 // colour scheme (PPT-6); a system colour (fSysIndex) resolves through the default
@@ -2489,14 +2468,7 @@ function optColor(
 // An OfficeArtCOLORREF's value → 6-hex RGB, by the rules above.
 function colorOf(v: number | undefined, scheme: SchemeColors | undefined): string | undefined {
   if (v === undefined) return undefined;
-  const flags = v >>> 24;
-  if (flags === 0) return `${hex2(v & 0xff)}${hex2((v >> 8) & 0xff)}${hex2((v >> 16) & 0xff)}`;
-  if (flags === COLORREF_SCHEME_INDEX && scheme) {
-    const idx = v & 0xff;
-    if (idx < scheme.length) return scheme[idx];
-  }
-  if (flags === COLORREF_SYS_INDEX) return SYS_COLORS.get(v & 0xffff);
-  return undefined;
+  return v >>> 24 === COLORREF_SCHEME_INDEX ? scheme?.[v & 0xff] : directColor(v);
 }
 
 /**

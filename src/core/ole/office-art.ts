@@ -8,13 +8,15 @@ import type {
   FormulaPath,
   FormulaPathCmd,
   LineEnd,
+  ShapeFill,
   ShapeGeometry,
   ShapeLine,
   ShapeTextBody,
 } from '@/core/document-model';
 import type { ColorChange, OfficeShade } from '@/core/drawingml/office-shade';
-import { changedColor } from '@/core/drawingml/office-shade';
+import { changedColor, officeGradient } from '@/core/drawingml/office-shade';
 import { pt } from '@/core/ir';
+import { OutlinePen } from '@/core/ole/outline-pen';
 
 // Freeform geometry OPT properties (§2.3.6 / [MS-ODRAW]); the bounds are simple
 // LONGs, the vertices / segment info complex array properties (PPT-7).
@@ -48,6 +50,7 @@ const FILL_SHADE_SHAPE = 6;
 const FILL_SHADE_TITLE = 8;
 // The outline's properties (§2.3.8).
 const PROP_LINE_COLOR = 0x01c0;
+const PROP_LINE_OPACITY = 0x01c1; // §2.3.8.2, 16.16 fixed
 const PROP_LINE_BACK_COLOR = 0x01c2;
 const PROP_LINE_BOOLS = 0x01ff;
 const LINE_LINE = 0x08; // fLine
@@ -67,6 +70,8 @@ const EMU_PER_PT = 12700;
 /** A shape's outline: its colour, width, dashes and arrowheads. */
 export interface OfficeArtLine {
   readonly colorHex: string;
+  /** How opaque it is, below 1. */
+  readonly alpha?: number;
   readonly widthEmu: number;
   /** MSOLINEDASHING — 0 solid. */
   readonly dashing: number;
@@ -111,8 +116,17 @@ export interface OfficeArtGeometry {
   readonly pathWidth: number;
   readonly pathHeight: number;
   readonly commands: ReadonlyArray<OfficeArtPathCmd>;
-  /** What is filled, where it is not what `commands` go round: an arc's is its sector. */
-  readonly face?: ReadonlyArray<OfficeArtPathCmd>;
+  /** The paths it is painted in, one over the other, where it is not one filled and stroked. */
+  readonly parts?: ReadonlyArray<OfficeArtPathPart>;
+}
+
+/** A path of a shape, and what is painted of it. */
+export interface OfficeArtPathPart {
+  readonly commands: ReadonlyArray<OfficeArtPathCmd>;
+  /** Set where the shape's fill leaves it out. */
+  readonly unfilled?: true;
+  /** Set where the shape's line does. */
+  readonly unstroked?: true;
 }
 
 /**
@@ -199,104 +213,135 @@ export function signedLong(v: number | undefined): number | undefined {
 }
 
 const MAX_PATH_ELEMS = 20000; // a sane cap on a freeform's vertex / segment count
+const GEO_UNIT = 21600; // §2.3.6.3 — how wide and high the space is that states no bounds
+
+interface PathPlace {
+  readonly x: number;
+  readonly y: number;
+}
 
 /**
  * A freeform shape's exact custom geometry: walk the pSegmentInfo opcodes,
  * pulling points from pVertices, into path commands in the geometry-bounds space.
- * The opcode's top 3 bits are the MSOPATHTYPE (lineTo 0, curveTo 1, moveTo 2,
- * close 3, end 4, escape 5); a lineTo/moveTo consumes one point, a curveTo three
- * (a cubic bezier), close/end none. An arc / ellipse escape (which would consume
- * points for a curve we do not synthesize) makes the whole path bail to its preset
- * — a missing custom geometry, never a mis-aligned one. Mirrors POI HSLFAutoShape.
  *
  * @param d     The FOPT record's body.
  * @param count Its property count.
- * @returns The path in its geometry-bounds space, or `undefined`.
+ * @returns The path in its geometry-bounds space, or `undefined` where it has none,
+ *   or a piece no file has shown us (§2.4.31: an ellipse by its angles, an extension).
  */
 export function readFreeformGeometry(d: Uint8Array, count: number): OfficeArtGeometry | undefined {
   const vBlob = optComplex(d, count, PROP_VERTICES);
   const sBlob = optComplex(d, count, PROP_SEGMENT_INFO);
-  if (!vBlob || !sBlob) return undefined;
-
-  // The vertices: each a POINT — an i16 pair (4-byte element) or i32 pair (8-byte).
-  const vh = arrayHeader(vBlob);
-  if (!vh || vh.count > MAX_PATH_ELEMS) return undefined;
-  const verts: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < vh.count; i++) {
-    const off = vh.base + i * vh.size;
-    if (off + vh.size > vBlob.length) break;
-    if (vh.size >= 8) verts.push({ x: i32(vBlob, off), y: i32(vBlob, off + 4) });
-    else if (vh.size >= 4) verts.push({ x: i16(vBlob, off), y: i16(vBlob, off + 2) });
-    else return undefined;
-  }
-  if (verts.length === 0) return undefined;
-
-  const sh = arrayHeader(sBlob);
-  if (!sh || sh.size < 2 || sh.count > MAX_PATH_ELEMS) return undefined;
-
-  // The geometry-bounds box; absent extents fall back to the vertices' own range.
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const v of verts) {
-    if (v.x < minX) minX = v.x;
-    if (v.x > maxX) maxX = v.x;
-    if (v.y < minY) minY = v.y;
-    if (v.y > maxY) maxY = v.y;
-  }
-  const left = signedLong(optProperty(d, count, PROP_GEO_LEFT)) ?? minX;
-  const top = signedLong(optProperty(d, count, PROP_GEO_TOP)) ?? minY;
-  const right = signedLong(optProperty(d, count, PROP_GEO_RIGHT)) ?? maxX;
-  const bottom = signedLong(optProperty(d, count, PROP_GEO_BOTTOM)) ?? maxY;
-  const pathWidth = right - left;
-  const pathHeight = bottom - top;
-  if (!(pathWidth > 0) || !(pathHeight > 0) || pathWidth > 1e7 || pathHeight > 1e7)
+  const places = vBlob && readVertices(vBlob);
+  const segments = sBlob && arrayHeader(sBlob);
+  if (!places || !segments || segments.size < 2 || segments.count > MAX_PATH_ELEMS)
     return undefined;
 
-  const commands: Array<OfficeArtPathCmd> = [];
-  let vi = 0;
-  let drew = false; // a path needs at least one drawing (line / curve) segment
-  for (let i = 0; i < sh.count; i++) {
-    const off = sh.base + i * sh.size;
+  // §2.3.6.1–.4 — the space the vertices are counted in.
+  const side = (id: number, otherwise: number): number =>
+    signedLong(optProperty(d, count, id)) ?? otherwise;
+  const left = side(PROP_GEO_LEFT, 0);
+  const top = side(PROP_GEO_TOP, 0);
+  const width = side(PROP_GEO_RIGHT, GEO_UNIT) - left;
+  const height = side(PROP_GEO_BOTTOM, GEO_UNIT) - top;
+  if (!(width > 0) || !(height > 0) || width > 1e7 || height > 1e7) return undefined;
+
+  const pen = new OutlinePen({ left, top, width, height });
+  let used = 0;
+  for (let i = 0; i < segments.count; i++) {
+    const off = segments.base + i * segments.size;
     if (off + 2 > sBlob.length) break;
-    const type = (u16(sBlob, off) >> 13) & 0x7;
-    if (type === 2) {
-      const v = verts[vi++];
-      if (!v) break;
-      commands.push({ kind: 'move', x: v.x - left, y: v.y - top });
-    } else if (type === 0) {
-      const v = verts[vi++];
-      if (!v) break;
-      commands.push({ kind: 'line', x: v.x - left, y: v.y - top });
-      drew = true;
-    } else if (type === 1) {
-      const c1 = verts[vi++];
-      const c2 = verts[vi++];
-      const e = verts[vi++];
-      if (!c1 || !c2 || !e) break;
-      commands.push({
-        kind: 'cubic',
-        x1: c1.x - left,
-        y1: c1.y - top,
-        x2: c2.x - left,
-        y2: c2.y - top,
-        x: e.x - left,
-        y: e.y - top,
-      });
-      drew = true;
-    } else if (type === 3) {
-      commands.push({ kind: 'close' });
-    } else if (type === 4) {
-      break; // msopathEnd
-    } else if (type === 5) {
-      // An escape: low-range codes (arc / ellipse / extension) consume points for
-      // geometry we do not model — bail; high-range codes are render hints, skip.
-      if (((u16(sBlob, off) >> 8) & 0x1f) < 0x0a) return undefined;
-    }
+    const word = u16(sBlob, off);
+    const takes = verticesOf(word);
+    if (takes === undefined) return undefined;
+    if (used + takes > places.length) break;
+    drawSegment(pen, word, places.slice(used, used + takes));
+    used += takes;
   }
-  return drew ? { pathWidth, pathHeight, commands } : undefined;
+  return pen.geometry();
 }
+
+// The vertices: each a POINT (§2.2.55), a pair of 16-bit or 32-bit numbers.
+function readVertices(blob: Uint8Array): Array<PathPlace> | undefined {
+  const head = arrayHeader(blob);
+  if (!head || head.count > MAX_PATH_ELEMS || head.size < 4) return undefined;
+  const out: Array<PathPlace> = [];
+  for (let i = 0; i < head.count; i++) {
+    const off = head.base + i * head.size;
+    if (off + head.size > blob.length) break;
+    out.push(
+      head.size >= 8
+        ? { x: i32(blob, off), y: i32(blob, off + 4) }
+        : { x: i16(blob, off), y: i16(blob, off + 2) },
+    );
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+// §2.4.30 MSOPATHTYPE, the top three bits of a segment.
+const PATH_LINE = 0;
+const PATH_CURVE = 1;
+const PATH_MOVE = 2;
+const PATH_CLOSE = 3;
+const PATH_END = 4;
+const PATH_ESCAPE = 5;
+// §2.4.31 MSOPATHESCAPE, the five below them. Those over 0x0b say how a path is
+// edited, not how it is drawn.
+const ESCAPE_ARC_TO = 3;
+const ESCAPE_CLOCKWISE_ARC = 6;
+const ESCAPE_QUARTER_X = 7;
+const ESCAPE_QUARTER_Y = 8;
+const ESCAPE_QUADRATIC = 9;
+const ESCAPE_NO_FILL = 0x0a;
+const ESCAPE_NO_LINE = 0x0b;
+
+const escapeOf = (word: number): number => (word >> 8) & 0x1f;
+
+// How many vertices a segment (§2.2.53, §2.2.54) takes; `undefined` for a piece
+// we do not draw.
+function verticesOf(word: number): number | undefined {
+  const type = word >> 13;
+  const times = Math.max(1, word & 0x1fff);
+  if (type === PATH_MOVE) return 1;
+  if (type === PATH_LINE) return times;
+  if (type === PATH_CURVE) return times * 3;
+  if (type !== PATH_ESCAPE || escapeOf(word) >= ESCAPE_NO_FILL) return 0;
+  return escapeOf(word) < ESCAPE_ARC_TO ? undefined : word & 0xff;
+}
+
+function drawSegment(pen: OutlinePen, word: number, own: ReadonlyArray<PathPlace>): void {
+  const type = word >> 13;
+  const [first] = own;
+  if (type === PATH_MOVE && first) pen.move(first);
+  else if (type === PATH_LINE) for (const to of own) pen.line(to);
+  else if (type === PATH_CURVE) {
+    for (const [c1, c2, to] of inTurns(own, 3)) if (c1 && c2 && to) pen.cubic(c1, c2, to);
+  } else if (type === PATH_CLOSE) pen.close();
+  else if (type === PATH_END) pen.end();
+  else if (type === PATH_ESCAPE) drawEscape(pen, escapeOf(word), own);
+}
+
+function drawEscape(pen: OutlinePen, code: number, own: ReadonlyArray<PathPlace>): void {
+  if (code === ESCAPE_NO_FILL) pen.leaveUnfilled();
+  else if (code === ESCAPE_NO_LINE) pen.leaveUnstroked();
+  else if (code === ESCAPE_QUADRATIC) for (const point of own) pen.control(point);
+  else if (code === ESCAPE_QUARTER_X || code === ESCAPE_QUARTER_Y)
+    own.forEach((to, i) => pen.quarter(to, (code === ESCAPE_QUARTER_X) === (i % 2 === 0)));
+  else if (code <= ESCAPE_CLOCKWISE_ARC)
+    inTurns(own, 4).forEach(([corner, opposite, from, to], i) => {
+      // 3 and 4 go round against the clock, 5 and 6 with it; 3 and 5 are led to.
+      if (corner && opposite && from && to)
+        pen.arc([corner, opposite], from, to, code >= 5, code % 2 === 1 || i > 0);
+    });
+}
+
+const inTurns = (
+  places: ReadonlyArray<PathPlace>,
+  size: number,
+): ReadonlyArray<ReadonlyArray<PathPlace>> =>
+  Array.from({ length: Math.floor(places.length / size) }, (_, i) =>
+    places.slice(i * size, (i + 1) * size),
+  );
 
 /**
  * A freeform path as the document model's geometry: the `kind` tag becomes
@@ -307,12 +352,16 @@ export function readFreeformGeometry(d: Uint8Array, count: number): OfficeArtGeo
  * @returns The geometry a ShapeBlock draws.
  */
 export function customGeometryOf(g: OfficeArtGeometry): ShapeGeometry {
-  if (g.face) {
-    const size = { width: g.pathWidth, height: g.pathHeight };
-    const paths: ReadonlyArray<FormulaPath> = [
-      { ...size, unstroked: true, commands: g.face.map(formulaCommand) },
-      { ...size, fillMode: 'none', commands: g.commands.map(formulaCommand) },
-    ];
+  if (g.parts) {
+    const paths = g.parts.map(
+      (part): FormulaPath => ({
+        width: g.pathWidth,
+        height: g.pathHeight,
+        ...(part.unfilled ? { fillMode: 'none' } : {}),
+        ...(part.unstroked ? { unstroked: true } : {}),
+        commands: part.commands.map(formulaCommand),
+      }),
+    );
     return { kind: 'custom', formulas: { adjust: [], guides: [], paths } };
   }
   const commands: Array<CustomPathCmd> = g.commands.map((c) =>
@@ -437,8 +486,94 @@ export function isFilledByDefault(shapeType: number): boolean {
  * @returns `0..1` where something shows through the fill, else `undefined`.
  */
 export function readFillAlpha(prop: (id: number) => number | undefined): number | undefined {
-  const fixed = prop(PROP_FILL_OPACITY);
-  return fixed !== undefined && fixed < 0x10000 ? fixed / 0x10000 : undefined;
+  return shareOf(prop(PROP_FILL_OPACITY));
+}
+
+// An opacity in 65536ths; `undefined` for none stated, and for a whole one.
+const shareOf = (fixed: number | undefined): number | undefined =>
+  fixed !== undefined && fixed < 0x10000 ? fixed / 0x10000 : undefined;
+
+/** What a binary drawing's shape is painted with. */
+export interface OfficeArtPaint {
+  /** Its ground's colour, the first of a shade's two; absent, it has no ground. */
+  readonly fillHex?: string;
+  readonly fillAlpha?: number;
+  readonly gradient?: OfficeShade;
+  /** Its line; absent, it has none. */
+  readonly line?: OfficeArtLine;
+}
+
+/**
+ * What a shape is painted with, by its properties. One it does not state has the
+ * format's default: a white ground (§2.3.7.2), which a line, an arc, a connector
+ * or a bracket has not, and a black line (§2.3.8.1).
+ *
+ * @param prop      Reads a simple property by its id.
+ * @param shapeType The MSOSPT.
+ * @param resolve   The document's colour for an OfficeArtCOLORREF, where it has one.
+ * @returns The ground and the line.
+ */
+export function readOfficeArtPaint(
+  prop: (id: number) => number | undefined,
+  shapeType: number,
+  resolve: (colorRef: number) => string | undefined,
+): OfficeArtPaint {
+  const on = (bools: number, flag: number, byFormat: boolean): boolean => {
+    const flags = prop(bools) ?? 0;
+    return (flags & (flag << 16)) === 0 ? byFormat : (flags & flag) !== 0;
+  };
+  const color = (id: number, byFormat: string): string =>
+    readShapeColor(prop, id, resolve) ?? byFormat;
+  const line = on(PROP_LINE_BOOLS, LINE_LINE, true)
+    ? { line: readOfficeArtLine(prop, color(PROP_LINE_COLOR, '000000')) }
+    : {};
+  // A connector has no inside, whatever it states: Excel leaves it out where it
+  // reads one with a fill (our probe prs2).
+  if (isConnector(shapeType) || !on(PROP_FILL_BOOLS, FILL_FILLED, isFilledByDefault(shapeType)))
+    return line;
+  const fillHex = color(PROP_FILL_COLOR, 'FFFFFF');
+  const fillAlpha = readFillAlpha(prop);
+  const gradient = readShade(prop, shapeType, fillHex, color(PROP_FILL_BACK_COLOR, 'FFFFFF'));
+  return {
+    fillHex,
+    ...(fillAlpha !== undefined ? { fillAlpha } : {}),
+    ...(gradient ? { gradient } : {}),
+    ...line,
+  };
+}
+
+/**
+ * A shape's ground as the document model has it.
+ *
+ * @param paint What the shape is painted with.
+ * @returns Its shade, its colour, or none.
+ */
+export function shapeFillOf(paint: Omit<OfficeArtPaint, 'line'>): ShapeFill {
+  if (paint.gradient) return { kind: 'gradient', gradient: officeGradient(paint.gradient) };
+  if (paint.fillHex === undefined) return { kind: 'none' };
+  return {
+    kind: 'solid',
+    colorHex: paint.fillHex,
+    ...(paint.fillAlpha !== undefined ? { alpha: paint.fillAlpha } : {}),
+  };
+}
+
+/**
+ * An OfficeArtCOLORREF (§2.2.2) that is a colour itself, or one of the system's.
+ *
+ * @param v The value.
+ * @returns The colour as 6-hex, or `undefined` for one that names a place in a
+ *   palette or a scheme, which is the document's to look up.
+ */
+export function directColor(v: number): string | undefined {
+  const flags = v >>> 24;
+  if (flags === COLORREF_SYS_INDEX) return SYS_COLORS.get(v & 0xffff);
+  if (flags !== 0) return undefined;
+  const bytes = [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff];
+  return bytes
+    .map((c) => c.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
 }
 
 /**
@@ -463,8 +598,10 @@ export function readOfficeArtLine(
   const startArrow = arrow(PROP_LINE_START_ARROW, PROP_LINE_START_WIDTH, PROP_LINE_START_LENGTH);
   const endArrow = arrow(PROP_LINE_END_ARROW, PROP_LINE_END_WIDTH, PROP_LINE_END_LENGTH);
   const cap = prop(PROP_LINE_CAP);
+  const alpha = shareOf(prop(PROP_LINE_OPACITY));
   return {
     colorHex,
+    ...(alpha !== undefined ? { alpha } : {}),
     widthEmu: prop(PROP_LINE_WIDTH) ?? DEFAULT_LINE_EMU,
     dashing: prop(PROP_LINE_DASHING) ?? 0,
     ...(cap !== undefined ? { cap } : {}),
@@ -523,6 +660,7 @@ export function shapeLineOf(line: OfficeArtLine): ShapeLine {
   return {
     width: pt(line.widthEmu / EMU_PER_PT),
     colorHex: line.colorHex,
+    ...(line.alpha !== undefined ? { alpha: line.alpha } : {}),
     fill: 'solid',
     ...(DASHES[line.dashing] ?? {}),
     ...(line.cap === 0 || line.cap === 1 ? { cap: line.cap === 0 ? 'round' : 'square' } : {}),
@@ -539,8 +677,10 @@ export function shapeLineOf(line: OfficeArtLine): ShapeLine {
  * @returns `true` for msosptLine (20), msosptArc (19) and the connectors (32–40).
  */
 export function isLineShapeType(shapeType: number): boolean {
-  return shapeType === 19 || shapeType === 20 || (shapeType >= 32 && shapeType <= 40);
+  return shapeType === 19 || shapeType === 20 || isConnector(shapeType);
 }
+
+const isConnector = (shapeType: number): boolean => shapeType >= 32 && shapeType <= 40;
 
 /**
  * A binary or VML shape's turn as DrawingML counts it. The two agree but for a
@@ -614,6 +754,26 @@ export function readShade(
 }
 
 const COLORREF_SYS_INDEX = 0x10; // fSysIndex, in the high byte
+
+// The Windows system colours an OfficeArtCOLORREF fSysIndex can name (the default
+// scheme every offline renderer falls back to), by GetSysColor index. Only the
+// values an actual shape fill / line uses in practice are mapped; an index of
+// 0xF0–0xF7 names another colour of the shape (`readShapeColor`).
+const SYS_COLORS: ReadonlyMap<number, string> = new Map([
+  [5, 'FFFFFF'], // WINDOW
+  [6, '000000'], // WINDOWFRAME
+  [7, '000000'], // MENUTEXT
+  [8, '000000'], // WINDOWTEXT
+  [13, '0078D7'], // HIGHLIGHT
+  [14, 'FFFFFF'], // HIGHLIGHTTEXT
+  [15, 'F0F0F0'], // BTNFACE / 3DFACE
+  [16, 'A0A0A0'], // BTNSHADOW
+  [18, '000000'], // BTNTEXT
+  [20, 'FFFFFF'], // 3DHIGHLIGHT
+  [23, '000000'], // INFOTEXT
+  [24, 'FFFFE1'], // INFOBK
+]);
+
 const CHANGES: ReadonlyArray<ColorChange | undefined> = [
   undefined,
   'darken',

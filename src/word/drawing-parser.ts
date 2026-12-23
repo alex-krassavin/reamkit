@@ -33,6 +33,8 @@ import type {
   ShapeTransform,
 } from '@/core/document-model';
 import type { ColorMod, ColorResolver } from '@/core/drawingml/colors';
+import type { OfficeArtGeometry } from '@/core/ole/office-art';
+import type { OutlineSpace } from '@/core/ole/outline-pen';
 import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
@@ -50,6 +52,7 @@ import { chartFrame } from '@/core/document-model/chart-frame';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
 import { textWarp } from '@/core/drawingml/text-warp';
+import { OutlinePen } from '@/core/ole/outline-pen';
 import {
   customGeometryOf,
   isFilledByDefault,
@@ -1076,7 +1079,7 @@ function vmlShapeData(
  * §14.1.4 `@path` — a VML shape's own outline, in the coordinate space its
  * `@coordsize` declares (1000×1000 by default) with `@coordorigin` at the
  * corner. Word writes freeform shapes this way, as plain numbers; a path that
- * names a FORMULA (`@n`) or an arc command is left to the preset fallback.
+ * names a FORMULA (`@n`) is left to the preset fallback.
  *
  * @param shape     The `v:shape`/`v:rect`/… node.
  * @param shapeType Its `v:shapetype`, which may carry the path instead.
@@ -1089,39 +1092,11 @@ function vmlCustomGeometry(shape: PoNode, shapeType?: PoNode): ShapeGeometry | u
     poAttr(shape, 'coordsize') ?? (shapeType ? poAttr(shapeType, 'coordsize') : undefined);
   const origin =
     poAttr(shape, 'coordorigin') ?? (shapeType ? poAttr(shapeType, 'coordorigin') : undefined);
-  const [sx, sy] = pairOf(size) ?? [1000, 1000];
-  const [ox, oy] = pairOf(origin) ?? [0, 0];
-  if (sx <= 0 || sy <= 0) return undefined;
-  // An `e` ends a path, and what follows it is another one, painted over it
-  // (Word's print of our probe cg2).
-  const parts = raw.split(/(?<=e)\s*(?=m)/iu).map((part) => vmlPathCommands(part, ox, oy));
-  const paths = parts.flatMap((part) => (part && part.length > 0 ? [part] : []));
-  const [commands] = paths;
-  if (commands === undefined || parts.includes(undefined)) return undefined;
-  if (paths.length > 1) {
-    const stated = paths.map((path) => ({ width: sx, height: sy, commands: path.map(inPlaces) }));
-    return { kind: 'custom', formulas: { adjust: [], guides: [], paths: stated } };
-  }
-  return { kind: 'custom', custom: { pathWidth: sx, pathHeight: sy, commands, evenOdd: true } };
-}
-
-// A command in numbers, its places as a file would state them.
-function inPlaces(c: CustomPathCmd): FormulaPathCmd {
-  const at = (x: number, y: number): { x: string; y: string } => ({ x: String(x), y: String(y) });
-  switch (c.cmd) {
-    case 'close':
-      return c;
-    case 'arc': {
-      const [wR, hR] = [String(c.wR), String(c.hR)];
-      return { cmd: 'arc', wR, hR, stAng: String(c.stAng), swAng: String(c.swAng) };
-    }
-    case 'cubic':
-      return { cmd: 'cubic', points: [at(c.x1, c.y1), at(c.x2, c.y2), at(c.x, c.y)] };
-    case 'quad':
-      return { cmd: 'quad', points: [at(c.x1, c.y1), at(c.x, c.y)] };
-    default:
-      return { cmd: c.cmd, points: [at(c.x, c.y)] };
-  }
+  const [width, height] = pairOf(size) ?? [1000, 1000];
+  const [left, top] = pairOf(origin) ?? [0, 0];
+  if (width <= 0 || height <= 0) return undefined;
+  const outline = vmlOutline(raw, { left, top, width, height });
+  return outline && customGeometryOf(outline);
 }
 
 /**
@@ -1149,16 +1124,24 @@ function vmlTypeGeometry(
   if (type === 20 || type === 32) return { kind: 'preset', preset: 'line', adjust: new Map() };
   // Word draws nothing for this type, and Office writes any freeform as one.
   if (type === 100) return undefined;
+  if (type === 19) {
+    // An arc whose path is not stated: Word draws the quarter from the top to the
+    // right in the space that is, whatever its adjust values say (our probe spt2).
+    const pair = (name: string): [number, number] | undefined =>
+      pairOf(poAttr(shape, name) ?? (shapeType ? poAttr(shapeType, name) : undefined));
+    const [left, top] = pair('coordorigin') ?? [0, 0];
+    const [w, h] = pair('coordsize') ?? [21600, 21600];
+    if (w <= 0 || h <= 0) return undefined;
+    const quarter = arcGeometry(() => undefined, { left, top, right: left + w, bottom: top + h });
+    return customGeometryOf(quarter);
+  }
   const own = vmlAdjust(shape);
   const ofType = shapeType ? vmlAdjust(shapeType) : undefined;
-  const adjust = (i: number): number | undefined => own(i) ?? ofType?.(i);
-  if (type !== 19) return legacyGeometry(type, width, height, statedAdjust(adjust));
-  const pair = (name: string): [number, number] | undefined =>
-    pairOf(poAttr(shape, name) ?? (shapeType ? poAttr(shapeType, name) : undefined));
-  const [left, top] = pair('coordorigin') ?? [0, 0];
-  const [w, h] = pair('coordsize') ?? [21600, 21600];
-  if (w <= 0 || h <= 0) return undefined;
-  return customGeometryOf(arcGeometry(adjust, { left, top, right: left + w, bottom: top + h }));
+  const adjust = statedAdjust((i) => own(i) ?? ofType?.(i));
+  // Word follows the formulas of a type the document defines, as Excel reads the
+  // type's number; one that is only numbered it draws in a way of its own.
+  const byNumber = !shapeType || poAttr(shapeType, 'path') === undefined;
+  return legacyGeometry(type, width, height, adjust, byNumber ? 'word' : 'excel');
 }
 
 // §14.1.2.19 `@adj` — the adjust values, comma separated; one left out has its default.
@@ -1184,94 +1167,103 @@ function pairOf(v: string | undefined): [number, number] | undefined {
   return m ? [Number(m[1]), Number(m[2])] : undefined;
 }
 
-// §14.1.4 — the commands a VML path may carry, of which these are the ones
-// with a straight reading: move/line/curve, absolute and relative, and close.
-// Anything else (the arcs, `ae`, `qb`) gives up on the whole path rather than
-// draw half of it. Coordinates are comma-separated and MAY BE OMITTED, which
-// means zero: Word writes `m,l3224,r,587` for "from the corner, right 3224,
-// then down 587".
-// The two-letter VML path commands (§14.1.4): the fill/stroke modifiers and
-// the arcs. `nf`/`ns` draw nothing of their own; the arcs we do not draw.
-const VML_PATH_PAIRS = new Set(['nf', 'ns', 'qx', 'qy', 'qb', 'at', 'wa', 'ar', 'ae']);
+// The commands of a VML path (§14.1.4) that take places, and how many at a time.
+const VML_PLACES: ReadonlyMap<string, number> = new Map([
+  ['m', 1],
+  ['l', 1],
+  ['t', 1],
+  ['r', 1],
+  ['c', 3],
+  ['v', 3],
+  ['at', 4],
+  ['ar', 4],
+  ['wa', 4],
+  ['wr', 4],
+  ['qx', 1],
+  ['qy', 1],
+  ['qb', 1],
+]);
+// …and those that take none.
+const VML_MARKS: ReadonlyMap<string, (pen: OutlinePen) => void> = new Map([
+  ['x', (pen: OutlinePen): void => pen.close()],
+  ['e', (pen: OutlinePen): void => pen.end()],
+  ['nf', (pen: OutlinePen): void => pen.leaveUnfilled()],
+  ['ns', (pen: OutlinePen): void => pen.leaveUnstroked()],
+]);
 
-function vmlPathCommands(
-  raw: string,
-  originX: number,
-  originY: number,
-): Array<CustomPathCmd> | undefined {
-  const out: Array<CustomPathCmd> = [];
-  let x = 0;
-  let y = 0;
-  let i = 0;
-  const isLetter = (c: string): boolean => /[a-z]/iu.test(c);
-  while (i < raw.length) {
-    const c = raw[i]!;
-    if (!isLetter(c)) {
-      // Separators between commands are fine; a stray number is not.
-      if (/[\s,]/u.test(c)) {
-        i++;
-        continue;
-      }
-      return undefined;
-    }
-    // One letter, or two for the handful of two-letter commands. Only those:
-    // a path ends `xe` — close, then end — and read greedily that is one
-    // command nobody has heard of, and the whole outline is given up on.
-    let cmd = c.toLowerCase();
-    i++;
-    if (i < raw.length && isLetter(raw[i]!)) {
-      const pair = cmd + raw[i]!.toLowerCase();
-      if (VML_PATH_PAIRS.has(pair)) {
-        cmd = pair;
-        i++;
-      }
-    }
+/**
+ * §14.1.4 — follows a VML path. Its coordinates are comma-separated and MAY BE
+ * OMITTED, which means zero: Word writes `m,l3224,r,587` for "from the corner,
+ * right 3224, then down 587".
+ *
+ * @param raw   The path.
+ * @param space The space its places are counted in.
+ * @returns What it draws, or `undefined` for a path with a command we do not
+ *   draw (an ellipse by its angles, `ae` and `al`), rather than half of it.
+ */
+function vmlOutline(raw: string, space: OutlineSpace): OfficeArtGeometry | undefined {
+  const pen = new OutlinePen(space);
+  // One letter, or two where the two are a command: read greedily, the close and
+  // the end most paths go out on, `xe`, would be one nobody has heard of.
+  const known = (word: string): boolean => VML_PLACES.has(word) || VML_MARKS.has(word);
+  let rest = raw.toLowerCase().replace(/^[\s,]+/u, '');
+  while (rest !== '') {
+    const command = [rest.slice(0, 2), rest.slice(0, 1)].find(known);
+    if (command === undefined) return undefined;
     // Everything up to the next letter is this command's coordinate list.
-    const start = i;
-    while (i < raw.length && !isLetter(raw[i]!)) i++;
-    const args = raw.slice(start, i);
-    if (cmd === 'e' || cmd === 'n' || cmd === 'nf' || cmd === 'ns') continue;
-    if (cmd === 'x') {
-      out.push({ cmd: 'close' });
-      continue;
-    }
-    const nums = vmlPathNumbers(args);
-    if (nums === undefined) return undefined;
-    const rel = cmd === 't' || cmd === 'r' || cmd === 'v';
-    if (cmd === 'm' || cmd === 'l' || cmd === 't' || cmd === 'r') {
-      if (nums.length < 2 || nums.length % 2 !== 0) return undefined;
-      for (let k = 0; k < nums.length; k += 2) {
-        x = rel ? x + nums[k]! : nums[k]!;
-        y = rel ? y + nums[k + 1]! : nums[k + 1]!;
-        const move = (cmd === 'm' || cmd === 't') && k === 0;
-        out.push({ cmd: move ? 'move' : 'line', x: x - originX, y: y - originY });
-      }
-      continue;
-    }
-    if (cmd === 'c' || cmd === 'v') {
-      if (nums.length < 6 || nums.length % 6 !== 0) return undefined;
-      for (let k = 0; k < nums.length; k += 6) {
-        const x1 = rel ? x + nums[k]! : nums[k]!;
-        const y1 = rel ? y + nums[k + 1]! : nums[k + 1]!;
-        const x2 = rel ? x + nums[k + 2]! : nums[k + 2]!;
-        const y2 = rel ? y + nums[k + 3]! : nums[k + 3]!;
-        x = rel ? x + nums[k + 4]! : nums[k + 4]!;
-        y = rel ? y + nums[k + 5]! : nums[k + 5]!;
-        out.push({
-          cmd: 'cubic',
-          x1: x1 - originX,
-          y1: y1 - originY,
-          x2: x2 - originX,
-          y2: y2 - originY,
-          x: x - originX,
-          y: y - originY,
-        });
-      }
-      continue;
-    }
-    return undefined; // an arc or something else we do not draw
+    const [args = ''] = /^[^a-z]*/u.exec(rest.slice(command.length)) ?? [];
+    rest = rest.slice(command.length + args.length);
+    const mark = VML_MARKS.get(command);
+    if (mark) mark(pen);
+    else if (!drawVmlCommand(pen, command, vmlPathNumbers(args))) return undefined;
   }
-  return out;
+  return pen.geometry();
+}
+
+// Draws a command as often as it has places for; `t`, `r` and `v` are `m`, `l`
+// and `c` counted from where the pen is.
+function drawVmlCommand(
+  pen: OutlinePen,
+  command: string,
+  numbers: ReadonlyArray<number> | undefined,
+): boolean {
+  const size = VML_PLACES.get(command) ?? 1;
+  if (!numbers || numbers.length % (size * 2) !== 0) return false;
+  const relative = command === 't' || command === 'r' || command === 'v';
+  for (let k = 0; k < numbers.length / (size * 2); k++) {
+    const from = relative ? pen.place : { x: 0, y: 0 };
+    const place = (i: number): { x: number; y: number } => ({
+      x: from.x + (numbers[(k * size + i) * 2] ?? 0),
+      y: from.y + (numbers[(k * size + i) * 2 + 1] ?? 0),
+    });
+    switch (command) {
+      case 'c':
+      case 'v':
+        pen.cubic(place(0), place(1), place(2));
+        break;
+      case 'qb':
+        pen.control(place(0));
+        break;
+      case 'qx':
+      case 'qy':
+        // They set out along the one axis and the other by turns.
+        pen.quarter(place(0), (command === 'qx') === (k % 2 === 0));
+        break;
+      case 'at':
+      case 'ar':
+      case 'wa':
+      case 'wr': {
+        // `wa` and `wr` go with the clock. `ar` and `wr` begin a stretch, once.
+        const joins = command === 'at' || command === 'wa' || k > 0;
+        pen.arc([place(0), place(1)], place(2), place(3), command.startsWith('w'), joins);
+        break;
+      }
+      default:
+        if ((command === 'm' || command === 't') && k === 0) pen.move(place(0));
+        else pen.line(place(0));
+    }
+  }
+  return true;
 }
 
 // A VML coordinate list: comma-separated, and an omitted field is zero.

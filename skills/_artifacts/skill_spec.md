@@ -1415,6 +1415,48 @@ the leaning italic (cs1). The builder that repeats a row by language is
     unbroken too. Ream sets such a row without the heading and breaks such a
     heading, so that nothing is lost.
 
+### What an .xls shape is painted with, and arcs in a freeform's path — 2026-12-23, reamkit 1.40.0 (v1 after c63e48e)
+
+- **Change:** a shape of an .xls has the ground and the line the file gives it. Only a colour written out had been read:
+  15556.xls lost the forty lines of its form, 15228.xls the yellow grounds of its text boxes. A freeform with arcs is
+  drawn, in an .xls, a .ppt, a .doc and VML; cloud.docx had been a box. Under Word's readers a donut, a no-smoking sign,
+  a striped arrow and an arc without a definition are drawn as Word prints them.
+- **The paint** ([MS-ODRAW] §2.3.7, §2.3.8), read by one function for .doc and .xls (`readOfficeArtPaint`): the shape's
+  own properties, then the drawing group's (OfficeArtDggContainer, §2.2.12), then the format's, which are a white ground
+  and a black line of 0.75 pt. A set of flags is merged flag by flag. It covers colour, opacity, shades, width, dashes
+  and ends. A colour may be an index into the workbook's palette (`fSchemeIndex`, §2.2.2); 64, 65, 67, 80 and 81 are the
+  screen's (window text and ground, button face, the ground and text of a note). A picture or a texture is taken from the
+  workbook's store. A pattern is drawn in its first colour and reported. A connector has no ground, whatever it states.
+  A form control's shape is left unpainted. WordArt is set as words, as in a .doc.
+- **Held to** the .xlsx Excel for Mac makes of the same .xls, or made it from. Of 821 shapes of prs1 none is painted
+  otherwise (744 were), of xp1's 100 none (100 were), of shd2's 31 one by a level of colour, of cg1's 48 two (a gradient
+  of three colours, `fillShadeColors`, is not read). In prs2 it is the types 24 to 31, for which Excel writes neither
+  ground nor line where they hold no words; Ream draws the box the file states.
+- **The path** (`src/core/ole/outline-pen.ts`, one pen for §2.2.53, §2.2.54 and VML §14.1.4): arcs of an ellipse by its box
+  and two rays, either way round, led to by a line or not (escapes 3 to 6; `at`, `ar`, `wa`, `wr`); both rays the same is
+  the whole ellipse. Quarters by turns along either axis (7, 8; `qx`, `qy`). Quadratic curves, whose end is the next
+  line's (9; `qb`). A stretch without fill or line (0x0a, 0x0b; `nf`, `ns`). After an end another path is painted over the
+  first. The space is 0 to 21600 either way unless stated (§2.3.6.1 to .4); it had been taken from the vertices. Cg1's 48
+  shapes are all there, ten were missing, and 17 of the first 20 lie on Excel's print; the other three are what the .xls
+  itself lost.
+- **Measured in Word** (probe spt2, 40 cases: 38 as Word prints them, before 28; the other two are callout lines whose
+  slant is written in another order):
+  - 23 and 57 named by number only are as thick along as across: the stated share of the harmonic mean of the box's two
+    sides. 93's stripes go by the shorter side. These are the presets `donut`, `noSmoking` and `stripedRightArrow` with
+    other numbers. A type the document defines with a path is stretched, as in Excel. A .doc states no path, so it takes
+    Word's.
+  - 19 without a path is a quarter from the top to the right in the stated space. Its adjust values are ignored.
+  - `v:roundrect` with `10923f`, `2637f`, `.5`, `25%` and none, and mso-spt180.docx's callout, are as Ream drew them.
+- **Corrected:** a freeform whose path cannot be read was to be reported since the entry "Where the drawings of an .xls
+  stand", and never was: its vertices were asked for as a simple property.
+- **Open:** an ellipse by its angles (escapes 1 and 2; `ae`, `al`), `v:formulas`, `pGuides`, `fillShadeColors`, vertices
+  without `pSegmentInfo` (`shapePath`). The two colours of a pattern. An open note's line to its cell, which LibreOffice
+  draws on 15228.xls. PowerPoint was not asked about 23, 57 and 93.
+- **Skills, docs:** `scope.md`: Excel, .xls.
+- **Checks:** `tests/outline-paths.test.ts` and `tests/xls-shape-paint.test.ts` (new); 25 cases of these and of
+  `tests/legacy-shapes.test.ts` fail on the code before. Of 1133 Word files two change, of the 12 .xls two, of the 12 .ppt
+  none: cloud.docx, tdf104115.docx (its arc), 15556.xls on both pages, 15228.xls on ten.
+
 ### A number is counted in the digit of its own font — 2026-12-23, reamkit 1.40.0 (v1 after b7b875d)
 
 - **Change:** how much of a General number a cell shows, and whether a number under another format shows as `#`, goes by
@@ -1525,11 +1567,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Its print is no reference for rows:** it sets the rows of such a sheet 14 pt high for shapes without words only.
 - **Reported, by sheet:** a drawing that breaks off, a picture whose image cannot be read, a chart without a series, what
   is drawn inside a chart, and a form control without words, as dropped; a cropped picture (shown whole), a control with
-  words (drawn as its words), a drawing without a place, as degraded. A freeform with arcs in its path is not drawn and is
-  reported.
-- **Open:** arcs in a freeform's path (10 of cg1's 48 shapes); a picture's crop; colours by palette number, the line's
-  width, dashes and ends, the format's default fill and line; the fonts, sizes and alignment of a shape's words; shapes
-  that are not to be printed.
+  words (drawn as its words), a drawing without a place, as degraded. A freeform whose path cannot be read is not drawn.
+- **Open:** a picture's crop; the fonts, sizes and alignment of a shape's words; shapes that are not to be printed. The
+  ground, the line and arcs in a path are done: see the entry on what an .xls shape is painted with.
 - **Skills, docs:** `scope.md`: Excel, .xls.
 - **Checks:** `tests/xls-drawing-places.test.ts` (new). Of the 12 .xls of the corpus seven change, of the 12 .ppt none.
   12843-1.xls goes from 75 pages to 79 (LibreOffice 78), 12843-2.xls from 11 to 15 (LibreOffice 16): their rows are as
@@ -1616,16 +1656,14 @@ the leaning italic (cs1). The builder that repeats a row by language is
   (type 74) is up to 0.56 pt off.
 - **Word is not Excel here:** a donut (23), a no-smoking sign (57) and a striped arrow (93) are as thick across as
   along in Word, as today's presets are, where Excel keeps the old shapes, thicker along the longer side. Ream follows
-  Excel in every format: one case each at the default values is all we have of Word. An arc without a definition
-  ignores its values in Word, and Ream does not.
+  Word in a .doc and in VML that names the type by number only, Excel elsewhere: see the entry on an .xls shape's paint.
 - **Corrected:** the entry below spoke of 186 names; ST_ShapeType has 187. `upArrow` was missing from both references.
   Ream draws it, as `downArrow` upside down. A gradient with no direction (tdf104788.pptx) runs from left to right in
   Excel's print (probe shd1), as in Ream.
 - **Open:** the paths and formulas a VML type or a freeform brings with it (`v:formulas`, `pGuides`) are not
   evaluated: the number decides. What was open here for an .xls is done:
   see the entry on where its drawings stand.
-  A second Word probe (spt2: types the document defines, `arcsize`, 23, 57 and 93 with moved values, words in 20
-  types) is out to be printed. PowerPoint was not asked.
+  PowerPoint was not asked.
 - **Skills, docs:** `scope.md`: Word, .doc, .xls, .ppt, graphics.
 - **Checks:** `tests/legacy-shapes.test.ts` (new); four older tests now look at the drawn outline. Of 1133 Word files
   four change, of the 12 .ppt four on 21 pages, of the 12 .xls none. Worst before: 119877.ppt (the tip of its callout

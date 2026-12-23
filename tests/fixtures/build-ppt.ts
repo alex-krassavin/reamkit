@@ -1091,7 +1091,7 @@ function buildArrayProp(cbElem: number, count: number, body: Uint8Array): Uint8A
 }
 
 // pVertices: each POINT a pair of i16 (a 4-byte element).
-function buildVerticesBlob(verts: ReadonlyArray<readonly [number, number]>): Uint8Array {
+export function buildVerticesBlob(verts: ReadonlyArray<readonly [number, number]>): Uint8Array {
   const body = new Uint8Array(verts.length * 4);
   const dv = new DataView(body.buffer);
   verts.forEach(([x, y], i) => {
@@ -1102,7 +1102,7 @@ function buildVerticesBlob(verts: ReadonlyArray<readonly [number, number]>): Uin
 }
 
 // pSegmentInfo: each opcode a u16 (a 2-byte element).
-function buildSegmentsBlob(segs: ReadonlyArray<number>): Uint8Array {
+export function buildSegmentsBlob(segs: ReadonlyArray<number>): Uint8Array {
   const body = new Uint8Array(segs.length * 2);
   const dv = new DataView(body.buffer);
   segs.forEach((s, i) => dv.setUint16(i * 2, s, true));

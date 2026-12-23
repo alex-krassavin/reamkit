@@ -12,17 +12,21 @@
 
 import type { ShapeTransform } from '@/core/document-model';
 import type { ArtGroup, ArtRect } from '@/core/ole/art-place';
-import type { OfficeArtGeometry } from '@/core/ole/office-art';
+import type { OfficeArtGeometry, OfficeArtPaint } from '@/core/ole/office-art';
+import type { TextPath } from '@/word/word-art';
 import { ART_GROUP_SHAPE_BOOLS, isHiddenArt } from '@/core/drawingml/hidden-object';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
   PROP_ADJUST_VALUE,
-  isFilledByDefault,
+  directColor,
+  optComplex,
   optProperty,
   readFreeformGeometry,
+  readOfficeArtPaint,
 } from '@/core/ole/office-art';
 import { artGroup, artTransform, childRect, inTurnedGroup, turnedBox } from '@/core/ole/art-place';
 import { binaryArc, statedAdjust } from '@/core/ole/legacy-shapes';
+import { readTextPath } from '@/word/word-art';
 
 const FBT_BSTORE_CONTAINER = 0xf001;
 const FBT_BSE = 0xf007;
@@ -133,6 +137,8 @@ export interface EscherShape {
   readonly unreadPath?: true;
   /** Set for a picture of which its author shows a part only. */
   readonly isCropped?: true;
+  /** The words of a shape that is a text path: WordArt. */
+  readonly textPath?: TextPath;
   /** The adjust values it states, in its type's own order (see {@link statedAdjust}). */
   readonly adjust?: ReadonlyArray<number | undefined>;
   /** Set for a group's own shape, which draws nothing. */
@@ -149,8 +155,10 @@ export interface EscherShape {
   readonly transform: ShapeTransform;
   /** The cells it is anchored to, for one that is in no group. */
   readonly anchor?: EscherAnchor;
-  readonly fillColorHex?: string;
-  readonly lineColorHex?: string;
+  /** What it is painted with. */
+  readonly paint: OfficeArtPaint;
+  /** §2.4.11 MSOFILLTYPE of a ground that is a pattern or a picture, and the picture's place in the BLIP store, from 1. */
+  readonly fillPicture?: { readonly type: number; readonly blipIndex: number };
   /** Set where the shape, or a group it is in, says it is not to be shown. */
   readonly hidden?: boolean;
   /**
@@ -173,11 +181,50 @@ const FBT_CHILD_ANCHOR = 0xf00f; // a grouped shape's rectangle, in that space
 const FSP_GROUP = 0x0001;
 const FSP_PATRIARCH = 0x0004;
 const PROP_ROTATION = 0x0004; // §2.3.18.5
-const PROP_FILL_COLOR = 0x0181;
-const PROP_LINE_COLOR = 0x01c0;
-const PROP_FILL_BOOLS = 0x01bf; // [MS-ODRAW] §2.3.7.43 Fill Style Boolean Properties
-const FILL_FILLED = 0x10;
-const FILL_USE_FILLED = 0x100000;
+const PROP_FILL_TYPE = 0x0180; // §2.3.7.1
+const PROP_FILL_BLIP = 0x0186; // a pattern's or a picture's FBSE, counted from 1
+const FILL_PATTERN = 1;
+/** MSOFILLTYPE: a picture repeated at its own size. */
+export const FILL_TEXTURE = 2;
+/** MSOFILLTYPE: a picture stretched over the shape. */
+export const FILL_PICTURE = 3;
+
+/** What the workbook says of all its drawings. */
+export interface DrawingDefaults {
+  /** The value of a simple property that a shape does not state (§2.2.12 drawingPrimaryOptions). */
+  readonly prop: (id: number) => number | undefined;
+  /** The workbook's colour for an OfficeArtCOLORREF (§2.2.2). */
+  readonly color: (colorRef: number) => string | undefined;
+}
+
+/**
+ * The properties a workbook's drawings have where a shape states none.
+ *
+ * @param msoDrawingGroup The concatenated MSODrawingGroup record bytes.
+ * @returns Reads one by its id.
+ */
+export function drawingDefaults(msoDrawingGroup: Uint8Array): DrawingDefaults['prop'] {
+  const [group] = records(msoDrawingGroup);
+  const opt = group?.isContainer
+    ? [...records(group.data)].find((r) => r.type === FBT_OPT)
+    : undefined;
+  return (id) => (opt ? optProperty(opt.data, opt.instance, id) : undefined);
+}
+
+// A property the last of every 64 is a set of flags, the upper half of which says
+// which of them are stated: a shape's own come before the drawing's.
+const FLAGS = 0x3f;
+function withDefault(
+  id: number,
+  own: number | undefined,
+  byDrawing: number | undefined,
+): number | undefined {
+  if (own === undefined || byDrawing === undefined || (id & FLAGS) !== FLAGS)
+    return own ?? byDrawing;
+  const stated = own >>> 16;
+  const left = (byDrawing >>> 16) & ~stated;
+  return (((stated | left) << 16) | (own & stated) | (byDrawing & left)) >>> 0;
+}
 
 /**
  * The shapes of a sheet's drawing in the order it writes them: what each is, and
@@ -185,11 +232,13 @@ const FILL_USE_FILLED = 0x100000;
  *
  * @param msoDrawing The sheet's concatenated MSODrawing bytes.
  * @param rectOf     The rectangle a cell anchor names on the sheet, in points.
+ * @param defaults   What the workbook says of all its drawings.
  * @returns The shapes, the hidden ones and the groups' own among them.
  */
 export function parseSheetShapes(
   msoDrawing: Uint8Array,
   rectOf: (anchor: EscherAnchor) => ArtRect,
+  defaults: DrawingDefaults = { prop: () => undefined, color: directColor },
 ): Array<EscherShape> {
   const out: Array<EscherShape> = [];
   let order = 0;
@@ -198,7 +247,7 @@ export function parseSheetShapes(
     for (const r of records(d)) {
       if (r.type === FBT_SP_CONTAINER) {
         const at = { order: order++, offset: r.data.byteOffset - msoDrawing.byteOffset };
-        const shape = readShape(r.data, rectOf, group);
+        const shape = readShape(r.data, rectOf, defaults, group);
         out.push({ ...shape, ...at, ...(hidden || shape.hidden ? { hidden: true } : {}) });
       } else if (r.type === FBT_SPGR_CONTAINER) {
         // A grouped shape carries no cell anchor of its own — the GROUP does,
@@ -231,6 +280,7 @@ export function isWholeDrawing(msoDrawing: Uint8Array): boolean {
 function readShape(
   sp: Uint8Array,
   rectOf: (anchor: EscherAnchor) => ArtRect,
+  defaults: DrawingDefaults,
   group: ArtGroup | undefined,
 ): Omit<EscherShape, 'order' | 'offset'> {
   let shapeType = 0;
@@ -242,10 +292,10 @@ function readShape(
   let anchor: EscherAnchor | undefined;
   let box: ArtRect | undefined;
   let rotation: number | undefined;
-  let fill: string | undefined;
-  let line: string | undefined;
+  let stated = (_id: number): number | undefined => undefined;
   let path: OfficeArtGeometry | undefined;
   let adjust: EscherShape['adjust'];
+  let textPath: TextPath | undefined;
   let unreadPath = false;
   let isCropped = false;
   for (const child of records(sp)) {
@@ -257,19 +307,15 @@ function readShape(
       const own = (id: number): number | undefined => optProperty(child.data, child.instance, id);
       blipIndex = own(PROP_PIB);
       rotation = own(PROP_ROTATION);
-      const fills = own(PROP_FILL_BOOLS) ?? 0;
-      const filled =
-        (fills & FILL_USE_FILLED) === 0
-          ? isFilledByDefault(shapeType)
-          : (fills & FILL_FILLED) !== 0;
-      fill = filled ? optColor(child.data, child.instance, PROP_FILL_COLOR) : undefined;
+      stated = own;
+      textPath = readTextPath(shapeType, { data: child.data, count: child.instance });
       path =
         readFreeformGeometry(child.data, child.instance) ??
         binaryArc(shapeType, { data: child.data, count: child.instance });
-      unreadPath = path === undefined && own(PROP_VERTICES) !== undefined;
+      unreadPath =
+        path === undefined && optComplex(child.data, child.instance, PROP_VERTICES) !== undefined;
       isCropped = PROP_CROPS.some((id) => (own(id) ?? 0) !== 0);
       adjust = statedAdjust((i) => own(PROP_ADJUST_VALUE + i));
-      line = optColor(child.data, child.instance, PROP_LINE_COLOR);
     } else if (child.type === FBT_CLIENT_ANCHOR) {
       anchor = parseAnchor(child.data);
       box = anchor && rectOf(anchor);
@@ -281,11 +327,15 @@ function readShape(
   const carried = box && group ? inTurnedGroup(box, own, group) : undefined;
   const transform = carried?.transform ?? own;
   const rect = box && turnedBox(carried?.rect ?? box, transform);
+  const prop = (id: number): number | undefined => withDefault(id, stated(id), defaults.prop(id));
+  const paint = readOfficeArtPaint(prop, shapeType, defaults.color);
+  const fillType = prop(PROP_FILL_TYPE) ?? 0;
   return {
     shapeType,
     ...(path ? { path } : {}),
     ...(unreadPath ? { unreadPath } : {}),
     ...(isCropped ? { isCropped } : {}),
+    ...(textPath ? { textPath } : {}),
     ...(adjust?.length ? { adjust } : {}),
     ...(isGroup || (flags & (FSP_GROUP | FSP_PATRIARCH)) !== 0 ? { isGroup: true } : {}),
     hasText,
@@ -294,8 +344,10 @@ function readShape(
     ...(rect ? { rect } : {}),
     transform,
     ...(anchor ? { anchor } : {}),
-    ...(fill ? { fillColorHex: fill } : {}),
-    ...(line ? { lineColorHex: line } : {}),
+    paint,
+    ...(paint.fillHex !== undefined && fillType >= FILL_PATTERN && fillType <= FILL_PICTURE
+      ? { fillPicture: { type: fillType, blipIndex: prop(PROP_FILL_BLIP) ?? 0 } }
+      : {}),
     ...(isHiddenSp(sp) ? { hidden: true } : {}),
   };
 }
@@ -343,18 +395,6 @@ function groupFrame(
     } else if (child.type === FBT_CHILD_ANCHOR && parent) box = childRect(child.data, parent);
   }
   return space && box ? artGroup(space, box, artTransform(rotation, flags), parent) : undefined;
-}
-
-// An OPT colour property → 6-hex RGB, but only when it is a literal RGB (the
-// flags byte is 0). Palette / scheme / system colours are skipped (best-effort).
-function optColor(d: Uint8Array, count: number, wantId: number): string | undefined {
-  const v = optProperty(d, count, wantId);
-  if (v === undefined || v >>> 24 !== 0) return undefined;
-  return `${hex2(v & 0xff)}${hex2((v >> 8) & 0xff)}${hex2((v >> 16) & 0xff)}`;
-}
-
-function hex2(n: number): string {
-  return n.toString(16).padStart(2, '0').toUpperCase();
 }
 
 // §2.5.193 OfficeArtClientAnchorSheet, after its flags: nine u16s in all.

@@ -36,18 +36,15 @@ import { openCfb } from '@/core/ole/cfb';
 import { readEscherBlip } from '@/core/ole/escher-blip';
 import {
   PROP_ADJUST_VALUE,
-  isFilledByDefault,
+  directColor,
   isQuarterTurned,
   optComplex,
-  readFillAlpha,
   readFreeformGeometry,
-  readOfficeArtLine,
-  readShade,
-  readShapeColor,
+  readOfficeArtPaint,
   turnAfterFlips,
 } from '@/core/ole/office-art';
 import { binaryArc, isKnownShapeType, statedAdjust } from '@/core/ole/legacy-shapes';
-import { isTextPathType } from '@/word/word-art';
+import { readTextPath } from '@/word/word-art';
 import { shadingFillHex } from '@/word/shading';
 import {
   DEFAULT_CHARSET,
@@ -3606,7 +3603,7 @@ function extractPicture(data: Uint8Array, fcPic: number): DocAnchored | undefine
     const wash = art ? pictureWash(art.props) : undefined;
     return { picture: { bytes, widthTwips, heightTwips, ...(wash ? { wash } : {}) } };
   }
-  if (!art || !textPathOf(art)) return undefined;
+  if (!art || !readTextPath(art.type, art.opt)) return undefined;
   const shape = docShape(art, widthTwips, heightTwips, 0, {
     art: { shapes: new Map(), blips: [] },
     story: () => undefined,
@@ -3682,29 +3679,13 @@ const OPT_WRAP_TEXT = 0x0085; // 2: the lines do not wrap
 const WRAP_TEXT_NONE = 2;
 const OPT_ANCHOR_TEXT = 0x0087;
 const OPT_TEXT_FLOW = 0x0088; // txflTextFlow
-const OPT_GTEXT_STRING = 0x00c0; // a text path's words (gtextUNICODE)
-const OPT_GTEXT_FONT = 0x00c5; // …and the face they are in
-const OPT_GTEXT_BOOLS = 0x00ff; // its values below, each stated by a flag 16 bits up
-const GTEXT_ON = 0x4000; // fGtext: the shape is a text path
-const GTEXT_TRIMMED = 0x0200; // gtextFShrinkFit: its box is that of the letters' ink
-const GTEXT_BOLD = 0x0020;
-const GTEXT_ITALIC = 0x0010;
 const OPT_PICTURE_CONTRAST = 0x0108; // 16.16, 1 as it is
 const OPT_PICTURE_BRIGHTNESS = 0x0109; // 1/65536ths of the whole range, signed
 const OPT_VERTICES = 0x0145; // a freeform's pVertices
 const OPT_FILL_TYPE = 0x0180;
-const OPT_FILL_COLOR = 0x0181;
-const OPT_FILL_BACK_COLOR = 0x0183; // a shaded fill's far colour
 const OPT_FILL_BLIP = 0x0186; // a picture or texture fill's FBSE, counted from 1
-const OPT_FILL_BOOLS = 0x01bf;
-const FILL_FILLED = 0x0010; // fFilled
-const FILL_USE_FILLED = 0x00100000; // fUsefFilled: fFilled is stated
 const FILL_TEXTURE = 2; // msofillTexture: a picture tiled at its own size
 const FILL_PICTURE = 3; // msofillPicture: a picture stretched over the shape
-const OPT_LINE_COLOR = 0x01c0;
-const OPT_LINE_BOOLS = 0x01ff;
-const LINE_LINE = 0x0008; // fLine
-const LINE_USE_LINE = 0x00080000; // fUsefLine: fLine is stated
 const TEXT_INSET_SIDE_EMU = 91440; // a tenth of an inch, a text box's default side inset
 const TEXT_INSET_EDGE_EMU = 45720; // and a twentieth above and below
 const WRAP_SIDE_EMU = 114300; // an eighth of an inch, the default beside a picture
@@ -4142,81 +4123,31 @@ function docShape(
   const text = txid !== undefined ? textBoxText(s, txid, ctx) : undefined;
   if (txid !== undefined && !text) ctx.notRead.textBoxes++;
   const known = isKnownShapeType(s.type);
-  const textPath = textPathOf(s);
+  const textPath = readTextPath(s.type, s.opt);
   if (!path && !known && txid === undefined && !textPath) return undefined;
-  const fillBools = props.get(OPT_FILL_BOOLS) ?? 0;
-  const filled =
-    (fillBools & FILL_USE_FILLED) === 0
-      ? isFilledByDefault(s.type)
-      : (fillBools & FILL_FILLED) !== 0;
-  const lineBools = props.get(OPT_LINE_BOOLS) ?? 0;
-  const lined = (lineBools & LINE_USE_LINE) === 0 || (lineBools & LINE_LINE) !== 0;
+  const prop = (id: number): number | undefined => props.get(id);
+  const { fillHex, ...paint } = readOfficeArtPaint(prop, s.type, directColor);
   const fillPib = props.get(OPT_FILL_BLIP);
   const fillType = props.get(OPT_FILL_TYPE) ?? 0;
   const fillPicture =
-    filled && (fillType === FILL_TEXTURE || fillType === FILL_PICTURE) && fillPib !== undefined
+    fillHex !== undefined &&
+    (fillType === FILL_TEXTURE || fillType === FILL_PICTURE) &&
+    fillPib !== undefined
       ? ctx.art.blips[fillPib - 1]
       : undefined;
-  const prop = (id: number): number | undefined => props.get(id);
-  const color = (id: number, byFormat: string): string =>
-    readShapeColor(prop, id, literalColor) ?? byFormat;
-  const fromHex = color(OPT_FILL_COLOR, 'FFFFFF');
-  const fillAlpha = readFillAlpha(prop);
   const adjust = statedAdjust((i) => props.get(PROP_ADJUST_VALUE + i));
-  const gradient = filled
-    ? readShade(prop, s.type, fromHex, color(OPT_FILL_BACK_COLOR, 'FFFFFF'))
-    : undefined;
   return {
     ...placed,
     ...(path ? { path } : {}),
     ...(adjust.length > 0 ? { adjust } : {}),
-    ...(filled ? { fillHex: fromHex } : {}),
-    ...(filled && fillAlpha !== undefined ? { fillAlpha } : {}),
-    ...(gradient ? { gradient } : {}),
+    ...(fillHex !== undefined ? { fillHex } : {}),
+    ...paint,
     ...(fillPicture
       ? { picture: fillPicture, ...(fillType === FILL_TEXTURE ? { tiled: true } : {}) }
-      : {}),
-    ...(lined
-      ? {
-          line: readOfficeArtLine(prop, color(OPT_LINE_COLOR, '000000')),
-        }
       : {}),
     ...(text ? { text } : {}),
     ...(textPath ? { textPath } : {}),
   };
-}
-
-// [MS-ODRAW] §2.3.22 — the words of a shape that is a text path: WordArt, and
-// the watermark Word's own Design > Watermark puts in a header. One says so by
-// fGtext or by its shape type, whose default that is.
-function textPathOf(s: ArtShape): TextPath | undefined {
-  if (!s.opt) return undefined;
-  const bools = s.props.get(OPT_GTEXT_BOOLS) ?? 0;
-  const flag = (bit: number): boolean | undefined =>
-    (bools & (bit << 16)) === 0 ? undefined : (bools & bit) !== 0;
-  if (!(flag(GTEXT_ON) ?? isTextPathType(s.type))) return undefined;
-  const string = utf16Text(optComplex(s.opt.data, s.opt.count, OPT_GTEXT_STRING));
-  if (string.trim() === '') return undefined;
-  const fontFamily = utf16Text(optComplex(s.opt.data, s.opt.count, OPT_GTEXT_FONT));
-  return {
-    string,
-    ...(fontFamily !== '' ? { fontFamily } : {}),
-    bold: flag(GTEXT_BOLD) ?? false,
-    italic: flag(GTEXT_ITALIC) ?? false,
-    trimmed: flag(GTEXT_TRIMMED) ?? false,
-    shapeType: s.type,
-  };
-}
-
-/** A property's UTF-16 string, up to its NUL; empty where it has none. */
-function utf16Text(blob: Uint8Array | undefined): string {
-  let out = '';
-  for (let i = 0; blob && i + 1 < blob.length; i += 2) {
-    const unit = u16(blob, i);
-    if (unit === 0) break;
-    out += String.fromCharCode(unit);
-  }
-  return out;
 }
 
 /** The contrast and brightness a picture is drawn through, as VML's gain and black level. */
@@ -4251,17 +4182,6 @@ function textBoxText(s: ArtShape, txid: number, ctx: ShapeContext): DocShapeText
     noWrap: props.get(OPT_WRAP_TEXT) === WRAP_TEXT_NONE,
     ...(chained || seq > 0 ? { chain: { story: index, header, seq } } : {}),
   };
-}
-
-// An OfficeArtCOLORREF as 6-hex: the red, green and blue bytes of a literal
-// colour. One that names a palette, scheme or system slot is not told — a .doc
-// has no colour scheme of its own to look it up in.
-function literalColor(v: number): string | undefined {
-  if (v >>> 24 !== 0) return undefined;
-  return [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff]
-    .map((c) => c.toString(16).padStart(2, '0'))
-    .join('')
-    .toUpperCase();
 }
 
 // Walk the pieces character by character: attach each character's CHPX (by FC),

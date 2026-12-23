@@ -4,6 +4,7 @@
 // builders so a test can hand-craft RK / MULRK / BOOLERR / FORMULA streams.
 
 import { buildCfb } from './build-cfb';
+import { buildSegmentsBlob, buildVerticesBlob } from './build-ppt';
 
 const ascii = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
 
@@ -486,14 +487,19 @@ function escher(ver: number, instance: number, type: number, data: Uint8Array): 
 // MSODrawingGroup BIFF record (0x00EB) — a DggContainer → BStoreContainer with
 // one BSE per image. The image bytes sit after a filler prefix; the reader
 // magic-scans for them.
-export function msoDrawingGroupRec(images: ReadonlyArray<Uint8Array>): Uint8Array {
+// `props` is the group's own FOPT: what its shapes have that state nothing of it.
+export function msoDrawingGroupRec(
+  images: ReadonlyArray<Uint8Array>,
+  props: ReadonlyArray<ArtProp> = [],
+): Uint8Array {
   const bses = images.map((png) => {
     const d = new Uint8Array(44 + png.length); // 44-byte BSE/blip header filler
     d.set(png, 44);
     return escher(2, 0, 0xf007, d); // BSE
   });
   const bstore = escher(0xf, images.length, 0xf001, concat(bses)); // BStoreContainer
-  return rec(0x00eb, escher(0xf, 0, 0xf000, bstore)); // DggContainer
+  const defaults = props.length > 0 ? [artOpt(props)] : [];
+  return rec(0x00eb, escher(0xf, 0, 0xf000, concat([bstore, ...defaults]))); // DggContainer
 }
 
 // MSODrawing BIFF record (0x00EC) — a SpgrContainer of picture SpContainers,
@@ -632,6 +638,37 @@ export function chartRecords(opts: {
   return out;
 }
 
+/** An FOPT property: an id and its value; a string or bytes for a complex one. */
+export type ArtProp = readonly [id: number, value: number | string | Uint8Array];
+
+// An OfficeArtFOPT: six bytes a property, then what the complex ones hold.
+function artOpt(props: ReadonlyArray<ArtProp>): Uint8Array {
+  const head = new Uint8Array(6 * props.length);
+  const v = new DataView(head.buffer);
+  const blobs: Array<Uint8Array> = [];
+  props.forEach(([id, value], i) => {
+    const blob = typeof value === 'string' ? utf16z(value) : value;
+    v.setUint16(i * 6, typeof blob === 'number' ? id : id | 0x8000, true);
+    v.setUint32(i * 6 + 2, typeof blob === 'number' ? blob >>> 0 : blob.length, true);
+    if (typeof blob !== 'number') blobs.push(blob);
+  });
+  return escher(3, props.length, 0xf00b, concat([head, ...blobs]));
+}
+
+const utf16z = (text: string): Uint8Array =>
+  Uint8Array.from([...text, '\0'].flatMap((c) => [c.charCodeAt(0) & 0xff, c.charCodeAt(0) >> 8]));
+
+/** A freeform's pVertices and pSegmentInfo, and the space they are counted in where stated. */
+export const pathProps = (
+  vertices: ReadonlyArray<readonly [number, number]>,
+  segments: ReadonlyArray<number>,
+  sides: readonly [left?: number, top?: number, right?: number, bottom?: number] = [],
+): Array<ArtProp> => [
+  ...sides.flatMap((side, i): Array<ArtProp> => (side === undefined ? [] : [[0x0140 + i, side]])),
+  [0x0145, buildVerticesBlob(vertices)],
+  [0x0146, buildSegmentsBlob(segments)],
+];
+
 // MSODrawing (0x00EC) with non-picture shapes — each an SpContainer carrying an
 // Sp record (instance = shape type), an optional fill colour, a cell anchor and an
 // optional ClientTextbox marker (XLS-7).
@@ -647,8 +684,8 @@ export function msoDrawingShapesRec(
     childAnchor?: [number, number, number, number];
     // [MS-ODRAW] Group Shape Boolean Properties, as stored (0x00020002 hides it).
     groupShapeBools?: number;
-    // Any further simple FOPT properties: adjust values, fill booleans.
-    props?: ReadonlyArray<readonly [number, number]>;
+    // Any further FOPT properties: adjust values, fill booleans, a freeform's path.
+    props?: ReadonlyArray<ArtProp>;
   }>,
   // The group shape that opens the container: its coordinate space and the cells
   // it covers, so a child's ChildAnchor resolves (XLS-5).
@@ -658,16 +695,6 @@ export function msoDrawingShapesRec(
     groupShapeBools?: number;
   },
 ): Uint8Array {
-  // An OfficeArtFOPT of simple properties, each an id and its value.
-  const opt = (props: ReadonlyArray<readonly [number, number]>): Uint8Array => {
-    const d = new Uint8Array(6 * props.length);
-    const v = new DataView(d.buffer);
-    props.forEach(([id, value], i) => {
-      v.setUint16(i * 6, id, true);
-      v.setUint32(i * 6 + 2, value >>> 0, true);
-    });
-    return escher(3, props.length, 0xf00b, d);
-  };
   const clientAnchor = (cells: [number, number, number, number]): Uint8Array => {
     const anc = new Uint8Array(18);
     const av = new DataView(anc.buffer);
@@ -679,13 +706,13 @@ export function msoDrawingShapesRec(
   };
   const sps = shapes.map((s) => {
     const children: Array<Uint8Array> = [escher(2, s.shapeType, 0xf00a, new Uint8Array(8))]; // Sp
-    const props: Array<readonly [number, number]> = [];
+    const props: Array<ArtProp> = [];
     if (s.fillRgb) {
       props.push([0x0181, s.fillRgb[0] | (s.fillRgb[1] << 8) | (s.fillRgb[2] << 16)]); // fillColor
     }
     if (s.groupShapeBools !== undefined) props.push([0x03bf, s.groupShapeBools]);
     if (s.props) props.push(...s.props);
-    if (props.length > 0) children.push(opt(props));
+    if (props.length > 0) children.push(artOpt(props));
     if (s.childAnchor) {
       const ca = new Uint8Array(16);
       const cv = new DataView(ca.buffer);
@@ -710,7 +737,9 @@ export function msoDrawingShapesRec(
         concat([
           escher(1, 0, 0xf009, box),
           escher(2, 0, 0xf00a, new Uint8Array(8)),
-          ...(group.groupShapeBools !== undefined ? [opt([[0x03bf, group.groupShapeBools]])] : []),
+          ...(group.groupShapeBools !== undefined
+            ? [artOpt([[0x03bf, group.groupShapeBools]])]
+            : []),
           clientAnchor(group.cells),
         ]),
       ),

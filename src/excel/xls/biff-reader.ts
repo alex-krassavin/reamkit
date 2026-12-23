@@ -11,7 +11,7 @@
 // from the FONT/FORMAT/PALETTE/XF records (biff-styles) into the same XlsxStyles
 // model the OOXML path uses. Embedded charts/drawings are not read yet.
 
-import type { BodyElement, Chart, ShapeBlock } from '@/core/document-model';
+import type { BodyElement, Chart, ShapeBlock, ShapeFill } from '@/core/document-model';
 import type {
   Sheet,
   SheetCellAnchor,
@@ -52,20 +52,28 @@ import type {
   XlsxPrintOptions,
 } from '@/core/spreadsheet-model';
 import type { ArtRect } from '@/core/ole/art-place';
-import type { EscherAnchor, EscherShape } from '@/excel/xls/escher';
+import type { DrawingDefaults, EscherAnchor, EscherShape } from '@/excel/xls/escher';
 
 import type { BiffChartHost } from '@/excel/xls/biff-chart';
 import type { ChartSheet } from '@/excel/chart-cells';
 import type { Feature, Loss, LossSeverity, ResourceId } from '@/core/ir';
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
-import { customGeometryOf } from '@/core/ole/office-art';
+import { customGeometryOf, directColor, shapeFillOf, shapeLineOf } from '@/core/ole/office-art';
 import { legacyGeometry } from '@/core/ole/legacy-shapes';
+import { textPathBody, textPathPaint } from '@/word/word-art';
 import { columnUnitTwips, resolveCellText } from '@/excel/print-model';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
 import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
-import { isWholeDrawing, parseBlipStore, parseSheetShapes } from '@/excel/xls/escher';
+import {
+  FILL_PICTURE,
+  FILL_TEXTURE,
+  drawingDefaults,
+  isWholeDrawing,
+  parseBlipStore,
+  parseSheetShapes,
+} from '@/excel/xls/escher';
 import { numberFormatCode } from '@/core/number-format';
 import { openCfb } from '@/core/ole/cfb';
 
@@ -231,7 +239,8 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   // pool (BLIP store); each sheet's MSODrawing references it. Bytes go into one
   // shared resource store (XLS-5).
   const resources = new ResourceStore();
-  const blips = parseBlipStore(gatherDrawing(globals, REC.MSODRAWINGGROUP));
+  const drawingGroup = gatherDrawing(globals, REC.MSODRAWINGGROUP);
+  const blips = parseBlipStore(drawingGroup);
   // Embedded charts resolved against each sheet's cells, keyed globally (XLS-6).
   const chartData = new Map<string, Chart>();
   // Conditional-format differential formats accumulate workbook-wide; each cfRule's
@@ -268,6 +277,11 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   };
   const drawings: DrawingContext = {
     blips,
+    defaults: {
+      prop: drawingDefaults(drawingGroup),
+      color: (ref) =>
+        ref >>> 24 === COLORREF_PALETTE ? drawingColor(ref & 0xff, cfColor) : directColor(ref),
+    },
     resources,
     sharedStrings,
     chartData,
@@ -793,6 +807,7 @@ function readSheet(
 /** What the drawings of every sheet are read with, and into. */
 interface DrawingContext {
   readonly blips: ReadonlyArray<Uint8Array | undefined>;
+  readonly defaults: DrawingDefaults;
   readonly resources: ResourceStore;
   readonly sharedStrings: ReadonlyArray<string>;
   readonly chartData: Map<string, Chart>;
@@ -808,7 +823,7 @@ type SheetLoss = (severity: LossSeverity, feature: Feature, detail: string) => v
 // MSODrawing (Escher), which references the workbook's BLIP store.
 function readDrawings(
   { records, nested, grid }: ReadSheet,
-  { blips, resources, sharedStrings, chartData, chartHost, unitTwips }: DrawingContext,
+  { blips, defaults, resources, sharedStrings, chartData, chartHost, unitTwips }: DrawingContext,
   lose: SheetLoss,
 ): {
   images: Array<SheetImageRef>;
@@ -824,7 +839,7 @@ function readDrawings(
   // Drawings are placed on the sheet's OWN grid: a cell anchor means nothing
   // without the column widths and row heights it counts.
   const tracks = sheetTracks(grid, unitTwips);
-  const all = parseSheetShapes(drawing, tracks.rectOf);
+  const all = parseSheetShapes(drawing, tracks.rectOf, defaults);
   const texts = gatherTxoTexts(records);
   const kinds = records.flatMap((r) => (r.type === REC.OBJ ? [objectKind(r.data)] : []));
   // The sheet's texts and its objects follow the shapes that hold them, in the
@@ -907,10 +922,26 @@ function readDrawings(
       const instead = isDrawn(shape)
         ? (['degraded', 'drawn as a box'] as const)
         : (['dropped', 'not drawn'] as const);
-      lose(instead[0], FEATURES.shapes, `a freeform with arcs in its path is ${instead[1]}`);
+      lose(instead[0], FEATURES.shapes, `a freeform whose path cannot be read is ${instead[1]}`);
     }
     if (!isDrawn(shape)) continue;
-    shapes.push(shapeBlockOf(shape, text));
+    const picture = shape.fillPicture && blips[shape.fillPicture.blipIndex - 1];
+    const isPicture = picture && PICTURE_FILLS.has(shape.fillPicture.type);
+    if (shape.fillPicture && !isPicture)
+      lose('degraded', FEATURES.shapes, 'a ground with a pattern is drawn in one colour');
+    const fill: ShapeFill = isPicture
+      ? {
+          kind: 'picture',
+          imageResource: resources.put(picture),
+          ...(shape.fillPicture.type === FILL_TEXTURE ? { tiled: true } : {}),
+        }
+      : shapeFillOf(shape.paint);
+    // A form's control is drawn by Excel: its shape only holds the room of it.
+    const paint =
+      control === undefined && shape.shapeType !== HOST_CONTROL
+        ? { fill, ...(shape.paint.line ? { line: shapeLineOf(shape.paint.line) } : {}) }
+        : { fill: { kind: 'none' as const } };
+    shapes.push(shapeBlockOf(shape, text, paint));
     shapeOrder.push(shape.order);
   }
   return { images, charts, shapes, shapeOrder };
@@ -1980,10 +2011,36 @@ function parseComments(records: ReadonlyArray<BiffRecord>): Array<SheetComment> 
   return out;
 }
 
-// A shape of the drawing → a ShapeBlock: the geometry of its type, the
-// best-effort fill and line colours, its box, and its text object's words.
-function shapeBlockOf(s: EscherShape, text: string): ShapeBlock {
+// The colours a drawing takes from the workbook's palette (§2.2.2 fSchemeIndex): a
+// cell's, and those of the screen, which a palette has not: a window's text and
+// ground, and those of the box a note stands in. Excel writes them by name in the
+// VML of an .xlsx: "windowText [64]", "window [65]", "infoBackground [80]".
+const COLORREF_PALETTE = 0x08;
+const SCREEN_COLORS: ReadonlyMap<number, string> = new Map([
+  [64, '000000'],
+  [65, 'FFFFFF'],
+  [67, 'F0F0F0'], // buttonFace
+  [80, 'FFFFE1'],
+  [81, '000000'],
+]);
+const drawingColor = (
+  icv: number,
+  palette: (icv: number) => string | undefined,
+): string | undefined => SCREEN_COLORS.get(icv) ?? palette(icv);
+
+const HOST_CONTROL = 201; // msosptHostControl
+const PICTURE_FILLS: ReadonlySet<number> = new Set([FILL_TEXTURE, FILL_PICTURE]);
+
+// A shape of the drawing → a ShapeBlock: the geometry of its type, what it is
+// painted with, its box, and its text object's words.
+function shapeBlockOf(
+  s: EscherShape,
+  text: string,
+  paint: Pick<ShapeBlock, 'fill' | 'line'>,
+): ShapeBlock {
   const { x, y, w, h } = s.rect ?? UNPLACED;
+  const letters =
+    s.textPath && textPathBody(s.textPath, textPathPaint(paint.fill, paint.line), pt(w), pt(h));
   return {
     float: {
       wrap: 'none' as const,
@@ -1994,12 +2051,16 @@ function shapeBlockOf(s: EscherShape, text: string): ShapeBlock {
     height: pt(h),
     ...(Object.keys(s.transform).length > 0 ? { transform: s.transform } : {}),
     // A type with no geometry of its own is drawn as the box it stands in.
-    geometry: s.path
-      ? customGeometryOf(s.path)
-      : (legacyGeometry(s.shapeType, w, h, s.adjust) ?? { kind: 'preset', preset: 'rect' }),
-    fill: s.fillColorHex ? { kind: 'solid', colorHex: s.fillColorHex } : { kind: 'none' },
-    ...(s.lineColorHex ? { line: { colorHex: s.lineColorHex } } : {}),
-    ...(text.length > 0
+    geometry:
+      s.path && !letters
+        ? customGeometryOf(s.path)
+        : ((letters ? undefined : legacyGeometry(s.shapeType, w, h, s.adjust)) ?? {
+            kind: 'preset',
+            preset: 'rect',
+          }),
+    // WordArt is its words, painted as the shape says; there is no box to it.
+    ...(letters ? { fill: { kind: 'none' }, text: letters } : paint),
+    ...(text.length > 0 && !letters
       ? {
           text: {
             content: [

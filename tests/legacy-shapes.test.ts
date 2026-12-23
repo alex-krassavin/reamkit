@@ -234,7 +234,9 @@ describe('the readers that meet them', () => {
       'wedgeRectCallout',
       'rect',
     ]);
-    expect(shapes.map((s) => s.fill.kind)).toEqual(['solid', 'none', 'none', 'none', 'none']);
+    // The callout states no ground: it has the format's, white.
+    expect(shapes.map((s) => s.fill.kind)).toEqual(['solid', 'none', 'none', 'solid', 'none']);
+    expect(shapes[3]?.fill.colorHex).toBe('FFFFFF');
     expect(guidesOf(shapes[1] as ShapeBlock)).toEqual({ adj1: 25000 });
     expect(guidesOf(shapes[3] as ShapeBlock)).toEqual({ adj1: 50000, adj2: 70000 });
   });
@@ -280,20 +282,22 @@ describe('the readers that meet them', () => {
     expect(guidesOf(callout)).toEqual({ adj1: 18750, adj2: -8333, adj3: 112500, adj4: -8333 });
   });
 
-  it('stretches a VML arc over its box, between the angles it states', () => {
+  it('draws a VML arc without a path as a quarter of the space it states, as Word does', () => {
     const [path] = buildShapePaths(inVml('type="#_x0000_t19"')!.geometry, 100, 60).slice(-1);
     const line = along(path!.segments, 60);
     expect(line[0]![0]).toBeCloseTo(0, 5);
     expect(line[0]![1]).toBeCloseTo(0, 5);
     expect(line.at(-1)![0]).toBeCloseTo(100, 5);
     expect(line.at(-1)![1]).toBeCloseTo(60, 5);
+    // Its adjust value would make it a half turn, and Word pays no heed (probe spt2, 1.20).
     const half = inVml(
       'type="#_x0000_t19" adj="-11796480" coordorigin="-21600,0" coordsize="43200,21600"',
     );
     const arch = along(buildShapePaths(half!.geometry, 100, 60).at(-1)!.segments, 60);
-    expect(arch[0]![0]).toBeCloseTo(0, 5);
-    expect(arch[0]![1]).toBeCloseTo(60, 5);
-    expect(Math.min(...arch.map(([, y]) => y))).toBeCloseTo(0, 5);
+    expect(arch[0]![0]).toBeCloseTo(50, 5);
+    expect(arch[0]![1]).toBeCloseTo(0, 5);
+    expect(arch.at(-1)![0]).toBeCloseTo(100, 5);
+    expect(arch.at(-1)![1]).toBeCloseTo(60, 5);
   });
 
   it('rounds a v:roundrect as far as it says', () => {
