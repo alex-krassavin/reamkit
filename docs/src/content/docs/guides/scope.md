@@ -919,7 +919,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   `<r>` runs renders one document-model run per run, each with its own
   bold / italic / underline / colour / size / super- or sub-script); **text in a
   symbol font** (a Wingdings `ü` is the tick it draws, and Symbol's `a` is α, in
-  every output); **wrapped
+  every output); **hidden zeros** (`showZeros="0"`: a cell of nought is blank); **wrapped
   text** (`wrapText` cells keep their full text and wrap to the cell, growing the
   row); **indent** (`indent` — three spaces of the Normal font a level, from the side
   the cell is aligned to); **non-solid pattern fills** (gray / hatch

@@ -1093,6 +1093,9 @@ function gridBody(
   const drawsFromA1 = print.ownDrawings === true && print.drawingExtentPt !== undefined;
   if ((worksheet.maxRow < 0 || worksheet.maxColumn < 0) && !drawsFromA1) return [];
   const rtl = worksheet.rightToLeft === true;
+  // §18.3.1.87 — paper shows no more than the window does; LibreOffice's page
+  // asks its own style, which a workbook has no say in.
+  const hidesZeros = worksheet.showZeros === false && print.byLibreOffice !== true;
 
   // A worksheet can declare cells far beyond its real data — e.g. a style
   // applied to whole rows produces tens of thousands of EMPTY styled cells out
@@ -2171,6 +2174,11 @@ function gridBody(
       }
       // The full (pre-truncation) text feeds conditional-format text/dup rules (W5).
       const cfText = text.length > 0 ? text : undefined;
+      if (hidesZeros && ws?.type === 'n' && ws.rawValue !== '' && Number(ws.rawValue) === 0) {
+        shown = undefined;
+        text = '';
+        generalOverflow = false;
+      }
       // …and a text cell then SHOWS its string through the format's text
       // section — `_(@_)` pads it, `"["@"]"` brackets it, `;;;` hides it. The
       // conditional-format rules keep `cfText`: they test the value, not its display.

@@ -103,6 +103,8 @@ export interface XlsxSheetSpec {
   readonly freeze?: { readonly rows?: number; readonly cols?: number };
   /** <sheetView showGridLines="0"> — the window draws no gridlines. */
   readonly hideGridLines?: boolean;
+  /** <sheetView showZeros="0"> — a cell of nought shows nothing. */
+  readonly hideZeros?: boolean;
   /** <sheetView rightToLeft="1"> — column A at the right edge. */
   readonly rightToLeft?: boolean;
   /** Raw <conditionalFormatting> markup injected into the worksheet. */
@@ -598,6 +600,7 @@ export function buildXlsx(
     const freezeRows = sheet.freeze?.rows ?? 0;
     const gridAttr =
       (sheet.hideGridLines ? ' showGridLines="0"' : '') +
+      (sheet.hideZeros ? ' showZeros="0"' : '') +
       (sheet.rightToLeft ? ' rightToLeft="1"' : '');
     const sheetViewsXml =
       freezeCols > 0 || freezeRows > 0

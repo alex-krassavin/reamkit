@@ -321,6 +321,11 @@ export interface ParsedWorksheet {
    */
   readonly showGridLines?: boolean;
   /**
+   * §18.3.1.87 `<sheetView showZeros>` — whether a cell whose value is nought shows it, in the
+   * sheet's window and in Excel on paper; absent ⇒ shown, the default.
+   */
+  readonly showZeros?: boolean;
+  /**
    * ECMA-376 §18.3.1.87 `<sheetView rightToLeft>` — the sheet reads from the
    * right: column A stands at the right edge and the columns run leftward,
    * and each cell's left and right borders cross over with it. What a cell's

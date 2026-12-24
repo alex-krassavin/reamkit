@@ -836,6 +836,13 @@ describe('xls frozen panes + row heights (XLS-VIEW)', () => {
     expect(shown.sheets[0]!.grid.showGridLines).toBeUndefined();
     expect(hidden.sheets[0]!.grid.showGridLines).toBe(false);
   });
+
+  it('reads a window that hides its noughts from Window2', () => {
+    const shown = sheet([numberRec(0, 0, 0), window2Rec(false)]);
+    const hidden = sheet([numberRec(0, 0, 0), window2Rec(false, true, false)]);
+    expect(shown.sheets[0]!.grid.showZeros).toBeUndefined();
+    expect(hidden.sheets[0]!.grid.showZeros).toBe(false);
+  });
 });
 
 describe('SST continuation strings (XLS-2)', () => {

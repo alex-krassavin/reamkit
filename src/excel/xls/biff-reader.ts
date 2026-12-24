@@ -731,6 +731,7 @@ function readSheet(
   const rowStyles: Array<RowStyle> = [];
   let frozen = false; // Window2 freeze flag — Pane x/y are counts only when set.
   let showGrid = true; // Window2 fDspGrid — the window draws the gridlines.
+  let showZeros = true; // Window2 fDspZerosRt — a cell of nought shows it.
   let rightToLeft = false; // Window2 fRightToLeft — column A at the right.
   let paneSplit: { cols: number; rows: number } | undefined;
   const defaults: { -readonly [K in keyof SheetDefaults]: SheetDefaults[K] } = {};
@@ -890,11 +891,13 @@ function readSheet(
       case REC.WINDOW2:
         // §2.4.348 Window2: option-flag bit 0x08 (fFrozen) — the Pane x/y are pane
         // counts (not split positions) only when it is set.
-        // Bit 0x02 (fDspGrid) is whether the window draws the gridlines, and
-        // 0x40 (fRightToLeft) whether the sheet reads from the right.
+        // Bit 0x02 (fDspGrid) is whether the window draws the gridlines, 0x10
+        // (fDspZerosRt) whether it shows noughts, and 0x40 (fRightToLeft)
+        // whether the sheet reads from the right.
         if (d.length >= 2) {
           frozen = (readU16(d, 0) & 0x08) !== 0;
           showGrid = (readU16(d, 0) & 0x02) !== 0;
+          showZeros = (readU16(d, 0) & 0x10) !== 0;
           rightToLeft = (readU16(d, 0) & 0x40) !== 0;
         }
         break;
@@ -940,6 +943,7 @@ function readSheet(
     ...(conditionalFormats.length > 0 ? { conditionalFormats } : {}),
     ...(pane ? { pane } : {}),
     ...(showGrid ? {} : { showGridLines: false }),
+    ...(showZeros ? {} : { showZeros: false }),
     ...(rightToLeft ? { rightToLeft: true } : {}),
   };
   return { records, nested, grid, hyperlinks, notes: parseNotes(records) };

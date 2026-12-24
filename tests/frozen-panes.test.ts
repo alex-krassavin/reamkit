@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
 import { Ream } from '@/core/converter/ream';
+import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
+import { writeXlsx } from '@/excel/xlsx-writer';
 
 const paneOf = (xlsx: Uint8Array) => readXlsxToSheetDoc(xlsx).sheets[0]!.grid.pane;
 
@@ -61,6 +63,51 @@ describe('gridlines in the view (§18.3.1.87)', () => {
     const again = await Ream.parse(xlsx).convert('xlsx');
     expect(gridOf(again)).toBe(false);
     expect(paneOf(again)).toEqual({ frozenRows: 1, frozenCols: 0 });
+  });
+});
+
+describe('noughts in the view (§18.3.1.87)', () => {
+  const ROWS = [
+    ['none', 0],
+    ['least', 0.25],
+    ['no', false],
+    ['one', 1],
+  ];
+  const hidden = buildXlsx({ sheets: [{ name: 'S', rows: ROWS, hideZeros: true }] });
+  const shown = buildXlsx({ sheets: [{ name: 'S', rows: ROWS }] });
+  const tableOf = async (xlsx: Uint8Array): Promise<string> =>
+    new TextDecoder().decode(await Ream.parse(xlsx).convert('md'));
+  const wordsOf = (byLibreOffice: boolean): string =>
+    JSON.stringify(projectSheetDoc(readXlsxToSheetDoc(hidden), { byLibreOffice }).body);
+
+  it('are blank where the sheet says so, and only the noughts', async () => {
+    expect(await tableOf(shown)).toMatch(/none \| 0 /);
+    const table = await tableOf(hidden);
+    expect(table).toMatch(/none \| +\|/);
+    expect(table).toContain('| least | 0.25 |');
+    expect(table).toContain('| no | FALSE |');
+    expect(table).toContain('| one | 1 |');
+  });
+
+  it('stay on LibreOffice’s pages, which ask the style of the page', () => {
+    expect(wordsOf(true)).toContain('"text":"0"');
+    expect(wordsOf(false)).not.toContain('"text":"0"');
+  });
+
+  it('are told apart by the value, not by what the format makes of it', () => {
+    const grid = readXlsxToSheetDoc(hidden).sheets[0]!.grid;
+    expect(grid.showZeros).toBe(false);
+    expect(grid.cells.find((c) => c.row === 0 && c.column === 1)!.rawValue).toBe('0');
+    expect(readXlsxToSheetDoc(shown).sheets[0]!.grid.showZeros).toBeUndefined();
+  });
+
+  it('are written back as hidden, and shown where a caller asks for it', () => {
+    const doc = readXlsxToSheetDoc(hidden);
+    const viewOf = (d: typeof doc) => readXlsxToSheetDoc(writeXlsx(d).bytes).sheets[0]!.grid;
+    expect(viewOf(doc).showZeros).toBe(false);
+    const [sheet] = doc.sheets;
+    const { showZeros: _, ...grid } = sheet!.grid;
+    expect(viewOf({ ...doc, sheets: [{ ...sheet!, grid }] }).showZeros).toBeUndefined();
   });
 });
 

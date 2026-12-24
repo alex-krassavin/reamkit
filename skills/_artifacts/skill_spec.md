@@ -1453,6 +1453,21 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### A sheet that hides its noughts prints none — 2026-12-24, reamkit 1.40.1 (v1 after the pieces of a text in its cell)
+
+- **Change:** §18.3.1.87 `showZeros="0"` and [MS-XLS] Window2's fDspZerosRt: a cell whose value is nought is blank in PDF, SVG,
+  HTML and Markdown, and the flag is in the tree (`ParsedWorksheet.showZeros`) and in a written .xlsx. It said `0`, or what its
+  format makes of nought. A file that was read kept the flag in its own view already; one from an .xls or a caller had none.
+- **What is a nought:** the value, as the standard says ("cells with zero value appear blank"): `-0` is one, whatever the format, and
+  its third section is not asked. 0.3 shown as `0` stays, and so does FALSE.
+- **LibreOffice:** prints them all (probe of 8 rows): its page asks the page style, which a workbook does not set. So `libreoffice`
+  does as well.
+- **Corpus:** three .xlsx say it (conditional_formatting_with_formula_on_second_sheet, sortconditionref2, tdf115022), none of them
+  with a nought in a cell, and no .xls: no page changes.
+- **Inferred:** that Excel's paper follows the window here. Its option is on the sheet ("Show a zero in cells that have zero value").
+- **Skills, docs:** `scope.md`, cell formatting.
+- **Checks:** `tests/frozen-panes.test.ts`, four; `tests/xls-reader.test.ts`, one.
+
 ### A text that stands in its cell keeps the fonts of its pieces — 2026-12-24, reamkit 1.40.1 (v1 after the symbol fonts of sheets)
 
 - **Change:** the runs of an inline string (§18.3.1.53 `is`) are read with their fonts (`WorksheetCell.inlineRuns`), drawn in them and
@@ -1487,7 +1502,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Skills, docs:** `scope.md`, cell formatting. supply-fonts speaks of Word's documents only and holds.
 - **Checks:** `tests/sheet-symbol-fonts.test.ts`, nine, seven failing on the code before.
 
-### A cell whose own font is raised or lowered is drawn so — 2026-12-24, reamkit 1.40.1 (v1 after c988578)
+### A cell whose own font is raised or lowered is drawn so — 2026-12-24, reamkit 1.40.1 (v1 after the table names of 9290c16)
 
 - **Change:** `vertAlign` of a font in styles.xml (§18.4.14) and `sss` of a Font record ([MS-XLS] §2.4.122) are read into
   `XlsxFont.vertAlign`, and the cell's words are small and off the line in PDF, SVG and HTML, and stand in `<sup>` or `<sub>` in

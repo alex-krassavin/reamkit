@@ -266,6 +266,7 @@ export function viewsXml(
 function shown(grid: ParsedWorksheet, own: OwnSheet): Readonly<Record<string, number | undefined>> {
   return {
     showGridLines: flag(grid.showGridLines, true),
+    showZeros: flag(grid.showZeros, true),
     rightToLeft: flag(grid.rightToLeft),
     ...(isSame(own, grid, 'zoomPercent') ? {} : { zoomScale: grid.zoomPercent }),
   };
