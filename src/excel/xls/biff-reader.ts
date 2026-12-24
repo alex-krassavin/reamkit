@@ -450,6 +450,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     ...(activeSheet > 0 ? { activeSheet } : {}),
     date1904,
     resources,
+    themeFaces: theme.faces,
     ...(chartData.size > 0 ? { chartData } : {}),
     calculation,
     ...(protection ? { protection } : {}),

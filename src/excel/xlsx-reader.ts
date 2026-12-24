@@ -28,6 +28,7 @@ import type {
   SheetSlicer,
   SheetSlicerItem,
   SheetTheme,
+  SheetThemeFaces,
 } from '@/core/ir/sheet';
 import type {
   ExcelTable,
@@ -262,14 +263,17 @@ export function readXlsxToSheetDoc(
   // Aptos Narrow in the cells as well.
   const themeFonts = buildThemeFonts(pkg, workbookRels);
   const normalFont = styles.fonts[0];
+  const unthemed =
+    normalFont?.name?.trim().toLowerCase() === 'calibri' && normalFont.scheme === undefined
+      ? { heading: 'Cambria', body: 'Calibri' }
+      : { heading: 'Aptos Display', body: 'Aptos Narrow' };
+  const themeFaces: SheetThemeFaces = {
+    heading: themeFonts?.major.latin || unthemed.heading,
+    body: themeFonts?.minor.latin || unthemed.body,
+  };
   const chartText: ChartTextDefaults = themeFonts
     ? { themeFonts, ...(themeFonts.minor.latin ? { family: themeFonts.minor.latin } : {}) }
-    : {
-        family:
-          normalFont?.name?.trim().toLowerCase() === 'calibri' && normalFont.scheme === undefined
-            ? 'Calibri'
-            : 'Aptos Narrow',
-      };
+    : { family: unthemed.body };
   const sheetsOut: Array<Sheet> = [];
   // Embedded files (`<oleObject progId="Package">` and friends) that no page can
   // show: counted here and reported once, rather than dropped in silence.
@@ -804,6 +808,7 @@ export function readXlsxToSheetDoc(
     ...(chartData.size > 0 ? { chartData } : {}),
     resources,
     themePalette,
+    themeFaces,
     ...(theme ? { theme } : {}),
     ...(calculation ? { calculation } : {}),
     ...(workbook.protection ? { protection: workbook.protection } : {}),

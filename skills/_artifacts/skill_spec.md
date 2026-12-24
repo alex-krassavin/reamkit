@@ -1516,8 +1516,11 @@ the leaning italic (cs1). The builder that repeats a row by language is
   so an Excel reads its own language and English. Ream reads all of them, as whoever wrote the file saw it, and the names Arial has for its
   styles in its `name` table. The corpus has Gras, Félkövér, Dőlt, Normál, Normalny, obyčejné, Обычный, Standard and 標準. LibreOffice knows
   the English and German ones only and prints tdf58243's Gras and tdf134826's Félkövér regular.
-- **Inferred:** `-` as the Normal font (LibreOffice has it so; the standard says "none specified"); a missing face as in a cell. In the next
-  book for Excel.
+- **Excel's answers since (probe w13, 2026-12-24):** an Excel in English printed `Gras`, `Fett` and `Полужирный` as regular and `Bold` as bold, as expected: Ream
+  keeps the weight whoever wrote the file saw. `-` is not the Normal font (next entry). A face nobody has came out in Times New Roman there, on a Mac; Ream has its
+  default sans, as in a cell. No corpus header names one (Bembo, Dante and Abadi are Office's cloud fonts), and a face the user has must win; s15 asks for more.
+- **Where Excel for Mac puts a header:** on a broad page (w3, s3) with its top on `header`, as Ream does, within 0.6 pt. On an upright A4 page 20 pt lower (lng1, hgt1, edge1, mrg1,
+  w13), on Letter 19 (run1, run2), each with `header="0.3"`, while the cells stay where the file has them. That is the paper's margin of that Mac's printer, not the file's: not copied.
 - **Corpus:** 105 of 654 workbooks have headers, 53 name a real face. 66 of the 105 are drawn otherwise, 170 pages, no page count is another. Of the 60
   whose header words can be paired with LibreOffice's 54 come nearer, by the place of the words, and 3 go farther: two are in 宋体, whose Latin letters are half an em
   wide and which LibreOffice had not, and the third (15228.xls) in Arial Narrow by half a point.
@@ -3136,6 +3139,19 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Compared:** all 654 books written before and after: nothing read of a copy differs that did not before, no part fails a schema it did not fail before. No page changes.
 - **LibreOffice's prints** of 176 originals and their copies: 127 alike, 125 before; none is worse than before. Three files ran into the time limit, broken or very large ones.
 - **Both profiles:** the same. **Checks:** `tests/xlsx-writer-sheet-settings.test.ts` (13 cases, all failing on the code before), `tests/xlsx-writer-keeps.test.ts`.
+
+### In a sheet's header `-` is the font of the theme's body and `+` the one of its headings — 2026-12-25, reamkit 1.40.1 (v1 after the underlines)
+
+- **What was wrong:** `&"-,Bold"` was in the workbook's Normal font, and `&"+,Regular"` in a font called "+", which nobody has.
+- **Now:** the theme's minor and major Latin faces (§20.1.4.1.24, §20.1.4.1.25), which `SheetDoc.themeFaces` holds. Microsoft's page "Formatting and VBA codes for headers and footers" says so.
+- **Excel for Mac** printed `&"-,Bold"hyphen Qg` of our probe w13-headers.xlsx (no theme part, Normal is Courier New 10) in Aptos Narrow Bold.
+- **A workbook without a theme part** has the faces its charts have (Calibri beside a plain Calibri as Normal, else Aptos Narrow). An `.xls` has those of the Theme record's version or package
+  ([MS-XLS] 2.4.326), and Office 2007's without the record.
+- **Inferred:** the heading faces of a workbook without a theme (Cambria, Aptos Display).
+- **`libreoffice`** keeps `-` as the Normal font, as LibreOffice has it.
+- **Corpus:** 4 of 654 workbooks write `-`, none `+`; in all 4 the Normal font and the theme's are both Calibri, so no page changes.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/sheet-header-font.test.ts`, nine, all but LibreOffice's failing on the code before.
 
 ### Formulas come to what Excel stores for them — 2026-12-23, reamkit 1.40.0 (v1 after 4439a0c)
 

@@ -3,12 +3,13 @@
 // Its charts take from it what they leave automatic, as an xlsx's do.
 
 import type { ColorResolver } from '@/core/drawingml/colors';
+import type { SheetThemeFaces } from '@/core/ir/sheet';
 import {
   DEFAULT_THEME_PALETTE,
   OFFICE_2023_THEME_PALETTE,
   makeColorResolver,
 } from '@/core/drawingml/colors';
-import { parseTheme, parseThemeLineWidths } from '@/core/drawingml/theme-parser';
+import { parseTheme, parseThemeFonts, parseThemeLineWidths } from '@/core/drawingml/theme-parser';
 import { OpcPackage } from '@/core/opc/package';
 
 const REC_THEME = 0x0896;
@@ -16,13 +17,14 @@ const REC_CONTINUEFRT12 = 0x087f;
 const FRT_HEADER = 12;
 const THEME_PART = 'theme/theme/theme1.xml';
 
-/** What a chart takes from its workbook's theme. */
+/** What a chart takes from its workbook's theme, and a header. */
 export interface BiffTheme {
   /** The theme's six accents, RRGGBB. */
   readonly accents: ReadonlyArray<string>;
   /** Its `a:lnStyleLst` widths, in points. */
   readonly lineWidths: ReadonlyArray<number>;
   readonly resolveColor: ColorResolver;
+  readonly faces: SheetThemeFaces;
 }
 
 const OFFICE_2007_PALETTE: ReadonlyMap<string, string> = new Map([
@@ -51,14 +53,18 @@ const LINES_2007: ReadonlyArray<number> = [0.75, 2, 3];
 const LINES_2013: ReadonlyArray<number> = [0.5, 1, 1.5];
 const LINES_2023: ReadonlyArray<number> = [1, 1.5, 2];
 
+const FACES_2007: SheetThemeFaces = { heading: 'Cambria', body: 'Calibri' };
+const FACES_2013: SheetThemeFaces = { heading: 'Calibri Light', body: 'Calibri' };
+const FACES_2023: SheetThemeFaces = { heading: 'Aptos Display', body: 'Aptos Narrow' };
+
 /** The first dwThemeVersion each of Office's own themes is written with, latest first. */
 const OFFICE_THEMES: ReadonlyArray<
-  readonly [number, ReadonlyMap<string, string>, ReadonlyArray<number>]
+  readonly [number, ReadonlyMap<string, string>, ReadonlyArray<number>, SheetThemeFaces]
 > = [
-  [202300, OFFICE_2023_THEME_PALETTE, LINES_2023],
-  [164011, DEFAULT_THEME_PALETTE, LINES_2013],
-  [153222, OFFICE_2013_PALETTE, LINES_2013],
-  [0, OFFICE_2007_PALETTE, LINES_2007],
+  [202300, OFFICE_2023_THEME_PALETTE, LINES_2023, FACES_2023],
+  [164011, DEFAULT_THEME_PALETTE, LINES_2013, FACES_2013],
+  [153222, OFFICE_2013_PALETTE, LINES_2013, FACES_2013],
+  [0, OFFICE_2007_PALETTE, LINES_2007, FACES_2007],
 ];
 
 /**
@@ -86,9 +92,9 @@ export function parseBiffTheme(
     const own = packagedTheme(joined(parts));
     if (own) return own;
   }
-  const [, palette, lineWidths] =
+  const [, palette, lineWidths, faces] =
     OFFICE_THEMES.find(([from]) => (version ?? 0) >= from) ?? OFFICE_THEMES.at(-1)!;
-  return themeOf(palette, lineWidths);
+  return themeOf(palette, lineWidths, faces);
 }
 
 function packagedTheme(zip: Uint8Array): BiffTheme | undefined {
@@ -96,9 +102,11 @@ function packagedTheme(zip: Uint8Array): BiffTheme | undefined {
     const xml = OpcPackage.open(zip).getPart(THEME_PART);
     if (!xml) return undefined;
     const lineWidths = parseThemeLineWidths(xml);
+    const { major, minor } = parseThemeFonts(xml);
     return themeOf(
       new Map([...OFFICE_2007_PALETTE, ...parseTheme(xml)]),
       lineWidths.length > 0 ? lineWidths : LINES_2007,
+      { heading: major.latin || FACES_2007.heading, body: minor.latin || FACES_2007.body },
     );
   } catch {
     // A theme that does not open leaves the workbook Office's own.
@@ -109,11 +117,13 @@ function packagedTheme(zip: Uint8Array): BiffTheme | undefined {
 function themeOf(
   palette: ReadonlyMap<string, string>,
   lineWidths: ReadonlyArray<number>,
+  faces: SheetThemeFaces,
 ): BiffTheme {
   return {
     accents: [1, 2, 3, 4, 5, 6].map((n) => palette.get(`accent${n}`) ?? '000000'),
     lineWidths,
     resolveColor: makeColorResolver(palette),
+    faces,
   };
 }
 

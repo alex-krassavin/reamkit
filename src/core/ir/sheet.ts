@@ -363,6 +363,14 @@ export interface SheetExternalBook {
   }>;
 }
 
+/** The two faces of a workbook's theme. */
+export interface SheetThemeFaces {
+  /** §20.1.4.1.24 `a:majorFont` — of its headings. */
+  readonly heading: string;
+  /** §20.1.4.1.25 `a:minorFont` — of its body. */
+  readonly body: string;
+}
+
 /** A workbook's theme as its file holds it. */
 export interface SheetTheme {
   /** The theme part's XML, as it was stored. */
@@ -416,6 +424,8 @@ export interface SheetDoc {
    * reference is resolved at projection time, which is why the palette travels.
    */
   readonly themePalette?: ReadonlyMap<string, string>;
+  /** §20.1.4.1.18 — the faces of the workbook's theme, which a header may ask for by `+` and `-`. */
+  readonly themeFaces?: SheetThemeFaces;
   /**
    * §20.1.6.9 — the theme itself, for a workbook written from this tree. Its
    * fonts, the widths of its lines and its fills are read where they are

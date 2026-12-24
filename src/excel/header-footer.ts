@@ -8,14 +8,15 @@
 // way Excel draws them and the way Word writes the same header; a single region
 // is a line of its own, aligned. `&B`/`&I`/`&U`/`&S` toggle bold/italic/underline/
 // strike, `&nn` sets the point size, `&Krrggbb` the colour, and
-// `&"family,style"` the face, its weight and its slant; what names no face is in
-// the workbook's Normal font. `&F` and `&D`/`&T` are the caller's to supply (a
+// `&"family,style"` the face, its weight and its slant (`+` and `-` for the
+// theme's own faces); what names no face is in the workbook's Normal font. `&F` and `&D`/`&T` are the caller's to supply (a
 // file name, a reference date) and are dropped without one; `&Z` paths, `&G`
 // pictures and the rarer looks of letters are dropped outright. What is dropped is
 // told (`headerGapLosses`).
 
 import type { Alignment, BodyElement, Run, RunProperties, TabStop } from '@/core/document-model';
 import type { Loss } from '@/core/ir/loss';
+import type { SheetThemeFaces } from '@/core/ir/sheet';
 import type { XlsxFont } from '@/core/spreadsheet-model';
 
 import { withLineSymbolsRead } from '@/core/drawingml/symbol-text';
@@ -83,6 +84,8 @@ export interface HeaderFooterContext {
   readonly fileName?: string | undefined;
   /** The workbook theme, resolving a `&K` theme reference. */
   readonly themePalette?: ReadonlyMap<string, string> | undefined;
+  /** The faces of the workbook's theme; absent, `-` is the Normal font's, as LibreOffice has it. */
+  readonly themeFaces?: SheetThemeFaces | undefined;
   /**
    * The reference date `&D`/`&T` print. An explicit input, never the wall clock;
    * absent, both are dropped.
@@ -255,7 +258,7 @@ const isCalled = (style: string, names: ReadonlyArray<string>): boolean => {
 function parseHeaderFooterString(
   s: string,
   sheetName: string,
-  { scale = 1, normalFont, fileName, themePalette, now, onGap }: HeaderFooterContext,
+  { scale = 1, normalFont, fileName, themePalette, themeFaces, now, onGap }: HeaderFooterContext,
 ): Regions {
   const { fontFamily: normalFace, eastAsianLang } = normalFont ? runPropsOfFont(normalFont) : {};
   const regions: Regions = { left: [], center: [], right: [] };
@@ -417,8 +420,9 @@ function parseHeaderFooterString(
       continue;
     }
     if (next === '"') {
-      // §18.3.1.46 `&"font,style"` — the face and its style. A hyphen for the face
-      // names none: the Normal font's, as LibreOffice has it too.
+      // §18.3.1.46 `&"font,style"` — the face and its style. A hyphen for the face is the
+      // one of the theme's body, a plus the one of its headings: Microsoft's page on the
+      // codes of headers says so, and Excel for Mac prints it (probe w13).
       i += 2;
       let spec = '';
       while (i < s.length && s[i] !== '"') {
@@ -430,7 +434,8 @@ function parseHeaderFooterString(
       const name = (comma < 0 ? spec : spec.slice(0, comma)).trim();
       const style = comma < 0 ? '' : spec.slice(comma + 1);
       flush();
-      if (name === '-') face = normalFace;
+      if (name === '-') face = themeFaces ? { ascii: themeFaces.body } : normalFace;
+      else if (name === '+' && themeFaces) face = { ascii: themeFaces.heading };
       else if (name.length > 0) face = { ascii: name };
       if (style.length > 0) {
         bold = isCalled(style, BOLD_NAMES);
