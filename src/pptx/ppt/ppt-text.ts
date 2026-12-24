@@ -216,7 +216,12 @@ const PROP_TEXT_RIGHT = 0x0083;
 const PROP_TEXT_BOTTOM = 0x0084;
 const PROP_WRAP_TEXT = 0x0085; // MSOWRAPMODE — 2: the lines do not wrap
 const PROP_ANCHOR_TEXT = 0x0087; // MSOANCHOR — where the lines stand in the box
+const PROP_TEXT_FLOW = 0x0088; // MSOTXFL — which way the lines run
+const PROP_FONT_TURN = 0x0089; // cdirFont, MSOCDIR — quarter turns of the words, clockwise
 const WRAP_TEXT_NONE = 2;
+// msotxflTtoBA, and msotxflHorzA, which PowerPoint reads as it; the others it
+// reads as level lines (MS-ODRAW, Appendix A, on §2.4.5).
+const TEXT_FLOWS_DOWN: ReadonlyArray<number | undefined> = [1, 4];
 const PROP_GTEXT_UNICODE = 0x00c0;
 const PROP_GTEXT_SIZE = 0x00c3;
 const PROP_GTEXT_FONT = 0x00c5;
@@ -506,6 +511,13 @@ export interface PptShape {
    * bottom; 3 to 9 the same, centred across or on a baseline.
    */
   readonly textAnchor?: number;
+  /**
+   * How many quarter turns its words are turned by themselves, clockwise: MS-ODRAW
+   * `cdirFont`, and one more where the lines run down (`txflTextFlow`).
+   */
+  readonly textTurns?: 1 | 2 | 3;
+  /** The lines run down with the East Asian letters in them upright. */
+  readonly runsDown?: boolean;
   /**
    * MS-ODRAW `rotation`, in degrees clockwise: the shape's words turn with it.
    * An axis label is a box turned a quarter, and set level its line ran across
@@ -1547,6 +1559,8 @@ function collectShapeContainers(
       let textInsetsPt: PptShape['textInsetsPt'];
       let noWrap = false;
       let textAnchor: number | undefined;
+      let textTurns = 0;
+      let runsDown = false;
       let link = groupLink;
       for (const child of shapeRecords(r.data)) {
         if (child.type === FBT_FSP) {
@@ -1572,6 +1586,12 @@ function collectShapeContainers(
           // broke in two where PowerPoint keeps it on its line.
           noWrap = optProperty(child.data, child.instance, PROP_WRAP_TEXT) === WRAP_TEXT_NONE;
           textAnchor = optProperty(child.data, child.instance, PROP_ANCHOR_TEXT);
+          runsDown = TEXT_FLOWS_DOWN.includes(
+            optProperty(child.data, child.instance, PROP_TEXT_FLOW),
+          );
+          textTurns =
+            ((optProperty(child.data, child.instance, PROP_FONT_TURN) ?? 0) + (runsDown ? 1 : 0)) %
+            4;
           // A shape states a fill colour whether or not it is filled, and a line
           // colour whether or not it is drawn — 37625's chart states a red fill
           // on the outline every reader leaves hollow. The boolean set decides.
@@ -1720,6 +1740,8 @@ function collectShapeContainers(
           ...(textInsetsPt ? { textInsetsPt } : {}),
           ...(noWrap ? { noWrap: true } : {}),
           ...(textAnchor !== undefined ? { textAnchor } : {}),
+          ...(textTurns === 1 || textTurns === 2 || textTurns === 3 ? { textTurns } : {}),
+          ...(runsDown ? { runsDown } : {}),
           ...(rotationDeg !== 0 ? { rotationDeg } : {}),
           ...(flipH ? { flipH } : {}),
           ...(flipV ? { flipV } : {}),

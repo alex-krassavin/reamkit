@@ -23,7 +23,6 @@ import type {
   BodyElement,
   FloatAnchor,
   ImageBlock,
-  LinkTarget,
   Paragraph,
   ParagraphProperties,
   Run,
@@ -52,6 +51,8 @@ import type {
 import type { BulletPicture } from '@/core/drawingml/picture-bullet';
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { isTurned } from '@/core/drawingml/group-turn';
+import { tellOfUpright } from '@/core/drawingml/undrawn';
+import { tellOnce } from '@/core/drawingml/shape-losses';
 import { officeGradient } from '@/core/drawingml/office-shade';
 import {
   DEFAULT_INSET_LR_PT,
@@ -96,6 +97,7 @@ const DEFAULT_SLIDE_H = 540;
 const SLIDE_MARGIN = 36;
 // A quarter-inch indent per bullet/outline level (mirrors the .doc list reader).
 const LEVEL_INDENT_PT = 18;
+const HALF_TURN_60K = 180 * 60000;
 
 // A legacy `.ppt` is an OLE2 container with a `PowerPoint Document` stream. The
 // check also keeps a `.xls`/`.doc` (or an encrypted OOXML, also a CFB) from
@@ -210,7 +212,6 @@ function buildBody(
   losses: Array<Loss>,
 ): Array<BodyElement> {
   const body: Array<BodyElement> = [];
-  const paragraphs = content.slides.flatMap((s) => s.shapes.flatMap((sh) => sh.paragraphs ?? []));
   const read = new Map<PptImage, BulletPicture | undefined>();
   const pictures: BulletReader = (image) => {
     if (!read.has(image)) {
@@ -251,23 +252,12 @@ function buildBody(
           );
         } else if (box && !shape.image) floats.push({ kind: 'shape', shape: { ...box, ...link } });
         else if (picture) floats.push({ kind: 'image', image: { ...picture.image, ...link } });
-        // …turned with the box, but not by a flip: 41246-2's pyramid is of
-        // trapezoids flipped top to bottom, their words upright.
         if (hasWords) {
-          floats.push(
-            positionedTextShape(
-              shape.rectPt,
-              shape.paragraphs ?? [],
-              pictures,
-              shape.wordArt === true,
-              shape.textInsetsPt,
-              shape.noWrap === true,
-              turnOf({ rotationDeg: shape.rotationDeg ?? 0 }),
-              shape.textAnchor,
-              shape.autoShape,
-              shape.link,
-            ),
-          );
+          floats.push(positionedTextShape(shape.rectPt, shape, pictures));
+          if (shape.runsDown === true) {
+            const words = (shape.paragraphs ?? []).map(paragraphText).join('\n');
+            tellOfUpright(words, tellOnce(losses));
+          }
         }
       } else {
         for (const para of shape.paragraphs ?? []) {
@@ -473,20 +463,20 @@ function floatAt(rect: PptRect): FloatAnchor {
 // its paragraphs where its anchorText stands them (textAnchorOf), at the top
 // where it states none. Every box stood its words at the top, so 23884's
 // centred labels and 2cade576's title, set at the foot of its box, rode up.
-function positionedTextShape(
-  rect: PptRect,
-  paragraphs: ReadonlyArray<PptParagraph>,
-  pictures: BulletReader,
-  centred = false,
-  insets?: PptShape['textInsetsPt'],
-  noWrap = false,
-  transform: ShapeTransform = {},
-  textAnchor?: number,
-  autoShape?: PptAutoShape,
-  link?: LinkTarget,
-): BodyElement {
+function positionedTextShape(rect: PptRect, words: PptShape, pictures: BulletReader): BodyElement {
+  const { textInsetsPt: insets, textAnchor, link } = words;
+  const centred = words.wordArt === true;
+  const transform = turnOf({ rotationDeg: words.rotationDeg ?? 0 });
+  // …turned over with a box that is flipped top to bottom, as in a .pptx: the
+  // trapezoids of 41246-2's pyramid are, and turn their words by half again.
+  const turns = centred ? 0 : ((words.textTurns ?? 0) + (words.flipV === true ? 2 : 0)) % 4;
   const own = turnedBox(rect, transform);
-  const within = centred ? null : textRectOf(autoShape, own);
+  const area = centred ? null : textRectOf(words.autoShape, own);
+  // Words on their head turn about the middle of the box, and their area with them.
+  const within =
+    area && turns === 2
+      ? { left: area.right, top: area.bottom, right: area.left, bottom: area.top }
+      : area;
   // The insets the shape states count from its text rectangle; a side it
   // leaves unstated keeps the default.
   const inset = (stated: number | undefined, usual: number, rectPt = 0): Pt | undefined =>
@@ -506,7 +496,7 @@ function positionedTextShape(
       // Every paragraph, the empty ones too: each takes a line, and a box set
       // at its foot or in its middle stands its words by all of them, as
       // 41246-2's list keeps its gaps between pairs.
-      content: paragraphs.map((p) => flowParagraph(p, pictures)),
+      content: (words.paragraphs ?? []).map((p) => flowParagraph(p, pictures)),
       // WordArt IS its box: the word sits in the middle of it.
       anchor: centred ? 'ctr' : textAnchor !== undefined ? textAnchorOf(textAnchor) : 't',
       // …and a *Centered kind stands the text's own bounds in the middle of
@@ -519,7 +509,11 @@ function positionedTextShape(
       ...(insetTop !== undefined ? { insetTop } : {}),
       ...(insetRight !== undefined ? { insetRight } : {}),
       ...(insetBottom !== undefined ? { insetBottom } : {}),
-      ...(noWrap ? { noWrap: true } : {}),
+      ...(words.noWrap === true ? { noWrap: true } : {}),
+      ...(turns === 1 ? { vertical: 'vert' as const } : {}),
+      ...(turns === 2 ? { rotation60k: HALF_TURN_60K } : {}),
+      ...(turns === 3 ? { vertical: 'vert270' as const } : {}),
+      ...(turns === 1 && words.runsDown === true ? { uprightEastAsian: true as const } : {}),
     },
     ...(link ? { link } : {}),
     paragraphProperties: {},

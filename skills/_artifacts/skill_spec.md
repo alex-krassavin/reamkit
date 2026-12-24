@@ -4344,6 +4344,30 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Checks:** `tests/links.test.ts` (twelve new), and `tests/slide-links.test.ts` for a slide's shape, its table and a .ppt in
   HTML, Markdown, PDF and `.docx`.
 
+### Which way the words of a .ppt shape run — 2026-12-24, reamkit 1.40.1 (v1 after 783c516)
+
+- **Before:** a `.ppt`'s words were level in their box whatever it said of them, and a flip top to bottom left them so. The
+  first is wrong wherever a box says otherwise; the second was read off 41246-2.ppt, whose five flipped trapezoids have upright
+  words for another reason (below).
+- **Now** two properties are read (`src/pptx/ppt/ppt-text.ts`), and the turns are added up:
+  - [MS-ODRAW] §2.3.21.10 `cdirFont` (0x0089, an `MSOCDIR`, §2.4.6) turns the words by 0 to 3 quarters, clockwise. Microsoft's
+    footnote says PowerPoint 97 to 2010 have it.
+  - [MS-ODRAW] §2.3.21.8 `txflTextFlow` (0x0088, an `MSOTXFL`, §2.4.5): lines run down for 1 (`msotxflTtoBA`) and 4
+    (`msotxflHorzA`), as `eaVert` in a `.pptx`, East Asian letters in them told as lying on their side. 2, 3 and 5 are level:
+    Appendix A says PowerPoint 97 to 2003 reads them as `msotxflHorzN` and 4 as `msotxflTtoBA`, and 2007 and 2010 use none
+    of the four.
+  - A box flipped top to bottom turns its words by half, as in a `.pptx` (i10b, D4 and D5). The five trapezoids have
+    `cdirFont` 2, which turns them back.
+- **LibreOffice**, from a deck it wrote itself with these values set in it (`vert/turned.ppt`, twelve boxes; `flows2.ppt`): the same turns for the flip, for all
+  four `cdirFont` and for flow 1. It turns the lines of flows 2, 3 and 5 too and leaves 4 level. The insets of words on
+  their side turn with them there and keep their side in Ream, as in a `.pptx`.
+- **Inferred:** that the turns are added up, from LibreOffice and from the five trapezoids; no print of PowerPoint has words on their
+  side in a `.ppt`. A placeholder does not take its master's flow or `cdirFont`; no corpus deck has either.
+- **Counted:** in the 12 corpus decks every flow is 0, and `cdirFont` is 2 on those five shapes and 0 on the rest. No page
+  changes.
+- **Skills:** none. **Docs:** `scope.md`.
+- **Checks:** `tests/turned-groups.test.ts`, five cases, all failing on the code before.
+
 ### The hidden slides of a .ppt — 2026-12-24, reamkit 1.40.1 (v1 after turned pictures in HTML)
 
 - **Before:** a slide that a `.ppt` hides was a page like the rest, while one of a `.pptx` (`p:sld @show="0"`) is left out and
@@ -5633,8 +5657,9 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   - A flipped box's words are turned half a turn by a flip top to bottom and not at all by one side to
     side, on top of the box's turn, as in Word (fn-pt) and PowerPoint (i10b, D4 and D5). A sheet's
     flipped box had its words level, whatever its turn.
-- **`.ppt`:** a box's words turn with it and not with a flip: 41246-2.ppt's pyramid is of trapezoids
-  flipped top to bottom, and its words are upright in LibreOffice. Not confirmed in PowerPoint.
+- **`.ppt`:** a box's words turn with it and with a flip top to bottom: 41246-2.ppt's pyramid is of trapezoids
+  flipped so, and its words are upright because their `cdirFont` turns them back (see "Which way the words of a .ppt shape
+  run").
 - **`a:bodyPr`** (§21.1.2.1.1): `rot`, a turn of the words' own on top of the box's, and `anchorCtr`,
   the text as one block in the middle, are read on slides; a `.docx` copy writes `rot`.
 - **Skills:** none; no option changes. **Docs:** scope.md.

@@ -216,12 +216,75 @@ describe('a turned group in a .ppt', () => {
     expect((image as ImageBlock).rotation60k).toBe(90 * 60000);
   });
 
-  it('leaves the words of a flipped box level', () => {
-    // 41246-2.ppt slide 8: a pyramid of trapezoids flipped top to bottom.
-    const source = buildPpt([
-      { boxes: [{ anchor, shapeType: 8, fspFlags: 0x80, fillColorHex: '6699FF', text: 'Nature' }] },
+  // MS-ODRAW 2.3.21.10 cdirFont and 2.3.21.8 txflTextFlow.
+  const [TEXT_FLOW, FONT_TURN, HALF] = [0x88, 0x89, 2];
+  type Ask = {
+    readonly props?: ReadonlyArray<readonly [number, number]>;
+    readonly flips?: number;
+    readonly shapeType?: number;
+  };
+  const oneBox = ({ props, flips = 0, shapeType = 1 }: Ask, text = 'Nature'): Uint8Array =>
+    buildPpt([
+      {
+        boxes: [
+          {
+            anchor,
+            shapeType,
+            fspFlags: flips,
+            fillColorHex: '6699FF',
+            text,
+            ...(props && { props }),
+          },
+        ],
+      },
     ]);
-    expect(wordOn(source).deg).toBe(0);
+  const FLIPPED = { across: 0x40, down: 0x80 };
+
+  it('turns the words of a box flipped top to bottom by half, and those of 41246-2 back again', () => {
+    const deg = (ask: Ask): number => wordOn(oneBox(ask)).deg;
+    expect(deg({ flips: FLIPPED.across })).toBe(0);
+    expect(deg({ flips: FLIPPED.down })).toBeCloseTo(180, 5);
+    // Slide 8: a pyramid of trapezoids flipped top to bottom, their words upright.
+    expect(deg({ flips: FLIPPED.down, shapeType: 8, props: [[FONT_TURN, HALF]] })).toBe(0);
+  });
+
+  it('turns the words of a box by the quarters its cdirFont counts', () => {
+    const deg = (quarters: number, more: Ask['props'] = []): number =>
+      wordOn(oneBox({ props: [...more, [FONT_TURN, quarters]] })).deg;
+    expect([0, 1, 2, 3].map((q) => Math.round(deg(q)))).toEqual([0, 90, 180, -90]);
+    expect(deg(1, [[ROTATION, 30 * 65536]])).toBeCloseTo(120, 5);
+  });
+
+  it('runs lines down for the two flows PowerPoint reads as such', () => {
+    const deg = (flow: number): number =>
+      Math.round(wordOn(oneBox({ props: [[TEXT_FLOW, flow]] })).deg);
+    // Microsoft's list of what each version reads (MS-ODRAW, Appendix A).
+    expect([0, 1, 2, 3, 4, 5].map(deg)).toEqual([0, 90, 0, 0, 90, 0]);
+    expect(
+      Math.round(wordOn(oneBox({ props: [[TEXT_FLOW, 1], [FONT_TURN, 1]] })).deg), // prettier-ignore
+    ).toBe(180);
+  });
+
+  it('tells of East Asian letters that stand upright in lines that run down', () => {
+    const told = (ask: Ask, text: string): boolean =>
+      Ream.parse(oneBox(ask, text)).losses.some((l) =>
+        l.detail.includes('East Asian letters upright'),
+      );
+    expect(told({ props: [[TEXT_FLOW, 1]] }, '自然')).toBe(true);
+    expect(told({ props: [[TEXT_FLOW, 1]] }, 'Nature')).toBe(false);
+    expect(told({ props: [[FONT_TURN, 1]] }, '自然')).toBe(false);
+  });
+
+  it('sets words on their head in the part of a flipped shape that is wide enough', () => {
+    // A triangle flipped top to bottom has it above, a triangle on its foot
+    // below, and turned about the middle of the box the first is the second.
+    const belowTop = (flips: number): number => {
+      const { flow } = Ream.parse(oneBox({ shapeType: 5, flips }));
+      const text = drawn(flow.body).flatMap((s) => ('text' in s ? [s.text] : []))[0];
+      return (text?.insetTop ?? 0) - (text?.insetBottom ?? 0);
+    };
+    expect(belowTop(0)).toBeGreaterThan(20);
+    expect(belowTop(FLIPPED.down)).toBeCloseTo(belowTop(0), 5);
   });
 });
 

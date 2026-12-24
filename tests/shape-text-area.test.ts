@@ -224,10 +224,15 @@ describe('the text area of a shape in a .ppt', () => {
     expect(ellipse.insetTop).toBeCloseTo(3.6 + down, 3);
     expect(ellipse.insetRight).toBeCloseTo(7.2 + across, 3);
     expect(ellipse.insetBottom).toBeCloseTo(3.6 + down, 3);
-    // A right triangle's, mirrored with it (fFlipH, fFlipV), its words level.
+    // A right triangle's, mirrored with it (fFlipH, fFlipV). Its words are turned over with
+    // it about the middle of its box, and so is what is on either side of them.
     const flipped = textOf(6, 0xc0);
-    expect(flipped.insetLeft).toBeCloseTo(7.2 + 62.5, 3);
-    expect(flipped.insetTop).toBeCloseTo(3.6 + 80 / 12, 3);
+    expect(flipped.rotation60k).toBe(180 * 60000);
+    expect(flipped.insetRight).toBeCloseTo(7.2 + 62.5, 3);
+    expect(flipped.insetBottom).toBeCloseTo(3.6 + 80 / 12, 3);
+    const mirrored = textOf(6, 0x40);
+    expect(mirrored.rotation60k).toBeUndefined();
+    expect(mirrored.insetLeft).toBeCloseTo(7.2 + 62.5, 3);
     // A plain box keeps the insets it has.
     expect(textOf(1).insetLeft).toBeUndefined();
   });

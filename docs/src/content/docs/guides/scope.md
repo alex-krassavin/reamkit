@@ -1116,7 +1116,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   rather than in the deck's picture stream. An autoshape is drawn by its **shape type** and
   the values it is adjusted to — arrows, braces, connectors, flowchart symbols,
   callouts — **turned and mirrored** as its anchor and flags say, a shade still
-  running across the slide the way the file states it. Most types are a DrawingML preset
+  running across the slide the way the file states it. Its words turn with it, and by the
+  quarters the file turns them by themselves, or in lines that run down. Most types are a DrawingML preset
   under other numbers; those that are not, the trapezoid on its short side among them, have
   outlines of their own, and an arc is the piece of its circle the shape states. **Lines, arrows and outlines** have
   the colour, the width, the dashes, the caps and the arrowheads the shape states, and
