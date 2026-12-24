@@ -1550,4 +1550,31 @@ describe('drawings on a printed sheet', () => {
     expect(rowsOf(book(true))).toBe(9);
     expect(rowsOf(book(false))).toBe(9);
   });
+
+  it('print the rows they reach however far below the last value', () => {
+    // A guard stopped 512 rows below it, and what a drawing had there was lost
+    // without a word: Excel prints 516 rows of charts beside no value at all.
+    const far = buildXlsx({
+      rows: [['a']],
+      sheetShape: { anchor: { from: [1, 700], to: [3, 703] } },
+    });
+    expect(rowsOf(readXlsxToSheetDoc(far))).toBe(704);
+  });
+
+  it('do not bring rows of no height onto the page', () => {
+    const at =
+      '<xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>' +
+      '<xdr:ext cx="914400" cy="914400"/>';
+    const shape =
+      '<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="S"/><xdr:cNvSpPr/></xdr:nvSpPr>' +
+      '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp>';
+    const flat = buildXlsx({
+      rows: [['a']],
+      defaultRowHeightPt: 0,
+      sheetShape: {
+        rawAnchorXml: `<xdr:oneCellAnchor>${at}${shape}<xdr:clientData/></xdr:oneCellAnchor>`,
+      },
+    });
+    expect(rowsOf(readXlsxToSheetDoc(flat))).toBeLessThan(3);
+  });
 });

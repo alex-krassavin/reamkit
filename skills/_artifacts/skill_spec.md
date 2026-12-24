@@ -2042,6 +2042,20 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Rows a sheet's drawing reaches, however far — 2026-12-25, reamkit 1.40.1 (v1 after 93ba771)
+
+- **Change:** the print range of a sheet, and its window in HTML and SVG, follow a drawing down as far as it stands. They stopped
+  512 rows under the last value, and what a drawing had below was lost and told of nowhere.
+- **Why:** the 512 were a guard, taken over from the rule for painted cells, not a measurement. Excel prints the last of 86 charts
+  that reach row 516 beside no value at all (probe ch23-axes, 59 pages; ours are fewer because Excel prints rows higher).
+- **Memory** is kept by the grid's own guard, 50,000 rows or 1,000,000 cells, which says what it clips. A drawing at row 40,000
+  beside three columns prints in 4 s and 560 MB, one at row 65,000 is clipped and told of.
+- **Unchanged:** a painted cell without a value still counts for 512 rows and 64 columns (`PAINT_REACH_ROWS`): a guard too.
+- **Assumed:** the empty pages between the values and a drawing far below print, as those between two values do.
+- **Corpus:** none of 637 workbooks has a drawing that far down, on paper or on the screen.
+- **Skills, docs:** none names it.
+- **Checks:** `tests/xlsx-geometry.test.ts`, "drawings on a printed sheet".
+
 ### Words wider than their line in HTML — 2026-12-25, reamkit 1.40.1 (v1 after 559358c)
 
 - **Change:** a word wider than its line goes on in the next one in HTML, as on the page. It ran out of the page: a form's line of

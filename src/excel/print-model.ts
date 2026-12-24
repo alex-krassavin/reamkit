@@ -126,6 +126,9 @@ export const COL_PADDING_TWIPS = 75;
 const PAINT_REACH_COLUMNS = 64;
 const PAINT_REACH_ROWS = 512;
 
+/** §18.3.1.73 — how many rows SpreadsheetML defines. */
+const SHEET_MAX_ROWS = 1_048_576;
+
 /** One screen pixel at 96 DPI, in twips — the unit Excel's width formula works in. */
 const TWIPS_PER_PIXEL = 15;
 
@@ -1245,8 +1248,9 @@ function gridBody(
     // …and DOWN as well as across. Excel's print range reaches the bottom of a
     // drawing anchored under the last value: the probe's arrow under row 18
     // printed rows 19 to 24 round it, their gridlines and row numbers with
-    // them, where our grid stopped at 18. Bounded like the paint reach below,
-    // so a drawing parked thousands of rows down cannot materialise them all.
+    // them, where our grid stopped at 18. However far below that is: Excel
+    // prints the last of 86 charts beside no value at all (probe ch23, 516
+    // rows). What memory cannot hold is clipped, and told of, below.
     // On paper a drawing is cut off where the printed rows end (TableOverlay),
     // so the rows under it are what prints it at all — down to the row its
     // bottom edge stands on, even when it ends exactly on that row's top: Excel
@@ -1263,9 +1267,11 @@ function gridBody(
         h.hidden ? 0 : Math.round(h.heightPt * TWIPS_PER_POINT),
       ]),
     );
-    const rowReach = usedRow + PAINT_REACH_ROWS;
+    // Rows of no height bring no drawing nearer.
+    const stated = worksheet.rowHeights.reduce((last, h) => Math.max(last, h.row + 1), 0);
+    const rowEnds = defRowTwips > 0 ? SHEET_MAX_ROWS : stated;
     let down = 0;
-    for (let row = 0; row <= rowReach && down <= wantRowTwips; row++) {
+    for (let row = 0; row < rowEnds && down <= wantRowTwips; row++) {
       down += heightAt.get(row) ?? defRowTwips;
       if (row > usedRow) usedRow = row;
     }
@@ -1369,8 +1375,6 @@ function gridBody(
   // it where Excel and LibreOffice print 1639. Rendering it in full costs
   // 339 ms and 69 MB, so the cell budget was carrying the load anyway.
   const MAX_GRID_COLS = 16_384;
-  // §18.3.1.73 — the last row SpreadsheetML defines; used only to explain a clip.
-  const SHEET_MAX_ROWS = 1_048_576;
   const MAX_GRID_ROWS = 50_000;
   const MAX_GRID_CELLS = 1_000_000;
   const wantRows = rowEnd - rowStart + 1;
