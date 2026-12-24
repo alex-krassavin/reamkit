@@ -138,7 +138,10 @@ export function buildHeaderFooterContent(
     const runs: Array<Run> = [...left];
     if (center.length > 0) runs.push(TAB_RUN, ...center);
     if (right.length > 0) runs.push(TAB_RUN, ...right);
-    out.push({ kind: 'paragraph', paragraph: { properties: { tabs: HEADER_STOPS }, runs } });
+    // One tab goes to the first stop past the words before it: with nothing in the
+    // middle the far edge has to be that stop.
+    const tabs = center.length > 0 ? HEADER_STOPS : [FAR_STOP];
+    out.push({ kind: 'paragraph', paragraph: { properties: { tabs }, runs } });
   }
   return out;
 }
@@ -151,9 +154,10 @@ const TAB_RUN: Run = { text: '\t', properties: {} };
  * band and its far edge, both stated against the band itself rather than at a
  * distance, since only the layout knows how wide the band is.
  */
+const FAR_STOP: TabStop = { positionPt: pt(0), relativeTo: 'right', alignment: 'right' };
 const HEADER_STOPS: ReadonlyArray<TabStop> = [
   { positionPt: pt(0), relativeTo: 'center', alignment: 'center' },
-  { positionPt: pt(0), relativeTo: 'right', alignment: 'right' },
+  FAR_STOP,
 ];
 
 /**

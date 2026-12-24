@@ -46,6 +46,21 @@ describe('header/footer &-codes (E-SHEET W4)', () => {
     ]);
   });
 
+  it('stands the right region at the far edge where nothing is in the middle', () => {
+    // Excel for Mac prints our probe s3 so, `&L&A&Rpage &P of &N`. The one tab before the
+    // right region went to the middle.
+    const [both, right] = buildHeaderFooterContent('&LLeft\nA&C\nB&RRight\nC', 'Sheet1').map(
+      (el) => (el.kind === 'paragraph' ? el.paragraph : undefined),
+    );
+    expect(both?.runs.map((r) => r.text)).toEqual(['Left', '\t', 'Right']);
+    expect(both?.properties.tabs).toEqual([
+      { positionPt: 0, relativeTo: 'right', alignment: 'right' },
+    ]);
+    // …line by line: the next one has all three.
+    expect(right?.runs.map((r) => r.text)).toEqual(['A', '\t', 'B', '\t', 'C']);
+    expect(right?.properties.tabs).toHaveLength(2);
+  });
+
   it('leaves a single region a line of its own, aligned', () => {
     const right = buildHeaderFooterContent('&RRight', 'Sheet1');
     expect(right).toHaveLength(1);

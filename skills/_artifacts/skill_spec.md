@@ -1453,6 +1453,18 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### The right part of a sheet's header stands at the right edge with nothing in the middle too — 2026-12-24, reamkit 1.40.1 (v1 after the filters and tables)
+
+- **What was wrong:** `&LLeft&RRight` had its right part in the MIDDLE of the page: the one tab before it went to the first stop, and that is the
+  middle one's. So since d028e77 (2026-08-13, reamkit 1.28.0), which put the parts of a header on one line. A header with all three was right.
+- **Now:** a line of a header (§18.3.1.46) with nothing in its middle has one stop, at the far edge; the lines are told apart, so that the second line of
+  `&CTitle&RDate\nName` has its name at the right as well.
+- **Excel for Mac** printed `page 1 of 1` of our probe s3-styles.xlsx (`&L&A&Rpage &P of &N`) from 743 to 790.6 pt. Ours is at 742.0 to 791.5 in Carlito; it was at 396.
+- **Corpus:** 3 of 105 workbooks with headers, 26 pages: tdf136721_letter_sized_paper.xlsx, 12561-1.xls (the author's name, a second line of the right part) and
+  CVLKRA-KYC_Download_File_Structure_V3.1.xlsx (its middle part is a date, and nobody gave one). LibreOffice has the words where they stand now.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/sheet-header-footer.test.ts`, one, failing on the code before.
+
 ### What stands over a page's words is not squeezed, stroked or spaced as they are — 2026-12-24, reamkit 1.40.1 (v1 after the filters and tables)
 
 - **What was wrong:** the items in front of a page's text, and those seen through a window (a sheet's boxes over its cells), are layers written
