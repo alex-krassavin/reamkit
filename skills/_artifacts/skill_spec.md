@@ -9494,7 +9494,9 @@ what was done:
 - **Measured** in Excel for Mac (our probes x9s, x9t, x9u and x9i, 325 x 195 pt
   a chart, each `.xls` beside its `.xlsx`):
   - a major mark is 0.3175 of the labels' size long (6 to 24 pt), a minor one
-    three quarters of that; `out` is the labels' side;
+    three quarters of that; `out` is the labels' side, the one they would stand on beside the axis:
+    names at `high` leave the marks under it (`names8` to `names18` and `names14back` of `ch23`, since
+    25.12; ours turned into the plot with the names). LibreOffice has them so too;
   - both are in the axis' own colour, width and dash, and gone with its line;
   - they stand on the axis where it crosses, wherever its labels are;
   - an axis that names no marks has both, across it, the schema's default, but in a file of Office 2007;
@@ -9510,8 +9512,8 @@ what was done:
 - **Not measured:**
   - Word and PowerPoint, which are taken to do as Excel does;
   - an axis in dates that names one unit in several: minor marks at each unit;
-  - a value axis' labels at `low` and `high`; the marks of categories on several
-    levels; the end of the plot where `c:tickMarkSkip` does not divide the
+  - a first value axis' labels at `low` and `high`, taken to do as the second one's do (`secondLow` and
+    `secondHigh` of `ch23`), and a scatter's; the marks of categories on several levels; the end of the plot where `c:tickMarkSkip` does not divide the
     categories, which is marked here.
 - **Skills:** none says how a chart's axis is drawn. No change.
 - **Checks:**

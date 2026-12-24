@@ -1654,8 +1654,8 @@ interface PlacedAxis {
   readonly y: number;
   readonly lengthPt: number;
   readonly upright: boolean;
-  /** The side its labels stand on: to the right or above, or to the left or below. */
-  readonly labels: 1 | -1;
+  /** The side its labels stand on where they are beside it: to the right or above, or to the left or below. */
+  readonly out: 1 | -1;
   readonly line: ChartLineStyle | undefined;
   readonly marks: ChartAxisMarks | undefined;
   readonly units: AxisUnits;
@@ -1667,7 +1667,8 @@ interface PlacedAxis {
  * An axis' line and its tick marks (§21.2.2.101, §21.2.2.110), in the line's own
  * rule and none where that is hidden, as Excel for Mac prints our probes x9s and
  * x9t: a mark is 0.3175 of the labels' size long, a minor one three quarters of
- * that, on the labels' side of the axis (`out`), the other or both.
+ * that, on the labels' side of the axis (`out`), the other or both. Labels that stand at an
+ * end of the other axis (`low`, `high`) leave the marks where they were (our probe ch23).
  */
 function pushAxis(polylines: Array<ChartPolyline>, axis: PlacedAxis): void {
   const stroke = axisStroke(axis.line);
@@ -1679,8 +1680,8 @@ function pushAxis(polylines: Array<ChartPolyline>, axis: PlacedAxis): void {
   polylines.push({ points: [at(0, 0), at(axis.lengthPt, 0)], ...stroke });
   const mark = (side: ChartTickMark | undefined, lengthPt: number, places: AxisUnits['major']) => {
     if (!side) return;
-    const out = side === 'in' ? 0 : axis.labels * lengthPt;
-    const into = side === 'out' ? 0 : -axis.labels * lengthPt;
+    const out = side === 'in' ? 0 : axis.out * lengthPt;
+    const into = side === 'out' ? 0 : -axis.out * lengthPt;
     for (const along of places)
       polylines.push({ points: [at(along, out), at(along, into)], ...stroke });
   };
@@ -2542,7 +2543,7 @@ function buildFrame(
       ...placeAt(far2),
       lengthPt: horizontal ? plotW : plotH,
       upright: !horizontal,
-      labels: far2 ? 1 : -1,
+      out: far2 ? 1 : -1,
       line: chart.secondaryValAxisLine,
       marks: chart.secondaryValAxisMarks,
       units,
@@ -2635,15 +2636,14 @@ function buildFrame(
 
   // Each axis where it crosses the other: the one that lies at the plot's foot,
   // on the other's zero or at its far end, the upright one at the side, each at the back
-  // of a 3-D box where that is the outer edge. "Out" is the side an axis' labels stand on,
-  // or would.
+  // of a 3-D box where that is the outer edge.
   const [valEdge, catEdge] = [valueSide(valAtEnd), categorySide(isAtEnd(zeroOffset))];
   const valueAxis: PlacedAxis = {
     x: x0 + (horizontal || !valAtEnd ? 0 : plotW) + valEdge.dx,
     y: y0 + (horizontal && valAtEnd ? plotH : 0) + valEdge.dy,
     lengthPt: horizontal ? plotW : plotH,
     upright: !horizontal,
-    labels: valLabelsAtEnd ? 1 : -1,
+    out: valAtEnd ? 1 : -1,
     line: chart.valAxisLine,
     marks: chart.valAxisMarks,
     units: valUnits,
@@ -2654,10 +2654,7 @@ function buildFrame(
     y: y0 + (horizontal ? 0 : zeroOffset) + catEdge.dy,
     lengthPt: catSpan,
     upright: horizontal,
-    labels:
-      namesPast || (chart.catTickLabelPos === 'none' && (chart.catAxisCrosses === 'max') !== back)
-        ? 1
-        : -1,
+    out: standPast(undefined, chart.catAxisCrosses, back) ? 1 : -1,
     line: chart.catAxisLine,
     marks: table && !horizontal ? undefined : chart.catAxisMarks,
     units: catUnits,
@@ -4768,7 +4765,7 @@ function scatterScene(
     y: y0,
     lengthPt: plotH,
     upright: true,
-    labels: yPast ? 1 : -1,
+    out: standPast(undefined, chart.valAxisCrosses, xBack) ? 1 : -1,
     line: chart.valAxisLine,
     marks: chart.valAxisMarks,
     units: yUnits,
@@ -4779,7 +4776,7 @@ function scatterScene(
     y: y0 + xCross * plotH,
     lengthPt: plotW,
     upright: false,
-    labels: xPast ? 1 : -1,
+    out: standPast(undefined, chart.catAxisCrosses, yBack) ? 1 : -1,
     line: chart.catAxisLine,
     marks: chart.catAxisMarks,
     units: xUnits,

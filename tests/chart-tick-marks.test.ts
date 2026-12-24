@@ -137,6 +137,33 @@ describe('the tick marks of a chart', () => {
       expect(Math.max(...m.points.map((p) => p[1]))).toBeCloseTo(line.points[0]![1], 5);
   });
 
+  it('point out of the plot, though the labels stand at its other end', () => {
+    // `names14` of our probe ch23, and `names14back`; the value axes by the second axis of its
+    // `secondLow`.
+    const OUTSIDE = ['3.175/0.000'];
+    const marked: Partial<Chart> = {
+      catAxisMarks: { major: 'out' },
+      valAxisMarks: { major: 'out' },
+      catTickLabelPos: 'high',
+      valTickLabelPos: 'high',
+    };
+    expect(sides(chartOf(marked), '0000FF', 0)).toEqual(OUTSIDE);
+    expect(sides(chartOf(marked), 'FF0000', 1)).toEqual(OUTSIDE);
+    expect(sides(chartOf({ ...marked, catAxisReversed: true }), '0000FF', 0)).toEqual(OUTSIDE);
+    expect(sides(chartOf({ ...marked, barDir: 'bar' }), '0000FF', 1)).toEqual(OUTSIDE);
+    // An axis at the head of the plot has them over it, wherever its names are.
+    const head = chartOf({ ...marked, catAxisCrosses: 'max', catTickLabelPos: 'low' });
+    expect(sides(head, '0000FF', 0)).toEqual(['0.000/3.175']);
+    const scatter = chartOf({
+      ...marked,
+      type: 'scatter',
+      categories: [],
+      series: [{ name: 'S', values: VALUES, xValues: [1, 3, 4, 6, 7, 9, 10, 12] }],
+    });
+    expect(sides(scatter, '0000FF', 0)).toEqual(OUTSIDE);
+    expect(sides(scatter, 'FF0000', 1)).toEqual(OUTSIDE);
+  });
+
   it('lie along the other side of a chart of lying bars', () => {
     const chart = chartOf({ barDir: 'bar', catAxisMarks: { major: 'out' }, valAxisMarks: OUT });
     close(shares(chart, '0000FF', 1, true), cuts(8));
