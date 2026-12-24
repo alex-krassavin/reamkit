@@ -69,3 +69,30 @@ describe('automatic spaces in HTML', () => {
     expect(await spacesOf(para('Above', '') + table)).toMatchObject({ Only: '6 12' });
   });
 });
+
+describe('contextual spacing in HTML', () => {
+  const asks = (style: string): string =>
+    `<w:pStyle w:val="${style}"/><w:spacing w:before="120" w:after="240"/><w:contextualSpacing/>`;
+
+  it('leaves out the spaces between paragraphs of one style', async () => {
+    const body = para('Above', '') + para('One', asks('L')) + para('Two', asks('L'));
+    expect(await spacesOf(body + para('Other', asks('M')))).toMatchObject({
+      One: '6 0',
+      Two: '0 12',
+      Other: '6 12',
+    });
+  });
+
+  it('leaves the space of the one that does not ask', async () => {
+    const plain = '<w:pStyle w:val="L"/><w:spacing w:before="120" w:after="240"/>';
+    expect(await spacesOf(para('One', asks('L')) + para('Two', plain))).toEqual({
+      One: '6 0',
+      Two: '6 12',
+    });
+  });
+
+  it('goes by it in a cell as well', async () => {
+    const table = cell(para('One', asks('L')) + para('Two', asks('L')));
+    expect(await spacesOf(para('Above', '') + table)).toMatchObject({ One: '6 0', Two: '0 12' });
+  });
+});

@@ -1978,6 +1978,15 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Contextual spacing in HTML — 2026-12-25, reamkit 1.40.1 (v1 after 559358c)
+
+- **Change:** a paragraph with `w:contextualSpacing` (§17.3.1.9) stands in HTML without the space to a neighbour of its style,
+  as on the page: the items of a list sit together. The page's own rule says it (`droppedSpaces`), in the body, in cells and in
+  notes; a text box keeps its spaces, as the page does.
+- **Outputs:** HTML of 19 of 1133 Word files. No other output.
+- **Skills, docs:** none names it.
+- **Checks:** `tests/html-block-spaces.test.ts`.
+
 ### Automatic spaces HTML leaves out — 2026-12-25, reamkit 1.40.1 (v1 after 559358c)
 
 - **Change:** the automatic space (§17.3.1.1 `w:afterAutospacing`, §17.3.1.3 `w:beforeAutospacing`) is left out in HTML where

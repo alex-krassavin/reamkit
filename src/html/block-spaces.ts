@@ -4,7 +4,7 @@ import type { BodyElement, ParagraphProperties } from '@/core/document-model/typ
 import type { SpacedParagraph } from '@/core/style-cascade/paragraph-spaces';
 import { pt } from '@/core/ir/units';
 import { EMPTY_STYLE_SHEET, resolveParagraphProperties } from '@/core/style-cascade';
-import { droppedAutoSpaces } from '@/core/style-cascade/paragraph-spaces';
+import { droppedSpaces } from '@/core/style-cascade/paragraph-spaces';
 
 /** The same block without the space before it, or after it, where it is a paragraph. */
 export function withoutSpace(el: BodyElement, side: 'before' | 'after'): BodyElement {
@@ -23,9 +23,11 @@ function bare(p: ParagraphProperties, side: 'before' | 'after'): ParagraphProper
 }
 
 /** Whether a block may have a space that is left out. */
-const mayDrop = (el: BodyElement): boolean =>
-  el.kind === 'paragraph' &&
-  Boolean(el.paragraph.properties.spacingBeforeAuto ?? el.paragraph.properties.spacingAfterAuto);
+function mayDrop(el: BodyElement): boolean {
+  if (el.kind !== 'paragraph') return false;
+  const { contextualSpacing, spacingBeforeAuto, spacingAfterAuto } = el.paragraph.properties;
+  return contextualSpacing === true || Boolean(spacingBeforeAuto ?? spacingAfterAuto);
+}
 
 const spacedOf = (el: BodyElement | undefined): SpacedParagraph | undefined => {
   if (el?.kind !== 'paragraph') return undefined;
@@ -38,8 +40,9 @@ const spacedOf = (el: BodyElement | undefined): SpacedParagraph | undefined => {
 
 /**
  * The blocks of one story, less the spaces the page does not give them (styled-layout's rules, Word's):
- * an automatic one (§17.3.1.1, §17.3.1.3) between two items of one list, over the first paragraph
- * of the document or a cell, and under a cell's last, unless that is a list's item.
+ * those between two paragraphs of one style, where one of them asks (§17.3.1.9), and an automatic one
+ * (§17.3.1.1, §17.3.1.3) between two items of one list, over the first paragraph of the document or a
+ * cell, and under a cell's last, unless that is a list's item.
  *
  * @param content The blocks in order.
  * @param story   What they stand in.
@@ -53,7 +56,7 @@ export function withPageSpaces(
   const spaced = content.map(spacedOf);
   const between = spaced.map((above, i) => {
     const below = spaced[i + 1];
-    return above && below ? droppedAutoSpaces(above, below, false) : undefined;
+    return above && below ? droppedSpaces(above, below, false) : undefined;
   });
   const last = content.length - 1;
   return content.map((el, i) => {
