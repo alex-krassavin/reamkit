@@ -1293,7 +1293,10 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   // A line of a worksheet's cell is as high as its row leaves it (linePt).
   const letters = ctx.surface ? undefined : lineLetters(p, ctx);
   const linePt = heldLinePt(resolved, letters, ctx);
-  const style = paragraphCss(resolved, linePt, letters);
+  const end = ctx.surface ? undefined : wordlessEnd(p.runs);
+  const css = paragraphCss(resolved, linePt, letters);
+  const style =
+    end?.above.length === 0 && end.last.length > 0 ? `${css};white-space:pre-wrap` : css;
   const dir = resolved.bidi ? ' dir="rtl"' : '';
   // §17.13.6.2 — a referenced bookmark anchors here. The first name becomes
   // the element id; additional ones ride as empty anchor spans.
@@ -1310,9 +1313,65 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
 
   const parts: Array<string> = [];
   const within: EmitCtx = letters ? { ...ctx, letters } : ctx;
-  for (const run of p.runs) parts.push(runHtml(run, p, within));
+  // What a break at the end leaves in a worksheet's text is Excel's business, as on the page.
+  if (end && end.above.length > 0 && (ctx.isWord || ctx.slides)) {
+    for (const run of end.above) parts.push(runHtml(run, p, within));
+    parts.push(lineAfterBreak(p, resolved, end.last, ctx));
+  } else {
+    for (const run of p.runs) parts.push(runHtml(run, p, within));
+  }
   // An empty paragraph still occupies a line, like in the source document.
   out.push(`${open}${parts.join('') || '&nbsp;'}</${tag}>`);
+}
+
+/** The runs of a paragraph, cut before its last line. */
+interface WordlessEnd {
+  readonly above: ReadonlyArray<Run>;
+  readonly last: ReadonlyArray<Run>;
+}
+
+/**
+ * Where the last line of a paragraph begins, if that holds ordinary blanks alone, or nothing
+ * after a break. The page has a line there, as high as the paragraph's mark, and a browser
+ * none (CSS 2.1 §9.4.2).
+ */
+function wordlessEnd(runs: ReadonlyArray<Run>): WordlessEnd | undefined {
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const run = runs[i]!;
+    const at = run.text.lastIndexOf('\n') + 1;
+    if (isDrawn(run) || /[^ ]/u.test(run.text.slice(at))) return undefined;
+    if (at > 0) {
+      const above = [...runs.slice(0, i), { ...run, text: run.text.slice(0, at) }];
+      const blanks = at < run.text.length ? [{ ...run, text: run.text.slice(at) }] : [];
+      return { above, last: [...blanks, ...runs.slice(i + 1).filter((r) => r.text !== '')] };
+    }
+  }
+  return { above: [], last: runs.filter((run) => run.text !== '') };
+}
+
+/** Whether a run shows something here, whatever its text is: a formula does not. */
+const isDrawn = (run: Run): boolean =>
+  (isNoteMark(run) && run.customMark !== true) ||
+  run.inlineImage !== undefined ||
+  run.fillChar !== undefined ||
+  run.blankWidthOf !== undefined;
+
+/** The line a break at the end of a paragraph leaves, as high as the paragraph's mark. */
+function lineAfterBreak(
+  p: Paragraph,
+  resolved: ResolvedParagraphProperties,
+  blanks: ReadonlyArray<Run>,
+  ctx: EmitCtx,
+): string {
+  const letters = lineLetters({ ...p, runs: blanks }, ctx);
+  const linePt = heldLinePt(resolved, letters, ctx);
+  const css = [
+    'display:block',
+    ...(blanks.length > 0 ? ['white-space:pre-wrap'] : []),
+    ...lineCss(resolved, linePt, letters),
+  ].join(';');
+  const html = blanks.map((run) => runHtml(run, p, { ...ctx, letters })).join('');
+  return `<span style="${escapeAttr(css)}">${html || '&nbsp;'}</span>`;
 }
 
 /** The height the lines of a paragraph have from without: the document grid, or a sheet's row. */
@@ -1359,18 +1418,19 @@ interface Letters {
  * counts spacing in letter sizes where Word and PowerPoint count it in lines of the
  * face, and the rest stood too low.
  *
- * Blanks beside words do not count, however large, nor does a slide's bullet.
+ * Blanks do not count, however large, nor does a slide's bullet; a break does where no word
+ * stands on any line.
  *
  * @param p   The paragraph.
  * @param ctx What the document is.
- * @returns Its letters, its mark's where it has none (§17.3.1.29).
+ * @returns Its letters, its mark's where it has nothing or blanks alone (§17.3.1.29).
  */
 function lineLetters(p: Paragraph, ctx: EmitCtx): Letters {
   const { properties } = p;
-  const written = p.runs.filter((r) => r.text !== '' || isNoteMark(r));
-  const inked = written.filter((r) => isNoteMark(r) || !isBlank(r.text, ctx));
+  const inked = p.runs.filter((r) => isNoteMark(r) || (r.text !== '' && !isBlank(r.text, ctx)));
   const worded = ctx.slides ? inked.filter((r) => r.listMarker !== true) : inked;
-  const counted = [worded, inked, written].find((some) => some.length > 0);
+  const broken = p.runs.filter((r) => r.text.includes('\n'));
+  const counted = [worded, inked, broken].find((some) => some.length > 0);
   const runs = counted?.map((r) =>
     resolveRunProperties(r.properties, properties, EMPTY_STYLE_SHEET),
   ) ?? [resolveMarkProperties(properties.runProperties ?? {}, properties, EMPTY_STYLE_SHEET)];
@@ -1451,6 +1511,19 @@ function singleLinePt(p: Paragraph, ctx: EmitCtx): number {
   return line?.pt ?? (line?.times ?? letters.line) * letters.tallestPt;
 }
 
+/** The letters a line has without any, and its height. */
+function lineCss(
+  r: ResolvedParagraphProperties,
+  linePt?: number,
+  letters?: Letters,
+): Array<string> {
+  const css = letters ? faceCss(letters.least) : [];
+  const line = lineHeight(r, linePt, letters);
+  if (line)
+    css.push(`line-height:${line.pt === undefined ? fmt(line.times) : `${fmt(line.pt)}pt`}`);
+  return css;
+}
+
 function paragraphCss(r: ResolvedParagraphProperties, linePt?: number, letters?: Letters): string {
   const css: Array<string> = [];
   // §17.3.1.13 / §17.3.1.12 — in a `w:bidi` paragraph "left" and "right" are
@@ -1475,14 +1548,7 @@ function paragraphCss(r: ResolvedParagraphProperties, linePt?: number, letters?:
   if (indentLeft !== 0) css.push(`margin-left:${fmt(indentLeft)}pt`);
   if (indentRight !== 0) css.push(`margin-right:${fmt(indentRight)}pt`);
   if (r.indentFirstLine !== 0) css.push(`text-indent:${fmt(r.indentFirstLine)}pt`);
-  if (letters) {
-    const { ascii } = letters.least.fontFamily;
-    if (ascii) css.push(`font-family:${fontStack(ascii)}`);
-    css.push(`font-size:${fmt(letters.least.fontSizePt)}pt`);
-  }
-  const line = lineHeight(r, linePt, letters);
-  if (line)
-    css.push(`line-height:${line.pt === undefined ? fmt(line.times) : `${fmt(line.pt)}pt`}`);
+  css.push(...lineCss(r, linePt, letters));
   if (r.pageBreakBefore) css.push('break-before:page');
   // §17.3.1.31 — the band behind the paragraph, which the page draws and this
   // did not; text whose colour is automatic is judged against it.
@@ -1689,11 +1755,15 @@ function inLink(html: string, target: LinkTarget | undefined, ctx: EmitCtx, css 
   return html;
 }
 
-function runCss(r: ResolvedRunProperties): string {
-  const css: Array<string> = [];
+/** The family and the size of a run. */
+function faceCss(r: ResolvedRunProperties): Array<string> {
   const family = r.fontFamily.ascii;
-  if (family) css.push(`font-family:${fontStack(family)}`);
-  css.push(`font-size:${fmt(r.fontSizePt)}pt`);
+  const size = `font-size:${fmt(r.fontSizePt)}pt`;
+  return family ? [`font-family:${fontStack(family)}`, size] : [size];
+}
+
+function runCss(r: ResolvedRunProperties): string {
+  const css = faceCss(r);
   if (r.bold) css.push('font-weight:700');
   if (r.italic) css.push('font-style:italic');
   // §17.3.2.5 `w:caps` — the text stays as it is stored, to be found and copied.

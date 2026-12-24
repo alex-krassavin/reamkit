@@ -1925,6 +1925,27 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Lines without words in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 436ba7d)
+
+- **Change:** a paragraph of ordinary blanks alone, and the line a break leaves at a paragraph's end, are as high in HTML as on
+  the page. A browser has no line for either (CSS 2.1 §9.4.2): the first was 0 pt high, and what stood under it moved up.
+- **The rule** is the page's: such a line is as high as the paragraph's mark. Word counts no ordinary blank ("The blanks Word stands on
+  a line" below), and a slide's mark is the tallest blank of the line already
+  ("A line of blanks alone on a slide" below).
+- **How:** `lineLetters` of `src/html/html-writer.ts` takes the mark where no word stands, or the breaks where only they are
+  there; the blanks are kept (`white-space: pre-wrap` on that paragraph alone), so that a line drawn under them shows. After a
+  break the mark's line is a tag of its own, `display: block`, in Word documents and slides; what a worksheet's text has after
+  its last break is Excel's business, as on the page.
+- **Measured:** the page's height of every such paragraph beside Chrome's, over the corpus: of 556 paragraphs of blanks in 26
+  Word files and 138 in 10 decks all were 0 pt high, and 692 of the 694 are within a point of the page now; of the 57 with a
+  break at their end none was, and 48 are. The other two and one of these hold a chart or a drawing; eight have lines of
+  several sizes between their breaks.
+- **Outputs:** HTML of 43 of 1133 Word files, 23 of 496 decks, one workbook with a text box and no PDF. No other output.
+- **Known:** a formula, which HTML leaves out, leaves the line of the blank beside it. A break in a size of its own between two others, with no word on its line, has the size of the paragraph's least
+  letters in HTML; the page has its own.
+- **Skills, docs:** none names blank lines in HTML.
+- **Checks:** tests/html-blank-lines.test.ts, seven, of which five fail on the code before.
+
 ### Capitals and small capitals in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 0103694)
 
 - **Change:** letters shown in capitals (§17.3.2.5 `w:caps`, §21.1.2.3.9 `cap="all"`) and in small ones (§17.3.2.33
