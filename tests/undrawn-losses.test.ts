@@ -49,6 +49,10 @@ const table = (tcPr: string, tblPr = '', attrs = '', text = 'words'): string =>
       `<a:tcPr ${attrs}>${tcPr}</a:tcPr></a:tc>` +
       '</a:tr></a:tbl>',
   );
+const groupWith = (effect: string): string =>
+  '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="4" name="G"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>' +
+  '<a:xfrm><a:off x="0" y="0"/><a:ext cx="9000000" cy="6000000"/><a:chOff x="0" y="0"/>' +
+  `<a:chExt cx="9000000" cy="6000000"/></a:xfrm>${effects(effect)}</p:grpSpPr>${shape({})}</p:grpSp>`;
 
 const IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
 function lossesOf(slides: ReadonlyArray<string>): ReadonlyArray<string> {
@@ -65,6 +69,12 @@ function lossesOf(slides: ReadonlyArray<string>): ReadonlyArray<string> {
 
 describe('what a slide asks for and does not get', () => {
   it.each([
+    ['a glow of a group', groupWith(glow(101600)), 'dropped: the glow of a group of shapes'],
+    [
+      'a shadow of a group',
+      groupWith('<a:outerShdw dist="38100"><a:srgbClr val="000000"/></a:outerShdw>'),
+      'dropped: the shadow of a group of shapes',
+    ],
     [
       'a glow round its words',
       shape({ runs: run(effects(glow(101600))) }),

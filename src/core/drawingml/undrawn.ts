@@ -211,6 +211,25 @@ export function tellOfFrame(
   }
 }
 
+/**
+ * The effects of a group as a whole. In Excel's print all its members cast one shadow, under
+ * all of them (our probe dml1).
+ *
+ * @param grpSpPr The group's properties.
+ * @param colors  The colours the names of a scheme stand for.
+ * @param tell    Told of each.
+ */
+export function tellOfGroup(
+  grpSpPr: PoNode | undefined,
+  colors: ColorResolver,
+  tell: TellUndrawn,
+): void {
+  const { shadow, undrawn = [] } = (grpSpPr && effectsOfWords(grpSpPr, colors)) ?? {};
+  for (const effect of [...(shadow ? ['shadow'] : []), ...undrawn, ...undrawn3d(grpSpPr)]) {
+    tell('dropped', FEATURES.shapes, `the ${effect} of a group of shapes`);
+  }
+}
+
 const GROUPS = ['wpg:wgp', 'wpc:wpc', 'lc:lockedCanvas'];
 
 /**
@@ -241,6 +260,8 @@ export function tellOfDrawing(
       if (isInGroup && childOf(childOf(blipFill, 'a:blip'), 'a:clrChange')) {
         tell('degraded', FEATURES.images, KEPT_COLOUR);
       }
+    } else if (poIs(child, 'wpg:grpSpPr')) {
+      tellOfGroup(child, colors, tell);
     } else if (!poIs(child, 'wps:txbx')) {
       const isGroup = GROUPS.some((tag) => poIs(child, tag));
       tellOfDrawing(child, isHeld, colors, tell, isInGroup || isGroup);

@@ -81,6 +81,7 @@ import {
   tellOfCell,
   tellOfDirection,
   tellOfFrame,
+  tellOfGroup,
   tellOfLetters,
   tellOfParagraph,
   tellOfPicture,
@@ -327,6 +328,8 @@ export function parseSlideShapes(
       out.push(...parseGraphicFrame(child, ctx, group.place));
       if (linkOfDrawing(child, ctx, group)) ctx.onLoss?.(FRAME_LINK_LOSS);
     } else if (poIs(child, 'p:grpSp')) {
+      const grpSpPr = poChildren(child).find((c) => poIs(c, 'p:grpSpPr'));
+      if (ctx.undrawn) tellOfGroup(grpSpPr, ctx.colors ?? defaultColorResolver, ctx.undrawn);
       const within = { ...frameWithin(child, group), ...linkOfDrawing(child, ctx, group) };
       out.push(...parseSlideShapes(child, ctx, within, skipPlaceholders));
     }

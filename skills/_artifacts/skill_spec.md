@@ -4821,6 +4821,16 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** none. **Docs:** `scope.md`.
 - **Checks:** `tests/html-picture-turn.test.ts`, 9 cases, 8 fail on the code before.
 
+### What a file asks of a whole group is told — 2026-12-24, reamkit 1.40.1 (v1 after the shadow of a .ppt's letters)
+
+- **Change:** the effects of a group (`p:grpSpPr`, `wpg:grpSpPr`) are a loss, `shapes`, `dropped`: its shadow, glow and the like. They were passed over in
+  silence. Not drawn, for no file shows one: three corpus files state any, tdf149588_transparentSolidFill.pptx (a shadow of 40 % black on 0D0D0D),
+  60810.pptx, slide 22 (two embedded objects) and tdf110440.xlsx (a hidden group).
+- **What Excel does** with one (our probe dml1): all members cast one shadow, under all of them.
+- **Not told** of a group on a sheet.
+- **Checks:** 2 cases more in `tests/undrawn-losses.test.ts`, both fail on the code before.
+- **Skills:** none. **Docs:** `scope.md`.
+
 ### The shadow of a .ppt's letters — 2026-12-24, reamkit 1.40.1 (v1 after the shadow of letters)
 
 - **Change:** letters whose CFStyle ([MS-PPT]) has the `shadow` bit, a run's or its master level's, cast one. The bit was read past.

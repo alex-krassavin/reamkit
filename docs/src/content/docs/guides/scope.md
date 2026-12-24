@@ -1049,9 +1049,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   PDF, SVG and HTML; a `.docx` has the colour at its middle. Under the `libreoffice`
   profile letters outside WordArt are of one colour, as LibreOffice draws them.
 - **What is drawn otherwise than the deck asks** is reported as a loss, once a kind
-  and with the first slide that has it: the glow of the words themselves,
+  and with the first slide that has it: the glow of the words themselves, the effects of a group as a whole,
   letters one under another, a look from the side, letters of several sizes aligned
-  by anything but their baseline, a line through them drawn twice, a hatch, a broken
+  by anything but their baseline, a hatch, a broken
   line of two or one in a gradient, another hue for a picture, a mirrored EMF or WMF and the
   shadow of one, a picture repeated in its frame, a picture the
   deck only links to, a picture, a bevel or a diagonal in a cell, and a graphic of a kind
