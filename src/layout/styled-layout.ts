@@ -164,6 +164,7 @@ import type {
 } from '@/layout/wrap-outline';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import type { GapSetting, ScriptGaps } from '@/layout/script-gaps';
+import type { LetterSetting } from '@/layout/script-justify';
 import type { PartOfFrame } from '@/core/drawingml/picture-frame';
 import type { PictureColors, PictureLook, PictureWash } from '@/core/drawingml/picture-colors';
 import type { ScriptPlace } from '@/core/fonts/letter-scripts';
@@ -172,6 +173,7 @@ import { namedFamily } from '@/layout/letter-rules';
 import { withPairsAcross } from '@/layout/kern-across';
 import { letterShadows } from '@/layout/letter-shadows';
 import { withScriptGaps } from '@/layout/script-gaps';
+import { GAP_SHRINK, justifiedByLetters } from '@/layout/script-justify';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { scaledShape } from '@/core/document-model/scaled-shape';
 import { scaledText } from '@/core/metafile/text-size';
@@ -14375,6 +14377,10 @@ function layoutParagraphBlock(
       widths,
       markLine,
       breaking,
+    ).map((line) =>
+      options.typesetBy === 'word'
+        ? justifiedByLetters(line, gapsOf(resolved, options).by, LETTER_SETTING)
+        : line,
     );
   // §17.3.3.1 — a `w:br w:type="column"` splits the paragraph's own flow: what
   // follows it belongs in the NEXT column. Wrapping the parts one at a time is
@@ -16644,6 +16650,25 @@ function cutToken(tok: TextToken, at: number): readonly [TextToken, TextToken] {
   return [piece(0, at), piece(at, chars.length)];
 }
 
+/**
+ * How the letters of a justified line are told apart: one Word sets in its East Asian face,
+ * by its own script or by `w:hint`, parts from the next.
+ */
+const LETTER_SETTING: LetterSetting = {
+  cut: cutToken,
+  isEastAsian: ({ resolvedRun, listMarker }, cp) =>
+    wordSlotOf(resolvedRun, cp, false, listMarker).slot === 'eastAsia',
+};
+
+/** A box of the stream with what the space after its East Asian letters may give up. */
+function withGapShrink(entries: ReadonlyArray<StreamEntry>): (item: Item, i: number) => Item {
+  return (item, i) => {
+    const token = entries[i]?.token;
+    const gapPt = (token?.kind === 'text' && token.gapAfterPt) || 0;
+    return item.type === 'box' && gapPt > 0 ? { ...item, shrink: gapPt * GAP_SHRINK } : item;
+  };
+}
+
 /** A token with this much space after it, to where the next one begins. */
 function widened(tok: TextToken, gapPt: number): TextToken {
   const gapAfterPt = (tok.gapAfterPt ?? 0) + gapPt;
@@ -18272,7 +18297,7 @@ function wrap(
   const breaks =
     total !== undefined && !total.ratios.includes(Infinity)
       ? total.breaks
-      : greedyBreakLines(items, widths, {
+      : greedyBreakLines(squeezed ? items.map(withGapShrink(entries)) : items, widths, {
           shrink: squeezed,
           ...(measure ? { measure } : {}),
           passes: insideUnit(entries, sides),

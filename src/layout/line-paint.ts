@@ -191,6 +191,7 @@ export function lineReorders(line: Line): boolean {
 export function computeJustifyExtra(line: Line): number {
   const alignment = line.resolved.alignment;
   if (alignment !== 'both' && alignment !== 'distribute') return 0;
+  if (line.isFilledOut) return 0;
   // §17.3.1.13 — `distribute` justifies EVERY line, the last one included;
   // `both` leaves the last alone. para-adjust-distribute.docx sets one of each
   // and we wrote both flush left. Left alone means not STRETCHED: the breaker

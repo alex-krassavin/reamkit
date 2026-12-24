@@ -26,7 +26,7 @@ import { FORBIDDEN_BREAK, FORCED_BREAK } from '@/core/line-breaker/knuth-plass';
  * @param lineWidths Target width: a single number (uniform) or a per-line array
  *                   (0-based), reusing the last entry for trailing lines.
  * @param options    `shrink`: a line fits when its natural width, less what
- *                   its glue may shrink, is within the target, and squeezing
+ *                   its glue and boxes may shrink, is within the target, and squeezing
  *                   it is the better fit than stretching the line one break
  *                   shorter — how Word 2013 and later fill a justified line
  *                   (see `WORD_SPACE_SHRINK` and {@link squeezeBeatsStretch}).
@@ -63,7 +63,7 @@ export function greedyBreakLines(
   // Cumulative natural width before each item (a penalty contributes 0; it only
   // adds its own width when the break is actually taken there).
   const widthBefore = new Array<number>(items.length + 1);
-  // …and, where the line may shrink, the shrink of the glue before each item.
+  // …and, where the line may shrink, the shrink of the glue and boxes before each item.
   const shrinkBefore = new Array<number>(items.length + 1);
   widthBefore[0] = 0;
   shrinkBefore[0] = 0;
@@ -71,7 +71,7 @@ export function greedyBreakLines(
     const it = items[i]!;
     widthBefore[i + 1] = widthBefore[i]! + (it.type === 'penalty' ? 0 : it.width);
     shrinkBefore[i + 1] =
-      shrinkBefore[i]! + (options.shrink === true && it.type === 'glue' ? it.shrink : 0);
+      shrinkBefore[i]! + (options.shrink === true && it.type !== 'penalty' ? (it.shrink ?? 0) : 0);
   }
 
   // Natural width of the line [start, b): a penalty at b adds its own width
@@ -84,8 +84,13 @@ export function greedyBreakLines(
     if (item.type === 'penalty') w += item.width;
     return options.measure?.(start, b, line) ?? w;
   };
-  // How much the glue of the line [start, b) may shrink.
-  const shrinkOf = (start: number, b: number): number => shrinkBefore[b]! - shrinkBefore[start]!;
+  // How much the line [start, b) may shrink, without the space that goes at its end.
+  const shrinkOf = (start: number, b: number): number => {
+    const [last, item] = [items[b - 1], items[b]!];
+    const cut = item.type === 'penalty' && item.width < 0 && last?.type === 'box';
+    const dropped = cut && options.shrink === true ? (last.shrink ?? 0) : 0;
+    return shrinkBefore[b]! - shrinkBefore[start]! - dropped;
+  };
   // Whether the line [start, b) fits the target, as tight as it may be set; one
   // that fits only squeezed must also beat the line ending at the last break
   // that fit, stretched. A break no wider than that one (the paragraph's end

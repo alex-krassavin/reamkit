@@ -498,6 +498,11 @@ export interface Line {
    */
   readonly spaceShrink?: number;
   /**
+   * The line is justified already, in the widths of its tokens: one with East Asian
+   * letters, which part where there is no blank between them.
+   */
+  readonly isFilledOut?: true;
+  /**
    * Max ascent/descent contributed by math tokens (0 when none) — they straddle
    * the baseline, so the line height/descent must grow to fit them.
    */

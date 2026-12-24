@@ -12,6 +12,11 @@
 export interface BoxItem {
   readonly type: 'box';
   readonly width: number;
+  /**
+   * How far a space that ends it can contract, for the first-fit breaker alone; a penalty
+   * after the box that takes that space away (a negative width) takes this too.
+   */
+  readonly shrink?: number;
 }
 
 /** Glue: flexible inter-word space, a candidate breakpoint after a {@link BoxItem}. */

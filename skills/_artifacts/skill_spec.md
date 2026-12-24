@@ -7245,6 +7245,31 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### Justified lines with East Asian letters — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** in a justified paragraph of a Word file (`both`, `distribute`) the letters of an East Asian line part until it
+  fills its measure. Ream let out blanks alone, and such lines have few or none, so their right edge was ragged.
+- **In Word** (our probes asp33 and asp37) four things are let out in turn: the blanks, by half of their width; the
+  spaces beside East Asian letters, by the whole of theirs; two East Asian letters, by a 64th of the size of the first; and
+  then all of them alike. Where one kind is not filled, each takes its share by its width or size.
+- **What a letter is:** what stands in the East Asian face, so 、 「 ー, fullwidth and halfwidth forms and the ideographic
+  blank too, and — or ※ only under `w:hint`. Hangul is not: a Korean line is let out at its blanks. Nor do the borders of
+  漢 and (, or of 漢 and A where the paragraph has no space between them.
+- **Pulled in** (compatibility mode 15): for one more letter those spaces give up a third at the most (0.325 taken, 0.343
+  not). The blanks' quarter stays as measured before.
+- **LibreOffice** lets out every blank and every border with an East Asian letter on either side alike, and does not let out
+  the spaces beside letters first. `layoutProfile: 'libreoffice'` does so.
+- **How:** `justifiedByLetters` puts it into the line's tokens, as space between letters and after a token
+  (`Line.isFilledOut`), so no painter has a rule of its own. The first-fit breaker knows how far a box may shrink
+  (`BoxItem.shrink`).
+- **Checked:** our pages of the two probes against Word's, letter by letter: 301 of 305 lines within 0.02 pt. The other four
+  hold 、「, which Word sets nearer each other, or ①, which it draws in Cambria Math, a fifth wider than ours.
+- **A pair** of two kerned runs (`gapAfterPt` too) is no space between scripts.
+- **Since:** every version up to 1.40.1. **Checks:** `tests/script-justify.test.ts`.
+- **Inferred:** of blanks and those spaces in one line that is pulled in, the blanks give way first; nothing before the last
+  tab of a line is let out.
+- **Untouched:** slides and sheets; HTML, where the browser does it.
+
 ### The slot of the lesser East Asian blocks — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** radicals and the signs describing an ideograph, Bopomofo, kanbun, strokes, ㇰ to ㇿ, enclosed and squared
@@ -7368,7 +7393,7 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
   neighbours.
 - **Untouched:** slides and sheets (nothing measured), HTML and Markdown.
 - **Open:** beside letters a fallback face draws, Word takes that face's average width (Thai 2.95 pt at 20 pt), Ream the named
-  one's. A raised East Asian letter has 3.62 pt after it in Word, 3.88 here. Justified lines stretch none of these spaces.
+  one's. A raised East Asian letter has 3.62 pt after it in Word, 3.88 here.
 - **Skills, docs:** none; no option changes.
 
 ### The boxes of a SmartArt that share the size of their words — 2026-12-24, reamkit 1.40.1 (v1 after 855437c)
