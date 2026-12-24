@@ -103,6 +103,7 @@ import {
   plotGroups,
   plottedValues,
   pointPlots,
+  runsBackIn,
   sharesItsPlot,
   spansAlong,
   stoodSeries,
@@ -930,8 +931,8 @@ interface CartesianFrame {
   readonly inOrder: ReadonlyArray<number>;
   /** How far along the category axis the middle of a category's slot is from the plot's start. */
   readonly alongOf: (category: number) => number;
-  /** …and a place of a curve through a series. */
-  readonly curveAt: (x: number) => number;
+  /** …and a place of a curve through a series of the first group, or of the second. */
+  readonly curveAt: (x: number, second: boolean) => number;
   readonly horizontal: boolean;
   readonly first: ValueRun;
   /** §21.2.2.9 — the same for the SECONDARY value axis, when the chart has one. */
@@ -1029,6 +1030,8 @@ function titleLines(chart: Chart, wPt: number, measure: MeasureText): Array<stri
 export type LaidChart = Chart & {
   readonly byLibreOffice?: true;
   readonly runsBack?: true;
+  /** …and whether the points of the series over the secondary axes are; absent, as the others'. */
+  readonly secondRunsBack?: boolean;
   /** How many places its category axis has past the last category ({@link placesAhead}). */
   readonly ahead?: number;
 };
@@ -2039,6 +2042,9 @@ function plotGround(
   };
 }
 
+/** Between the labels of the first value axis and the secondary one outside them, across or up. */
+const AXES_APART_PT = 1.5;
+
 function buildFrame(
   chart: LaidChart,
   wPt: number,
@@ -2162,17 +2168,20 @@ function buildFrame(
   const legend = buildLegendBlock(chart, wPt, hPt, measure);
   const has2 = scale2 !== undefined && !chart.secondaryValAxisDeleted;
   const title2Pt = has2 ? axisTitleBand(chart, 'secondaryValAxisTitle', !horizontal, measure) : 0;
-  // It is across the plot from the primary one: on its right or, of lying bars, over it, and
-  // on the other side where the categories run backwards; its title stays where it is (our
-  // probe ch22, in LibreOffice).
-  const far2 = chart.catAxisReversed !== true;
-  const tick2H = has2 && horizontal ? lineDepth(val2Face.sizePt) : 0;
+  // It crosses the category axis of its own series: at the last of them, across the plot
+  // from the primary one, or at the first; and its labels stand beside it or, as it says, at
+  // the first or the last category (our probe ch23). LibreOffice runs both groups one way.
+  const back2 = chart.byLibreOffice ? chart.catAxisReversed === true : isSecondReversed(chart);
+  const far2 = (chart.secondaryValAxisCrosses === undefined) !== back2;
+  const labels2At = chart.secondaryValTickLabelPos;
+  const labelled2 = has2 && labels2At !== 'none';
+  const labels2Far = labels2At === 'low' ? back2 : labels2At === 'high' ? !back2 : far2;
+  const tick2H = labelled2 && horizontal ? lineDepth(val2Face.sizePt) : 0;
   const roomed = chart.byLibreOffice ? ticks : valuesRoomed;
   const tick2W =
-    has2 && !horizontal
+    labelled2 && !horizontal
       ? Math.max(0, ...roomed(scale2).map((v) => widthIn(measure, fmtVal2(v), val2Face))) +
-        sideGap(val2Face.sizePt) +
-        (chart.byLibreOffice ? title2Pt : 0)
+        sideGap(val2Face.sizePt)
       : 0;
   // A bar chart's value labels stand centred under their ticks along the
   // foot, so the last one reaches half its width past the plot's end: room is
@@ -2188,6 +2197,14 @@ function buildFrame(
     ? Math.max(0, ...roomed(scale).map((v) => widthIn(measure, fmtVal(v), valFace))) +
       sideGap(valFace.sizePt)
     : 0;
+  // Two axes on one side stand one outside the other, the secondary one with its labels past
+  // the labels of the first. LibreOffice prints them over each other.
+  const isBesideFirst = (far: boolean): boolean =>
+    !chart.byLibreOffice && valLabelled && valLabelsAtEnd === far;
+  const together = (first: number, second: number): number =>
+    chart.byLibreOffice || first === 0 || second === 0
+      ? Math.max(first, second)
+      : first + AXES_APART_PT + second;
   // The left of the plot holds the axis that stands upright, the foot of it
   // the one that lies along — the value axis in a column chart, the category
   // axis in a bar chart, each with its labels and its title. Sizing the left
@@ -2222,24 +2239,30 @@ function buildFrame(
       ? labelsAt === 'start'
         ? catLabelW
         : 0
-      : (valLabelsAtEnd ? 0 : tickLabelW) + (far2 ? 0 : tick2W);
+      : together(valLabelsAtEnd ? 0 : tickLabelW, labels2Far ? 0 : tick2W);
     return Math.max(
       margin(bandPt, labelsPt, firstHalf > 0 ? PLOT_MARGIN_PT : barePt, titlePt) + firstHalf,
       table ? margin(bandPt, table.namesPt, 0, titlePt) + tableEdge.left - LABEL_MARGIN_PT : 0,
     );
   };
-  const left = leftMargin(sides.left, leftTitlePt);
+  // LibreOffice leaves the title of the secondary axis where it is.
+  const title2Far = chart.byLibreOffice === true || far2;
+  const title2Room = chart.byLibreOffice || outer || horizontal ? 0 : title2Pt;
+  const left = leftMargin(sides.left, leftTitlePt + (title2Far ? 0 : title2Room));
   const lastHalf = horizontal && labelsAt === 'end' ? 0 : lastTickHalf;
   const rightMargin = (bandPt: number, titlePt: number): number =>
     margin(
       bandPt,
-      (far2 ? tick2W : 0) +
-        (horizontal ? (labelsAt === 'end' ? catLabelW : 0) : valLabelsAtEnd ? tickLabelW : 0),
+      horizontal
+        ? labelsAt === 'end'
+          ? catLabelW
+          : 0
+        : together(valLabelsAtEnd ? tickLabelW : 0, labels2Far ? tick2W : 0) +
+            (chart.byLibreOffice ? title2Pt : 0),
       lastHalf > 0 ? PLOT_MARGIN_PT : barePt,
       titlePt,
     ) + lastHalf;
-  const right =
-    wPt - rightMargin(sides.right, chart.byLibreOffice || outer || horizontal ? 0 : title2Pt);
+  const right = wPt - rightMargin(sides.right, title2Far ? title2Room : 0);
   const valDepth = horizontal && valLabelled ? lineDepth(valFace.sizePt) : 0;
   const footTitleBand = axisTitleBand(chart, footTitle, false, measure);
   const footTitlePt = outer ? 0 : footTitleBand;
@@ -2278,8 +2301,8 @@ function buildFrame(
   const overEdge = (side: 0 | 1): number => {
     const bare =
       side === 0
-        ? valLabelsAtEnd || !valLabelled
-        : (tick2W === 0 || !far2) && !(valLabelsAtEnd && valLabelled);
+        ? (tick2W === 0 || labels2Far) && (valLabelsAtEnd || !valLabelled)
+        : (tick2W === 0 || !labels2Far) && !(valLabelsAtEnd && valLabelled);
     if (!bare || !places.edges || names?.angleDeg !== 0) return 0;
     const lines = names.shown.find((s) => s.index === places.edges![side])?.lines ?? [];
     const half = lines.reduce((m, l) => Math.max(m, widthIn(measure, l, catFace)), 0) / 2;
@@ -2315,14 +2338,15 @@ function buildFrame(
     margin(
       bandPt,
       horizontal
-        ? Math.max(far2 ? tick2H : 0, valLabelsAtEnd ? valDepth : 0)
+        ? together(valLabelsAtEnd ? valDepth : 0, labels2Far ? tick2H : 0)
         : labelsAt === 'end'
           ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
           : 0,
       upLeast,
       titlePt,
     );
-  const top = topMargin(sides.top, horizontal && !outer ? title2Pt : 0);
+  const lyingTitle2Pt = horizontal && !outer ? title2Pt : 0;
+  const top = topMargin(sides.top, title2Far ? lyingTitle2Pt : 0);
   const footMargin = (bandPt: number, titlePt: number): number =>
     tabled
       ? margin(bandPt, tableDrop + tabled.room.heightPt, upLeast, titlePt) +
@@ -2331,14 +2355,14 @@ function buildFrame(
       : margin(
           bandPt,
           horizontal
-            ? Math.max(far2 ? 0 : tick2H, valLabelsAtEnd ? 0 : valDepth)
+            ? together(valLabelsAtEnd ? 0 : valDepth, labels2Far ? 0 : tick2H)
             : labelsAt === 'start'
               ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
               : 0,
           upLeast,
           titlePt,
         );
-  const foot = footMargin(sides.foot, footTitlePt);
+  const foot = footMargin(sides.foot, footTitlePt + (title2Far ? 0 : lyingTitle2Pt));
   const room: FrontPlane = own ?? {
     x0: nameX0,
     y0: foot,
@@ -2408,8 +2432,11 @@ function buildFrame(
     pushAxisTitle(labels, chart, role, { side, beside, ...axis }, sheet, measure);
   };
   const lying = { middle: x0 + plotW / 2, length: plotW };
-  titled(leftTitle, 'left', legend.leftWidth, boxX0, leftMargin, leftTitleBand);
-  titled(footTitle, 'foot', legend.bottomHeight, boxY0, footMargin, footTitleBand);
+  // A title of the secondary axis on the same side is outside these.
+  const past2 = (upright: boolean): number => (title2Far || upright === horizontal ? 0 : title2Pt);
+  const [leftAt, footAt] = [legend.leftWidth + past2(true), legend.bottomHeight + past2(false)];
+  titled(leftTitle, 'left', leftAt, boxX0, leftMargin, leftTitleBand);
+  titled(footTitle, 'foot', footAt, boxY0, footMargin, footTitleBand);
 
   const valUnits = valueUnits(scale, chart.valAxisMarks, valueOffset);
   const valMinorGrid = chart.valAxisMarks?.minorGridLine;
@@ -2486,18 +2513,25 @@ function buildFrame(
     ) * (horizontal ? plotW : plotH);
   if (scale2 && has2) {
     const units = valueUnits(scale2, chart.secondaryValAxisMarks, at2);
-    const place = horizontal
-      ? { x: x0, y: y0 + (far2 ? plotH : 0) }
-      : { x: x0 + (far2 ? plotW : 0), y: y0 };
-    (horizontal ? pushLyingLabels : pushUprightLabels)(
-      labels,
-      tickVals2.map(fmtVal2),
-      tickVals2.map(at2),
-      val2Face,
-      { ...place, atEnd: far2, plain },
-    );
+    const outOf = (far: boolean): number =>
+      isBesideFirst(far)
+        ? (far ? 1 : -1) * ((horizontal ? valDepth : tickLabelW) + AXES_APART_PT)
+        : 0;
+    const placeAt = (far: boolean): { readonly x: number; readonly y: number } =>
+      horizontal
+        ? { x: x0, y: y0 + (far ? plotH : 0) + outOf(far) }
+        : { x: x0 + (far ? plotW : 0) + outOf(far), y: y0 };
+    if (labelled2) {
+      (horizontal ? pushLyingLabels : pushUprightLabels)(
+        labels,
+        tickVals2.map(fmtVal2),
+        tickVals2.map(at2),
+        val2Face,
+        { ...placeAt(labels2Far), atEnd: labels2Far, plain },
+      );
+    }
     pushAxis(polylines, {
-      ...place,
+      ...placeAt(far2),
       lengthPt: horizontal ? plotW : plotH,
       upright: !horizontal,
       labels: far2 ? 1 : -1,
@@ -2507,8 +2541,12 @@ function buildFrame(
       sizePt: val2Face.sizePt,
     });
     const [side, bandPt, outPt, room2] = horizontal
-      ? (['head', sides.top, hPt - boxY0 - boxH, topMargin] as const)
-      : (['right', legend.rightWidth, wPt - boxX0 - boxW, rightMargin] as const);
+      ? title2Far
+        ? (['head', sides.top, hPt - boxY0 - boxH, topMargin] as const)
+        : (['foot', legend.bottomHeight, boxY0, footMargin] as const)
+      : title2Far
+        ? (['right', legend.rightWidth, wPt - boxX0 - boxW, rightMargin] as const)
+        : (['left', legend.leftWidth, boxX0, leftMargin] as const);
     titled('secondaryValAxisTitle', side, bandPt, outPt, room2, title2Pt);
   }
 
@@ -2631,7 +2669,7 @@ function buildFrame(
     slot,
     inOrder: places.inOrder,
     alongOf: (c) => (places.placeOf(c) ?? 0) * catLength,
-    curveAt: (x) => places.curveAt(x) * catLength,
+    curveAt: (x, second) => places.curveAt(x, runsBackIn(chart, second)) * catLength,
     horizontal,
     first: {
       at: valueOffset,
@@ -2747,10 +2785,12 @@ function planTable(
     const sparePt = Math.max(face.sizePt, columnPt - TABLE_CELL_SPARE_LIBRE_OFFICE);
     const headPt = plain ? sparePt : Math.max(face.sizePt, columnPt - TABLE_HEAD_SPARE);
     const chars = Math.max(1, Math.floor(columnPt / digitPt + 1e-6));
-    const value = (series: ChartSeries, c: number): ReadonlyArray<string> =>
-      plain
+    const value = (series: ChartSeries, column: number): ReadonlyArray<string> => {
+      const c = sameAsFirst(chart, series, column, nCats);
+      return plain
         ? wrapWithin(tableCell(chart, series, c), sparePt, widthOf)
         : [[...tableCell(chart, series, c, chars)].slice(0, chars).join('')];
+    };
     return {
       table,
       heads: columns.map((c) => wrapWithin(nameOf(c), headPt, plain ? widthOf : wholeWidthOf)),
@@ -2869,7 +2909,7 @@ interface CategoryPlaces {
   /** …and of the place a category stands at; `undefined` off the axis. */
   readonly placeOf: (category: number) => number | undefined;
   /** …and of a curve through a series, which counts the categories 1, 2, 3 or goes by their dates. */
-  readonly curveAt: (x: number) => number;
+  readonly curveAt: (x: number, isBack: boolean) => number;
   /** The categories that have one, in the order they stand in. */
   readonly inOrder: ReadonlyArray<number>;
   /**
@@ -2930,8 +2970,7 @@ function categoryPlaces(
           return place === undefined ? undefined : shareOf(place);
         }
       : shareOf,
-    curveAt: (x) =>
-      shareOf(dates ? dates.placeAt(x) : chart.catAxisReversed === true ? count - x : x - 1),
+    curveAt: (x, isBack) => shareOf(dates ? dates.placeAt(x) : isBack ? count - x : x - 1),
     inOrder: dates ? dates.inOrder : every,
     unitsAt: (skip, named) => {
       // In slots from where the axis starts, which one that runs backwards does
@@ -3127,7 +3166,7 @@ function labelWord(chart: Chart, point: LabelledPoint, field: ChartLabelField): 
       // Of a scatter's point, its x.
       return chart.type === 'scatter'
         ? generalLabel(xOf(series, idx))
-        : (chart.categories[idx] ?? String(idx + 1));
+        : (chart.categories[sameAsFirst(chart, series, idx, catCount(chart))] ?? String(idx + 1));
     case 'xValue':
       return generalLabel(xOf(series, idx));
     case 'percentage': {
@@ -3666,7 +3705,8 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
   const pitch = stacked ? 0 : barW * (1 - group.overlapPercent / 100);
   const clusterW = barW + (members.length - 1) * pitch;
   // An axis that runs backwards turns the bars of a cluster round with their categories.
-  const turnIn = (b: number): number => (chart.runsBack ? members.length - 1 - b : b);
+  const turnIn = (b: number): number =>
+    runsBackIn(chart, group.second) ? members.length - 1 - b : b;
   // Where each series' bar ends in each stack, and the two sides of the bar there.
   const ends = new Map<number, Array<BarEnd>>();
 
@@ -4158,7 +4198,7 @@ function drawAreas({ chart, f, size, measure }: Drawing, group: PlotGroup, into:
   const run = runOf(f, group);
   // There is none over the places a curve runs on to.
   const ahead = chart.dateAxis ? 0 : (chart.ahead ?? 0);
-  const [from, past] = chart.runsBack ? [ahead, f.nCats] : [0, f.nCats - ahead];
+  const [from, past] = runsBackIn(chart, group.second) ? [ahead, f.nCats] : [0, f.nCats - ahead];
   const inOrder = ahead > 0 ? f.inOrder.filter((c) => c >= from && c < past) : f.inOrder;
   const xAt = (c: number): number => f.x0 + f.alongOf(c);
   // §21.2.2.53 — a drop line from the highest of the areas at each category, over them all, as
@@ -4447,11 +4487,11 @@ export function buildCategoryScene(
   // A layer paints areas, bars, lines and points in turn, as the groups come.
   for (const group of groups) DRAWERS[group.type]?.(drawing, group, layers.at(-1)!);
   for (const drawn of drawnTrends(chart)) {
-    const run = runOf(f, groups.find((g) => g.members.includes(drawn.order))!);
+    const group = groups.find((g) => g.members.includes(drawn.order))!;
+    const run = runOf(f, group);
+    const along = (x: number): number => f.curveAt(x, group.second);
     const at = (x: number, y: number): readonly [number, number] =>
-      horizontal
-        ? [f.x0 + run.at(y), f.y0 + f.curveAt(x)]
-        : [f.x0 + f.curveAt(x), f.y0 + run.at(y)];
+      horizontal ? [f.x0 + run.at(y), f.y0 + along(x)] : [f.x0 + along(x), f.y0 + run.at(y)];
     const into = { polylines: layers.at(-1)!.polylines, labels: f.labels };
     pushTrend(into, chart, drawn, at, squareOf(f), [wPt, hPt], measure);
   }
@@ -6686,7 +6726,7 @@ export function shadowAt(series: ChartSeries, idx?: number): ShapeShadow | undef
 
 /** The place in the file of the point laid out at `idx`, and the other way round. */
 const turnOfPoint = (chart: LaidChart, series: ChartSeries, idx: number): number =>
-  chart.runsBack ? series.values.length - 1 - idx : idx;
+  runsBackIn(chart, series.secondaryAxis === true) ? series.values.length - 1 - idx : idx;
 
 /** …a bar, an area or a bubble: its point's own fill, or its series'. */
 function areaPaint(chart: LaidChart, series: ChartSeries, order: number, idx?: number): ChartPaint {
@@ -8477,8 +8517,13 @@ export function buildChartScene(
   // A radar's run round it, and it turns them the other way itself; a scatter has none.
   const ahead = byLibreOffice ? chart : withPlacesAhead(chart);
   const tabled = chart.dataTable ? overItsTable(ahead, byLibreOffice) : ahead;
-  const reversed = chart.catAxisReversed && chart.type !== 'radar' && chart.type !== 'scatter';
-  const ordered = reversed ? withReversedCategories(tabled) : tabled;
+  const isTurned = chart.type !== 'radar' && chart.type !== 'scatter';
+  const reversed = isTurned && chart.catAxisReversed === true;
+  // LibreOffice runs both groups the first one's way; and so do dates, which have one scale.
+  const secondBack =
+    byLibreOffice || chart.dateAxis ? reversed : isTurned && isSecondReversed(chart);
+  const ordered =
+    reversed || secondBack ? withReversedCategories(tabled, reversed, secondBack) : tabled;
   const plotted = byLibreOffice ? asLibreOfficeReads(ordered) : ordered;
   const scene = chart.series.some((s) => s.values.length > 0)
     ? buildTypedScene(plotted, wPt, hPt, measure)
@@ -8503,16 +8548,19 @@ function overItsTable(chart: Chart, byLibreOffice: boolean): Chart {
  * every builder's geometry alone; the per-point overrides move with their
  * points.
  *
- * @param chart The chart as the file declares it.
+ * @param chart  The chart as the file declares it.
+ * @param first  Whether its categories run backwards, and the series over its first axes…
+ * @param second …and whether those over its secondary axes do.
  * @returns The same chart with its categories, values and per-point overrides
  *          in reverse.
  */
-function withReversedCategories(chart: Chart): LaidChart {
+function withReversedCategories(chart: Chart, first: boolean, second: boolean): LaidChart {
   const n = catCount(chart);
-  const flip = (i: number): number => n - 1 - i;
+  const flip = (i: number): number => (first ? n - 1 - i : i);
   return {
     ...chart,
-    runsBack: true,
+    ...(first ? { runsBack: true as const } : {}),
+    ...(first !== second ? { secondRunsBack: second } : {}),
     // An empty category list is not a list of empty labels: the builders label
     // an unlabelled axis with the point index — which, run backwards, counts
     // down.
@@ -8527,63 +8575,79 @@ function withReversedCategories(chart: Chart): LaidChart {
           },
         }
       : {}),
-    series: chart.series.map((s) => ({
-      ...s,
-      values: Array.from({ length: n }, (_, i) => s.values[flip(i)] ?? 0),
-      ...(s.blanks ? { blanks: s.blanks.map(flip) } : {}),
-      // A series shorter than the rest has nothing past its end, now its start.
-      ...(s.notAvailable || s.values.length < n
-        ? {
-            notAvailable: [
-              ...(s.notAvailable ?? []),
-              ...Array.from({ length: n - s.values.length }, (_, k) => s.values.length + k),
-            ].map(flip),
-          }
-        : {}),
-      ...(s.errorBars
-        ? {
-            errorBars: s.errorBars.map(({ plus, minus, ...bars }) => ({
-              ...bars,
-              ...(plus ? { plus: turnedRound(plus, n) } : {}),
-              ...(minus ? { minus: turnedRound(minus, n) } : {}),
-            })),
-          }
-        : {}),
-      ...(s.pointNumberFormats
-        ? { pointNumberFormats: s.pointNumberFormats.map((p) => ({ ...p, idx: flip(p.idx) })) }
-        : {}),
-      ...(s.pointColors
-        ? { pointColors: s.pointColors.map((p) => ({ ...p, idx: flip(p.idx) })) }
-        : {}),
-      ...(s.pointShadows
-        ? { pointShadows: s.pointShadows.map((p) => ({ ...p, idx: flip(p.idx) })) }
-        : {}),
-      ...(s.pointInverts
-        ? { pointInverts: s.pointInverts.map((p) => ({ ...p, idx: flip(p.idx) })) }
-        : {}),
-      ...(s.pointLines
-        ? { pointLines: s.pointLines.map((p) => ({ ...p, idx: flip(p.idx) })) }
-        : {}),
-      ...(s.pointMarkers
-        ? { pointMarkers: s.pointMarkers.map((p) => ({ ...p, idx: flip(p.idx) })) }
-        : {}),
-      ...(s.pointLabels
-        ? { pointLabels: s.pointLabels.map((p) => ({ ...p, idx: flip(p.idx) })) }
-        : {}),
-      ...(s.pointDataLabels
-        ? { pointDataLabels: s.pointDataLabels.map((p) => ({ ...p, idx: flip(p.idx) })) }
-        : {}),
-      ...(s.pointLabelText
-        ? { pointLabelText: s.pointLabelText.map((p) => ({ ...p, idx: flip(p.idx) })) }
-        : {}),
-      ...(s.pointLabelPlacements
-        ? {
-            pointLabelPlacements: s.pointLabelPlacements.map((p) => ({ ...p, idx: flip(p.idx) })),
-          }
-        : {}),
-    })),
+    series: chart.series.map((s) =>
+      (s.secondaryAxis ? second : first) ? withReversedPoints(s, n) : s,
+    ),
   };
 }
+
+/** A series of `n` categories whose points stand the last first. */
+function withReversedPoints(s: ChartSeries, n: number): ChartSeries {
+  const flip = (i: number): number => n - 1 - i;
+  return {
+    ...s,
+    values: Array.from({ length: n }, (_, i) => s.values[flip(i)] ?? 0),
+    ...(s.blanks ? { blanks: s.blanks.map(flip) } : {}),
+    // A series shorter than the rest has nothing past its end, now its start.
+    ...(s.notAvailable || s.values.length < n
+      ? {
+          notAvailable: [
+            ...(s.notAvailable ?? []),
+            ...Array.from({ length: n - s.values.length }, (_, k) => s.values.length + k),
+          ].map(flip),
+        }
+      : {}),
+    ...(s.errorBars
+      ? {
+          errorBars: s.errorBars.map(({ plus, minus, ...bars }) => ({
+            ...bars,
+            ...(plus ? { plus: turnedRound(plus, n) } : {}),
+            ...(minus ? { minus: turnedRound(minus, n) } : {}),
+          })),
+        }
+      : {}),
+    ...(s.pointNumberFormats
+      ? { pointNumberFormats: s.pointNumberFormats.map((p) => ({ ...p, idx: flip(p.idx) })) }
+      : {}),
+    ...(s.pointColors
+      ? { pointColors: s.pointColors.map((p) => ({ ...p, idx: flip(p.idx) })) }
+      : {}),
+    ...(s.pointShadows
+      ? { pointShadows: s.pointShadows.map((p) => ({ ...p, idx: flip(p.idx) })) }
+      : {}),
+    ...(s.pointInverts
+      ? { pointInverts: s.pointInverts.map((p) => ({ ...p, idx: flip(p.idx) })) }
+      : {}),
+    ...(s.pointLines ? { pointLines: s.pointLines.map((p) => ({ ...p, idx: flip(p.idx) })) } : {}),
+    ...(s.pointMarkers
+      ? { pointMarkers: s.pointMarkers.map((p) => ({ ...p, idx: flip(p.idx) })) }
+      : {}),
+    ...(s.pointLabels
+      ? { pointLabels: s.pointLabels.map((p) => ({ ...p, idx: flip(p.idx) })) }
+      : {}),
+    ...(s.pointDataLabels
+      ? { pointDataLabels: s.pointDataLabels.map((p) => ({ ...p, idx: flip(p.idx) })) }
+      : {}),
+    ...(s.pointLabelText
+      ? { pointLabelText: s.pointLabelText.map((p) => ({ ...p, idx: flip(p.idx) })) }
+      : {}),
+    ...(s.pointLabelPlacements
+      ? {
+          pointLabelPlacements: s.pointLabelPlacements.map((p) => ({ ...p, idx: flip(p.idx) })),
+        }
+      : {}),
+  };
+}
+
+/** Whether the category axis of the secondary series runs backwards. */
+const isSecondReversed = (chart: Chart): boolean =>
+  (chart.secondaryCatAxisReversed ?? chart.catAxisReversed) === true;
+
+/** The point a series has at the category laid out at `idx` of the first group's, and the other way round. */
+const sameAsFirst = (chart: LaidChart, series: ChartSeries, idx: number, count: number): number =>
+  runsBackIn(chart, series.secondaryAxis === true) === runsBackIn(chart, false)
+    ? idx
+    : count - 1 - idx;
 
 /** A number for each of `n` points, the last first; one for them all as it is. */
 const turnedRound = (own: ReadonlyArray<number>, n: number): ReadonlyArray<number> =>

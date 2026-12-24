@@ -897,7 +897,7 @@ interface AxisXml {
   readonly isText?: boolean | undefined;
   /** What an axis of dates counts in. */
   readonly dates?: ChartDateAxis | undefined;
-  readonly crossing?: 'min' | 'max' | number | undefined;
+  readonly crossing?: 'autoZero' | 'min' | 'max' | number | undefined;
   readonly between?: 'between' | 'midCat';
 }
 
@@ -1091,7 +1091,8 @@ function axesXml(chart: Copied, secondary: boolean): string {
       unsaid,
       marks: chart.secondaryValAxisMarks,
       text: textOf(chart, text?.secondaryValAxis),
-      crossing: 'max',
+      labels: chart.secondaryValTickLabelPos,
+      crossing: chart.secondaryValAxisCrosses ?? 'max',
       between,
     }) +
     axisXml({
@@ -1099,7 +1100,7 @@ function axesXml(chart: Copied, secondary: boolean): string {
       id: SECONDARY.cat,
       crosses: SECONDARY.val,
       at: catAt,
-      reversed: chart.catAxisReversed,
+      reversed: chart.secondaryCatAxisReversed ?? chart.catAxisReversed,
       deleted: true,
       isText: chart.catAxisIsText,
       dates: chart.dateAxis,

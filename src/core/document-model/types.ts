@@ -3831,6 +3831,18 @@ export interface Chart {
    * ({@link Chart.catAxisReversed}): a ranked bar chart has its values on top.
    */
   readonly valAxisCrosses?: 'min' | 'max' | number;
+  /**
+   * The same of the secondary value axis, on the category axis of its own series:
+   * absent, at the far end (`max`), across the plot from the first, as Office sets it.
+   */
+  readonly secondaryValAxisCrosses?: 'autoZero' | 'min' | number;
+  /** §21.2.2.207 `c:tickLblPos` of the secondary value axis; absent ⇒ beside it. */
+  readonly secondaryValTickLabelPos?: 'low' | 'high' | 'none';
+  /**
+   * §21.2.2.134 — whether the categories of the series over the secondary axes run
+   * backwards; absent ⇒ as those of the others ({@link Chart.catAxisReversed}).
+   */
+  readonly secondaryCatAxisReversed?: boolean;
   readonly valAxisTitle?: string; // c:valAx/c:title
   /** §21.2.2.168 — the title of the secondary value axis, when one is drawn. */
   readonly secondaryValAxisTitle?: string;

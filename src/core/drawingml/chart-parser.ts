@@ -269,6 +269,7 @@ export function parseChart(
   const series: Array<ChartSeries> = [];
   const lineGroups: Array<ChartLineGroup> = [];
   const variedUnsaid: Array<number> = [];
+  let secondaryCatAxId: string | undefined;
   let secondaryValAxId: string | undefined;
   // §21.2.2.106 — on a LINE group `c:marker` is a switch, not a symbol: it says
   // whether the group's series stamp their points at all. Each line group of a
@@ -330,6 +331,7 @@ export function parseChart(
             poChildren(c).some((k) => poIs(k, 'c:axId') && poAttr(k, 'val') === id),
         ),
       );
+      secondaryCatAxId ??= own.find((id) => id !== secondaryValAxId);
     }
   }
   // §21.2.2.42 — where the chart breaks or spans its lines at the points the
@@ -351,11 +353,14 @@ export function parseChart(
       ...(!naAsBlank && notAvailable.length > 0 ? { notAvailable } : {}),
     };
   }
+  const isAxis = (c: PoNode, id: string): boolean =>
+    poChildren(c).some((k) => poIs(k, 'c:axId') && poAttr(k, 'val') === id);
   const secondaryValAx = secondaryValAxId
+    ? poChildren(plotArea).find((c) => poIs(c, 'c:valAx') && isAxis(c, secondaryValAxId))
+    : undefined;
+  const secondaryCatAx = secondaryCatAxId
     ? poChildren(plotArea).find(
-        (c) =>
-          poIs(c, 'c:valAx') &&
-          poChildren(c).some((k) => poIs(k, 'c:axId') && poAttr(k, 'val') === secondaryValAxId),
+        (c) => CATEGORY_AXES.has(poTag(c) ?? '') && isAxis(c, secondaryCatAxId),
       )
     : undefined;
   // §21.2.2.40 `c:delete` — an axis the author hid is not drawn, and neither is one
@@ -924,6 +929,10 @@ export function parseChart(
     ...(secondaryValAxisLogBase !== undefined ? { secondaryValAxisLogBase } : {}),
     ...(secondaryValAx && axisOrientation(secondaryValAx) === 'maxMin'
       ? { secondaryValAxisReversed: true }
+      : {}),
+    ...(secondaryValAx ? crossingOfSecond(secondaryValAx) : {}),
+    ...(secondaryCatAx && (axisOrientation(secondaryCatAx) === 'maxMin') !== catAxisReversed
+      ? { secondaryCatAxisReversed: !catAxisReversed }
       : {}),
     ...(secondaryNumberFormat ? { secondaryNumberFormat } : {}),
     ...(secondaryDeleted ? { secondaryValAxisDeleted: true } : {}),
@@ -2087,6 +2096,20 @@ function axisCrossing(ax: PoNode | undefined): 'min' | 'max' | number | undefine
   if (Number.isFinite(value)) return value;
   const crosses = poVal(poChildren(ax).find((c) => poIs(c, 'c:crosses')));
   return crosses === 'min' || crosses === 'max' ? crosses : undefined;
+}
+
+const CATEGORY_AXES: ReadonlySet<string> = new Set(['c:catAx', 'c:dateAx']);
+
+/** Where the secondary value axis and its labels stand, where not at the far end and beside it. */
+function crossingOfSecond(
+  ax: PoNode,
+): Pick<Chart, 'secondaryValAxisCrosses' | 'secondaryValTickLabelPos'> {
+  const crosses = axisCrossing(ax) ?? 'autoZero';
+  const labels = tickLabelPosOf(ax);
+  return {
+    ...(crosses !== 'max' ? { secondaryValAxisCrosses: crosses } : {}),
+    ...(labels ? { secondaryValTickLabelPos: labels } : {}),
+  };
 }
 
 /** §21.2.2.207 `c:tickLblPos` — where an axis' labels stand, but for `nextTo`. */

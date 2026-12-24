@@ -1181,7 +1181,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   stated, and so are a stock or line chart's high-low lines and up/down bars, a line or area chart's
   drop lines and the series lines between a stacked chart's bars; a trend line of each kind runs through
   its series, on past it where the chart says so, with its equation and its R², and error bars stand at the points; areas, bars, lines and points in one
-  plot are each drawn as what they are, over the axes they name, stacked and spaced as their own group says; a smoothed line
+  plot are each drawn as what they are, over the axes they name, stacked and spaced as their own group says, a second value axis
+  where it crosses its own categories, and outside the first where both are on one side; a smoothed line
   bends as Excel bends it; no step cuts the value axis into more than 500 intervals, and its labels are
   General in nine characters, as Excel writes them; a logarithmic axis (`c:logBase`) runs between whole powers, crossed at 1; an axis whose values stand in reverse order runs backwards; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system

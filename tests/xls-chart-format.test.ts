@@ -604,6 +604,36 @@ describe('the groups and axes of an .xls chart', () => {
     expect(second).not.toHaveProperty('valAxisReversed');
   });
 
+  it('reads where its second value axis stands and which way that group runs', () => {
+    // CatSerRange's flags as LibreOffice writes them of our probe ch23: 1 between, 2 crossed
+    // at the last category, 4 backwards; Tick's tlt 1 is low, 0 none and 2 high.
+    const tick = (tlt: number): Rec =>
+      rec(0x101e, Uint8Array.of(2, 0, tlt, 1, ...new Array<number>(26).fill(0)));
+    const said = (first: number, second: number, tlt = 3) => {
+      const chart = chartOf({
+        kind: 'line',
+        series: [[inGroup(0)], [inGroup(1)]],
+        axes: [...axis(0, [catRange(first)]), ...axis(1, [])],
+        after: axisParent(
+          1,
+          ...axis(0, [catRange(second)]),
+          ...axis(1, [tick(tlt)]),
+          ...group(1, TYPES.line, [0, 0]),
+        ),
+      });
+      return [
+        chart.secondaryValAxisCrosses,
+        chart.secondaryCatAxisReversed,
+        chart.secondaryValTickLabelPos,
+      ];
+    };
+    expect(said(1, 3)).toEqual([undefined, undefined, undefined]);
+    expect(said(1, 1)).toEqual(['autoZero', undefined, undefined]);
+    expect(said(5, 3, 1)).toEqual([undefined, false, 'low']);
+    expect(said(5, 7, 2)).toEqual([undefined, undefined, 'high']);
+    expect(said(1, 7, 0)).toEqual([undefined, true, 'none']);
+  });
+
   it('counts no trendlines and error bars among its series, which they are too', () => {
     const chart = chartOf({
       series: [[], [rec(0x104b, new Uint8Array(28))], [rec(0x105b, new Uint8Array(14))]],

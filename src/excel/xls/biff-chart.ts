@@ -602,7 +602,12 @@ export function parseBiffChart(
         )
       : {}),
     ...(secondary && series.some((s) => s.secondaryAxis)
-      ? secondaryAxisOf(secondary, formats, linked)
+      ? secondaryAxisOf(
+          secondary,
+          formats,
+          linked,
+          axisOf(primary, AXIS_CATEGORY, formats)?.categories?.reversed === true,
+        )
       : {}),
     ...arrangementOf(main?.typeRecord),
     ...(others.length > 0 ? { groups: others } : {}),
@@ -1889,13 +1894,20 @@ function secondaryAxisOf(
   axisGroup: ReadonlyArray<ChartNode>,
   host: FormatHost,
   formats: AxisFormats,
+  isFirstReversed: boolean,
 ): Partial<Chart> {
   const val = axisOf(axisGroup, AXIS_VALUE, host);
   if (!val) return {};
   const title = titleOf(axisGroup, TITLE_OF_VALUES);
   const format = val.ifmt === undefined ? formats.secondary : formats.formatCode(val.ifmt);
   const { min, max, majorUnit, logBase, reversed } = val.values ?? {};
+  // Where it crosses its own category axis, and which way that one runs.
+  const own = axisOf(axisGroup, AXIS_CATEGORY, host)?.categories;
+  const isReversed = own?.reversed === true;
   return {
+    ...(own && !own.crossedAtMax ? { secondaryValAxisCrosses: 'autoZero' } : {}),
+    ...(own && isReversed !== isFirstReversed ? { secondaryCatAxisReversed: isReversed } : {}),
+    ...(val.labels ? { secondaryValTickLabelPos: val.labels } : {}),
     secondaryValAxisLine: val.line,
     ...(val.marks ? { secondaryValAxisMarks: val.marks } : {}),
     ...(val.deleted ? { secondaryValAxisDeleted: true } : {}),

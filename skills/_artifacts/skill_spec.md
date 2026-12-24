@@ -8380,6 +8380,22 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Where the second value axis stands, and which way its series run — 2026-12-25, after reamkit 1.40.1
+
+- **Was:** always across the plot from the first one, with its labels beside it, and its series turned round with the first ones: `c:crosses`, `c:tickLblPos` and `c:orientation` of the
+  secondary axes were read by nobody, here or in an .xls, and a copy wrote them as if the file had said `max`.
+- **Now** (`secondaryValAxisCrosses`, `secondaryValTickLabelPos`, `secondaryCatAxisReversed`) the axis stands where it crosses the category axis of its own series: at the far end where it says `max`, at the
+  near one otherwise, the other way round where those categories run backwards. `low` and `high` put its labels alone at the first or the last category; `none` leaves them out, with their room. Its title goes
+  with the axis. Its series, their names in labels, their row in a data table, their bars in a cluster and their trend lines run its own category axis' way.
+- **Two on one side:** the second stands outside the labels of the first, 1.5 pt from them, beside the plot and over or under lying bars alike.
+- **Measured** in Excel for Mac 16.118's print of `ch23` (`backSecond…`, `lyingBackSecond`, `secondLow`, `secondHigh`, `secondNone`, `secondZero`, 10 pt): every word of the ten charts is within 0.2 pt of Excel's; some stood 227 pt off.
+- **LibreOffice 26.8** (its print of the same charts) runs both groups the first one's way, leaves the title where it is and prints two axes of one side over each other; its profile does so, and by `low`, `none` and `autoZero` now too.
+- **Inferred:** a file that says nothing of `c:crosses` is read as `autoZero`: near the first. Two titled axes on one side: the second's title outside. **Open:** a value axis crossing at a category by its number (`c:crossesAt`
+  above 1) stands at the first one, the first axis as before and the second too; on an axis of dates both groups run one way.
+- **.xls:** CatSerRange (fMaxCross, fReverse) and Tick (tlt) of the second axis group, read from the .xls LibreOffice writes of `ch23`: its 11 charts with a second pair of axes say what the .xlsx does.
+- **Counted:** 2 of the 71 corpus files have a second pair of axes on categories, 57362.xlsx (one chart) and 12843-1.xls (17), and all of them cross at the maximum: no scene changes in either profile, nor any of the 79 pages of the .xls.
+- **Docs, skills:** `scope.md`. **Checks:** `tests/chart-second-axis.test.ts` (9), `tests/xls-chart-format.test.ts` (1 more).
+
 ### The size of a doughnut with labels, or with a slice moved out — 2026-12-24, after reamkit 1.40.1
 
 - **Was:** a ring filled its room whatever stood in it, and one slice moved out made it as much smaller as a whole series that is.
@@ -8617,7 +8633,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   who says that later versions were seen to differ. Of a single stack of columns or areas it is measured (`x9l`). The entries a file leaves out
   (`c:legendEntry`) are counted by the series as before, **inferred** where several kinds are listed.
 - **Secondary value axis:** across the plot from the primary one, on the right or over lying bars; where the categories run backwards it changes
-  sides with the primary one and its title stays: seen in LibreOffice, **inferred** for Excel.
+  sides with the primary one and its title stays: seen in LibreOffice. In Excel it goes by its own axes: put right by its print, in the entry above ("Where the second value axis stands").
 - **Shares of a whole** (`percentStacked`): a value below zero is a share below zero; the axis is written in percent unless its format is.
 - **LibreOffice 26.8** (17 combinations of our probe ch21 and the 26 of ch22, looked at), and so `'libreoffice'`: kinds one after another whichever axes they stand over, a secondary
   area behind the primary one; all bars with the first group's gap and overlap; shares only where no other kind shares the axes, and taken without

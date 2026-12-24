@@ -381,6 +381,17 @@ const DAYS: Readonly<Record<ChartTimeUnit, number>> = {
 };
 
 /**
+ * Whether the points of a chart's series over its first axes, or over the secondary ones,
+ * are turned round, the last first.
+ *
+ * @param chart  The chart as it is laid out.
+ * @param second Which of the two.
+ * @returns Whether they are.
+ */
+export const runsBackIn = (chart: LaidChart, second: boolean): boolean =>
+  ((second ? chart.secondRunsBack : undefined) ?? chart.runsBack) === true;
+
+/**
  * Where a point stands for the curve through its series: at a scatter's x, or else at 1, 2,
  * 3 with its category, as Excel counts them (our probe ch7a); but on an axis of dates at the
  * date itself (published).
@@ -390,7 +401,8 @@ function curveXOf(chart: LaidChart, series: ChartSeries): (c: number) => number 
   const serials = chart.dateAxis?.serials;
   if (serials) return (c) => (isSerial(serials[c]) ? serials[c] : undefined);
   const count = catCount(chart);
-  return (c) => (chart.runsBack ? count - c : c + 1);
+  const isBack = runsBackIn(chart, series.secondaryAxis === true);
+  return (c) => (isBack ? count - c : c + 1);
 }
 
 /**
