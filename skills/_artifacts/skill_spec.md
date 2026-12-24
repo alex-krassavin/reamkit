@@ -7546,7 +7546,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **LibreOffice 26.8** draws the same shapes but none cut off (`coneToMax` is a cone); its profile follows it.
 - **.xls:** a bar or pie group with §2.4.46 Chart3d is drawn in space: its turn, height of the eye, depth and gap; its walls and floor from §2.4.12 AxisLine's id 3, its shapes from §2.4.47 Chart3DBarShape. Both were drawn flat, and nothing said so.
   No .xls, .doc or .ppt of the corpus holds a Chart3d record; checked on LibreOffice's .xls of `ch7b`. An automatic wall is left unfilled: inferred.
-- **Open:** a chart seen in perspective (`c:rAngAx` 0) is drawn with right angles; the front plane of the box stands up to 4 pt off Excel's.
+- **Open:** a chart seen in perspective (`c:rAngAx` 0) is drawn with right angles.
 - **Counted** in the 71 corpus files with charts: chart-prop.docx changes, in both profiles: its boxes are cylinders, as in LibreOffice's.
 - **Skills:** none. `scope.md` says it now.
 - **Checks:** `tests/chart-bar-shapes.test.ts` (10), two in `tests/xls-chart-format.test.ts`, two of `tests/chart-losses.test.ts` turned round.
@@ -7680,8 +7680,13 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   values take 0.3 s.
 - **Counted:** one of 71 corpus files with charts changes: tdf128207.docx, whose surface (tilt 20, turn 170) is lit and has its values up the
   right, where LibreOffice's columns have them. No print of it by Word: inferred from the probes.
+- **3-D columns and bars at right angles** stand in the same box, whose front plane had filled what its depth left of the room: up to 3.8 pt off
+  in `ch7b` and `ch13`, now every word stands within 0.4 pt of Excel's in all eleven printed. One seen straight on (`barRight`, both angles 0) has the same
+  box, not moved off its middle; it was drawn as a flat chart, 2.4 pt off. `c:hPercent` is read for them, of an `.xls` too
+  ([MS-XLS] §2.4.46), and written. Labels beside a box have their baseline 0.39 em under their place, not a third.
+  Under `'libreoffice'` the box is what it was, and no corpus chart changes there. Five corpus files hold such charts, nine in all, and change.
 - **Docs:** `scope.md` no longer calls surfaces flat. **Skills:** none speaks of 3-D charts.
-- **Checks:** `tests/chart-box.test.ts` (Excel's corners of 16 boxes, 22 cases) and `tests/chart-surface.test.ts` (34).
+- **Checks:** `tests/chart-box.test.ts` (Excel's corners of 16 boxes, 22 cases), `tests/chart-surface.test.ts` (34) and `tests/chart-bar3d.test.ts` (17).
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 
@@ -8418,8 +8423,8 @@ what was done:
     them written by programs that leave the elements out. 64450.xlsx states its
     minor gridlines in a colour of no opacity: a chart's line in one is none.
 - **Open:** a scatter's reversed axes are not modelled; a secondary axis'
-  `c:tickLblPos` is not read; the front plane of a 3-D chart, and so its marks,
-  stands up to 8 pt from Excel's.
+  `c:tickLblPos` is not read. (The front plane of a 3-D chart, up to 8 pt from
+  Excel's then, was measured on 2026-12-24.)
 
 ### Date axes, and categories that stand on the ticks — 2026-12-22, reamkit 1.38.0 (v1 after the sections in the next column)
 

@@ -435,6 +435,7 @@ export function parseChart(
       ? {
           rotX: Math.min(90, Math.max(-90, viewAngle('c:rotX', plainRotX))),
           rotY: ((viewAngle('c:rotY', plainRotY) % 360) + 360) % 360,
+          ...heightOf(viewPercent('c:hPercent', NaN)),
           depthPercent: Math.min(2000, Math.max(20, viewPercent('c:depthPercent', 100))),
           gapDepth: Number.isFinite(gapDepthRaw) ? Math.min(500, Math.max(0, gapDepthRaw)) : 150,
           ...(groupShape && groupShape !== 'box' ? { shape: groupShape } : {}),
@@ -2059,12 +2060,11 @@ function surfaceSheetOf(
     });
   // The contour form is seen from above, square on and from afar, which is the
   // view Office writes with it: whatever a view says there is not looked at.
-  const height = number('c:hPercent', NaN);
   const view: ChartView3D | undefined = poIs(group, 'c:surface3DChart')
     ? {
         rotX: Math.min(90, Math.max(-90, number('c:rotX', unsaid.rotX))),
         rotY: ((number('c:rotY', unsaid.rotY) % 360) + 360) % 360,
-        ...(Number.isFinite(height) ? { heightPercent: Math.min(500, Math.max(5, height)) } : {}),
+        ...heightOf(number('c:hPercent', NaN)),
         depthPercent: Math.min(2000, Math.max(20, number('c:depthPercent', 100))),
         ...((poToggle(own(view3D, 'c:rAngAx')) ?? unsaid.rightAngles)
           ? { rightAngles: true as const }
@@ -2079,6 +2079,10 @@ function surfaceSheetOf(
     ...(seriesAxis ? { seriesAxis } : {}),
   };
 }
+
+/** §21.2.2.228 `c:hPercent` — how high a 3-D chart's box is, of its width, as far as Office lets one be; unsaid, as its room. */
+const heightOf = (percent: number): Pick<ChartView3D, 'heightPercent'> =>
+  Number.isFinite(percent) ? { heightPercent: Math.min(500, Math.max(5, percent)) } : {};
 
 /** §21.2.2.175 `c:serAx` — what a chart says of the axis its series stand along. */
 function seriesAxisOf(

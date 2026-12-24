@@ -891,15 +891,10 @@ interface FrameOpts {
   readonly axisPt?: number;
 }
 
-/**
- * How a 3-D bar chart's box is seen: how deep it reaches back, as a multiple
- * of one category slot, and the sines of the view's elevation and turn — the
- * screen offset of each point of depth, up and across.
- */
+/** How a 3-D bar chart's box is seen, square to its axes, and how deep its bars and the room round them are, as a share of a category's slot. */
 interface FrameDepth {
-  readonly perSlot: number;
-  readonly sinX: number;
-  readonly sinY: number;
+  readonly view: ChartView3D;
+  readonly thick: number;
 }
 
 // ── shared axis chrome (C10) ─────────────────────────────────────────────────
@@ -1389,7 +1384,11 @@ interface LabelsAt {
   readonly y: number;
   /** To the right of the axis, or above it. */
   readonly atEnd: boolean;
+  /** Of labels beside it: how far under its place each one's baseline lies, of its size. */
+  readonly drop?: number;
 }
+
+const SIDE_BASELINE_DROP = 1 / 3;
 
 /** The labels of an upright value axis, one beside each of its places. */
 function pushUprightLabels(
@@ -1397,14 +1396,14 @@ function pushUprightLabels(
   texts: ReadonlyArray<string>,
   offsets: ReadonlyArray<number>,
   face: TextFace,
-  { x, y, atEnd }: LabelsAt,
+  { x, y, atEnd, drop = SIDE_BASELINE_DROP }: LabelsAt,
 ): void {
   const gap = sideGap(face.sizePt);
   texts.forEach((text, i) => {
     labels.push({
       text,
       x: atEnd ? x + gap : x - gap,
-      y: y + offsets[i]! - face.sizePt / 3,
+      y: y + offsets[i]! - drop * face.sizePt,
       ...face,
       align: atEnd ? 'left' : 'right',
     });
@@ -1588,29 +1587,58 @@ interface FrontPlane {
   readonly plotH: number;
 }
 
+/** The front plane of a 3-D box seen square to its axes, and where its back stands from it. */
+interface BoxPlane {
+  readonly front: FrontPlane;
+  readonly depth: BoxDepth;
+}
+
 /**
- * Where a 3-D box's back stands from its front. Each point of depth moves
- * `sin rotY` across and `sin rotX` up — Excel's PDF of its own 3-D columns,
- * at four views and three depths (2026-10-02) — and the box is as deep as a
- * share of one category slot, the slot a share of the front plane the depth
- * leaves: solved for, so box and front fill the plot between them. Never so
- * deep that the front plane is left with no height (or width) across.
+ * The box of 3-D bars seen square to their axes, in the room a flat plot would have:
+ * by the rules of `chart-box.ts`, or, as LibreOffice's was measured (2026-10-02), as
+ * wide and as high as that room, front plane and depth between them. Each point of depth
+ * moves `sin rotY` across and `sin rotX` up either way.
  *
- * @returns The offset from the front plane's corner to the back wall's.
+ * @param given Whether the room is a rectangle the author gave the plot.
  */
-function boxDepth(
-  d: FrameDepth,
-  boxW: number,
-  boxH: number,
+function boxPlane(
+  { view, thick }: FrameDepth,
+  room: FrontPlane,
   nCats: number,
   horizontal: boolean,
-): BoxDepth {
-  const k = d.perSlot / Math.max(1, nCats);
-  const along = horizontal ? boxH / (1 + k * Math.abs(d.sinX)) : boxW / (1 + k * Math.abs(d.sinY));
-  const across = Math.abs(horizontal ? d.sinY : d.sinX);
-  const room = (horizontal ? boxW : boxH) * 0.9;
-  const t = across > 0 ? Math.min(k * along, room / across) : k * along;
-  return { dx: t * d.sinY, dy: t * d.sinX };
+  {
+    given,
+    byLibreOffice,
+  }: { readonly given: boolean; readonly byLibreOffice?: boolean | undefined },
+): BoxPlane {
+  const { x0: left, y0: foot, plotW: boxW, plotH: boxH } = room;
+  if (!byLibreOffice) {
+    const sides: PlotRoom = { left, right: left + boxW, foot, top: foot + boxH };
+    const shape = boxShape(view, sides, { columns: nCats, thick, lying: horizontal });
+    const { at } = boxInRoom(view, sides, shape, given);
+    const [[x0, y0], [x1, y1], [backX, backY]] = [at(0, 0, 0), at(1, 1, 0), at(0, 0, 1)];
+    return {
+      front: { x0, y0, plotW: x1 - x0, plotH: y1 - y0 },
+      depth: { dx: backX - x0, dy: backY - y0 },
+    };
+  }
+  const { sinX, sinY } = sinesOf(view);
+  const k = (thick * view.depthPercent) / 100 / Math.max(1, nCats);
+  const along = horizontal ? boxH / (1 + k * Math.abs(sinX)) : boxW / (1 + k * Math.abs(sinY));
+  // Never so deep that the front plane is left with no height, or width, across.
+  const across = Math.abs(horizontal ? sinY : sinX);
+  const most = (horizontal ? boxW : boxH) * 0.9;
+  const t = across > 0 ? Math.min(k * along, most / across) : k * along;
+  const depth = { dx: t * sinY, dy: t * sinX };
+  return {
+    front: {
+      x0: left + Math.max(0, -depth.dx),
+      y0: foot + Math.max(0, -depth.dy),
+      plotW: Math.max(1, boxW - Math.abs(depth.dx)),
+      plotH: Math.max(1, boxH - Math.abs(depth.dy)),
+    },
+    depth,
+  };
 }
 
 /** The light grey Excel rules a 3-D chart's floor in where it states none. */
@@ -1634,13 +1662,11 @@ function pushBoxWalls(
   horizontal: boolean,
 ): void {
   const back = sideOf(f, d, 'back');
-  const turnedRight = d.dx >= 0;
-  const floor = horizontal
-    ? sideOf(f, d, turnedRight ? 'left' : 'right')
-    : d.dy >= 0
-      ? sideOf(f, d, 'bottom')
-      : undefined;
-  const side = horizontal ? sideOf(f, d, 'bottom') : sideOf(f, d, turnedRight ? 'left' : 'right');
+  // One the eye is level with is not seen.
+  const beside = d.dx === 0 ? undefined : sideOf(f, d, d.dx > 0 ? 'left' : 'right');
+  const under = d.dy === 0 ? undefined : sideOf(f, d, 'bottom');
+  const floor = horizontal ? beside : d.dy > 0 ? under : undefined;
+  const side = horizontal ? under : beside;
   pushWall(walls, back, chart.backWall, chart.backWall?.line);
   pushWall(walls, side, chart.sideWall, chart.sideWall?.line);
   pushWall(walls, floor, chart.floor, chart.floor ? chart.floor.line : FLOOR_RULE);
@@ -1838,7 +1864,7 @@ function buildFrame(
   // A 3-D box seen from below shows no axis along its foot: Excel's PDF draws
   // neither its rule nor its labels, of columns' categories or of bars' values
   // (2026-10-02).
-  const fromBelow = (opts.depth?.sinX ?? 0) < 0;
+  const fromBelow = (opts.depth?.view.rotX ?? 0) < 0;
   // The head of a table under upright columns names them in the axis' place.
   const table = chart.dataTable && planTable(chart, nCats, horizontal, measure, wPt);
   const labelsAt: 'start' | 'cross' | 'end' | 'none' =
@@ -1992,19 +2018,16 @@ function buildFrame(
           ? Math.max(own.y0 - legend.bottomHeight - footTitlePt, lineDepth(catFace.sizePt))
           : hPt / 2,
     });
-  const frontW = (width: number): number =>
-    opts.depth
-      ? width -
-        Math.abs(
-          boxDepth(
-            opts.depth,
-            width,
-            hPt - sides.top - sides.foot - footTitlePt,
-            places.count,
-            false,
-          ).dx,
-        )
-      : width;
+  const planeIn = (room: FrontPlane): BoxPlane | undefined =>
+    opts.depth &&
+    boxPlane(opts.depth, room, places.count, horizontal, {
+      given: own !== undefined,
+      byLibreOffice: chart.byLibreOffice,
+    });
+  const frontW = (width: number): number => {
+    const height = Math.max(1, hPt - sides.top - sides.foot - footTitlePt);
+    return planeIn({ x0: 0, y0: 0, plotW: width, plotH: height })?.front.plotW ?? width;
+  };
   let names: FittedNames | undefined;
   let [nameX0, nameX1] = [left, right];
   // Where the first and the last category stand on the plot's edges, a side
@@ -2069,18 +2092,18 @@ function buildFrame(
           titlePt,
         );
   const foot = footMargin(sides.foot, footTitlePt);
-  const boxX0 = own?.x0 ?? nameX0;
-  const boxY0 = own?.y0 ?? foot;
-  const boxW = own?.plotW ?? Math.max(1, nameX1 - boxX0);
-  const boxH = own?.plotH ?? Math.max(1, hPt - top - boxY0);
+  const room: FrontPlane = own ?? {
+    x0: nameX0,
+    y0: foot,
+    plotW: Math.max(1, nameX1 - nameX0),
+    plotH: Math.max(1, hPt - top - foot),
+  };
   // §21.2.2.15 — a 3-D chart's plot is a box reaching back from its front
-  // plane, and the front plane is what its axes measure: the box's depth is
-  // taken off it, across and up as the view turns and tilts it.
-  const depth = opts.depth ? boxDepth(opts.depth, boxW, boxH, places.count, horizontal) : undefined;
-  const x0 = boxX0 + Math.max(0, -(depth?.dx ?? 0));
-  const y0 = boxY0 + Math.max(0, -(depth?.dy ?? 0));
-  const plotW = Math.max(1, boxW - Math.abs(depth?.dx ?? 0));
-  const plotH = Math.max(1, boxH - Math.abs(depth?.dy ?? 0));
+  // plane, and the front plane is what its axes measure.
+  const { front = room, depth } = planeIn(room) ?? {};
+  const { x0, y0, plotW, plotH } = front;
+  const [boxX0, boxY0] = [x0 + Math.min(0, depth?.dx ?? 0), y0 + Math.min(0, depth?.dy ?? 0)];
+  const [boxW, boxH] = [plotW + Math.abs(depth?.dx ?? 0), plotH + Math.abs(depth?.dy ?? 0)];
   // How finely the axis is cut goes by its own length, which is known only here. Excel
   // cuts an upright one before it knows of a table, of names that turn and of an axis that
   // shows no labels: over what the plot would have beside values and one line of names.
@@ -2094,7 +2117,7 @@ function buildFrame(
       margin(sides.foot, names?.angleDeg === 0 ? nameDepth : oneLine, upLeast, footTitlePt)
     );
   };
-  const axisPt = horizontal ? plotW : plotH + (cutEarly ? firstRoom() - boxH : 0);
+  const axisPt = horizontal ? plotW : plotH + (cutEarly ? firstRoom() - room.plotH : 0);
   const stands =
     scaleOver(axisPt).step === scale.step &&
     (horizontal || scale2Over(axisPt)?.step === scale2?.step);
@@ -2105,6 +2128,7 @@ function buildFrame(
   // labels their values up the back of the box, of bars their categories.
   const upright = depth && depth.dx < 0 ? depth : { dx: 0, dy: 0 };
   const edge = horizontal ? { dx: 0, dy: 0 } : upright;
+  const sideDrop = depth && !chart.byLibreOffice ? BOX_BASELINE_DROP : SIDE_BASELINE_DROP;
 
   const alongAxis = (v: number): number => fractionOf(v, scale) * (horizontal ? plotW : plotH);
   // What stands on nothing begins, on a logarithmic axis, where the other axis crosses it.
@@ -2141,7 +2165,6 @@ function buildFrame(
   titled(leftTitle, 'left', legend.leftWidth, boxX0, leftMargin, leftTitleBand);
   titled(footTitle, 'foot', legend.bottomHeight, boxY0, footMargin, footTitleBand);
 
-  const front: FrontPlane = { x0, y0, plotW, plotH };
   const valUnits = valueUnits(scale, chart.valAxisMarks, valueOffset);
   const valMinorGrid = chart.valAxisMarks?.minorGridLine;
   if (valMinorGrid && !valMinorGrid.none && !depth) {
@@ -2164,6 +2187,7 @@ function buildFrame(
         x: x0 + edge.dx + (!horizontal && valLabelsAtEnd ? plotW : 0),
         y: y0 + edge.dy + (horizontal && valLabelsAtEnd ? plotH : 0),
         atEnd: valLabelsAtEnd,
+        drop: sideDrop,
       },
     );
   }
@@ -2243,7 +2267,7 @@ function buildFrame(
       labels.push({
         text: cat,
         x: x0 + across + (labelsAt === 'end' ? gap : -gap) + upright.dx,
-        y: y0 + places.shareOf(c) * catLength - catFace.sizePt / 3 + upright.dy,
+        y: y0 + places.shareOf(c) * catLength - sideDrop * catFace.sizePt + upright.dy,
         ...catFace,
         align: labelsAt === 'end' ? 'left' : 'right',
       });
@@ -3187,18 +3211,17 @@ export function buildBarScene(
   // angle at all is drawn flat, as Excel's PDF draws it; its axis, as any 3-D
   // chart's, runs to the data's ends and no further.
   const view = chart.bar3D;
-  const sinX = view ? Math.sin((view.rotX * Math.PI) / 180) : 0;
-  const sinY = view ? Math.sin((view.rotY * Math.PI) / 180) : 0;
-  const seen = view !== undefined && (Math.abs(sinX) > 1e-9 || Math.abs(sinY) > 1e-9);
+  const { sinX, sinY } = view ? sinesOf(view) : { sinX: 0, sinY: 0 };
+  // Excel's box seen straight on is as wide and high as any other; LibreOffice draws it flat.
+  const seen = !chart.byLibreOffice || Math.abs(sinX) > 1e-9 || Math.abs(sinY) > 1e-9;
   const f = buildFrame(chart, wPt, hPt, measure, horizontal, {
     ...groupingFrameOpts(chart, nCats),
     ...(view ? { unpadded: true } : {}),
     ...(view && seen
       ? {
           depth: {
-            perSlot: barShare * (view.depthPercent / 100) * (1 + view.gapDepth / 100),
-            sinX,
-            sinY,
+            view: { ...view, rightAngles: true, perspective: 0 },
+            thick: barShare * (1 + view.gapDepth / 100),
           },
         }
       : {}),

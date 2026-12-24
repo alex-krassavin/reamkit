@@ -1028,11 +1028,11 @@ function viewXml({ pie3D, bar3D, surface: sheet, floor, sideWall, backWall }: Ch
   const angles = pie3D ?? bar3D ?? sheet?.view ?? (sheet && { rotX: 90, rotY: 0 });
   if (!angles) return '';
   const view = sheet?.view;
-  const height =
-    view?.heightPercent === undefined
-      ? ''
-      : `<c:hPercent val="${whole(view.heightPercent, 5, 500)}"/>`;
   const deep = bar3D ?? view;
+  const height =
+    deep?.heightPercent === undefined
+      ? ''
+      : `<c:hPercent val="${whole(deep.heightPercent, 5, 500)}"/>`;
   const depth = deep ? `<c:depthPercent val="${whole(deep.depthPercent, 20, 2000)}"/>` : '';
   const square = bar3D !== undefined || view?.rightAngles === true;
   const perspective = sheet

@@ -9,6 +9,7 @@ import type { ChartPolygon, ChartScene } from '@/core/drawingml/chart-geometry';
 import { sideGap } from '@/core/drawingml/chart-axis-labels';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { parseChart } from '@/core/drawingml/chart-parser';
+import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { defaultColorResolver } from '@/core/drawingml/colors';
 
 const C_NS =
@@ -95,6 +96,93 @@ describe('reading a 3-D bar chart (§21.2.2.15)', () => {
   });
 });
 
+describe('the front plane of 3-D bars (our probes ch7b and ch18)', () => {
+  /** A chart of five categories in 250 by 220 pt, its names and numbers in 10 pt Calibri. */
+  const printed = (view: Partial<NonNullable<Chart['bar3D']>>, extra: Partial<Chart>) => {
+    const chart = columns(view, {
+      categories: ['a', 'b', 'c', 'd', 'e'],
+      catAxisLine: { colorHex: '000000' },
+      valAxisLine: { colorHex: '000000' },
+      text: { catAxis: { sizePt: 10 }, valAxis: { sizePt: 10 } },
+      ...extra,
+    });
+    // Excel's digits and letters in Calibri are half as wide as they are high.
+    return buildChartScene(chart, 250, 220, (t, sz) => t.length * sz * 0.507)!;
+  };
+  const baseOf = (s: ChartScene, text: string): number =>
+    220 - s.labels.find((l) => l.text === text)!.y;
+  const middleOf = (s: ChartScene, text: string): number =>
+    s.labels.find((l) => l.text === text)!.x;
+
+  it('is as wide and as high as Excel prints it, not as the room its depth leaves', () => {
+    // ch7b `box`: 0 and 9 on lines 196.84 and 25.72 pt down, a and e centred on 43.0 and 205.5.
+    const s = printed(
+      {},
+      {
+        series: [
+          { name: 'S1', values: [3, 5, 4, 8, 9], colorHex: '5B9BD5' },
+          { name: 'S2', values: [2, 1, 4, 3, 5], colorHex: 'ED7D31' },
+        ],
+      },
+    );
+    expect(Math.abs(baseOf(s, '0') - 196.84)).toBeLessThan(0.6);
+    expect(Math.abs(baseOf(s, '9') - 25.72)).toBeLessThan(0.6);
+    expect(Math.abs(middleOf(s, 'a') - 43.04)).toBeLessThan(0.6);
+    expect(Math.abs(middleOf(s, 'e') - 205.49)).toBeLessThan(0.6);
+  });
+
+  it('is as high to its width as `c:hPercent` says', () => {
+    // ch18 `boxRightHigh50`, whose 0 and 10 stand 99.3 pt apart, a and e 159.0.
+    const s = printed(
+      { heightPercent: 50 },
+      {
+        series: [
+          { name: 'S1', values: [3, 5, 4, 8, 9], colorHex: '5B9BD5' },
+          { name: 'S2', values: [2, 1, 4, 3, 5], colorHex: 'ED7D31' },
+        ],
+        valAxisMin: 0,
+        valAxisMax: 10,
+        valAxisMajorUnit: 2,
+      },
+    );
+    expect(Math.abs(baseOf(s, '0') - baseOf(s, '10') - 99.3)).toBeLessThan(0.6);
+    expect(Math.abs(middleOf(s, 'e') - middleOf(s, 'a') - 159)).toBeLessThan(0.8);
+  });
+
+  it('is no larger where the box is seen straight on', () => {
+    // ch13 `barRight`: 0 and 8 on lines 196.84 and 16.84 pt down, a and d centred on 49.9 and 210.0.
+    const s = printed(
+      { rotX: 0, rotY: 0 },
+      {
+        categories: ['a', 'b', 'c', 'd'],
+        series: [{ name: 'S1', values: [3, 5, 4, 8], colorHex: '5B9BD5' }],
+      },
+    );
+    expect(Math.abs(baseOf(s, '0') - 196.84)).toBeLessThan(0.6);
+    expect(Math.abs(baseOf(s, '8') - 16.84)).toBeLessThan(0.6);
+    expect(Math.abs(middleOf(s, 'a') - 49.88)).toBeLessThan(0.6);
+    expect(Math.abs(middleOf(s, 'd') - 209.98)).toBeLessThan(0.6);
+  });
+
+  it("is LibreOffice's under its profile, which reads no such height", () => {
+    const libre = (view: Partial<NonNullable<Chart['bar3D']>>) =>
+      buildChartScene(columns(view), 400, 260, measure, { byLibreOffice: true })!;
+    expect(libre({ heightPercent: 50 })).toEqual(libre({}));
+    const [ours, theirs] = [scene(columns()), libre({})].map((s) => s.gridlines![0]!.points);
+    // From one end of its room to the other.
+    expect(theirs![2]![0] - theirs![0]![0]).toBeGreaterThan(ours![2]![0] - ours![0]![0] + 1);
+  });
+
+  it('is read and written with its height', () => {
+    const view =
+      '<c:view3D><c:rotX val="15"/><c:hPercent val="50"/><c:rotY val="20"/><c:rAngAx val="1"/></c:view3D>';
+    const read = (xml: string) => parseChart(enc.encode(xml), defaultColorResolver)!;
+    const chart = read(BAR3D(view));
+    expect(chart.bar3D!.heightPercent).toBe(50);
+    expect(read(chartSpaceXml(chart)).bar3D).toEqual(chart.bar3D);
+  });
+});
+
 describe('drawing a 3-D bar chart as Excel does', () => {
   it('stands each bar a box as deep as it is wide, its top and side shaded', () => {
     // Excel's PDF: depth runs sin rotY across and sin rotX up; the top 0.76 of
@@ -141,7 +229,7 @@ describe('drawing a 3-D bar chart as Excel does', () => {
     const { bar3D, ...flat } = columns();
     expect(bar3D).toBeDefined();
     expect(texts(scene(flat))).toContain('25');
-    // …a view of no angle at all is flat, and unpadded still.
+    // …a view of no angle at all shows the back wall alone, and is unpadded still.
     const square = scene(columns({ rotX: 0, rotY: 0 }));
     expect(square.polygons ?? []).toHaveLength(0);
     expect(square.walls ?? []).toHaveLength(0);

@@ -3611,12 +3611,14 @@ export interface Chart {
    * §21.2.2.15 `c:bar3DChart` with §21.2.2.228 `c:view3D` — bars drawn as
    * boxes standing in a box of walls and a floor, seen at an angle with the
    * axes kept square: `rotX` the elevation and `rotY` the turn in degrees,
-   * `depthPercent` a bar's depth as a percentage of its width, `gapDepth` the
-   * room before and behind it as a percentage of its depth.
+   * `heightPercent` the box's height as a percentage of its width (absent, as
+   * the room is), `depthPercent` a bar's depth as a percentage of its width,
+   * `gapDepth` the room before and behind it as a percentage of its depth.
    */
   readonly bar3D?: {
     readonly rotX: number;
     readonly rotY: number;
+    readonly heightPercent?: number;
     readonly depthPercent: number;
     readonly gapDepth: number;
     /** §21.2.2.177 `c:shape` — what its bars are, where they are no boxes. */

@@ -687,6 +687,12 @@ function bubblesOf(record: ChartNode | undefined): ChartBubbles | undefined {
   };
 }
 
+/** §2.4.46 Chart3d — how high the box of a 3-D chart is, of its width, where that is not left to Excel. */
+const heightOf = (data: Uint8Array): Pick<ChartView3D, 'heightPercent'> =>
+  (u16(data, 12) & HEIGHT_IS_AUTOMATIC) === 0
+    ? { heightPercent: Math.min(500, Math.max(5, u16(data, 6))) }
+    : {};
+
 /** §2.4.46 Chart3d — how a surface is seen; undefined where that is square from above, as a map. */
 function surfaceOf(kids: ReadonlyArray<ChartNode>): ChartView3D | undefined {
   const data = kids.find((n) => n.type === REC_CHART3D)?.data;
@@ -699,9 +705,7 @@ function surfaceOf(kids: ReadonlyArray<ChartNode>): ChartView3D | undefined {
   return {
     rotX,
     rotY,
-    ...((flags & HEIGHT_IS_AUTOMATIC) === 0
-      ? { heightPercent: Math.min(500, Math.max(5, u16(data, 6))) }
-      : {}),
+    ...heightOf(data),
     depthPercent: Math.min(2000, Math.max(20, u16(data, 8))),
     ...(square ? { rightAngles: true as const } : {}),
     perspective: square ? 0 : Math.min(200, u16(data, 4)),
@@ -788,6 +792,7 @@ function solidOf(
     bar3D: {
       rotX,
       rotY,
+      ...heightOf(data),
       depthPercent: Math.min(2000, Math.max(20, u16(data, 8))),
       gapDepth: Math.min(500, u16(data, 10)),
       ...(shape && shape !== 'box' ? { shape } : {}),

@@ -74,7 +74,8 @@ export function boxInRoom(
       (y - 0.5) * h + (z - 0.5) * d * sinX,
     ];
     const seen = outlineOf(flat);
-    const { across, up, dx, dy } = given ? GIVEN : SQUARE;
+    const { across, up, ...off } = given ? GIVEN : SQUARE;
+    const [dx, dy] = sinX === 0 && sinY === 0 ? [0, 0] : [off.dx, off.dy];
     const scale = Math.min(
       (roomW * across) / (seen.right - seen.left),
       (roomH * up) / (seen.top - seen.foot),
