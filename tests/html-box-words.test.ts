@@ -38,18 +38,24 @@ const sheet = (bodyPr = ''): Uint8Array =>
   });
 
 interface WordBox {
+  readonly attrs?: string;
   readonly fit?: string;
   readonly shape?: string;
   readonly content?: string;
 }
 
-const wordBox = ({ fit = '<a:noAutofit/>', shape = rect, content }: WordBox = {}): Uint8Array =>
+const wordBox = ({
+  attrs = '',
+  fit = '<a:noAutofit/>',
+  shape = rect,
+  content,
+}: WordBox = {}): Uint8Array =>
   buildDocxFromBody(
     '<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
       `<wp:extent cx="${200 * EMU}" cy="${50 * EMU}"/><wp:docPr id="1" name="b"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
       '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
       `<wps:cNvSpPr txBox="1"/><wps:spPr>${shape}</wps:spPr><wps:txbx><w:txbxContent>${content ?? line('words')}</w:txbxContent></wps:txbx>` +
-      `<wps:bodyPr>${fit}</wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
+      `<wps:bodyPr${attrs}>${fit}</wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
   );
 
 /** A paragraph of 10 pt letters on lines of 12 pt, this much space after it. */
@@ -72,7 +78,7 @@ describe('words that do not fit their box in HTML', () => {
     expect(await drawingAt('ctr')).toBe(
       'position:absolute;left:0;top:0;bottom:0;display:flex;align-items:center',
     );
-    expect(await drawingAt('b')).toBe('position:absolute;left:0;bottom:0');
+    expect(await drawingAt('b')).toBe('position:absolute;left:0;bottom:0;display:flex');
   });
 
   it('run past a box on a sheet, which stays in its place, but for one that cuts them', async () => {
@@ -120,10 +126,24 @@ describe('the frame of a Word text box in HTML', () => {
     );
   });
 
+  it('is as wide as the lines that run down in it', async () => {
+    expect(await boxOf(wordBox({ attrs: ' vert="vert"' }))).toMatchObject({
+      box: 'position:relative;display:grid;width:max-content;min-width:200pt;height:50pt',
+      drawing: 'position:absolute;inset:0',
+    });
+  });
+
+  it('has its words on their head where it is flipped, what gives way after them', async () => {
+    const shape = rect.replace('<a:xfrm>', '<a:xfrm flipV="1">');
+    const { drawing, words: held } = await boxOf(wordBox({ shape }));
+    expect(drawing).toBe('position:absolute;inset:0');
+    expect(held).toContain('padding:3.6pt 7.2pt 0pt 7.2pt;transform:rotate(180deg)');
+  });
+
   it('stays as it is drawn where it is turned', async () => {
     const shape = rect.replace('<a:xfrm>', '<a:xfrm rot="2700000">');
-    const { box, drawing } = await boxOf(wordBox({ shape, fit: '<a:spAutoFit/>' }));
-    expect(box).toContain(';min-height:50pt;');
-    expect(drawing).toBe('position:absolute;left:0;top:0');
+    const html = await htmlOf(wordBox({ shape, fit: '<a:spAutoFit/>' }));
+    expect(html).toContain('position:relative;width:200pt;height:50pt;');
+    expect(html).not.toContain('preserveAspectRatio');
   });
 });

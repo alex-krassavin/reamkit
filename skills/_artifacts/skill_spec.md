@@ -4634,11 +4634,31 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   turned back.
 - **Counted:** 16 of 2283 corpus files (10 .docx, 4 .pptx, 2 .xlsx), nine looked at in Chrome beside our PDF. Two more have a turned
   or mirrored picture cut to a shape, which was drawn right: that is a shape filled with it.
-- **Open:** a turned *shape* has the room of its upright box in HTML and lies over what is beside it, or past the page's left
-  edge (tdf134174.pptx). A mirrored EMF or WMF is mirrored in HTML, while the loss for it, which holds for a page, is told of
-  all outputs alike; no corpus file has one.
+- **Open:** a mirrored EMF or WMF is mirrored in HTML, while the loss for it, which holds for a page, is told of all outputs
+  alike; no corpus file has one.
 - **Skills:** none. **Docs:** `scope.md`.
 - **Checks:** `tests/html-picture-turn.test.ts`, 9 cases, 8 fail on the code before.
+
+### A turned shape in HTML — 2026-12-24, reamkit 1.40.1 (v1 after a slide's lines of blanks)
+
+- **Before:** a turned shape (`a:xfrm @rot`, §20.1.7.6) had the room of its upright box: it lay over what stands beside it, was
+  cut at the page's left edge (tdf134174.pptx) or left a gap. Its words stood level in it, whatever turned them.
+- **Now** it has the room it reaches over, as a turned picture has, its upright box in the middle (`src/html/turned-shape.ts`).
+  On a sheet, in a group on one and over a chart it turns in its place.
+- **It grows** with words that do not fit it, as a level box does (`growingBox`), where its lines run level, down, up or on their
+  head: the browser sets them so by itself (`writing-mode`, a half turn), and the drawing stays at the side the anchor holds. Askew
+  the box stays as large as the file has it and its words run past it, as on the page: two decks have such words, tdf100065.pptx
+  one line of them.
+- **Its words** turn with it and by their own turn (`a:bodyPr @rot`, §21.1.2.1.1), over with `flipV`, and by the camera's turn; lines
+  on their side run down or up (`@vert`, §20.1.10.83); words that stay upright (§20.1.10.55) stand in the box as it is once
+  turned, to the nearest quarter. The sums are those of the page (`emitShapeText`).
+- **HTML alone:** it sets shapes one under another, so the room is the shape's own, not its place on the slide.
+- **Beside it:** a drawing held at the foot of a box that grew stood 4 px too high, the room of a line's descenders under it.
+- **Counted:** of 2283 corpus files 88 change in HTML by their turned shapes and lines on their side, 32 of them Word documents, and 57
+  more by those 4 px; so do 2 of 400 PDFs. In 6 a turned box grows. 32 looked at in Chrome, old beside new, with every turn, way of
+  the lines and anchor in a probe (`.git/wip-slides/probes/grow1.pptx`) beside our PDF: none worse.
+- **Skills:** none. **Docs:** `scope.md`.
+- **Checks:** `tests/html-turned-shapes.test.ts`, 13 cases, 11 fail on the code before.
 
 ### The slide's number in a master's own text box — 2026-12-24, reamkit 1.40.1 (v1 after a placeholder's insets)
 

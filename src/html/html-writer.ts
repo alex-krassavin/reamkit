@@ -103,6 +103,15 @@ import {
   wedgeOutline,
 } from '@/core/drawingml/chart-outlines';
 import { areaFillAttrs } from '@/html/chart-fills';
+import { fmt } from '@/html/css-number';
+import {
+  growingBox,
+  inItsRoom,
+  isInItsRoom,
+  reachOf,
+  turnDegrees,
+  wordsBoxCss,
+} from '@/html/turned-shape';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { shapePicture } from '@/html/shape-picture';
 import { shareThatFits, usuallyWideLetter } from '@/core/drawingml/words-room';
@@ -881,7 +890,7 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   out.push(`${figure}<div style="position:relative;${size};max-width:100%">${drawn}`);
   for (const { shape, xPt, yPt } of over) {
     out.push(`<div style="position:absolute;left:${fmt(xPt)}pt;top:${fmt(yPt)}pt">`);
-    emitShapeBlock(out, shape, ctx);
+    emitShapeBlock(out, shape, ctx, true);
     out.push('</div>');
   }
   out.push('</div></figure>');
@@ -971,18 +980,23 @@ function labelSvg(l: ChartLabel, sceneH: number, anchor: 'start' | 'middle' | 'e
 // HTML has no canvas to place them on, so they follow the group in reading
 // order; a group that is nothing BUT a container (a SmartArt diagram, a Word
 // drawing canvas) contributes no figure of its own.
-function emitShapeBlock(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void {
+function emitShapeBlock(
+  out: Array<string>,
+  shape: ShapeBlock,
+  ctx: EmitCtx,
+  inPlace = ctx.isPlaced === true && surfaceBox({ kind: 'shape', shape }) !== undefined,
+): void {
   const children = shape.children ?? [];
   const bare =
     children.length > 0 &&
     shape.fill.kind === 'none' &&
     shape.line === undefined &&
     (shape.text?.content.length ?? 0) === 0;
-  if (!bare) emitOneShape(out, shape, ctx);
-  for (const child of children) emitShapeBlock(out, child.shape, ctx);
+  if (!bare) emitOneShape(out, shape, ctx, inPlace);
+  for (const child of children) emitShapeBlock(out, child.shape, ctx, inPlace);
 }
 
-function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void {
+function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPlace: boolean): void {
   const { transform: t } = shape;
   const text = shownWords(shape, ctx);
   // Words that do not fit their box are cut only in a box on a sheet that says so. Elsewhere
@@ -990,12 +1004,16 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   // follows it, it makes room for them. In a Word box too, which the page cuts: a browser's
   // letters may need more room than Word's, and what the page has no room for is still to be read.
   const isCut = text?.overflowClip !== undefined;
-  const grows = !isCut && text?.columns === undefined && ctx.isPlaced !== true;
+  const grows =
+    text !== undefined &&
+    !isCut &&
+    text.columns === undefined &&
+    !inPlace &&
+    isInItsRoom(shape, text);
   // There the frame is as high as they are: words of a Word box never stand outside it.
   const isStretched =
     ctx.isWord === true &&
     grows &&
-    text !== undefined &&
     text.content.length > 0 &&
     (t?.rotation60k ?? 0) % HALF_TURN_60K === 0;
   const w = shape.width;
@@ -1092,19 +1110,19 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   svg.push('</svg>');
 
   const figureCss = blockFigureCss(shape.paragraphProperties);
+  const inRoom = (html: string, look?: string): string =>
+    inPlace ? html : inItsRoom(html, shape, look);
+  const put = (html: string): void => {
+    out.push(`<figure${figureCss}>${html}</figure>`);
+  };
   if (!text || text.content.length === 0) {
-    out.push(`<figure${figureCss}>${inLink(svg.join(''), shape.link, ctx)}</figure>`);
+    put(inRoom(inLink(svg.join(''), shape.link, ctx), 'display:inline-block;'));
     return;
   }
   // A text box: the geometry as a positioned backdrop, the content overlaid
-  // within the bodyPr insets, anchored like the PDF path (text stays upright
-  // under rotation there too).
+  // within the bodyPr insets, anchored and turned like the PDF path.
   const justify =
     text.anchor === 'ctr' ? 'center' : text.anchor === 'b' ? 'flex-end' : 'flex-start';
-  const il = text.insetLeft ?? DEFAULT_INSET_LR_PT;
-  const ir = text.insetRight ?? DEFAULT_INSET_LR_PT;
-  const it = text.insetTop ?? DEFAULT_INSET_TB_PT;
-  const ib = text.insetBottom ?? DEFAULT_INSET_TB_PT;
   // §21.1.2.1.1 `@numCol` — columns fill one after another, so the text begins at the top.
   const { columns } = text;
   const flow = columns
@@ -1113,35 +1131,33 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   // §20.1.10.28 `a:spAutoFit` — a box that is as high as its words says no height.
   const isFitted = isStretched && text.autoFit === true && text.vertical === undefined;
   // What is below its words gives way to them before the frame of any other Word box grows.
-  const givesWay = isStretched && !isFitted;
-  const words: Array<string> = [];
-  emitBoxWords(words, text, givesWay ? ib : undefined, ctx);
+  const givesWay = isStretched && !isFitted && text.vertical === undefined;
+  const roomPt = givesWay ? (text.insetBottom ?? DEFAULT_INSET_TB_PT) : undefined;
+  const { words, below } = boxWords(text, roomPt, ctx);
+  if (text.cameraTurn60k) {
+    // §20.1.5.5 — about the middle of the words themselves.
+    const degrees = turnDegrees({ rotation60k: text.cameraTurn60k });
+    words.unshift(`<div style="transform:rotate(${fmt(degrees)}deg)">`);
+    words.push('</div>');
+  }
+  words.push(...below);
   // A link cannot stand in a link: where the words have their own, the shape is one without them.
   const isApart = words.some((html) => html.includes('<a href='));
   const drawn = isApart ? inLink(svg.join(''), shape.link, ctx) : svg.join('');
-  const middle = 'left:0;top:0;bottom:0;display:flex;align-items:center';
-  const beside = isStretched
-    ? 'inset:0'
-    : { ctr: middle, b: 'left:0;bottom:0', t: 'left:0;top:0' }[text.anchor ?? 't'];
-  const least = isFitted ? '' : `min-height:${fmt(shape.height)}pt;`;
-  const insets = [it, ir, givesWay ? 0 : ib, il].map((side) => `${fmt(side)}pt`).join(' ');
-  const open = grows
-    ? `<div style="position:relative;display:grid;width:${fmt(w)}pt;${least}max-width:100%">` +
-      `<div style="position:absolute;${beside}">${drawn}</div>` +
-      `<div style="position:relative;min-width:0;padding:${insets};${flow}">`
+  const grown = grows
+    ? growingBox(shape, text, { isStretched, isFitted, hasFootRoom: !givesWay })
+    : undefined;
+  const open = grown
+    ? `<div style="${grown.box}"><div style="${grown.drawing}">${inItsRoom(drawn, shape)}</div>` +
+      `<div style="${grown.words};${flow}">`
     : `<div style="position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt;max-width:100%">` +
       `<div style="position:absolute;left:0;top:0">${drawn}</div>` +
-      `<div style="position:absolute;left:${fmt(il)}pt;right:${fmt(ir)}pt;top:${fmt(it)}pt;bottom:${fmt(ib)}pt;` +
-      `${flow}${isCut ? ';overflow:hidden' : ''}">`;
-  const close = '</div></div>';
-  if (!shape.link || isApart) {
-    out.push(`<figure${figureCss}>${open}`, ...words, `${close}</figure>`);
-    return;
-  }
+      `<div style="position:absolute;${wordsBoxCss(shape, text)};${flow}${isCut ? ';overflow:hidden' : ''}">`;
+  const whole = [open, ...words, '</div></div>'].join('\n');
   // The words of a shape that is a link look like any others.
   const look = 'color:inherit;text-decoration:none';
-  const whole = inLink([open, ...words, close].join('\n'), shape.link, ctx, look);
-  out.push(`<figure${figureCss}>${whole}</figure>`);
+  const linked = shape.link && !isApart ? inLink(whole, shape.link, ctx, look) : whole;
+  put(grown ? linked : inRoom(linked));
 }
 
 /**
@@ -1170,37 +1186,37 @@ function fittingShare({ text, geometry, width, height }: ShapeBlock, ctx: EmitCt
 }
 
 /**
- * The words of a text box. DrawingML text in a Word document leaves out the space after its
- * last paragraph, as the page does.
+ * The words of a text box, and what stands below them. DrawingML text in a Word document
+ * leaves out the space after its last paragraph, as the page does.
  *
  * @param roomPt Room below them that gives way to them, and with it the last space and the
  *               empty lines at their end: only where they do not fit without it is their box
  *               higher than it says. Left out, nothing gives way.
  */
-function emitBoxWords(
-  out: Array<string>,
+function boxWords(
   text: ShapeTextBody,
   roomPt: number | undefined,
   ctx: EmitCtx,
-): void {
+): { readonly words: Array<string>; readonly below: ReadonlyArray<string> } {
   const isShort = ctx.isWord === true && text.insetFromEdge === true;
   const content = isShort ? withoutLastSpace(text.content) : text.content;
+  const words: Array<string> = [];
   if (roomPt === undefined) {
-    for (const child of content) emitBlock(out, child, ctx);
-    return;
+    for (const child of content) emitBlock(words, child, ctx);
+    return { words, below: [] };
   }
   let end = content.length;
   while (end > 0 && isEmpty(content[end - 1]!)) end--;
-  const words = content.slice(0, end);
-  for (const child of withoutLastSpace(words)) emitBlock(out, child, ctx);
-  let belowPt = roomPt + lastSpacePt(words);
+  const held = content.slice(0, end);
+  for (const child of withoutLastSpace(held)) emitBlock(words, child, ctx);
+  let belowPt = roomPt + lastSpacePt(held);
   const rest: Array<string> = [];
   for (const child of content.slice(end)) {
     if (child.kind === 'paragraph') belowPt += emptyLinePt(child.paragraph, ctx);
     emitBlock(rest, child, ctx);
   }
   const css = `flex:1 0 0;max-height:${fmt(belowPt)}pt;overflow:hidden`;
-  out.push(`<div style="${css}">`, ...rest, '</div>');
+  return { words, below: [`<div style="${css}">`, ...rest, '</div>'] };
 }
 
 /** The space after the last of these blocks, where that is a paragraph, in points. */
@@ -2559,8 +2575,8 @@ interface PictureTurn {
 
 /** §20.1.7.6 — how a picture is turned and mirrored, or `undefined` for one that is neither. */
 function pictureTurn(image: ShapeTransform): PictureTurn | undefined {
-  const { rotation60k = 0, flipH = false, flipV = false } = image;
-  const angle = ((rotation60k % 21600000) / 60000) * (Math.PI / 180);
+  const { flipH = false, flipV = false } = image;
+  const angle = (turnDegrees(image) * Math.PI) / 180;
   if (angle === 0 && !flipH && !flipV) return undefined;
   return { angle, across: flipH ? -1 : 1, down: flipV ? -1 : 1 };
 }
@@ -2579,10 +2595,9 @@ function turnedHtml(
 ): string {
   const mirrored = across === 1 && down === 1 ? '' : `scale(${across},${down})`;
   if (angle === 0) return setAs([`transform:${mirrored}`]);
-  const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
-  const w = inPlace ? width : width * cos + height * sin;
-  const h = inPlace ? height : width * sin + height * cos;
-  const moves = `translate(-50%,-50%) rotate(${fmt((angle * 180) / Math.PI)}deg) ${mirrored}`;
+  const degrees = (angle * 180) / Math.PI;
+  const { width: w, height: h } = inPlace ? { width, height } : reachOf(degrees, { width, height });
+  const moves = `translate(-50%,-50%) rotate(${fmt(degrees)}deg) ${mirrored}`;
   const inside = setAs(['position:absolute;left:50%;top:50%', `transform:${moves.trim()}`]);
   return `<span style="display:inline-block;position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt">${inside}</span>`;
 }
@@ -2842,9 +2857,4 @@ function escapeText(s: string): string {
 
 function escapeAttr(s: string): string {
   return escapeText(s).replaceAll('"', '&quot;');
-}
-
-function fmt(n: number): string {
-  const r = Math.round(n * 100) / 100;
-  return Object.is(r, -0) ? '0' : String(r);
 }
