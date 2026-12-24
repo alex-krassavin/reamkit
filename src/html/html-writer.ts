@@ -1954,6 +1954,18 @@ interface CellPos {
   readonly textBoxPt?: TextBoxPt;
 }
 
+/**
+ * Whether a drawing or a table in a cell stands out of its text's flow. It has no part in
+ * the width of the column then, on the page either: there it stands over what is beside
+ * it, here it takes the width the column has without it.
+ */
+function standsApart(el: BodyElement): boolean {
+  if (el.kind === 'paragraph') return false;
+  if (el.kind === 'table') return el.table.properties.float !== undefined;
+  const block = el.kind === 'image' ? el.image : el.kind === 'chart' ? el.chart : el.shape;
+  return block.float !== undefined;
+}
+
 function emitCell(
   out: Array<string>,
   cell: TableCell,
@@ -2096,7 +2108,12 @@ function emitCell(
     if (cutPt !== undefined) out.push(`<div class="cut" style="max-height:${fmt(cutPt)}pt">`);
     if (pos.textBoxPt) out.push(runningText(cell, pos.textBoxPt, padLeft, padRight));
     const inCell = linePt === undefined ? ctx : { ...ctx, linePt };
-    for (const child of cell.content) emitBlock(out, child, inCell);
+    for (const child of cell.content) {
+      const isApart = standsApart(child);
+      if (isApart) out.push('<div style="width:0;min-width:100%">');
+      emitBlock(out, child, inCell);
+      if (isApart) out.push('</div>');
+    }
     if (pos.textBoxPt) out.push('</div></div>');
     if (cutPt !== undefined) out.push('</div>');
   }

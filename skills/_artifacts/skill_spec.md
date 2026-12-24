@@ -1748,6 +1748,22 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### What floats in a cell has no part in its column's width in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
+
+- **Change:** a drawing anchored in a table's cell (§20.4.2.3 `wp:anchor`) and a table that floats in one (§17.4.58 `w:tblpPr`) ask for no
+  width of their column in HTML, as on the page (`cellContentWidths` of the layout). Such a drawing takes the width the column has
+  without it, and one wider than that is as narrow as it. One in the line of the text counts as before.
+- **Why:** the text box over the glossary of fdo68607.docx, 386 pt wide, made a column of 126 pt as wide as itself.
+- **How:** `standsApart` in src/html/html-writer.ts: a box of `width:0;min-width:100%` around it, whose share is counted in no
+  column's least or greatest width, and which is as wide as the cell afterwards.
+- **Measured** in Chrome: all 274 cells of fdo68607.docx stand within half a point of the page's, where 137 were up to 272 pt off. The
+  columns of the other files are stated wide enough. WebKit agrees.
+- **Outputs:** HTML of 20 of 1133 Word files is written otherwise, two look different. No other output.
+- **Known:** such a drawing stands in its cell above the text it is anchored in, and the row is as much higher; on the page it has a
+  place of its own.
+- **Skills, docs:** none says how wide a column in HTML is.
+- **Checks:** tests/html-cell-floats.test.ts, three, two of which fail on the code before.
+
 ### Lines on Word's document grid stand on it in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
 
 - **Change:** where a section has a grid of lines (§17.6.5 `w:docGrid`), a line in HTML is as many of its rows high as the letters
