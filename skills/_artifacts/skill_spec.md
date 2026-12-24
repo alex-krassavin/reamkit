@@ -6664,6 +6664,23 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### The boxes of a SmartArt that share the size of their words — 2026-12-24, reamkit 1.40.1 (v1 after 855437c)
+
+- **Change:** `op="equ"` on the size a layout states makes the words of all the boxes it is for as large as the smallest of
+  them has to be. Each box was fitted alone, so of four blocks the one with the longest word had small letters and the rest
+  large. A size may equal that of other boxes: the points of a horizontal list are as large as its headings
+  (`secFontSz` of `desTx`, `refForName="parTx" op="equ"`).
+- **How:** the engine names the kind (`LaidNode.sizedWith`), the drawing part carries it beside `unfitted`, the readers tell each
+  box of the others (`withSharedSizes`, `ShapeTextBody.sizedWith`), and who has the faces takes the least: the page's fit
+  (`FITTED_SHARES`, kept for one render), the `.docx` writer's (`withWordsFitted`) and the HTML's (`shownWords`), the last
+  two by `shareThatFits`.
+- **Apart:** a box whose words the author sized neither gives nor takes a size.
+- **Checked:** by PowerPoint's thumbnails: smartart-background, -dir, -maxdepth and -vertical-block-list.
+- **Counted:** five of the 23 decks laid out here, none its page count: those four and -autoTxRot. Their
+  `.docx` copies change with them; fdo79822.docx, the one document laid out here, does not.
+- **Open:** a size stated as a bound on another (`op="lte"`, with a factor for the arrows of a cycle) is not held to.
+- **Skills, docs:** none; no option changes.
+
 ### The boxes of a SmartArt list keep the proportions its layout states — 2026-12-24, reamkit 1.40.1 (v1 after 855437c)
 
 - **Change:** the boxes of a list we lay out ourselves filled the frame, whatever proportions the layout states. The basic
@@ -6690,7 +6707,7 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** only a diagram without the drawing PowerPoint caches is laid out here: 23 decks and one `.docx` of the 81
   corpus files with SmartArt. Seven decks change, none its page count: smartart-autoTxRot, -cycle, -data-follow,
   -multidirectional, -org-chart2, -recursion and -rotation.
-- **Seen in the thumbnails and still open:** the boxes of one kind share the smallest size that fits (`op="equ"`); an org
+- **Seen in the thumbnails and still open:** an org
   chart's lines and hanging branches; the second level of hierarchy4; arrow5's arrows turned to the middle; `dir="rev"`.
 - **Skills, docs:** none; no option changes.
 

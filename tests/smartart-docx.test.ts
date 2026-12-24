@@ -7,7 +7,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { zipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 
 import { describe, expect, it } from 'vitest';
 
@@ -126,7 +126,16 @@ function smartArtDocx(
 
 // The same document, but shipping the parts a diagram is MADE from — data,
 // layout, colours — and no cached drawing, which is what a generator writes.
-function laidOutSmartArtDocx(): Uint8Array {
+function laidOutSmartArtDocx(
+  opts: {
+    /** What the layout states besides: the size of its words. */
+    readonly constraints?: string;
+    readonly labels?: readonly [string, string];
+    /** The second label's own run properties. */
+    readonly ownB?: string;
+  } = {},
+): Uint8Array {
+  const { constraints = '', labels = ['NodeA', 'NodeB'], ownB = '' } = opts;
   const document =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
     `<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:p><w:r>` +
@@ -136,11 +145,11 @@ function laidOutSmartArtDocx(): Uint8Array {
     `<dgm:relIds xmlns:dgm="${DGM}" r:dm="rId100"/>` +
     `</a:graphicData></a:graphic></wp:inline></w:drawing>` +
     `</w:r></w:p></w:body></w:document>`;
-  const pt = (id: string, text: string): string =>
-    `<dgm:pt modelId="${id}"><dgm:t><a:p><a:r><a:t>${text}</a:t></a:r></a:p></dgm:t></dgm:pt>`;
+  const pt = (id: string, text: string, own = ''): string =>
+    `<dgm:pt modelId="${id}"><dgm:t><a:p><a:r>${own}<a:t>${text}</a:t></a:r></a:p></dgm:t></dgm:pt>`;
   const data =
     `<?xml version="1.0"?>\n<dgm:dataModel xmlns:dgm="${DGM}" xmlns:a="${A_NS}"><dgm:ptLst>` +
-    `<dgm:pt modelId="doc" type="doc"/>${pt('a', 'NodeA')}${pt('b', 'NodeB')}</dgm:ptLst>` +
+    `<dgm:pt modelId="doc" type="doc"/>${pt('a', labels[0])}${pt('b', labels[1], ownB)}</dgm:ptLst>` +
     `<dgm:cxnLst>` +
     `<dgm:cxn modelId="c1" srcId="doc" destId="a" srcOrd="0"/>` +
     `<dgm:cxn modelId="c2" srcId="doc" destId="b" srcOrd="1"/>` +
@@ -151,7 +160,7 @@ function laidOutSmartArtDocx(): Uint8Array {
     `<dgm:alg type="snake"/><dgm:constrLst>` +
     `<dgm:constr type="w" for="ch" forName="node" refType="w"/>` +
     `<dgm:constr type="w" for="ch" forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.1"/>` +
-    `</dgm:constrLst>` +
+    `${constraints}</dgm:constrLst>` +
     `<dgm:forEach name="each" axis="ch" ptType="node">` +
     `<dgm:layoutNode name="node" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/></dgm:layoutNode>` +
     `</dgm:forEach></dgm:layoutNode></dgm:layoutDef>`;
@@ -405,5 +414,65 @@ describe('SmartArt diagrams in docx (E-SMARTART SA2/SA3)', () => {
     // ...and each box takes its place in the colour part's run.
     expect(nodes[0]?.shape.fill.colorHex).toBe('AA0000');
     expect(nodes[1]?.shape.fill.colorHex).toBe('00AA00');
+  });
+});
+
+// `op="equ"` on the size a layout states: the words of all its boxes are as large as the
+// smallest of them has to be, as PowerPoint's own pictures of smartart-background.pptx show.
+describe('the size the boxes of a diagram share', () => {
+  const size = (op: string): string =>
+    `<dgm:constr type="primFontSz" for="ch" forName="node"${op} val="65"/>`;
+  const LABELS = ['be', 'Background of it'] as const;
+  const EQUAL = ' op="equ"';
+
+  const drawn = (docx: Uint8Array, layoutProfile?: 'libreoffice'): Array<number> => {
+    const { flow } = Ream.parse(docx);
+    const { pages } = layoutStyledDocument(flow.body, {
+      ...flowRenderOptions(flow),
+      registry: FontRegistry.fromBytes(FONTS),
+      ...(layoutProfile ? { layoutProfile } : {}),
+    });
+    const sizes = pages[0]!.commands.flatMap((c) =>
+      c.type === 'line' ? c.line.tokens.flatMap((tok) => (tok.kind === 'text' ? [tok] : [])) : [],
+    );
+    return LABELS.map((label) => {
+      const word = sizes.find((tok) => label.startsWith(tok.text));
+      return word!.resolvedRun.fontSizePt;
+    });
+  };
+  const written = async (docx: Uint8Array): Promise<Array<string>> => {
+    const parts = unzipSync(await Ream.parse(docx).convert('docx'));
+    const xml = new TextDecoder().decode(parts['word/document.xml']);
+    // Those of the words: a paragraph's mark has a size of its own.
+    const runs = xml.matchAll(/<w:r><w:rPr>(?:(?!<\/w:rPr>).)*<w:sz w:val="(\d+)"/gu);
+    return [...new Set([...runs].map((m) => m[1]!))];
+  };
+
+  it('is the size of the smallest', () => {
+    const docx = laidOutSmartArtDocx({ constraints: size(EQUAL), labels: LABELS });
+    for (const profile of [undefined, 'libreoffice'] as const) {
+      const [short, long] = drawn(docx, profile);
+      expect(short).toBe(long);
+      expect(short).toBeLessThan(60);
+    }
+  });
+
+  it('is each its own where the layout does not ask for one', () => {
+    const [short, long] = drawn(laidOutSmartArtDocx({ constraints: size(''), labels: LABELS }));
+    expect(short).toBe(65);
+    expect(long).toBeLessThan(60);
+  });
+
+  it('is not that of a box whose words the author sized', () => {
+    const ownB = '<a:rPr sz="6000"/>';
+    const docx = laidOutSmartArtDocx({ constraints: size(EQUAL), labels: LABELS, ownB });
+    expect(drawn(docx)[0]).toBe(65);
+  });
+
+  it('is written to a .docx as one size', async () => {
+    const equal = laidOutSmartArtDocx({ constraints: size(EQUAL), labels: LABELS });
+    expect(await written(equal)).toHaveLength(1);
+    const apart = laidOutSmartArtDocx({ constraints: size(''), labels: LABELS });
+    expect(await written(apart)).toHaveLength(2);
   });
 });

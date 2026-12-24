@@ -67,6 +67,7 @@ import {
   parseDiagramNodes,
   parseTxBody,
 } from '@/pptx/slide-parser';
+import { withSharedSizes } from '@/core/drawingml/diagram/shared-size';
 import { joinedAtDeletedMarks } from '@/word/deleted-marks';
 import { parseParagraphProperties } from '@/word/paragraph-properties';
 import {
@@ -1145,10 +1146,15 @@ function blocksForDrawing(
           width: emuToPt(content.widthEmu),
           height: emuToPt(content.heightEmu),
           // Its words are the drawing engine's, as a locked canvas's are.
-          children: nodes.map(({ box, shape }) => ({
-            shape: shape.text ? { ...shape, text: apartFromDocument(shape.text) } : shape,
-            xPt: emuToPt(box.x),
-            yPt: emuToPt(box.y),
+          children: withSharedSizes(
+            nodes.map(({ shape, ...node }) => ({
+              ...node,
+              shape: shape.text ? { ...shape, text: apartFromDocument(shape.text) } : shape,
+            })),
+          ).map((shape, i) => ({
+            shape,
+            xPt: emuToPt(nodes[i]!.box.x),
+            yPt: emuToPt(nodes[i]!.box.y),
           })),
           geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
           fill: { kind: 'none' },

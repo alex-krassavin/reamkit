@@ -64,7 +64,8 @@ import {
   scaleOf,
   turnWithin,
 } from '@/core/drawingml/group-turn';
-import { UNFITTED } from '@/core/drawingml/diagram/to-drawing';
+import { withSharedSizes } from '@/core/drawingml/diagram/shared-size';
+import { SIZED_WITH, UNFITTED } from '@/core/drawingml/diagram/to-drawing';
 import { isHiddenObject } from '@/core/drawingml/hidden-object';
 import { cameraTurn, shapeEffects, statesEffects } from '@/core/drawingml/shape-effects';
 import { withComplexScriptFaces } from '@/core/drawingml/complex-script-text';
@@ -847,6 +848,8 @@ export interface ResolvedDiagram {
 export interface DiagramNode {
   readonly box: ShapeBoxEmu;
   readonly shape: ShapeBlock;
+  /** The kind of box whose words are all of one size, in a drawing we laid out ourselves. */
+  readonly sizedWith?: string;
 }
 
 /**
@@ -924,8 +927,12 @@ export function parseDiagramNodes(
         label.cy !== own.cy);
     const txBox = apart ? label : undefined;
     const turn = ((spin?.rotation60k ?? 0) + labelSpin) % FULL_TURN_60K;
+    const fit = txBody && poFindDescendant(txBody, 'a:normAutofit');
+    const kind = fit && poAttr(fit, SIZED_WITH);
+    const shared = kind === undefined ? {} : { sizedWith: kind };
 
     out.push({
+      ...(txBox ? {} : shared),
       box,
       shape: {
         width: emuToPt(box.cx),
@@ -942,6 +949,7 @@ export function parseDiagramNodes(
     if (text && txBox) {
       const placed = transform(txBox);
       out.push({
+        ...shared,
         box: placed,
         shape: {
           width: emuToPt(placed.cx),
@@ -992,7 +1000,7 @@ export function parseDiagramDrawing(
     themeFonts,
     themeEffects,
   );
-  return nodes.map(({ box, shape }) => ({ ...shape, float: makeFloat(box) }));
+  return withSharedSizes(nodes).map((shape, i) => ({ ...shape, float: makeFloat(nodes[i]!.box) }));
 }
 
 // The text body with the colour and the face of the node's

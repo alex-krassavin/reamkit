@@ -105,7 +105,8 @@ import {
 import { areaFillAttrs } from '@/html/chart-fills';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { shapePicture } from '@/html/shape-picture';
-import { usuallyWideLetter, wordsFitted } from '@/core/drawingml/words-room';
+import { shareThatFits, usuallyWideLetter } from '@/core/drawingml/words-room';
+import { textBodySized } from '@/core/drawingml/text-body-sized';
 import { flatScriptPlace, wordScriptOf } from '@/core/fonts/letter-scripts';
 import { REFUSED_LINK, sanitizeHref } from '@/core/links';
 import { askedColumns } from '@/layout/word-table-columns';
@@ -1145,11 +1146,19 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
 
 /**
  * The text of a shape in the size it is shown in: words that nobody has fitted to their box,
- * a diagram's, are as large as they fit it (§20.1.10.42 `a:normAutofit`), as on the page.
+ * a diagram's, are as large as they fit it (§20.1.10.42 `a:normAutofit`), as on the page, and
+ * as the smallest of the boxes that share their size.
  */
-function shownWords(shape: ShapeBlock, ctx: EmitCtx): ShapeTextBody | undefined {
-  const { text, geometry, width, height } = shape;
-  if (text?.shrinkToFit !== true || text.warp) return text;
+function shownWords({ text, ...shape }: ShapeBlock, ctx: EmitCtx): ShapeTextBody | undefined {
+  if (!text) return undefined;
+  const boxes = [{ ...shape, text }, ...(text.sizedWith ?? [])];
+  const share = Math.min(...boxes.map((box) => fittingShare(box, ctx)));
+  return share === 1 ? text : textBodySized(text, (size) => size * share);
+}
+
+/** The share of their size at which a shape's words fit it, if they are to be fitted. */
+function fittingShare({ text, geometry, width, height }: ShapeBlock, ctx: EmitCtx): number {
+  if (text?.shrinkToFit !== true || text.warp) return 1;
   const { insetLeft = DEFAULT_INSET_LR_PT, insetRight = DEFAULT_INSET_LR_PT } = text;
   const { insetTop = DEFAULT_INSET_TB_PT, insetBottom = DEFAULT_INSET_TB_PT } = text;
   // §20.1.9.22 — the page sets them in the rectangle the shape has for its text.
@@ -1157,7 +1166,7 @@ function shownWords(shape: ShapeBlock, ctx: EmitCtx): ShapeTextBody | undefined 
   const { left = 0, right = 0, top = 0, bottom = 0 } = rect ?? {};
   const widePt = width - insetLeft - insetRight - left - right;
   const highPt = height - insetTop - insetBottom - top - bottom;
-  return wordsFitted(text, widePt, highPt, (p) => singleLinePt(p, ctx), usuallyWideLetter);
+  return shareThatFits(text, widePt, highPt, (p) => singleLinePt(p, ctx), usuallyWideLetter);
 }
 
 /**

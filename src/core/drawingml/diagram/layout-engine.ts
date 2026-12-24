@@ -32,6 +32,8 @@ export interface LaidNode {
   readonly index: number;
   /** The point size the layout states for the box's text, when it states one. */
   readonly fontSizePt?: number;
+  /** The kind of box whose words are all as large as the smallest of them (`op="equ"`). */
+  readonly sizedWith?: string;
   /** Whether the `tx` algorithm asks for the text to be bulleted. */
   readonly bulleted?: boolean;
   /**
@@ -180,7 +182,9 @@ interface SizeOfPoints {
   /** For its children alone (`for="ch"`), or for all below it (`for="des"`). */
   readonly children: boolean;
   readonly type: string;
-  readonly val: number;
+  /** None where it says only that they are all of one size. */
+  readonly val?: number;
+  readonly op?: string;
 }
 
 /**
@@ -203,12 +207,19 @@ function withSizesOfPoints(
   const own = node.constrs.filter((k) => !forPoints(k));
   const states = (type: string): boolean =>
     own.some((k) => k.type === type && k.for === undefined && k.forName === undefined);
-  const given = above.filter((s) => s.ptType === point && !states(s.type));
+  const given = above
+    .filter((s) => s.ptType === point)
+    .map(({ children: _reach, val, ...s }): Constraint => {
+      return { ...s, fact: 1, ...(states(s.type) ? {} : opt('val', val)) };
+    });
   const below = [
     ...above.filter((s) => !s.children),
     ...node.constrs.flatMap((k): Array<SizeOfPoints> => {
-      if (!forPoints(k) || k.val === undefined) return [];
-      return [{ ptType: k.ptType!, children: k.for === 'ch', type: k.type, val: k.val }];
+      if (!forPoints(k) || (k.val === undefined && k.op !== 'equ')) return [];
+      const { ptType = '', type, val, op } = k;
+      return [
+        { ptType, children: k.for === 'ch', type, ...opt('val', val), ...(op ? { op } : {}) },
+      ];
     }),
   ];
   const handed = (item: LayoutItem, kind: string): LayoutItem =>
@@ -217,7 +228,7 @@ function withSizesOfPoints(
       : { ...item, children: item.children.map((c) => handed(c, item.ptType || kind)) };
   return {
     ...node,
-    constrs: [...given.reverse().map(({ type, val }) => ({ type, val, fact: 1 })), ...own],
+    constrs: [...given.reverse(), ...own],
     children: node.children.map((item) => handed(item, point)),
   };
 }
@@ -375,7 +386,7 @@ function hierarchyLayout(
       ...(face === undefined
         ? {}
         : {
-            ...opt('fontSizePt', fontSize(face.constrs, undefined, 'primFontSz')),
+            ...sizeOfWords([[face.constrs]], 'primFontSz'),
             ...textPlacing(face),
             ...turnOf(face),
             ...boxPaint(face, t.point, data),
@@ -467,6 +478,7 @@ function textPlacing(node: { kind: 'node' } & LayoutNode): { anchor?: string; al
 function styleOf(node: { kind: 'node' } & LayoutNode): {
   styleLbl?: string;
   fontSizePt?: number;
+  sizedWith?: string;
   bulleted?: true;
   hideGeom?: true;
   anchor?: string;
@@ -475,12 +487,11 @@ function styleOf(node: { kind: 'node' } & LayoutNode): {
   wordsTurn?: true;
   zOrderOff?: number;
 } {
-  const sz = fontSize(node.constrs, undefined, 'primFontSz');
   const anchor = node.algParams.get('txAnchorVert');
   const align = node.algParams.get('parTxLTRAlign');
   return {
     ...(node.styleLbl !== undefined ? { styleLbl: node.styleLbl } : {}),
-    ...opt('fontSizePt', sz),
+    ...sizeOfWords([[node.constrs]], 'primFontSz'),
     ...(bulleted(node) ? { bulleted: true as const } : {}),
     ...(node.hideGeom === true ? { hideGeom: true as const } : {}),
     ...(anchor !== undefined && anchor !== '' ? { anchor } : {}),
@@ -1180,12 +1191,13 @@ function splitCell(
   const size = (
     box: ({ kind: 'node' } & LayoutNode) | undefined,
     type: 'primFontSz' | 'secFontSz',
-  ): number | undefined =>
+  ): Pick<LaidNode, 'fontSizePt' | 'sizedWith'> =>
     box === undefined
-      ? undefined
-      : (fontSize(box.constrs, undefined, type) ??
-        fontSize(child?.constrs ?? [], box.name, type) ??
-        fontSize(parent.constrs, box.name, type));
+      ? {}
+      : sizeOfWords(
+          [[box.constrs], [child?.constrs ?? [], box.name], [parent.constrs, box.name]],
+          type,
+        );
   // A cell that is not divided wears the style of the one box that fills it —
   // the box itself when the child layoutNode IS the box, and its single content
   // box when the child is a wrapper that only insets one.
@@ -1195,7 +1207,7 @@ function splitCell(
       point: face === undefined ? point : spokenFor(face, point, data),
       shapeType: face?.shapeType ?? shapeType,
       ...(face?.styleLbl !== undefined ? { styleLbl: face.styleLbl } : {}),
-      ...opt('fontSizePt', size(face, 'primFontSz')),
+      ...size(face, 'primFontSz'),
       ...(face !== undefined && bulleted(face) ? { bulleted: true } : {}),
       ...(face?.hideGeom === true ? { hideGeom: true as const } : {}),
       ...(face === undefined
@@ -1300,7 +1312,7 @@ function splitCell(
               : spokenFor(box, point, data),
         shapeType: i === 0 ? shapeType : (box.shapeType ?? 'rect'),
         ...(box.styleLbl !== undefined ? { styleLbl: box.styleLbl } : {}),
-        ...opt('fontSizePt', size(box, i === 0 ? 'primFontSz' : 'secFontSz')),
+        ...size(box, i === 0 ? 'primFontSz' : 'secFontSz'),
         ...(bulleted(box) ? { bulleted: true } : {}),
         ...(box.hideGeom === true ? { hideGeom: true } : {}),
         ...textPlacing(box),
@@ -1412,6 +1424,46 @@ function fontSize(
     }
   }
   return type === 'secFontSz' ? fontSize(constrs, name, 'primFontSz') : undefined;
+}
+
+/**
+ * The size a box's words begin at, and the boxes they share it with: `op="equ"` sets all of
+ * a kind as small as the smallest has to be, which PowerPoint's own thumbnails of our
+ * corpus's decks show.
+ *
+ * @param stated Where it may be stated, the nearest first: constraints, and the name they
+ *   have the box under, none for its own.
+ * @param type   The size meant.
+ */
+function sizeOfWords(
+  stated: ReadonlyArray<readonly [ReadonlyArray<Constraint>, string?]>,
+  type: 'primFontSz' | 'secFontSz',
+): Pick<LaidNode, 'fontSizePt' | 'sizedWith'> {
+  let fontSizePt: number | undefined;
+  let sizedWith: string | undefined;
+  for (const [constrs, name] of stated) {
+    fontSizePt ??= fontSize(constrs, name, type);
+    sizedWith ??= constrs.map((k) => sharedSize(k, name, type)).find((kind) => kind !== undefined);
+  }
+  return { ...opt('fontSizePt', fontSizePt), ...(sizedWith !== undefined ? { sizedWith } : {}) };
+}
+
+/**
+ * The boxes a constraint makes one size, if a box with this name is among them. A size may
+ * equal that of other boxes: the points of a horizontal list are as large as its headings.
+ */
+function sharedSize(k: Constraint, name: string | undefined, type: string): string | undefined {
+  if (k.op !== 'equ' || !SIZES.has(k.type)) return undefined;
+  const { refType, refForName } = k;
+  const asOthers = refForName !== undefined && refType !== undefined && SIZES.has(refType);
+  const own = k.type === type && k.forName === name;
+  if (asOthers) {
+    return own || (refType === type && refForName === name)
+      ? `${refType} ${refForName}`
+      : undefined;
+  }
+  const kind = k.ptType ?? name;
+  return own && kind !== undefined ? `${type} ${kind}` : undefined;
 }
 
 // §21.4.3.2 `stBulletLvl` — the `tx` algorithm's parameter for text that starts

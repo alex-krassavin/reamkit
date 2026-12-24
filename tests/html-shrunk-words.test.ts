@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildPptx } from './fixtures/build-pptx';
-import type { BodyElement, ShapeTextBody } from '@/core/document-model';
+import type { BodyElement, ShapeBlock, ShapeTextBody } from '@/core/document-model';
 import { pt } from '@/core/ir';
 import { EMPTY_STYLE_SHEET, resolveParagraphProperties } from '@/core/style-cascade';
 import { Ream } from '@/core/converter/ream';
@@ -27,26 +27,28 @@ const line = (text: string, face: string, bold: boolean): BodyElement => {
   return { kind: 'paragraph', paragraph: { properties: own, runs: [{ text, properties }] } };
 };
 
-/** The size in points of these lines in a box 100 pt wide, on a slide or in a Word document. */
-function sizeOf(lines: ReadonlyArray<string>, words: Words = {}): number {
-  const { face = 'Arial', bold = false, height = 60, preset = 'rect', inWord, ...text } = words;
-  const { flow } = Ream.parse(inWord ? buildDocxFromBody('<w:p/>') : buildPptx(['']));
-  const box: BodyElement = {
-    kind: 'shape',
-    shape: {
-      geometry: { kind: 'preset', preset },
-      fill: { kind: 'none' },
-      width: pt(100),
-      height: pt(height),
-      paragraphProperties: {},
-      text: {
-        content: lines.map((each) => line(each, face, bold)),
-        shrinkToFit: true,
-        insetFromEdge: true,
-        ...text,
-      },
+/** A box 100 pt wide with these lines. */
+function boxOf(lines: ReadonlyArray<string>, words: Words = {}): ShapeBlock {
+  const { face = 'Arial', bold = false, height = 60, preset = 'rect', inWord: _, ...text } = words;
+  return {
+    geometry: { kind: 'preset', preset },
+    fill: { kind: 'none' },
+    width: pt(100),
+    height: pt(height),
+    paragraphProperties: {},
+    text: {
+      content: lines.map((each) => line(each, face, bold)),
+      shrinkToFit: true,
+      insetFromEdge: true,
+      ...text,
     },
   };
+}
+
+/** The size in points of its lines, on a slide or in a Word document. */
+function sizeOf(lines: ReadonlyArray<string>, words: Words = {}): number {
+  const { flow } = Ream.parse(words.inWord ? buildDocxFromBody('<w:p/>') : buildPptx(['']));
+  const box: BodyElement = { kind: 'shape', shape: boxOf(lines, words) };
   const html = new TextDecoder().decode(writeHtml({ ...flow, body: [box] }).bytes);
   const figure = html.slice(html.indexOf('<figure'), html.indexOf('</figure>'));
   const sizes = new Set([...figure.matchAll(/font-size:([\d.]+)pt/gu)].map((m) => Number(m[1])));
@@ -82,6 +84,13 @@ describe('words that nobody has fitted to their box in HTML', () => {
     const across = 100 * Math.SQRT1_2 - 14.4;
     const inEllipse = { preset: 'ellipse', insetFromEdge: false };
     expect(sizeOf(['center'], inEllipse)).toBeCloseTo(across / (2.779 * 1.02), 0);
+  });
+
+  it('are as small as those of the boxes that share their size', () => {
+    const [long, short] = [sizeOf(['center']), sizeOf(['a'])];
+    expect(short).toBeGreaterThan(long + 5);
+    expect(sizeOf(['a'], { sizedWith: [boxOf(['center'])] })).toBeCloseTo(long, 6);
+    expect(sizeOf(['center'], { sizedWith: [boxOf(['a'])] })).toBeCloseTo(long, 6);
   });
 
   it('keep the size they state where it fits, or where somebody has fitted them', () => {

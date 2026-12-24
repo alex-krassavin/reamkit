@@ -19,6 +19,9 @@ import { EMU_PER_PT } from '@/core/drawingml/shape-render';
  */
 export const UNFITTED = 'unfitted';
 
+/** Another beside it: which boxes of the diagram have their words at one size (`op="equ"`). */
+export const SIZED_WITH = 'sizedWith';
+
 const EMPTY_PARAGRAPH = '<a:p/>';
 
 const NS =
@@ -237,10 +240,24 @@ function bodyXml(node: LaidNode, textFill?: string): string {
   const side = (name: string, pt: number | undefined): string =>
     pt === undefined ? '' : ` ${name}="${r(pt * EMU_PER_PT)}"`;
   const insets = side('lIns', node.marginLeftPt) + side('rIns', node.marginRightPt);
+  // A box whose words the author sized is not one of those that share a size.
+  const shares =
+    node.sizedWith === undefined || statesSize(node.point.text)
+      ? ''
+      : ` ${SIZED_WITH}="${esc(node.sizedWith)}"`;
   const body =
     `<a:bodyPr anchor="${anchor}"${node.bulleted === true ? ' anchorCtr="0"' : ''}${insets}>` +
-    `<a:normAutofit ${UNFITTED}="1"/></a:bodyPr><a:lstStyle/>`;
+    `<a:normAutofit ${UNFITTED}="1"${shares}/></a:bodyPr><a:lstStyle/>`;
   return body + (paragraphs.length > 0 ? paragraphs.join('') : EMPTY_PARAGRAPH);
+}
+
+/** Whether any run of a text states the size of its words. */
+function statesSize(text: PoNode | undefined): boolean {
+  return (text ? poChildren(text) : []).some((p) =>
+    poChildren(p).some((r) =>
+      poChildren(r).some((c) => poIs(c, 'a:rPr') && poAttr(c, 'sz') !== undefined),
+    ),
+  );
 }
 
 /**

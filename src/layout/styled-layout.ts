@@ -7073,6 +7073,12 @@ function asTwips(v: number): number {
   return Math.abs(tw - v * 20) < 1e-6 ? tw / 20 : v;
 }
 
+/**
+ * At which share of its size a box's words were fitted to it, 1 for one that holds them, in
+ * one render: with other faces it is another.
+ */
+const FITTED_SHARES = new WeakMap<StyledRenderOptions, WeakMap<ShapeTextBody, number>>();
+
 // How many times the WordArt fit may re-measure before it is taken as settled.
 const MAX_FIT_PASSES = 4;
 
@@ -8719,23 +8725,47 @@ function layoutShapeBlock(
         innerH / Math.max(1, high),
       );
     const guess = roomFor(textLines, textHeightPt - (leavesTrailOut ? trailingAfterPt : 0));
+    const { shrinkToFit: _done, sizedWith = [], ...settled } = text;
+    const at = (scale: number): ShapeBlockLaidOut =>
+      layoutShapeBlock(
+        { ...shape, text: textBodySized(settled, (size) => size * scale) },
+        options,
+        fontResources,
+        imageResources,
+        contentWidth,
+        maxHeight,
+        box,
+        fitPass + 1,
+        true,
+      );
+    let shares = FITTED_SHARES.get(options);
+    if (!shares) FITTED_SHARES.set(options, (shares = new WeakMap()));
+    const known = shares;
+    // The boxes of a diagram that share their size take the smallest any needs.
+    const least = Math.min(
+      1,
+      ...sizedWith.map((other) => {
+        const alone = other.text!;
+        if (!known.has(alone)) {
+          known.set(alone, 1);
+          layoutShapeBlock(
+            other,
+            options,
+            fontResources,
+            imageResources,
+            contentWidth,
+            maxHeight,
+            box,
+          );
+        }
+        return known.get(alone)!;
+      }),
+    );
+    let fitted: ShapeBlockLaidOut | undefined;
     if (Number.isFinite(guess) && guess > 0.05 && guess < 0.98) {
       // Smaller words take fewer lines, so the guess is a size that fits and
       // often far from the largest that does: a title of three lines went to
       // 71 % where 92 % sets it on two. The largest is looked for above it.
-      const { shrinkToFit: _done, ...settled } = text;
-      const at = (scale: number): ShapeBlockLaidOut =>
-        layoutShapeBlock(
-          { ...shape, text: textBodySized(settled, (size) => size * scale) },
-          options,
-          fontResources,
-          imageResources,
-          contentWidth,
-          maxHeight,
-          box,
-          fitPass + 1,
-          true,
-        );
       // A word cut by its letters has found no line that holds it.
       const cut = (line: Line): boolean =>
         line.tokens.some((token) => token.kind === 'text' && token.isPiece === true);
@@ -8755,8 +8785,12 @@ function layoutShapeBlock(
         if (fits(laid)) [low, best] = [middle, laid];
         else high = middle;
       }
-      return best;
+      known.set(shape.text!, low);
+      if (low <= least) return best;
+      fitted = best;
     }
+    if (least < 1) return at(least);
+    if (fitted) return fitted;
   }
   // A box that cuts its text keeps the lines whose foot stands within it, and
   // always the first; the anchor then places those as though they were all

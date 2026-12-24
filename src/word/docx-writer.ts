@@ -104,8 +104,9 @@ import {
   atMostWide,
   isCalibri,
   nearlyAsWideLetter,
-  wordsFitted,
+  shareThatFits,
 } from '@/core/drawingml/words-room';
+import { textBodySized } from '@/core/drawingml/text-body-sized';
 import { detectImageFormat } from '@/core/images';
 import { keptHref } from '@/core/links';
 import { effectiveAbstract } from '@/core/numbering/state';
@@ -3336,21 +3337,27 @@ function withRoomForLines(shape: ShapeBlock, state: WriteState): ShapeBlock {
 
 /**
  * A box whose words nobody has fitted with the largest that fit it (see
- * {@link wordsFitted}): Word shrinks no text but cuts it.
+ * {@link shareThatFits}): Word shrinks no text but cuts it.
  */
 function withWordsFitted(shape: ShapeBlock): ShapeBlock {
   const { text } = shape;
-  if (text?.shrinkToFit !== true || text.vertical || text.warp) return shape;
+  if (!text) return shape;
+  const share = Math.min(fittingShare(shape), ...(text.sizedWith ?? []).map(fittingShare));
+  if (share === 1) return shape;
+  return { ...shape, text: textBodySized(text, (size) => toHalfPoints(size * share)) };
+}
+
+/** §17.3.2.38 `w:sz` counts half points. */
+const toHalfPoints = (size: number): number => Math.max(1, Math.floor(size * 2) / 2);
+
+/** The largest share of their size at which a box holds its words, if they are to be fitted. */
+function fittingShare({ text, width, height }: ShapeBlock): number {
+  if (text?.shrinkToFit !== true || text.vertical || text.warp) return 1;
   const { insetLeft = DEFAULT_INSET_LR_PT, insetRight = DEFAULT_INSET_LR_PT } = text;
   const { insetTop = DEFAULT_INSET_TB_PT, insetBottom = DEFAULT_INSET_TB_PT } = text;
-  const wide = shape.width - insetLeft - insetRight;
-  const high = shape.height - insetTop - insetBottom;
-  // §17.3.2.38 `w:sz` counts half points.
-  const halfPoints = (size: number): number => Math.max(1, Math.floor(size * 2) / 2);
-  return {
-    ...shape,
-    text: wordsFitted(text, wide, high, tallestLinePt, nearlyAsWideLetter, halfPoints),
-  };
+  const wide = width - insetLeft - insetRight;
+  const high = height - insetTop - insetBottom;
+  return shareThatFits(text, wide, high, tallestLinePt, nearlyAsWideLetter, toHalfPoints);
 }
 
 /** How high a line of a slide's paragraph is in Word, or at the most in a face not known. */

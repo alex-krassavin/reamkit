@@ -542,7 +542,21 @@ describe('the drawing part the engine writes', () => {
     expect(sizesIn(xml)).toEqual([65, 40, 40]);
     // The stated size is a maximum; the shrink needs glyphs, so every box asks
     // for it rather than guessing here.
-    expect(xml.match(/<a:normAutofit unfitted="1"\/>/gu)).toHaveLength(2);
+    expect(xml.match(/<a:normAutofit unfitted="1"/gu)).toHaveLength(2);
+    // The labels of a list are all of one size, as its layout asks (`op="equ"`).
+    expect(xml.match(/sizedWith="[^"]*"/gu)).toEqual(['sizedWith="primFontSz parentText"']);
+  });
+
+  it('gives a list whose points are to be as large as its headings one size for both', () => {
+    const sizes = `
+     <dgm:constr type="primFontSz" for="des" forName="parTx" val="65"/>
+     <dgm:constr type="secFontSz" for="des" forName="desTx" refType="primFontSz" refFor="des" refForName="parTx" op="equ"/>
+   </dgm:constrLst>
+   <dgm:forEach name="each"`;
+    const list = COLOUR_LIST.replace(/\s*<\/dgm:constrLst>\s*<dgm:forEach name="each"/u, sizes);
+    const boxes = run(list, dataXml([['a', ['b']]]));
+    expect(boxes.map((b) => b.fontSizePt)).toEqual([65, 65]);
+    expect(boxes.map((b) => b.sizedWith)).toEqual(['primFontSz parTx', 'primFontSz parTx']);
   });
 
   it('carries a break inside a paragraph rather than running the halves together', () => {

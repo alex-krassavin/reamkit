@@ -104,8 +104,8 @@ export function atMostHigh(
 }
 
 /**
- * The words of a box that nobody has fitted, which a diagram laid out from its layout part
- * has (see `ShapeTextBody.shrinkToFit`), as large as they fit it: a layout asks for 65 pt
+ * The share of their size at which the words of a box fit it that nobody has fitted, which a
+ * diagram laid out from its layout part has (see `ShapeTextBody.shrinkToFit`): a layout asks for 65 pt
  * and leaves the shrinking (§20.1.10.42 `a:normAutofit`) to who draws the box. No word is
  * broken for it. With no face to measure with they may come a little smaller than they
  * could be.
@@ -116,16 +116,16 @@ export function atMostHigh(
  * @param lineOf How high a line of a paragraph is, in points.
  * @param letterOf How wide the letters are taken to be.
  * @param sizeOf The size that a size may be stated as; any, where left out.
- * @returns The text in the size that fits, or as it is where that does.
+ * @returns The share, 1 where they fit as they are.
  */
-export function wordsFitted(
+export function shareThatFits(
   text: ShapeTextBody,
   widePt: number,
   highPt: number,
   lineOf: (paragraph: Paragraph) => number,
   letterOf: LetterWidths,
   sizeOf: (sizePt: number) => number = (size) => size,
-): ShapeTextBody {
+): number {
   const fits = ({ content }: ShapeTextBody): boolean => {
     const needed = content.flatMap((el) =>
       el.kind === 'paragraph'
@@ -135,14 +135,14 @@ export function wordsFitted(
     return !needed.some((p) => p.isCut) && needed.reduce((sum, p) => sum + p.high, 0) <= highPt;
   };
   const at = (share: number): ShapeTextBody => textBodySized(text, (size) => sizeOf(size * share));
-  if (fits(text)) return text;
+  if (fits(text)) return 1;
   let [low, up] = [LEAST_FITTED, 1];
   while (up - low > 0.001) {
     const middle = (low + up) / 2;
     if (fits(at(middle))) low = middle;
     else up = middle;
   }
-  return at(low);
+  return low;
 }
 
 /**

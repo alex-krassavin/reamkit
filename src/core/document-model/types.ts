@@ -2760,6 +2760,11 @@ export interface ShapeTextBody {
    */
   readonly shrinkToFit?: boolean | 'in stand-in';
   /**
+   * The other boxes of a diagram whose words are of one size with these: as small as the
+   * smallest of them all has to be (`op="equ"` on the size a SmartArt layout states).
+   */
+  readonly sizedWith?: ReadonlyArray<ShapeBlock>;
+  /**
    * Excel has made the box as large as its words and keeps it so when they change: the
    * `a:spAutoFit` of a sheet's shape and the fFitShapeToText of an .xls.
    */
