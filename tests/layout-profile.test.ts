@@ -94,6 +94,54 @@ describe('layoutProfile — metric-derived leading (E-PARITY FP2)', () => {
   });
 });
 
+describe('the line of a face in LibreOffice', () => {
+  const [TOP, SIZE] = [72, 20];
+  /** How far under the head of the text two lines have their baselines, in 2048ths of the size. */
+  const baselines = (
+    family: string,
+    profile: LayoutProfile,
+    regular = FONTS.regular,
+  ): Array<number> => {
+    const rPr = `<w:rPr><w:rFonts w:ascii="${family}" w:hAnsi="${family}"/><w:sz w:val="${String(2 * SIZE)}"/></w:rPr>`;
+    const body =
+      '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>' +
+      `<w:r>${rPr}<w:t>a</w:t><w:br/><w:t>b</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="9000" w:h="8000"/>` +
+      `<w:pgMar w:top="${String(TOP * 20)}" w:right="720" w:bottom="720" w:left="720" w:header="200" w:footer="200"/></w:sectPr>`;
+    const { flow } = Ream.parse(buildDocxFromBody(body));
+    const { pages } = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes({ ...FONTS, regular }),
+      ...flowRenderOptions(flow),
+      layoutProfile: profile,
+    });
+    return pages[0]!.commands
+      .filter((c): c is TextLineItem => c.type === 'line')
+      .map(({ baselineY }) => Math.round(((baselineY - TOP) * 2048) / SIZE));
+  };
+
+  it('has the face’s gap under the words', () => {
+    const { tables, ascender, descender } = parseTtf(FONTS.regular);
+    const gapped = new Uint8Array(FONTS.regular);
+    // `lineGap` is the fifth field of `hhea`.
+    new DataView(gapped.buffer).setInt16(tables.get('hhea')!.offset + 8, 300);
+    expect(parseTtf(gapped)).toMatchObject({ lineGap: 300, ascender, descender });
+    const step = ascender - descender + 300;
+    expect(baselines('No Such Face', 'libreoffice', gapped)).toEqual([ascender, ascender + step]);
+  });
+
+  it('is Calibri’s and Cambria’s own, whatever face stands in', () => {
+    for (const name of ['Calibri', 'Calibri Light', 'Carlito']) {
+      expect(baselines(name, 'libreoffice')).toEqual([1536, 1536 + 2500]);
+    }
+    for (const name of ['Cambria', 'Caladea']) {
+      expect(baselines(name, 'libreoffice')).toEqual([1946, 1946 + 2401]);
+    }
+    // Word has the same height parted otherwise.
+    expect(baselines('Calibri', 'word')).toEqual([1950, 1950 + 2500]);
+    // …and Candara’s gap over the words.
+    expect(baselines('Candara', 'word')).toEqual([1484 + 452, 1484 + 452 + 2500]);
+  });
+});
+
 describe('ttf-parser exposes vertical metrics (E-PARITY FP2)', () => {
   it('reads the hhea line gap and the OS/2 win/typo verticals', () => {
     const p = parseTtf(FONTS.regular);

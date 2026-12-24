@@ -6621,6 +6621,32 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/hidden-cell-marks.test.ts`.
 
+### Where LibreOffice's lines stand, by its own pages — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
+
+Under the `'libreoffice'` profile alone, by the pages LibreOffice 26.2 made of the corpus (`corpus/.lo-cache`).
+
+- **The gap of a face is under the words**, counted with the descent; Word has it over them. Words of Times New
+  Roman at 10 pt stood 0.4 pt too low on every line that begins a page, a cell or a box.
+- **Calibri and Cambria stand on their own `hhea` lines** (1536 over 964 and 1946 over 455 in 2048ths), which the
+  Carlito and Caladea that LibreOffice brings have too. The Carlito of Google Fonts, which Ream draws, has 1950 over
+  550: 2.4 pt lower at 12 pt.
+- **`Symbol` has 1436 over 612** (Apple's face), so a bullet as large as its words raises no line of theirs.
+- **A bullet counts below the baseline as above it**: 10 pt Symbol beside 9 pt Arial makes a line of 11.1 pt, not
+  10.35 (`lvlPicBulletId.docx`). Word's lines leave a bullet's depth out beside words.
+- **An item without words is as tall as its paragraph's mark** where that is taller than the bullet
+  (`chartex.docx`: 13.8 pt). Not measured in Word, where Ream takes the bullet's line alone.
+- **A picture for a bullet is 7.9 pt tall whatever the words and the file state**, its proportions kept, on the
+  baseline, with half a point free over it (`tdf106606.docx`: items of 11 and of 48 pt; `FDO74215.docx`).
+- **Text at the middle or the foot of a text box** leaves out the space after its last paragraph and what that
+  paragraph's line spacing adds to the last line (`fdo65295.docx`, `dml-textframe-vertadjust.docx`,
+  `tdf131775_SpacingGroupShapeText.docx`: exact to 0.05 pt). Word counts both. A box that grows with its text
+  keeps them: INFERRED, no file of the corpus tells.
+- **Two rows of a grid**: a line that holds Han letters beside Calibri is 19.5 pt high and takes two rows of 18 pt
+  in LibreOffice too (`cjklist34.docx`: 36 pt from item to item), and so the three such files have two pages.
+
+Files that stay off do so for other reasons: equations (`tableCurrupt.docx`), words that LibreOffice sets at 24 pt
+and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImagedata.docx`).
+
 ### The direction of a `.doc`'s cells, frames and sections — 2026-12-24, reamkit 1.40.1 (v1 after 783c516)
 
 - **Was:** a `.doc`'s turned cells, frames and sections were drawn level, with no loss told.

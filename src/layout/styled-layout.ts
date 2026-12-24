@@ -479,6 +479,8 @@ interface LineLeading {
    * flat model, which never asks.
    */
   readonly markLinePt: number;
+  /** That line's two sides, where a list item without words counts them beside its bullet. */
+  readonly markSides?: { readonly ascentPt: number; readonly descentPt: number };
   /**
    * The least height of a line that holds drawings and no words, and where what is
    * over goes: above them in Word, below in LibreOffice; and whether it holds of a
@@ -7601,6 +7603,13 @@ function drawingOf(el: Exclude<BodyElement, { kind: 'paragraph' | 'table' }>): D
   return el.kind === 'image' ? el.image : el.kind === 'shape' ? el.shape : el.chart;
 }
 
+/** What a line spacing over one adds to a line. */
+function lineSpacingExtra(line: Line, resolved: ResolvedParagraphProperties): number {
+  if (resolved.spacingLineRule !== 'auto') return 0;
+  const single = { ...resolved, spacingLine: pt(12) };
+  return Math.max(0, computeLineHeight(line, resolved) - computeLineHeight(line, single));
+}
+
 /**
  * §17.3.1.33 — what a paragraph's line spacing adds under a drawing that
  * stands on a line of its own. Word sets that line as tall as the picture,
@@ -8324,7 +8333,13 @@ function layoutShapeBlock(
   // text it sets at the middle or the foot (§21.1.2.1.1 `@spcFirstLastPara`), in a
   // deck as in a diagram's label or a locked canvas of a document. A text box's
   // `w:spacing` counts.
-  const leavesTrailOut = options.typesetBy === 'powerpoint' || text?.insetFromEdge === true;
+  //
+  // LibreOffice leaves it out of a text box's as well, and what the last line's
+  // spacing adds to it: a 7pt line at 1.15 with 10pt after it, in the middle of
+  // its box, stands 5.6pt lower than with both (fdo65295.docx).
+  const leavesTrailOut =
+    options.typesetBy === 'powerpoint' || text?.insetFromEdge === true || byLibreOffice;
+  const leavesExtraOut = byLibreOffice && text?.insetFromEdge !== true;
   // §20.1.10.83 — text set along the box's long axis wraps to its HEIGHT, and
   // its lines stack across the width. btlr-textbox.docx reads bottom-to-top and
   // we set it flat, so it ran out of the box the wrong way.
@@ -8601,7 +8616,9 @@ function layoutShapeBlock(
         textLineGaps.set(last, (textLineGaps.get(last) ?? 0) + blk.spacingAfterPt);
       }
       textHeightPt += blk.spacingAfterPt;
-      trailingAfterPt = blk.spacingAfterPt;
+      const last = blk.lines[blk.lines.length - 1];
+      trailingAfterPt =
+        blk.spacingAfterPt + (leavesExtraOut && last ? lineSpacingExtra(last, blk.resolved) : 0);
       spacing.close(blk.spacingAfterPt);
     }
   }
@@ -14094,6 +14111,9 @@ function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions)
   return {
     model,
     markLinePt: m.ascentPt + m.descentPt + m.lineGapPt,
+    ...(model === 'libreoffice'
+      ? { markSides: { ascentPt: m.ascentPt + m.lineGapPt, descentPt: m.descentPt } }
+      : {}),
     ownFace: (family, parsed) => ownFaceOf(options, family, parsed),
     drawsFamily: (family, parsed, bold, italic) => {
       const key = `${family}|${bold}|${italic}`;
@@ -15034,6 +15054,29 @@ function tokenPiece(tok: TextToken, text: string, from: number, widthPt: number)
   };
 }
 
+/** How tall LibreOffice draws a picture that is a list's bullet, whatever the file states. */
+const LIBREOFFICE_BULLET_PT = 7.94;
+
+/**
+ * How LibreOffice draws a picture that is a list's bullet: 7.9pt tall whatever the size of
+ * the words, on their baseline, with half a point free over it (tdf106606.docx, whose items
+ * are of 11 and of 48pt, and FDO74215.docx, of 12). Not given where another sets the page.
+ *
+ * @param picture The size that the file states.
+ * @param options The render options.
+ */
+function bulletInLibreOffice(
+  { width, height }: { readonly width: number; readonly height: number },
+  options: StyledRenderOptions,
+): Pick<RunPlan, 'imageHeightPt' | 'imageDrawBox'> | undefined {
+  if (options.typesetBy !== 'word' || options.layoutProfile !== 'libreoffice') return undefined;
+  const widthPt = (width * LIBREOFFICE_BULLET_PT) / Math.max(1, height);
+  return {
+    imageHeightPt: LIBREOFFICE_BULLET_PT + 0.5,
+    imageDrawBox: { dxPt: 0, dyPt: 0, widthPt, heightPt: LIBREOFFICE_BULLET_PT },
+  };
+}
+
 function tokenizeParagraph(
   paragraph: Paragraph,
   options: StyledRenderOptions,
@@ -15086,7 +15129,9 @@ function tokenizeParagraph(
       // the picture is drawn inset by it. Neither shrinks to the column (see
       // `layoutImageBlock`): a picture wider than the line goes on a line of
       // its own and hangs into the margin, as Word sets it.
-      const { width: widthPt, height: heightPt } = run.inlineImage;
+      const { width, height } = run.inlineImage;
+      const bullet = run.listMarker ? bulletInLibreOffice(run.inlineImage, options) : undefined;
+      const { widthPt, heightPt } = bullet?.imageDrawBox ?? { widthPt: width, heightPt: height };
       const res = run.inlineImage.resource
         ? imageResources?.get(run.inlineImage.resource)
         : undefined;
@@ -15114,6 +15159,7 @@ function tokenizeParagraph(
           resolvedRun,
           options,
         ),
+        ...bullet,
         imageResourceName: res?.resourceName ?? '',
         // MS-EMF / MS-WMF — an inline metafile has no raster to place: it
         // carries the primitives the emitter plays inside the token's box.
@@ -17717,10 +17763,20 @@ function lineFromRange(
       leastLine = Math.max(leastLine, leastPt);
     }
   }
-  // A line of nothing but a marker is measured by it whole.
+  // An item without words is as tall in LibreOffice as its paragraph's mark beside the
+  // bullet: 13.8pt with a mark of 12pt Times New Roman and a bullet of 10pt Symbol
+  // (chartex.docx).
+  if (leading.markSides && markerAscent > 0 && measured.every(isMarker)) {
+    markerAscent = Math.max(markerAscent, leading.markSides.ascentPt);
+    markerDescent = Math.max(markerDescent, leading.markSides.descentPt);
+  }
+  // A line of nothing but a marker is measured by it whole, and so is every line in
+  // LibreOffice: a bullet of 10pt Symbol beside words of 9pt Arial makes it 11.1pt tall,
+  // not 10.35 (lvlPicBulletId.docx).
   const hasText = textAscent + textDescent > 0;
   const ascent = Math.max(textAscent, markerAscent);
-  const descent = hasText ? textDescent : markerDescent;
+  const wholeMarker = !hasText || leading.model === 'libreoffice';
+  const descent = wholeMarker ? Math.max(textDescent, markerDescent) : textDescent;
   const over = Math.max(ascent, pictureAscent, mathAscent);
   const under = Math.max(descent, pictureDescent, mathDescent);
   const spare = Math.max(0, leastLine - over - under);
@@ -18556,7 +18612,8 @@ function wordScript(
 
 /**
  * A face's single line at a size: its ascent, its descent, and the gap set
- * above the text. Under `'word'` a family Word's own line is known for takes
+ * above the text, which LibreOffice puts under it: there it counts with the
+ * descent. Under `'word'` a family Word's own line is known for takes
  * that: its bold, italic or bold italic face's where Word sets that cut at
  * another line (`wordFaceCutLine`), else {@link WORD_LINE_METRICS},
  * {@link WORD_EAST_ASIAN_LINES} or the line of any other face Word has
@@ -18612,8 +18669,41 @@ function fontLeadingPt(
   const asc = vm.useTypoMetrics ? vm.typoAscent : parsed.ascender;
   const desc = vm.useTypoMetrics ? vm.typoDescent : parsed.descender;
   const gap = vm.useTypoMetrics ? vm.typoLineGap : parsed.lineGap;
-  return { ascentPt: asc * s, descentPt: -desc * s, lineGapPt: gap * s };
+  if (model !== 'libreoffice')
+    return { ascentPt: asc * s, descentPt: -desc * s, lineGapPt: gap * s };
+  const [above, below] = LIBREOFFICE_FACE_LINES.get(key ?? '') ?? [];
+  const k = sizePt / 2048;
+  return {
+    ascentPt: above === undefined ? asc * s : above * k,
+    descentPt: below === undefined ? (gap - desc) * s : below * k,
+    lineGapPt: 0,
+  };
 }
+
+/**
+ * The lines LibreOffice sets Calibri and Cambria at, above the baseline and below it with
+ * the gap, in 2048ths of the size: those faces' own `hhea` lines, which Carlito and Caladea
+ * have as LibreOffice brings them. Google's edition of Carlito has the same height parted
+ * otherwise, 1950 and 550, and stands 2.4 pt lower at 12 pt; its Caladea is 1.15 of its size
+ * high and not 1.172. Symbol's is of Apple's face: a bullet of it as large as the words
+ * beside it raises no line of Calibri or Times New Roman, which our stand-in's 1854 above
+ * the baseline did by 1.7 pt at 11 pt (Numbering.docx).
+ */
+const LIBREOFFICE_FACE_LINES: ReadonlyMap<string, readonly [number, number]> = new Map(
+  (
+    [
+      [
+        ['calibri', 'calibri light', 'carlito'],
+        [1536, 964],
+      ],
+      [
+        ['cambria', 'caladea'],
+        [1946, 455],
+      ],
+      [['symbol'], [1436, 612]],
+    ] as const
+  ).flatMap(([names, line]) => names.map((name) => [name, line] as const)),
+);
 
 /**
  * The height of a line that holds a chart, a drawing or a table in place of

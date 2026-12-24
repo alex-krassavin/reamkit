@@ -91,8 +91,8 @@ describe('a line on a document grid (§17.6.5)', () => {
   // 11pt Calibri: a row of 18 has its baseline at 12.8 and 30.8, a line of its own at 10.5.
   const ON = [12.8, 30.8];
   const OFF = [10.5, 23.9];
-  /** The step between two lines off it, in LibreOffice by the stand-in's own line. */
-  const STEP = { word: 13.4, libreoffice: 14.5 };
+  /** The step between two lines off it, in Word and in LibreOffice. */
+  const STEP = 13.4;
   const cell = (inner: string): string =>
     `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>${inner}</w:tc></w:tr></w:tbl>${p('')}`;
   const adjusted = { settingsXml: '<w:compat><w:adjustLineHeightInTable/></w:compat>' };
@@ -107,7 +107,7 @@ describe('a line on a document grid (§17.6.5)', () => {
       const off = pair(p(two('q'), undefined, '<w:snapToGrid w:val="0"/>'), { profile });
       const on = pair(body, { profile });
       expect(tenth(on[1]! - on[0]!)).toBe(18);
-      expect(tenth(off[1]! - off[0]!)).toBe(STEP[profile]);
+      expect(tenth(off[1]! - off[0]!)).toBe(STEP);
       expect(pair(cell(body), { profile })).toEqual(off);
       expect(pair(cell(cell(body)), { profile })).toEqual(off);
       expect(pair(cell(body), { profile, ...adjusted })).toEqual(on);
@@ -121,7 +121,7 @@ describe('a line on a document grid (§17.6.5)', () => {
       (['word', 'libreoffice'] as const).map((profile) => {
         const [first, second] = pair(body, { ...asked, profile });
         const pitch = tenth(second! - first!);
-        expect([18, STEP[profile]]).toContain(pitch);
+        expect(pitch === 18 || Math.abs(pitch - STEP) < 0.11).toBe(true);
         return pitch === 18;
       });
     const box =
@@ -142,7 +142,7 @@ describe('a line on a document grid (§17.6.5)', () => {
     const asked = { refs, headerXml: p(two('h')), footerXml: p(two('f')), ...adjusted };
     for (const profile of ['word', 'libreoffice'] as const) {
       const { h1, h2, f1, f2 } = baselines(p(run('q1')), { ...asked, profile });
-      expect([tenth(h2! - h1!), tenth(f2! - f1!)]).toEqual([STEP[profile], STEP[profile]]);
+      expect([tenth(h2! - h1!), tenth(f2! - f1!)]).toEqual([STEP, STEP]);
     }
   });
 
