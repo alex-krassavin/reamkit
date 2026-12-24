@@ -98,7 +98,14 @@ import {
 } from '@/core/drawingml/shape-xml';
 import { shapeTextRect } from '@/core/drawingml/shape-render';
 import { standardFace, standardWidth } from '@/pdf-reader/standard-widths';
-import { textBodySized } from '@/core/drawingml/text-body-sized';
+import {
+  DEFAULT_SLIDE_SIZE_PT,
+  atMostHigh,
+  atMostWide,
+  isCalibri,
+  nearlyAsWideLetter,
+  wordsFitted,
+} from '@/core/drawingml/words-room';
 import { detectImageFormat } from '@/core/images';
 import { keptHref } from '@/core/links';
 import { effectiveAbstract } from '@/core/numbering/state';
@@ -2933,10 +2940,6 @@ const TEXT_SHAPES_WIDE: ReadonlyArray<readonly [RegExp, number]> = [
   [/[\u25a0-\u25ff]/u, 604],
 ];
 
-/** Whether a family is Calibri, or Carlito, the open face of its widths. */
-const isCalibri = (family: string | undefined): boolean =>
-  /^\s*(?:calibri|carlito)\b/iu.test(family ?? '');
-
 /**
  * A slide's paragraph, its lines stated so that Word sets them as high as
  * PowerPoint: 1.2 times the size of the words whatever their face, or the share
@@ -3306,7 +3309,7 @@ function withRoomForWords(shape: ShapeBlock, state: WriteState): ShapeBlock {
  * shows itself, is turned or stands in a group stays as it is.
  *
  * How many lines there are is not known without a face to measure with, and is
- * counted high (see {@link atMostWideLetter}).
+ * counted high (see {@link atMostHigh}).
  */
 function withRoomForLines(shape: ShapeBlock, state: WriteState): ShapeBlock {
   const { text, float, height, width } = shape;
@@ -3316,7 +3319,7 @@ function withRoomForLines(shape: ShapeBlock, state: WriteState): ShapeBlock {
   const across = (text.insetLeft ?? DEFAULT_INSET_LR_PT) + (text.insetRight ?? DEFAULT_INSET_LR_PT);
   const wide = text.noWrap === true ? Infinity : width - across;
   const heights = boxContentOf(text, state).map((el) =>
-    el.kind === 'paragraph' ? atMostHigh(el.paragraph, wide).high : 0,
+    el.kind === 'paragraph' ? atMostHigh(el.paragraph, wide, tallestLinePt(el.paragraph)).high : 0,
   );
   const stated = boxTextOf(shape, state) ?? text;
   const down =
@@ -3332,11 +3335,8 @@ function withRoomForLines(shape: ShapeBlock, state: WriteState): ShapeBlock {
 }
 
 /**
- * A box whose words nobody has fitted, which a diagram laid out from its layout part has
- * (see `ShapeTextBody.shrinkToFit`), with the largest that fit it: a layout asks for 65 pt
- * and leaves the shrinking (§20.1.10.42 `a:normAutofit`) to who draws the box, and Word
- * shrinks no text but cuts it. No word is broken for it. The writer has no face to measure
- * with, so the words may come a little smaller than they could be.
+ * A box whose words nobody has fitted with the largest that fit it (see
+ * {@link wordsFitted}): Word shrinks no text but cuts it.
  */
 function withWordsFitted(shape: ShapeBlock): ShapeBlock {
   const { text } = shape;
@@ -3345,27 +3345,28 @@ function withWordsFitted(shape: ShapeBlock): ShapeBlock {
   const { insetTop = DEFAULT_INSET_TB_PT, insetBottom = DEFAULT_INSET_TB_PT } = text;
   const wide = shape.width - insetLeft - insetRight;
   const high = shape.height - insetTop - insetBottom;
-  const fits = ({ content }: ShapeTextBody): boolean => {
-    const needed = content.flatMap((el) =>
-      el.kind === 'paragraph' ? [atMostHigh(el.paragraph, wide, nearlyAsWideLetter)] : [],
-    );
-    return !needed.some((p) => p.isCut) && needed.reduce((sum, p) => sum + p.high, 0) <= high;
-  };
   // §17.3.2.38 `w:sz` counts half points.
-  const at = (share: number): ShapeTextBody =>
-    textBodySized(text, (size) => Math.max(1, Math.floor(size * share * 2) / 2));
-  if (fits(text)) return shape;
-  let [low, up] = [LEAST_FITTED, 1];
-  while (up - low > 0.001) {
-    const middle = (low + up) / 2;
-    if (fits(at(middle))) low = middle;
-    else up = middle;
-  }
-  return { ...shape, text: at(low) };
+  const halfPoints = (size: number): number => Math.max(1, Math.floor(size * 2) / 2);
+  return {
+    ...shape,
+    text: wordsFitted(text, wide, high, tallestLinePt, nearlyAsWideLetter, halfPoints),
+  };
 }
 
-/** The smallest share of its size that words are fitted at. */
-const LEAST_FITTED = 0.05;
+/** How high a line of a slide's paragraph is in Word, or at the most in a face not known. */
+function tallestLinePt({ properties, runs }: Paragraph): number {
+  const { spacingLine = DEFAULT_PARA.spacingLine, spacingLineRule } = properties;
+  if (spacingLineRule === 'exact') return spacingLine;
+  const words = runs.map((run) => run.properties);
+  const own = words.length > 0 ? words : [properties.runProperties];
+  const inWord = singleLineInWord(own);
+  const size = Math.max(...own.map((each) => each?.fontSizePt ?? DEFAULT_SLIDE_SIZE_PT));
+  const single = inWord ? inWord.above + inWord.below : TALLEST_LINE * size;
+  return (spacingLine / DEFAULT_PARA.spacingLine) * single;
+}
+
+/** How high a line of any face is at the most, in shares of its size. */
+const TALLEST_LINE = 1.6;
 
 /** Whether a drawing stands level and shows nothing but the words in it. */
 function showsWordsAlone({
@@ -3400,118 +3401,6 @@ function sideOf({ properties }: Paragraph): 'left' | 'center' | 'right' | undefi
   const { alignment = 'left', bidi } = properties;
   if (alignment === 'center') return 'center';
   return bidi !== true && (alignment === 'left' || alignment === 'right') ? alignment : undefined;
-}
-
-/**
- * A width in points that the lines of a paragraph stay within, its indents
- * included. The writer has no faces to measure with: it goes by the widths of
- * the standard ones, and by a quarter more for a face that is none of them,
- * which Verdana needs and Calibri does not. What it cannot tell the width of is
- * as wide as can be.
- */
-function atMostWide({ properties, runs }: Paragraph): number {
-  let [line, widest] = [0, 0];
-  for (const run of runs) {
-    const { fontSizePt, letterSpacingPt = 0, caps, smallCaps } = run.properties;
-    if (fontSizePt === undefined || run.inlineImage || run.text.includes('\t')) return Infinity;
-    const wide = atMostWideLetter(run.properties);
-    for (const char of caps || smallCaps ? run.text.toUpperCase() : run.text) {
-      line = char === '\n' ? 0 : line + wide(char) * fontSizePt + Math.max(0, letterSpacingPt);
-      widest = Math.max(widest, line);
-    }
-  }
-  const { indentLeft = 0, indentRight = 0, indentFirstLine = 0 } = properties;
-  return widest + Math.max(0, indentLeft) + Math.max(0, indentRight) + Math.max(0, indentFirstLine);
-}
-
-/**
- * A height in points that a slide's paragraph stays within in lines so wide, its
- * spaces included: its lines broken by the widths {@link atMostWide} goes by. A word
- * wider than a line is cut into as many as it fills.
- */
-function atMostHigh(
-  { properties, runs }: Paragraph,
-  widePt: number,
-  letterOf: (properties: RunProperties) => (char: string) => number = atMostWideLetter,
-): { readonly high: number; readonly isCut: boolean } {
-  const { indentLeft = 0, indentRight = 0, indentFirstLine = 0, spacingLineRule } = properties;
-  const room = Math.max(1, widePt - Math.max(0, indentLeft) - Math.max(0, indentRight));
-  let [lines, line, word, isCut] = [1, Math.max(0, indentFirstLine), 0, false];
-  const put = (width: number): void => {
-    word += width;
-    if (line + word <= room) return;
-    // The word goes to the next line, and over as many as it is long.
-    if (line > 0) lines++;
-    line = 0;
-    while (word > room) [lines, word, isCut] = [lines + 1, word - room, true];
-  };
-  const endWord = (blank = 0): void => {
-    [line, word] = [line + word + blank, 0];
-  };
-  for (const { text, properties: own, listMarker } of runs) {
-    // The bullet hangs in the indent.
-    if (listMarker === true) continue;
-    const size = own.fontSizePt ?? DEFAULT_SLIDE_SIZE_PT;
-    const letter = letterOf(own);
-    const spaced = Math.max(0, own.letterSpacingPt ?? 0);
-    for (const char of own.caps || own.smallCaps ? text.toUpperCase() : text) {
-      if (char === '\n') [lines, line, word] = [lines + 1, 0, 0];
-      else if (char === '\t') endWord(FARTHEST_TAB_PT);
-      else if (/\s/u.test(char)) endWord(letter(char) * size + spaced);
-      else {
-        put(letter(char) * size + spaced);
-        if (char === '-' || char > '\u2e7f') endWord();
-      }
-    }
-  }
-  const words = runs.map((run) => run.properties);
-  const own = words.length > 0 ? words : [properties.runProperties];
-  const inWord = singleLineInWord(own);
-  const size = Math.max(...own.map((each) => each?.fontSizePt ?? DEFAULT_SLIDE_SIZE_PT));
-  const { spacingLine = DEFAULT_PARA.spacingLine } = properties;
-  const each =
-    spacingLineRule === 'exact'
-      ? spacingLine
-      : (spacingLine / DEFAULT_PARA.spacingLine) *
-        (inWord ? inWord.above + inWord.below : TALLEST_LINE * size);
-  const { spacingBefore = 0, spacingAfter = 0 } = properties;
-  return { high: lines * each + Math.max(0, spacingBefore) + Math.max(0, spacingAfter), isCut };
-}
-
-/** How high a line of any face is at the most, in shares of its size. */
-const TALLEST_LINE = 1.6;
-
-/** §21.1.2.1.1 — how far a tab goes at the most, where a text states no stops: an inch. */
-const FARTHEST_TAB_PT = 72;
-
-/** §21.1.2.3.9 `@sz` — a slide's words where nothing states their size. */
-const DEFAULT_SLIDE_SIZE_PT = 18;
-
-/**
- * How wide a letter is in a run's face, in shares of the size, where a word a little wider
- * than that does no harm: Calibri's go by a figure of their own, which 99 of 100 words of
- * English stay within in Carlito, the open face of its widths.
- */
-function nearlyAsWideLetter(run: RunProperties): (char: string) => number {
-  return atMostWideLetter(run, isCalibri(run.fontFamily?.ascii) ? 1.07 : undefined);
-}
-
-/** How wide a letter is at the most in a run's face, in shares of the size. */
-function atMostWideLetter(
-  { fontFamily, bold }: RunProperties,
-  ofHelvetica = 1.25,
-): (char: string) => number {
-  const family = (fontFamily?.ascii ?? '').trim();
-  const measured = /^(?:arial|helvetica|times new roman|times|courier new|courier)$/iu.test(family);
-  const even = !measured && /mono|consol|menlo|monaco|code|typewriter|courier/iu.test(family);
-  const face = (measured && standardFace(bold ? `${family} Bold` : family)) || undefined;
-  const standard = face ?? (bold ? 'Helvetica-Bold' : 'Helvetica');
-  // A fiftieth for the face that stands in for a measured one.
-  const share = (measured ? 1.02 : ofHelvetica) / 1000;
-  return (char) => {
-    const width = standardWidth(standard, -1, char);
-    return width === undefined ? 1.2 : even ? 0.62 : width * share;
-  };
 }
 
 // §21.1.2.1.1 `@tIns`/`@bIns`, `@lIns`/`@rIns` — what they are where the text

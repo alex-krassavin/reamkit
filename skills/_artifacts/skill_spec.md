@@ -1824,6 +1824,27 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Words that nobody has fitted to their box are shrunk to it in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 0103694)
+
+- **Change:** the words of a diagram laid out from its layout part, which asks for up to 65 pt and leaves the shrinking to who
+  draws the box (`shrinkToFit: true`, §20.1.10.42 `a:normAutofit`), are written in HTML in the largest size that fits their box,
+  as the page sets them. They stood in the stated size, past their shape: white on white in smartart-autofit-sync.pptx.
+- **How:** `wordsFitted` in src/core/drawingml/words-room.ts, taken out of the .docx writer ("A .docx written from a SmartArt"
+  below), which has no face to measure with either. Each writer says how high its lines are and how wide it takes a letter to
+  be: Word cuts what does not fit, so its writer goes by a width that 99 of 100 words stay within; HTML cuts nothing and goes
+  by what nine of ten do, 0.99 of Helvetica for Calibri, 0.92 for its bold (measured in Carlito over the English of our
+  guides), and Helvetica's own for a face not known. The box is the text rectangle of the shape, as on the page.
+- **Measured** against the sizes the page finds with the faces on hand: of 183 such boxes with words, in 36 files, 174 are within
+  2 % and 180 within 5 %; the farthest are 10 and 9 % smaller ("second" in smartart-maxdepth.pptx, "Background" in
+  smartart-background.pptx).
+- **Outputs:** HTML of 10 files looks different (nine decks and fdo79822.docx). The .docx written from the 36 files is the same,
+  byte for byte. No other output.
+- **Assumed:** that a face not known is as wide as Helvetica.
+- **Known:** text a file says is fitted (`'in stand-in'`) keeps its size in HTML, though the page may shrink it where a wider
+  face stands in. A diagram's ground is a figure of its own in HTML, so white words of a node may still stand on white.
+- **Skills, docs:** none speaks of the size of a diagram's words in HTML.
+- **Checks:** tests/html-shrunk-words.test.ts, four; three fail on the code before, the fourth holds what keeps its size.
+
 ### The frame of a Word text box is as high as its words in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 7541d09)
 
 - **Change:** a text box of a Word document that follows its text (§20.1.10.28 `a:spAutoFit`, `mso-fit-shape-to-text`) states no

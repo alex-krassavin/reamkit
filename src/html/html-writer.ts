@@ -79,6 +79,7 @@ import {
   gradientSvgDef,
   gradientToSolid,
   paintedParts,
+  shapeTextRect,
 } from '@/core/drawingml/shape-render';
 import { filledPaths, flipTransform, svgPathData } from '@/core/vector';
 import { cellIconPrims, cellIconSide } from '@/core/drawingml/cell-icon';
@@ -104,6 +105,7 @@ import {
 import { areaFillAttrs } from '@/html/chart-fills';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { shapePicture } from '@/html/shape-picture';
+import { usuallyWideLetter, wordsFitted } from '@/core/drawingml/words-room';
 import { flatScriptPlace, wordScriptOf } from '@/core/fonts/letter-scripts';
 import { REFUSED_LINK, sanitizeHref } from '@/core/links';
 import { askedColumns } from '@/layout/word-table-columns';
@@ -980,7 +982,8 @@ function emitShapeBlock(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): vo
 }
 
 function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void {
-  const { text, transform: t } = shape;
+  const { transform: t } = shape;
+  const text = shownWords(shape, ctx);
   // Words that do not fit their box are cut only in a box on a sheet that says so. Elsewhere
   // they run past the box, as far on every side as on the page, and where the next block
   // follows it, it makes room for them. In a Word box too, which the page cuts: a browser's
@@ -1138,6 +1141,23 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const look = 'color:inherit;text-decoration:none';
   const whole = inLink([open, ...words, close].join('\n'), shape.link, ctx, look);
   out.push(`<figure${figureCss}>${whole}</figure>`);
+}
+
+/**
+ * The text of a shape in the size it is shown in: words that nobody has fitted to their box,
+ * a diagram's, are as large as they fit it (§20.1.10.42 `a:normAutofit`), as on the page.
+ */
+function shownWords(shape: ShapeBlock, ctx: EmitCtx): ShapeTextBody | undefined {
+  const { text, geometry, width, height } = shape;
+  if (text?.shrinkToFit !== true || text.warp) return text;
+  const { insetLeft = DEFAULT_INSET_LR_PT, insetRight = DEFAULT_INSET_LR_PT } = text;
+  const { insetTop = DEFAULT_INSET_TB_PT, insetBottom = DEFAULT_INSET_TB_PT } = text;
+  // §20.1.9.22 — the page sets them in the rectangle the shape has for its text.
+  const rect = text.insetFromEdge === true ? null : shapeTextRect(geometry, width, height);
+  const { left = 0, right = 0, top = 0, bottom = 0 } = rect ?? {};
+  const widePt = width - insetLeft - insetRight - left - right;
+  const highPt = height - insetTop - insetBottom - top - bottom;
+  return wordsFitted(text, widePt, highPt, (p) => singleLinePt(p, ctx), usuallyWideLetter);
 }
 
 /**
@@ -1365,10 +1385,15 @@ function lineHeight(
 /** How high an empty paragraph is with the space round it, in points. */
 function emptyLinePt(p: Paragraph, ctx: EmitCtx): number {
   const r = resolveParagraphProperties(p.properties, EMPTY_STYLE_SHEET);
+  return r.spacingBefore + singleLinePt(p, ctx) + r.spacingAfter;
+}
+
+/** How high one line of a paragraph is, in points. */
+function singleLinePt(p: Paragraph, ctx: EmitCtx): number {
+  const r = resolveParagraphProperties(p.properties, EMPTY_STYLE_SHEET);
   const letters = lineLetters(p, ctx);
   const line = lineHeight(r, heldLinePt(r, letters, ctx), letters);
-  const linePt = line?.pt ?? (line?.times ?? letters.line) * letters.tallestPt;
-  return r.spacingBefore + linePt + r.spacingAfter;
+  return line?.pt ?? (line?.times ?? letters.line) * letters.tallestPt;
 }
 
 function paragraphCss(r: ResolvedParagraphProperties, linePt?: number, letters?: Letters): string {
