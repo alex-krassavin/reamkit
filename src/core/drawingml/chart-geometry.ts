@@ -7623,6 +7623,7 @@ function layBox(
     step: seriesAxis?.labelStep,
     linePt: (deepSide === -1 ? SERIES_LINE_LEFT : SERIES_LINE) * serFace.sizePt,
     offUpright: SERIES_OFF_UPRIGHT,
+    ...(chart.byLibreOffice ? { inThirds: true } : {}),
   };
   // Only the names that are shown need room: S9 of ten, not S10 (our probe ch21).
   if (rows && rowNames && deepSide && !own && !chart.byLibreOffice) {
@@ -7968,20 +7969,22 @@ interface NamesBeside {
   /** The line each takes along an edge that slants, in points; absent, its own whatever the edge. */
   readonly linePt?: number;
   readonly offUpright?: number;
+  /** Whether names that would stand three lines on one are taken every third, as LibreOffice has 13. */
+  readonly inThirds?: true;
 }
 
 /**
  * The places named beside an edge of a box. Along one that slants each while they stand a line
- * apart, or else every second, and further apart where three lines would stand on one: Excel
- * names every second of 6, 8, 10 and 12 series (our probes ch19 and ch21). The last goes where
- * not all of its places are on the axis, unless each of the names has a line: with two or three
- * series on two lines S1 stands alone.
+ * apart, the first alone where the edge does not rise by two lines, and else every second,
+ * though the lines overlap: Excel names every second of 5 to 13 series, the last of 5, 7, 9 and
+ * 13 as well (our probes ch19, ch21 and ch23). No print has more than 3.2 lines on one place;
+ * from 4 on we name fewer.
  */
 function namedBeside(
   edge: BoxEdge,
-  { count, slot, steps, edges }: CategoryPlaces,
+  { count, slot, steps }: CategoryPlaces,
   sizePt: number,
-  { step, linePt }: NamesBeside,
+  { step, linePt, inThirds }: NamesBeside,
 ): ReadonlyArray<number> {
   const [from, to] = [edge.at(0), edge.at(1)];
   const rise = Math.abs(to[1] - from[1]);
@@ -7996,11 +7999,9 @@ function namedBeside(
   const evenRise =
     10 * Math.min(...[0, 0.9].map((s) => Math.abs(edge.at(s + 0.1)[1] - edge.at(s)[1])));
   const lines = linePt / Math.max(1e-3, evenRise * slot);
-  const apart = lines > 1 ? Math.max(2, Math.floor(lines)) : 1;
-  const named = every(apart);
-  const isLastWhole = named.length * apart <= (edges ? count - 1 : count);
-  if (named.length > 1 && !isLastWhole && named.length * linePt > rise) named.pop();
-  return named;
+  if (lines <= 1) return every(1);
+  if (rise < 2 * linePt) return every(count);
+  return every(Math.max(2, inThirds ? Math.floor(lines) : Math.ceil(lines / 2)));
 }
 
 /** Names beside an edge of a box, those of {@link namedBeside}. */

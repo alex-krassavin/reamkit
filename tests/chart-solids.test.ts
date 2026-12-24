@@ -339,6 +339,23 @@ describe('the box of a 3-D chart, where Excel prints it', () => {
     expect(Math.abs(y - 152.68)).toBeLessThan(1);
   });
 
+  it('names the last of an odd number of series as well, of thirteen too', () => {
+    // rows5, rows7, rows7bars, rows9 and rows13 of our probe ch23.
+    const named = (rows: number, tag: Parts['tag'] = 'area', byLibreOffice = false) =>
+      namesIn(freely({ rows: rowsOf(rows), tag }, byLibreOffice), /^S\d+$/);
+    expect(named(5)).toEqual(['S1', 'S3', 'S5']);
+    expect(named(7)).toEqual(['S1', 'S3', 'S5', 'S7']);
+    expect(named(7, 'bar')).toEqual(['S1', 'S3', 'S5', 'S7']);
+    expect(named(9)).toEqual(['S1', 'S3', 'S5', 'S7', 'S9']);
+    expect(named(13)).toEqual(['S1', 'S3', 'S5', 'S7', 'S9', 'S11', 'S13']);
+    // LibreOffice has every third of thirteen.
+    expect(named(9, 'area', true)).toEqual(['S1', 'S3', 'S5', 'S7', 'S9']);
+    expect(named(13, 'area', true)).toEqual(['S1', 'S4', 'S7', 'S10', 'S13']);
+    const [x, y] = labelAt(freely({ rows: rowsOf(7) }), 'S7');
+    expect(Math.abs(x - 221.03)).toBeLessThan(1);
+    expect(Math.abs(y - 155.08)).toBeLessThan(1);
+  });
+
   it.each([
     [90, { S1: [70.62, 208.36], '10': [181.63, 17.32], a: [178.71, 136.84], e: [190.96, 188.2] }],
     [180, { S3: [224.51, 175.48], '10': [218.12, 29.56], a: [196.82, 194.92], e: [37.06, 194.92] }],

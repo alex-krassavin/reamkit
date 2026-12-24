@@ -8380,6 +8380,18 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Which series are named along the depth of a 3-D chart — 2026-12-25, after reamkit 1.40.1
+
+- **Was:** of seven and nine series the last had no name, and of thirteen every third was named.
+- **Now**, with a line of 1.28 of the size (1.35 on the left): all are named where each has a line, S1 alone where the axis rises by less than two lines, and else every second from S1 on, the last of an odd number with
+  them, though the lines overlap.
+- **Measured** in Excel for Mac 16.118's print of `ch23`: S1, S3, S5 of `rows5`, up to S7 of `rows7` and `rows7bars`, S9 of `rows9`, S13 of `rows13`. The rule gives the names of all 55 charts of `ch18`, `ch19`, `ch21` and
+  `ch23` that name series along the depth but `area8x4`, open since the entry on 3-D boxes. Three series that rise by 2.54 lines' sizes show S1, by 2.57 S1 and S3: two lines are 2.56.
+- **LibreOffice** 26.8 names the last of 7 and of 9 too, and S1, S4, S7, S10, S13 of thirteen; so does its profile.
+- **Inferred:** more than four lines on one place: every third and so on, so that no more than two share a line. The prints have 3.2 at the most.
+- **Open:** LibreOffice turns the names of 9 and of 13 series by 45 degrees and names all seven of seven rows of bars; its profile does neither. The last name of a row stands up to 0.8 pt further out than Excel's.
+- **Counted:** 0 of the 71 corpus files with charts change in either profile. **Docs, skills:** none. **Checks:** `tests/chart-solids.test.ts` (1 more).
+
 ### How high the words beside a trend line may stand — 2026-12-25, after reamkit 1.40.1
 
 - **Was:** as high as the curve ends, however high that is: over the plot's upper edge, up to 6.6 pt over Excel's.
@@ -8553,7 +8565,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
     what rises on an area's top is 0.4, as a bar's left side is. Between 70 and 110 degrees and between 250 and 290, where a back can be seen: **inferred**.
   - **The upright axis** stands at the edge that would be further out seen from afar. We compared the two in perspective, which differs at 180 only among our probes; near 0 and 180: **inferred**.
   - **Names along the depth:** all while each has a line of 1.28 of its size (1.35 on the left), else every second, of 6, 8, 10 and 12 series alike, though the lines overlap by a third.
-    We named every third. More than three lines on one: every third and so on, **inferred**. The last goes where its places run past the axis, unless every name has a line, as before.
+    We named every third. More than three lines on one, and when the last goes: see the entry of 2026-12-25.
     Categories along the depth go by the same: a, c, e of five. LibreOffice names every second of 6 to 12 too, and all five categories; so its profile does.
   - **Room** is kept for the names that are shown: S9 of ten series, not S10 (`rows10`, 4 pt).
   - **The values** stand 0.93 of their size off their axis however it slants (`perspTilt75`, `perspBelow60`: we had them 4 pt nearer), and an axis shorter than two labels has one interval, not two.
