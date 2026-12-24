@@ -8582,7 +8582,8 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
     One of **lines** need not: 1.0 to 1.3 million run from 10^5.5 to 10^7 (`ch15a`), which is drawn so now, and 500000 to 600000 from 10^4.5 to 10^6 (`logLineNear` of `ch23`), drawn so since 25.12: half a power under
     the whole one the data begin over, not under the data themselves (10^5.5 to 10^6.5 before). Areas go with the bars (`logAreaNear` of `ch23`: 1 to 1000000). **Inferred:** near lines over data that pass a power, and those under 1.
   - **Too many powers** for the axis are labelled every second, third and so on, as many as there is room for: every third of thirty. We had every fifth.
-  - **White bars** (§21.2.2.86) are those below where the category axis is said to cross, on a plain axis too: crossed at 5, a bar of 3 is white; standing on the least value, one of -5 is not.
+  - **White bars** (§21.2.2.86) are those below where the category axis is said to cross, on a plain axis too: crossed at 5, a bar of 3 is white; standing on the least value, one of -5 is not. In a stack each piece goes by its own value
+    all the same: crossed at 5, pieces of 3, 4, 2 and 1 are white and those of 5, 8 and 9 are not, wherever they stand (`stackCross5` of `ch23`, drawn so since 25.12; by zero before). In shares of a whole it stays zero: not measured.
     Of a stack it stays those below zero, **inferred**. An axis that begins over zero turns nothing: **inferred**.
   - **Names over a flat axis** stand 1.6 pt higher than we had them: 10.13 to 10.23 pt over it at 10 pt. As a share of the size elsewhere: **inferred**. Over a 3-D box they stay (`behindValBack` of `ch19`).
 - **By decision** labels wider than the last (100000000 below 1E+10) have their room, where Excel cuts them off at the chart's edge: the plot of `logBillion` begins 20 pt further in.

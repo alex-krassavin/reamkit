@@ -917,7 +917,7 @@ interface ValueRun {
   readonly zero: number;
   /** The value under which a bar is turned round ({@link turningPoint}). */
   readonly turnsUnder: number;
-  /** …and one of a stack: zero, but on a logarithmic axis. */
+  /** …and one of a stack: the same, but where it is a share of a whole. */
   readonly stackTurnsUnder: number;
 }
 
@@ -2016,7 +2016,8 @@ function crossedAt(
 /**
  * The value under which a bar is turned round (§21.2.2.86): where the category axis is said
  * to cross, on a plain axis as on a logarithmic one, so that a bar of -2 that stands on -6 is
- * not and one of 3 that hangs from 5 is (Excel's print of our probe ch21); unsaid zero, or 1.
+ * not and one of 3 that hangs from 5 is (Excel's print of our probe ch21), nor a piece of 5
+ * in a stack crossed at 5 while its pieces of 4 are (`stackCross5` of ch23); unsaid zero, or 1.
  */
 function turningPoint(chart: Parameters<typeof crossedAt>[0], scale: Scale): number {
   const at = chart.catAxisCrosses ?? (chart.valAxisLogBase === undefined ? 0 : 1);
@@ -2687,7 +2688,7 @@ function buildFrame(
       at: valueOffset,
       zero: zeroOffset,
       turnsUnder: turningPoint(chart, scale),
-      stackTurnsUnder: logged ? nothing : 0,
+      stackTurnsUnder: data.percent ? (logged ? nothing : 0) : turningPoint(chart, scale),
     },
     ...(scale2
       ? {
@@ -2695,7 +2696,11 @@ function buildFrame(
             at: at2,
             zero: at2(cross2!),
             turnsUnder: turningPoint(ends2, scale2),
-            stackTurnsUnder: ends2.valAxisLogBase === undefined ? 0 : nothing2!,
+            stackTurnsUnder: !opts.second?.percent
+              ? turningPoint(ends2, scale2)
+              : ends2.valAxisLogBase === undefined
+                ? 0
+                : nothing2!,
           },
         }
       : {}),
@@ -8105,8 +8110,7 @@ function buildSolidScene(
   const shareOf = (v: number): number => Math.min(1, Math.max(0, frame.shareOf(v)));
   const crossing = crossedAt(chart, scale);
   const zero = shareOf(crossing);
-  const isPlainStack = stacked && chart.valAxisLogBase === undefined;
-  const turnsUnder = isPlainStack || data.percent ? 0 : turningPoint(chart, scale);
+  const turnsUnder = data.percent ? 0 : turningPoint(chart, scale);
   const polygons: Array<ChartPolygon> = [];
   const half = 0.5 / rows / (1 + gapDepth / 100);
   const depthOf = (s: number): readonly [number, number] => {

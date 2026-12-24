@@ -84,8 +84,9 @@ describe('the bars below zero of a series that inverts them', () => {
     }
   });
 
-  it('are those below where the axis is said to be crossed, but for a stack’s', () => {
-    // Excel’s print of our probe ch21: crossed at 5, at its least value and at its greatest.
+  it('are those below where the axis is said to be crossed, in a stack too', () => {
+    // Excel’s prints of our probes ch21, crossed at 5, at its least value and at its greatest,
+    // and ch23: a stack crossed at 5, whose pieces under 5 are white wherever they stand.
     const chart = parse(xmlOf(GREEN + invert(1)));
     const at = (catAxisCrosses: Chart['catAxisCrosses'], more: Partial<Chart> = {}) =>
       drawn({ ...chart, ...(catAxisCrosses !== undefined ? { catAxisCrosses } : {}), ...more })
@@ -95,7 +96,9 @@ describe('the bars below zero of a series that inverts them', () => {
     expect(at('max')).toEqual(new Array(4).fill('FFFFFF'));
     expect(at(3.5)).toEqual(['FFFFFF', 'FFFFFF', '70AD47', 'FFFFFF']);
     expect(at(-3)).toEqual(['70AD47', 'FFFFFF', '70AD47', '70AD47']);
-    expect(at(3.5, { grouping: 'stacked' })).toEqual(WHITE);
+    expect(at(3.5, { grouping: 'stacked' })).toEqual(['FFFFFF', 'FFFFFF', '70AD47', 'FFFFFF']);
+    // As a share of a whole: not measured, zero as before.
+    expect(at(3.5, { grouping: 'percentStacked' })).toEqual(WHITE);
     // An axis that begins over zero turns none, and has none for a value under it.
     const over = { series: [{ ...chart.series[0]!, values: [3, 5, 1, 2] }], valAxisMin: 2 };
     expect(at(undefined, over)).toEqual(new Array(3).fill('70AD47'));
