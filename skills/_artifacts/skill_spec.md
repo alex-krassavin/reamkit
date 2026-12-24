@@ -8569,7 +8569,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
     Categories along the depth go by the same: a, c, e of five. LibreOffice names every second of 6 to 12 too, and all five categories; so its profile does.
   - **Room** is kept for the names that are shown: S9 of ten series, not S10 (`rows10`, 4 pt).
   - **The values** stand 0.93 of their size off their axis however it slants (`perspTilt75`, `perspBelow60`: we had them 4 pt nearer), and an axis shorter than two labels has one interval, not two.
-    That goes for every upright axis: in a flat chart so low **inferred**; no corpus file has one.
+    That goes for every upright axis, as `flatOne` and `flatTwo` of `ch23` have it (charts 62 and 80 pt high: 0 and 10; 0, 5 and 10); no corpus file has one so low.
 - **Open:** `area8x4` of `ch18` has all eight names over each other in a box that is `rows8`'s but for its four categories. At 270 degrees Excel shades the end of a slab into the slope behind it.
 - **Counted:** 0 of the 71 corpus files with charts change in either profile.
 - **Docs, skills:** none.
@@ -9468,9 +9468,10 @@ what was done:
   legends lie over and under the plot, where Excel keeps more room than Ream.
   The `.xls` ones differ where their labels are not 9 pt, a size Ream does not
   read yet.
-- **A lying axis** takes between 3.55 and 3.6 of its labels' size, whatever they say, and 3.58 is
-  drawn since 24.12: 0 to 12 by 2 at 35.5 pt apart is refused at 10 pt for 0 to 15 by 5 (`errBar`
-  of `ch7a`), as 0 to 6 by 1 at 35.1 is (`errXY`). In a 3-D box Excel takes 3.52 (`behindLying` of
+- **A lying axis** takes between 3.551 and 3.56 of its labels' size, whatever they say, and 3.555 is
+  drawn since 25.12 (3.58 before): 0 to 12 by 2 at 35.51 pt apart is refused at 10 pt for 0 to 15 by 5
+  (`errBar` of `ch7a`), as 0 to 6 by 1 at 35.1 is (`errXY`), and taken at 35.60 (`lies3560` of `ch23`),
+  35.70, 35.79 and 35.90. In a 3-D box Excel takes 3.52 (`behindLying` of
   `ch19`), and 3.3 stays there, not measured closer, and in the `'libreoffice'` profile. 0 of the
   71 corpus files with charts change. No probe's lying axis has long labels.
 - **Skills:** none says how a chart's axis is laid out. No change.

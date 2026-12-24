@@ -4948,8 +4948,8 @@ const standPast = (
  * How many intervals an axis `axisPt` long has room to label: ten, Excel's own
  * most, unless its labels would run into each other first. Up an upright one
  * each takes 1.1 lines: Excel's PDFs of our probes stand them 1.345 of their size
- * apart and never 1.333. Along a lying one they stand 3.6 of it apart and never 3.55
- * (`errXY` and `errBar` of our probe ch7a), whatever they say, but 3.52 in a 3-D box
+ * apart and never 1.333. Along a lying one they stand 3.56 of it apart (`lies3560` of our
+ * probe ch23) and never 3.55 (`errBar` of ch7a), whatever they say, but 3.52 in a 3-D box
  * (`behindLying` of ch19), where what is drawn is not measured closer. A logarithmic
  * axis is labelled at more than ten: the twelve powers of our probe ch15a, 15.4 pt apart,
  * though not by LibreOffice. An upright one of less than two labels' height has one interval
@@ -4963,7 +4963,7 @@ const intervalsThatFit = (
   inBox = false,
 ): number => {
   const least = lies || byLibreOffice ? 2 : 1;
-  const apart = byLibreOffice || inBox ? 3.3 : 3.58;
+  const apart = byLibreOffice || inBox ? 3.3 : 3.555;
   const linePt = lies ? apart * sizePt : 1.1 * lineHeight(sizePt);
   const fit = Math.max(least, Math.floor(axisPt / linePt));
   return valAxisLogBase === undefined || byLibreOffice ? Math.min(10, fit) : fit;

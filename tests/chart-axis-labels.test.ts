@@ -144,8 +144,9 @@ describe('where a plot and its labels stand', () => {
     expect(p.foot).toBeCloseTo(25.05, 1);
   });
 
-  it('labels values that lie no closer than 3.58 of their size', () => {
-    // As in `errBar` of our probe ch7a, where 0 to 12 by 2 would stand 3.55 of it apart: here 3.5.
+  it('labels values that lie no closer than 3.555 of their size', () => {
+    // Of our probes Excel labels 0 to 12 by 2 in `lies3560` of ch23, 35.60 pt apart, and not in
+    // `errBar` of ch7a, 35.51 pt.
     const bars: Chart = {
       type: 'bar',
       barDir: 'bar',
@@ -153,12 +154,20 @@ describe('where a plot and its labels stand', () => {
       series: [{ values: [3, 5, 4, 8, 10.2] }],
       hasLegend: false,
     };
+    const numbersAt = (w: number, byLibreOffice = false): ReadonlyArray<ChartLabel> =>
+      buildChartScene(bars, w, 220, width, { byLibreOffice })!.labels.filter((l) =>
+        /^\d+$/.test(l.text),
+      );
     const valuesAt = (w: number, byLibreOffice = false): ReadonlyArray<string> =>
-      buildChartScene(bars, w, 220, width, { byLibreOffice })!
-        .labels.map((l) => l.text)
-        .filter((t) => /^\d+$/.test(t));
+      numbersAt(w, byLibreOffice).map((l) => l.text);
     expect(valuesAt(224)).toEqual(['0', '5', '10', '15']);
     expect(valuesAt(233)).toEqual(['0', '2', '4', '6', '8', '10', '12']);
+    let least = 224;
+    while (valuesAt(least).length < 7) least += 0.02;
+    const [zero, two] = numbersAt(least);
+    const apart = (two!.x - zero!.x) / two!.sizePt;
+    expect(apart).toBeGreaterThan(3.551);
+    expect(apart).toBeLessThan(3.56);
     expect(valuesAt(224, true)).toEqual(['0', '2', '4', '6', '8', '10', '12']);
   });
 
