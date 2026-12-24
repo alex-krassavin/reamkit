@@ -77,7 +77,8 @@ export function parseTablePartFull(data: Uint8Array): ParsedTablePart | undefine
   const ref = refStr ? parseAreaRef(refStr) : undefined;
   if (!ref) return undefined;
   const si = asObj(t['tableStyleInfo']);
-  const name = strAttr(t, 'name');
+  // §18.5.1.2 — formulas call it by its display name, the one of the two it must have.
+  const name = strAttr(t, 'displayName') ?? strAttr(t, 'name');
   const styleName = si ? strAttr(si, 'name') : undefined;
   const af = asObj(t['autoFilter']);
   const totalsRowCount = numAttr(t, 'totalsRowCount');

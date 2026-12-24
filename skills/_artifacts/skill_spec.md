@@ -1453,6 +1453,15 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### A table is called by the name formulas know — 2026-12-24, reamkit 1.40.1 (v1 after 9290c16)
+
+- **Change:** a table is read by its `displayName`, which it must have and which formulas use (§18.5.1.2), and by its `name` only
+  where it has no other. A file may leave `name` out; such a table had none for us, and a written .xlsx called it Table1.
+- **Corpus:** 94 tables; two say `displayName` alone: totalsRowShown.xlsx (FeedPrices, written as Table1 by 1.40.1) and
+  tdf66377.xlsx (Table1). In the other 92 both names are the same.
+- **Skills, docs:** none names the attribute.
+- **Checks:** `tests/excel-table.test.ts`, one, failing on the code before.
+
 ### The icons of a rule are as large as Excel's — 2026-12-24, reamkit 1.40.1 (v1 after ba7d00b)
 
 - **Measured** in Excel for Mac's print of our probe w6 (`.git/wip-excel-data/probes/w6-drawings.xlsx`, printed 24.12): beside letters of

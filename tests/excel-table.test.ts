@@ -5,9 +5,11 @@
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 import { buildXlsx } from './fixtures/build-xlsx';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
+import { writeXlsx } from '@/excel/xlsx-writer';
 import { Ream } from '@/core/converter/ream';
 import { convertXlsxToPdfSync } from '@/core/converter';
 
@@ -47,6 +49,20 @@ describe('Excel tables — parse + resolve (E-SHEET SC3)', () => {
     expect(t.headerHex).toMatch(/^[0-9A-F]{6}$/);
     expect(t.bandHex).toMatch(/^[0-9A-F]{6}$/);
     expect(t.headerHex).not.toBe(t.bandHex);
+  });
+
+  it('calls a table by the name formulas know, and writes it, where the file has no other', () => {
+    const parts = unzipSync(
+      buildXlsx({ rows: fourByTwo, tables: [{ ref: 'A1:B4', name: 'Prices' }] }),
+    );
+    const part = 'xl/tables/table1.xml';
+    const said = strFromU8(parts[part]!);
+    parts[part] = strToU8(said.replace(' name="Prices"', ''));
+    expect(strFromU8(parts[part])).not.toBe(said);
+    const read = readXlsxToSheetDoc(zipSync(parts));
+    expect(read.sheets[0]!.grid.tables![0]!.name).toBe('Prices');
+    const written = strFromU8(unzipSync(writeXlsx(read).bytes)[part]!);
+    expect(written).toContain(' name="Prices" displayName="Prices"');
   });
 
   it('leaves a style-less (TableStyleNone) table uncoloured', () => {
