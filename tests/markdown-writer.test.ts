@@ -4,6 +4,8 @@ import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildXlsx } from './fixtures/build-xlsx';
 import { expectLinear } from './fixtures/cost-growth';
+import type { ChartBlock } from '@/core/document-model';
+import { pt } from '@/core/ir';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { createConverter } from '@/core/converter/facade';
@@ -806,4 +808,20 @@ describe('markdown writer — a long run of blanks', () => {
       p('<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' + t(text(n)));
     expectLinear(written(item, '- ', { numberingXml: bullets }), 100_000);
   }, 60_000);
+});
+
+describe('a chart in markdown', () => {
+  it('is told as lost, with its link where it has one', () => {
+    const { doc } = readDocx(buildDocxFromBody(p('')));
+    const chart = { chartRelId: 'c', width: pt(200), height: pt(100), paragraphProperties: {} };
+    const told = (...charts: ReadonlyArray<ChartBlock>): ReadonlyArray<string> =>
+      writeMarkdown({
+        ...doc,
+        body: charts.map((c) => ({ kind: 'chart', chart: c })),
+      }).losses.map(({ detail }) => detail);
+    expect(told(chart)).toEqual(['markdown cannot draw a chart']);
+    expect(told({ ...chart, link: { href: 'https://example.com/' } })).toEqual([
+      'markdown cannot draw a chart, and its link goes with it',
+    ]);
+  });
 });

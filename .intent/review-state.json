@@ -22,18 +22,18 @@
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "0e28c4ccdddbb365f88b7fa484c85664f0fa1896c84f9c39e264b4dc32013400",
+      "fingerprint": "0c710435a70ecbea9d487062651640d89041236b39cbdc57767ee1d48b88ea6a",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
         "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
-        "src/markdown/markdown-writer.ts": "374026cfbec205899d0e2961f42f70a9f3dd3b469d2fe741adeebf98dcc25c89"
+        "src/markdown/markdown-writer.ts": "b7d92055e7cc214da1e66046e054028d9af7828d2b0c79010b81f1d07e823275"
       },
-      "head": "029ba8c7ac9e9d27f368e41ff9b079808ba50a30",
+      "head": "0d0fe44efdc36b7d44ffceed4ba3884ec6369bf5",
       "outcome": "updated",
       "reason": "Rebased onto charts and HTML work; the guidance written with each commit stands",
       "evidence": [
-        "Changed: src/core/converter/ream.ts"
+        "Changed: src/markdown/markdown-writer.ts"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "eed30d92775bffb2d3e6d770e6296b48c184e95f4984aaf2984bd07879c28047",
+      "fingerprint": "e53c148d646f5165c5a47dc67747ab48f0c55627ebb2b7a418b6a6985ef60253",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "2f8594a117452c7f08dd3448b1f141fb6b074dc1e67e00efe177e173c127532d",
+        "skills/_artifacts/skill_spec.md": "04f6075086b6cb2f52dcf44d012501d895fcf7228179ed04293d1a7eb59e47cf",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -103,16 +103,16 @@
         "src/core/style-cascade/word-default-font.ts": "3a07597a3390862965d8237be169d220c34b27989c77a16f5abe66dc4b173ffd",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c",
-        "src/markdown/markdown-writer.ts": "374026cfbec205899d0e2961f42f70a9f3dd3b469d2fe741adeebf98dcc25c89",
+        "src/markdown/markdown-writer.ts": "b7d92055e7cc214da1e66046e054028d9af7828d2b0c79010b81f1d07e823275",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "029ba8c7ac9e9d27f368e41ff9b079808ba50a30",
+      "head": "0d0fe44efdc36b7d44ffceed4ba3884ec6369bf5",
       "outcome": "updated",
       "reason": "Rebased onto charts and HTML work; the guidance written with each commit stands",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, skills/convert-documents/SKILL.md, src/core/converter/facade.ts, src/core/converter/ream.ts"
+        "Changed: skills/_artifacts/skill_spec.md, src/markdown/markdown-writer.ts"
       ]
     }
   }

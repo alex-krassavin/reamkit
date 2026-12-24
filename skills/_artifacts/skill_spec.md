@@ -3015,6 +3015,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Corpus:** 3 of the 33 workbooks with charts have either. chart_hyperlink.xlsx has a link to an address in its PDF and HTML;
   one to a place in the workbook and one to a file on a disk are written and are no links on a page. 64450.xlsx and
   simple-monthly-budget.xlsx have their descriptions in HTML. No page looks other than before.
+- **Markdown** draws no chart and says since 2026-12-24 that a chart's link goes with it (chart_hyperlink.xlsx).
 - **Open:** a slide has the same (`FRAME_LINK_LOSS` in `slide-parser.ts`); a chart could take its link now.
 - **Checks:** `tests/xlsx-writer-drawings.test.ts`, "the charts of a written sheet".
 

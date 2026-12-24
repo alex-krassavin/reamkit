@@ -282,7 +282,10 @@ function emitOtherBlock(
     const img = pictureMarkdown(el.image.resource, el.image.altText, ctx);
     if (img.length > 0) out.push(linkify(img, el.image.link ?? {}, ctx));
   } else if (el.kind === 'chart') {
-    lose(ctx, 'dropped', FEATURES.charts, 'markdown cannot draw a chart');
+    // A picture keeps its link here, and so do the words of a shape: a chart leaves
+    // nothing to click on.
+    const link = el.chart.link ? ', and its link goes with it' : '';
+    lose(ctx, 'dropped', FEATURES.charts, `markdown cannot draw a chart${link}`);
     const over = ctx.charts?.get(el.chart.chartRelId)?.shapesOver;
     for (const { shape } of over ?? []) emitShape(out, shape, ctx);
   } else {
