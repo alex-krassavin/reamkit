@@ -7775,10 +7775,10 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   is kept (`Chart.valAxisLogBase`, `secondaryValAxisLogBase`, `xAxisLogBase`) and written back. The loss `logScale` is gone.
 - **Measured** in Excel for Mac 16.118's print of our probe `ch7b`, words within 0.4 pt: the ends are whole powers of the base, 1…50000 on 1…100000, 1…90 on 1…128 by twos, 0.01…90 on 0.01…100, without the room Excel leaves
   over a linear axis. The category axis crosses at 1 though the file says `autoZero`, and columns under 1 hang from there, white with the black rule of bars below zero.
-- **Published:** 8…12 runs 1…100, a major unit of 100 is two powers, minor marks stand at 2 to 9 times each power whatever the minor unit, fixed ends need be no powers (8 is labelled 8 and 80), zeros "do not show up"
+- **Published**, and all but the minor marks between two powers printed so since (the entry of 2026-12-24 above): 8…12 runs 1…100, a major unit of 100 is two powers, minor marks stand at 2 to 9 times each power whatever the minor unit, fixed ends need be no powers (8 is labelled 8 and 80), zeros "do not show up"
   ([Peltier](https://peltiertech.com/logarithmic-axes-in-excel-charts/)); data all over 10 begin at 1 all the same (a newsgroup's report of 2001).
 - **Inferred:** hence the ends go by the rule of linear axes put to the powers: from 1, or to 1 for data under it, unless the data lie closer together than a sixth of the farther. That a value not over zero breaks a line; that too many
-  powers for the axis are labelled every second, fifth or tenth; that the shares of a whole stand on the foot of theirs. `ch15-log` (22 charts) asks Excel.
+  powers for the axis are labelled every second, fifth or tenth; that the shares of a whole stand on the foot of theirs. `ch15a` answered some of it, above.
 - **LibreOffice 26.8** takes every base for 10, begins at the power below the data, one lower where they begin on a power over 1, crosses at the foot, turns no bar white and joins a line over a zero. Its profile follows it, but for a chart of
   shares, which LibreOffice leaves empty, and a value under zero, which it draws as if over it.
 - **.xls** (§2.4.341 ValueRange's fLog): the ends, the major unit and the crossing are powers of 10. The standard does not say so; LibreOffice writes and reads them so. Another base stands in a CrtMlFrt (XmlTkLogBaseFrt), which is
@@ -7893,6 +7893,25 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Lost, and said:** a picture whose image cannot be read, form controls, a ground with a pattern (drawn in one colour), as on a sheet.
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
+
+### Logarithmic axes by Excel's print, and names under an axis at the top — 2026-12-24, after reamkit 1.40.1
+
+- **Measured** in Excel for Mac 16.118's print of our probe `ch15a` (20 charts of 250 by 220 pt); what "Logarithmic axes" below inferred is put right by it:
+  - **Labels:** every power is labelled while a line has room for it: 13 labels 15.4 pt apart, where a plain axis has eleven at the most. We labelled every second.
+  - **Minor marks** go by the major unit: between 1 and 100 of a unit of 100 at 10, 20 … 90, not at 2 … 9 as well. LibreOffice 26.8 has them there too.
+  - **White bars** are those below the crossing, wherever it is (10, or the foot), not those below 1.
+  - **The names of the categories** stand under their axis, inside the plot and over the bars, where it is the top of the plot since every value
+    is below the crossing. They stood over the plot. The same of a **plain axis** with every value below zero, as LibreOffice prints our probe `ch21`
+    (Excel's print of it is to come). Only `c:crosses` `max` has them past the plot.
+  - **Shares of a whole** stand from the foot, but their axis is crossed at 1, its top.
+  - **Room** is kept for the label of the end (700, though 80 is the last one) and of a major unit over the foot (10.01 over 0.01); wider labels
+    between them, 100000000 below 1E+12, Excel cuts off at the chart's edge. **By decision** they have their room here.
+  - Every word of 17 of the 20 charts stands within 0.4 pt. Of the others `decades12` is moved by that room and `back` runs backwards (its own entry).
+- **Open:** data of 1.0 to 1.3 million run from 10^5.5 to 10^7, labelled 316227.77 and 3162277.7; here from 100000 to 10000000. `ch21-combo.xlsx` asks ten more of such.
+- **LibreOffice's profile** keeps its labels at every second power. It has the names under the axis at the top as well.
+- **Counted:** none of the 71 corpus files with charts changes, in either profile.
+- **Docs, skills:** none.
+- **Checks:** `tests/chart-log-axis.test.ts` (4 more, one turned round), `tests/chart-geometry.test.ts` (1 more).
 
 ### Several groups of series in one plot — 2026-12-24, after reamkit 1.40.1
 

@@ -85,7 +85,6 @@ import {
   catCount,
   extentOf,
   listedOrder,
-  logBaseOf,
   plotGroups,
   plottedValues,
   pointPlots,
@@ -595,6 +594,15 @@ const ticks = (s: Scale): Array<number> => {
   return out;
 };
 
+/**
+ * The values whose labels a value axis keeps room for: those it is labelled at, and of a
+ * logarithmic one what lies a major unit over its foot, 10.01 over 0.01, and its end, as
+ * the room beside Excel's print of our probe ch15a says. Excel cuts the labels wider than
+ * these off at the chart's edge (100000000 below 1E+12); they have their room here.
+ */
+const valuesRoomed = (s: Scale): ReadonlyArray<number> =>
+  s.base ? [...ticks(s), s.min + powerOf(s.base, s.step), s.max] : ticks(s);
+
 /** How many powers of `base` lie between two values, a rounding error off a whole number none. */
 function powersIn(from: number, to: number, base: number): number {
   const powers = (Math.log(to) - Math.log(from)) / Math.log(base);
@@ -873,6 +881,8 @@ interface ValueRun {
   readonly at: (v: number) => number;
   /** That of what bars and areas grow from: where the category axis crosses. */
   readonly zero: number;
+  /** The value under which a bar is turned round: zero or, on a logarithmic axis, where it is crossed. */
+  readonly turnsUnder: number;
 }
 
 interface CartesianFrame {
@@ -1581,15 +1591,20 @@ function valueUnits(
   return { major: ticks(scale).map(offset), minor: minor.map(offset) };
 }
 
-/** Where a logarithmic axis has its minor marks, whatever minor unit it states: at 2, 3 … 9 times each power. */
+/**
+ * Where a logarithmic axis has its minor marks, whatever minor unit it states: between
+ * two of its labels at every multiple of the last power under the higher one, 2, 3 … 9
+ * between 1 and 10, and 10, 20 … 90 between 1 and 100 (our probe ch15a).
+ */
 function betweenPowers(scale: Scale): Array<number> {
   const { base = 10 } = scale;
   const out: Array<number> = [];
-  for (let n = 0; out.length <= MOST_MINOR_UNITS; n++) {
-    const power = raised(scale, n);
-    if (!(power < scale.max)) break;
-    for (let times = 1; times < base; times++) {
-      if (power * times <= scale.max * (1 + 1e-9)) out.push(power * times);
+  for (const [k, major] of ticks(scale).entries()) {
+    out.push(major);
+    const power = raised(scale, (k + 1) * scale.step - 1);
+    for (let times = 1; times < base && out.length <= MOST_MINOR_UNITS; times++) {
+      const at = power * times;
+      if (at > major && at <= scale.max * (1 + 1e-9)) out.push(at);
     }
   }
   return out;
@@ -1851,12 +1866,11 @@ function valueWriter(
 function crossedAt(
   chart: Pick<Chart, 'catAxisCrosses' | 'valAxisLogBase'>,
   { min, max }: Scale,
-  percent: boolean | undefined,
 ): number {
   const at = chart.catAxisCrosses;
   if (at === 'min') return min;
   if (at === 'max') return max;
-  const unsaid = chart.valAxisLogBase === undefined ? 0 : percent ? min : 1;
+  const unsaid = chart.valAxisLogBase === undefined ? 0 : 1;
   return Math.min(Math.max(at ?? unsaid, min), max);
 }
 
@@ -1903,7 +1917,12 @@ function buildFrame(
   const valFace = faceOf(chart, 'valAxis');
   const val2Face = faceOf(chart, 'secondaryValAxis');
   const scaleOver = (axisPt: number): Scale =>
-    valueScale(chart, data, opts.unpadded, intervalsThatFit(axisPt, valFace.sizePt, horizontal));
+    valueScale(
+      chart,
+      data,
+      opts.unpadded,
+      intervalsThatFit(axisPt, valFace.sizePt, horizontal, chart),
+    );
   const extentPt = opts.axisPt ?? (horizontal ? wPt : hPt);
   const scale = scaleOver(extentPt);
   const fmtVal = valueWriter(data, chart.numberFormat);
@@ -1911,7 +1930,12 @@ function buildFrame(
   const ends2 = secondaryEnds(chart);
   const scale2Over = (axisPt: number): Scale | undefined =>
     opts.second &&
-    valueScale(ends2, opts.second, false, intervalsThatFit(axisPt, val2Face.sizePt, horizontal));
+    valueScale(
+      ends2,
+      opts.second,
+      false,
+      intervalsThatFit(axisPt, val2Face.sizePt, horizontal, ends2),
+    );
   const scale2 = scale2Over(extentPt);
   const fmtVal2 = valueWriter(opts.second, chart.secondaryNumberFormat);
   const tickVals2 = scale2 && !chart.secondaryValAxisDeleted ? ticks(scale2) : [];
@@ -1921,8 +1945,11 @@ function buildFrame(
   // so where its labels stand: beside it there (`nextTo`), or at the low or
   // high end of the value axis. A chart with values below zero has them on
   // its zero line, as Excel and Calc draw it — 47813.xlsx labels its sine and
-  // cosine along the middle, where we put them under the plot.
-  const crossValue = crossedAt(chart, scale, data.percent);
+  // cosine along the middle, where we put them under the plot. They are under the
+  // line, over the plot, where it is the plot's top as well: so Excel prints our probe
+  // ch15a and Calc our probe ch21. Only an axis said to cross at the maximum has them
+  // past the plot.
+  const crossValue = crossedAt(chart, scale);
   // A 3-D box seen from below shows no axis along its foot: Excel's PDF draws
   // neither its rule nor its labels, of columns' categories or of bars' values
   // (2026-10-02).
@@ -1941,7 +1968,7 @@ function buildFrame(
           ? 'end'
           : crossValue <= scale.min
             ? 'start'
-            : crossValue >= scale.max
+            : chart.catAxisCrosses === 'max'
               ? 'end'
               : 'cross';
   // No <c:cat> means the categories are the point indices, which is what
@@ -1991,9 +2018,10 @@ function buildFrame(
   // probe ch22, in LibreOffice).
   const far2 = chart.catAxisReversed !== true;
   const tick2H = has2 && horizontal ? lineDepth(val2Face.sizePt) : 0;
+  const roomed = chart.byLibreOffice ? ticks : valuesRoomed;
   const tick2W =
     has2 && !horizontal
-      ? Math.max(0, ...tickVals2.map((v) => widthIn(measure, fmtVal2(v), val2Face))) +
+      ? Math.max(0, ...roomed(scale2).map((v) => widthIn(measure, fmtVal2(v), val2Face))) +
         sideGap(val2Face.sizePt) +
         (chart.byLibreOffice ? title2Pt : 0)
       : 0;
@@ -2005,7 +2033,7 @@ function buildFrame(
   const lastTickHalf = tickHalf(tickVals[tickVals.length - 1]);
   const catLabelW = Math.min(wPt * 0.4, widestCat + sideGap(catFace.sizePt));
   const tickLabelW = valLabelled
-    ? Math.max(0, ...tickVals.map((v) => widthIn(measure, fmtVal(v), valFace))) +
+    ? Math.max(0, ...roomed(scale).map((v) => widthIn(measure, fmtVal(v), valFace))) +
       sideGap(valFace.sizePt)
     : 0;
   // The left of the plot holds the axis that stands upright, the foot of it
@@ -2199,8 +2227,10 @@ function buildFrame(
     (depth && !chart.byLibreOffice ? lowerInBox('beside', sizePt) / sizePt : 0);
 
   const alongAxis = (v: number): number => fractionOf(v, scale) * (horizontal ? plotW : plotH);
-  // What stands on nothing begins, on a logarithmic axis, where the other axis crosses it.
-  const valueOffset = (v: number): number => alongAxis(logged && v <= 0 ? crossValue : v);
+  // What stands on nothing begins, on a logarithmic axis, where the other axis crosses it, or
+  // as a share of a whole at the foot (our probe ch15a).
+  const nothing = data.percent ? scale.min : crossValue;
+  const valueOffset = (v: number): number => alongAxis(logged && v <= 0 ? nothing : v);
   // Bars grow from where the category axis crosses: zero, or the end of the
   // axis nearest it — bars over 93…97 grow up from 91, the bottom of their axis.
   const zeroOffset = valueOffset(crossValue);
@@ -2297,9 +2327,10 @@ function buildFrame(
 
   // The secondary axis, on the plot's right or, of lying bars, over it; what stands on
   // nothing begins where its own category axis crosses it.
-  const cross2 = scale2 && crossedAt(ends2, scale2, opts.second?.percent);
+  const cross2 = scale2 && crossedAt(ends2, scale2);
+  const nothing2 = opts.second?.percent ? scale2?.min : cross2;
   const at2 = (v: number): number =>
-    fractionOf(ends2.valAxisLogBase !== undefined && v <= 0 ? cross2! : v, scale2!) *
+    fractionOf(ends2.valAxisLogBase !== undefined && v <= 0 ? nothing2! : v, scale2!) *
     (horizontal ? plotW : plotH);
   if (scale2 && has2) {
     const units = valueUnits(scale2, chart.secondaryValAxisMarks, at2);
@@ -2419,8 +2450,7 @@ function buildFrame(
     lengthPt: catSpan,
     upright: horizontal,
     labels:
-      labelsAt === 'end' ||
-      (chart.catTickLabelPos === 'none' && crossValue > scale.min && crossValue >= scale.max)
+      labelsAt === 'end' || (chart.catTickLabelPos === 'none' && chart.catAxisCrosses === 'max')
         ? 1
         : -1,
     line: chart.catAxisLine,
@@ -2447,8 +2477,16 @@ function buildFrame(
     inOrder: places.inOrder,
     alongOf: (c) => (places.placeOf(c) ?? 0) * catLength,
     horizontal,
-    first: { at: valueOffset, zero: zeroOffset },
-    ...(scale2 ? { second: { at: at2, zero: at2(cross2!) } } : {}),
+    first: { at: valueOffset, zero: zeroOffset, turnsUnder: logged ? nothing : 0 },
+    ...(scale2
+      ? {
+          second: {
+            at: at2,
+            zero: at2(cross2!),
+            turnsUnder: ends2.valAxisLogBase === undefined ? 0 : nothing2!,
+          },
+        }
+      : {}),
     rects,
     polylines,
     gridlines,
@@ -3325,7 +3363,7 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
         ends.set(s, [...(ends.get(s) ?? []), { from: along, to: along + barW, at: o1 }]);
         const lo = Math.min(o0, o1);
         const span = Math.abs(o1 - o0);
-        const look = barLook(chart, series, s, c);
+        const look = barLook(chart, series, s, c, run.turnsUnder);
         const whole = run.at((series.values[c] ?? 0) >= 0 ? high : low) - zero;
         const rect = horizontal
           ? { x: f.x0 + lo, y: along, w: span, h: barW }
@@ -3359,7 +3397,7 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
         if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
         const len = run.at(series.values[c] ?? 0) - run.zero; // signed from zero line
-        const look = barLook(chart, series, s, c);
+        const look = barLook(chart, series, s, c, run.turnsUnder);
         const along = slotStart + b * pitch;
         if (horizontal) {
           const bx = f.x0 + run.zero + Math.min(0, len);
@@ -3952,15 +3990,19 @@ function scatterScene(
   // (§21.2.2.157, §21.2.2.103, §21.2.2.121), the lying one its own.
   const xFace = faceOf(chart, 'catAxis');
   const yFace = faceOf(chart, 'valAxis');
+  const xEnds = {
+    ...(chart.xAxisLogBase ? { valAxisLogBase: chart.xAxisLogBase } : {}),
+    ...(chart.byLibreOffice ? { byLibreOffice: true as const } : {}),
+  };
   const scalesOver = ([alongPt, upPt]: readonly [number, number]): readonly [Scale, Scale] => [
-    scatterScale(xLo, xHi, intervalsThatFit(alongPt, xFace.sizePt, true), {
+    scatterScale(xLo, xHi, intervalsThatFit(alongPt, xFace.sizePt, true, xEnds), {
       min: chart.xAxisMin,
       max: chart.xAxisMax,
       unit: chart.xAxisMajorUnit,
       base: chart.xAxisLogBase,
       byLibreOffice: chart.byLibreOffice,
     }),
-    scatterScale(yLo, yHi, intervalsThatFit(upPt, yFace.sizePt, false), {
+    scatterScale(yLo, yHi, intervalsThatFit(upPt, yFace.sizePt, false, chart), {
       min: chart.valAxisMin,
       max: chart.valAxisMax,
       unit: chart.valAxisMajorUnit,
@@ -4257,10 +4299,19 @@ const labelShare = (pos: 'low' | 'high' | 'none' | undefined, crossing: number):
  * most, unless its labels would run into each other first. Up an upright one
  * each takes 1.1 lines: Excel's PDFs of our probes stand them 1.345 of their size
  * apart and never 1.333. Along a lying one they stand 3.6 of it apart and never
- * 3, whatever they say; what is drawn lies between, not measured closer.
+ * 3, whatever they say; what is drawn lies between, not measured closer. A logarithmic
+ * axis is labelled at more than ten: the twelve powers of our probe ch15a, 15.4 pt apart,
+ * though not by LibreOffice.
  */
-const intervalsThatFit = (axisPt: number, sizePt: number, lies: boolean): number =>
-  Math.min(10, Math.max(2, Math.floor(axisPt / (lies ? 3.3 * sizePt : 1.1 * lineHeight(sizePt)))));
+const intervalsThatFit = (
+  axisPt: number,
+  sizePt: number,
+  lies: boolean,
+  { valAxisLogBase, byLibreOffice }: Pick<AxisEnds, 'valAxisLogBase' | 'byLibreOffice'>,
+): number => {
+  const fit = Math.max(2, Math.floor(axisPt / (lies ? 3.3 * sizePt : 1.1 * lineHeight(sizePt))));
+  return valAxisLogBase === undefined || byLibreOffice ? Math.min(10, fit) : fit;
+};
 
 /** §21.2.2.153 — the size of a marker that names a symbol and no `c:size`. */
 const MARKER_PT = 5;
@@ -5580,7 +5631,7 @@ export function buildRadarScene(
   const [lo, hi] = extentOf(chart.series.flatMap((s) => plottedValues(chart, s))) ?? [0, 1];
   // Its axis ends at the first step at its largest value or past it, with no room over
   // that, and has the steps that would fit a circle with no names round it.
-  const scale = axisScale(chart, lo, hi, intervalsThatFit(widest, valFace.sizePt, false), 0);
+  const scale = axisScale(chart, lo, hi, intervalsThatFit(widest, valFace.sizePt, false, chart), 0);
   // How far out a value stands, which may be past the circle's edge.
   const reach = (v: number): number => {
     const share = fractionOf(v, scale);
@@ -6035,7 +6086,7 @@ function areaPaint(chart: LaidChart, series: ChartSeries, order: number, idx?: n
 const WHITE_BAR_RULE = { strokeHex: '000000', strokeWidthPt: 0.75 };
 
 /**
- * …a bar with its rule: turned round where it lies below zero and its series or
+ * …a bar with its rule: turned round where it lies below `turnsUnder` and its series or
  * itself says so (§21.2.2.86), which is white, or the colour stated for it, for a
  * colour, and the other way along for a gradient. A picture or nothing stays as it
  * is. A white one whose series says nothing of a rule has a black one.
@@ -6045,14 +6096,13 @@ function barLook(
   series: ChartSeries,
   order: number,
   idx: number,
+  turnsUnder: number,
 ): ChartPaint & Partial<ChartRect> {
   const paint = areaPaint(chart, series, order, idx);
   const outline = barOutline(series, idx);
   const turns = atPoint(series.pointInverts, idx)?.inverts ?? series.invertsNegative;
   const { fill } = paint;
-  // On a logarithmic axis 1 is what 0 is on a plain one (our probe ch7b).
-  const zero = logBaseOf(chart, series) === undefined ? 0 : 1;
-  if (!turns || (series.values[idx] ?? 0) >= zero) return { ...paint, ...outline };
+  if (!turns || (series.values[idx] ?? 0) >= turnsUnder) return { ...paint, ...outline };
   if (fill?.gradient) {
     const stops = fill.gradient.stops.map((stop) => ({ ...stop, offset: 1 - stop.offset }));
     const turned = { ...fill, gradient: { ...fill.gradient, stops: stops.reverse() } };
@@ -7320,8 +7370,9 @@ function buildSolidScene(
       ...(behind
         ? { rows: { places: rowPlaces, names } }
         : { thick: isBars ? barShare * (1 + gapDepth / 100) : 1 }),
-      crossing: (scale) => crossedAt(chart, scale, data.percent),
-      scaleOver: (axisPt) => valueScale(chart, data, true, intervalsThatFit(axisPt, valPt, lying)),
+      crossing: (scale) => crossedAt(chart, scale),
+      scaleOver: (axisPt) =>
+        valueScale(chart, data, true, intervalsThatFit(axisPt, valPt, lying, chart)),
       formatValue: valueWriter(data, chart.numberFormat),
       legendOf: () => buildLegendBlock(chart, wPt, hPt, measure),
     },
@@ -7331,7 +7382,9 @@ function buildSolidScene(
   const { at, eye, shape, scale, labels, polylines } = frame;
   const sight: SolidSight = { view, eye, shape };
   const shareOf = (v: number): number => Math.min(1, Math.max(0, frame.shareOf(v)));
-  const zero = shareOf(crossedAt(chart, scale, data.percent));
+  const crossing = crossedAt(chart, scale);
+  const zero = shareOf(crossing);
+  const turnsUnder = chart.valAxisLogBase === undefined || data.percent ? 0 : crossing;
   const polygons: Array<ChartPolygon> = [];
   const half = 0.5 / rows / (1 + gapDepth / 100);
   const depthOf = (s: number): readonly [number, number] => {
@@ -7432,7 +7485,7 @@ function buildSolidScene(
       );
     }
     for (const bar of barsBackToFront(bars, eye)) {
-      const look = barLook(chart, chart.series[bar.order]!, bar.order, bar.idx);
+      const look = barLook(chart, chart.series[bar.order]!, bar.order, bar.idx, turnsUnder);
       const faces = facesOfBar(bar, sight);
       for (const face of faces) pushFace(face, look, face.strip === true);
       if (bar.round && look.strokeHex) {
@@ -7566,7 +7619,7 @@ function buildSurfaceScene(
       high,
       Math.abs(seen.rotX) === 90
         ? INTERVALS_END_ON
-        : intervalsThatFit(lengthPt, valFace.sizePt, false),
+        : intervalsThatFit(lengthPt, valFace.sizePt, false, chart),
       0,
     );
   const levelsOf = (scale: Scale): Array<number> => {

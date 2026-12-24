@@ -1,6 +1,6 @@
 // §21.2.2.98 `c:logBase` — a logarithmic value axis. The three charts of 250 by 220 pt
-// are of our probe ch7b, printed by Excel for Mac 16.118; the ends over other data go by
-// what is published of it, and LibreOffice's are off its own PDF of our probe ch15-log.
+// are of our probes ch7b and ch15a, printed by Excel for Mac 16.118; LibreOffice's are off
+// its own PDFs of them.
 
 import { describe, expect, it } from 'vitest';
 
@@ -50,6 +50,8 @@ const xmlOf = (series: ReadonlyArray<ReadonlyArray<number>>, own: Case = {}): st
     `${valAx(2, 1, 'l', own)}</c:plotArea><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`
   );
 };
+const NAMED =
+  '<c:cat><c:strLit><c:ptCount val="1"/><c:pt idx="0"><c:v>a</c:v></c:pt></c:strLit></c:cat>';
 const read = (xml: string): Chart =>
   parseChart(new TextEncoder().encode(xml), defaultColorResolver, undefined, {}, {})!;
 const measure = (text: string, sizePt: number): number => text.length * sizePt * 0.5;
@@ -128,8 +130,10 @@ describe('a logarithmic axis', () => {
     expect(labelsOf([[10, 50, 700]], { scale: '<c:min val="0"/>' })[0]).toBe('1');
     const hundreds = { tail: '<c:majorUnit val="100"/>' };
     expect(labelsOf([[1, 900000]], hundreds)).toEqual(['1', '100', '10000', '1000000']);
-    // Too many for the axis: every second.
-    expect(labelsOf([[1, 1e12]])).toEqual([
+    // Every power as long as they are a line apart, and more than the ten of a plain axis…
+    expect(labelsOf([[1, 1e12]])).toHaveLength(13);
+    // …but every second in LibreOffice.
+    expect(labelsOf([[1, 1e12]], {}, true)).toEqual([
       '1',
       '100',
       '10000',
@@ -139,7 +143,7 @@ describe('a logarithmic axis', () => {
       '1E+12',
     ]);
     // The whole range of a double is no more than the axis holds.
-    expect(labelsOf([[5e-324, 1.7e308]]).length).toBeLessThan(12);
+    expect(labelsOf([[5e-324, 1.7e308]]).length).toBeLessThan(16);
   });
 
   it('has its minor gridlines at 2 to 9 times each power, whatever its minor unit', () => {
@@ -153,6 +157,48 @@ describe('a logarithmic axis', () => {
     expect(shares.sort((a, b) => a - b).map((s) => s.toFixed(4))).toEqual(
       wanted.map((s) => s.toFixed(4)),
     );
+  });
+
+  it('has them between powers a major unit of 100 apart at 10, 20 … 90 times the lower', () => {
+    const tail = '<c:majorUnit val="100"/>';
+    const scene = drawn(read(xmlOf([[1, 9000]], { minor: true, tail, kind: 'line' })));
+    const shares = scene.gridlines!.map((l) => shareOf(scene, l.points[0]![1]) * 4);
+    const wanted = [0, 1, 2].flatMap((hundreds) => [
+      100 ** hundreds,
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((times) => 100 ** hundreds * 10 * times),
+    ]);
+    expect(shares.sort((a, b) => a - b).map((s) => s.toFixed(3))).toEqual(
+      wanted.filter((v) => v <= 10000).map((v) => Math.log10(v).toFixed(3)),
+    );
+  });
+
+  it('turns the bars round that hang below its crossing, wherever that is', () => {
+    const fillsOf = (crosses: string): ReadonlyArray<boolean> =>
+      drawn(read(xmlOf([[2, 5, 30, 900]], { crosses }))).rects.map((r) => r.fillHex === 'FFFFFF');
+    expect(fillsOf('<c:crossesAt val="10"/>')).toEqual([true, true, false, false]);
+    expect(fillsOf('<c:crosses val="min"/>')).toEqual([false, false, false, false]);
+    const foot = read(xmlOf([[0.02, 0.5, 7]], { crosses: '<c:crosses val="min"/>' }));
+    expect(drawn(foot).rects.some((r) => r.fillHex === 'FFFFFF')).toBe(false);
+  });
+
+  it('has the categories named under its crossing, over the plot, where that is its top', () => {
+    const cases = [xmlOf([[0.001, 0.05]]), xmlOf([[2], [6]], { grouping: 'percentStacked' })];
+    for (const xml of cases) {
+      const scene = drawn(read(xml.replace('<c:ser>', `<c:ser>${NAMED}`)));
+      const top = Math.max(...scene.gridlines!.map((l) => l.points[0]![1]));
+      expect(top).toBeCloseTo(220 - 11.1, 0);
+      const name = scene.labels.find((l) => l.text === 'a')!;
+      expect(name.y).toBeLessThan(top - 5);
+      expect(name.y).toBeGreaterThan(top - 20);
+    }
+  });
+
+  it('keeps room for the labels of its end and of a major unit over its foot', () => {
+    const leftOf = (values: ReadonlyArray<number>, scale = ''): number =>
+      Math.min(...drawn(read(xmlOf([values], { scale }))).gridlines!.map((l) => l.points[0]![0]));
+    // 10.01 is a digit wider than 0.01, and 700, where nothing is labelled, than 80.
+    expect(leftOf([0.02, 40]) - leftOf([2, 900])).toBeCloseTo(5, 6);
+    expect(leftOf([10, 700], '<c:max val="700"/><c:min val="8"/>')).toBeCloseTo(leftOf([2, 90]), 6);
   });
 
   it('has no place for what is not over zero', () => {

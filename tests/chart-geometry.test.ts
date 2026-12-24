@@ -319,6 +319,16 @@ describe('where the category axis crosses (§21.2.2.33, §21.2.2.207)', () => {
     expect(flat.some((p) => Math.abs(p.points[0]![1] - zero) < 0.01)).toBe(true);
   });
 
+  it('labels them under it as well where it is the top of the plot, unless told to cross there', () => {
+    const below = { ...signed, series: [{ values: [-3, -5, -1], colorHex: '4472C4' }] };
+    const [under, past] = [below, { ...below, catAxisCrosses: 'max' as const }].map((chart) => {
+      const scene = buildCategoryScene(chart, W, H, measure);
+      return { y: labelY(scene, 'A'), top: Math.max(...scene.rects.map((r) => r.y + r.h)) };
+    });
+    expect(under!.y).toBeLessThan(under!.top);
+    expect(past!.y).toBeGreaterThan(past!.top);
+  });
+
   it('labels them at the low end when the file says so', () => {
     const low = buildCategoryScene({ ...signed, catTickLabelPos: 'low' }, W, H, measure);
     expect(labelY(low, 'A')).toBeLessThan(zeroY(low) - 2 * 9);
