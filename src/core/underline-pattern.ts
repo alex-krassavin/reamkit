@@ -122,18 +122,6 @@ export function underlineWaveHalves(
 }
 
 /**
- * The dash pattern an underline style is stroked with, in multiples of the
- * rule's own weight: dashes and gaps alternating, starting with a dash. The
- * long dash and the dot-dash patterns are as Excel for Mac draws a text
- * box's (our probe x8y, at 20 and 28 pt): a long dash seven weights and a
- * gap four, a dot-dash three, two, one and two, a dot-dot-dash three, two,
- * one, two, one and two, the heavy forms the same at their own weight.
- *
- * @param style The run's underline style.
- * @param t     The weight the rule is drawn at.
- * @returns The pattern in points, or undefined for a rule drawn solid.
- */
-/**
  * Where Word draws a plain rule (single, `words`, the dotted and dashed
  * kinds; not thick, double, a heavy kind or a wave): its top
  * underlinePosition below the baseline and its depth underlineThickness, each
@@ -164,6 +152,15 @@ export function wordPlainUnderline(
   return { dropPt: -face.underline.position * em, depthPt: face.underline.thickness * em };
 }
 
+/**
+ * The dash pattern an underline is stroked with where neither Word nor a drawing says how
+ * (`wordUnderlineDash`, `letterRules`), in multiples of the rule's own weight: dashes and
+ * gaps alternating, starting with a dash.
+ *
+ * @param style The run's underline style.
+ * @param t     The weight the rule is drawn at.
+ * @returns The pattern in points, or undefined for a rule drawn solid.
+ */
 export function underlineDash(style: UnderlineStyle, t: number): Array<number> | undefined {
   switch (style) {
     case 'dotted':

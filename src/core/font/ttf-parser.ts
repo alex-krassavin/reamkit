@@ -88,6 +88,12 @@ export interface ParsedTtf {
    * thickness.
    */
   readonly underline?: { readonly position: number; readonly thickness: number };
+  /**
+   * OS/2 yStrikeoutPosition and yStrikeoutSize (font units): where the top of the
+   * face's own line through its letters stands above the baseline, and how deep it is.
+   * Absent where the face has no OS/2 table or states no depth.
+   */
+  readonly strikeout?: { readonly position: number; readonly thickness: number };
   readonly stemV: number;
   readonly flags: number;
   readonly numGlyphs: number;
@@ -243,6 +249,7 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
   let winDescent = Math.abs(descender);
   let useTypoMetrics = false;
   let scripts: ParsedTtf['scripts'];
+  let strikeout: ParsedTtf['strikeout'];
   const os2 = tables.get('OS/2');
   if (os2) {
     r.seek(os2.offset);
@@ -251,8 +258,9 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
     usWeightClass = r.u16();
 
     // ySubscriptYSize (12), ySubscriptYOffset (16), ySuperscriptYSize (20),
-    // ySuperscriptYOffset (24): part of every OS/2 version.
-    if (os2.length >= 26) {
+    // ySuperscriptYOffset (24), yStrikeoutSize (26), yStrikeoutPosition (28): part of
+    // every OS/2 version.
+    if (os2.length >= 30) {
       r.seek(os2.offset + 12);
       const subSize = r.i16();
       r.skip(2);
@@ -262,6 +270,9 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
       r.skip(2);
       const superOffset = r.i16();
       scripts = { subSize, subOffset, superSize, superOffset };
+      const thickness = r.i16();
+      const position = r.i16();
+      if (thickness > 0) strikeout = { position, thickness };
     }
 
     r.seek(os2.offset + 62);
@@ -315,6 +326,7 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
     xHeight,
     vmetrics: { typoAscent, typoDescent, typoLineGap, winAscent, winDescent, useTypoMetrics },
     ...(scripts ? { scripts } : {}),
+    ...(strikeout ? { strikeout } : {}),
     italicAngle,
     ...(underline ? { underline } : {}),
     stemV,

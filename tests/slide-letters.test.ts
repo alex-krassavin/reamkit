@@ -78,8 +78,17 @@ const text = async (slide: string, format: 'svg' | 'html', profile?: LayoutProfi
 describe('the letters of a slide', () => {
   it('are struck through, once or twice, and not where a run says so', () => {
     expect(read('', 'strike="sngStrike"').strike).toBe(true);
-    expect(read('', 'strike="dblStrike"').strike).toBe(true);
+    expect(read('', 'strike="sngStrike"').doubleStrike ?? false).toBe(false);
+    expect(read('', 'strike="dblStrike"')).toMatchObject({ strike: true, doubleStrike: true });
     expect(read('', 'strike="noStrike"').strike).toBe(false);
+    // …nor twice where only what is under it does.
+    const twice = '<a:lstStyle><a:lvl1pPr><a:defRPr strike="dblStrike"/></a:lvl1pPr></a:lstStyle>';
+    const slide = (attrs: string): string => box(p(run('', attrs))).replace('<a:lstStyle/>', twice);
+    const once = (attrs: string): RunProperties =>
+      wordsOf(buildPptx([slide(attrs)], { layoutMaster: {} }))[0]!;
+    expect(once('')).toMatchObject({ strike: true, doubleStrike: true });
+    expect(once('strike="sngStrike"').doubleStrike ?? false).toBe(false);
+    expect(once('strike="noStrike"').strike).toBe(false);
   });
 
   it('have a line round them, three quarters of a point wide where it states no width', () => {
@@ -169,9 +178,9 @@ describe('a sweep of colours in letters', () => {
       return { from: place(at[0]!, at[1]!), to: place(at[2]!, at[3]!) };
     });
   }
-  // From the ascent of the face down to its descent, at 40 pt.
-  const { ascender, descender, unitsPerEm } = parseTtf(FONTS.regular);
-  const TALL = ((ascender - descender) / unitsPerEm) * 40;
+  // The face's whole line, its gap over the letters, at 40 pt.
+  const { ascender, descender, lineGap, unitsPerEm } = parseTtf(FONTS.regular);
+  const TALL = ((ascender + lineGap - descender) / unitsPerEm) * 40;
 
   it('runs whole over every line of them', async () => {
     const lines = await sweeps(box(p(run(RED_TO_BLUE)) + p(run(RED_TO_BLUE))));
@@ -190,6 +199,28 @@ describe('a sweep of colours in letters', () => {
     expect(first!.to.x - first!.from.x).toBeGreaterThan(1.5 * (alone!.to.x - alone!.from.x));
     const apart = p(run(across(RED_TO_BLUE), '', 'ab') + run(across(sweep('00FF00', '0000FF'))));
     expect(await sweeps(box(apart))).toHaveLength(2);
+  });
+
+  it('runs over the whole line, its plain words too, but not the blanks at its end', async () => {
+    const across = RED_TO_BLUE.replace('ang="5400000"', 'ang="0"');
+    const widthOf = async (runs: string): Promise<number> => {
+      const [first, ...others] = await sweeps(box(p(runs)));
+      expect(others).toHaveLength(0);
+      return first!.to.x - first!.from.x;
+    };
+    const swept = run(across, '', 'ab');
+    const alone = await widthOf(swept);
+    expect(await widthOf(`${run('', '', 'ab')}${swept}${run('', '', 'ab')}`)).toBeCloseTo(
+      3 * alone,
+      0,
+    );
+    expect(await widthOf(run(across, '', 'ab   '))).toBeCloseTo(alone, 1);
+  });
+
+  it('is as high as the line of the largest letters on it, plain ones too', async () => {
+    const small = `<a:r><a:rPr lang="en-US" sz="1200">${RED_TO_BLUE}</a:rPr><a:t>ab</a:t></a:r>`;
+    const [among] = await sweeps(box(p(small + run('', '', 'ab'))));
+    expect(among!.from.y - among!.to.y).toBeCloseTo(TALL, 1);
   });
 
   it('turns with its box', async () => {
@@ -266,24 +297,88 @@ describe('the lines under and through the letters of a slide', () => {
     ]);
   });
 
-  it('go through raised letters where they stand', async () => {
-    const struck = (attrs: string): string =>
-      p(run('', '', 'on ') + run(solid('C00000'), `strike="sngStrike" ${attrs}`));
-    const heightOf = async (attrs: string): Promise<number> => {
-      const svg = await text(box(struck(attrs)), 'svg');
-      return Number(/<rect [^>]*y="([\d.]+)"[^>]*fill="#C00000"/u.exec(svg)![1]);
-    };
-    // 30 % of 40 pt up, less what smaller letters are lower over their own baseline.
-    expect((await heightOf('')) - (await heightOf('baseline="30000"'))).toBeGreaterThan(5);
+  /** The boxes of a run's lines in the SVG, beside plain words, from the baseline down. */
+  const boxes = async (attrs: string, rPr = solid('C00000'), profile?: LayoutProfile) => {
+    const slide = box(p(run('', '', 'on ') + run(rPr, attrs)));
+    const svg = await text(slide, 'svg', profile);
+    const [, baseline] = /<text x="[^"]*" y="([\d.]+)"[^>]*>on /u.exec(svg)!;
+    const found = [
+      ...svg.matchAll(/<rect [^>]*?y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/gu),
+    ];
+    return found
+      .map(([, y, width, height]) => ({
+        top: Number(y) - Number(baseline),
+        width: Number(width),
+        height: Number(height),
+      }))
+      .filter(({ height }) => height < 10);
+  };
+  const { underline, strikeout, unitsPerEm } = parseTtf(FONTS.regular);
+  const at = (units: number, sizePt = 40): number => (units * sizePt) / unitsPerEm;
+
+  it('stand where the face says, and are as deep', async () => {
+    const [under, through] = await boxes(RULED);
+    expect(under!.top).toBeCloseTo(at(-underline!.position), 1);
+    expect(under!.height).toBeCloseTo(at(underline!.thickness), 1);
+    expect(through!.top).toBeCloseTo(at(-strikeout!.position), 1);
+    expect(through!.height).toBeCloseTo(at(strikeout!.thickness), 1);
   });
 
-  it('are so in the PDF, filled or stroked', async () => {
+  it('go up and down with raised and lowered letters, both of them', async () => {
+    const small = 40 * (2 / 3);
+    for (const share of [30, -25]) {
+      const [under, through] = await boxes(`${RULED} baseline="${share * 1000}"`);
+      const rise = (share / 100) * 40;
+      expect(under!.top).toBeCloseTo(at(-underline!.position, small) - rise, 0);
+      expect(through!.top).toBeCloseTo(at(-strikeout!.position, small) - rise, 0);
+    }
+  });
+
+  it('are two where the run asks for two, at either side of the place of one', async () => {
+    const [one, , ...none] = await boxes(RULED);
+    expect(none).toHaveLength(0);
+    const [first, second, over, below] = await boxes('u="dbl" strike="dblStrike"');
+    expect(first!.top).toBeLessThan(one!.top);
+    expect(second!.top).toBeGreaterThan(one!.top);
+    expect(first!.height).toBeCloseTo(one!.height / 2, 1);
+    const deep = at(strikeout!.thickness);
+    expect(below!.top - over!.top).toBeCloseTo(2 * deep, 1);
+    expect((below!.top + over!.top) / 2).toBeCloseTo(at(-strikeout!.position), 1);
+  });
+
+  it('have the line round the letters round them, once round all the words', async () => {
+    const outlined = ln(solid('00B050')) + NONE;
+    const svg = await text(box(p(run(outlined, RULED, 'two words'))), 'svg');
+    const drawn = [...svg.matchAll(/<rect [^>]*fill="none" stroke="#00B050" stroke-width="2"/gu)];
+    expect(drawn).toHaveLength(2);
+    const { content } = await pageOf(box(p(run(outlined, RULED, 'two words'))));
+    expect(content).toMatch(/2 w 1 j\n[\d. ]+ re S\n[\d. ]+ re S\nQ/u);
+    expect(content).not.toContain(' re f');
+  });
+
+  it('are parts of the sweep of colours in the letters', async () => {
+    const { content } = await pageOf(box(p(run(RED_TO_BLUE, RULED))));
+    expect(content).toMatch(/\/Pattern cs \/(Sh\d+) scn\n[\d. ]+ re f\n[\d. ]+ re f\nQ/u);
+    const svg = await text(box(p(run(RED_TO_BLUE, RULED))), 'svg');
+    expect(svg).toMatch(/<mask id="sweep\d+"><rect [^>]*fill="#FFFFFF"\/><rect /u);
+    // But for one under them in a colour of its own.
+    const blue = `<a:uFill>${solid('0000FF')}</a:uFill>`;
+    expect(await looks(RED_TO_BLUE + blue)).toContainEqual(['0000FF', undefined]);
+  });
+
+  it('are as they were under LibreOffice', async () => {
+    const [under, through] = await boxes(RULED, solid('C00000'), 'libreoffice');
+    expect(under!.height).toBeCloseTo(40 * 0.06, 1);
+    expect(through!.height).toBeCloseTo(40 * 0.06, 1);
+  });
+
+  it('are so in the PDF, whole or in pieces', async () => {
     const drawn = async (attrs: string): Promise<string> =>
       (await pageOf(box(p(run(CLEAR, attrs))))).content;
     expect(await drawn(RULED)).toMatch(
       /q\n\/GSa0 gs\n[\d. ]+ re f\nQ\nq\n\/GSa0 gs\n[\d. ]+ re f\nQ/u,
     );
-    expect(await drawn('u="dash"')).toMatch(/q\n\/GSa0 gs\n[^Q]* l S\n[^Q]*Q/u);
+    expect(await drawn('u="dash"')).toMatch(/q\n\/GSa0 gs\n(?:[\d. ]+ m [\d. l]+ h ?)+f\nQ/u);
     expect(await drawn('')).not.toContain('/GSa0 gs');
   });
 });

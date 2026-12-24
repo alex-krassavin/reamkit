@@ -69,13 +69,18 @@ export function linkedLook(
 ): RunProperties {
   const colorHex = link.ownColor ? undefined : colors({ scheme: 'hlink' });
   const { textGradient: _sweep, textAlpha, ...unpainted } = props;
-  const painted: RunProperties =
-    colorHex === undefined
-      ? props
-      : { ...unpainted, ...(textAlpha ? { textAlpha } : {}), colorHex };
+  const painted: RunProperties = colorHex === undefined ? props : { ...unpainted, colorHex };
   const ruled = props.underline !== undefined && props.underline !== 'none';
   const out = settleRunProps(ruled ? painted : { ...painted, underline: 'single' });
-  if (!link.saysUnruled) return out;
-  const { textAlpha: seen = 1 } = out;
-  return { ...out, plainColor: { textAlpha: seen, ...out.plainColor, underline: 'none' } };
+  // LibreOffice lets the page through them as far as their own fill did.
+  const seen = colorHex === undefined || !textAlpha ? out.textAlpha : textAlpha;
+  if (!link.saysUnruled && seen === out.textAlpha) return out;
+  return {
+    ...out,
+    plainColor: {
+      textAlpha: seen ?? 1,
+      ...out.plainColor,
+      ...(link.saysUnruled ? { underline: 'none' as const } : {}),
+    },
+  };
 }

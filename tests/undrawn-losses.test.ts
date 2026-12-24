@@ -176,16 +176,10 @@ describe('what a slide asks for and does not get', () => {
       'a line round letters in more than one colour is drawn in one',
     ],
     ['a line of two', run(DOUBLE), 'a line of several round letters is drawn as one'],
-    ['a wave under them', run('', 'u="wavy"'), 'a wavy underline is drawn straight'],
     [
       'an underline of its own colour and width',
       run(`<a:uLn w="50800">${RED}</a:uLn>`, 'u="sng"'),
       'a line of its own under words is drawn as an underline is',
-    ],
-    [
-      'two lines through them',
-      run('', 'strike="dblStrike"'),
-      'words struck through twice are struck through once',
     ],
   ])('%s, of letters', (_what, runs, loss) => {
     expect(lossesOf([shape({ runs })])).toEqual([`degraded: ${loss} (slide 1)`]);

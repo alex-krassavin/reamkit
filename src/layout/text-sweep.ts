@@ -2,11 +2,11 @@
 // `a:rPr`), and the box each is laid in: one owner for the page writers that
 // draw them, the PDF emitter and the SVG writer.
 
-import type { Line, TextLineItem, TextToken } from '@/layout/page-doc';
+import type { TextLineItem, TextToken } from '@/layout/page-doc';
 import type { PathBox, ShapeGradient, VectorShape } from '@/core/vector';
 import { drawnGradient } from '@/core/drawingml/office-shade';
 import { warpDrop, warpLetters } from '@/core/drawingml/text-warp';
-import { lineReorders, lineVisualOrder, tokenPlaces } from '@/layout/line-paint';
+import { tokenPlaces } from '@/layout/line-paint';
 import { tokenStretch } from '@/layout/page-doc';
 
 /** One sweep of colours under letters of a line, laid in a frame of its own, y up. */
@@ -19,16 +19,17 @@ export interface TextSweep {
 }
 
 const NONE: ReadonlyMap<TextToken, TextSweep> = new Map();
+const EMPTY: PathBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
 
 /**
  * The sweeps of colours that fill a line's letters, by the token they fill.
  *
- * Letters standing side by side in the same gradient share one, and every line
- * shows the whole of it, from the top of its letters to their foot: so
- * PowerPoint draws the title of tdf114848.pptx, whose two lines both run from
- * light to dark, and the warped lines of tdf125573_FontWorkScaleX.pptx, by the
- * thumbnails the two files carry. That the box is as high as the face's ascent
- * and descent, and as wide as the letters, is inferred.
+ * Every line shows the whole of it, over all of its words, the plain ones too, but
+ * for the blanks at its end, and as high as the line of the tallest face on it, its
+ * gap over the letters included. So Excel for Mac prints our probe dml1: a word with
+ * a gradient between two plain ones has the middle of it, and one over a line of
+ * larger plain letters the middle of theirs. Letters along a path have it over the
+ * box of their ink (the same print), and warped ones over that of their shape.
  *
  * @param item The line, where it stands on the page.
  * @returns The sweep of each token that has one.
@@ -38,59 +39,43 @@ export function textSweeps(item: TextLineItem): ReadonlyMap<TextToken, TextSweep
   if (!line.tokens.some((tok) => tok.kind === 'text' && tok.resolvedRun.textGradient)) return NONE;
   const placed = placementOf(item);
   const out = new Map<TextToken, TextSweep>();
-  for (const { gradient, tokens, from, to } of stretchesOf(line)) {
-    const heights = tokens.map(heightOf);
-    const ascent = Math.max(...heights.map((h) => h.ascent));
-    const descent = Math.max(...heights.map((h) => h.descent));
-    const box = item.warp?.path
-      ? lettersBox(item, item.warp, new Set(tokens), placed)
-      : item.warp
-        ? warpedBox(item, item.warp, ascent, descent)
-        : { minX: from, minY: -descent, maxX: to, maxY: ascent };
-    if (box.maxX <= box.minX || box.maxY <= box.minY) continue;
-    for (const tok of tokens) out.set(tok, { gradient, box, placed });
+  const box = lineBox(item, placed);
+  if (box.maxX <= box.minX || box.maxY <= box.minY) return NONE;
+  const sweeps = new Map<string, TextSweep>();
+  for (const tok of line.tokens) {
+    const gradient = tok.kind === 'text' ? tok.resolvedRun.textGradient : undefined;
+    if (tok.kind !== 'text' || !gradient) continue;
+    const key = JSON.stringify(gradient);
+    const sweep = sweeps.get(key) ?? { gradient: drawnGradient(gradient), box, placed };
+    sweeps.set(key, sweep);
+    out.set(tok, sweep);
   }
   return out;
+}
+
+/** The box a gradient of a line's letters is laid in, in the line's own frame. */
+function lineBox(item: TextLineItem, placed: TextSweep['placed']): PathBox {
+  const { line, warp } = item;
+  if (warp?.path) return lettersBox(item, warp, placed);
+  const [xs, words]: [Array<number>, Array<TextToken>] = [[], []];
+  const places = tokenPlaces(line);
+  line.tokens.forEach((tok, i) => {
+    if (tok.kind !== 'text' || tok.isSpace || tok.listMarker === true) return;
+    words.push(tok);
+    xs.push(places[i]!, places[i]! + tok.widthPt);
+  });
+  if (words.length === 0) return EMPTY;
+  const heights = words.map(heightOf);
+  const ascent = Math.max(...heights.map((h) => h.ascent));
+  const descent = Math.max(...heights.map((h) => h.descent));
+  if (warp) return warpedBox(item, warp, ascent, descent);
+  return { minX: Math.min(...xs), minY: -descent, maxX: Math.max(...xs), maxY: ascent };
 }
 
 function heightOf(tok: TextToken): { readonly ascent: number; readonly descent: number } {
-  const { ascender, descender, unitsPerEm } = tok.font.parsed;
+  const { ascender, descender, lineGap, unitsPerEm } = tok.font.parsed;
   const scale = tok.fontSizePt / unitsPerEm;
-  return { ascent: ascender * scale, descent: -descender * scale };
-}
-
-interface Stretch {
-  readonly gradient: ShapeGradient;
-  readonly tokens: Array<TextToken>;
-  readonly from: number;
-  to: number;
-}
-
-/** Letters side by side on the page, as drawn, that are filled alike. */
-function stretchesOf(line: Line): Array<Stretch> {
-  const places = tokenPlaces(line);
-  const out: Array<Stretch> = [];
-  let open: Stretch | undefined;
-  let key = '';
-  for (const i of lineReorders(line) ? lineVisualOrder(line) : line.tokens.keys()) {
-    const tok = line.tokens[i]!;
-    const gradient = tok.kind === 'text' ? tok.resolvedRun.textGradient : undefined;
-    if (tok.kind !== 'text' || !gradient) {
-      open = undefined;
-      continue;
-    }
-    const own = JSON.stringify(gradient);
-    const [from, to] = [places[i]!, places[i]! + tok.widthPt];
-    if (open && own === key) {
-      open.tokens.push(tok);
-      open.to = to;
-    } else {
-      open = { gradient: drawnGradient(gradient), tokens: [tok], from, to };
-      out.push(open);
-      key = own;
-    }
-  }
-  return out;
+  return { ascent: (ascender + lineGap) * scale, descent: -descender * scale };
 }
 
 type Warp = NonNullable<TextLineItem['warp']>;
@@ -109,11 +94,10 @@ function warpedBox(item: TextLineItem, warp: Warp, ascent: number, descent: numb
   };
 }
 
-/** The box of letters set one by one along a path, in the line's own frame. */
+/** The box of the ink of letters set one by one along a path, in the line's own frame. */
 function lettersBox(
   item: TextLineItem,
   warp: Warp,
-  filled: ReadonlySet<TextToken>,
   [a, b, c, d, e, f]: TextSweep['placed'],
 ): PathBox {
   const [xs, ys]: [Array<number>, Array<number>] = [[], []];
@@ -121,15 +105,16 @@ function lettersBox(
   for (const tok of item.line.tokens) {
     const from = cursor;
     cursor += tok.widthPt;
-    if (tok.kind !== 'text' || tok.isSpace || !filled.has(tok)) continue;
-    const wide = [...tok.text].map((ch) => tok.font.measure.textWidthPt(ch, tok.fontSizePt));
+    if (tok.kind !== 'text' || tok.isSpace) continue;
+    const letters = [...tok.text];
+    const wide = letters.map((ch) => tok.font.measure.textWidthPt(ch, tok.fontSizePt));
     const stretch = tokenStretch(tok);
     const baseline = item.baselineY + warpDrop(warp, tok.font.parsed, tok.fontSizePt);
-    const { ascent, descent } = heightOf(tok);
     warpLetters(warp, wide, stretch, from, tok.widthPt, baseline).forEach((m, i) => {
-      if (!m) return;
-      for (const x of [0, wide[i]! * stretch]) {
-        for (const y of [-descent, ascent]) {
+      if (!m || letters[i]!.trim() === '') return;
+      const ink = tok.font.measure.textInkPt(letters[i]!, tok.fontSizePt);
+      for (const x of [ink.left * stretch, (wide[i]! - ink.right) * stretch]) {
+        for (const y of [-ink.below, ink.above]) {
           const [px, py] = [m[0] * x + m[2] * y + m[4] - e, m[1] * x + m[3] * y + m[5] - f];
           // The frame is only turned and moved: what undoes it is its transpose.
           xs.push(px * a + py * b);

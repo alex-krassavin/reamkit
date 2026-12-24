@@ -28,6 +28,7 @@ import type {
   ShapeItem,
   TextLineItem,
   TextToken,
+  Token,
 } from '@/layout/page-doc';
 import type {
   LaidOutPdfDocument,
@@ -36,7 +37,8 @@ import type {
   SectionRenderCtx,
   StyledRenderOptions,
 } from '@/layout/styled-layout';
-import type { PathBox, VectorShape } from '@/core/vector';
+import type { VectorShape } from '@/core/vector';
+import type { LetterRule, RuledStretch } from '@/layout/letter-rules';
 import type { TextSweep } from '@/layout/text-sweep';
 import type { BuildOptions, PdfDocument } from '@/pdf/writer';
 import type { PdfEncryptOptions } from '@/pdf/encryption';
@@ -65,6 +67,13 @@ import {
   settableInOneMatrix,
   washVeil,
 } from '@/layout/line-paint';
+import {
+  flatRuleDepth,
+  isRuled,
+  letterRules,
+  ruleOutlines,
+  ruledStretches,
+} from '@/layout/letter-rules';
 import { textSweeps } from '@/layout/text-sweep';
 import { emitClipPath, emitVectorShape } from '@/pdf/vector-graphics';
 import { buildGradientAlphaMask, buildGradientPattern } from '@/pdf/shading';
@@ -91,12 +100,10 @@ import { createFigure } from '@/pdf/struct-tree';
 import { washPictures } from '@/pdf/washed-pictures';
 import { runBackgroundHex } from '@/core/style-cascade';
 import {
-  isHeavyUnderline,
   isWavyUnderline,
   ruleAlphas,
   underlineDash,
   underlineWaveHalves,
-  wordPlainUnderline,
   wordUnderlineDash,
 } from '@/core/underline-pattern';
 
@@ -341,7 +348,7 @@ function assembleStyledPdf(
     }
     // The lines under and through them are strokes as well as fills.
     for (const tok of item.line.tokens) {
-      if (!isDecorated(tok)) continue;
+      if (!isRuled(tok)) continue;
       const { under, through } = ruleAlphas(tok.resolvedRun);
       wantAlpha(under);
       wantAlpha(through);
@@ -1472,12 +1479,16 @@ function emitPageContent(
   };
   // The sweeps of colours of the line being drawn, and the pattern each is.
   let lineSweeps: ReadonlyMap<TextToken, TextSweep> = new Map();
-  const sweepNames = new Map<PathBox, string>();
+  const sweepNames = new Map<TextSweep, string>();
+  const patternOf = (sweep: TextSweep): string | undefined => {
+    const known = sweepNames.get(sweep) ?? sweepPattern?.(sweep, H);
+    if (known !== undefined) sweepNames.set(sweep, known);
+    return known;
+  };
   /** The operators that fill with a token's sweep, as `fillTo` does with its colour. */
   const fillWith = (sweep: TextSweep): string | undefined => {
-    const known = sweepNames.get(sweep.box) ?? sweepPattern?.(sweep, H);
+    const known = patternOf(sweep);
     if (known === undefined) return undefined;
-    sweepNames.set(sweep.box, known);
     const ops: Array<string> = [];
     if (known !== lastColor) ops.push(`/Pattern cs /${known} scn`);
     lastColor = known;
@@ -1829,6 +1840,112 @@ function emitPageContent(
     lastTz = before.tz;
     lastTc = before.tc;
   };
+  /** The lines under and through a stretch of letters, in the space of the page. */
+  const emitRules = (line: Line, stretch: RuledStretch, baselineY: number): void => {
+    const { tok, x, widthPt: w, from } = stretch;
+    const run = tok.resolvedRun;
+    const { under, through } = letterRules(line, tok);
+    const seen = ruleAlphas(run);
+    const sweep = lineSweeps.get(tok);
+    const pattern = sweep && patternOf(sweep);
+    const paint = (hex: string, stroked = false): void => {
+      const [r, g, b] = hexToRgb01(hex);
+      out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} ${stroked ? 'RG' : 'rg'}`);
+    };
+    // Those of letters filled with a sweep of colours are parts of the one sweep.
+    const paintAsLetters = (stroked = false): void => {
+      if (pattern === undefined) paint(run.colorHex, stroked);
+      else if (stroked) out.push(`/Pattern CS /${pattern} SCN`);
+      else out.push(`/Pattern cs /${pattern} scn`);
+    };
+    const within = (alpha: number, draw: () => void): void => {
+      const state = alphaStateNames?.get(Math.round(alpha * 1000) / 1000);
+      if (state !== undefined) out.push('q', `/${state} gs`);
+      draw();
+      if (state !== undefined) out.push('Q');
+    };
+    const box = (rule: LetterRule, how: 'f' | 'S'): void => {
+      if (rule.dash === undefined && rule.wave === undefined) {
+        const top = formatNumber(baselineY - rule.topPt - rule.depthPt);
+        const depth = formatNumber(rule.depthPt);
+        out.push(`${formatNumber(x)} ${top} ${formatNumber(w)} ${depth} re ${how}`);
+        return;
+      }
+      const drawn = ruleOutlines(rule, x, w).map((corners) => {
+        const at = corners.map(([cx, cy]) => `${formatNumber(cx)} ${formatNumber(baselineY - cy)}`);
+        return `${at.join(' l ').replace(' l ', ' m ')} l h`;
+      });
+      if (drawn.length > 0) out.push(`${drawn.join(' ')} ${how}`);
+    };
+    // The line round the letters goes round their lines too, in a drawing.
+    const outline = line.ruledAsDrawing === true ? run.textOutline : undefined;
+    paintAsLetters();
+    if (under.length > 0 && seen.under > 0) {
+      within(seen.under, () => {
+        // §17.3.2.40 — the rule carries its own colour when the run gives
+        // it one; the strike below always takes the text's.
+        const own = run.underlineColorHex;
+        if (own) paint(own);
+        const inkOfLine = (): void => (own ? paint(own, true) : paintAsLetters(true));
+        // §17.18.99 — the style says how the rule is drawn, not just that
+        // it is: a `thick` one is twice the weight and a `double` is two.
+        // fdo56679.docx rules its sentence thick and red and we drew the
+        // hairline every other style got.
+        const style = run.underline;
+        const word = line.wordUnderlines === true && line.ruledAsDrawing !== true;
+        const { topPt, depthPt: t } = under[0]!;
+        const dashed = word
+          ? wordUnderlineDash(style)
+          : line.ruledAsDrawing === true
+            ? undefined
+            : underlineDash(style, t);
+        if (word && isWavyUnderline(style)) {
+          // Word's wave, a band as high as a plain rule is deep, from the
+          // stretch's start (underlineWaveHalves).
+          inkOfLine();
+          out.push(`${style === 'wavyHeavy' ? '0.96' : '0.24'} w`);
+          const [top, high] = [baselineY - topPt, -flatRuleDepth(tok.fontSizePt)];
+          for (const [sx, sy, ax, ay, bx, by, ex, ey] of underlineWaveHalves(
+            from,
+            x,
+            x + w,
+            top,
+            high,
+            style,
+          )) {
+            out.push(
+              `${formatNumber(sx)} ${formatNumber(sy)} m ${formatNumber(ax)} ${formatNumber(ay)} ` +
+                `${formatNumber(bx)} ${formatNumber(by)} ${formatNumber(ex)} ${formatNumber(ey)} c S`,
+            );
+          }
+        } else if (dashed) {
+          // A pattern has to be STROKED — a filled rectangle has no dash.
+          // Word's runs on from the start of its stretch.
+          const period = dashed.reduce((sum, n) => sum + n, 0);
+          const phase = word ? (x - from) % period : 0;
+          const middle = formatNumber(baselineY - topPt - t / 2);
+          out.push(`${formatNumber(t)} w`);
+          out.push(`[${dashed.map((n) => formatNumber(n)).join(' ')}] ${formatNumber(phase)} d`);
+          inkOfLine();
+          out.push(`${formatNumber(x)} ${middle} m ${formatNumber(x + w)} ${middle} l S`);
+          out.push('[] 0 d');
+        } else {
+          for (const rule of under) box(rule, 'f');
+        }
+        if (own) paintAsLetters();
+      });
+    }
+    // Through the letters, raised or lowered as they are.
+    if (through.length > 0 && seen.through > 0) {
+      within(seen.through, () => {
+        for (const rule of through) box(rule, 'f');
+      });
+    }
+    if (!outline) return;
+    paint(outline.colorHex, true);
+    out.push(`${formatNumber(outline.widthPt)} w 1 j`);
+    for (const rule of [...under, ...through]) box(rule, 'S');
+  };
   // A TURNED line whose glyphs one text matrix cannot set is set flat, token
   // by token, inside a CTM that turns it about its own origin — so its tabs,
   // its stretched spaces and the rules drawn under it turn with it. Turned by
@@ -2072,133 +2189,21 @@ function emitPageContent(
       out.push('Q');
     }
 
-    // §17.3.2.40 `w:u` / §17.3.2.9 `w:strike` — decoration is a path, not a
+    // §17.3.2.40 `w:u` / §17.3.2.37 `w:strike` — decoration is a path, not a
     // glyph, so like the highlight above it is drawn with the text object
     // closed. Trailing spaces are decorated too, which is what a run of them
     // under an underline is for. Gated on a decorated token being present, so
     // a document with none emits byte-identically.
-    if (line.tokens.some(isDecorated)) {
+    if (line.tokens.some(isRuled)) {
       if (inBT) {
         out.push('ET');
         inBT = false;
       }
       out.push('q');
-      let dx: number = originX;
-      // Where the underline the token continues began, and its kind: Word
-      // starts each underlined run's pattern again (Line.wordUnderlines).
-      let stretchX: number = originX;
-      let stretchStyle: string | undefined;
-      for (const tok of drawnTokens) {
-        const w = tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
-        const ruled = isDecorated(tok) ? tok.resolvedRun.underline : 'none';
-        if (ruled === 'none') stretchStyle = undefined;
-        else if (ruled !== stretchStyle) {
-          stretchStyle = ruled;
-          stretchX = dx;
-        }
-        if (isDecorated(tok)) {
-          const thickness = Math.max(0.4, tok.fontSizePt * 0.06);
-          const paint = (hex: string): void => {
-            const [r, g, b] = hexToRgb01(hex);
-            out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} rg`);
-          };
-          paint(tok.resolvedRun.colorHex);
-          const seen = ruleAlphas(tok.resolvedRun);
-          const stateOf = (alpha: number): string | undefined =>
-            alphaStateNames?.get(Math.round(alpha * 1000) / 1000);
-          // §17.18.99 `words` rules the words and leaves the spaces bare (u1).
-          if (
-            tok.resolvedRun.underline !== 'none' &&
-            seen.under > 0 &&
-            !(tok.resolvedRun.underline === 'words' && tok.isSpace)
-          ) {
-            const state = stateOf(seen.under);
-            if (state !== undefined) out.push('q', `/${state} gs`);
-            // §17.3.2.40 — the rule carries its own colour when the run gives
-            // it one; the strike below always takes the text's.
-            if (tok.resolvedRun.underlineColorHex) paint(tok.resolvedRun.underlineColorHex);
-            // §17.18.99 — the style says how the rule is drawn, not just that
-            // it is: a `thick` one is twice the weight and a `double` is two.
-            // fdo56679.docx rules its sentence thick and red and we drew the
-            // hairline every other style got.
-            const style = tok.resolvedRun.underline;
-            const word = line.wordUnderlines === true;
-            // Word sets a plain rule where the face's post table says.
-            const plain = word
-              ? wordPlainUnderline(style, tok.font.parsed, tok.fontSizePt)
-              : undefined;
-            const t = plain?.depthPt ?? (isHeavyUnderline(style) ? thickness * 2 : thickness);
-            const y = baselineY - (plain?.dropPt ?? tok.fontSizePt * 0.12) - t;
-            const dashed = word ? wordUnderlineDash(style) : underlineDash(style, t);
-            if (word && isWavyUnderline(style)) {
-              // Word's wave, a band as high as a plain rule is deep, from the
-              // stretch's start (underlineWaveHalves).
-              const [r, g, b] = hexToRgb01(
-                tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex,
-              );
-              out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} RG`);
-              out.push(`${style === 'wavyHeavy' ? '0.96' : '0.24'} w`);
-              const top = baselineY - tok.fontSizePt * 0.12;
-              for (const [sx, sy, ax, ay, bx, by, ex, ey] of underlineWaveHalves(
-                stretchX,
-                dx,
-                dx + w,
-                top,
-                -thickness,
-                style,
-              )) {
-                out.push(
-                  `${formatNumber(sx)} ${formatNumber(sy)} m ${formatNumber(ax)} ${formatNumber(ay)} ` +
-                    `${formatNumber(bx)} ${formatNumber(by)} ${formatNumber(ex)} ${formatNumber(ey)} c S`,
-                );
-              }
-            } else if (dashed) {
-              // A pattern has to be STROKED — a filled rectangle has no dash.
-              // Word's runs on from the start of its stretch.
-              const period = dashed.reduce((sum, n) => sum + n, 0);
-              const phase = word ? (dx - stretchX) % period : 0;
-              out.push(`${formatNumber(t)} w`);
-              out.push(
-                `[${dashed.map((n) => formatNumber(n)).join(' ')}] ${formatNumber(phase)} d`,
-              );
-              const [r, g, b] = hexToRgb01(
-                tok.resolvedRun.underlineColorHex ?? tok.resolvedRun.colorHex,
-              );
-              out.push(`${formatNumber(r)} ${formatNumber(g)} ${formatNumber(b)} RG`);
-              out.push(
-                `${formatNumber(dx)} ${formatNumber(y + t / 2)} m ` +
-                  `${formatNumber(dx + w)} ${formatNumber(y + t / 2)} l S`,
-              );
-              out.push('[] 0 d');
-            } else {
-              out.push(
-                `${formatNumber(dx)} ${formatNumber(y)} ` +
-                  `${formatNumber(w)} ${formatNumber(t)} re f`,
-              );
-              // The second rule of a `double`, a rule's width below the first.
-              if (style === 'double') {
-                out.push(
-                  `${formatNumber(dx)} ${formatNumber(y - t * 2)} ` +
-                    `${formatNumber(w)} ${formatNumber(t)} re f`,
-                );
-              }
-            }
-            if (tok.resolvedRun.underlineColorHex) paint(tok.resolvedRun.colorHex);
-            if (state !== undefined) out.push('Q');
-          }
-          if (tok.resolvedRun.strike && seen.through > 0) {
-            // Through the letters, raised or lowered as they are.
-            const y = baselineY + (tok.risePt ?? 0) + tok.fontSizePt * 0.26;
-            const state = stateOf(seen.through);
-            if (state !== undefined) out.push('q', `/${state} gs`);
-            out.push(
-              `${formatNumber(dx)} ${formatNumber(y)} ` +
-                `${formatNumber(w)} ${formatNumber(thickness)} re f`,
-            );
-            if (state !== undefined) out.push('Q');
-          }
-        }
-        dx += w;
+      const advance = (tok: Token): number =>
+        tok.widthPt + (tok.kind === 'text' && tok.isSpace ? extraPerSpace : 0);
+      for (const stretch of ruledStretches(line, drawnTokens, advance, originX)) {
+        emitRules(line, stretch, baselineY);
       }
       out.push('Q');
     }
@@ -2788,10 +2793,6 @@ function placeScreen(screen: PlacedScreen): Array<string> {
     'Q',
   ];
 }
-
-/** A text token carrying underline or strikethrough. */
-const isDecorated = (tok: TextLineItem['line']['tokens'][number]): tok is TextToken =>
-  tok.kind === 'text' && (tok.resolvedRun.underline !== 'none' || tok.resolvedRun.strike);
 
 /** The opacities of a line's letters that let something through. Letters not filled at all need none. */
 function textAlphas(item: TextLineItem): Array<number> {

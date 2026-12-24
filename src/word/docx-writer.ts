@@ -4325,7 +4325,8 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   // and FDO77715's small capitals came back in the case they were typed in.
   if (states('caps')) out.push(toggle('w:caps', r.caps));
   if (states('smallCaps')) out.push(toggle('w:smallCaps', r.smallCaps));
-  if (states('strike')) out.push(toggle('w:strike', r.strike));
+  if (r.doubleStrike === true) out.push('<w:dstrike/>');
+  else if (states('strike')) out.push(toggle('w:strike', r.strike));
   // §17.3.2.41/§17.3.2.44 — hidden text stays in the file, and stays hidden.
   if (states('hidden')) out.push(toggle('w:vanish', r.hidden === true));
   if (states('webHidden')) out.push(toggle('w:webHidden', r.webHidden === true));
@@ -5008,7 +5009,8 @@ function rawRunPrXml(r: RunProperties): string {
     ['w:iCs', r.italicCs],
     ['w:caps', r.caps],
     ['w:smallCaps', r.smallCaps],
-    ['w:strike', r.strike],
+    ['w:strike', r.doubleStrike === true ? undefined : r.strike],
+    ['w:dstrike', r.doubleStrike],
     ['w:vanish', r.hidden],
     ['w:webHidden', r.webHidden],
   ];

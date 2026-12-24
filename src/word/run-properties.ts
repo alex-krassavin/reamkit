@@ -146,6 +146,12 @@ export function parseRunProperties(rPr: unknown, themeFonts?: WordThemeFonts): R
     const v = parseToggle(el['w:strike']);
     if (v !== undefined) out.strike = v;
   }
+  // §17.3.2.9 — two lines through the words, in place of the one.
+  if ('w:dstrike' in el) {
+    const v = parseToggle(el['w:dstrike']);
+    if (v !== undefined) out.doubleStrike = v;
+    if (v === true) out.strike = true;
+  }
 
   // §17.3.2.5 / §17.3.2.33 — the run is DISPLAYED in capitals, whatever it
   // stores. Read nowhere, capitalized.docx printed its word in lower case

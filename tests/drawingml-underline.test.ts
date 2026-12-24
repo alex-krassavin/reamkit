@@ -16,7 +16,7 @@ import type { TextToken } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
 import { convertXlsxToPdfSync } from '@/core/converter';
 import { flowRenderOptions } from '@/core/converter/project';
-import { FontRegistry } from '@/core/font';
+import { FontRegistry, parseTtf } from '@/core/font';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 
 const FONTS = {
@@ -83,6 +83,8 @@ describe("a sheet's text box underlined in DrawingML", () => {
       'dotDashHeavy',
       'dotDotDash',
       'dotDotDashHeavy',
+      'wavy',
+      'wavyHeavy',
       'wavyDbl',
     ];
     const runs = runsByKind(sheet(kinds.map((u) => ({ u }))));
@@ -98,7 +100,9 @@ describe("a sheet's text box underlined in DrawingML", () => {
       dotDashHeavy: 'dashDotHeavy',
       dotDotDash: 'dotDotDash',
       dotDotDashHeavy: 'dashDotDotHeavy',
-      wavyDbl: 'wave',
+      wavy: 'wave',
+      wavyHeavy: 'wavyHeavy',
+      wavyDbl: 'wavyDouble',
     });
   });
 
@@ -114,16 +118,21 @@ describe("a sheet's text box underlined in DrawingML", () => {
     expect(runs.get('heavy')?.colorHex).toBe('1F4E79');
   });
 
-  it('strokes a heavy long dash seven weights on and four off, in red', () => {
+  it('draws a heavy long dash in pieces, seven plain depths long and four apart, in red', () => {
     const pdf = new TextDecoder('latin1').decode(
       convertXlsxToPdfSync(sheet([{ u: 'dashLongHeavy', extra: RED_FILL }]), { fonts: FONTS }),
     );
-    const dash = /([\d.]+) w\s+\[([\d.]+) ([\d.]+)\] 0 d\s+1 0 0 RG/u.exec(pdf);
-    expect(dash).not.toBeNull();
-    const [w, on, off] = [dash![1], dash![2], dash![3]].map(Number);
-    expect(on! / w!).toBeCloseTo(7, 1);
-    expect(off! / w!).toBeCloseTo(4, 1);
-    // A heavy rule: twice the weight of a plain one at 20 pt.
-    expect(w).toBeCloseTo(2 * 20 * 0.06, 2);
+    const pieces = /1 0 0 rg\n((?:[\d. ]+ m [\d. l]+ h ?)+)f/u.exec(pdf);
+    const [first, second] = pieces![1]!
+      .split('h')
+      .slice(0, 2)
+      .map((piece) => piece.match(/[\d.]+/gu)!.map(Number));
+    const { underline, unitsPerEm } = parseTtf(FONTS.regular);
+    const plain = (20 * underline!.thickness) / unitsPerEm;
+    const [left, top, right, , , bottom] = first!;
+    expect(right! - left!).toBeCloseTo(7 * plain, 1);
+    expect(second![0]! - right!).toBeCloseTo(4 * plain, 1);
+    // As deep as one and a half plain ones.
+    expect(top! - bottom!).toBeCloseTo(1.5 * plain, 1);
   });
 });

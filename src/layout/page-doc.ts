@@ -525,6 +525,11 @@ export interface Line {
    */
   readonly wordUnderlines?: true;
   /**
+   * §21.1.2.3.9 — the lines under and through the letters are those of the words in a
+   * drawing, on a slide or a sheet, where Office draws them (`letterRules`).
+   */
+  readonly ruledAsDrawing?: true;
+  /**
    * The line of its TEXT alone (the paragraph mark's, on a line with none):
    * what a spacing of more lines adds per line, where a picture on the line
    * adds nothing.

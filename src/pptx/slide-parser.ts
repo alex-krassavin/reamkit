@@ -1833,6 +1833,7 @@ function bulletProps(
     underline: _ruled,
     underlineColorHex: _ruledIn,
     strike: _struck,
+    doubleStrike: _struckTwice,
     ...onLine
   } = base;
   const { textAlpha: _alpha, textGradient: _sweep, plainColor: _plain, ...filled } = onLine;

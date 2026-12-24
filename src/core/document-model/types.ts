@@ -112,6 +112,11 @@ export interface RunProperties {
   /** §17.3.2.40 `w:u @w:color` — the underline's own colour, when it has one. */
   readonly underlineColorHex?: string;
   readonly strike?: boolean;
+  /**
+   * §17.3.2.9 `w:dstrike`, §21.1.2.3.9 `strike="dblStrike"` — two lines through the
+   * words, and not one: `strike` is set too.
+   */
+  readonly doubleStrike?: boolean;
   /** §17.3.2.5 `w:caps` — the run is DISPLAYED in capitals, whatever it stores. */
   readonly caps?: boolean;
   /**

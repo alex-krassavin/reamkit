@@ -195,7 +195,9 @@ export function rPrToRunProps(
     // the "ЮНЫЕ" of its Monotype Corsiva WordArt in Calibri.
     ...(Object.keys(fontFamily).length > 0 ? { fontFamily } : {}),
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
-    ...(strike !== undefined ? { strike: strike !== 'noStrike' } : {}),
+    ...(strike !== undefined
+      ? { strike: strike !== 'noStrike', doubleStrike: strike === 'dblStrike' }
+      : {}),
     ...capsOf(poAttr(rPr, 'cap')),
     ...(undrawnEffects ? { undrawnEffects } : {}),
   };
@@ -268,8 +270,7 @@ export function settleRunProps(run: RunProperties): RunProperties {
  * style it draws. Excel for Mac draws each kind as its own rule (our probe
  * x8y): `dbl` two rules, `heavy` and the heavy patterns a heavier one, the
  * long dash and the dot-dash patterns as such, where we drew every kind as a
- * single rule; `words` it rules under the spaces too, as a single one. The
- * wavy kinds draw as the one wave Ream has.
+ * single rule; `words` it rules under the spaces too, as a single one.
  *
  * @param u The run's `u`.
  * @returns The underline style, or undefined for a value the type lacks.
@@ -299,9 +300,11 @@ function drawingUnderline(u: string): UnderlineStyle | undefined {
     case 'dotDotDashHeavy':
       return 'dashDotDotHeavy';
     case 'wavy':
-    case 'wavyHeavy':
-    case 'wavyDbl':
       return 'wave';
+    case 'wavyHeavy':
+      return u;
+    case 'wavyDbl':
+      return 'wavyDouble';
     default:
       return undefined;
   }

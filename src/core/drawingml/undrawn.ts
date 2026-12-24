@@ -147,14 +147,8 @@ export function tellOfLetters(rPr: PoNode | undefined, tell: TellUndrawn): void 
   if (isPainted(line) && (poAttr(line, 'cmpd') ?? 'sng') !== 'sng') {
     tell('degraded', FEATURES.text, 'a line of several round letters is drawn as one');
   }
-  if (poAttr(rPr, 'u')?.startsWith('wavy') === true) {
-    tell('degraded', FEATURES.text, 'a wavy underline is drawn straight');
-  }
   if (isPainted(childOf(rPr, 'a:uLn'))) {
     tell('degraded', FEATURES.text, 'a line of its own under words is drawn as an underline is');
-  }
-  if (poAttr(rPr, 'strike') === 'dblStrike') {
-    tell('degraded', FEATURES.text, 'words struck through twice are struck through once');
   }
 }
 

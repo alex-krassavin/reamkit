@@ -12,6 +12,7 @@ import type { Run } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import { flowAsTypeset } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
+import { withPlainLetters } from '@/core/style-cascade/libreoffice-letters';
 
 // What a link makes of its words (`a:hlinkClick`, [MS-PPT] InteractiveInfoAtom): the
 // theme's colour for links and a line under them, by the thumbnails PowerPoint left in
@@ -79,7 +80,7 @@ describe('the words of a link on a slide', () => {
     expect(lookOf(words)).toEqual(shown);
   });
 
-  it('take the colour in place of a gradient or of no fill, and keep how clear they are', () => {
+  it('take the colour in place of a gradient, of no fill and of a see-through one', () => {
     const propsOf = (fill: string): Run['properties'] =>
       runsOf(deck(box(run(fill + CLICK))))[0]!.properties;
     const stops =
@@ -91,7 +92,11 @@ describe('the words of a link on a slide', () => {
     const clear = propsOf(
       '<a:solidFill><a:srgbClr val="FF0000"><a:alpha val="40000"/></a:srgbClr></a:solidFill>',
     );
-    expect([clear.colorHex, clear.textAlpha]).toEqual([LINK, 0.4]);
+    expect([clear.colorHex, clear.textAlpha]).toEqual([LINK, undefined]);
+    // LibreOffice lets the page through them all the same.
+    const inLibreOffice = withPlainLetters(clear);
+    expect([inLibreOffice.colorHex, inLibreOffice.textAlpha]).toEqual([LINK, 0.4]);
+    expect(inLibreOffice.underline).toBe('single');
   });
 
   it('are not ruled in LibreOffice where the run says so, but where only its list does', () => {

@@ -165,6 +165,7 @@ import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
 import type { PartOfFrame } from '@/core/drawingml/picture-frame';
 import type { PictureColors, PictureLook, PictureWash } from '@/core/drawingml/picture-colors';
 import type { ScriptPlace } from '@/core/fonts/letter-scripts';
+import { namedFamily } from '@/layout/letter-rules';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { scaledShape } from '@/core/document-model/scaled-shape';
 import { scaledText } from '@/core/metafile/text-size';
@@ -548,6 +549,8 @@ interface LineLeading {
   readonly markerStands?: false;
   /** Whether a face says where in its line of 1.2 times its size the baseline is. */
   readonly sharesLine?: true;
+  /** Whether the lines under and through the letters are a drawing's (`letterRules`). */
+  readonly ruledAsDrawing?: true;
 }
 
 const FLAT_LEADING: LineLeading = { model: 'flat', markLinePt: 0 };
@@ -558,6 +561,7 @@ const POWERPOINT_LEADING: LineLeading = {
   markLinePt: 0,
   markerStands: false,
   sharesLine: true,
+  ruledAsDrawing: true,
 };
 
 /**
@@ -14170,6 +14174,9 @@ function paragraphLeading(pp: ParagraphProperties, options: StyledRenderOptions)
     },
     ...(mathFace ? { mathFace } : {}),
     ...(model === 'word' && options.typesetBy === 'word' ? { blanksStand: true } : {}),
+    ...(model === 'excel' || (model === 'word' && setsSlides(options))
+      ? { ruledAsDrawing: true as const }
+      : {}),
     ...drawingsLeastLine(pp, options, model),
   };
 }
@@ -17809,6 +17816,7 @@ function lineFromRange(
         }
       : {}),
     ...(leading.model === 'libreoffice' ? { whenTight: 'fourFifths' as const } : {}),
+    ...(leading.ruledAsDrawing ? { ruledAsDrawing: true as const } : {}),
     ...(hasMetric
       ? {
           metricHeightPt: over + under + spare,
@@ -17827,11 +17835,8 @@ function lineFromRange(
  * names for such characters, and the face that draws it.
  */
 function slideFaceOf(t: TextToken): SlideFace {
-  const { fontFamily, bold, italic } = t.resolvedRun;
-  const slot = isComplexScript(t.resolvedRun)
-    ? 'cs'
-    : fontSlotOf(t.text.trimStart().codePointAt(0) ?? 0, false, t.listMarker === true);
-  const family = fontFamily[slot] ?? fontFamily.ascii;
+  const { bold, italic } = t.resolvedRun;
+  const family = namedFamily(t);
   return {
     ...(family !== undefined && { family }),
     bold,

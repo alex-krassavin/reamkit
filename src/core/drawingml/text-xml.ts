@@ -277,7 +277,7 @@ function runPrXml(tag: 'a:rPr' | 'a:endParaRPr', r: RunProperties): string {
     flag('b', r.bold) +
     flag('i', r.italic) +
     (isRuled ? ` u="${UNDERLINE[r.underline] ?? r.underline}"` : '') +
-    (r.strike ? ' strike="sngStrike"' : '') +
+    (r.strike ? ` strike="${r.doubleStrike === true ? 'dblStrike' : 'sngStrike'}"` : '') +
     hundredths('kern', r.kerningMinPt) +
     (r.caps ? ' cap="all"' : r.smallCaps ? ' cap="small"' : '') +
     (r.letterSpacingPt ? hundredths('spc', r.letterSpacingPt) : '') +

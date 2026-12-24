@@ -1371,7 +1371,12 @@ function runCss(r: ResolvedRunProperties): string {
   if (r.strike) deco.push('line-through');
   if (deco.length > 0) {
     css.push(`text-decoration-line:${deco.join(' ')}`);
-    const style = underlined ? decorationStyle(r.underline) : undefined;
+    // One kind of line for both: a page has no way to say two.
+    const style = underlined
+      ? decorationStyle(r.underline)
+      : r.doubleStrike === true
+        ? 'double'
+        : undefined;
     if (style) css.push(`text-decoration-style:${style}`);
   }
   // Letters the page shows through, or that have an outline and no fill.

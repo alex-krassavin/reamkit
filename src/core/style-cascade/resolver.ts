@@ -547,6 +547,9 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
   const scriptType = override.scriptType ?? base.scriptType;
   const latinForm = override.latinForm ?? base.latinForm;
   const textOutline = override.textOutline ?? base.textOutline;
+  // Two lines through the words that a layer takes away again leave none.
+  const undone = override.doubleStrike === false && base.doubleStrike === true;
+  const doubleStrike = override.doubleStrike ?? base.doubleStrike;
   // §17.3.2.38 — whether the size is the root's goes with it, as with the
   // automatic colour: a layer that states a size says it is not.
   const sizeDefault =
@@ -565,7 +568,8 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...((override.underlineColorHex ?? base.underlineColorHex)
       ? { underlineColorHex: override.underlineColorHex ?? base.underlineColorHex }
       : {}),
-    strike: override.strike ?? base.strike,
+    strike: override.strike ?? (base.strike && !undone),
+    ...(doubleStrike === true ? { doubleStrike } : {}),
     caps: override.caps ?? base.caps,
     smallCaps: override.smallCaps ?? base.smallCaps,
     ...((override.hidden ?? base.hidden) === true ? { hidden: true } : {}),

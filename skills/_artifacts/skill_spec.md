@@ -4239,6 +4239,63 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### What Excel prints of shapes and of their letters — 2026-12-24, reamkit 1.40.1 (v1 after a79ca20)
+
+- **The probe** is dml1.xlsx, printed by Excel for Mac on 24.12 (12 pages, vector; `.git/wip-slides/excel/dml1.pdf`, with what
+  each shape states in `probes/probe-dml1.py`). PowerPoint was not asked: DrawingML is drawn by one engine in Office, so what is
+  measured here is taken to hold for a slide as well.
+- **Change, shapes of a slide and of a sheet (.pptx, .ppt, .xlsx), PDF and SVG:**
+  - _The lines under and through letters_ stand where their face says: from `post` underlinePosition down by
+    underlineThickness, and from OS/2 yStrikeoutPosition down by yStrikeoutSize. They were 0.12 and 0.26 of the size from the
+    baseline and 0.06 deep in every face. Excel rounds both to whole points; Arial at 16, 24 and 32 pt, Calibri at 20 and
+    Calibri Bold at 28 fit to the point.
+  - _The face is the one the text names_, not the one that stands in for it: Calibri says 232 and 134 (of 2048), Carlito 103
+    and 194, and Arial Bold's line is 215 deep where Arimo Bold's is 150. `src/core/fonts/face-rules.ts` has the four
+    numbers of 62 families of Office and macOS; another family's are those of the face that draws it.
+  - _The kinds of `u`_, by Excel's print of probe x8y (every kind at 20 and 28 pt): a heavy line begins a plain one's depth
+    higher and is one and a half as deep (it was two); the pieces of a dotted, dashed or dot-dashed one are counted in
+    depths of a plain one, heavy or not, 1 on and 1 off, 3 and 2, 7 and 4 (dots were 1 and 2, dashes 4 and 3); the wavy
+    kinds are zigzags, which were drawn straight and told as a loss. A line round broken lines goes round each piece.
+  - _Raised and lowered letters_ take both lines with them, by the size they are drawn in. The one under them stayed.
+  - _Two lines_ under them are half as deep each, one above the place of a single one and one at it; `strike="dblStrike"` has two
+    through them, as deep as one, a depth above and below its place. It was drawn as one and told as a loss.
+  - _Letters filled with a gradient_ have both lines in it, as parts of the same sweep; they had its mean colour.
+  - _Hollow letters with a line round them_ have hollow lines with that line round them, once round all of the run.
+  - _The box of a gradient_ is the whole line's: from its first letter to its last, plain words included, blanks at the end not,
+    and as high as the line of its tallest face, the gap over the letters with it. It was that of the letters with the gradient
+    alone. Letters along a path have it over the box of their ink.
+  - _Linked words_ are solid (see "The look of linked words on a slide").
+- **Change, .docx:** `w:dstrike` (§17.3.2.9) is read and written: two lines through the words. They had none, and a run
+  struck through twice on a slide came into a .docx with one, as one in a sheet's box did into an .xlsx.
+- **Under 'libreoffice'** the lines, the links and the gradients are as they were, but for a wavy line, which is one.
+- **Open for Word:** its plain lines stand by the face that draws them (`wordPlainUnderline`), measured with Arial alone;
+  the numbers of the face the text names are in `face-rules.ts` for that change too.
+- **Inferred:** how far apart two lines through letters stand in Word; the line round each piece of a broken line; the
+  numbers of Aptos Display, which no machine here has, are Aptos's; that a bullet has no part in a gradient's box; blanks at
+  the start of a line, which are left out of it.
+- **Measured, and drawn otherwise by Ream; open, each a change of its own:**
+  - A gradient `path="shape"` in an ellipse goes by the ellipse, not by its box; a circle with `a:fillToRect` at a corner runs
+    from that corner to a circle about the middle of the box, 1.024 of half its diagonal; Ream has a circle about the corner.
+  - A shape's line with `algn="in"` lies wholly inside its edge; Ream centres it.
+  - A join that is not stated is round, of shapes, lines and letters; Ream has a mitre in shapes.
+  - `cmpd`: `dbl` is 1/3, 1/3 and 1/3 of the width, `thickThin` 60, 20 and 20 % from outside in, `thinThick` 20, 20 and 60 %,
+    `tri` 1/6, 1/6, 1/3, 1/6 and 1/6; a dash breaks all of them alike. Ream has one line, and says so.
+  - A gradient of a line runs over the box of the shape and half the line's width on each side.
+  - A group with an effect casts one shadow, that of all its members, under all of them. A shadow of letters is a solid copy.
+  - A shape before a camera turned by `rev` is turned anticlockwise with its words; Ream leaves it, and says so.
+  - A picture on a sheet has the ground, line and shadow its `xdr:spPr` states; Ream draws them on slides only.
+  - A line of nothing but raised letters is as high as one of letters that are not.
+  - `textWave1` follows the curve of presetTextWarpDefinitions; Ream's is flatter, after LibreOffice.
+- **A quirk of the print, not followed:** a gradient from red to wholly clear is solid in it, in shapes and letters.
+- **In the code** `src/layout/letter-rules.ts` says where each line stands, `src/layout/text-sweep.ts` where a gradient runs,
+  for the PDF and the SVG alike. HTML leaves both to the browser: one kind of line for a run that is ruled and struck.
+- **Counted:** of 496 decks 32 change, 20 to the eye, by 0.47 % of a page at the most (customGeo.pptx, slide 31); five sheets with
+  such letters and one Word file, whose twice struck words had no line. No page count changes, no HTML but of slide-sections
+  (its link is solid) and of that Word file. Seen beside LibreOffice's: the ten that change most, each nearer to it.
+- **Checks:** `tests/letter-rules.test.ts` (new, twelve), `tests/double-strike.test.ts` (new, five),
+  `tests/slide-letters.test.ts` (nine new or rewritten), and cases of `tests/slide-links.test.ts`, `tests/drawingml-underline.test.ts` and
+  `tests/undrawn-losses.test.ts`. 29 of them fail on the code before.
+
 ### The lines under and through see-through letters — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
 
 - **Change, PDF and SVG:** the line under words and the one through them let through what the letters do, and are not there
@@ -4246,13 +4303,13 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   the words with a colour of its own (`a:uFill`, `w:u/@w:color`) stays solid. HTML had it so: the browser takes the lines
   from the letters.
 - **The line through raised or lowered letters** goes through them where they stand (`a:rPr@baseline`, `w:position`,
-  `w:vertAlign`); it stood where it would on letters of the line itself. The line under them stays where it was.
+  `w:vertAlign`); it stood where it would on letters of the line itself. In Word the line under them stays where it was, in a
+  shape of a slide or a sheet it goes with them (see "What Excel prints of shapes").
 - **By LibreOffice's page** of a deck of ours: the lines of words at 30 % are as faint as they are, a blue line under words
   struck in their own colour stays blue, and raised words are struck where they stand. It raises the line under them too.
-- **Inferred, no print:** that Office paints both lines with the letters' fill, that a hollow run has none, that Word and
-  PowerPoint strike raised letters through their own middle, and where the line under raised words stands.
-- **Differences left:** a highlight behind see-through letters is solid, where LibreOffice's is as faint as they are; the line
-  under letters filled with a gradient has one colour.
+- **Measured in Excel's print of dml1:** both lines have the letters' fill, and a hollow run has none but for the line round
+  its letters, which goes round them. **Inferred, no print:** the same of Word, and where it strikes raised letters.
+- **Differences left:** a highlight behind see-through letters is solid, where LibreOffice's is as faint as they are.
 - **Seen:** slide-sections.pptx, slide 7, the line under a link at 41 %: the one page of the 200 corpus files with a
   see-through colour that changes. No corpus file strikes raised letters.
 - **Checks:** four tests in `tests/slide-letters.test.ts`, all failing on the code before.
@@ -4607,17 +4664,18 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   the words' own, still ruled). Microsoft's help page "Remove the underline from hyperlink text" knows no way to be rid of
   the line but a link on a shape over the words, so a run's `u="none"` is not obeyed.
 - **By LibreOffice's page of a deck of ours** (18 lines), both profiles: the colour stands for a gradient and for `a:noFill`
-  as well, and leaves a see-through fill as clear as it was; a double rule stays double; a link with an empty or a dead
+  as well (LibreOffice leaves a see-through fill as clear as it was, Office fills it); a double rule stays double; a link with an empty or a dead
   relationship and no action is none; an action that does nothing in a .ppt (action 0) is none.
 - **Under 'libreoffice'** the words of a run that itself says `u="none"` have no line, as LibreOffice has them; an inherited
   `none` does not count. It keeps the words' colour for `hlinkClr val="hlink"` too, which [MS-ODRAWXML] says is the theme's:
   not followed.
 - **The bullet or number** before linked words has the look they would have without the link, and no bullet is ruled or struck
   through for the words after it, linked or not (LibreOffice's page and the thumbnails agree).
-- **Inferred:** that Excel draws linked words in a shape so (its own dialog links a shape, not words; LibreOffice does); what
-  PowerPoint makes of a link's transparency; the scheme's seventh colour in a .ppt, which [MS-PPT] does not name, by
-  LibreOffice's pages of 41246-1.ppt; and that a hollow run with a link (`a:noFill` and a line round the letters) is filled
-  with the link's colour (keyframes.pptx's "Score", slide 27), where LibreOffice has no line round letters to tell by.
+- **Measured in Excel's print of dml1** (24.12): linked words of a shape in the theme's colour, ruled under `u="none"` too,
+  solid whatever their own fill let through (they were as clear as that), and a hollow run with a line round its letters
+  filled with the link's colour, the line round its underline as well.
+- **Inferred:** that PowerPoint has a link's transparency as Excel has; the scheme's seventh colour in a .ppt, which
+  [MS-PPT] does not name, by LibreOffice's pages of 41246-1.ppt.
 - **Not done:** the colour of a link already followed (`folHlink`: a deck does not say which were).
 - **In the code** `src/pptx/text-links.ts`; `PlainColor.underline` for LibreOffice's missing line.
 - **Counted:** 16 of 496 decks change to the eye, 47 pages, two of them .ppt (41246-1, 2cade576), 7.8 % of a page at the most
@@ -4664,7 +4722,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   shape; `vert`) to 2 pt.
 - **Insets that leave the words no width** (212.6 pt from the right in a box of 114.8 pt, tdf128206.pptx) leave them at the
   middle between the two, as LibreOffice and PowerPoint's thumbnail have it: ours went to the left one. Slides and sheets only.
-- **Inferred for Office:** the middle of words that wrap, and of words anchored at the middle or the foot of their shape.
+- **Measured in Excel's print of dml1** (24.12): words turned by 90, 180 and 30°, wrapped and not, anchored at the top, the
+  middle and the foot, stand where Ream has them.
 - **Not done:** a camera from any other side (`lat`, `lon` or another preset, tdf140865Wordart3D.pptx) is still a loss, and so
   is that of a shape itself (`p:spPr/a:scene3d`). The .docx reader does not read a text's camera; whether Word turns words by
   it is unknown (LibreOffice leaves them level in a .docx, those we write from a deck among them). Unwrapped `vert="vert"`
@@ -4682,8 +4741,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   has neither, where any other shape has a white fill and a black line: 23884_defense.ppt has 63 such and LibreOffice draws
   each of them bare.
 - **The line stands wholly outside the picture:** the white one of 60810.pptx's portraits, 15 pt wide, hides nothing of them
-  in LibreOffice. **Inferred for Office**, no print. It is drawn over the picture, since a viewer rounds a picture outward to
-  whole pixels, which hid half of a line of 1 pt.
+  in LibreOffice, and in Excel's print of dml1, round a square picture and one cut to an ellipse, `algn="in"` or not. It is
+  drawn over the picture, since a viewer rounds a picture outward to whole pixels, which hid half of a line of 1 pt.
 - **A crop** (`a:srcRect`, §20.1.8.55, "a negative percentage specifies an outset"): one that goes past the picture's edge
   leaves that room free, and the fill is seen there (54542_cropped_bitmap.pptx, and `cropFrom*` of 23884_defense.ppt's second
   slide). An EMF or WMF is cut as a photograph is; ours was squeezed whole into the frame (tdf149206.pptx).
@@ -4724,8 +4783,9 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   tdf114848.pptx (a title of two lines, each from the first colour to the last) and tdf125573_FontWorkScaleX.pptx (arched
   WordArt, yellow at the top of the letters and red at their foot). WordArt stretched onto its shape has the gradient
   over the shape's box, WordArt along a path over the box of its letters.
-- **Inferred, no print:** the box of a line is as wide as its letters with that gradient and as high as their ascent and
-  descent; letters side by side with equal gradients share one; a line round letters with no `w` is 0.75 pt, as a shape's is.
+- **Measured in Excel's print of dml1** (24.12): the box is the whole line's, plain words and all; see "What Excel prints of
+  shapes". A line round letters with no `w` has the 0.75 pt of a shape's; Excel prints 1 pt, but it rounds a letter's line to
+  whole points.
 - **Seen in PowerPoint's thumbnails:** `a:noFill` letters are not there (tdf118776.pptx) but for the line round them
   (keyframes.pptx), and an `a:ln` that names no fill draws no line (tdf114848.pptx).
 - **Differences from LibreOffice kept on purpose** (the maintainer's decision, 23.12): letters with `a:noFill` and a line are
