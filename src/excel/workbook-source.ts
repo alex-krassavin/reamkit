@@ -3,14 +3,15 @@
 
 import type { DocumentInfo } from '@/core/document-model';
 import type { SheetDoc } from '@/core/ir/sheet';
-import type { StoredRelationship } from '@/core/opc';
+import type { StoredPart, StoredRelationship } from '@/core/opc';
 import type { XlsxStyles } from '@/core/spreadsheet-model';
 import type { ThemePalette } from '@/excel/styles-parser';
 
 import { OpcPackage, PartKeeper, isOoxmlRel, parseCoreProperties } from '@/core/opc';
 import { parseXlsxStyles } from '@/excel/styles-parser';
 import { parseWorkbook } from '@/excel/workbook-parser';
-import { buildThemePalette, infoFromCore, readXlsxToSheetDoc } from '@/excel/xlsx-reader';
+import { buildThemePalette, infoFromCore } from '@/excel/xlsx-reader';
+import { isOfOffice2007 } from '@/core/drawingml/chart-parser';
 import { sameTree } from '@/core/same-tree';
 
 const WORKBOOK_PART = 'xl/workbook.xml';
@@ -43,6 +44,10 @@ const READ_OF_A_SHEET = new Set([
   ...['control', 'ctrlProp', 'activeXControl', 'oleObject', 'package'],
 ]);
 
+const CT_CHART = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
+/** The look Excel offers for a chart ([MS-ODRAWXML] §2.24.3), and the theme it was made in (§20.1.6.12). */
+const OF_A_CHART = /\/(?:chartStyle|chartColorStyle|themeOverride)$/;
+
 /** A sheet of the file a workbook was read from. */
 export interface StoredSheet {
   readonly name: string;
@@ -72,6 +77,10 @@ export interface WorkbookSource {
   readonly properties: ReadonlyArray<StoredRelationship>;
   /** The data it carries for others: a document library's columns, a form. */
   readonly data: ReadonlyArray<StoredRelationship>;
+  /** Whether Office 2007 wrote it, whose charts mean another thing by what they leave out. */
+  readonly isOf2007: boolean;
+  /** Its charts by their places, those that lead to nothing but their look and their theme. */
+  readonly charts: ReadonlyMap<string, StoredPart>;
   /** What kinds of part it and its sheets lead to that neither this nor the tree has (`connections`). */
   readonly others: ReadonlyArray<string>;
 }
@@ -133,9 +142,10 @@ export function workbookSource(xlsx: Uint8Array): WorkbookSource | undefined {
   const core = xmlOf('docProps/core.xml');
   const ofPackage = carried('', CARRIED);
   const ofWorkbook = carried(WORKBOOK_PART, DATA);
+  const { sheets, office2007 } = parseWorkbook(workbook);
   return {
     workbook,
-    sheets: parseWorkbook(workbook).sheets.map(({ name, sheetId, relationshipId }) => {
+    sheets: sheets.map(({ name, sheetId, relationshipId }) => {
       const lead = rels.find(({ id }) => id === relationshipId);
       const path = lead && pkg.resolveRelatedPart(WORKBOOK_PART, lead)?.path;
       const part = path === undefined ? undefined : xmlOf(path);
@@ -148,8 +158,26 @@ export function workbookSource(xlsx: Uint8Array): WorkbookSource | undefined {
     ...(core ? { core: { xml: core, read: infoFromCore(parseCoreProperties(core)) } } : {}),
     properties: ofPackage.filter(({ type }) => PROPERTIES.test(type)),
     data: [...ofPackage.filter(({ type }) => DATA.test(type)), ...ofWorkbook],
+    isOf2007: office2007 || isOfOffice2007(pkg),
+    charts: chartsOf(pkg),
     others,
   };
+}
+
+function chartsOf(pkg: OpcPackage): ReadonlyMap<string, StoredPart> {
+  const keeper = new PartKeeper(pkg, ({ type, targetMode }) => {
+    return targetMode !== 'External' && OF_A_CHART.test(type);
+  });
+  const isWhole = ({ path, relationships }: StoredPart): boolean =>
+    relationships.length === pkg.getPartRelationships(path).length &&
+    relationships.every(({ target }) => typeof target !== 'string' && isWhole(target));
+  return new Map(
+    pkg.listParts().flatMap((path): Array<[string, StoredPart]> => {
+      if (pkg.contentTypeOf(path) !== CT_CHART) return [];
+      const part = keeper.keep(path, pkg.requirePart(path));
+      return part && isWhole(part) ? [[path, part]] : [];
+    }),
+  );
 }
 
 /**
@@ -157,14 +185,14 @@ export function workbookSource(xlsx: Uint8Array): WorkbookSource | undefined {
  * read may repeat them, and is not to bring back what has been taken out of them.
  *
  * @param doc  The workbook.
- * @param xlsx The file it was read from.
+ * @param file It as its file is read.
  * @returns Whether every sheet is there, by its name, with the same cells.
  */
-export function hasSameCells(doc: SheetDoc, xlsx: Uint8Array): boolean {
+export function hasSameCells(doc: SheetDoc, file: SheetDoc): boolean {
   const said = ({ sheets, sharedStrings, sharedStringRuns }: SheetDoc): unknown => [
     sheets.map(({ name, grid }) => [name, grid.cells]),
     sharedStrings,
     sharedStringRuns,
   ];
-  return sameTree(said(readXlsxToSheetDoc(xlsx)), said(doc));
+  return sameTree(said(file), said(doc));
 }

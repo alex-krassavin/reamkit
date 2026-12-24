@@ -63,7 +63,10 @@ describe('the copies a chart keeps of its cells (§21.2.2.121 numCache, §21.2.2
     `<c:ser><c:idx val="0"/><c:order val="0"/><c:tx>${ref('str', '$B$1', 'Salaries')}</c:tx>` +
     `<c:cat>${ref('str', '$A$2:$A$3', 'Alice', 'Bob')}</c:cat>` +
     `<c:val>${ref('num', '$B$2:$B$3', 81234, 95678)}</c:val></c:ser>` +
-    '</c:barChart></c:plotArea></c:chart></c:chartSpace>';
+    '<c:axId val="1"/><c:axId val="2"/></c:barChart>' +
+    '<c:catAx><c:axId val="1"/><c:scaling/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>' +
+    '<c:valAx><c:axId val="2"/><c:scaling/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>' +
+    '</c:plotArea></c:chart></c:chartSpace>';
   const doc = readXlsxToSheetDoc(
     buildXlsx({
       rows: [
@@ -97,18 +100,39 @@ describe('the copies a chart keeps of its cells (§21.2.2.121 numCache, §21.2.2
     expect(part(CHART)).toMatch(/<c:val>.*<c:ptCount val="2"\/><c:pt idx="1"><c:v>95678</);
   });
 
-  it('stay with cells that have not been worked out', () => {
+  const NOT_WORKED_OUT = '<c r="B2"><f>LEN(CELL("filename"))</f></c>';
+
+  it('stay with cells the file has no results of', () => {
+    const file = zipSync({
+      ...unzipSync(doc.source!),
+      'xl/worksheets/sheet1.xml': strToU8(
+        strFromU8(unzipSync(doc.source!)['xl/worksheets/sheet1.xml']!).replace(
+          /<c r="B2"[^>]*>.*?<\/c>/,
+          NOT_WORKED_OUT,
+        ),
+      ),
+    });
+    const given = readXlsxToSheetDoc(file);
+    expect(given.sheets[0]!.grid.cells.find((c) => c.uncalculated)).toMatchObject({ row: 1 });
+    expect(written(given).part(CHART)).toContain('<c:v>81234</c:v>');
+  });
+
+  it('are left out where a cell was given a formula nobody has worked out', () => {
     const [sheet] = doc.sheets;
     const cells = sheet!.grid.cells.map((cell) =>
       cell.row === 1 && cell.column === 1
         ? { ...cell, rawValue: '', formula: { text: 'NOW()' }, uncalculated: true as const }
         : cell,
     );
-    const { part } = written({
+    const { part, withText } = written({
       ...doc,
       sheets: [{ ...sheet!, grid: { ...sheet!.grid, cells } }],
     });
-    expect(part(CHART)).toContain('<c:v>81234</c:v>');
+    expect(withText('81234')).toEqual([]);
+    expect(part(CHART)).toContain(
+      '<c:val><c:numRef><c:f>Sheet1!$B$2:$B$3</c:f></c:numRef></c:val>',
+    );
+    expect(part(CHART)).toContain('<c:v>Alice</c:v>');
   });
 });
 

@@ -268,8 +268,11 @@ describe('the files Ream writes', () => {
     expect(xml).not.toContain('txPr>');
   });
 
-  it('tell a workbook without one, and a document', async () => {
-    const plain = await partOf(book(), 'xlsx', 'xl/charts/chart1.xml');
+  it('tell a workbook that cannot keep its own, and a document', async () => {
+    // A beta of Excel 2007 had other names for a theme, which Excel does not know.
+    const beta = THEME.replaceAll('drawingml/2006/main', 'drawingml/2006/3/main');
+    expect(beta).not.toBe(THEME);
+    const plain = await partOf(book(beta), 'xlsx', 'xl/charts/chart1.xml');
     expect(plain).toMatch(/<\/c:tx><c:spPr><a:solidFill>/);
     const docx = await partOf(book(THEME), 'docx', 'word/charts/chart1.xml');
     expect(docx).toContain('<a:srgbClr val="10A10B"/>');

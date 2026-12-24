@@ -163,7 +163,7 @@ export function chartSpaceXml(source: Chart, cells?: ChartCellSource, keepsTheme
     `<c:chartSpace xmlns:c="${C_NS}" xmlns:a="${A_NS}" xmlns:r="${R_NS}">` +
     (cells?.date1904 || chart.dateAxis?.date1904 ? '<c:date1904 val="1"/>' : '') +
     `<c:roundedCorners val="${chart.roundedCorners ? 1 : 0}"/>` +
-    styleXml(automatic) +
+    chartStyleXml(automatic) +
     '<c:chart>' +
     titleXml(chart.title, partOf(chart, 'title'), 0, chart.title === automatic?.title) +
     `<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/>` +
@@ -200,8 +200,13 @@ function dataTableXml(chart: Copied): string {
   );
 }
 
-/** The style a chart's automatic parts go by, as Office 2010 and later write it where it is theirs. */
-function styleXml({ style = 2, greyRules }: ChartAutomatic = {}): string {
+/**
+ * The style a chart's automatic parts go by, as Office 2010 and later write it where it is theirs.
+ *
+ * @param automatic What the application draws by itself.
+ * @returns `c:style`, in an `mc:AlternateContent` where its rules are grey; nothing for the usual one.
+ */
+export function chartStyleXml({ style = 2, greyRules }: ChartAutomatic = {}): string {
   const old = `<c:style val="${whole(style, 1, 48)}"/>`;
   if (!greyRules) return style === 2 ? '' : old;
   return (

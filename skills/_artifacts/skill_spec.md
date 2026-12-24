@@ -1453,6 +1453,36 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### A chart nobody changed goes back as its file had it — 2026-12-24, reamkit 1.40.1 (v1 after the hidden zeros)
+
+- **Change:** a written .xlsx has a chart's own part again, by the conditions of the entry on what a written workbook gets back. It was
+  always written from the tree, which has of a chart what is drawn: its colours by the theme's names, the look Excel offers for it, the page it prints on by itself, `c:lang`,
+  ids and extensions were gone without a word. What is written from the tree still says now what it has no more ("a chart is written anew, without …").
+- **Where:** `writer/stored-charts.ts` (which goes back), `writer/chart-content.ts` (what may stand in it), `writer/chart-of-2007.ts`, `workbook-source.ts` (`charts`).
+- **The list** is the schema: every element of §21.2.2 with its children in their order and number, as in a DTD, DrawingML's fills, lines and texts, five extensions by `uri`
+  (labels of cells and their range, `c16:uniqueId`, the colour of bars below zero, `#N/A` as blank) and the `mc:AlternateContent` of `c14:style`. What is not on it, or not where it belongs,
+  keeps the chart out: pictures, links, shapes over it, a workbook of its own, the tie to a pivot table, a part with a document type. Comments are taken out. The parts it may lead to are its colours,
+  its style and its theme. The extensions' names are from [MS-ODRAWXML] and the files of the corpus.
+- **Unchanged** is a chart that is in the tree what the file, read again, gives, in a workbook written with the file's theme and its count of days. One that had no theme is written without one, and its charts go back too.
+  A theme by names Excel does not know (a beta of 2007) is not written: the charts are told their colours, as before.
+- **Its copies of cells** (`c:numCache`, `c:strCache`) stay where the cells hold what they did, and are written anew where they do not. Copies of another workbook stay with the link to it. Where a reference is a name that is not
+  worked out here (a table's column, a formula) and cells have changed, the copy is left out and that is a loss: a spreadsheet program works it out. Until now such a chart kept old values.
+  Where the old copy is all there is (`#REF!`), or an extension repeats cells that changed, the chart is written from the tree.
+- **A chart of Office 2007 is not given back to the letter.** It leaves out what is off, and a reader takes that for on wherever `docProps/app.xml` does not say version 12 (the entry on what an absent element means). A
+  written workbook names no program, so what was left out is put in: `delete` 0, tick marks `out` and `none`, `overlay` 0, `smooth` 0, `varyColors` 0 and the like, `c14:style` beside the style for its grey rules. Given back to the letter,
+  WithChart, WithTwoCharts and WithThreeCharts (.xlsx) had bent lines and crossing tick marks in LibreOffice. `c:plotVisOnly` is not put in, no print has settled it. Labels that
+  leave out what those around them show are not known to have it off: such a chart is written from the tree. No corpus file has one.
+- **Counted:** 46 charts of 33 corpus books: 22 go back to the letter, 15 of Office 2007 with what they left out, 4 of 123233_charts.xlsx and 2 of clone_sheet.xlsx with an order or a comment put right, 3 from the tree
+  with their losses (forum-mso-de-104083 and WithChartSheet are of pivot tables, 65016 has categories without a source). 27 of the 654 written books are other than before; no PDF, SVG, HTML or Markdown is.
+- **LibreOffice** prints 18 of the 855 pages of these books otherwise than v1's copies, each nearer to the original's: 45544.xlsx page 4 is 0.0002 of its pixels off for 0.0340, 64450.xlsx page 4 none for 0.0387, whose
+  copy had the words "Axis Title" by its axes. 15 of 32 copies print as their originals do, 12 before.
+- **Costs:** a book with charts is read a second time when it is written. All 654 books: 30.3 s for 29.4.
+- **Inferred:** that Excel takes what is put in for what Office 2007 left out; no such book has been opened in Excel.
+- **Docs:** `scope.md`. **Skills:** none speaks of it.
+- **Losses** of what no page shows (a trend line) are told of a written .xlsx only where the chart is written from the tree, once: what the chart's own losses name is not named among what it is written without.
+- **Checks:** `tests/xlsx-writer-charts.test.ts` (34, of which 14 fail on the code before), `tests/chart-losses.test.ts` (1), `tests/chart-copy-unsaid.test.ts` (one put on a theme that is not written),
+  `tests/xlsx-writer-changed.test.ts` (one made stricter).
+
 ### A sheet that hides its noughts prints none — 2026-12-24, reamkit 1.40.1 (v1 after the pieces of a text in its cell)
 
 - **Change:** §18.3.1.87 `showZeros="0"` and [MS-XLS] Window2's fDspZerosRt: a cell whose value is nought is blank in PDF, SVG,
@@ -1623,7 +1653,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   - **Elements of a sheet, to come:** `sheetPr` (tab colour, outline, code name), `sheetViews`, `sheetCalcPr`, `scenarios`, `autoFilter`, `sortState`, `dataConsolidate`, `phoneticPr`, `cellWatches`, `ignoredErrors`, `picture`, `drawing`, `legacyDrawing`,
     `legacyDrawingHF`, `tableParts`, and `controls` where they are form controls. What the tree has of a sheet (its columns, merges, breaks, page
     setup, headers, rules, validations, links) is written from the tree, as now.
-  - **Parts of a sheet, to come:** drawings with their charts, pictures and diagrams, comments, threaded comments with their persons, tables, pivot
+  - **Parts of a sheet, to come:** drawings with their pictures and diagrams, comments, threaded comments with their persons, tables, pivot
     tables with their caches, slicers, the settings of form controls and of printers.
   - **Never:** macros and names of macros, ActiveX controls, embedded objects, links by DDE and OLE, connections and query tables, maps to XML. What
     leans on one of them goes with it or becomes plain: the table of a query becomes a table, a pivot table over a connection its cells.
@@ -1640,7 +1670,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   shows. Proven by changing a cell, writing, and looking for the old text in every part of the package (`tests/xlsx-writer-changed.test.ts`; over the
   corpus `.git/wip-excel-data/roundtrip/leak.mts` puts another number in every cell).
   - **Texts** (`sharedStrings.xml`): one that no cell shows any more keeps its place, empty. Five books have some from the start.
-  - **Charts:** their copies of numbers, names and categories are written from the cells, wherever these are in the workbook and worked out
+  - **Charts** go back since 2026-12-24 (the entry on a chart nobody changed); their copies of numbers, names and categories are written from the cells, wherever these are in the workbook and worked out
     (`writer/chart-values.ts`). What is a chart's own stays with the tree's chart: a title or labels once taken from a cell, a pivot chart's copy
     of its table, a list typed in.
   - **Tables:** the header cells are the names of the columns. In 94 tables of the corpus 323 of 325 names are the header cell's text to the letter, blanks

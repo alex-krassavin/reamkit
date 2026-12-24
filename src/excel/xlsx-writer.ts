@@ -14,6 +14,7 @@
 
 import type { DocumentWriter, WriteResult } from '@/core/ir/adapters';
 import type { SheetDoc, SheetTheme } from '@/core/ir/sheet';
+import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { WorkbookColors } from '@/excel/styles-parser';
 import type { RuleTables } from '@/excel/writer/rules-xml';
 import type { OwnSheet } from '@/excel/writer/sheet-settings';
@@ -34,6 +35,7 @@ import { booksRead, externalBookPart } from '@/excel/writer/external-books';
 import { hyperlinksXml } from '@/excel/writer/links-xml';
 import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
 import { writeSheetDrawing } from '@/excel/writer/sheet-drawing-part';
+import { StoredCharts } from '@/excel/writer/stored-charts';
 import { leftOfSheet } from '@/excel/writer/sheet-losses';
 import { CT_VML, writeSheetNotes } from '@/excel/writer/sheet-notes-part';
 import {
@@ -60,6 +62,7 @@ import {
 } from '@/excel/writer/properties';
 import { protectionXml } from '@/excel/writer/protection-xml';
 import { hasSameCells, workbookSource } from '@/excel/workbook-source';
+import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { sameTree } from '@/core/same-tree';
 import { formatNumbers, leftOfStyles, storedStylesXml, stylesXml } from '@/excel/writer/styles-xml';
 import { extendedValidationsXml, validationsXml } from '@/excel/writer/validations-xml';
@@ -130,10 +133,12 @@ export function writeXlsx(given: SheetDoc): WriteResult {
   const { doc: sheet, losses: headers } = withHeaderNames(allowed);
   const losses: Array<Loss> = [...programs, ...headers];
   const file = sheet.source && workbookSource(sheet.source);
+  let itself: SheetDoc | undefined;
+  const asItWas = (): SheetDoc => (itself ??= readXlsxToSheetDoc(sheet.source!));
+  let hasSame: boolean | undefined;
+  const isSame = (): boolean => (hasSame ??= hasSameCells(given, asItWas()));
   const { source, left: repeated } =
-    file && mayRepeat(file) && !hasSameCells(given, sheet.source)
-      ? withoutRepeats(file)
-      : { source: file, left: [] };
+    file && mayRepeat(file) && !isSame() ? withoutRepeats(file) : { source: file, left: [] };
   const parts = new PartCollection();
   const media = new MediaParts(sheet.resources, parts);
   const workbookRels: Array<Relationship> = [];
@@ -143,12 +148,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
     return id;
   };
   let tableCounter = 0;
-  const cells = chartCellSource(
-    sheet.sheets,
-    sheet.definedNames,
-    workbookPrinter(sheet.sharedStrings, sheet.styles, sheet.date1904),
-    sheet.date1904,
-  );
+  const cells = cellsOf(sheet);
 
   // What a colour of the written workbook can point at: the slots of its theme,
   // or of the one Excel takes for a workbook without, and the usual palette.
@@ -167,11 +167,17 @@ export function writeXlsx(given: SheetDoc): WriteResult {
   };
 
   const stored = source?.styles;
-  // By the theme too: the colours of the part go by it.
-  const isStored =
-    sameTree(stored?.read, sheet.styles) &&
-    sameTree(source?.theme, sheet.theme?.xml) &&
-    !theme === !sheet.theme;
+  // By the theme too: the colours of the part, and of the charts, go by it.
+  const hasItsTheme = sameTree(source?.theme, sheet.theme?.xml) && !theme === !sheet.theme;
+  const isStored = hasItsTheme && sameTree(stored?.read, sheet.styles);
+  const charts = new StoredCharts(
+    (hasItsTheme && source?.charts) || new Map(),
+    source?.isOf2007 === true,
+    sheet,
+    asItWas,
+    isSame,
+    cellsOf,
+  );
   const [front, windows] = [frontSheet(sheet), windowsOf(source)];
   // §18.3.1.12 — a sheet that is nothing but its chart, as long as it has one.
   const isChart = sheet.sheets.map(
@@ -202,6 +208,7 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       media,
       losses,
       cells,
+      charts,
       keepsTheme: theme !== undefined,
     });
     const drawingRelId = drawing === undefined ? undefined : 'rIdDraw';
@@ -509,6 +516,15 @@ function worksheetXml(
     '</worksheet>'
   );
 }
+
+/** What the charts of a workbook read of its cells. */
+const cellsOf = (doc: SheetDoc): ChartCellSource =>
+  chartCellSource(
+    doc.sheets,
+    doc.definedNames,
+    workbookPrinter(doc.sharedStrings, doc.styles, doc.date1904),
+    doc.date1904,
+  );
 
 // §18.3.1.12 `<chartsheet>` — a sheet that is its chart and the page it prints on.
 function chartSheetXml(

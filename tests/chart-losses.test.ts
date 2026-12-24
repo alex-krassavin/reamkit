@@ -300,4 +300,19 @@ describe("what a workbook's pages leave out", () => {
     expect(said(losses)).toEqual([LOST]);
     expect(losses[0]?.where).toBe('sheet "Sheet1"');
   });
+
+  it('is told of none of a chart that goes back as it was', async () => {
+    const line = '<c:trendline><c:trendlineType val="linear"/></c:trendline>';
+    const axis = (id: number, at: string, other: number): string =>
+      `<c:axId val="${id}"/><c:scaling/><c:axPos val="${at}"/><c:crossAx val="${other}"/>`;
+    const whole = chartXml(
+      `<c:barChart><c:barDir val="col"/>${ser(line)}<c:axId val="1"/><c:axId val="2"/></c:barChart>` +
+        `<c:catAx>${axis(1, 'b', 2)}</c:catAx><c:valAx>${axis(2, 'l', 1)}</c:valAx>`,
+    );
+    const book = FILES.xlsx(whole);
+    const { losses, bytes } = await Ream.parse(book).convertWithReport('xlsx');
+    expect(losses).toEqual([]);
+    expect(new TextDecoder().decode(unzipSync(bytes)['xl/charts/chart1.xml'])).toBe(whole);
+    expect(said((await Ream.parse(book).convertWithReport('html')).losses)).toEqual([LOST]);
+  });
 });

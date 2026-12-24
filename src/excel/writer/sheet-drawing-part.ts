@@ -1,7 +1,7 @@
 // The drawing of a written sheet and the parts it leads to: its charts, its
 // pictures, those its shapes are filled with, and the addresses they are linked to.
 
-import type { LinkTarget, ShapeBlock, ShapeFill } from '@/core/document-model';
+import type { Chart, LinkTarget, ShapeBlock, ShapeFill } from '@/core/document-model';
 import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { DrawnTextLoss } from '@/core/drawingml/text-xml';
 import type { Loss } from '@/core/ir';
@@ -9,6 +9,7 @@ import type { Sheet, SheetChartRef, SheetDoc, SheetImageRef } from '@/core/ir/sh
 import type { PartCollection, Relationship } from '@/core/opc';
 import type { DrawnObject } from '@/excel/writer/drawing-xml';
 import type { MediaParts } from '@/excel/writer/media';
+import type { StoredCharts } from '@/excel/writer/stored-charts';
 import type { TellUndrawn } from '@/core/drawingml/shape-losses';
 
 import { chartLosses } from '@/core/drawingml/chart-losses';
@@ -41,6 +42,8 @@ export interface DrawingContext {
   readonly losses: Array<Loss>;
   /** The workbook's cells, which its charts name. */
   readonly cells: ChartCellSource;
+  /** Its charts as its file had them. */
+  readonly charts: StoredCharts;
   /** Whether the workbook has the theme its charts were read with. */
   readonly keepsTheme: boolean;
 }
@@ -89,24 +92,40 @@ class SheetDrawing {
   }
 
   addChart(ref: SheetChartRef, n: number): void {
-    const { cells, parts, keepsTheme } = this.ctx;
     const chart = this.doc.chartData?.get(ref.chartPartPath);
     if (!chart) {
       this.lose('dropped', FEATURES.charts, 'a chart frame had no resolved data and was dropped');
       return;
     }
-    const unread = chart.type === 'unknown' ? [] : chartLosses(chart);
-    for (const { severity, detail } of [...unread, ...chartSpaceLosses(chart, cells)]) {
-      this.lose(severity, FEATURES.charts, detail);
+    const stored = this.ctx.charts.chartAt(ref.chartPartPath, chart);
+    const target = stored ? this.ctx.parts.place(stored.part) : this.chartAnew(ref, chart);
+    if (stored?.lacksCopies) {
+      const detail =
+        'cells have changed and a chart may plot them, by a name that is not worked out here: ' +
+        'it is written without a copy of them, for a spreadsheet program to work out';
+      this.lose('degraded', FEATURES.charts, detail);
     }
-    const xml = chartSpaceXml(withValuesOf(chart, cells), cells, keepsTheme);
-    const target = parts.add('xl/charts/chart1.xml', CT_CHART, xml);
     const relId = this.lead({ kind: 'chart', target });
     const linkId = this.linkId(ref.link);
     this.objects.push({
       place: ref,
       xml: (id) => chartFrameXml(ref, nameXml(id, `Chart ${n}`, ref.altText, linkId), relId),
     });
+  }
+
+  // A chart from the tree, and what is not in it told.
+  private chartAnew(ref: SheetChartRef, chart: Chart): string {
+    const { cells, charts, parts, keepsTheme } = this.ctx;
+    const unread = chart.type === 'unknown' ? [] : chartLosses(chart);
+    for (const { severity, detail } of [...unread, ...chartSpaceLosses(chart, cells)]) {
+      this.lose(severity, FEATURES.charts, detail);
+    }
+    const xml = chartSpaceXml(withValuesOf(chart, cells), cells, keepsTheme);
+    const left = charts.leftOf(ref.chartPartPath, xml);
+    if (left.length > 0) {
+      this.lose('degraded', FEATURES.charts, `a chart is written anew, without ${left.join(', ')}`);
+    }
+    return parts.add('xl/charts/chart1.xml', CT_CHART, xml);
   }
 
   addPicture(image: SheetImageRef, n: number): void {

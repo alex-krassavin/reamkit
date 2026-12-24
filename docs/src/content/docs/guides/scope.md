@@ -282,7 +282,9 @@ An `.xlsx` that is written again opens on the sheet it opened on, keeps its very
 sheets, its cell styles by name, its own properties and the data it carries for other
 programs. A cell that was changed does not live on elsewhere in the file: charts, the
 column names of tables and the texts follow the cells, and what Ream cannot read goes
-back only while every cell is what it was. What is protected stays protected, in an `.xls` that is written as `.xlsx` too:
+back only while every cell is what it was. A chart nobody changed goes back as the file had
+it, with its colours by the theme and the look Excel offers for it; one that was changed is
+written from what Ream draws, and what it lacks then is reported. What is protected stays protected, in an `.xls` that is written as `.xlsx` too:
 the workbook, its sheets, their cells and the ranges left open, by the passwords they had,
 of which a file holds only a hash. Pictures stand where they stood, held by the same cells,
 with the part of them that is shown, their turn, their words and their link, and those of an
