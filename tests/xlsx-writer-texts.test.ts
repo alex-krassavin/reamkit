@@ -8,6 +8,7 @@ import { buildXls, hlinkRec, numberRec } from './fixtures/build-xls';
 import { buildXlsx } from './fixtures/build-xlsx';
 import type { Loss } from '@/core/ir';
 import type { SheetDoc } from '@/core/ir/sheet';
+import { projectSheetDoc } from '@/excel/sheet-to-flow';
 import { readXlsToSheetDoc } from '@/excel/xls/biff-reader';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { writeXlsx } from '@/excel/xlsx-writer';
@@ -83,6 +84,12 @@ describe('the runs of a text (§18.4.4)', () => {
     ]);
   });
 
+  it('are not those of a text a caller put in its place', () => {
+    const first = readXlsxToSheetDoc(texts(RUNS));
+    const { part } = again({ ...first, sharedStrings: ['new'] });
+    expect(part('xl/sharedStrings.xml')).toContain('<si><t xml:space="preserve">new</t></si>');
+  });
+
   it('that say nothing of their font are not the cell’s', () => {
     const first = readXlsxToSheetDoc(
       texts('<si><r><rPr><b/></rPr><t>a</t></r><r><rPr><b val="0"/></rPr><t>b</t></r></si>'),
@@ -92,18 +99,76 @@ describe('the runs of a text (§18.4.4)', () => {
   });
 });
 
+describe('a text that stands in its cell (§18.3.1.53)', () => {
+  const inline = (is: string): SheetDoc =>
+    readXlsxToSheetDoc(
+      book((parts) => ({
+        [SHEET]: parts[SHEET]!.replace(
+          /<sheetData>[\s\S]*<\/sheetData>/,
+          `<sheetData><row r="1"><c r="A1" t="inlineStr"><is>${is}</is></c></row></sheetData>`,
+        ),
+      })),
+    );
+  const RICH =
+    '<r><t>Last </t></r><r><rPr><b/><sz val="7"/><color rgb="FFFF0000"/><rFont val="Arial"/></rPr><t>run</t></r>';
+  const runsOnPage = (doc: SheetDoc): Array<unknown> => {
+    const table = projectSheetDoc(doc).body.find((el) => el.kind === 'table');
+    const [first] = table?.kind === 'table' ? table.table.rows[0]!.cells[0]!.content : [];
+    if (first?.kind !== 'paragraph') throw new Error('expected words');
+    return first.paragraph.runs.map(({ text, properties: { bold, colorHex, fontSizePt } }) => [
+      text,
+      bold ?? false,
+      colorHex,
+      fontSizePt,
+    ]);
+  };
+
+  it('has the fonts of its pieces, on the page and in a written .xlsx', () => {
+    const first = inline(RICH);
+    const [cell] = first.sheets[0]!.grid.cells;
+    expect(cell).toMatchObject({ type: 'inlineStr', inlineText: 'Last run' });
+    expect(cell!.inlineRuns).toHaveLength(2);
+    expect(runsOnPage(first)[1]).toEqual(['run', true, 'FF0000', 7]);
+    const { second, part } = again(first);
+    expect(second.sheets[0]!.grid.cells).toEqual(first.sheets[0]!.grid.cells);
+    expect(part(SHEET)).toContain('<r><rPr><b/><sz val="7"/><color rgb="FFFF0000"/>');
+  });
+
+  it('has no pieces where none has a font of its own', () => {
+    const doc = inline('<r><t>more </t></r><r><t>text</t></r>');
+    expect(doc.sheets[0]!.grid.cells[0]).toMatchObject({ inlineText: 'more text' });
+    expect(doc.sheets[0]!.grid.cells[0]!.inlineRuns).toBeUndefined();
+  });
+
+  it('is the one a caller put in its place, and not in the pieces of the old', () => {
+    const first = inline(RICH);
+    const [sheet] = first.sheets;
+    const cells = sheet!.grid.cells.map((cell) => ({ ...cell, inlineText: 'new' }));
+    const changed = { ...first, sheets: [{ ...sheet!, grid: { ...sheet!.grid, cells } }] };
+    expect(runsOnPage(changed)).toEqual([['new', false, '000000', 11]]);
+    const xml = again(changed).part(SHEET);
+    expect(xml).toContain('<is><t xml:space="preserve">new</t></is>');
+    expect(xml).not.toContain('Last');
+  });
+});
+
 describe('the palette of a workbook (§18.8.27)', () => {
   it('is its own again, and a colour that goes by a number still does', () => {
     const own = Array.from({ length: 64 }, (_, i) => (i === 12 ? '123456' : '00FF00'));
     const first = readXlsxToSheetDoc(
-      book(() => ({
+      book((parts) => ({
         'xl/styles.xml':
           `<styleSheet xmlns="${MAIN}"><fonts count="1"><font><sz val="11"/><color indexed="12"/>` +
           '<name val="Arial"/><family val="2"/></font></fonts><fills count="1"><fill><patternFill/></fill></fills>' +
           '<borders count="1"><border/></borders><cellXfs count="1"><xf/></cellXfs><colors><indexedColors>' +
           `${own.map((hex) => `<rgbColor rgb="00${hex}"/>`).join('')}</indexedColors></colors></styleSheet>`,
+        [SHEET]: parts[SHEET]!.replace(
+          '<sheetData>',
+          '<sheetPr><tabColor indexed="12"/></sheetPr><sheetData>',
+        ),
       })),
     );
+    expect(first.sheets[0]!.grid.tabColor).toBe('123456');
     const { second, part } = again(first);
     expect(first.styles.fonts[0]).toMatchObject({ colorHex: '123456', family: 2 });
     expect(second.styles.palette).toEqual(first.styles.palette);

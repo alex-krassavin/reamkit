@@ -50,7 +50,7 @@ import {
   sheetExtensionsXml,
   viewsXml,
 } from '@/excel/writer/sheet-settings';
-import { sharedStringsXml } from '@/excel/writer/strings-xml';
+import { richTextXml, sharedStringsXml } from '@/excel/writer/strings-xml';
 import { frontSheet, leftOfWorkbook, windowsOf, workbookXml } from '@/excel/writer/workbook-xml';
 import {
   mayRepeat,
@@ -452,7 +452,7 @@ function worksheetXml(
       const format = style === undefined ? '' : ` s="${style}" customFormat="1"`;
       const outline = outlineAttributes(outlineByRow.get(r));
       return `<row r="${r + 1}"${format}${heightAttrs}${hidden}${outline}>${cells
-        .map((c) => cellXml(c, sharedStrings))
+        .map((c) => cellXml(c, sharedStrings, tables.colors))
         .join('')}</row>`;
     })
     .join('');
@@ -564,8 +564,12 @@ function tableXml(t: ExcelTable, id: number): string {
   );
 }
 
-function cellXml(cell: WorksheetCell, sharedStrings: ReadonlyArray<string>): string {
-  const { formula, styleIndex, inlineText } = cell;
+function cellXml(
+  cell: WorksheetCell,
+  sharedStrings: ReadonlyArray<string>,
+  colors: WorkbookColors,
+): string {
+  const { formula, styleIndex, inlineText, inlineRuns } = cell;
   const formulaTag = formulaXml(formula);
   // §18.18.11 — the text a formula comes to stands in its cell (`str`), not among
   // the workbook's own.
@@ -583,7 +587,7 @@ function cellXml(cell: WorksheetCell, sharedStrings: ReadonlyArray<string>): str
     (type === 'n' ? '' : ` t="${type}"`) +
     (formula?.spills ? ' cm="1"' : '');
   if (type === 'inlineStr') {
-    return `${start}><is><t xml:space="preserve">${escapeCellText(inlineText ?? '')}</t></is></c>`;
+    return `${start}><is>${richTextXml(inlineText ?? '', inlineRuns, colors)}</is></c>`;
   }
   const inner = formulaTag + (value === '' ? '' : `<v>${escapeCellText(value)}</v>`);
   return inner === '' ? `${start}/>` : `${start}>${inner}</c>`;

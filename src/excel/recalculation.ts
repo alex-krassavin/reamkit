@@ -490,7 +490,13 @@ function same(a: Scalar, b: Scalar): boolean {
 
 /** A cell with a new result. */
 function withResult(cell: WorksheetCell, value: Scalar): WorksheetCell {
-  const { uncalculated: _, inlineText: _text, valueMetadataIndex: _vm, ...rest } = cell;
+  const {
+    uncalculated: _,
+    inlineText: _text,
+    inlineRuns: _runs,
+    valueMetadataIndex: _vm,
+    ...rest
+  } = cell;
   switch (value.t) {
     case 'num':
       return { ...rest, type: 'n', rawValue: String(value.v) };

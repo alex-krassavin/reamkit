@@ -1453,6 +1453,20 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### A text that stands in its cell keeps the fonts of its pieces — 2026-12-24, reamkit 1.40.1 (v1 after the symbol fonts of sheets)
+
+- **Change:** the runs of an inline string (§18.3.1.53 `is`) are read with their fonts (`WorksheetCell.inlineRuns`), drawn in them and
+  written back, as those of a shared one are. The text was whole and in the cell's font, and nothing was said.
+- **One rule for both:** `parseRichText` reads either, `richTextXml` writes either, and `piecesOf` leaves the pieces out where they no
+  longer say the text: a caller who put another text among the shared ones had the old words written and drawn.
+- **Colours:** `parseWorksheet` takes the workbook's colours whole. A rule or a tab that names an indexed colour the workbook has
+  replaced (§18.8.27) had the usual one of that number.
+- **Corpus:** three workbooks have runs in inline strings, bug66675.xlsx alone with fonts (4 cells, each piece as its cell is): its
+  pages look as before, and a written .xlsx has the runs. No page changes.
+- **Skills, docs:** `scope.md`, cell formatting.
+- **Checks:** `tests/xlsx-writer-texts.test.ts`: the pieces read, drawn and written; a changed text in both places; the tab's colour
+  from the workbook's own palette. Three fail on the code before.
+
 ### Words of a sheet in a symbol font are what the font draws — 2026-12-24, reamkit 1.40.1 (v1 after the raised cell fonts)
 
 - **Change:** a cell, a note or an .xls text box set in Wingdings, Wingdings 2 or 3, Webdings or Symbol shows what the font draws:

@@ -20,6 +20,7 @@ import type { Vocabulary } from '@/excel/writer/stored-elements';
 import { openElement } from '@/core/opc';
 import { sameTree } from '@/core/same-tree';
 import { parsePrinterSettings } from '@/excel/printer-settings';
+import { workbookColorsOf } from '@/excel/styles-parser';
 import { parseWorksheet } from '@/excel/worksheet-parser';
 import {
   StoredElements,
@@ -151,7 +152,12 @@ export function ownSheet(
     stored,
     ...(xml === undefined
       ? {}
-      : { read: parseWorksheet(new TextEncoder().encode(xml), source!.palette) }),
+      : {
+          read: parseWorksheet(
+            new TextEncoder().encode(xml),
+            workbookColorsOf(source!.palette, source!.styles?.read),
+          ),
+        }),
     ...(printer ? { printer } : {}),
     ...(background ? { background } : {}),
     ...(isLost

@@ -88,6 +88,18 @@ export interface WorkbookColors {
 export const DEFAULT_WORKBOOK_COLORS: WorkbookColors = { indexed: INDEXED_COLORS };
 
 /**
+ * What a colour outside the style table can point at: a run's of a text, a note's, a rule's.
+ *
+ * @param theme  The workbook's theme colours.
+ * @param styles Its style table, which may have indexed colours of its own.
+ * @returns The colours.
+ */
+export const workbookColorsOf = (
+  theme: ThemePalette,
+  styles: Pick<XlsxStyles, 'palette'> | undefined,
+): WorkbookColors => ({ theme, indexed: styles?.palette ?? DEFAULT_WORKBOOK_COLORS.indexed });
+
+/**
  * Parse `xl/styles.xml` (§18.8) into the {@link XlsxStyles} table the renderer
  * consumes: custom number formats, fonts, fills, borders, the cell formats
  * (`cellXfs` — each indexing font/fill/border/numFmt + optional alignment) and the

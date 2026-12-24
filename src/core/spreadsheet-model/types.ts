@@ -41,6 +41,8 @@ export interface WorksheetCell {
   readonly rawValue: string;
   /** For `inlineStr` the stored text lives in `<is><t>` rather than `<v>`. */
   readonly inlineText?: string;
+  /** §18.4.4 `<is><r>` — its pieces, where they have fonts of their own; `inlineText` in all. */
+  readonly inlineRuns?: ReadonlyArray<SheetRichRun>;
   /** Index into the workbook's `cellXfs` (`xl/styles.xml`). 0 means default style. */
   readonly styleIndex?: number;
   /**

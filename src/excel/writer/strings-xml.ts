@@ -5,6 +5,7 @@ import type { Sheet } from '@/core/ir/sheet';
 import type { SheetRichRun } from '@/core/spreadsheet-model';
 import type { WorkbookColors } from '@/excel/styles-parser';
 
+import { piecesOf } from '@/excel/shared-strings-parser';
 import { fontColorXml } from '@/excel/writer/styles-xml';
 import { MAIN_NS, XML_DECL, escapeAttr, escapeCellText } from '@/excel/writer/xml';
 
@@ -26,6 +27,23 @@ export function richRunsXml(runs: ReadonlyArray<SheetRichRun>, colors: WorkbookC
       return `<r>${own && `<rPr>${own}</rPr>`}${textXml(text)}</r>`;
     })
     .join('');
+}
+
+/**
+ * §18.4.8 CT_Rst — what a text is, inside its `<si>` or its cell's `<is>`.
+ *
+ * @param text   The text.
+ * @param runs   Its pieces, where it has any.
+ * @param colors What a colour of the written workbook can point at.
+ * @returns The elements: the text's pieces, or the text.
+ */
+export function richTextXml(
+  text: string,
+  runs: ReadonlyArray<SheetRichRun> | undefined,
+  colors: WorkbookColors,
+): string {
+  const pieces = piecesOf(text, runs);
+  return pieces ? richRunsXml(pieces, colors) : textXml(text);
 }
 
 // §18.4.7 — CT_Font by another name, and `rFont` for the face's.
@@ -69,8 +87,7 @@ export function sharedStringsXml(
   }
   const items = strings.map((text, i) => {
     if (!shown.has(i)) return '<si><t/></si>';
-    const own = runs?.[i];
-    return `<si>${own && own.length > 0 ? richRunsXml(own, colors) : textXml(text)}</si>`;
+    return `<si>${richTextXml(text, runs?.[i], colors)}</si>`;
   });
   return (
     XML_DECL +

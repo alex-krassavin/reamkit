@@ -5,7 +5,6 @@
 // Document-derived state only; caller conversion options stay with the
 // converter/facade.
 
-import type { WorkbookColors } from '@/excel/styles-parser';
 import type { Chart, DocumentInfo } from '@/core/document-model';
 import type { CoreProperties, Relationship } from '@/core/opc';
 import type { ChartTextDefaults } from '@/core/drawingml/chart-text';
@@ -62,7 +61,7 @@ import {
 import { bytesInclude, packageHasPart } from '@/core/bytes';
 import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { parseChartShapes } from '@/excel/chart-shape-parser';
-import { DEFAULT_WORKBOOK_COLORS } from '@/excel/styles-parser';
+import { workbookColorsOf } from '@/excel/styles-parser';
 import { langOfCharset } from '@/core/fonts/scripts';
 import { OLD_THEME_RULE_GREY, isOfOffice2007 } from '@/core/drawingml/chart-parser';
 import { noDiagramOverrideLoss } from '@/pptx/slide-parser';
@@ -214,11 +213,7 @@ export function readXlsxToSheetDoc(
 
   const stylesData = pkg.getPart(STYLES_PART);
   const styles = stylesData ? parseXlsxStyles(stylesData, themePalette) : EMPTY_XLSX_STYLES;
-  // What a colour outside the style table can point at: a run's of a text, a note's.
-  const colors: WorkbookColors = {
-    theme: themePalette,
-    indexed: styles.palette ?? DEFAULT_WORKBOOK_COLORS.indexed,
-  };
+  const colors = workbookColorsOf(themePalette, styles);
   const sharedStringsData = pkg.getPart(SHARED_STRINGS_PART);
   // texts feed every consumer (round-trip, value resolution); runs (W6) carry
   // per-run rich formatting for the strings that have it.
@@ -296,7 +291,7 @@ export function readXlsxToSheetDoc(
     if (!sheetRel) continue;
     const resolved = pkg.resolveRelatedPart(WORKBOOK_PART, sheetRel);
     if (!resolved) continue;
-    let worksheet = parseWorksheet(resolved.data, themePalette);
+    let worksheet = parseWorksheet(resolved.data, colors);
     worksheet = withPrinterPageSetup(
       worksheet,
       pkg,

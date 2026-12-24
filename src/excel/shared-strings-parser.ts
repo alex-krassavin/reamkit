@@ -84,20 +84,49 @@ export function parseSharedStrings(
   const texts: Array<string> = [];
   const runs: Array<ReadonlyArray<SheetRichRun> | undefined> = [];
   for (const item of items) {
-    const parsed = extractSi(item, colors);
-    texts.push(capLen(parsed.text));
+    const parsed = parseRichText(item, colors);
+    texts.push(parsed.text);
     runs.push(parsed.runs);
   }
   return { texts, runs };
 }
 
-interface ParsedSi {
+/** A text and its pieces, which it has only where a run states a font (≥ 1 `<r>` with an `<rPr>`). */
+export interface RichText {
   readonly text: string;
-  // Present only when the <si> is rich (≥ 1 <r> with a formatting <rPr>).
   readonly runs: ReadonlyArray<SheetRichRun> | undefined;
 }
 
-function extractSi(si: unknown, colors: WorkbookColors): ParsedSi {
+/**
+ * §18.4.8 CT_Rst — a text of the workbook's (`<si>`) or of a cell's own (`<is>`): a bare
+ * `<t>`, or a sequence of runs.
+ *
+ * @param si     The parsed node.
+ * @param colors What a run's colour can point at.
+ * @returns The text, no more of it than a cell holds, and its pieces.
+ */
+export function parseRichText(si: unknown, colors: WorkbookColors): RichText {
+  const { text, runs } = extractSi(si, colors);
+  return { text: capLen(text), runs };
+}
+
+/**
+ * The pieces a text is shown and written in: those it is stated in, unless a caller has put
+ * other words in its place.
+ *
+ * @param text The text.
+ * @param runs Its pieces, where it has any.
+ * @returns The pieces; undefined for a text in one font.
+ */
+export function piecesOf(
+  text: string | undefined,
+  runs: ReadonlyArray<SheetRichRun> | undefined,
+): ReadonlyArray<SheetRichRun> | undefined {
+  if (!runs || runs.length === 0) return undefined;
+  return runs.map((run) => run.text).join('') === text ? runs : undefined;
+}
+
+function extractSi(si: unknown, colors: WorkbookColors): RichText {
   if (typeof si === 'string') return { text: si, runs: undefined };
   if (typeof si === 'number') return { text: String(si), runs: undefined };
   if (!si || typeof si !== 'object') return { text: '', runs: undefined };

@@ -63,6 +63,7 @@ import type { Loss } from '@/core/ir/loss';
 import type { Pt } from '@/core/ir';
 import type { DrawingBox, SeatedWords, WordsAcross } from '@/excel/column-bands';
 import type { FormattedValue, NumberFormatPart } from '@/core/number-format';
+import { piecesOf } from '@/excel/shared-strings-parser';
 import { FEATURES } from '@/core/ir/features';
 import { eighthPtToPt, halfPtToPt, pt, twipsToPt } from '@/core/ir';
 import { firstStrongDirection } from '@/core/bidi';
@@ -2108,6 +2109,9 @@ function gridBody(
         : ws
           ? resolveCellText(ws, sharedStrings, styles, date1904)
           : '';
+      // A text in several fonts (E-SHEET W6) is one document-model run per <r>,
+      // each layering its <rPr> over the cell font; every other stays a single run.
+      const richRuns = ws && richRunsOf(ws, sharedStrings, print.sharedStringRuns);
       // Whether a General number is too wide for every way General may write it.
       let generalOverflow = false;
       // General is not a fixed format: a spreadsheet shows as many decimals as
@@ -2332,12 +2336,9 @@ function gridBody(
       // rotated or shrinkToFit cell is exempt) so the rendered text matches Calc's.
       // A cell its format FILLS (`@*-`) is as wide as its box by definition and
       // runs nowhere: Excel's PDF shows `#` where its text is too long for it.
-      // (A shared string set in rich runs is drawn from its runs, not its
-      // format's pieces, and so has no fill.)
-      const fill =
-        ws?.type === 's' && (print.sharedStringRuns?.[Number(ws.rawValue)]?.length ?? 0) > 0
-          ? undefined
-          : fillOf(shown);
+      // (A text in several fonts is drawn from its runs, not its format's
+      // pieces, and so has no fill.)
+      const fill = richRuns ? undefined : fillOf(shown);
       // Words alone run on: Excel shows a number that does not fit as a row of
       // `#`, and `fill` (§18.18.40) repeats the text inside its cell.
       const runsOn =
@@ -2665,13 +2666,6 @@ function gridBody(
               ...(indentAtRight ? { indentRight: indentPt } : { indentLeft: indentPt }),
             }
           : baseParaProps;
-      // A shared-string cell whose index carries rich runs (E-SHEET W6) emits one
-      // document-model run per <r>, each layering its <rPr> over the cell font;
-      // every other cell stays a single run.
-      const richRuns =
-        ws && ws.type === 's' && print.sharedStringRuns
-          ? print.sharedStringRuns[Number(ws.rawValue)]
-          : undefined;
       // How far the cell's font is drawn from the size it states: the print scale, and what shrink-to-fit takes off.
       const drawnShare = richRuns
         ? (runProps.fontSizePt ?? DEFAULT_FONT_PT) /
@@ -2679,23 +2673,22 @@ function gridBody(
         : 1;
       // A value whose format leaves blanks or fills the cell is laid out in
       // its pieces, one run each (formatNumberParts).
-      const pieces = richRuns && richRuns.length > 0 ? undefined : laidOutParts(shown);
-      const cellRuns: Array<Run> =
-        richRuns && richRuns.length > 0
-          ? richRuns.map((rr) => ({
-              text: rr.text,
-              properties: richRunProps(runProps, rr, drawnShare),
+      const pieces = richRuns ? undefined : laidOutParts(shown);
+      const cellRuns: Array<Run> = richRuns
+        ? richRuns.map((rr) => ({
+            text: rr.text,
+            properties: richRunProps(runProps, rr, drawnShare),
+            ...(href ? { href } : {}),
+          }))
+        : pieces
+          ? pieces.map((part) => ({
+              ...partRun(part),
+              properties: runProps,
               ...(href ? { href } : {}),
             }))
-          : pieces
-            ? pieces.map((part) => ({
-                ...partRun(part),
-                properties: runProps,
-                ...(href ? { href } : {}),
-              }))
-            : text.length > 0
-              ? [{ text, properties: runProps, ...(href ? { href } : {}) }]
-              : [];
+          : text.length > 0
+            ? [{ text, properties: runProps, ...(href ? { href } : {}) }]
+            : [];
       const shownRuns = cutsLetters && !wrapText ? firstLetters(cellRuns) : cellRuns;
       // A cell is a single paragraph of its runs, or one for each hard break.
       // An EMPTY cell contributes no content at all — not an empty paragraph.
@@ -3300,6 +3293,18 @@ function hasRule(borders: CellBorders | undefined): boolean {
   return [borders?.top, borders?.right, borders?.bottom, borders?.left].some(
     (b) => b !== undefined && b.style !== 'none',
   );
+}
+
+/** The pieces of a cell's text, where they have fonts of their own. */
+function richRunsOf(
+  { type, rawValue, inlineText, inlineRuns }: WorksheetCell,
+  texts: ReadonlyArray<string>,
+  runs: PrintModelOptions['sharedStringRuns'],
+): ReadonlyArray<SheetRichRun> | undefined {
+  if (type === 'inlineStr') return piecesOf(inlineText, inlineRuns);
+  // (One without a value holds nothing, and not the first string.)
+  if (type !== 's' || rawValue === '') return undefined;
+  return piecesOf(texts[Number(rawValue)], runs?.[Number(rawValue)]);
 }
 
 // Layer a rich-text run's own <rPr> over the cell's base font (E-SHEET W6). The

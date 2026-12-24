@@ -47,9 +47,9 @@ import type {
   XlsxPageSetup,
   XlsxPrintOptions,
 } from '@/core/spreadsheet-model';
-import type { ThemePalette, WorkbookColors } from '@/excel/styles-parser';
-import { INDEXED_COLORS } from '@/core/indexed-colors';
-import { parseDxf, workbookColorHex } from '@/excel/styles-parser';
+import type { WorkbookColors } from '@/excel/styles-parser';
+import { DEFAULT_WORKBOOK_COLORS, parseDxf, workbookColorHex } from '@/excel/styles-parser';
+import { parseRichText } from '@/excel/shared-strings-parser';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { isFormatRule } from '@/excel/conditional-format';
 import { parseCellRef } from '@/excel/cell-reference';
@@ -97,7 +97,10 @@ const parser = new XMLParser({
  * and table parts). `r=` is optional on `<row>`/`<c>`; absent indices are inferred
  * from document order. A malformed root or missing `sheetData` yields an empty grid.
  */
-export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWorksheet {
+export function parseWorksheet(
+  data: Uint8Array,
+  colors: WorkbookColors = DEFAULT_WORKBOOK_COLORS,
+): ParsedWorksheet {
   const xml = resolveInternalEntities(decoder.decode(data));
   const tree = parser.parse(xml) as Record<string, unknown>;
   // §18.3.1.99 `<chartsheet>` — a sheet that is nothing but a chart. It has no
@@ -136,12 +139,9 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     legacyNode && typeof legacyNode === 'object'
       ? strAttr(legacyNode as Record<string, unknown>, 'id')
       : undefined;
-  // The workbook's indexed table is not in reach here, and a rule naming an
-  // indexed colour a workbook has REPLACED is rarer than the default is right.
-  const ruleColors: WorkbookColors = { ...(theme ? { theme } : {}), indexed: INDEXED_COLORS };
   const conditionalFormats = [
-    ...parseConditionalFormatting(wsObj, ruleColors, x14DataBars(wsObj, ruleColors)),
-    ...parseX14ConditionalFormatting(wsObj, ruleColors),
+    ...parseConditionalFormatting(wsObj, colors, x14DataBars(wsObj, colors)),
+    ...parseX14ConditionalFormatting(wsObj, colors),
   ];
   const dataValidations = parseDataValidations(asObjectNode(wsObj['dataValidations']));
   const extendedValidations = parseExtendedValidations(wsObj);
@@ -165,7 +165,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     ...(pane ? { pane } : {}),
     ...(showGridLines === false ? { showGridLines } : {}),
     ...(rightToLeft ? { rightToLeft } : {}),
-    ...parseSheetProperties(wsObj, ruleColors),
+    ...parseSheetProperties(wsObj, colors),
     ...(drawingRelId !== undefined ? { drawingRelId } : {}),
     ...(tree['worksheet'] === undefined ? { chartSheet: true } : {}),
     ...(legacyDrawingRelId !== undefined ? { legacyDrawingRelId } : {}),
@@ -233,7 +233,7 @@ export function parseWorksheet(data: Uint8Array, theme?: ThemePalette): ParsedWo
     const rowCells = Array.isArray(cellRaw) ? cellRaw : cellRaw !== undefined ? [cellRaw] : [];
     let prevCol = -1;
     for (const c of rowCells) {
-      const parsed = parseCell(c, currentRow, prevCol + 1, shared);
+      const parsed = parseCell(c, currentRow, prevCol + 1, shared, colors);
       if (!parsed) continue;
       prevCol = parsed.column;
       cells.push(parsed);
@@ -1499,6 +1499,7 @@ function parseCell(
   fallbackRow: number,
   fallbackCol: number,
   shared: Set<number>,
+  colors: WorkbookColors,
 ): WorksheetCell | null {
   if (!c || typeof c !== 'object') return null;
   const obj = c as Record<string, unknown>;
@@ -1557,12 +1558,14 @@ function parseCell(
     // declare the type and then write the text into <v> anyway
     // (duplicate-filename.xlsx). The text is right there; taking it beats
     // rendering a blank cell over a technicality.
-    const fromIs = inlineStringText(is);
+    const { text: fromIs, runs } =
+      is && typeof is === 'object' ? parseRichText(is, colors) : { text: '', runs: undefined };
     const inlineText = fromIs !== '' ? fromIs : rawValue;
     return {
       ...base,
       rawValue: '',
       inlineText,
+      ...(runs ? { inlineRuns: runs } : {}),
       ...(Number.isFinite(styleIndex) ? { styleIndex: styleIndex as number } : {}),
     };
   }
@@ -1605,27 +1608,4 @@ function textOf(node: unknown): string {
   if (typeof inner === 'string') return decodeXstring(inner);
   if (typeof inner === 'number') return String(inner);
   return '';
-}
-
-// ECMA-376 / Excel limit: a cell holds at most 32 767 characters. Capping is
-// spec-correct and a DoS guard against a crafted multi-MB inline string.
-const MAX_CELL_CHARS = 32_767;
-
-function inlineStringText(is: unknown): string {
-  if (!is || typeof is !== 'object') return '';
-  const obj = is as Record<string, unknown>;
-  const t = obj['t'];
-  const direct = textOf(t);
-  if (direct) return direct.length > MAX_CELL_CHARS ? direct.slice(0, MAX_CELL_CHARS) : direct;
-  // §18.4.8 `<is>` holds either a bare `<t>` or a sequence of `<r>` runs — and a
-  // SINGLE run is one object, not an array of one. Reading only the array form
-  // dropped every inline string a producer wrote as one formatted run:
-  // 52348.xlsx labels its whole header row `<is><r><rPr/><t>Category</t></r></is>`
-  // and every one of those cells came out empty.
-  const raw = obj['r'];
-  const runs: Array<unknown> = Array.isArray(raw) ? raw : raw !== undefined ? [raw] : [];
-  const joined = runs
-    .map((rr) => textOf((rr as Record<string, unknown> | undefined)?.['t']))
-    .join('');
-  return joined.length > MAX_CELL_CHARS ? joined.slice(0, MAX_CELL_CHARS) : joined;
 }
