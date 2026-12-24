@@ -1748,6 +1748,28 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Every line of text in HTML is as high as its letters make it — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
+
+- **Change:** what a table's lines have had since 3bbc7f0 all text has: body, text boxes, slides, notes, and the shapes on a sheet, by
+  the line Excel gives each face there. Blanks beside words make no line higher, nor does a slide's bullet, and of two faces of one
+  size, such as a Symbol bullet's and the words', the words' makes the line.
+- **Why:** see "A line of a table in HTML…" below. On the page a blank does not count (`WORD_LINE_BLANKS` do in Word), and on a slide
+  no bullet; a browser counts both, and puts the middle of each face in the middle of the line, so two faces make it higher than either.
+- **How:** `lineLetters`, `faceLine` and `takesNoRoom` in src/html/html-writer.ts: letters that do not count have `line-height:0`.
+  Excel's lines have moved from the layout to `excelLineParts` in src/core/fonts/excel-face-lines.ts, which both use.
+- **Measured** in Chrome, one line of each paragraph against the highest line the page gives it. Word: 29,942 paragraphs in 1019
+  files, 0.69 pt off in the mean and now 0.16 (0.03 with the two entries above); body text 2.14 → 0.39, text boxes 3.21 → 0.07.
+  Decks: 12,518 in 485 files, 5.65 → 0.03. PDFs: 494 in 152 files, 1.44 → 0.08. Sheets: 178 paragraphs in shapes, 2.65 → 0.87,
+  the rest in books whose print is scaled. Farther by over 0.3 pt are 39 paragraphs of Word files and 19 of decks.
+- **Outputs:** HTML of 1066 of 1133 Word files, all 485 decks that open, 244 of 400 PDFs and 50 of 654 workbooks. No other output.
+- **Known:** a paragraph in several sizes has the line of its largest on every line, where the page has each line's own; faces
+  Word does not know stand on the line of Times New Roman, and East Asian letters on that of the run's Latin face.
+- **Open:** on a slide a paragraph of blanks alone is laid 11 pt high on the page though its blanks are larger (45541_Header.pptx),
+  and as high as they are in HTML.
+- **Corrects** "A line of a table in HTML…" below, by which the text outside tables has the browser's line still.
+- **Skills, docs:** none says how high a line in HTML is.
+- **Checks:** tests/html-text-lines.test.ts, six, all fail on the code before.
+
 ### Words that do not fit their box are not cut in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
 
 - **Change:** the words of a shape are no longer cut at its box in HTML: the box grows with them, and its drawing stands beside them

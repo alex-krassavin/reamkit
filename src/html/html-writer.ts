@@ -110,6 +110,8 @@ import { headingLevelOf } from '@/core/outline';
 import { NoteCount, noteFormatsOf, noteNumberingsOf, substituteNoteNumber } from '@/core/numbering';
 import { resolveFamilyStyle } from '@/core/fonts/remote-fonts';
 import { SLIDE_LINE } from '@/core/fonts/slide-face-lines';
+import { excelLineParts } from '@/core/fonts/excel-face-lines';
+import { WORD_LINE_BLANKS } from '@/core/fonts/word-bold';
 import { wordLineOf } from '@/core/fonts/word-face-lines';
 import {
   EMPTY_STYLE_SHEET,
@@ -175,6 +177,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
   const ctx: EmitCtx = {
     ...(slides ? { slides } : {}),
     ...(flow.typesetBy === 'word' ? { isWord: true } : {}),
+    ...(flow.typesetBy === 'excel' ? { isExcel: true } : {}),
     resources: flow.resources,
     losses,
     notes,
@@ -394,8 +397,8 @@ interface EmitCtx {
   readonly isPlaced?: true;
   /** The height of a worksheet cell's one line, where its letters are taller than the row. */
   readonly linePt?: number;
-  /** Inside a table that is no worksheet: its lines are as high as on the page (cellLetters). */
-  readonly inTable?: true;
+  /** The letters the lines of the paragraph being written are as high as (lineLetters). */
+  readonly letters?: Letters;
   /** The metafiles drawn so far: one that comes again is shown again, not written again. */
   readonly metafiles: Map<string, DrawnMetafile>;
   /** Where the chart fills of the page are counted: an id is the whole page's. */
@@ -409,6 +412,8 @@ interface EmitCtx {
    * table's columns are what its cells ask for, not what its grid says.
    */
   readonly isWord?: true;
+  /** …and a workbook's. */
+  readonly isExcel?: true;
 }
 
 /**
@@ -1116,7 +1121,8 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   const lvl = headingLevelOf(resolved);
   const tag = lvl !== undefined ? `h${String(lvl)}` : 'p';
 
-  const letters = ctx.inTable ? cellLetters(p, ctx) : undefined;
+  // A line of a worksheet's cell is as high as its row leaves it (linePt).
+  const letters = ctx.surface ? undefined : lineLetters(p, ctx);
   const style = paragraphCss(resolved, ctx.linePt, letters);
   const dir = resolved.bidi ? ' dir="rtl"' : '';
   // §17.13.6.2 — a referenced bookmark anchors here. The first name becomes
@@ -1133,47 +1139,85 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   const open = `<${tag}${dir}${idAttr}${filled}${style ? ` style="${style}"` : ''}>${extraAnchors}`;
 
   const parts: Array<string> = [];
-  for (const run of p.runs) parts.push(runHtml(run, p, ctx));
+  const within: EmitCtx = letters ? { ...ctx, letters } : ctx;
+  for (const run of p.runs) parts.push(runHtml(run, p, within));
   // An empty paragraph still occupies a line, like in the source document.
   out.push(`${open}${parts.join('') || '&nbsp;'}</${tag}>`);
 }
 
+/**
+ * How high a single line of a run's face is, in shares of its size: as Word sets it, or
+ * Excel in a text box, and in all else 1.2, whatever the face. A face Word does not know
+ * stands on the line of Times New Roman, and one Excel does not on Arial's.
+ */
+function faceLine(r: ResolvedRunProperties, ctx: EmitCtx): number {
+  const family = r.fontFamily.ascii ?? '';
+  if (ctx.isWord) {
+    const own =
+      wordLineOf(family, r.bold, r.italic) ?? wordLineOf('times new roman', r.bold, r.italic)!;
+    return own.above + own.below;
+  }
+  if (!ctx.isExcel) return SLIDE_LINE;
+  const [above, gap, below] = excelLineParts(family) ?? excelLineParts('arial')!;
+  return (above + gap + below) / 2048;
+}
+
 /** The letters a paragraph's lines are as high as. */
 interface Letters {
-  /** The smallest, whose size and face the paragraph itself has. */
+  /** The smallest, whose size and face the paragraph itself has: of two faces that with more text. */
   readonly least: ResolvedRunProperties;
-  /** A single line of the largest, in shares of their size. */
+  /** The size of the largest. */
+  readonly tallestPt: number;
+  /** A single line of theirs, in shares of that size. */
   readonly line: number;
 }
 
 /**
- * The letters of a paragraph in a table. A line in CSS is no lower than the font of
+ * The letters that make a paragraph's lines. A line in CSS is no lower than the font of
  * its paragraph, the browser's own 12pt where none is told, though every letter in it
- * is smaller (CSS 2.1 §10.8.1), and rows of small letters stood too high; and CSS
+ * is smaller (CSS 2.1 §10.8.1), and lines of small letters stood too high; and CSS
  * counts spacing in letter sizes where Word and PowerPoint count it in lines of the
  * face, and the rest stood too low.
+ *
+ * Blanks beside words do not count, however large, nor does a slide's bullet.
  *
  * @param p   The paragraph.
  * @param ctx What the document is.
  * @returns Its letters, its mark's where it has none (§17.3.1.29).
  */
-function cellLetters(p: Paragraph, ctx: EmitCtx): Letters {
+function lineLetters(p: Paragraph, ctx: EmitCtx): Letters {
   const { properties } = p;
-  const runs = p.runs.some((r) => r.text !== '')
-    ? p.runs.map((r) => resolveRunProperties(r.properties, properties, EMPTY_STYLE_SHEET))
-    : [resolveMarkProperties(properties.runProperties ?? {}, properties, EMPTY_STYLE_SHEET)];
-  const heights = runs.map((r) => {
-    if (!ctx.isWord) return r.fontSizePt * SLIDE_LINE;
-    const own =
-      wordLineOf(r.fontFamily.ascii ?? '', r.bold, r.italic) ??
-      wordLineOf('times new roman', r.bold, r.italic)!;
-    return r.fontSizePt * (own.above + own.below);
+  const written = p.runs.filter((r) => r.text !== '' || isNoteMark(r));
+  const inked = written.filter((r) => isNoteMark(r) || !isBlank(r.text, ctx));
+  const worded = ctx.slides ? inked.filter((r) => r.listMarker !== true) : inked;
+  const counted = [worded, inked, written].find((some) => some.length > 0);
+  const runs = counted?.map((r) =>
+    resolveRunProperties(r.properties, properties, EMPTY_STYLE_SHEET),
+  ) ?? [resolveMarkProperties(properties.runProperties ?? {}, properties, EMPTY_STYLE_SHEET)];
+  const leastPt = Math.min(...runs.map((r) => r.fontSizePt));
+  const textOf = new Map<string | undefined, number>();
+  runs.forEach((r, i) => {
+    if (r.fontSizePt > leastPt) return;
+    const face = r.fontFamily.ascii;
+    textOf.set(face, (textOf.get(face) ?? 0) + (counted?.[i]?.text.length ?? 0));
   });
+  const [main] = [...textOf].reduce((a, b) => (b[1] > a[1] ? b : a));
+  const heights = runs.map((r) => r.fontSizePt * faceLine(r, ctx));
+  const tallestPt = Math.max(...runs.map((r) => r.fontSizePt));
   return {
-    least: runs.reduce((a, b) => (b.fontSizePt < a.fontSizePt ? b : a)),
-    line: Math.max(...heights) / Math.max(...runs.map((r) => r.fontSizePt)),
+    least: runs.find((r) => r.fontSizePt === leastPt && r.fontFamily.ascii === main)!,
+    tallestPt,
+    line: Math.max(...heights) / tallestPt,
   };
 }
+
+const isNoteMark = (r: Run): boolean =>
+  r.footnoteRef !== undefined || r.endnoteRef !== undefined || r.commentRef !== undefined;
+
+/** Whether a text is only blanks, without those that stand on a line of Word's as letters do. */
+const isBlank = (text: string, ctx: EmitCtx): boolean =>
+  /^\s*$/u.test(text) &&
+  !(ctx.isWord && [...text].some((ch) => WORD_LINE_BLANKS.has(ch.codePointAt(0)!)));
 
 function paragraphCss(r: ResolvedParagraphProperties, linePt?: number, letters?: Letters): string {
   const css: Array<string> = [];
@@ -1318,15 +1362,33 @@ function lettersHtml(
     ...(place ? [`vertical-align:${fmt(place.risePt)}pt`] : []),
     runCss(place ? { ...r, fontSizePt: pt(place.sizePt) } : r),
     ...(ctx.slides && asksForKerning(r) ? ['font-kerning:normal'] : []),
+    ...(!place && takesNoRoom(r, ctx.letters) ? ['line-height:0'] : []),
   ].join(';');
   const dir = r.rtl ? ' dir="rtl"' : '';
   const html = within(`<span${dir} style="${escapeAttr(style)}">${textHtml(text)}</span>`);
   if (!place) return html;
   const tag = script === 'superscript' ? 'sup' : 'sub';
   const family = r.fontFamily.ascii;
-  const own = `${family ? `font-family:${fontStack(family)};` : ''}font-size:${fmt(r.fontSizePt)}pt`;
+  const own =
+    `${family ? `font-family:${fontStack(family)};` : ''}font-size:${fmt(r.fontSizePt)}pt` +
+    (takesNoRoom(r, ctx.letters) ? ';line-height:0' : '');
   const named = className === undefined ? '' : ` class="${className}"`;
   return `<${tag}${named} style="${escapeAttr(own)}">${html}</${tag}>`;
+}
+
+/**
+ * Whether a run leaves the height of its line to the paragraph's own letters: one larger
+ * than all that count, and one no larger than those in another face. A browser puts the
+ * middle of each face's letters in the middle of its line, and two faces, such as a bullet
+ * and its words, made one line higher than either.
+ */
+function takesNoRoom(r: ResolvedRunProperties, letters: Letters | undefined): boolean {
+  if (!letters) return false;
+  const { least, tallestPt } = letters;
+  return (
+    r.fontSizePt > tallestPt ||
+    (r.fontSizePt <= least.fontSizePt && r.fontFamily.ascii !== least.fontFamily.ascii)
+  );
 }
 
 /** Where a run's raised or lowered letters stand: Word's rule in its documents, else one share. */
@@ -1580,7 +1642,6 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
     }
   }
 
-  const inCells: EmitCtx = ctx.surface ? ctx : { ...ctx, inTable: true };
   for (let ri = 0; ri < table.rows.length; ri++) {
     const row = table.rows[ri]!;
     // §17.4.81 — a row as tall as it says, or taller where its content needs
@@ -1619,7 +1680,7 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
       // Its text goes over its neighbours' grounds as well, on either side.
       const runsOver =
         (room !== undefined || textAcross > 0) && frozen !== undefined && ri < frozen.rows;
-      emitCell(out, cell, table, inCells, {
+      emitCell(out, cell, table, ctx, {
         ...(lean ? { lean } : {}),
         ...(cell.properties.turnedText
           ? {

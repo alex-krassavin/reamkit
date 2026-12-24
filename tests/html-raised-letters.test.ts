@@ -10,7 +10,7 @@ const htmlOf = async (file: Uint8Array): Promise<string> =>
 /** The tag and its size, then how far off the line the letters in it stand and their size. */
 function smallLetters(html: string, text: string): ReadonlyArray<string> {
   const found = new RegExp(
-    `<(su[pb])[^>]*font-size:([^;"]*)"[^>]*>(?:<a [^>]*>)?` +
+    `<(su[pb])[^>]*font-size:([^;"]*)(?:;line-height:0)?"[^>]*>(?:<a [^>]*>)?` +
       `<span[^>]*vertical-align:([^;"]*)[^>]*font-size:([^;"]*)[^>]*>${text}<`,
     'u',
   ).exec(html);

@@ -260,6 +260,7 @@ import {
 } from '@/core/fonts/word-bold';
 import { flatScriptPlace, wordScriptMetrics, wordScriptPlace } from '@/core/fonts/letter-scripts';
 import { SLIDE_LINE, slideBaseline, spacedDescent } from '@/core/fonts/slide-face-lines';
+import { excelLineParts } from '@/core/fonts/excel-face-lines';
 import { WORD_LINE_METRICS, wordFaceCutLine, wordFaceLine } from '@/core/fonts/word-face-lines';
 import { wordFaceLacksSymbol, wordZapfDingbatsFace } from '@/core/fonts/word-symbol-fallback';
 import {
@@ -449,14 +450,14 @@ export type LayoutProfile = 'ream' | 'word' | 'libreoffice';
  * than its line, as a deck's reader asks (see `POWERPOINT_BREAKING`).
  * `'excel'` sets the text of a sheet's shapes on each face's own line, as
  * Excel does, and leaves its cells on the flat line (see
- * `EXCEL_LINE_METRICS`).
+ * {@link excelLineParts}).
  */
 export type TypesetBy = 'word' | 'powerpoint' | 'excel';
 
 /**
  * The line model a layout runs with: the profile's own, else the document's.
  * `'excel'` is a sheet's shape text: each face's line as Excel for Mac sets a
- * text box's (see {@link EXCEL_LINE_METRICS}); the sheet's cells keep the
+ * text box's (see {@link excelLineParts}); the sheet's cells keep the
  * flat line.
  */
 type Leading = 'flat' | 'word' | 'libreoffice' | 'excel';
@@ -467,28 +468,6 @@ function leadingOf(options: StyledRenderOptions): Leading {
   if (options.excelShapeText === true) return 'excel';
   return options.typesetBy === 'word' ? 'word' : 'flat';
 }
-
-/**
- * The line Excel for Mac sets a text box's paragraphs on, where it is not
- * Word's ({@link WORD_LINE_METRICS}): the ascent, the gap above it and the
- * descent of each face's `hhea` line, in 2048ths of the size. Excel draws with
- * the faces it ships, whose Times New Roman states no line gap, so its line
- * stands 1.107 of the size where Word's stands 1.15. Measured on our probes
- * x8o — six paragraphs a box in Calibri, Arial, Times New Roman, Cambria,
- * Candara, Verdana, Georgia and Courier New at 11 and 20 pt, each face on its
- * hhea line within Excel's 0.96 pt rounding — and x8p, thirty paragraphs at
- * 11 pt: Calibri 1.2226 of the size apart, Arial 1.1503, Times 1.1067. A face
- * in neither table stands on the line of the face that draws it.
- */
-const EXCEL_LINE_METRICS: ReadonlyMap<string, readonly [number, number, number]> = (() => {
-  const times = [1825, 0, 443] as const;
-  return new Map<string, readonly [number, number, number]>([
-    ['times new roman', times],
-    ['times', times],
-    ['liberation serif', times],
-    ['tinos', times],
-  ]);
-})();
 
 /** What a paragraph's lines are reckoned from. */
 interface LineLeading {
@@ -18656,10 +18635,7 @@ function fontLeadingPt(
   drawn = true,
 ): { ascentPt: number; descentPt: number; lineGapPt: number } {
   const key = family?.trim().toLowerCase();
-  const excel =
-    model === 'excel' && key !== undefined
-      ? (EXCEL_LINE_METRICS.get(key) ?? WORD_LINE_METRICS.get(key))
-      : undefined;
+  const excel = model === 'excel' && key !== undefined ? excelLineParts(key) : undefined;
   const known =
     excel ??
     (model === 'word' && key !== undefined
