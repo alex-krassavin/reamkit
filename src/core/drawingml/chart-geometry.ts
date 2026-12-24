@@ -49,11 +49,11 @@ import type {
 import type { AxisData, PlotGroup, StoodSeries } from '@/core/drawingml/chart-groups';
 import { applyColorMods } from '@/core/drawingml/colors';
 import {
-  AXIS_TITLE_END_PT,
   AXIS_TITLE_MARGIN_PT,
-  AXIS_TITLE_PAD_PT,
   LABEL_MARGIN_PT,
   PLOT_MARGIN_PT,
+  TITLE_END_PT,
+  TITLE_PAD_PT,
   baselineOffset,
   cutToLines,
   faceLine,
@@ -63,6 +63,7 @@ import {
   lineHeight,
   placeName,
   roomForNames,
+  sideDrop,
   sideGap,
   sideMargin,
   titleLine,
@@ -1088,7 +1089,7 @@ function titleBand(lines: ReadonlyArray<string>, chart: LaidChart): number {
   if (lines.length === 0) return 0;
   const face = faceOf(chart, 'title');
   if (chart.byLibreOffice) return face.sizePt * (1.6 + 1.2 * (lines.length - 1));
-  const { over, under } = faceLine(face);
+  const { over, under } = titleLine(face);
   return EDGE_TO_BOX_PT + 2 * TITLE_PAD_PT + lines.length * (over + under);
 }
 
@@ -1105,7 +1106,7 @@ function pushChartTitle(
   measure: MeasureText,
 ): void {
   const face = faceOf(chart, 'title');
-  const { over, under } = faceLine(face);
+  const { over, under } = titleLine(face);
   const [first, pitch] = chart.byLibreOffice
     ? [4 + face.sizePt, 1.2 * face.sizePt]
     : [EDGE_TO_BOX_PT + TITLE_PAD_PT + over, over + under];
@@ -1118,45 +1119,63 @@ function pushChartTitle(
       align: 'center',
     }),
   );
-  const moved = movedText(title, chart.placements?.title, wPt, hPt, measure);
-  labels.push(...grounded(moved, chart.boxes?.title, measure));
+  const { moved, drawn } = titleBoxes(chart);
+  const placed = movedText(title, chart.placements?.title, wPt, hPt, measure, moved);
+  labels.push(...grounded(placed, chart.boxes?.title, measure, drawn));
 }
 
 /** How far the box of a title or a legend stands from the chart's edge. */
 const EDGE_TO_BOX_PT = 6;
-/** What the chart's title keeps free over its lines and under them. */
-const TITLE_PAD_PT = 1.73;
 
+/** How far a box stands off the text in it: at the ends of its lines, and over and under them. */
+interface BoxPads {
+  readonly ends: number;
+  readonly over: number;
+  /** Whether its lines are those of a title. */
+  readonly ofTitle?: true;
+}
+
+/** …the box of a data label, and any where LibreOffice is followed. */
+const LABEL_PADS: BoxPads = { ends: 1.35, over: 1.35 };
+/** …the one drawn round a title: 3 and 1.5 pt (our probes ch10a and ch17). */
+const TITLE_PADS: BoxPads = { ends: TITLE_END_PT, over: TITLE_PAD_PT, ofTitle: true };
 /**
- * How far a title's box stands off its text: 1.3 and 1.4 pt in 45544.xlsx, whose
- * titles Excel centred and then wrote down where they stood. Over and under it,
- * taken to be the same.
+ * …and the one whose corner a file states. Its text begins 1.3 and 1.4 pt inside in 45544.xlsx,
+ * whose titles Excel for Windows centred and then wrote down where they stood; Excel
+ * for Mac draws it 3 pt inside.
  */
-const TITLE_INSET_PT = 1.35;
+const MOVED_TITLE_PADS: BoxPads = { ...TITLE_PADS, ends: LABEL_PADS.ends };
 
-/** The box a title's lines stand in, turned as they are. */
-function textBox(lines: ReadonlyArray<ChartLabel>, measure: MeasureText): PlacedBox {
+/** The boxes of a chart's titles: the one its author moved, and the one drawn. */
+const titleBoxes = (chart: LaidChart): { readonly moved: BoxPads; readonly drawn: BoxPads } =>
+  chart.byLibreOffice
+    ? { moved: LABEL_PADS, drawn: LABEL_PADS }
+    : { moved: MOVED_TITLE_PADS, drawn: TITLE_PADS };
+
+/** The box the lines of a title or a label stand in, turned as they are. */
+function textBox(
+  lines: ReadonlyArray<ChartLabel>,
+  measure: MeasureText,
+  { ends, over, ofTitle }: BoxPads = LABEL_PADS,
+): PlacedBox {
   const [xs, ys]: [Array<number>, Array<number>] = [[], []];
   for (const line of lines) {
     const width = widthIn(measure, line.text, line);
     const start = line.align === 'left' ? 0 : line.align === 'right' ? -width : -width / 2;
     const turn = ((line.rotationDeg ?? 0) * Math.PI) / 180;
     const ascent = lineAscent(line.sizePt);
-    for (const along of [start, start + width]) {
-      for (const up of [ascent, ascent - lineHeight(line.sizePt)]) {
+    const own = ofTitle
+      ? titleLine(line)
+      : { over: ascent, under: lineHeight(line.sizePt) - ascent };
+    for (const along of [start - ends, start + width + ends]) {
+      for (const up of [own.over + over, -own.under - over]) {
         xs.push(line.x + along * Math.cos(turn) - up * Math.sin(turn));
         ys.push(line.y + along * Math.sin(turn) + up * Math.cos(turn));
       }
     }
   }
-  const left = Math.min(...xs) - TITLE_INSET_PT;
-  const top = Math.max(...ys) + TITLE_INSET_PT;
-  return {
-    left,
-    top,
-    width: Math.max(...xs) + TITLE_INSET_PT - left,
-    height: top - Math.min(...ys) + TITLE_INSET_PT,
-  };
+  const [left, top] = [Math.min(...xs), Math.max(...ys)];
+  return { left, top, width: Math.max(...xs) - left, height: top - Math.min(...ys) };
 }
 
 /** A title's lines where its author put them, or else where they stand. */
@@ -1166,9 +1185,10 @@ function movedText(
   wPt: number,
   hPt: number,
   measure: MeasureText,
+  pads?: BoxPads,
 ): ReadonlyArray<ChartLabel> {
   if (!place || lines.length === 0) return lines;
-  const { dx, dy } = moveOf(place, textBox(lines, measure), wPt, hPt);
+  const { dx, dy } = moveOf(place, textBox(lines, measure, pads), wPt, hPt);
   return lines.map((line) => ({ ...line, x: line.x + dx, y: line.y + dy }));
 }
 
@@ -1211,9 +1231,9 @@ function axisTitleBand(
     return level ? widthIn(measure, text, face) + face.sizePt * 0.5 : face.sizePt * 1.5;
   const { over, under } = titleLine(face);
   const across = level
-    ? widthIn(measure, text, face) + 2 * AXIS_TITLE_END_PT
-    : over + under + 2 * AXIS_TITLE_PAD_PT;
-  return across + AXIS_TITLE_PAD_PT;
+    ? widthIn(measure, text, face) + 2 * TITLE_END_PT
+    : over + under + 2 * TITLE_PAD_PT;
+  return across + TITLE_PAD_PT;
 }
 
 /** How far from the chart's edge, and what stands there before it, an axis' title begins. */
@@ -1255,19 +1275,18 @@ function pushAxisTitle(
     if (at.side === 'head')
       return [
         middle,
-        hPt - (plain ? at.beside + face.sizePt + PLAIN_FOOT_PT : out + AXIS_TITLE_PAD_PT + over),
+        hPt - (plain ? at.beside + face.sizePt + PLAIN_FOOT_PT : out + TITLE_PAD_PT + over),
       ];
-    if (!upright)
-      return [middle, plain ? at.beside + PLAIN_FOOT_PT : out + AXIS_TITLE_PAD_PT + under];
+    if (!upright) return [middle, plain ? at.beside + PLAIN_FOOT_PT : out + TITLE_PAD_PT + under];
     if (angle === 0) {
-      const reach = out + half + (plain ? 0 : AXIS_TITLE_END_PT);
+      const reach = out + half + (plain ? 0 : TITLE_END_PT);
       const down = plain ? face.sizePt / 3 : (over - under) / 2;
       return [at.side === 'left' ? reach : wPt - reach, middle - down];
     }
     if (plain) return [at.side === 'left' ? out + face.sizePt * 0.9 : wPt - out, middle];
     // What is over the line is on the left where it reads upwards, on the right downwards.
     const [before, after] = angle < 0 ? [under, over] : [over, under];
-    const pad = out + AXIS_TITLE_PAD_PT;
+    const pad = out + TITLE_PAD_PT;
     return [at.side === 'left' ? pad + before : wPt - pad - after, middle];
   };
   const [x, y] = placed();
@@ -1279,10 +1298,11 @@ function pushAxisTitle(
     align: 'center',
     ...(angle !== 0 ? { rotationDeg: angle } : {}),
   };
+  const { moved: pads, drawn } = titleBoxes(chart);
   const moved = (lines: ReadonlyArray<ChartLabel>, to: ChartPlacement | undefined) =>
-    movedText(lines, to, wPt, hPt, measure);
+    movedText(lines, to, wPt, hPt, measure, pads);
   if (!place || along === undefined) {
-    labels.push(...grounded(moved([title], place), chart.boxes?.[role], measure));
+    labels.push(...grounded(moved([title], place), chart.boxes?.[role], measure, drawn));
     return;
   }
   // Moved along its axis it is kept inside the chart, and across it stands where
@@ -1294,7 +1314,7 @@ function pushAxisTitle(
     ...(edge ? { edge } : {}),
   };
   const inside = moved(moved([title], { x: 0, y: 0 }), across);
-  labels.push(...grounded(inside, chart.boxes?.[role], measure));
+  labels.push(...grounded(inside, chart.boxes?.[role], measure, drawn));
 }
 
 /** What a box paints; undefined where that is nothing. */
@@ -1320,6 +1340,7 @@ function grounded(
   lines: ReadonlyArray<ChartLabel>,
   box: ChartBox | undefined,
   measure: MeasureText,
+  pads: BoxPads,
 ): ReadonlyArray<ChartLabel> {
   const [first, ...others] = lines;
   const paint = boxPaint(box);
@@ -1331,7 +1352,7 @@ function grounded(
     const [dx, dy] = [line.x - first.x, line.y - first.y];
     return { ...line, x: dx * cos + dy * sin, y: dy * cos - dx * sin, rotationDeg: 0 };
   });
-  const points = cornersOf(textBox(level, measure)).map(
+  const points = cornersOf(textBox(level, measure, pads)).map(
     ([x, y]) => [first.x + x * cos - y * sin, first.y + x * sin + y * cos] as const,
   );
   const ground = { ...NO_GROUND, polygons: [{ points, ...paint }] };
@@ -1408,7 +1429,7 @@ function standsStacked(chart: Chart): boolean {
 }
 
 function buildLegendBlock(
-  chart: Chart,
+  chart: LaidChart,
   wPt: number,
   hPt: number,
   measure: MeasureText,
@@ -1431,7 +1452,12 @@ function buildLegendBlock(
     {
       pos,
       ...(byPoints ? {} : { order: listedOrder(chart, inColumn) }),
-      under: titleBand(titleLines(chart, wPt, measure), chart),
+      // Excel puts one at the top where it would stand without a title that lies over the plot
+      // (our probe ch10a); LibreOffice puts it below any.
+      under: (chart.byLibreOffice ? titleBand : titleHeight)(
+        titleLines(chart, wPt, measure),
+        chart,
+      ),
     },
     wPt,
     hPt,
@@ -1445,11 +1471,11 @@ interface LabelsAt {
   readonly y: number;
   /** To the right of the axis, or above it. */
   readonly atEnd: boolean;
-  /** Of labels beside it: how far under its place each one's baseline lies, of its size. */
-  readonly drop?: number;
+  /** Of labels beside it: whether it is an axis of a 3-D box. */
+  readonly inBox?: boolean;
+  /** Whether LibreOffice is followed. */
+  readonly plain: boolean;
 }
-
-const SIDE_BASELINE_DROP = 1 / 3;
 
 /** The labels of an upright value axis, one beside each of its places. */
 function pushUprightLabels(
@@ -1457,14 +1483,15 @@ function pushUprightLabels(
   texts: ReadonlyArray<string>,
   offsets: ReadonlyArray<number>,
   face: TextFace,
-  { x, y, atEnd, drop = SIDE_BASELINE_DROP }: LabelsAt,
+  { x, y, atEnd, inBox = false, plain }: LabelsAt,
 ): void {
   const gap = sideGap(face.sizePt);
+  const drop = sideDrop(face.sizePt, { inBox, plain });
   texts.forEach((text, i) => {
     labels.push({
       text,
       x: atEnd ? x + gap : x - gap,
-      y: y + offsets[i]! - drop * face.sizePt,
+      y: y + offsets[i]! - drop,
       ...face,
       align: atEnd ? 'left' : 'right',
     });
@@ -1477,13 +1504,13 @@ function pushLyingLabels(
   texts: ReadonlyArray<string>,
   offsets: ReadonlyArray<number>,
   face: TextFace,
-  { x, y, atEnd }: LabelsAt,
+  { x, y, atEnd, plain }: LabelsAt,
 ): void {
   texts.forEach((text, i) => {
     labels.push({
       text,
       x: x + offsets[i]!,
-      y: y + baselineOffset(face.sizePt, atEnd),
+      y: y + baselineOffset(face.sizePt, atEnd, plain),
       ...face,
       align: 'center',
     });
@@ -2229,15 +2256,12 @@ function buildFrame(
   const stands = scaleOver(axisPt).step === scale.step && scale2Over(axisPt)?.step === scale2?.step;
   if (opts.axisPt === undefined && !stands)
     return buildFrame(chart, wPt, hPt, measure, horizontal, { ...opts, axisPt });
+  const plain = chart.byLibreOffice === true;
   // The upright axis stands at the box's outer edge: its front, unless the
   // view turns the back further out — Excel's PDF of columns turned to 340°
   // labels their values up the back of the box, of bars their categories.
   const upright = depth && depth.dx < 0 ? depth : { dx: 0, dy: 0 };
   const edge = horizontal ? { dx: 0, dy: 0 } : upright;
-  const sideDrop = (sizePt: number): number =>
-    SIDE_BASELINE_DROP +
-    (depth && !chart.byLibreOffice ? lowerInBox('beside', sizePt) / sizePt : 0);
-
   const alongAxis = (v: number): number => placeOf(v, scale, back) * (horizontal ? plotW : plotH);
   // What stands on nothing begins, on a logarithmic axis, where the other axis crosses it, or
   // as a share of a whole at the foot (our probe ch15a).
@@ -2297,7 +2321,8 @@ function buildFrame(
         x: x0 + edge.dx + (!horizontal && valLabelsAtEnd ? plotW : 0),
         y: y0 + edge.dy + (horizontal && valLabelsAtEnd ? plotH : 0),
         atEnd: valLabelsAtEnd,
-        drop: sideDrop(valFace.sizePt),
+        inBox: depth !== undefined,
+        plain,
       },
     );
   }
@@ -2357,7 +2382,7 @@ function buildFrame(
       tickVals2.map(fmtVal2),
       tickVals2.map(at2),
       val2Face,
-      { ...place, atEnd: far2 },
+      { ...place, atEnd: far2, plain },
     );
     pushAxis(polylines, {
       ...place,
@@ -2395,7 +2420,7 @@ function buildFrame(
         y:
           y0 +
           places.shareOf(c) * catLength -
-          sideDrop(catFace.sizePt) * catFace.sizePt +
+          sideDrop(catFace.sizePt, { inBox: depth !== undefined, plain }) +
           upright.dy,
         ...catFace,
         align: namesPast ? 'left' : 'right',
@@ -2404,7 +2429,7 @@ function buildFrame(
   }
   for (const { index, lines } of names?.shown ?? []) {
     lines.forEach((text, at) => {
-      const anchor = placeName(names!, catFace.sizePt, namesPast, { at, of: lines.length });
+      const anchor = placeName(names!, catFace.sizePt, namesPast, { at, of: lines.length }, plain);
       labels.push({
         text,
         x: x0 + places.shareOf(index) * catLength + anchor.x,
@@ -4157,12 +4182,14 @@ function scatterScene(
       x: x0 + yLabelsAt * plotW,
       y: y0,
       atEnd: yPast,
+      plain: chart.byLibreOffice === true,
     });
   if (xLabelled)
     pushLyingLabels(labels, xTicks.map(fmtX), xUnits.major, xFace, {
       x: x0,
       y: y0 + xLabelsAt * plotH,
       atEnd: xPast,
+      plain: chart.byLibreOffice === true,
     });
   pushAxis(polylines, {
     x: x0 + yCross * plotW,
@@ -6526,7 +6553,7 @@ function layoutLegend(
         : pos === 'b'
           ? { bottomHeight: down }
           : pos === 't'
-            ? { topHeight: down + (chart.overlaid?.title ? under : 0) }
+            ? { topHeight: down }
             : // In the corner it stands over the plot too, its margin kept under that.
               {
                 rightWidth: across,
@@ -6668,15 +6695,10 @@ function layoutPlainLegend(
 
 // ─── 3-D boxes ───────────────────────────────────────────────────────────────
 
-/**
- * How much lower than at a flat plot what stands beside an axis of a box is and what stands
- * under one, in points: at 10 pt, and no lower at 18, the two sizes of our probe ch19.
- */
-const BOX_LOWER = { beside: 0.57, under: 0.4 } as const;
+/** How much lower than under a flat plot the names under a box stand, in points (our probe ch19). */
+const BOX_LOWER_PT = 0.1;
 /** …and under one that slants, the more it does, in shares of its size. */
 const BOX_NAME_DROP = 0.17;
-const lowerInBox = (which: keyof typeof BOX_LOWER, sizePt: number): number =>
-  BOX_LOWER[which] * Math.min(1, Math.max(0, (18 - sizePt) / 8));
 /** An edge that slants more on the page than this has its names beside it, not under it. */
 const STEEP = Math.tan(Math.PI / 6);
 /**
@@ -7248,9 +7270,7 @@ function pushNamesUnder(
   const [from, to] = [edge.at(0), edge.at(1)];
   const slant = Math.abs(to[1] - from[1]) / Math.max(1e-6, Math.abs(to[0] - from[0]));
   const above = edge.isTop === true;
-  const lower = above
-    ? 0
-    : lowerInBox('under', face.sizePt) + BOX_NAME_DROP * Math.min(1, slant) * face.sizePt;
+  const lower = above ? 0 : BOX_LOWER_PT + BOX_NAME_DROP * Math.min(1, slant) * face.sizePt;
   for (const { index, lines } of fitted.shown) {
     const [x, y] = edge.at(places.shareOf(index));
     lines.forEach((text, line) => {
@@ -7292,7 +7312,7 @@ function nameBeside(
   return {
     text,
     x: x + side * off * face.sizePt,
-    y: y - SIDE_BASELINE_DROP * face.sizePt - lowerInBox('beside', face.sizePt),
+    y: y - sideDrop(face.sizePt, { inBox: true }),
     ...face,
     align: side < 0 ? 'right' : 'left',
   };

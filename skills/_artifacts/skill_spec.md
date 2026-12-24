@@ -7561,7 +7561,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **From Excel:** the box is 6 pt wider than the entries: see the entry on the room of a legend, next but one.
 - **Inferred, not seen in Office:** that the rows of a legend are as high as
   its largest entry asks, and its keys as large; that a legend at the top stands below a title that lies over the plot, as in
-  LibreOffice. `ch10-legend2.xlsx` (24 charts) asks Excel. LibreOffice leaves room for a title whatever its `c:overlay`
+  LibreOffice (Excel does otherwise: the entry on baselines above). `ch10-legend2.xlsx` (24 charts) asks Excel. LibreOffice leaves room for a title whatever its `c:overlay`
   says, and sets no entry in a face of its own.
 - **Counted:** 71 corpus files hold a chart, three change, none for the worse: the legends of WithChartSheet.xlsx and
   clone_sheet.xlsx get their black rule, as in LibreOffice, and that of the pie in tdf128207.docx its half-clear white. None
@@ -7899,6 +7899,25 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Lost, and said:** a picture whose image cannot be read, form controls, a ground with a pattern (drawn in one colour), as on a sheet.
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
+
+### The baselines of titles and axis labels — 2026-12-24, after reamkit 1.40.1
+
+- **Measured** in Excel for Mac 16.118's prints of our probes `ch6`, `ch10a`, `ch11`, `ch13`, `ch17`, `ch19` and those with labels of 10 pt: a line of text has its baseline a **whole number of points**
+  under its top, Calibri's 0.952 of the size (`usWinAscent`) or Arial's 0.938 (`hhea` with its gap) rounded, while the line itself keeps its height (1.2207, 1.15). By that:
+  - A **title** has 1.5 pt over and under its lines, in a box that begins 6 pt under the chart's top: 34 titles of 9.6, 10, 14, 18 and 21.6 pt stand within 0.1 pt; they were up to 0.88 off.
+    What the plot has under one of Calibri was 0.46 pt too little.
+  - The box drawn round a title is 3 pt longer than the text at each end. A title whose corner the file states begins 1.35 pt inside, as Excel for Windows wrote it in 45544.xlsx; Excel for Mac
+    has 3 there too (`titleMoved`). **By decision** the first is kept: it leaves centred what was centred.
+  - **Labels under an axis:** 0.63 of the size and that ascent: 13.06, 16.29 and 28.5 pt at 8, 10 and 18. **Beside one** it is centred by its line and stands 0.82 pt higher in a flat plot, not in a 3-D box.
+    Of 2684 values the median is 0.01 pt off (0.26 to 1.12 before), of 1617 names 0.01 (0.24 before).
+- **A legend at the top** stands where it would without a title that lies over the plot (`titleOverT` of `ch10a`: over one another). It stood below it, 25 pt lower: "inferred" in the entry on boxes. Beside
+  the plot the same is **inferred**.
+- **Not as in PowerPoint:** its thumbnails were read to have titles 0.098 of their size lower than ours. No print of Excel or Word has that, so `slideBaseline` is not taken for charts; open until PowerPoint prints one.
+- **Left:** the names in a legend, up to 0.55 pt low at 14 pt; those of a data table, 0.7 at 14.
+- **LibreOffice's profile** keeps its distances (its own labels stand 0.26 of their size under their value, ours 0.33), and a legend at the top below every title.
+- **Counted:** see the commit; every chart with text moves by a fraction of a point.
+- **Docs, skills:** none.
+- **Checks:** `tests/chart-axis-labels.test.ts` (11 more), `tests/chart-boxes.test.ts` (one turned round), `tests/chart-placement.test.ts`; the byte gate's `sheet-chart`.
 
 ### Value axes that run backwards in flat charts — 2026-12-24, after reamkit 1.40.1
 

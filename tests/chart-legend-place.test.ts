@@ -218,7 +218,7 @@ describe('an automatic legend beside the plot', () => {
       [189, 137.89],
     ]);
     isPlot(titled, [28.41, 36.2, 173, 194.95]);
-    expect(220 - titled.labels.find((l) => l.text === 'A title')!.y).toBeCloseTo(20.44, 1);
+    expect(220 - titled.labels.find((l) => l.text === 'A title')!.y).toBeCloseTo(20.5, 5);
     const corner = sceneOf({ names: NAMES, legend: legendOf('tr') });
     close(keysOf(corner), [
       [189, 12.3],

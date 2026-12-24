@@ -18,7 +18,13 @@ import { layoutStyledDocument } from '@/layout/styled-layout';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { defaultColorResolver } from '@/core/drawingml/colors';
-import { fitAxisNames } from '@/core/drawingml/chart-axis-labels';
+import {
+  TITLE_PAD_PT,
+  baselineOffset,
+  fitAxisNames,
+  sideDrop,
+  titleLine,
+} from '@/core/drawingml/chart-axis-labels';
 import { parseChart } from '@/core/drawingml/chart-parser';
 
 const width = (t: string, sizePt = 10): number => t.length * sizePt * 0.5;
@@ -140,7 +146,7 @@ describe('where a plot and its labels stand', () => {
 
   it('sets a name its own size and more under the axis, not on it', () => {
     const chart = columns(['North', 'South']);
-    expect(plotOf(chart).foot - label(chart, 'North').y).toBeCloseTo(16, 1);
+    expect(plotOf(chart).foot - label(chart, 'North').y).toBeCloseTo(16.3, 1);
     expect(label(chart, 'North').align).toBe('center');
   });
 
@@ -162,6 +168,37 @@ describe('where a plot and its labels stand', () => {
     const p = plotOf(chart);
     expect(label(chart, 'North')).toMatchObject({ rotationDeg: 90, align: 'left' });
     expect(label(chart, 'North').y - (195 - p.top)).toBeCloseTo(6.3, 1);
+  });
+});
+
+describe('the baselines Excel for Mac prints, a whole number of points under the top of a line', () => {
+  it.each([
+    // Our probes ch11, ch13 and ch17: under the top of a title's line, whose box begins 6 pt under the chart's.
+    ['Calibri', 9.6, 16.6],
+    ['Calibri', 10, 17.56],
+    ['Calibri', 14, 20.44],
+    ['Calibri', 18, 24.52],
+    ['Calibri', 21.6, 28.6],
+    ['Arial', 14, 20.44],
+    ['Arial', 18, 24.52],
+  ])('of a title in %s at %s pt', (family, sizePt, printed) => {
+    const { over } = titleLine({ family, sizePt });
+    expect(Math.abs(6 + TITLE_PAD_PT + over - printed)).toBeLessThan(0.11);
+    expect(Number.isInteger(over)).toBe(true);
+  });
+
+  it.each([
+    [8, 13.06, 2.26],
+    [10, 16.29, 3.09],
+    [18, 28.5, 5.22],
+  ])('of labels of %s pt under an axis and beside one', (sizePt, under, beside) => {
+    expect(Math.abs(-baselineOffset(sizePt, false) - under)).toBeLessThan(0.17);
+    expect(Math.abs(sideDrop(sizePt) - beside)).toBeLessThan(0.05);
+  });
+
+  it('are left as they were where LibreOffice is followed', () => {
+    expect(-baselineOffset(10, false, true)).toBeCloseTo(16.007, 5);
+    expect(sideDrop(18, { plain: true })).toBe(6);
   });
 });
 

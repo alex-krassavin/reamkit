@@ -11,6 +11,7 @@ import { buildPptx } from './fixtures/build-pptx';
 import { chartFaults } from './fixtures/chart-schema';
 import type { Chart, ChartSeries } from '@/core/document-model';
 import type { ChartScene } from '@/core/drawingml/chart-geometry';
+import { sideDrop } from '@/core/drawingml/chart-axis-labels';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { parseChart } from '@/core/drawingml/chart-parser';
 import { sceneAtScale } from '@/core/drawingml/chart-scale';
@@ -48,7 +49,11 @@ const bars = ({ rects }: Pick<ChartScene, 'rects'>, hex: string) =>
 const line = ({ polylines }: Pick<ChartScene, 'polylines'>, hex: string): ReadonlyArray<Point> =>
   polylines.find((p) => p.strokeHex === hex)?.points ?? [];
 /** How high a value is over the plot's foot, read off the labels of the left axis or the right one. */
-const levelOf = (scene: ChartScene, side: 'left' | 'right' = 'left'): ((y: number) => number) => {
+const levelOf = (
+  scene: ChartScene,
+  side: 'left' | 'right' = 'left',
+  plain = false,
+): ((y: number) => number) => {
   const axis = scene.labels.filter(
     (l) => /^-?[\d.]+%?$/.test(l.text) && l.align === (side === 'left' ? 'right' : 'left'),
   );
@@ -56,8 +61,7 @@ const levelOf = (scene: ChartScene, side: 'left' | 'right' = 'left'): ((y: numbe
     text.endsWith('%') ? parseFloat(text) / 100 : Number(text);
   const [low, high] = [axis[0]!, axis.at(-1)!];
   const perPt = (valueOf(high.text) - valueOf(low.text)) / (high.y - low.y);
-  // A label's middle, a third of its size over its baseline, is level with its value.
-  return (y) => valueOf(low.text) + (y - low.y - low.sizePt / 3) * perPt;
+  return (y) => valueOf(low.text) + (y - low.y - sideDrop(low.sizePt, { plain })) * perPt;
 };
 const near = (values: ReadonlyArray<number>, expected: ReadonlyArray<number>): void => {
   expect(values).toHaveLength(expected.length);
@@ -187,7 +191,7 @@ describe('shares with values below zero', () => {
   it('are taken without their sign by LibreOffice', () => {
     const scene = sceneOf(chart, true);
     near(
-      bars(scene, RED).map((r) => levelOf(scene)(r.y + r.h)),
+      bars(scene, RED).map((r) => levelOf(scene, 'left', true)(r.y + r.h)),
       [1, 1, 1],
     );
   });

@@ -191,13 +191,17 @@ describe('a legend and a title over the plot (§21.2.2.132)', () => {
     expect(read({ title: titled('Sales', over('true')) }).overlaid).toEqual({ title: true });
   });
 
-  it('keep clear of one another at the top', () => {
+  it('do not make way for one another at the top but where LibreOffice is followed', () => {
     const look = { legend: legendOf('', 't'), title: titled('Sales', over('1')) };
-    const { labels } = sceneOf(look);
-    const at = (text: string): number => labels.find((l) => l.text === text)!.y;
-    expect(at('Sales') - at('North')).toBeGreaterThan(10);
-    const top = columnsOf(sceneOf(look)).top;
-    expect(top).toBeLessThan(at('North'));
+    const at = ({ labels }: ChartScene, text: string): number =>
+      labels.find((l) => l.text === text)!.y;
+    // Excel for Mac sets the legend of our probe ch10a where it stands without the title.
+    const alone = sceneOf({ legend: legendOf('', 't') });
+    expect(at(sceneOf(look), 'North')).toBeCloseTo(at(alone, 'North'), 6);
+    expect(columnsOf(sceneOf(look)).top).toBeCloseTo(columnsOf(alone).top, 6);
+    const plain = buildChartScene(read(look), 400, 300, measure, { byLibreOffice: true })!;
+    expect(at(plain, 'Sales') - at(plain, 'North')).toBeGreaterThan(10);
+    expect(columnsOf(plain).top).toBeLessThan(at(plain, 'North'));
   });
 });
 

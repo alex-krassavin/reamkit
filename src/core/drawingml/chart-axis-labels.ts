@@ -9,10 +9,14 @@
 const LINE = 1.2207;
 /** …and how much of it is above the baseline. */
 const ASCENT = 0.9707;
+/** …by the `OS/2` table of Calibri, whose whole points a title and the labels of an axis go by. */
+const WHOLE_ASCENT = 0.952;
 /** From an axis that lies to the nearest corner of the labels along it. */
 const GAP = 0.63;
 /** From an axis that stands to the labels beside it. */
 const SIDE_GAP = 0.93;
+/** How much higher than the middle of its place a label beside a flat plot stands, in points. */
+const SIDE_LIFT_PT = 0.82;
 /** From one label turned to 45° to the next, along the axis. */
 const PITCH_AT_45 = 1.6;
 
@@ -26,9 +30,9 @@ export const PLOT_MARGIN_PT = 11;
 /** …and between the box of an axis' title and its edge. */
 export const AXIS_TITLE_MARGIN_PT = 11;
 /** What that box keeps free over its line and under it, and before the labels… */
-export const AXIS_TITLE_PAD_PT = 1.5;
+export const TITLE_PAD_PT = 1.5;
 /** …and at either end of the line. */
-export const AXIS_TITLE_END_PT = 3;
+export const TITLE_END_PT = 3;
 
 /**
  * The height of one line of labels.
@@ -78,10 +82,10 @@ const FACE_GAPS: ReadonlyMap<string, number> = new Map([
   ['helvetica', 0.0327],
   ['times new roman', 0.0425],
 ]);
-
 /**
- * The line of a title: that of its face with the gap over it, as Excel and Word for Mac
- * have it in Arial at 14 and at 18 pt (our probes ch10a, ch11 and chw).
+ * The line of a title: that of its face with the gap over it, its baseline a whole number of
+ * points under its top, as Excel and Word for Mac have it in Arial at 14 and 18 pt and in
+ * Calibri at 9.6, 10, 14, 18 and 21.6 (our probes ch6, ch10a, ch11, ch13, ch17 and chw).
  *
  * @param face The face's name and size.
  * @returns How far it reaches over the baseline and under it, in points.
@@ -90,11 +94,11 @@ export function titleLine(face: { family?: string; sizePt: number }): {
   readonly over: number;
   readonly under: number;
 } {
+  const name = face.family?.toLowerCase() ?? '';
   const { over, under } = faceLine(face);
-  return {
-    over: over + (FACE_GAPS.get(face.family?.toLowerCase() ?? '') ?? 0) * face.sizePt,
-    under,
-  };
+  const gap = (FACE_GAPS.get(name) ?? 0) * face.sizePt;
+  const ascent = Math.round(FACE_LINES.has(name) ? over + gap : WHOLE_ASCENT * face.sizePt);
+  return { over: ascent, under: over + gap + under - ascent };
 }
 
 /**
@@ -106,14 +110,43 @@ export function titleLine(face: { family?: string; sizePt: number }): {
 export const lineDepth = (sizePt: number): number => (GAP + LINE) * sizePt;
 
 /**
+ * How far the top of an axis label stands over its baseline: a whole number of points, as
+ * Excel for Mac prints labels of 7, 8, 10, 14 and 18 pt (our probes ch11, ch17 and ch19).
+ *
+ * @param sizePt The label's size.
+ * @param plain  Whether LibreOffice is followed.
+ * @returns The distance, in points.
+ */
+const labelAscent = (sizePt: number, plain: boolean): number =>
+  plain ? ASCENT * sizePt : Math.round(WHOLE_ASCENT * sizePt);
+
+/**
  * Where the baseline of a lying label stands against its axis.
  *
  * @param sizePt The label's size.
  * @param above  Whether it stands over the axis rather than under it.
+ * @param plain  Whether LibreOffice is followed.
  * @returns The distance up from the axis; negative, below it.
  */
-export const baselineOffset = (sizePt: number, above: boolean): number =>
-  (above ? GAP + LINE - ASCENT : -(GAP + ASCENT)) * sizePt;
+export const baselineOffset = (sizePt: number, above: boolean, plain = false): number => {
+  const ascent = labelAscent(sizePt, plain);
+  return above ? (GAP + LINE) * sizePt - ascent : -GAP * sizePt - ascent;
+};
+
+/**
+ * How far under its place the baseline of a label beside an upright axis lies.
+ *
+ * @param sizePt The label's size.
+ * @param by     Whether the axis is that of a 3-D box, and whether LibreOffice is followed.
+ * @returns The distance, in points.
+ */
+export function sideDrop(
+  sizePt: number,
+  { inBox = false, plain = false }: { readonly inBox?: boolean; readonly plain?: boolean } = {},
+): number {
+  if (plain) return sizePt / 3;
+  return labelAscent(sizePt, plain) - (LINE / 2) * sizePt - (inBox ? 0 : SIDE_LIFT_PT);
+}
 
 /**
  * How far an upright axis' labels stand from it.
@@ -286,10 +319,15 @@ export function placeName(
   sizePt: number,
   above: boolean,
   line: { readonly at: number; readonly of: number } = { at: 0, of: 1 },
+  plain = false,
 ): PlacedName {
   if (angleDeg === 0) {
     const down = above ? line.at - (line.of - 1) : line.at;
-    return { x: 0, y: baselineOffset(sizePt, above) - down * LINE * sizePt, align: 'center' };
+    return {
+      x: 0,
+      y: baselineOffset(sizePt, above, plain) - down * LINE * sizePt,
+      align: 'center',
+    };
   }
   const { cos, sin } = turn(angleDeg);
   // The middle of the end nearest the axis, then across to the baseline.

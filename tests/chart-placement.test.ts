@@ -58,12 +58,12 @@ const labelOf = (chart: Chart, text: string): ChartLabel =>
   labelsOf(chart).find((l) => l.text === text)!;
 
 describe('a title its author moved', () => {
-  it('has the corner of its box where the file says, 1.35 pt off its text', () => {
+  it('has the corner of its box where the file says, 1.35 pt beside its text and 1.5 over it', () => {
     const at = labelOf(chartOf({ title: title('Costs', layout({ x: 0.1, y: 0.25 })) }), 'Costs');
     expect(at.align).toBe('center');
-    // 40 pt in and 50 pt down, plus the box's own margin.
+    // 40 pt in and 50 pt down, plus the box's own margin; the baseline is a whole number under it.
     expect(at.x - width('Costs', at.sizePt) / 2).toBeCloseTo(41.35, 5);
-    expect(H - at.y - 0.9707 * at.sizePt).toBeCloseTo(51.35, 5);
+    expect(H - at.y - Math.round(0.952 * at.sizePt)).toBeCloseTo(51.5, 5);
   });
 
   it('is counted from where the chart would set it, where no mode is stated', () => {
@@ -85,7 +85,7 @@ describe('a title its author moved', () => {
   it('of an upright axis is placed by the box it stands in turned', () => {
     const at = labelOf(chartOf({ upright: title('Volts', layout({ x: 0.05, y: 0.5 })) }), 'Volts');
     expect(at.rotationDeg).toBe(90);
-    expect(at.x - 0.9707 * at.sizePt).toBeCloseTo(20 + 1.35, 5);
+    expect(at.x - Math.round(0.952 * at.sizePt)).toBeCloseTo(20 + 1.5, 5);
     expect(H - at.y - width('Volts', at.sizePt) / 2).toBeCloseTo(100 + 1.35, 5);
   });
 
