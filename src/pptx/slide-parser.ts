@@ -109,6 +109,7 @@ import {
   styleRefFill,
   styleRefFontColor,
   styleRefLine,
+  withLentDirection,
   withStatedDirection,
 } from '@/word/drawing-parser';
 import { drawingFormulas, formulaSide } from '@/pptx/drawing-formula';
@@ -575,7 +576,7 @@ function parseSp(
   const resolved: ShapeFill = useBgFill
     ? backgroundThrough(ctx.backgroundFill, box, ctx.slideSize)
     : ownFill
-      ? parseFill(ownFill, colors, ctx.resolveImage)
+      ? withLentDirection(parseFill(ownFill, colors, ctx.resolveImage), ownFill, styleFill)
       : styleFill && styleFill.kind !== 'none'
         ? styleFill
         : lentFill

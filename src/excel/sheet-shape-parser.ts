@@ -45,7 +45,7 @@ import {
 import { shapeEffects } from '@/core/drawingml/shape-effects';
 import { parseXml } from '@/core/opc/part-xml';
 import { parseGeometry, parseTxBody } from '@/pptx/slide-parser';
-import { parseLine, parseXfrm } from '@/word/drawing-parser';
+import { parseLine, parseXfrm, withLentDirection } from '@/word/drawing-parser';
 import { groupMembers, unanchored } from '@/excel/drawing-group';
 import { drawingName } from '@/excel/drawing-name';
 import {
@@ -161,7 +161,8 @@ export function buildShape(
   // its `a:ext` and anchored 156 × 23.25 pt.
   const { xPt, yPt, widthPt, heightPt } = within === 'anchor' ? unanchored(box, own) : box;
   const spFill: ShapeFill = spPr ? parseFill(spPr, colors, resolveImage) : { kind: 'none' };
-  const fill = spFill.kind === 'none' ? styleFill(sp, ns, colors, themeFillStyles) : spFill;
+  const lentFill = styleFill(sp, ns, colors, themeFillStyles);
+  const fill = spFill.kind === 'none' ? lentFill : withLentDirection(spFill, spPr, lentFill);
   // §20.1.4.2.19 `<xdr:style><a:lnRef>` is where a shape drawn from a gallery
   // style keeps its outline — spPr then carries no `a:ln` at all, and read
   // alone it says the shape has no border. shape-macro-ext-ref.xlsx's macro
@@ -507,7 +508,7 @@ function diagramBox(sp: PoNode, frame: AnchorBox): AnchorBox | undefined {
  *
  * §20.1.4.2.19: the reference itself carries only the colour, the rest is the
  * theme's. Assuming a hairline drew 50299.xlsx's `idx="2"` rectangle in 0.75pt
- * where its theme asks for 2pt.
+ * where its theme asks for 2pt. `idx="0"` is no line (Excel's print of our probe dml2).
  */
 function styleLine(
   sp: PoNode,
@@ -517,6 +518,7 @@ function styleLine(
 ): ShapeLine | undefined {
   const style = poChildren(sp).find((c) => poIs(c, `${ns}:style`));
   const lnRef = style ? poChildren(style).find((c) => poIs(c, 'a:lnRef')) : undefined;
+  if (!lnRef || poAttr(lnRef, 'idx') === '0') return undefined;
   const child = poFirstElement(lnRef);
   const colorHex = child ? resolveColorNode(child, colors) : undefined;
   if (colorHex === undefined) return undefined;

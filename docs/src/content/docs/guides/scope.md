@@ -1034,7 +1034,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   horizontal or vertical line with them; an outline that states only its width
   takes its colour from the layout or master shape that states one, and with
   none to take draws nothing. The line its style names in the theme gives its width, its
-  caps and its kind. A double line, or one of a thick and a thin or of three (`@cmpd`), is
+  dashes, its caps and its kind. A double line, or one of a thick and a thin or of three (`@cmpd`), is
   drawn as the lines it is, but for a broken one, and in HTML round a picture only a double one. The arrowheads, diamonds and dots a line ends in
   are as large as Office draws them, here and in every other format.
 - **Shadows** — a shape's own, else the one its style names in the theme

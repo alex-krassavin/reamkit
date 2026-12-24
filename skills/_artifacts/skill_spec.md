@@ -4815,6 +4815,22 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Checks:** `tests/compound-line.test.ts`, 13 cases: 4 of whole files, which fail on the code before, and 9 of the parallels and the shares.
 - **Skills:** none. **Docs:** `scope.md`.
 
+### What a shape takes of its theme's line and fill — 2026-12-25, reamkit 1.40.1 (v1 after which letters cast what)
+
+- **Measured** in Excel's print of our probe dml2 (page 4, 16 shapes), `.git/wip-slides/excel/dml2.pdf`; PowerPoint was not asked.
+- **The dashes of the theme's line** (`a:prstDash`, `a:custDash` in `a:lnStyleLst`, §20.1.4.1.21) count for a shape whose style names it, unless the shape
+  states a pattern of its own; `prstDash val="solid"` is one. A width or a cap of its own leaves them. They were passed over.
+- **`<a:lnRef idx="0">`** (§20.1.4.2.19) is no line on a sheet either. It was one of 0.75 pt; slides and Word documents had none already.
+- **A gradient that states no direction** (`a:gradFill` with neither `a:lin` nor `a:path`) runs the way of the fill of the theme (§20.1.4.1.13 `a:fillStyleLst`)
+  that the shape's `a:fillRef` (§20.1.4.2.10) names, in an ellipse too: down where that sweeps down. With no style, or one whose fill is
+  plain, it runs from left to right, as all of them did.
+- **In the code** `lineDash` and `lineOver` (`src/core/drawingml/theme-line.ts`), `withLentDirection` (`src/word/drawing-parser.ts`), for slides, sheets and Word alike.
+- **Inferred:** that a direction that is taken is taken whole, a path with where it starts; whether it is held to the page stays the shape's word.
+- **Counted:** 1 of 2283 corpus files changes, in PDF and in HTML: the two yellow bars of tdf104788.pptx, slide 6, sweep down, as in LibreOffice's page. One theme
+  has a dash (table-theme-preservation.docx), named by no shape. 15 workbooks have shapes with `idx="0"`; each states its line itself, or none.
+- **Checks:** `tests/theme-lines.test.ts`, 4 cases more, 3 fail on the code before.
+- **Skills:** none. **Docs:** `scope.md`.
+
 ### A line of the theme is taken whole — 2026-12-24, reamkit 1.40.1 (v1 after 24a26f2)
 
 - **Change:** of the line a shape's style names (`a:lnRef`, §20.1.4.2.19, into `a:lnStyleLst`, §20.1.4.1.21) Ream took the width alone. How its
@@ -4822,8 +4838,9 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   and in Word documents, each unless the shape states its own: `cmpd="sng"` or `cap="flat"` beside the reference is one.
 - **In the code** `src/core/drawingml/theme-line.ts` reads a theme's line and says what a shape's own does to it (`lineOver`), for the four
   readers that each had it; `parseThemeLines` gives the list, `parseThemeLineWidths` its widths, which is all charts take.
-- **Not read:** the dashes, the join and the `@algn` of a theme's line, and a gradient or hatch in it. No theme of the 1783 files
-  states a dash, a gradient or `algn="in"` for a line that is used; joins come with those shapes state.
+- **Not read:** the join and the `@algn` of a theme's line, and a gradient or hatch in it. No theme of the 1783 files
+  states a gradient or `algn="in"` for a line that is used; joins come with those shapes state. The dashes are read since
+  "What a shape takes of its theme's line and fill".
 - **A shape drawn over a chart** has the width of its style's line only.
 - **Counted:** a round cap of the theme's reaches a shape in 9 decks, `thickThin` in 2 (aascu, slide 14; GeomLec1, slide 9); no Word file
   and no workbook. All 9 have it round closed outlines, which show no cap, and look the same; the 2 are drawn since the next commit.

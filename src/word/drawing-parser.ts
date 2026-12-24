@@ -42,7 +42,7 @@ import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
 import type { ThemeLine } from '@/core/drawingml/theme-line';
-import { lineLook, lineOfTheme, lineOver } from '@/core/drawingml/theme-line';
+import { lineDash, lineLook, lineOfTheme, lineOver } from '@/core/drawingml/theme-line';
 import {
   blipLook,
   containerAlpha,
@@ -2714,6 +2714,8 @@ function parseWspNode(
   // blue, over the heading it is drawn around.
   if (style && fill.kind === 'none' && !statesFill(spPr)) {
     fill = styleRefFill(style, resolveColor, themeStyles);
+  } else if (style && fill.kind === 'gradient') {
+    fill = withLentDirection(fill, spPr, styleRefFill(style, resolveColor, themeStyles));
   }
   // §20.1.4.2.19 — a shape may state a WIDTH or a dash of its own and take its
   // COLOUR from the gallery style: dashed_line_custdash_percentage.docx rules a
@@ -2840,6 +2842,33 @@ export function withStatedDirection(fill: ShapeFill, spPr: PoNode | undefined): 
   if (lin === undefined || ang === undefined) return fill;
   const { scaled: _inherited, ...plain } = gradient;
   return { ...fill, gradient: { ...plain, angle: (ang / 60000) % 360, ...scaledOf(lin) } };
+}
+
+/**
+ * A gradient that states its colours and neither an `a:lin` nor an `a:path` runs the way the
+ * gallery style's fill does (Excel's print of our probe dml2: the theme's second fill sweeps
+ * down, and so does a gradient beside `<a:fillRef idx="2">`, in an ellipse too). With no style
+ * it runs from left to right.
+ *
+ * @param fill The fill read from the shape's own properties.
+ * @param spPr Those properties.
+ * @param lent The fill its style names.
+ * @returns The fill, directed; unchanged where the shape states a direction or the style has none.
+ */
+export function withLentDirection(
+  fill: ShapeFill,
+  spPr: PoNode | undefined,
+  lent: ShapeFill | undefined,
+): ShapeFill {
+  if (fill.kind !== 'gradient' || !fill.gradient || !lent?.gradient) return fill;
+  const own = spPr && poChildren(spPr).find((c) => poIs(c, 'a:gradFill'));
+  if (!own || poChildren(own).some((c) => poIs(c, 'a:lin') || poIs(c, 'a:path'))) return fill;
+  const { stops, mix, heldToPage } = fill.gradient;
+  const { stops: _stops, mix: _mix, heldToPage: _held, ...way } = lent.gradient;
+  return {
+    ...fill,
+    gradient: { ...way, stops, ...(mix ? { mix } : {}), ...(heldToPage ? { heldToPage } : {}) },
+  };
 }
 
 /**
@@ -3208,11 +3237,6 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
   let colorHex: string | undefined;
   let alpha: number | undefined;
   let painted: ShapeLine['painted'];
-  let dash: ShapeDash | undefined;
-  // §20.1.8.21 — the author's own pattern, each length a percentage of the
-  // line's width. dashed_line_custdash_percentage.docx rules a dash-dot-dot
-  // line that way and we drew it solid.
-  let customDash: Array<number> | undefined;
   let headEnd: LineEnd | undefined;
   let tailEnd: LineEnd | undefined;
   for (const c of poChildren(ln)) {
@@ -3224,16 +3248,13 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
     } else if (poIs(c, 'a:gradFill') || poIs(c, 'a:pattFill')) {
       painted = poIs(c, 'a:gradFill') ? 'gradient' : 'pattern';
       ({ colorHex, alpha } = meanPaint(c, resolveColor) ?? {});
-    } else if (poIs(c, 'a:prstDash')) dash = normalizeDash(poAttr(c, 'val'));
-    else if (poIs(c, 'a:custDash')) customDash = parseCustDash(c);
-    else if (poIs(c, 'a:headEnd')) headEnd = parseLineEnd(c);
+    } else if (poIs(c, 'a:headEnd')) headEnd = parseLineEnd(c);
     else if (poIs(c, 'a:tailEnd')) tailEnd = parseLineEnd(c);
   }
   return {
     ...(widthEmu !== undefined ? { width: emuToPt(widthEmu) } : {}),
     ...(colorHex ? { colorHex } : {}),
-    ...(dash ? { dash } : {}),
-    ...(customDash && customDash.length > 0 ? { customDash } : {}),
+    ...lineDash(ln),
     ...(cap ? { cap } : {}),
     ...(noFill ? { fill: 'none' as const } : {}),
     ...(compound ? { compound } : {}),
@@ -3316,46 +3337,4 @@ function parseLineEnd(node: PoNode): LineEnd | undefined {
     ...(width ? { width } : {}),
     ...(length ? { length } : {}),
   };
-}
-
-/**
- * §20.1.8.21 `a:custDash` — the dash/space lengths of the author's own
- * pattern. Each `a:ds` states them in 1000ths of a percent of the line's
- * width, so the numbers here are plain multiples of that width.
- *
- * @param custDash The `a:custDash` node.
- * @returns The pattern as [dash, space, dash, space, …], or `undefined`.
- */
-function parseCustDash(custDash: PoNode): Array<number> | undefined {
-  const out: Array<number> = [];
-  for (const ds of poChildren(custDash)) {
-    if (!poIs(ds, 'a:ds')) continue;
-    const d = (poPercentAttr(ds, 'd', 1000) ?? 0) / 100000;
-    const sp = (poPercentAttr(ds, 'sp', 1000) ?? 0) / 100000;
-    if (d <= 0 && sp <= 0) continue;
-    out.push(Math.max(0, d), Math.max(0, sp));
-  }
-  return out.length > 0 ? out : undefined;
-}
-
-const DASH_VALUES = new Set<ShapeDash>([
-  'solid',
-  'dot',
-  'dash',
-  'dashDot',
-  'lgDash',
-  'lgDashDot',
-  'lgDashDotDot',
-  'sysDash',
-  'sysDot',
-  'sysDashDot',
-  'sysDashDotDot',
-]);
-
-// §20.1.10.49 — a:prstDash @val, each of the eleven its own pattern. The two
-// dots and the system dash-dot were folded onto their nearest neighbours and
-// drew one dot where Office draws two, or a plain dash.
-function normalizeDash(v: string | undefined): ShapeDash | undefined {
-  if (!v) return undefined;
-  return DASH_VALUES.has(v as ShapeDash) ? (v as ShapeDash) : undefined;
 }
