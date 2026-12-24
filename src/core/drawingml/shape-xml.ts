@@ -322,6 +322,7 @@ export function bodyPrXml(text: ShapeTextBody | undefined, tag: 'a:bodyPr' | 'wp
   // canvas's text leaves its box as wide as it states, and so must its copy.
   const keeps = text.insetFromEdge === true && tag === 'wps:bodyPr';
   const wrap = text.noWrap === true && !keeps ? ' wrap="none"' : '';
+  const outer = text.keepsOuterSpace === true ? ' spcFirstLastPara="1"' : '';
   // §20.1.10.83 — the reader keeps 'vert270' and reads every other stacked
   // mode as 'vert', with a mark on the two that leave East Asian letters
   // standing; §20.1.10.55 upright text; §20.1.10.28 a box that grows to its
@@ -364,6 +365,7 @@ export function bodyPrXml(text: ShapeTextBody | undefined, tag: 'a:bodyPr' | 'wp
   return (
     `<${tag}` +
     turned +
+    outer +
     clipped +
     vert +
     wrap +

@@ -3021,6 +3021,7 @@ function parseTextBox(wsp: PoNode, parseBody: ParseBody): ShapeTextBody | undefi
     content,
     ...(warp ? { warp } : {}),
     ...(noWrap ? { noWrap: true } : {}),
+    ...(isTrue(bodyPr && poAttr(bodyPr, 'spcFirstLastPara')) ? { keepsOuterSpace: true } : {}),
     ...(chain ? { chain } : {}),
     ...(vertical ? { vertical } : {}),
     ...(isUprightEastAsian(v) ? { uprightEastAsian: true as const } : {}),

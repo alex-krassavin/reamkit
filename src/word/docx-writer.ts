@@ -87,6 +87,7 @@ import { chartAtScale } from '@/core/drawingml/chart-scale';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { drawnGradient, mixesOnCurve } from '@/core/drawingml/office-shade';
+import { outerSpaces } from '@/core/drawingml/outer-spaces';
 import {
   blipXml,
   bodyPrXml,
@@ -2874,8 +2875,8 @@ function txbxXml(
  *
  * The drawing engine, which sets the text of a deck, of a sheet's shapes, of a
  * diagram and of a locked canvas, leaves out the space before a box's first
- * paragraph and, in a deck, a diagram and a canvas, the one after its last
- * (§21.1.2.1.1 `@spcFirstLastPara`), and adds up those between two paragraphs.
+ * paragraph and, in a deck, a diagram and a canvas, the one after its last (see
+ * `outerSpaces`), and adds up those between two paragraphs.
  * A Word text box keeps the outer ones and gives two paragraphs the larger of
  * the two between them: smartart.docx's labels, centred over 9.65 points after
  * each, came back 4.8 points higher.
@@ -2887,14 +2888,15 @@ function boxContentOf(text: ShapeTextBody, state: WriteState): ReadonlyArray<Bod
   const stated = slideBlocks(text.content, state);
   const lines = across ? stated.map((block) => ({ ...block, lower: 0 })) : stated;
   const blocks = [...spacesAddedUp(lines)];
+  const outer = outerSpaces(text, state.typesetByPowerPoint ? 'powerpoint' : undefined);
   const first = blocks[0];
   if (first?.kind === 'paragraph') {
     const { lower, raised } = lines[0]!;
-    blocks[0] = respaced(first, { spacingBefore: pt(Math.max(0, lower - raised)) });
+    const own = outer.before ? (first.paragraph.properties.spacingBefore ?? 0) : 0;
+    blocks[0] = respaced(first, { spacingBefore: pt(Math.max(0, own + lower - raised)) });
   }
   const last = blocks.at(-1);
-  const leftOut = text.insetFromEdge === true || state.typesetByPowerPoint;
-  if (last?.kind === 'paragraph' && leftOut) {
+  if (last?.kind === 'paragraph' && !outer.after) {
     blocks[blocks.length - 1] = respaced(last, { spacingAfter: pt(0) });
   }
   return blocks;

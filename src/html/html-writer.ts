@@ -87,6 +87,7 @@ import { isUnplayed, metafileOf } from '@/core/metafile/read';
 import { metafileSvg } from '@/html/metafile-svg';
 import { BEHIND_THE_PAGES, webPicture } from '@/core/web-picture';
 import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
+import { outerSpaces } from '@/core/drawingml/outer-spaces';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
 import { pictureFilter } from '@/core/drawingml/picture-filter';
 import { pictureSvgDef, shadowSvg } from '@/core/drawingml/shadow-svg';
@@ -194,6 +195,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
     ...(slides ? { slides } : {}),
     ...(flow.typesetBy === 'word' ? { isWord: true } : {}),
     ...(flow.typesetBy === 'excel' ? { isExcel: true } : {}),
+    typesetBy: flow.typesetBy,
     ...(flow.adjustLineHeightInTable ? { gridInCells: true } : {}),
     resources: flow.resources,
     losses,
@@ -435,6 +437,8 @@ interface EmitCtx {
   readonly isWord?: true;
   /** …and a workbook's. */
   readonly isExcel?: true;
+  /** The program whose rules set the text of the document. */
+  readonly typesetBy: FlowDoc['typesetBy'];
 }
 
 /** A document's text, section by section: each has its own document grid (§17.6.5). */
@@ -1212,12 +1216,20 @@ function fittingShare({ text, geometry, width, height }: ShapeBlock, ctx: EmitCt
   const { left = 0, right = 0, top = 0, bottom = 0 } = rect ?? {};
   const widePt = width - insetLeft - insetRight - left - right;
   const highPt = height - insetTop - insetBottom - top - bottom;
-  return shareThatFits(text, widePt, highPt, (p) => singleLinePt(p, ctx), usuallyWideLetter);
+  const counted = { ...text, content: spacedAsOnPage(text, ctx) };
+  return shareThatFits(counted, widePt, highPt, (p) => singleLinePt(p, ctx), usuallyWideLetter);
+}
+
+/** The words of a box without the spaces at its two ends that the page leaves out. */
+function spacedAsOnPage(text: ShapeTextBody, ctx: EmitCtx): ReadonlyArray<BodyElement> {
+  const { before, after } = outerSpaces(text, ctx.typesetBy);
+  const begun = before ? text.content : withoutFirstSpace(text.content);
+  return after ? begun : withoutLastSpace(begun);
 }
 
 /**
- * The words of a text box, and what stands below them. DrawingML text in a Word document
- * leaves out the space after its last paragraph, as the page does.
+ * The words of a text box, and what stands below them. The space before the first paragraph
+ * and the one after the last are there where the page has them.
  *
  * @param roomPt Room below them that gives way to them, and with it the last space and the
  *               empty lines at their end: only where they do not fit without it is their box
@@ -1228,8 +1240,7 @@ function boxWords(
   roomPt: number | undefined,
   ctx: EmitCtx,
 ): { readonly words: Array<string>; readonly below: ReadonlyArray<string> } {
-  const isShort = ctx.isWord === true && text.insetFromEdge === true;
-  const content = isShort ? withoutLastSpace(text.content) : text.content;
+  const content = spacedAsOnPage(text, ctx);
   const words: Array<string> = [];
   if (roomPt === undefined) {
     for (const child of content) emitBlock(words, child, ctx);
@@ -1247,6 +1258,17 @@ function boxWords(
   }
   const css = `flex:1 0 0;max-height:${fmt(belowPt)}pt;overflow:hidden`;
   return { words, below: [`<div style="${css}">`, ...rest, '</div>'] };
+}
+
+/** These blocks, the first without the space before it. */
+function withoutFirstSpace(content: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
+  const [first, ...rest] = content;
+  if (first?.kind !== 'paragraph') return content;
+  const { paragraph } = first;
+  const { spacingBefore } = resolveParagraphProperties(paragraph.properties, EMPTY_STYLE_SHEET);
+  if (spacingBefore === 0) return content;
+  const properties = { ...paragraph.properties, spacingBefore: pt(0) };
+  return [{ ...first, paragraph: { ...paragraph, properties } }, ...rest];
 }
 
 /** The space after the last of these blocks, where that is a paragraph, in points. */

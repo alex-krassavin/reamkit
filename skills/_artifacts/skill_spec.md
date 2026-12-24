@@ -3422,7 +3422,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Change:** the drawing engine and Word set a box's words by different rules, and the writer now states what gives them
   the same place in Word:
   - The space before a box's first paragraph is written as none, and in a deck, a diagram and a canvas the one after its
-    last too. Two inner spaces that add up are written as one, after the first paragraph, since Word takes the larger.
+    last too, unless the box asks for them (`spcFirstLastPara`). Two inner spaces that add up are written as one, after the first paragraph, since Word takes the larger.
     In a deck's cells only the inner ones, for there the outer ones count.
   - Insets are written less half the outline, from whose inner edge Word counts them.
   - A slide's line is written as the multiple of the face's own that comes to PowerPoint's 1.2 times the size, or to the
@@ -4785,6 +4785,26 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** none. **Docs:** `scope.md`.
 - **Checks:** `tests/html-picture-turn.test.ts`, 9 cases, 8 fail on the code before.
 
+### The outer spaces of a box's words — 2026-12-24, reamkit 1.40.1 (v1 after words that do not wrap)
+
+- **`spcFirstLastPara="1"`** (`a:bodyPr`, §21.1.2.1.1) is read, a placeholder's from its layout and its master too: the space before a
+  box's first paragraph counts, and on a slide, in a diagram and in a canvas the one after its last. Without it neither does, but
+  for the last on a sheet, as before. It is written back to a .docx's and an .xlsx's `a:bodyPr`, and a deck's words in Word, whose
+  box knows no such word, get the spaces as `w:spacing` of their own.
+- **HTML had the space before a slide's first paragraph** though the page has none, and the one after its last: words stood up to
+  39.6 pt low, and since 2af48aa their box grew by as much. Both go now, in a diagram and in a .ppt too.
+  A diagram's words, which HTML shrinks to their box since 436ba7d, are fitted without them, as on the page.
+- **In the code** `outerSpaces` (`src/core/drawingml/outer-spaces.ts`) says which of the two count, for the page, HTML and .docx.
+- **By the standard's words, not by a print:** Office wasn't asked how it counts them (the probe is `.git/wip-slides/probes/spc1.pptx`, 18
+  boxes, every anchor with "0", unset and "1"). LibreOffice 26.8 does not read the attribute: its three columns are one, and so is
+  Ream's under `layoutProfile: 'libreoffice'`; where it is not stated the two stand alike to 0.1 pt.
+- **A chart's `spcFirstLastPara`** (31 files) is not read.
+- **Counted, PDF:** four decks state "1", their spaces are nought, no page changes. **HTML:** 168 decks of 2283 corpus files, nothing
+  but these spaces; no Word file and no workbook. In 112 a space of 10 pt or more goes. The ten that change most looked at in Chrome, old beside
+  new beside the PDF: each nearer to the page (HowWeRefactor's letter R stands in its square again).
+- **Checks:** `tests/outer-spaces.test.ts`, 6 cases, 5 fail on the code before.
+- **Skills:** none. **Docs:** `scope.md`.
+
 ### Words that do not wrap, in HTML — 2026-12-24, reamkit 1.40.1 (v1 after a turned shape in HTML)
 
 - **Before:** words of a box that does not wrap them (`a:bodyPr @wrap="none"`, §21.1.2.1.1) were broken at the box's width.
@@ -5296,7 +5316,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **No loss** for a glow, a soft edge or a blur of radius 0, nor for an effect in a colour of alpha 0: nothing of it shows.
 - **In the code** `src/core/drawingml/undrawn.ts` has what each reader tells; `tellOnce` (`shape-losses.ts`) keeps one of a
   kind. The words of a sheet's shapes go through the same; a hatch and the lines are told of a .docx as well.
-- **Not told, no file or no difference found:** `spcFirstLastPara` (3 decks), `vertOverflow`, the joins of a line (13 decks
+- **Not told, no file or no difference found:** `vertOverflow`, the joins of a line (13 decks
   say round), a gradient's `tileRect` and `flip`, `algn="in"` of a line, a group's own effects, a cell's `anchorCtr`.
 - **Counted by reading the 2259 Office files of the corpus:** 35 decks and 5 Word files that told of no loss tell of one now
   (`strict` refuses those), 43 decks tell of a new one, and shape-blur-effect.pptx no longer tells of a glow that states no radius.

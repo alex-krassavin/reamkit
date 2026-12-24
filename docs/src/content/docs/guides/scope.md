@@ -1011,6 +1011,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   digits, and reports that. The words begin the hanging indent's length
   after it, or right behind it where there is none; a first line never begins outside
   the text area.
+- **Spacing** — the space before a box's first paragraph and the one after its last are left
+  out, on the page and in HTML, unless the box asks for them (`spcFirstLastPara`).
 - **Tabs** — to the paragraph's own stops (`a:tabLst`: left, centre, right, decimal),
   then to every multiple of `defTabSz`, an inch where nothing states it, counted from
   the text area's edge.

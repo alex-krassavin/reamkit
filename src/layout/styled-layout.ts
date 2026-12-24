@@ -369,6 +369,7 @@ import {
   shapeTextRect,
 } from '@/core/drawingml/shape-render';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
+import { outerSpaces } from '@/core/drawingml/outer-spaces';
 import { partWithin } from '@/core/drawingml/picture-frame';
 import { tellOnce } from '@/core/drawingml/shape-losses';
 import { drawnColor, drawnLook, pictureLook } from '@/core/drawingml/picture-colors';
@@ -8339,15 +8340,14 @@ function layoutShapeBlock(
   // paragraph whose own 11.5 pt it keeps (probes i8i, i9e).
   let trailingAfterPt = 0;
   // The drawing engine leaves the space after a box's last paragraph out of the
-  // text it sets at the middle or the foot (§21.1.2.1.1 `@spcFirstLastPara`), in a
-  // deck as in a diagram's label or a locked canvas of a document. A text box's
-  // `w:spacing` counts.
+  // text it sets at the middle or the foot, in a deck as in a diagram's label or a
+  // locked canvas of a document. A text box's `w:spacing` counts.
   //
   // LibreOffice leaves it out of a text box's as well, and what the last line's
   // spacing adds to it: a 7pt line at 1.15 with 10pt after it, in the middle of
   // its box, stands 5.6pt lower than with both (fdo65295.docx).
-  const leavesTrailOut =
-    options.typesetBy === 'powerpoint' || text?.insetFromEdge === true || byLibreOffice;
+  const outer = text && outerSpaces(text, options.typesetBy, byLibreOffice);
+  const leavesTrailOut = outer?.after === false;
   const leavesExtraOut = byLibreOffice && text?.insetFromEdge !== true;
   // §20.1.10.83 — text set along the box's long axis wraps to its HEIGHT, and
   // its lines stack across the width. btlr-textbox.docx reads bottom-to-top and
@@ -8593,16 +8593,9 @@ function layoutShapeBlock(
       // its first line and under its last, past its spacing; over the box's
       // first line too (xE).
       const opened = spacing.open(blk.spacingBeforePt);
-      // Word keeps the space before a box's first paragraph too, at every
-      // anchor, down the side of vertical text and in the height a box is
-      // fitted to (tcj 1–14), and so does LibreOffice.
-      // An automatic one is none there (tcj 15). The drawing engine keeps
-      // none in the text it sets, as under the last (dgn).
-      const keepsFirst =
-        options.typesetBy === 'word' &&
-        text.insetFromEdge !== true &&
-        text.warp === undefined &&
-        blk.resolved.spacingBeforeAuto === undefined;
+      // Word keeps the space before a box's first paragraph too. An automatic
+      // one is none there (tcj 15).
+      const keepsFirst = outer?.before === true && blk.resolved.spacingBeforeAuto === undefined;
       const before = (textLines.length > 0 || keepsFirst ? opened : 0) + (box?.topPt ?? 0);
       if (before > 0) {
         const last = textLines.length - 1;

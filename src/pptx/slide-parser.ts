@@ -1492,6 +1492,7 @@ export function parseTxBody(
     ...(isUprightEastAsian(v) ? { uprightEastAsian: true as const } : {}),
     ...(upright ? { upright } : {}),
     ...(wrap === 'none' ? { noWrap: true } : {}),
+    ...(isOn('spcFirstLastPara') ? { keepsOuterSpace: true as const } : {}),
     ...(shrinkToFit !== undefined ? { shrinkToFit } : {}),
     ...(lineReduction !== undefined ? { lineReduction } : {}),
     ...(warp ? { warp } : {}),

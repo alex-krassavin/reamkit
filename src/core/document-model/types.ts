@@ -2689,6 +2689,11 @@ export interface ShapeTextBody {
    * broke inside its one word.
    */
   readonly noWrap?: boolean;
+  /**
+   * §21.1.2.1.1 `a:bodyPr @spcFirstLastPara` — the space before the first paragraph and the one
+   * after the last count, which the drawing engine leaves out (see `outerSpaces`).
+   */
+  readonly keepsOuterSpace?: true;
   /** The columns the text is set in, where it is more than one. */
   readonly columns?: TextColumns;
   /**
