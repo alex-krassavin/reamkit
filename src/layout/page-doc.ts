@@ -27,6 +27,12 @@ import type { PathSegment, StrokeStyle, VectorPath, VectorShape } from '@/core/v
 import type { PreparedImage } from '@/core/images';
 import type { MetaPicture } from '@/core/metafile/picture';
 
+/** What a run asks of its face: that its pairs are kerned, and its ligatures drawn. */
+export interface RunCut {
+  readonly kerned: boolean;
+  readonly ligated: boolean;
+}
+
 /** A font bound into a {@link LaidOutDocument}: the parsed face plus what layout/emit need from it. */
 export interface FontResource {
   readonly resourceName: string;
@@ -75,12 +81,12 @@ export interface FontResource {
    */
   readonly bidiMarks?: 'word' | 'libreoffice';
   /**
-   * On a slide and in a Word document, the face as a run is set in it that is
-   * kerned, and as one that is not: the same program under the same
-   * `resourceName`, each with a `measure` of its own (see `runKerning`).
+   * On a slide and in a Word document, the face as a run is set in it that asks
+   * for this: the same program under the same `resourceName`, each cut with a
+   * `measure` of its own (see `runCut`), and one resource for all runs of a cut.
    */
-  readonly byRun?: { readonly kerned: FontResource; readonly plain: FontResource };
-  /** Set on the kerned of the two on a slide: a blank carries the pairs it makes. */
+  readonly byRun?: (cut: RunCut) => FontResource;
+  /** Set on a kerned cut on a slide: a blank carries the pairs it makes. */
   readonly kernsBlanks?: true;
   /** …and in a Word document: a pair may stand across two tokens (see `withPairsAcross`). */
   readonly kernsAcross?: true;

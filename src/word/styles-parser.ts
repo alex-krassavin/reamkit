@@ -200,9 +200,16 @@ function wordTemplateDefaults(
     hAnsi: themed?.hAnsi ?? WORD_THEME_MINOR_FACE,
   };
   return {
-    // Kerned from 1 pt up (our probes kern2a, and kern2b with an empty `w:rPrDefault`, which is not).
+    // Kerned from 1 pt up and with ligatures (our probes kern2a, and kern2b with an empty `w:rPrDefault`, which is neither).
     ...(run
-      ? { run: { fontFamily, fontSizePt: halfPtToPt(24), kerningMinPt: halfPtToPt(2) } }
+      ? {
+          run: {
+            fontFamily,
+            fontSizePt: halfPtToPt(24),
+            kerningMinPt: halfPtToPt(2),
+            ligatures: 'standardContextual',
+          },
+        }
       : {}),
     // 8 pt after, lines of 278/240: dnA's paragraphs step 24.00 pt in Times
     // New Roman 12 (15.985 + 8), its long paragraph's lines 15.984.

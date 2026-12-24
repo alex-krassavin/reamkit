@@ -70,6 +70,30 @@ function scriptTags(cps: ReadonlyArray<number>): ReadonlyArray<string> {
 
 const feature = (tag: string): OtlFeature => ({ tag, mask: 1 });
 
+// Hebrew to Mongolian and Vedic, the later blocks of the scripts of India and South East Asia,
+// and the forms of Hebrew and Arabic that Unicode keeps for old text.
+const LIGATURES_NEEDED: ReadonlyArray<readonly [number, number]> = [
+  [0x0590, 0x1c7f],
+  [0x1cd0, 0x1cff],
+  [0xa840, 0xabff],
+  [0xfb1d, 0xfdff],
+  [0xfe70, 0xfefe],
+];
+
+/**
+ * Whether a text is of a script written with ligatures (Arabic's lam and alef, those of India
+ * and Thai): its face's are drawn whether or not a run asks for any, which tells of those
+ * that Latin, Greek and Cyrillic letters may be set with or without.
+ *
+ * @param text The text.
+ */
+export function needsLigatures(text: string): boolean {
+  return [...text].some((ch) => {
+    const cp = ch.codePointAt(0)!;
+    return cp >= 0x0590 && LIGATURES_NEEDED.some(([from, to]) => cp >= from && cp <= to);
+  });
+}
+
 /**
  * Shape a run whose letters carry combining marks, in one face: the face's
  * substitutions, then its positioning, the marks set on their letters.
@@ -77,11 +101,17 @@ const feature = (tag: string): OtlFeature => ({ tag, mask: 1 });
  * @param parsed The face.
  * @param text   The text.
  * @param kern   Whether to apply the face's `kern` feature (the layout profile decides).
+ * @param ligated Whether to apply its ligatures (`liga`, `clig`).
  * @returns The glyphs and where each stands, or `undefined` when the text holds
  *          no such mark or the face has no positioning to set one with — the
  *          caller's own shaping applies then.
  */
-export function shapeMarks(parsed: ParsedTtf, text: string, kern = true): IndicRun | undefined {
+export function shapeMarks(
+  parsed: ParsedTtf,
+  text: string,
+  kern = true,
+  ligated = true,
+): IndicRun | undefined {
   if (!hasCombiningMark(text)) return undefined;
   const face = OtlFace.of(parsed);
   if (!face.gpos) return undefined;
@@ -98,7 +128,9 @@ export function shapeMarks(parsed: ParsedTtf, text: string, kern = true): IndicR
     const cls = face.glyphClass(gid) || (mark ? MARK_CLASS : 1);
     return { gid, cluster: base, mask: 1, cls, syllable: 0, ligId: 0, ligComp: 0, sources: [i] };
   });
-  substitute(face, planLookups(face.gsub, tags, ['ccmp', 'liga', 'clig'].map(feature)), buf);
+  const joins = ligated || needsLigatures(text) ? ['liga', 'clig'] : [];
+  const features = ['ccmp', ...joins].map(feature);
+  substitute(face, planLookups(face.gsub, tags, features), buf);
   const gpos = planLookups(
     face.gpos,
     tags,

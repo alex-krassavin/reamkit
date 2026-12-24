@@ -1,6 +1,7 @@
 export {
   EMPTY_STYLE_SHEET,
   asksForKerning,
+  asksForLigatures,
   mergeRunPartial,
   resolveBodyStyles,
   resolveHeadersFootersStyles,

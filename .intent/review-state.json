@@ -55,7 +55,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "652a5c6dc59c3e63e1213cf2e2c54b352ee2e79655a28f8d4b2ffd1cfe4158d5",
+      "fingerprint": "d7c3b5cbd5a0415cad154c588bee65454495c95bc8faac1b212105dd1d3ae120",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "984312d0f7e7ad5d08fd45ca55d15a8a1b3420c6db8dbf788253924f6036c7c1",
         "src/core/converter/facade.ts": "0bf6fe3f4129e4662152aef1ae58beed548b3559dc76ad81261aee603efdff32",
@@ -66,24 +66,24 @@
         "src/core/fonts/remote-fonts.ts": "9a49b559c5d0806e84c5794d3f1354dd2ac46570741fee6b21b62531bbdf2083",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
-        "src/core/style-cascade/word-default-font.ts": "bfc91ef20b7fb9e9eef9fe5f184bdb348182e57b76b03c8f1c25e21620c80c9a",
+        "src/core/style-cascade/word-default-font.ts": "ce14d28f463e20a3e758a90cf7317f87cbcd9a0c7c01a010ea755e8c2927f9e7",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "b670580f99a4fabf4963b05eb583091ac49e3034",
+      "head": "3da2536a7a5ecd3c60db529e8481d7d5eb24b924",
       "outcome": "updated",
-      "reason": "rebased onto v1 after its chart and workbook commits: they touch no source of these skills' parts",
+      "reason": "Rebased onto v1; every commit's guidance stands in its own entry",
       "evidence": [
-        "Changed: src/core/style-cascade/word-default-font.ts at b670580f99a4fabf4963b05eb583091ac49e3034"
+        "Changed: src/core/style-cascade/word-default-font.ts at 3da2536a7a5ecd3c60db529e8481d7d5eb24b924"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "c83e93a941e1538f3c98f14279b0c29a258e2356254c7f1da7220686140079fe",
+      "fingerprint": "df806c9110ec6446eeddd14da22a902fa58c1121efb3f7aa490ff83861a167ec",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "557364b4487e77d66a090d994618ed768e769ea2dbefbcdbade27223d1148d2d",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "73e1bc1deffc0d065932586ea4c18fb5c2d8d7e7b3087a9e9e7e2016c181b14a",
+        "skills/_artifacts/skill_spec.md": "dce7580313faea1cbb4c4f49326334bca6fc8c94d8c61c460e4a0aaa10bda999",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -100,7 +100,7 @@
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
-        "src/core/style-cascade/word-default-font.ts": "bfc91ef20b7fb9e9eef9fe5f184bdb348182e57b76b03c8f1c25e21620c80c9a",
+        "src/core/style-cascade/word-default-font.ts": "ce14d28f463e20a3e758a90cf7317f87cbcd9a0c7c01a010ea755e8c2927f9e7",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c",
         "src/markdown/markdown-writer.ts": "b7d92055e7cc214da1e66046e054028d9af7828d2b0c79010b81f1d07e823275",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "9b8391c80da27536372943a58a81bd46075ccc2e",
+      "head": "3da2536a7a5ecd3c60db529e8481d7d5eb24b924",
       "outcome": "updated",
-      "reason": "The cells of a sheet share the properties of their paragraphs again; a matter of memory no guidance speaks of",
+      "reason": "Rebased onto v1; every commit's guidance stands in its own entry",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/style-cascade/word-default-font.ts at 3da2536a7a5ecd3c60db529e8481d7d5eb24b924"
       ]
     }
   }

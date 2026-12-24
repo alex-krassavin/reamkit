@@ -1246,7 +1246,10 @@ yourself, or `{ images: 'drop' }` to omit them.
   over blanks and, in a Word document, over the border of two runs that differ in
   colour or underline. A `.ppt` never asks. `layoutProfile: 'libreoffice'` kerns
   what LibreOffice does: every slide, and a Word document's run whatever size it
-  names. The HTML says the same to the browser. Each
+  names. A Word document's ligatures are drawn where a run asks for the standard ones
+  (`w14:ligatures`) and the document is one of Word 2013 or later, as in Word, and under `'libreoffice'` always, as there; those that
+  Arabic, Thai or a script of India is written with are drawn in any case, and other
+  documents have their faces' as before. The HTML says the same to the browser. Each
   glyph of a slide is as wide as PowerPoint sets it, a whole number of eighths of a
   point, so that lines break where its do; not in the HTML, which a browser sets, nor
   under `'libreoffice'`, which does not round.

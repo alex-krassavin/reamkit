@@ -121,6 +121,7 @@ import type {
   PageItem,
   PageWindow,
   ResolvedMathItem,
+  RunCut,
   SyntheticFace,
   TextLineItem,
   TextToken,
@@ -321,6 +322,7 @@ import {
   DEFAULT_RESOLVED_PARAGRAPH,
   DEFAULT_RESOLVED_RUN,
   asksForKerning,
+  asksForLigatures,
   documentWithoutHiddenText,
   hiddenTextRules,
   isWordNoteMark,
@@ -447,7 +449,7 @@ function parsePdfAProfile(pdfA: PdfALevel): PdfAProfile {
  *     the OS/2 typo line when USE_TYPO_METRICS is set.
  *
  * A Word document and a slide are kerned where the file asks for it (see
- * `runKerning`). Text that nothing tells of, a document's made through the API
+ * `runCut`). Text that nothing tells of, a document's made through the API
  * or a sheet's, is kerned but under `'word'`.
  *
  * Opt-in: a profile emulates that renderer for closer visual parity.
@@ -13304,7 +13306,7 @@ function facedUnits(
  * @param primary       The run's own face.
  * @param faces         The face each character is drawn with ({@link runFaces}).
  * @param text          The run's text.
- * @param cut           The run's cut of a face (see {@link runKerning}).
+ * @param cut           The run's cut of a face (see {@link runCut}).
  * @returns A map from code point to face, or `undefined` when the run's own
  *          face draws all of it.
  */
@@ -13342,7 +13344,7 @@ function facesForRun(
  * @param fontResources The faces the document embeds, by key.
  * @param faces         The faces of the run ({@link runFaces}).
  * @param text          The run's text.
- * @param cut           The run's cut of a face (see {@link runKerning}).
+ * @param cut           The run's cut of a face (see {@link runCut}).
  * @returns A map from sequence to face, or `undefined` when the text holds no
  *          sequence a face draws whole.
  */
@@ -13388,9 +13390,11 @@ function setsSlides(options: StyledRenderOptions): boolean {
 }
 
 /**
- * §21.1.2.3.9 `kern`, §17.3.2.19 `w:kern` — the cut of a face a run is set in,
- * on a slide and in a Word document: kerned from the size it names up, plain
- * below it and where neither it nor its styles name one, or name 0.
+ * §21.1.2.3.9 `kern`, §17.3.2.19 `w:kern`, `w14:ligatures` — the cut of a face
+ * a run is set in, on a slide and in a Word document: kerned from the size it
+ * names up, plain below it and where neither it nor its styles name one, or
+ * name 0; and in a Word document with the ligatures it asks for
+ * ({@link drawsLigatures}).
  *
  * Measured in Word for Mac (our probe kern1): Arial of 24 pt is kerned under
  * `w:kern` 1, 2, 47 and 48 half-points and not under 0 or 49, whatever the size
@@ -13412,7 +13416,7 @@ function setsSlides(options: StyledRenderOptions): boolean {
  * @param resolved The run's resolved properties.
  * @returns What picks the cut of a face; the face itself where no run tells.
  */
-function runKerning(
+function runCut(
   options: StyledRenderOptions,
   resolved: ResolvedRunProperties,
 ): (font: FontResource) => FontResource {
@@ -13420,7 +13424,23 @@ function runKerning(
   const kerned =
     asksForKerning(resolved) ||
     (byLibreOffice && (setsSlides(options) || (resolved.kerningMinPt ?? 0) > 0));
-  return (font) => (kerned ? font.byRun?.kerned : font.byRun?.plain) ?? font;
+  const ligated = drawsLigatures(options, resolved);
+  return (font) => font.byRun?.({ kerned, ligated }) ?? font;
+}
+
+/**
+ * Whether a run is drawn with the ligatures of its face. In Word a run is that
+ * asks for them, kerned or not (our probe kern1: Calibri's fi, ti and tt stay
+ * two letters each where `w14:ligatures` is not stated), in a document of
+ * Word 2013 or later. LibreOffice draws them whatever the file says, and so does Ream outside Word documents.
+ *
+ * @param options  The render options.
+ * @param resolved The run's resolved properties.
+ */
+function drawsLigatures(options: StyledRenderOptions, resolved: ResolvedRunProperties): boolean {
+  const byWord =
+    options.typesetBy === 'word' && !setsSlides(options) && options.layoutProfile !== 'libreoffice';
+  return !byWord || asksForLigatures(resolved, options.compatibilityMode);
 }
 
 // Tolerant lookup for placeholder fonts (inline-image / math outer run) whose
@@ -13473,13 +13493,17 @@ function collectFontResources(
     )
     .join('');
   // Reserve the glyphs a face draws a text in, shaped as the page shapes it.
-  const reserveShaped = (face: KeyedFace, text: string): { readonly gids: Set<number> } => {
+  const reserveShaped = (
+    face: KeyedFace,
+    text: string,
+    ligated = true,
+  ): { readonly gids: Set<number> } => {
     let sink = used.get(face.fontKey);
     if (!sink) {
       sink = { parsed: face.parsed, gids: new Set<number>() };
       used.set(face.fontKey, sink);
     }
-    const shaped = shapeGlyphs(face.parsed, text);
+    const shaped = shapeGlyphs(face.parsed, text, ligated);
     for (const g of shaped.gids) sink.gids.add(g);
     // A conjunct or a vowel sign's contextual form is reached by no
     // character, and the text layer has to be told what it stands for.
@@ -13541,7 +13565,7 @@ function collectFontResources(
       // A marker whose glyph the face drawing it lacks is drawn as another
       // character (see {@link markerText}), so the subset must reserve THAT one.
       const shown = run.listMarker === true ? markerText(span.text, span.parsed) : span.text;
-      const sink = reserveShaped(span, shown);
+      const sink = reserveShaped(span, shown, drawsLigatures(options, resolved));
       // A word too long for its line is cut (see `splitToCharacters`) and each
       // piece shaped alone, so a letter at a cut takes a form the whole word
       // never gave it: left out of the subset, it drew nothing. Every form of
@@ -13806,7 +13830,7 @@ function collectFontResources(
   const out = new Map<string, FontResource>();
   let counter = 0;
   // E-PARITY FP4: the 'word' profile measures kern-free, and so does every
-  // profile what is not a run's in a Word document (see `runKerning`).
+  // profile what is not a run's in a Word document (see `runCut`).
   const isWord = options.typesetBy === 'word' && !setsSlides(options);
   const kern = options.layoutProfile !== 'word' && !isWord;
   // A missing glyph reads back as its character but under 'word' (see
@@ -13819,11 +13843,29 @@ function collectFontResources(
       ? options.layoutProfile
       : 'drawn';
   const marks = bidiMarks === 'drawn' ? {} : { bidiMarks };
-  const kernedInWord = (face: FontResource, drawn: ParsedTtf): FontResource => ({
-    ...face,
-    measure: createFontMeasure(face.parsed, 'lookups', drawn, bidiMarks),
-    kernsAcross: true,
-  });
+  // The cuts of a face in a Word document, each made when a run first asks for it: two runs
+  // of one cut have the same resource, by which their border is told (`withPairsAcross`).
+  const cutsInWord = (face: FontResource, drawn: ParsedTtf): FontResource => {
+    const made = new Map([['false true', face]]);
+    const byRun = ({ kerned, ligated }: RunCut): FontResource => {
+      const key = `${kerned} ${ligated}`;
+      const cut = made.get(key) ?? {
+        ...face,
+        measure: createFontMeasure(
+          face.parsed,
+          kerned && 'lookups',
+          drawn,
+          bidiMarks,
+          undefined,
+          ligated,
+        ),
+        ...(kerned ? { kernsAcross: true as const } : {}),
+      };
+      made.set(key, cut);
+      return cut;
+    };
+    return { ...face, byRun };
+  };
   for (const [variant, info] of used) {
     if (widened.has(variant)) continue;
     counter++;
@@ -13845,14 +13887,10 @@ function collectFontResources(
       measure: createFontMeasure(info.parsed, kerned, info.parsed, bidiMarks, grid),
       ...(kerned ? { kernsBlanks: true as const } : {}),
     });
-    out.set(
-      variant,
-      setsSlides(options)
-        ? { ...own, byRun: { kerned: onSlide('lookups'), plain: onSlide(false) } }
-        : isWord
-          ? { ...own, byRun: { kerned: kernedInWord(own, info.parsed), plain: own } }
-          : own,
-    );
+    if (setsSlides(options)) {
+      const [kerned, plain] = [onSlide('lookups'), onSlide(false)];
+      out.set(variant, { ...own, byRun: (cut) => (cut.kerned ? kerned : plain) });
+    } else out.set(variant, isWord ? cutsInWord(own, info.parsed) : own);
   }
   for (const [variant, key] of widened) {
     const parsed = used.get(variant)!.parsed;
@@ -13867,10 +13905,7 @@ function collectFontResources(
       ...missingAsText,
       ...marks,
     };
-    out.set(
-      variant,
-      isWord ? { ...bold, byRun: { kerned: kernedInWord(bold, own.parsed), plain: bold } } : bold,
-    );
+    out.set(variant, isWord ? cutsInWord(bold, own.parsed) : bold);
   }
   return out;
 }
@@ -15304,7 +15339,7 @@ function tokenizeParagraph(
     // it; the PDF layout did neither, so a footnote marker and a cell's
     // "Salary⁽²⁾" came out full size, on the line (45540_classic_Header.xlsx).
     const script = resolvedRun.verticalAlign === 'baseline' ? undefined : resolvedRun.verticalAlign;
-    const cut = runKerning(options, resolvedRun);
+    const cut = runCut(options, resolvedRun);
     const own = cut(lookupFont(fontResources, fontKey));
     const family = resolvedRun.fontFamily.ascii;
     const placed =
@@ -20099,7 +20134,7 @@ function paragraphContentWidths(
       run.symbolsRead === true,
     );
     // In the cut the run is drawn in, or a column is not as wide as its longest word.
-    const cut = runKerning(options, resolved);
+    const cut = runCut(options, resolved);
     const own = cut(lookupFont(fontResources, primary.fontKey));
     const kerned = own.kernsAcross === true || own.kernsBlanks === true;
     const measure = (text: string): number => {
@@ -20380,7 +20415,7 @@ function measureSingleLine(
       resolved.italic,
     );
     // …and each character in the face that draws it (see {@link runFaces}).
-    const cut = runKerning(options, resolved);
+    const cut = runCut(options, resolved);
     for (const span of faceSpans(
       runFaces(
         options,

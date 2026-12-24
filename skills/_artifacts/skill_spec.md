@@ -7245,6 +7245,33 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### Ligatures of Word documents — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** a run of a Word document is set with its face's ligatures only where it asks for them and the document is of
+  compatibility mode 15 (`asksForLigatures`, `src/core/style-cascade/resolver.ts`), as in Word. Ream joined fi, fl, ffi and tt in every run whose face has them (Carlito for Calibri, Noto Serif), so such words were up to
+  0.1 em too short.
+- **In Word** (our probe kern1, rows of Calibri and Cambria at 10 and 24 pt, kerned and not): `w14:ligatures` states them,
+  and none stated is none; kerning has no part in it. `standard`, `standardContextual`, the other kinds that start with
+  `standard` and `all` join; `none` does not. `contextual` alone is taken as none: INFERRED, no probe has it.
+- **Below mode 15** Word joins nothing, whatever kind is stated: mode 14 (kern3a), no mode stated (kern3b), no mode and no
+  defaults (kern3c); 14 rows of Calibri each, all 22 letters 22 glyphs. Kerning works there as in mode 15.
+- **A package without `w:rPrDefault`** takes Word's template's under `'word'`: `standardContextual`, and kerned from 1 pt
+  up (kern2a). Under an empty `w:rPrDefault` it is neither (kern2b).
+- **LibreOffice** draws them whatever the run says (kern1), so `'libreoffice'` does.
+- **In any case** drawn: the ligatures of the scripts written with them, Hebrew to Mongolian, the later blocks of India and
+  South East Asia, the old forms of Arabic (`needsLigatures`, `src/core/font/mark-shaper.ts`).
+- **As before:** slides, sheets, PDFs and documents of the API, which say nothing of ligatures.
+- **Columns** fitted to their words are measured with the letters the run is drawn with, joined or not (`runCut`).
+- **HTML:** `article{font-variant-ligatures:no-common-ligatures}` for a Word document, `normal` on the runs that ask.
+- **Not read:** `w14:cntxtAlts`, `w14:numForm`, `w14:numSpacing`, `w14:stylisticSets`. 9 of 1114 .docx state one, nearly
+  all of them tests of these elements.
+- **Corpus:** 188 of 1,156 Word files change under `'word'`, 187 under `'ream'`, none under `'libreoffice'`, none its page
+  count. bug59058.docx moves furthest from LibreOffice's pages (15.65 → 20.35 pt): it asks for no ligatures, LibreOffice
+  joins ff, fi and tt all the same, and seven of its lines break elsewhere.
+- **Since:** every version up to 1.40.1.
+- **Checks:** `tests/word-ligatures.test.ts`.
+- **Skills:** none; no option changes. **Docs:** scope.md, Typography.
+
 ### Kerning of Word documents — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** the text of a Word document is kerned where the file asks for it (`w:kern`, a `.doc`'s `sprmCHpsKern`), in

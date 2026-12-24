@@ -78,6 +78,26 @@ export function asksForKerning(run: ResolvedRunProperties): boolean {
 }
 
 /**
+ * Whether a run of a Word document asks for the ligatures of its face
+ * ([MS-DOCX] `w14:ligatures`): its standard ones, alone or with others. One
+ * that states none, or `none`, has none in Word (our probe kern1), and neither
+ * has any run of a document Word opens in its Compatibility Mode, one for a
+ * version before 2013: Calibri's fi, ti and tt stay two letters each there under
+ * every value there is (kern3a, mode 14), while its pairs are kerned.
+ *
+ * @param run               The run's resolved properties.
+ * @param compatibilityMode The version of Word the document is for
+ *                          (`FlowDoc.compatibilityMode`).
+ */
+export function asksForLigatures(
+  run: ResolvedRunProperties,
+  compatibilityMode: number | undefined,
+): boolean {
+  if ((compatibilityMode ?? 0) < 15) return false;
+  return run.ligatures === 'all' || run.ligatures?.startsWith('standard') === true;
+}
+
+/**
  * Resolve a run's effective properties (ECMA-376 §17.7.2): document defaults →
  * paragraph-style run layer → run-style layer → direct run properties.
  * Memoized by the identity of `(sheet, runDirect, paragraphDirect)`.

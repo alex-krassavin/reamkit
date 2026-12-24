@@ -145,6 +145,7 @@ import { wordLineOf } from '@/core/fonts/word-face-lines';
 import {
   EMPTY_STYLE_SHEET,
   asksForKerning,
+  asksForLigatures,
   documentWithoutHiddenText,
   resolveAutoTextColors,
   resolveAutoTextColorsOfEach,
@@ -208,6 +209,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
     ...(slides ? { slides } : {}),
     ...(kernsByRun ? { kernsByRun } : {}),
     ...(flow.typesetBy === 'word' ? { isWord: true } : {}),
+    ...(flow.compatibilityMode === undefined ? {} : { compatibilityMode: flow.compatibilityMode }),
     ...(flow.typesetBy === 'excel' ? { isExcel: true } : {}),
     typesetBy: flow.typesetBy,
     ...(flow.adjustLineHeightInTable ? { gridInCells: true } : {}),
@@ -271,6 +273,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
     pieces && CELL_PIECES_CSS,
     ctx.uses.tabs && TABS_CSS,
     kernsByRun && UNKERNED_CSS,
+    flow.typesetBy === 'word' && UNJOINED_CSS,
   ];
   out.splice(styleAt, 0, `<style>${BASE_CSS}${css.filter(Boolean).join('')}</style>`);
   return { bytes: new TextEncoder().encode(out.join('\n')), losses };
@@ -354,6 +357,9 @@ const SHEETS_CSS = [
 
 /** The text of a deck and of a Word document is not kerned but where a run asks for it. */
 const UNKERNED_CSS = 'article{font-kerning:none}';
+
+/** …and a Word document's has no ligatures but where a run asks for them (`w14:ligatures`). */
+const UNJOINED_CSS = 'article{font-variant-ligatures:no-common-ligatures}';
 
 /**
  * §18.8.31 — what a spreadsheet number format lays out besides text, for the
@@ -489,6 +495,8 @@ interface EmitCtx {
    * table's columns are what its cells ask for, not what its grid says.
    */
   readonly isWord?: true;
+  /** …and the version of Word it is for: before 2013 no letters are joined (`w14:ligatures`). */
+  readonly compatibilityMode?: number;
   /** …and a workbook's. */
   readonly isExcel?: true;
   /** The program whose rules set the text of the document. */
@@ -1837,6 +1845,9 @@ function lettersHtml(
     ...(place ? [`vertical-align:${fmt(place.risePt)}pt`] : []),
     runCss(place ? { ...r, fontSizePt: pt(place.sizePt) } : r, ctx),
     ...(ctx.kernsByRun && asksForKerning(r) ? ['font-kerning:normal'] : []),
+    ...(ctx.isWord && asksForLigatures(r, ctx.compatibilityMode)
+      ? ['font-variant-ligatures:normal']
+      : []),
     ...(!place && takesNoRoom(r, ctx.letters) ? ['line-height:0'] : []),
   ].join(';');
   tellOfShadow(r.letterShadow, ctx);

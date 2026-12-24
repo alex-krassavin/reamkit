@@ -5,12 +5,12 @@
 // the hex encoding is writer-agnostic glyph addressing.
 
 import type { IndicRun } from '@/core/font/indic-shaper';
-import type { KerningMap } from '@/core/font/opentype-layout';
+import type { KerningMap, LigatureMap } from '@/core/font/opentype-layout';
 import type { PairKerning } from '@/core/font/pair-kerning';
 import type { ParsedTtf } from '@/core/font/ttf-parser';
 import { mirroredCharacter } from '@/core/bidi/char-types';
 import { hasIndic, shapeIndic } from '@/core/font/indic-shaper';
-import { hasCombiningMark, shapeMarks } from '@/core/font/mark-shaper';
+import { hasCombiningMark, needsLigatures, shapeMarks } from '@/core/font/mark-shaper';
 import { hasEmojiSequence, shapeEmoji } from '@/core/font/emoji-sequences';
 import { shapeText } from '@/core/font/opentype-layout';
 import { kerningScript, pairKerning } from '@/core/font/pair-kerning';
@@ -157,33 +157,41 @@ interface Shaped {
   readonly inSteps?: true;
 }
 
+const NO_LIGATURES: LigatureMap = new Map();
+
+/** The ligatures a text is drawn with. */
+const ligaturesOf = (parsed: ParsedTtf, text: string, ligated: boolean): LigatureMap =>
+  ligated || needsLigatures(text) ? parsed.ligatures : NO_LIGATURES;
+
 /**
  * The glyphs a face draws a string with, and for each glyph the Indic shaper
  * made out of several characters (a conjunct, a reph, a vowel sign's
  * contextual form), the text it stands for — which a PDF's /ToUnicode has to
  * name, since no character maps to it.
  *
- * @param parsed The face.
- * @param text   The text.
+ * @param parsed  The face.
+ * @param text    The text.
+ * @param ligated Whether the face's ligatures are drawn.
  * @returns The glyph ids, and the text of each glyph no character reaches.
  */
 export function shapeGlyphs(
   parsed: ParsedTtf,
   text: string,
+  ligated = true,
 ): { readonly gids: ReadonlyArray<number>; readonly glyphText?: ReadonlyMap<number, string> } {
   const run = hasIndic(text)
     ? shapeIndic(parsed, text)
     : hasEmojiSequence(text)
       ? shapeEmoji(parsed, text)
       : hasCombiningMark(text)
-        ? shapeMarks(parsed, text)
+        ? shapeMarks(parsed, text, true, ligated)
         : undefined;
   if (!run) {
     const shaped = shapeText(
       text,
       parsed.glyphForCodepoint,
       parsed.advanceWidths,
-      parsed.ligatures,
+      ligaturesOf(parsed, text, ligated),
       parsed.kerning,
       parsed.joiningForms,
     );
@@ -481,6 +489,8 @@ function withoutBidiMarks(
  *                       steps at the size it is set in (PowerPoint's eighth of
  *                       a point): the step, in points. What kerning or a
  *                       shaper adds to an advance is not rounded.
+ * @param ligated        Whether the face's ligatures are drawn (`liga`, `clig`).
+ *                       Those a script is written with are in any case.
  * @returns The measurement / encoding closures.
  */
 export function createFontMeasure(
@@ -489,6 +499,7 @@ export function createFontMeasure(
   drawn: ParsedTtf = parsed,
   bidiMarks: BidiMarkGlyphs = 'drawn',
   gridPt?: number,
+  ligated = true,
 ): FontMeasure {
   const scale = 1000 / parsed.unitsPerEm;
   const kerningOf = (text: string): KerningMap | PairKerning =>
@@ -551,7 +562,7 @@ export function createFontMeasure(
       let run = indicRuns.get(text);
       if (run === undefined) {
         if (indicRuns.size >= SHAPED_CACHE) indicRuns.clear();
-        run = shapeMarks(parsed, text, kern !== false) ?? null;
+        run = shapeMarks(parsed, text, kern !== false, ligated) ?? null;
         indicRuns.set(text, run);
       }
       if (run) return { gids: run.gids, advances: run.advances, indic: run };
@@ -560,7 +571,7 @@ export function createFontMeasure(
       text,
       parsed.glyphForCodepoint,
       parsed.advanceWidths,
-      parsed.ligatures,
+      ligaturesOf(parsed, text, ligated),
       kerningOf(text),
       parsed.joiningForms,
     );
