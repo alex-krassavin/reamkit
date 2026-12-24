@@ -15,9 +15,14 @@ import {
   labelsAnything,
   legendSeriesName,
 } from '@/core/drawingml/chart-geometry';
+import { placesAhead } from '@/core/drawingml/chart-groups';
+import { trendName } from '@/core/drawingml/chart-trends';
 
 /** What General writes: 1E+09, -3.5E-07, 20%. */
 const NUMERALS = '0123456789.,-+E%() ';
+
+/** What the equation of a curve is written in beside numbers, in Office's words and LibreOffice's. */
+const EQUATION_LETTERS = 'y = f(x) + − ^ e exp ln R² ⁰¹²³⁴⁵⁶ #N/A ';
 
 /**
  * Numbers that bring out every word a number format writes of its own: each
@@ -36,7 +41,12 @@ const FORMAT_SAMPLES: ReadonlyArray<number> = [
 /** Every style a chart's text is set in: each of its parts', and its labels' own. */
 export function chartTextStylesOf(chart: Chart): Array<ChartTextStyle> {
   const roles = Object.values(chart.text ?? {}) as Array<ChartTextStyle | undefined>;
-  const styles = [...roles, ...entryStylesOf(chart), ...labelStylesOf(chart)];
+  const styles = [
+    ...roles,
+    ...entryStylesOf(chart),
+    ...labelStylesOf(chart),
+    ...chart.series.flatMap((s) => (s.trendlines ?? []).map(({ label }) => label?.style)),
+  ];
   return styles.filter((style) => style !== undefined);
 }
 
@@ -56,7 +66,7 @@ const fieldOf = (
 /** What an axis of dates may call its days, months or years: not its categories' names alone. */
 function datesNamed(chart: Chart): Array<string> {
   const { dateAxis } = chart;
-  const scale = dateAxis && dateScale(dateAxis);
+  const scale = dateAxis && dateScale(dateAxis, placesAhead(chart));
   const write = formatterOf(dateAxis?.numberFormat, dateAxis?.date1904);
   if (!scale || !write) return [];
   // Every step's: months from a Monday on are named by other weekdays than weeks are.
@@ -124,6 +134,18 @@ export function forEachChartText(
   if (chart.hasLegend) say('legend', ...(keysPoints ? chart.categories : []), NUMERALS);
   if (chart.hasLegend && !isPie) say('legend', ...names);
   if (chart.hasLegend && keysPoints && chart.bubbles) format('legend', chart.xNumberFormat);
+  // …and the curves through its series.
+  for (const [i, { trendlines = [] }] of chart.series.entries()) {
+    if (chart.hasLegend)
+      for (const line of trendlines)
+        say('legend', trendName(line, names[i]!), trendName(line, names[i]!, true));
+    for (const { showsEquation, showsRSquared, label } of trendlines) {
+      if (!showsEquation && !showsRSquared) continue;
+      const made = formatterOf(label?.numberFormat);
+      const numbers = made ? FORMAT_SAMPLES.map(made).join('') : '';
+      read(EQUATION_LETTERS + NUMERALS + numbers + (label?.text ?? ''), label?.style);
+    }
+  }
   say('dataLabels', NUMERALS);
   const typed = chart.series.flatMap((series) => series.pointLabels ?? []);
   say('dataLabels', ...typed.map((label) => label.text));

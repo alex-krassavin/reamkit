@@ -17,6 +17,7 @@ import type {
   ChartDataPoint,
   ChartDateAxis,
   ChartDepthView,
+  ChartErrorBars,
   ChartLegendEntry,
   ChartLineGroup,
   ChartLineStyle,
@@ -30,6 +31,8 @@ import type {
   ChartTextStyles,
   ChartTickMark,
   ChartTimeUnit,
+  ChartTrendLabel,
+  ChartTrendline,
   ChartType,
   ChartUndrawn,
   ChartView3D,
@@ -233,6 +236,7 @@ const REC_DEFAULTTEXT = 0x1024;
 const REC_FONTX = 0x1026;
 const REC_OBJECTLINK = 0x1027;
 const REC_SERTOCRT = 0x1045;
+const REC_SERPARENT = 0x104a;
 const REC_SERAUXTREND = 0x104b;
 const REC_SERAUXERRBAR = 0x105b;
 const REC_SHTPROPS = 0x1044;
@@ -241,6 +245,7 @@ const TITLE_OF_CHART = 1;
 const TITLE_OF_VALUES = 2;
 const TITLE_OF_CATEGORIES = 3;
 const TITLE_OF_SERIES_AXIS = 7;
+const LABEL_OF_SERIES = 4;
 // MS-XLS DataFormat's xi: the whole series, not one of its points.
 const WHOLE_SERIES = 0xffff;
 // MS-XLS §2.4.48 ChartFormat's fVaried: each point its own automatic colour.
@@ -367,8 +372,28 @@ export function parseBiffChart(
   let dateCells: ChartCellColumn = [];
   const datedPoints: Array<ChartCellColumn> = [];
   const series: Array<ChartSeries> = [];
+  // The legend's entries of the trendlines go on from those of the series.
+  const curves = plotted.flatMap((s) =>
+    standingOn(s.index, seriesNodes).filter(
+      (at) => auxiliaryOf(seriesNodes[at]!)?.type === REC_SERAUXTREND,
+    ),
+  );
+  const styleOf = textStyler(chart, host.fonts ?? [], formats);
+  const errorsOf = (index: number): CustomErrors => {
+    const refs = seriesRefs(seriesNodes[index]!);
+    const cells = refs.literal ? undefined : cellsOf(refs.values)?.flat();
+    const values = cells
+      ? cells.map((cell) => cell?.value ?? 0)
+      : Array.from(cached.get(index) ?? [], (n: number | undefined) => n ?? 0);
+    const ref = refs.literal ? undefined : referenceOf(refs.values);
+    return { values, ...(ref ? { ref } : {}) };
+  };
   for (const { index, group } of plotted) {
     const refs = seriesRefs(seriesNodes[index]!);
+    const on = standingOn(index, seriesNodes);
+    const labelOf = (at: number): ChartTrendLabel => trendLabelOf(chart, at, styleOf);
+    const trendlines = trendlinesOf(on, seriesNodes, formatOf, labelOf, formats);
+    const errorBars = errorBarsOf(on, seriesNodes, formatOf, errorsOf, formats);
     const valueCells = refs.literal ? undefined : cellsOf(refs.values);
     const points = valueCells?.flat();
     const values = points
@@ -439,6 +464,8 @@ export function parseBiffChart(
       ...(name ? { name } : {}),
       ...(varied === (groupType === 'pie') ? {} : { varyColors: varied }),
       ...(barShape ? { barShape } : {}),
+      ...(trendlines.length > 0 ? { trendlines } : {}),
+      ...(errorBars.length > 0 ? { errorBars } : {}),
       // The ribbons of a 3-D line chart are painted as areas are.
       ...paintOf(
         formatOf(index, group),
@@ -496,7 +523,7 @@ export function parseBiffChart(
     type,
     ...(undrawn.length > 0 ? { undrawn } : {}),
     ...(title ? { title } : {}),
-    ...textOf(chart, primary, secondary, legendNode, host.fonts ?? [], formats),
+    ...textOf(chart, primary, secondary, legendNode, styleOf),
     categories,
     ...(categoriesRef && type !== 'scatter' ? { categoriesRef } : {}),
     ...(catNumberFormat && type !== 'scatter' ? { catNumberFormat } : {}),
@@ -535,7 +562,7 @@ export function parseBiffChart(
       },
       formats,
     ),
-    ...deletedEntries(plotted.map((s) => seriesNodes[s.index]!)),
+    ...deletedEntries([...plotted.map((s) => s.index), ...curves].map((at) => seriesNodes[at]!)),
     ...frameOf(chart, formats),
     ...plotAreaOf(primary, formats),
     ...axesOf(primary, type, formats, linked),
@@ -629,7 +656,7 @@ function chartGroups(
 
 /**
  * What of a chart nothing draws, by the records that say it: the colours of a line's
- * points where they vary, trendlines and error bars.
+ * points where they vary, spheres for bubbles.
  */
 function undrawnIn(
   chart: ReadonlyArray<ChartNode>,
@@ -647,10 +674,6 @@ function undrawnIn(
     const isLine = type === 'line' || type === 'scatter' || typeRecord?.type === REC_RADAR;
     const isOne = groups.length === 1 && seriesNodes.length === 1;
     if (isLine && isOne && varied && !bubblesOf(typeRecord)) found.add('oneColorLine');
-  }
-  for (const { type } of seriesNodes.flat()) {
-    if (type === REC_SERAUXTREND) found.add('trendline');
-    if (type === REC_SERAUXERRBAR) found.add('errorBars');
   }
   const look = (nodes: ReadonlyArray<ChartNode>): void => {
     const lost = undrawnFill(formatRecords(nodes));
@@ -869,8 +892,7 @@ function barShapeOf(nodes: ReadonlyArray<ChartNode>): ChartBarShape | undefined 
 /**
  * The series that plot, in the order they do: each group's together, by their
  * place in the plot order (DataFormat's iss). A trendline and error bars are
- * series too, told by the record that ties them to the one they stand on; we
- * draw neither.
+ * series too, told by the record that ties them to the one they stand on.
  */
 function plottedSeries(
   seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
@@ -879,13 +901,150 @@ function plottedSeries(
 ): ReadonlyArray<{ readonly index: number; readonly group: ChartGroup | undefined }> {
   return seriesNodes
     .flatMap((node, index) => {
-      if (node.some((n) => n.type === REC_SERAUXTREND || n.type === REC_SERAUXERRBAR)) return [];
+      if (auxiliaryOf(node)) return [];
       const link = node.find((n) => n.type === REC_SERTOCRT);
       const at = link ? groups.findIndex((g) => g.id === u16(link.data, 0)) : 0;
       const place = Math.max(at, 0);
       return [{ index, group: groups[place], place, iss: formatOf(index).iss }];
     })
     .sort((a, b) => a.place - b.place || a.iss - b.iss || a.index - b.index);
+}
+
+/** The record that makes a series a trendline or error bars of another. */
+const auxiliaryOf = (node: ReadonlyArray<ChartNode>): ChartNode | undefined =>
+  node.find((n) => n.type === REC_SERAUXTREND || n.type === REC_SERAUXERRBAR);
+
+/** The series that stand on that one, by their SerParent: §2.4.255, which counts from 1. */
+const standingOn = (
+  index: number,
+  seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
+): ReadonlyArray<number> =>
+  seriesNodes.flatMap((node, at) => {
+    const parent = auxiliaryOf(node) && node.find((n) => n.type === REC_SERPARENT);
+    return parent && u16(parent.data, 0) === index + 1 ? [at] : [];
+  });
+
+/** §2.4.250 SerAuxTrend's regt; its first is a polynomial, and of the first order a line. */
+const TREND_OF_REGT: ReadonlyArray<ChartTrendline['kind']> = [
+  'poly',
+  'exp',
+  'log',
+  'power',
+  'movingAvg',
+];
+
+/** The trendlines of a series, one a series of its own: named by its text, ruled as its lines are. */
+function trendlinesOf(
+  on: ReadonlyArray<number>,
+  seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
+  formatOf: (index: number) => SeriesFormats,
+  labelOf: (index: number) => ChartTrendLabel,
+  host: FormatHost,
+): ReadonlyArray<ChartTrendline> {
+  return on.flatMap((index): ReadonlyArray<ChartTrendline> => {
+    const data = seriesNodes[index]?.find((n) => n.type === REC_SERAUXTREND)?.data;
+    if (!data || data.length < 28) return [];
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const [regt = 0, ordUser = 0] = data;
+    const kind = regt === 0 && ordUser < 2 ? 'linear' : (TREND_OF_REGT[regt] ?? 'linear');
+    // No number at all where its two highest bytes are FFFF: ChartNumNillable.
+    const intercept = u16(data, 8) === 0xffff ? NaN : view.getFloat64(2, true);
+    const [forward, backward] = [view.getFloat64(12, true), view.getFloat64(20, true)];
+    const name = seriesRefs(seriesNodes[index]!).nameText;
+    const line = lineOf(formatOf(index).whole, automaticRule(host), host);
+    const shows = (at: number): boolean => kind !== 'movingAvg' && data[at] === 1;
+    return [
+      {
+        kind,
+        ...(name ? { name } : {}),
+        ...(kind === 'poly' ? { order: ordUser } : {}),
+        ...(kind === 'movingAvg' ? { period: ordUser } : {}),
+        ...(forward > 0 ? { forward } : {}),
+        ...(backward > 0 ? { backward } : {}),
+        ...(Number.isFinite(intercept) ? { intercept } : {}),
+        ...(shows(10) ? { showsEquation: true as const } : {}),
+        ...(shows(11) ? { showsRSquared: true as const } : {}),
+        line,
+        label: labelOf(index),
+      },
+    ];
+  });
+}
+
+/** The words beside a trendline: a Text its ObjectLink ties to it, and what its author wrote there. */
+function trendLabelOf(
+  chart: ReadonlyArray<ChartNode>,
+  series: number,
+  styleOf: TextStyler,
+): ChartTrendLabel {
+  const label = chart.find(
+    ({ type, kids }) =>
+      type === REC_TEXT &&
+      kids.some(
+        ({ type: kid, data }) =>
+          kid === REC_OBJECTLINK && u16(data, 0) === LABEL_OF_SERIES && u16(data, 2) === series,
+      ),
+  );
+  const typed = label?.kids.find((n) => n.type === REC_SERIESTEXT);
+  const text = typed && parseSeriesText(typed.data);
+  return { style: styleOf(label), ...(text ? { text } : {}) };
+}
+
+/** §2.4.249 SerAuxErrBar's ebsrc. */
+const ERRORS_BY: Readonly<Record<number, ChartErrorBars['by']>> = {
+  1: 'percent',
+  2: 'value',
+  3: 'deviation',
+  4: 'custom',
+  5: 'error',
+};
+
+/**
+ * The error bars of a series: the stream has a series for each side of them (sertm 1 and 2
+ * along the x axis, plus and minus, 3 and 4 along the values'), and the two of one direction
+ * that are as long and ruled alike are one.
+ */
+function errorBarsOf(
+  on: ReadonlyArray<number>,
+  seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
+  formatOf: (index: number) => SeriesFormats,
+  valuesOf: (index: number) => CustomErrors,
+  host: FormatHost,
+): ReadonlyArray<ChartErrorBars> {
+  const sides = on.flatMap((index) => {
+    const data = seriesNodes[index]?.find((n) => n.type === REC_SERAUXERRBAR)?.data;
+    if (!data || data.length < 14) return [];
+    const [sertm = 0, ebsrc = 0, hasCap = 1] = data;
+    const by = ERRORS_BY[ebsrc];
+    if (!by || sertm < 1 || sertm > 4) return [];
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const all = {
+      ...(sertm < 3 ? { along: 'x' as const } : {}),
+      by,
+      ...(by === 'custom' || by === 'error' ? {} : { value: view.getFloat64(4, true) }),
+      ...(hasCap === 0 ? { noCap: true as const } : {}),
+      line: lineOf(formatOf(index).whole, automaticRule(host), host),
+    };
+    const { values, ref } = by === 'custom' ? valuesOf(index) : {};
+    const isPlus = sertm % 2 === 1;
+    const own: Partial<ChartErrorBars> = isPlus
+      ? { ...(values ? { plus: values } : {}), ...(ref ? { plusRef: ref } : {}) }
+      : { ...(values ? { minus: values } : {}), ...(ref ? { minusRef: ref } : {}) };
+    return [{ all, own, isPlus, key: JSON.stringify(all) }];
+  });
+  return sides.flatMap(({ all, own, isPlus, key }, i): ReadonlyArray<ChartErrorBars> => {
+    const isPair = (other: (typeof sides)[number]): boolean =>
+      other.key === key && other.isPlus !== isPlus;
+    if (sides.slice(0, i).some(isPair)) return [];
+    const other = sides.slice(i + 1).find(isPair);
+    return [{ ...all, ends: other ? 'both' : isPlus ? 'plus' : 'minus', ...own, ...other?.own }];
+  });
+}
+
+/** The amounts of custom error bars, and the cells they come from. */
+interface CustomErrors {
+  readonly values?: ReadonlyArray<number>;
+  readonly ref?: string;
 }
 
 /** Whether a group is drawn in space: §2.4.46 Chart3d. */
@@ -1079,17 +1238,10 @@ function textOf(
   primary: ReadonlyArray<ChartNode>,
   secondary: ReadonlyArray<ChartNode> | undefined,
   legend: ChartNode | undefined,
-  fonts: ReadonlyArray<XlsxFont>,
-  host: FormatHost,
+  styleOf: TextStyler,
 ): Pick<Chart, 'text'> {
-  const fontOf = (node: ChartNode | undefined): XlsxFont | undefined => {
-    const fontX = node?.kids.find((k) => k.type === REC_FONTX);
-    return fontX && fonts[u16(fontX.data, 0)];
-  };
   const text = (nodes: ReadonlyArray<ChartNode>): ChartNode | undefined =>
     nodes.find((n) => n.type === REC_TEXT);
-  const defaults = chart[chart.findIndex((n) => n.type === REC_DEFAULTTEXT) + 1];
-  const base = (defaults?.type === REC_TEXT ? fontOf(defaults) : undefined) ?? fonts[0];
   const axis = (group: ReadonlyArray<ChartNode>, wType: number): ChartNode | undefined =>
     group.find((n) => n.type === REC_AXIS && u16(n.data, 0) === wType);
   const nodes: Record<keyof ChartTextStyles, ChartNode | undefined> = {
@@ -1106,12 +1258,31 @@ function textOf(
     dataLabels: undefined,
     dataTable: tableLegend(chart)?.kids.find((n) => n.type === REC_TEXT),
   };
-  const styles = Object.entries(nodes).map(([role, node]) => {
+  const styles = Object.entries(nodes).map(([role, node]) => [role, styleOf(node)] as const);
+  return { text: Object.fromEntries(styles) };
+}
+
+/** What a Text, or an axis, of a chart is set in. */
+type TextStyler = (node: ChartNode | undefined) => ChartTextStyle;
+
+/** {@link TextStyler} of a chart, by the workbook's fonts. */
+function textStyler(
+  chart: ReadonlyArray<ChartNode>,
+  fonts: ReadonlyArray<XlsxFont>,
+  host: FormatHost,
+): TextStyler {
+  const fontOf = (node: ChartNode | undefined): XlsxFont | undefined => {
+    const fontX = node?.kids.find((k) => k.type === REC_FONTX);
+    return fontX && fonts[u16(fontX.data, 0)];
+  };
+  const defaults = chart[chart.findIndex((n) => n.type === REC_DEFAULTTEXT) + 1];
+  const base = (defaults?.type === REC_TEXT ? fontOf(defaults) : undefined) ?? fonts[0];
+  return (node) => {
     const font = fontOf(node) ?? base;
     const colorHex = textColorOf(node ?? defaults, host);
     const eastAsia = hanFaceOfName(font?.name) ? font?.name : undefined;
     const eastAsianLang = langOfCharset(font?.charset);
-    const style: ChartTextStyle = {
+    return {
       ...(font?.name ? { family: font.name } : {}),
       ...(font?.sizePt ? { sizePt: font.sizePt } : {}),
       ...(font?.bold ? { bold: true } : {}),
@@ -1120,9 +1291,7 @@ function textOf(
       ...(eastAsia !== undefined ? { eastAsia } : {}),
       ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     };
-    return [role, style] as const;
-  });
-  return { text: Object.fromEntries(styles) };
+  };
 }
 
 /** The colour of a Text or, on an axis, of its Tick: black where it is left to the application. */

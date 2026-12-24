@@ -3,8 +3,19 @@
  * over one pair of axes, where each of them stands and how far it reaches, and in what
  * order they are painted and listed.
  */
-import type { Chart, ChartGroup, ChartSeries, ChartType } from '@/core/document-model';
+import type {
+  Chart,
+  ChartErrorBars,
+  ChartGroup,
+  ChartSeries,
+  ChartTimeUnit,
+  ChartTrendline,
+  ChartType,
+} from '@/core/document-model';
+import type { ErrorReach, Trend } from '@/core/drawingml/chart-trends';
 import type { LaidChart } from '@/core/drawingml/chart-geometry';
+import { dateScale, isSerial } from '@/core/drawingml/chart-date-axis';
+import { errorSpans, trendThrough } from '@/core/drawingml/chart-trends';
 
 /** Series of one kind over one pair of axes. */
 export interface PlotGroup {
@@ -269,8 +280,19 @@ function reachOf(
   group: PlotGroup,
   nCats: number,
 ): readonly [number, number] | undefined {
+  // Excel's axis has room for the ends of error bars and of curves too (our probe ch7a),
+  // LibreOffice's cuts them short.
+  const spans = chart.byLibreOffice
+    ? []
+    : group.members.flatMap((order) => errorSpansOf(chart, group, order).flatMap(endsOf));
   if (!group.stacked) {
-    return extentOf(group.members.flatMap((s) => plottedValues(chart, chart.series[s]!)));
+    const curves = chart.byLibreOffice ? [] : drawnTrends(chart);
+    const own = curves.filter(({ order }) => group.members.includes(order));
+    return extentOf([
+      ...group.members.flatMap((s) => plottedValues(chart, chart.series[s]!)),
+      ...own.flatMap(({ trend }) => trend.points.map(([, y]) => y)),
+      ...spans,
+    ]);
   }
   if (group.percent) {
     if (chart.byLibreOffice) return [0, 1];
@@ -284,7 +306,7 @@ function reachOf(
     }
     return low === 0 && high === 0 ? [0, 1] : [low, high];
   }
-  const tops = extentOf(stoodSeries(chart, group, nCats).flatMap((s) => s.top));
+  const tops = extentOf([...stoodSeries(chart, group, nCats).flatMap((s) => s.top), ...spans]);
   if (!tops || group.type === 'line') return tops;
   return [Math.min(0, tops[0]), Math.max(0, tops[1])];
 }
@@ -324,4 +346,142 @@ export function axisData(
     least: onOne ? Math.min(leastOf(sized), 1) : leastOf(sized),
     percent: own.some((g) => g.percent),
   };
+}
+
+// ── what is drawn beside a series ──────────────────────────────────────────
+
+/** A trend line that is drawn. */
+export interface DrawnTrend {
+  /** Its series… */
+  readonly order: number;
+  /** …which of all the chart's trend lines it is, as a legend counts them… */
+  readonly nth: number;
+  readonly line: ChartTrendline;
+  /** …and where it runs, along the values' axis and the other. */
+  readonly trend: Trend;
+}
+
+/** An error bar that is drawn, and at which of its series' points. */
+export interface ErrorSpan extends ErrorReach {
+  readonly bars: ChartErrorBars;
+  readonly idx: number;
+}
+
+const endsOf = ({ from, to }: ErrorSpan): ReadonlyArray<number> => [from, to];
+
+/** Whether curves and error bars are drawn over a chart's plot: Office has none in depth or round a middle. */
+const isFlat = (chart: Chart): boolean =>
+  chart.type === 'scatter' || (sharesItsPlot(chart) && !chart.bar3D && !chart.layers3D);
+
+/** How many days a unit of an axis of dates has, in the mean. */
+const DAYS: Readonly<Record<ChartTimeUnit, number>> = {
+  days: 1,
+  months: 365.25 / 12,
+  years: 365.25,
+};
+
+/**
+ * Where a point stands for the curve through its series: at a scatter's x, or else at 1, 2,
+ * 3 with its category, as Excel counts them (our probe ch7a); but on an axis of dates at the
+ * date itself (published).
+ */
+function curveXOf(chart: LaidChart, series: ChartSeries): (c: number) => number | undefined {
+  if (chart.type === 'scatter') return (c) => xOf(series, c);
+  const serials = chart.dateAxis?.serials;
+  if (serials) return (c) => (isSerial(serials[c]) ? serials[c] : undefined);
+  const count = catCount(chart);
+  return (c) => (chart.runsBack ? count - c : c + 1);
+}
+
+/**
+ * The curves drawn through a chart's series (§21.2.2.211): none through those that stand on
+ * each other, which Excel offers none.
+ */
+export function drawnTrends(chart: LaidChart): ReadonlyArray<DrawnTrend> {
+  if (!isFlat(chart) || !chart.series.some((s) => s.trendlines)) return [];
+  const piled = new Set(
+    sharesItsPlot(chart) ? plotGroups(chart).flatMap((g) => (g.stacked ? g.members : [])) : [],
+  );
+  const unit = chart.dateAxis ? DAYS[dateScale(chart.dateAxis)?.base ?? 'days'] : 1;
+  let nth = 0;
+  return chart.series.flatMap((series, order) => {
+    const { trendlines = [] } = series;
+    const from = nth;
+    nth += trendlines.length;
+    if (trendlines.length === 0 || piled.has(order)) return [];
+    const plots = pointPlots(chart, series);
+    const xAt = curveXOf(chart, series);
+    const points = series.values.flatMap((y, c) => {
+      const x = plots(c) === 'value' ? xAt(c) : undefined;
+      return x === undefined ? [] : [[x, y] as const];
+    });
+    // Along an axis from its start on, whichever way that runs.
+    if (chart.type !== 'scatter') points.sort((a, b) => a[0] - b[0]);
+    return trendlines.flatMap((line, i): ReadonlyArray<DrawnTrend> => {
+      const { forward = 0, backward = 0 } = line;
+      const trend = trendThrough(
+        { ...line, forward: forward * unit, backward: backward * unit },
+        points,
+      );
+      return trend ? [{ order, nth: from + i, line, trend }] : [];
+    });
+  });
+}
+
+/** The most places an axis runs on past its categories for a curve. */
+const MOST_PLACES_AHEAD = 4000;
+
+/**
+ * How many places past its last one an axis of categories has for the curves that run on so
+ * far (§21.2.2.73): of half a place there is one already, unless the last stands on the
+ * plot's edge. LibreOffice gives them none.
+ */
+export function placesAhead(chart: LaidChart): number {
+  if (chart.type === 'scatter' || chart.byLibreOffice) return 0;
+  const own = chart.crossBetween === 'midCat' ? 0 : 0.5;
+  const reach = drawnTrends(chart).reduce(
+    (most, { line }) => (line.kind === 'movingAvg' ? most : Math.max(most, line.forward ?? 0)),
+    0,
+  );
+  return Math.min(Math.max(0, Math.ceil(reach - own - 1e-9)), MOST_PLACES_AHEAD);
+}
+
+/**
+ * The error bars of one of a group's series along the values' axis (§21.2.2.55), in the
+ * order of its points: from where a stack holds each, and as a share where it is one.
+ */
+export function errorSpansOf(
+  chart: LaidChart,
+  group: PlotGroup,
+  order: number,
+): ReadonlyArray<ErrorSpan> {
+  const series = chart.series[order]!;
+  const all = (series.errorBars ?? []).filter((bars) => bars.along !== 'x');
+  if (all.length === 0 || !isFlat(chart)) return [];
+  const nCats = catCount(chart);
+  const wholes = wholesOf(chart, group, nCats);
+  const base = group.stacked
+    ? stoodSeries(chart, group, nCats).find((s) => s.order === order)?.base
+    : undefined;
+  return all.flatMap((bars) =>
+    spansAlong(chart, series, bars, (c) => series.values[c] ?? 0).map((span): ErrorSpan => {
+      const on = (v: number): number => (base?.[span.idx] ?? 0) + v / wholes[span.idx]!;
+      return { ...span, from: on(span.from), middle: on(span.middle), to: on(span.to) };
+    }),
+  );
+}
+
+/** One set of error bars, at each point that plots, along the axis its `at` is measured on. */
+export function spansAlong(
+  chart: LaidChart,
+  series: ChartSeries,
+  bars: ChartErrorBars,
+  at: (idx: number) => number,
+): ReadonlyArray<ErrorSpan> {
+  const plots = pointPlots(chart, series);
+  const drawn = [...series.values.keys()].filter((c) => plots(c) === 'value');
+  const spanOf = errorSpans(bars, drawn.map(at), chart.byLibreOffice);
+  return drawn
+    .map((idx) => ({ bars, idx, ...spanOf(idx, at(idx)) }))
+    .filter(({ from, to }) => Number.isFinite(from) && Number.isFinite(to));
 }

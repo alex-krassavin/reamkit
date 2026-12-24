@@ -1,6 +1,6 @@
 // ECMA-376 Part 1 §21.2.2 — the copies a written chart keeps of the cells it names.
 
-import type { Chart, ChartSeries } from '@/core/document-model';
+import type { Chart, ChartErrorBars, ChartSeries } from '@/core/document-model';
 import type { ChartCell, ChartCellSource } from '@/core/drawingml/chart-caches';
 import { nameOfCells } from '@/core/drawingml/chart-caches';
 import { pointsPerSeries } from '@/core/drawingml/chart-parser';
@@ -41,6 +41,18 @@ export function withValuesOf(chart: Chart, cells: ChartCellSource): Chart {
     }
     const sizes = s.bubbleSizes && held(s.bubbleSizesRef)?.flat();
     if (sizes && !areThese(s.bubbleSizes, sizes)) now.bubbleSizes = sizes.map(numberOf);
+    const errorBars = s.errorBars?.map((bars): ChartErrorBars => {
+      const [plus, minus] = [bars.plusRef, bars.minusRef].map((ref) => ref && held(ref)?.flat());
+      const isPlusNew = bars.plus && plus && !areThese(bars.plus, plus);
+      const isMinusNew = bars.minus && minus && !areThese(bars.minus, minus);
+      if (!isPlusNew && !isMinusNew) return bars;
+      return {
+        ...bars,
+        ...(isPlusNew ? { plus: plus.map(numberOf) } : {}),
+        ...(isMinusNew ? { minus: minus.map(numberOf) } : {}),
+      };
+    });
+    if (errorBars?.some((bars, i) => bars !== s.errorBars![i])) now.errorBars = errorBars;
     return Object.keys(now).length > 0 ? { ...s, ...now } : s;
   });
   return series.some((s, i) => s !== chart.series[i]) ? { ...chart, series } : chart;

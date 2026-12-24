@@ -1166,7 +1166,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   round the circle, the first category at the top, its spokes ruled where Excel rules
   them and its long names wrapped and cut as there; tick marks and minor gridlines are drawn as
   stated, and so are a stock or line chart's high-low lines and up/down bars, a line or area chart's
-  drop lines and the series lines between a stacked chart's bars; areas, bars, lines and points in one
+  drop lines and the series lines between a stacked chart's bars; a trend line of each kind runs through
+  its series, on past it where the chart says so, with its equation and its R², and error bars stand at the points; areas, bars, lines and points in one
   plot are each drawn as what they are, over the axes they name, stacked and spaced as their own group says; a smoothed line
   bends as Excel bends it; no step cuts the value axis into more than 500 intervals, and its labels are
   General in nine characters, as Excel writes them; a logarithmic axis (`c:logBase`) runs between whole powers, crossed at 1; an axis whose values stand in reverse order runs backwards; categories on several
@@ -1343,8 +1344,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   only to a binary `.bin` (the MorphData control family — check box / option / toggle
   / text / combo / list — and every property-bag control _are_ read, with their
   caption and value).
-- **Parts of charts.** Trend lines, error bars and a data table under a surface
-  are left out, and so are the legend keys beside data labels; shapes drawn over a chart are drawn, but not written
+- **Parts of charts.** A data table under a surface
+  is left out, and so are the legend keys beside data labels; shapes drawn over a chart are drawn, but not written
   back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs. A pattern that fills a part of a chart is its even tone, and so is a gradient along
   a line or over a band of a surface; a picture is not stacked up a bar nor put on the sides of a
   3-D one, and is left out of a chart written back. The shadows of a chart's frame, plot, series,

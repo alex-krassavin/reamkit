@@ -19,6 +19,7 @@ import type {
   ChartDataLabels,
   ChartDataPoint,
   ChartDataTable,
+  ChartErrorBars,
   ChartGroup,
   ChartLabelField,
   ChartLabelPosition,
@@ -38,6 +39,8 @@ import type {
   ChartTickMark,
   ChartTimeUnit,
   ChartTitlePlacement,
+  ChartTrendLabel,
+  ChartTrendline,
   ChartType,
   ChartUndrawn,
   ChartView3D,
@@ -73,6 +76,7 @@ import {
   legendEntryStyle,
   seriesLabelStyles,
   titlesByLibreOffice,
+  trendLabelStyle,
 } from '@/core/drawingml/chart-text';
 import { applyColorMods, resolveColorNode } from '@/core/drawingml/colors';
 import { blendHex, meanOfStops, patternCoverage } from '@/core/drawingml/flat-fill';
@@ -305,7 +309,9 @@ export function parseChart(
           invertsUnsaid,
           isDrawnInLines: !isFilled && !(groupType === 'radar' && radarStyleOf(g) === 'filled'),
           resolveImage,
+          by2007,
         }),
+        ...errorBarsOf(s, most, groupType === 'scatter', resolveColor),
         ...(isDeep(g) ? {} : seriesShadows(s, resolveColor)),
         ...(turn !== series.length ? { turn } : {}),
         ...(isBent && isSmoothed(s, by2007) ? { smooth: true } : {}),
@@ -740,6 +746,23 @@ export function parseChart(
     }
   }
 
+  if (textDefaults) {
+    for (const [i, ser] of serNodes.entries()) {
+      const { trendlines, ...own } = series[i]!;
+      if (!trendlines) continue;
+      const nodes = poChildren(ser).filter((c) => poIs(c, 'c:trendline'));
+      series[i] = {
+        ...own,
+        trendlines: trendlines.map((line, k) => {
+          if (!line.showsEquation && !line.showsRSquared) return line;
+          const label = poChildren(nodes[k]).find((c) => poIs(c, 'c:trendlineLbl'));
+          const style = trendLabelStyle(chartSpace, label, resolveColor, readFill, hostText);
+          return { ...line, label: { ...line.label, style } };
+        }),
+      };
+    }
+  }
+
   const { title, isMadeUp } = chartTitle(chart, series, by2007, type === 'pie' && !doughnut);
   const titleNode = poChildren(chart).find((c) => poIs(c, 'c:title'));
   const legendEntries = legendEntriesOf(legend, (entry) =>
@@ -1010,8 +1033,6 @@ function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndraw
       if (showsKey(own, by2007)) found.add('labelKeys');
       if (!poIs(own, 'c:ser')) continue;
       for (const said of poChildren(own)) {
-        if (poIs(said, 'c:trendline')) found.add('trendline');
-        if (poIs(said, 'c:errBars')) found.add('errorBars');
         if (showsKey(said, by2007)) found.add('labelKeys');
         if (tag === 'c:bubbleChart' && isSolidBubble(said)) found.add('flatBubbles');
       }
@@ -1244,9 +1265,10 @@ function parseSeries(
     /** Whether its series are lines, whose colour is that of their outline. */
     readonly isDrawnInLines: boolean;
     readonly resolveImage: ChartImageResolver | undefined;
+    readonly by2007: boolean;
   },
 ): ChartSeries {
-  const { autoSeriesLinePt, invertsUnsaid, isDrawnInLines, resolveImage } = group;
+  const { autoSeriesLinePt, invertsUnsaid, isDrawnInLines, resolveImage, by2007 } = group;
   // Category charts carry values in c:val; scatter carries them in c:yVal with
   // the independent variable in c:xVal.
   const valNode =
@@ -1288,6 +1310,7 @@ function parseSeries(
       return percent !== undefined && idx !== undefined ? [{ idx, percent }] : [];
     });
   const pointLabelPlacements = labelPlacements(ser);
+  const trendlines = trendlinesOf(ser, by2007, resolveColor, resolveImage);
   const line = lineStyleOf(ser, resolveColor);
   const linePt = line?.widthPt ?? autoSeriesLinePt;
   const marker = seriesMarker(ser, resolveColor, index, linePt, resolveImage);
@@ -1329,7 +1352,142 @@ function parseSeries(
     ...(pointLabelPlacements.length > 0 ? { pointLabelPlacements } : {}),
     ...(marker ? { marker } : {}),
     ...(line ? { line } : {}),
+    ...(trendlines.length > 0 ? { trendlines } : {}),
   };
+}
+
+const TREND_KINDS: ReadonlySet<string> = new Set<ChartTrendline['kind']>([
+  'linear',
+  'exp',
+  'log',
+  'power',
+  'poly',
+  'movingAvg',
+]);
+
+const isTrendKind = (type: string | undefined): type is ChartTrendline['kind'] =>
+  type !== undefined && TREND_KINDS.has(type);
+
+/** The number an element's child states, where it is one. */
+function numberIn(node: PoNode, tag: string): number | undefined {
+  const n = Number(poVal(poChildren(node).find((c) => poIs(c, tag))) ?? NaN);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * §21.2.2.211 `c:trendline` — the curves through a series' points. One that says nothing of
+ * its equation or its R² shows them, but in a file of Office 2007, as LibreOffice reads it.
+ */
+function trendlinesOf(
+  ser: PoNode,
+  by2007: boolean,
+  resolveColor: ColorResolver,
+  resolveImage: ChartImageResolver | undefined,
+): ReadonlyArray<ChartTrendline> {
+  return poChildren(ser).flatMap((node): ReadonlyArray<ChartTrendline> => {
+    if (!poIs(node, 'c:trendline')) return [];
+    const own = (tag: string): PoNode | undefined => poChildren(node).find((c) => poIs(c, tag));
+    const type = poVal(own('c:trendlineType'));
+    const kind = isTrendKind(type) ? type : 'linear';
+    const nameNode = own('c:name');
+    const name = nameNode && poText(nameNode).trim();
+    const order = kind === 'poly' ? numberIn(node, 'c:order') : undefined;
+    const period = kind === 'movingAvg' ? numberIn(node, 'c:period') : undefined;
+    const forward = numberIn(node, 'c:forward') ?? 0;
+    const backward = numberIn(node, 'c:backward') ?? 0;
+    const intercept = numberIn(node, 'c:intercept');
+    const shows = (tag: string): boolean => kind !== 'movingAvg' && (poToggle(own(tag)) ?? !by2007);
+    const line = lineStyleOf(node, resolveColor);
+    const label = trendLabelOf(own('c:trendlineLbl'), resolveColor, resolveImage);
+    return [
+      {
+        kind,
+        ...(name ? { name } : {}),
+        ...(order !== undefined ? { order } : {}),
+        ...(period !== undefined ? { period } : {}),
+        ...(forward > 0 ? { forward } : {}),
+        ...(backward > 0 ? { backward } : {}),
+        ...(intercept !== undefined ? { intercept } : {}),
+        ...(shows('c:dispEq') ? { showsEquation: true as const } : {}),
+        ...(shows('c:dispRSqr') ? { showsRSquared: true as const } : {}),
+        ...(line ? { line } : {}),
+        ...(label ? { label } : {}),
+      },
+    ];
+  });
+}
+
+/** §21.2.2.212 `c:trendlineLbl` — how the words beside a curve stand; its text style is read later. */
+function trendLabelOf(
+  node: PoNode | undefined,
+  resolveColor: ColorResolver,
+  resolveImage: ChartImageResolver | undefined,
+): ChartTrendLabel | undefined {
+  if (!node) return undefined;
+  const own = (tag: string): PoNode | undefined => poChildren(node).find((c) => poIs(c, tag));
+  const rich = own('c:tx') && poFindDescendant(own('c:tx'), 'c:rich');
+  const paragraphs = rich ? poChildren(rich).filter((c) => poIs(c, 'a:p')) : [];
+  const text = paragraphs.map(collectAT).join('\n');
+  const format = own('c:numFmt') && poAttr(own('c:numFmt'), 'formatCode');
+  const place = placementOf(node);
+  const box = boxOf(node, resolveColor, resolveImage);
+  if (!text && !format && !place && !box) return undefined;
+  return {
+    ...(text ? { text } : {}),
+    ...(format && format !== 'General' ? { numberFormat: format } : {}),
+    ...(place ? { place } : {}),
+    ...(box ? { box } : {}),
+  };
+}
+
+const ERROR_KINDS: Readonly<Record<string, ChartErrorBars['by']>> = {
+  fixedVal: 'value',
+  percentage: 'percent',
+  stdDev: 'deviation',
+  stdErr: 'error',
+  cust: 'custom',
+};
+
+/** §21.2.2.55 `c:errBars` — how far off a series' points may be. */
+function errorBarsOf(
+  ser: PoNode,
+  most: number,
+  isScatter: boolean,
+  resolveColor: ColorResolver,
+): Pick<ChartSeries, 'errorBars'> {
+  const errorBars = poChildren(ser).flatMap((node): ReadonlyArray<ChartErrorBars> => {
+    if (!poIs(node, 'c:errBars')) return [];
+    const own = (tag: string): PoNode | undefined => poChildren(node).find((c) => poIs(c, tag));
+    const side = poVal(own('c:errBarType'));
+    const by = ERROR_KINDS[poVal(own('c:errValType')) ?? ''] ?? 'value';
+    const value = numberIn(node, 'c:val');
+    const line = lineStyleOf(node, resolveColor);
+    const listed = (tag: string): ReadonlyArray<number> | undefined => {
+      const list = own(tag);
+      return list && by === 'custom' ? denseNumbers(list, most) : undefined;
+    };
+    const [plus, minus] = [listed('c:plus'), listed('c:minus')];
+    const [plusRef, minusRef] = [
+      plus && refFormula(own('c:plus')),
+      minus && refFormula(own('c:minus')),
+    ];
+    return [
+      {
+        // Along categories they go with the values, whatever they say.
+        ...(isScatter && poVal(own('c:errDir')) === 'x' ? { along: 'x' as const } : {}),
+        ends: side === 'plus' || side === 'minus' ? side : 'both',
+        by,
+        ...(value !== undefined && by !== 'error' && by !== 'custom' ? { value } : {}),
+        ...(plus ? { plus } : {}),
+        ...(minus ? { minus } : {}),
+        ...(plusRef ? { plusRef } : {}),
+        ...(minusRef ? { minusRef } : {}),
+        ...(poToggle(own('c:noEndCap')) === true ? { noCap: true as const } : {}),
+        ...(line ? { line } : {}),
+      },
+    ];
+  });
+  return errorBars.length > 0 ? { errorBars } : {};
 }
 
 const MARKER_SYMBOLS = new Set<string>([

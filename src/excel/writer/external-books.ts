@@ -18,7 +18,10 @@ export function formulasOfRule(rule: CfRule): ReadonlyArray<string | undefined> 
 
 const formulasOfChart = (chart: Chart): ReadonlyArray<string | undefined> => [
   chart.categoriesRef,
-  ...chart.series.flatMap((s) => [s.nameRef, s.valuesRef, s.xValuesRef, s.bubbleSizesRef]),
+  ...chart.series.flatMap((s) => [
+    ...[s.nameRef, s.valuesRef, s.xValuesRef, s.bubbleSizesRef],
+    ...(s.errorBars ?? []).flatMap((bars) => [bars.plusRef, bars.minusRef]),
+  ]),
 ];
 
 /**

@@ -2943,8 +2943,6 @@ export type ChartType =
  */
 export type ChartUndrawn =
   | 'surfacePart'
-  | 'trendline'
-  | 'errorBars'
   | 'dataTable'
   | 'shapes'
   | 'pictureFill'
@@ -2961,6 +2959,63 @@ export interface ChartDataPoint {
   readonly colorHex: string; // c:dPt per-point colour override
   /** What the point is filled with, where that is more than one opaque colour; see {@link ChartSeries.fill}. */
   readonly fill?: ShapeFill;
+}
+
+/** §21.2.2.211 `c:trendline` — a curve drawn through a series' points. */
+export interface ChartTrendline {
+  readonly kind: 'linear' | 'exp' | 'log' | 'power' | 'poly' | 'movingAvg';
+  /** What the legend calls it; absent, by its kind and its series. */
+  readonly name?: string;
+  /** §21.2.2.129 — the highest power of a polynomial, 2 to 6; absent, 2. */
+  readonly order?: number;
+  /** How many points a moving average is taken over; absent, 2. */
+  readonly period?: number;
+  /** How far it runs on past the last point and before the first, in units of the x axis or categories. */
+  readonly forward?: number;
+  readonly backward?: number;
+  /** Where it is made to cross the value axis. */
+  readonly intercept?: number;
+  readonly showsEquation?: true;
+  readonly showsRSquared?: true;
+  /** How it is ruled; what it leaves out is automatic. */
+  readonly line?: ChartLineStyle;
+  /** §21.2.2.212 `c:trendlineLbl` — how its equation and its R² stand on the page. */
+  readonly label?: ChartTrendLabel;
+}
+
+/** The words beside a {@link ChartTrendline}. */
+export interface ChartTrendLabel {
+  /** Words of the author's own, in place of the equation. */
+  readonly text?: string;
+  /** What its numbers are written in; absent, General. */
+  readonly numberFormat?: string;
+  readonly style?: ChartTextStyle;
+  readonly place?: ChartPlacement;
+  readonly box?: ChartBox;
+}
+
+/** §21.2.2.55 `c:errBars` — how far off each point of a series may be, drawn through it. */
+export interface ChartErrorBars {
+  /** §21.2.2.57 — which axis of a scatter they run along; absent, the values'. */
+  readonly along?: 'x';
+  /** §21.2.2.56 — which side of the point they are on. */
+  readonly ends: 'both' | 'plus' | 'minus';
+  /**
+   * §21.2.2.58 — how long they are: {@link value} itself, or in percent of the point's;
+   * as many standard deviations, round the mean of them all; the standard error; or
+   * each its own, {@link plus} and {@link minus}.
+   */
+  readonly by: 'value' | 'percent' | 'deviation' | 'error' | 'custom';
+  readonly value?: number;
+  /** One for each point, or one for all. */
+  readonly plus?: ReadonlyArray<number>;
+  readonly minus?: ReadonlyArray<number>;
+  /** The cells those come from. */
+  readonly plusRef?: string;
+  readonly minusRef?: string;
+  /** Whether they end without a stroke across. */
+  readonly noCap?: true;
+  readonly line?: ChartLineStyle;
 }
 
 /** One chart data series (`c:ser`): its name, values and colour overrides. */
@@ -3060,6 +3115,9 @@ export interface ChartSeries {
   readonly pointMarkers?: ReadonlyArray<{ readonly idx: number; readonly marker: ChartMarker }>;
   /** §21.2.2.194 `c:smooth` — the line runs in a curve through its points; absent, straight. */
   readonly smooth?: true;
+  /** The curves through its points, and how far off those may be. */
+  readonly trendlines?: ReadonlyArray<ChartTrendline>;
+  readonly errorBars?: ReadonlyArray<ChartErrorBars>;
   /**
    * §21.2.2.61 `c:explosion` — how far a pie's slices stand out from its
    * centre, as a percentage of its radius: the series' own, and each point's

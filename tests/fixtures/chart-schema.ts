@@ -49,6 +49,11 @@ const MODELS: Readonly<Record<string, string>> = {
   'line3DChart/ser': `${SER} marker? dPt* dLbls? trendline* errBars? cat? val? smooth?`,
   'area3DChart/ser': `${SER} pictureOptions? dPt* dLbls? trendline* errBars* cat? val?`,
   'areaChart/ser': `${SER} pictureOptions? dPt* dLbls? trendline* errBars* cat? val?`,
+  trendline:
+    'name? spPr? trendlineType order? period? forward? backward? intercept? dispRSqr? dispEq? trendlineLbl?',
+  trendlineLbl: 'layout? tx? numFmt? spPr? txPr?',
+  // [MS-OI29500] — Office takes one of each direction, and wants both of its types said.
+  errBars: 'errDir? errBarType errValType noEndCap? plus? minus? val? spPr?',
   ofPieChart:
     'ofPieType varyColors? ser* dLbls? gapWidth? splitType? splitPos? custSplit? secondPieSize? serLines*',
   custSplit: 'secondPiePt*',

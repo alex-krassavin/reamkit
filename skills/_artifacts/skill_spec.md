@@ -8104,6 +8104,40 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Trend lines and error bars — 2026-12-24, after reamkit 1.40.1
+
+- **Read** of a DrawingML chart (§21.2.2.211 `c:trendline`, §21.2.2.212 `c:trendlineLbl`, §21.2.2.55 `c:errBars`) and of an .xls one ([MS-XLS] §2.4.250
+  SerAuxTrend, §2.4.249 SerAuxErrBar, tied to their series by §2.4.255 SerParent, which counts from 1): `ChartSeries.trendlines` and `errorBars`. An .xls has a
+  series for each side of an error bar; two of one direction that are as long and ruled alike are one. Its trend line of the first order is a straight one.
+  Written back into a `.docx` or an `.xlsx`, the cells of custom amounts too. Neither is a loss any more. Code: `chart-trends.ts`, `chart-groups.ts`.
+- **Measured** in Excel for Mac 16.118's print of our probe `ch7a` (eleven curves, eight sets of bars); every word of ours stands within 1.1 pt sideways and
+  0.25 pt in height of Excel's but where said:
+  - **The curve** goes by x = 1, 2, 3 along categories and by the points' own x in a scatter; least squares, those of the logarithms for exp, log and power
+    ([Peltier](https://peltiertech.com/trendlines-and-chart-types-in-excel/) has it so for x). Black, as wide as the theme's first line, over the series.
+  - **Run on by a period** it gets the axis a place more, without a name; by half a period there is room already. The value axis takes in the ends of curves
+    and of error bars: 0 to 12 for a 9 and an error of 1.
+  - **The equation** is `y = 1.5x + 1.3`, its numbers in five characters as General has them (0.2143, 2.3966), exponents raised (0.7 of the size, 0.3 up);
+    R² below it, both in the middle of each other. They end 9.5 pt before the curve's end, their middle as high as it. Ours has no `-3E-14x³`: a term that is
+    but the rounding of the sum is left out, **by decision**. The raised exponents stand up to 1.4 pt off Excel's.
+  - **In the legend** the curves come after all the series: `Linear (S1)`, `Expon. (S1)`, `2 per. Mov. Avg. (S1)`, or the author's name.
+  - **Error bars** of a standard deviation (of a sample) hang on the mean of the series, the same for each point; the standard error is that by the root of
+    their number. Black, the theme's first line, the strokes across their ends 4.5 pt; no stroke at an end the bar does not go to. Behind their line, over
+    their bars.
+- **Inferred:** what a curve does without `c:dispEq` and `c:dispRSqr`: both shown, but in a file of Office 2007 neither (LibreOffice's rule; [MS-OI29500]
+  names no default); periods of a date axis are its base units; error bars on stacks go from the top of their own piece, of a stack of shares in shares; curves
+  stand before every series, behind its markers; words are kept within the chart; more than one place past the last is rounded up. An automatic line of an
+  .xls older than 2007 is its hairline.
+- **Drawn by nobody:** a curve through a stack, a 3-D chart, a pie or a radar, which Excel offers none; a moving average over more points than there are; an
+  exponential through a zero.
+- **LibreOffice's profile** (26.8's print of the same file, words within a point but for what its plots differ in): `f(x) = 1.5 x + 1.3` in fifteen digits, or
+  six where that is wider than the chart (**inferred**), at the upper left of the curve; `Moving average (S1)`; a curve listed after its own series; the axis
+  is not widened and has no place more, what runs out is cut; the deviation is of a population; strokes across the ends always, 5.67 pt.
+- **Open:** the place and the number format of an .xls trend line's label.
+- **Counted:** 0 of the 71 corpus files with charts change in either profile: none holds either. `ch7a` and the .xls LibreOffice makes of it were looked at.
+- **Docs:** `scope.md`. **Skills:** none speaks of either.
+- **In HTML** an exponent stands in the element of its line (`ChartLabel.goesOn`): the reader's letters are not as wide as the writer takes them for.
+- **Checks:** `tests/chart-trends.test.ts` (33), `tests/chart-losses.test.ts` (4 turned round).
+
 ### 3-D boxes turned to a square, and the names along their depth — 2026-12-24, after reamkit 1.40.1
 
 - **Measured** in Excel for Mac 16.118's print of our probe `ch21`, eighteen 3-D charts, beside those of `ch3`, `ch7b`, `ch13`, `ch18` and `ch19`:
@@ -8341,7 +8375,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   - **Dropped:** §21.2.2.204 `c:surfaceChart` and §21.2.2.203 `c:surface3DChart`, §21.2.2.20
     `c:bubbleChart`, §21.2.2.126 `c:ofPieChart` ([MS-XLS] §2.4.272 Surf and §2.4.25 BopPop),
     alone in the plot or beside a kind that is drawn; trend lines (§21.2.2.211, §2.4.250
-    SerAuxTrend) and error bars (§21.2.2.55, §2.4.249 SerAuxErrBar); a data table (§2.4.73
+    SerAuxTrend) and error bars (§21.2.2.55, §2.4.249 SerAuxErrBar), both drawn after 1.40.1; a data table (§2.4.73
     Dat); a stacked chart's series lines and an area chart's drop lines (§2.4.68 CrtLine; drawn after 1.40.1);
     the shapes drawn over a chart, where their part anchors any (drawn since 1.40.0).
   - **Degraded:** an .xls bubble chart drawn as a scatter (§2.4.243 Scatter's fBubbles), a

@@ -183,6 +183,23 @@ export function seriesLabelStyles(
 }
 
 /**
+ * What the words beside a trend line are set in: their own style over the chart's.
+ *
+ * @param chartSpace The chart's root.
+ * @param label      The `c:trendlineLbl`, where there is one.
+ */
+export function trendLabelStyle(
+  chartSpace: PoNode | undefined,
+  label: PoNode | undefined,
+  resolveColor: ColorResolver,
+  readFill: ChartFillReader,
+  defaults: ChartTextDefaults,
+): ChartTextStyle {
+  const ctx: ReadContext = { readFill, fonts: defaults.themeFonts };
+  return { ...spaceStyle(chartSpace, resolveColor, ctx, defaults), ...titleStyle(label, ctx) };
+}
+
+/**
  * What one entry of a legend is set in: its own `c:txPr` over the legend's.
  *
  * @param entry  The `c:legendEntry`.

@@ -131,17 +131,17 @@ describe('a chart drawn without a part of its look', () => {
 describe('what is drawn over a chart, or how', () => {
   it('is reported where the page has none of it', () => {
     const cases: ReadonlyArray<readonly [plot: string, detail: string]> = [
-      [group('barChart', ser('<c:trendline/>')), 'the trend lines of a chart are left out'],
-      [group('lineChart', ser('<c:errBars/>')), 'the error bars of a chart are left out'],
       [`${group('surfaceChart')}<c:dTable/>`, 'the data table under a chart is left out'],
     ];
     for (const [plot, detail] of cases) expect(inPlot(plot)).toEqual([`dropped: ${detail}`]);
     // Under any other chart that may have one the table is drawn.
     expect(inPlot(`${group('barChart')}<c:dTable/>`)).toEqual([]);
-    // Drop lines and series lines are drawn.
+    // Drop lines, series lines, trend lines and error bars are drawn.
     for (const kind of ['lineChart', 'areaChart', 'area3DChart'])
       expect(inPlot(group(kind, `${ser()}<c:dropLines/>`))).toEqual([]);
     expect(inPlot(group('barChart', `${ser()}<c:serLines/>`))).toEqual([]);
+    expect(inPlot(group('barChart', ser('<c:trendline/>')))).toEqual([]);
+    expect(inPlot(group('lineChart', ser('<c:errBars/>')))).toEqual([]);
   });
 
   it('is reported where it is drawn plainer than it is', () => {
@@ -220,8 +220,8 @@ describe('what is drawn over a chart, or how', () => {
 
     expect(undrawn({})).toBeUndefined();
     expect(undrawn({ kind: 0x101b, typeData: [100, 0, 1, 0, 1, 0] })).toBeUndefined();
-    expect(undrawn({ series: [rec(0x104b, new Uint8Array(28))] })).toEqual(['trendline']);
-    expect(undrawn({ series: [rec(0x105b, new Uint8Array(14))] })).toEqual(['errorBars']);
+    expect(undrawn({ series: [rec(0x104b, new Uint8Array(28))] })).toBeUndefined();
+    expect(undrawn({ series: [rec(0x105b, new Uint8Array(14))] })).toBeUndefined();
     expect(undrawn({ group: [line(2)] })).toBeUndefined();
     expect(undrawn({ kind: 0x101a, group: [line(0)] })).toBeUndefined();
     expect(undrawn({ kind: 0x1018, group: [line(0)] })).toBeUndefined();
@@ -279,8 +279,8 @@ describe('a chart whose part cannot be read', () => {
 });
 
 describe("what a workbook's pages leave out", () => {
-  const book = FILES.xlsx(chartXml(group('barChart', ser('<c:trendline/>'))));
-  const LOST = 'dropped: the trend lines of a chart are left out';
+  const book = FILES.xlsx(chartXml(`${group('surfaceChart')}<c:dTable/>`));
+  const LOST = 'dropped: the data table under a chart is left out';
   const timesTold = (losses: ReadonlyArray<Loss>): number =>
     said(losses).filter((loss) => loss === LOST).length;
 
@@ -295,19 +295,18 @@ describe("what a workbook's pages leave out", () => {
   });
 
   it('is told of a chart written into another workbook', async () => {
-    const lined = FILES.xlsx(chartXml(group('barChart', ser('<c:trendline/>'))));
-    const { losses } = await Ream.parse(lined).convertWithReport('xlsx');
+    const { losses } = await Ream.parse(book).convertWithReport('xlsx');
     expect(said(losses)).toEqual([LOST]);
     expect(losses[0]?.where).toBe('sheet "Sheet1"');
   });
 
   it('is told of none of a chart that goes back as it was', async () => {
-    const line = '<c:trendline><c:trendlineType val="linear"/></c:trendline>';
     const axis = (id: number, at: string, other: number): string =>
       `<c:axId val="${id}"/><c:scaling/><c:axPos val="${at}"/><c:crossAx val="${other}"/>`;
     const whole = chartXml(
-      `<c:barChart><c:barDir val="col"/>${ser(line)}<c:axId val="1"/><c:axId val="2"/></c:barChart>` +
-        `<c:catAx>${axis(1, 'b', 2)}</c:catAx><c:valAx>${axis(2, 'l', 1)}</c:valAx>`,
+      `<c:surfaceChart>${ser()}<c:axId val="1"/><c:axId val="2"/><c:axId val="3"/></c:surfaceChart>` +
+        `<c:catAx>${axis(1, 'b', 2)}</c:catAx><c:valAx>${axis(2, 'l', 1)}</c:valAx>` +
+        `<c:serAx>${axis(3, 'b', 1)}</c:serAx><c:dTable/>`,
     );
     const book = FILES.xlsx(whole);
     const { losses, bytes } = await Ream.parse(book).convertWithReport('xlsx');

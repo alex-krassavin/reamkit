@@ -604,7 +604,7 @@ describe('the groups and axes of an .xls chart', () => {
     expect(second).not.toHaveProperty('valAxisReversed');
   });
 
-  it('leaves out the trendlines and error bars, which are series too', () => {
+  it('counts no trendlines and error bars among its series, which they are too', () => {
     const chart = chartOf({
       series: [[], [rec(0x104b, new Uint8Array(28))], [rec(0x105b, new Uint8Array(14))]],
     });

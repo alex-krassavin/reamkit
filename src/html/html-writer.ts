@@ -864,7 +864,14 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
   for (const { ground } of scene.labels) if (ground) draw(ground);
   svg.push('</g>');
   const anchor = { left: 'start', center: 'middle', right: 'end' } as const;
-  for (const l of scene.labels) svg.push(labelSvg(l, h, anchor[l.align]));
+  // What goes on with a line stands in its element: the browser sets it after the letters it has.
+  const lines: Array<{ readonly from: ChartLabel; readonly on: Array<ChartLabel> }> = [];
+  for (const l of scene.labels) {
+    const line = l.goesOn ? lines.at(-1) : undefined;
+    if (line) line.on.push(l);
+    else lines.push({ from: l, on: [] });
+  }
+  for (const { from, on } of lines) svg.push(labelSvg(from, h, anchor[from.align], on));
   svg.push('</svg>');
   if (unshown.size > 0) {
     ctx.losses.push({
@@ -961,7 +968,12 @@ function wedgeSvg(w: ChartWedge, fillOf: AreaFill): string {
   return `<path d="${svgPathData(path.segments, fmt)}"${fillOf(w, pathsBox([path]))}${stroke}/>`;
 }
 
-function labelSvg(l: ChartLabel, sceneH: number, anchor: 'start' | 'middle' | 'end'): string {
+function labelSvg(
+  l: ChartLabel,
+  sceneH: number,
+  anchor: 'start' | 'middle' | 'end',
+  on: ReadonlyArray<ChartLabel>,
+): string {
   // SVG's y grows downward, so a counter-clockwise rotation is negative here.
   const rot = l.rotationDeg
     ? ` transform="rotate(${fmt(-l.rotationDeg)} ${fmt(l.x)} ${fmt(sceneH - l.y)})"`
@@ -971,9 +983,13 @@ function labelSvg(l: ChartLabel, sceneH: number, anchor: 'start' | 'middle' | 'e
   const family = l.family ? escapeAttr(fontStack(l.family)) : 'sans-serif';
   const weight = l.bold ? ' font-weight="bold"' : '';
   const slant = l.italic ? ' font-style="italic"' : '';
+  const rest = on.map((next, i) => {
+    const down = (on[i - 1] ?? l).y - next.y;
+    return `<tspan dy="${fmt(down)}" font-size="${fmt(next.sizePt)}">${escapeText(next.text)}</tspan>`;
+  });
   return (
     `<text x="${fmt(l.x)}" y="${fmt(sceneH - l.y)}"${rot} font-size="${fmt(l.sizePt)}" ` +
-    `font-family="${family}"${weight}${slant} fill="#${l.colorHex}" text-anchor="${anchor}">${escapeText(l.text)}</text>`
+    `font-family="${family}"${weight}${slant} fill="#${l.colorHex}" text-anchor="${anchor}">${escapeText(l.text)}${rest.join('')}</text>`
   );
 }
 

@@ -24,6 +24,8 @@ export interface DateScale {
   readonly count: number;
   /** The unit a category stands in, counted from the first; `undefined` where it has no date or is off the axis. */
   readonly placeOf: (category: number) => number | undefined;
+  /** …and where between two units a serial of its own is, on the axis or off it. */
+  readonly placeAt: (serial: number) => number;
   /** The categories that stand on it, the earliest first. */
   readonly inOrder: ReadonlyArray<number>;
   /** The date a unit's label prints, as a serial. */
@@ -44,10 +46,11 @@ export const isSerial = (n: number | undefined): n is number =>
 /**
  * The scale of a date axis.
  *
- * @param axis The axis, a date to each category.
+ * @param axis  The axis, a date to each category.
+ * @param ahead How many units it runs on past its last date, where the file states no end.
  * @returns The scale, or `undefined` where no category has a date on it.
  */
-export function dateScale(axis: ChartDateAxis): DateScale | undefined {
+export function dateScale(axis: ChartDateAxis, ahead = 0): DateScale | undefined {
   const date1904 = axis.date1904 === true;
   const dated = axis.serials.filter(isSerial).map(Math.floor);
   if (dated.length === 0) return undefined;
@@ -61,7 +64,7 @@ export function dateScale(axis: ChartDateAxis): DateScale | undefined {
     last = Math.max(last, unit);
   }
   const from = isSerial(axis.min) ? unitOf(axis.min) : first;
-  const to = isSerial(axis.max) ? unitOf(axis.max) : last;
+  const to = isSerial(axis.max) ? unitOf(axis.max) : last + ahead;
   // Ends the wrong way round are none.
   if (from <= to) [first, last] = [from, to];
   const count = last - first + 1;
@@ -125,6 +128,12 @@ export function dateScale(axis: ChartDateAxis): DateScale | undefined {
     base,
     count,
     placeOf: (category) => places[category],
+    placeAt: (serial) => {
+      if (base === 'days') return serial - first;
+      const unit = unitOf(serial);
+      const [from, next] = [serialOf(unit), serialOf(unit + 1)];
+      return unit - first + (serial - from) / (next - from);
+    },
     inOrder: places
       .flatMap((place, category) => (place === undefined ? [] : [category]))
       .sort((a, b) => axis.serials[a]! - axis.serials[b]! || a - b),

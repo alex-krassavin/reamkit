@@ -25,6 +25,7 @@ import type {
   ChartTextStyle,
   ChartTextStyles,
   ChartTickMark,
+  ChartTrendline,
   ChartType,
   ChartView3D,
   ShapeDash,
@@ -46,7 +47,14 @@ import type {
   DataTableRoom,
   DataTableRow,
 } from '@/core/drawingml/chart-data-table';
-import type { AxisData, PlotGroup, StoodSeries } from '@/core/drawingml/chart-groups';
+import type {
+  AxisData,
+  DrawnTrend,
+  ErrorSpan,
+  PlotGroup,
+  StoodSeries,
+} from '@/core/drawingml/chart-groups';
+import type { EquationPiece } from '@/core/drawingml/chart-trends';
 import { applyColorMods } from '@/core/drawingml/colors';
 import {
   AXIS_TITLE_MARGIN_PT,
@@ -84,12 +92,16 @@ import { withShadow } from '@/core/drawingml/chart-effects';
 import {
   axisData,
   catCount,
+  drawnTrends,
+  errorSpansOf,
   extentOf,
   listedOrder,
+  placesAhead,
   plotGroups,
   plottedValues,
   pointPlots,
   sharesItsPlot,
+  spansAlong,
   stoodSeries,
   xOf,
 } from '@/core/drawingml/chart-groups';
@@ -122,6 +134,12 @@ import {
   facesOfSlabs,
 } from '@/core/drawingml/chart-solids';
 import { backToFront, cutByBand, meshLines, sheetCells } from '@/core/drawingml/chart-surface';
+import {
+  equationNumber,
+  equationOf,
+  plainEquationOf,
+  trendName,
+} from '@/core/drawingml/chart-trends';
 import { applyNumberFormat, generalRenderings, generalToWidth } from '@/core/number-format';
 
 /**
@@ -223,6 +241,8 @@ export interface ChartLabel extends ChartFont {
    * has a box or lies over the plot.
    */
   readonly ground?: ChartGround;
+  /** It goes on with the line of the label before it: an exponent, or what stands after one. */
+  readonly goesOn?: true;
 }
 /** Pieces of a chart that are drawn together, in this order: as a {@link ChartScene}'s. */
 export interface ChartGround {
@@ -906,6 +926,8 @@ interface CartesianFrame {
   readonly inOrder: ReadonlyArray<number>;
   /** How far along the category axis the middle of a category's slot is from the plot's start. */
   readonly alongOf: (category: number) => number;
+  /** …and a place of a curve through a series. */
+  readonly curveAt: (x: number) => number;
   readonly horizontal: boolean;
   readonly first: ValueRun;
   /** §21.2.2.9 — the same for the SECONDARY value axis, when the chart has one. */
@@ -1000,7 +1022,12 @@ function titleLines(chart: Chart, wPt: number, measure: MeasureText): Array<stri
  * legend lists every entry. One whose categories run backwards has its points in
  * that order (see {@link withReversedCategories}).
  */
-export type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: true };
+export type LaidChart = Chart & {
+  readonly byLibreOffice?: true;
+  readonly runsBack?: true;
+  /** How many places its category axis has past the last category ({@link placesAhead}). */
+  readonly ahead?: number;
+};
 
 /**
  * …and what LibreOffice reads otherwise: bars below zero are as the others
@@ -1448,15 +1475,24 @@ function buildLegendBlock(
   const pos = chart.legendPos ?? 'b';
   const inColumn = pos !== 't' && pos !== 'b';
   const byPoints = only?.varyColors === true && others.length === 0;
-  const legendEntries: Array<LegendEntry> = byPoints
+  const own: ReadonlyArray<LegendEntry> = byPoints
     ? pointKeys(chart, only)
     : chart.series.map((s, i) => seriesKey(chart, s, i));
+  const listed = byPoints ? [...own.keys()] : listedOrder(chart, inColumn);
+  // Excel lists the curves after all the series (our probe ch7a), LibreOffice each after its own.
+  const curves = drawnTrends(chart);
+  const order = chart.byLibreOffice
+    ? listed.flatMap((s) => [
+        s,
+        ...curves.filter((c) => c.order === s).map((c) => own.length + c.nth),
+      ])
+    : [...listed, ...curves.map((c) => own.length + c.nth)];
   return layoutLegend(
-    legendEntries,
+    [...own, ...chart.series.flatMap((s, i) => (s.trendlines ?? []).map(trendKeyOf(chart, s, i)))],
     chart,
     {
       pos,
-      ...(byPoints ? {} : { order: listedOrder(chart, inColumn) }),
+      order,
       // Excel puts one at the top where it would stand without a title that lies over the plot
       // (our probe ch10a); LibreOffice puts it below any.
       under: (chart.byLibreOffice ? titleBand : titleHeight)(
@@ -1469,6 +1505,18 @@ function buildLegendBlock(
     measure,
   );
 }
+
+/** The key of a curve through a series: its line, and its name. */
+const trendKeyOf =
+  (chart: LaidChart, series: ChartSeries, order: number) =>
+  (line: ChartTrendline): LegendEntry => {
+    const stroke = besideStroke(chart, line.line);
+    return {
+      name: trendName(line, legendSeriesName(series, order), chart.byLibreOffice),
+      colorHex: stroke?.strokeHex ?? '000000',
+      line: stroke ?? 'none',
+    };
+  };
 
 /** Where a run of labels stands: its axis' end nearest the origin, and on which side of it. */
 interface LabelsAt {
@@ -2548,6 +2596,7 @@ function buildFrame(
     slot,
     inOrder: places.inOrder,
     alongOf: (c) => (places.placeOf(c) ?? 0) * catLength,
+    curveAt: (x) => places.curveAt(x) * catLength,
     horizontal,
     first: {
       at: valueOffset,
@@ -2784,6 +2833,8 @@ interface CategoryPlaces {
   readonly shareOf: (place: number) => number;
   /** …and of the place a category stands at; `undefined` off the axis. */
   readonly placeOf: (category: number) => number | undefined;
+  /** …and of a curve through a series, which counts the categories 1, 2, 3 or goes by their dates. */
+  readonly curveAt: (x: number) => number;
   /** The categories that have one, in the order they stand in. */
   readonly inOrder: ReadonlyArray<number>;
   /**
@@ -2816,11 +2867,11 @@ interface CategoryPlaces {
  * @param boxed Whether it is drawn in a 3-D box, whose axis crosses between them.
  */
 function categoryPlaces(
-  chart: Pick<Chart, 'dateAxis' | 'crossBetween' | 'catAxisReversed'>,
+  chart: Pick<LaidChart, 'dateAxis' | 'crossBetween' | 'catAxisReversed' | 'ahead'>,
   nCats: number,
   boxed: boolean,
 ): CategoryPlaces {
-  const dates = chart.dateAxis && dateScale(chart.dateAxis);
+  const dates = chart.dateAxis && dateScale(chart.dateAxis, chart.ahead);
   const count = dates?.count ?? nCats;
   const onEdges = chart.crossBetween === 'midCat' && !boxed;
   const slot = 1 / (onEdges ? Math.max(1, count - 1) : count);
@@ -2844,6 +2895,8 @@ function categoryPlaces(
           return place === undefined ? undefined : shareOf(place);
         }
       : shareOf,
+    curveAt: (x) =>
+      shareOf(dates ? dates.placeAt(x) : chart.catAxisReversed === true ? count - x : x - 1),
     inOrder: dates ? dates.inOrder : every,
     unitsAt: (skip, named) => {
       // In slots from where the axis starts, which one that runs backwards does
@@ -3426,6 +3479,11 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
   const drop = f.depth ? { drop: LABEL_BASELINE_DROP_3D } : {};
   const labelled = labelsAnything(chart);
   const plots = chart.series.map((series) => pointPlots(chart, series));
+  // How far the bars of a cluster stand from each other; those of a stack are in one place.
+  const pitch = stacked ? 0 : barW * (1 - group.overlapPercent / 100);
+  const clusterW = barW + (members.length - 1) * pitch;
+  // An axis that runs backwards turns the bars of a cluster round with their categories.
+  const turnIn = (b: number): number => (chart.runsBack ? members.length - 1 - b : b);
   // Where each series' bar ends in each stack, and the two sides of the bar there.
   const ends = new Map<number, Array<BarEnd>>();
 
@@ -3469,8 +3527,6 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
       }
     }
   } else {
-    const pitch = barW * (1 - group.overlapPercent / 100);
-    const clusterW = barW + (members.length - 1) * pitch;
     for (const c of f.inOrder) {
       const slotStart = (horizontal ? f.y0 : f.x0) + f.alongOf(c) - clusterW / 2;
       for (const [b, s] of members.entries()) {
@@ -3478,8 +3534,7 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
         const series = chart.series[s]!;
         const len = run.at(series.values[c] ?? 0) - run.zero; // signed from zero line
         const look = barLook(chart, series, s, c, run.turnsUnder);
-        // An axis that runs backwards turns the bars of a cluster round with their categories.
-        const along = slotStart + (chart.runsBack ? members.length - 1 - b : b) * pitch;
+        const along = slotStart + turnIn(b) * pitch;
         if (horizontal) {
           const bx = f.x0 + run.zero + Math.min(0, len);
           put({ x: bx, y: along, w: Math.abs(len), h: barW, ...look }, s, 0, len, len);
@@ -3552,6 +3607,10 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
     pushPointLabel(f, chart, point, { ...spot, at }, size, measure);
   }
   pushSeriesLines(chart, f, into, group, ends);
+  for (const [b, s] of members.entries()) {
+    const off = turnIn(b) * pitch + (barW - clusterW) / 2;
+    pushErrorBars({ chart, f }, group, s, into, (c) => f.alongOf(c) + off);
+  }
 }
 
 /** The least width of a bar on an axis of dates, in points: ours, not measured in Office. */
@@ -3730,6 +3789,8 @@ function drawLines(drawing: Drawing, group: PlotGroup, into: Layer): void {
   for (const { order: s, top } of stood) {
     const series = chart.series[s]!;
     const color = seriesColor(chart, series, s);
+    // Excel's go under the line (our probe ch7a).
+    pushErrorBars(drawing, group, s, into, f.alongOf);
     const runs = lineRuns(chart, series, f.inOrder);
     for (const points of runs) {
       const pts = points.map((c): readonly [number, number] =>
@@ -3901,6 +3962,10 @@ function areaRuns(
  */
 function drawAreas({ chart, f, size, measure }: Drawing, group: PlotGroup, into: Layer): void {
   const run = runOf(f, group);
+  // There is none over the places a curve runs on to.
+  const ahead = chart.dateAxis ? 0 : (chart.ahead ?? 0);
+  const [from, past] = chart.runsBack ? [ahead, f.nCats] : [0, f.nCats - ahead];
+  const inOrder = ahead > 0 ? f.inOrder.filter((c) => c >= from && c < past) : f.inOrder;
   const xAt = (c: number): number => f.x0 + f.alongOf(c);
   // §21.2.2.53 — a drop line from the highest of the areas at each category, over them all, as
   // Excel for Mac prints our probe ch7b. LibreOffice draws none.
@@ -3910,7 +3975,7 @@ function drawAreas({ chart, f, size, measure }: Drawing, group: PlotGroup, into:
   for (const { order, base, top } of stoodSeries(chart, group, f.nCats)) {
     const series = chart.series[order]!;
     const paint = areaPaint(chart, series, order);
-    const runs = group.stacked ? [f.inOrder] : areaRuns(chart, series, f.inOrder);
+    const runs = group.stacked ? [inOrder] : areaRuns(chart, series, inOrder);
     for (const points of runs) {
       into.polygons.push(...areaBand(points, top, base, f, run, paint, series.line));
       for (const idx of points) {
@@ -3924,17 +3989,214 @@ function drawAreas({ chart, f, size, measure }: Drawing, group: PlotGroup, into:
       }
     }
   }
-  if (!drop) return;
-  for (const [c, at] of highest) {
-    if (Math.abs(at - run.zero) < 1e-6) continue;
-    const x = xAt(c);
-    into.polylines.push({
-      points: [
-        [x, f.y0 + run.zero],
-        [x, f.y0 + at],
-      ],
-      ...drop,
+  if (drop) {
+    for (const [c, at] of highest) {
+      if (Math.abs(at - run.zero) < 1e-6) continue;
+      const x = xAt(c);
+      into.polylines.push({
+        points: [
+          [x, f.y0 + run.zero],
+          [x, f.y0 + at],
+        ],
+        ...drop,
+      });
+    }
+  }
+  for (const s of group.members) pushErrorBars({ chart, f }, group, s, into, f.alongOf);
+}
+
+// ─── beside the series: error bars, and the curves through them ─────────────
+/** How wide the strokes across the ends of an error bar are there; LibreOffice's are 0.2 cm. */
+const CAP_PT = 4.5;
+const PLAIN_CAP_PT = 5.67;
+
+/**
+ * How an error bar or a curve is stroked, undefined where it is not: what it leaves unsaid in
+ * black and as wide as the first of the theme's lines, as Excel for Mac prints our probe ch7a.
+ */
+const besideStroke = (
+  chart: Chart,
+  line: ChartLineStyle | undefined,
+): Omit<ChartPolyline, 'points'> | undefined =>
+  line?.none
+    ? undefined
+    : ruleStroke({ colorHex: '000000', widthPt: chart.autoLinePt ?? 0.75, ...line });
+
+/** A plot's sides: left, foot, right and head. */
+type PlotSquare = Parameters<typeof cutToBox>[1];
+
+const squareOf = ({ x0, y0, plotW, plotH }: FrontPlane): PlotSquare => [
+  x0,
+  y0,
+  x0 + plotW,
+  y0 + plotH,
+];
+
+/** An error bar (§21.2.2.55), and a stroke across each of its ends that is off its middle, within the plot. */
+function pushErrorBar(
+  polylines: Array<ChartPolyline>,
+  { bars, from, middle, to }: ErrorSpan,
+  at: (value: number, across: number) => readonly [number, number],
+  square: PlotSquare,
+  chart: LaidChart,
+): void {
+  const stroke = besideStroke(chart, bars.line);
+  const capPt = chart.byLibreOffice ? PLAIN_CAP_PT : CAP_PT;
+  if (!stroke || !(to > from)) return;
+  // LibreOffice does not read that they have none.
+  const isOpen = bars.noCap && !chart.byLibreOffice;
+  const ends = isOpen ? [] : [from, to].filter((end) => end !== middle);
+  const strokes = [
+    [at(from, 0), at(to, 0)],
+    ...ends.map((end) => [at(end, -capPt / 2), at(end, capPt / 2)]),
+  ];
+  for (const points of strokes)
+    for (const kept of cutToBox(points, square)) polylines.push({ points: kept, ...stroke });
+}
+
+/** The error bars of one of a group's series, each in the middle of its bar or over its category. */
+function pushErrorBars(
+  { chart, f }: Pick<Drawing, 'chart' | 'f'>,
+  group: PlotGroup,
+  order: number,
+  into: Pick<Layer, 'polylines'>,
+  alongOf: (category: number) => number,
+): void {
+  const spans = errorSpansOf(chart, group, order);
+  if (spans.length === 0) return;
+  const run = runOf(f, group);
+  const drawn = new Set(f.inOrder);
+  for (const span of spans) {
+    if (!drawn.has(span.idx)) continue;
+    const along = alongOf(span.idx);
+    const at = (value: number, across: number): readonly [number, number] =>
+      f.horizontal
+        ? [f.x0 + run.at(value), f.y0 + along + across]
+        : [f.x0 + along + across, f.y0 + run.at(value)];
+    pushErrorBar(into.polylines, span, at, squareOf(f), chart);
+  }
+}
+
+/**
+ * A curve through a series (§21.2.2.211), as much of it as the plot holds, and the words
+ * beside it.
+ *
+ * @param at Where a place of the curve is on the page.
+ */
+function pushTrend(
+  into: { readonly polylines: Array<ChartPolyline>; readonly labels: Array<ChartLabel> },
+  chart: LaidChart,
+  drawn: DrawnTrend,
+  at: (x: number, y: number) => readonly [number, number],
+  square: PlotSquare,
+  sheet: readonly [number, number],
+  measure: MeasureText,
+): void {
+  const stroke = besideStroke(chart, drawn.line.line);
+  const points = drawn.trend.points
+    .map(([x, y]) => at(x, y))
+    .filter((p) => p.every(Number.isFinite));
+  const kept = cutToBox(points, square);
+  if (stroke) into.polylines.push(...kept.map((run) => ({ points: run, ...stroke })));
+  const end = kept.at(-1)?.at(-1);
+  if (end) pushTrendWords(into.labels, chart, drawn, kept.flat(), end, sheet, measure);
+}
+
+/** What stands beside a curve: its equation, or its author's words for it, and its R². */
+function trendWords(
+  chart: LaidChart,
+  { line, trend }: DrawnTrend,
+  fits: (text: string) => boolean,
+): ReadonlyArray<ReadonlyArray<EquationPiece>> {
+  const { showsEquation, showsRSquared, label } = line;
+  const { terms, rSquared } = trend;
+  if (!terms || !(showsEquation || showsRSquared)) return [];
+  if (label?.text !== undefined) return label.text.split('\n').map((text) => [{ text }]);
+  const own = formatterOf(label?.numberFormat);
+  if (chart.byLibreOffice) {
+    const inDigits =
+      (digits: number) =>
+      (v: number): string =>
+        String(Number(v.toPrecision(digits))).replace('e', 'E');
+    const long = plainEquationOf(terms, own ?? inDigits(15));
+    const equation = own || fits(long) ? long : plainEquationOf(terms, inDigits(6));
+    return [
+      ...(showsEquation ? [[{ text: equation }]] : []),
+      ...(showsRSquared ? [[{ text: `R² = ${(own ?? inDigits(15))(rSquared ?? 0)}` }]] : []),
+    ];
+  }
+  const write = own ?? equationNumber;
+  return [
+    ...(showsEquation ? [equationOf(terms, write)] : []),
+    ...(showsRSquared
+      ? [[{ text: `R² = ${rSquared === undefined ? '#N/A' : write(rSquared)}` }]]
+      : []),
+  ];
+}
+
+/** How large a raised exponent is, and how far over the line it stands, in shares of its size. */
+const RAISED = { size: 0.7, up: 0.3 };
+/** How far before the end of a curve its words end. */
+const WORDS_TO_END_PT = 9.5;
+/**
+ * Where LibreOffice begins them: so far from the left and the top of the box the curve takes,
+ * and no nearer to the chart's right side; from one baseline to the next, in shares of their size.
+ */
+const PLAIN_WORDS = { left: 7, top: 2.2, right: 6.9, over: 0.952, pitch: 0.972 };
+
+/**
+ * The words beside a curve, each line in the middle of them: before its end and as high, as
+ * Excel for Mac prints our probe ch7a, and within the chart; or where their author put them.
+ * LibreOffice has them in the upper left corner of the box the curve takes.
+ */
+function pushTrendWords(
+  labels: Array<ChartLabel>,
+  chart: LaidChart,
+  drawn: DrawnTrend,
+  curve: ReadonlyArray<readonly [number, number]>,
+  end: readonly [number, number],
+  [wPt, hPt]: readonly [number, number],
+  measure: MeasureText,
+): void {
+  const { label } = drawn.line;
+  const face = faceIn(label?.style, CHART_LABEL_PT, LABEL_COLOR);
+  const words = trendWords(chart, drawn, (text) => widthIn(measure, text, face) <= wPt);
+  if (words.length === 0) return;
+  const faceFor = ({ raised }: EquationPiece): TextFace =>
+    raised ? { ...face, sizePt: face.sizePt * RAISED.size } : face;
+  const widthOf = (pieces: ReadonlyArray<EquationPiece>): number =>
+    pieces.reduce((sum, piece) => sum + widthIn(measure, piece.text, faceFor(piece)), 0);
+  const most = mostOf(words, widthOf);
+  const { left, first, pitch, isCentred } = chart.byLibreOffice ? inCorner() : beforeEnd();
+  const set = words.flatMap((pieces, i) => {
+    let x = left + (isCentred ? (most - widthOf(pieces)) / 2 : 0);
+    const y = first - i * pitch;
+    return pieces.map((piece, nth): ChartLabel => {
+      const own = faceFor(piece);
+      const at = { x, y: y + (piece.raised ? RAISED.up * face.sizePt : 0) };
+      x += widthIn(measure, piece.text, own);
+      const goesOn = nth > 0 ? { goesOn: true as const } : {};
+      return { text: piece.text, ...at, ...own, align: 'left', ...goesOn };
     });
+  });
+  const inside = movedText(set, { x: 0, y: 0 }, wPt, hPt, measure);
+  const placed = movedText(inside, label?.place, wPt, hPt, measure);
+  labels.push(...grounded(placed, label?.box, measure, LABEL_PADS));
+
+  function beforeEnd() {
+    const { over, under } = titleLine(face);
+    const pitch = over + under;
+    const first = end[1] + (words.length * pitch) / 2 - over;
+    return { left: end[0] - WORDS_TO_END_PT - most, first, pitch, isCentred: true };
+  }
+  function inCorner() {
+    const box = { left: Math.min(...curve.map(([x]) => x)), top: mostOf(curve, ([, y]) => y) };
+    return {
+      left: Math.min(box.left + PLAIN_WORDS.left, wPt - PLAIN_WORDS.right - most),
+      first: box.top - PLAIN_WORDS.top - PLAIN_WORDS.over * face.sizePt,
+      pitch: PLAIN_WORDS.pitch * face.sizePt,
+      isCentred: false,
+    };
   }
 }
 
@@ -3996,6 +4258,15 @@ export function buildCategoryScene(
   const drawing: Drawing = { chart, f, size: [wPt, hPt], measure, layerOver };
   // A layer paints areas, bars, lines and points in turn, as the groups come.
   for (const group of groups) DRAWERS[group.type]?.(drawing, group, layers.at(-1)!);
+  for (const drawn of drawnTrends(chart)) {
+    const run = runOf(f, groups.find((g) => g.members.includes(drawn.order))!);
+    const at = (x: number, y: number): readonly [number, number] =>
+      horizontal
+        ? [f.x0 + run.at(y), f.y0 + f.curveAt(x)]
+        : [f.x0 + f.curveAt(x), f.y0 + run.at(y)];
+    const into = { polylines: layers.at(-1)!.polylines, labels: f.labels };
+    pushTrend(into, chart, drawn, at, squareOf(f), [wPt, hPt], measure);
+  }
   const [first, ...over] = layers;
   const { polygons, ...pieces } = first!;
   return {
@@ -4055,6 +4326,26 @@ function scatterScene(
     }
   }
   if (xs.length === 0) return { rects, polylines, gridlines, wedges: [], labels };
+  const curves = drawnTrends(chart);
+  const spansOf = (series: ChartSeries, axis?: 'x'): ReadonlyArray<ErrorSpan> =>
+    (series.errorBars ?? [])
+      .filter((bars) => bars.along === axis)
+      .flatMap((bars) =>
+        spansAlong(chart, series, bars, (i) => (axis ? xOf(series, i) : (series.values[i] ?? 0))),
+      );
+  // As in a frame chart, Excel's axes have room for those too.
+  if (!chart.byLibreOffice) {
+    for (const { trend } of curves) {
+      for (const [x, y] of trend.points) {
+        xs.push(x);
+        ys.push(y);
+      }
+    }
+    for (const s of chart.series) {
+      for (const { from, to } of spansOf(s, 'x')) xs.push(from, to);
+      for (const { from, to } of spansOf(s)) ys.push(from, to);
+    }
+  }
 
   // Neither scatter axis is forced through 0 — but Excel only RAISES the floor
   // off it for data that genuinely sits far from the origin (a 100…110 series),
@@ -4258,9 +4549,18 @@ function scatterScene(
   const marks = scatterMarks(chart);
   const sink: MarkerSink = { marks: [], wedges: [] };
   const radiusOf = chart.bubbles && bubbleRadii(chart, Math.min(plotW, plotH));
+  const square = squareOf(plot);
   for (let s = 0; s < chart.series.length; s++) {
     const series = chart.series[s]!;
     const color = seriesColor(chart, series, s);
+    for (const span of spansOf(series, 'x')) {
+      const y = yAt(series.values[span.idx] ?? 0);
+      pushErrorBar(polylines, span, (v, across) => [xAt(v), y + across], square, chart);
+    }
+    for (const span of spansOf(series)) {
+      const x = xAt(xOf(series, span.idx));
+      pushErrorBar(polylines, span, (v, across) => [x + across, yAt(v)], square, chart);
+    }
     for (const run of lineRuns(chart, series, [...series.values.keys()])) {
       const pts = run.map((i): readonly [number, number] => [
         xAt(xOf(series, i)),
@@ -4303,6 +4603,10 @@ function scatterScene(
         polylines.push(...joinedPoints(chart, series, pts, run, color));
       }
     }
+  }
+  for (const drawn of curves) {
+    const at = (x: number, y: number): readonly [number, number] => [xAt(x), yAt(y)];
+    pushTrend({ polylines, labels }, chart, drawn, at, square, [wPt, hPt], measure);
   }
   legend.emit({ rects, labels, polylines, ...sink });
   return { rects, polylines, gridlines, ...sink, labels };
@@ -7906,7 +8210,8 @@ export function buildChartScene(
   // With no value to plot, every cell of them hidden or the cells out of reach,
   // Excel for Mac prints the frame alone (our probe x9x): no axis, no category.
   // A radar's run round it, and it turns them the other way itself; a scatter has none.
-  const tabled = chart.dataTable ? overItsTable(chart, byLibreOffice) : chart;
+  const ahead = byLibreOffice ? chart : withPlacesAhead(chart);
+  const tabled = chart.dataTable ? overItsTable(ahead, byLibreOffice) : ahead;
   const reversed = chart.catAxisReversed && chart.type !== 'radar' && chart.type !== 'scatter';
   const ordered = reversed ? withReversedCategories(tabled) : tabled;
   const plotted = byLibreOffice ? asLibreOfficeReads(ordered) : ordered;
@@ -7970,6 +8275,15 @@ function withReversedCategories(chart: Chart): LaidChart {
             ].map(flip),
           }
         : {}),
+      ...(s.errorBars
+        ? {
+            errorBars: s.errorBars.map(({ plus, minus, ...bars }) => ({
+              ...bars,
+              ...(plus ? { plus: turnedRound(plus, n) } : {}),
+              ...(minus ? { minus: turnedRound(minus, n) } : {}),
+            })),
+          }
+        : {}),
       ...(s.pointNumberFormats
         ? { pointNumberFormats: s.pointNumberFormats.map((p) => ({ ...p, idx: flip(p.idx) })) }
         : {}),
@@ -8003,6 +8317,26 @@ function withReversedCategories(chart: Chart): LaidChart {
           }
         : {}),
     })),
+  };
+}
+
+/** A number for each of `n` points, the last first; one for them all as it is. */
+const turnedRound = (own: ReadonlyArray<number>, n: number): ReadonlyArray<number> =>
+  own.length === 1 ? own : Array.from({ length: n }, (_, i) => own[n - 1 - i] ?? 0);
+
+/** A chart whose category axis runs on past its last category, where a curve does. */
+function withPlacesAhead(chart: Chart): LaidChart {
+  const ahead = placesAhead(chart);
+  if (ahead === 0) return chart;
+  if (chart.dateAxis) return { ...chart, ahead };
+  const names = chart.categories;
+  return {
+    ...chart,
+    ahead,
+    // One without names is numbered on.
+    categories: Array.from({ length: catCount(chart) + ahead }, (_, c) =>
+      names.length > 0 ? (names[c] ?? '') : String(c + 1),
+    ),
   };
 }
 

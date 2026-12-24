@@ -13,8 +13,6 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
     severity: 'dropped',
     detail: 'the surface beside the other kinds of a chart is left out',
   },
-  trendline: { severity: 'dropped', detail: 'the trend lines of a chart are left out' },
-  errorBars: { severity: 'dropped', detail: 'the error bars of a chart are left out' },
   dataTable: { severity: 'dropped', detail: 'the data table under a chart is left out' },
   shapes: {
     severity: 'dropped',

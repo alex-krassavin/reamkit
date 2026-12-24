@@ -21,6 +21,7 @@ import type {
   ChartBox,
   ChartDataLabels,
   ChartDateAxis,
+  ChartErrorBars,
   ChartLabelPosition,
   ChartLegendEntry,
   ChartLineGroup,
@@ -32,6 +33,8 @@ import type {
   ChartSurface,
   ChartTextStyle,
   ChartTitlePlacement,
+  ChartTrendLabel,
+  ChartTrendline,
   ChartType,
   ShapeFill,
   ShapeShadow,
@@ -544,6 +547,12 @@ function seriesXml(
       : '') +
     dPts +
     (plain ? '' : ownLabelsXml(chart, type, s, index)) +
+    (type === 'pie' || type === 'radar' || plain
+      ? ''
+      : (s.trendlines ?? []).map((line) => trendlineXml(chart, line)).join('') +
+        (s.errorBars ?? [])
+          .map((bars) => errorBarsXml(type, bars, (ref) => at(ref) && ref))
+          .join('')) +
     (scatter
       ? s.xValues
         ? `<c:xVal>${numbersXml({ blanks: s.blanks, ...xFormat }, s.xValues, at(s.xValuesRef) && s.xValuesRef)}</c:xVal>`
@@ -560,6 +569,73 @@ function seriesXml(
     (lined && type !== 'radar' ? `<c:smooth val="${s.smooth ? 1 : 0}"/>` : '') +
     (type === 'bar' && s.negativeHex ? negativeColorXml(s.negativeHex) : '') +
     '</c:ser>'
+  );
+}
+
+/** §21.2.2.211 — a curve through a series; its equation and its R² are said whether shown or not. */
+function trendlineXml(chart: Copied, line: ChartTrendline): string {
+  const { kind, name, order = 2, period = 2, forward, backward, intercept, label } = line;
+  const num = (tag: string, v: number | undefined): string =>
+    v === undefined ? '' : `<c:${tag} val="${v}"/>`;
+  const shows = (tag: string, on = false): string => `<c:${tag} val="${on ? 1 : 0}"/>`;
+  const { showsEquation, showsRSquared } = line;
+  return (
+    '<c:trendline>' +
+    (name ? `<c:name>${esc(name)}</c:name>` : '') +
+    `${shapeXml(undefined, line.line, false)}<c:trendlineType val="${kind}"/>` +
+    (kind === 'poly' ? num('order', whole(order, 2, 6)) : '') +
+    (kind === 'movingAvg' ? num('period', whole(period, 2, 255)) : '') +
+    num('forward', forward) +
+    num('backward', backward) +
+    num('intercept', intercept) +
+    shows('dispRSqr', showsRSquared) +
+    shows('dispEq', showsEquation) +
+    (showsEquation || showsRSquared ? trendLabelXml(chart, label) : '') +
+    '</c:trendline>'
+  );
+}
+
+/** §21.2.2.212 — the words beside it. */
+function trendLabelXml(chart: Copied, label: ChartTrendLabel = {}): string {
+  const { text, numberFormat = 'General', place, box } = label;
+  const style = textOf(chart, label.style);
+  return (
+    `<c:trendlineLbl>${placementXml(place)}` +
+    (text === undefined ? '' : richXml(text, style)) +
+    `<c:numFmt formatCode="${esc(numberFormat)}" sourceLinked="0"/>${boxXml(box)}` +
+    `${text === undefined ? textXml(style) : ''}</c:trendlineLbl>`
+  );
+}
+
+const ERROR_KINDS = {
+  value: 'fixedVal',
+  percent: 'percentage',
+  deviation: 'stdDev',
+  error: 'stdErr',
+  custom: 'cust',
+} as const satisfies Record<ChartErrorBars['by'], string>;
+
+/**
+ * §21.2.2.55 — how far off a series' points may be. Office says which axis they go along for
+ * lines and scatters alone ([MS-OI29500], errDir).
+ */
+function errorBarsXml(
+  type: ChartType,
+  { along, ends, by, value, noCap, line, ...lists }: ChartErrorBars,
+  held: (ref: string | undefined) => string | undefined | false,
+): string {
+  const list = (tag: 'plus' | 'minus'): string => {
+    const values = by === 'custom' ? lists[tag] : undefined;
+    const ref = held(lists[`${tag}Ref`]) || undefined;
+    return values ? `<c:${tag}>${numbersXml({}, values, ref)}</c:${tag}>` : '';
+  };
+  return (
+    '<c:errBars>' +
+    (type === 'line' || type === 'scatter' ? `<c:errDir val="${along ?? 'y'}"/>` : '') +
+    `<c:errBarType val="${ends}"/><c:errValType val="${ERROR_KINDS[by]}"/>` +
+    `<c:noEndCap val="${noCap ? 1 : 0}"/>${list('plus')}${list('minus')}` +
+    (value === undefined ? '' : `<c:val val="${value}"/>`) +
+    `${shapeXml(undefined, line, false)}</c:errBars>`
   );
 }
 
