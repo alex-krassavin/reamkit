@@ -120,6 +120,7 @@ import {
 } from '@/html/turned-shape';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { withPageSpaces, withoutSpace } from '@/html/block-spaces';
+import { withKeptBlanks } from '@/html/kept-blanks';
 import { shapePicture } from '@/html/shape-picture';
 import { tabPieces } from '@/html/tab-boxes';
 import { shareThatFits, usuallyWideLetter } from '@/core/drawingml/words-room';
@@ -1380,8 +1381,14 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   const linePt = heldLinePt(resolved, letters, ctx);
   const end = ctx.surface ? undefined : wordlessEnd(p.runs);
   const css = paragraphCss(resolved, linePt, letters);
-  const style =
-    end?.above.length === 0 && end.last.length > 0 ? `${css};white-space:pre-wrap` : css;
+  // Blanks alone are kept as they are.
+  const isBlankAlone = end?.above.length === 0 && end.last.length > 0;
+  // What a break at the end leaves in a worksheet's text is Excel's business, as on the page.
+  const last = end && end.above.length > 0 && (ctx.isWord || ctx.slides) ? end : undefined;
+  const words = last?.above ?? p.runs;
+  const kept = isBlankAlone ? undefined : keptBlanks(words, p, resolved);
+  const keeps = isBlankAlone ? ';white-space:pre-wrap' : kept ? `;${KEEPS_BLANKS}` : '';
+  const style = `${css}${keeps}`.replace(/^;/u, '');
   const dir = resolved.bidi ? ' dir="rtl"' : '';
   // §17.13.6.2 — a referenced bookmark anchors here. The first name becomes
   // the element id; additional ones ride as empty anchor spans.
@@ -1398,9 +1405,7 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
 
   const parts: Array<string> = [];
   const within: EmitCtx = letters ? { ...ctx, letters } : ctx;
-  // What a break at the end leaves in a worksheet's text is Excel's business, as on the page.
-  const last = end && end.above.length > 0 && (ctx.isWord || ctx.slides) ? end : undefined;
-  const runs = last?.above ?? p.runs;
+  const runs = kept ?? words;
   const isTabbed = (run: Run): boolean =>
     run.text.includes('\t') || run.listMarkerIndentPt !== undefined;
   if (!ctx.surface && runs.some(isTabbed)) {
@@ -1411,6 +1416,27 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   if (last) parts.push(lineAfterBreak(p, resolved, last.last, ctx));
   // An empty paragraph still occupies a line, like in the source document.
   out.push(`${open}${parts.join('') || '&nbsp;'}</${tag}>`);
+}
+
+/** Several blanks in a row are kept, whether the lines wrap or not. */
+const KEEPS_BLANKS = 'white-space-collapse:preserve';
+
+/** These runs of a paragraph, where they have blanks a browser would not show. */
+function keptBlanks(
+  runs: ReadonlyArray<Run>,
+  p: Paragraph,
+  { alignment }: ResolvedParagraphProperties,
+): ReadonlyArray<Run> | undefined {
+  const isRuled = (run: Run): boolean => {
+    const look = resolveRunProperties(run.properties, p.properties, EMPTY_STYLE_SHEET);
+    return look.underline !== 'none' || look.strike;
+  };
+  const endsCount = alignment === 'center' || alignment === 'right';
+  // The words after a slide's bullet begin where its room ends, whatever blanks its run ends in.
+  const shown = runs.map((run) =>
+    run.listMarkerIndentPt === undefined ? run : { ...run, text: run.text.replace(/ +$/u, '') },
+  );
+  return withKeptBlanks(shown, { isDrawn, isRuled, endsCount });
 }
 
 /** The runs of a paragraph, cut before its last line. */

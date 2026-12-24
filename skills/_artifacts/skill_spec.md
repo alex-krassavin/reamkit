@@ -1978,6 +1978,23 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Blanks in a row in HTML — 2026-12-25, reamkit 1.40.1 (v1 after 559358c)
+
+- **Change:** several blanks in a row, those a line begins with, and those at a line's end with a line under them are shown in
+  HTML as on the page. A browser shows one, or none (CSS Text 3 §4.1.1, §4.1.2): "(          )" of a form was "( )".
+- **How:** `withKeptBlanks` of `src/html/kept-blanks.ts` finds the paragraphs, and only they say `white-space-collapse:preserve`.
+  Unlike `white-space:pre-wrap` it leaves a cell on one line that does not wrap. A browser without it (before 2024) shows
+  what it showed.
+- **At a line's end** blanks take no room on the page, but in a browser they move a centred line and one set from the right: there
+  they are left out, unless a line is drawn under or through them.
+- **A slide's bullet:** the blanks its run ends in are none (`Run.listMarkerIndentPt`): the words begin where its room ends.
+- **Known:** after a line break the page drops the blanks a line begins with, HTML shows them. I take it that Word does too; not
+  measured.
+- **Assumed:** the same of blanks at the end of a cell's text set from the right in Excel; not measured.
+- **Outputs:** HTML of 77 of 1133 Word files, 29 of 496 decks, 56 of 654 workbooks and 3 of 400 PDFs. No other output.
+- **Skills, docs:** none names them.
+- **Checks:** `tests/html-blanks.test.ts`.
+
 ### Contextual spacing in HTML — 2026-12-25, reamkit 1.40.1 (v1 after 559358c)
 
 - **Change:** a paragraph with `w:contextualSpacing` (§17.3.1.9) stands in HTML without the space to a neighbour of its style,
