@@ -7245,6 +7245,19 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### The slot of the lesser East Asian blocks — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** radicals and the signs describing an ideograph, Bopomofo, kanbun, strokes, ㇰ to ㇿ, enclosed and squared
+  letters (㈱ ㊙ ㎡), old Hangul and the forms of vertical and small punctuation (︱ ﹅) are set in the run's `w:eastAsia`
+  face, as in Word. Ream took `w:hAnsi`, so a line had that face's height, and a Latin face that has ㈱ drew it.
+- **In Word** (our probe slot1, by the face its PDF names for 48 characters): in `eastAsia`, an em wide. Not among them: the
+  signs of the Book of Changes (䷀). Yi comes out in a face of its own, which tells no slot: it stays in `hAnsi`.
+  ﹐ and ﹪ come out in Apple Symbols; that they go with their block is INFERRED.
+- **LibreOffice** goes by its own classes, as before.
+- **Corpus:** none of 1,156 Word files has such a character.
+- **Since:** every version up to 1.40.1. **Checks:** `tests/run-font-slots.test.ts`.
+- **Skills:** none; no option changes. **Docs:** none; "East Asian text in `w:eastAsia`" now holds for them.
+
 ### Ligatures of Word documents — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** a run of a Word document is set with its face's ligatures only where it asks for them and the document is of

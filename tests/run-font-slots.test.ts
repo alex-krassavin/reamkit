@@ -18,7 +18,7 @@ import type { TextLineItem, TextToken } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
 import { convertDocxToPdfSync } from '@/core/converter';
 import { flowRenderOptions } from '@/core/converter/project';
-import { FontRegistry, createFontMeasure } from '@/core/font';
+import { FontRegistry, buildTrueType, createFontMeasure } from '@/core/font';
 import { familiesInFlow } from '@/core/fonts/families';
 import { fontSlotOf } from '@/core/fonts/scripts';
 import { layoutStyledDocument } from '@/layout/styled-layout';
@@ -270,6 +270,28 @@ describe('Hebrew, Arabic, Thai and the scripts of India in a run that is not com
     for (const cp of high) expect(fontSlotOf(cp)).toBe('hAnsi');
     for (const cp of [0x0041, 0x0628, 0x0780, 0x0e01, 0x0915])
       expect(fontSlotOf(cp, true)).toBe('cs');
+  });
+
+  it('sets the lesser East Asian blocks in the eastAsia face', () => {
+    // Measured in Word for Mac (our probe slot1): the radicals, Bopomofo, kanbun, ㇰ, ㈱, ㌀ and
+    // the forms of vertical punctuation; the signs of the Book of Changes stay in hAnsi.
+    const east = [0x2e80, 0x2f00, 0x2ff0, 0x3105, 0x3190, 0x31a0, 0x31c0, 0x31f0, 0x3231, 0x3300];
+    for (const cp of [...east, 0x33a1, 0xa960, 0xfe10, 0xfe31, 0xfe45, 0xfe5a]) {
+      expect(fontSlotOf(cp)).toBe('eastAsia');
+    }
+    expect(fontSlotOf(0x4dc0)).toBe('hAnsi');
+    const squares = buildTrueType({
+      family: 'Squares',
+      bold: false,
+      italic: false,
+      postScriptName: 'Squares',
+      glyphs: [{ codePoints: [0x3231], outline: [], advance: 1000 }],
+      ascent: 800,
+      descent: -200,
+      fsType: 0,
+    });
+    const slots = 'w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Courier New"';
+    expect(faces(Ream.parse(docx(slots, '㈱')).flow, apart(squares))).toEqual([['㈱', 'cousine']]);
   });
 
   it('sets Hebrew in the ascii face, and in the cs face only in a w:rtl or w:cs run', () => {

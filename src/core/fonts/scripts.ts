@@ -366,6 +366,25 @@ const ASCII_SLOT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
   [0xfe70, 0xfeff],
 ];
 
+// The blocks Word sets in `eastAsia` beside Han, Kana and Hangul (see
+// `fontSlotOf`): the radicals and the signs describing an ideograph, Bopomofo,
+// kanbun, strokes, ㇰ to ㇿ, the enclosed and the squared letters (㈱ ㊙ ㎡), old
+// Hangul, and the forms of vertical and small punctuation (︱ ﹅ ﹪). The signs of
+// the Book of Changes (䷀) are not among them. By the face Word for Mac's PDF
+// names for 48 of them, MS Mincho or MS Gothic in `eastAsia` (our probe slot1,
+// 24.12): ㇰ ㈠ ㈱ ㊙ ㋐ ㌀ ㎡ ﹅ in that face, the ones it has no glyph for in an East
+// Asian fallback, an em wide. ﹐ and ﹪ come out in Apple Symbols, and Yi in a face
+// of its own, which tells no slot: the first go with their block here.
+const EAST_ASIAN_SLOT_BLOCKS: ReadonlyArray<readonly [number, number]> = [
+  [0x2e80, 0x2fff],
+  [0x3100, 0x312f],
+  [0x3190, 0x33ff],
+  [0xa960, 0xa97f],
+  [0xd7b0, 0xd7ff],
+  [0xfe10, 0xfe1f],
+  [0xfe30, 0xfe6f],
+];
+
 // The blocks Word sets in `cs` when they stand in a list marker, whatever the
 // marker's run says (see `fontSlotOf`): Hebrew through Arabic Extended-A, the
 // scripts of India, Sinhala, Thai, Lao, Tibetan, Khmer, and the Hebrew and
@@ -640,6 +659,7 @@ export function fontSlotOf(
     return 'eastAsia';
   }
   if (inBlocks(cp, ASCII_SLOT_BLOCKS)) return 'ascii';
+  if (inBlocks(cp, EAST_ASIAN_SLOT_BLOCKS)) return 'eastAsia';
   const script = scriptForCodepoint(cp);
   return script === 'kr' || script === 'jp' || script === 'sc' ? 'eastAsia' : 'hAnsi';
 }
