@@ -471,6 +471,20 @@ export function parseBiffChart(
     if (cell) return cell.formatCode === 'General' ? undefined : cell.formatCode;
     return formatCode(ai ? u16(ai.data, 4) : undefined);
   };
+  const others = groups.flatMap((g) => {
+    if (g.type === type && !g.secondary) return [];
+    const { grouping, gapPercent, overlapPercent } = arrangementOf(g.typeRecord);
+    if (!grouping && gapPercent === undefined) return [];
+    return [
+      {
+        type: g.type,
+        ...(g.secondary ? { secondaryAxis: true as const } : {}),
+        ...(grouping ? { grouping } : {}),
+        ...(gapPercent !== undefined ? { gapPercent } : {}),
+        ...(overlapPercent !== undefined ? { overlapPercent } : {}),
+      },
+    ];
+  });
   const lineGroups = groups.flatMap((g) =>
     g.type === 'line' || g.type === 'area' || g.type === 'bar' ? lineGroupOf(g, formats) : [],
   );
@@ -538,6 +552,7 @@ export function parseBiffChart(
       ? secondaryAxisOf(secondary, formats, linked)
       : {}),
     ...arrangementOf(main?.typeRecord),
+    ...(others.length > 0 ? { groups: others } : {}),
     ...solidOf(main, primary, formats),
     ...dataTableOf(chart, type, formats),
   };

@@ -577,6 +577,19 @@ describe('the groups and axes of an .xls chart', () => {
     expect(chart.series.map((s) => s.type)).toEqual([undefined, 'line']);
   });
 
+  it('reads how each group beside the chart’s own stacks', () => {
+    const chart = chartOf({
+      kind: 'bar',
+      series: [[inGroup(0)], [inGroup(1)], [inGroup(2)]],
+      axes: group(1, TYPES.line, [1, 0]),
+      after: axisParent(1, ...axis(1, []), ...group(2, TYPES.bar, [0, 0, 80, 0, 6, 0])),
+    });
+    expect(chart.groups).toEqual([
+      { type: 'line', grouping: 'stacked' },
+      { type: 'bar', secondaryAxis: true, grouping: 'percentStacked', gapPercent: 80 },
+    ]);
+  });
+
   it('leaves out the trendlines and error bars, which are series too', () => {
     const chart = chartOf({
       series: [[], [rec(0x104b, new Uint8Array(28))], [rec(0x105b, new Uint8Array(14))]],

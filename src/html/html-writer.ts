@@ -811,7 +811,7 @@ function emitChartBlock(out: Array<string>, block: ChartBlock, ctx: EmitCtx): vo
       svg.push(wd.cut ? `${cuts}${disc}</svg>` : disc);
     }
   };
-  draw(scene);
+  for (const layer of [scene, ...(scene.over ?? [])]) draw(layer);
   for (const { ground } of scene.labels) if (ground) draw(ground);
   svg.push('</g>');
   const anchor = { left: 'start', center: 'middle', right: 'end' } as const;

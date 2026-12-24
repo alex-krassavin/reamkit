@@ -19,6 +19,7 @@ import type {
   ChartDataLabels,
   ChartDataPoint,
   ChartDataTable,
+  ChartGroup,
   ChartLabelField,
   ChartLabelPosition,
   ChartLegendEntry,
@@ -388,7 +389,6 @@ export function parseChart(
   const bubbles = group && poIs(group, 'c:bubbleChart') ? bubblesOf(group) : undefined;
   const ofPie = group && poIs(group, 'c:ofPieChart') ? ofPieOf(group, resolveColor) : undefined;
   const barDir = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:barDir'))) : undefined;
-  const grouping = group ? poVal(poChildren(group).find((c) => poIs(c, 'c:grouping'))) : undefined;
   const doughnut = group ? poIs(group, 'c:doughnutChart') : false;
   const radarStyle = type === 'radar' ? radarStyleOf(group!) : undefined;
   // §21.2.2.140/§21.2.2.228 — a 3-D pie is a tilted disc, by its view's
@@ -773,27 +773,17 @@ export function parseChart(
     ...withPlace('secondaryValAxisTitle', titlePlacementOf(secondaryTitleNode, true)),
     ...withPlace('seriesAxisTitle', titlePlacementOf(titleOf(serAxNode), false)),
   };
-  // §21.2.2.75 — the gap between category slots, as a percentage of the bar
-  // width. Unread, every bar took 0.63 of its slot; 57362.xlsx asks for 219 and
-  // its bars came out 2.6× too wide. The schema default is 150.
-  // …and a chart that does not write one gets that default, which is NOT the
-  // same as a gap of zero: `Number(undefined ?? '')` is 0, a finite number that
-  // passed the guard below, so every chart silent about its gap drew its bars
-  // touching (60255_extra_drawingparts.xlsx fills its whole slot where both
-  // references leave half of it).
-  const gapNode = poChildren(plotArea)
-    .flatMap((g) => poChildren(g))
-    .find((c) => poIs(c, 'c:gapWidth'));
-  // §21.2.3.16 ST_GapAmount / §21.2.3.31 ST_Overlap — whole percents, which
-  // may carry their sign (`"150%"`).
-  const gapPercent = poPercentAttr(gapNode, 'val', 1) ?? NaN;
-  // §21.2.2.131 — and how far a cluster's bars lie over each other. Excel's
-  // own charts space theirs a quarter of a bar apart (`-27`), which drawn
-  // touching made every bar of chart.docx's clusters a tenth too wide.
-  const overlapNode = poChildren(plotArea)
-    .flatMap((g) => poChildren(g))
-    .find((c) => poIs(c, 'c:overlap'));
-  const overlapPercent = poPercentAttr(overlapNode, 'val', 1) ?? NaN;
+  // The chart's own group is the first; another of the same kind on the same axes is one with it.
+  const beside = new Map<string, ChartGroup>();
+  for (const g of groups.slice(1)) {
+    const own = TYPE_OF_TAG[poTag(g)!] ?? 'unknown';
+    const secondaryAxis = groupAxIds(g).some((id) => !primaryAxIds.has(id));
+    const standing = standingOf(g);
+    const key = `${own} ${secondaryAxis}`;
+    if ((own === type && !secondaryAxis) || beside.has(key) || Object.keys(standing).length === 0)
+      continue;
+    beside.set(key, { type: own, ...(secondaryAxis ? { secondaryAxis } : {}), ...standing });
+  }
 
   const undrawn = [
     ...undrawnIn(plotArea, by2007),
@@ -839,10 +829,8 @@ export function parseChart(
     ...(undrawn.length > 0 ? { undrawn } : {}),
     ...(title ? { title } : {}),
     ...(text ? { text } : {}),
-    ...(Number.isFinite(gapPercent) && gapPercent >= 0 ? { gapPercent } : {}),
-    ...(Number.isFinite(overlapPercent) && overlapPercent !== 0
-      ? { overlapPercent: Math.min(100, Math.max(-100, overlapPercent)) }
-      : {}),
+    ...(group ? standingOf(group) : {}),
+    ...(beside.size > 0 ? { groups: [...beside.values()] } : {}),
     categories,
     ...(categoriesRef ? { categoriesRef } : {}),
     ...(categoryGroups && categoryGroups.length > 0 ? { categoryGroups } : {}),
@@ -862,7 +850,6 @@ export function parseChart(
         }
       : {}),
     ...(barDir === 'col' || barDir === 'bar' ? { barDir } : {}),
-    ...(isGrouping(grouping) ? { grouping } : {}),
     ...(doughnut ? { doughnut: true, ...holeOf(group) } : {}),
     ...(ofPie ? { ofPie } : {}),
     ...(dataTable ? { dataTable } : {}),
@@ -1123,6 +1110,38 @@ export const AUTO_SERIES_LINE_FACTOR = 3;
  */
 export const AUTO_UP_BAR = 'F9F9F9';
 export const AUTO_DOWN_BAR = '3F3F3F';
+
+/**
+ * How the series of a group stand together, and its bars beside each other,
+ * each where the group says it.
+ *
+ * §21.2.2.75 — the gap between category slots, as a percentage of the bar
+ * width. Unread, every bar took 0.63 of its slot; 57362.xlsx asks for 219 and
+ * its bars came out 2.6× too wide. The schema default is 150.
+ * …and a chart that does not write one gets that default, which is NOT the
+ * same as a gap of zero: `Number(undefined ?? '')` is 0, a finite number that
+ * passed the guard below, so every chart silent about its gap drew its bars
+ * touching (60255_extra_drawingparts.xlsx fills its whole slot where both
+ * references leave half of it).
+ */
+function standingOf(group: PoNode): Pick<ChartGroup, 'grouping' | 'gapPercent' | 'overlapPercent'> {
+  const part = (tag: string): PoNode | undefined => poChildren(group).find((c) => poIs(c, tag));
+  const grouping = poVal(part('c:grouping'));
+  // §21.2.3.16 ST_GapAmount / §21.2.3.31 ST_Overlap — whole percents, which
+  // may carry their sign (`"150%"`).
+  const gapPercent = poPercentAttr(part('c:gapWidth'), 'val', 1) ?? NaN;
+  // §21.2.2.131 — and how far a cluster's bars lie over each other. Excel's
+  // own charts space theirs a quarter of a bar apart (`-27`), which drawn
+  // touching made every bar of chart.docx's clusters a tenth too wide.
+  const overlapPercent = poPercentAttr(part('c:overlap'), 'val', 1) ?? NaN;
+  return {
+    ...(isGrouping(grouping) ? { grouping } : {}),
+    ...(Number.isFinite(gapPercent) && gapPercent >= 0 ? { gapPercent } : {}),
+    ...(Number.isFinite(overlapPercent) && overlapPercent !== 0
+      ? { overlapPercent: Math.min(100, Math.max(-100, overlapPercent)) }
+      : {}),
+  };
+}
 
 /** The lines and bars a group's series draw together; undefined where it has none. */
 function lineGroupOf(

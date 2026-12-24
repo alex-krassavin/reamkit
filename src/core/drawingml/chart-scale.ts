@@ -90,6 +90,7 @@ export function sceneAtScale(scene: ChartScene, k: number): ChartScene {
   });
   return {
     ...pieces(scene),
+    ...(scene.over ? { over: scene.over.map(pieces) } : {}),
     labels: scene.labels.map(label),
     ...(scene.background ? { background: rect(scene.background) } : {}),
     ...(scene.plotBackground ? { plotBackground: rect(scene.plotBackground) } : {}),

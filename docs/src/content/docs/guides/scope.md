@@ -1159,7 +1159,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   round the circle, the first category at the top, its spokes ruled where Excel rules
   them and its long names wrapped and cut as there; tick marks and minor gridlines are drawn as
   stated, and so are a stock or line chart's high-low lines and up/down bars, a line or area chart's
-  drop lines and the series lines between a stacked chart's bars; a smoothed line
+  drop lines and the series lines between a stacked chart's bars; areas, bars, lines and points in one
+  plot are each drawn as what they are, over the axes they name, stacked and spaced as their own group says; a smoothed line
   bends as Excel bends it; no step cuts the value axis into more than 500 intervals, and its labels are
   General in nine characters, as Excel writes them; a logarithmic axis (`c:logBase`) runs between whole powers, crossed at 1; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system

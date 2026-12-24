@@ -15,10 +15,8 @@ import { FontRegistry } from '@/core/font';
 import { pt } from '@/core/ir';
 import { layoutStyledDocument } from '@/layout/styled-layout';
 import {
-  buildAreaScene,
-  buildBarScene,
+  buildCategoryScene,
   buildChartScene,
-  buildLineScene,
   buildPieScene,
   buildScatterScene,
   formatTick,
@@ -188,7 +186,7 @@ describe('font subsetting reaches every string a chart draws', () => {
       categories: ['a', 'b'],
       series: [{ name: 'n', values: [1e9, 2.5e9] }],
     };
-    expect(buildBarScene(chart, W, H, measure).labels.map((l) => l.text)).toContain('1.5E+09');
+    expect(buildCategoryScene(chart, W, H, measure).labels.map((l) => l.text)).toContain('1.5E+09');
     expect(keeps(chart, ['E', '+'])).toBe(true);
   });
 });
@@ -202,14 +200,14 @@ describe('a crowded category axis', () => {
       categories: Array.from({ length: 400 }, (_, i) => String(i + 1)),
       series: [{ name: 'S', values: Array.from({ length: 400 }, () => 1) }],
     };
-    const drawn = buildBarScene(many, W, H, measure).labels.filter((l) =>
+    const drawn = buildCategoryScene(many, W, H, measure).labels.filter((l) =>
       /^\d+$/.test(l.text),
     ).length;
     // Far fewer than 400, and not none.
     expect(drawn).toBeGreaterThan(2);
     expect(drawn).toBeLessThan(120);
     // A short axis still labels every category.
-    const few = buildBarScene(barChart('col'), W, H, measure).labels.map((l) => l.text);
+    const few = buildCategoryScene(barChart('col'), W, H, measure).labels.map((l) => l.text);
     expect(few).toContain('A');
     expect(few).toContain('B');
     expect(few).toContain('C');
@@ -222,7 +220,7 @@ describe('how many ticks an axis carries', () => {
   // 427pt chart asked for ten, and Excel labels the same 0…5 data 0/1/…/6 where
   // we drew half-steps (chart-texture-bg.pptx).
   const axisLabels = (h: number, values: ReadonlyArray<number>): Array<string> =>
-    buildBarScene(
+    buildCategoryScene(
       { ...barChart('col'), series: [{ name: 'S', values }], categories: ['A', 'B', 'C'] },
       W,
       h,
@@ -282,7 +280,7 @@ describe('a category axis labelled on two levels (§21.2.2.115)', () => {
       ],
       series: [{ name: 'S1', values: [1, 2, 3, 4], colorHex: '4472C4' }],
     };
-    const scene = buildBarScene(chart, W, H, measure);
+    const scene = buildCategoryScene(chart, W, H, measure);
     const at = (text: string) => scene.labels.filter((l) => l.text === text);
     const [cost1, cost2] = at('Cost').sort((a, b) => a.x - b.x);
     const [rev1] = at('Revenue').sort((a, b) => a.x - b.x);
@@ -310,7 +308,7 @@ describe('where the category axis crosses (§21.2.2.33, §21.2.2.207)', () => {
     Math.max(...scene.rects.filter((r) => r.fillHex === '4472C4').map((r) => r.y));
 
   it('labels the categories beside it, on the zero line', () => {
-    const scene = buildBarScene(signed, W, H, measure);
+    const scene = buildCategoryScene(signed, W, H, measure);
     const zero = zeroY(scene);
     expect(labelY(scene, 'A')).toBeLessThan(zero);
     expect(labelY(scene, 'A')).toBeGreaterThan(zero - 2 * 9);
@@ -322,16 +320,16 @@ describe('where the category axis crosses (§21.2.2.33, §21.2.2.207)', () => {
   });
 
   it('labels them at the low end when the file says so', () => {
-    const low = buildBarScene({ ...signed, catTickLabelPos: 'low' }, W, H, measure);
+    const low = buildCategoryScene({ ...signed, catTickLabelPos: 'low' }, W, H, measure);
     expect(labelY(low, 'A')).toBeLessThan(zeroY(low) - 2 * 9);
     expect(
-      buildBarScene({ ...signed, catTickLabelPos: 'none' }, W, H, measure).labels,
+      buildCategoryScene({ ...signed, catTickLabelPos: 'none' }, W, H, measure).labels,
     ).not.toContainEqual(expect.objectContaining({ text: 'A' }));
   });
 
   it('grows the bars from where it crosses', () => {
     // Crossing at the minimum, the bars all stand on the plot's foot.
-    const scene = buildBarScene({ ...signed, catAxisCrosses: 'min' }, W, H, measure);
+    const scene = buildCategoryScene({ ...signed, catAxisCrosses: 'min' }, W, H, measure);
     const bars = scene.rects.filter((r) => r.fillHex === '4472C4');
     const foot = Math.min(...bars.map((r) => r.y));
     for (const r of bars) expect(r.y).toBeCloseTo(foot, 5);
@@ -345,7 +343,7 @@ describe('where the category axis crosses (§21.2.2.33, §21.2.2.207)', () => {
       categories: [],
       series: [{ name: 'S1', values: Array.from({ length: 716 }, (_, i) => Math.sin(i / 50)) }],
     };
-    const shown = buildBarScene(many, W, H, measure)
+    const shown = buildCategoryScene(many, W, H, measure)
       .labels.filter((l) => /^\d+$/.test(l.text) && l.rotationDeg === 90)
       .sort((a, b) => a.x - b.x);
     expect(shown.length).toBeGreaterThan(3);
@@ -374,8 +372,8 @@ describe('a chart title longer than the chart is wide', () => {
   });
 
   it('pushes the plot down by the lines it takes', () => {
-    const short = buildBarScene(barChart('col'), W, H, measure);
-    const long = buildBarScene(
+    const short = buildCategoryScene(barChart('col'), W, H, measure);
+    const long = buildCategoryScene(
       { ...barChart('col'), title: 'A title far too long to stand on a single line of this chart' },
       W,
       H,
@@ -396,7 +394,7 @@ describe('a value axis the author fixed (§21.2.2.157)', () => {
       series: [{ name: 'S1', values: [0, 0, 0], colorHex: '4472C4' }],
       valAxisMax: 300,
     };
-    const ticks = buildBarScene(flat, W, H, measure)
+    const ticks = buildCategoryScene(flat, W, H, measure)
       .labels.map((l) => l.text)
       .filter((t) => /^\d+$/.test(t));
     expect(ticks).toContain('300');
@@ -406,7 +404,7 @@ describe('a value axis the author fixed (§21.2.2.157)', () => {
     const auto = { ...flat };
     delete (auto as { valAxisMax?: number }).valAxisMax;
     expect(
-      buildBarScene(auto, W, H, measure)
+      buildCategoryScene(auto, W, H, measure)
         .labels.map((l) => l.text)
         .filter((t) => /^\d+$/.test(t)),
     ).not.toContain('300');
@@ -419,7 +417,7 @@ describe('a step the author fixed (§21.2.2.103)', () => {
     axis: Partial<Chart>,
     values: ReadonlyArray<number> = [10, 25],
   ): Array<string> =>
-    buildBarScene(
+    buildCategoryScene(
       {
         type: 'bar',
         barDir: 'col',
@@ -509,7 +507,7 @@ describe('an axis over values a file can choose', () => {
     // The spread of −1.7E+308…1.7E+308 is Infinity, and the search for its
     // step never ended.
     const huge = [-1.7e308, 1.7e308];
-    const bars = buildBarScene(
+    const bars = buildCategoryScene(
       { ...barChart('col'), categories: ['a', 'b'], series: [{ name: 'S', values: huge }] },
       W,
       H,
@@ -535,7 +533,7 @@ describe('an axis over values a file can choose', () => {
   it('labels values far under 1E-9, as Excel does', () => {
     // Ticks were summed with a tolerance of 1E-9 and ran on to it — more than
     // an array holds. Excel's own PDF: 0, 5E-151, … 3.5E-150.
-    const tiny = buildBarScene(
+    const tiny = buildCategoryScene(
       {
         type: 'bar',
         barDir: 'col',
@@ -566,8 +564,8 @@ describe('an axis over values a file can choose', () => {
     const values = Array.from({ length: 200_000 }, (_, i) => i % 97);
     const series = [{ name: 'S', values, xValues: values }];
     const chart: Chart = { type: 'bar', barDir: 'col', categories: [], hasLegend: true, series };
-    expect(() => buildBarScene(chart, W, H, measure)).not.toThrow();
-    expect(() => buildLineScene({ ...chart, type: 'line' }, W, H, measure)).not.toThrow();
+    expect(() => buildCategoryScene(chart, W, H, measure)).not.toThrow();
+    expect(() => buildCategoryScene({ ...chart, type: 'line' }, W, H, measure)).not.toThrow();
     expect(() => buildScatterScene({ ...chart, type: 'scatter' }, W, H, measure)).not.toThrow();
   });
 });
@@ -597,7 +595,7 @@ describe('a series that overrides many of its points', () => {
     };
     const values = (n: number): Array<number> => Array.from({ length: n }, () => 1);
     const bars = (pointColors: ReadonlyArray<ChartDataPoint>) =>
-      buildBarScene(
+      buildCategoryScene(
         {
           type: 'bar',
           barDir: 'col',
@@ -635,9 +633,9 @@ describe('a series that overrides many of its points', () => {
   });
 });
 
-describe('buildBarScene', () => {
+describe('buildCategoryScene', () => {
   it('emits one bar per (series, category) plus legend swatches, in bounds', () => {
-    const scene = buildBarScene(barChart('col'), W, H, measure);
+    const scene = buildCategoryScene(barChart('col'), W, H, measure);
     // 2 series × 3 categories = 6 bars + 2 legend swatches.
     expect(scene.rects).toHaveLength(8);
     expect(inBounds(scene.rects)).toBe(true);
@@ -661,7 +659,7 @@ describe('buildBarScene', () => {
       series: base.series.map((s) => ({ ...s, line: { colorHex: '000000', widthPt } })),
     });
     const keyOf = (chart: Chart) =>
-      buildBarScene(chart, W, H, measure).rects.reduce((low, r) => (r.y < low.y ? r : low));
+      buildCategoryScene(chart, W, H, measure).rects.reduce((low, r) => (r.y < low.y ? r : low));
     const size = keyOf(ruled(1)).w / 0.45 / 1.2207;
     expect(keyOf(ruled(1))).toMatchObject({ strokeHex: '000000', strokeWidthPt: 1 });
     expect(keyOf(ruled(1)).h).toBeCloseTo(keyOf(ruled(1)).w, 6);
@@ -673,7 +671,7 @@ describe('buildBarScene', () => {
 
   it('gives the legend room on the side it stands on', () => {
     const at = (legendPos: 'b' | 'l' | 'r' | 't') => {
-      const scene = buildBarScene({ ...barChart('col'), legendPos }, W, H, measure);
+      const scene = buildCategoryScene({ ...barChart('col'), legendPos }, W, H, measure);
       const bars = scene.rects.filter((r) => r.h > 10 && r.w > 10);
       const name = scene.labels.find((l) => l.text === 'S1')!;
       return {
@@ -695,7 +693,7 @@ describe('buildBarScene', () => {
   it('lists a stack’s series top down beside it, and in order elsewhere', () => {
     // As Excel for Mac prints probe x9l's second, third and seventh charts.
     const names = (over: Partial<Chart>): Array<string> => {
-      const { labels } = buildBarScene({ ...barChart('col'), ...over }, W, H, measure);
+      const { labels } = buildCategoryScene({ ...barChart('col'), ...over }, W, H, measure);
       return labels
         .filter((l) => l.text === 'S1' || l.text === 'S2')
         .sort((a, b) => b.y - a.y || a.x - b.x)
@@ -720,7 +718,7 @@ describe('buildBarScene', () => {
       secondaryValAxisMajorUnit: 0.05,
       secondaryNumberFormat: '0%',
     };
-    const { labels } = buildBarScene(combo, W, H, measure);
+    const { labels } = buildCategoryScene(combo, W, H, measure);
     expect(labels.filter((l) => l.text.endsWith('%')).map((l) => l.text)).toEqual([
       '65%',
       '70%',
@@ -730,12 +728,12 @@ describe('buildBarScene', () => {
     ]);
     const title = labels.find((l) => l.text === 'Share')!;
     expect(title.x).toBeLessThan(labels.find((l) => l.text === 'S1')!.x);
-    const deleted = buildBarScene({ ...combo, secondaryValAxisDeleted: true }, W, H, measure);
+    const deleted = buildCategoryScene({ ...combo, secondaryValAxisDeleted: true }, W, H, measure);
     expect(deleted.labels.some((l) => l.text.endsWith('%'))).toBe(false);
   });
 
   it('lays out a horizontal bar chart within bounds too', () => {
-    const scene = buildBarScene(barChart('bar'), W, H, measure);
+    const scene = buildCategoryScene(barChart('bar'), W, H, measure);
     expect(scene.rects).toHaveLength(8);
     expect(inBounds(scene.rects)).toBe(true);
   });
@@ -749,7 +747,7 @@ describe('buildBarScene', () => {
       categories: ['Grays Harbor', 'Walla Walla', 'Pend Oreille'],
       hasLegend: false,
     };
-    const scene = buildBarScene(named, W, H, measure);
+    const scene = buildCategoryScene(named, W, H, measure);
     for (const name of named.categories) {
       const label = scene.labels.find((l) => l.text === name)!;
       expect(label.align).toBe('right');
@@ -828,7 +826,7 @@ describe('buildBarScene', () => {
 
   it('fills the whole slot when the file asks for no gap', () => {
     // §21.2.2.75 `gapWidth="0"` — both references draw bars that touch.
-    const scene = buildBarScene(
+    const scene = buildCategoryScene(
       {
         ...barChart('col'),
         series: [barChart('col').series[0]!],
@@ -855,7 +853,9 @@ describe('buildBarScene', () => {
         hasLegend: false,
         ...(gapPercent === undefined ? {} : { gapPercent }),
       };
-      const bars = buildBarScene(chart, W, H, measure).rects.filter((r) => r.fillHex === '4472C4');
+      const bars = buildCategoryScene(chart, W, H, measure).rects.filter(
+        (r) => r.fillHex === '4472C4',
+      );
       const pitch = bars[1]!.x - bars[0]!.x;
       return bars.map((b) => b.w / pitch);
     };
@@ -879,7 +879,7 @@ describe('buildBarScene', () => {
     };
     const firstOf = (scene: ChartScene, hex: string) =>
       scene.rects.filter((r) => r.fillHex === hex).sort((a, b) => a.x - b.x)[0]!;
-    const scene = buildBarScene(three, W, H, measure);
+    const scene = buildCategoryScene(three, W, H, measure);
     const [a, b, c] = ['4472C4', 'ED7D31', 'A5A5A5'].map((hex) => firstOf(scene, hex));
     const slot =
       firstOf({ ...scene, rects: scene.rects.filter((r) => r !== a) }, '4472C4').x - a!.x;
@@ -887,7 +887,7 @@ describe('buildBarScene', () => {
     expect((b!.x - a!.x) / a!.w).toBeCloseTo(1.27, 6);
     expect((c!.x - b!.x) / a!.w).toBeCloseTo(1.27, 6);
     // …and `overlap="100"` lays the cluster's bars one on the next.
-    const piled = buildBarScene({ ...three, overlapPercent: 100 }, W, H, measure);
+    const piled = buildCategoryScene({ ...three, overlapPercent: 100 }, W, H, measure);
     const xs = ['4472C4', 'ED7D31', 'A5A5A5'].map((hex) => firstOf(piled, hex).x);
     expect(new Set(xs.map((x) => x.toFixed(6))).size).toBe(1);
   });
@@ -895,8 +895,13 @@ describe('buildBarScene', () => {
   it('rescales the value axis to summed totals when stacked', () => {
     // Clustered tops out at the max single value (25). Stacked tops at the max
     // category sum (cat2 = 15+25 = 40).
-    const clustered = buildBarScene({ ...barChart('col'), grouping: 'clustered' }, W, H, measure);
-    const stacked = buildBarScene({ ...barChart('col'), grouping: 'stacked' }, W, H, measure);
+    const clustered = buildCategoryScene(
+      { ...barChart('col'), grouping: 'clustered' },
+      W,
+      H,
+      measure,
+    );
+    const stacked = buildCategoryScene({ ...barChart('col'), grouping: 'stacked' }, W, H, measure);
     const topTick = (s: ChartScene): number =>
       Math.max(...s.labels.filter((l) => /^\d+$/u.test(l.text)).map((l) => Number(l.text)));
     // The clustered axis reaches over the tallest BAR and no further; the
@@ -909,7 +914,12 @@ describe('buildBarScene', () => {
   });
 
   it('labels the value axis as a percentage when percentStacked', () => {
-    const scene = buildBarScene({ ...barChart('col'), grouping: 'percentStacked' }, W, H, measure);
+    const scene = buildCategoryScene(
+      { ...barChart('col'), grouping: 'percentStacked' },
+      W,
+      H,
+      measure,
+    );
     expect(scene.labels.some((l) => l.text === '100%')).toBe(true);
     expect(inBounds(scene.rects)).toBe(true);
   });
@@ -922,15 +932,15 @@ const pointsInBounds = (
 describe('chart polish (#57)', () => {
   it('prints datum values as labels when showValues is set', () => {
     // 12 and 25 are data values but not axis ticks (ticks: 0/10/20/30).
-    const plain = buildBarScene(barChart('col'), W, H, measure);
-    const labelled = buildBarScene({ ...barChart('col'), showValues: true }, W, H, measure);
+    const plain = buildCategoryScene(barChart('col'), W, H, measure);
+    const labelled = buildCategoryScene({ ...barChart('col'), showValues: true }, W, H, measure);
     expect(plain.labels.some((l) => l.text === '12')).toBe(false);
     expect(labelled.labels.some((l) => l.text === '12')).toBe(true);
     expect(labelled.labels.some((l) => l.text === '25')).toBe(true);
   });
 
   it('emits axis-title labels', () => {
-    const scene = buildBarScene(
+    const scene = buildCategoryScene(
       { ...barChart('col'), catAxisTitle: 'Quarter', valAxisTitle: 'Sales' },
       W,
       H,
@@ -947,29 +957,29 @@ describe('chart polish (#57)', () => {
       hasLegend: false,
       series: [{ name: 'S', values: [100, 110, 105], colorHex: '4472C4' }],
     };
-    const scene = buildLineScene(line, W, H, measure);
+    const scene = buildCategoryScene(line, W, H, measure);
     expect(scene.labels.some((l) => l.text === '100')).toBe(true);
     expect(scene.labels.some((l) => l.text === '0')).toBe(false);
   });
 });
 
-describe('buildAreaScene', () => {
+describe('buildCategoryScene', () => {
   it('draws each area over the ones before it', () => {
     // Excel for Mac prints x9r's last series in front; WithThreeCharts.xlsx's
     // second lay hidden behind its first.
-    const scene = buildAreaScene({ ...barChart('col'), type: 'area' }, W, H, measure);
+    const scene = buildCategoryScene({ ...barChart('col'), type: 'area' }, W, H, measure);
     expect(scene.polygons!.map((p) => p.fillHex)).toEqual(['4472C4', 'ED7D31']);
   });
 
   it('emits one filled band per series, in bounds', () => {
-    const scene = buildAreaScene({ ...barChart('col'), type: 'area' }, W, H, measure);
+    const scene = buildCategoryScene({ ...barChart('col'), type: 'area' }, W, H, measure);
     expect(scene.polygons).toHaveLength(2);
     expect(pointsInBounds(scene.polygons!)).toBe(true);
     expect(scene.polygons!.every((p) => p.fillHex?.length === 6)).toBe(true);
   });
 
   it('stacks bands and pins the percent axis at 100%', () => {
-    const scene = buildAreaScene(
+    const scene = buildCategoryScene(
       { ...barChart('col'), type: 'area', grouping: 'percentStacked' },
       W,
       H,
@@ -1004,7 +1014,7 @@ describe('point markers', () => {
   // Excel for Mac's print of our probe x9g: a 10 pt marker of each symbol, red
   // under a 2.25 pt blue line, as boxes about its point.
   const marked = (symbol: ChartMarkerSymbol | undefined, line?: ChartLineStyle) => {
-    const scene = buildLineScene(
+    const scene = buildCategoryScene(
       {
         type: 'line',
         categories: ['A'],
@@ -1113,7 +1123,7 @@ describe('point markers', () => {
   });
 });
 
-describe('buildLineScene', () => {
+describe('buildCategoryScene', () => {
   const lineChart: Chart = {
     type: 'line',
     categories: ['A', 'B', 'C'],
@@ -1125,7 +1135,7 @@ describe('buildLineScene', () => {
   };
 
   it('emits one polyline per series, each with a point per category', () => {
-    const scene = buildLineScene(lineChart, W, H, measure);
+    const scene = buildCategoryScene(lineChart, W, H, measure);
     const seriesLines = scene.polylines.filter((p) => p.widthPt === 1.5);
     expect(seriesLines).toHaveLength(2);
     expect(seriesLines[0]!.points).toHaveLength(3);

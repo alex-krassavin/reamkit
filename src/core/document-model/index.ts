@@ -33,6 +33,7 @@ export type {
   ChartBlock,
   ChartBox,
   ChartBubbles,
+  ChartGroup,
   ChartOfPie,
   ChartShape,
   ChartDataLabels,

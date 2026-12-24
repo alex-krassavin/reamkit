@@ -13,6 +13,7 @@ import type {
   ChartDataLabels,
   ChartLabelField,
   ChartLabelPosition,
+  ChartLineGroup,
   ChartLineStyle,
   ChartMarker,
   ChartMarkerSymbol,
@@ -45,6 +46,7 @@ import type {
   DataTableRoom,
   DataTableRow,
 } from '@/core/drawingml/chart-data-table';
+import type { AxisData, PlotGroup, StoodSeries } from '@/core/drawingml/chart-groups';
 import { applyColorMods } from '@/core/drawingml/colors';
 import {
   AXIS_TITLE_END_PT,
@@ -78,6 +80,19 @@ import {
 import { dateScale } from '@/core/drawingml/chart-date-axis';
 import { shadedFill, withFill } from '@/core/drawingml/chart-fill';
 import { withShadow } from '@/core/drawingml/chart-effects';
+import {
+  axisData,
+  catCount,
+  extentOf,
+  listedOrder,
+  logBaseOf,
+  plotGroups,
+  plottedValues,
+  pointPlots,
+  sharesItsPlot,
+  stoodSeries,
+  xOf,
+} from '@/core/drawingml/chart-groups';
 import { facesOf, hullOf, isRound, widthAt } from '@/core/drawingml/chart-bar-shapes';
 import {
   boundsOf,
@@ -245,6 +260,8 @@ export interface ChartScene {
    * over the plot's own fill and under its gridlines.
    */
   readonly walls?: ReadonlyArray<ChartPolygon>;
+  /** What is painted over all of these, one after another: series over the secondary axes. */
+  readonly over?: ReadonlyArray<ScenePieces>;
   /**
    * Major gridlines, drawn UNDER the plotted data. Kept apart from the other
    * polylines because z-order is the whole point: gridlines over the bars strip
@@ -781,7 +798,7 @@ function besideSizedPlot(
   chart: LaidChart,
   role: AxisTitleRole,
   at: {
-    readonly side: 'left' | 'right' | 'foot';
+    readonly side: AxisTitleSide;
     readonly plotPt: number;
     readonly margin: (bandPt: number, titlePt: number) => number;
     readonly titlePt: number;
@@ -793,7 +810,7 @@ function besideSizedPlot(
   const face = faceOf(chart, role);
   const labelsPt = Math.max(0, at.margin(0, 0) - LABEL_MARGIN_PT);
   const end = at.plotPt - labelsPt - 0.02 * at.chartPt;
-  if (at.side === 'foot') return end - 1.107 * face.sizePt - PLAIN_FOOT_PT;
+  if (at.side === 'foot' || at.side === 'head') return end - 1.107 * face.sizePt - PLAIN_FOOT_PT;
   const across = isLevel(chart, role, true)
     ? widthIn(measure, axisTitleOf(chart, role) ?? '', face)
     : (at.side === 'left' ? 1.48 : 1.107) * face.sizePt;
@@ -850,6 +867,14 @@ function scatterScale(lo: number, hi: number, maxIntervals: number, fix: AxisFix
 }
 
 // ─── shared cartesian frame (scale, plot area, axes, gridlines, labels) ──────
+/** Distances along a value axis from its least end. */
+interface ValueRun {
+  /** A value's. */
+  readonly at: (v: number) => number;
+  /** That of what bars and areas grow from: where the category axis crosses. */
+  readonly zero: number;
+}
+
 interface CartesianFrame {
   readonly x0: number;
   readonly y0: number;
@@ -862,10 +887,9 @@ interface CartesianFrame {
   /** How far along the category axis the middle of a category's slot is from the plot's start. */
   readonly alongOf: (category: number) => number;
   readonly horizontal: boolean;
-  readonly zeroOffset: number; // value-0 distance from the value-axis min end
-  valueOffset: (v: number) => number; // value → distance along the value axis
+  readonly first: ValueRun;
   /** §21.2.2.9 — the same for the SECONDARY value axis, when the chart has one. */
-  readonly valueOffset2?: (v: number) => number;
+  readonly second?: ValueRun;
   // mutable scene chrome the caller appends series geometry to:
   readonly rects: Array<ChartRect>;
   readonly polylines: Array<ChartPolyline>;
@@ -896,10 +920,9 @@ interface BoxDepth {
 // baselines are meaningful. `horizontal` puts the value axis along x (bar
 // charts); line/column keep it along y.
 interface FrameOpts {
-  readonly dataRange?: readonly [number, number]; // override value-axis extent (stacked totals)
-  // The range IS the axis — no room added, nothing rounded out (a 100% stack).
-  readonly exactRange?: boolean;
-  readonly formatValue?: (v: number) => string; // override tick label text (percent axis)
+  /** What stands over its value axis, and over the secondary one. */
+  readonly data: AxisData | undefined;
+  readonly second?: AxisData | undefined;
   /** §21.2.2.15 — the plot is a 3-D box, seen as this says. */
   readonly depth?: FrameDepth;
   /** The value axis runs to the data's ends rounded out, and no further (a 3-D chart's). */
@@ -957,7 +980,7 @@ function titleLines(chart: Chart, wPt: number, measure: MeasureText): Array<stri
  * legend lists every entry. One whose categories run backwards has its points in
  * that order (see {@link withReversedCategories}).
  */
-type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: true };
+export type LaidChart = Chart & { readonly byLibreOffice?: true; readonly runsBack?: true };
 
 /**
  * …and what LibreOffice reads otherwise: bars below zero are as the others
@@ -1136,6 +1159,9 @@ function movedText(
 
 type AxisTitleRole = 'catAxisTitle' | 'valAxisTitle' | 'secondaryValAxisTitle' | 'seriesAxisTitle';
 
+/** Which side of the plot an axis' title stands on. */
+type AxisTitleSide = 'left' | 'right' | 'foot' | 'head';
+
 /** What an axis' title says, where it has one. */
 const axisTitleOf = (chart: Chart, role: AxisTitleRole): string | undefined =>
   role === 'seriesAxisTitle' ? chart.seriesAxis?.title : chart[role];
@@ -1190,7 +1216,7 @@ function pushAxisTitle(
   chart: LaidChart,
   role: AxisTitleRole,
   at: {
-    readonly side: 'left' | 'right' | 'foot';
+    readonly side: AxisTitleSide;
     readonly beside: number;
     readonly middle: number;
     readonly length: number;
@@ -1202,7 +1228,7 @@ function pushAxisTitle(
   if (!text) return;
   const face = faceOf(chart, role);
   const place = chart.placements?.[role];
-  const upright = at.side !== 'foot';
+  const upright = at.side === 'left' || at.side === 'right';
   const angle = titleTurnOf(chart, role, upright);
   const half = widthIn(measure, text, face) / 2;
   const along = place?.alongAxis;
@@ -1211,6 +1237,11 @@ function pushAxisTitle(
   const out = axisTitleEdge(chart) + at.beside;
   const { over, under } = titleLine(face);
   const placed = (): readonly [number, number] => {
+    if (at.side === 'head')
+      return [
+        middle,
+        hPt - (plain ? at.beside + face.sizePt + PLAIN_FOOT_PT : out + AXIS_TITLE_PAD_PT + over),
+      ];
     if (!upright)
       return [middle, plain ? at.beside + PLAIN_FOOT_PT : out + AXIS_TITLE_PAD_PT + under];
     if (angle === 0) {
@@ -1373,20 +1404,18 @@ function buildLegendBlock(
   // Series1, Series2… and so do we. chart_hyperlink.xlsx is two unnamed series
   // under a <c:legend legendPos="b">, and we drew no legend for it.
   const [only, ...others] = chart.series;
-  const legendEntries: Array<LegendEntry> =
-    only?.varyColors && others.length === 0
-      ? pointKeys(chart, only)
-      : chart.series.map((s, i) => seriesKey(chart, s, i));
-  // Beside a stack its series are listed as they stand, the last on top: so
-  // Excel prints our probe x9l's stacked columns and areas, and lists x9l's
-  // clustered ones in order.
   const pos = chart.legendPos ?? 'b';
+  const inColumn = pos !== 't' && pos !== 'b';
+  const byPoints = only?.varyColors === true && others.length === 0;
+  const legendEntries: Array<LegendEntry> = byPoints
+    ? pointKeys(chart, only)
+    : chart.series.map((s, i) => seriesKey(chart, s, i));
   return layoutLegend(
     legendEntries,
     chart,
     {
       pos,
-      lastFirst: standsStacked(chart) && pos !== 't' && pos !== 'b',
+      ...(byPoints ? {} : { order: listedOrder(chart, inColumn) }),
       under: titleBand(titleLines(chart, wPt, measure), chart),
     },
     wPt,
@@ -1798,24 +1827,36 @@ function pushBoxGridlines(
   }
 }
 
-/** The scale of a value axis over data from `low` to `high`, cut into so many intervals at the most. */
+/** The scale of a value axis over its data, cut into so many intervals at the most: shares of a whole have no room past them. */
 function valueScale(
-  chart: Chart,
-  [low, high]: readonly [number, number],
-  { exactRange, unpadded }: Pick<FrameOpts, 'exactRange' | 'unpadded'>,
+  axis: AxisEnds,
+  { low, high, least, percent }: AxisData,
+  unpadded: boolean | undefined,
   intervals: number,
 ): Scale {
-  return exactRange && chart.valAxisLogBase === undefined
-    ? { min: low, max: high, step: stepFor(low, high, intervals) }
-    : axisScale(chart, low, high, intervals, unpadded ? 0 : 0.05);
+  const from = axis.valAxisLogBase === undefined ? low : least;
+  return axisScale(axis, from, high, intervals, unpadded || percent ? 0 : 0.05);
+}
+
+/** What writes the numbers of a value axis: percentages where it measures shares of a whole. */
+function valueWriter(
+  data: AxisData | undefined,
+  formatCode: string | undefined,
+): (v: number) => string {
+  if (data?.percent && !formatCode?.includes('%')) return pctLabel;
+  return formatterOf(formatCode) ?? formatTick;
 }
 
 /** The value at which the category axis crosses the value axis: 0 where it does not say, or a logarithmic one's 1. */
-function crossedAt(chart: Chart, { min, max }: Scale, exactRange: boolean | undefined): number {
+function crossedAt(
+  chart: Pick<Chart, 'catAxisCrosses' | 'valAxisLogBase'>,
+  { min, max }: Scale,
+  percent: boolean | undefined,
+): number {
   const at = chart.catAxisCrosses;
   if (at === 'min') return min;
   if (at === 'max') return max;
-  const unsaid = chart.valAxisLogBase === undefined ? 0 : exactRange ? min : 1;
+  const unsaid = chart.valAxisLogBase === undefined ? 0 : percent ? min : 1;
   return Math.min(Math.max(at ?? unsaid, min), max);
 }
 
@@ -1846,7 +1887,7 @@ function buildFrame(
   hPt: number,
   measure: MeasureText,
   horizontal: boolean,
-  opts: FrameOpts = {},
+  opts: FrameOpts,
 ): CartesianFrame {
   const rects: Array<ChartRect> = [];
   const polylines: Array<ChartPolyline> = [];
@@ -1857,41 +1898,22 @@ function buildFrame(
   const places = categoryPlaces(chart, nCats, opts.depth !== undefined);
   // §21.2.2.9 — a series on the secondary axis is measured against ITS axis, so
   // it is no part of the primary's range and the primary is no part of its.
-  const onSecondary = chart.series.filter((s) => s.secondaryAxis);
-  const primary =
-    onSecondary.length > 0 ? chart.series.filter((s) => !s.secondaryAxis) : chart.series;
-  const allVals = primary.flatMap((s) => plottedValues(chart, s));
-  // The data's own extent: whether the axis reaches down to zero is the
-  // scale's decision (niceScale), not the data's.
-  const [dataLow, dataMax] = opts.dataRange ?? extentOf(allVals) ?? [0, 1];
-  // …on a logarithmic axis what is over zero of them, or of a whole's shares.
+  const data = opts.data ?? { low: 0, high: 1, least: 1, percent: false };
   const logged = chart.valAxisLogBase !== undefined;
-  const dataMin = logged ? leastOf(opts.exactRange ? sharesOf(chart) : allVals) : dataLow;
   const valFace = faceOf(chart, 'valAxis');
   const val2Face = faceOf(chart, 'secondaryValAxis');
   const scaleOver = (axisPt: number): Scale =>
-    valueScale(
-      chart,
-      [dataMin, dataMax],
-      opts,
-      intervalsThatFit(axisPt, valFace.sizePt, horizontal),
-    );
+    valueScale(chart, data, opts.unpadded, intervalsThatFit(axisPt, valFace.sizePt, horizontal));
   const extentPt = opts.axisPt ?? (horizontal ? wPt : hPt);
   const scale = scaleOver(extentPt);
-  const fmtVal = opts.formatValue ?? formatTick;
+  const fmtVal = valueWriter(data, chart.numberFormat);
   const tickVals = ticks(scale);
-  const vals2 = onSecondary.flatMap((s) => plottedValues(chart, s));
-  const range2 = extentOf(vals2);
+  const ends2 = secondaryEnds(chart);
   const scale2Over = (axisPt: number): Scale | undefined =>
-    range2 &&
-    axisScale(
-      secondaryEnds(chart),
-      range2[0],
-      range2[1],
-      intervalsThatFit(axisPt, val2Face.sizePt, false),
-    );
-  const scale2 = scale2Over(horizontal ? hPt : extentPt);
-  const fmtVal2 = formatterOf(chart.secondaryNumberFormat) ?? formatTick;
+    opts.second &&
+    valueScale(ends2, opts.second, false, intervalsThatFit(axisPt, val2Face.sizePt, horizontal));
+  const scale2 = scale2Over(extentPt);
+  const fmtVal2 = valueWriter(opts.second, chart.secondaryNumberFormat);
   const tickVals2 = scale2 && !chart.secondaryValAxisDeleted ? ticks(scale2) : [];
 
   // §21.2.2.33/§21.2.2.207 — where the category axis crosses the value axis
@@ -1900,7 +1922,7 @@ function buildFrame(
   // high end of the value axis. A chart with values below zero has them on
   // its zero line, as Excel and Calc draw it — 47813.xlsx labels its sine and
   // cosine along the middle, where we put them under the plot.
-  const crossValue = crossedAt(chart, scale, opts.exactRange);
+  const crossValue = crossedAt(chart, scale, data.percent);
   // A 3-D box seen from below shows no axis along its foot: Excel's PDF draws
   // neither its rule nor its labels, of columns' categories or of bars' values
   // (2026-10-02).
@@ -1962,13 +1984,19 @@ function buildFrame(
         : valAtEnd;
   const title = titleLines(chart, wPt, measure);
   const legend = buildLegendBlock(chart, wPt, hPt, measure);
-  const has2 = scale2 !== undefined && !horizontal && !chart.secondaryValAxisDeleted;
-  const title2Pt = has2 ? axisTitleBand(chart, 'secondaryValAxisTitle', true, measure) : 0;
-  const tick2W = has2
-    ? Math.max(0, ...tickVals2.map((v) => widthIn(measure, fmtVal2(v), val2Face))) +
-      sideGap(val2Face.sizePt) +
-      (chart.byLibreOffice ? title2Pt : 0)
-    : 0;
+  const has2 = scale2 !== undefined && !chart.secondaryValAxisDeleted;
+  const title2Pt = has2 ? axisTitleBand(chart, 'secondaryValAxisTitle', !horizontal, measure) : 0;
+  // It is across the plot from the primary one: on its right or, of lying bars, over it, and
+  // on the other side where the categories run backwards; its title stays where it is (our
+  // probe ch22, in LibreOffice).
+  const far2 = chart.catAxisReversed !== true;
+  const tick2H = has2 && horizontal ? lineDepth(val2Face.sizePt) : 0;
+  const tick2W =
+    has2 && !horizontal
+      ? Math.max(0, ...tickVals2.map((v) => widthIn(measure, fmtVal2(v), val2Face))) +
+        sideGap(val2Face.sizePt) +
+        (chart.byLibreOffice ? title2Pt : 0)
+      : 0;
   // A bar chart's value labels stand centred under their ticks along the
   // foot, so the last one reaches half its width past the plot's end: room is
   // kept for it inside the frame, or "80" is cut in two by the frame's edge.
@@ -2014,9 +2042,7 @@ function buildFrame(
       ? labelsAt === 'start'
         ? catLabelW
         : 0
-      : valLabelsAtEnd
-        ? 0
-        : tickLabelW;
+      : (valLabelsAtEnd ? 0 : tickLabelW) + (far2 ? 0 : tick2W);
     return Math.max(
       margin(bandPt, labelsPt, firstHalf > 0 ? PLOT_MARGIN_PT : barePt, titlePt) + firstHalf,
       table ? margin(bandPt, table.namesPt, 0, titlePt) + tableEdge.left - LABEL_MARGIN_PT : 0,
@@ -2027,12 +2053,13 @@ function buildFrame(
   const rightMargin = (bandPt: number, titlePt: number): number =>
     margin(
       bandPt,
-      tick2W +
+      (far2 ? tick2W : 0) +
         (horizontal ? (labelsAt === 'end' ? catLabelW : 0) : valLabelsAtEnd ? tickLabelW : 0),
       lastHalf > 0 ? PLOT_MARGIN_PT : barePt,
       titlePt,
     ) + lastHalf;
-  const right = wPt - rightMargin(sides.right, chart.byLibreOffice || outer ? 0 : title2Pt);
+  const right =
+    wPt - rightMargin(sides.right, chart.byLibreOffice || outer || horizontal ? 0 : title2Pt);
   const valDepth = horizontal && valLabelled ? lineDepth(valFace.sizePt) : 0;
   const footTitleBand = axisTitleBand(chart, footTitle, false, measure);
   const footTitlePt = outer ? 0 : footTitleBand;
@@ -2073,7 +2100,7 @@ function buildFrame(
     const bare =
       side === 0
         ? valLabelsAtEnd || !valLabelled
-        : tick2W === 0 && !(valLabelsAtEnd && valLabelled);
+        : (tick2W === 0 || !far2) && !(valLabelsAtEnd && valLabelled);
     if (!bare || !places.edges || names?.angleDeg !== 0) return 0;
     const lines = names.shown.find((s) => s.index === places.edges![side])?.lines ?? [];
     const half = lines.reduce((m, l) => Math.max(m, widthIn(measure, l, catFace)), 0) / 2;
@@ -2105,11 +2132,18 @@ function buildFrame(
   // The table takes its room under the plot, or under the values' labels there.
   const tabled = table?.fit((own ? own.plotW : right - left) + lastTickHalf);
   const tableDrop = tabled && horizontal ? (valLabelsAtEnd ? 0 : valDepth) + tableEdge.apart : 0;
-  const top = margin(
-    sides.top,
-    horizontal ? (valLabelsAtEnd ? valDepth : 0) : catsAbove ? nameDepth : 0,
-    upLeast,
-  );
+  const topMargin = (bandPt: number, titlePt: number): number =>
+    margin(
+      bandPt,
+      horizontal
+        ? Math.max(far2 ? tick2H : 0, valLabelsAtEnd ? valDepth : 0)
+        : catsAbove
+          ? nameDepth
+          : 0,
+      upLeast,
+      titlePt,
+    );
+  const top = topMargin(sides.top, horizontal && !outer ? title2Pt : 0);
   const footMargin = (bandPt: number, titlePt: number): number =>
     tabled
       ? margin(bandPt, tableDrop + tabled.room.heightPt, upLeast, titlePt) +
@@ -2118,9 +2152,7 @@ function buildFrame(
       : margin(
           bandPt,
           horizontal
-            ? valLabelsAtEnd
-              ? 0
-              : valDepth
+            ? Math.max(far2 ? 0 : tick2H, valLabelsAtEnd ? 0 : valDepth)
             : labelsAt === 'start'
               ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
               : 0,
@@ -2154,9 +2186,7 @@ function buildFrame(
     );
   };
   const axisPt = horizontal ? plotW : plotH + (cutEarly ? firstRoom() - room.plotH : 0);
-  const stands =
-    scaleOver(axisPt).step === scale.step &&
-    (horizontal || scale2Over(axisPt)?.step === scale2?.step);
+  const stands = scaleOver(axisPt).step === scale.step && scale2Over(axisPt)?.step === scale2?.step;
   if (opts.axisPt === undefined && !stands)
     return buildFrame(chart, wPt, hPt, measure, horizontal, { ...opts, axisPt });
   // The upright axis stands at the box's outer edge: its front, unless the
@@ -2188,13 +2218,13 @@ function buildFrame(
   const sized = (own ?? outer) !== undefined;
   const titled = (
     role: AxisTitleRole,
-    side: 'left' | 'right' | 'foot',
+    side: AxisTitleSide,
     automatic: number,
     plotPt: number,
     roomFor: (bandPt: number, titlePt: number) => number,
     titlePt: number,
   ): void => {
-    const [chartPt, axis] = side === 'foot' ? [hPt, lying] : [wPt, upAxis];
+    const [chartPt, axis] = side === 'foot' || side === 'head' ? [hPt, lying] : [wPt, upAxis];
     const room = { side, plotPt, margin: roomFor, titlePt, chartPt };
     const beside = sized ? besideSizedPlot(chart, role, room, measure) : automatic;
     pushAxisTitle(labels, chart, role, { side, beside, ...axis }, sheet, measure);
@@ -2265,27 +2295,38 @@ function buildFrame(
     }
   }
 
-  const valueOffset2 =
-    scale2 && !horizontal ? (v: number): number => fractionOf(v, scale2) * plotH : undefined;
-  if (scale2 && valueOffset2) {
-    pushUprightLabels(labels, tickVals2.map(fmtVal2), tickVals2.map(valueOffset2), val2Face, {
-      x: x0 + plotW,
-      y: y0,
-      atEnd: true,
-    });
+  // The secondary axis, on the plot's right or, of lying bars, over it; what stands on
+  // nothing begins where its own category axis crosses it.
+  const cross2 = scale2 && crossedAt(ends2, scale2, opts.second?.percent);
+  const at2 = (v: number): number =>
+    fractionOf(ends2.valAxisLogBase !== undefined && v <= 0 ? cross2! : v, scale2!) *
+    (horizontal ? plotW : plotH);
+  if (scale2 && has2) {
+    const units = valueUnits(scale2, chart.secondaryValAxisMarks, at2);
+    const place = horizontal
+      ? { x: x0, y: y0 + (far2 ? plotH : 0) }
+      : { x: x0 + (far2 ? plotW : 0), y: y0 };
+    (horizontal ? pushLyingLabels : pushUprightLabels)(
+      labels,
+      tickVals2.map(fmtVal2),
+      tickVals2.map(at2),
+      val2Face,
+      { ...place, atEnd: far2 },
+    );
     pushAxis(polylines, {
-      x: x0 + plotW,
-      y: y0,
-      lengthPt: plotH,
-      upright: true,
-      labels: 1,
+      ...place,
+      lengthPt: horizontal ? plotW : plotH,
+      upright: !horizontal,
+      labels: far2 ? 1 : -1,
       line: chart.secondaryValAxisLine,
       marks: chart.secondaryValAxisMarks,
-      units: valueUnits(scale2, chart.secondaryValAxisMarks, valueOffset2),
+      units,
       sizePt: val2Face.sizePt,
     });
-    const rightPt = wPt - boxX0 - boxW;
-    titled('secondaryValAxisTitle', 'right', legend.rightWidth, rightPt, rightMargin, title2Pt);
+    const [side, bandPt, outPt, room2] = horizontal
+      ? (['head', sides.top, hPt - boxY0 - boxH, topMargin] as const)
+      : (['right', legend.rightWidth, wPt - boxX0 - boxW, rightMargin] as const);
+    titled('secondaryValAxisTitle', side, bandPt, outPt, room2, title2Pt);
   }
 
   const catLength = horizontal ? plotH : plotW;
@@ -2406,9 +2447,8 @@ function buildFrame(
     inOrder: places.inOrder,
     alongOf: (c) => (places.placeOf(c) ?? 0) * catLength,
     horizontal,
-    zeroOffset,
-    valueOffset,
-    ...(valueOffset2 ? { valueOffset2 } : {}),
+    first: { at: valueOffset, zero: zeroOffset },
+    ...(scale2 ? { second: { at: at2, zero: at2(cross2!) } } : {}),
     rects,
     polylines,
     gridlines,
@@ -2802,70 +2842,6 @@ const cellFormatOf = (chart: Chart, series: ChartSeries, c: number): string | un
 const isGeneral = (code: string | undefined): boolean =>
   code === undefined || code.trim().toLowerCase() === 'general';
 
-/**
- * How many category slots a chart has: its labels, or its longest series —
- * counted in a loop, as spreading a file's series into one call overflows
- * the stack.
- */
-function catCount(chart: Chart): number {
-  let n = Math.max(chart.categories.length, 1);
-  for (const s of chart.series) n = Math.max(n, s.values.length);
-  return n;
-}
-
-/**
- * The least and the greatest of `values`, or undefined where none is a
- * number. Read in a loop: `Math.min(...values)` throws on a series of 200 000
- * points, as a call takes no more arguments than the stack holds.
- */
-function extentOf(values: Iterable<number>): readonly [number, number] | undefined {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const v of values) {
-    if (v < lo) lo = v;
-    if (v > hi) hi = v;
-  }
-  return lo <= hi ? [lo, hi] : undefined;
-}
-
-// Per-category stacked extents: max of summed positives, min of summed negatives.
-function stackedTotals(chart: Chart, nCats: number): { min: number; max: number } {
-  let max = 0;
-  let min = 0;
-  for (let c = 0; c < nCats; c++) {
-    let pos = 0;
-    let neg = 0;
-    for (const s of chart.series) {
-      const v = s.values[c] ?? 0;
-      if (v >= 0) pos += v;
-      else neg += v;
-    }
-    max = Math.max(max, pos);
-    min = Math.min(min, neg);
-  }
-  return { min, max };
-}
-
-// The value-axis range + tick formatter for a grouping. percentStacked pins
-// 0..100%; plain stacked spans the summed totals; clustered/standard lets the
-// frame derive it from individual values.
-function groupingFrameOpts(
-  chart: Chart,
-  nCats: number,
-): Pick<FrameOpts, 'dataRange' | 'exactRange' | 'formatValue'> {
-  const g = chart.grouping ?? 'clustered';
-  if (g === 'percentStacked') return { dataRange: [0, 1], exactRange: true, formatValue: pctLabel };
-  const format = chartValueFormatter(chart);
-  if (g === 'stacked') {
-    const t = stackedTotals(chart, nCats);
-    return {
-      dataRange: [Math.min(0, t.min), Math.max(0, t.max)],
-      ...(format ? { formatValue: format } : {}),
-    };
-  }
-  return format ? { formatValue: format } : {};
-}
-
 // The axis's own number format (§21.2.2.121), as a tick/label formatter. The
 // code grammar is the cells' (§18.8.31), so `"$"#,##0` prints $1,000 on the
 // axis exactly as it does in the cell the value came from.
@@ -2922,9 +2898,6 @@ function wholePercents(values: ReadonlyArray<number>, total: number): Array<numb
   }
   return out;
 }
-
-/** The x of a scatter's point: its place in the series, where it states none. */
-const xOf = (s: ChartSeries, i: number): number => s.xValues?.[i] ?? i + 1;
 
 /** A point, as its label names it. */
 interface LabelledPoint {
@@ -3198,17 +3171,6 @@ function pushPointLabels(
 
 // ─── bar / column chart (clustered, stacked, percentStacked) ────────────────
 /**
- * Lay out a bar/column {@link Chart} into a {@link ChartScene}. Honours
- * `chart.grouping` (clustered / stacked / percentStacked) and `chart.barDir`
- * (column vs horizontal bar), over the shared cartesian frame.
- *
- * @param chart   The bar/column chart.
- * @param wPt     Frame width in points.
- * @param hPt     Frame height in points.
- * @param measure Text measurer used to size labels and reserve axis gutters.
- * @returns The positioned scene primitives.
- */
-/**
  * §21.2.2.198 `c:ser/c:spPr/a:ln` — a bar's own outline, as the stroke fields a
  * {@link ChartRect} carries. Chart_BorderLine_Style.docx outlines each of its
  * series in a colour and dash of its own, and drawing bars unstroked lost all
@@ -3243,87 +3205,88 @@ interface BarEnd {
 function pushSeriesLines(
   chart: LaidChart,
   f: CartesianFrame,
+  into: Layer,
+  group: PlotGroup,
   ends: ReadonlyMap<number, ReadonlyArray<BarEnd>>,
-  horizontal: boolean,
 ): void {
-  for (const [s, bars] of ends) {
-    const second = chart.series[s]!.secondaryAxis === true;
-    const own = chart.lineGroups?.find(
-      (g) => g.of === 'bar' && (g.secondaryAxis === true) === second,
-    );
-    const stroke = own?.seriesLine && groupStroke(own.seriesLine);
-    if (!stroke) continue;
+  const own = drawnTogether(chart, group);
+  const stroke = own?.seriesLine && groupStroke(own.seriesLine);
+  if (!stroke) return;
+  const { horizontal } = f;
+  for (const bars of ends.values()) {
     const place = (along: number, at: number): readonly [number, number] =>
       horizontal ? [f.x0 + at, along] : [along, f.y0 + at];
     const inOrder = [...bars].sort((a, b) => a.from - b.from);
     for (const [i, next] of inOrder.entries()) {
       const bar = inOrder[i - 1];
       if (!bar) continue;
-      f.polylines.push({ points: [place(bar.to, bar.at), place(next.from, next.at)], ...stroke });
+      into.polylines.push({
+        points: [place(bar.to, bar.at), place(next.from, next.at)],
+        ...stroke,
+      });
     }
   }
 }
 
-export function buildBarScene(
-  chart: LaidChart,
-  wPt: number,
-  hPt: number,
-  measure: MeasureText,
-): ChartScene {
-  const g = chart.grouping ?? 'clustered';
-  const stacked = g === 'stacked' || g === 'percentStacked';
-  const percent = g === 'percentStacked';
-  const horizontal = chart.barDir === 'bar';
-  const nCats = catCount(chart);
-  // §21.2.2.145 — a combo's other groups plot on this same frame. Their series
-  // are NOT bars: they must not take a slot in the cluster (57362.xlsx's two
-  // series would each get half a slot and the bars come out at half width), and
-  // they draw as their own type over the top.
-  const barIdx: Array<number> = [];
-  const lineIdx: Array<number> = [];
-  chart.series.forEach((s, i) => (isLineLike(s) ? lineIdx : barIdx).push(i));
-  const nSer = Math.max(1, barIdx.length);
+/** What a group's series draw together, beside their own shapes. */
+const drawnTogether = (chart: Chart, group: PlotGroup): ChartLineGroup | undefined =>
+  chart.lineGroups?.find(
+    (g) => (g.of ?? 'line') === group.type && (g.secondaryAxis === true) === group.second,
+  );
 
-  // §21.2.2.75 — the gap between slots is a percentage of one bar's width,
-  // whatever the grouping. A stack is one bar wide: the slot holds it and its
-  // gap. A flat 15% of padding each side made every stack 0.7 of its slot,
-  // where Excel's own PDF gives one of `gapWidth="150"` 0.4 (2026-10-02) —
-  // WithChartSheet.xlsx's stood nearly twice as wide as Calc draws them.
-  // A cluster's slot holds its `nSer` bars and the gap. Guessing a flat 15%
-  // padding gave every bar 0.63 of its slot — 57362.xlsx asks for 219 and got
-  // bars 2.6× the reference's — and a further 10% shaved off the bar was a
-  // leftover from before the gap was read: dataValidationTableRange.xlsx asks
-  // for `gapWidth="0"`, where both references draw bars that touch.
-  // §21.2.2.131 — and the bars of a cluster lie `overlap` percent of a width
-  // over each other, or apart where it is negative: Excel's PDF of three
-  // series at `overlap="-27"` steps them 1.27 widths apart, each a 5.73rd of
-  // the slot at `gapWidth="219"` (2026-10-02).
-  const gap = (chart.gapPercent ?? 150) / 100;
-  const overlap = (chart.overlapPercent ?? 0) / 100;
-  const barShare = 1 / (stacked ? 1 + gap : nSer - (nSer - 1) * overlap + gap);
+/** The axis a group's values are measured along. */
+const runOf = (f: CartesianFrame, { second }: PlotGroup): ValueRun =>
+  (second ? f.second : undefined) ?? f.first;
 
-  // §21.2.2.15 — 3-D bars are boxes in a box: each as deep as `depthPercent`
-  // of its width, with `gapDepth` of that before and behind it. A view of no
-  // angle at all is drawn flat, as Excel's PDF draws it; its axis, as any 3-D
-  // chart's, runs to the data's ends and no further.
+/** What a group of series is painted into. */
+type Layer = {
+  readonly [TKind in keyof ScenePieces]-?: Array<NonNullable<ScenePieces[TKind]>[number]>;
+};
+
+/** How a plot's series are drawn: over which frame, of which size. */
+interface Drawing {
+  readonly chart: LaidChart;
+  readonly f: CartesianFrame;
+  readonly size: readonly [number, number];
+  readonly measure: MeasureText;
+}
+
+/**
+ * How much of a category's slot one bar of a group is wide.
+ *
+ * §21.2.2.75 — the gap between slots is a percentage of one bar's width,
+ * whatever the grouping. A stack is one bar wide: the slot holds it and its
+ * gap. A flat 15% of padding each side made every stack 0.7 of its slot,
+ * where Excel's own PDF gives one of `gapWidth="150"` 0.4 (2026-10-02) —
+ * WithChartSheet.xlsx's stood nearly twice as wide as Calc draws them.
+ * A cluster's slot holds its bars and the gap. Guessing a flat 15%
+ * padding gave every bar 0.63 of its slot — 57362.xlsx asks for 219 and got
+ * bars 2.6× the reference's — and a further 10% shaved off the bar was a
+ * leftover from before the gap was read: dataValidationTableRange.xlsx asks
+ * for `gapWidth="0"`, where both references draw bars that touch.
+ * §21.2.2.131 — and the bars of a cluster lie `overlap` percent of a width
+ * over each other, or apart where it is negative: Excel's PDF of three
+ * series at `overlap="-27"` steps them 1.27 widths apart, each a 5.73rd of
+ * the slot at `gapWidth="219"` (2026-10-02).
+ */
+function barShareOf({ stacked, members, gapPercent, overlapPercent }: PlotGroup): number {
+  const beside = stacked ? 0 : members.length - 1;
+  return 1 / (1 + beside * (1 - overlapPercent / 100) + gapPercent / 100);
+}
+
+/**
+ * The bars of one group: side by side in their category's slot or on each other, each
+ * from where the category axis is crossed; in a 3-D box, as solids. Those of another
+ * group stand over them in slots of their own, as LibreOffice draws our probe ch21.
+ */
+function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: Layer): void {
+  const { horizontal } = f;
+  const { stacked, members } = group;
+  const run = runOf(f, group);
   const view = chart.bar3D;
   const { sinX, sinY } = view ? sinesOf(view) : { sinX: 0, sinY: 0 };
-  // Excel's box seen straight on is as wide and high as any other; LibreOffice draws it flat.
-  const seen = !chart.byLibreOffice || Math.abs(sinX) > 1e-9 || Math.abs(sinY) > 1e-9;
-  const f = buildFrame(chart, wPt, hPt, measure, horizontal, {
-    ...groupingFrameOpts(chart, nCats),
-    ...(view ? { unpadded: true } : {}),
-    ...(view && seen
-      ? {
-          depth: {
-            view: { ...view, rightAngles: true, perspective: 0 },
-            thick: barShare * (1 + view.gapDepth / 100),
-          },
-        }
-      : {}),
-  });
   // A day's bar on an axis of years would be too thin to see.
-  const barW = Math.max(f.slot * barShare, chart.dateAxis ? LEAST_BAR_PT : 0);
+  const barW = Math.max(f.slot * barShareOf(group), chart.dateAxis ? LEAST_BAR_PT : 0);
   // In 3-D the bars are gathered and drawn back to front once all are placed.
   const boxes: Array<BarBox> = [];
   const shapes = chart.series.map(({ barShape }) => {
@@ -3335,7 +3298,7 @@ export function buildBarScene(
   // A bar runs from `base` to `end`, and it or its stack to `own`, from where the axis is crossed.
   const put = (rect: ChartRect, s: number, base: number, end: number, own: number): void => {
     if (f.depth) boxes.push({ rect, shape: shapes[s]!, base, end, own });
-    else f.rects.push(cutToPlot(rect, f));
+    else into.rects.push(cutToPlot(rect, f));
   };
   const values: Array<{
     readonly point: LabelledPoint;
@@ -3349,35 +3312,21 @@ export function buildBarScene(
   const ends = new Map<number, Array<BarEnd>>();
 
   if (stacked) {
+    const stood = stoodSeries(chart, group, f.nCats);
+    const zero = run.at(0);
     for (const c of f.inOrder) {
       const along = (horizontal ? f.y0 : f.x0) + f.alongOf(c) - barW / 2;
-      const denom = percent
-        ? barIdx.reduce((a, i) => a + Math.abs(chart.series[i]!.values[c] ?? 0), 0) || 1
-        : 1;
-      const reach = [0, 0];
-      for (const s of barIdx) {
-        const v = plots[s]!(c) === 'value' ? (chart.series[s]!.values[c] ?? 0) / denom : 0;
-        reach[v >= 0 ? 0 : 1]! += v;
-      }
-      let cumPos = 0;
-      let cumNeg = 0;
-      for (const s of barIdx) {
+      const [low, high] = extentOf(stood.map(({ top }) => top[c]!)) ?? [0, 0];
+      for (const { order: s, base, top } of stood) {
         if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
-        const v = (series.values[c] ?? 0) / denom; // fraction when percent, else raw
-        const base = v >= 0 ? cumPos : cumNeg;
-        const top = base + v;
-        ends.set(s, [
-          ...(ends.get(s) ?? []),
-          { from: along, to: along + barW, at: f.valueOffset(top) },
-        ]);
-        const o0 = f.valueOffset(base);
-        const o1 = f.valueOffset(top);
+        const o0 = run.at(base[c]!);
+        const o1 = run.at(top[c]!);
+        ends.set(s, [...(ends.get(s) ?? []), { from: along, to: along + barW, at: o1 }]);
         const lo = Math.min(o0, o1);
         const span = Math.abs(o1 - o0);
         const look = barLook(chart, series, s, c);
-        const zero = f.valueOffset(0);
-        const whole = f.valueOffset(reach[v >= 0 ? 0 : 1]!) - zero;
+        const whole = run.at((series.values[c] ?? 0) >= 0 ? high : low) - zero;
         const rect = horizontal
           ? { x: f.x0 + lo, y: along, w: span, h: barW }
           : { x: along, y: f.y0 + lo, w: barW, h: span };
@@ -3399,31 +3348,28 @@ export function buildBarScene(
             lift: [0, 0],
           });
         }
-        if (v >= 0) cumPos = top;
-        else cumNeg = top;
       }
     }
   } else {
-    const pitch = barW * (1 - overlap);
-    const clusterW = barW + (nSer - 1) * pitch;
+    const pitch = barW * (1 - group.overlapPercent / 100);
+    const clusterW = barW + (members.length - 1) * pitch;
     for (const c of f.inOrder) {
       const slotStart = (horizontal ? f.y0 : f.x0) + f.alongOf(c) - clusterW / 2;
-      for (let b = 0; b < barIdx.length; b++) {
-        const s = barIdx[b]!;
+      for (const [b, s] of members.entries()) {
         if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
-        const len = f.valueOffset(series.values[c] ?? 0) - f.zeroOffset; // signed from zero line
+        const len = run.at(series.values[c] ?? 0) - run.zero; // signed from zero line
         const look = barLook(chart, series, s, c);
         const along = slotStart + b * pitch;
         if (horizontal) {
-          const bx = f.x0 + f.zeroOffset + Math.min(0, len);
+          const bx = f.x0 + run.zero + Math.min(0, len);
           put({ x: bx, y: along, w: Math.abs(len), h: barW, ...look }, s, 0, len, len);
         } else {
-          const by = f.y0 + f.zeroOffset + Math.min(0, len);
+          const by = f.y0 + run.zero + Math.min(0, len);
           put({ x: along, y: by, w: barW, h: Math.abs(len), ...look }, s, 0, len, len);
         }
         if (!labelled) continue;
-        const base = (horizontal ? f.x0 : f.y0) + f.zeroOffset;
+        const base = (horizontal ? f.x0 : f.y0) + run.zero;
         const bar = barAlong(horizontal, along + barW / 2, base, base + len);
         const spot = barLabelSpot(positionOf(chart, series, c), bar, { horizontal, stacked });
         // Past a 3-D bar's end a label stands halfway across its side.
@@ -3439,7 +3385,6 @@ export function buildBarScene(
     }
   }
 
-  const polygons: Array<ChartPolygon> = [];
   let shift = { dx: 0, dy: 0 };
   let own = { dx: 0, dy: 0 };
   if (f.depth && view) {
@@ -3464,13 +3409,13 @@ export function buildBarScene(
       const { rect } = box;
       const front = { ...rect, x: rect.x + shift.dx, y: rect.y + shift.dy };
       if (boxed) {
-        pushBarFaces(polygons, front, own);
-        f.rects.push(front);
+        pushBarFaces(into.polygons, front, own);
+        into.rects.push(front);
         continue;
       }
       const widths = [box.base, box.end].map((at) => widthAt(box.shape, at, box.own, most));
       const [low, high] = box.end < box.base ? widths.reverse() : widths;
-      pushSolid(polygons, front, {
+      pushSolid(into.polygons, front, {
         front,
         lying: horizontal,
         back: own,
@@ -3485,22 +3430,9 @@ export function buildBarScene(
       spot.at[0] + shift.dx + lift[0] * own.dx,
       spot.at[1] + shift.dy + lift[1] * own.dy,
     ] as const;
-    pushPointLabel(f, chart, point, { ...spot, at }, [wPt, hPt], measure);
+    pushPointLabel(f, chart, point, { ...spot, at }, size, measure);
   }
-  if (stacked) pushSeriesLines(chart, f, ends, horizontal);
-  const { sink } = f;
-  pushLineGroups(chart, f);
-  pushComboLines(chart, f, lineIdx, sink, [wPt, hPt], measure);
-  return {
-    rects: f.rects,
-    polylines: f.polylines,
-    gridlines: f.gridlines,
-    ...(f.plotBackground ? { plotBackground: f.plotBackground } : {}),
-    ...(f.walls && f.walls.length > 0 ? { walls: f.walls } : {}),
-    ...(polygons.length > 0 ? { polygons } : {}),
-    ...sink,
-    labels: f.labels,
-  };
+  pushSeriesLines(chart, f, into, group, ends);
 }
 
 /** The least width of a bar on an axis of dates, in points: ours, not measured in Office. */
@@ -3608,52 +3540,6 @@ export function legendSeriesName(series: ChartSeries, index: number): string {
   return series.name && series.name.length > 0 ? series.name : `Series${index + 1}`;
 }
 
-/**
- * How each point of a series plots: `value`, as the number it holds; `gap`, not
- * at all, a line breaking there; `past`, not at all, a line running straight on.
- * §21.2.2.42 — a point with no value is 0 unless the chart says `gap` or `span`;
- * one that is `#N/A` is passed by whatever it says; and past a series' last value
- * there is nothing: 12843-1.xls's lines end at their seventh month of twelve, and
- * our probe x9y's shorter series with its second point, under `zero` too.
- * On a logarithmic axis what is not over zero has no place: a gap, as readers of
- * Excel report it, and passed by LibreOffice's lines.
- */
-function pointPlots(
-  chart: LaidChart,
-  series: ChartSeries,
-): (c: number) => 'value' | 'gap' | 'past' {
-  const logged = logBaseOf(chart, series) !== undefined;
-  const alongLog = chart.type === 'scatter' && chart.xAxisLogBase !== undefined;
-  const noPlace = chart.byLibreOffice ? 'past' : 'gap';
-  const blank = new Set(chart.dispBlanksAs ? series.blanks : []);
-  const notAvailable = new Set(series.notAvailable);
-  return (c) => {
-    if (c >= series.values.length) return 'gap';
-    if (notAvailable.has(c)) return 'past';
-    if (blank.has(c)) return chart.dispBlanksAs === 'span' ? 'past' : 'gap';
-    if (logged && !((series.values[c] ?? 0) > 0)) return noPlace;
-    if (alongLog && !(xOf(series, c) > 0)) return noPlace;
-    return 'value';
-  };
-}
-
-/** The base of the logarithmic axis a series is measured against. */
-const logBaseOf = (chart: Chart, series: ChartSeries): number | undefined =>
-  series.secondaryAxis ? chart.secondaryValAxisLogBase : chart.valAxisLogBase;
-
-/** The least of `values` over zero, or 1 where none is. */
-const leastOf = (values: ReadonlyArray<number>): number =>
-  extentOf(values.filter((v) => v > 0))?.[0] ?? 1;
-
-/** What each value is of its category's whole. */
-function sharesOf(chart: Chart): Array<number> {
-  const sizeAt = (s: ChartSeries, c: number): number => Math.abs(s.values[c] ?? 0);
-  return Array.from({ length: catCount(chart) }, (_, c) => {
-    const whole = chart.series.reduce((sum, s) => sum + sizeAt(s, c), 0) || 1;
-    return chart.series.map((s) => sizeAt(s, c) / whole);
-  }).flat();
-}
-
 /** A line's runs of plotted points, by category, in the order the categories stand in. */
 function lineRuns(
   chart: Chart,
@@ -3668,12 +3554,6 @@ function lineRuns(
     else if (how === 'gap' && runs.at(-1)!.length > 0) runs.push([]);
   }
   return runs.filter((r) => r.length > 0);
-}
-
-/** The values a chart's scale spans: its points that plot. */
-function plottedValues(chart: Chart, series: ChartSeries): Array<number> {
-  const plots = pointPlots(chart, series);
-  return series.values.filter((_, c) => plots(c) === 'value');
 }
 
 /** A line whose width neither its series nor its chart's theme gives: Office 2013's, 1.5 pt. */
@@ -3717,134 +3597,129 @@ export function drawsLines(chart: Chart, type: ChartType): boolean {
   return (type === 'line' && !chart.layers3D) || type === 'scatter';
 }
 
-/** Whether a series plots as a line rather than as a bar of its own cluster. */
-function isLineLike(series: ChartSeries): boolean {
-  return series.type === 'line' || series.type === 'scatter';
-}
-
 /**
- * Draw a combo's line-group series over an already-built cartesian frame, at the
- * category slot centres the bars use (§21.2.2.145), marked and joined as a line
- * chart's own are: aascu's 1995 figures are red discs with no line (`a:noFill`).
+ * The lines of one group over the categories' middles, each on the one before it where
+ * they are stacked, marked and joined as their series say: aascu's 1995 figures are
+ * red discs with no line (`a:noFill`). §21.2.2.106 — the group's `c:marker` switch says
+ * whether its series stamp their points: WithChart.xlsx turns it on and we drew two
+ * bare lines. Over lying bars they run up the plot, as LibreOffice draws them.
  */
-function pushComboLines(
-  chart: Chart,
-  f: CartesianFrame,
-  lineIdx: ReadonlyArray<number>,
-  sink: MarkerSink,
-  size: readonly [number, number],
-  measure: MeasureText,
-): void {
-  for (const s of lineIdx) {
+function drawLines({ chart, f, size, measure }: Drawing, group: PlotGroup, into: Layer): void {
+  const run = runOf(f, group);
+  const stood = stoodSeries(chart, group, f.nCats);
+  pushLineGroup(chart, f, into, group, stood);
+  for (const { order: s, top } of stood) {
     const series = chart.series[s]!;
     const color = seriesColor(chart, series, s);
-    const at = (series.secondaryAxis ? f.valueOffset2 : undefined) ?? f.valueOffset;
     const runs = lineRuns(chart, series, f.inOrder);
-    for (const run of runs) {
-      const pts = run.map((c): readonly [number, number] => [
-        f.x0 + f.alongOf(c),
-        f.y0 + at(series.values[c] ?? 0),
-      ]);
-      if (chart.lineMarkers && series.type === 'line') {
-        pts.forEach(([px, py], k) => {
-          pushMarker(sink, chart, markedAt(series, run[k]!), s, px, py, color);
+    for (const points of runs) {
+      const pts = points.map((c): readonly [number, number] =>
+        f.horizontal
+          ? [f.x0 + run.at(top[c]!), f.y0 + f.alongOf(c)]
+          : [f.x0 + f.alongOf(c), f.y0 + run.at(top[c]!)],
+      );
+      if (chart.lineMarkers && group.type === 'line') {
+        pts.forEach(([x, y], k) => {
+          pushMarker(into, chart, markedAt(series, points[k]!), s, x, y, color);
         });
       }
-      pushPointLabels(f, chart, s, run, pts, size, measure);
+      pushPointLabels(f, chart, s, points, pts, size, measure);
+      // …joined, unless the series' own `a:ln` is `<a:noFill/>`.
       if (series.line?.none && !series.pointLines) continue;
       if (pts.length >= 2) {
-        f.polylines.push(...joinedPoints(chart, series, pts, run, color));
-      }
-      if (pts.length === 1 && runs.length === 1) {
+        into.polylines.push(...joinedPoints(chart, series, pts, points, color));
+      } else if (pts.length === 1 && runs.length === 1) {
+        // A single data point: a small marker so it is visible.
         const [px, py] = pts[0]!;
-        f.rects.push({ x: px - 1.5, y: py - 1.5, w: 3, h: 3, fillHex: color });
+        into.rects.push({ x: px - 1.5, y: py - 1.5, w: 3, h: 3, fillHex: color });
       }
     }
   }
 }
 
 /**
- * What a chart's line series draw together at each category, under their own
+ * What the series of a group of lines draw together at each category, under their own
  * lines: drop lines, high-low lines, and over those the bars from the first
  * series' value to the last's, which hide the lines behind them where filled.
  * The drop lines are as Excel for Mac prints our probe ch7b; the others as the
  * standard words them.
  */
-function pushLineGroups(chart: Chart, f: CartesianFrame): void {
-  for (const group of chart.lineGroups ?? []) {
-    if (group.of) continue;
-    const second = group.secondaryAxis === true;
-    const own = chart.series.filter(
-      (s) => (s.type ?? chart.type) === 'line' && (s.secondaryAxis === true) === second,
+function pushLineGroup(
+  chart: LaidChart,
+  f: CartesianFrame,
+  into: Layer,
+  group: PlotGroup,
+  stood: ReadonlyArray<StoodSeries>,
+): void {
+  const together = group.type === 'line' && !f.horizontal && drawnTogether(chart, group);
+  if (!together) return;
+  const run = runOf(f, group);
+  const plots = stood.map(({ order }) => pointPlots(chart, chart.series[order]!));
+  const { dropLine, highLowLine, upDownBars } = together;
+  const barW = Math.max(
+    f.slot / (1 + (upDownBars?.gapPercent ?? 150) / 100),
+    chart.dateAxis ? LEAST_BAR_PT : 0,
+  );
+  for (const c of f.inOrder) {
+    const offsets = stood.map(({ top }, i) =>
+      plots[i]!(c) === 'value' ? run.at(top[c]!) : undefined,
     );
-    const plots = own.map((s) => pointPlots(chart, s));
-    const at = (second ? f.valueOffset2 : undefined) ?? f.valueOffset;
-    const { dropLine, highLowLine, upDownBars } = group;
-    const barW = Math.max(
-      f.slot / (1 + (upDownBars?.gapPercent ?? 150) / 100),
-      chart.dateAxis ? LEAST_BAR_PT : 0,
-    );
-    for (const c of f.inOrder) {
-      const offsets = own.map((s, i) =>
-        plots[i]!(c) === 'value' ? at(s.values[c] ?? 0) : undefined,
-      );
-      const plotted = offsets.filter((o) => o !== undefined);
-      if (plotted.length === 0) continue;
-      const x = f.x0 + f.alongOf(c);
-      const low = Math.min(...plotted);
-      const high = Math.max(...plotted);
-      const first = offsets[0];
-      const last = offsets.at(-1);
-      const bar =
-        upDownBars && own.length > 1 && first !== undefined && last !== undefined
-          ? {
-              look: last >= first ? upDownBars.up : upDownBars.down,
-              from: Math.min(first, last),
-              to: Math.max(first, last),
-            }
-          : undefined;
-      const rule = (line: ChartLineStyle | undefined, from: number, to: number): void => {
-        const stroke = line ? groupStroke(line) : null;
-        if (!stroke) return;
-        const parts = bar?.look.fillHex
-          ? [
-              [from, Math.min(to, bar.from)],
-              [Math.max(from, bar.to), to],
-            ]
-          : [[from, to]];
-        for (const [a, b] of parts) {
-          if (b! - a! < 1e-6) continue;
-          f.polylines.push({
-            points: [
-              [x, f.y0 + a!],
-              [x, f.y0 + b!],
-            ],
-            ...stroke,
-          });
-        }
-      };
-      rule(dropLine, Math.min(f.zeroOffset, low), Math.max(f.zeroOffset, high));
-      rule(highLowLine, low, high);
-      if (!bar) continue;
-      const { look, from, to } = bar;
-      const outline = look.line ? groupStroke(look.line) : null;
-      const rect: ChartRect = {
-        x: x - barW / 2,
-        y: f.y0 + from,
-        w: barW,
-        h: to - from,
-        ...(look.fillHex ? { fillHex: look.fillHex } : {}),
-        ...withFill(look.fill),
-        ...(outline
-          ? {
-              strokeHex: outline.strokeHex,
-              strokeWidthPt: outline.widthPt,
-              ...(outline.strokeDash ? { strokeDash: outline.strokeDash } : {}),
-            }
-          : {}),
-      };
-      f.rects.push(cutToPlot(rect, f));
-    }
+    const plotted = offsets.filter((o) => o !== undefined);
+    if (plotted.length === 0) continue;
+    const x = f.x0 + f.alongOf(c);
+    const low = Math.min(...plotted);
+    const high = Math.max(...plotted);
+    const first = offsets[0];
+    const last = offsets.at(-1);
+    const bar =
+      upDownBars && stood.length > 1 && first !== undefined && last !== undefined
+        ? {
+            look: last >= first ? upDownBars.up : upDownBars.down,
+            from: Math.min(first, last),
+            to: Math.max(first, last),
+          }
+        : undefined;
+    const rule = (line: ChartLineStyle | undefined, from: number, to: number): void => {
+      const stroke = line ? groupStroke(line) : null;
+      if (!stroke) return;
+      const parts = bar?.look.fillHex
+        ? [
+            [from, Math.min(to, bar.from)],
+            [Math.max(from, bar.to), to],
+          ]
+        : [[from, to]];
+      for (const [a, b] of parts) {
+        if (b! - a! < 1e-6) continue;
+        into.polylines.push({
+          points: [
+            [x, f.y0 + a!],
+            [x, f.y0 + b!],
+          ],
+          ...stroke,
+        });
+      }
+    };
+    rule(dropLine, Math.min(run.zero, low), Math.max(run.zero, high));
+    rule(highLowLine, low, high);
+    if (!bar) continue;
+    const { look, from, to } = bar;
+    const outline = look.line ? groupStroke(look.line) : null;
+    const rect: ChartRect = {
+      x: x - barW / 2,
+      y: f.y0 + from,
+      w: barW,
+      h: to - from,
+      ...(look.fillHex ? { fillHex: look.fillHex } : {}),
+      ...withFill(look.fill),
+      ...(outline
+        ? {
+            strokeHex: outline.strokeHex,
+            strokeWidthPt: outline.widthPt,
+            ...(outline.strokeDash ? { strokeDash: outline.strokeDash } : {}),
+          }
+        : {}),
+    };
+    into.rects.push(cutToPlot(rect, f));
   }
 }
 
@@ -3857,13 +3732,16 @@ function areaBand(
   top: ReadonlyArray<number>,
   base: ReadonlyArray<number>,
   f: CartesianFrame,
-  xAt: (c: number) => number,
+  { at }: ValueRun,
   paint: ChartPaint,
   line: ChartLineStyle | undefined,
 ): ReadonlyArray<ChartPolygon> {
-  const pts: Array<readonly [number, number]> = [];
-  for (const c of run) pts.push([xAt(c), f.y0 + f.valueOffset(top[c] ?? 0)]);
-  for (const c of [...run].reverse()) pts.push([xAt(c), f.y0 + f.valueOffset(base[c] ?? 0)]);
+  const placed = (c: number, v: number): readonly [number, number] =>
+    f.horizontal ? [f.x0 + at(v), f.y0 + f.alongOf(c)] : [f.x0 + f.alongOf(c), f.y0 + at(v)];
+  const pts = [
+    ...run.map((c) => placed(c, top[c] ?? 0)),
+    ...[...run].reverse().map((c) => placed(c, base[c] ?? 0)),
+  ];
   // §21.2.2.198 — the outline the series states, all the way round; without one
   // a rule of the fill's own colour closes the seam between two bands, unless
   // the fill is more than that colour.
@@ -3897,108 +3775,121 @@ function areaRuns(
 }
 
 /**
- * Lay out an area {@link Chart} into a {@link ChartScene}: each series becomes a
- * filled polygon down to the value baseline (stacked when `chart.grouping` is
- * stacked / percentStacked), over the shared cartesian frame.
+ * The areas of one group, each filled down to where the category axis is crossed, over
+ * the ones before it — Excel for Mac prints our probe x9r with its last series in
+ * front — or down to the one it is stacked on.
+ */
+function drawAreas({ chart, f, size, measure }: Drawing, group: PlotGroup, into: Layer): void {
+  const run = runOf(f, group);
+  const xAt = (c: number): number => f.x0 + f.alongOf(c);
+  // §21.2.2.53 — a drop line from the highest of the areas at each category, over them all, as
+  // Excel for Mac prints our probe ch7b. LibreOffice draws none.
+  const dropLine = drawnTogether(chart, group)?.dropLine;
+  const drop = dropLine && !chart.byLibreOffice ? groupStroke(dropLine) : null;
+  const highest = new Map<number, number>();
+  for (const { order, base, top } of stoodSeries(chart, group, f.nCats)) {
+    const series = chart.series[order]!;
+    const paint = areaPaint(chart, series, order);
+    const runs = group.stacked ? [f.inOrder] : areaRuns(chart, series, f.inOrder);
+    for (const points of runs) {
+      into.polygons.push(...areaBand(points, top, base, f, run, paint, series.line));
+      for (const idx of points) {
+        const end = run.at(top[idx] ?? 0);
+        highest.set(idx, Math.max(highest.get(idx) ?? 0, end));
+        // Excel for Mac prints an area's labels halfway up it, over their categories
+        // (probe x9w).
+        const middle = (end + run.at(base[idx] ?? 0)) / 2;
+        const spot: LabelSpot = { at: [xAt(idx), f.y0 + middle], side: 'centre', gap: 0 };
+        pushPointLabel(f, chart, { series, order, idx }, spot, size, measure);
+      }
+    }
+  }
+  if (!drop) return;
+  for (const [c, at] of highest) {
+    if (Math.abs(at - run.zero) < 1e-6) continue;
+    const x = xAt(c);
+    into.polylines.push({
+      points: [
+        [x, f.y0 + run.zero],
+        [x, f.y0 + at],
+      ],
+      ...drop,
+    });
+  }
+}
+
+const DRAWERS: Partial<Record<ChartType, typeof drawBars>> = {
+  area: drawAreas,
+  bar: drawBars,
+  line: drawLines,
+  scatter: drawLines,
+};
+
+/** In which of a layer's lists the shapes of a kind lie, by the order those are painted in. */
+const DEPTH_OF_KIND: Partial<Record<ChartType, number>> = { area: 0, bar: 1, line: 2, scatter: 2 };
+
+/**
+ * Lay out a {@link Chart} whose series stand along categories — bars or columns, lines,
+ * areas, or several of them in one plot — into a {@link ChartScene}: one frame, and each
+ * group of its series drawn as what it is, over its own pair of axes and stacked as it says.
  *
- * @param chart   The area chart.
+ * @param chart   The chart.
  * @param wPt     Frame width in points.
  * @param hPt     Frame height in points.
  * @param measure Text measurer used to size labels and reserve axis gutters.
  * @returns The positioned scene primitives.
  */
-export function buildAreaScene(
+export function buildCategoryScene(
   chart: LaidChart,
   wPt: number,
   hPt: number,
   measure: MeasureText,
 ): ChartScene {
-  const g = chart.grouping ?? 'standard';
-  const stacked = g === 'stacked' || g === 'percentStacked';
-  const percent = g === 'percentStacked';
-  const nCats = catCount(chart);
-  const f = buildFrame(chart, wPt, hPt, measure, false, groupingFrameOpts(chart, nCats));
-  const xAt = (c: number): number => f.x0 + f.alongOf(c);
-  const polygons: Array<ChartPolygon> = [];
-  const every = f.inOrder;
-  // §21.2.2.53 — a drop line from the highest of the areas at each category, over them all, as
-  // Excel for Mac prints our probe ch7b. LibreOffice draws none.
-  const dropLine = chart.lineGroups?.find((group) => group.of === 'area')?.dropLine;
-  const drop = dropLine && !chart.byLibreOffice ? groupStroke(dropLine) : null;
-  const highest = new Map<number, number>();
-  const reach = (run: ReadonlyArray<number>, top: ReadonlyArray<number>): void => {
-    for (const c of run) highest.set(c, Math.max(highest.get(c) ?? 0, f.valueOffset(top[c] ?? 0)));
-  };
-  // Excel for Mac prints an area's labels halfway up it, over their categories
-  // (probe x9w).
-  const labelBand = (
-    order: number,
-    run: ReadonlyArray<number>,
-    top: ReadonlyArray<number>,
-    base: ReadonlyArray<number>,
-  ): void => {
-    for (const idx of run) {
-      const middle = (f.valueOffset(top[idx] ?? 0) + f.valueOffset(base[idx] ?? 0)) / 2;
-      const spot: LabelSpot = { at: [xAt(idx), f.y0 + middle], side: 'centre', gap: 0 };
-      const point = { series: chart.series[order]!, order, idx };
-      pushPointLabel(f, chart, point, spot, [wPt, hPt], measure);
-    }
-  };
-
-  if (stacked) {
-    const cum = new Array<number>(nCats).fill(0);
-    for (let s = 0; s < chart.series.length; s++) {
-      const series = chart.series[s]!;
-      const base = cum.slice();
-      const top = cum.map((b, c) => {
-        const denom = percent
-          ? chart.series.reduce((a, ss) => a + Math.abs(ss.values[c] ?? 0), 0) || 1
-          : 1;
-        return b + (series.values[c] ?? 0) / denom;
-      });
-      polygons.push(
-        ...areaBand(every, top, base, f, xAt, areaPaint(chart, series, s), series.line),
-      );
-      labelBand(s, every, top, base);
-      reach(every, top);
-      for (let c = 0; c < nCats; c++) cum[c] = top[c]!;
-    }
-  } else {
-    // Each filled to the baseline, over the ones before it: Excel for Mac prints
-    // our probe x9r with its last series in front.
-    const base = new Array<number>(nCats).fill(0);
-    for (let s = 0; s < chart.series.length; s++) {
-      const series = chart.series[s]!;
-      const top = base.map((_, c) => series.values[c] ?? 0);
-      const paint = areaPaint(chart, series, s);
-      for (const run of areaRuns(chart, series, every)) {
-        polygons.push(...areaBand(run, top, base, f, xAt, paint, series.line));
-        labelBand(s, run, top, base);
-        reach(run, top);
-      }
-    }
+  const groups = plotGroups(chart);
+  const horizontal = chart.type === 'bar' && chart.barDir === 'bar';
+  // §21.2.2.15 — 3-D bars are boxes in a box: each as deep as `depthPercent`
+  // of its width, with `gapDepth` of that before and behind it. A view of no
+  // angle at all is drawn flat, as Excel's PDF draws it; its axis, as any 3-D
+  // chart's, runs to the data's ends and no further.
+  const view = chart.type === 'bar' ? chart.bar3D : undefined;
+  const { sinX, sinY } = view ? sinesOf(view) : { sinX: 0, sinY: 0 };
+  // Excel's box seen straight on is as wide and high as any other; LibreOffice draws it flat.
+  const seen = !chart.byLibreOffice || Math.abs(sinX) > 1e-9 || Math.abs(sinY) > 1e-9;
+  const bars = groups.find((g) => g.type === 'bar');
+  const f = buildFrame(chart, wPt, hPt, measure, horizontal, {
+    data: axisData(chart, groups, false),
+    second: axisData(chart, groups, true),
+    ...(view ? { unpadded: true } : {}),
+    ...(view && bars && seen
+      ? {
+          depth: {
+            view: { ...view, rightAngles: true, perspective: 0 },
+            thick: barShareOf(bars) * (1 + view.gapDepth / 100),
+          },
+        }
+      : {}),
+  });
+  const layers: Array<Layer> = [
+    { polygons: [], rects: f.rects, polylines: f.polylines, ...f.sink },
+  ];
+  let depth = 0;
+  for (const group of groups) {
+    // What is to be painted over lines and is none itself takes a layer of its own.
+    const own = DEPTH_OF_KIND[group.type] ?? 0;
+    if (own < depth) layers.push({ polygons: [], rects: [], polylines: [], marks: [], wedges: [] });
+    depth = own;
+    DRAWERS[group.type]?.({ chart, f, size: [wPt, hPt], measure }, group, layers.at(-1)!);
   }
-  if (drop) {
-    for (const [c, at] of highest) {
-      if (Math.abs(at - f.zeroOffset) < 1e-6) continue;
-      const x = xAt(c);
-      f.polylines.push({
-        points: [
-          [x, f.y0 + f.zeroOffset],
-          [x, f.y0 + at],
-        ],
-        ...drop,
-      });
-    }
-  }
+  const [first, ...over] = layers;
+  const { polygons, ...pieces } = first!;
   return {
-    rects: f.rects,
-    polylines: f.polylines,
+    ...pieces,
+    ...(polygons.length > 0 ? { polygons } : {}),
     gridlines: f.gridlines,
     ...(f.plotBackground ? { plotBackground: f.plotBackground } : {}),
-    wedges: [],
+    ...(f.walls && f.walls.length > 0 ? { walls: f.walls } : {}),
+    ...(over.length > 0 ? { over } : {}),
     labels: f.labels,
-    polygons,
   };
 }
 
@@ -4641,78 +4532,6 @@ function pushMarker(
 }
 
 // ─── line chart ───────────────────────────────────────────────────────────────
-/**
- * Lay out a line {@link Chart} into a {@link ChartScene}: each series becomes a
- * stroked polyline across the category slots, over the shared cartesian frame.
- * Unlike bars/areas the value axis auto-mins (it need not include 0).
- *
- * @param chart   The line chart.
- * @param wPt     Frame width in points.
- * @param hPt     Frame height in points.
- * @param measure Text measurer used to size labels and reserve axis gutters.
- * @returns The positioned scene primitives.
- */
-export function buildLineScene(
-  chart: Chart,
-  wPt: number,
-  hPt: number,
-  measure: MeasureText,
-): ChartScene {
-  // The data's own extent: whether the axis reaches down to zero is the
-  // scale's to decide, by Excel's rule (niceScale) — chartex.docx's 1.8…5
-  // line chart runs 0…6, as both references draw it, and 93…97 from 91.
-  const onPrimary = chart.series.filter((s) => !s.secondaryAxis);
-  const allVals = (onPrimary.length > 0 ? onPrimary : chart.series).flatMap((s) =>
-    plottedValues(chart, s),
-  );
-  const range = extentOf(allVals) ?? [0, 1];
-  // …and the axis's own number format applies here exactly as it does to a bar
-  // chart's: 123233_charts.xlsx labels every one of its four charts in currency
-  // and only the line chart came out in bare digits.
-  const lineFormat = chartValueFormatter(chart);
-  const f = buildFrame(chart, wPt, hPt, measure, false, {
-    dataRange: range,
-    ...(lineFormat ? { formatValue: lineFormat } : {}),
-  });
-  pushLineGroups(chart, f);
-  // §21.2.2.106 — the group's `c:marker` switch says whether its series stamp
-  // their points. WithChart.xlsx turns it on and we drew two bare lines.
-  const { sink } = f;
-  for (let s = 0; s < chart.series.length; s++) {
-    const series = chart.series[s]!;
-    const color = seriesColor(chart, series, s);
-    const at = (series.secondaryAxis ? f.valueOffset2 : undefined) ?? f.valueOffset;
-    const runs = lineRuns(chart, series, f.inOrder);
-    for (const run of runs) {
-      const pts: Array<readonly [number, number]> = [];
-      for (const c of run) {
-        const x = f.x0 + f.alongOf(c);
-        const y = f.y0 + at(series.values[c] ?? 0);
-        pts.push([x, y]);
-        if (chart.lineMarkers) pushMarker(sink, chart, markedAt(series, c), s, x, y, color);
-      }
-      pushPointLabels(f, chart, s, run, pts, [wPt, hPt], measure);
-      // …joined, unless the series' own `a:ln` is `<a:noFill/>`.
-      if (series.line?.none && !series.pointLines) continue;
-      if (pts.length >= 2) {
-        f.polylines.push(...joinedPoints(chart, series, pts, run, color));
-      } else if (pts.length === 1 && runs.length === 1) {
-        // A single data point: a small marker so it is visible.
-        const [px, py] = pts[0]!;
-        f.rects.push({ x: px - 1.5, y: py - 1.5, w: 3, h: 3, fillHex: color });
-      }
-    }
-  }
-  return {
-    rects: f.rects,
-    polylines: f.polylines,
-    gridlines: f.gridlines,
-    ...(f.plotBackground ? { plotBackground: f.plotBackground } : {}),
-    ...sink,
-    labels: f.labels,
-  };
-}
-
 // ─── pie chart ──────────────────────────────────────────────────────────────
 /**
  * A slice's colour: its own, its series', or its turn's. A pie's slices cycle the
@@ -6430,12 +6249,12 @@ function layoutLegend(
   chart: LaidChart,
   {
     pos,
-    lastFirst = false,
+    order = [...all.keys()],
     under,
   }: {
     readonly pos: NonNullable<Chart['legendPos']>;
-    /** The entries are listed from the last. */
-    readonly lastFirst?: boolean;
+    /** Which of the entries stands where, unless in order; a file counts them as they are. */
+    readonly order?: ReadonlyArray<number>;
     /** The height of the title that one at the top stands below. */
     readonly under: number;
   },
@@ -6445,12 +6264,12 @@ function layoutLegend(
 ): LegendLayout {
   const face = faceOf(chart, 'legend');
   const place = chart.placements?.legend;
-  const entries = all.flatMap((e, idx): ReadonlyArray<LegendEntry> => {
+  const entries = order.flatMap((idx): ReadonlyArray<LegendEntry> => {
+    const e = all[idx]!;
     const own = chart.legendEntries?.find((entry) => entry.idx === idx);
     if (own?.deleted) return [];
     return [own?.text ? { ...e, face: faceIn(own.text, face.sizePt, face.colorHex) } : e];
   });
-  if (lastFirst) entries.reverse();
   if (!chart.hasLegend || entries.length === 0) return { ...NOWHERE, emit: () => {} };
   // Its rows and keys are of the size of its largest name.
   const faces = [face, ...entries.map((e) => e.face ?? face)];
@@ -7480,11 +7299,16 @@ function buildSolidScene(
     isBackFirst ? 1 - inFront.shareOf(row) : inFront.shareOf(row);
   const rowPlaces = { ...inFront, shareOf: rowPlace, placeOf: rowPlace };
 
-  const said = groupingFrameOpts(behind ? { ...chart, grouping: 'standard' } : chart, nCats);
-  const plotted = chart.series.flatMap((s) => plottedValues(chart, s));
-  const [low, high] = said.dataRange ?? extentOf(plotted) ?? [0, 1];
-  const least =
-    chart.valAxisLogBase === undefined ? low : leastOf(said.exactRange ? sharesOf(chart) : plotted);
+  const whole: PlotGroup = {
+    type: chart.type,
+    second: false,
+    stacked,
+    percent: stacked && chart.grouping === 'percentStacked',
+    gapPercent: chart.gapPercent ?? 150,
+    overlapPercent: chart.overlapPercent ?? 0,
+    members: [...chart.series.keys()],
+  };
+  const data = axisData(chart, [whole], false) ?? { low: 0, high: 1, least: 1, percent: false };
   const valPt = faceOf(chart, 'valAxis').sizePt;
   const names = chart.series.map(legendSeriesName);
   const frame = layBox(
@@ -7496,15 +7320,9 @@ function buildSolidScene(
       ...(behind
         ? { rows: { places: rowPlaces, names } }
         : { thick: isBars ? barShare * (1 + gapDepth / 100) : 1 }),
-      crossing: (scale) => crossedAt(chart, scale, said.exactRange),
-      scaleOver: (axisPt) =>
-        valueScale(
-          chart,
-          [least, high],
-          { ...said, unpadded: true },
-          intervalsThatFit(axisPt, valPt, lying),
-        ),
-      formatValue: said.formatValue ?? formatTick,
+      crossing: (scale) => crossedAt(chart, scale, data.percent),
+      scaleOver: (axisPt) => valueScale(chart, data, true, intervalsThatFit(axisPt, valPt, lying)),
+      formatValue: valueWriter(data, chart.numberFormat),
       legendOf: () => buildLegendBlock(chart, wPt, hPt, measure),
     },
     size,
@@ -7513,7 +7331,7 @@ function buildSolidScene(
   const { at, eye, shape, scale, labels, polylines } = frame;
   const sight: SolidSight = { view, eye, shape };
   const shareOf = (v: number): number => Math.min(1, Math.max(0, frame.shareOf(v)));
-  const zero = shareOf(crossedAt(chart, scale, said.exactRange));
+  const zero = shareOf(crossedAt(chart, scale, data.percent));
   const polygons: Array<ChartPolygon> = [];
   const half = 0.5 / rows / (1 + gapDepth / 100);
   const depthOf = (s: number): readonly [number, number] => {
@@ -7789,7 +7607,9 @@ function buildSurfaceScene(
       };
     });
     const under = titleBand(titleLines(chart, wPt, measure), chart);
-    const at = { pos, lastFirst: pos !== 't' && pos !== 'b', under };
+    const order = [...entries.keys()];
+    if (pos !== 't' && pos !== 'b') order.reverse();
+    const at = { pos, order, under };
     return layoutLegend(entries, chart, at, wPt, hPt, measure);
   };
 
@@ -7998,10 +7818,8 @@ function buildTypedScene(
   measure: MeasureText,
 ): ChartScene | null {
   if (depthDrawn(chart) === 'deep') return buildSolidScene(chart, wPt, hPt, measure);
-  if (chart.type === 'bar') return buildBarScene(chart, wPt, hPt, measure);
-  if (chart.type === 'line') return buildLineScene(chart, wPt, hPt, measure);
+  if (sharesItsPlot(chart)) return buildCategoryScene(chart, wPt, hPt, measure);
   if (chart.type === 'pie') return buildPieScene(chart, wPt, hPt, measure);
-  if (chart.type === 'area') return buildAreaScene(chart, wPt, hPt, measure);
   if (chart.type === 'scatter') return buildScatterScene(chart, wPt, hPt, measure);
   if (chart.type === 'radar') return buildRadarScene(chart, wPt, hPt, measure);
   if (chart.type === 'surface') return buildSurfaceScene(chart, wPt, hPt, measure);

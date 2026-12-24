@@ -9516,7 +9516,7 @@ function buildChartLayout(
     for (const m of marks) shapes.push(polygonPrim(m, fillOf));
     for (const w of wedges) shapes.push(wedgePrim(w, fillOf));
   };
-  draw(scene);
+  for (const layer of [scene, ...(scene.over ?? [])]) draw(layer);
   for (const { ground } of scene.labels) if (ground) draw(ground);
   const texts: Array<ChartTextPrim> = scene.labels.map((l) => labelPrim(l, pieces(l.text, l)));
   return { shapes, texts };

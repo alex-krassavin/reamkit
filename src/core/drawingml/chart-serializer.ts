@@ -60,6 +60,7 @@ import {
   turnColor,
 } from '@/core/drawingml/chart-geometry';
 import { chartPictures } from '@/core/drawingml/chart-fill';
+import { groupingOf } from '@/core/drawingml/chart-groups';
 import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { printsDate } from '@/core/drawingml/chart-date-axis';
 import { pointsPerSeries } from '@/core/drawingml/chart-parser';
@@ -341,8 +342,7 @@ function groupXml(
   }
   // Series side by side or on each other have no axis of their own, which Excel's files call 0.
   const thirdAxId = `<c:axId val="${standsBehind(chart) ? SERIES_AXIS : 0}"/>`;
-  // What the first group says of its stacking is the chart's; the others stand unstacked.
-  const stated = first ? chart.grouping : undefined;
+  const { grouping: stated, gapPercent, overlapPercent } = groupingOf(chart, type, group.secondary);
   const drawnTogether = chart.lineGroups?.find(
     (g) => (g.of ?? 'line') === type && (g.secondaryAxis === true) === group.secondary,
   );
@@ -371,13 +371,13 @@ function groupXml(
   const head =
     `<c:barDir val="${chart.barDir ?? 'col'}"/>` +
     `<c:grouping val="${stated ?? 'clustered'}"/>${varied}${series}${labels}` +
-    `<c:gapWidth val="${whole(chart.gapPercent ?? 150, 0, 500)}"/>`;
+    `<c:gapWidth val="${whole(gapPercent ?? 150, 0, 500)}"/>`;
   if (first && chart.bar3D) {
     const depth = `<c:gapDepth val="${whole(chart.bar3D.gapDepth, 0, 500)}"/>`;
     return `<c:bar3DChart>${head}${depth}<c:shape val="${chart.bar3D.shape ?? 'box'}"/>${axIds}${thirdAxId}</c:bar3DChart>`;
   }
   // Stacked bars lie in one column only where they overlap whole.
-  const overlap = whole(chart.overlapPercent ?? (stacked ? 100 : 0), -100, 100);
+  const overlap = whole(overlapPercent ?? (stacked ? 100 : 0), -100, 100);
   const lines = drawnTogether ? groupLinesXml(drawnTogether) : '';
   return `<c:barChart>${head}<c:overlap val="${overlap}"/>${lines}${axIds}</c:barChart>`;
 }

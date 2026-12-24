@@ -3305,6 +3305,21 @@ export interface ChartLineGroup {
 }
 
 /**
+ * §21.2.2.145 — how the series of one kind over one pair of axes stand, where they are not
+ * the chart's own: the lines beside its bars, or its bars over the secondary axes. What
+ * it leaves out is as a {@link Chart}'s own absent `grouping`, `gapPercent` and
+ * `overlapPercent`.
+ */
+export interface ChartGroup {
+  readonly type: ChartType;
+  /** The group on the secondary axes; absent, on the primary ones. */
+  readonly secondaryAxis?: true;
+  readonly grouping?: NonNullable<Chart['grouping']>;
+  readonly gapPercent?: number;
+  readonly overlapPercent?: number;
+}
+
+/**
  * §21.2.2.216 `c:txPr`, §21.2.2.156 `c:rich` — how one kind of a chart's text
  * is set: the element's own run properties over the chart's (`c:chartSpace/
  * c:txPr`) over the application's defaults, theme tokens resolved.
@@ -3600,7 +3615,10 @@ export interface Chart {
   /** §21.2.2.132 `c:overlay` — what lies over the plot, which leaves it no room. */
   readonly overlaid?: { readonly title?: true; readonly legend?: true };
   readonly barDir?: 'col' | 'bar'; // c:barDir (bar charts)
+  /** How the series of its own kind over its primary axes stand together; for the others see {@link groups}. */
   readonly grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard';
+  /** How its other series stand together, a group for each kind and pair of axes that says so. */
+  readonly groups?: ReadonlyArray<ChartGroup>;
   readonly doughnut?: boolean; // c:doughnutChart (a pie with a central hole)
   /** §21.2.2.82 `c:holeSize` — how much of a doughnut its hole takes across, a percentage; 0, none; absent, half. */
   readonly holePercent?: number;

@@ -7645,6 +7645,32 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Several groups of series in one plot — 2026-12-24, after reamkit 1.40.1
+
+- **Change:** the groups of a plot (§21.2.2.145) are each drawn as their own kind, over their own axes, stacked and spaced as they say. Areas beside
+  bars or lines were drawn as the first group's kind; bars and areas over the secondary axes were measured along the primary one; stacked
+  lines were not stacked; a stack's whole took in the lines and the secondary series beside it. `src/core/drawingml/chart-groups.ts` says which
+  groups there are, how each stands and what its axis holds; `buildCategoryScene` draws them for every kind. `Chart.groups` keeps what each group but the
+  first says of its stacking, its gap and its overlap, and a copy writes it; an `.xls` too (§2.4.15 Bar, §2.4.155 Line, §2.4.2 Area).
+- **Order of painting:** areas, bars, lines, points over the primary axes, then the same over the secondary ones: **published**, not measured. A
+  scene has what goes over the whole of the first in `over`.
+- **Order of the legend:** by kind (areas, bars, lines, points), of one kind the primary axes' first; in a legend that is a column every group is turned
+  round where the first it lists is a stack that is no lying bars: **published of Excel 2003** ([Peltier](https://peltiertech.com/order-of-legend-entries-in-excel-charts/)),
+  who says that later versions were seen to differ. Of a single stack of columns or areas it is measured (`x9l`). The entries a file leaves out
+  (`c:legendEntry`) are counted by the series as before, **inferred** where several kinds are listed.
+- **Secondary value axis:** across the plot from the primary one, on the right or over lying bars; where the categories run backwards it changes
+  sides with the primary one and its title stays: seen in LibreOffice, **inferred** for Excel.
+- **Shares of a whole** (`percentStacked`): a value below zero is a share below zero; the axis is written in percent unless its format is.
+- **LibreOffice 26.8** (17 combinations of our probe ch21 and the 26 of ch22, looked at), and so `'libreoffice'`: kinds one after another whichever axes they stand over, a secondary
+  area behind the primary one; all bars with the first group's gap and overlap; shares only where no other kind shares the axes, and taken without
+  their sign; in a legend each stack is turned round by itself, and lying bars that are no stack are listed from the last, at the foot too.
+- **Counted:** 71 corpus files with charts: by default none changes. With `'libreoffice'` the legend of lying bars does in 2: 61745.docx and
+  LIBRE_OFFICE-100610-0.pptx.
+- **Open**, until `ch21-combo.xlsx` is printed: both orders above; a line beside lying bars (published: its categories run along the foot; drawn up the
+  plot, as LibreOffice does); points beside categories, which are drawn at their middles; a plain line on an axis of shares.
+- **Docs:** `scope.md`. **Skills:** none names them.
+- **Checks:** `tests/chart-groups.test.ts` (21), `tests/xls-chart-format.test.ts` (1 more).
+
 ### Series lines and an area's drop lines — 2026-12-24, after reamkit 1.40.1
 
 - **Change:** §21.2.2.176 `c:serLines` of a stacked bar chart and §21.2.2.53 `c:dropLines` of an area chart are drawn; both were left out, as a
