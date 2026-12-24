@@ -214,6 +214,7 @@ const SPRM_P_W_HEIGHT_ABS = 0x442b; // WHeightAbs: the frame's height, and wheth
 const SPRM_P_WR = 0x2423; // how the text runs past the frame
 const SPRM_P_DXA_FROM_TEXT = 0x842f; // the frame's horizontal distance from the text (twips)
 const SPRM_P_DYA_FROM_TEXT = 0x842e; // its vertical distance from the text (twips)
+const SPRM_P_FRAME_TEXT_FLOW = 0x443a; // which way the frame's lines run (see TEXT_FLOWS)
 const SPRM_P_DCS = 0x442c; // DCS: the paragraph is a drop cap, and how many lines deep
 const SPRM_P_SHD80 = 0x442d; // the paragraph's shading as Word 97 states it, a Shd80
 const SPRM_P_SHD = 0xc64d; // the paragraph's shading, an SDHOperand: cb, then a Shd
@@ -247,6 +248,7 @@ const SPRM_T_F_CANT_SPLIT = 0x3403; // the row is not broken across pages
 const SPRM_T_F_CANT_SPLIT_90 = 0x3466; // the same, as Word 97 states it
 const SPRM_T_DYA_ROW_HEIGHT = 0x9407; // the row's height (twips: > 0 at least, < 0 exactly)
 const SPRM_T_DXA_GAP_HALF = 0x9602; // half the space between cells: each cell's text inset (Word 97)
+const SPRM_T_TEXT_FLOW = 0x7629; // cells itcFirst to itcLim (u8 each) and their TextFlow (u16)
 const SPRM_T_CELL_PADDING_DEFAULT = 0xd634; // the cells' default padding, a CSSA (Word 2000 on)
 const FTS_DXA = 3; // a width in twips (Fts)
 const MAX_ROW_CELLS = 256; // a row's cell count is small; guard a crafted huge array
@@ -263,6 +265,7 @@ const SPRM_S_DXA_COL_WIDTH = 0xf203; // the column's index (u8), its width (twip
 const SPRM_S_DXA_COL_SPACING = 0xf204; // the index of the column before the space, the space
 const SPRM_S_L_BETWEEN = 0x3019;
 const MAX_COLUMNS = 44; // sprmSCcolumns holds 43 at most
+const SPRM_S_TEXT_FLOW = 0x5033; // which way the section's lines run (see TEXT_FLOWS)
 const SPRM_S_F_TITLE_PAGE = 0x300a; // the section's first page has its own header/footer
 const SPRM_S_NFC_PGN = 0x300e; // the numerals of the section's page numbers (MSONFC)
 const SPRM_S_NFC_FTN_REF = 0x5040; // the numerals of the section's footnotes (MSONFC)
@@ -686,6 +689,8 @@ export interface DocTc {
   readonly hMerge?: 'first' | 'merged';
   /** `tcgrf` vertAlign — where the cell's text sits in a taller cell; absent, the top. */
   readonly vertAlign?: 'center' | 'bottom';
+  /** `tcgrf` textFlow, or `sprmTTextFlow` over it — which way its lines run; absent, level. */
+  readonly textFlow?: DocTextFlow;
 }
 
 /**
@@ -802,6 +807,8 @@ export interface DocParaProps {
   readonly frameHSpaceTwips?: number;
   readonly frameVSpaceTwips?: number;
   readonly frameDcs?: number;
+  /** `sprmPFrameTextFlow` — which way the frame's lines run; absent, level. */
+  readonly frameTextFlow?: DocTextFlow;
   /**
    * `sprmPShd` (or `sprmPShd80`) — what is painted behind the paragraph, the
    * pattern already blended over the fill: a 6-hex RGB, or `'none'`, which
@@ -931,6 +938,8 @@ export interface DocSection {
   readonly pageSize?: { readonly widthPt: number; readonly heightPt: number };
   /** `sprmSFTitlePage` — the first page shows the first-page header and footer. */
   readonly titlePage?: boolean;
+  /** `sprmSTextFlow` — which way the section's lines run; absent, level. */
+  readonly textFlow?: DocTextFlow;
   /** `sprmSCcolumns` and its kin — the section's columns, where it has several. */
   readonly columns?: DocColumns;
   /** The margins the SEP states, in twips; each absent one is Word's default. */
@@ -1259,6 +1268,7 @@ function readSections(
     let hdrs = 0;
     let bkc: number | undefined;
     let titlePage: boolean | undefined;
+    let textFlow: DocTextFlow | undefined;
     let nfcPgn: number | undefined;
     let nfcFtn: number | undefined;
     let nfcEdn: number | undefined;
@@ -1293,6 +1303,7 @@ function readSections(
     for (const { sprm, op, len } of sprms(grpprl)) {
       if (sprm === SPRM_S_BKC) bkc = grpprl[op];
       else if (sprm === SPRM_S_F_TITLE_PAGE) titlePage = grpprl[op] !== 0;
+      else if (sprm === SPRM_S_TEXT_FLOW) textFlow = TEXT_FLOWS.get(u16(grpprl, op));
       else if (sprm === SPRM_S_C_COLUMNS) count = u16(grpprl, op) + 1;
       else if (sprm === SPRM_S_DXA_COLUMNS) space = u16(grpprl, op);
       else if (sprm === SPRM_S_F_EVENLY_SPACED) even = grpprl[op] !== 0;
@@ -1358,6 +1369,7 @@ function readSections(
       ...(bkc !== undefined ? { bkc } : {}),
       ...(sane ? { pageSize: { widthPt: xa / 20, heightPt: ya / 20 } } : {}),
       ...(titlePage ? { titlePage } : {}),
+      ...(textFlow ? { textFlow } : {}),
       ...(columns ? { columns } : {}),
       ...(Object.keys(margins).length > 0 ? { margins } : {}),
       // The start is read only where the count starts again, as Word reads it.
@@ -2395,17 +2407,34 @@ const ICO_RGB: ReadonlyArray<string> = [
   'C0C0C0',
 ];
 
+/**
+ * Which way the lines of a cell, a frame or a section run, where they are not level: the
+ * docx `w:textDirection` Word has for it.
+ */
+export type DocTextFlow = 'tbRl' | 'btLr' | 'tbRlV';
+
+// [MS-DOC] TextFlow, a frame's three flags (vertical, backwards, font rotated) read as one
+// number, and the MSOTXFL of a section, whose 1, 3 and 5 are what Word makes of a .docx
+// section's `tbRl`, `btLr` and `tbRlV`. 4 is level, with the East Asian letters turned.
+const TEXT_FLOWS: ReadonlyMap<number, DocTextFlow> = new Map([
+  [1, 'tbRl'],
+  [3, 'btLr'],
+  [5, 'tbRlV'],
+]);
+
 // One TC80 (§2.9.328): tcgrf (u16) + wWidth (i16) + 4 × Brc80 (top, left, bottom,
 // right). The 2-bit vertMerge field (tcgrf bits 5–6): 1 = continuation, 3 = restart.
 // Bits 0 and 1 are the horizontal merge of Word 97 (TCGRF fFirstMerged,
 // fMerged), which Word still reads in a file that uses it; bits 7–8 vertAlign
-// (0 top, 1 centre, 2 bottom) — every cell of F11 is centred.
+// (0 top, 1 centre, 2 bottom) — every cell of F11 is centred. Bits 2–4 between them are
+// its text flow.
 function parseTc80(d: Uint8Array, off: number): DocTc {
   const tcgrf = u16(d, off);
   const vm = (tcgrf >> 5) & 0x3;
   const hMerge = (tcgrf & 0x2) !== 0 ? 'merged' : (tcgrf & 0x1) !== 0 ? 'first' : undefined;
   const va = (tcgrf >> 7) & 0x3;
   const vertAlign = va === 1 ? 'center' : va === 2 ? 'bottom' : undefined;
+  const textFlow = TEXT_FLOWS.get((tcgrf >> 2) & 0x7);
   const top = tcEdge(d, off + 4);
   const left = tcEdge(d, off + 8);
   const bottom = tcEdge(d, off + 12);
@@ -2422,6 +2451,7 @@ function parseTc80(d: Uint8Array, off: number): DocTc {
     ...(vm === 1 ? { vMerge: 'continue' as const } : {}),
     ...(hMerge ? { hMerge } : {}),
     ...(vertAlign ? { vertAlign } : {}),
+    ...(textFlow ? { textFlow } : {}),
   };
 }
 
@@ -3159,6 +3189,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   const brc: { [K in (typeof PARA_BRC_SIDES)[number]]?: DocParaEdge } = {};
   const cellColors = new Map<'top' | 'left' | 'bottom' | 'right', { op: number; len: number }>();
   let cellBrcTypes: { op: number; len: number } | undefined;
+  const textFlows: Array<{ first: number; lim: number; code: number }> = [];
   let listIlfo: number | undefined;
   let listIlvl: number | undefined;
   let widowControl: boolean | undefined;
@@ -3178,6 +3209,7 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     frameHSpaceTwips?: number;
     frameVSpaceTwips?: number;
     frameDcs?: number;
+    frameTextFlow?: DocTextFlow;
   } = {};
   let rowHeader: boolean | undefined;
   let cantSplit: boolean | undefined;
@@ -3293,6 +3325,12 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
       case SPRM_P_DYA_FROM_TEXT:
         frame.frameVSpaceTwips = i16(d, s.op);
         break;
+      case SPRM_P_FRAME_TEXT_FLOW: {
+        const flow = TEXT_FLOWS.get(u16(d, s.op) & 0x7);
+        if (flow) frame.frameTextFlow = flow;
+        else delete frame.frameTextFlow;
+        break;
+      }
       case SPRM_P_DCS:
         frame.frameDcs = u16(d, s.op);
         break;
@@ -3392,6 +3430,9 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
       case SPRM_T_TABLE_BORDERS:
         tableBorders97 = tableBorders(d, s.op, s.len, 8) ?? tableBorders97;
         break;
+      case SPRM_T_TEXT_FLOW:
+        textFlows.push({ first: d[s.op]!, lim: d[s.op + 1]!, code: u16(d, s.op + 2) });
+        break;
       case SPRM_T_CELL_BRC_TYPE:
         cellBrcTypes = { op: s.op, len: s.len };
         break;
@@ -3410,6 +3451,17 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   if (cellDescriptors && cellBrcTypes) {
     const at = cellBrcTypes;
     cellDescriptors = cellDescriptors.map((tc, i) => retypeTc(tc, i, d, at));
+  }
+  // …and each range of cells whose flow is stated apart, over the TC80s'.
+  if (cellDescriptors && textFlows.length > 0) {
+    cellDescriptors = cellDescriptors.map((tc, i) => {
+      // The last one that names the cell.
+      const stated = textFlows.filter(({ first, lim }) => i >= first && i < lim).pop();
+      if (!stated) return tc;
+      const { textFlow: _, ...rest } = tc;
+      const textFlow = TEXT_FLOWS.get(stated.code);
+      return { ...rest, ...(textFlow ? { textFlow } : {}) };
+    });
   }
   // Word 2000 on writes both; the Brcs' exact colours win where they are.
   const tableBordersOf = tableBorders97 ?? tableBorders80;

@@ -4185,6 +4185,11 @@ export interface SectionProperties {
    */
   readonly textDirection?: 'tbRl' | 'btLr';
   /**
+   * §17.6.20 `tbRlV`, `tbLrV` — the section's lines run down, each to the right of the one
+   * before. They are drawn level, which is reported as a loss.
+   */
+  readonly undrawnTextDirection?: 'tbRlV' | 'tbLrV';
+  /**
    * §17.6.5 `w:docGrid` — the line grid a `lines`/`linesAndChars` section rules
    * its text onto, as the pitch in points. Every line of the section's text is
    * as tall as a whole number of these, however tall its own font makes it.

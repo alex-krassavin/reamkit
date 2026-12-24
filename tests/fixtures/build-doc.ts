@@ -117,6 +117,7 @@ export interface DocParaFormat {
     readonly hSpaceTwips?: number;
     readonly vSpaceTwips?: number;
     readonly dcs?: number;
+    readonly textFlow?: number; // sprmPFrameTextFlow
   };
   // The paragraph's shading as Word writes it: `shd80` a Shd80 (icoFore,
   // icoBack << 5, ipat << 10) for sprmPShd80; `shd` the cvFore and cvBack
@@ -141,10 +142,12 @@ export interface DocParaFormat {
     // Word 97's horizontal merge: the first cell of a run (fFirstMerged) and the
     // cells merged into it (fMerged).
     readonly hMerge?: 'first' | 'merged';
+    readonly textFlow?: number; // tcgrf bits 2–4
   }>;
   // sprmTCellBrcType — each cell's four border types (top, left, bottom, right),
   // cell after cell; the cells past the end are left out, as Word does.
   readonly cellBrcTypes?: ReadonlyArray<readonly [number, number, number, number]>;
+  readonly cellTextFlows?: ReadonlyArray<readonly [number, number, number]>; // sprmTTextFlow: itcFirst, itcLim, tf
   readonly rowHeader?: boolean; // sprmTTableHeader — the row repeats on each page
   readonly rowCantSplit?: boolean; // sprmTFCantSplit
   readonly rowHeightTwips?: number; // sprmTDyaRowHeight — negative = exact
@@ -1280,6 +1283,7 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
     ];
     sprm(0xc64d, 10, ...u32(run.shd.fore), ...u32(run.shd.back), ...i16(run.shd.ipat));
   }
+  if (fr?.textFlow !== undefined) sprm(0x443a, ...i16(fr.textFlow)); // sprmPFrameTextFlow
   if (fr?.vSpaceTwips !== undefined) sprm(0x842e, ...i16(fr.vSpaceTwips)); // sprmPDyaFromText
   if (fr?.hSpaceTwips !== undefined) sprm(0x842f, ...i16(fr.hSpaceTwips)); // sprmPDxaFromText
   // sprmTDefTable (a long-operand sprm) goes before the table flags so the reader
@@ -1293,7 +1297,8 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
       for (const tc of run.cellTc) {
         const tcgrf =
           (tc.vMerge === 'restart' ? 0x60 : tc.vMerge === 'continue' ? 0x20 : 0) |
-          (tc.hMerge === 'first' ? 0x01 : tc.hMerge === 'merged' ? 0x02 : 0);
+          (tc.hMerge === 'first' ? 0x01 : tc.hMerge === 'merged' ? 0x02 : 0) |
+          ((tc.textFlow ?? 0) << 2);
         content.push(
           ...i16(tcgrf),
           ...i16(0), // wWidth
@@ -1320,6 +1325,7 @@ function buildPapxGrpprl(run: DocParaFormat): Uint8Array {
     }
     sprm(0xd612, shd.length & 0xff, ...shd); // sprmTDefTableShd
   }
+  for (const [first, lim, flow] of run.cellTextFlows ?? []) sprm(0x7629, first, lim, flow, 0);
   if (run.cellBrcTypes) {
     const types = run.cellBrcTypes.flat();
     sprm(0xd662, types.length & 0xff, ...types); // sprmTCellBrcType

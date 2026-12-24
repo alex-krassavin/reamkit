@@ -5191,7 +5191,8 @@ function sectPrXml(s: SectionProperties, hf: HeaderFooterRefs): string {
   if (s.titlePg) parts.push('<w:titlePg/>');
   // §17.6.20 — which way the lines run, after the title-page toggle as
   // CT_SectPr orders them.
-  if (s.textDirection) parts.push(`<w:textDirection w:val="${s.textDirection}"/>`);
+  const direction = s.textDirection ?? s.undrawnTextDirection;
+  if (direction) parts.push(`<w:textDirection w:val="${direction}"/>`);
   // §17.6.5 — the grid the section's lines stand on, all but those of a
   // paragraph that says `w:snapToGrid w:val="0"`. Left out, a page ruled at 18pt
   // came back at its fonts' own line heights.

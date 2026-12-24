@@ -84,6 +84,7 @@ import { poElementToFlat } from '@/word/po-to-flat';
 import { parseRunProperties } from '@/word/run-properties';
 import { parseBorders, parseTable } from '@/word/table-parser';
 import { FORMATS } from '@/word/numbering-parser';
+import { sectionDirection } from '@/word/vertical-words';
 import { noteNumberFormat, noteNumbering } from '@/word/settings-parser';
 
 const decoder = new TextDecoder('utf-8');
@@ -536,7 +537,7 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
   let sectionStart: SectionProperties['sectionStart'];
   let pageBorders: SectionProperties['pageBorders'];
   let gridLinePitchPt: Pt | undefined;
-  let textDirection: SectionProperties['textDirection'];
+  let direction: ReturnType<typeof sectionDirection> = {};
   const headers: Array<HeaderFooterReference> = [];
   const footers: Array<HeaderFooterReference> = [];
 
@@ -659,8 +660,7 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
     } else if (poIs(child, 'w:textDirection')) {
       // §17.6.20 — the section's lines run down the sheet, each to the left
       // of the one before. `lrTb`, the default, says nothing.
-      const val = poAttr(child, 'val');
-      if (val === 'tbRl' || val === 'btLr') textDirection = val;
+      direction = sectionDirection(poAttr(child, 'val'));
     }
   }
 
@@ -690,7 +690,7 @@ function parseSectPrNode(sectPr: PoNode): SectionProperties {
     ...(footnoteColumns !== undefined ? { footnoteColumns } : {}),
     ...(pageBorders ? { pageBorders } : {}),
     ...(gridLinePitchPt !== undefined ? { gridLinePitchPt } : {}),
-    ...(textDirection ? { textDirection } : {}),
+    ...direction,
   };
 }
 

@@ -661,12 +661,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   Word breaks them. **Sections** come from the `PlcfSed`: each starts where it says
   — a new page, an odd or even one, the next column or the page in hand — on its
   own paper size, inside its own margins and gutter, in its own columns with the
-  rule between them. **Tables** are reconstructed too — the in-table paragraphs
+  rule between them, its lines level or down the sheet. **Tables** are reconstructed too — the in-table paragraphs
   (marked by the `fInTable` / `fTtp` PAPX flags, cells delimited by the `0x07`
   cell mark, a cell holding as many paragraphs as come before its mark) become a
   row-and-cell grid laid on the cell edges of every row, so a cell that spans
   columns in one row only keeps its span, with **per-cell borders, horizontal and
-  vertical merges and vertical alignment** (the table definition's `TC80` array),
+  vertical merges, vertical alignment and turned text** (the table definition's `TC80` array),
   **per-cell background shading** (`sprmTDefTableShd`'s `cvBack` fill), **repeated
   header rows**, rows that may not break and **row heights**, the cell padding and
   the table's indent — and **inline images**

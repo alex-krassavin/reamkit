@@ -6318,6 +6318,23 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/hidden-cell-marks.test.ts`.
 
+### The direction of a `.doc`'s cells, frames and sections — 2026-12-24, reamkit 1.40.1 (v1 after 783c516)
+
+- **Was:** a `.doc`'s turned cells, frames and sections were drawn level, with no loss told.
+- **Now read** (`TEXT_FLOWS` of `doc-text.ts`): the text flow of a cell (`tcgrf` bits 2 to 4, and `sprmTTextFlow` 0x7629 over
+  it, the last range that names the cell), of a frame (`sprmPFrameTextFlow` 0x443A) and of a section (`sprmSTextFlow` 0x5033).
+  1 is `tbRl`, 3 `btLr`, 5 `tbRlV`; 0, 4 and any other are level. They are drawn, written and told of as a `.docx`'s.
+- **By [MS-DOC]** (TextFlow, CellRangeTextFlow, FrameTextFlowOperand). The bits of `tcgrf` are DEDUCED: the three left
+  between the horizontal and the vertical merge.
+- **Sections, INFERRED from the numbers:** `sprmSTextFlow` holds an MSOTXFL, in which 1 and 3 are both down, 3 with every
+  letter turned. That is what Word makes of a `.docx` section's `tbRl` and `btLr` (our ea3), so it has one number for each
+  name in cells and sections alike.
+- **A section whose lines run from the left** (`tbRlV`, `tbLrV`, a `.doc`'s 5) is still drawn level, now with a loss told,
+  and a written `.docx` keeps its direction (`SectionProperties.undrawnTextDirection`).
+- **Not done:** a level flow whose East Asian letters alone are turned (4, `lrTbV`): neither drawn nor told.
+- **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
+- **Skills, docs:** `guides/scope.md`; no option changes.
+
 ### Which lines have East Asian letters upright in Word, measured — 2026-12-24, reamkit 1.40.1 (v1 after 783c516)
 
 - **Corrects** "The loss of East Asian letters in lines that run down" below, which had cells, frames and `btLr` sections wrong.
@@ -6334,8 +6351,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   `tbRlV`). `tbRl` cells and frames and `btLr` sections are drawn as Word has them, and no loss is told of them any more. A
   written `.docx` keeps `tbRlV`, and a slide's cell with `eaVert` or `mongolianVert` goes back so.
 - **Not done:** drawing the letters upright; the lines of `tbLrV`, which run from the left; `tbRlV` and `tbLrV` sections, which
-  are read as level; `lrTbV`; a frame with `tbLrV` (not measured); the words of a `.doc`'s turned cells and sections, which
-  are drawn level with no loss told.
+  are drawn level (told of since, in the entry above); `lrTbV`; a frame with `tbLrV` (not measured).
 - **Counted:** no `.docx` of the corpus states any of the `V` forms, and no page changes.
 - **Skills, docs:** none; no option changes.
 

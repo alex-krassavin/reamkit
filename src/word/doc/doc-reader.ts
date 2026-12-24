@@ -85,6 +85,7 @@ import type {
   DocTab,
   DocTableBorders,
   DocTc,
+  DocTextFlow,
 } from '@/word/doc/doc-text';
 
 import { FEATURES, ResourceStore, pt, twipsToPt } from '@/core/ir';
@@ -107,7 +108,7 @@ import { textPathBody, textPathPaint } from '@/word/word-art';
 import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
 import { stBorderRule } from '@/word/st-border';
 import { tellOnce } from '@/core/drawingml/shape-losses';
-import { tellOfVerticalWords } from '@/word/vertical-words';
+import { sectionDirection, tellOfVerticalWords } from '@/word/vertical-words';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -593,6 +594,7 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
       margins: toMargins(sec?.margins),
       ...bands(index),
       ...(sec?.titlePage ? { titlePg: true } : {}),
+      ...sectionDirection(sec?.textFlow),
       ...(content.facingPages ? { evenAndOddHeaders: true } : {}),
       ...(sectionStart ? { sectionStart } : {}),
       ...(sec?.columns ? { columns: toColumns(sec.columns) } : {}),
@@ -958,6 +960,7 @@ interface RawCell {
   readonly vMergeRaw: 'restart' | 'continue' | undefined;
   readonly hMergeRaw: 'first' | 'merged' | undefined;
   readonly vertAlign: 'center' | 'bottom' | undefined;
+  readonly textFlow: DocTextFlow | undefined;
   readonly gridCol: number;
   colSpan: number;
   merge?: CellMerge;
@@ -1000,6 +1003,7 @@ function buildRawRow(
       vMergeRaw: tc?.vMerge,
       hMergeRaw: tc?.hMerge,
       vertAlign: tc?.vertAlign,
+      textFlow: tc?.textFlow,
       gridCol,
       colSpan,
     };
@@ -1032,6 +1036,7 @@ function buildRawRow(
       vMergeRaw: undefined,
       hMergeRaw: undefined,
       vertAlign: undefined,
+      textFlow: undefined,
       gridCol: gridBefore,
       colSpan: 1,
     });
@@ -1095,6 +1100,10 @@ function toTableCell(raw: RawCell): TableCell {
       ...(raw.shading ? { shading: { colorHex: raw.shading } } : {}),
       ...(raw.merge ? { merge: raw.merge } : {}),
       ...(raw.vertAlign ? { verticalAlign: raw.vertAlign } : {}),
+      ...(raw.textFlow
+        ? { textDirection: raw.textFlow === 'btLr' ? ('vert270' as const) : ('vert' as const) }
+        : {}),
+      ...(raw.textFlow === 'tbRlV' ? { uprightEastAsian: true as const } : {}),
     },
     content: raw.content,
   };
@@ -1796,12 +1805,12 @@ const WR: ReadonlyArray<FrameProperties['wrap']> = [
  * 97 (2026-12-16) writes `sprmPPc` with the anchors, `sprmPDxaAbs`/
  * `sprmPDyaAbs` for a place other than 0 (an alignment as a negative code),
  * `sprmPDxaWidth`, `sprmPWHeightAbs` (bit 15: at least), `sprmPWr`,
- * `sprmPDxaFromText`/`sprmPDyaFromText` and, for a drop cap, `sprmPDcs`
+ * `sprmPDxaFromText`/`sprmPDyaFromText`, `sprmPFrameTextFlow` and, for a drop cap, `sprmPDcs`
  * (fdct 1 drop, 2 margin; then the lines) — and reads it back as the same
  * frame. Those of a table's paragraphs are the table's: Word 97 floated one so
  * (see `withFramedTables`).
  */
-function withFrame(p: DocParaProps): { frame?: FrameProperties } {
+function withFrame(p: DocParaProps): Pick<ParagraphProperties, 'frame' | 'textDirection'> {
   const dcs = p.frameDcs ?? 0;
   const dropCap = (dcs & 7) === 1 ? 'drop' : (dcs & 7) === 2 ? 'margin' : undefined;
   const pc = p.framePc;
@@ -1827,7 +1836,8 @@ function withFrame(p: DocParaProps): { frame?: FrameProperties } {
     ...(dropCap && dcs >> 3 > 0 ? { lines: dcs >> 3 } : {}),
   };
   // Each paragraph of a frame says all of it, so one that makes none is none.
-  return isTextFrame(frame) ? { frame } : {};
+  if (!isTextFrame(frame)) return {};
+  return { frame, ...(p.frameTextFlow ? { textDirection: p.frameTextFlow } : {}) };
 }
 
 // [MS-DOC] TabJC → the stop's alignment. A bar tab (4) draws a rule and places
