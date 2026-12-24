@@ -1657,7 +1657,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** no workbook, .xlsx or .xls, has a cell, a note, a header or a drawing in one of these fonts; none changes.
 - **Inferred:** that Excel reads no further than Latin-1, as Word does for a font a document names: `€` and the other signs of
   80 to 9F in code page 1252 stay as written, though the fonts have pictures there.
-- **Open:** a `#` that stands for a number too wide is not in the symbol font, and the room for digits is that of digits. Headers and footers
+- **Open:** a `#` that stands for a number too wide is not in the symbol font, and the room for digits is that of digits (Symbol's letters: next entries). Headers and footers
   draw these fonts' signs since they use the face they name (their own entry).
 - **Skills, docs:** `scope.md`, cell formatting. supply-fonts speaks of Word's documents only and holds.
 - **Checks:** `tests/sheet-symbol-fonts.test.ts`, nine, seven failing on the code before.
@@ -3139,6 +3139,18 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Compared:** all 654 books written before and after: nothing read of a copy differs that did not before, no part fails a schema it did not fail before. No page changes.
 - **LibreOffice's prints** of 176 originals and their copies: 127 alike, 125 before; none is worse than before. Three files ran into the time limit, broken or very large ones.
 - **Both profiles:** the same. **Checks:** `tests/xlsx-writer-sheet-settings.test.ts` (13 cases, all failing on the code before), `tests/xlsx-writer-keeps.test.ts`.
+
+### Symbol's letters and digits on a sheet have serifs — 2026-12-25, reamkit 1.40.1 (v1 after the theme's fonts of a header)
+
+- **Change:** a cell, a note, a header or an .xls text box set in Symbol is drawn in the stand-in for Times New Roman, once its codes are read as what they show.
+  α, β and 1234 were in the default sans, the stand-in of every name without one of its own (`withSheetSymbolsRead`, src/excel/symbol-words.ts).
+- **Excel for Mac** printed our probe w13-headers.xlsx so: α and `1234` of Symbol are Times's shapes. LibreOffice's print of the same book has them in Liberation Serif.
+- **Written .xlsx:** still names Symbol and has its codes; the face is chosen for the page only.
+- **Slides and documents:** as before. Word's rule for Symbol is its own; slides use the default sans (one .pptx of 484 in the corpus names the font).
+- **Corpus:** no workbook has a word in Symbol; none changes.
+- **Open:** a number in Wingdings too wide for its column: Excel shows `##`, two of the font's scissors, and Ream draws the four signs of `1234`. How wide the font's digits are is asked in probe s15.
+- **Skills, docs:** `scope.md` says that such words show what the font draws, which holds.
+- **Checks:** `tests/sheet-symbol-fonts.test.ts`, one more, failing on the code before.
 
 ### In a sheet's header `-` is the font of the theme's body and `+` the one of its headings — 2026-12-25, reamkit 1.40.1 (v1 after the underlines)
 

@@ -62,6 +62,34 @@ describe('a cell in a symbol font', () => {
     expect(words(readXlsxToSheetDoc(book))).toEqual(['✓🗶 ●✓', 'αβ', '✔', '🗸', '▲▼', 'ü', '🗁']);
   });
 
+  it('has the letters and the digits of Times where the font is Symbol', () => {
+    const doc = readXlsxToSheetDoc(
+      buildXlsx({
+        stylesXml,
+        rows: [
+          [
+            { value: 'a', styleIndex: 2 },
+            { value: 12, styleIndex: 2 },
+            { value: 'ü', styleIndex: 1 },
+          ],
+        ],
+        headerFooter: { oddHeader: '&C&"Symbol,Regular"a' },
+      }),
+    );
+    const faces = shown(doc).map(([run]) => [run?.text, run?.properties.fontFamily?.ascii]);
+    expect(faces).toEqual([
+      ['α', 'Times New Roman'],
+      ['12', 'Times New Roman'],
+      ['✓', 'Wingdings'],
+    ]);
+    const [header] = [...(projectSheetDoc(doc).headersFooters?.values() ?? [])].flat();
+    expect(header).toMatchObject({
+      paragraph: {
+        runs: [{ text: 'α', properties: { fontFamily: { ascii: 'Times New Roman' } } }],
+      },
+    });
+  });
+
   it('says so in a PDF and in Markdown', async () => {
     const source = Ream.parse(book);
     const { losses } = await source.convertWithReport('pdf');

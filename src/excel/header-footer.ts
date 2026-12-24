@@ -19,11 +19,11 @@ import type { Loss } from '@/core/ir/loss';
 import type { SheetThemeFaces } from '@/core/ir/sheet';
 import type { XlsxFont } from '@/core/spreadsheet-model';
 
-import { withLineSymbolsRead } from '@/core/drawingml/symbol-text';
 import { pt } from '@/core/ir';
 import { FEATURES } from '@/core/ir/features';
 import { NO_DAY } from '@/excel/formula';
 import { runPropsOfFont } from '@/excel/print-model';
+import { withSheetSymbolsRead } from '@/excel/symbol-words';
 
 // §18.3.1.55 — the theme-colour order a header/footer's `&K` reference indexes,
 // which is the workbook's own (§18.8.3): background first, then text.
@@ -228,7 +228,7 @@ function splitLines(runs: ReadonlyArray<Run>): Array<Array<Run>> {
       if (text.length > 0) lines[lines.length - 1]!.push({ ...run, text });
     }
   }
-  return lines.map(withLineSymbolsRead);
+  return lines.map(withSheetSymbolsRead);
 }
 
 // Single-pass scan of the &-code string. The default region (before any &L/&C/&R)

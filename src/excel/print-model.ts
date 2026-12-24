@@ -67,7 +67,6 @@ import { piecesOf } from '@/excel/shared-strings-parser';
 import { FEATURES } from '@/core/ir/features';
 import { eighthPtToPt, halfPtToPt, pt, twipsToPt } from '@/core/ir';
 import { firstStrongDirection } from '@/core/bidi';
-import { withLineSymbolsRead } from '@/core/drawingml/symbol-text';
 import { langOfCharset } from '@/core/fonts/scripts';
 import {
   applyTextFormat,
@@ -93,6 +92,7 @@ import {
 } from '@/excel/column-bands';
 import { buildConditionalFormatter, mirroredDataBar } from '@/excel/conditional-format';
 import { drawnUnderline, isForAccounts } from '@/excel/underline';
+import { withSheetSymbolsRead } from '@/excel/symbol-words';
 
 /**
  * Excel "character width" → twips: the default font's Maximum Digit Width,
@@ -2729,7 +2729,7 @@ function gridBody(
         shownRuns.length === 0
           ? []
           : splitCellLines(shownRuns, wrapText)
-              .map(withLineSymbolsRead)
+              .map(withSheetSymbolsRead)
               .map((runs) => ({
                 kind: 'paragraph' as const,
                 paragraph: {
