@@ -56,8 +56,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Grande are set in Arimo widened to their own width (about a tenth, cut by
    cut), and Lucida Console and Lucida Sans Typewriter in Cousine widened to
    their 1234 of 2048 units, and Consolas in Cousine narrowed to its 1126, so
-   their lines end where Word ends them. AppleMyungjo's Latin is set in Tinos
-   widened to its own width, about a sixth, cut by cut; AppleGothic's in Arimo
+   their lines end where Word ends them. Verdana, Garamond, Impact and
+   thirteen more take one factor a cut over Arimo or Tinos, a word staying 3 to
+   6 % off; a font you supply is never scaled. AppleMyungjo's Latin is set in
+   Tinos, wider by about a sixth, cut by cut; AppleGothic's in Arimo
    widened by 4 %, STSong's in Tinos by 2 %. Times New Roman's and Arial's
    Hebrew is set in Tinos and Arimo narrowed to those faces' widths, by about
    12 % and 8 %, cut by cut, in every profile. Their Arabic and Courier New's,

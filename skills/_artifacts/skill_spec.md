@@ -7245,6 +7245,31 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### Verdana, Garamond and thirteen others at their own widths — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** sixteen families of Office for which no open face of their widths is carried are laid out and drawn at one factor a
+  cut over the stand-in (`OWN_WIDTH_SCALES`, `src/core/fonts/remote-fonts.ts`): Verdana, Tahoma (bold alone), Garamond, Book
+  Antiqua, Palatino Linotype, Century Gothic (regular alone), Century Schoolbook, Constantia, Gill Sans MT, Franklin Gothic Book and
+  Medium, Rockwell, Perpetua, News Gothic MT, Lucida Bright, Impact. They stood at the stand-in's widths: Verdana 12 % too narrow
+  (16 % in bold), Garamond's italic 26 % too wide.
+- **The number** is the width of 23 600 words of English prose in the face over their width in the stand-in's cut, bare widths
+  without pairs, for Word breaks its lines by the bare widths (probe wid1, 24 of 24 lines). A word then stays 3 to 6 % off.
+  Nothing else of the faces is stored.
+- **Left out**, by the same measure: Trebuchet MS, Tahoma's regular and bold italic, Century Gothic's italics, Comic Sans MS (it
+  has Comic Relief): the factor wins nothing there, or helps English and harms Russian.
+- **Stand-in changed:** Constantia and Perpetua are set in Tinos, which they are serifs like; they were in Arimo. Rockwell and
+  Lucida Bright stay in Arimo, where their words come nearer.
+- **The whole name counts:** only words for bold and italic are taken off (`ownWidthsOf`). Franklin Gothic Heavy and Rockwell
+  Extra Bold are other widths and get no factor.
+- **Only over our own stand-ins** (`isSubstituteFace`, by the PostScript name): a face the document embeds, the caller supplies
+  or a provider answers with is as wide as it is.
+- **Corpus:** 22 of the 348 Word files that name such a face change, 46 of 549 decks and sheets, none its page count. Under
+  'word' lines breaking elsewhere than in LibreOffice go from 529 to 138, in 53379.doc from 470 to 87; drawing.docx stands 20 pt
+  off instead of 48. Decks and sheets: 1316 to 1175. Further off: themes.pptx, where LibreOffice has not the faces either, and
+  five files by 0.04 to 0.42 pt.
+- **Since:** every version up to 1.40.1. **Checks:** `tests/own-widths.test.ts`, `tests/font-families.test.ts`.
+- **Skills:** `supply-fonts` names the faces and says whose font is not scaled. **Docs:** the scope page.
+
 ### A document that names a stand-in is set in it — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** a document that names Carlito, Caladea, Tinos, Cousine or Noto Serif itself, as LibreOffice writes them into what

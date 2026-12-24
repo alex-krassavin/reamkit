@@ -19,10 +19,10 @@ const SCALE = 1126 / 1229;
 /** Cousine as far as these tests need it: a cell of 0.6 em. */
 const MONO = FontRegistry.fromBytes({
   regular: buildTrueType({
-    family: 'Test Mono',
+    family: 'Cousine',
     bold: false,
     italic: false,
-    postScriptName: 'TestMono',
+    postScriptName: 'Cousine-Regular',
     glyphs: [
       { codePoints: [0x20], outline: [], advance: 600 },
       ...[...'abcdefghijklmnopqrstuvwxyz();='].map((c) => ({

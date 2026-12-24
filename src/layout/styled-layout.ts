@@ -72,7 +72,7 @@ import type {
   TurnedCellText,
 } from '@/core/document-model';
 import type { BidiMarkGlyphs, FontRegistry, FontVariant, ParsedTtf } from '@/core/font';
-import type { FamilyKey, SubstituteKey } from '@/core/fonts';
+import type { FamilyKey, FamilyStyle, SubstituteKey } from '@/core/fonts';
 import type { FontSlot, SlotHint } from '@/core/fonts/scripts';
 import type { SlideFace } from '@/core/fonts/slide-face-lines';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
@@ -224,6 +224,7 @@ import {
   companionOf,
   companionScale,
   hasMetricTwin,
+  isSubstituteFace,
   resolveFamilyStyle,
   scriptFaceWidthScale,
   scriptWidthScale,
@@ -12335,12 +12336,7 @@ function runFontKeyAndParsed(
     const face = {
       fontKey: `${key}:${variant}`,
       parsed,
-      ...syntheticFace(
-        variant,
-        wantBold,
-        wantItalic,
-        named.widthScales?.[variant] ?? named.widthScale,
-      ),
+      ...syntheticFace(variant, wantBold, wantItalic, ownWidth(named, parsed, variant)),
     };
     return wordBold ? wordBoldOfNamed(face, ascii) : face;
   }
@@ -12349,10 +12345,23 @@ function runFontKeyAndParsed(
   const face = {
     fontKey: variant,
     parsed,
-    ...syntheticFace(variant, bold, italic, named.widthScales?.[variant] ?? named.widthScale),
+    ...syntheticFace(variant, bold, italic, ownWidth(named, parsed, variant)),
   };
   return wordBold ? wordBoldOfNamed(face, ascii) : face;
 }
+
+/**
+ * How much wider or narrower a face is drawn for the widths of the one a name
+ * asks for: those of the name's own cut where our substitute draws it, or of a
+ * condensed name.
+ */
+const ownWidth = (
+  named: FamilyStyle,
+  parsed: ParsedTtf,
+  variant: FontVariant,
+): number | undefined =>
+  (isSubstituteFace(parsed.postScriptName, named.key) ? named.widthScales?.[variant] : undefined) ??
+  named.widthScale;
 
 /**
  * The face a CHARACTER falls back to when the run's own has no glyph for it.

@@ -1309,7 +1309,10 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Renderer-compatibility `layoutProfile`** (`'word'` / `'libreoffice'`) — matches how a
   target renderer measures text, breaks it into lines and stacks the lines; with the
   metric-compatible open substitutes (Carlito / Caladea / Gelasio / Comic Relief / Arimo / Tinos / Cousine) this
-  tracks the target closely **without its private font metrics**. Under the default
+  tracks the target closely **without its private font metrics**. Verdana, Garamond, Century
+  Schoolbook, Gill Sans MT and other faces no open one is as wide as are set in Arimo or Tinos
+  at one width factor a style, which leaves a word 3 to 6 % off, so a line may still break a
+  word earlier or later there; a font you supply is not scaled. Under the default
   profile a document Word sets — a `.docx` or a `.doc` — stands its lines as Word
   does, from a table of the line Word gives each family it is known for; `'word'`
   stands every document's lines that way, and `'libreoffice'` takes each line from

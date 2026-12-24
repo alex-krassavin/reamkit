@@ -440,6 +440,8 @@ const SERIF = new Set([
   'book antiqua',
   'palatino',
   'pt serif',
+  'constantia',
+  'perpetua',
   'minion pro',
   'serif',
   // The Hebrew faces of Windows whose letters have serifs, and whose Latin is
@@ -754,19 +756,22 @@ export interface FamilyStyle {
   /**
    * …or a face of its own width, wider or narrower than the substitute in each
    * of its four cuts, as the fraction of the substitute cut's advance it sets
-   * at (see {@link OWN_WIDTH_SCALES}). Where set, it is read before
-   * {@link widthScale}, by the cut the substitute draws.
+   * at (see {@link OWN_WIDTH_SCALES}); a cut that is left out is as wide as the
+   * substitute's, or nearly. Read before {@link widthScale}, by the cut the
+   * substitute draws, and only where the substitute draws it (see
+   * {@link isSubstituteFace}).
    */
-  readonly widthScales?: Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>>;
+  readonly widthScales?: WidthScales;
 }
+
+/** By the cut that draws: a face's widths, as a fraction of the substitute's. */
+export type WidthScales = Readonly<Partial<Record<FontVariant, number>>>;
 
 /** Arial Narrow's advance widths, as a fraction of Arial's. */
 const NARROW_SCALE = 0.82;
 
 /** The same fraction in every cut. */
-const everyCut = (
-  scale: number,
-): Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>> => ({
+const everyCut = (scale: number): WidthScales => ({
   regular: scale,
   bold: scale,
   italic: scale,
@@ -805,10 +810,18 @@ const everyCut = (
 // wider than Tinos, its figures narrower. Word has no bold or italic of
 // either: our probes agothic2 and stsong2 set the italic at the upright's
 // width and the bold a fiftieth of an em wider a glyph (16.12).
-const OWN_WIDTH_SCALES: ReadonlyMap<
-  string,
-  Readonly<Record<'regular' | 'bold' | 'italic' | 'boldItalic', number>>
-> = new Map([
+//
+// Verdana and those after it, for which no open face of their widths is
+// carried: one number a cut, the width of 23 600 words of English prose in the
+// face over their width in the cut that stands in for it. It leaves a word 3
+// to 6 % off, where Verdana's were 12 and 16 % too narrow and Garamond's
+// italic 26 % too wide; Word breaks its lines by the bare widths of the face
+// (probe wid1, 24.12). A cut is left out where the number wins nothing: within
+// a hundredth of one, or as in Tahoma's regular, whose widths differ letter by
+// letter and not as a whole; and so are Trebuchet MS and Century Gothic's
+// italic, better in English and worse in Russian. Franklin Gothic Book and
+// Medium have no bold: theirs is the regular made heavier, and as wide.
+const OWN_WIDTH_SCALES: ReadonlyMap<string, WidthScales> = new Map<string, WidthScales>([
   ['lucida sans unicode', { regular: 1.0997, bold: 1.0325, italic: 1.0997, boldItalic: 1.0325 }],
   ['lucida sans', { regular: 1.0979, bold: 1.0846, italic: 1.0923, boldItalic: 1.0857 }],
   ['lucida grande', { regular: 1.0997, bold: 1.0932, italic: 1.0997, boldItalic: 1.0932 }],
@@ -818,7 +831,58 @@ const OWN_WIDTH_SCALES: ReadonlyMap<
   ['applemyungjo', { regular: 1.1711, bold: 1.1011, italic: 1.1658, boldItalic: 1.1383 }],
   ['applegothic', { regular: 1.0414, bold: 0.9692, italic: 1.0414, boldItalic: 0.9692 }],
   ['stsong', { regular: 1.018, bold: 0.9569, italic: 1.0132, boldItalic: 0.9894 }],
+  ['verdana', { regular: 1.1529, bold: 1.1919, italic: 1.1527, boldItalic: 1.1918 }],
+  ['tahoma', { bold: 1.0604 }],
+  ['garamond', { regular: 0.9684, italic: 0.825, boldItalic: 0.9597 }],
+  ['book antiqua', { regular: 1.1019, bold: 1.0638, boldItalic: 1.0768 }],
+  ['palatino linotype', { regular: 1.1006, bold: 1.0637, boldItalic: 1.0768 }],
+  ['century gothic', { regular: 1.0888 }],
+  ['century schoolbook', { regular: 1.1553, bold: 1.2147, italic: 1.136, boldItalic: 1.2383 }],
+  ['constantia', { regular: 1.0791, bold: 1.1021, italic: 1.047, boldItalic: 1.1267 }],
+  ['gill sans mt', { regular: 0.924, bold: 0.9826, italic: 0.8543, boldItalic: 0.9242 }],
+  ['franklin gothic book', { regular: 0.9492, bold: 0.8831, italic: 0.9535, boldItalic: 0.8871 }],
+  ['franklin gothic medium', { regular: 0.9634, bold: 0.8963, italic: 0.962, boldItalic: 0.8949 }],
+  ['rockwell', { regular: 1.0345, bold: 1.0267 }],
+  ['perpetua', { regular: 0.9054, italic: 0.8011, boldItalic: 0.9471 }],
+  ['news gothic mt', { regular: 1.0593 }],
+  ['lucida bright', { regular: 1.1018, bold: 1.0636, italic: 1.0827, boldItalic: 1.0592 }],
+  ['impact', { regular: 0.9098, bold: 0.8464, italic: 0.9098, boldItalic: 0.8464 }],
 ]);
+
+/**
+ * The widths a name has of its own ({@link OWN_WIDTH_SCALES}), read with only
+ * the words for bold and italic taken off its end: `Franklin Gothic Medium` and
+ * `Rockwell Extra Bold` are families beside `Franklin Gothic Book` and
+ * `Rockwell`, and of other widths.
+ */
+function ownWidthsOf(name: string): WidthScales | undefined {
+  const words = wordsOf(name);
+  while (words.length > 1 && CUT_WORDS.has(words[words.length - 1]!)) words.pop();
+  return OWN_WIDTH_SCALES.get(words.join(' '));
+}
+const CUT_WORDS: ReadonlySet<string> = new Set([
+  'bold',
+  'semibold',
+  'demibold',
+  'italic',
+  'oblique',
+  'regular',
+]);
+
+/**
+ * Whether a face is one of a curated family, or the one its widths were drawn
+ * to: what {@link FamilyStyle.widthScales} are measured against. A caller's own
+ * font is not, and is drawn as wide as it is.
+ *
+ * @param postScriptName The face's PostScript name.
+ * @param key            The family.
+ */
+export function isSubstituteFace(postScriptName: string, key: FamilyKey): boolean {
+  const alike = { arimo: 'LiberationSans', tinos: 'LiberationSerif', cousine: 'LiberationMono' };
+  const names = [FAMILIES[key].file, ...(key in alike ? [alike[key as keyof typeof alike]] : [])];
+  const [family] = postScriptName.split('-');
+  return names.includes(family!);
+}
 
 /**
  * Map a document-referenced font family to a curated open substitute: an exact
@@ -836,7 +900,7 @@ export function resolveFamilyStyle(name: string | undefined): FamilyStyle {
   if (!name) return { key: 'arimo' };
   const { words, bold, italic, narrow } = readName(name);
   const halfWidth = eastAsianLatinOf(words) === 'half-width';
-  const widthScales = OWN_WIDTH_SCALES.get(words.join(' '));
+  const widthScales = ownWidthsOf(name);
   return {
     key: familyOfWords(words) ?? 'arimo',
     ...(bold ? { bold } : {}),
@@ -883,6 +947,14 @@ export function hasMetricTwin(name: string): boolean {
   return Object.hasOwn(EXACT, whole) || TWIN_NAMES.has(whole) || EXACTLY_SCALED.has(whole);
 }
 
+/** The words of a font name, in small letters. */
+const wordsOf = (name: string): Array<string> =>
+  name
+    .trim()
+    .toLowerCase()
+    .split(/[\s\-_,]+/u)
+    .filter((w) => w !== '');
+
 /** A name's family words, with the face words that ended it taken off and read. */
 function readName(name: string): {
   words: Array<string>;
@@ -892,11 +964,7 @@ function readName(name: string): {
 } {
   // PostScript spells the face with a hyphen (`CenturySchoolbook-Bold`), and a
   // stray comma is how some producers separate it (`Arial,Bold`).
-  const words = name
-    .trim()
-    .toLowerCase()
-    .split(/[\s\-_,]+/u)
-    .filter((w) => w !== '');
+  const words = wordsOf(name);
   let bold = false;
   let italic = false;
   let narrow = false;

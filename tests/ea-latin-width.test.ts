@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
+import { renamedFace } from './fixtures/renamed-face';
 import type { SubstituteKey } from '@/core/fonts';
 import type { TextLineItem, TextToken } from '@/layout/page-doc';
 import { Ream } from '@/core/converter/ream';
@@ -29,12 +30,11 @@ const FACES = {
 } as const;
 
 // Arimo stands in for Tinos here: the test is of the scale, not the face.
-const ARIMO = FontRegistry.fromBytes({
-  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Arimo-Regular.ttf')),
-});
+const REGULAR = new Uint8Array(readFileSync('tests/fixtures/fonts/Arimo-Regular.ttf'));
+const ARIMO = FontRegistry.fromBytes({ regular: REGULAR });
 const registries = new Map<SubstituteKey, FontRegistry>([
   ['arimo', ARIMO],
-  ['tinos', ARIMO],
+  ['tinos', FontRegistry.fromBytes({ regular: renamedFace(REGULAR, 'Arimo', 'Tinos') })],
 ]);
 
 /** The width of `text` in one 12 pt paragraph of `face`, and its width in the face the run is drawn in, unscaled. */

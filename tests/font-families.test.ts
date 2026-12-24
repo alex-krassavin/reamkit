@@ -60,7 +60,8 @@ describe('a family name that also names the face (E-FONT F3)', () => {
 
   it('keeps a family NAMED for a face word whole', () => {
     // Only a trailing word is the face: Book Antiqua is a family.
-    expect(resolveFamilyStyle('Book Antiqua')).toEqual({ key: 'tinos' });
+    expect(resolveFamilyStyle('Book Antiqua')).toMatchObject({ key: 'tinos' });
+    expect(resolveFamilyStyle('Book Antiqua').bold).toBeUndefined();
     expect(resolveFamilyStyle('Bold')).toEqual({ key: 'arimo' });
   });
 
@@ -96,7 +97,7 @@ describe('the Lucida faces, as wide as they are', () => {
         widthScales: { regular: 1234 / 1229, boldItalic: 1234 / 1229 },
       });
     // Not another Lucida.
-    expect(resolveFamilyStyle('Lucida Bright').widthScales).toBeUndefined();
+    expect(resolveFamilyStyle('Lucida Handwriting').widthScales).toBeUndefined();
   });
 });
 
