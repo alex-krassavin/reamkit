@@ -123,6 +123,7 @@ export interface PptStyleRun {
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
+  readonly shadow?: boolean;
   readonly sizePt?: number;
   readonly colorHex?: string; // 6-hex → an explicit-RGB ColorIndexStruct (index 0xFE)
   // A ColorIndexStruct naming a SCHEME slot (index 0–7) instead of an sRGB.
@@ -692,6 +693,10 @@ function buildStyleTextProp(
     if (r.underline !== undefined) {
       mask |= 0x4;
       if (r.underline) style |= 0x4;
+    }
+    if (r.shadow !== undefined) {
+      mask |= 0x10;
+      if (r.shadow) style |= 0x10;
     }
     if (r.pp9rt !== undefined) {
       mask |= 0x3c00;

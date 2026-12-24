@@ -1144,6 +1144,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   the file has it in. A freeform carries its **exact custom
   geometry** (the `pVertices` / `pSegmentInfo` arrays), and a piece of **WordArt** is
   drawn as the word it is rather than as the rectangle its shape type would give.
+  Letters with a shadow cast the one PowerPoint gives them in a `.pptx`.
   A picture has the fill behind it and the line round it that its shape states, shows
   the part of itself the shape **crops** to, and drops the colour the shape names as **transparent** — how clip art older than the alpha channel
   says a rectangle of ground is not part of the drawing. A **metafile** picture

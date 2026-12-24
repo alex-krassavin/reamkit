@@ -283,6 +283,8 @@ export interface PptRun {
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
+  /** Whether the letters cast a shadow ([MS-PPT] CFStyle.shadow). */
+  readonly shadow?: boolean;
   /** The font size in points, when set on the run. */
   readonly sizePt?: number;
   /** The run colour as 6-hex RGB (no `#`), when an explicit sRGB colour is set. */
@@ -2934,6 +2936,7 @@ interface CharProps {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  shadow?: boolean;
   sizePt?: number;
   color?: PptColor;
   /** The East Asian language of the run's TextSpecialInfoAtom (see `eastAsianLangs`). */
@@ -3218,6 +3221,7 @@ function inherit(run: PptRun, lvl: LevelStyle): PptRun {
   const bold = run.bold ?? lvl.bold;
   const italic = run.italic ?? lvl.italic;
   const underline = run.underline ?? lvl.underline;
+  const shadow = run.shadow ?? lvl.shadow;
   const sizePt = run.sizePt ?? lvl.sizePt;
   const colorHex = run.colorHex ?? (typeof lvl.color === 'string' ? lvl.color : undefined);
   const fontFamily = run.fontFamily ?? lvl.fontFamily;
@@ -3228,6 +3232,7 @@ function inherit(run: PptRun, lvl: LevelStyle): PptRun {
     ...(bold !== undefined ? { bold } : {}),
     ...(italic !== undefined ? { italic } : {}),
     ...(underline !== undefined ? { underline } : {}),
+    ...(shadow !== undefined ? { shadow } : {}),
     ...(symbolFontFamily !== undefined ? { symbolFontFamily } : {}),
     ...(sizePt !== undefined ? { sizePt } : {}),
     ...(colorHex !== undefined ? { colorHex } : {}),
@@ -3243,6 +3248,7 @@ function toRun(text: string, props: CharRun | undefined): PptRun {
     ...(props.bold !== undefined ? { bold: props.bold } : {}),
     ...(props.italic !== undefined ? { italic: props.italic } : {}),
     ...(props.underline !== undefined ? { underline: props.underline } : {}),
+    ...(props.shadow !== undefined ? { shadow: props.shadow } : {}),
     ...(props.sizePt ? { sizePt: props.sizePt } : {}),
     ...(typeof props.color === 'string' ? { colorHex: props.color } : {}),
     ...(props.fontFamily ? { fontFamily: props.fontFamily } : {}),
@@ -3261,6 +3267,7 @@ function sameProps(a: CharRun | undefined, b: CharRun | undefined): boolean {
     a.bold === b.bold &&
     a.italic === b.italic &&
     a.underline === b.underline &&
+    a.shadow === b.shadow &&
     a.sizePt === b.sizePt &&
     a.color === b.color &&
     a.fontFamily === b.fontFamily &&
@@ -3499,6 +3506,7 @@ function readCfException(
     if ((mask & 0x1) !== 0) props.bold = (style & 0x1) !== 0;
     if ((mask & 0x2) !== 0) props.italic = (style & 0x2) !== 0;
     if ((mask & 0x4) !== 0) props.underline = (style & 0x4) !== 0;
+    if ((mask & 0x10) !== 0) props.shadow = (style & 0x10) !== 0;
     if ((mask & 0x3c00) !== 0) props.pp9rt = (style >> 10) & 0xf;
   }
   if ((mask & 0x00010000) !== 0) {

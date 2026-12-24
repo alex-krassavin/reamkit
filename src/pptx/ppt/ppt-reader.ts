@@ -29,6 +29,7 @@ import type {
   RunProperties,
   ShapeBlock,
   ShapeFill,
+  ShapeShadow,
   ShapeTransform,
   UnderlineStyle,
 } from '@/core/document-model';
@@ -57,6 +58,7 @@ import { officeGradient } from '@/core/drawingml/office-shade';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
+  gradientToSolid,
   shapeTextRect,
 } from '@/core/drawingml/shape-render';
 import {
@@ -214,7 +216,7 @@ function buildBody(
 ): Array<BodyElement> {
   const body: Array<BodyElement> = [];
   const read = new Map<PptImage, BulletPicture | undefined>();
-  const pictures: BulletReader = (image) => {
+  const bulletPicture: SlideLook['bulletPicture'] = (image) => {
     if (!read.has(image)) {
       const aspect = pictureAspect(image.bytes);
       if (aspect === undefined) losses.push(unreadBulletLoss());
@@ -235,6 +237,7 @@ function buildBody(
       const backdrop = slideBackdrop(slide.background, resources, pageW, pageH);
       if (backdrop) floats.push(backdrop);
     }
+    const look: SlideLook = { bulletPicture, isDark: isDarkGround(slide.background) };
     for (const shape of slide.shapes) {
       if (shape.rectPt) {
         const hasWords = shape.paragraphs?.some((p) => paragraphText(p).length > 0) === true;
@@ -254,7 +257,7 @@ function buildBody(
         } else if (box && !shape.image) floats.push({ kind: 'shape', shape: { ...box, ...link } });
         else if (picture) floats.push({ kind: 'image', image: { ...picture.image, ...link } });
         if (hasWords) {
-          floats.push(positionedTextShape(shape.rectPt, shape, pictures));
+          floats.push(positionedTextShape(shape.rectPt, shape, look));
           if (shape.runsDown === true) {
             const words = (shape.paragraphs ?? []).map(paragraphText).join('\n');
             tellOfUpright(words, tellOnce(losses));
@@ -262,7 +265,7 @@ function buildBody(
         }
       } else {
         for (const para of shape.paragraphs ?? []) {
-          if (paragraphText(para).length > 0) inFlowParas.push(flowParagraph(para, pictures));
+          if (paragraphText(para).length > 0) inFlowParas.push(flowParagraph(para, look));
         }
         if (shape.image) {
           const block = inFlowImage(shape.image, resources);
@@ -322,14 +325,22 @@ function pushSlide(
   body.push(...floats);
 }
 
-/** The picture of a bullet, or `undefined` for one that cannot be read. */
-type BulletReader = (image: PptImage) => BulletPicture | undefined;
+/** What a paragraph has from the slide it is on. */
+interface SlideLook {
+  /** The picture of a bullet, or `undefined` for one that cannot be read. */
+  readonly bulletPicture: (image: PptImage) => BulletPicture | undefined;
+  /** Whether its ground is dark, for the colour of the shadow of letters. */
+  readonly isDark: boolean;
+}
 
-function flowParagraph(para: PptParagraph, pictures: BulletReader): BodyElement {
+function flowParagraph(para: PptParagraph, look: SlideLook): BodyElement {
   const text = paragraphText(para);
   // The mark has a line to itself in an empty paragraph, which draws no bullet,
   // and after a line break at the end: a line as tall as the mark.
-  const mark = wordlessLineProps(para.runs.map(toRun), para.mark && toRun(para.mark).properties);
+  const mark = wordlessLineProps(
+    para.runs.map((r) => toRun(r, look)),
+    para.mark && toRun(para.mark, look).properties,
+  );
   return {
     kind: 'paragraph',
     paragraph: {
@@ -337,7 +348,7 @@ function flowParagraph(para: PptParagraph, pictures: BulletReader): BodyElement 
         ...toParaProperties(para, false),
         ...(mark && Object.keys(mark).length > 0 ? { runProperties: mark } : {}),
       },
-      runs: text.length === 0 ? [] : bulletedRuns(para, pictures),
+      runs: text.length === 0 ? [] : bulletedRuns(para, look),
       ...listPlace(para),
     },
   };
@@ -352,9 +363,9 @@ function listPlace({ level = 0, number }: PptParagraph): Partial<Pick<Paragraph,
 // §2.9.20 — a bulleted paragraph draws its bullet before its words. Stated as a
 // character rather than a list, it goes in front as one, which is what every
 // reader shows and what the outline levels are indented for.
-function bulletedRuns(para: PptParagraph, pictures: BulletReader): Array<Run> {
-  const runs = para.runs.flatMap((r) => withSymbolsRead(toRun(r), r.symbolFontFamily));
-  const picture = para.bulletPicture && pictures(para.bulletPicture);
+function bulletedRuns(para: PptParagraph, look: SlideLook): Array<Run> {
+  const runs = para.runs.flatMap((r) => withSymbolsRead(toRun(r, look), r.symbolFontFamily));
+  const picture = para.bulletPicture && look.bulletPicture(para.bulletPicture);
   const bullet = para.bullet ?? (para.bulletPicture ? '•' : undefined);
   if (bullet === undefined) return runs;
   // …and not raised where its first word is, nor ruled, nor part of its link.
@@ -366,7 +377,7 @@ function bulletedRuns(para: PptParagraph, pictures: BulletReader): Array<Run> {
     verticalAlign: _align,
     scriptRise: _rise,
     ...first
-  } = toRun(led).properties;
+  } = toRun(led, look).properties;
   // …in the face its bulletFontRef names, where that is no symbol face, and at
   // the size its bulletSize states: a percentage of the first run's, or points.
   const textSize = first.fontSizePt;
@@ -461,7 +472,7 @@ function floatAt(rect: PptRect): FloatAnchor {
 // its paragraphs where its anchorText stands them (textAnchorOf), at the top
 // where it states none. Every box stood its words at the top, so 23884's
 // centred labels and 2cade576's title, set at the foot of its box, rode up.
-function positionedTextShape(rect: PptRect, words: PptShape, pictures: BulletReader): BodyElement {
+function positionedTextShape(rect: PptRect, words: PptShape, look: SlideLook): BodyElement {
   const { textInsetsPt: insets, textAnchor, link } = words;
   const centred = words.wordArt === true;
   const transform = turnOf({ rotationDeg: words.rotationDeg ?? 0 });
@@ -494,7 +505,7 @@ function positionedTextShape(rect: PptRect, words: PptShape, pictures: BulletRea
       // Every paragraph, the empty ones too: each takes a line, and a box set
       // at its foot or in its middle stands its words by all of them, as
       // 41246-2's list keeps its gaps between pairs.
-      content: (words.paragraphs ?? []).map((p) => flowParagraph(p, pictures)),
+      content: (words.paragraphs ?? []).map((p) => flowParagraph(p, look)),
       // WordArt IS its box: the word sits in the middle of it.
       anchor: centred ? 'ctr' : textAnchor !== undefined ? textAnchorOf(textAnchor) : 't',
       // …and a *Centered kind stands the text's own bounds in the middle of
@@ -719,7 +730,29 @@ function u32be(d: Uint8Array, o: number): number {
   return ((d[o]! << 24) | (d[o + 1]! << 16) | (d[o + 2]! << 8) | d[o + 3]!) >>> 0;
 }
 
-function toRun(r: PptRun): Run {
+/** [MS-PPT] SlideContainer's ground, dark or light by its luma; a picture counts as light. */
+function isDarkGround(ground: PptBackground | undefined): boolean {
+  const hex = ground?.gradient
+    ? gradientToSolid(officeGradient(ground.gradient))
+    : ground?.fillColorHex;
+  if (hex === undefined) return false;
+  const [r = 0, g = 0, b = 0] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+}
+
+/**
+ * The shadow of letters whose CFStyle has the `shadow` bit, which states neither a colour
+ * nor a place. As in the decks PowerPoint made .pptx of (45541_Header, 45545_Comment,
+ * alterman_security, tdf131554, tdf169088): three points off and three soft, silver on a
+ * light ground, on a dark one black, and white under black letters.
+ */
+function letterShadow(colorHex: string | undefined, isDark: boolean): ShapeShadow {
+  const onDark = colorHex === '000000' ? 'FFFFFF' : '000000';
+  const off = 3 * Math.SQRT1_2;
+  return { dxPt: off, dyPt: off, blurPt: 3, alpha: 1, colorHex: isDark ? onDark : 'C0C0C0' };
+}
+
+function toRun(r: PptRun, look: SlideLook): Run {
   // Linked words are ruled and in the scheme's colour for them, over their own.
   const underline: UnderlineStyle | undefined = r.underline || r.link ? 'single' : undefined;
   const colorHex = r.link?.colorHex ?? r.colorHex;
@@ -737,6 +770,7 @@ function toRun(r: PptRun): Run {
         }
       : {}),
     ...(colorHex ? { colorHex } : {}),
+    ...(r.shadow ? { letterShadow: letterShadow(colorHex, look.isDark) } : {}),
     ...(r.eastAsianLang ? { eastAsianLang: r.eastAsianLang } : {}),
     ...(r.positionPct !== undefined ? textScript(r.positionPct / 100) : {}),
   };

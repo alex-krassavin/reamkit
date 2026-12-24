@@ -4821,6 +4821,18 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** none. **Docs:** `scope.md`.
 - **Checks:** `tests/html-picture-turn.test.ts`, 9 cases, 8 fail on the code before.
 
+### The shadow of a .ppt's letters — 2026-12-24, reamkit 1.40.1 (v1 after the shadow of letters)
+
+- **Change:** letters whose CFStyle ([MS-PPT]) has the `shadow` bit, a run's or its master level's, cast one. The bit was read past.
+- **The bit says no more** than that there is one. Its look is that of the .pptx decks PowerPoint made of old ones (45541_Header, 45545_Comment,
+  alterman_security, tdf131554, tdf169088): 3 pt off at 45°, `blurRad` 3 pt, solid; C0C0C0 on a light ground whatever the letters' colour, 000000 on a dark one,
+  FFFFFF there under black letters. **Inferred:** where light ends, at a luma of 128 (0066CC is dark), and that a picture for a ground counts as light.
+- **LibreOffice 26.8** draws it too, black, hard and nearer; `layoutProfile: 'libreoffice'` has none, as it has none a run states.
+- **Counted:** 1 of 12 .ppt decks has the bit, 41246-2.ppt, on slides 9, 10, 14 and 15: black under coloured letters on a black ground, so it shows
+  only where they cross a coloured bar, as in LibreOffice's page.
+- **Checks:** `tests/letter-shadows.test.ts`, 5 cases more, 4 fail on the code before.
+- **Skills:** none. **Docs:** `scope.md`.
+
 ### The shadow of letters — 2026-12-24, reamkit 1.40.1 (v1 after the lines of several)
 
 - **Change:** two shadows of words are drawn, in PDF, PDF/A-1, SVG and HTML:

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
+import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
 import { softShadow } from './fixtures/read-shadow';
 import type { RunProperties } from '@/core/document-model';
@@ -315,5 +316,49 @@ describe('a written copy', () => {
     expect(xml).toContain(
       '<a:effectLst><a:outerShdw blurRad="0" dist="127000" dir="0" rotWithShape="1">',
     );
+  });
+});
+
+describe('letters of a .ppt with a shadow', () => {
+  // [MS-PPT] CFStyle.shadow states no more than that there is one. The colours and the place
+  // are those of the .pptx PowerPoint made of 45541_Header.ppt, alterman_security.ppt and others.
+  const shadowOn = (ground: string, colorHex: string, shadow?: boolean) => {
+    const deck = buildPpt([
+      {
+        boxes: [
+          { shapeType: 1, background: true, fillColorHex: ground },
+          {
+            anchor: { x: 100, y: 80, w: 2000, h: 600 },
+            text: 'Fin',
+            charRuns: [
+              { length: 3, sizePt: 40, colorHex, ...(shadow === undefined ? {} : { shadow }) },
+            ],
+          },
+        ],
+      },
+    ]);
+    const shapes = Ream.parse(deck).flow.body.flatMap((el) =>
+      el.kind === 'shape' ? [el.shape] : [],
+    );
+    const inner = shapes.find((shape) => shape.text)?.text?.content[0];
+    if (inner?.kind !== 'paragraph') throw new Error('no words');
+    return inner.paragraph.runs[0]!.properties.letterShadow;
+  };
+
+  it.each([
+    ['on a light ground', 'FFFFFF', '000000', 'C0C0C0'],
+    ['on a light ground, of any colour', 'FFFFFF', 'FF0000', 'C0C0C0'],
+    ['on a dark ground', '0066CC', 'F6F002', '000000'],
+    ['on a dark ground, black', '0066CC', '000000', 'FFFFFF'],
+  ])('cast the one PowerPoint writes for them %s', (_, ground, letters, colorHex) => {
+    const cast = shadowOn(ground, letters, true);
+    expect(cast).toMatchObject({ colorHex, blurPt: 3, alpha: 1 });
+    expect(Math.hypot(cast!.dxPt, cast!.dyPt)).toBeCloseTo(3);
+    expect(cast!.dxPt).toBeCloseTo(cast!.dyPt);
+  });
+
+  it('cast none where the bit is off or not stated', () => {
+    expect(shadowOn('FFFFFF', '000000', false)).toBeUndefined();
+    expect(shadowOn('FFFFFF', '000000')).toBeUndefined();
   });
 });
