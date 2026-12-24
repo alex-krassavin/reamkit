@@ -5005,17 +5005,41 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Checks:** `tests/letter-shadows.test.ts`, 5 cases more, 4 fail on the code before.
 - **Skills:** none. **Docs:** `scope.md`.
 
+### Which letters cast what, and how far — 2026-12-25, reamkit 1.40.1 (v1 after 0d49747)
+
+- **Measured** in Excel's prints of our probes dml2 (page 1) and dml3 (40 boxes), `.git/wip-slides/excel/`; PowerPoint was not asked.
+- **A shape's shadow** is cast by its words where nothing fills the shape, beside a line too: line and words both cast it. Ream had it of words
+  with no line about them alone. LibreOffice 26.8 has both as well.
+- **One that is scaled or skewed** (`sx`, `sy`, `kx`, `ky`) the words cast not at all. Ream drew it; `layoutProfile: 'libreoffice'` still does, as LibreOffice.
+- **Letters with a shadow of their own** cast the shape's with it, and that shadow casts the shape's again. From the back: the shape's of the
+  letters' shadow, the shape's of the letters, the letters' own, the letters. In a filled shape they cast their own alone. Ream had their own alone.
+- **A run's own shadow stands nearer than stated**, the more so the smaller the letters: `0.4 + (dist − 0.4) × (size / 77) ** 0.7` points, and
+  `blurRad` by the same rule (`shadowOfLetters`). Fifteen sizes from 8 to 60 pt and nine distances from 0.5 to 24 pt lie within 0.1 pt of it; Excel's
+  own go in small steps about the curve. A shape's own shadow falls from letters of any size as stated.
+  - The size is that of the largest letters on the line that have a shadow: 12 pt beside 40 pt cast theirs as far as those. It is the run's
+    after its box has shrunk it, and before it is raised or set in small capitals.
+  - **Inferred:** that letters larger than 77 pt have it as stated. **In HTML** each run goes by its own size.
+- **A run's that is scaled or skewed** is held on each line by that line's box: its left edge, and its foot, which is a descent under the baseline. Two
+  runs of a line share it. Ream held it by the ink of all lines together. **Inferred:** the line's right edge and top.
+- **PowerPoint's own picture** of tdf114848.pptx (its `docProps/thumbnail.jpeg`) has the title's flattened shadow under each of its two lines, where Ream has it now.
+- **Counted:** 14 of 2283 corpus files change in PDF, 11 decks, 2 Word files and a .ppt, 13 to the eye: letters' own shadows stand nearer to them (the
+  three copies of 45541 change most, 7.7 % of a slide); 16 change in HTML. Each looked at beside the old page, eight beside LibreOffice's, which draws none of these.
+  No corpus file has a bare shape whose words cast a scaled one, or words in a line's frame that cast one.
+- **Checks:** `tests/letter-shadows.test.ts`, 43 cases, 26 of them fail on the code before.
+- **Skills:** none. **Docs:** `scope.md`.
+
 ### The shadow of letters — 2026-12-24, reamkit 1.40.1 (v1 after the lines of several)
+
+- Corrected by "Which letters cast what, and how far": the distance, the point a scaled one is held by, and what a shape's own is cast by.
 
 - **Change:** two shadows of words are drawn, in PDF, PDF/A-1, SVG and HTML:
   - _One a run states for its own_ (`a:effectLst/a:outerShdw` in an `a:rPr` or an `a:defRPr`, §20.1.8.45), from its layout and its
     master too. It was told as a loss.
   - _That of a shape with no fill, no line, no picture and no members_, which its words cast. It was told as a loss as well.
-- **Measured** in Excel's prints: of letters it is a copy of them, as dark as the file says and off by as much as it says (dml1); of a bare
+- **Measured** in Excel's prints: of letters it is a copy of them, as dark as the file says (dml1); of a bare
   box it is that of its words (shd1). What is a shape's shadow in "What of a shape casts a shadow" is so of letters: softness,
   the line round them and the ones under and through them cast with them, hollow and see-through ones as faint as they are.
-- **Inferred:** letters with a shadow of their own do not cast their shape's as well; all letters of a box with the same shadow cast one,
-  no darker where they meet, scaled and skewed about one point of them all (tdf114848.pptx); it turns with the shape by
+- **Inferred:** all letters of a box with the same shadow cast one, no darker where they meet; it turns with the shape by
   `rotWithShape`, and is not mirrored with it, for words are not. Not asked of PowerPoint.
 - **LibreOffice 26.8** draws no shadow a run states, and does draw a bare shape's under its words. `layoutProfile: 'libreoffice'` does the same.
 - **HTML** has it as `text-shadow`, with a blur of two sigmas, stated in the frame the words are turned in (`shadowOfTurnedWords`), and as

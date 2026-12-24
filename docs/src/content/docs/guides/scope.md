@@ -1038,8 +1038,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   drawn as the lines it is, but for a broken one, and in HTML round a picture only a double one. The arrowheads, diamonds and dots a line ends in
   are as large as Office draws them, here and in every other format.
 - **Shadows** — a shape's own, else the one its style names in the theme
-  (`a:effectRef`), else its layout or master shape's; that of letters, and of the words of
-  a shape with neither a fill nor a line, but for one that is skewed in HTML. A glow, a reflection, a
+  (`a:effectRef`), else its layout or master shape's; that of letters, which stands the nearer
+  the smaller they are, as in Excel, and of the words of a shape with no fill, but for one
+  that is skewed in HTML. A glow, a reflection, a
   soft edge, an inner shadow, a bevel and a 3-D camera are not drawn: each is
   reported as a loss, in a `.docx` and an `.xlsx` as well. Only words that a camera
   turns without looking at them from the side (`a:scene3d` in `a:bodyPr`) are turned.

@@ -9,16 +9,18 @@ import { softShadow } from './fixtures/read-shadow';
 import type { RunProperties } from '@/core/document-model';
 import type { LayoutProfile } from '@/layout/styled-layout';
 import { Ream } from '@/core/converter/ream';
+import { shadowOfLetters } from '@/core/drawingml/shape-shadow';
 import { drawnParagraphsXml } from '@/core/drawingml/text-xml';
 
-// §20.1.8.45 `a:outerShdw` in an `a:rPr`, and that of a shape with neither a fill
-// nor a line. In Excel's print of our probe dml1 the first is a copy of the letters,
-// 6 pt off at 45° as stated; in that of shd1 the second is one of the words.
+// §20.1.8.45 `a:outerShdw` in an `a:rPr`, and that of a shape that is not filled.
+// Excel's prints of our probes shd1, dml1 and dml2 say which letters cast what.
 
 const FONTS = {
   regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
 };
 const HARD = 'blurRad="0" dist="127000" dir="0"';
+/** How far that falls from letters of 40 pt that state it themselves: 0.4 + 9.6 × (40 / 77) ** 0.7. */
+const NEAR = 6.47;
 const effects = (attrs: string, hex = 'FF00FF', mods = ''): string =>
   `<a:effectLst><a:outerShdw ${attrs}><a:srgbClr val="${hex}">${mods}</a:srgbClr></a:outerShdw></a:effectLst>`;
 const GLOW = '<a:effectLst><a:glow rad="63500"><a:srgbClr val="FF0000"/></a:glow></a:effectLst>';
@@ -99,6 +101,9 @@ async function drawn(
       ...(layoutProfile ? { layoutProfile } : {}),
     }),
   );
+  return drawnIn(svg);
+}
+function drawnIn(svg: string): { letters: Box; shadows: Array<Box>; svg: string } {
   const glyphs = new Map(
     [...svg.matchAll(/<path id="(g[^"]+)" d="([^"]+)"/g)].map((m) => [m[1]!, m[2]!]),
   );
@@ -148,10 +153,48 @@ describe('the shadow a run states for its letters', () => {
     expect(wordsOf({ rPr: clear }).letterShadow).toBeUndefined();
   });
 
-  it('is a copy of them where it says, one for all the lines of a box', async () => {
+  it('is a copy of them, one for all the lines of a box', async () => {
     const { letters, shadows } = await drawn({ rPr: effects(HARD), text: 'HI|HI' });
     expect(shadows).toHaveLength(1);
-    expectBox(shadows[0], moved(letters, 10, 0));
+    expectBox(shadows[0], moved(letters, NEAR, 0));
+  });
+
+  it.each([
+    // Size, distance, and how far Excel's print has it, all in points (its text stands on a grid of 0.24).
+    [8, 6, 1.52],
+    [12, 6, 1.88],
+    [20, 0.5, 0.44],
+    [20, 2, 1.03],
+    [20, 6, 2.6],
+    [20, 24, 9.68],
+    [32, 6, 3.42],
+    [40, 3, 2.06],
+    [40, 12, 7.81],
+    [60, 6, 5.1],
+  ])('falls from letters of %d pt at %d as far as Excel has it', (size, dist, away) => {
+    const stated = { dxPt: dist, dyPt: 0, blurPt: dist, colorHex: '000000', alpha: 1 };
+    const { dxPt, blurPt } = shadowOfLetters(stated, size);
+    expect(Math.abs(dxPt - away)).toBeLessThan(0.1);
+    expect(blurPt).toBe(dxPt);
+  });
+
+  it('is never further than stated, however large the letters or small the distance', () => {
+    const stated = { dxPt: 0, dyPt: -6, blurPt: 0, colorHex: '000000', alpha: 1 };
+    expect(shadowOfLetters(stated, 200)).toEqual(stated);
+    const close = { ...stated, dyPt: 0.3 };
+    expect(shadowOfLetters(close, 8)).toEqual(close);
+  });
+
+  it('falls from small letters as far as from the large ones of the line', async () => {
+    const run = (sz: number, t: string): string =>
+      `<a:r><a:rPr sz="${sz}">${effects(HARD)}</a:rPr><a:t>${t}</a:t></a:r>`;
+    const slide = box().replace(/<a:p>.*<\/a:p>/u, `<a:p>${run(1200, 'H')}${run(4000, 'I')}</a:p>`);
+    const { letters, shadows } = drawnIn(
+      strFromU8(
+        await Ream.parse(buildPptx([slide], { layoutMaster: {} })).convert('svg', { fonts: FONTS }),
+      ),
+    );
+    expectBox(shadows[0], moved(letters, NEAR, 0));
   });
 
   it('is a picture in greys where it is soft', async () => {
@@ -160,8 +203,8 @@ describe('the shadow a run states for its letters', () => {
     const pdf = await Ream.parse(deckOf({ rPr: soft })).convert('pdf', { fonts: FONTS });
     const { x, width, values } = softShadow(pdf);
     // As far out as the blur can be seen: three sigmas of 0.338 of its radius.
-    expect(x).toBeLessThan(letters.x0 - 8);
-    expect(x + width).toBeGreaterThan(letters.x1 + 8);
+    expect(x).toBeLessThan(letters.x0 - 5);
+    expect(x + width).toBeGreaterThan(letters.x1 + 5);
     expect(Math.max(...values)).toBeGreaterThan(100);
   });
 
@@ -170,8 +213,8 @@ describe('the shadow a run states for its letters', () => {
     const at = async (attrs: string): Promise<Box> =>
       (await drawn({ ...quarter, rPr: effects(attrs) })).shadows[0]!;
     const still = await at('blurRad="0" dist="0"');
-    expectBox(await at(HARD), moved(still, 0, 10));
-    expectBox(await at(`${HARD} rotWithShape="0"`), moved(still, 10, 0));
+    expectBox(await at(HARD), moved(still, 0, NEAR));
+    expectBox(await at(`${HARD} rotWithShape="0"`), moved(still, NEAR, 0));
   });
 
   it('has the lines under them and through them', async () => {
@@ -182,17 +225,42 @@ describe('the shadow a run states for its letters', () => {
     expect(ruled.shadows[0]!.y1).toBeGreaterThan(plain[0]!.y1 + 2);
   });
 
-  it('is scaled about the point it names', async () => {
-    const half = `${HARD} sy="50000" algn="bl"`;
-    const { letters, shadows } = await drawn({ rPr: effects(half) });
-    const middle = (letters.y0 + letters.y1) / 2;
-    expectBox(shadows[0], moved({ ...letters, y0: middle }, 10, 0));
+  it('is scaled on each line about the point it names of that line’s box', async () => {
+    const half = effects('blurRad="0" dist="0" sy="50000" algn="bl"');
+    const one = await drawn({ rPr: half });
+    // The foot of the line is under the baseline the letters stand on, and stays where it is.
+    const foot = 2 * one.shadows[0]!.y1 - one.letters.y1;
+    expect(foot - one.letters.y1).toBeGreaterThan(8);
+    expect(foot - one.letters.y1).toBeLessThan(11);
+    expectBox(one.shadows[0], {
+      ...one.letters,
+      y0: (foot + one.letters.y0) / 2,
+      y1: (foot + one.letters.y1) / 2,
+    });
+    const two = await drawn({ rPr: half, text: 'HI|HI' });
+    expect(two.shadows).toHaveLength(2);
+    expectBox(two.shadows[0], one.shadows[0]!);
+    expectBox(two.shadows[1], moved(one.shadows[0]!, 0, two.letters.y1 - one.letters.y1));
+  });
+
+  it('is scaled about one point for two runs of a line', async () => {
+    const half = effects('blurRad="0" dist="0" sx="50000" algn="bl"');
+    const run = (rPr: string): string =>
+      `<a:r><a:rPr sz="4000">${rPr}${half}</a:rPr><a:t>HI</a:t></a:r>`;
+    const slide = box().replace(/<a:p>.*<\/a:p>/u, `<a:p>${run('')}${run(solid('0000FF'))}</a:p>`);
+    const svg = strFromU8(
+      await Ream.parse(buildPptx([slide], { layoutMaster: {} })).convert('svg', { fonts: FONTS }),
+    );
+    const { letters, shadows } = drawnIn(svg);
+    expect(shadows).toHaveLength(1);
+    const wide = shadows[0]!.x1 - shadows[0]!.x0;
+    expect(wide).toBeCloseTo((letters.x1 - letters.x0) / 2, 1);
   });
 
   it('follows letters bent on a path', async () => {
     const body = '<a:prstTxWarp prst="textWave1"><a:avLst/></a:prstTxWarp>';
     const { letters, shadows } = await drawn({ rPr: effects(HARD), body });
-    expectBox(shadows[0], moved(letters, 10, 0));
+    expectBox(shadows[0], moved(letters, NEAR, 0));
   });
 
   it('is as faint as the letters', async () => {
@@ -216,7 +284,7 @@ describe('the shadow a run states for its letters', () => {
   });
 });
 
-describe('the shadow of a shape with neither a fill nor a line', () => {
+describe('the shadow of a shape that is not filled', () => {
   const bare = `<a:noFill/>${effects(HARD)}`;
 
   it.each(['word', 'libreoffice'] as const)('is one of its words under %s', async (profile) => {
@@ -225,25 +293,36 @@ describe('the shadow of a shape with neither a fill nor a line', () => {
     expectBox(shadows[0], moved(letters, 10, 0));
   });
 
-  it('is of the shape alone where there is more of it to be seen', async () => {
+  it('is of the shape alone where it is filled, and of the words beside a line', async () => {
     const filled = await drawn({ spPr: solid('00FFFF') + effects(HARD) });
     expect(filled.shadows).toHaveLength(1);
     expect(filled.shadows[0]!.x1 - filled.shadows[0]!.x0).toBeCloseTo(200, 1);
-    const lined = await drawn({
-      spPr: `<a:noFill/><a:ln>${solid('00FFFF')}</a:ln>${effects(HARD)}`,
-    });
-    expect(lined.shadows).toHaveLength(0);
-    expect(lined.svg).toMatch(/<g opacity="1"><path d="[^"]+" fill="none" stroke="#FF00FF"/);
+    const spPr = `<a:noFill/><a:ln>${solid('00FFFF')}</a:ln>${effects(HARD)}`;
+    for (const profile of ['word', 'libreoffice'] as const) {
+      const lined = await drawn({ spPr }, profile);
+      expect(lined.shadows).toHaveLength(1);
+      expectBox(lined.shadows[0], moved(lined.letters, 10, 0));
+      expect(lined.svg).toMatch(/<g opacity="1"><path d="[^"]+" fill="none" stroke="#FF00FF"/);
+    }
   });
 
-  it('gives way to the one the letters state', async () => {
+  it('is none of the words where it is scaled or skewed, but in LibreOffice', async () => {
+    const spPr = `<a:noFill/>${effects(`${HARD} sy="50000" algn="bl"`)}`;
+    expect((await drawn({ spPr })).shadows).toEqual([]);
+    expect((await drawn({ spPr }, 'libreoffice')).shadows).toHaveLength(1);
+  });
+
+  it('is cast by the letters and by a shadow of their own', async () => {
     const { letters, shadows, svg } = await drawn({
       spPr: bare,
-      rPr: effects('blurRad="0" dist="254000"', '00FF00'),
+      rPr: effects('blurRad="0" dist="127000" dir="5400000"', '00FF00'),
     });
-    expect(shadows).toHaveLength(1);
-    expectBox(shadows[0], moved(letters, 20, 0));
-    expect(svg).not.toContain('FF00FF');
+    expect(shadows).toHaveLength(3);
+    expectBox(shadows[0], moved(letters, 10, NEAR));
+    expectBox(shadows[1], moved(letters, 10, 0));
+    expectBox(shadows[2], moved(letters, 0, NEAR));
+    const colours = [...svg.matchAll(/<g opacity="1"><path d="[^"]+" fill="#(\w+)"/gu)];
+    expect(colours.map(([, hex]) => hex)).toEqual(['FF00FF', 'FF00FF', '00FF00']);
   });
 });
 
@@ -254,17 +333,32 @@ describe('a written copy', () => {
   it('has it in HTML, of a run and of a shape', async () => {
     const soft = effects('blurRad="127000" dist="127000" dir="5400000"', '112233');
     const css = 'text-shadow:0pt 10pt 6.76pt #112233';
-    expect(await html({ rPr: soft })).toContain(css);
+    expect(await html({ rPr: soft })).toContain('text-shadow:0pt 6.47pt 4.37pt #112233');
     expect(await html({ spPr: `<a:noFill/>${soft}` })).toContain(`flex-start;${css}`);
     expect(await html({ spPr: solid('00FFFF') + soft })).not.toContain('text-shadow');
+    const lined = `<a:noFill/><a:ln>${solid('00FFFF')}</a:ln>${soft}`;
+    expect(await html({ spPr: lined })).toContain(`flex-start;${css}`);
+    const flat = effects(`${HARD} sy="50000"`);
+    expect(await html({ spPr: `<a:noFill/>${flat}` })).not.toContain('text-shadow');
+  });
+
+  it('has both in HTML where a shape and its letters state one', async () => {
+    const own = effects('blurRad="0" dist="127000" dir="5400000"', '00FF00');
+    const spPr = `<a:noFill/>${effects(HARD)}`;
+    expect(await html({ spPr, rPr: own })).toContain(
+      'text-shadow:0pt 6.47pt 0pt #00FF00,10pt 0pt 0pt #FF00FF,10pt 6.47pt 0pt #FF00FF',
+    );
+    const faint =
+      '<a:solidFill><a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr></a:solidFill>';
+    expect(await html({ spPr, rPr: faint })).toContain('text-shadow:10pt 0pt 0pt #FF00FF80');
   });
 
   it.each([
     // The words run down by their writing mode, up by that and half a turn, and lean by a turn.
-    ['5400000', '0pt 10pt', '10pt 0pt'],
-    ['10800000', '10pt 0pt', '-10pt 0pt'],
-    ['16200000', '0pt 10pt', '-10pt 0pt'],
-    ['1800000', '10pt 0pt', '8.66pt -5pt'],
+    ['5400000', ['0pt 6.47pt', '0pt 10pt'], ['6.47pt 0pt', '10pt 0pt']],
+    ['10800000', ['6.47pt 0pt', '10pt 0pt'], ['-6.47pt 0pt', '-10pt 0pt']],
+    ['16200000', ['0pt 6.47pt', '0pt 10pt'], ['-6.47pt 0pt', '-10pt 0pt']],
+    ['1800000', ['6.47pt 0pt', '10pt 0pt'], ['5.6pt -3.23pt', '8.66pt -5pt']],
   ])('falls in HTML as on the page in a box turned by %s', async (rot, turned, held) => {
     const xfrm = `rot="${rot}"`;
     const falls = async (attrs: string): Promise<Array<string>> => {
@@ -275,8 +369,8 @@ describe('a written copy', () => {
       ];
       return pages.map((page) => /text-shadow:(.*?) 0pt #/u.exec(page)![1]!);
     };
-    expect(await falls('')).toEqual([turned, turned]);
-    expect(await falls(' rotWithShape="0"')).toEqual([held, held]);
+    expect(await falls('')).toEqual(turned);
+    expect(await falls(' rotWithShape="0"')).toEqual(held);
   });
 
   it('casts it in HTML by the ground a sweep of colours is cut out of', async () => {
@@ -284,8 +378,12 @@ describe('a written copy', () => {
       '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs>' +
       '<a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>';
     const page = await html({ rPr: sweep + effects(HARD) });
-    expect(page).toContain('filter:drop-shadow(10pt 0pt 0pt #FF00FF)');
+    expect(page).toContain('filter:drop-shadow(6.47pt 0pt 0pt #FF00FF)');
     expect(page).not.toContain('text-shadow');
+    const ofShape = `<a:noFill/>${effects(HARD, '00FF00')}`;
+    expect(await html({ spPr: ofShape, rPr: sweep + effects(HARD) })).toContain(
+      'filter:drop-shadow(6.47pt 0pt 0pt #FF00FF) drop-shadow(10pt 0pt 0pt #00FF00);text-shadow:none',
+    );
   });
 
   it('has none in HTML that is skewed, and says so', async () => {

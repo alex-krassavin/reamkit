@@ -1395,6 +1395,11 @@ interface ShapeBlockLaidOut extends StandsForParagraph, ClickableDrawing {
   readonly fillImageCrop?: ImageCrop;
   readonly stroke?: StrokeStyle;
   readonly shadow?: ShapeShadow;
+  /**
+   * The words cast that shadow too where the shape is not filled. In Excel's print of our
+   * probe dml2 they cast none that is scaled or skewed, which LibreOffice draws of them.
+   */
+  readonly isShadowOfWords?: boolean;
   readonly rotation60k: number;
   readonly flipH: boolean;
   readonly flipV: boolean;
@@ -8889,6 +8894,7 @@ function layoutShapeBlock(
     ...(shape.behindPicture ? { isBack: true } : {}),
     ...(stroke ? { stroke } : {}),
     ...(shape.shadow ? { shadow: shape.shadow } : {}),
+    ...(shape.shadow && (byLibreOffice || !shape.shadow.warp) ? { isShadowOfWords: true } : {}),
     rotation60k: t?.rotation60k ?? 0,
     flipH: t?.flipH ?? false,
     flipV: t?.flipV ?? false,
@@ -11286,11 +11292,15 @@ function emitShapeParts(
   }
   const from = sink.length;
   emitShapeText(sh, x, bottomYUp, sink, pageHeight, figId);
-  // §20.1.8.45 — with nothing else of the shape to be seen, its words cast its shadow.
+  // §20.1.8.45 — with no fill to be seen of the shape, its words cast its shadow, beside a line too.
   const isFilled = sh.fillColorHex ?? sh.fillGradient ?? sh.fillImageResourceName ?? sh.isBack;
   const { shadow: _ofShape, ...turned } = sh;
-  const casting = (isFilled ?? sh.stroke ?? sh.children) === undefined ? sh : turned;
-  const cast = letterShadows(sink.slice(from), casting);
+  const casting =
+    (isFilled ?? sh.children) === undefined && sh.isShadowOfWords === true ? sh : turned;
+  const cast = letterShadows(sink.slice(from), casting, (line) => {
+    const below = lineDescent(line);
+    return { above: singleLineHeight(line, line.resolved) - below, below };
+  });
   if (cast.length > 0) sink.splice(from, 0, ...cast);
 }
 

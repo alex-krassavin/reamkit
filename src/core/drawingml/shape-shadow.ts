@@ -106,6 +106,32 @@ export function castShadow(
   return { ...cast, warp: compose(turned, compose(scaled, back)) };
 }
 
+/** The size of letters in points from which on their shadow is as the file states it. */
+const FULL_SIZE_PT = 77;
+/** What of a distance is not made less for smaller letters, in points. */
+const KEPT_PT = 0.4;
+
+/**
+ * The shadow a run states for its letters, as it falls from letters of their size: the
+ * smaller they are, the nearer and the less soft, by the 0.7th power of the size. In Excel's
+ * print of our probe dml3, fifteen sizes from 8 to 60 points and distances from 0.5 to 24, no
+ * shadow is 0.1 of a point off this; larger letters are inferred. A shape's own shadow falls
+ * as it is stated from letters of any size.
+ *
+ * @param shadow The shadow as the file states it.
+ * @param sizePt The size of the largest such letters on the line, before they are raised or
+ *               set in small capitals.
+ */
+export function shadowOfLetters(shadow: ShapeShadow, sizePt: number): ShapeShadow {
+  const share = Math.min(1, (Math.max(0, sizePt) / FULL_SIZE_PT) ** 0.7);
+  const nearer = (stated: number): number =>
+    stated > KEPT_PT ? KEPT_PT + (stated - KEPT_PT) * share : stated;
+  const { dxPt, dyPt, blurPt } = shadow;
+  const distance = Math.hypot(dxPt, dyPt);
+  const by = distance > 0 ? nearer(distance) / distance : 1;
+  return { ...shadow, dxPt: dxPt * by, dyPt: dyPt * by, blurPt: nearer(blurPt) };
+}
+
 /** The box round a shape and half its line, `at` mapping its paths into the box's frame. */
 export function inkBox(
   { paths, stroke }: Pick<VectorShape, 'paths' | 'stroke'>,
