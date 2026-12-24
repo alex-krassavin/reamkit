@@ -8012,7 +8012,7 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
 - **Points of a colour each** (`c:varyColors`, §21.2.2.227): a group that does not say varies them, a pie of 2007 has all its slices in one. Measured in `ch12`. LibreOffice has one colour in both. The points of
   a line, a scatter and a radar stay in one colour, a loss (`oneColorLine`), told now for a silent group too. A stock chart and a surface have no such element. No corpus file changes.
 - **The parts of a data label** (`c:showVal`, `c:showCatName`, `c:showSerName`, `c:showPercent`, `c:showLegendKey`) are shown where the labels do not name them, and are not in a file of 2007. Measured in `ch12`: "S1; a; 3; 15%"
-  beside the key. The key is not drawn, a loss of its own (`labelKeys`). No corpus file changes.
+  beside the key (drawn since 2026-12-24, see its entry). No corpus file changes.
 - **Blank cells** (`c:dispBlanksAs`, §21.2.2.42): a line that does not say breaks there in a file of 2007 and falls to zero elsewhere. Measured in `ch13` for both, and in Word for a file of today (`chw-16`). No corpus file changes.
 - **An axis** (`c:delete`, §21.2.2.40) that does not say it is there is deleted, line, labels and the room for them, its gridlines alone left; in a file of 2007 it is there. Until `ch13` was printed the axis was believed to be
   there in every file. Measured in `ch13`. LibreOffice 26.8 draws it in both, and so does its profile (`ChartAutomatic.axes` keeps what it draws). `<c:delete/>` without a value is a yes, which was read as a no.
@@ -8212,6 +8212,19 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Lost, and said:** a picture whose image cannot be read, form controls, a ground with a pattern (drawn in one colour), as on a sheet.
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
+
+### The keys of the legend beside data labels — 2026-12-24, after reamkit 1.40.1
+
+- **Was:** left out, a loss (`labelKeys`): `c:showLegendKey` (§21.2.2.184), a file of today that says nothing of it, and Text's fShowKey (§2.4.324) in an .xls.
+- **Now** `ChartDataLabels.showLegendKey` (`chart-label-keys.ts`): the key a legend has of the series, or of the slice, the point or the bubble, before the first line of the label, over the plot,
+  turned, moved and held inside the chart with it; written back. Typed words have theirs. A label that shows its key and nothing else is still left out and told of, as LibreOffice leaves it out.
+- **Measured** in Excel for Mac 16.118's prints of `ch12-app16` (nothing said: drawn), `ch21` and `ch23` (10 and 14 pt), s the size of the words, l the height of their line: a square of 0.45 l in a cell
+  twice as wide, a line 1.92 s long in one of 2.4 s, with 1.8 pt after the cell and 0.3 before it; at the side of a point 3.73 before a square (seen at 10 pt alone) and −0.35 before a line; the key's
+  middle 0.18 s + 2.1 over the baseline. Ours of 10 pt stand within 0.1 pt of Excel's, sideways and up, those of 14 pt sideways.
+- **LibreOffice 26.8** (print of `ch27-keys`, 7 to 18 pt): a square of 0.6 s, a line of 8 mm at any size, the words 0.22 s after it and no less than a millimetre, its middle 0.2 s + 0.1 over the baseline.
+- **Open:** words of 14 pt stand 0.9 pt lower than Excel's, with a key or without; a ring with labels is smaller in Excel, so its labels and keys stand 10 pt nearer the middle.
+- **Counted:** none of the 71 corpus files has such a key; no scene changes in either profile.
+- **Docs, skills:** `scope.md`. **Checks:** `tests/chart-label-keys.test.ts` (13), `tests/chart-unsaid.test.ts` and `tests/xls-chart-labels.test.ts` changed: they expected the loss.
 
 ### Data labels are held inside their chart — 2026-12-24, after reamkit 1.40.1
 

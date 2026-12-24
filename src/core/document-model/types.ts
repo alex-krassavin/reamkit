@@ -3553,6 +3553,8 @@ export interface ChartDataLabels {
   readonly showPercent?: boolean;
   /** §21.2.2.178 `c:showBubbleSize`. */
   readonly showBubbleSize?: boolean;
+  /** §21.2.2.184 `c:showLegendKey` — the key of the series, or of the point, before the words. */
+  readonly showLegendKey?: boolean;
   /** §21.2.2.166 `c:separator` — between the parts; absent, Excel's ", ". */
   readonly separator?: string;
   /** `c:dLbls/c:numFmt@formatCode`, when the labels have their own. */

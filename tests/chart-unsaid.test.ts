@@ -262,8 +262,11 @@ describe('what a chart leaves unsaid', () => {
     expect(texts(today)).toContain('S1, a, 4');
     expect(texts(in2007)).toContain('4');
     expect(texts(in2007).join()).not.toContain('S1');
-    // A key beside each is among them, and is not drawn.
-    expect(today.undrawn).toEqual(['labelKeys']);
+    // A key beside each is among them.
+    const keyed = (chart: Chart) => sceneOf(chart).labels.filter((l) => l.ground).length;
+    expect(keyed(today)).toBe(3);
+    expect(keyed(in2007)).toBe(0);
+    expect(today.undrawn).toBeUndefined();
     expect(in2007.undrawn).toBeUndefined();
     const [off] = both({ labels: '<c:dLbls><c:delete val="1"/></c:dLbls>' });
     expect(texts(off).join()).not.toContain('S1');

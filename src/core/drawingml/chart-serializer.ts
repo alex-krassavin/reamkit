@@ -778,7 +778,7 @@ function labelSwitches(
     (position && labelPositions(chart, type).includes(position)
       ? `<c:dLblPos val="${position}"/>`
       : '') +
-    flag('showLegendKey', false) +
+    flag('showLegendKey', l.showLegendKey) +
     flag('showVal', l.showVal ?? chart.showValues) +
     flag('showCatName', l.showCatName) +
     flag('showSerName', l.showSerName) +

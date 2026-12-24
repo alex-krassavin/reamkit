@@ -50,7 +50,7 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
   },
   labelKeys: {
     severity: 'dropped',
-    detail: 'the keys of the legend beside the data labels of a chart are left out',
+    detail: 'the key of the legend that is all a data label of a chart shows is left out',
   },
 };
 

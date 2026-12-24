@@ -233,9 +233,13 @@ describe('the data labels of an .xls chart', () => {
     expect(out.y).toBeCloseTo((0.25 * 0.2) / Math.SQRT2, 9);
   });
 
-  it('with the keys of the legend beside them are told of', () => {
-    const labels = text(0, WHOLE, { flags: AUTO | VALUE | 0x02 });
-    expect(chartOf({ labels }).undrawn).toEqual(['labelKeys']);
+  it('have the keys of the legend beside them; one that is a key alone is told of', () => {
+    const keyed = chartOf({ labels: text(0, WHOLE, { flags: AUTO | VALUE | 0x02 }) });
+    expect(keyed.dataLabels).toMatchObject({ showVal: true, showLegendKey: true });
+    expect(keyed.undrawn).toBeUndefined();
+    expect(chartOf({ labels: text(0, WHOLE, { flags: AUTO | 0x02 }) }).undrawn).toEqual([
+      'labelKeys',
+    ]);
     expect(chartOf({ labels: text(0, WHOLE) }).undrawn).toBeUndefined();
   });
 });

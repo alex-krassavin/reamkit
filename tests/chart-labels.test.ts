@@ -25,6 +25,7 @@ const sceneOf = (chart: Chart): ChartScene => buildChartScene(chart, ...SIZE, wi
 
 type Shows = Partial<Record<'Val' | 'CatName' | 'SerName' | 'Percent', 0 | 1>>;
 const shows = (flags: Shows): string =>
+  '<c:showLegendKey val="0"/>' +
   (['Val', 'CatName', 'SerName', 'Percent'] as const)
     .map((k) => `<c:show${k} val="${flags[k] ?? 0}"/>`)
     .join('');

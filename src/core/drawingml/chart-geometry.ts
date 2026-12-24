@@ -36,6 +36,7 @@ import type {
 import type { FittedNames, NameStep } from '@/core/drawingml/chart-axis-labels';
 import type { BarSolid } from '@/core/drawingml/chart-bar-shapes';
 import type { BoxShape, PlotRoom, SeenBox } from '@/core/drawingml/chart-box';
+import type { LabelKeyRoom } from '@/core/drawingml/chart-label-keys';
 import type { InsideSpot } from '@/core/drawingml/chart-pie-labels';
 import type { BoxPoint, SolidBar, SolidFace, SolidSight } from '@/core/drawingml/chart-solids';
 import type { PlacedBox } from '@/core/drawingml/chart-placement';
@@ -127,6 +128,7 @@ import {
   placeRound,
   widestLabelLine,
 } from '@/core/drawingml/chart-pie-labels';
+import { labelKeyRoom } from '@/core/drawingml/chart-label-keys';
 import { moveOf, titleTurn } from '@/core/drawingml/chart-placement';
 import {
   FACES,
@@ -1442,18 +1444,47 @@ function pointKeys(chart: LaidChart, s: ChartSeries): Array<LegendEntry> {
   const write = formatterOf(chart.xNumberFormat) ?? formatTick;
   return s.values.map((_, turn) => {
     const idx = turnOfPoint(chart, s, turn);
-    const paint = areaPaint(chart, s, 0, idx);
-    const { fillHex: colorHex = 'FFFFFF', ...more } = paint;
-    const key = { colorHex, ...more };
-    if (!chart.bubbles) {
-      const name = chart.categories[idx] ?? String(idx + 1);
-      return { name, ...key, outline: barOutline(s, idx) };
-    }
-    const mark = (sink: MarkerSink, cx: number, cy: number, mostPt: number): void => {
-      sink.wedges.push(bubbleDisc(s, undefined, [cx, cy], mostPt / 2, paint));
-    };
-    return { name: write(xOf(s, idx)), ...key, line: 'none', mark };
+    const name = chart.bubbles ? write(xOf(s, idx)) : (chart.categories[idx] ?? String(idx + 1));
+    return { name, ...pointKey(chart, { series: s, order: 0, idx }) };
   });
+}
+
+/** The key of a bar, a slice, an area or a bubble by itself, in its own paint. */
+function pointKey(
+  chart: LaidChart,
+  { series, order, idx }: LabelledPoint,
+): Omit<LegendEntry, 'name'> {
+  const paint =
+    chart.type === 'pie' ? slicePaint(chart, series, idx) : areaPaint(chart, series, order, idx);
+  const { fillHex: colorHex = 'FFFFFF', ...more } = paint;
+  const key = { colorHex, ...more };
+  if (!chart.bubbles) return { ...key, outline: barOutline(series, idx) };
+  const mark = (sink: MarkerSink, cx: number, cy: number, mostPt: number): void => {
+    sink.wedges.push(bubbleDisc(series, undefined, [cx, cy], mostPt / 2, paint));
+  };
+  return { ...key, line: 'none', mark };
+}
+
+/** What stands for a point beside its label: the key of its line, or of itself. */
+const labelKey = (chart: LaidChart, point: LabelledPoint): Omit<LegendEntry, 'name'> =>
+  drawsLines(chart, point.series.type ?? chart.type) && !chart.bubbles
+    ? seriesKey(chart, point.series, point.order)
+    : pointKey(chart, point);
+
+/** A label with its key before the first of its lines, which begins at `from`. */
+function keyedLines(
+  lines: ReadonlyArray<ChartLabel>,
+  key: Omit<LegendEntry, 'name'>,
+  { roomPt, atPt, widthPt: w, heightPt: h, risePt }: LabelKeyRoom,
+  from: number,
+): ReadonlyArray<ChartLabel> {
+  const [first, ...others] = lines;
+  if (!first) return lines;
+  const ink: LegendInk = { rects: [], polylines: [], marks: [], wedges: [], labels: [] };
+  const mid = first.y + risePt;
+  pushKey(ink, key, { x: from - roomPt + atPt, y: mid - h / 2, w, h, mid }, first.sizePt);
+  const { labels: _none, ...ground } = ink;
+  return [{ ...first, ground: { polygons: [], ...ground } }, ...others];
 }
 
 /** Whether a chart's series stand on each other, the last on top. */
@@ -3202,6 +3233,12 @@ function pushPointLabel(
   const last = (rows.length - 1) * pitch;
   const [across, up] = [gap + LABEL_INSET_PT[0], gap + LABEL_INSET_PT[1]];
   const ascent = lineAscent(face.sizePt);
+  const shown = labelsOf(chart, point.series, point.idx);
+  const key = shown?.showLegendKey ? labelKey(chart, point) : undefined;
+  const beside = side === 'right' || side === 'left';
+  const keyRoom = key && roomOfKey(chart, key, face, beside);
+  // Its key and its words stand where its words alone would.
+  const aside = side === 'left' || !keyRoom ? 0 : keyRoom.roomPt / (beside ? 1 : 2);
   const first =
     side === 'above'
       ? y + up + (pitch - ascent) + last
@@ -3211,25 +3248,33 @@ function pushPointLabel(
   const lines = rows.map(
     (row, k): ChartLabel => ({
       text: row,
-      x: side === 'right' ? x + across : side === 'left' ? x - across : x,
+      x: (side === 'right' ? x + across : side === 'left' ? x - across : x) + aside,
       y: first - k * pitch,
       ...face,
       align: side === 'right' ? 'left' : side === 'left' ? 'right' : 'center',
     }),
   );
-  const shown = labelsOf(chart, point.series, point.idx);
-  const turned = turnedLabel(lines, shown?.angleDeg ?? 0, side, measure);
+  const widest = keyRoom ? mostOf(lines, (l) => widthIn(measure, l.text, l)) : 0;
+  const wordsAt = lines[0]!.x - (side === 'right' ? 0 : side === 'left' ? widest : widest / 2);
+  const whole = key && keyRoom ? keyedLines(lines, key, keyRoom, wordsAt) : lines;
+  const turned = turnedLabel(whole, shown?.angleDeg ?? 0, side, measure, keyRoom?.roomPt);
   const place = atPoint(point.series.pointLabelPlacements, point.idx);
   const held = (own: ReadonlyArray<ChartLabel>): ReadonlyArray<ChartLabel> =>
-    chart.byLibreOffice ? own : heldInside(own, [wPt, hPt], measure);
+    chart.byLibreOffice ? own : heldInside(own, [wPt, hPt], measure, keyRoom?.roomPt);
   if (!place?.x && !place?.y) {
     labels.push(...held(turned));
     return;
   }
-  const moved = held(movedText(turned, place, wPt, hPt, measure));
+  const { dx, dy } = moveOf(
+    place,
+    keyedBox(turned, measure, LABEL_PADS, keyRoom?.roomPt),
+    wPt,
+    hPt,
+  );
+  const moved = held(turned.map((line) => movedBy(line, dx, dy)));
   labels.push(...moved);
   if (!shown?.showLeaderLines) return;
-  const box = textBox(moved, measure);
+  const box = keyedBox(moved, measure, LABEL_PADS, keyRoom?.roomPt);
   const to = [
     Math.min(Math.max(x, box.left), box.left + box.width),
     Math.min(Math.max(y, box.top - box.height), box.top),
@@ -3248,13 +3293,80 @@ function heldInside(
   lines: ReadonlyArray<ChartLabel>,
   [wPt, hPt]: readonly [number, number],
   measure: MeasureText,
+  keyPt?: number,
 ): ReadonlyArray<ChartLabel> {
-  const { left, top, width, height } = textBox(lines, measure, POINT_LABEL_PADS);
+  const { left, top, width, height } = keyedBox(lines, measure, POINT_LABEL_PADS, keyPt);
   const [right, foot] = [left + width, top - height];
   const dx = left < 0 ? -left : Math.min(wPt - right, 0);
   const dy = top > hPt ? hPt - top : Math.max(-foot, 0);
-  return dx === 0 && dy === 0 ? lines : lines.map((l) => ({ ...l, x: l.x + dx, y: l.y + dy }));
+  return dx === 0 && dy === 0 ? lines : lines.map((line) => movedBy(line, dx, dy));
 }
+
+/** The box of a label's lines, and of a key as wide as `keyPt` before the first of them. */
+function keyedBox(
+  lines: ReadonlyArray<ChartLabel>,
+  measure: MeasureText,
+  pads: BoxPads,
+  keyPt = 0,
+): PlacedBox {
+  const box = textBox(lines, measure, pads);
+  if (keyPt === 0) return box;
+  const turn = ((lines[0]?.rotationDeg ?? 0) * Math.PI) / 180;
+  const [back, down] = [-keyPt * Math.cos(turn), -keyPt * Math.sin(turn)];
+  return {
+    left: box.left + Math.min(0, back),
+    top: box.top + Math.max(0, down),
+    width: box.width + Math.abs(back),
+    height: box.height + Math.abs(down),
+  };
+}
+
+/** A line of a label moved, with the key drawn before it. */
+const movedBy = (line: ChartLabel, dx: number, dy: number): ChartLabel => ({
+  ...line,
+  x: line.x + dx,
+  y: line.y + dy,
+  ...(line.ground ? { ground: groundAt(line.ground, ([x, y]) => [x + dx, y + dy]) } : {}),
+});
+
+/** What is drawn under a label where `put` has its points; a square stays level, and as large. */
+function groundAt(
+  { polygons, rects, polylines, marks, wedges }: ChartGround,
+  put: (at: readonly [number, number]) => readonly [number, number],
+): ChartGround {
+  const shape = <T extends { readonly points: ChartPolyline['points'] }>(own: T): T => ({
+    ...own,
+    points: own.points.map(put),
+  });
+  return {
+    polygons: polygons.map(shape),
+    rects: rects.map((r) => {
+      const [x, y] = put([r.x + r.w / 2, r.y + r.h / 2]);
+      return { ...r, x: x - r.w / 2, y: y - r.h / 2 };
+    }),
+    polylines: polylines.map(shape),
+    marks: marks.map(shape),
+    wedges: wedges.map((w) => {
+      const [cx, cy] = put([w.cx, w.cy]);
+      return { ...w, cx, cy };
+    }),
+  };
+}
+
+/** The room of a label's key in the face of its words. */
+const roomOfKey = (
+  chart: LaidChart,
+  key: Omit<LegendEntry, 'name'>,
+  face: TextFace,
+  beside: boolean,
+): LabelKeyRoom =>
+  labelKeyRoom({
+    sizePt: face.sizePt,
+    linePt: lineOf(face),
+    isLine: key.line !== undefined && !chart.bubbles,
+    beside,
+    byLibreOffice: chart.byLibreOffice === true,
+  });
 
 /** How wide and how high a box is that is turned. */
 function turnedSize(
@@ -3275,14 +3387,14 @@ function turnedAbout(
   if (angleDeg === 0) return lines;
   const turn = (angleDeg * Math.PI) / 180;
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const put = ([px, py]: readonly [number, number]): readonly [number, number] => {
+    const [dx, dy] = [px - cx, py - cy];
+    return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
+  };
   return lines.map((line) => {
-    const [dx, dy] = [line.x - cx, line.y - cy];
-    return {
-      ...line,
-      x: cx + dx * cos - dy * sin,
-      y: cy + dx * sin + dy * cos,
-      rotationDeg: angleDeg,
-    };
+    const [x, y] = put([line.x, line.y]);
+    const ground = line.ground && groundAt(line.ground, put);
+    return { ...line, x, y, rotationDeg: angleDeg, ...(ground ? { ground } : {}) };
   });
 }
 
@@ -3292,15 +3404,16 @@ function turnedLabel(
   angleDeg: number,
   side: LabelSpot['side'],
   measure: MeasureText,
+  keyPt?: number,
 ): ReadonlyArray<ChartLabel> {
   if (angleDeg === 0) return lines;
-  const box = textBox(lines, measure);
+  const box = keyedBox(lines, measure, LABEL_PADS, keyPt);
   const about = [box.left + box.width / 2, box.top - box.height / 2] as const;
   const { width, height } = turnedSize(box, angleDeg);
   const [wider, higher] = [(width - box.width) / 2, (height - box.height) / 2];
   const dx = side === 'right' ? wider : side === 'left' ? -wider : 0;
   const dy = side === 'above' ? higher : side === 'below' ? -higher : 0;
-  return turnedAbout(lines, about, angleDeg).map((l) => ({ ...l, x: l.x + dx, y: l.y + dy }));
+  return turnedAbout(lines, about, angleDeg).map((line) => movedBy(line, dx, dy));
 }
 
 /** A line between a pie's label and its slice that states no look: as the axes' are. */
@@ -5306,14 +5419,18 @@ function pushPieLabels(
     const lines = box.lines.map(
       (line, k): ChartLabel => ({
         text: line,
-        x: bx,
+        x: bx + (box.key?.room.roomPt ?? 0) / 2,
         y: first - k * pitch,
         ...face,
         colorHex,
         align: 'center',
       }),
     );
-    labels.push(...turnedAbout(lines, [bx, by], box.angleDeg));
+    const { key } = box;
+    const whole = key
+      ? keyedLines(lines, key.entry, key.room, lines[0]!.x - key.wordsPt / 2)
+      : lines;
+    labels.push(...turnedAbout(whole, [bx, by], box.angleDeg));
   }
 }
 
@@ -6338,6 +6455,13 @@ interface PieLabelBox {
   readonly custom: boolean;
   /** How far it is turned; its width and its height are what it takes so. */
   readonly angleDeg: number;
+  /** The key before its words, and the room it takes, which its width holds. */
+  readonly key?: {
+    readonly entry: Omit<LegendEntry, 'name'>;
+    readonly room: LabelKeyRoom;
+    /** The width of its words alone. */
+    readonly wordsPt: number;
+  };
 }
 
 /** What a pie's labels are not told by the pie: that of a second plot (§21.2.2.126). */
@@ -6409,8 +6533,10 @@ function pieLabelBoxes(
     if (!text) continue;
     const face = labelFace(chart, series, i);
     const angleDeg = shown?.angleDeg ?? 0;
+    const entry = shown?.showLegendKey ? labelKey(chart, { series, order: 0, idx: i }) : undefined;
+    const key = entry && { entry, room: roomOfKey(chart, entry, face, false) };
     const widest = (lines: ReadonlyArray<string>): number =>
-      lines.reduce((m, l) => Math.max(m, widthIn(measure, l, face)), 0);
+      lines.reduce((m, l) => Math.max(m, widthIn(measure, l, face)), 0) + (key?.room.roomPt ?? 0);
     const placement = atPoint(series.pointLabelPlacements, i);
     const position = placement?.position ?? shown?.position ?? 'bestFit';
     const sweep = Math.abs(sweeps[i] ?? 0);
@@ -6448,7 +6574,7 @@ function pieLabelBoxes(
     if (tilt !== undefined && !chart.doughnut) {
       const widthOf = (t: string): number => widthIn(measure, t, face);
       const whole = sizeOf(lines);
-      const room = Math.max(face.sizePt, widestLabelLine(wPt));
+      const room = Math.max(face.sizePt, widestLabelLine(wPt) - (key?.room.roomPt ?? 0));
       lines = lines.flatMap((line) => wrapWithin(line, room, widthOf));
       if (position === 'inEnd') inside = insideEnd(sizeOf(lines), mid, fullR, tilt);
       if (position === 'bestFit' && dragged) {
@@ -6488,7 +6614,7 @@ function pieLabelBoxes(
             ? 'end'
             : 'in';
     if (where === 'out' && tilt === undefined) {
-      const room = Math.max(40, wPt * 0.3);
+      const room = Math.max(40, wPt * 0.3) - (key?.room.roomPt ?? 0);
       lines = lines.flatMap((line) => wrapAtSpaces(line, room, (t) => widthIn(measure, t, face)));
       width = widest(lines);
     }
@@ -6498,6 +6624,7 @@ function pieLabelBoxes(
       lines,
       ...turnedSize({ width, height: lines.length * lineH }, angleDeg),
       angleDeg,
+      ...(key ? { key: { ...key, wordsPt: width - key.room.roomPt } } : {}),
       face,
       where,
       ...(inside ? { inside } : {}),
@@ -6685,7 +6812,12 @@ interface KeyBox {
 }
 
 /** The key of a legend's entry. */
-function pushKey(ink: LegendInk, e: LegendEntry, { x, y, w, h, mid }: KeyBox, size: number): void {
+function pushKey(
+  ink: LegendInk,
+  e: Omit<LegendEntry, 'name'>,
+  { x, y, w, h, mid }: KeyBox,
+  size: number,
+): void {
   if (!e.line) {
     const rule = e.outline?.strokeWidthPt;
     ink.rects.push({

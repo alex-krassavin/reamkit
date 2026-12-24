@@ -164,19 +164,21 @@ function labelsIn(records: LabelRecords, ofArea: boolean, reader: LabelReader): 
   const angleDeg = trot <= 90 ? trot : trot <= 180 ? 90 - trot : 0;
   return {
     ...shown,
+    ...(text && (u16(text.data, 24) & TEXT.key) !== 0 ? { showLegendKey: true } : {}),
     ...(format !== undefined ? { numberFormat: format } : {}),
     ...(position ? { position } : {}),
     ...(angleDeg !== 0 ? { angleDeg } : {}),
   };
 }
 
-/** Whether a chart sets the keys of its legend beside its labels, which are not drawn. */
-export const hasLabelKeys = (chart: ReadonlyArray<LabelNode>): boolean =>
+/** Whether a chart has labels that show the key of its legend alone, which are not drawn. */
+export const hasLoneKeys = (chart: ReadonlyArray<LabelNode>): boolean =>
   chart.some(
     (n) =>
       n.type === REC_TEXT &&
       n.kids.some((k) => k.type === REC_OBJECTLINK && u16(k.data, 0) === LINKED_TO_SERIES) &&
-      (u16(n.data, 24) & (TEXT.key | TEXT.deleted)) === TEXT.key,
+      (u16(n.data, 24) & (TEXT.key | TEXT.deleted)) === TEXT.key &&
+      !isAnyShown(shows({ text: n }, false)),
   );
 
 /** Whether a label's author deleted it. */

@@ -1030,10 +1030,10 @@ function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndraw
       found.add('oneColorLine');
     for (const own of poChildren(part)) {
       if (isSolidBubble(own)) found.add('flatBubbles');
-      if (showsKey(own, by2007)) found.add('labelKeys');
+      if (showsKeyAlone(own, by2007)) found.add('labelKeys');
       if (!poIs(own, 'c:ser')) continue;
       for (const said of poChildren(own)) {
-        if (showsKey(said, by2007)) found.add('labelKeys');
+        if (showsKeyAlone(said, by2007)) found.add('labelKeys');
         if (tag === 'c:bubbleChart' && isSolidBubble(said)) found.add('flatBubbles');
       }
     }
@@ -1088,11 +1088,23 @@ function barShapeOf(node: PoNode): ChartBarShape | undefined {
   return BAR_SHAPES.has(shape) ? (shape as ChartBarShape) : undefined;
 }
 
-/** §21.2.2.184 — whether data labels, or one of them, show the key of their series. */
-function showsKey(labels: PoNode, by2007: boolean): boolean {
+/** What a label may say besides its key. */
+const LABEL_WORDS: ReadonlyArray<string> = [
+  'c:showVal',
+  'c:showCatName',
+  'c:showSerName',
+  'c:showPercent',
+  'c:showBubbleSize',
+];
+
+/** §21.2.2.184 — whether data labels, or one of them, show the key of their series and nothing else. */
+function showsKeyAlone(labels: PoNode, by2007: boolean): boolean {
   if (!(poIs(labels, 'c:dLbls') || poIs(labels, 'c:dLbl')) || isDeleted(labels)) return false;
-  const said = poToggle(poChildren(labels).find((c) => poIs(c, 'c:showLegendKey')));
-  return (said ?? !by2007) || poChildren(labels).some((own) => showsKey(own, by2007));
+  const kids = poChildren(labels);
+  const says = (tag: string): boolean => poToggle(kids.find((c) => poIs(c, tag))) ?? !by2007;
+  const isTyped = kids.some((c) => poIs(c, 'c:tx'));
+  const alone = says('c:showLegendKey') && !isTyped && !LABEL_WORDS.some(says);
+  return alone || kids.some((own) => showsKeyAlone(own, by2007));
 }
 
 /** A `c:bubble3D` that has bubbles drawn as balls. */
@@ -2477,11 +2489,17 @@ function dataLabelsOf(
   });
 }
 
-/** Labels without what most charts say of theirs: that they show no bubble's size, and are not turned. */
-function sayingLess({ showBubbleSize, angleDeg, ...labels }: ChartDataLabels): ChartDataLabels {
+/** Labels without what most charts say of theirs: no bubble's size, no key, not turned. */
+function sayingLess({
+  showBubbleSize,
+  showLegendKey,
+  angleDeg,
+  ...labels
+}: ChartDataLabels): ChartDataLabels {
   return {
     ...labels,
     ...(showBubbleSize ? { showBubbleSize } : {}),
+    ...(showLegendKey ? { showLegendKey } : {}),
     ...(angleDeg ? { angleDeg } : {}),
   };
 }
@@ -2524,6 +2542,7 @@ function shownBy(
     ...part('c:showCatName'),
     ...part('c:showSerName'),
     ...part('c:showPercent'),
+    ...part('c:showLegendKey'),
     ...flag('c:showBubbleSize'),
     ...flag('c:showLeaderLines'),
     ...(newer ? { showLeaderLines: true } : {}),
@@ -2539,8 +2558,8 @@ function shownBy(
 
 /**
  * §21.2.2.47 — the labels of a series that show other than the rest of it. One
- * with words of its own is not among them, but where it is turned another way:
- * those are what it shows.
+ * with words of its own is not among them, but where it is turned another way or
+ * has another key: those are what it shows.
  */
 function pointDataLabels(
   ser: PoNode,
@@ -2552,6 +2571,7 @@ function pointDataLabels(
   const words = (l: ChartDataLabels): string =>
     JSON.stringify([
       ...[l.showSerName, l.showCatName, l.showVal, l.showPercent, l.showBubbleSize].map(Boolean),
+      l.showLegendKey === true,
       l.separator,
       l.numberFormat,
       l.angleDeg,
@@ -2559,9 +2579,13 @@ function pointDataLabels(
   const rest = { ...NO_LABELS, ...shown };
   return ownLabels(ser).flatMap(({ idx, dLbl }) => {
     if (typed.has(idx)) {
-      const angleDeg = bodyAngleOf(poFindDescendant(dLbl, 'c:rich')) ?? labelAngleOf(dLbl);
-      if (angleDeg === undefined || angleDeg === (rest.angleDeg ?? 0)) return [];
-      return [{ ...sayingLess({ ...rest, angleDeg }), idx }];
+      const own = shownBy(dLbl, resolveColor, by2007);
+      const showLegendKey = own.showLegendKey ?? rest.showLegendKey === true;
+      const angleDeg =
+        bodyAngleOf(poFindDescendant(dLbl, 'c:rich')) ?? own.angleDeg ?? rest.angleDeg ?? 0;
+      const isSame =
+        angleDeg === (rest.angleDeg ?? 0) && showLegendKey === (rest.showLegendKey === true);
+      return isSame ? [] : [{ ...sayingLess({ ...rest, angleDeg, showLegendKey }), idx }];
     }
     const own = sayingLess({ ...rest, ...shownBy(dLbl, resolveColor, by2007) });
     return words(own) === words(rest) ? [] : [{ ...own, idx }];

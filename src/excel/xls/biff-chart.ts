@@ -68,7 +68,7 @@ import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { formatterOf } from '@/core/drawingml/chart-geometry';
 import { withFill } from '@/core/drawingml/chart-fill';
 import { AUTO_DOWN_BAR, AUTO_UP_BAR, pointsPerSeries } from '@/core/drawingml/chart-parser';
-import { NO_LABELS, hasLabelKeys, seriesLabels } from '@/excel/xls/biff-chart-labels';
+import { NO_LABELS, hasLoneKeys, seriesLabels } from '@/excel/xls/biff-chart-labels';
 import { axesFrame, legendPlace, plotPlace, titlePlace } from '@/excel/xls/biff-chart-places';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
@@ -711,7 +711,7 @@ function undrawnIn(
   // A sheet over its floor has none of ours under it.
   if (groups.some((g) => g.type === 'surface') && chart.some((n) => n.type === REC_DAT))
     found.add('dataTable');
-  if (hasLabelKeys(chart)) found.add('labelKeys');
+  if (hasLoneKeys(chart)) found.add('labelKeys');
   return [...found];
 }
 
