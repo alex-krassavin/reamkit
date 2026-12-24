@@ -8579,7 +8579,8 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 
 - **Measured** in Excel for Mac 16.118's print of our probe `ch21`, ten logarithmic charts and nine with names over their axis; 18 of the 19 have every word within 0.15 pt now:
   - **A logarithmic axis of bars holds 1**, however close together they end: 2.0 to 2.4 million run from 1 to 10000000, 0.0010 to 0.0012 from 0.001 to 1. We began at the power below them.
-    One of **lines** need not: 1.0 to 1.3 million run from 10^5.5 to 10^7 (`ch15a`), which is drawn so now. **Inferred** from the two: areas go with the bars, and other near lines begin at the half power below too.
+    One of **lines** need not: 1.0 to 1.3 million run from 10^5.5 to 10^7 (`ch15a`), which is drawn so now, and 500000 to 600000 from 10^4.5 to 10^6 (`logLineNear` of `ch23`), drawn so since 25.12: half a power under
+    the whole one the data begin over, not under the data themselves (10^5.5 to 10^6.5 before). Areas go with the bars (`logAreaNear` of `ch23`: 1 to 1000000). **Inferred:** near lines over data that pass a power, and those under 1.
   - **Too many powers** for the axis are labelled every second, third and so on, as many as there is room for: every third of thirty. We had every fifth.
   - **White bars** (§21.2.2.86) are those below where the category axis is said to cross, on a plain axis too: crossed at 5, a bar of 3 is white; standing on the least value, one of -5 is not.
     Of a stack it stays those below zero, **inferred**. An axis that begins over zero turns nothing: **inferred**.

@@ -658,12 +658,13 @@ function raised({ min, base = 10 }: Scale, n: number): number {
  * Excel's are its own rule for plain numbers ({@link paddedEnds}) put to the powers,
  * without the padding: from 1 for data above it, and to 1 for data under it, unless
  * they lie closer together than a sixth of the farther. 1…50000 runs 1…100000 and
- * 0.01…90 runs 0.01…100 (our probe ch7b), 8…12 runs 1…100. A line from 1.0 to 1.3
- * million runs from half a power, 10^5.5, to 10^7 (our probe ch15a).
+ * 0.01…90 runs 0.01…100 (our probe ch7b), 8…12 runs 1…100. A line over so near data runs
+ * from half a power under the one they begin over: from 1.0 to 1.3 million on 10^5.5…10^7
+ * (our probe ch15a), from 500000 to 600000 on 10^4.5…10^6 (ch23).
  */
 function powersOverData(lo: number, hi: number): readonly [number, number] {
   const near = hi > lo && hi - lo < Math.max(hi, -lo) / 6;
-  if (lo >= 0) return [near ? below(lo - (hi - lo) / 2, 0.5) : 0, Math.ceil(hi)];
+  if (lo >= 0) return [near ? Math.floor(lo) - 0.5 : 0, Math.ceil(hi)];
   if (hi <= 0) return [Math.floor(lo), near ? Math.ceil(hi + (hi - lo) / 2) : 0];
   return [Math.floor(lo), Math.ceil(hi)];
 }

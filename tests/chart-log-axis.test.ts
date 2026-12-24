@@ -128,8 +128,11 @@ describe('a logarithmic axis', () => {
     expect(labelsOf(near)).toEqual(all);
     expect(labelsOf(near, { kind: 'area' })).toEqual(all);
     expect(labelsOf([[0.001, 0.0012]])).toEqual(['0.001', '0.01', '0.1', '1']);
-    // Lines begin half a power below them.
+    // Lines begin half a power below the one they begin over: `logLineNear` of our probe ch23 at
+    // 10^4.5, and end at 10^6, which has no label.
     expect(labelsOf(near, { kind: 'line' })).toEqual(['316227.77', '3162277.7']);
+    const nearer = [[500_000, 520_000, 550_000, 580_000, 600_000]];
+    expect(labelsOf(nearer, { kind: 'line' })).toEqual(['31622.777', '316227.77']);
     expect(labelsOf(near, {}, true)).toEqual(['100000', '1000000', '10000000']);
   });
 
