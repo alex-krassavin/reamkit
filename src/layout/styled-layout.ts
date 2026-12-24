@@ -14020,8 +14020,13 @@ function emptyLine(
     resolved,
     isLastInParagraph: true,
     ...(model === 'word'
-      ? { exactAtFourFifths: true as const, wordUnderlines: true as const }
+      ? {
+          exactAtFourFifths: true as const,
+          whenTight: 'scaled' as const,
+          wordUnderlines: true as const,
+        }
       : {}),
+    ...(model === 'libreoffice' ? { whenTight: 'fourFifths' as const } : {}),
     ...(metric && metric.ascentPt + metric.descentPt > 0
       ? {
           metricHeightPt: metric.ascentPt + metric.descentPt + metric.lineGapPt,
@@ -17813,8 +17818,13 @@ function lineFromRange(
     mathAscentPt: mathAscent,
     mathDescentPt: mathDescent,
     ...(leading.model === 'word'
-      ? { exactAtFourFifths: true as const, wordUnderlines: true as const }
+      ? {
+          exactAtFourFifths: true as const,
+          whenTight: 'scaled' as const,
+          wordUnderlines: true as const,
+        }
       : {}),
+    ...(leading.model === 'libreoffice' ? { whenTight: 'fourFifths' as const } : {}),
     ...(hasMetric
       ? {
           metricHeightPt: over + under + spare,
@@ -18803,6 +18813,10 @@ function naturalLineHeight(line: Line, p: ResolvedParagraphProperties): number {
   // (twips*(1/20))/12 differs from twips/240 in the last ulp.
   const lineTwips = Math.round(p.spacingLine * 20);
   const multiple = lineTwips > 0 ? lineTwips / 240 : 1;
+  // LibreOffice scales such a line with the pictures in it, and to half at the least.
+  if (line.whenTight === 'fourFifths' && multiple < 1) {
+    return natural * Math.max(0.5, multiple) + grown;
+  }
   // A face-metric line grows by lines of its TEXT: in Word a 30pt picture
   // among 11pt Calibri stands 32.99pt at single spacing, 35.00 at 1.15 and
   // 46.38 at double — 2.01 and 13.4 more, the text's line, not the picture's.
@@ -18845,6 +18859,11 @@ function lineDescent(line: Line): number {
  * round, fdo80800.docx's 1.5-line cells sat 6.6pt under the plain cell beside
  * them, where Word and LibreOffice write all three on one baseline.
  *
+ * Under 100 % Word scales the whole line, what is under the words too: at 40 to 95 % in
+ * Calibri, Arial, Times New Roman and Cambria of 28pt the baseline is the descent times the
+ * share over the line's foot, to 0.4pt (probe ltu15). LibreOffice stands it four fifths of
+ * the way down the line, and scales none to less than half.
+ *
  * §21.1.2.2.5 — a slide's spaced line has a quarter under its baseline, the first one too
  * (see `spacedDescent`). Office's drawing engine in Word does so to 0.3 of a point (canvas
  * probe cvb15: Calibri, Arial, Times New Roman and Verdana at 50 to 200% and in points), and
@@ -18872,6 +18891,11 @@ function lineBaselineOffset(line: Line, p: ResolvedParagraphProperties): number 
   // A math box taller than the line outgrows it, and stands on its descent.
   if (line.exactAtFourFifths && p.spacingLineRule === 'exact' && natural === p.spacingLine) {
     return natural / 5;
+  }
+  if (p.spacingLineRule === 'auto' && natural < singled && line.whenTight !== undefined) {
+    if (line.whenTight === 'fourFifths') return natural / 5;
+    const share = Math.round(p.spacingLine * 20) / 240;
+    return Math.max((line.metricDescentPt ?? descent) * share, line.mathDescentPt ?? 0);
   }
   const extraBelow = p.spacingLineRule === 'auto' ? Math.max(0, natural - singled) : 0;
   return descent + extraBelow;

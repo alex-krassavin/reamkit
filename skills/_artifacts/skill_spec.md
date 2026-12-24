@@ -6125,6 +6125,23 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/hidden-cell-marks.test.ts`.
 
+### Lines spaced under 100 % — 2026-12-24, reamkit 1.40.1 (v1 after 301c1c5)
+
+- **Change:** a line of a Word document whose `w:spacing` asks for less than single (§17.3.1.33, `w:lineRule="auto"` under 240)
+  is scaled whole, what is under its words too. We kept that part full and cut all of it over the words, which stood too
+  high by the descent times what is cut: 0.7 pt at 90 % in 28 pt type, 2.1 at 70 %.
+- **Measured** in Word for Mac: probe ltu15, Calibri, Arial, Times New Roman and Cambria of 28 pt at 40, 50, 60, 70, 80, 90 and 95 %, two sizes in
+  one line, a table's cell. All 76 baselines stand within 0.27 pt of the rule; before, up to 4.4 off. The heights were right.
+- **LibreOffice** stands the baseline of such a line four fifths of its height down, scales the pictures in it too, and
+  scales no line to less than half (ltu15, ltp15 through LibreOffice itself, 0.1 pt). The profile does so now.
+- **INFERRED:** a picture in a tight line in Word: its foot is lowered with the words.
+- **Counted:** 18 of 1156 corpus files state such a spacing in a paragraph or a style, besides the 21 `.doc`. Eight change, words
+  move in four of them, by 1.9 pt at most, and no page count does (drawing.docx, n820504, tdf105688, tdf121045, tdf123435, tdf123636, tdf125936, tdf134902). None moves
+  away from LibreOffice's page under its profile, four come nearer by 0.04 to 0.27 pt a word.
+- **Not done:** LibreOffice sets a face's own line gap under the line, where our profile for it has it over the words.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/word-line-heights.test.ts`, "a line spaced under 100 %".
+
 ### Where a Word table stands and how wide it is — 2026-12-22, reamkit 1.39.0 (v1 after the drawings lifted out of their lines)
 
 - **Change, measured in Word for Mac** (22.12, our probes nst, nsb, nsc, nsd,

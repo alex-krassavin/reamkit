@@ -62,6 +62,14 @@ const SECTION =
   '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
   '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>';
 
+/** A square of 60pt, in line. */
+const PICTURE =
+  '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="762000" cy="762000"/>' +
+  '<wp:docPr id="1" name="P"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+  '<pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="P"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/>' +
+  '<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="762000" cy="762000"/></a:xfrm>' +
+  '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>';
+
 function lines(docx: Uint8Array): ReadonlyArray<TextLineItem> {
   const flow = Ream.parse(docx).flow;
   const laid = layoutStyledDocument(flow.body, {
@@ -462,6 +470,69 @@ describe('a line of exact height', () => {
       30 - (11 * 434) / 2048,
       3,
     );
+  });
+});
+
+describe('a line spaced under 100 %', () => {
+  /** The first two baselines under the top margin of a page of lines spaced at `share` percent. */
+  const baselines = (
+    content: string,
+    share: number,
+    layoutProfile: 'word' | 'libreoffice' = 'word',
+  ): ReadonlyArray<number> => {
+    const { flow } = Ream.parse(
+      buildDocxFromBody(para(content, '', share * 2.4).repeat(2) + SECTION, {
+        images: {
+          rId1: {
+            contentType: 'image/png',
+            bytes: buildTinyPng(4, 4, [0, 120, 200, 255]),
+            extension: 'png',
+          },
+        },
+      }),
+    );
+    const { pages } = layoutStyledDocument(flow.body, {
+      registry: FontRegistry.fromBytes(FONTS),
+      ...flowRenderOptions(flow),
+      layoutProfile,
+    });
+    return pages[0]!.commands
+      .filter((c): c is TextLineItem => c.type === 'line')
+      .map((l) => l.baselineY - 72);
+  };
+
+  it('is scaled whole by Word, what is under its words too', () => {
+    // Word, 28pt at the top of a page: Arial 18.5 under it at 70 %, Calibri 18.7. Lines in
+    // the middle of a page stand within 0.3pt of the rule from 40 to 95 % (probe ltu15).
+    for (const share of [70, 50]) {
+      for (const [font, above, below] of [
+        ['Arial', 1854 + 67, 434],
+        ['Calibri', 1950, 550],
+      ] as const) {
+        const [first, second] = baselines(run(font, 'line', 28), share);
+        const scale = ((share / 100) * 28) / 2048;
+        expect(first).toBeCloseTo(above * scale, 2);
+        expect(second! - first!).toBeCloseTo((above + below) * scale, 2);
+      }
+    }
+  });
+
+  it('stands four fifths of the way down in LibreOffice, and never under half its height', () => {
+    const { ascender, descender, unitsPerEm } = parseTtf(FONTS.regular);
+    const single = ((ascender - descender) * 28) / unitsPerEm;
+    const text = run('Arial', 'line', 28);
+    for (const [share, scale] of [
+      [70, 0.7],
+      [50, 0.5],
+      [40, 0.5],
+    ] as const) {
+      const [first, second] = baselines(text, share, 'libreoffice');
+      expect(first).toBeCloseTo(0.8 * scale * single, 3);
+      expect(second! - first!).toBeCloseTo(scale * single, 3);
+    }
+    // A picture in the line is scaled with it (LibreOffice: 37.4 under the top at 70 %).
+    const [withPicture] = baselines(text + `<w:r>${PICTURE}</w:r>`, 70, 'libreoffice');
+    expect(withPicture).toBeCloseTo(0.8 * 0.7 * (60 - (descender * 28) / unitsPerEm), 3);
   });
 });
 

@@ -512,6 +512,11 @@ export interface Line {
    */
   readonly exactAtFourFifths?: true;
   /**
+   * §17.3.1.33 — where a line spaced under 100 % has its baseline. Word scales all of the
+   * line, what is under its words too; LibreOffice stands it four fifths of the way down.
+   */
+  readonly whenTight?: 'scaled' | 'fourFifths';
+  /**
    * §17.18.99 — the line's underlines are drawn as Word for Mac draws them
    * (`wordUnderlineDash`, `underlineWaveHalves`): each pattern in fixed
    * lengths from the start of its underlined stretch, a wave as a wave.
