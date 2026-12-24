@@ -503,9 +503,9 @@ describe("under 'word', a font neither Ream nor Word has is set in Word's substi
       ['lions', 'carlito'],
     ]);
     expect(faces(flow).map(([, f]) => f)).toEqual([
-      'arimo',
+      'carlito',
       'cousine',
-      'arimo',
+      'caladea',
       'arimo',
       'carlito',
     ]);

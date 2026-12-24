@@ -14,6 +14,7 @@ import {
   hasMetricTwin,
   isWholeFontSet,
   resolveFamilyKey,
+  resolveFamilyStyle,
 } from '@/core/fonts/remote-fonts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -53,6 +54,16 @@ describe('resolveFamilyKey (font substitution)', () => {
     expect(resolveFamilyKey('Courier New')).toBe('cousine');
     // The heading font of a default Word theme is Calibri's light weight.
     expect(resolveFamilyKey('Calibri Light')).toBe('carlito');
+  });
+  it('sets a document that names one of the substitutes in that face', () => {
+    for (const name of ['Arimo', 'Tinos', 'Cousine', 'Carlito', 'Caladea', 'Gelasio'])
+      expect(resolveFamilyKey(name)).toBe(name.toLowerCase());
+    expect(resolveFamilyKey('Comic Relief')).toBe('comicrelief');
+    expect(resolveFamilyKey('Noto Serif')).toBe('notoserif');
+    expect(resolveFamilyStyle('NotoSerif-Bold')).toEqual({ key: 'notoserif', bold: true });
+    expect(hasMetricTwin('Noto Serif')).toBe(true);
+    // Another family that starts alike.
+    expect(resolveFamilyKey('Noto Serif Display')).not.toBe('notoserif');
   });
   it('sets Georgia and Comic Sans MS in the faces drawn to their widths', () => {
     for (const name of ['Georgia', 'Georgia-Bold', 'Gelasio'])

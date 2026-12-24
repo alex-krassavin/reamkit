@@ -7245,6 +7245,16 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### A document that names a stand-in is set in it — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** a document that names Carlito, Caladea, Tinos, Cousine or Noto Serif itself, as LibreOffice writes them into what
+  it saves, is set in that face. It was set in Arimo, Noto Serif in Tinos (`EXACT`, `src/core/fonts/remote-fonts.ts`).
+- **Under `'word'`** it stays in the face Word takes for a font it lacks, by the document's font table (`wordFontSubstitute`).
+- **The old tests** had Arimo there (0a3972d): they recorded what the other profiles did, beside Word's substitutes.
+- **Corpus:** two files name one, both Carlito: comment-annotationref.docx and tdf166724_cellAnchor.xlsx.
+- **Since:** every version up to 1.40.1. **Checks:** `tests/remote-fonts.test.ts`, `tests/word-font-substitute.test.ts`.
+- **Skills, docs:** none.
+
 ### Georgia and Comic Sans MS in faces of their widths — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** the curated families (`remoteFontProvider`) gain Gelasio for Georgia and Comic Relief for Comic Sans MS, both
@@ -7259,8 +7269,6 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Corpus:** 22 files name one of the two, 8 change (7 of 1156 Word files under 'word' and 'ream', 8 under 'libreoffice',
   one workbook, no deck), none its page count. Under 'libreoffice' four come nearer to LibreOffice's pages, which it sets in
   the real faces, and none moves away: ColorOverwritten.docx 1.05 to 0.01 pt.
-- **Seen, not changed:** a document that names Carlito, Caladea, Tinos or Cousine itself is set in Arimo ('word': in the face
-  Word takes for it). Two corpus files name Carlito.
 - **Since:** every version up to 1.40.1. **Checks:** `tests/remote-fonts.test.ts`, `tests/layout-profile.test.ts`,
   `tests/turkic-cyrillic.test.ts`, `tests/word-font-substitute.test.ts`.
 - **Skills:** `supply-fonts` names both. **Docs:** README, concepts, getting-started, `scope.md`.

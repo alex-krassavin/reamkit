@@ -408,10 +408,8 @@ const EXACT: Record<string, FamilyKey> = {
   'calibri light': 'carlito',
   cambria: 'caladea',
   georgia: 'gelasio',
-  gelasio: 'gelasio',
   'comic sans ms': 'comicrelief',
   'comic sans': 'comicrelief',
-  'comic relief': 'comicrelief',
   arial: 'arimo',
   helvetica: 'arimo',
   'liberation sans': 'arimo',
@@ -421,6 +419,18 @@ const EXACT: Record<string, FamilyKey> = {
   'courier new': 'cousine',
   courier: 'cousine',
   'liberation mono': 'cousine',
+  // The faces themselves, where a document names them: LibreOffice writes the
+  // name of the one it has into what it saves.
+  arimo: 'arimo',
+  tinos: 'tinos',
+  cousine: 'cousine',
+  carlito: 'carlito',
+  caladea: 'caladea',
+  gelasio: 'gelasio',
+  'comic relief': 'comicrelief',
+  comicrelief: 'comicrelief',
+  'noto serif': 'notoserif',
+  notoserif: 'notoserif',
 };
 
 // Class fallback for families without an exact twin — a style match only
