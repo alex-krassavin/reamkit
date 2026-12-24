@@ -1892,8 +1892,12 @@ function fillColorOf(
  * @returns Degrees counter-clockwise, or `undefined` where they are not said.
  */
 function labelAngleOf(ax: PoNode | undefined): number | undefined {
-  const txPr = poChildren(ax).find((c) => poIs(c, 'c:txPr'));
-  const body = poChildren(txPr).find((c) => poIs(c, 'a:bodyPr'));
+  return bodyAngleOf(poChildren(ax).find((c) => poIs(c, 'c:txPr')));
+}
+
+/** How far the text of a `c:txPr` or a `c:rich` is turned. */
+function bodyAngleOf(text: PoNode | undefined): number | undefined {
+  const body = poChildren(text).find((c) => poIs(c, 'a:bodyPr'));
   if (!body) return undefined;
   const vert = poAttr(body, 'vert');
   if (vert === 'vert270') return 90;
@@ -2467,15 +2471,19 @@ function dataLabelsOf(
   const groupLabels = labelsNode(group);
   const seriesLabels = labelsNode(ser);
   if (!groupLabels && !seriesLabels) return undefined;
-  return withSizes({
+  return sayingLess({
     ...shownBy(groupLabels, resolveColor, by2007),
     ...shownBy(seriesLabels, resolveColor, by2007),
   });
 }
 
-/** Labels without what most charts say and only a bubble chart's have: that they show no size. */
-function withSizes({ showBubbleSize, ...labels }: ChartDataLabels): ChartDataLabels {
-  return showBubbleSize ? { ...labels, showBubbleSize } : labels;
+/** Labels without what most charts say of theirs: that they show no bubble's size, and are not turned. */
+function sayingLess({ showBubbleSize, angleDeg, ...labels }: ChartDataLabels): ChartDataLabels {
+  return {
+    ...labels,
+    ...(showBubbleSize ? { showBubbleSize } : {}),
+    ...(angleDeg ? { angleDeg } : {}),
+  };
 }
 
 /**
@@ -2510,6 +2518,7 @@ function shownBy(
   const lines =
     poFindDescendant(ext, 'c15:leaderLines') ?? kids.find((c) => poIs(c, 'c:leaderLines'));
   const leaderLine = lineStyleOf(lines, resolveColor);
+  const angleDeg = labelAngleOf(dLbls);
   return {
     ...part('c:showVal'),
     ...part('c:showCatName'),
@@ -2520,6 +2529,7 @@ function shownBy(
     ...(newer ? { showLeaderLines: true } : {}),
     ...(leaderLine ? { leaderLine } : {}),
     ...(position ? { position } : {}),
+    ...(angleDeg !== undefined ? { angleDeg } : {}),
     ...(separatorNode ? { separator: poText(separatorNode) } : {}),
     ...(code && code.trim() !== '' && linked !== '1' && linked !== 'true'
       ? { numberFormat: code }
@@ -2529,7 +2539,8 @@ function shownBy(
 
 /**
  * §21.2.2.47 — the labels of a series that show other than the rest of it. One
- * with words of its own is not among them: those are what it shows.
+ * with words of its own is not among them, but where it is turned another way:
+ * those are what it shows.
  */
 function pointDataLabels(
   ser: PoNode,
@@ -2543,11 +2554,16 @@ function pointDataLabels(
       ...[l.showSerName, l.showCatName, l.showVal, l.showPercent, l.showBubbleSize].map(Boolean),
       l.separator,
       l.numberFormat,
+      l.angleDeg,
     ]);
   const rest = { ...NO_LABELS, ...shown };
   return ownLabels(ser).flatMap(({ idx, dLbl }) => {
-    if (typed.has(idx)) return [];
-    const own = withSizes({ ...rest, ...shownBy(dLbl, resolveColor, by2007) });
+    if (typed.has(idx)) {
+      const angleDeg = bodyAngleOf(poFindDescendant(dLbl, 'c:rich')) ?? labelAngleOf(dLbl);
+      if (angleDeg === undefined || angleDeg === (rest.angleDeg ?? 0)) return [];
+      return [{ ...sayingLess({ ...rest, angleDeg }), idx }];
+    }
+    const own = sayingLess({ ...rest, ...shownBy(dLbl, resolveColor, by2007) });
     return words(own) === words(rest) ? [] : [{ ...own, idx }];
   });
 }

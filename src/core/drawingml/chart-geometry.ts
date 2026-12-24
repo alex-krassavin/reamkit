@@ -3215,14 +3215,15 @@ function pushPointLabel(
       align: side === 'right' ? 'left' : side === 'left' ? 'right' : 'center',
     }),
   );
+  const shown = labelsOf(chart, point.series, point.idx);
+  const turned = turnedLabel(lines, shown?.angleDeg ?? 0, side, measure);
   const place = atPoint(point.series.pointLabelPlacements, point.idx);
   if (!place?.x && !place?.y) {
-    labels.push(...lines);
+    labels.push(...turned);
     return;
   }
-  const moved = movedText(lines, place, wPt, hPt, measure);
+  const moved = movedText(turned, place, wPt, hPt, measure);
   labels.push(...moved);
-  const shown = labelsOf(chart, point.series, point.idx);
   if (!shown?.showLeaderLines) return;
   const box = textBox(moved, measure);
   const to = [
@@ -3232,6 +3233,53 @@ function pushPointLabel(
   // One that would be no longer than a label's own distance is not drawn.
   if (Math.hypot(to[0] - x, to[1] - y) <= across) return;
   polylines.push(...leaderLine(shown, {}, [[x, y], to]));
+}
+
+/** How wide and how high a box is that is turned. */
+function turnedSize(
+  { width, height }: { readonly width: number; readonly height: number },
+  angleDeg: number,
+): { width: number; height: number } {
+  const turn = (angleDeg * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  return { width: width * cos + height * sin, height: width * sin + height * cos };
+}
+
+/** Lines turned together about a point. */
+function turnedAbout(
+  lines: ReadonlyArray<ChartLabel>,
+  [cx, cy]: readonly [number, number],
+  angleDeg: number,
+): ReadonlyArray<ChartLabel> {
+  if (angleDeg === 0) return lines;
+  const turn = (angleDeg * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  return lines.map((line) => {
+    const [dx, dy] = [line.x - cx, line.y - cy];
+    return {
+      ...line,
+      x: cx + dx * cos - dy * sin,
+      y: cy + dx * sin + dy * cos,
+      rotationDeg: angleDeg,
+    };
+  });
+}
+
+/** A point's label turned: its box, as much higher or wider as it then is, stands off the point as before. */
+function turnedLabel(
+  lines: ReadonlyArray<ChartLabel>,
+  angleDeg: number,
+  side: LabelSpot['side'],
+  measure: MeasureText,
+): ReadonlyArray<ChartLabel> {
+  if (angleDeg === 0) return lines;
+  const box = textBox(lines, measure);
+  const about = [box.left + box.width / 2, box.top - box.height / 2] as const;
+  const { width, height } = turnedSize(box, angleDeg);
+  const [wider, higher] = [(width - box.width) / 2, (height - box.height) / 2];
+  const dx = side === 'right' ? wider : side === 'left' ? -wider : 0;
+  const dy = side === 'above' ? higher : side === 'below' ? -higher : 0;
+  return turnedAbout(lines, about, angleDeg).map((l) => ({ ...l, x: l.x + dx, y: l.y + dy }));
 }
 
 /** A line between a pie's label and its slice that states no look: as the axes' are. */
@@ -5234,16 +5282,17 @@ function pushPieLabels(
       ? by - face.sizePt / 3 + ((box.lines.length - 1) / 2) * face.sizePt * 1.2
       : by + (box.lines.length * (over + under)) / 2 - over;
     const pitch = chart.byLibreOffice ? face.sizePt * 1.2 : over + under;
-    box.lines.forEach((line, k) => {
-      labels.push({
+    const lines = box.lines.map(
+      (line, k): ChartLabel => ({
         text: line,
         x: bx,
         y: first - k * pitch,
         ...face,
         colorHex,
         align: 'center',
-      });
-    });
+      }),
+    );
+    labels.push(...turnedAbout(lines, [bx, by], box.angleDeg));
   }
 }
 
@@ -6266,6 +6315,8 @@ interface PieLabelBox {
   readonly crowdedOut?: boolean;
   readonly placement?: { readonly x?: number; readonly y?: number; readonly edge?: boolean };
   readonly custom: boolean;
+  /** How far it is turned; its width and its height are what it takes so. */
+  readonly angleDeg: number;
 }
 
 /** What a pie's labels are not told by the pie: that of a second plot (§21.2.2.126). */
@@ -6336,6 +6387,7 @@ function pieLabelBoxes(
     const text = pointLabelText(chart, { series, order: 0, idx: i, percentage });
     if (!text) continue;
     const face = labelFace(chart, series, i);
+    const angleDeg = shown?.angleDeg ?? 0;
     const widest = (lines: ReadonlyArray<string>): number =>
       lines.reduce((m, l) => Math.max(m, widthIn(measure, l, face)), 0);
     const placement = atPoint(series.pointLabelPlacements, i);
@@ -6353,7 +6405,13 @@ function pieLabelBoxes(
       (sweep >= Math.PI ? fullR * 1.6 : 2 * fullR * 0.6 * Math.sin(Math.min(sweep, Math.PI) / 2));
     const tall = own.tall?.(i) ?? fullR * 0.7;
     const lineH = own.tilt === undefined ? face.sizePt * 1.2 : lineOf(face);
-    let fits = width + 4 <= across && lines.length * lineH <= tall;
+    const sizeOf = (ls: ReadonlyArray<string>) =>
+      turnedSize({ width: widest(ls), height: ls.length * lineH }, angleDeg);
+    const holds = (ls: ReadonlyArray<string>): boolean => {
+      const size = sizeOf(ls);
+      return size.width + 4 <= across && size.height <= tall;
+    };
+    let fits = holds(lines);
     // A label the author dragged moved from where it stood unwrapped: the
     // offset is from THAT place (§21.2.2.104), outside its slice where it did
     // not fit — orderOfCNumFmtElements.xlsx's 67% slice's label, dragged up
@@ -6368,10 +6426,6 @@ function pieLabelBoxes(
     const { tilt } = own;
     if (tilt !== undefined && !chart.doughnut) {
       const widthOf = (t: string): number => widthIn(measure, t, face);
-      const sizeOf = (ls: ReadonlyArray<string>) => ({
-        width: widest(ls),
-        height: ls.length * lineH,
-      });
       const whole = sizeOf(lines);
       const room = Math.max(face.sizePt, widestLabelLine(wPt));
       lines = lines.flatMap((line) => wrapWithin(line, room, widthOf));
@@ -6397,10 +6451,9 @@ function pieLabelBoxes(
       const wrapped = lines.flatMap((line) =>
         wrapAtSpaces(line, Math.min(across * 0.9, wPt * 0.3), (t) => widthIn(measure, t, face)),
       );
-      const wrappedWidth = widest(wrapped);
-      if (wrappedWidth + 4 <= across && wrapped.length * lineH <= tall) {
+      if (holds(wrapped)) {
         lines = wrapped;
-        width = wrappedWidth;
+        width = widest(wrapped);
         fits = true;
       }
     }
@@ -6422,8 +6475,8 @@ function pieLabelBoxes(
       index: i,
       mid,
       lines,
-      width,
-      height: lines.length * lineH,
+      ...turnedSize({ width, height: lines.length * lineH }, angleDeg),
+      angleDeg,
       face,
       where,
       ...(inside ? { inside } : {}),

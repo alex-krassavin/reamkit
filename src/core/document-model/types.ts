@@ -3559,6 +3559,8 @@ export interface ChartDataLabels {
   readonly numberFormat?: string;
   /** §21.2.2.48 `c:dLblPos` — where the labels stand. */
   readonly position?: ChartLabelPosition;
+  /** `c:txPr/a:bodyPr@rot` — how far the labels are turned, in degrees counter-clockwise; absent, level. */
+  readonly angleDeg?: number;
   /**
    * §21.2.2.183 `c:showLeaderLines` — a label set off its slice is tied back to
    * it; and, as Office 2013 has it for every other chart (`c15:showLeaderLines`),

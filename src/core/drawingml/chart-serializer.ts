@@ -774,7 +774,7 @@ function labelSwitches(
   const flag = (tag: string, on: boolean | undefined): string => `<c:${tag} val="${on ? 1 : 0}"/>`;
   return (
     (l.numberFormat ? `<c:numFmt formatCode="${esc(l.numberFormat)}" sourceLinked="0"/>` : '') +
-    textXml(style) +
+    textXml(style, l.angleDeg) +
     (position && labelPositions(chart, type).includes(position)
       ? `<c:dLblPos val="${position}"/>`
       : '') +
@@ -813,6 +813,12 @@ const labelsXml = (chart: Copied, type: ChartType): string =>
       `${leaderLines(type, chart.dataLabels)}</c:dLbls>`
     : '';
 
+/** Labels that say they are level where those they are read over are turned. */
+const turnedOver = <T extends ChartDataLabels>(
+  l: T,
+  ...around: ReadonlyArray<ChartDataLabels | undefined>
+): T => (l.angleDeg === undefined && around.some((a) => a?.angleDeg) ? { ...l, angleDeg: 0 } : l);
+
 /** The labels a series words or places itself, each over what it, or the chart, shows. */
 function ownLabelsXml(chart: Copied, type: ChartType, s: ChartSeries, order: number): string {
   const typed = new Set(s.pointLabels?.map((p) => p.idx));
@@ -820,7 +826,7 @@ function ownLabelsXml(chart: Copied, type: ChartType, s: ChartSeries, order: num
   const styled = [...(s.pointLabelText ?? []), ...(s.pointDataLabels ?? [])].map((p) => p.idx);
   const own = [...new Set([...typed, ...places.keys(), ...styled])].sort((a, b) => a - b);
   if (own.length === 0 && !s.dataLabels && !s.labelText) return '';
-  const shown = s.dataLabels ?? chart.dataLabels;
+  const shown = s.dataLabels ? turnedOver(s.dataLabels, chart.dataLabels) : chart.dataLabels;
   const labels = own.map((idx) => {
     // A field is written as the words it prints.
     const text = typed.has(idx) ? pointLabelText(chart, { series: s, order, idx }) : undefined;
@@ -831,12 +837,14 @@ function ownLabelsXml(chart: Copied, type: ChartType, s: ChartSeries, order: num
     const style = isStyled ? textOf(chart, labelTextOf(chart, s, idx)) : undefined;
     // Words of its own stand where its value would: one that shows nothing may
     // not be drawn at all.
-    const l = labelsOf(chart, s, idx) ?? {};
+    const l = turnedOver(labelsOf(chart, s, idx) ?? {}, shown, chart.dataLabels);
     const says = [l.showVal ?? chart.showValues, l.showCatName, l.showSerName, l.showPercent];
     const switches = text !== undefined && !says.some(Boolean) ? { ...l, showVal: true } : l;
     return (
       `<c:dLbl><c:idx val="${idx}"/>${placementXml(place)}` +
-      (text === undefined ? '' : richXml(text, style)) +
+      (text === undefined
+        ? ''
+        : richXml(text, style, l.angleDeg === undefined ? undefined : bodyXml(l.angleDeg))) +
       `${labelSwitches(chart, type, switches, style, place?.position)}</c:dLbl>`
     );
   });

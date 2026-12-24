@@ -41,15 +41,17 @@ interface Label {
   readonly flags?: number;
   /** Where it stands: dlp. */
   readonly at?: number;
+  /** How it is turned: trot. */
+  readonly turn?: number;
   readonly kids?: ReadonlyArray<Rec>;
 }
 const text = (
   series: number,
   point: number,
-  { flags = AUTO | VALUE, at = 0, kids = [] }: Label = {},
+  { flags = AUTO | VALUE, at = 0, turn = 0, kids = [] }: Label = {},
 ): Array<Rec> =>
   block(
-    of(0x1025, 2, 2, ...u16(1), ...zeros(20), ...u16(flags, 0x4d, at, 0)),
+    of(0x1025, 2, 2, ...u16(1), ...zeros(20), ...u16(flags, 0x4d, at, turn)),
     ...kids,
     of(0x1027, ...u16(4, series, point)),
   );
@@ -190,6 +192,13 @@ describe('the data labels of an .xls chart', () => {
     const labels = text(0, WHOLE, { at: 2, kids: [formatted(2)] });
     expect(chartOf({ series, labels }).series[0]).not.toHaveProperty('pointDataLabels');
     expect(chartOf({ series, labels }).series[0]).not.toHaveProperty('pointLabelPlacements');
+  });
+
+  it('are turned as their Text says, up to 90 upward and from there on downward', () => {
+    const angle = (turn: number) => shown(chartOf({ labels: text(0, WHOLE, { turn }) }))?.angleDeg;
+    expect([0, 45, 90, 91, 180].map(angle)).toEqual([undefined, 45, 90, -1, -90]);
+    // 255 stands its letters one under another: those stand level (open).
+    expect(angle(0xff)).toBeUndefined();
   });
 
   it('say what their author typed', () => {

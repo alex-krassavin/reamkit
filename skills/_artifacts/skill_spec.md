@@ -8213,6 +8213,17 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Data labels turned on their side — 2026-12-24, after reamkit 1.40.1
+
+- **Was:** drawn level, and not told of: `a:bodyPr@rot` (and `vert`) under `c:dLbls` and `c:dLbl`, and Text's `trot` (§2.4.324: up to 90 upward, 91 to 180 downward) in an .xls.
+- **Now** `ChartDataLabels.angleDeg`: a series', a point's own, and that of a label its author typed, which says it in its `c:rich`; written back, and a level label among turned ones says so in the
+  copy. A label turns about the middle of its box, and the box it then takes stands off its point, column or slice as a level one's does; under LibreOffice's profile a pie leaves it that room, as it does.
+- **By LibreOffice 26.8's drawing** of our probe `ch26-turned` (30 charts; every kind, up, down, by 30 and 45 degrees, on two lines, one point's alone): ours stand as its do. **Inferred for Excel.**
+- **Open, for an Excel print of `ch26-turned`:** a label past the edge of its chart. Ours and LibreOffice's stand over the edge (it then draws the whole chart smaller); whether Excel holds it inside is
+  not known (its charts `edge…`). Letters one under another (`wordArtVert`, trot 255) stand level.
+- **Counted:** none of the 71 corpus files has a turned data label; no scene changes in either profile.
+- **Docs, skills:** none; `scope.md` says "in the text style of their series or their own". **Checks:** `tests/chart-labels.test.ts` (6 more), `tests/xls-chart-labels.test.ts` (1 more).
+
 ### The data labels of an .xls chart — 2026-12-24, after reamkit 1.40.1
 
 - **Was:** left out, and not told of as a loss: only the labels of trend lines were read.
@@ -8224,7 +8235,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   lengths, as AxisParent has them, and of a pie by degrees round it and thousandths of its radius; how far out the label stood before is taken as four fifths of the radius.
 - **By LibreOffice 26.8's drawing** of our probe `ch25-labels` (47 charts, saved by it as .xls): ours show the same words in the same places. It does not read a number format, typed words
   or a move from an .xls, and says neither series name nor three parts there; we go by the standard's text. **Inferred for Excel:** all of it but the two charts below, which it wrote.
-- **Open:** a label turned on its side (`trot`, and `a:bodyPr@rot` of an .xlsx) stands level; words linked to a cell are those the file keeps.
+- **Open:** words linked to a cell are those the file keeps.
 - **Counted:** of the 12 .xls files 12843-1.xls alone has charts; its pages 29 and 31 have the shares of a line beside their points now, as LibreOffice has them. No .xlsx is touched.
 - **The other chart records** of that file that nothing reads: PrintSize 0x33 (Excel prints a chart sheet over its page whatever it says, probe x9e), Pls 0x4D (a printer's settings), Scl 0xA0
   (the window's zoom), Units 0x1001 (0), CrtLink 0x1022 (unused), AxesUsed 0x1046 (counts the axis groups, which are there), AlRuns 0x1050 (one axis title, whose brackets are in Times New Roman

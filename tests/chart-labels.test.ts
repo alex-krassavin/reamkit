@@ -277,6 +277,95 @@ describe('the labels of a chart are written as they were read', () => {
   });
 });
 
+describe('a data label is turned as its author has it', () => {
+  const turned = (deg: number): string =>
+    `<c:txPr><a:bodyPr rot="${deg * 60_000}" vert="horz"/><a:p><a:pPr><a:defRPr/></a:pPr></a:p></c:txPr>`;
+  const UP = turned(-90) + VALUE;
+  // A line of 10 pt: 9.707 over its baseline and 2.5 under it, 1.35 more all round.
+  const HALF_LINE = 12.207 / 2;
+
+  it('standing as far over its column as a level one, and in the middle of it', () => {
+    const scene = sceneOf(columns({ values: [41, -23], labels: UP }));
+    const [up, down] = barsOf(scene);
+    const over = find(scene, '41');
+    expect(over.rotationDeg).toBe(90);
+    // Read upward, it is centred on its baseline's own middle…
+    expect(over.y - width('41') / 2 - (up!.y + up!.h)).toBeCloseTo(4.3, 2);
+    // …and its line on the column's.
+    expect(over.x - 9.707 + HALF_LINE).toBeCloseTo(up!.x + up!.w / 2, 5);
+    const under = find(scene, '-23');
+    expect(down!.y - (under.y + width('-23') / 2)).toBeCloseTo(4.3, 2);
+  });
+
+  it('beside a point no further from it than a level one', () => {
+    const [level, up] = [VALUE, UP].map((labels) =>
+      find(sceneOf(chartOf(group('lineChart', '', [{ values: [3, 41], labels }]))), '41'),
+    );
+    expect(up!.rotationDeg).toBe(90);
+    // Its ascent is towards the point now, where a level one begins.
+    expect(up!.x - 9.707 - level!.x).toBeCloseTo(0, 5);
+  });
+
+  it('clockwise, and by any angle in between', () => {
+    const angle = (deg: number) =>
+      find(sceneOf(columns({ values: [41], labels: turned(deg) + VALUE })), '41').rotationDeg;
+    expect([90, 30, -45, 0].map(angle)).toEqual([-90, -30, 45, undefined]);
+  });
+
+  it('in and round a pie, clear of its slices', () => {
+    interface Of {
+      readonly values: ReadonlyArray<number>;
+      readonly labels: string;
+      readonly byLibreOffice?: boolean;
+    }
+    const pie = ({ values, labels, byLibreOffice = false }: Of): ChartScene => {
+      const series = seriesXml({ values, labels }, 0);
+      const chart = read(
+        `<c:chartSpace ${NS}><c:chart><c:plotArea><c:pieChart><c:varyColors val="1"/>` +
+          `${series}</c:pieChart></c:plotArea></c:chart></c:chartSpace>`,
+      );
+      return buildChartScene(chart, ...SIZE, width, { byLibreOffice })!;
+    };
+    const values = [200, 600, 200];
+    const inside = pie({ values, labels: `${turned(-90)}<c:dLblPos val="ctr"/>${VALUE}` });
+    expect(inside.labels.filter((l) => l.rotationDeg === 90)).toHaveLength(3);
+    const out = `<c:dLblPos val="outEnd"/>${VALUE}`;
+    const scene = pie({ values, labels: turned(-90) + out });
+    const { cy, r } = scene.wedges[0]!;
+    // The one under the pie is as high now as it was wide.
+    expect(find(scene, '600').y + width('600') / 2).toBeLessThan(cy - r);
+    const long = values.map((v) => v * 100);
+    const radius = (labels: string): number =>
+      pie({ values: long, labels, byLibreOffice: true }).wedges[0]!.r;
+    expect(radius(turned(-90) + out)).toBeLessThan(radius(out));
+  });
+
+  it('for one point alone, typed or not, and level again among turned ones', () => {
+    const typed = `<c:tx><c:rich><a:bodyPr rot="-2700000"/><a:p>${run('most')}</a:p></c:rich></c:tx>`;
+    const labels = own(0, typed + VALUE) + own(2, turned(0) + VALUE) + UP;
+    const chart = columns({ values: [70, 5, 6], labels });
+    const angles = (c: Chart) =>
+      ['most', '5', '6'].map((t) => {
+        const found = sceneOf(c).labels.filter((l) => l.text === t && l.align === 'center');
+        return found.map((l) => l.rotationDeg);
+      });
+    expect(angles(chart)).toEqual([[45], [90], [undefined]]);
+    const copied = chartSpaceXml(chart);
+    expect(angles(read(copied))).toEqual([[45], [90], [undefined]]);
+    expect(copied).toContain('<a:bodyPr rot="-5400000" vert="horz"/>');
+  });
+
+  it('for a series of its own among turned ones, in its copy too', () => {
+    const level = { name: 'Two', values: [31], labels: turned(0) + VALUE };
+    const chart = columns({ values: [41], labels: UP }, level);
+    for (const c of [chart, read(chartSpaceXml(chart))]) {
+      const scene = sceneOf(c);
+      expect(find(scene, '41').rotationDeg).toBe(90);
+      expect(find(scene, '31').rotationDeg).toBeUndefined();
+    }
+  });
+});
+
 it('every word a label may print is handed on for its font, in every style labels have', () => {
   const labels = own(1, `${colored('00C000')}${shows({ SerName: 1 })}`) + shows({});
   const chart = columns({ name: 'Ряд', values: [70, 5], labels });

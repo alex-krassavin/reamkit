@@ -159,10 +159,14 @@ function labelsIn(records: LabelRecords, ofArea: boolean, reader: LabelReader): 
   const format =
     link && (u16(link, 2) & UNLINKED_FORMAT) !== 0 ? reader.formatCode(u16(link, 4)) : undefined;
   const position = text && POSITIONS[u16(text.data, 28) & 0x0f];
+  // §2.4.324 trot: up to 90, counter-clockwise; to 180, clockwise by what is over 90.
+  const trot = text ? u16(text.data, 30) : 0;
+  const angleDeg = trot <= 90 ? trot : trot <= 180 ? 90 - trot : 0;
   return {
     ...shown,
     ...(format !== undefined ? { numberFormat: format } : {}),
     ...(position ? { position } : {}),
+    ...(angleDeg !== 0 ? { angleDeg } : {}),
   };
 }
 
