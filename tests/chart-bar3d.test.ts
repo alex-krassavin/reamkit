@@ -183,6 +183,98 @@ describe('the front plane of 3-D bars (our probes ch7b and ch18)', () => {
   });
 });
 
+describe('the far axes of 3-D bars (our probe ch23)', () => {
+  const [VALUES, NAMES] = ['AA0000', '00AA00'];
+  const face = { sizePt: 10, family: 'Calibri' };
+  const printed = (extra: Partial<Chart>, byLibreOffice = false): ChartScene =>
+    buildChartScene(
+      columns(
+        {},
+        {
+          categories: ['a', 'b', 'c', 'd', 'e'],
+          series: [
+            { name: 'S1', values: [3, 5, 4, 8, 9], colorHex: '156082' },
+            { name: 'S2', values: [2, 1, 4, 3, 5], colorHex: 'E97132' },
+          ],
+          valAxisLine: { colorHex: VALUES },
+          catAxisLine: { colorHex: NAMES },
+          valAxisMarks: { major: 'out' },
+          catAxisMarks: { major: 'out' },
+          text: { catAxis: face, valAxis: face },
+          ...extra,
+        },
+      ),
+      250,
+      220,
+      (t, sz) => t.length * sz * 0.507,
+      { byLibreOffice },
+    )!;
+  /** The rules an axis has along the chart: where they begin, across and down. */
+  const rules = ({ polylines }: ChartScene, hex: string): Array<readonly [number, number]> =>
+    polylines
+      .filter((p) => p.strokeHex === hex)
+      .filter(({ points: [a, b] }) => Math.hypot(b![0] - a![0], b![1] - a![1]) > 100)
+      .map(({ points: [a] }) => [a![0], 220 - a![1]] as const);
+  const near = (value: number, print: number): void =>
+    expect(Math.abs(value - print), `${value} beside ${print}`).toBeLessThan(0.4);
+  const baseOf = ({ labels }: ChartScene, text: string): number =>
+    220 - labels.find((l) => l.text === text)!.y;
+
+  it('has its values up the back of the box where they stand on its right', () => {
+    const back = printed({ catAxisReversed: true });
+    near(rules(back, VALUES)[0]![0], 225.88);
+    near(back.labels.find((l) => l.text === '9')!.x, 235.16);
+    near(baseOf(back, '9'), 18.04);
+    near(baseOf(back, '0'), 189.16);
+    // The names stay along its front.
+    near(rules(back, NAMES)[0]![1], 192.89);
+    near(baseOf(back, 'a'), 209.32);
+    // So they do where the axis is said to cross at the last category, not turned round.
+    const last = printed({ valAxisCrosses: 'max' });
+    near(rules(last, VALUES)[0]![0], 225.88);
+  });
+
+  it('has its names over its back where they stand at its head, their rule along the front too', () => {
+    const hanging = printed({ valAxisReversed: true });
+    const [behind, front] = rules(hanging, NAMES);
+    near(behind![0], 32.67);
+    near(behind![1], 28.17);
+    near(baseOf(hanging, 'a'), 19.72);
+    near(front![0], 22.74);
+    near(front![1], 35.69);
+    // Marks at the back alone: six of them, and the values' axis on the left of the front.
+    const marks = hanging.polylines.filter((p) => p.strokeHex === NAMES);
+    expect(marks).toHaveLength(2 + 6);
+    near(rules(hanging, VALUES)[0]![0], 22.74);
+    near(baseOf(hanging, '0'), 39.64);
+    // LibreOffice has no rule along the front.
+    expect(rules(printed({ valAxisReversed: true }, true), NAMES)).toHaveLength(1);
+  });
+
+  it('has the values of lying bars over its back', () => {
+    const lying = printed({ barDir: 'bar', catAxisReversed: true });
+    near(rules(lying, VALUES)[0]![0], 31.35);
+    near(rules(lying, VALUES)[0]![1], 28.27);
+    near(baseOf(lying, '2'), 19.72);
+    near(rules(lying, NAMES)[0]![0], 22.93);
+  });
+
+  it('keeps them at its front where that is the further out', () => {
+    const left = columns(
+      { rotY: 340 },
+      { catAxisReversed: true, valAxisLine: { colorHex: VALUES } },
+    );
+    const s = buildChartScene(left, 250, 220, measure)!;
+    const front = Math.max(...fronts(s).map((r) => r.x + r.w));
+    const [axis] = rules(s, VALUES);
+    // The back of a box turned left is on the left: its right side is the front's.
+    expect(axis![0]).toBeGreaterThan(front);
+    expect(Math.max(...s.polylines.flatMap((p) => p.points.map(([x]) => x)))).toBeLessThan(
+      axis![0] + 5,
+    );
+  });
+});
+
 describe('drawing a 3-D bar chart as Excel does', () => {
   it('stands each bar a box as deep as it is wide, its top and side shaded', () => {
     // Excel's PDF: depth runs sin rotY across and sin rotX up; the top 0.76 of

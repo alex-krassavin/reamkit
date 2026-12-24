@@ -8380,6 +8380,17 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### The far axes of 3-D bars seen at right angles — 2026-12-25, after reamkit 1.40.1
+
+- **Was:** values on the right and an axis over the plot (categories or values that run backwards, or an axis crossing at the maximum) stood along the front of the box, with their labels up to 13 pt from Excel's.
+- **Now** an axis stands at the front or at the back of the box, whichever is further out on its side: on the right and at the head at the back of a box turned and tilted the usual way. Columns that hang from the
+  head have the rule of the category axis along the front too, without marks, over them. Labels over a box stand 1.6 pt nearer their axis than over a flat plot (measured before in deep charts). In perspective, and one series behind another, all this was so.
+- **Measured** in Excel for Mac 16.118's print of `ch23` (`boxBack`, `boxValsBack`, `boxBothBack`, `boxLyingBack`, `boxStackedBack`): every word is within 0.4 pt of Excel's, sideways within 0.2. LibreOffice 26.8 has the axes
+  at the back as well and no rule along the front; its profile does so.
+- **Inferred:** of a box turned the other way (`rotY` 340) the right side's axis stands at the front; of lying bars with names on the right there is no second rule.
+- **Counted:** none of the 71 corpus files has such an axis in a 3-D bar chart; no scene changes in either profile.
+- **Docs, skills:** none. **Checks:** `tests/chart-bar3d.test.ts` (4 more).
+
 ### Where the second value axis stands, and which way its series run — 2026-12-25, after reamkit 1.40.1
 
 - **Was:** always across the plot from the first one, with its labels beside it, and its series turned round with the first ones: `c:crosses`, `c:tickLblPos` and `c:orientation` of the

@@ -1562,7 +1562,7 @@ interface LabelsAt {
   readonly y: number;
   /** To the right of the axis, or above it. */
   readonly atEnd: boolean;
-  /** Of labels beside it: whether it is an axis of a 3-D box. */
+  /** Whether it is an axis of a 3-D box. */
   readonly inBox?: boolean;
   /** Whether LibreOffice is followed. */
   readonly plain: boolean;
@@ -1595,13 +1595,13 @@ function pushLyingLabels(
   texts: ReadonlyArray<string>,
   offsets: ReadonlyArray<number>,
   face: TextFace,
-  { x, y, atEnd, plain }: LabelsAt,
+  { x, y, atEnd, inBox = false, plain }: LabelsAt,
 ): void {
   texts.forEach((text, i) => {
     labels.push({
       text,
       x: x + offsets[i]!,
-      y: y + baselineOffset(face.sizePt, atEnd, { plain }),
+      y: y + baselineOffset(face.sizePt, atEnd, { inBox, plain }),
       ...face,
       align: 'center',
     });
@@ -2393,11 +2393,17 @@ function buildFrame(
   if (opts.axisPt === undefined && !stands)
     return buildFrame(chart, wPt, hPt, measure, horizontal, { ...opts, axisPt });
   const plain = chart.byLibreOffice === true;
-  // The upright axis stands at the box's outer edge: its front, unless the
-  // view turns the back further out — Excel's PDF of columns turned to 340°
-  // labels their values up the back of the box, of bars their categories.
-  const upright = depth && depth.dx < 0 ? depth : { dx: 0, dy: 0 };
-  const edge = horizontal ? { dx: 0, dy: 0 } : upright;
+  // An axis of a box stands at its front or at its back, whichever is further out on the
+  // side it is at: Excel's PDF of columns turned to 340° labels their values up the back of
+  // the box, of bars their categories, and its print of our probe ch23 has those on the
+  // right, and an axis over the plot, at the back of a box that is turned the usual way. So
+  // does LibreOffice. Along the foot an axis is at the front, or not shown at all.
+  const inFront = { dx: 0, dy: 0 };
+  const uprightAt = (atEnd: boolean): { readonly dx: number; readonly dy: number } =>
+    depth && (atEnd ? depth.dx > 0 : depth.dx < 0) ? depth : inFront;
+  const lyingAt = (atEnd: boolean): { readonly dx: number; readonly dy: number } =>
+    depth && atEnd && depth.dy > 0 ? depth : inFront;
+  const [valueSide, categorySide] = horizontal ? [lyingAt, uprightAt] : [uprightAt, lyingAt];
   const alongAxis = (v: number): number => placeOf(v, scale, back) * (horizontal ? plotW : plotH);
   // What stands on nothing begins, on a logarithmic axis, where the other axis crosses it, or
   // as a share of a whole at the foot (our probe ch15a).
@@ -2451,6 +2457,7 @@ function buildFrame(
     pushGridlines(gridlines, rule, valUnits.major, front, horizontal ? 'x' : 'y');
   }
   if (valLabelled) {
+    const edge = valueSide(valLabelsAtEnd);
     (horizontal ? pushLyingLabels : pushUprightLabels)(
       labels,
       tickVals.map(fmtVal),
@@ -2556,6 +2563,8 @@ function buildFrame(
   // crossing, or beside its end.
   const across =
     labelsAt === 'start' ? 0 : labelsAt === 'end' ? (horizontal ? plotW : plotH) : zeroOffset;
+  const isAtEnd = (offset: number): boolean => offset >= (horizontal ? plotW : plotH) - 1e-6;
+  const namesEdge = categorySide(isAtEnd(across));
   if (horizontal && labelsAt !== 'none') {
     // Names up the side of lying bars: every Nth where there is no room for all,
     // from where the axis starts — its far end when it runs backwards, so the
@@ -2566,12 +2575,12 @@ function buildFrame(
       const gap = sideGap(catFace.sizePt);
       labels.push({
         text: cat,
-        x: x0 + across + (namesPast ? gap : -gap) + upright.dx,
+        x: x0 + across + (namesPast ? gap : -gap) + namesEdge.dx,
         y:
           y0 +
           places.shareOf(c) * catLength -
           sideDrop(catFace.sizePt, { inBox: depth !== undefined, plain }) +
-          upright.dy,
+          namesEdge.dy,
         ...catFace,
         align: namesPast ? 'left' : 'right',
       });
@@ -2580,11 +2589,12 @@ function buildFrame(
   for (const { index, lines } of names?.shown ?? []) {
     lines.forEach((text, at) => {
       const line = { at, of: lines.length };
-      const anchor = placeName(names!, catFace.sizePt, namesPast, line, { plain });
+      const by = { inBox: depth !== undefined, plain };
+      const anchor = placeName(names!, catFace.sizePt, namesPast, line, by);
       labels.push({
         text,
-        x: x0 + places.shareOf(index) * catLength + anchor.x,
-        y: y0 + across + anchor.y,
+        x: x0 + places.shareOf(index) * catLength + anchor.x + namesEdge.dx,
+        y: y0 + across + anchor.y + namesEdge.dy,
         ...catFace,
         align: anchor.align,
         ...(names!.angleDeg !== 0 ? { rotationDeg: names!.angleDeg } : {}),
@@ -2623,12 +2633,13 @@ function buildFrame(
   }
 
   // Each axis where it crosses the other: the one that lies at the plot's foot,
-  // on the other's zero or at its far end, the upright one at the side, which a
-  // 3-D box moves to its back edge where that is the outer. "Out" is the side an
-  // axis' labels stand on, or would.
+  // on the other's zero or at its far end, the upright one at the side, each at the back
+  // of a 3-D box where that is the outer edge. "Out" is the side an axis' labels stand on,
+  // or would.
+  const [valEdge, catEdge] = [valueSide(valAtEnd), categorySide(isAtEnd(zeroOffset))];
   const valueAxis: PlacedAxis = {
-    x: x0 + (horizontal ? 0 : (valAtEnd ? plotW : 0) + upright.dx),
-    y: y0 + (horizontal ? (valAtEnd ? plotH : 0) : upright.dy),
+    x: x0 + (horizontal || !valAtEnd ? 0 : plotW) + valEdge.dx,
+    y: y0 + (horizontal && valAtEnd ? plotH : 0) + valEdge.dy,
     lengthPt: horizontal ? plotW : plotH,
     upright: !horizontal,
     labels: valLabelsAtEnd ? 1 : -1,
@@ -2638,8 +2649,8 @@ function buildFrame(
     sizePt: valFace.sizePt,
   };
   const categoryAxis: PlacedAxis = {
-    x: x0 + (horizontal ? zeroOffset + upright.dx : 0),
-    y: y0 + (horizontal ? upright.dy : zeroOffset),
+    x: x0 + (horizontal ? zeroOffset : 0) + catEdge.dx,
+    y: y0 + (horizontal ? 0 : zeroOffset) + catEdge.dy,
     lengthPt: catSpan,
     upright: horizontal,
     labels:
@@ -2653,6 +2664,9 @@ function buildFrame(
   };
   pushAxis(polylines, horizontal ? categoryAxis : valueAxis);
   if (!fromBelow) pushAxis(polylines, horizontal ? valueAxis : categoryAxis);
+  // Columns hanging from the head of a box have the rule of their axis along its front too.
+  if (catEdge.dy > 0 && !horizontal && !plain && !chart.catAxisDeleted)
+    pushAxis(polylines, { ...categoryAxis, x: x0, y: y0 + zeroOffset, marks: undefined });
   const sink: MarkerSink = { marks: [], wedges: [] };
   tabled?.emit(
     { rects, labels, polylines, ...sink },
