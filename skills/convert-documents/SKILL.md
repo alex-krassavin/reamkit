@@ -124,11 +124,12 @@ const html = new TextDecoder().decode(await doc.convert('html'));
 
 ### Open a password-protected document
 
-The same `password` option opens an encrypted Office package (both MS-OFFCRYPTO
-schemes) and a PDF (its user or owner password). A wrong password, or none where
-one is needed, throws `WrongPasswordError`. `isEncryptedPackage` answers from
-the bytes for an Office package only; a PDF has to be tried. A workbook Excel opens
-without asking (it locks some with a password of its own) opens here without one too.
+The same `password` option opens an encrypted Office document (`.docx`, `.xlsx`,
+`.pptx`, `.doc`, `.xls`, `.ppt`) and a PDF (its user or owner password). A wrong
+password, or none where one is needed, throws `WrongPasswordError`.
+`isEncryptedPackage` answers from the bytes for an Office document only; a PDF has to
+be tried. What Excel or PowerPoint opens without asking (each locks some files with a
+password of its own) opens here without one too.
 
 ```ts
 import { Ream, WrongPasswordError, isEncryptedPackage } from 'reamkit';

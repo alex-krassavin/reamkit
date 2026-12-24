@@ -383,12 +383,12 @@ that holds it. Pictures are inlined as `data:` URIs by default; pass
 `{ images: 'link' }` to reference them under `./media/` and write the bytes
 yourself, or `{ images: 'drop' }` to omit them.
 
-**Password-protected packages (ECMA-376 §2.3, MS-OFFCRYPTO)**
+**Password-protected Office documents (ECMA-376 §2.3, MS-OFFCRYPTO)**
 - An encrypted `.docx` / `.xlsx` / `.pptx` is not a zip at all: the whole OPC
   package is ciphertext inside an OLE container. Given the password
   (`Ream.parse(bytes, { password })`, or `password` beside `to` in
   `createConverter().convert`) it is decrypted and read like any other
-  document. A workbook locked with the password Excel tries by itself opens without one. Both schemes in the wild are supported — the **standard** one
+  document. Both schemes in the wild are supported — the **standard** one
   (Office 2007 and LibreOffice: AES-ECB under a key spun from 50 000 SHA-1
   rounds) and the **agile** one (Office 2010 and later: an XML descriptor
   naming its own hash and cipher, the package cut into 4096-byte segments with
@@ -396,6 +396,12 @@ yourself, or `{ images: 'drop' }` to omit them.
   the parse does, and each scheme carries a verifier, so a **wrong password is
   refused** (`WrongPasswordError`) rather than yielding rubbish. Decryption
   only — Ream never writes an encrypted package.
+- A `.xls`, `.doc` or `.ppt` is encrypted in place, and opens with its password the
+  same way: all three ciphers of the binary formats, the **XOR** one of Office 95,
+  the **RC4** one with its 40-bit key (Office 97 and 2000, and LibreOffice), and the
+  RC4 of the **CryptoAPI** (Office 2002 and later). A `.doc` of Word 95 does not.
+- What Excel and PowerPoint lock with a password of their own, so that nobody is kept
+  from reading it, opens without one, as it does there.
 
 **WordprocessingML (§17)**
 - Text, runs and the full style cascade (`docDefaults` → styles → direct formatting).
@@ -711,9 +717,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   and its text and picture watermarks are drawn as a `.docx`'s are. Comments, a shape's
   shadow and 3-D, a path built from shape formulas and Mac PICT pictures
   are not read (re-save as `.docx` for full fidelity) — the
-  drawn objects left out are counted in the loss report; an
-  encrypted `.doc` yields no text — the binary formats lock themselves with the
-  older RC4 scheme, which is not the OOXML one above. A **Word 6.0 / Word 95**
+  drawn objects left out are counted in the loss report. A **Word 6.0 / Word 95**
   `.doc`, the binary format before Word 97, is read the same way — its one-byte
   sprms, eight-bit text in the code page of each run's font (a Cyrillic word in
   Windows-1251 beside a Latin one), styles, tables, inline pictures, sections and

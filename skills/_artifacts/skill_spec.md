@@ -1453,6 +1453,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### A locked .xls, .doc or .ppt opens with its password — 2026-12-25, reamkit 1.40.1 (v1 after the parts of headers)
+
+- **Change:** `unlockBinary` (`src/core/crypto/binary-lock.ts`), behind `openPackage`, takes the lock off a binary file in place: the compound file, its streams and their lengths stay (`withStreams`, `src/core/ole/cfb.ts`),
+  and the ordinary readers open what comes out. So it works for every target of `Ream.parse` and the converter. An `.xls` was refused before, and a `.doc` or `.ppt` came out empty with a loss.
+- **Ciphers** ([MS-OFFCRYPTO] §2.3.5 to §2.3.7): XOR, RC4 with 40 bits, RC4 of the CryptoAPI with 40 to 128. Any other version is an error of its own, a header cut short another ("damaged"), neither a `WrongPasswordError`.
+- **What of each file is ciphered:** `.xls` ([MS-XLS] §2.2.10) the data of the records, but not their heads, six kinds of record and the place of a sheet, in blocks of 1024 bytes of the whole stream; `.doc` ([MS-DOC] §2.2.6) the three
+  streams but for 68 bytes and the header, in blocks of 512; `.ppt` ([MS-PPT] §2.3.7) each object of the persist directory with its head, by the key of its number, and `Pictures` field by field.
+- **XOR has one trap:** to open a byte the specification XORs it with an array turned right by one and then turns the byte left by three; LibreOffice turns the byte first and has an array turned left by two. That is the same. One half of each opens no workbook, and a fixture of our own that
+  shares the mistake does not show it: LibreOffice did.
+- **Checked from outside:** 24 files LibreOffice locked (its twelve `.xls` and `.doc` each, of the corpus) read as its own plain copies do. Eleven files our fixture locked in XOR, RC4 and CryptoAPI open in LibreOffice to the same text.
+  LibreOffice ciphers the BOF of a chart inside a sheet, which [MS-XLS] forbids; both are read.
+- **By the specification only (inferred):** all of `.ppt`, which LibreOffice cannot open locked (a published reader, msoffcrypto-tool, takes the heads of objects and their keys the same way, and leaves `Pictures` alone); the CryptoAPI's key of 40 bits;
+  header version 2.2 (Office 2002 and 2003), which LibreOffice refuses and which differs from 3.2 and 4.2 in its number only.
+- **Passwords:** the caller's, and nothing is guessed. Without one the format's own documented default is tried, as for an `.xlsx`: `VelvetSweatshop` for an `.xls` (§2.4.2.2), PowerPoint's for a `.ppt` with a password to modify (§2.4.2.3), none for a `.doc`.
+  In an XOR lock the letters are single bytes: the low byte of each, then the ten code pages of Windows. No error, loss or output has the password (tested).
+- **A Word or Excel file written from one** has no lock, and that is the loss of the feature `encryption`, as for the packages. Not for the two defaults.
+- **`isEncryptedPackage`** says yes for the three as well. `detect` names their format, since the heads are in the clear.
+- **Not opened:** a `.doc` of Word 6 and 95, whose loss is as it was. The encrypted copy of title and author (CryptoAPI, §2.3.5.4) is not read, nor is the plain one of any binary file.
+- **Corpus:** nothing changes: none of its 45 compound files is a locked binary one.
+- **Skills:** `convert-documents` read anew. **Docs:** `README.md`, `examples.md`, `getting-started.md`, `scope.md`.
+- **Checks:** `tests/binary-lock.test.ts`, 40 cases, and `tests/xls-locked.test.ts`; its files are locked by `tests/fixtures/lock-binary.ts`, which has the XOR tables as printed where the code reckons them.
+
 ### Each part of a sheet's header or footer is a block of its own, and a footer ends at its edge — 2026-12-25, reamkit 1.40.1 (v1 after the lines of accounts)
 
 - **Change:** on a page of ours the left, middle and right part of a header or footer are laid out apart, each on the lines of its own letters: in a header all three begin at the top, in a footer all
@@ -2989,8 +3011,9 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 
 - **Change:** an `.xls` with a `FilePass` record ([MS-XLS] §2.4.117) throws an error that names the password and the way out. Before,
   the kinds of its sheets were read out of the ciphertext, and it was refused for having "no worksheets".
-- **Not a `WrongPasswordError`:** no password opens it here, and a caller that asks again on that class would ask for ever.
-- **Open:** opening one. The hashes and RC4 are in `src/core/crypto/primitives.ts`; §2.2.10 and [MS-OFFCRYPTO] §2.3.5 to §2.3.7
+- **Since 2026-12-25** one opens with its password ("A locked .xls, .doc or .ppt opens with its password"); the error is the reader's own, which takes none.
+- **Not a `WrongPasswordError`:** no password opened it here, and a caller that asks again on that class would ask for ever.
+- **Then open:** opening one. The hashes and RC4 are in `src/core/crypto/primitives.ts`; §2.2.10 and [MS-OFFCRYPTO] §2.3.5 to §2.3.7
   say how. `.doc` and `.ppt` lock themselves the same three ways, and are read as empty with a loss.
 - **Skills:** none needed. **Docs:** `scope.md`.
 - **Checks:** `tests/xls-locked.test.ts`, one case, failing on the code before. None of the corpus's twelve `.xls` is locked.
@@ -3007,7 +3030,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   the corpus's eight encrypted packages that has it. It refused to open before. The empty string counts as none.
 - **Not logged, not kept:** neither error has the password, nor any loss or output (tested). It lives as long as the call, but for
   a PDF whose `Ream` may read it a second time for Markdown.
-- **Not so:** the binary formats. A protected `.doc` or `.ppt` is told of as a loss, whatever the password; `.xls` see its own entry.
+- **Not so then:** the binary formats, which open since 2026-12-25.
   `convertDocxToPdf` and `convertXlsxToPdf` are internal and take none. `detect` cannot name the format of an encrypted package.
 - **Skills:** `convert-documents` read anew: says that the converter takes the password, and that such a workbook needs none.
   **Docs:** `examples.md`, `getting-started.md`, `scope.md`, `README.md`.

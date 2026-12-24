@@ -62,10 +62,10 @@ export interface ReamParseOptions {
   readonly readers?: ReadonlyArray<DocumentReader<SourceDoc>>;
   /**
    * The password an encrypted source is opened with: a PDF's user password
-   * (ISO 32000 §7.6) or an OOXML package's (ECMA-376 §2.3, MS-OFFCRYPTO).
-   * Defaults to the empty string, which opens a PDF's common permissions-only
-   * encryption (EP14) and a workbook locked with the password Excel tries by
-   * itself; any other encrypted package needs its own.
+   * (ISO 32000 §7.6) or an Office document's (MS-OFFCRYPTO), a `.xls`, `.doc` and
+   * `.ppt` as well. Defaults to the empty string, which opens a PDF's common
+   * permissions-only encryption (EP14) and what Excel and PowerPoint lock with a
+   * password of their own; any other encrypted document needs its own.
    */
   readonly password?: string;
   /**
@@ -235,7 +235,7 @@ export class Ream {
    *                encrypted source.
    * @returns A reusable {@link Ream} instance.
    * @throws Error when no registered reader recognizes the bytes.
-   * @throws WrongPasswordError when the bytes are encrypted — an Office package
+   * @throws WrongPasswordError when the bytes are encrypted — an Office document
    *         or a PDF — and the password does not open them, or none was given
    *         where one is needed.
    */

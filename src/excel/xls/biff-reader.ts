@@ -219,8 +219,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   // data cannot: the kinds of the sheets, their names and cells would be noise.
   if (globals.some((rec) => rec.type === REC.FILEPASS)) {
     throw new Error(
-      '.xls: locked with a password, and only an .xlsx can be opened with one — ' +
-        're-save it without the password, or as .xlsx',
+      '.xls: locked with a password — open it with `Ream.parse` or a converter, and its `password`',
     );
   }
 

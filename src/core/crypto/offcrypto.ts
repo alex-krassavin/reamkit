@@ -12,7 +12,8 @@
 //     package cut into 4096-byte segments each with an IV of its own.
 //
 // What comes out is the plain OPC package: a zip the ordinary readers open.
-// Decryption only — nothing here writes an encrypted document.
+// Decryption only — nothing here writes an encrypted document. The .xls, .doc and
+// .ppt, which lock themselves in other ways, are binary-lock.ts's.
 
 import { openCfb } from '@/core/ole/cfb';
 import {
@@ -23,12 +24,30 @@ import {
   sha384,
   sha512,
 } from '@/core/crypto/primitives';
+import {
+  EXCEL_OWN_PASSWORD,
+  POWERPOINT_OWN_PASSWORD,
+  isLockedBinary,
+  needsPassword,
+  unlockBinary,
+} from '@/core/crypto/binary-lock';
 import { WrongPasswordError } from '@/core/crypto/password-error';
 
 export { WrongPasswordError };
 
-/** Whether the bytes are an OOXML package encrypted per ECMA-376 §2.3. */
+/**
+ * Whether the bytes are an encrypted Office document: a `.docx`, `.xlsx` or `.pptx`
+ * inside an OLE container (ECMA-376 §2.3), or a `.xls`, `.doc` or `.ppt` with a
+ * password to open. An encrypted PDF is not one.
+ *
+ * @param bytes The file.
+ */
 export function isEncryptedPackage(bytes: Uint8Array): boolean {
+  return holdsPackage(bytes) || isLockedBinary(bytes);
+}
+
+/** Whether the bytes are an OOXML package encrypted per ECMA-376 §2.3. */
+function holdsPackage(bytes: Uint8Array): boolean {
   try {
     const cfb = openCfb(bytes);
     return cfb.hasStream('EncryptedPackage') && cfb.hasStream('EncryptionInfo');
@@ -38,31 +57,24 @@ export function isEncryptedPackage(bytes: Uint8Array): boolean {
 }
 
 /**
- * What Excel tries by itself on a workbook before it asks: the password it locks
- * one with that nobody was to be kept from reading.
- */
-const EXCEL_OWN_PASSWORD = 'VelvetSweatshop';
-
-/**
  * The document of a file as a reader takes it: the package inside an encrypted
- * one, and the bytes themselves of anything else.
+ * one, a `.xls`, `.doc` or `.ppt` with its lock taken off, and the bytes themselves
+ * of anything else.
  *
  * @param bytes    The file, encrypted or not.
  * @param password The password to open it with, if the caller has one.
  * @returns The bytes a reader sniffs.
- * @throws WrongPasswordError when the password does not open the package, or none
+ * @throws WrongPasswordError when the password does not open the file, or none
  * was given where one is needed.
  */
 export function openPackage(bytes: Uint8Array, password = ''): Uint8Array {
-  if (!isEncryptedPackage(bytes)) return bytes;
+  if (!holdsPackage(bytes)) return unlockBinary(bytes, password);
   if (password !== '') return decryptPackage(bytes, password);
   try {
     return decryptPackage(bytes, EXCEL_OWN_PASSWORD);
   } catch (error) {
     if (!(error instanceof WrongPasswordError)) throw error;
-    throw new WrongPasswordError(
-      'This Office document needs a password to open — pass it as `password`',
-    );
+    throw needsPassword();
   }
 }
 
@@ -71,10 +83,15 @@ export function openPackage(bytes: Uint8Array, password = ''): Uint8Array {
  *
  * @param bytes    The file.
  * @param password The password it was opened with, if the caller gave one.
- * @returns False for a workbook that has only Excel's own, which keeps nobody out.
+ * @returns False for a file that has only its program's own, which keeps nobody out.
  */
 export function isLocked(bytes: Uint8Array, password = ''): boolean {
-  return password !== '' && password !== EXCEL_OWN_PASSWORD && isEncryptedPackage(bytes);
+  return (
+    password !== '' &&
+    password !== EXCEL_OWN_PASSWORD &&
+    password !== POWERPOINT_OWN_PASSWORD &&
+    isEncryptedPackage(bytes)
+  );
 }
 
 /**

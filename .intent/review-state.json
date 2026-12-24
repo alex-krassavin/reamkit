@@ -3,64 +3,64 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "c10e45a94ce7ebfef1b8f0106a09c69226e5f1e3eaf785f3ace897abee3fca9d",
+      "fingerprint": "c6ab7fc509d5d37e561510378df7f8b8e9f5f7dc3760e7f6965c1eb1ae31a900",
       "snapshot": {
-        "README.md": "901c06c8071b8a0dec67f1906e76013fcb64fc2ed7809a9c490d1a3207186c3d",
-        "docs/src/content/docs/guides/examples.md": "557364b4487e77d66a090d994618ed768e769ea2dbefbcdbade27223d1148d2d",
-        "docs/src/content/docs/guides/getting-started.md": "3cffad77f5b30d5598f9719e9e9a0bd685beb156eaf7593ba606720fc085a9e4",
-        "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
-        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
-        "src/core/crypto/offcrypto.ts": "83c831e466149e7ca1b6d0427fcfe1d654a423f7d6f7d3de2df8b324ebebc4db",
+        "README.md": "814ac35f40b4c3923caf05788469691c6c69db4a4958bdff3bfc609b491a29d7",
+        "docs/src/content/docs/guides/examples.md": "69c88b9fea9a7aa8ad41adba7a3fa7ad9586b44e22926638bd4666f51b213007",
+        "docs/src/content/docs/guides/getting-started.md": "635b09387a664f617ae5ef01c73090594ec1c20d503f75b8a7535c7035fd6984",
+        "skills/convert-documents/SKILL.md": "dfea7e4142e4e83efdb04619c2687dc54ae87f1ddbc33c229f9db19795183bf7",
+        "src/core/converter/ream.ts": "1a7603a4166f0e91325f5584619d17963f2cfc41445341dc52e0bcb12d4e1cf3",
+        "src/core/crypto/offcrypto.ts": "060daee34ae93cfdaf4cf59faa7fbb7d48dd398d830b08c40d5530d5d46aab20",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "fb99750713ab494087259588f1c865c80b3542ee",
+      "head": "fdfee4630f24b15d4e3e38fdebcc701907b43e39",
       "outcome": "updated",
-      "reason": "Rebased onto v1; every commit's guidance stands in its own entry",
+      "reason": "Password-protected .xls, .doc and .ppt, the place of empty last lines of a footer, which password is tried first, and tests without the network: convert-documents says what opens and without which password; the rest is in the spec",
       "evidence": [
-        "Changed: README.md, docs/src/content/docs/guides/getting-started.md at fb99750713ab494087259588f1c865c80b3542ee"
+        "Changed: README.md, docs/src/content/docs/guides/examples.md, docs/src/content/docs/guides/getting-started.md, skills/convert-documents/SKILL.md, src/core/converter/ream.ts, src/core/crypto/offcrypto.ts"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "61c3e98c3db24ce1e1a43a43d322116e15a44d29e590dcb6127c44ffde1fb1f8",
+      "fingerprint": "8bb2cd5bc4552b5d3c95df9f65a6c708a3facf7bb95aec1b0ddf6d3c44d6435b",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "557364b4487e77d66a090d994618ed768e769ea2dbefbcdbade27223d1148d2d",
+        "docs/src/content/docs/guides/examples.md": "69c88b9fea9a7aa8ad41adba7a3fa7ad9586b44e22926638bd4666f51b213007",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
-        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
+        "src/core/converter/ream.ts": "1a7603a4166f0e91325f5584619d17963f2cfc41445341dc52e0bcb12d4e1cf3",
         "src/markdown/markdown-writer.ts": "b7d92055e7cc214da1e66046e054028d9af7828d2b0c79010b81f1d07e823275"
       },
-      "head": "b670580f99a4fabf4963b05eb583091ac49e3034",
+      "head": "fdfee4630f24b15d4e3e38fdebcc701907b43e39",
       "outcome": "updated",
-      "reason": "rebased onto v1 after its chart and workbook commits: they touch no source of these skills' parts",
+      "reason": "Password-protected .xls, .doc and .ppt, the place of empty last lines of a footer, which password is tried first, and tests without the network: convert-documents says what opens and without which password; the rest is in the spec",
       "evidence": [
-        "Changed: docs/src/content/docs/guides/examples.md at b670580f99a4fabf4963b05eb583091ac49e3034"
+        "Changed: docs/src/content/docs/guides/examples.md, src/core/converter/ream.ts"
       ]
     },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "216bdbfb01b4aa13d9cb6eb23dc9ba5da6a312e1594100dde951feb3a874268a",
+      "fingerprint": "1a1a12b3c4314d7bd0cc935100bfadc38791238484b3cfab7c741318dcc2901b",
       "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "557364b4487e77d66a090d994618ed768e769ea2dbefbcdbade27223d1148d2d",
+        "docs/src/content/docs/guides/examples.md": "69c88b9fea9a7aa8ad41adba7a3fa7ad9586b44e22926638bd4666f51b213007",
         "skills/pdf-compliance/SKILL.md": "0a1c3d8fc750bf4565fd88299539ed75be42d2d510fe227ca0975648fb0560b8",
-        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
+        "src/core/converter/ream.ts": "1a7603a4166f0e91325f5584619d17963f2cfc41445341dc52e0bcb12d4e1cf3",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "b670580f99a4fabf4963b05eb583091ac49e3034",
+      "head": "fdfee4630f24b15d4e3e38fdebcc701907b43e39",
       "outcome": "updated",
-      "reason": "rebased onto v1 after its chart and workbook commits: they touch no source of these skills' parts",
+      "reason": "Password-protected .xls, .doc and .ppt, the place of empty last lines of a footer, which password is tried first, and tests without the network: convert-documents says what opens and without which password; the rest is in the spec",
       "evidence": [
-        "Changed: docs/src/content/docs/guides/examples.md at b670580f99a4fabf4963b05eb583091ac49e3034"
+        "Changed: docs/src/content/docs/guides/examples.md, src/core/converter/ream.ts"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "411e818b29536e8d16320a37b2ef62dc48d2c2eb4f62067c30c6e3d2d3d59de4",
+      "fingerprint": "fcb6f5069016ac078f2bbe3ebf6bc7654a8b1acb7e38c5e1573f4f08cd4503e5",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "92e26e621669b6c681e97799df44b06ae98ee649c5928692d2553d91d6fc7df5",
-        "src/core/converter/facade.ts": "0bf6fe3f4129e4662152aef1ae58beed548b3559dc76ad81261aee603efdff32",
+        "src/core/converter/facade.ts": "0ad4f3215cb8ccb82e770dbe247dd8fd9b085951c5653b4524e4d99ef4335228",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
-        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
+        "src/core/converter/ream.ts": "1a7603a4166f0e91325f5584619d17963f2cfc41445341dc52e0bcb12d4e1cf3",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "d39ed0a9529bc652b089757dce44fc03182ec32f387087d2ce7e6a84cd374174",
         "src/core/fonts/remote-fonts.ts": "8fb14b409094a1b38f7b65deacdde166e3dbe9bc9700fc404910b6910548d800",
@@ -69,31 +69,31 @@
         "src/core/style-cascade/word-default-font.ts": "ce14d28f463e20a3e758a90cf7317f87cbcd9a0c7c01a010ea755e8c2927f9e7",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "02c60739d234247757f3dbcf681d61b009a9b837",
+      "head": "fdfee4630f24b15d4e3e38fdebcc701907b43e39",
       "outcome": "updated",
-      "reason": "Rebased onto v1; every commit's guidance stands in its own entry",
+      "reason": "Password-protected .xls, .doc and .ppt, the place of empty last lines of a footer, which password is tried first, and tests without the network: convert-documents says what opens and without which password; the rest is in the spec",
       "evidence": [
-        "Changed: skills/supply-fonts/SKILL.md, src/core/fonts/remote-fonts.ts at 02c60739d234247757f3dbcf681d61b009a9b837"
+        "Changed: src/core/converter/facade.ts, src/core/converter/ream.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "c92375da5d16e0bb692bbee9f415555ea170a1a899ab3d3f0f5ce597c0b5514c",
+      "fingerprint": "b4ffcc946c8c18e2933c57b7566a481f71cf879b846f5042ef81a83a0d592619",
       "snapshot": {
-        "README.md": "901c06c8071b8a0dec67f1906e76013fcb64fc2ed7809a9c490d1a3207186c3d",
-        "docs/src/content/docs/guides/examples.md": "557364b4487e77d66a090d994618ed768e769ea2dbefbcdbade27223d1148d2d",
-        "docs/src/content/docs/guides/getting-started.md": "3cffad77f5b30d5598f9719e9e9a0bd685beb156eaf7593ba606720fc085a9e4",
+        "README.md": "814ac35f40b4c3923caf05788469691c6c69db4a4958bdff3bfc609b491a29d7",
+        "docs/src/content/docs/guides/examples.md": "69c88b9fea9a7aa8ad41adba7a3fa7ad9586b44e22926638bd4666f51b213007",
+        "docs/src/content/docs/guides/getting-started.md": "635b09387a664f617ae5ef01c73090594ec1c20d503f75b8a7535c7035fd6984",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "5b2aefe13ae36121975682aa50b11c3234f165b225ef23db00622b0f13492c30",
+        "skills/_artifacts/skill_spec.md": "166030c9c648e39ba917f8fd4c434c0322318e32aaad557c206b7ccf210d49cd",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
-        "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
+        "skills/convert-documents/SKILL.md": "dfea7e4142e4e83efdb04619c2687dc54ae87f1ddbc33c229f9db19795183bf7",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
         "skills/pdf-compliance/SKILL.md": "0a1c3d8fc750bf4565fd88299539ed75be42d2d510fe227ca0975648fb0560b8",
         "skills/supply-fonts/SKILL.md": "92e26e621669b6c681e97799df44b06ae98ee649c5928692d2553d91d6fc7df5",
-        "src/core/converter/facade.ts": "0bf6fe3f4129e4662152aef1ae58beed548b3559dc76ad81261aee603efdff32",
+        "src/core/converter/facade.ts": "0ad4f3215cb8ccb82e770dbe247dd8fd9b085951c5653b4524e4d99ef4335228",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
-        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
+        "src/core/converter/ream.ts": "1a7603a4166f0e91325f5584619d17963f2cfc41445341dc52e0bcb12d4e1cf3",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
-        "src/core/crypto/offcrypto.ts": "83c831e466149e7ca1b6d0427fcfe1d654a423f7d6f7d3de2df8b324ebebc4db",
+        "src/core/crypto/offcrypto.ts": "060daee34ae93cfdaf4cf59faa7fbb7d48dd398d830b08c40d5530d5d46aab20",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "d39ed0a9529bc652b089757dce44fc03182ec32f387087d2ce7e6a84cd374174",
         "src/core/fonts/remote-fonts.ts": "8fb14b409094a1b38f7b65deacdde166e3dbe9bc9700fc404910b6910548d800",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "02c60739d234247757f3dbcf681d61b009a9b837",
+      "head": "fdfee4630f24b15d4e3e38fdebcc701907b43e39",
       "outcome": "updated",
-      "reason": "Rebased onto v1; every commit's guidance stands in its own entry",
+      "reason": "Password-protected .xls, .doc and .ppt, the place of empty last lines of a footer, which password is tried first, and tests without the network: convert-documents says what opens and without which password; the rest is in the spec",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md, skills/supply-fonts/SKILL.md, src/core/fonts/remote-fonts.ts at 02c60739d234247757f3dbcf681d61b009a9b837"
+        "Changed: README.md, docs/src/content/docs/guides/examples.md, docs/src/content/docs/guides/getting-started.md, skills/_artifacts/skill_spec.md, skills/convert-documents/SKILL.md, src/core/converter/facade.ts, src/core/converter/ream.ts, src/core/crypto/offcrypto.ts"
       ]
     }
   }

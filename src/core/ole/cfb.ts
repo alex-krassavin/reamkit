@@ -35,6 +35,12 @@ export interface CfbEntry {
 /** Error thrown for a malformed or unsupported compound file. */
 export class CfbError extends Error {}
 
+/** A piece of a stream as it lies in the file. */
+export interface CfbSpan {
+  readonly at: number;
+  readonly length: number;
+}
+
 /** A parsed compound file: its directory entries plus stream-access helpers. */
 export interface Cfb {
   /** Every directory entry, in directory order (index 0 is the root storage). */
@@ -43,6 +49,8 @@ export interface Cfb {
   readStream: (name: string) => Uint8Array | undefined;
   /** Whether a stream entry with that name exists (case-insensitive). */
   hasStream: (name: string) => boolean;
+  /** Where the bytes {@link readStream} gives lie in the file, in their order; none for no stream. */
+  spansOf: (name: string) => ReadonlyArray<CfbSpan>;
 }
 
 /**
@@ -252,6 +260,33 @@ export function openCfb(bytes: Uint8Array): Cfb {
     return readMiniStream(entry);
   };
 
+  const spansOfEntry = (entry: CfbEntry): Array<CfbSpan> => {
+    const out: Array<CfbSpan> = [];
+    let left = entry.size;
+    if (entry.size >= miniCutoff) {
+      for (const sector of followChain(entry.startSector)) {
+        if (left <= 0) break;
+        out.push({ at: sectorOffset(sector), length: Math.min(sectorSize, left) });
+        left -= sectorSize;
+      }
+      return out;
+    }
+    ensureMini();
+    // A mini sector lies in a sector of the mini stream, which is a chain itself.
+    const sectors = followChain(root.startSector);
+    let mini = entry.startSector;
+    while (left > 0 && mini !== ENDOFCHAIN && mini !== FREESECT && out.length <= miniFat!.length) {
+      const from = mini * miniSectorSize;
+      const sector = sectors[Math.floor(from / sectorSize)];
+      if (sector === undefined) break;
+      const at = sectorOffset(sector) + (from % sectorSize);
+      out.push({ at, length: Math.min(miniSectorSize, left) });
+      left -= miniSectorSize;
+      mini = miniFat![mini] ?? ENDOFCHAIN;
+    }
+    return out;
+  };
+
   // The main document's streams are the direct children of the root storage.
   // The directory is a red-black tree keyed by name; the root entry's `child`
   // points at the tree of its immediate children, while an embedded OLE object's
@@ -294,7 +329,34 @@ export function openCfb(bytes: Uint8Array): Cfb {
       const e = byName.get(name.toLowerCase());
       return e ? readEntry(e) : undefined;
     },
+    spansOf: (name) => {
+      const e = byName.get(name.toLowerCase());
+      return e ? spansOfEntry(e) : [];
+    },
   };
+}
+
+/**
+ * A copy of a compound file with other bytes in some of its streams.
+ *
+ * @param bytes   The file.
+ * @param streams The new bytes by the stream's name, each as many as it had.
+ * @returns The file with them in place; nothing else of it changes.
+ */
+export function withStreams(
+  bytes: Uint8Array,
+  streams: ReadonlyMap<string, Uint8Array>,
+): Uint8Array {
+  const cfb = openCfb(bytes);
+  const out = bytes.slice();
+  for (const [name, data] of streams) {
+    let from = 0;
+    for (const { at, length } of cfb.spansOf(name)) {
+      out.set(data.subarray(from, from + length), at);
+      from += length;
+    }
+  }
+  return out;
 }
 
 // Decode a directory entry's UTF-16LE name. `nameLen` counts bytes including the

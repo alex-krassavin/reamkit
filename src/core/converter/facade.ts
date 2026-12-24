@@ -39,7 +39,7 @@ export interface ConvertOptions extends ConvertDocxOptions {
   readonly strict?: boolean;
   /**
    * The password an encrypted source is opened with: a PDF's (the user's or the
-   * owner's, ISO 32000 §7.6) or an Office package's (MS-OFFCRYPTO). A wrong one, or
+   * owner's, ISO 32000 §7.6) or an Office document's (MS-OFFCRYPTO). A wrong one, or
    * none where one is needed, throws `WrongPasswordError`. It opens the source and
    * nothing else: the output is not encrypted, and a loss or an error never holds it.
    */
@@ -102,7 +102,7 @@ export interface Converter {
   readonly readers: ReadonlyArray<DocumentReader<SourceDoc>>;
   /**
    * Detect the input format by reader sniffing; undefined when unknown, and for an
-   * encrypted Office package, whose format shows once it is opened
+   * encrypted `.docx`, `.xlsx` or `.pptx`, whose format shows once it is opened
    * (`isEncryptedPackage` tells one).
    */
   detect: (bytes: Uint8Array) => DocumentReader<SourceDoc> | undefined;
@@ -212,7 +212,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
     // The page targets are laid out, and that way there is one: Ream's. The
     // facade had its own to PDF, which read whatever was no workbook as a .docx:
     // a deck came out as a blank page, a .doc, a .ppt and a PDF threw, and no
-    // loss of any reader was told. Ream opens an encrypted package too, which
+    // loss of any reader was told. Ream opens an encrypted document too, which
     // takes a second or more and is not to be done twice.
     if (!isEncryptedPackage(bytes)) known(bytes);
     const { losses: sink, ...laidOut } = rest;

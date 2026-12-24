@@ -166,13 +166,14 @@ const out = await doc.convert('xlsx');
 // `out` is a fresh, valid .xlsx — normalize, sanitize, or re-parse it.
 ```
 
-## Password-protected Word and Excel documents
+## Password-protected Office documents
 
 A password-protected `.docx` / `.xlsx` is not a zip at all — ECMA-376 §2.3 puts
 the whole package inside an OLE container as ciphertext — so it has to be
-decrypted before any reader sees it. The same `password` option does that, for
+decrypted before any reader sees it. The `password` option does that, for
 both Office schemes (the 2007 standard one and the agile one 2010 and later
-write):
+write). A `.xls`, `.doc` or `.ppt` is encrypted in place, in older ways, and opens
+with the same option:
 
 ```ts
 const doc = Ream.parse(docxBytes, { password: 'letmein' });
@@ -206,10 +207,11 @@ const password = isEncryptedPackage(bytes) ? await askTheUser() : undefined;
 const doc = Ream.parse(bytes, { password });
 ```
 
-One workbook needs no password though it is encrypted: Excel locks some with a
-password of its own, which it tries before it asks, and so does Ream.
+Some files need no password though they are encrypted: Excel locks some workbooks,
+and PowerPoint some old decks, with a password of its own, which it tries before it
+asks, and so does Ream.
 
-A Word or Excel file written from a locked one opens without a password. That is a
+A Word or Excel file written from a locked file opens without a password. That is a
 loss of the feature `encryption`, so `strict` refuses it; a PDF or a page has no lock
 to lose.
 

@@ -62,8 +62,8 @@ are plain `Uint8Array`s, so wiring this to files, the network, or disk is up
 to you.
 
 An encrypted source opens with its password — a PDF's user or owner password,
-or an Office package's (MS-OFFCRYPTO, Agile and Standard). A wrong one, or none
-where one is needed, throws `WrongPasswordError`:
+or an Office document's (MS-OFFCRYPTO; `.xls`, `.doc` and `.ppt` too). A wrong one,
+or none where one is needed, throws `WrongPasswordError`:
 
 ```ts
 const doc = Ream.parse(bytes, { password: 'secret' });

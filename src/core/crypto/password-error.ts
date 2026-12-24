@@ -1,5 +1,5 @@
 // The one error every encrypted format raises when its password does not open
-// it — an Office package and a PDF alike, so that a caller asks for a password
+// it — an Office document and a PDF alike, so that a caller asks for a password
 // with one `instanceof` whatever it was handed.
 
 /**
