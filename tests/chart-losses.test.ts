@@ -62,11 +62,11 @@ const inPlot = (plot: string): Array<string> => said(Ream.parse(FILES.docx(chart
 describe('a chart drawn without a part of its look', () => {
   for (const [format, build] of Object.entries(FILES)) {
     it(`is reported in a .${format}`, () => {
-      expect(Ream.parse(build(chartXml(group('surface3DChart')))).losses).toEqual([
+      expect(Ream.parse(build(chartXml(group('line3DChart')))).losses).toEqual([
         {
           severity: 'degraded',
           feature: 'charts',
-          detail: 'a 3-D surface chart is drawn in flat colours, without light and shade',
+          detail: 'a 3-D line or area chart is drawn flat',
           ...(format === 'docx' ? {} : { where: WHERE[format as keyof typeof WHERE] }),
         },
       ]);
@@ -75,7 +75,7 @@ describe('a chart drawn without a part of its look', () => {
     it(`stops a strict conversion of a .${format}`, async () => {
       const strict = (plot: string) =>
         Ream.parse(build(chartXml(plot))).convert('html', { strict: true });
-      await expect(strict(group('surface3DChart'))).rejects.toThrow(ConversionLossError);
+      await expect(strict(group('line3DChart'))).rejects.toThrow(ConversionLossError);
       await expect(strict(group('surfaceChart'))).resolves.toBeInstanceOf(Uint8Array);
       await expect(strict(group('barChart'))).resolves.toBeInstanceOf(Uint8Array);
     });
@@ -83,7 +83,7 @@ describe('a chart drawn without a part of its look', () => {
 
   it('is reported in a .xls', () => {
     const [bof, , ...rest] = chartRecords({ values: { r0: 0, r1: 1, c0: 0, c1: 0 } });
-    // Chart3d, turned as Excel turns a new surface: by 20 and by 15 degrees.
+    // Chart3d, turned as Excel turns a new 3-D chart: by 20 and by 15 degrees.
     const view = rec(0x103a, Uint8Array.of(20, 0, 15, 0, 30, 0, 100, 0, 100, 0, 150, 0, 1, 0));
     const book = (kind: number, ...more: ReadonlyArray<Uint8Array>) =>
       buildXls({
@@ -103,13 +103,13 @@ describe('a chart drawn without a part of its look', () => {
       });
     const detail = (kind: number, ...more: ReadonlyArray<Uint8Array>): Array<string> =>
       said(Ream.parse(book(kind, ...more)).losses);
-    expect(detail(0x103f, view)).toEqual([
-      'degraded: a 3-D surface chart is drawn in flat colours, without light and shade',
-    ]);
+    // Of what has depth a line alone is drawn without it.
+    expect(detail(0x1018, view)).toEqual(['degraded: a 3-D line or area chart is drawn flat']);
+    expect(detail(0x103f, view)).toEqual([]);
     expect(detail(0x103f)).toEqual([]);
     expect(detail(0x1061)).toEqual([]);
     expect(detail(0x1017)).toEqual([]);
-    expect(Ream.parse(book(0x103f, view)).losses.at(-1)?.where).toBe('sheet "S"');
+    expect(Ream.parse(book(0x1018, view)).losses.at(-1)?.where).toBe('sheet "S"');
   });
 
   it('is a surface left out beside another kind', () => {

@@ -1333,7 +1333,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   caption and value).
 - **Parts of charts.** Trend lines, error bars, a data table under a surface and a stacked
   chart's series lines are left out, and so are the legend keys beside data labels; shapes drawn over a chart are drawn, but not written
-  back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs, a 3-D surface in flat colours without light and shade, and a 3-D line or area
+  back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs, and a 3-D line or area
   chart flat. A pattern that fills a part of a chart is its even tone, and so is a gradient along
   a line or over a band of a surface; a picture is not stacked up a bar nor put on the sides of a
   3-D one, and is left out of a chart written back. The shadows of a chart's frame, plot, series,

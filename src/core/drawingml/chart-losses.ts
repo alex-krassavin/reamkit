@@ -12,10 +12,6 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
     severity: 'dropped',
     detail: 'the surface beside the other kinds of a chart is left out',
   },
-  unlitSurface: {
-    severity: 'degraded',
-    detail: 'a 3-D surface chart is drawn in flat colours, without light and shade',
-  },
   trendline: { severity: 'dropped', detail: 'the trend lines of a chart are left out' },
   errorBars: { severity: 'dropped', detail: 'the error bars of a chart are left out' },
   seriesLines: {

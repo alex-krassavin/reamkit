@@ -2927,11 +2927,10 @@ export type ChartType =
 /**
  * What a chart holds and nothing draws: a part of one, a chart of another kind
  * beside it (`surfacePart`), or a look it is drawn without (`flatBubbles`, `flat`,
- * `unlitSurface`, `evenTone`, `stretchedPicture`).
+ * `evenTone`, `stretchedPicture`).
  */
 export type ChartUndrawn =
   | 'surfacePart'
-  | 'unlitSurface'
   | 'trendline'
   | 'errorBars'
   | 'seriesLines'

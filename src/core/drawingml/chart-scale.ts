@@ -58,7 +58,6 @@ export function sceneAtScale(scene: ChartScene, k: number): ChartScene {
       ...p,
       ...looks(p),
       points: points(p.points),
-      ...(p.others ? { others: p.others.map(points) } : {}),
       ...(widthPt === undefined ? {} : { widthPt }),
     };
   };

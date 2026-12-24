@@ -974,9 +974,8 @@ function chartStyle(tree: ReadonlyArray<PoNode>): number {
   return poIs(first, 'c14:style') ? val - 100 : val;
 }
 
-/** The chart groups drawn without their depth, or without their light and shade. */
+/** The chart groups drawn without their depth. */
 const UNDRAWN_GROUPS: Readonly<Record<string, ChartUndrawn>> = {
-  'c:surface3DChart': 'unlitSurface',
   'c:line3DChart': 'flat',
   'c:area3DChart': 'flat',
 };

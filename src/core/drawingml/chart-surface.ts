@@ -1,10 +1,10 @@
 // §21.2.2.204 `c:surfaceChart` and §21.2.2.203 `c:surface3DChart` — a sheet laid
 // over a grid of values, a category to a column and a series to a row, coloured
 // by the band of the value axis each part of it lies in. What is here is that
-// sheet and the view it is seen in; where they stand on the chart, and what is
-// written round them, is chart-geometry.ts's.
+// sheet; the box it stands in is chart-box.ts's, and where they stand on the chart,
+// and what is written round them, chart-geometry.ts's.
 
-import type { ChartView3D } from '@/core/document-model';
+import type { SeenBox } from '@/core/drawingml/chart-box';
 
 /** A point of the sheet: how far along the categories, up the values, into the series. */
 export type SheetPoint = readonly [x: number, value: number, z: number];
@@ -23,11 +23,20 @@ export interface SheetLine {
   readonly to: SheetPoint;
 }
 
+type SheetTriangle = readonly [SheetPoint, SheetPoint, SheetPoint];
+
+/** A flat part of the sheet, cut along the value axis' major units. */
+export interface SheetFace {
+  readonly corners: ReadonlyArray<SheetPoint>;
+  readonly pieces: ReadonlyArray<SheetPiece>;
+  /** Where it crosses those units, each line in the band under it. */
+  readonly contours: ReadonlyArray<SheetLine>;
+}
+
 /** The sheet between two neighbouring categories and two neighbouring series. */
 export interface SheetCell {
-  readonly pieces: ReadonlyArray<SheetPiece>;
-  /** Where it crosses the value axis' major units, each line in the band over it. */
-  readonly contours: ReadonlyArray<SheetLine>;
+  /** The two triangles it is folded into; one alone where it is not. */
+  readonly faces: ReadonlyArray<SheetFace>;
   /** Its corners, round it. */
   readonly corners: readonly [SheetPoint, SheetPoint, SheetPoint, SheetPoint];
 }
@@ -145,20 +154,21 @@ function sideOfValue(
   return out;
 }
 
-/** A cell's four triangles, which meet over its middle at the mean of its corners. */
-function trianglesOf(
-  corners: ReadonlyArray<SheetPoint>,
-): Array<readonly [SheetPoint, SheetPoint, SheetPoint]> {
-  const mean = (k: 0 | 1 | 2): number => corners.reduce((sum, p) => sum + p[k] / 4, 0);
-  const middle: SheetPoint = [mean(0), mean(1), mean(2)];
-  return corners.map((corner, i) => [corner, corners[(i + 1) % 4]!, middle] as const);
+/** A cell's two triangles: it is folded along the diagonal that stands higher, as Excel folds it. */
+function trianglesOf([a, b, c, d]: SheetCell['corners']): Array<SheetTriangle> {
+  return a[1] + c[1] >= b[1] + d[1]
+    ? [
+        [a, b, c],
+        [a, c, d],
+      ]
+    : [
+        [a, b, d],
+        [b, c, d],
+      ];
 }
 
 /** Where a triangle of the sheet crosses the major units between its corners. */
-function contoursOf(
-  triangle: readonly [SheetPoint, SheetPoint, SheetPoint],
-  levels: ReadonlyArray<number>,
-): Array<SheetLine> {
+function contoursOf(triangle: SheetTriangle, levels: ReadonlyArray<number>): Array<SheetLine> {
   const bands = triangle.map(([, v]) => bandOf(v, levels));
   const lines: Array<SheetLine> = [];
   for (let band = Math.min(...bands) + 1; band <= Math.max(...bands); band++) {
@@ -167,15 +177,14 @@ function contoursOf(
       const b = triangle[(i + 1) % 3]!;
       return a[1] < level === b[1] < level ? [] : [between(a, b, level)];
     });
-    if (ends.length === 2) lines.push({ band, from: ends[0]!, to: ends[1]! });
+    if (ends.length === 2) lines.push({ band: band - 1, from: ends[0]!, to: ends[1]! });
   }
   return lines;
 }
 
 /**
  * The sheet over a grid of values, cell by cell, each cut along the value axis'
- * major units. Between four values it is the four triangles that meet at their
- * mean, so that it leans to neither diagonal.
+ * major units.
  *
  * @param rows    The values of each series.
  * @param columns How many categories there are.
@@ -190,7 +199,7 @@ export function sheetCells(
 ): Array<SheetCell> {
   if (rows.length < 2 || columns < 2 || levels.length < 2) return [];
   const grid = gridOf(rows, columns, levels, most);
-  // Of so many cells none is large enough for its middle to show: one band, one piece.
+  // Of so many cells none is large enough for its fold to show: one band, one piece.
   const small = (grid.rows - 1) * (grid.columns - 1) >= SMALL_CELLS;
   const cells: Array<SheetCell> = [];
   for (let r = 0; r + 1 < grid.rows; r++) {
@@ -200,15 +209,16 @@ export function sheetCells(
       const whole = bands.every((band) => band === bands[0]);
       if (whole && (small || isFlat(corners))) {
         const band = bands[0]!;
-        cells.push({ corners, contours: [], pieces: [{ band, points: corners }] });
+        const pieces = [{ band, points: corners }];
+        cells.push({ corners, faces: [{ corners, contours: [], pieces }] });
         continue;
       }
-      const triangles = trianglesOf(corners);
-      cells.push({
-        corners,
-        contours: triangles.flatMap((triangle) => contoursOf(triangle, levels)),
-        pieces: triangles.flatMap((triangle) => piecesOf(triangle, levels)),
-      });
+      const faces = trianglesOf(corners).map((triangle) => ({
+        corners: triangle,
+        contours: contoursOf(triangle, levels),
+        pieces: piecesOf(triangle, levels),
+      }));
+      cells.push({ corners, faces });
     }
   }
   return cells;
@@ -267,157 +277,36 @@ export function meshLines(
   ]);
 }
 
-/** All of a sheet that lies in one band or over it, by its outlines: what it leaves out runs the other way. */
-export interface SheetRegion {
-  readonly band: number;
-  readonly rings: ReadonlyArray<ReadonlyArray<SheetPoint>>;
-}
-
 /**
- * A sheet as it is seen from above, the lowest band first, each with all that
- * lies over it: painted in that order no seam shows between two of them.
- */
-export function regionsOf(cells: ReadonlyArray<SheetCell>): Array<SheetRegion> {
-  const byBand = new Map<number, Array<SheetPiece>>();
-  for (const piece of cells.flatMap((cell) => cell.pieces)) {
-    const own = byBand.get(piece.band);
-    if (own) own.push(piece);
-    else byBand.set(piece.band, [piece]);
-  }
-  const outline = new Outline();
-  return [...byBand.keys()]
-    .sort((a, b) => b - a)
-    .map((band) => {
-      for (const { points } of byBand.get(band)!) outline.add(points);
-      return { band, rings: outline.rings() };
-    })
-    .reverse();
-}
-
-/** The outline of polygons that lie side by side: the edges no two of them share. */
-class Outline {
-  /**
-   * Each edge's end by its start, and the points by their names. A piece no wider
-   * than a line runs along one edge both ways, so an edge may be there twice.
-   */
-  private readonly edges = new Map<string, Array<string>>();
-  private readonly points = new Map<string, SheetPoint>();
-
-  add(polygon: ReadonlyArray<SheetPoint>): void {
-    const names = polygon.map((point) => {
-      const name = `${point[0].toFixed(9)},${point[2].toFixed(9)}`;
-      this.points.set(name, point);
-      return name;
-    });
-    names.forEach((from, i) => {
-      const to = names[(i + 1) % names.length]!;
-      if (from === to) return;
-      const back = this.edges.get(to);
-      const at = back?.indexOf(from) ?? -1;
-      if (at >= 0) {
-        back!.splice(at, 1);
-        return;
-      }
-      const ends = this.edges.get(from);
-      if (ends) ends.push(to);
-      else this.edges.set(from, [to]);
-    });
-  }
-
-  rings(): Array<Array<SheetPoint>> {
-    const left = new Map([...this.edges].map(([from, ends]) => [from, [...ends]]));
-    const rings: Array<Array<SheetPoint>> = [];
-    for (const start of left.keys()) {
-      while (left.get(start)!.length > 0) {
-        const ring: Array<SheetPoint> = [];
-        let at = start;
-        // As many edges reach a point as leave it, so a walk ends where it began.
-        for (let next = left.get(at)?.pop(); next !== undefined; next = left.get(at)?.pop()) {
-          ring.push(this.points.get(at)!);
-          at = next;
-          if (at === start) break;
-        }
-        const turns = ring.filter((point, i) =>
-          isTurn(ring[(i || ring.length) - 1]!, point, ring[(i + 1) % ring.length]!),
-        );
-        if (turns.length >= 3) rings.push(turns);
-      }
-    }
-    return rings;
-  }
-}
-
-/** Whether an outline turns at a point, or runs straight on through it. */
-function isTurn(before: SheetPoint, at: SheetPoint, after: SheetPoint): boolean {
-  const [ax, az] = [at[0] - before[0], at[2] - before[2]];
-  const [bx, bz] = [after[0] - at[0], after[2] - at[2]];
-  return Math.abs(ax * bz - az * bx) > 1e-9 * Math.hypot(ax, az) * Math.hypot(bx, bz);
-}
-
-/** How a box is seen: where its points are on the page, and where the eye is. */
-export interface SeenBox {
-  /** Where a point of it is, each way from 0 to 1. */
-  readonly at: (x: number, y: number, z: number) => readonly [number, number];
-  /** Where the eye is over its floor, in the same measure; far off, a million of it away. */
-  readonly eye: readonly [x: number, z: number];
-}
-
-/**
- * The cells of a sheet in the order they are painted in, those behind first. Any
+ * The faces of a sheet in the order they are painted in, those behind first. Any
  * line of sight runs away from the eye along the categories and into the series
  * both, so a cell can hide only such as are more cells away.
  */
 export function backToFront(
   cells: ReadonlyArray<SheetCell>,
-  [eyeX, eyeZ]: SeenBox['eye'],
+  [eyeX, , eyeZ]: SeenBox['eye'],
   columns: number,
   rows: number,
-): Array<SheetCell> {
+): Array<{ readonly cell: SheetCell; readonly faces: ReadonlyArray<SheetFace> }> {
   const away = ({ corners: [a, , c] }: SheetCell): number =>
     Math.abs((a[0] + c[0]) / 2 - eyeX) * (columns - 1) +
     Math.abs((a[2] + c[2]) / 2 - eyeZ) * (rows - 1);
   return cells
     .map((cell) => ({ cell, away: away(cell) }))
     .sort((a, b) => b.away - a.away)
-    .map(({ cell }) => cell);
+    .map(({ cell }) => {
+      const [first, second] = cell.faces;
+      const faces = second && isNearer(first!, second, eyeX, eyeZ) ? [second, first!] : cell.faces;
+      return { cell, faces };
+    });
 }
 
-/** How far off an eye without a perspective stands. */
-const FAR_OFF = 1e6;
-
-/**
- * The view of a box `w` wide, `h` high and `d` deep, about its middle. The first
- * series stands in front, and a turn to the right shows the box's left side, as
- * Excel turns its 3-D columns.
- *
- * @param view Its angles; `perspective` is twice the angle the box fills in the
- *             eye, which Excel's own dialog shows as 15° where the file says 30.
- */
-export function seenBox(view: ChartView3D, w: number, h: number, d: number): SeenBox {
-  const rad = Math.PI / 180;
-  const [sinX, cosX] = [Math.sin(view.rotX * rad), Math.cos(view.rotX * rad)];
-  const [sinY, cosY] = [Math.sin(view.rotY * rad), Math.cos(view.rotY * rad)];
-  const eyeAt = (x: number, z: number): SeenBox['eye'] => [0.5 + x / w, 0.5 + z / d];
-  if (view.rightAngles) {
-    return {
-      at: (x, y, z) => {
-        const bz = (z - 0.5) * d;
-        return [(x - 0.5) * w + bz * sinY, (y - 0.5) * h + bz * sinX];
-      },
-      eye: eyeAt(FAR_OFF * sinY, -FAR_OFF),
-    };
-  }
-  const half = Math.hypot(w, h, d) / 2;
-  const angle = Math.min(120, view.perspective / 2) * rad;
-  // Never inside the box, however wide the angle.
-  const away = angle > 0 ? Math.max(half * 1.1, half / Math.tan(angle / 2)) : FAR_OFF;
-  return {
-    at: (x, y, z) => {
-      const [bx, by, bz] = [(x - 0.5) * w, (y - 0.5) * h, (z - 0.5) * d];
-      const deep = bz * cosY - bx * sinY;
-      const near = angle > 0 ? away / (away + deep * cosX - by * sinX) : 1;
-      return [(bx * cosY + bz * sinY) * near, (by * cosX + deep * sinX) * near];
-    },
-    eye: eyeAt(away * cosX * sinY, -away * cosX * cosY),
-  };
+/** Whether the first of a cell's two triangles is on the eye's side of the fold between them. */
+function isNearer(first: SheetFace, second: SheetFace, eyeX: number, eyeZ: number): boolean {
+  const [from, to] = first.corners.filter((p) => second.corners.includes(p));
+  const own = first.corners.find((p) => !second.corners.includes(p));
+  if (!from || !to || !own) return false;
+  const sideOf = (x: number, z: number): number =>
+    (to[0] - from[0]) * (z - from[2]) - (to[2] - from[2]) * (x - from[0]);
+  return sideOf(own[0], own[2]) * sideOf(eyeX, eyeZ) > 0;
 }

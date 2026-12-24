@@ -607,10 +607,9 @@ function chartGroups(
 }
 
 /**
- * What of a chart nothing draws, by the records that say it: the light and shade of
- * a 3-D surface, the depth and the bar shapes of a 3-D one, the colours of a line's
- * points where they vary, series lines and an
- * area's drop lines, trendlines and error bars, the data table, a logarithmic axis.
+ * What of a chart nothing draws, by the records that say it: the depth of a 3-D line
+ * or area, the colours of a line's points where they vary, series lines and an area's
+ * drop lines, trendlines and error bars.
  */
 function undrawnIn(
   chart: ReadonlyArray<ChartNode>,
@@ -620,7 +619,6 @@ function undrawnIn(
 ): ReadonlyArray<ChartUndrawn> {
   const found = new Set<ChartUndrawn>();
   for (const { kids, type, typeRecord, varied } of groups) {
-    if (type === 'surface' && surfaceOf(kids)) found.add('unlitSurface');
     const isSolid = (n: ChartNode): boolean =>
       n.type === REC_SERFMT && (u16(n.data, 0) & BUBBLES_IN_3D) !== 0;
     if (bubblesOf(typeRecord) && [...kids, ...seriesNodes.flat()].some((n) => n.kids.some(isSolid)))

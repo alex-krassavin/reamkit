@@ -899,10 +899,6 @@ function polygonSvg(p: ChartPolygon, fillOf: AreaFill): string {
     maxY: Math.max(...ys),
   };
   const fill = fillOf(p, box);
-  if (p.others?.length) {
-    const rings = [p.points, ...p.others].map((ring) => `M${pointsAttr(ring)}Z`).join('');
-    return `<path d="${rings}"${fill}${stroke}/>`;
-  }
   return `<polygon points="${pointsAttr(p.points)}"${fill}${stroke}/>`;
 }
 

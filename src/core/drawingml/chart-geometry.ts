@@ -19,6 +19,7 @@ import type {
   ChartOfPie,
   ChartPlacement,
   ChartSeries,
+  ChartSeriesAxis,
   ChartSurface,
   ChartTextStyle,
   ChartTextStyles,
@@ -32,9 +33,10 @@ import type {
 
 import type { FittedNames, NameStep } from '@/core/drawingml/chart-axis-labels';
 import type { BarSolid } from '@/core/drawingml/chart-bar-shapes';
+import type { BoxShape, PlotRoom, SeenBox } from '@/core/drawingml/chart-box';
 import type { InsideSpot } from '@/core/drawingml/chart-pie-labels';
 import type { PlacedBox } from '@/core/drawingml/chart-placement';
-import type { SeenBox, SheetLine, SheetPoint } from '@/core/drawingml/chart-surface';
+import type { SheetPoint } from '@/core/drawingml/chart-surface';
 import type { CurveArms } from '@/core/drawingml/chart-curves';
 import type {
   DataTableAsk,
@@ -76,6 +78,7 @@ import { dateScale } from '@/core/drawingml/chart-date-axis';
 import { shadedFill, withFill } from '@/core/drawingml/chart-fill';
 import { withShadow } from '@/core/drawingml/chart-effects';
 import { facesOf, isRound, widthAt } from '@/core/drawingml/chart-bar-shapes';
+import { boxInRoom, boxShape, lightOn, outlineOf, sinesOf } from '@/core/drawingml/chart-box';
 import {
   LABEL_INSET_PT,
   insideEnd,
@@ -86,14 +89,7 @@ import {
   widestLabelLine,
 } from '@/core/drawingml/chart-pie-labels';
 import { moveOf, titleTurn } from '@/core/drawingml/chart-placement';
-import {
-  backToFront,
-  cutByBand,
-  meshLines,
-  regionsOf,
-  seenBox,
-  sheetCells,
-} from '@/core/drawingml/chart-surface';
+import { backToFront, cutByBand, meshLines, sheetCells } from '@/core/drawingml/chart-surface';
 import { applyNumberFormat, generalRenderings, generalToWidth } from '@/core/number-format';
 
 /**
@@ -136,8 +132,6 @@ export interface ChartPolyline {
  */
 export interface ChartPolygon {
   readonly points: ReadonlyArray<readonly [number, number]>;
-  /** Further outlines filled with it; one that runs the other way round is a hole. */
-  readonly others?: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
   readonly fillHex?: string;
   /** As a {@link ChartRect}'s. */
   readonly fill?: ShapeFill;
@@ -2599,7 +2593,11 @@ interface CategoryPlaces {
  * @param nCats How many categories it has.
  * @param boxed Whether it is drawn in a 3-D box, whose axis crosses between them.
  */
-function categoryPlaces(chart: Chart, nCats: number, boxed: boolean): CategoryPlaces {
+function categoryPlaces(
+  chart: Pick<Chart, 'dateAxis' | 'crossBetween' | 'catAxisReversed'>,
+  nCats: number,
+  boxed: boolean,
+): CategoryPlaces {
   const dates = chart.dateAxis && dateScale(chart.dateAxis);
   const count = dates?.count ?? nCats;
   const onEdges = chart.crossBetween === 'midCat' && !boxed;
@@ -6154,6 +6152,8 @@ interface LegendEntry {
   readonly line?: Pick<ChartPolyline, 'widthPt' | 'strokeDash'> | 'none';
   /** The rule round a filled box: the series' own. */
   readonly outline?: Partial<ChartRect>;
+  /** The box is not filled: a surface's that is drawn in its lines alone. */
+  readonly hollow?: true;
   /** What its name is set in where the legend's other names are not. */
   readonly face?: TextFace;
   /** Stamps the series' marker at the key's centre, no larger than `mostPt`. */
@@ -6198,7 +6198,7 @@ function pushKey(ink: LegendInk, e: LegendEntry, { x, y, w, h, mid }: KeyBox, si
       y,
       w,
       h,
-      ...painted(e.colorHex, e.fill, e.shadow),
+      ...(e.hollow ? {} : painted(e.colorHex, e.fill, e.shadow)),
       ...e.outline,
       ...(rule === undefined ? {} : { strokeWidthPt: Math.min(rule, size * KEY_RULE_MOST) }),
     });
@@ -6611,77 +6611,652 @@ function layoutPlainLegend(
   };
 }
 
-/** Where a surface's box stands on the page. */
-type SheetAt = (x: number, y: number, z: number) => readonly [number, number];
+// ─── 3-D boxes ───────────────────────────────────────────────────────────────
 
-/** A surface's axis on the page: its line, and which way its labels stand from it. */
-interface SheetEdge {
-  readonly from: readonly [number, number];
-  readonly to: readonly [number, number];
-  readonly out: readonly [number, number];
+/** Where the baseline of what stands beside an axis of a box lies under its place, in shares of its size. */
+const BOX_BASELINE_DROP = 0.39;
+/** How much lower names stand under a box's edge than under a flat plot's, and by how much more the more it slants. */
+const BOX_NAME_DROP = { level: 0.04, slanted: 0.17 } as const;
+/** An edge that slants more on the page than this has its names beside it, not under it. */
+const STEEP = Math.tan(Math.PI / 6);
+/**
+ * How far off a slanting edge names stand beside it, in shares of their size: the least of
+ * it, and what the edge itself takes of their line, the more the flatter it runs, where it
+ * runs on to that side at all.
+ */
+const OFF_SLANT = { least: 0.5, line: 0.11, slant: 0.42, on: 0.8 } as const;
+/** An edge that rises more steeply stands upright; names of series stand closer to it than others. */
+const UPRIGHT_SLANT = 10;
+const SERIES_OFF_UPRIGHT = 0.61;
+/** How far the names of the series reach past a box at its side, over their own width, in shares of their size. */
+const SERIES_GAP = 0.573;
+/** An axis shorter than so many lines of its labels is seen end on, and named nowhere. */
+const LEAST_AXIS_LINES = 2;
+
+/** An edge of a box that an axis stands at. */
+interface BoxEdge {
+  /** Where a share of the axis is on the page. */
+  readonly at: (share: number) => readonly [number, number];
+  /** The side its names stand on, beside it; absent, they stand under it. */
+  readonly side?: 1 | -1;
 }
 
-/** The room a surface's box and its labels have. */
-interface SheetRoom {
-  readonly left: number;
-  readonly right: number;
-  readonly top: number;
-  readonly foot: number;
+/** What is to stand in a 3-D box, for its frame. */
+interface BoxPlan {
+  readonly view: ChartView3D;
+  /** Whether the categories run up the box, and the values along its foot. */
+  readonly lying?: boolean;
+  readonly categories: CategoryPlaces;
+  /** The series that stand one behind another, the first in front. */
+  readonly rows?: { readonly places: CategoryPlaces; readonly names: ReadonlyArray<string> };
+  /** How deep the row is they share otherwise, as a share of a category's width. */
+  readonly thick?: number;
+  /** Where along the value axis the categories' axis crosses it. */
+  readonly crossing?: (scale: Scale) => number;
+  readonly scaleOver: (lengthPt: number) => Scale;
+  readonly formatValue: (v: number) => string;
+  readonly legendOf: (scale: Scale) => ReturnType<typeof layoutLegend>;
 }
+
+/** A 3-D chart's box with its walls, its axes and their names. */
+interface LaidBox extends SeenBox {
+  readonly shape: BoxShape;
+  readonly scale: Scale;
+  /** Where a value stands along the value axis, from 0 to 1. */
+  readonly shareOf: (v: number) => number;
+  readonly walls: Array<ChartPolygon>;
+  readonly gridlines: Array<ChartPolyline>;
+  readonly polylines: Array<ChartPolyline>;
+  readonly labels: Array<ChartLabel>;
+  /** The legend, the titles and what is behind it all, once what stands in the box is drawn. */
+  readonly finish: (polygons: Array<ChartPolygon>) => ChartScene;
+}
+
+/** The places of so many series, or a surface's categories: from one end of the box to the other, or each in its slot. */
+const placesOf = (count: number, onEdges: boolean, reversed?: boolean): CategoryPlaces =>
+  categoryPlaces(
+    {
+      ...(onEdges ? { crossBetween: 'midCat' } : {}),
+      ...(reversed ? { catAxisReversed: true } : {}),
+    },
+    count,
+    false,
+  );
+
+const lengthOf = ({ at }: BoxEdge): number => {
+  const [from, to] = [at(0), at(1)];
+  return Math.hypot(to[0] - from[0], to[1] - from[1]);
+};
+
+/** How long an edge would be if all of it were cut as finely as its end that is further off: what its labels have room by. */
+function evenLength({ at }: BoxEdge): number {
+  const tenth = (from: number): number => {
+    const [[x0, y0], [x1, y1]] = [at(from), at(from + 0.1)];
+    return 10 * Math.hypot(x1 - x0, y1 - y0);
+  };
+  return Math.min(tenth(0), tenth(0.9));
+}
+
+/**
+ * Lay a 3-D chart's box out: in the room a flat chart's plot would have, by the rules of
+ * `chart-box.ts`; its values up the edge that stands furthest out on the first category's
+ * side, its categories and its series along the lower edges nearest the eye, under them or,
+ * where they slant, beside them. As Excel for Mac 16.118 prints our probes ch3, ch7b, ch13
+ * and ch18, of which some things hold only as far as those show them:
+ * - values that stand up the right, as a box turned round has them, get no room of their own;
+ * - of the series beside their axis every second is named where a line has no room for each,
+ *   and none whose own steps run past the axis' end.
+ *
+ * @param axisPt How long the value axis came out, where that cuts it otherwise than the
+ *               chart's size did.
+ */
+function layBox(
+  chart: LaidChart,
+  plan: BoxPlan,
+  size: readonly [number, number],
+  measure: MeasureText,
+  axisPt?: number,
+): LaidBox {
+  const [wPt, hPt] = size;
+  const { view, categories, rows, lying = false } = plan;
+  const seriesAxis = chart.surface?.seriesAxis;
+  const [catFace, valFace, serFace] = (['catAxis', 'valAxis', 'seriesAxis'] as const).map((role) =>
+    faceOf(chart, role),
+  ) as [TextFace, TextFace, TextFace];
+  const scale = plan.scaleOver(axisPt ?? (lying ? wPt : hPt));
+  const shareOf = (v: number): number =>
+    chart.valAxisReversed && chart.surface ? 1 - fractionOf(v, scale) : fractionOf(v, scale);
+  const crossing = plan.crossing?.(scale) ?? 0;
+  const catText = nameOf(chart, categories);
+  const values = ticks(scale);
+  const catNamed = !chart.catAxisDeleted && chart.catTickLabelPos !== 'none';
+  const valNamed = !chart.valAxisDeleted && chart.valTickLabelPos !== 'none';
+  const rowNames =
+    rows && !seriesAxis?.deleted && seriesAxis?.tickLabelPos !== 'none' ? rows.names : undefined;
+  const widestOf = (texts: ReadonlyArray<string>, face: TextFace): number =>
+    texts.reduce((most, text) => Math.max(most, widthIn(measure, text, face)), 0);
+  const widestCat = catNamed
+    ? widestOf(
+        (categories.steps?.[0]?.at ?? categories.inOrder).map((place) => catText(place)),
+        catFace,
+      )
+    : 0;
+  const widestValue = valNamed ? widestOf(values.map(plan.formatValue), valFace) : 0;
+
+  // How the edges along the box's width and into its depth lie on the page, seen from afar.
+  const { sinX, sinY, cosY } = sinesOf(view);
+  const [across, into]: ReadonlyArray<readonly [number, number]> = view.rightAngles
+    ? [
+        [1, 0],
+        [sinY, sinX],
+      ]
+    : [
+        [cosY, -sinY * sinX],
+        [sinY, cosY * sinX],
+      ];
+  const slants = ([dx, dy]: readonly [number, number]): boolean =>
+    Math.abs(dy) >= STEEP * Math.abs(dx);
+  const near = { x: sinY >= 0 ? 1 : 0, z: !view.rightAngles && cosY < 0 ? 1 : 0 } as const;
+  const far = { x: 1 - near.x, z: 1 - near.z } as const;
+  const sideFor = (offset: number): 1 | -1 => (offset < 0 ? -1 : 1);
+  const footSide = slants(across!) ? sideFor((near.z - 0.5) * into![0]) : undefined;
+  const deepSide = slants(into!) ? sideFor((near.x - 0.5) * across![0]) : undefined;
+  // The edge that stands upright is on the first category's side, or the first value's.
+  const uprightX = lying
+    ? crossing
+    : (chart.catAxisReversed === true) !== (chart.valAxisCrosses === 'max')
+      ? 1
+      : 0;
+  const uprightSide = sideFor((lying ? -0.5 : uprightX - 0.5) * across![0] || -1);
+  const fromBelow = sinX < 0;
+
+  const title = titleLines(chart, wPt, measure);
+  const legend = plan.legendOf(scale);
+  const own = innerPlot(chart, wPt, hPt);
+  const outer = outerSides(chart, wPt, hPt);
+  const sides: PlotSides = outer ?? {
+    left: legend.leftWidth,
+    right: legend.rightWidth,
+    top: titleHeight(title, chart) + legend.topHeight,
+    foot: legend.bottomHeight,
+  };
+  const margin = outer ? sideMargin : marginOf(chart);
+  const barePt = outer ? plotBoxInset(chart) : PLOT_MARGIN_PT;
+  const [uprightTitle, footTitle] = lying
+    ? (['catAxisTitle', 'valAxisTitle'] as const)
+    : (['valAxisTitle', 'catAxisTitle'] as const);
+  const titleSide = { upright: uprightSide, deep: deepSide ?? 1 } as const;
+  const uprightBand = axisTitleBand(chart, uprightTitle, true, measure);
+  const deepBand = rows ? axisTitleBand(chart, 'seriesAxisTitle', true, measure) : 0;
+  const footBand = axisTitleBand(chart, footTitle, false, measure);
+  const [uprightLabels, footLabels] = lying
+    ? [
+        catNamed && chart.catTickLabelPos !== 'high' ? { width: widestCat, face: catFace } : null,
+        valNamed ? { width: widestValue, face: valFace } : null,
+      ]
+    : [
+        valNamed ? { width: widestValue, face: valFace } : null,
+        catNamed ? { width: widestCat, face: catFace } : null,
+      ];
+  // What stands past the box at its left (−1) or its right (1)…
+  const beside = (side: 1 | -1): number => {
+    const most = [0];
+    if (uprightLabels && uprightSide === side && side < 0)
+      most.push(uprightLabels.width + sideGap(uprightLabels.face.sizePt));
+    if (footLabels && footSide === side)
+      most.push(footLabels.width + sideGap(footLabels.face.sizePt));
+    if (rowNames && deepSide === side)
+      most.push(widestOf(rowNames, serFace) + SERIES_GAP * serFace.sizePt);
+    return Math.max(...most);
+  };
+  const titlesAt = (side: 1 | -1): number =>
+    (titleSide.upright === side ? uprightBand : 0) + (titleSide.deep === side ? deepBand : 0);
+  const sideRoom =
+    (side: 1 | -1) =>
+    (bandPt: number, titlePt: number): number => {
+      // The last value of an axis that lies reaches half its width past the box.
+      const last = lying && footLabels && footSide === undefined ? values.at(side < 0 ? 0 : -1) : 0;
+      const half =
+        lying && footLabels && side > 0
+          ? widthIn(measure, plan.formatValue(last ?? 0), valFace) / 2
+          : 0;
+      return margin(bandPt, beside(side), barePt, titlePt) + half;
+    };
+  // …and under it.
+  const footRoom =
+    (namesPt: number) =>
+    (bandPt: number, titlePt: number): number => {
+      const under = Math.max(
+        footLabels && footSide === undefined ? namesPt : 0,
+        rowNames && deepSide === undefined ? lineDepth(serFace.sizePt) : 0,
+      );
+      return margin(bandPt, under, barePt, titlePt);
+    };
+  const [leftRoom, rightRoom] = [sideRoom(-1), sideRoom(1)];
+
+  let namesPt = lineDepth((lying ? valFace : catFace).sizePt);
+  const laid = (): SeenBox & { shape: BoxShape } => {
+    const room: PlotRoom = own
+      ? { left: own.x0, right: own.x0 + own.plotW, top: own.y0 + own.plotH, foot: own.y0 }
+      : {
+          left: leftRoom(sides.left, outer ? 0 : titlesAt(-1)),
+          right: wPt - rightRoom(sides.right, outer ? 0 : titlesAt(1)),
+          top: hPt - margin(sides.top, 0, barePt),
+          foot: footRoom(namesPt)(sides.foot, outer ? 0 : footBand),
+        };
+    const shape = boxShape(view, room, {
+      columns: categories.count,
+      rows: rows?.places.count,
+      ...(plan.thick !== undefined ? { thick: plan.thick } : {}),
+      lying,
+    });
+    return { ...boxInRoom(view, room, shape, own !== undefined), shape };
+  };
+  let box = laid();
+  const footEdge = (): BoxEdge => ({
+    at: (share) => box.at(share, lying ? 0 : crossing, near.z),
+    ...(footSide ? { side: footSide } : {}),
+  });
+  const fitted = (): FittedNames => {
+    const along = lengthOf(footEdge());
+    return fitAxisNames({
+      text: catText,
+      count: categories.count,
+      steps: categories.steps,
+      sizePt: catFace.sizePt,
+      width: (text) => widthIn(measure, text, catFace),
+      slot: along * categories.slot,
+      angleDeg: chart.catLabelAngleDeg,
+      step: chart.catLabelStep,
+      fromEnd: categories.fromEnd,
+      roomPt: hPt / 2,
+    });
+  };
+  let names: FittedNames | undefined;
+  if (!lying && catNamed && !fromBelow && footSide === undefined) {
+    for (let pass = 0; pass < 2; pass++) {
+      names = fitted();
+      if (own || Math.abs(names.depthPt - namesPt) < 0.01) break;
+      namesPt = names.depthPt;
+      box = laid();
+    }
+  }
+  const { at, shape } = box;
+  // Of the two upright edges on its side the one further out.
+  const [front, back] = [at(uprightX, 0.5, near.z)[0], at(uprightX, 0.5, far.z)[0]];
+  const uprightZ = (back - front) * uprightSide > 1e-6 ? far.z : near.z;
+  const upright: BoxEdge = { at: (share) => at(uprightX, share, uprightZ), side: uprightSide };
+  const foot = fromBelow ? undefined : footEdge();
+  const deep: BoxEdge | undefined =
+    rows && !fromBelow
+      ? { at: (share) => at(near.x, 0, share), ...(deepSide ? { side: deepSide } : {}) }
+      : undefined;
+  const [valueEdge, categoryEdge] = lying ? [foot, upright] : [upright, foot];
+  const valuesPt = valueEdge ? evenLength(valueEdge) : lying ? wPt : hPt;
+  if (axisPt === undefined && plan.scaleOver(valuesPt).step !== scale.step)
+    return layBox(chart, plan, size, measure, valuesPt);
+
+  // The walls and what is ruled on them.
+  const walls: Array<ChartPolygon> = [];
+  const gridlines: Array<ChartPolyline> = [];
+  const polylines: Array<ChartPolyline> = [];
+  const labels: Array<ChartLabel> = [];
+  const wallAt = (x: number): ChartPolygon['points'] => [
+    at(x, 0, 0),
+    at(x, 0, 1),
+    at(x, 1, 1),
+    at(x, 1, 0),
+  ];
+  const ground = [at(0, 0, 0), at(1, 0, 0), at(1, 0, 1), at(0, 0, 1)];
+  const behind = [at(0, 0, far.z), at(1, 0, far.z), at(1, 1, far.z), at(0, 1, far.z)];
+  pushWall(walls, behind, chart.backWall, chart.backWall?.line);
+  pushWall(walls, lying ? ground : wallAt(far.x), chart.sideWall, chart.sideWall?.line);
+  if (lying || !fromBelow) {
+    const rule = chart.floor ? chart.floor.line : FLOOR_RULE;
+    pushWall(walls, lying ? wallAt(far.x) : ground, chart.floor, rule);
+  }
+  // A line across the walls: of a share of what stands upright, or of what lies along the foot.
+  const acrossWalls = (share: number, up: boolean): ChartPolyline['points'] =>
+    up
+      ? [at(far.x, share, near.z), at(far.x, share, far.z), at(near.x, share, far.z)]
+      : [
+          ...(fromBelow && !lying ? [] : [at(share, 0, near.z)]),
+          at(share, 0, far.z),
+          at(share, 1, far.z),
+        ];
+  const units = {
+    values: valueUnits(scale, chart.valAxisMarks, shareOf),
+    categories: boxUnits(categories, chart.catAxisMarks?.markSkip ?? 1),
+    rows: rows ? boxUnits(rows.places, 1) : { major: [], minor: [] },
+  };
+  const ruleAcross = (
+    style: ChartLineStyle | undefined,
+    minor: boolean,
+    shares: ReadonlyArray<number>,
+    lineOf: (share: number) => ChartPolyline['points'],
+  ): void => {
+    if (style?.none) return;
+    const rule = minor && style ? minorGridStroke(style) : gridStroke(style);
+    for (const share of shares) gridlines.push({ points: lineOf(share), ...rule });
+  };
+  const valuesAcross = (share: number) => acrossWalls(share, !lying);
+  const categoriesAcross = (share: number) => acrossWalls(share, lying);
+  const [valMinor, catMinor] = [
+    chart.valAxisMarks?.minorGridLine,
+    chart.catAxisMarks?.minorGridLine,
+  ];
+  if (valMinor) ruleAcross(valMinor, true, betweenMajors(units.values), valuesAcross);
+  ruleAcross(chart.gridLine, false, units.values.major, valuesAcross);
+  if (catMinor) ruleAcross(catMinor, true, betweenMajors(units.categories), categoriesAcross);
+  if (chart.catGridLine)
+    ruleAcross(chart.catGridLine, false, units.categories.major, categoriesAcross);
+  if (seriesAxis?.gridLine)
+    ruleAcross(seriesAxis.gridLine, false, units.rows.major, (z) => [
+      ...(fromBelow ? [] : [at(near.x, 0, z)]),
+      at(far.x, 0, z),
+      at(far.x, 1, z),
+    ]);
+
+  // The axes, and what they are named with.
+  if (categoryEdge && !chart.catAxisDeleted)
+    pushBoxAxis(polylines, categoryEdge, chart.catAxisLine, chart.catAxisMarks, {
+      units: units.categories,
+      sizePt: catFace.sizePt,
+    });
+  if (deep && !seriesAxis?.deleted)
+    pushBoxAxis(polylines, deep, seriesAxis?.line, seriesMarks(seriesAxis), {
+      units: units.rows,
+      sizePt: serFace.sizePt,
+    });
+  if (valueEdge && !chart.valAxisDeleted)
+    pushBoxAxis(polylines, valueEdge, chart.valAxisLine, chart.valAxisMarks, {
+      units: units.values,
+      sizePt: valFace.sizePt,
+    });
+  if (categoryEdge && names) pushNamesUnder(labels, categoryEdge, categories, names, catFace);
+  else if (categoryEdge && catNamed)
+    pushNamesBeside(labels, categoryEdge, { places: categories, text: catText }, catFace, {
+      step: chart.catLabelStep,
+    });
+  if (deep && rowNames && rows) {
+    const { places } = rows;
+    const text = (place: number): string => rowNames[place] ?? '';
+    const step = seriesAxis?.labelStep;
+    const beside = { step, whole: true, offUpright: SERIES_OFF_UPRIGHT };
+    if (deep.side) pushNamesBeside(labels, deep, { places, text }, serFace, beside);
+    else {
+      const width = (t: string): number => widthIn(measure, t, serFace);
+      const slot = lengthOf(deep) * places.slot;
+      const fit = { text, count: places.count, sizePt: serFace.sizePt, width, slot, step };
+      const shown = fitAxisNames({
+        ...fit,
+        steps: undefined,
+        angleDeg: 0,
+        fromEnd: false,
+        roomPt: hPt / 2,
+      });
+      pushNamesUnder(labels, deep, places, shown, serFace);
+    }
+  }
+  const valuesFit = valuesPt >= LEAST_AXIS_LINES * lineHeight(valFace.sizePt);
+  if (valueEdge && valNamed && valuesFit) {
+    const text = (i: number): string => plan.formatValue(values[i]!);
+    const places = { count: values.length, shareOf: (i: number) => shareOf(values[i]!) };
+    if (valueEdge.side)
+      for (const [i] of values.entries())
+        labels.push(nameBeside(valueEdge, places.shareOf(i), text(i), valFace));
+    else {
+      const shown = values.map((_, index) => ({ index, lines: [text(index)] }));
+      pushNamesUnder(labels, valueEdge, places, { angleDeg: 0, shown }, valFace);
+    }
+  }
+
+  const finish = (polygons: Array<ChartPolygon>): ChartScene => {
+    const outline = outlineOf(at);
+    pushChartTitle(labels, title, wPt, hPt, chart, measure);
+    const sized = (own ?? outer) !== undefined;
+    const upAxis = {
+      middle: (outline.top + outline.foot) / 2,
+      length: outline.top - outline.foot,
+    };
+    const lies = {
+      middle: (outline.left + outline.right) / 2,
+      length: outline.right - outline.left,
+    };
+    const titled = (role: AxisTitleRole, side: 'left' | 'right' | 'foot', before: number): void => {
+      const [chartPt, plotPt, room, titlePt] =
+        side === 'foot'
+          ? [hPt, outline.foot, footRoom(namesPt), footBand]
+          : side === 'left'
+            ? [wPt, outline.left, leftRoom, titlesAt(-1)]
+            : [wPt, wPt - outline.right, rightRoom, titlesAt(1)];
+      const from = sized
+        ? besideSizedPlot(chart, role, { side, plotPt, margin: room, titlePt, chartPt }, measure)
+        : side === 'foot'
+          ? legend.bottomHeight
+          : side === 'left'
+            ? legend.leftWidth
+            : legend.rightWidth;
+      const beside = from + before;
+      const axis = side === 'foot' ? lies : upAxis;
+      pushAxisTitle(labels, chart, role, { side, beside, ...axis }, size, measure);
+    };
+    const sideName = (side: 1 | -1): 'left' | 'right' => (side < 0 ? 'left' : 'right');
+    titled(uprightTitle, sideName(titleSide.upright), 0);
+    titled(footTitle, 'foot', 0);
+    if (rows) {
+      const after = titleSide.deep === titleSide.upright ? uprightBand : 0;
+      titled('seriesAxisTitle', sideName(titleSide.deep), after);
+    }
+    const rects: Array<ChartRect> = [];
+    const wedges: Array<ChartWedge> = [];
+    legend.emit({ rects, polylines, labels, marks: polygons, wedges });
+    const plotBackground = plotGround(chart, {
+      x: outline.left,
+      y: outline.foot,
+      w: outline.right - outline.left,
+      h: outline.top - outline.foot,
+    });
+    return {
+      rects,
+      polylines,
+      wedges,
+      labels,
+      polygons,
+      gridlines,
+      ...(walls.length > 0 ? { walls } : {}),
+      ...(plotBackground ? { plotBackground } : {}),
+    };
+  };
+  return { ...box, shape, scale, shareOf, walls, gridlines, polylines, labels, finish };
+}
+
+/** What a place of the categories' axis is called: a date, its category's name, or its number. */
+const nameOf =
+  (chart: Chart, places: CategoryPlaces) =>
+  (place: number): string =>
+    places.nameAt?.(place) ??
+    (chart.categories.length > 0 ? (chart.categories[place] ?? '') : String(place + 1));
+
+/** Where an axis of a box is marked, none where its marks would lie one over another. */
+const boxUnits = (places: CategoryPlaces, skip: number): AxisUnits =>
+  places.count > MOST_MINOR_UNITS ? { major: [], minor: [] } : places.unitsAt(skip);
+
+/** An axis along an edge of a box: its line, and its marks, which lie or stand on the page however the edge runs. */
+function pushBoxAxis(
+  polylines: Array<ChartPolyline>,
+  edge: BoxEdge,
+  line: ChartLineStyle | undefined,
+  marks: Pick<ChartAxisMarks, 'major' | 'minor'> | undefined,
+  { units, sizePt }: { readonly units: AxisUnits; readonly sizePt: number },
+): void {
+  const stroke = axisStroke(line);
+  if (!stroke) return;
+  polylines.push({ points: [edge.at(0), edge.at(1)], ...stroke });
+  const out = edge.side ? ([edge.side, 0] as const) : ([0, -1] as const);
+  const mark = (
+    side: ChartTickMark | undefined,
+    lengthPt: number,
+    shares: ReadonlyArray<number>,
+  ): void => {
+    if (!side) return;
+    for (const share of shares) {
+      const [x, y] = edge.at(share);
+      const end = (by: number): readonly [number, number] => [x + out[0] * by, y + out[1] * by];
+      const [to, from] = [end(side === 'in' ? 0 : lengthPt), end(side === 'out' ? 0 : -lengthPt)];
+      polylines.push({ points: [to, from], ...stroke });
+    }
+  };
+  const major = MARK_LENGTH * sizePt;
+  mark(marks?.minor, major * MINOR_MARK_SHARE, units.minor);
+  mark(marks?.major, major, units.major);
+}
+
+/** Names under an edge of a box, each at its own place on it. */
+function pushNamesUnder(
+  labels: Array<ChartLabel>,
+  edge: BoxEdge,
+  places: Pick<CategoryPlaces, 'shareOf'>,
+  fitted: Pick<FittedNames, 'angleDeg' | 'shown'>,
+  face: TextFace,
+  { level, slanted }: { readonly level: number; readonly slanted: number } = BOX_NAME_DROP,
+): void {
+  const [from, to] = [edge.at(0), edge.at(1)];
+  const slant = Math.abs(to[1] - from[1]) / Math.max(1e-6, Math.abs(to[0] - from[0]));
+  const lower = (level + slanted * Math.min(1, slant)) * face.sizePt;
+  for (const { index, lines } of fitted.shown) {
+    const [x, y] = edge.at(places.shareOf(index));
+    lines.forEach((text, line) => {
+      const anchor = placeName(fitted, face.sizePt, false, { at: line, of: lines.length });
+      labels.push({
+        text,
+        x: x + anchor.x,
+        y: y + anchor.y - lower,
+        ...face,
+        align: anchor.align,
+        ...(fitted.angleDeg !== 0 ? { rotationDeg: fitted.angleDeg } : {}),
+      });
+    });
+  }
+}
+
+/**
+ * A name beside an edge of a box: clear of the edge, which may run on past it where it slants.
+ *
+ * @param offUpright How far it stands off an edge that stands upright, in shares of its size.
+ */
+function nameBeside(
+  edge: BoxEdge,
+  share: number,
+  text: string,
+  face: TextFace,
+  offUpright = sideGap(1),
+): ChartLabel {
+  const [x, y] = edge.at(share);
+  const side = edge.side ?? 1;
+  const ends = [edge.at(0), edge.at(1)] as const;
+  const slant = Math.abs((ends[1][1] - ends[0][1]) / (ends[1][0] - ends[0][0] || 1e-9));
+  const runsOn = Math.max(0, ...ends.map(([end]) => (end - x) * side)) / face.sizePt;
+  const { least, line, slant: flat, on } = OFF_SLANT;
+  const off =
+    slant > UPRIGHT_SLANT || lengthOf(edge) < 1
+      ? offUpright
+      : least + Math.min(line + flat / slant, on * runsOn);
+  return {
+    text,
+    x: x + side * off * face.sizePt,
+    y: y - BOX_BASELINE_DROP * face.sizePt,
+    ...face,
+    align: side < 0 ? 'right' : 'left',
+  };
+}
+
+/**
+ * Names beside an edge of a box, as many as there are lines for.
+ *
+ * @param options The step their author gave them, and whether a name is left out whose steps
+ *                do not all lie within the axis: with one of two series a line, S1 alone of three.
+ */
+function pushNamesBeside(
+  labels: Array<ChartLabel>,
+  edge: BoxEdge,
+  { places, text }: { readonly places: CategoryPlaces; readonly text: (place: number) => string },
+  face: TextFace,
+  {
+    step,
+    whole = false,
+    offUpright,
+  }: { readonly step: number | undefined; readonly whole?: boolean; readonly offUpright?: number },
+): void {
+  const [from, to] = [edge.at(0), edge.at(1)];
+  const slot = Math.max(1e-3, Math.abs(to[1] - from[1]) * places.slot);
+  const line = lineHeight(face.sizePt);
+  const { count, steps } = places;
+  const dated = steps?.find((s) => s.apart * slot >= line) ?? steps?.at(-1);
+  const apart = step ?? Math.max(1, Math.ceil(line / slot - 1e-6));
+  const every = Array.from({ length: Math.ceil(count / apart) }, (_, i) => i * apart);
+  const inside = whole ? every.filter((at, i) => i === 0 || at + apart <= count) : every;
+  for (const place of dated?.at ?? inside) {
+    const name = text(places.fromEnd ? count - 1 - place : place);
+    const share = places.shareOf(places.fromEnd ? count - 1 - place : place);
+    if (name !== '') labels.push(nameBeside(edge, share, name, face, offUpright));
+  }
+}
+
+/** What marks the axis of a chart's series has. */
+const seriesMarks = (axis: ChartSeriesAxis | undefined): Pick<ChartAxisMarks, 'major'> =>
+  axis?.majorMark ? { major: axis.majorMark } : {};
+
+// ─── surfaces ────────────────────────────────────────────────────────────────
 
 /** A surface's rule over its colours, and its lines alone, where nothing states their width. */
 const MESH_LINE_PT = 0.25;
 const WIRE_PT = 0.75;
-/**
- * As many pieces as a surface is cut into before it is drawn coarser: a 3-D one's
- * are each drawn, to a file of some megabytes, a map's are joined to one outline.
- */
-const MOST_SOLID_PIECES = 30_000;
-const MOST_MAP_PIECES = 200_000;
+/** As many pieces as a surface is cut into before it is drawn coarser: a file of some megabytes. */
+const MOST_PIECES = 30_000;
 /** How wide a piece is ruled in its own colour, so that no seam shows between two. */
 const SEAM_PT = 0.4;
-/** An axis shorter than so many lines of its labels is seen end on, and named nowhere. */
-const LEAST_AXIS_LINES = 2;
+/** A map is a surface's box seen from straight above, square on and from afar. */
+const FROM_ABOVE: ChartView3D = { rotX: 90, rotY: 0, depthPercent: 100, perspective: 0 };
+/** As many intervals a value axis that is seen end on is cut into, at the most. */
+const INTERVALS_END_ON = 5;
 
 /**
  * §21.2.2.204, §21.2.2.203 — a surface chart: a sheet over its categories and its
  * series, coloured by the value axis' major units, and those colours in its
- * legend. Seen from above it is a map of contours that fills the plot, the first
- * series along its foot; seen otherwise it is a box turned as the view says, a
- * wall behind it, one beside it and a floor under it, its categories and its
- * series named along the edges nearest the eye and its values up the edge
- * furthest left.
- *
- * What of it is not measured in Excel: that the legend lists the bands from the
- * highest where it stands upright; how deep the box is, a cell as deep as it is
- * wide at 100%, as our 3-D bars are measured to be; that a box with no height of
- * its own takes the room's; and how finely a map's values are cut, as though
- * their axis stood up the plot.
- *
- * @param axisPt How long the value axis came out, where that cuts it otherwise
- *               than the chart's height did.
+ * legend, from the highest where that stands upright. The form seen from above is a
+ * map of contours, in the same 3-D box as the other (our probe ch3, in Excel).
  */
 function buildSurfaceScene(
   chart: LaidChart,
   wPt: number,
   hPt: number,
   measure: MeasureText,
-  axisPt?: number,
 ): ChartScene {
   const sheet = chart.surface ?? {};
   const { view, seriesAxis } = sheet;
+  const seen = view ?? FROM_ABOVE;
   const columns = catCount(chart);
   const series = seriesAxis?.reversed ? [...chart.series].reverse() : chart.series;
   const names = chart.series.map(legendSeriesName);
   if (seriesAxis?.reversed) names.reverse();
   const valFace = faceOf(chart, 'valAxis');
-  const scaleOver = (lengthPt: number): Scale => {
-    const [low, high] = extentOf(chart.series.flatMap((s) => plottedValues(chart, s))) ?? [0, 1];
-    return axisScale(chart, low, high, intervalsThatFit(lengthPt, valFace.sizePt, false), 0);
+  const [low, high] = extentOf(chart.series.flatMap((s) => plottedValues(chart, s))) ?? [0, 1];
+  const scaleOver = (lengthPt: number): Scale =>
+    axisScale(
+      chart,
+      low,
+      high,
+      Math.abs(seen.rotX) === 90
+        ? INTERVALS_END_ON
+        : intervalsThatFit(lengthPt, valFace.sizePt, false),
+      0,
+    );
+  const levelsOf = (scale: Scale): Array<number> => {
+    const levels = ticks(scale);
+    if (1 - fractionOf(levels.at(-1)!, scale) > 1e-6 / intervalsOf(scale)) levels.push(scale.max);
+    return levels;
   };
-  const scale = scaleOver(axisPt ?? hPt);
-  const levels = ticks(scale);
-  if (1 - fractionOf(levels.at(-1)!, scale) > 1e-6 / intervalsOf(scale)) levels.push(scale.max);
   const formatValue = formatterOf(chart.numberFormat) ?? formatTick;
 
   const bandAt = new Map((sheet.bands ?? []).map((band) => [band.idx, band]));
@@ -6699,243 +7274,87 @@ function buildSurfaceScene(
     return ruleStroke({ ...line, colorHex, widthPt: line.widthPt ?? WIRE_PT });
   };
 
-  const title = titleLines(chart, wPt, measure);
-  const pos = chart.legendPos ?? 'r';
-  const entries = levels.slice(1).map((high, band): LegendEntry => {
-    const stroke = sheet.wireframe ? lineOf(band) : undefined;
-    return {
-      name: `${formatValue(levels[band]!)}-${formatValue(high)}`,
-      colorHex: stroke?.strokeHex ?? colorOf(band),
-      ...(sheet.wireframe ? { line: stroke ?? ('none' as const) } : {}),
-    };
-  });
-  const legend = layoutLegend(
-    entries,
-    chart,
-    { pos, lastFirst: pos !== 't' && pos !== 'b', under: titleBand(title, chart) },
-    wPt,
-    hPt,
-    measure,
-  );
-
-  // The room beside the title, the legend and the axes' own titles: a box the
-  // author sized, or what those leave.
-  const own = innerPlot(chart, wPt, hPt);
-  const upright = view !== undefined;
-  const turnedLeft = view !== undefined && Math.cos((view.rotY * Math.PI) / 180) < 0;
-  const seriesBand = axisTitleBand(chart, 'seriesAxisTitle', true, measure);
-  const valueBand = upright ? axisTitleBand(chart, 'valAxisTitle', true, measure) : 0;
-  const footBand = axisTitleBand(chart, 'catAxisTitle', false, measure);
-  const clear = (bandPt: number): number =>
-    bandPt + (bandPt > 0 && !chart.byLibreOffice ? AXIS_TITLE_MARGIN_PT : LABEL_MARGIN_PT);
-  const outer = chart.plotBox && !own ? chart.plotBox : undefined;
-  const room: SheetRoom = outer
-    ? {
-        left: outer.x * wPt,
-        right: (outer.x + outer.w) * wPt,
-        top: hPt - outer.y * hPt,
-        foot: hPt - (outer.y + outer.h) * hPt,
-      }
-    : {
-        left: legend.leftWidth + clear(valueBand + (turnedLeft ? seriesBand : 0)),
-        right: wPt - legend.rightWidth - clear(turnedLeft ? 0 : seriesBand),
-        top: hPt - titleHeight(title, chart) - legend.topHeight - LABEL_MARGIN_PT,
-        foot: legend.bottomHeight + clear(footBand),
+  const legendOf = (scale: Scale): ReturnType<typeof layoutLegend> => {
+    const levels = levelsOf(scale);
+    const pos = chart.legendPos ?? 'r';
+    const entries = levels.slice(1).map((upTo, band): LegendEntry => {
+      const name = `${formatValue(levels[band]!)}-${formatValue(upTo)}`;
+      const colorHex = colorOf(band);
+      if (!sheet.wireframe) return { name, colorHex };
+      const { widthPt, ...stroke } = lineOf(band) ?? {};
+      return {
+        name,
+        colorHex,
+        hollow: true,
+        outline: { ...stroke, ...(widthPt ? { strokeWidthPt: widthPt } : {}) },
       };
+    });
+    const under = titleBand(titleLines(chart, wPt, measure), chart);
+    const at = { pos, lastFirst: pos !== 't' && pos !== 'b', under };
+    return layoutLegend(entries, chart, at, wPt, hPt, measure);
+  };
 
-  // The box, fitted into the room its labels leave it: they hardly change with
-  // its size, so a second look settles it.
-  let at: SheetAt;
-  let eye: readonly [number, number] = [0.5, 0.5];
-  let inside: SheetRoom = own
-    ? { left: own.x0, right: own.x0 + own.plotW, top: own.y0 + own.plotH, foot: own.y0 }
-    : room;
-  let edges: ReturnType<typeof sheetEdges>;
-  let labels: Array<ChartLabel>;
-  for (let pass = 0; ; pass++) {
-    if (view)
-      ({ at, eye } = fittedBox(view, inside, (series.length - 1) / Math.max(1, columns - 1)));
-    else {
-      const { left, foot, right, top } = inside;
-      at = (x, _, z) => [left + x * (right - left), foot + z * (top - foot)];
-    }
-    edges = sheetEdges(at, eye, view);
-    labels = sheetLabels(chart, names, { edges, scale, formatValue, columns }, measure);
-    if (own || pass === 2) break;
-    const box = boundsOf(cornersOfBox(at));
-    const text = labels.length > 0 ? textBox(labels, measure) : undefined;
-    const beside = (reach: number): number => Math.max(PLOT_MARGIN_PT - LABEL_MARGIN_PT, reach);
-    inside = {
-      left: room.left + beside(text ? box.left - text.left : 0),
-      right: room.right - beside(text ? text.left + text.width - box.right : 0),
-      top: room.top - beside(text ? text.top - box.top : 0),
-      foot: room.foot + beside(text ? box.foot - (text.top - text.height) : 0),
-    };
-    // A chart too small for its labels keeps a plot, and they run over its edge.
-    if (inside.right - inside.left < 1 || inside.top - inside.foot < 1) inside = room;
-  }
-  const upValues = edges.values;
-  const valuesPt = upValues ? lengthOf(upValues) : inside.top - inside.foot;
-  if (axisPt === undefined && scaleOver(valuesPt).step !== scale.step)
-    return buildSurfaceScene(chart, wPt, hPt, measure, valuesPt);
-
-  const walls: Array<ChartPolygon> = [];
-  const gridlines: Array<ChartPolyline> = [];
-  const polylines: Array<ChartPolyline> = [];
+  const size = [wPt, hPt] as const;
+  const plan: BoxPlan = {
+    view: seen,
+    categories: placesOf(columns, true, chart.catAxisReversed),
+    rows: { places: placesOf(series.length, true), names },
+    scaleOver,
+    formatValue,
+    legendOf,
+  };
+  const frame = layBox(chart, plan, size, measure);
+  const { at, eye, shareOf, polylines } = frame;
+  const levels = levelsOf(frame.scale);
   const polygons: Array<ChartPolygon> = [];
-  const valueShare = (v: number): number =>
-    chart.valAxisReversed ? 1 - fractionOf(v, scale) : fractionOf(v, scale);
-  if (view)
-    pushSheetWalls(walls, gridlines, chart, { at, eye, levels: ticks(scale).map(valueShare) });
-  pushSheetGrid(gridlines, chart, { at, eye, view, columns, rows: series.length });
 
-  // The sheet: its cells from the furthest to the nearest, each over those behind.
+  // The sheet: its faces from the furthest to the nearest, each over those behind.
   const cells = sheetCells(
     series.map((s) => s.values),
     columns,
     levels,
-    view ? MOST_SOLID_PIECES : MOST_MAP_PIECES,
+    MOST_PIECES,
   );
-  const put = ([x, v, z]: SheetPoint): readonly [number, number] => at(x, valueShare(v), z);
-  const pushLines = (lines: ReadonlyArray<SheetLine>): void => {
-    for (const { band, from, to } of lines) {
+  const put = ([x, v, z]: SheetPoint): readonly [number, number] => at(x, shareOf(v), z);
+  if (sheet.wireframe) {
+    const contours = cells.flatMap(({ faces }) => faces.flatMap((face) => face.contours));
+    for (const { band, from, to } of [...meshLines(cells, levels), ...contours]) {
       const stroke = lineOf(band);
       if (stroke) polylines.push({ points: [put(from), put(to)], ...stroke });
     }
-  };
-  if (sheet.wireframe) {
-    if (view) pushLines(meshLines(cells, levels));
-    pushLines(cells.flatMap((cell) => cell.contours));
-  } else if (view) {
-    for (const cell of backToFront(cells, eye, columns, series.length)) {
-      for (const { band, points } of cell.pieces)
-        polygons.push(pieceOf(points.map(put), colorOf(band)));
-      const [a, b, c, d] = cell.corners;
-      const sides = (
-        [
-          [a, b],
-          [b, c],
-          [c, d],
-          [d, a],
-        ] as const
-      ).flatMap(([p, q]) => cutByBand(p, q, levels));
-      for (const { band, from, to } of [...sides, ...cell.contours]) {
-        const stroke = lineOf(band);
-        // A line one piece hides is hidden with it, so it is drawn among them.
-        if (stroke) {
-          const { strokeHex, widthPt } = stroke;
-          polygons.push({ points: [put(from), put(to)], strokeHex, widthPt });
-        }
+    return frame.finish(polygons);
+  }
+  const { height, depth } = frame.shape;
+  const brightness = (points: ReadonlyArray<SheetPoint>): number =>
+    lightOn(
+      seen,
+      points.map(([x, v, z]) => [x, shareOf(v) * height, z * depth] as const),
+    );
+  for (const { cell, faces } of backToFront(cells, eye, columns, series.length)) {
+    for (const { corners, pieces } of faces) {
+      const light = brightness(corners);
+      for (const { band, points } of pieces)
+        polygons.push(pieceOf(points.map(put), shadeHex(colorOf(band), light)));
+    }
+    const [a, b, c, d] = cell.corners;
+    const sides = (
+      [
+        [a, b],
+        [b, c],
+        [c, d],
+        [d, a],
+      ] as const
+    ).flatMap(([p, q]) => cutByBand(p, q, levels));
+    for (const { band, from, to } of [...sides, ...faces.flatMap((face) => face.contours)]) {
+      const stroke = lineOf(band);
+      // A line one piece hides is hidden with it, so it is drawn among them.
+      if (stroke) {
+        const { strokeHex, widthPt } = stroke;
+        polygons.push({ points: [put(from), put(to)], strokeHex, widthPt });
       }
     }
-  } else {
-    for (const { band, rings } of regionsOf(cells)) {
-      const [points, ...others] = rings.map((ring) => ring.map(put));
-      if (points) polygons.push({ points, others, fillHex: colorOf(band) });
-    }
-    if ([...levels.keys()].some((band) => lineOf(band))) {
-      pushLines(meshLines(cells, levels));
-      pushLines(cells.flatMap((cell) => cell.contours));
-    }
   }
-
-  const { categories: along, series: into, values: up } = edges;
-  const push = (
-    edge: SheetEdge | undefined,
-    line: ChartLineStyle | undefined,
-    mark: ChartTickMark | undefined,
-    sizePt: number,
-    shares: ReadonlyArray<number>,
-  ): void => {
-    const stroke = edge && axisStroke(line);
-    if (!stroke) return;
-    polylines.push({ points: [edge.from, edge.to], ...stroke });
-    if (!mark) return;
-    const length = MARK_LENGTH * sizePt;
-    for (const share of shares) {
-      const [x, y] = onEdge(edge, share);
-      const end = (by: number): readonly [number, number] => [
-        x + edge.out[0] * by,
-        y + edge.out[1] * by,
-      ];
-      polylines.push({
-        points: [end(mark === 'in' ? 0 : length), end(mark === 'out' ? 0 : -length)],
-        ...stroke,
-      });
-    }
-  };
-  const stepsOf = (count: number): Array<number> =>
-    count > MOST_MINOR_UNITS ? [] : Array.from({ length: count }, (_, i) => shareOfPlace(i, count));
-  if (!chart.catAxisDeleted)
-    push(
-      along,
-      chart.catAxisLine,
-      chart.catAxisMarks?.major,
-      faceOf(chart, 'catAxis').sizePt,
-      stepsOf(columns),
-    );
-  if (!seriesAxis?.deleted)
-    push(
-      into,
-      seriesAxis?.line,
-      seriesAxis?.majorMark,
-      faceOf(chart, 'seriesAxis').sizePt,
-      stepsOf(series.length),
-    );
-  if (!chart.valAxisDeleted)
-    push(
-      up,
-      chart.valAxisLine,
-      chart.valAxisMarks?.major,
-      valFace.sizePt,
-      ticks(scale).map(valueShare),
-    );
-
-  const page = [wPt, hPt] as const;
-  pushChartTitle(labels, title, wPt, hPt, chart, measure);
-  const box = boundsOf(cornersOfBox(at));
-  const upAxis = { middle: (box.top + box.foot) / 2, length: box.top - box.foot };
-  const lying = { middle: (box.left + box.right) / 2, length: box.right - box.left };
-  const foot = { side: 'foot', beside: legend.bottomHeight, ...lying } as const;
-  pushAxisTitle(labels, chart, 'catAxisTitle', foot, page, measure);
-  if (upright)
-    pushAxisTitle(
-      labels,
-      chart,
-      'valAxisTitle',
-      { side: 'left', beside: legend.leftWidth, ...upAxis },
-      page,
-      measure,
-    );
-  pushAxisTitle(
-    labels,
-    chart,
-    'seriesAxisTitle',
-    turnedLeft
-      ? { side: 'left', beside: legend.leftWidth + valueBand, ...upAxis }
-      : { side: 'right', beside: legend.rightWidth, ...upAxis },
-    page,
-    measure,
-  );
-  const rects: Array<ChartRect> = [];
-  const wedges: Array<ChartWedge> = [];
-  legend.emit({ rects, polylines, labels, marks: polygons, wedges });
-  const plotBackground = plotGround(chart, {
-    x: box.left,
-    y: box.foot,
-    w: box.right - box.left,
-    h: box.top - box.foot,
-  });
-  return {
-    rects,
-    polylines,
-    wedges,
-    labels,
-    polygons,
-    gridlines,
-    ...(walls.length > 0 ? { walls } : {}),
-    ...(plotBackground ? { plotBackground } : {}),
-  };
+  return frame.finish(polygons);
 }
 
 /** A piece of a surface in one colour. */
@@ -6946,322 +7365,6 @@ const pieceOf = (points: ChartPolygon['points'], fillHex: string): ChartPolygon 
   widthPt: SEAM_PT,
   join: 'round',
 });
-
-/** Where one of so many categories, or series, stands along its axis: the first and the last at its ends. */
-const shareOfPlace = (place: number, count: number): number => place / Math.max(1, count - 1);
-
-const onEdge = ({ from, to }: SheetEdge, share: number): readonly [number, number] => [
-  from[0] + (to[0] - from[0]) * share,
-  from[1] + (to[1] - from[1]) * share,
-];
-
-const lengthOf = ({ from, to }: SheetEdge): number => Math.hypot(to[0] - from[0], to[1] - from[1]);
-
-const cornersOfBox = (at: SheetAt): Array<readonly [number, number]> =>
-  [0, 1].flatMap((x) => [0, 1].flatMap((y) => [0, 1].map((z) => at(x, y, z))));
-
-function boundsOf(points: ReadonlyArray<readonly [number, number]>): SheetRoom {
-  const xs = points.map(([x]) => x);
-  const ys = points.map(([, y]) => y);
-  return {
-    left: Math.min(...xs),
-    right: Math.max(...xs),
-    top: Math.max(...ys),
-    foot: Math.min(...ys),
-  };
-}
-
-/**
- * A 3-D surface's box, as large as the room allows and in its middle.
- *
- * @param depthToWidth How deep it is to its width at a depth of 100%.
- */
-function fittedBox(view: ChartView3D, room: SheetRoom, depthToWidth: number): SeenBox {
-  const [roomW, roomH] = [room.right - room.left, room.top - room.foot];
-  const depth = Math.min(50, Math.max(0.02, (depthToWidth || 1) * (view.depthPercent / 100)));
-  const boxOf = (height: number): SeenBox => seenBox(view, 1, height, depth);
-  const shapeOf = (height: number): number => {
-    const { left, right, top, foot } = boundsOf(cornersOfBox(boxOf(height).at));
-    return (top - foot) / (right - left);
-  };
-  let height = (view.heightPercent ?? 100) / 100;
-  if (view.heightPercent === undefined) {
-    // The height at which it is shaped as the room is, within reason.
-    let [low, high] = [0.2, Math.max(1, depth)];
-    for (let i = 0; i < 24; i++) {
-      height = (low + high) / 2;
-      if (shapeOf(height) > roomH / roomW) high = height;
-      else low = height;
-    }
-  }
-  const box = boxOf(height);
-  const seen = boundsOf(cornersOfBox(box.at));
-  const scale = Math.min(roomW / (seen.right - seen.left), roomH / (seen.top - seen.foot));
-  const dx = (room.left + room.right) / 2 - ((seen.left + seen.right) / 2) * scale;
-  const dy = (room.foot + room.top) / 2 - ((seen.foot + seen.top) / 2) * scale;
-  return {
-    eye: box.eye,
-    at: (x, y, z) => {
-      const [px, py] = box.at(x, y, z);
-      return [dx + px * scale, dy + py * scale];
-    },
-  };
-}
-
-/** Which end of a box's side is further from the eye. */
-const farEnd = (eye: number): 0 | 1 => (eye <= 0.5 ? 1 : 0);
-
-/**
- * The edges of a surface's box its axes stand at: the categories' and the series'
- * the lower ones nearest the eye, which a view from below has none of, as of a
- * 3-D bar chart's; the values' the one furthest left, none where it is seen end on.
- */
-function sheetEdges(
-  at: SheetAt,
-  eye: readonly [number, number],
-  view: ChartView3D | undefined,
-): { readonly categories?: SheetEdge; readonly series?: SheetEdge; readonly values?: SheetEdge } {
-  const [nearX, nearZ] = [eye[0] >= 0.5 ? 1 : 0, 1 - farEnd(eye[1])];
-  const [midX, midY] = at(0.5, 0, 0.5);
-  const edge = (
-    from: readonly [number, number],
-    to: readonly [number, number],
-    towards: readonly [number, number],
-  ): SheetEdge => {
-    // Square to its line, on the side away from the middle of the floor.
-    const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
-    const length = Math.hypot(dx, dy) || 1;
-    const out = [dy / length, -dx / length] as const;
-    const away = out[0] * towards[0] + out[1] * towards[1];
-    return { from, to, out: away < 0 ? [-out[0], -out[1]] : out };
-  };
-  const floorEdge = (from: readonly [number, number], to: readonly [number, number]): SheetEdge =>
-    edge(from, to, [(from[0] + to[0]) / 2 - midX, (from[1] + to[1]) / 2 - midY]);
-  if (!view) {
-    return {
-      categories: floorEdge(at(0, 0, 0), at(1, 0, 0)),
-      series: floorEdge(at(1, 0, 0), at(1, 0, 1)),
-    };
-  }
-  const uprights = [0, 1].flatMap((x) =>
-    [0, 1].map((z) => edge(at(x, 0, z), at(x, 1, z), [-1, 0])),
-  );
-  const values = uprights.reduce((most, e) =>
-    e.from[0] + e.to[0] < most.from[0] + most.to[0] - 1e-6 ? e : most,
-  );
-  return {
-    ...(view.rotX >= 0
-      ? {
-          categories: floorEdge(at(0, 0, nearZ), at(1, 0, nearZ)),
-          series: floorEdge(at(nearX, 0, 0), at(nearX, 0, 1)),
-        }
-      : {}),
-    values,
-  };
-}
-
-/** The labels of a surface's axes, each beside its place. */
-function sheetLabels(
-  chart: Chart,
-  names: ReadonlyArray<string>,
-  {
-    edges,
-    scale,
-    formatValue,
-    columns,
-  }: {
-    readonly edges: ReturnType<typeof sheetEdges>;
-    readonly scale: Scale;
-    readonly formatValue: (v: number) => string;
-    readonly columns: number;
-  },
-  measure: MeasureText,
-): Array<ChartLabel> {
-  const labels: Array<ChartLabel> = [];
-  const seriesAxis = chart.surface?.seriesAxis;
-  const categoryName = (c: number): string =>
-    chart.categories.length > 0 ? (chart.categories[c] ?? '') : String(c + 1);
-  const catFace = faceOf(chart, 'catAxis');
-  const along = edges.categories;
-  const catNamed = !chart.catAxisDeleted && chart.catTickLabelPos !== 'none';
-  if (along && catNamed && !chart.surface?.view) {
-    // Along a map's foot they are set as any chart's: broken, turned or left out.
-    const fitted = fitAxisNames({
-      text: categoryName,
-      count: columns,
-      sizePt: catFace.sizePt,
-      width: (text) => widthIn(measure, text, catFace),
-      slot: lengthOf(along) / Math.max(1, columns - 1),
-      angleDeg: chart.catLabelAngleDeg,
-      step: chart.catLabelStep,
-      fromEnd: chart.catAxisReversed === true,
-      roomPt: lengthOf(along) / 2,
-    });
-    for (const { index, lines } of fitted.shown) {
-      const [x, y] = onEdge(along, shareOfPlace(index, columns));
-      lines.forEach((text, i) => {
-        const anchor = placeName(fitted, catFace.sizePt, false, { at: i, of: lines.length });
-        labels.push({
-          text,
-          x: x + anchor.x,
-          y: y + anchor.y,
-          ...catFace,
-          align: anchor.align,
-          ...(fitted.angleDeg !== 0 ? { rotationDeg: fitted.angleDeg } : {}),
-        });
-      });
-    }
-  } else if (along && catNamed) {
-    const step = chart.catLabelStep;
-    pushEdgeLabels(labels, along, { count: columns, text: categoryName, step }, catFace, measure);
-  }
-  if (edges.series && !seriesAxis?.deleted && seriesAxis?.tickLabelPos !== 'none') {
-    pushEdgeLabels(
-      labels,
-      edges.series,
-      { count: names.length, text: (i) => names[i]!, step: seriesAxis?.labelStep },
-      faceOf(chart, 'seriesAxis'),
-      measure,
-    );
-  }
-  const valFace = faceOf(chart, 'valAxis');
-  const up = edges.values;
-  const valued = !chart.valAxisDeleted && chart.valTickLabelPos !== 'none';
-  if (up && valued && lengthOf(up) >= LEAST_AXIS_LINES * lineHeight(valFace.sizePt)) {
-    const values = ticks(scale);
-    for (const v of values) {
-      const share = fractionOf(v, scale);
-      const [x, y] = onEdge(up, chart.valAxisReversed ? 1 - share : share);
-      labels.push({
-        text: formatValue(v),
-        x: x - sideGap(valFace.sizePt),
-        y: y - valFace.sizePt / 3,
-        ...valFace,
-        align: 'right',
-      });
-    }
-  }
-  return labels;
-}
-
-/** Names along an edge that may slant, as many as stand clear of each other. */
-function pushEdgeLabels(
-  labels: Array<ChartLabel>,
-  edge: SheetEdge,
-  names: {
-    readonly count: number;
-    readonly text: (place: number) => string;
-    readonly step: number | undefined;
-  },
-  face: TextFace,
-  measure: MeasureText,
-): void {
-  const { count, text } = names;
-  const [outX, outY] = edge.out;
-  // Under an edge that lies they are centred, beside one that rises they begin at it.
-  const align: LabelAlign = Math.abs(outX) < 0.4 ? 'center' : outX > 0 ? 'left' : 'right';
-  const gap = sideGap(face.sizePt);
-  const height = lineHeight(face.sizePt);
-  const labelAt = (place: number): ChartLabel => {
-    const [x, y] = onEdge(edge, shareOfPlace(place, count));
-    const middle = y + outY * (gap + height / 2);
-    return {
-      text: text(place),
-      x: x + (align === 'center' ? 0 : outX * gap),
-      y: middle - (lineAscent(face.sizePt) - height / 2),
-      ...face,
-      align,
-    };
-  };
-  const placesBy = (step: number): Array<number> =>
-    Array.from({ length: Math.ceil(count / step) }, (_, i) => i * step);
-  const stands = (shown: ReadonlyArray<ChartLabel>): boolean =>
-    shown.every((label, i) => {
-      const next = shown[i + 1];
-      if (!next) return true;
-      const [w1, w2] = [widthIn(measure, label.text, face), widthIn(measure, next.text, face)];
-      const across =
-        align === 'center' ? (w1 + w2) / 2 : next.x > label.x === (align === 'left') ? w1 : w2;
-      return (
-        Math.abs(next.x - label.x) >= across + 0.3 * face.sizePt ||
-        Math.abs(next.y - label.y) >= height * 0.9
-      );
-    });
-  let step = names.step ?? Math.max(1, Math.ceil((count * 3) / Math.max(1, lengthOf(edge))));
-  let shown = placesBy(step).map(labelAt);
-  while (names.step === undefined && shown.length > 1 && !stands(shown)) {
-    step += Math.max(1, Math.floor(step / 8));
-    shown = placesBy(step).map(labelAt);
-  }
-  labels.push(...shown.filter((label) => label.text !== ''));
-}
-
-/** How a surface's box is seen, and what is ruled round it. */
-interface SheetFrame {
-  readonly at: SheetAt;
-  readonly eye: readonly [number, number];
-}
-
-/**
- * A 3-D surface's floor and the two walls the view looks into, as the chart fills
- * and rules them, and its value gridlines round those.
- */
-function pushSheetWalls(
-  walls: Array<ChartPolygon>,
-  gridlines: Array<ChartPolyline>,
-  chart: Chart,
-  { at, eye, levels }: SheetFrame & { readonly levels: ReadonlyArray<number> },
-): void {
-  const [farX, farZ] = [eye[0] >= 0.5 ? 0 : 1, farEnd(eye[1])];
-  const back = [at(0, 0, farZ), at(1, 0, farZ), at(1, 1, farZ), at(0, 1, farZ)];
-  const side = [at(farX, 0, 0), at(farX, 0, 1), at(farX, 1, 1), at(farX, 1, 0)];
-  pushWall(walls, back, chart.backWall, chart.backWall?.line);
-  pushWall(walls, side, chart.sideWall, chart.sideWall?.line);
-  if ((chart.surface?.view?.rotX ?? 0) >= 0) {
-    const floor = [at(0, 0, 0), at(1, 0, 0), at(1, 0, 1), at(0, 0, 1)];
-    pushWall(walls, floor, chart.floor, chart.floor ? chart.floor.line : FLOOR_RULE);
-  }
-  if (chart.gridLine?.none) return;
-  const rule = gridStroke(chart.gridLine);
-  for (const y of levels) {
-    const points = [at(farX, y, 1 - farZ), at(farX, y, farZ), at(1 - farX, y, farZ)];
-    gridlines.push({ points, ...rule });
-  }
-}
-
-/** §21.2.2.100 — the gridlines of a surface's categories and series: over its floor and up its walls. */
-function pushSheetGrid(
-  gridlines: Array<ChartPolyline>,
-  chart: Chart,
-  frame: SheetFrame & {
-    readonly view: ChartView3D | undefined;
-    readonly columns: number;
-    readonly rows: number;
-  },
-): void {
-  const { at, eye, view, columns, rows } = frame;
-  const [farX, farZ] = [eye[0] >= 0.5 ? 0 : 1, farEnd(eye[1])];
-  const floor = !view || view.rotX >= 0;
-  const rule = (
-    style: ChartLineStyle | undefined,
-    count: number,
-    lineAt: (share: number) => Array<readonly [number, number]>,
-  ): void => {
-    if (!style || style.none || count > MOST_MINOR_UNITS) return;
-    for (let i = 0; i < count; i++)
-      gridlines.push({ points: lineAt(shareOfPlace(i, count)), ...gridStroke(style) });
-  };
-  rule(chart.catGridLine, columns, (x) => [
-    ...(floor ? [at(x, 0, 1 - farZ)] : []),
-    at(x, 0, farZ),
-    ...(view ? [at(x, 1, farZ)] : []),
-  ]);
-  rule(chart.surface?.seriesAxis?.gridLine, rows, (z) => [
-    ...(floor ? [at(1 - farX, 0, z)] : []),
-    at(farX, 0, z),
-    ...(view ? [at(farX, 1, z)] : []),
-  ]);
-}
 
 const EMPTY_SCENE: ChartScene = { rects: [], polylines: [], wedges: [], labels: [] };
 

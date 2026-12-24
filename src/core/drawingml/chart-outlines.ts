@@ -45,15 +45,9 @@ export function polylineOutline({
   return b.build();
 }
 
-/** Each ring of a polygon, closed. */
-export function polygonOutline({
-  points,
-  others = [],
-}: Pick<ChartPolygon, 'points' | 'others'>): VectorPath {
-  const b = new PathBuilder();
-  for (const ring of [points, ...others]) through(b, ring).close();
-  return b.build();
-}
+/** A polygon, closed. */
+export const polygonOutline = ({ points }: Pick<ChartPolygon, 'points'>): VectorPath =>
+  through(new PathBuilder(), points).close().build();
 
 /** A slice from the centre, or its ring's inner rim, round and back; a whole one is its rims alone, where a rule between them would show. */
 export function wedgeOutline({

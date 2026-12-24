@@ -95,9 +95,7 @@ class SheetDrawing {
       this.lose('dropped', FEATURES.charts, 'a chart frame had no resolved data and was dropped');
       return;
     }
-    // A 3-D surface is written as one, and Excel lights it.
-    const undrawn = chart.undrawn?.filter((part) => part !== 'unlitSurface') ?? [];
-    const unread = chart.type === 'unknown' ? [] : chartLosses({ ...chart, undrawn });
+    const unread = chart.type === 'unknown' ? [] : chartLosses(chart);
     for (const { severity, detail } of [...unread, ...chartSpaceLosses(chart, cells)]) {
       this.lose(severity, FEATURES.charts, detail);
     }

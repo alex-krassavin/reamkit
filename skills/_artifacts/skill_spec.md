@@ -7146,14 +7146,13 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
     (§21.2.2.175) is read: title, order, labels and their step, line, marks, gridlines.
   - An .xls surface is a map where it has no Chart3d (§2.4.46) or one seen from 90° without a turn. Its bands take the
     palette's fill colours and are ruled in black.
-- **A loss still:** a 3-D surface has no light and shade (degraded, `unlitSurface`), and `strict` refuses it. A surface beside
-  another kind of chart in one plot is left out (dropped, `surfacePart`); no schema or application puts it there. Written to an
-  .xlsx the first is no loss: Excel lights the chart itself.
+- **A loss then:** a 3-D surface had no light and shade; it has since 2026-12-24 ("The box of a 3-D chart" below). A surface beside
+  another kind of chart in one plot is left out (dropped, `surfacePart`); no schema or application puts it there.
 - **Inferred, not seen in Excel:** between four values the sheet is four triangles that meet at their mean; the legend runs from
   the highest band down where it stands at a side and from the lowest up where it lies in a row; at a depth of 100% a cell is as
   deep as it is wide; without `c:hPercent` the box takes the shape of its room; `c:perspective` is twice the angle; a wireframe seen
-  from above has no grid lines; seen from below no axis stands on the floor (as measured for 3-D bars). The probe is
-  `ch3-surface.xlsx`, not printed yet.
+  from above has no grid lines; seen from below no axis stands on the floor (as measured for 3-D bars). The probe
+  `ch3-surface.xlsx` has been printed since, and most of this is otherwise: see "The box of a 3-D chart".
 - **LibreOffice 26.8** draws every surface chart as 3-D columns, so it says nothing of any of this.
 - **Bounds:** a grid past 150 rows or columns, or past 30 000 pieces from the side and 200 000 from above, is drawn coarser. 150 by
   150 values were cut and outlined in 0.3 s. The writer writes the first fifteen bands and those the file names, whatever their numbers.
@@ -7642,6 +7641,47 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Lost, and said:** a picture whose image cannot be read, form controls, a ground with a pattern (drawn in one colour), as on a sheet.
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
+
+### The box of a 3-D chart, and surfaces in it — 2026-12-24, after reamkit 1.40.1
+
+- **Measured:** 47 charts that Excel for Mac 16.118 printed of our probes ch3 (surfaces), ch7b, ch13 and ch18 (mostly 15 up and 20 round;
+  one each from 15 below, 45 and 60 above and straight on, and turned by 40, 60, 110, 200 and 300; perspectives 0, 10, 30, 80 and 160; rooms
+  high, wide and small, heights and depths given and not). The ends of their axes and
+  gridlines were read out of the PDFs. The law and its numbers are in `src/core/drawingml/chart-box.ts`.
+- **The room** of the box is the plot a flat chart would have: its axes' labels, title and legend keep what they keep there. A series axis
+  keeps its widest name and 0.57 em at its side. Values that stand up the right, as in a box turned past 90, keep nothing.
+- **Its shape:** as high to its width as the room is, or as `c:hPercent` says (§21.2.2.228); where the series stand one behind another, that
+  times half the sum of series and categories, rounded down, over the categories. As deep as the series would be wide as categories, or as one
+  bar and its `c:gapDepth` are, times `c:depthPercent`.
+- **At right angles** each point of depth moves by the sine of the turn across and by the sine of the tilt up; the outline fills 0.978 of the
+  room's width or 0.986 of its height, 0.55 pt left of and 0.5 pt under its middle.
+- **In perspective** the eye is as far off as makes the room's height (times 0.985) fill half of `c:perspective`; the outline fills 0.972 of the
+  room one way, and the box's own middle stands where it would if the outline filled it both ways.
+- **How near:** in 41 of the 47 every end of every axis is within 1.0 pt of Excel's. Further off are `box160` (a perspective of 160, 1.7 pt),
+  `surface0`, `surfaceSquare` and `surface` (1.4 to 1.5), `areaTall` (1.4) and `turn110` (1.4), in charts of 250 by 220 pt. **Angles not met:**
+  turns of just 90, 180 and 270 and those between 110 and 200 and past 300, tilts over 60 and under 15 below, and right angles with anything
+  but 15 up and 20 round; the probe ch19 holds some of them.
+- **Its names:** under a level edge as under a flat plot; an edge steeper than 30 degrees on the page has them beside it, 0.5 em off and more the
+  flatter it runs; of the series every second is named where a line has no room for each. In ch3 every word stands within 0.5 pt of Excel's but
+  the series of `surfaceSteep`, 1.4 pt too high (its edge falls away steeply; one chart only).
+- **Surfaces:** both forms stand in that box. A map is the box seen from right above, so it no longer fills the plot: 5 categories and 4 series
+  are 5 to 4. It keeps the room of its value axis. **By decision** the numbers of that axis are left out, which Excel prints
+  on one spot as a heap nobody can read; it is no loss.
+  - Between four values the sheet is folded once, between the two corners that are higher together (`twoByTwo`, `contourNegative`); it was four
+    triangles round their mean. A contour has the colour of the band under it. A wireframe has its grid from above too, and hollow keys.
+  - The smallest of the value axis's intervals must have the room of a label; a map's end on five intervals.
+- **Light:** each flat piece of a sheet is its colour times 0.4 + 0.74 (n·l) + 0.36 (n·h)^32, to white at most, with l from the
+  right, from above and from before in equal parts, h halfway between it and the eye, and n the piece's normal as the eye has it: the light
+  stands still and the box is turned under it. At right angles n is the normal of the box unturned. Fitted to 142 facets of eight charts: half
+  within 0.004, nine in ten within 0.02; `surfaceSquare`, not used for the fit, bears the second rule out (half within 0.01).
+  `unlitSurface` is no loss any more.
+- **LibreOffice 26.8** draws every surface as 3-D columns; under `'libreoffice'` surfaces are drawn as by default, there being nothing to follow.
+- **Bounds:** past 150 rows or columns or 30 000 pieces a grid is drawn coarser, from above too now that each piece has its light: 150 by 150
+  values take 0.3 s.
+- **Counted:** one of 71 corpus files with charts changes: tdf128207.docx, whose surface (tilt 20, turn 170) is lit and has its values up the
+  right, where LibreOffice's columns have them. No print of it by Word: inferred from the probes.
+- **Docs:** `scope.md` no longer calls surfaces flat. **Skills:** none speaks of 3-D charts.
+- **Checks:** `tests/chart-box.test.ts` (Excel's corners of 16 boxes, 22 cases) and `tests/chart-surface.test.ts` (34).
 
 ### Losses of charts and formulas — 2026-12-22, reamkit 1.38.0 (v1 after the pictures in SmartArt)
 

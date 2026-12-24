@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { rec } from './fixtures/build-xls';
 import { chartFaults } from './fixtures/chart-schema';
 import { buildXlsx } from './fixtures/build-xlsx';
-import type { Chart, ChartView3D } from '@/core/document-model';
+import type { Chart } from '@/core/document-model';
 import type { ChartPolygon, ChartScene } from '@/core/drawingml/chart-geometry';
-import type { SheetPoint } from '@/core/drawingml/chart-surface';
+import type { SheetCell, SheetPiece } from '@/core/drawingml/chart-surface';
+import { boxInRoom } from '@/core/drawingml/chart-box';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { parseChart } from '@/core/drawingml/chart-parser';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
@@ -18,8 +19,6 @@ import {
   bandOf,
   cutByBand,
   meshLines,
-  regionsOf,
-  seenBox,
   sheetCells,
 } from '@/core/drawingml/chart-surface';
 import { defaultColorResolver } from '@/core/drawingml/colors';
@@ -35,7 +34,12 @@ const HILL = [
   [4, 12, 19, 6],
   [2, 7, 9, 3],
 ];
-const COLORS = ['AA0000', 'BB0000', 'CC0000', 'DD0000'];
+/** A colour a band, told apart in any light by the channels that have something in them. */
+const COLORS = ['800000', '008000', '000080', '808000'];
+const channelsOf = (hex: string): string =>
+  (hex.match(/../g) ?? []).map((channel) => (channel === '00' ? '0' : '1')).join('');
+const bandOfColor = (hex: string | undefined): number =>
+  COLORS.findIndex((own) => hex !== undefined && channelsOf(own) === channelsOf(hex));
 const points = (values: ReadonlyArray<number | string>): string =>
   `<c:ptCount val="${values.length}"/>` +
   values.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join('');
@@ -96,23 +100,16 @@ const areaOf = (ring: Ring): number =>
     const [nx, ny] = ring[(i + 1) % ring.length]!;
     return sum + (x * ny - nx * y) / 2;
   }, 0);
-const areaIn = ({ points: own, others = [] }: ChartPolygon): number =>
-  [own, ...others].reduce((sum, ring) => sum + areaOf(ring), 0);
-const isInside = ({ points: own, others = [] }: ChartPolygon, x: number, y: number): boolean => {
-  let winding = 0;
-  for (const ring of [own, ...others]) {
-    ring.forEach(([ax, ay], i) => {
-      const [bx, by] = ring[(i + 1) % ring.length]!;
-      if (ay <= y !== by <= y && ax + ((y - ay) / (by - ay)) * (bx - ax) > x) {
-        winding += by > ay ? 1 : -1;
-      }
-    });
-  }
-  return winding !== 0;
-};
-/** What colour is seen at a point: the last of the polygons it is in. */
-const seenAt = (scene: ChartScene, x: number, y: number): string | undefined =>
-  scene.polygons?.filter((p) => p.fillHex && isInside(p, x, y)).at(-1)?.fillHex;
+const isInside = ({ points: ring }: ChartPolygon, x: number, y: number): boolean =>
+  ring.filter(([ax, ay], i) => {
+    const [bx, by] = ring[(i + 1) % ring.length]!;
+    return ay <= y !== by <= y && ax + ((y - ay) / (by - ay)) * (bx - ax) > x;
+  }).length %
+    2 ===
+  1;
+/** What band is seen at a point: that of the last of the polygons it is in. */
+const bandAt = (scene: ChartScene, x: number, y: number): number =>
+  bandOfColor(scene.polygons?.filter((p) => p.fillHex && isInside(p, x, y)).at(-1)?.fillHex);
 const boundsOf = (rings: ReadonlyArray<Ring>) => {
   const all = rings.flat();
   const xs = all.map(([x]) => x);
@@ -125,6 +122,9 @@ const boundsOf = (rings: ReadonlyArray<Ring>) => {
   };
 };
 
+const piecesIn = (cells: ReadonlyArray<SheetCell>): ReadonlyArray<SheetPiece> =>
+  cells.flatMap((cell) => cell.faces.flatMap((face) => face.pieces));
+
 describe('a sheet over a grid of values', () => {
   const LEVELS = [0, 5, 10, 15, 20];
   const own = (rows: ReadonlyArray<ReadonlyArray<number>>, most = 1e6) =>
@@ -136,7 +136,7 @@ describe('a sheet over a grid of values', () => {
 
   it('covers its whole floor, cut along the major units', () => {
     const area = new Map<number, number>();
-    for (const { band, points: ring } of own(HILL).flatMap((cell) => cell.pieces)) {
+    for (const { band, points: ring } of piecesIn(own(HILL))) {
       for (const [, v] of ring) {
         expect(v).toBeGreaterThanOrEqual(LEVELS[band]! - 1e-9);
         expect(v).toBeLessThanOrEqual(LEVELS[band + 1]! + 1e-9);
@@ -148,39 +148,29 @@ describe('a sheet over a grid of values', () => {
     expect([...area.values()].reduce((a, b) => a + b)).toBeCloseTo(1, 9);
   });
 
-  it('meets over the middle of four values at their mean, and leans to neither diagonal', () => {
-    // Ten and nought in turn: the middle is five, whichever way it is looked at.
-    const saddle = own([
+  it('is folded between the two corners that are higher together', () => {
+    // As Excel for Mac 16.118 prints our probe ch3: a ridge there, never a valley.
+    const foldOf = (rows: ReadonlyArray<ReadonlyArray<number>>): Array<string> => {
+      const [first, second] = own(rows)[0]!.faces;
+      return first!.corners
+        .filter((corner) => second!.corners.includes(corner))
+        .map(([x, , z]) => `${x}${z}`)
+        .sort();
+    };
+    const across = [
       [0, 10],
       [10, 0],
-    ]);
-    const middles = saddle[0]!.pieces
-      .flatMap((p) => p.points)
-      .filter(([x, , z]) => x === 0.5 && z === 0.5);
-    expect(middles.length).toBeGreaterThan(0);
-    for (const [, v] of middles) expect(v).toBe(5);
+    ];
+    expect(foldOf(across)).toEqual(['01', '10']);
+    expect(foldOf([...across].reverse())).toEqual(['00', '11']);
   });
 
-  it('is outlined band by band, each with all that lies over it, by no edge two pieces share', () => {
-    // Twelve twice and their mean between them: a level that runs along an edge.
-    const rows = [
-      [1, 3, 5, 4, 2],
-      [2, 6, 11, 7, 3],
-      [4, 12, 19, 13, 5],
-      [3, 7, 12, 8, 4],
-    ];
-    const levels = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20];
-    const cells = sheetCells(rows, 5, levels, 1e6);
-    const flat = (ring: ReadonlyArray<SheetPoint>): number =>
-      areaOf(ring.map(([x, , z]): readonly [number, number] => [x, z]));
-    const regions = regionsOf(cells);
-    expect(regions.map((r) => r.band)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    expect(regions[0]!.rings).toHaveLength(1);
-    expect(regions[0]!.rings[0]).toHaveLength(4);
-    for (const { band, rings } of regions) {
-      const over = cells.flatMap((cell) => cell.pieces).filter((p) => p.band >= band);
-      const area = over.reduce((sum, p) => sum + flat(p.points), 0);
-      expect(rings.reduce((sum, ring) => sum + flat(ring), 0)).toBeCloseTo(area, 9);
+  it('has the line round each band in the band under it', () => {
+    const contours = own(HILL).flatMap((cell) => cell.faces.flatMap((face) => face.contours));
+    expect(contours.length).toBeGreaterThan(0);
+    for (const { band, from, to } of contours) {
+      expect(from[1]).toBeCloseTo(LEVELS[band + 1]!, 9);
+      expect(to[1]).toBeCloseTo(LEVELS[band + 1]!, 9);
     }
   });
 
@@ -191,7 +181,7 @@ describe('a sheet over a grid of values', () => {
     const whole = own(large);
     const coarse = own(large, 5000);
     expect(coarse.length).toBeLessThan(whole.length / 2);
-    expect(coarse.reduce((n, cell) => n + cell.pieces.length, 0)).toBeLessThan(10_000);
+    expect(piecesIn(coarse).length).toBeLessThan(10_000);
     expect(coarse.at(-1)!.corners[2][0]).toBe(1);
     expect(coarse.at(-1)!.corners[2][2]).toBe(1);
   });
@@ -207,38 +197,35 @@ describe('a sheet over a grid of values', () => {
   });
 });
 
-describe('a box as it is seen', () => {
-  const view = (more: Partial<ChartView3D>): ChartView3D => ({
-    rotX: 0,
-    rotY: 0,
-    depthPercent: 100,
-    perspective: 0,
-    ...more,
-  });
+describe('a surface as it is seen', () => {
+  const eyeOf = (rotY: number, perspective = 0) =>
+    boxInRoom(
+      { rotX: 20, rotY, depthPercent: 100, perspective },
+      { left: 0, right: 100, foot: 0, top: 100 },
+      { height: 1, depth: 1 },
+    ).eye;
 
-  it('has its first series in front, and leans back to the right as it is turned', () => {
-    const { at, eye } = seenBox(view({ rotX: 30, rotY: 20 }), 1, 1, 1);
-    expect(at(0, 0, 1)[0]).toBeGreaterThan(at(0, 0, 0)[0]);
-    expect(at(0, 0, 1)[1]).toBeGreaterThan(at(0, 0, 0)[1]);
-    expect(eye[0]).toBeGreaterThan(1);
-    expect(eye[1]).toBeLessThan(0);
-  });
-
-  it('narrows into the distance by its perspective, and square to its axes not at all', () => {
-    const width = (more: Partial<ChartView3D>, z: number): number => {
-      const { at } = seenBox(view({ rotX: 10, ...more }), 1, 1, 1);
-      return at(1, 0, z)[0] - at(0, 0, z)[0];
-    };
-    expect(width({ perspective: 60 }, 1)).toBeLessThan(width({ perspective: 60 }, 0) * 0.8);
-    expect(width({ perspective: 60 }, 1)).toBeGreaterThan(width({ perspective: 120 }, 1));
-    expect(width({}, 1)).toBeCloseTo(width({}, 0), 9);
-    const square = { perspective: 60, rightAngles: true } as const;
-    expect(width(square, 1)).toBeCloseTo(width(square, 0), 9);
-  });
-
-  it('is looked at from outside, however wide its angle', () => {
-    const { at } = seenBox(view({ rotX: 0, perspective: 240 }), 1, 1, 1);
-    for (const z of [0, 1]) expect(at(1, 1, z)[0]).toBeGreaterThan(0);
+  it('has the nearer half of each fold painted last', () => {
+    const cells = sheetCells(
+      [
+        [0, 10],
+        [10, 0],
+      ],
+      2,
+      [0, 5, 10],
+      1e6,
+    );
+    for (const rotY of [20, 110, 200, 290]) {
+      const [{ faces }] = backToFront(cells, eyeOf(rotY), 2, 2) as [
+        ReturnType<typeof backToFront>[number],
+      ];
+      const [far, near] = faces.map(({ corners }) => {
+        const [x, z] = [0, 2].map((k) => corners.reduce((sum, p) => sum + p[k]!, 0) / 3);
+        const angle = (rotY * Math.PI) / 180;
+        return z! * Math.cos(angle) - x! * Math.sin(angle);
+      });
+      expect(near, `${rotY}`).toBeLessThan(far!);
+    }
   });
 
   it('is painted from the far cells to the near, whichever way it is turned', () => {
@@ -249,9 +236,8 @@ describe('a box as it is seen', () => {
       1e6,
     );
     const order = (rotY: number, perspective = 0): Array<string> => {
-      const { eye } = seenBox(view({ rotX: 20, rotY, perspective }), 1, 1, 1);
-      return backToFront(cells, eye, 4, 3).map(
-        ({ corners: [a] }) => `${Math.round(a[0] * 3)}${Math.round(a[2] * 2)}`,
+      return backToFront(cells, eyeOf(rotY, perspective), 4, 3).map(
+        ({ cell }) => `${Math.round(cell.corners[0][0] * 3)}${Math.round(cell.corners[0][2] * 2)}`,
       );
     };
     // By column and row: the last row behind and the first column behind.
@@ -267,9 +253,9 @@ describe('a box as it is seen', () => {
 describe('a surface seen from above', () => {
   it('fills its plot, its categories along the foot and its series up the right', () => {
     const scene = sceneOf();
-    const [base] = scene.polygons!;
-    const box = boundsOf([base!.points]);
-    expect(areaIn(base!)).toBeCloseTo((box.right - box.left) * (box.top - box.foot), 3);
+    const box = boundsOf(scene.polygons!.map((p) => p.points));
+    const area = scene.polygons!.reduce((sum, p) => sum + Math.abs(areaOf(p.points)), 0);
+    expect(area).toBeCloseTo((box.right - box.left) * (box.top - box.foot), 3);
     expect(labelOf(scene, 'A').x).toBeCloseTo(box.left, 6);
     expect(labelOf(scene, 'D').x).toBeCloseTo(box.right, 6);
     expect(labelOf(scene, 'A').y).toBeLessThan(box.foot);
@@ -277,25 +263,25 @@ describe('a surface seen from above', () => {
     expect(front!.x).toBeGreaterThan(box.right);
     expect(Math.abs(front!.y - box.foot)).toBeLessThan(6);
     expect(Math.abs(back!.y - box.top)).toBeLessThan(6);
+    expect((box.top - box.foot) / (box.right - box.left)).toBeCloseTo(3 / 4, 6);
     expect(box.right - box.left).toBeGreaterThan(280);
-    expect(box.top - box.foot).toBeGreaterThan(240);
     // Its values have no axis to stand at.
     expect(scene.labels.map((l) => l.text)).not.toContain('5');
   });
 
   it('shows each place in the colour of the band its value lies in', () => {
     const scene = sceneOf();
-    const box = boundsOf([scene.polygons![0]!.points]);
-    const at = (column: number, row: number): string | undefined =>
-      seenAt(
+    const box = boundsOf(scene.polygons!.map((p) => p.points));
+    const at = (column: number, row: number): number =>
+      bandAt(
         scene,
         box.left + ((box.right - box.left) * (column + 0.001)) / 3,
         box.foot + ((box.top - box.foot) * (row + 0.001)) / 2,
       );
-    expect(at(0, 0)).toBe(COLORS[0]);
-    expect(at(1, 1)).toBe(COLORS[2]);
-    expect(at(2, 1)).toBe(COLORS[3]);
-    expect(at(2, 1.95)).toBe(COLORS[1]);
+    expect(at(0, 0)).toBe(0);
+    expect(at(1, 1)).toBe(2);
+    expect(at(2, 1)).toBe(3);
+    expect(at(2, 1.95)).toBe(1);
   });
 
   it('names its bands in the legend, the highest on top, and in a row from the lowest', () => {
@@ -328,17 +314,25 @@ describe('a surface seen from above', () => {
   });
 
   it('takes the turn of the series colours where a band states none', () => {
-    const chart = { ...read(xmlOf({ bands: '' })), seriesColorCycle: ['111111', '222222'] };
-    const fills = new Set(drawn(chart).polygons!.map((p) => p.fillHex));
-    expect([...fills]).toEqual(['111111', '222222']);
+    const chart = { ...read(xmlOf({ bands: '' })), seriesColorCycle: COLORS.slice(0, 2) };
+    const bands = new Set(drawn(chart).polygons!.map((p) => bandOfColor(p.fillHex)));
+    expect([...bands].sort()).toEqual([0, 1]);
   });
 
-  it('is its contours alone as a wireframe, each in the colour of the band over it', () => {
+  it('is its grid and its contours as a wireframe, each line in the colour of the band under it', () => {
     const scene = sceneOf({ head: '<c:wireframe val="1"/>' });
     expect(scene.polygons).toEqual([]);
     const colors = new Set(scene.polylines.map((l) => l.strokeHex));
-    // The lowest band has no line under it.
-    expect(COLORS.map((c) => colors.has(c))).toEqual([false, true, true, true]);
+    expect(COLORS.every((c) => colors.has(c))).toBe(true);
+    // The round of a level surface is its outline: no contour is on a floor.
+    const flat = sceneOf({
+      head: '<c:wireframe val="1"/>',
+      rows: [
+        [1, 1],
+        [1, 1],
+      ],
+    });
+    expect(new Set(flat.polylines.map((l) => l.strokeHex)).has(COLORS[0]!)).toBe(true);
   });
 
   it('runs its series the other way where their axis does, and names none of a deleted one', () => {
@@ -347,8 +341,8 @@ describe('a surface seen from above', () => {
         '<c:scaling><c:orientation val="maxMin"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>',
     });
     expect(labelOf(turned, 'North 0').y).toBeGreaterThan(labelOf(turned, 'North 2').y);
-    const box = boundsOf([turned.polygons![0]!.points]);
-    expect(seenAt(turned, box.left + 1, box.top - 1)).toBe(COLORS[0]);
+    const box = boundsOf(turned.polygons!.map((p) => p.points));
+    expect(bandAt(turned, box.left + 1, box.top - 1)).toBe(0);
     const bare = sceneOf({ serAx: '<c:delete val="1"/><c:axPos val="b"/>' });
     expect(bare.labels.map((l) => l.text)).toEqual(['A', 'B', 'C', 'D']);
   });
@@ -398,7 +392,8 @@ describe('a surface seen from the side', () => {
           }),
         ]);
         expect(box.left, `${rotY}`).toBeGreaterThanOrEqual(0);
-        expect(box.right, `${rotY}`).toBeLessThanOrEqual(400);
+        // The last name under an axis reaches half its width past it, as Excel has it.
+        expect(box.right, `${rotY}`).toBeLessThanOrEqual(400.5);
         expect(box.foot, `${rotY}`).toBeGreaterThanOrEqual(0);
         expect(box.top, `${rotY}`).toBeLessThanOrEqual(300);
         expect(Math.max(box.right - box.left, box.top - box.foot)).toBeGreaterThan(200);
@@ -415,9 +410,9 @@ describe('a surface seen from the side', () => {
     ];
     const view = '<c:rotX val="5"/><c:rotY val="0"/><c:rAngAx val="0"/><c:perspective val="0"/>';
     const scene = sceneOf({ ...tilted, rows, view });
-    const fronts = scene.polygons!.filter((p) => p.fillHex === COLORS[1]);
+    const fronts = scene.polygons!.filter((p) => bandOfColor(p.fillHex) === 1);
     const { left, right, foot, top } = boundsOf(fronts.map((p) => p.points));
-    expect(seenAt(scene, (left + right) / 2, (foot + top) / 2)).toBe(COLORS[1]);
+    expect(bandAt(scene, (left + right) / 2, (foot + top) / 2)).toBe(1);
   });
 
   it('is named nowhere along its foot from below, nor up an axis seen end on', () => {
@@ -438,8 +433,9 @@ describe('a surface seen from the side', () => {
       );
       return (top - foot) / (right - left);
     };
-    expect(shape('<c:hPercent val="50"/>')).toBeCloseTo(0.5, 6);
-    expect(shape('<c:hPercent val="25"/>')).toBeCloseTo(0.25, 6);
+    // Lower by three quarters: half the sum of three series and four categories, over four.
+    expect(shape('<c:hPercent val="100"/>')).toBeCloseTo(0.75, 6);
+    expect(shape('<c:hPercent val="40"/>')).toBeCloseTo(0.3, 6);
     const deep = (percent: number): number => {
       const view = `<c:rotX val="90"/><c:rotY val="0"/><c:depthPercent val="${percent}"/><c:rAngAx val="0"/><c:perspective val="0"/>`;
       const { left, right, foot, top } = boundsOf(
@@ -447,9 +443,9 @@ describe('a surface seen from the side', () => {
       );
       return (top - foot) / (right - left);
     };
-    // Three series and four categories, each cell as deep as it is wide.
-    expect(deep(100)).toBeCloseTo(2 / 3, 6);
-    expect(deep(50)).toBeCloseTo(1 / 3, 6);
+    // As deep as three series would be wide among the four categories.
+    expect(deep(100)).toBeCloseTo(3 / 4, 6);
+    expect(deep(50)).toBeCloseTo(3 / 8, 6);
   });
 
   it('has its grid and its contours as a wireframe', () => {
@@ -459,9 +455,23 @@ describe('a surface seen from the side', () => {
     expect(COLORS.every((c) => colors.has(c))).toBe(true);
   });
 
-  it('is told to be drawn without its light, and only then', () => {
-    expect(read(xmlOf(tilted)).undrawn).toEqual(['unlitSurface']);
-    expect(read(xmlOf()).undrawn).toBeUndefined();
+  it('is lit from the right, one colour for each of its flat pieces', () => {
+    // A ridge along the series: its left side is in the shade, its right side in the light.
+    const rows = [
+      [1, 4, 1],
+      [1, 4, 1],
+      [1, 4, 1],
+    ];
+    const scene = sceneOf({ ...tilted, rows });
+    const sides = scene.polygons!.filter((p) => p.fillHex);
+    expect(new Set(sides.map((p) => p.fillHex)).size).toBe(2);
+    const [left, right] = [sides[0]!, sides.at(-1)!].sort(
+      (a, b) => a.points[0]![0] - b.points[0]![0],
+    );
+    const redOf = (hex: string | undefined): number => parseInt(hex!.slice(0, 2), 16);
+    expect(redOf(left!.fillHex)).toBeLessThan(0x80 * 0.7);
+    expect(redOf(right!.fillHex)).toBeGreaterThan(0x80);
+    expect(read(xmlOf(tilted)).undrawn).toBeUndefined();
   });
 });
 
@@ -502,16 +512,18 @@ describe('a surface chart that is written again', () => {
   });
 
   it('states the colours of bands that had none, past one turn of them too', () => {
-    const cycle = ['111111', '222222', '333333'];
+    const cycle = COLORS.slice(0, 3);
     const chart = {
       ...read(xmlOf({ bands: '', valAx: '<c:majorUnit val="2"/>' })),
       seriesColorCycle: cycle,
     };
     const again = read(chartSpaceXml(chart));
     expect(again.seriesColorCycle).toBeUndefined();
-    expect(drawn(again).polygons!.map((p) => p.fillHex)).toEqual(
-      Array.from({ length: 10 }, (_, band) => cycle[band % 3]),
-    );
+    expect(again.surface!.bands!.map((b) => b.fillHex)).toEqual(expect.arrayContaining(cycle));
+    expect(drawn(again).polygons).toEqual(drawn(chart).polygons);
+    // Ten bands of two, the fourth in the first one's colour again.
+    const bands = new Set(drawn(again).polygons!.map((p) => bandOfColor(p.fillHex)));
+    expect([...bands].sort()).toEqual([0, 1, 2]);
   });
 
   it('is written with the bands it has, however high one is numbered', () => {
@@ -569,17 +581,12 @@ describe('what a surface chart prints', () => {
     );
   });
 
-  it('is drawn on an HTML page with its holes', async () => {
-    // A ring of high ground round a low middle: the band over it has a hole.
-    const rows = Array.from({ length: 5 }, (_, r) =>
-      Array.from({ length: 5 }, (_c, c) =>
-        r === 2 && c === 2 ? 1 : r % 4 === 0 || c % 4 === 0 ? 1 : 9,
-      ),
-    );
-    const book = buildXlsx({ rows: [['x']], sheetChart: { chartXml: xmlOf({ rows }) } });
+  it('is drawn on an HTML page, each piece in its own light', async () => {
+    const book = buildXlsx({ rows: [['x']], sheetChart: { chartXml: xmlOf() } });
     const html = new TextDecoder().decode(await Ream.parse(book).convert('html'));
-    const path = /<path d="(M[^"]*)" fill="#BB0000"/.exec(html);
-    expect(path![1]!.match(/M/g)).toHaveLength(2);
+    const fills = [...html.matchAll(/<polygon [^>]*fill="#(\w{6})"/g)].map(([, hex]) => hex!);
+    expect(new Set(fills.map(bandOfColor))).toEqual(new Set([0, 1, 2, 3]));
+    expect(new Set(fills).size).toBeGreaterThan(8);
   });
 });
 
@@ -636,7 +643,7 @@ describe('the surface of an .xls chart', () => {
       depthPercent: 100,
       perspective: 30,
     });
-    expect(chart.undrawn).toEqual(['unlitSurface']);
+    expect(chart.undrawn).toBeUndefined();
     // Square to its axes, as high as its room, and from below.
     expect(chartOf(1, [view3D(20, -15, 4)]).surface!.view).toEqual({
       rotX: -15,
@@ -649,9 +656,22 @@ describe('the surface of an .xls chart', () => {
 
   it('is ruled in black over the colours of the palette, or drawn as its lines', () => {
     const filled = drawn(chartOf(1));
-    const fills = [...new Set(filled.polygons!.map((p) => p.fillHex))];
-    expect(fills.slice(0, 3)).toEqual(['9999FF', '993366', 'FFFFCC']);
-    expect(filled.polylines.filter((l) => l.strokeHex === '000000').length).toBeGreaterThan(17);
+    // The palette's first three, each in some light: what share of its red its blue is.
+    const tints = new Set(
+      filled
+        .polygons!.filter((p) => p.fillHex)
+        .map(({ fillHex }) => {
+          const [red, , blue] = fillHex!.match(/../g)!.map((channel) => parseInt(channel, 16));
+          return (blue! / red!).toFixed(1);
+        }),
+    );
+    for (const [red, blue] of [
+      [0x99, 0xff],
+      [0x99, 0x66],
+      [0xff, 0xcc],
+    ])
+      expect([...tints]).toContain((blue! / red!).toFixed(1));
+    expect(filled.polygons!.filter((l) => l.strokeHex === '000000').length).toBeGreaterThan(17);
     const wire = drawn(chartOf(0));
     expect(wire.polygons).toEqual([]);
     expect(wire.polylines.some((l) => l.strokeHex === '993366')).toBe(true);
