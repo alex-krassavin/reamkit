@@ -1055,6 +1055,7 @@ function asLibreOfficeReads(chart: Chart): LaidChart {
       ? { surface: { ...surface, view: { ...surface.view, ...viewByLibreOffice } } }
       : {}),
     ...(axes.seriesAxis ? { seriesAxis: axes.seriesAxis } : {}),
+    // A title of an axis stands beside the plot there whatever it says.
     overlaid: {
       ...(title && !titleOver ? { title } : {}),
       ...(legend && !legendOver ? { legend } : {}),
@@ -1201,7 +1202,7 @@ function axisTitleBand(
   measure: MeasureText,
 ): number {
   const text = axisTitleOf(chart, role);
-  if (!text) return 0;
+  if (!text || chart.overlaid?.[role]) return 0;
   const face = faceOf(chart, role);
   const place = chart.placements?.[role];
   const moved = place?.x !== undefined || place?.y !== undefined;

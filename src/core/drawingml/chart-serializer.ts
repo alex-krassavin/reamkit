@@ -165,13 +165,7 @@ export function chartSpaceXml(source: Chart, cells?: ChartCellSource, keepsTheme
     `<c:roundedCorners val="${chart.roundedCorners ? 1 : 0}"/>` +
     styleXml(automatic) +
     '<c:chart>' +
-    titleXml(
-      chart.title,
-      partOf(chart, 'title'),
-      0,
-      chart.overlaid?.title,
-      chart.title === automatic?.title,
-    ) +
+    titleXml(chart.title, partOf(chart, 'title'), 0, chart.title === automatic?.title) +
     `<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/>` +
     viewXml(chart) +
     `<c:plotArea>${plot}</c:plotArea>` +
@@ -1212,22 +1206,24 @@ interface ChartPart {
   readonly text?: ChartTextStyle | undefined;
   readonly place?: ChartTitlePlacement | undefined;
   readonly box?: ChartBox | undefined;
+  /** Whether it lies over the plot. */
+  readonly isOver?: boolean | undefined;
 }
 
 function partOf(chart: Copied, part: keyof ChartPlacements): ChartPart {
-  const { text, placements, boxes } = chart;
+  const { text, placements, boxes, overlaid } = chart;
   return {
     text: part === 'legend' ? text?.legend : titleTextOf(chart, part),
     place: placements?.[part],
     box: boxes?.[part],
+    isOver: overlaid?.[part],
   };
 }
 
 function titleXml(
   title: string | undefined,
-  { text, place, box }: ChartPart = {},
+  { text, place, box, isOver }: ChartPart = {},
   turnDeg = 0,
-  isOver = false,
   isMadeUp = false,
 ): string {
   if (!title) return '';

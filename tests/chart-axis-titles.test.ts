@@ -1,10 +1,18 @@
 // Where an axis' title stands and what room it takes, as Excel and Word for Mac print our
 // probes ch10a and ch11 (250 by 220 pt) and chw (220 by 150).
 
+import { strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import type { Chart, ChartTextStyle } from '@/core/document-model';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
+import { parseChart } from '@/core/drawingml/chart-parser';
+import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
+import { defaultColorResolver } from '@/core/drawingml/colors';
+
+const NS =
+  'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ' +
+  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
 
 // A figure of Calibri is .507 of its size wide.
 const measure = (text: string, sizePt = 10): number => text.length * sizePt * 0.507;
@@ -94,5 +102,47 @@ describe("an axis' title", () => {
     const scene = sceneOf(chart, 220, 150, true);
     expect(at(scene, 'Up').x).toBeCloseTo(4 + 18 * 0.9, 3);
     expect(at(scene, 'Along').y).toBeCloseTo(2, 3);
+  });
+});
+
+describe("an axis' title that does not say it is beside the plot", () => {
+  const titled = (name: string, overlay = '') =>
+    `<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:rPr sz="1800"/><a:t>${name}</a:t></a:r></a:p></c:rich></c:tx>${overlay}</c:title>`; // prettier-ignore
+  const axis = (kind: string, id: number, title: string) =>
+    `<c:${kind}Ax><c:axId val="${id}"/><c:scaling/><c:delete val="0"/><c:axPos val="${kind === 'cat' ? 'b' : 'l'}"/>` +
+    `${title}<c:tickLblPos val="nextTo"/><c:crossAx val="${3 - id}"/></c:${kind}Ax>`;
+  const xmlOf = (overlay?: string) =>
+    `<c:chartSpace ${NS}><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:barChart><c:barDir val="col"/>` +
+    '<c:ser><c:idx val="0"/><c:val><c:numLit><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>8</c:v></c:pt></c:numLit></c:val></c:ser>' +
+    `<c:axId val="1"/><c:axId val="2"/></c:barChart>${axis('cat', 1, titled('Along', overlay))}` +
+    `${axis('val', 2, titled('Up', overlay))}</c:plotArea></c:chart></c:chartSpace>`;
+  const read = (overlay?: string, office2007 = false) =>
+    parseChart(strToU8(xmlOf(overlay)), defaultColorResolver, undefined, undefined, {
+      office2007,
+    })!;
+
+  // Word's chw-16: they stand where they would beside it, and the plot is as large as without.
+  it('takes no room, and stands where it would have', () => {
+    const [over, beside] = [read(), read('<c:overlay val="0"/>')];
+    expect(over.overlaid).toEqual({ catAxisTitle: true, valAxisTitle: true });
+    expect(beside).not.toHaveProperty('overlaid');
+    const { catAxisTitle: _cat, valAxisTitle: _val, ...bare } = over;
+    expect(plotOf(sceneOf(over))).toEqual(plotOf(sceneOf(bare)));
+    expect(plotOf(sceneOf(beside)).left).toBeGreaterThan(plotOf(sceneOf(over)).left + 15);
+    expect(at(sceneOf(over), 'Up').x).toBe(at(sceneOf(beside), 'Up').x);
+    expect(at(sceneOf(over), 'Along').y).toBe(at(sceneOf(beside), 'Along').y);
+  });
+
+  it('is beside it in one of Office 2007, and for LibreOffice whatever it says', () => {
+    expect(read(undefined, true)).not.toHaveProperty('overlaid');
+    const plot = plotOf(sceneOf(read('<c:overlay val="0"/>'), 250, 220, true));
+    expect(plotOf(sceneOf(read(), 250, 220, true))).toEqual(plot);
+    expect(plotOf(sceneOf(read('<c:overlay val="1"/>'), 250, 220, true))).toEqual(plot);
+  });
+
+  it('is over it in a copy too', () => {
+    const copy = chartSpaceXml(read());
+    expect(copy.match(/<c:overlay val="1"\/>/g)).toHaveLength(2);
+    expect(chartSpaceXml(read('<c:overlay val="0"/>'))).not.toContain('<c:overlay val="1"/>');
   });
 });

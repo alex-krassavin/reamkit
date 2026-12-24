@@ -48,10 +48,9 @@ const xmlOf = (look: Look): string => {
     `${round ? '' : '<c:axId val="1"/><c:axId val="2"/>'}${look.series ? '<c:axId val="3"/>' : ''}</c:${kind}>${round ? '' : axes}${look.series ?? ''}</c:plotArea>${after}</c:chart></c:chartSpace>`
   );
 };
-const read = (look: Look, office2007: boolean, isWorkbook = true): Chart =>
+const read = (look: Look, office2007: boolean): Chart =>
   parseChart(strToU8(xmlOf(look)), defaultColorResolver, undefined, undefined, {
     office2007,
-    isWorkbook,
   })!;
 /** The same chart as a file of today has it, and one of Office 2007. */
 const both = (look: Look): readonly [today: Chart, in2007: Chart] => [
@@ -191,8 +190,6 @@ describe('what a chart leaves unsaid', () => {
       Math.max(...columnsOf(chart, byLibreOffice).map((column) => column.y + column.h));
     expect(today.overlaid).toEqual({ title: true });
     expect(in2007).not.toHaveProperty('overlaid');
-    // Of a document and a deck it is not known yet.
-    expect(read({ before: title }, false, false)).not.toHaveProperty('overlaid');
     // The plot is as high as without one.
     expect(top(today)).toBe(top(both({})[0]));
     expect(top(in2007)).toBeLessThan(top(today) - 10);

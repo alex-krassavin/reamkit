@@ -7683,9 +7683,15 @@ Excel for Mac 16.118 printed the same charts from a book whose `docProps/app.xml
   of 2007, each to what LibreOffice draws: 47813, 60255_extra_drawingparts, WithChart, WithChartSheet, WithThreeCharts, WithTwoCharts, chart_sheet (.xlsx), 5864 and the cooper deck (.pptx), chart-prop.docx.
 - **A legend** (`c:overlay`, §21.2.2.132) lies over the plot where it does not say, and beside it in a file of 2007. Measured in `ch12`. LibreOffice has it beside in both, and so has its profile. One corpus
   file changes, clone_sheet.xlsx, which names no version: its two legends cover the right end of the plot now.
-- **A title** without the element lies over the plot too in a workbook, and above it in a file of 2007. Until `ch13` was printed it was believed to be above it in every file. Measured in `ch13`: the plot begins where it does
-  without a title, and the title is where it was. LibreOffice has it above in both, and so has its profile. In a document and a deck it stays above until Word has printed a probe (`ChartHost.isWorkbook`): fdo78474.docx,
-  which names no version, holds a screenshot of itself in Word 2007 with the title above the pie. One corpus file changes, clone_sheet.xlsx, which names no version. The titles of axes have the element too, not asked yet and not read.
+- **A title** without the element lies over the plot too, and above it in a file of 2007. Until `ch13` was printed it was believed to be above it in every file. Measured in `ch13`: the plot begins where it does
+  without a title, and the title is where it was. LibreOffice has it above in both, and so has its profile. Word prints a document of today the same (`chw-16`: a pie's title and a
+  column chart's); until then it was above in documents and decks. A deck is taken for the same, not asked. Two documents change, fdo76098.docx and fdo78474.docx: both name Word and no version, and the second
+  holds a screenshot of itself in Word 2007 with the title above the pie. A workbook changed before, clone_sheet.xlsx.
+- **What makes a document one of 2007** is its `AppVersion` alone, not its compatibility mode: Word prints `chw-m12`, which states neither, as it prints `chw-16` (each word within
+  0.02 pt), and every word of ours stands within 0.65 pt of both. Word 2007 took fdo78474.docx for its own; Word of today does not.
+- **An axis' title** without the element lies over the plot too, and beside it in a file of 2007: `c:overlay` of these titles was not read at all, and they were always beside it. Measured in Word (`chw-16` and `chw-12`, 18 pt upright and
+  lying): the title stands where it would have stood, and the plot is as large as without one. Excel is taken for the same, not asked. LibreOffice has such a title beside the plot whatever the element says (`chw-16`, and a copy of it that says 1: the same
+  numbers), and so has its profile. A copy says it of each title. One corpus file changes, clone_sheet.xlsx, two of whose charts have both titles without the element.
 - **A title made up** (`c:autoTitleDeleted`, §21.2.2.10): a chart without a `c:title` is called by its one series, where the series has a name and the element says 0, and in a file of 2007 also where it is absent; elsewhere
   absent is a 1. Until `ch13` was printed no such chart was believed to have a title. Measured in `ch13`: "S1" in both books with 0, in that of 2007 alone without the element, bold, 18 pt there and 10 in the later one, the plot under it.
   LibreOffice 26.8 has the same rule. It and Ream call a pie of several series by the first, which it shows alone: inferred for Excel, as is that a series without a name gives none. Open: a `c:title` without words in a
@@ -7741,7 +7747,7 @@ A title that states no size was set at the chart's text size. Excel for Mac 16.1
 - **Copies:** a size the file leaves to the application stays unsaid (`Chart.automatic.titlePt`), and the chart's own size is written even where it is the usual 10 pt, because the title goes by it.
 - **Counted** in the 71 corpus files with charts: seven change by default, the bar, line, pie, radar and scatter chart decks (.pptx, 18 to 21.6 pt), 60509 and WithThreeCharts (.xlsx, 10 to 18), and nine under
   LibreOffice's profile, the same and fdo76098 and fdo78474 (.docx). Looked at beside LibreOffice's pages: each title is as large as there. No corpus title is without paragraph properties.
-- **Inferred:** that PowerPoint and Word do as Excel does.
+- **Word** sets a typed title without paragraph properties at 18 pt in Arial too, of any version (`chw-16`, `chw-12`, `chw-m12`), and the made up one of 2007 at 12 where the chart says 10. **Inferred:** the rest of it for Word, and all for PowerPoint.
 - **Skills:** none. `scope.md` says it now.
 - **Checks:** `tests/chart-text.test.ts` (3 and one corrected) and `tests/chart-copy-unsaid.test.ts` (5).
 

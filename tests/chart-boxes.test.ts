@@ -303,7 +303,7 @@ describe('boxes on a page', () => {
         `${without(0)}<c:legendEntry><c:idx val="2"/>${FACE}</c:legendEntry>${over('1')}${BOX}`,
       ),
       title: titled('Sales', over('1') + BOX),
-      axisTitle: titled('Value', BOX),
+      axisTitle: titled('Value', over('0') + BOX),
     });
     const xml = chartSpaceXml(chart);
     expect(chartFaults(xml)).toEqual([]);

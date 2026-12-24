@@ -3613,7 +3613,7 @@ export interface Chart {
   /** What its titles and its legend stand on; absent, on nothing of their own. */
   readonly boxes?: { readonly [TPart in keyof ChartPlacements]?: ChartBox };
   /** §21.2.2.132 `c:overlay` — what lies over the plot, which leaves it no room. */
-  readonly overlaid?: { readonly title?: true; readonly legend?: true };
+  readonly overlaid?: { readonly [TPart in keyof ChartPlacements]?: true };
   readonly barDir?: 'col' | 'bar'; // c:barDir (bar charts)
   /** How the series of its own kind over its primary axes stand together; for the others see {@link groups}. */
   readonly grouping?: 'clustered' | 'stacked' | 'percentStacked' | 'standard';

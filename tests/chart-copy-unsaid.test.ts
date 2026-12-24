@@ -209,7 +209,8 @@ describe('a chart copied into a file without its theme', () => {
 
   it('has its title made up again, as large as it was', () => {
     const xml = chartSpaceXml(read(xmlOf({ title: `<c:title>${text(' sz="1600"')}</c:title>` })));
-    expect(xml).toContain('<c:title><c:overlay val="0"/><c:txPr>');
+    // It lay over the plot, which it did not say.
+    expect(xml).toContain('<c:title><c:overlay val="1"/><c:txPr>');
     expect(xml).toContain('<a:defRPr sz="1600"></a:defRPr>');
   });
 

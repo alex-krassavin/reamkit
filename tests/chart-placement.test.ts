@@ -25,7 +25,7 @@ const layout = (values: Record<string, number | string>, modes = EDGE): string =
     .join('')}</c:manualLayout></c:layout>`;
 const title = (text: string, place = '', body = '<a:bodyPr/>'): string =>
   `<c:title><c:tx><c:rich>${body}<a:p><a:r><a:rPr sz="1000"/><a:t>${text}</a:t></a:r></a:p>` +
-  `</c:rich></c:tx>${place}</c:title>`;
+  `</c:rich></c:tx>${place}<c:overlay val="0"/></c:title>`;
 interface Parts {
   readonly names?: ReadonlyArray<string>;
   readonly title?: string;
