@@ -23,9 +23,9 @@ import { isCfb, openCfb, withStreams } from '@/core/ole/cfb';
 type Streams = ReadonlyMap<string, Uint8Array>;
 
 /** What keeps a file shut. */
-interface Lock {
-  /** Its streams, readable; throws {@link WrongPasswordError} for another's password. */
-  readonly open: (password: string) => Streams;
+export interface OfficeLock<T = Uint8Array> {
+  /** What is behind it; throws {@link WrongPasswordError} for another's password. */
+  readonly open: (password: string) => T;
   /**
    * The password its program locks a file with that nobody was to be kept from
    * reading, and tries by itself before it asks.
@@ -64,49 +64,34 @@ function utf16(text: string): Uint8Array {
   return out;
 }
 
-/**
- * Whether bytes are a .xls, .doc or .ppt that asks for a password to open.
- *
- * @param bytes The file.
- */
-export function isLockedBinary(bytes: Uint8Array): boolean {
-  return lockOf(bytes) !== undefined;
-}
-
 /** Excel's own password, for a workbook that is only protected from changes (§2.4.2.2). */
 export const EXCEL_OWN_PASSWORD = 'VelvetSweatshop';
 
 /** PowerPoint's, for a deck with a password to modify and none to open (§2.4.2.3). */
-export const POWERPOINT_OWN_PASSWORD = '/01Hannes Ruescher/01';
-
-/** The error of a file that asks for a password and got none. */
-export const needsPassword = (): WrongPasswordError =>
-  new WrongPasswordError('This Office document needs a password to open — pass it as `password`');
+const POWERPOINT_OWN_PASSWORD = '/01Hannes Ruescher/01';
 
 /**
- * A .xls, .doc or .ppt with its lock taken off.
+ * The lock of a `.xls`, `.doc` or `.ppt` with a password to open.
  *
- * @param bytes    The file.
- * @param password The password to open it with, if the caller has one.
- * @returns The same file with its streams readable; the bytes themselves where it has no lock.
- * @throws WrongPasswordError when the password is not the file's, or none was given
- *   where one is needed, and Error when it is locked in a way this reader does not know.
+ * @param bytes The file.
+ * @returns What opens it to the same file with its streams readable, and throws an
+ *   Error for a lock this reader does not know; nothing for a file that has none.
  */
-export function unlockBinary(bytes: Uint8Array, password = ''): Uint8Array {
+export function binaryLock(bytes: Uint8Array): OfficeLock | undefined {
   const lock = lockOf(bytes);
-  if (!lock) return bytes;
-  const key = password === '' ? lock.ownPassword : password;
-  if (key === undefined) throw needsPassword();
-  try {
-    return withStreams(bytes, lock.open(key));
-  } catch (error) {
-    if (error instanceof WrongPasswordError && password === '') throw needsPassword();
-    if (error instanceof RangeError) throw new Error('The encryption of this file is damaged');
-    throw error;
-  }
+  if (!lock) return undefined;
+  const open = (password: string): Uint8Array => {
+    try {
+      return withStreams(bytes, lock.open(password));
+    } catch (error) {
+      if (error instanceof RangeError) throw new Error('The encryption of this file is damaged');
+      throw error;
+    }
+  };
+  return { ...lock, open };
 }
 
-function lockOf(bytes: Uint8Array): Lock | undefined {
+function lockOf(bytes: Uint8Array): OfficeLock<Streams> | undefined {
   if (!isCfb(bytes)) return undefined;
   try {
     const cfb = openCfb(bytes);
@@ -278,7 +263,7 @@ const CLEAR_RECORDS: ReadonlySet<number> = new Set([
 /** The number of no record, which every reader passes over. */
 const REC_NONE = 0x0fff;
 
-function workbookLock(cfb: Cfb): Lock | undefined {
+function workbookLock(cfb: Cfb): OfficeLock<Streams> | undefined {
   const stream = cfb.readStream('Workbook');
   if (!stream || stream.length < 8) return undefined;
   const view = viewOf(stream);
@@ -343,7 +328,7 @@ const [FIB_VERSION, FIB_FLAGS, FIB_KEY] = [2, 10, 14];
 /** The head of the WordDocument stream that is never ciphered. */
 const CLEAR_FIB = 68;
 
-function documentLock(cfb: Cfb): Lock | undefined {
+function documentLock(cfb: Cfb): OfficeLock<Streams> | undefined {
   const main = cfb.readStream('WordDocument');
   if (!main || main.length < CLEAR_FIB) return undefined;
   const view = viewOf(main);
@@ -395,7 +380,7 @@ const RT_PERSIST_DIRECTORY = 0x1772;
 const RT_CRYPT_SESSION = 0x2f14;
 const TOKEN_PLAIN = 0xe391c05f;
 
-function deckLock(cfb: Cfb): Lock | undefined {
+function deckLock(cfb: Cfb): OfficeLock<Streams> | undefined {
   const user = cfb.readStream('Current User');
   const deck = cfb.readStream('PowerPoint Document');
   if (!user || !deck || user.length < 20) return undefined;

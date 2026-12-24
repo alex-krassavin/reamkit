@@ -194,6 +194,18 @@ describe('what the program locks with a password of its own', () => {
     expect(reading(lockPpt(PPT, POWERPOINT))).toEqual(reading(PPT));
   });
 
+  it('opens with another password too, tried after the caller’s, and had no lock', async () => {
+    const files = [
+      [lockXls(XLS, EXCEL, 'rc4'), XLS],
+      [lockPpt(PPT, POWERPOINT), PPT],
+    ] as const;
+    for (const [locked, plain] of files) {
+      expect(reading(locked, PASSWORD)).toEqual(reading(plain));
+      const { losses } = await convert(locked, { to: 'docx', password: PASSWORD });
+      expect(losses).toEqual((await convert(plain, { to: 'docx' })).losses);
+    }
+  });
+
   it('and only that: neither is tried on another format', () => {
     const others = [
       lockDoc(DOC, EXCEL, 'rc4'),
@@ -203,6 +215,7 @@ describe('what the program locks with a password of its own', () => {
     ];
     for (const locked of others) {
       expect(() => Ream.parse(locked)).toThrow(WrongPasswordError);
+      expect(() => Ream.parse(locked, { password: PASSWORD })).toThrow(/^Wrong password/);
     }
   });
 });

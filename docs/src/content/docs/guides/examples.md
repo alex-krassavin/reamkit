@@ -209,7 +209,7 @@ const doc = Ream.parse(bytes, { password });
 
 Some files need no password though they are encrypted: Excel locks some workbooks,
 and PowerPoint some old decks, with a password of its own, which it tries before it
-asks, and so does Ream.
+asks, and so does Ream, after the one you pass.
 
 A Word or Excel file written from a locked file opens without a password. That is a
 loss of the feature `encryption`, so `strict` refuses it; a PDF or a page has no lock

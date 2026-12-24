@@ -2,17 +2,15 @@
 
 import type { Loss } from '@/core/ir';
 import { FEATURES } from '@/core/ir';
-import { isLocked } from '@/core/crypto/offcrypto';
 
 /**
  * The loss of an Office file that is written from one with a password: it opens without.
  *
- * @param bytes    The file that is read.
- * @param password The password the caller gave.
+ * @param wasLocked Whether a password somebody chose opened the file that is read.
  * @returns The loss; none for a file nobody was kept from reading.
  */
-export function lockLosses(bytes: Uint8Array, password: string | undefined): ReadonlyArray<Loss> {
-  if (!isLocked(bytes, password)) return [];
+export function lockLosses(wasLocked: boolean): ReadonlyArray<Loss> {
+  if (!wasLocked) return [];
   return [
     {
       severity: 'dropped',

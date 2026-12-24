@@ -95,6 +95,15 @@ describe('createConverter opens a protected Office package', () => {
     expect(text((await convert(own, { to: 'md' })).bytes)).toContain('behind a lock');
     expect(Ream.parse(own).format).toBe('xlsx');
   });
+
+  it('…and after the caller’s, which such a workbook does not have', async () => {
+    const own = encryptPackage(XLSX, 'VelvetSweatshop');
+    const { bytes, losses } = await convert(own, { to: 'xlsx', password: PASSWORD });
+    const plain = await convert(XLSX, { to: 'xlsx' });
+    expect(Buffer.from(bytes).equals(Buffer.from(plain.bytes))).toBe(true);
+    expect(losses).toEqual(plain.losses);
+    expect(Ream.parse(own, { password: PASSWORD }).losses).toEqual(plain.losses);
+  });
 });
 
 describe('createConverter opens a protected PDF', () => {

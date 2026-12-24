@@ -143,9 +143,11 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
       if (reader) return reader;
       throw new Error('Unrecognized input format (no registered reader sniffs these bytes)');
     };
+    let wasLocked = false;
     const read = (): ReadResult<SourceDoc> => {
-      const source = openPackage(bytes, password);
-      return known(source).read(source, {
+      const opened = openPackage(bytes, password);
+      wasLocked = opened.wasLocked;
+      return known(opened.bytes).read(opened.bytes, {
         ...(password !== undefined ? { password } : {}),
         ...(rest.now ? { now: rest.now } : {}),
       });
@@ -159,7 +161,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
       );
       losses.push(...readLosses);
       const out = writeDocx(flow);
-      losses.push(...out.losses, ...lockLosses(bytes, password));
+      losses.push(...out.losses, ...lockLosses(wasLocked));
       if (strict && losses.length > 0) throw new ConversionLossError(losses[0]!);
       return { bytes: out.bytes, losses };
     }
@@ -204,7 +206,7 @@ export function createConverter(opts: CreateConverterOptions = {}): Converter {
         throw new Error("to: 'xlsx' requires a spreadsheet input; a flow document has no grid");
       }
       const out = writeXlsx(doc);
-      losses.push(...out.losses, ...lockLosses(bytes, password));
+      losses.push(...out.losses, ...lockLosses(wasLocked));
       if (strict && losses.length > 0) throw new ConversionLossError(losses[0]!);
       return { bytes: out.bytes, losses };
     }

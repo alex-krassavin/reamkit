@@ -1466,9 +1466,9 @@ the leaning italic (cs1). The builder that repeats a row by language is
   LibreOffice ciphers the BOF of a chart inside a sheet, which [MS-XLS] forbids; both are read.
 - **By the specification only (inferred):** all of `.ppt`, which LibreOffice cannot open locked (a published reader, msoffcrypto-tool, takes the heads of objects and their keys the same way, and leaves `Pictures` alone); the CryptoAPI's key of 40 bits;
   header version 2.2 (Office 2002 and 2003), which LibreOffice refuses and which differs from 3.2 and 4.2 in its number only.
-- **Passwords:** the caller's, and nothing is guessed. Without one the format's own documented default is tried, as for an `.xlsx`: `VelvetSweatshop` for an `.xls` (§2.4.2.2), PowerPoint's for a `.ppt` with a password to modify (§2.4.2.3), none for a `.doc`.
+- **Passwords:** the caller's first, then the format's own documented default, then the error, for an `.xlsx` alike (the maintainer's decision); nothing is guessed. The defaults: `VelvetSweatshop` for an `.xls` (§2.4.2.2), PowerPoint's for a `.ppt` with a password to modify (§2.4.2.3), none for a `.doc`.
   In an XOR lock the letters are single bytes: the low byte of each, then the ten code pages of Windows. No error, loss or output has the password (tested).
-- **A Word or Excel file written from one** has no lock, and that is the loss of the feature `encryption`, as for the packages. Not for the two defaults.
+- **A Word or Excel file written from one** has no lock, and that is the loss of the feature `encryption`, as for the packages. Not where a default opened the file: `openPackage` says which password did, and `lockLosses` takes that, not the caller's password.
 - **`isEncryptedPackage`** says yes for the three as well. `detect` names their format, since the heads are in the clear.
 - **Not opened:** a `.doc` of Word 6 and 95, whose loss is as it was. The encrypted copy of title and author (CryptoAPI, §2.3.5.4) is not read, nor is the plain one of any binary file.
 - **Corpus:** nothing changes: none of its 45 compound files is a locked binary one.

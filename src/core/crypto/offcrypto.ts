@@ -15,6 +15,7 @@
 // Decryption only — nothing here writes an encrypted document. The .xls, .doc and
 // .ppt, which lock themselves in other ways, are binary-lock.ts's.
 
+import type { OfficeLock } from '@/core/crypto/binary-lock';
 import { openCfb } from '@/core/ole/cfb';
 import {
   aesCbcDecrypt,
@@ -24,13 +25,7 @@ import {
   sha384,
   sha512,
 } from '@/core/crypto/primitives';
-import {
-  EXCEL_OWN_PASSWORD,
-  POWERPOINT_OWN_PASSWORD,
-  isLockedBinary,
-  needsPassword,
-  unlockBinary,
-} from '@/core/crypto/binary-lock';
+import { EXCEL_OWN_PASSWORD, binaryLock } from '@/core/crypto/binary-lock';
 import { WrongPasswordError } from '@/core/crypto/password-error';
 
 export { WrongPasswordError };
@@ -43,7 +38,7 @@ export { WrongPasswordError };
  * @param bytes The file.
  */
 export function isEncryptedPackage(bytes: Uint8Array): boolean {
-  return holdsPackage(bytes) || isLockedBinary(bytes);
+  return lockOf(bytes) !== undefined;
 }
 
 /** Whether the bytes are an OOXML package encrypted per ECMA-376 §2.3. */
@@ -56,42 +51,49 @@ function holdsPackage(bytes: Uint8Array): boolean {
   }
 }
 
-/**
- * The document of a file as a reader takes it: the package inside an encrypted
- * one, a `.xls`, `.doc` or `.ppt` with its lock taken off, and the bytes themselves
- * of anything else.
- *
- * @param bytes    The file, encrypted or not.
- * @param password The password to open it with, if the caller has one.
- * @returns The bytes a reader sniffs.
- * @throws WrongPasswordError when the password does not open the file, or none
- * was given where one is needed.
- */
-export function openPackage(bytes: Uint8Array, password = ''): Uint8Array {
-  if (!holdsPackage(bytes)) return unlockBinary(bytes, password);
-  if (password !== '') return decryptPackage(bytes, password);
-  try {
-    return decryptPackage(bytes, EXCEL_OWN_PASSWORD);
-  } catch (error) {
-    if (!(error instanceof WrongPasswordError)) throw error;
-    throw needsPassword();
-  }
+/** The lock of an Office document. Which of the three a package holds is not told outside it. */
+const lockOf = (bytes: Uint8Array): OfficeLock | undefined =>
+  holdsPackage(bytes)
+    ? { open: (password) => decryptPackage(bytes, password), ownPassword: EXCEL_OWN_PASSWORD }
+    : binaryLock(bytes);
+
+/** A file as its reader takes it. */
+export interface OpenedPackage {
+  /**
+   * The package inside an encrypted one, a `.xls`, `.doc` or `.ppt` with its lock taken
+   * off, and the bytes themselves of anything else.
+   */
+  readonly bytes: Uint8Array;
+  /** Whether a password somebody chose opened it; its program's own keeps nobody out. */
+  readonly wasLocked: boolean;
 }
 
 /**
- * Whether a file {@link openPackage} opens is locked by a password somebody chose.
+ * Opens an Office document that may be encrypted: with the caller's password, and then
+ * with the one its program tries by itself.
  *
- * @param bytes    The file.
- * @param password The password it was opened with, if the caller gave one.
- * @returns False for a file that has only its program's own, which keeps nobody out.
+ * @param bytes    The file, encrypted or not.
+ * @param password The password to open it with, if the caller has one.
+ * @returns The bytes a reader sniffs, and whether they were locked.
+ * @throws WrongPasswordError when the password does not open the file, or none
+ * was given where one is needed, and Error when it is encrypted in a way we do not know.
  */
-export function isLocked(bytes: Uint8Array, password = ''): boolean {
-  return (
-    password !== '' &&
-    password !== EXCEL_OWN_PASSWORD &&
-    password !== POWERPOINT_OWN_PASSWORD &&
-    isEncryptedPackage(bytes)
-  );
+export function openPackage(bytes: Uint8Array, password = ''): OpenedPackage {
+  const lock = lockOf(bytes);
+  if (!lock) return { bytes, wasLocked: false };
+  for (const key of new Set([password, lock.ownPassword ?? ''])) {
+    if (key === '') continue;
+    try {
+      return { bytes: lock.open(key), wasLocked: key !== lock.ownPassword };
+    } catch (error) {
+      if (!(error instanceof WrongPasswordError)) throw error;
+    }
+  }
+  throw password === ''
+    ? new WrongPasswordError(
+        'This Office document needs a password to open — pass it as `password`',
+      )
+    : new WrongPasswordError();
 }
 
 /**

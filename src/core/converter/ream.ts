@@ -244,7 +244,7 @@ export class Ream {
     // ECMA-376 §2.3 — an encrypted package is an OLE container holding the whole
     // OPC zip as ciphertext, which every reader correctly declines. Given the
     // password it opens here, and what comes out is an ordinary document.
-    const source = openPackage(bytes, options.password);
+    const { bytes: source, wasLocked } = openPackage(bytes, options.password);
     const reader = readers.find((r) => r.sniff(source));
     if (!reader) {
       throw new Error(
@@ -276,7 +276,7 @@ export class Ream {
       reflow,
       losses,
       dated,
-      lockLosses(bytes, options.password),
+      lockLosses(wasLocked),
     );
   }
 
