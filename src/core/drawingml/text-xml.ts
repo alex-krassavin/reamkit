@@ -150,45 +150,88 @@ interface Marker {
 class ListMarkers {
   private readonly indents: ReadonlyArray<number>;
   /** Of each level the number its list begins with, how it is set, and the next one. */
-  private readonly counted: Array<{ type: string; startAt: number; next: number } | undefined> = [];
+  private readonly counted: Array<Counted | undefined> = [];
+  private asked = 0;
 
-  constructor(paragraphs: ReadonlyArray<Paragraph>) {
+  constructor(private readonly paragraphs: ReadonlyArray<Paragraph>) {
     const listed = paragraphs.filter((p) => p.runs.some((run) => run.listMarker === true));
     const indents = listed.map((p) => p.properties.indentLeft ?? 0);
     this.indents = [...new Set(indents)].sort((a, b) => a - b).slice(0, 9);
   }
 
   /** The marker of the paragraph after those asked about before. */
-  next({ properties, runs }: Paragraph): Marker | undefined {
+  next(paragraph: Paragraph): Marker | undefined {
+    this.asked++;
+    const { runs } = paragraph;
     const [marker] = runs.filter((run) => run.listMarker === true);
-    if (!marker) return undefined;
-    const level = Math.max(0, this.indents.indexOf(properties.indentLeft ?? 0));
-    const text = runs
-      .filter((run) => run.listMarker === true)
-      .map((run) => run.text)
-      .join('')
-      .trim();
+    if (!marker) return isEmpty(paragraph) ? this.passedOver(paragraph) : undefined;
+    const level = this.levelOf(paragraph);
     const led = runs.find((run) => run.listMarker !== true)?.properties;
-    return { level, xml: markerLook(marker.properties, led) + this.kind(text, level) };
+    return {
+      level,
+      xml: markerLook(marker.properties, led) + this.kind(markerText(paragraph), level),
+    };
+  }
+
+  private levelOf({ properties }: Paragraph): number {
+    return Math.max(0, this.indents.indexOf(properties.indentLeft ?? 0));
+  }
+
+  // An empty paragraph shows no number and takes none, but ends the list it stands in
+  // unless it says the same of its numbers. It does where the next words go on in it.
+  private passedOver(paragraph: Paragraph): Marker | undefined {
+    const after = this.paragraphs.slice(this.asked).find((one) => !isEmpty(one));
+    const level = after && this.levelOf(after);
+    const open = level === undefined ? undefined : this.counted[level];
+    const { type, number } = numberOf(after ? markerText(after) : '');
+    const goesOn = open !== undefined && open.type === type && open.next === number;
+    if (!goesOn || (paragraph.listPlace?.level ?? this.levelOf(paragraph)) !== level) {
+      return undefined;
+    }
+    return { level, xml: autoNumXml(open) };
   }
 
   // §21.1.2.4.1 `a:buAutoNum`, §21.1.2.4.3 `a:buChar`. Paragraphs of one list say
   // the same number to begin with, and are counted on.
   private kind(text: string, level: number): string {
     this.counted.length = level + 1;
-    const [, digits, after] = /^(\d{1,5})([.)]?)$/.exec(text) ?? [];
-    if (digits === undefined) {
+    const { type, number } = numberOf(text);
+    if (number === undefined) {
       this.counted[level] = undefined;
       return `<a:buChar char="${escapeAttr(text || '•')}"/>`;
     }
-    const number = Number(digits);
-    const type = after === '.' ? 'arabicPeriod' : after === ')' ? 'arabicParenR' : 'arabicPlain';
     const before = this.counted[level];
     const isNext = before?.type === type && before.next === number;
-    const startAt = isNext ? before.startAt : number;
-    this.counted[level] = { type, startAt, next: number + 1 };
-    return `<a:buAutoNum type="${type}"${startAt > 1 ? ` startAt="${String(startAt)}"` : ''}/>`;
+    const counted = { type, startAt: isNext ? before.startAt : number, next: number + 1 };
+    this.counted[level] = counted;
+    return autoNumXml(counted);
   }
+}
+
+/** A list that is open: how its numbers are set, its first one and the next. */
+interface Counted {
+  readonly type: string;
+  readonly startAt: number;
+  readonly next: number;
+}
+
+const autoNumXml = ({ type, startAt }: Counted): string =>
+  `<a:buAutoNum type="${type}"${startAt > 1 ? ` startAt="${String(startAt)}"` : ''}/>`;
+
+const markerText = ({ runs }: Paragraph): string =>
+  runs
+    .filter((run) => run.listMarker === true)
+    .map((run) => run.text)
+    .join('')
+    .trim();
+
+const isEmpty = ({ runs }: Paragraph): boolean => runs.every((run) => run.text === '');
+
+/** A marker's number and how it is set; no number for one that is none. */
+function numberOf(marker: string): { readonly type: string; readonly number?: number } {
+  const [, digits, after] = /^(\d{1,5})([.)]?)$/.exec(marker) ?? [];
+  const type = after === '.' ? 'arabicPeriod' : after === ')' ? 'arabicParenR' : 'arabicPlain';
+  return digits === undefined ? { type } : { type, number: Number(digits) };
 }
 
 // §21.1.2.4.4/.5/.10 — how a marker looks, where it is not as the words after it.

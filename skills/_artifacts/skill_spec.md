@@ -2664,6 +2664,10 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   read, 4 workbooks have one, and 57826 is Arial and centred by it; the ground of a diagram
   (`dgm:bg`) is left out when its stored drawing is used (tdf83671); the words of tdf151818 are
   white on white, as its stored drawing says, where LibreOffice takes the diagram's own colours.
+- **Lists, 2026-12-24 (v1 after a8ddfe5):** an empty paragraph in a list says the numbering of the list again where the next words go on in
+  it (`passedOver`, `src/core/drawingml/text-xml.ts`). It shows no number and takes none, but without that it ends the list, by the rule of
+  probe i8n, and the item after it began anew: WithTextBox2.xlsx had 3 in place of 4. Of 164 workbooks with drawings that one is written
+  otherwise, of 836 Word files and decks written as `.docx` none.
 - **Not asked of Excel:** whether it shows what we write as it showed the original.
 
 ### What lies over the cells of a written workbook is told of by name — 2026-12-23, reamkit 1.40.0 (v1 after 05ae07e)

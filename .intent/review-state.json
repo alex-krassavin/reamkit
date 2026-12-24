@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "7632dedbda3807d73f61b3dda751e7972a2914a541c177a3cab6cd40c6a0aaa1",
+      "fingerprint": "7a8e01d4b3c996bbc81870047cc9649c9b326f5bcb5edcb8611fab6b4501e340",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "0ccea7f017450d382fac337be32e31c6aa02f3c84398f98f5eb8309f25313997",
+        "skills/_artifacts/skill_spec.md": "c2bfff4ab87f78d1f03cb64b8ac0ed21d05610f1d0ae7129a6750a86789bc2e8",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "72ee3183b18e93bc8bc99fbf01aa5dddbea9849a",
+      "head": "ad4963a47a5c65ed4c50c8221c7442d32dd2b0bd",
       "outcome": "updated",
-      "reason": "three fixes to written .docx copies of decks; no skill speaks of them, the spec does",
+      "reason": "Rebased; the skills' sources that changed since were reviewed with their own commits",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 72ee3183b18e93bc8bc99fbf01aa5dddbea9849a"
+        "Changed: skills/_artifacts/skill_spec.md"
       ]
     }
   }

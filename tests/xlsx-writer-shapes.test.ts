@@ -392,6 +392,28 @@ describe('the words of a shape in a written sheet', () => {
     expect(now).toContain('marL="457200" lvl="1"');
   });
 
+  it('are numbered on past an empty paragraph as deep in the list', () => {
+    const deeper = (inner: string): string =>
+      `<a:p><a:pPr marL="457200" lvl="1" indent="-228600"><a:buAutoNum type="arabicPeriod" startAt="3"/></a:pPr>${inner}</a:p>`;
+    const words = '<a:r><a:rPr sz="1000"/><a:t>x</a:t></a:r>';
+    const { now } = written(
+      item('marL="228600" indent="-228600"><a:buAutoNum type="arabicPeriod"/>', 'x') +
+        deeper(words) +
+        deeper('<a:endParaRPr sz="1000"/>') +
+        deeper(words),
+    );
+    expect(now.match(/<a:buAutoNum type="arabicPeriod" startAt="3"\/>/g)).toHaveLength(3);
+  });
+
+  it('are numbered anew past an empty paragraph that ends the list', () => {
+    const one = (inner: string): string =>
+      item('marL="228600" indent="-228600"><a:buAutoNum type="arabicPeriod"/>', inner);
+    const { now } = written(
+      one('x') + one('y') + '<a:p><a:endParaRPr sz="1000"/></a:p>' + one('z'),
+    );
+    expect(now.match(/<a:buAutoNum/g)).toHaveLength(3);
+  });
+
   it('are marked in the colour, the size and the face of their markers', () => {
     const { now } = written(
       item(
