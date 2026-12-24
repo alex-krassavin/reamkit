@@ -6254,6 +6254,19 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/hidden-cell-marks.test.ts`.
 
+### A bullet wider than its indent in a written .docx — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** on a slide the words begin right behind a bullet wider than the room its indent leaves it. In Word the tab
+  between the two goes on to the next stop, up to half an inch away. The writer left the tab out for a picture only,
+  whose width it knows; now it does for characters too, by the widths of the standard faces (`bulletWide`): the face's own
+  for Arial, Times New Roman and Courier New, Helvetica's for others, Zapf Dingbats' for what those lack. Calibri's • is
+  0.498 of the size, a face of text has ● ■ and their like at 0.604 and ▪ ▫ at 0.354 (Arimo, Tinos and Carlito alike). A
+  character of no known width keeps its tab.
+- **Counted by the layout itself:** 62 such points in 9 of 496 decks (12 of them ➥ at 27.9 pt in an indent of 18, in
+  2cade576….ppt; 187 more have no indent, which had no tab before). None is within a point of its indent, so an
+  estimate tells them apart. The copies of 8 decks change by it, none its page count.
+- **Skills, docs:** none; no option changes.
+
 ### A diagram's words in a written .docx at the size that fits — 2026-12-24, reamkit 1.40.1 (v1 after a79ca20)
 
 - **Change:** the words of a SmartArt our engine laid out ask for up to 65 pt and leave the shrinking to who draws the box

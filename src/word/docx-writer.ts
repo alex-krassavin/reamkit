@@ -2892,7 +2892,7 @@ interface StatedBlock {
  * PowerPoint sets them, and a bullet that fills its indent, or has none, right
  * before its words. The blanks the run of one with no indent ends in part the
  * two where nothing is laid out, and Word's tab after one that fills its indent
- * goes to the next stop. How wide a bullet is is known of a picture alone.
+ * goes to the next stop.
  */
 function slideBlocks(
   blocks: ReadonlyArray<BodyElement>,
@@ -2904,7 +2904,7 @@ function slideBlocks(
     const runs = paragraph.runs.map((run, i) => {
       const room = run.listMarker === true ? run.listMarkerIndentPt : undefined;
       const picture = paragraph.runs[i - 1]?.inlineImage;
-      return room !== undefined && room <= (picture?.width ?? 0)
+      return room !== undefined && room <= (picture?.width ?? 0) + bulletWide(run)
         ? { ...run, text: run.text.trimEnd() }
         : run;
     });
@@ -2912,6 +2912,30 @@ function slideBlocks(
     return { el: { ...el, paragraph: { ...paragraph, properties, runs } }, lower, raised };
   });
 }
+
+/** About how wide a slide's bullet is, in points, without the tab its run ends in. */
+function bulletWide({ text, properties }: Run): number {
+  const { fontFamily, fontSizePt = 0, bold } = properties;
+  const family = fontFamily?.ascii ?? '';
+  const face = standardFace(bold ? `${family} Bold` : family) ?? 'Helvetica';
+  const letter = (char: string): number =>
+    (isCalibri(family) && char === '•' ? 498 : undefined) ??
+    standardWidth(face, -1, char) ??
+    TEXT_SHAPES_WIDE.find(([shapes]) => shapes.test(char))?.[1] ??
+    standardWidth('ZapfDingbats', -1, char) ??
+    0;
+  return ([...text].reduce((sum, char) => sum + letter(char), 0) * fontSizePt) / 1000;
+}
+
+/** How wide faces of text have ▪ ▫, and ● ■ and their like, narrower than the Dingbats. */
+const TEXT_SHAPES_WIDE: ReadonlyArray<readonly [RegExp, number]> = [
+  [/[\u25aa\u25ab]/u, 354],
+  [/[\u25a0-\u25ff]/u, 604],
+];
+
+/** Whether a family is Calibri, or Carlito, the open face of its widths. */
+const isCalibri = (family: string | undefined): boolean =>
+  /^\s*(?:calibri|carlito)\b/iu.test(family ?? '');
 
 /**
  * A slide's paragraph, its lines stated so that Word sets them as high as
@@ -3469,8 +3493,7 @@ const DEFAULT_SLIDE_SIZE_PT = 18;
  * English stay within in Carlito, the open face of its widths.
  */
 function nearlyAsWideLetter(run: RunProperties): (char: string) => number {
-  const isCalibri = /^\s*(?:calibri|carlito)\b/iu.test(run.fontFamily?.ascii ?? '');
-  return atMostWideLetter(run, isCalibri ? 1.07 : undefined);
+  return atMostWideLetter(run, isCalibri(run.fontFamily?.ascii) ? 1.07 : undefined);
 }
 
 /** How wide a letter is at the most in a run's face, in shares of the size. */

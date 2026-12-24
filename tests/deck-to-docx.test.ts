@@ -159,6 +159,37 @@ describe('a deck written as a Word document', () => {
     expect(await between(13)).not.toContain('<w:tab/>');
   });
 
+  it('sets a character wider than its indent right before its words', async () => {
+    // Word's tab would go on to the next stop, half an inch away.
+    const between = async (
+      char: string,
+      indent: number,
+      face = 'Arial',
+      b = '',
+    ): Promise<string> => {
+      const words =
+        `<a:p><a:pPr marL="${40 * EMU}" indent="${-indent * EMU}"><a:buFont typeface="${face}"/>` +
+        `<a:buChar char="${char}"/></a:pPr><a:r><a:rPr sz="2000"${b}/><a:t>word</a:t></a:r></a:p>`;
+      const xml = await documentOf(box(words));
+      return xml.slice(xml.indexOf(char), xml.indexOf('word<')).replace(/<(?!w:tab)[^>]*>/gu, '');
+    };
+    // At 20 points • is 7 wide and in Calibri 9.96, ▪ 7.1, ● 12.1, ➥ 18.6, W in Times New Roman 18.9 and bold 20.
+    expect(await between('•', 8)).toBe('•<w:tab/>');
+    expect(await between('•', 6)).toBe('•');
+    expect(await between('•', 10, 'Calibri')).toBe('•<w:tab/>');
+    expect(await between('•', 9, 'Calibri')).toBe('•');
+    expect(await between('▪', 8)).toBe('▪<w:tab/>');
+    expect(await between('▪', 7)).toBe('▪');
+    expect(await between('●', 13)).toBe('●<w:tab/>');
+    expect(await between('●', 12)).toBe('●');
+    expect(await between('➥', 19)).toBe('➥<w:tab/>');
+    expect(await between('➥', 18)).toBe('➥');
+    expect(await between('W', 19.5, 'Times New Roman')).toBe('W<w:tab/>');
+    expect(await between('W', 19.5, 'Times New Roman', ' b="1"')).toBe('W');
+    // How wide a letter of another script is, is not known, and it keeps its tab.
+    expect(await between('字', 13)).toBe('字<w:tab/>');
+  });
+
   it('sets a bullet with no indent right before its words', async () => {
     const bullet = async (indent: string): Promise<string> => {
       const words = `<a:p><a:pPr${indent}><a:buChar char="•"/></a:pPr><a:r><a:t>word</a:t></a:r></a:p>`;
