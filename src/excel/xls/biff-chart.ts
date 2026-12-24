@@ -14,6 +14,7 @@ import type {
   ChartBarShape,
   ChartBox,
   ChartBubbles,
+  ChartDataLabels,
   ChartDataPoint,
   ChartDateAxis,
   ChartDepthView,
@@ -67,7 +68,8 @@ import { isSerial, printsDate } from '@/core/drawingml/chart-date-axis';
 import { formatterOf } from '@/core/drawingml/chart-geometry';
 import { withFill } from '@/core/drawingml/chart-fill';
 import { AUTO_DOWN_BAR, AUTO_UP_BAR, pointsPerSeries } from '@/core/drawingml/chart-parser';
-import { legendPlace, plotPlace, titlePlace } from '@/excel/xls/biff-chart-places';
+import { NO_LABELS, hasLabelKeys, seriesLabels } from '@/excel/xls/biff-chart-labels';
+import { axesFrame, legendPlace, plotPlace, titlePlace } from '@/excel/xls/biff-chart-places';
 import { buildBiffPalette } from '@/excel/xls/biff-styles';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
 
@@ -379,6 +381,12 @@ export function parseBiffChart(
     ),
   );
   const styleOf = textStyler(chart, host.fonts ?? [], formats);
+  const labelsOf = seriesLabels(chart, seriesNodes, {
+    styleOf,
+    formatCode,
+    seriesText: parseSeriesText,
+  });
+  const labelled: Array<ChartDataLabels | undefined> = [];
   const errorsOf = (index: number): CustomErrors => {
     const refs = seriesRefs(seriesNodes[index]!);
     const cells = refs.literal ? undefined : cellsOf(refs.values)?.flat();
@@ -449,6 +457,15 @@ export function parseBiffChart(
       ? sizeCells.map((cell) => cell?.value ?? 0)
       : cachedSizes && Array.from(cachedSizes, (n: number | undefined) => n ?? 0);
     const bubbleSizesRef = sizeCells ? referenceOf(refs.sizes) : undefined;
+    const ofArea = groupType === 'area' || group?.typeRecord?.type === REC_RADARAREA;
+    const { dataLabels: shown, ...labels } = labelsOf(index, group?.kids, ofArea, {
+      ...axesFrame(parents.find((n) => u16(n.data, 0) === (group?.secondary ? 1 : 0))),
+      lying: arrangementOf(group?.typeRecord).barDir === 'bar',
+      ...(groupType === 'pie'
+        ? { middleOf: (idx: number) => sliceMiddle(values, idx, firstAngle(group)) }
+        : {}),
+    });
+    labelled.push(shown && { ...shown, ...leadersOf(group, formats) });
     series.push({
       values,
       ...(valuesRef ? { valuesRef } : {}),
@@ -466,6 +483,7 @@ export function parseBiffChart(
       ...(barShape ? { barShape } : {}),
       ...(trendlines.length > 0 ? { trendlines } : {}),
       ...(errorBars.length > 0 ? { errorBars } : {}),
+      ...labels,
       // The ribbons of a 3-D line chart are painted as areas are.
       ...paintOf(
         formatOf(index, group),
@@ -477,6 +495,13 @@ export function parseBiffChart(
     });
   }
   if (series.length === 0) return undefined;
+  // Where its series do not all show the same, each says what it shows.
+  const [dataLabels] = labelled;
+  if (new Set(labelled.map((labels) => JSON.stringify(labels))).size > 1) {
+    for (const [i, own] of labelled.entries()) {
+      series[i] = { ...series[i]!, dataLabels: own ?? NO_LABELS };
+    }
+  }
 
   const legendNode = groups.flatMap((g) => g.kids).find((n) => n.type === REC_LEGEND);
   const title = titleOf(chart, TITLE_OF_CHART);
@@ -529,6 +554,7 @@ export function parseBiffChart(
     ...(catNumberFormat && type !== 'scatter' ? { catNumberFormat } : {}),
     ...(categoryGroups && categoryGroups.length > 0 ? { categoryGroups } : {}),
     series,
+    ...(dataLabels ? { dataLabels } : {}),
     // A chart has a legend only where it writes a Legend record: so Excel for
     // Mac writes the BIFF8 it saves from our probes x8f (none) and x8n.
     hasLegend: legendNode !== undefined,
@@ -685,6 +711,7 @@ function undrawnIn(
   // A sheet over its floor has none of ours under it.
   if (groups.some((g) => g.type === 'surface') && chart.some((n) => n.type === REC_DAT))
     found.add('dataTable');
+  if (hasLabelKeys(chart)) found.add('labelKeys');
   return [...found];
 }
 
@@ -1094,6 +1121,29 @@ function lineGroupOf(group: ChartGroup, host: FormatHost): ReadonlyArray<ChartLi
   ];
 }
 
+/** Where a pie's first slice begins, in degrees clockwise from the top. */
+const firstAngle = (group: ChartGroup | undefined): number =>
+  arrangementOf(group?.typeRecord).firstSliceAngle ?? 0;
+
+/** How far clockwise from the top the middle of a slice is, in radians. */
+function sliceMiddle(values: ReadonlyArray<number>, idx: number, firstDeg: number): number {
+  const sizes = values.map(Math.abs);
+  const sum = (part: ReadonlyArray<number>): number => part.reduce((all, v) => all + v, 0);
+  const before = sum(sizes.slice(0, idx)) + (sizes[idx] ?? 0) / 2;
+  return (firstDeg * Math.PI) / 180 + (2 * Math.PI * before) / (sum(sizes) || 1);
+}
+
+/** §2.4.194 Pie, §2.4.25 BopPop — whether a pie ties its labels to their slices, and by what line. */
+function leadersOf(
+  group: ChartGroup | undefined,
+  host: FormatHost,
+): Pick<ChartDataLabels, 'leaderLine' | 'showLeaderLines'> {
+  if (group?.typeRecord?.type !== REC_PIE) return {};
+  const leaderLine = groupLine(group, LINE_LEADER, host);
+  const showLeaderLines = (u16(group.typeRecord.data, 4) & PIE_SHOWS_LEADERS) !== 0;
+  return { showLeaderLines, ...(leaderLine ? { leaderLine } : {}) };
+}
+
 const automaticRule = (host: FormatHost): AutoLine => ({
   old: AUTO_RULE,
   themed: { colorHex: '000000', widthPt: host.theme.lineWidths[0] ?? 0.75 },
@@ -1155,6 +1205,9 @@ function customSplit(data: Uint8Array): Array<number> {
 const LINE_DROP = 0;
 const LINE_HIGH_LOW = 1;
 const LINE_SERIES = 2;
+/** …and 3 for those from a pie's slices to their labels; §2.4.194 Pie's fShowLdrLines. */
+const LINE_LEADER = 3;
+const PIE_SHOWS_LEADERS = 0x0002;
 // MS-XLS §2.4.341 ValueRange's fLog.
 const SCALE_IS_LOG = 0x20;
 

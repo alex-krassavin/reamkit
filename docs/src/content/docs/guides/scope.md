@@ -1192,7 +1192,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   10pt in its text colour, its titles bold and the chart's own a fifth larger where the chart states a size, under the chart's and each element's own
   `c:txPr`; a chart that brought its own theme along (`a:themeOverride`), or its own
   colour map, is in its colours, faces and lines, in a document or a deck as well;
-  data labels say what their switches ask, or what their author typed, in
+  data labels, an `.xls` chart's too, say what their switches ask, or what their author typed, in
   the text style of their series or their own, and stand where Excel sets them or
   where they were moved to, tied back where the chart asks for it: a pie's in
   its slices or, where they are too narrow, round it in their order, in lines of a fifth of the chart; a bar's past its end, a point's at its side; bars are as wide as `gapWidth` and

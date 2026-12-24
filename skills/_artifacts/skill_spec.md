@@ -8055,7 +8055,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Change:** the title, the axes and their titles, the legend and the data table of an .xls chart are set in the face, size, weight and slant of the Font their FontX names ([MS-XLS] §2.4.123), in the colour of their Text (§2.4.324) or, on an axis, their Tick (§2.4.327): black where that says automatic, or there is no such record.
   A part without a FontX takes the chart's default text's, else the workbook's first font, as its East Asian face did before. Every text was 9 pt in our grey, a title 14, and only its East Asian face was read.
 - **Seen** in 12843-1.xls: titles of 18 pt bold, axes of 10 pt, tables of 8 and 6. LibreOffice 26.8 sets its axes in 10 pt black as well.
-- **Not read:** a chart's data labels and the runs of a text in fonts of their own; the scale of a font in a chart whose size changed since (Fbi), the Font record being taken as it stands.
+- **Not read:** the runs of a text in fonts of their own; the scale of a font in a chart whose size changed since (Fbi), the Font record being taken as it stands.
 - **Counted** in the 71 corpus files with charts: 12843-1.xls changes, in both profiles; no other .xls of the corpus holds a chart.
 - **Skills:** none speaks of it.
 - **Checks:** `tests/xls-chart-format.test.ts`, one case more.
@@ -8103,6 +8103,24 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Lost, and said:** a picture whose image cannot be read, form controls, a ground with a pattern (drawn in one colour), as on a sheet.
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
+
+### The data labels of an .xls chart — 2026-12-24, after reamkit 1.40.1
+
+- **Was:** left out, and not told of as a loss: only the labels of trend lines were read.
+- **Now** (`src/excel/xls/biff-chart-labels.ts`) by [MS-XLS] §2.2.3.11: a point's labels hold over its series', and those over its group's; of one label DataLabExtContents (§2.4.76)
+  over the Text linked to the series or the point (§2.4.324, ObjectLink §2.4.182) over the AttachedLabel (§2.4.5) among its formats. Read are what it shows, its separator, its place
+  (`dlp`), font, colour and number format (its BRAI's, where fUnlinkedIfmt is set), the words its author typed (a Text whose fAutoText is 0), one deleted (fDeleted, or an AttachedLabel of a
+  point that shows nothing), and a pie's leader lines (Pie's fShowLdrLines, CrtLine 3). An area is named by its series. Keys of the legend beside labels are a loss, as in an .xlsx.
+- **One moved by its author** (`dlp` 10): CrtLayout12 says where, as `c:manualLayout` does. Without it, Excel 2003 and before, the Pos (§2.4.201) does: along the axes in thousandths of their
+  lengths, as AxisParent has them, and of a pie by degrees round it and thousandths of its radius; how far out the label stood before is taken as four fifths of the radius.
+- **By LibreOffice 26.8's drawing** of our probe `ch25-labels` (47 charts, saved by it as .xls): ours show the same words in the same places. It does not read a number format, typed words
+  or a move from an .xls, and says neither series name nor three parts there; we go by the standard's text. **Inferred for Excel:** all of it but the two charts below, which it wrote.
+- **Open:** a label turned on its side (`trot`, and `a:bodyPr@rot` of an .xlsx) stands level; words linked to a cell are those the file keeps.
+- **Counted:** of the 12 .xls files 12843-1.xls alone has charts; its pages 29 and 31 have the shares of a line beside their points now, as LibreOffice has them. No .xlsx is touched.
+- **The other chart records** of that file that nothing reads: PrintSize 0x33 (Excel prints a chart sheet over its page whatever it says, probe x9e), Pls 0x4D (a printer's settings), Scl 0xA0
+  (the window's zoom), Units 0x1001 (0), CrtLink 0x1022 (unused), AxesUsed 0x1046 (counts the axis groups, which are there), AlRuns 0x1050 (one axis title, whose brackets are in Times New Roman
+  beside its ideographs' face, all 10 pt), Fbi 0x1060 and PlotGrowth 0x1064 (how fonts grow when a chart is resized). Nothing on the page but the brackets' face is lost by it.
+- **Docs, skills:** `scope.md` names the labels of an .xls. **Checks:** `tests/xls-chart-labels.test.ts` (12).
 
 ### Values past the ends of an axis — 2026-12-24, after reamkit 1.40.1
 
@@ -8970,7 +8988,7 @@ what was done:
   is drawn, a label wider than its room (Ream does not wrap one outside a pie).
 - **Not read:** CELLREF fields' cells (their cached words are printed), a legend
   key in a label, a label's own fill and outline, runs of several styles in one
-  label (the first run's is taken), an `.xls` chart's data labels.
+  label (the first run's is taken).
 - **Schema:** the written charts are valid but for `c15:leaderLines` beside
   `c15:showLeaderLines` in one `c:ext`: the standard's schema has room for one
   element there, and Office writes two (tdf114821.pptx, tdf134553.xlsx). Not opened

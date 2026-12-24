@@ -162,6 +162,63 @@ export function legendPlace(legend: PlacedNode | undefined): ChartPlacement | un
   };
 }
 
+/** What a data label moves in: a plot's width and height, in parts of its chart's… */
+export interface LabelFrame {
+  readonly w: number;
+  readonly h: number;
+  /** …whether its categories stand one over the other… */
+  readonly lying: boolean;
+  /** …and for a pie, how far clockwise from the top the middle of a point's slice is, in radians. */
+  readonly middleOf?: (idx: number) => number;
+}
+
+/**
+ * The plot a pair of axes is ruled in, as Excel 2003 and those before it had it. §2.4.13
+ * AxisParent has a reader pass over it, and those of 12843-1.xls are where its Pos and the
+ * labels in it put them.
+ */
+export function axesFrame(axisParent: PlacedNode | undefined): { w: number; h: number } {
+  const v = axisParent && axisParent.data.length >= 18 ? view(axisParent.data) : undefined;
+  const [w = 0, h = 0] = [v?.getInt32(10, true), v?.getInt32(14, true)];
+  return w > 0 && h > 0 && w <= SPRC && h <= SPRC ? { w: w / SPRC, h: h / SPRC } : { w: 0, h: 0 };
+}
+
+/** How far out of its pie the middle of a label stands that nobody moved, of the radius: about. */
+const PIE_LABEL_AT = 0.8;
+
+/**
+ * How far a data label's author moved it, right and down in parts of the chart, as an
+ * .xlsx says it. A Pos says it along the axes in thousandths of their lengths, a value
+ * axis' the other way round, and of a pie by an angle, clockwise in degrees, and
+ * thousandths of the radius.
+ *
+ * @param text  The label's Text record.
+ * @param frame What it is moved in.
+ * @param idx   The point it is of.
+ */
+export function labelPlace(
+  text: PlacedNode,
+  { w, h, lying, middleOf }: LabelFrame,
+  idx: number,
+): ChartPlacement | undefined {
+  if ((view(text.data).getUint16(28, true) & 0x0f) !== MOVED) return undefined;
+  const { at } = posOf(text);
+  const newer = layout12Of(text, [at[0], at[1], 1]);
+  if (newer !== undefined) return newer ?? undefined;
+  const [first, second] = [at[0] / PER_LENGTH, at[1] / PER_LENGTH];
+  if (first === 0 && second === 0) return undefined;
+  if (middleOf) {
+    const from = middleOf(idx);
+    const to = from + (at[0] * Math.PI) / 180;
+    const far = PIE_LABEL_AT + second;
+    return {
+      x: (w / 2) * (far * Math.sin(to) - PIE_LABEL_AT * Math.sin(from)),
+      y: (h / 2) * (PIE_LABEL_AT * Math.cos(from) - far * Math.cos(to)),
+    };
+  }
+  return lying ? { x: -second * w, y: -first * h } : { x: first * w, y: second * h };
+}
+
 /**
  * Where a title's author put it, and how it is turned.
  *
