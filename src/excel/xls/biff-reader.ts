@@ -301,7 +301,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   };
   const baseStyles = parseBiffStyles(globals);
   const { texts: sharedStrings } = shared;
-  const cutText = textCutter(globals, baseStyles.fonts);
+  const cutText = textCutter(baseStyles.fonts);
   const sharedStringRuns = richTexts(shared, cutText);
   const names = lblRecords.map(lblName);
   const formulas: FormulaBook = {

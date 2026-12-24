@@ -3196,6 +3196,7 @@ export function runPropsOfFont(font: XlsxFont): RunProperties {
   if (font.italic) props.italic = true;
   if (font.underline) props.underline = 'single';
   if (font.strike) props.strike = true;
+  if (font.vertAlign) props.verticalAlign = font.vertAlign;
   if (font.sizePt !== undefined) props.fontSizePt = halfPtToPt(Math.round(font.sizePt * 2));
   if (font.colorHex) props.colorHex = font.colorHex;
   // §18.8.29 `<name>` — the typeface itself, which the model carried for every
@@ -3321,6 +3322,7 @@ function richRunProps(base: RunProperties, rr: SheetRichRun, share: number): Run
   }
   if (rr.fontName) out.fontFamily = { ascii: rr.fontName };
   if (rr.vertAlign) out.verticalAlign = rr.vertAlign;
+  else if (rr.bold !== undefined) delete out.verticalAlign;
   // A run that names no character set keeps the cell's: LibreOffice writes a
   // run's `<rPr>` without one, and the cell's font is still the better word.
   if (rr.charset !== undefined) {

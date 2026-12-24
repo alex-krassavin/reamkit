@@ -171,10 +171,14 @@ describe('fonts and formats', () => {
     const { first, second } = again(
       buildXlsx({
         rows: [['a']],
-        stylesXml: `<fonts count="2">${FONT}<font><strike/><sz val="9"/><color indexed="10"/><name val="Arial"/><charset val="204"/><scheme val="major"/></font></fonts>${FILLS}${BORDERS}${XF}`,
+        stylesXml: `<fonts count="2">${FONT}<font><strike/><vertAlign val="subscript"/><sz val="9"/><color indexed="10"/><name val="Arial"/><charset val="204"/><scheme val="major"/></font></fonts>${FILLS}${BORDERS}${XF}`,
       }),
     );
-    expect(first.styles.fonts[1]).toMatchObject({ strike: true, charset: 204 });
+    expect(first.styles.fonts[1]).toMatchObject({
+      strike: true,
+      vertAlign: 'subscript',
+      charset: 204,
+    });
     expect(second.styles.fonts).toEqual(first.styles.fonts);
   });
 

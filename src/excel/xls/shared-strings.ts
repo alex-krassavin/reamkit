@@ -3,9 +3,6 @@
 
 import type { SheetRichRun, XlsxFont } from '@/core/spreadsheet-model';
 
-const REC_FONT = 0x0031;
-const NO_FONT = 4; // §2.5.129 FontIndex: no font has this number, and the fifth record is 5
-
 /** The strings cells share, and where in each another font begins. */
 export interface SharedStrings {
   readonly texts: ReadonlyArray<string>;
@@ -46,17 +43,10 @@ export type TextCutter = (text: string, cuts: Cuts) => ReadonlyArray<SheetRichRu
 /**
  * What cuts the workbook's texts into the pieces of one font.
  *
- * @param globals The workbook's records: a Font record says how its words stand.
- * @param fonts   The Font records, as they are numbered.
+ * @param fonts The Font records, as they are numbered.
  * @returns The cutter.
  */
-export function textCutter(
-  globals: ReadonlyArray<{ readonly type: number; readonly data: Uint8Array }>,
-  fonts: ReadonlyArray<XlsxFont | undefined>,
-): TextCutter {
-  const positions = globals
-    .filter(({ type }) => type === REC_FONT)
-    .map(({ data }) => position(data));
+export function textCutter(fonts: ReadonlyArray<XlsxFont | undefined>): TextCutter {
   return (text, stated) => {
     const cuts = stated.filter(({ at }) => at < text.length);
     if (cuts.length === 0) return undefined;
@@ -66,8 +56,7 @@ export function textCutter(
     for (const [n, { at, font }] of cuts.entries()) {
       const words = text.slice(at, cuts[n + 1]?.at);
       if (words === '') continue;
-      const vertAlign = positions[font < NO_FONT ? font : font - 1];
-      pieces.push({ text: words, ...runFont(fonts[font]), ...(vertAlign ? { vertAlign } : {}) });
+      pieces.push({ text: words, ...runFont(fonts[font]) });
     }
     return pieces;
   };
@@ -100,12 +89,6 @@ function runFont(font: XlsxFont | undefined): Omit<SheetRichRun, 'text'> {
     ...(name !== undefined ? { fontName: name } : {}),
     ...rest,
   };
-}
-
-// §2.4.122 Font, sss: 1 raised, 2 lowered.
-function position(font: Uint8Array): SheetRichRun['vertAlign'] {
-  const sss = (font[8] ?? 0) | ((font[9] ?? 0) << 8);
-  return sss === 1 ? 'superscript' : sss === 2 ? 'subscript' : undefined;
 }
 
 /**

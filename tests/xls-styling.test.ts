@@ -10,6 +10,8 @@ import { buildXls, fontRec, formatRec, labelSstRec, numberRec, xfRec } from './f
 import type { BodyElement } from '@/core/document-model';
 import { readXlsToSheetDoc } from '@/excel/xls/biff-reader';
 import { projectSheetDoc } from '@/excel/sheet-to-flow';
+import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
+import { writeXlsx } from '@/excel/xlsx-writer';
 
 // A styled workbook: font 1 = bold red 14pt; XF 1 = that font + a custom percent
 // format + a yellow solid fill + a thin black bottom border + centre alignment.
@@ -142,6 +144,19 @@ describe('the fonts inside a string of an .xls', () => {
       ],
       [{ text: 'Ωmega', ...tahoma }],
     ]);
+  });
+
+  it('has a font that is raised or lowered in a written .xlsx', () => {
+    expect(doc.styles.fonts.map((font) => font.vertAlign)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'subscript',
+    ]);
+    const { styles } = readXlsxToSheetDoc(writeXlsx(doc).bytes);
+    expect(styles.fonts[5]).toMatchObject({ vertAlign: 'subscript', sizePt: 8 });
   });
 
   it('draws them so', () => {

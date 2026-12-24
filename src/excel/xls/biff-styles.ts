@@ -261,6 +261,10 @@ function parseFont(d: Uint8Array, color: (icv: number) => string | undefined): X
   if ((grbit & 0x0002) !== 0) out.italic = true;
   if ((grbit & 0x0008) !== 0) out.strike = true;
   if (uls !== 0) out.underline = true;
+  // §2.4.122 sss: 1 raised, 2 lowered.
+  const sss = u16(d, 8);
+  if (sss === 1) out.vertAlign = 'superscript';
+  if (sss === 2) out.vertAlign = 'subscript';
   const c = color(icv);
   if (c) out.colorHex = c;
   if (name) out.name = name;

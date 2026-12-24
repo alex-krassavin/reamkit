@@ -488,6 +488,8 @@ export interface XlsxFont {
   readonly underline?: boolean;
   /** §18.8.37 `<strike/>` — the font is struck through. */
   readonly strike?: boolean;
+  /** §18.4.14 `<vertAlign>` — the font's letters are small, above the line or below it. */
+  readonly vertAlign?: 'superscript' | 'subscript';
   readonly colorHex?: string;
   /**
    * §18.8.3 — how the `<color>` names the colour, not what it comes to:

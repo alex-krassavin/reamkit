@@ -297,6 +297,8 @@ describe('the charts of a written sheet', () => {
     );
     const { bytes } = await createConverter().convert(said(outside), { to: 'pdf' });
     expect(strFromU8(bytes, true)).toContain('/URI (https://example.org/)');
+    const svg = strFromU8((await createConverter().convert(said(outside), { to: 'svg' })).bytes);
+    expect(svg).toMatch(/<a href="https:\/\/example\.org\/" aria-label="Sales &amp; costs"/);
     const inside = said('Target="#Sheet1!A1"');
     const page = strFromU8((await createConverter().convert(inside, { to: 'html' })).bytes);
     expect(page).not.toContain('<a ');

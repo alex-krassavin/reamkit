@@ -1453,6 +1453,24 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### A cell whose own font is raised or lowered is drawn so — 2026-12-24, reamkit 1.40.1 (v1 after c988578)
+
+- **Change:** `vertAlign` of a font in styles.xml (§18.4.14) and `sss` of a Font record ([MS-XLS] §2.4.122) are read into
+  `XlsxFont.vertAlign`, and the cell's words are small and off the line in PDF, SVG and HTML, and stand in `<sup>` or `<sub>` in
+  Markdown. They were full size on the line; only the pieces of a text in several fonts were raised.
+- **How:** as a raised piece of a cell is drawn: two thirds of the size, a third up or a sixth down (`flatScriptPlace`). A piece that
+  states a font of its own and says nothing there stands on the line in a raised cell, one with no font takes the cell's.
+- **Written .xlsx:** a font table no one has changed went back as it was before too; the font of an .xls did not, and now does.
+- **Corpus:** cells in such a font: 13 in each of 45540_classic_Footer, 45540_classic_Header and 45544.xlsx (the numbers of notes
+  under a table, as LibreOffice prints them) and 2 in 49273.xlsx; 12843-2.xls has the font and no cell in it.
+- **Inferred:** whether a raised number that is too wide at its full size becomes `####` is asked of the full size; no file has one.
+- **Links of drawings on a sheet:** read once more, all outputs. PDF, SVG and HTML follow the link of a picture, a shape, a text box
+  and a chart, each tells of an address it refuses (`file:` in chart_hyperlink.xlsx and test_115192.xlsx). Markdown draws no
+  chart, says so, and does not name the link that goes with it.
+- **Skills, docs:** none says how a cell's font is drawn in this detail.
+- **Checks:** tests/sheet-rich-text.test.ts, tests/xls-styling.test.ts, one each, failing on the code before; the links in
+  tests/xlsx-writer-shapes.test.ts and tests/xlsx-writer-drawings.test.ts pass on it too.
+
 ### A table is called by the name formulas know — 2026-12-24, reamkit 1.40.1 (v1 after 9290c16)
 
 - **Change:** a table is read by its `displayName`, which it must have and which formulas use (§18.5.1.2), and by its `name` only
@@ -1904,8 +1922,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   run's own size and stays on the line, the letters in it are small, moved and of no height: so the line is as high as the page's.
 - **Corpus:** 96 of 2634 files have such letters, 609 paragraphs of 89 change their height in Chrome, freeculture.pdf's by 1,054 pt
   in all. The PDF pages of the 85 that are no PDF themselves are the same byte for byte.
-- **Open:** a cell's whole font set in superscript (`vertAlign` of a font in styles.xml) is read by no output; the runs of a cell's
-  text are. HTML writes no `w:caps`, `w:smallCaps`, `w:spacing`, `w:position` and `w:w` of a run.
+- **Open:** HTML writes no `w:caps`, `w:smallCaps`, `w:spacing`, `w:position` and `w:w` of a run.
 - **Skills, docs:** none says how such letters look in HTML.
 - **Checks:** tests/html-raised-letters.test.ts, all four fail on the code before; tests/drawing-symbols.test.ts for slides.
 
@@ -2681,7 +2698,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Counted:** of the 12 .xls of the corpus none has a table or an autofilter, six have texts in several fonts (351 cells),
   none has a diagonal. Under `strict` 9 of 12 are converted, 0 before; the others lose parts of charts, notes or a cropping.
 - **Open:** a cell's colour that is a theme's or an rgb outside the palette (XFExt) is the palette's nearest, which the file gives beside it
-  and Excel 97 to 2003 shows; a cell's own superscript is not read. No corpus .xls has XFExt; the probe cfx1.xls will.
+  and Excel 97 to 2003 shows. No corpus .xls has XFExt; the probe cfx1.xls will.
 - **Skills, docs:** `scope.md`, the paragraph on what is left out.
 - **Checks:** `tests/xls-styling.test.ts` (five cases) and `tests/xls-integration.test.ts` (five), failing on the code before.
 

@@ -364,6 +364,8 @@ function parseFonts(root: Record<string, unknown>, colors: WorkbookColors): Arra
     // (its text, its status, its priority and its date) and we drew all four
     // plain.
     if (hasChild(obj, 'strike')) font.strike = childToggle(obj, 'strike');
+    const vert = childValAttr(obj, 'vertAlign');
+    if (vert === 'superscript' || vert === 'subscript') font.vertAlign = vert;
     const colorNode = asObject(obj['color']);
     const colorRgb = colorOf(colorNode, colors);
     if (colorRgb) font.colorHex = colorRgb;

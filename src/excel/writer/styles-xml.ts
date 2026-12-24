@@ -283,6 +283,7 @@ function fontXml(f: XlsxFont, colors: WorkbookColors, rule = false): string {
     toggle('i', f.italic) +
     toggle('strike', f.strike) +
     toggle('u', f.underline, ' val="none"') +
+    (f.vertAlign ? `<vertAlign val="${f.vertAlign}"/>` : '') +
     (f.sizePt !== undefined ? `<sz val="${f.sizePt}"/>` : '') +
     fontColorXml(f, colors) +
     (f.name ? `<name val="${escapeAttr(f.name)}"/>` : '') +

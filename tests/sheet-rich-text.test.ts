@@ -57,6 +57,25 @@ describe('in-cell rich text (E-SHEET W6)', () => {
     expect(runs[1]?.properties).toMatchObject({ verticalAlign: 'superscript' });
   });
 
+  it('lifts a cell whose own font is raised, but no piece of it that states another font', () => {
+    const si =
+      '<si><r><t>raised</t></r><r><rPr><sz val="11"/></rPr><t> on the line</t></r></si>' +
+      '<si><t>all of it</t></si>';
+    const raised = buildXlsx({
+      rows: [['x', 'y']],
+      sharedStringsXml: si,
+      stylesXml:
+        '<fonts count="1"><font><vertAlign val="superscript"/><sz val="11"/></font></fonts>' +
+        '<fills count="1"><fill/></fills><borders count="1"><border/></borders>' +
+        '<cellXfs count="1"><xf fontId="0" fillId="0" borderId="0"/></cellXfs>',
+    });
+    expect(cellRuns(raised).map((r) => r.properties.verticalAlign)).toEqual([
+      'superscript',
+      'baseline',
+    ]);
+    expect(cellRuns(raised, 0, 1)[0]?.properties.verticalAlign).toBe('superscript');
+  });
+
   it('strikes a run through where §18.8.37 says so', () => {
     // 58315.xlsx reads "320-338 350" with the middle run struck out — the whole
     // point of the cell, and the one boolean toggle this reader skipped.

@@ -12,7 +12,7 @@ import { buildXls, msoDrawingShapesRec, rec, txoRecs } from './fixtures/build-xl
 import { buildXlsx } from './fixtures/build-xlsx';
 import type { Paragraph, ShapeBlock, UndrawnEffect } from '@/core/document-model';
 import type { Sheet, SheetDoc } from '@/core/ir/sheet';
-import { createConverter } from '@/index';
+import { Ream, createConverter } from '@/index';
 import { readXlsToSheetDoc } from '@/excel/xls/biff-reader';
 import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { writeXlsx } from '@/excel/xlsx-writer';
@@ -179,11 +179,29 @@ describe('a shape of a written sheet', () => {
       link: { href: 'https://example.org/' },
     });
     expect(drawingsOf(again(doc).sheet)).toEqual(drawingsOf(doc.sheets[0]!));
-    const pages = async (to: 'html' | 'pdf'): Promise<string> =>
+    const pages = async (to: 'html' | 'pdf' | 'svg'): Promise<string> =>
       strFromU8((await createConverter().convert(bytes, { to })).bytes, true);
     expect(await pages('pdf')).toContain('/URI (https://example.org/)');
     expect(await pages('html')).toMatch(/href="https:\/\/example\.org\/"/);
+    expect(await pages('svg')).toMatch(
+      /<a href="https:\/\/example\.org\/" aria-label="To the site"/,
+    );
   });
+
+  it.each(['pdf', 'svg', 'html', 'md'] as const)(
+    'starts no program from a page, and that is told of: %s',
+    async (to) => {
+      const name =
+        'name="Box"><a:hlinkClick xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rIdL"/></xdr:cNvPr>';
+      const bytes = book(
+        anchored(sp(RECT + GOLD, body('<a:p><a:r><a:t>Run it</a:t></a:r></a:p>'), name)),
+        `<Relationship Id="rIdL" Type="${OFFICE_REL}/hyperlink" Target="file:///C:/run.exe" TargetMode="External"/>`,
+      );
+      const { bytes: page, losses } = await Ream.parse(bytes).convertWithReport(to);
+      expect(strFromU8(page, true)).not.toContain('run.exe');
+      expect(losses.filter(({ feature }) => feature === 'hyperlinks')).toHaveLength(1);
+    },
+  );
 
   it('that leads to a place in the workbook does so in the file, and nowhere on a page', async () => {
     const name =
