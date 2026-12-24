@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "0427b57bca6757aa86da2c007d17589709582db22ae50e7ac6bcd9f78e823af4",
+      "fingerprint": "a1e1cf9555e833a0d9720a1f8a376d682e6733cc5c036ee950b884b7ff912873",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "4bf211828420279d9788335ca82249f2d40facc72320b92caeb954db38d7cd86",
+        "skills/_artifacts/skill_spec.md": "209e9a74c0a5235445be4cc07ce4411e5f0c95a1b335c9edb945435d800a05d6",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -108,7 +108,7 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "00b765bd2bb147f9b4a2d7a3c71cd17ee5865ad6",
+      "head": "4cd45ada5fe363d402c9bf77cf28e7238feaeebd",
       "outcome": "updated",
       "reason": "Reviewed on top of the charts and tab commits: no guide speaks of what these change",
       "evidence": [

@@ -7,39 +7,7 @@
 
 import type { TimePeriodKind } from '@/core/spreadsheet-model';
 
-import { excelSerialFromUtcParts, excelSerialToDate } from '@/core/number-format';
-
-/** The UTC calendar fields an Excel serial decomposes into. */
-export interface DateParts {
-  readonly year: number;
-  /** 1-indexed month (January = 1). */
-  readonly month: number;
-  readonly day: number;
-  /** Day of week, 0 = Sunday … 6 = Saturday (Excel WEEKDAY type 1 minus 1). */
-  readonly dow: number;
-}
-
-/**
- * Decompose an Excel serial into calendar parts, as Excel's own functions name
- * them. A fractional serial is floored to its day first. In the 1900 system the
- * first two months are a day out against the calendar: serial 60 is 29 February
- * 1900, which never was, 1 is 1 January, a Sunday, and 0 is "0 January 1900".
- */
-export function serialToParts(serial: number, date1904: boolean): DateParts {
-  const day = Math.floor(serial);
-  if (!date1904 && day <= 60 && day >= 0) {
-    const dow = (day + 6) % 7;
-    if (day > 31) return { year: 1900, month: 2, day: day - 31, dow };
-    return { year: 1900, month: 1, day, dow };
-  }
-  const d = excelSerialToDate(day, date1904);
-  return {
-    year: d.getUTCFullYear(),
-    month: d.getUTCMonth() + 1,
-    day: d.getUTCDate(),
-    dow: d.getUTCDay(),
-  };
-}
+import { excelSerialFromUtcParts, serialToParts } from '@/core/number-format';
 
 /**
  * A UTC Date's calendar day → integer Excel serial. Reads the Date's UTC date

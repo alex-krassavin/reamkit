@@ -433,7 +433,7 @@ describe('convertXlsxToPdfSync end-to-end', () => {
     // Excel 1900-mode serial 0 = 1900-01-01 (after the Lotus bug). The same
     // calendar date in 1904 mode is serial -1462. Picking serial 0 in each
     // mode demonstrates the offset directly:
-    //   1900 mode: 1899-12-30 (rendered as "12/30/1899" by m/d/yyyy)
+    //   1900 mode: a 0th of January (rendered as "1/0/1900" by m/d/yyyy)
     //   1904 mode: 1904-01-01 (rendered as "1/1/1904")
     const stylesXml = `
       <fonts count="1"><font/></fonts>

@@ -1564,7 +1564,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Measured, 24 December 2026, Excel for Mac 16.118:** the user's Excel made ten changes to our `w7-ranges.xlsx`, saved as `excel/w7-by-excel.xlsx`; `w8`, our own idea of such changes, it offered to repair; `w10-by-ream.xlsx`, the ten changes by Ream under the
   rules below, it opened without an alert and worked out (Table D6 29.5, Scenarios B4 22). What the rules have from it:
   - **A table's last row** is what its cells say. A formula there is the column's function (`SUBTOTAL` of the column's own name) or `custom` with the formula, a text its label, an empty cell nothing. In the corpus 24 formulas are 15 sums, 7 averages, 2 of their own;
-    14 texts are the label to the letter; 30 empty cells have nothing. A number alone is in none. 19 typed over a sum Excel saves as the text `19` and the label `19`: so does Ream, with a loss. **Inferred:** the same for a number with a format (the text it shows), a truth value and an error.
+    14 texts are the label to the letter; 30 empty cells have nothing. A number alone is in none. 19 typed over a sum Excel saves as the text `19` and the label `19`: so does Ream, with a loss. The same holds for a number with a format, a truth value and an error: 19.5, TRUE and #N/A
+    typed into the last row of a table of our probe w13 Excel saved as the text and the label `19,50 kg` (its Mac writes a comma), `TRUE` and `#N/A` (2026-12-24). It adds the cell's look to the column (`totalsRowDxfId`), which Ream leaves to the cell.
   - **The formula a column is filled with** stays when a number is typed over one of its cells. It goes, with a loss, when a changed cell held it and none has it now.
   - **Scenarios** stay when a cell they set has another value. By our own rule on old content they go when one sets what the changed cell held. Excel keeps them then.
   - **What filters pick** and the list a range was sorted by keep their words. Ours lose, by the same rule, each word that a changed cell held and no cell says any more; a column where a number changed loses what it picks, for a filter has a number as it was shown.
@@ -2956,8 +2957,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Inferred:** that `h:mm` takes the half second up as `ss` does. tdf76115.xlsx stores .36458, 8:44:59.7, and reads 08:45.
 - **LibreOffice** cuts whole seconds: 23:59:58.995 is 23:59:58 there and 23:59:59 here, in either layout profile, for a
   sheet's texts are made before a profile is known.
-- **Open:** the first days of 1900: a 0 under a date's format reads 12/30/1899 as in LibreOffice, 1/0/1900 in Excel. `[=-10]`
-  met by no number leaves out the sign of one below 0.
+- **Open:** `[=-10]` met by no number leaves out the sign of one below 0.
 - **Skills, docs:** none needed.
 - **Checks:** `tests/number-format.test.ts`, two cases more, both failing on the code before; one has every minute of a day.
   Of 654 workbooks five change, 57 cells: column-style-autofilter.xlsx, tdf155046.xlsx, tdf76115.xlsx, 54071.xlsx, 58747.xlsx.
@@ -3139,6 +3139,22 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Compared:** all 654 books written before and after: nothing read of a copy differs that did not before, no part fails a schema it did not fail before. No page changes.
 - **LibreOffice's prints** of 176 originals and their copies: 127 alike, 125 before; none is worse than before. Three files ran into the time limit, broken or very large ones.
 - **Both profiles:** the same. **Checks:** `tests/xlsx-writer-sheet-settings.test.ts` (13 cases, all failing on the code before), `tests/xlsx-writer-keeps.test.ts`.
+
+### The first days of 1900 are Excel's, and a date before them is a row of # — 2026-12-25, reamkit 1.40.1 (v1 after Symbol's letters)
+
+- **Change:** a value from 0 to 60 under a date's format is the day Excel names: 0 is 1/0/1900, 1 is 1/1/1900 and a Sunday, 60 is 2/29/1900. They were a day and two
+  out, by the calendar: 12/30/1899, 12/31/1899, 2/28/1900. The functions of a formula had it right since the results of formulas; both use `serialToParts` now
+  (src/core/number-format.ts).
+- **Change:** a date or a time below 0 in a workbook that counts from 1900, and any past 12/31/9999, is a row of `#` across the cell (`FormattedValue.hashes`). Where there is
+  no cell, in Markdown, the calendar's date stays. A format with a section for what is below 0 is let be, and so is a workbook that counts from 1904.
+- **Source:** Microsoft's page on the `#####` error names both, "negative date or time values". 1/0/1900 is what Excel's TEXT gives for 0; probe s15 has the days 0 to 366.
+- **LibreOffice** goes by the calendar and has a date for every value, so `libreoffice` does as before (`byCalendar`). Texts made while a file is read, such as a
+  chart's names worked out from cells, are Excel's in both.
+- **Corpus:** 5 of 654 workbooks change: tdf100709.xlsx (07-Jan-00 is 08-Jan-00, 30-Dec-99 is 00-Jan-00), formats.xlsx (one day on), 61652.xlsx (ten cells), FormulaEvalTestData_Copy.xlsx
+  (`30-Dec` is `0-Jan`) and bug60858.xlsx (-1 is a row of `#`). No line moves.
+- **Inferred:** the second section of a date's format for a value below 0 (`m/d/yyyy;"before"`): Ream still writes the first one's.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/number-format.test.ts`, two and one changed; `tests/xlsx-number-format-widths.test.ts`, two.
 
 ### Symbol's letters and digits on a sheet have serifs — 2026-12-25, reamkit 1.40.1 (v1 after the theme's fonts of a header)
 

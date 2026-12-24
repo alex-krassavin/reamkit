@@ -9,7 +9,12 @@ import type { Ast, CellRef } from '@/excel/formula/parser';
 import type { EvalContext } from '@/excel/formula/context';
 import type { FErr, FValue, Scalar } from '@/excel/formula/value';
 
-import { applyNumberFormat, applyTextFormat, generalToWidth } from '@/core/number-format';
+import {
+  applyNumberFormat,
+  applyTextFormat,
+  generalToWidth,
+  serialToParts,
+} from '@/core/number-format';
 import {
   asRef,
   cmpScalar,
@@ -22,7 +27,6 @@ import {
   textArg,
 } from '@/excel/formula/arguments';
 import { arrayOf } from '@/excel/formula/arrays';
-import { serialToParts } from '@/excel/formula/dates';
 import { MAX_COL, MAX_ROW, columnLetters, parse } from '@/excel/formula/parser';
 import { deref, err, num, numberOfText, refEach, str, toBool } from '@/excel/formula/value';
 

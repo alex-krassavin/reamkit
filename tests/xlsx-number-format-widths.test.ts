@@ -14,6 +14,8 @@ import { FontRegistry } from '@/core/font';
 import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
 import { layoutStyledDocument } from '@/layout/styled-layout';
+import { projectSheetDoc } from '@/excel/sheet-to-flow';
+import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import {
   applyNumberFormat,
   applyTextFormat,
@@ -286,6 +288,39 @@ describe('a value no section admits', () => {
     expect(hashes[1]!.x).toBeCloseTo(hashes[0]!.x, 3);
     expect(hashes[0]!.text).toBe(hashes[1]!.text);
     expect(token(all, 'a5')).toBeDefined();
+  });
+});
+
+describe('a day Excel has no date for', () => {
+  /** What the cells of a column show, `#` for a row of them. */
+  const shown = (byLibreOffice: boolean): Array<string> => {
+    const book = sheet([
+      ['m/d/yyyy', 0],
+      ['m/d/yyyy', -1],
+      ['h:mm', -0.25],
+      ['m/d/yyyy', 2958466],
+    ]);
+    const { body } = projectSheetDoc(readXlsxToSheetDoc(book), { byLibreOffice });
+    return body.flatMap((el) =>
+      el.kind !== 'table'
+        ? []
+        : el.table.rows.flatMap(({ cells: [cell] }) => {
+            const [first] = cell?.content ?? [];
+            if (first?.kind !== 'paragraph') return [];
+            const text = first.paragraph.runs.map((run) => run.text).join('');
+            return [cell!.properties.showHashes ? '#' : text];
+          }),
+    );
+  };
+
+  it('is a row of # before the first and past the last, and 0 is the 0th of January', () => {
+    expect(shown(false).slice(0, 4)).toEqual(['1/0/1900', '#', '#', '#']);
+  });
+
+  it('is a date all the same under LibreOffice’s profile', () => {
+    const [zero, ...rest] = shown(true);
+    expect(zero).toBe('12/30/1899');
+    expect(rest.slice(0, 3)).toEqual(['12/29/1899', '18:00', '1/1/10000']);
   });
 });
 

@@ -82,6 +82,8 @@ export function numberFormatCode(
  * @param numFmtId      The number-format id from the cell's `cellXf`.
  * @param customFormats Custom format codes by id (from `<numFmts>`).
  * @param date1904      The workbook date epoch (1904 vs the 1900 default).
+ * @param byCalendar    Whether the days before March 1900 are the calendar's, as LibreOffice
+ *                      has them: 0 is 12/30/1899. Excel counts from a 0th of January on.
  * @returns The formatted display string.
  */
 export function applyNumberFormat(
@@ -89,8 +91,9 @@ export function applyNumberFormat(
   numFmtId: number,
   customFormats: ReadonlyMap<number, string>,
   date1904: boolean = false,
+  byCalendar: boolean = false,
 ): string {
-  return formatNumberParts(rawValue, numFmtId, customFormats, date1904).text;
+  return formatNumberParts(rawValue, numFmtId, customFormats, date1904, byCalendar).text;
 }
 
 /**
@@ -138,6 +141,8 @@ export interface FormattedValue {
  * @param numFmtId      The number-format id from the cell's `cellXf`.
  * @param customFormats Custom format codes by id (from `<numFmts>`).
  * @param date1904      The workbook date epoch (1904 vs the 1900 default).
+ * @param byCalendar    Whether the days before March 1900 are the calendar's, as in
+ *                      {@link applyNumberFormat}, and every day has a date.
  * @returns The formatted value, as text and as parts.
  */
 export function formatNumberParts(
@@ -145,18 +150,22 @@ export function formatNumberParts(
   numFmtId: number,
   customFormats: ReadonlyMap<number, string>,
   date1904: boolean = false,
+  byCalendar: boolean = false,
 ): FormattedValue {
   if (rawValue.length === 0) return formatted([]);
   if (numFmtId === 0) return formatted([defaultNumberRender(rawValue)]);
   if (numFmtId === 49) return formatted([rawValue]);
 
-  const builtinDate = BUILTIN_DATE_FORMATS.get(numFmtId);
-  if (builtinDate !== undefined)
-    return formatted([formatExcelDate(rawValue, builtinDate, date1904)]);
-
   const custom = customFormats.get(numFmtId);
-  if (custom !== undefined && (isDateFormat(custom) || hasElapsedToken(custom)))
-    return formatted([formatExcelDate(rawValue, custom, date1904)]);
+  const dateFormat =
+    BUILTIN_DATE_FORMATS.get(numFmtId) ??
+    (custom !== undefined && (isDateFormat(custom) || hasElapsedToken(custom))
+      ? custom
+      : undefined);
+  if (dateFormat !== undefined) {
+    const hashes = !byCalendar && hasNoDate(Number(rawValue), dateFormat, date1904);
+    return formatted([formatExcelDate(rawValue, dateFormat, date1904, byCalendar)], hashes);
+  }
 
   const format = custom ?? BUILTIN.get(numFmtId);
   if (!format) return formatted([defaultNumberRender(rawValue)]);
@@ -530,6 +539,59 @@ export function excelSerialFromUtcParts(
   return Math.round((Date.UTC(year, month0, day) - epoch) / 86400000);
 }
 
+/** A day's parts, as a date's format names them. */
+export interface DateParts {
+  readonly year: number;
+  /** 1 to 12. */
+  readonly month: number;
+  /** 1 to 31, and 0 for Excel's "0 January 1900". */
+  readonly day: number;
+  /** 0 for Sunday to 6. */
+  readonly dow: number;
+}
+
+/**
+ * The day an Excel serial falls on, as Excel names it. In the 1900 system the first two
+ * months are a day out against the calendar: serial 60 is 29 February 1900, which never
+ * was, 1 is 1 January, a Sunday, and 0 is "0 January 1900".
+ *
+ * @param serial   The serial; its time of day does not matter.
+ * @param date1904 Whether the workbook counts from 1904.
+ * @returns The day's parts.
+ */
+export function serialToParts(serial: number, date1904: boolean): DateParts {
+  const day = Math.floor(serial);
+  if (!date1904 && day <= 60 && day >= 0) {
+    const dow = (day + 6) % 7;
+    if (day > 31) return { year: 1900, month: 2, day: day - 31, dow };
+    return { year: 1900, month: 1, day, dow };
+  }
+  return partsOf(excelSerialToDate(day, date1904));
+}
+
+const partsOf = (d: Date): DateParts => ({
+  year: d.getUTCFullYear(),
+  month: d.getUTCMonth() + 1,
+  day: d.getUTCDate(),
+  dow: d.getUTCDay(),
+});
+
+/** The first serial past 31 December 9999, the last day Excel has, counted from 1900. */
+const AFTER_LAST_DAY = 2_958_466;
+/** By how many days the serials of a workbook that counts from 1904 are behind. */
+const DAYS_TO_1904 = 1462;
+
+/**
+ * Whether Excel has no date for a value and fills its cell with `#`: one past the year
+ * 9999, and one below 0 where days count from 1900 and the format has no section of its
+ * own for it. (From 1904 on, a negative one has a sign.)
+ */
+function hasNoDate(serial: number, format: string, date1904: boolean): boolean {
+  if (serial >= AFTER_LAST_DAY - (date1904 ? DAYS_TO_1904 : 0)) return true;
+  const [, below] = splitSections(format);
+  return serial < 0 && !date1904 && (below === undefined || below.trim() === '@');
+}
+
 const MONTH_ABBR = [
   'Jan',
   'Feb',
@@ -798,7 +860,12 @@ const TIME_TOKENS: ReadonlySet<DateToken['kind']> = new Set<DateToken['kind']>([
   'elapsed-s',
 ]);
 
-function formatExcelDate(rawValue: string, format: string, date1904: boolean): string {
+function formatExcelDate(
+  rawValue: string,
+  format: string,
+  date1904: boolean,
+  byCalendar: boolean,
+): string {
   const serial = Number(rawValue);
   if (!Number.isFinite(serial)) return rawValue;
 
@@ -822,11 +889,12 @@ function formatExcelDate(rawValue: string, format: string, date1904: boolean): s
   const scale = 10 ** subsecDigits;
   const totalSeconds = showsTime ? Math.round(serial * 86400 * scale) / scale : serial * 86400;
 
-  const date = excelSerialToDate(showsTime ? totalSeconds / 86400 : serial, date1904);
-  const year = date.getUTCFullYear();
-  const month = date.getUTCMonth() + 1; // 1-12
-  const day = date.getUTCDate();
-  const weekday = date.getUTCDay();
+  const shown = showsTime ? totalSeconds / 86400 : serial;
+  const date = excelSerialToDate(shown, date1904);
+  const { year, month, day, dow } =
+    byCalendar || date1904 || shown < 0 || shown >= 61
+      ? partsOf(date)
+      : serialToParts(shown, false);
   const hour24 = date.getUTCHours();
   const minute = date.getUTCMinutes();
   const second = date.getUTCSeconds();
@@ -885,8 +953,8 @@ function formatExcelDate(rawValue: string, format: string, date1904: boolean): s
       }
       case 'd': {
         const len = t.text.length;
-        if (len >= 4) out += DAY_FULL[weekday]!;
-        else if (len === 3) out += DAY_ABBR[weekday]!;
+        if (len >= 4) out += DAY_FULL[dow]!;
+        else if (len === 3) out += DAY_ABBR[dow]!;
         else if (len === 2) out += pad2(day);
         else out += String(day);
         break;

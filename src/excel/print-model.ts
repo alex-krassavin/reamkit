@@ -1732,7 +1732,7 @@ function gridBody(
     worksheet.cells,
     // Resolve a cell's string value for the W5 text / duplicate-unique rules and
     // the W9 expression engine's references to text cells.
-    (cell) => resolveCellText(cell, sharedStrings, styles, date1904),
+    (cell) => resolveCellText(cell, sharedStrings, styles, date1904, print.byLibreOffice),
     date1904,
     print.now,
     print.sheetGrids,
@@ -2107,12 +2107,12 @@ function gridBody(
       }
       let shown: FormattedValue | undefined =
         ws?.type === 'n' && ws.rawValue.length > 0 && fmtId !== 0
-          ? formatNumberParts(ws.rawValue, fmtId, styles.numFmts, date1904)
+          ? formatNumberParts(ws.rawValue, fmtId, styles.numFmts, date1904, print.byLibreOffice)
           : undefined;
       let text = shown
         ? shown.text
         : ws
-          ? resolveCellText(ws, sharedStrings, styles, date1904)
+          ? resolveCellText(ws, sharedStrings, styles, date1904, print.byLibreOffice)
           : '';
       // A text in several fonts (E-SHEET W6) is one document-model run per <r>,
       // each layering its <rPr> over the cell font; every other stays a single run.
@@ -2309,6 +2309,7 @@ function gridBody(
               CF_NUMBER_FORMAT_ID,
               new Map([[CF_NUMBER_FORMAT_ID, over.numberFormat]]),
               date1904,
+              print.byLibreOffice,
             );
             text = shown.text;
           }
@@ -3162,6 +3163,7 @@ function makeVerticalContinuation(
  * @param sharedStrings The shared-string table for `t="s"` cells.
  * @param styles       The style table (for the cell's number format).
  * @param date1904     The 1904 date system flag.
+ * @param byCalendar   Whether the days before March 1900 are LibreOffice's (see `applyNumberFormat`).
  * @returns The resolved display string.
  */
 export function resolveCellText(
@@ -3169,6 +3171,7 @@ export function resolveCellText(
   sharedStrings: ReadonlyArray<string>,
   styles: XlsxStyles,
   date1904: boolean,
+  byCalendar = false,
 ): string {
   if (cell.type === 'inlineStr') return cell.inlineText ?? '';
   if (cell.type === 's') {
@@ -3185,7 +3188,7 @@ export function resolveCellText(
   // numeric cell — apply numFmt if any
   const xf = styles.cellXfs[cell.styleIndex ?? 0];
   const numFmtId = xf?.numFmtId ?? 0;
-  return applyNumberFormat(cell.rawValue, numFmtId, styles.numFmts, date1904);
+  return applyNumberFormat(cell.rawValue, numFmtId, styles.numFmts, date1904, byCalendar);
 }
 
 function runPropsFromXf(xf: XlsxCellXf, styles: XlsxStyles): RunProperties {

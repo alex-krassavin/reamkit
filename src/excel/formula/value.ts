@@ -7,7 +7,8 @@
 
 import type { EvalContext } from '@/excel/formula/context';
 
-import { serialFromYmd, serialToParts } from '@/excel/formula/dates';
+import { serialToParts } from '@/core/number-format';
+import { serialFromYmd } from '@/excel/formula/dates';
 
 /**
  * §18.17.2 — the seven error values a formula can carry. Stored as their literal

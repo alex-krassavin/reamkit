@@ -33,6 +33,7 @@ import type { FErr, FValue, Rect, Scalar } from '@/excel/formula/value';
 
 import type { Ev, RefVal } from '@/excel/formula/arguments';
 
+import { serialToParts } from '@/core/number-format';
 import {
   MAX_SCAN,
   TOO_LONG,
@@ -52,7 +53,7 @@ import {
 import { arrayOf, lifted } from '@/excel/formula/arrays';
 import { NO_DAY } from '@/excel/formula/context';
 import { moreFunction } from '@/excel/formula/more-functions';
-import { serialFromYmd, serialToParts } from '@/excel/formula/dates';
+import { serialFromYmd } from '@/excel/formula/dates';
 import {
   BLANK,
   arrEach,

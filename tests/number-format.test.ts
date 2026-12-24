@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildXlsx } from './fixtures/build-xlsx';
 import { expectLinear } from './fixtures/cost-growth';
 import { Ream } from '@/core/converter/ream';
-import { applyTextFormat } from '@/core/number-format';
+import { applyTextFormat, formatNumberParts } from '@/core/number-format';
 import { applyNumberFormat, generalToWidth, numberFormatColorHex } from '@/excel';
 
 const noCustom = new Map<number, string>();
@@ -197,8 +197,55 @@ describe('applyNumberFormat — dates', () => {
   });
 
   it('defaults to 1900 epoch when date1904 is omitted', () => {
-    expect(applyNumberFormat('0', 14, noCustom)).toBe('12/30/1899');
+    expect(applyNumberFormat('0', 14, noCustom)).toBe('1/0/1900');
     expect(applyNumberFormat('45292', 14, noCustom)).toBe('1/1/2024');
+  });
+
+  it('names the first days of 1900 as Excel does, over a 29th of February', () => {
+    const as = (serial: number, byCalendar?: boolean): string =>
+      applyNumberFormat(
+        String(serial),
+        164,
+        new Map([[164, 'ddd dd mmm yyyy']]),
+        false,
+        byCalendar,
+      );
+    const days = [0, 0.75, 1, 31, 32, 59, 60, 61].map((serial) => as(serial));
+    expect(days).toEqual([
+      'Sat 00 Jan 1900',
+      'Sat 00 Jan 1900',
+      'Sun 01 Jan 1900',
+      'Tue 31 Jan 1900',
+      'Wed 01 Feb 1900',
+      'Tue 28 Feb 1900',
+      'Wed 29 Feb 1900',
+      'Thu 01 Mar 1900',
+    ]);
+    // …and by the calendar, as LibreOffice has them.
+    expect([0, 1, 60, 61].map((serial) => as(serial, true))).toEqual([
+      'Sat 30 Dec 1899',
+      'Sun 31 Dec 1899',
+      'Wed 28 Feb 1900',
+      'Thu 01 Mar 1900',
+    ]);
+    // An hour alone is the same under both.
+    expect(applyNumberFormat('0.75', 20, noCustom)).toBe('18:00');
+  });
+
+  it('has no date below 0 when it counts from 1900, nor past the year 9999', () => {
+    const hashes = (serial: number, code: string, date1904 = false, byCalendar = false) =>
+      formatNumberParts(String(serial), 164, new Map([[164, code]]), date1904, byCalendar).hashes;
+    expect(hashes(-1, 'm/d/yyyy')).toBe(true);
+    expect(hashes(-0.5, 'h:mm;@')).toBe(true);
+    expect(hashes(-0.5, '[h]:mm')).toBe(true);
+    expect(hashes(2958465.5, 'm/d/yyyy')).toBeUndefined();
+    expect(hashes(2958466, 'm/d/yyyy')).toBe(true);
+    expect(hashes(2957004, 'm/d/yyyy', true)).toBe(true);
+    // From 1904 on a negative one is shown, a format may have a section for it, and
+    // LibreOffice has a date for all.
+    expect(hashes(-1, 'm/d/yyyy', true)).toBeUndefined();
+    expect(hashes(-1, 'm/d/yyyy;"before"')).toBeUndefined();
+    expect(hashes(-1, 'm/d/yyyy', false, true)).toBeUndefined();
   });
 });
 
