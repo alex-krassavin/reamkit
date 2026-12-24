@@ -1453,6 +1453,23 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### Each part of a sheet's header or footer is a block of its own, and a footer ends at its edge — 2026-12-25, reamkit 1.40.1 (v1 after the lines of accounts)
+
+- **Change:** on a page of ours the left, middle and right part of a header or footer are laid out apart, each on the lines of its own letters: in a header all three begin at the top, in a footer all
+  three end at the foot (`stackedParts`, src/excel/header-footer.ts). They shared lines, the k-th of one with the k-th of the others, so a small word sank to the baseline of a large one beside it,
+  and a footer of three lines beside one of one had the one at the top.
+- **Measured** in Excel for Mac's print of our probe s15 (pages 3 to 7: Arial 10, 20 and 24, Times New Roman 10 and 14, Courier New 8, 10 and 16, at 0.3, 0.5 and 0.9 in): the last baseline of a footer's part is its
+  edge less the descent of its face, a point higher where the part has only one line. The 29 words of our footers there are within 1.2 pt of Excel's; the prints of s3, w3 and w13, which the rule was not made from, within 1.
+- **Where a header starts** is as it was: on `header`. Excel for Mac has an upright page 20 pt lower, by its printer's margin, not by the file (see the fonts of a header).
+- **LibreOffice** sets the three parts in the middle of the band that the highest needs, and `libreoffice` does so now: within 2.6 pt on s15, within 1.5 on s16. Where a footer is higher than
+  its margin LibreOffice begins it at the top of the margin and lets it run out below; Ream lets it grow upwards (tdf124525.xlsx, 18 pt between them).
+- **Inferred:** an empty line at the start or the end of a part has its height, as in LibreOffice (probe s16); they were left out where a part stood alone. Probe s16 asks Excel.
+- **Word documents** keep the shared lines with tab stops: a header there has no other way.
+- **Corpus:** 70 of 654 workbooks change, no page count does. 67 move by 1 to 2 pt, nearly all footers of one line going up; tdf171828_fail_to_import_file.xlsx by 19 (its title stands beside the name at the left, as in
+  LibreOffice, not under it), tdf124525.xlsx by 14 (two lines with an empty one before and after) and tdf58243.xlsx by 2.
+- **Skills, docs:** none speaks of the lines of a header's parts.
+- **Checks:** `tests/sheet-header-parts.test.ts`, five; four of them fail on the code before.
+
 ### The lines of accounts stand under the descenders, and across the cell — 2026-12-25, reamkit 1.40.1 (v1 after the names of cell styles)
 
 - **What was wrong:** `singleAccounting` and `doubleAccounting` (§18.18.82) were drawn as the other two, close under the letters and as wide as they are, and told as a loss.
@@ -1533,7 +1550,10 @@ the leaning italic (cs1). The builder that repeats a row by language is
   the English and German ones only and prints tdf58243's Gras and tdf134826's Félkövér regular.
 - **Excel's answers since (probe w13, 2026-12-24):** an Excel in English printed `Gras`, `Fett` and `Полужирный` as regular and `Bold` as bold, as expected: Ream
   keeps the weight whoever wrote the file saw. `-` is not the Normal font (next entry). A face nobody has came out in Times New Roman there, on a Mac; Ream has its
-  default sans, as in a cell. No corpus header names one (Bembo, Dante and Abadi are Office's cloud fonts), and a face the user has must win; s15 asks for more.
+  default sans, as in a cell. No corpus header names one (Bembo, Dante and Abadi are Office's cloud fonts), and a face the user has must win.
+- **A font nobody has, decided (probe s15):** Excel for Mac sets every such font of a cell in Times New Roman, whatever family (0 to 5) and character set the file states with it, but for Thai
+  (Tahoma); `Helv` is Helvetica, `Courier` Courier New, `Arial Cyr` Arial. In a header the regular face is Times New Roman, the bold one Helvetica Bold. Not followed: it is the choice of that Mac, and 22 of
+  654 workbooks name such a font in a cell, all of them sans or of no stated family (Liberation Sans 5, DejaVu Sans, Frutiger 45 Light, HelveticaNeue LightExt), which would turn to serifs.
 - **Where Excel for Mac puts a header:** on a broad page (w3, s3) with its top on `header`, as Ream does, within 0.6 pt. On an upright A4 page 20 pt lower (lng1, hgt1, edge1, mrg1,
   w13), on Letter 19 (run1, run2), each with `header="0.3"`, while the cells stay where the file has them. That is the paper's margin of that Mac's printer, not the file's: not copied.
 - **Corpus:** 105 of 654 workbooks have headers, 53 name a real face. 66 of the 105 are drawn otherwise, 170 pages, no page count is another. Of the 60
@@ -3238,7 +3258,8 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   (src/core/number-format.ts).
 - **Change:** a date or a time below 0 in a workbook that counts from 1900, and any past 12/31/9999, is a row of `#` across the cell (`FormattedValue.hashes`). Where there is
   no cell, in Markdown, the calendar's date stays. A format with a section for what is below 0 is let be, and so is a workbook that counts from 1904.
-- **Source:** Microsoft's page on the `#####` error names both, "negative date or time values". 1/0/1900 is what Excel's TEXT gives for 0; probe s15 has the days 0 to 366.
+- **Source:** Microsoft's page on the `#####` error names both, "negative date or time values". 1/0/1900 is what Excel's TEXT gives for 0. Excel's print of our probe s15
+  has the same days: 0 and 0.75 Saturday 0 January 1900, 1 Sunday, 59 the 28th of February, 60 Wednesday the 29th, 61 Thursday 1 March, 366 the 31st of December.
 - **LibreOffice** goes by the calendar and has a date for every value, so `libreoffice` does as before (`byCalendar`). Texts made while a file is read, such as a
   chart's names worked out from cells, are Excel's in both.
 - **Corpus:** 5 of 654 workbooks change: tdf100709.xlsx (07-Jan-00 is 08-Jan-00, 30-Dec-99 is 00-Jan-00), formats.xlsx (one day on), 61652.xlsx (ten cells), FormulaEvalTestData_Copy.xlsx
@@ -3255,7 +3276,8 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Written .xlsx:** still names Symbol and has its codes; the face is chosen for the page only.
 - **Slides and documents:** as before. Word's rule for Symbol is its own; slides use the default sans (one .pptx of 484 in the corpus names the font).
 - **Corpus:** no workbook has a word in Symbol; none changes.
-- **Open:** a number in Wingdings too wide for its column: Excel shows `##`, two of the font's scissors, and Ream draws the four signs of `1234`. How wide the font's digits are is asked in probe s15.
+- **Closed:** a number in Wingdings too wide for its column. Excel goes by the font's own digits, at 14 pt 1234 needs a column of 12, 1111 one of 16 and 888 one of 10 (probe s15), and else fills the
+  cell with the font's `#`, scissors; Ream draws the signs, narrowed. None of the 973,765 cells of the 636 workbooks that can be read is a number in a symbol font, and one digit always fits.
 - **Skills, docs:** `scope.md` says that such words show what the font draws, which holds.
 - **Checks:** `tests/sheet-symbol-fonts.test.ts`, one more, failing on the code before.
 

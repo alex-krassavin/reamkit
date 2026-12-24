@@ -3,10 +3,11 @@
 // left / centre / right region, field codes (`&P` page, `&N` total, `&A` sheet
 // name, …) inject values, and `&B`/`&I` toggle bold/italic. We expand one string
 // into header/footer band content, with `&P`/`&N` as dynamic PAGE/NUMPAGES field
-// runs the renderer resolves per page. Regions that stand together stand on ONE
-// line, separated by tab stops at the middle and the far edge of the band — the
-// way Excel draws them and the way Word writes the same header; a single region
-// is a line of its own, aligned. `&B`/`&I`/`&U`/`&S` toggle bold/italic/underline/
+// runs the renderer resolves per page. On a page of ours each region is a block of
+// lines of its own, as Excel prints them; for a Word document regions that stand
+// together stand on ONE line, separated by tab stops at the middle and the far edge
+// of the band, the way Word writes the same header. A single region is lines of its
+// own, aligned. `&B`/`&I`/`&U`/`&S` toggle bold/italic/underline/
 // strike, `&nn` sets the point size, `&Krrggbb` the colour, and
 // `&"family,style"` the face, its weight and its slant (`+` and `-` for the
 // theme's own faces); what names no face is in the workbook's Normal font. `&F` and `&D`/`&T` are the caller's to supply (a
@@ -14,10 +15,18 @@
 // pictures and the rarer looks of letters are dropped outright. What is dropped is
 // told (`headerGapLosses`).
 
-import type { Alignment, BodyElement, Run, RunProperties, TabStop } from '@/core/document-model';
+import type {
+  Alignment,
+  BodyElement,
+  ParagraphProperties,
+  Run,
+  RunProperties,
+  TabStop,
+} from '@/core/document-model';
 import type { Loss } from '@/core/ir/loss';
 import type { SheetThemeFaces } from '@/core/ir/sheet';
 import type { XlsxFont } from '@/core/spreadsheet-model';
+import { excelLineParts } from '@/core/fonts/excel-face-lines';
 
 import { pt } from '@/core/ir';
 import { FEATURES } from '@/core/ir/features';
@@ -93,6 +102,11 @@ export interface HeaderFooterContext {
    * absent, both are dropped.
    */
   readonly now?: Date | undefined;
+  /**
+   * The band is laid out as a page by us: each part then stands in it on lines of its
+   * own (see {@link stackedParts}). A Word document has them on shared ones.
+   */
+  readonly ofPage?: 'header' | 'footer' | undefined;
   /** Hears of each thing the string asks for and the page does not get. */
   readonly onGap?: ((gap: HeaderGap) => void) | undefined;
 }
@@ -147,6 +161,7 @@ export function buildHeaderFooterContent(
   context: HeaderFooterContext = {},
 ): Array<BodyElement> {
   const regions = parseHeaderFooterString(formatString, sheetName, context);
+  if (context.ofPage) return stackedParts(regions, context.ofPage, context.byLibreOffice === true);
   const out: Array<BodyElement> = [];
   const lines = {
     left: splitLines(regions.left),
@@ -194,6 +209,108 @@ export function buildHeaderFooterContent(
     out.push({ kind: 'paragraph', paragraph: { properties: { tabs }, runs } });
   }
   return out;
+}
+
+/** A line of a part of a header or footer. */
+interface PartLine {
+  readonly runs: ReadonlyArray<Run>;
+  /** Of its largest letters. */
+  readonly sizePt: number;
+  /** How far under its baseline its faces go. */
+  readonly descentPt: number;
+}
+
+/** The words of the parts on one line. */
+type PartRuns = Partial<Readonly<Record<keyof Regions, ReadonlyArray<Run>>>>;
+
+/** How high a line of the band is and how far down in it the baseline stands, in its letters' size. */
+const LINE_EM = 1.2;
+const BASELINE_EM = 1;
+
+/** The lines of a part, the empty ones between them and before them too. */
+function linesOfPart(runs: ReadonlyArray<Run>): Array<PartLine> {
+  let last: RunProperties = runs[0]?.properties ?? {};
+  const lines = splitLines(runs).map((line): PartLine => {
+    const looks = line.length > 0 ? line.map(({ properties }) => properties) : [last];
+    last = looks.at(-1)!;
+    const sizes = looks.map(({ fontSizePt }) => fontSizePt ?? DEFAULT_HEADER_PT);
+    const descents = looks.map(({ fontFamily }, i) => {
+      const [, , descent] = excelLineParts(fontFamily?.ascii ?? '') ?? excelLineParts('arial')!;
+      return (descent / 2048) * sizes[i]!;
+    });
+    return { runs: line, sizePt: Math.max(...sizes), descentPt: Math.max(...descents) };
+  });
+  return lines.some(({ runs: words }) => words.length > 0) ? lines : [];
+}
+
+/**
+ * The parts of a header or footer on a page of ours, each a block of its own: in Excel for
+ * Mac's print of our probe s15 the left, the middle and the right of a header all begin at
+ * its top, each on the lines of its own letters, and those of a footer all end at its foot.
+ * Two lines beside three were a whole line too high there while they shared theirs, and
+ * small letters beside large ones 9 pt too low in a header. LibreOffice sets each in the
+ * middle of the band, which is as high as the highest.
+ *
+ * A footer's last line has its letters' descent over the margin's edge and, where the part
+ * is one line, a point more (s15: Arial at 10, 20 and 24, Times New Roman at 10 and 14,
+ * Courier New at 8, 10 and 16, margins of 0.3, 0.5 and 0.9 inch).
+ *
+ * Lines with the same baseline are one paragraph. Any other is as high as it is under the
+ * one before it, however little that is: its letters stand over those of another part.
+ *
+ * @param regions       The parts.
+ * @param band          Which of the two it is.
+ * @param byLibreOffice Whether LibreOffice sets it.
+ * @returns The band's paragraphs.
+ */
+function stackedParts(
+  regions: Regions,
+  band: 'header' | 'footer',
+  byLibreOffice: boolean,
+): Array<BodyElement> {
+  const names = ['left', 'center', 'right'] as const;
+  const parts = names.map((name) => ({ name, lines: linesOfPart(regions[name]) }));
+  const heightOf = (lines: ReadonlyArray<PartLine>): number =>
+    lines.reduce((sum, { sizePt }) => sum + LINE_EM * sizePt, 0);
+  const whole = Math.max(...parts.map(({ lines }) => heightOf(lines)));
+  /** The lines that end so far down in the band, by where they do and by their size. */
+  const rows = new Map<string, { footPt: number; sizePt: number; runs: PartRuns }>();
+  for (const { name, lines } of parts) {
+    const last = lines.at(-1);
+    if (!last) continue;
+    const spare = whole - heightOf(lines);
+    const over =
+      last.descentPt + (lines.length === 1 ? 1 : 0) - (LINE_EM - BASELINE_EM) * last.sizePt;
+    let footPt = band === 'header' ? 0 : spare - Math.max(0, over);
+    if (byLibreOffice) footPt = spare / 2;
+    for (const { runs, sizePt } of lines) {
+      footPt += LINE_EM * sizePt;
+      if (runs.length === 0) continue;
+      const key = `${footPt.toFixed(2)} ${sizePt}`;
+      const row = rows.get(key) ?? { footPt, sizePt, runs: {} };
+      rows.set(key, { ...row, runs: { ...row.runs, [name]: runs } });
+    }
+  }
+  const sorted = [...rows.values()].sort((a, b) => a.footPt - b.footPt);
+  const isAlone = parts.filter(({ lines }) => lines.length > 0).length === 1;
+  return sorted.map(({ footPt, sizePt, runs }, i): BodyElement => {
+    const height = Math.max(0.01, footPt - (sorted[i - 1]?.footPt ?? 0));
+    const left = whole - footPt;
+    const properties: ParagraphProperties = {
+      ...(isAlone ? { alignment: names.find((name) => runs[name])! } : {}),
+      ...(isAlone ? {} : { tabs: runs.center ? HEADER_STOPS : [FAR_STOP] }),
+      ...(Math.abs(height - LINE_EM * sizePt) < 0.01
+        ? {}
+        : { spacingLine: pt(height), spacingLineRule: 'exact' }),
+      ...(i === sorted.length - 1 && left > 0.01 ? { spacingAfter: pt(left) } : {}),
+    };
+    if (isAlone)
+      return { kind: 'paragraph', paragraph: { properties, runs: Object.values(runs)[0]! } };
+    const across = [...(runs.left ?? [])];
+    if (runs.center) across.push(TAB_RUN, ...runs.center);
+    if (runs.right) across.push(TAB_RUN, ...runs.right);
+    return { kind: 'paragraph', paragraph: { properties, runs: across } };
+  });
 }
 
 /** The tab a header's regions are separated by. */

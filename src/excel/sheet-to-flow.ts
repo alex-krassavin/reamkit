@@ -352,19 +352,26 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
       ? options.wholeSheetPages === true
         ? WHOLE_SHEET_SECTION
         : sectionFromWorksheet(ws.grid)
-      : withHeaderFooter(sectionFromWorksheet(ws.grid), ws, headersFooters, printed, {
-          scale: scaleSink.value,
-          normalFont: sheet.styles.fonts[0],
-          fileName: options.fileName,
-          themePalette: sheet.themePalette,
-          themeFaces: options.byLibreOffice ? undefined : sheet.themeFaces,
-          byLibreOffice: options.byLibreOffice,
-          now: options.now,
-          onGap: (gap) => {
-            const sheets = headerGaps.get(gap) ?? new Set();
-            headerGaps.set(gap, sheets.add(ws.name));
+      : withHeaderFooter(
+          sectionFromWorksheet(ws.grid),
+          ws,
+          headersFooters,
+          printed,
+          {
+            scale: scaleSink.value,
+            normalFont: sheet.styles.fonts[0],
+            fileName: options.fileName,
+            themePalette: sheet.themePalette,
+            themeFaces: options.byLibreOffice ? undefined : sheet.themeFaces,
+            byLibreOffice: options.byLibreOffice,
+            now: options.now,
+            onGap: (gap) => {
+              const sheets = headerGaps.get(gap) ?? new Set();
+              headerGaps.set(gap, sheets.add(ws.name));
+            },
           },
-        });
+          options.textRooms === true,
+        );
     if (printed === 0) firstSheetSection = sheetSection;
     sheetSections.push(sheetSection);
     sheetNames.push(ws.name);
@@ -1946,6 +1953,7 @@ function withHeaderFooter(
   headersFooters: Map<string, ReadonlyArray<BodyElement>>,
   sheetIdx: number,
   context: HeaderFooterContext,
+  ofPages: boolean,
 ): SectionProperties {
   const headerRel = `${HEADER_REL}${sheetIdx}`;
   const footerRel = `${FOOTER_REL}${sheetIdx}`;
@@ -1954,14 +1962,20 @@ function withHeaderFooter(
   const headers: Array<HeaderFooterReference> = [];
   const footers: Array<HeaderFooterReference> = [];
   if (hf.oddHeader) {
-    const content = buildHeaderFooterContent(hf.oddHeader, ws.name, context);
+    const content = buildHeaderFooterContent(hf.oddHeader, ws.name, {
+      ...context,
+      ...(ofPages ? { ofPage: 'header' } : {}),
+    });
     if (content.length > 0) {
       headersFooters.set(headerRel, resolveBodyStyles(content, EMPTY_STYLE_SHEET));
       headers.push({ type: 'default', relationshipId: headerRel });
     }
   }
   if (hf.oddFooter) {
-    const content = buildHeaderFooterContent(hf.oddFooter, ws.name, context);
+    const content = buildHeaderFooterContent(hf.oddFooter, ws.name, {
+      ...context,
+      ...(ofPages ? { ofPage: 'footer' } : {}),
+    });
     if (content.length > 0) {
       headersFooters.set(footerRel, resolveBodyStyles(content, EMPTY_STYLE_SHEET));
       footers.push({ type: 'default', relationshipId: footerRel });
