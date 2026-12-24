@@ -343,19 +343,22 @@ function groupXml(
   const thirdAxId = `<c:axId val="${standsBehind(chart) ? SERIES_AXIS : 0}"/>`;
   // What the first group says of its stacking is the chart's; the others stand unstacked.
   const stated = first ? chart.grouping : undefined;
+  const drawnTogether = chart.lineGroups?.find(
+    (g) => (g.of ?? 'line') === type && (g.secondaryAxis === true) === group.secondary,
+  );
   if (type === 'line' || type === 'area') {
     const grouping = `<c:grouping val="${stated && stated !== 'clustered' ? stated : 'standard'}"/>`;
     if (first && chart.layers3D) {
       const depth = `<c:gapDepth val="${whole(chart.layers3D.gapDepth, 0, 500)}"/>`;
       const tag = type === 'area' ? 'c:area3DChart' : 'c:line3DChart';
-      const drop = chart.lineGroups?.find((g) => !g.secondaryAxis)?.dropLine;
-      const lines = drop ? groupLinesXml({ dropLine: drop }) : '';
+      const lines = drawnTogether?.dropLine ? groupLinesXml(drawnTogether) : '';
       return `<${tag}>${grouping}${varied}${series}${labels}${lines}${depth}${axIds}${thirdAxId}</${tag}>`;
     }
     if (type === 'area') {
-      return `<c:areaChart>${grouping}${varied}${series}${labels}${axIds}</c:areaChart>`;
+      const lines = drawnTogether ? groupLinesXml(drawnTogether) : '';
+      return `<c:areaChart>${grouping}${varied}${series}${labels}${lines}${axIds}</c:areaChart>`;
     }
-    const own = chart.lineGroups?.find((g) => (g.secondaryAxis === true) === group.secondary);
+    const own = drawnTogether;
     const lines = own ? groupLinesXml(own) : '';
     // A stock chart holds three series or four, and nothing else is one.
     return own?.stock && (group.series.length === 3 || group.series.length === 4)
@@ -375,7 +378,8 @@ function groupXml(
   }
   // Stacked bars lie in one column only where they overlap whole.
   const overlap = whole(chart.overlapPercent ?? (stacked ? 100 : 0), -100, 100);
-  return `<c:barChart>${head}<c:overlap val="${overlap}"/>${axIds}</c:barChart>`;
+  const lines = drawnTogether ? groupLinesXml(drawnTogether) : '';
+  return `<c:barChart>${head}<c:overlap val="${overlap}"/>${lines}${axIds}</c:barChart>`;
 }
 
 /** How each band of a surface is painted: as stated, or as the turn of its colours has it. */
@@ -425,8 +429,9 @@ function ofPieXml(ofPie: ChartOfPie, gapPercent: number): string {
   );
 }
 
-/** The lines and bars a line group's series draw together. */
-function groupLinesXml({ dropLine, highLowLine, upDownBars }: ChartLineGroup): string {
+/** The lines and bars a group's series draw together. */
+function groupLinesXml(group: ChartLineGroup): string {
+  const { dropLine, highLowLine, upDownBars, seriesLine } = group;
   const lines = (tag: string, line: ChartLineStyle | undefined): string =>
     line ? `<c:${tag}>${shapeXml(undefined, line, false)}</c:${tag}>` : '';
   const bars = (tag: string, { fillHex, line, fill }: ChartSurface): string =>
@@ -434,6 +439,7 @@ function groupLinesXml({ dropLine, highLowLine, upDownBars }: ChartLineGroup): s
   return (
     lines('dropLines', dropLine) +
     lines('hiLowLines', highLowLine) +
+    lines('serLines', seriesLine) +
     (upDownBars
       ? `<c:upDownBars><c:gapWidth val="${whole(upDownBars.gapPercent ?? 150, 0, 500)}"/>` +
         `${bars('upBars', upDownBars.up)}${bars('downBars', upDownBars.down)}</c:upDownBars>`

@@ -1021,8 +1021,6 @@ function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndraw
     if (isLine && variesALine(part) && varyColorsOf(part, sers.length, by2007))
       found.add('oneColorLine');
     for (const own of poChildren(part)) {
-      if (poIs(own, 'c:serLines') && tag !== 'c:ofPieChart') found.add('seriesLines');
-      if (poIs(own, 'c:dropLines') && tag === 'c:areaChart') found.add('dropLines');
       if (isSolidBubble(own)) found.add('flatBubbles');
       if (showsKey(own, by2007)) found.add('labelKeys');
       if (!poIs(own, 'c:ser')) continue;
@@ -1126,7 +1124,7 @@ export const AUTO_SERIES_LINE_FACTOR = 3;
 export const AUTO_UP_BAR = 'F9F9F9';
 export const AUTO_DOWN_BAR = '3F3F3F';
 
-/** The lines and bars a line group's series draw together; undefined where it has none. */
+/** The lines and bars a group's series draw together; undefined where it has none. */
 function lineGroupOf(
   group: PoNode,
   secondary: boolean,
@@ -1135,8 +1133,8 @@ function lineGroupOf(
   resolveImage?: ChartImageResolver,
 ): ChartLineGroup | undefined {
   const stock = poIs(group, 'c:stockChart');
-  const has = ['c:lineChart', 'c:line3DChart', 'c:area3DChart'].some((tag) => poIs(group, tag));
-  if (!stock && !has) return undefined;
+  const type = TYPE_OF_TAG[poTag(group) ?? ''];
+  if (!stock && type !== 'line' && type !== 'area' && type !== 'bar') return undefined;
   const part = (tag: string, of = group): PoNode | undefined =>
     poChildren(of).find((c) => poIs(c, tag));
   const ruled = (node: PoNode | undefined): ChartLineStyle => {
@@ -1156,12 +1154,15 @@ function lineGroupOf(
   const highLow = part('c:hiLowLines');
   const bars = part('c:upDownBars');
   const gapPercent = bars && poPercentAttr(part('c:gapWidth', bars), 'val', 1);
-  if (!stock && !drop && !highLow && !bars) return undefined;
+  const series = type === 'bar' ? part('c:serLines') : undefined;
+  if (!stock && !drop && !highLow && !bars && !series) return undefined;
   return {
+    ...(type === 'area' || type === 'bar' ? { of: type } : {}),
     ...(secondary ? { secondaryAxis: true as const } : {}),
     ...(stock ? { stock: true as const } : {}),
     ...(drop ? { dropLine: ruled(drop) } : {}),
     ...(highLow ? { highLowLine: ruled(highLow) } : {}),
+    ...(series ? { seriesLine: ruled(series) } : {}),
     ...(bars
       ? {
           upDownBars: {

@@ -133,21 +133,15 @@ describe('what is drawn over a chart, or how', () => {
     const cases: ReadonlyArray<readonly [plot: string, detail: string]> = [
       [group('barChart', ser('<c:trendline/>')), 'the trend lines of a chart are left out'],
       [group('lineChart', ser('<c:errBars/>')), 'the error bars of a chart are left out'],
-      [
-        group('barChart', `${ser()}<c:serLines/>`),
-        'the lines joining the series of a stacked chart are left out',
-      ],
-      [
-        group('areaChart', `${ser()}<c:dropLines/>`),
-        'the drop lines of an area chart are left out',
-      ],
       [`${group('surfaceChart')}<c:dTable/>`, 'the data table under a chart is left out'],
     ];
     for (const [plot, detail] of cases) expect(inPlot(plot)).toEqual([`dropped: ${detail}`]);
     // Under any other chart that may have one the table is drawn.
     expect(inPlot(`${group('barChart')}<c:dTable/>`)).toEqual([]);
-    // A line chart's drop lines are drawn.
-    expect(inPlot(group('lineChart', `${ser()}<c:dropLines/>`))).toEqual([]);
+    // Drop lines and series lines are drawn.
+    for (const kind of ['lineChart', 'areaChart', 'area3DChart'])
+      expect(inPlot(group(kind, `${ser()}<c:dropLines/>`))).toEqual([]);
+    expect(inPlot(group('barChart', `${ser()}<c:serLines/>`))).toEqual([]);
   });
 
   it('is reported where it is drawn plainer than it is', () => {
@@ -155,7 +149,6 @@ describe('what is drawn over a chart, or how', () => {
       '<c:valAx><c:scaling><c:logBase val="10"/></c:scaling><c:delete val="0"/></c:valAx>';
     expect(inPlot(group('barChart') + scale)).toEqual([]);
     expect(inPlot(group('line3DChart'))).toEqual([]);
-    expect(inPlot(group('area3DChart', `${ser()}<c:dropLines/>`))).toEqual([]);
     expect(inPlot(TABLED)).toEqual([`degraded: ${FLATTENED}`]);
     const shaped = (shape: string) => inPlot(group('bar3DChart', `${ser()}${shape}`));
     // Cylinders, cones and pyramids are drawn.
@@ -229,8 +222,8 @@ describe('what is drawn over a chart, or how', () => {
     expect(undrawn({ kind: 0x101b, typeData: [100, 0, 1, 0, 1, 0] })).toBeUndefined();
     expect(undrawn({ series: [rec(0x104b, new Uint8Array(28))] })).toEqual(['trendline']);
     expect(undrawn({ series: [rec(0x105b, new Uint8Array(14))] })).toEqual(['errorBars']);
-    expect(undrawn({ group: [line(2)] })).toEqual(['seriesLines']);
-    expect(undrawn({ kind: 0x101a, group: [line(0)] })).toEqual(['dropLines']);
+    expect(undrawn({ group: [line(2)] })).toBeUndefined();
+    expect(undrawn({ kind: 0x101a, group: [line(0)] })).toBeUndefined();
     expect(undrawn({ kind: 0x1018, group: [line(0)] })).toBeUndefined();
     expect(undrawn({ kind: 0x1018, group: [chart3d] })).toBeUndefined();
     expect(undrawn({ kind: 0x101a, group: [line(0), chart3d] })).toBeUndefined();

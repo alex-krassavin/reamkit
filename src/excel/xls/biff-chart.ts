@@ -472,7 +472,7 @@ export function parseBiffChart(
     return formatCode(ai ? u16(ai.data, 4) : undefined);
   };
   const lineGroups = groups.flatMap((g) =>
-    g.type === 'line' || (g.type === 'area' && isInSpace(g)) ? lineGroupOf(g, formats) : [],
+    g.type === 'line' || g.type === 'area' || g.type === 'bar' ? lineGroupOf(g, formats) : [],
   );
   const linked = { primary: sourceFormat(false), secondary: sourceFormat(true), formatCode };
   const undrawn = undrawnIn(chart, [...primary, ...(secondary ?? [])], groups, seriesNodes);
@@ -614,8 +614,7 @@ function chartGroups(
 
 /**
  * What of a chart nothing draws, by the records that say it: the colours of a line's
- * points where they vary, series lines and an area's drop lines, trendlines and error
- * bars.
+ * points where they vary, trendlines and error bars.
  */
 function undrawnIn(
   chart: ReadonlyArray<ChartNode>,
@@ -633,9 +632,6 @@ function undrawnIn(
     const isLine = type === 'line' || type === 'scatter' || typeRecord?.type === REC_RADAR;
     const isOne = groups.length === 1 && seriesNodes.length === 1;
     if (isLine && isOne && varied && !bubblesOf(typeRecord)) found.add('oneColorLine');
-    const lines = kids.filter((n) => n.type === REC_CRTLINE).map((n) => u16(n.data, 0));
-    if (type === 'bar' && lines.includes(LINE_SERIES)) found.add('seriesLines');
-    if (type === 'area' && lines.includes(LINE_DROP) && !isInSpace(group)) found.add('dropLines');
   }
   for (const { type } of seriesNodes.flat()) {
     if (type === REC_SERAUXTREND) found.add('trendline');
@@ -882,17 +878,20 @@ const isInSpace = (group: ChartGroup | undefined): boolean =>
   group?.kids.some((n) => n.type === REC_CHART3D) === true;
 
 /**
- * The lines and bars a line group's series draw together: §2.4.68 CrtLine, its
- * id 0 for drop lines and 1 for high-low lines, each before the LineFormat it is
- * ruled by, and §2.4.92 DropBar, the first of a group its up bars and the second
+ * The lines and bars a group's series draw together: §2.4.68 CrtLine, its id 0 for
+ * drop lines, 1 for high-low lines and 2 for a stack's series lines, each before the
+ * LineFormat it is ruled by, and §2.4.92 DropBar, the first of a group its up bars and the second
  * its down bars. A stock chart is a line group with these; the stream has no
  * other name for it. No file of ours has either record.
  */
 function lineGroupOf(group: ChartGroup, host: FormatHost): ReadonlyArray<ChartLineGroup> {
   const auto = automaticRule(host);
-  const dropLine = groupLine(group, LINE_DROP, host);
-  const highLowLine = groupLine(group, LINE_HIGH_LOW, host);
-  const bars = group.kids.filter((n) => n.type === REC_DROPBAR);
+  const line = (id: number): ChartLineStyle | undefined => groupLine(group, id, host);
+  const isLine = group.type === 'line';
+  const dropLine = group.type === 'bar' ? undefined : line(LINE_DROP);
+  const highLowLine = isLine ? line(LINE_HIGH_LOW) : undefined;
+  const seriesLine = group.type === 'bar' ? line(LINE_SERIES) : undefined;
+  const bars = isLine ? group.kids.filter((n) => n.type === REC_DROPBAR) : [];
   const barOf = (node: ChartNode, old: string, themed: string): ChartSurface => {
     const f = formatRecords(node.kids);
     const fill = fillOf(f, f.streams.size > 0 ? themed : old, host);
@@ -900,12 +899,14 @@ function lineGroupOf(group: ChartGroup, host: FormatHost): ReadonlyArray<ChartLi
     return fill === 'none' ? { line } : { fillHex: fill, ...withFill(areaFillOf(f, host)), line };
   };
   const [up, down] = bars;
-  if (!dropLine && !highLowLine && !(up && down)) return [];
+  if (!dropLine && !highLowLine && !(up && down) && !seriesLine) return [];
   return [
     {
+      ...(group.type === 'area' || group.type === 'bar' ? { of: group.type } : {}),
       ...(group.secondary ? { secondaryAxis: true as const } : {}),
       ...(dropLine ? { dropLine } : {}),
       ...(highLowLine ? { highLowLine } : {}),
+      ...(seriesLine ? { seriesLine } : {}),
       ...(up && down
         ? {
             upDownBars: {

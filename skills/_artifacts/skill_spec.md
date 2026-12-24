@@ -7642,6 +7642,19 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Series lines and an area's drop lines — 2026-12-24, after reamkit 1.40.1
+
+- **Change:** §21.2.2.176 `c:serLines` of a stacked bar chart and §21.2.2.53 `c:dropLines` of an area chart are drawn; both were left out, as a
+  loss, of an `.xls` too (§2.4.68 CrtLine, ids 2 and 0). `ChartLineGroup.of` says whose they are, and a copy keeps them.
+- **Measured** in Excel for Mac 16.118's print of our probe `ch7b` (`dropLine`, `dropArea`, `serLines`, `serLinesBar`): a drop line runs from the highest value
+  of a category to the axis, over the area; a series line from the far corner of a bar's end to the near corner of the same series' in the next stack, of
+  lying bars too. Both 0.75 pt and black where the file says nothing of them. A clustered chart draws none.
+- **Inferred:** a point without a value is passed over; of a stack with bars below zero each series' own end is joined.
+- **LibreOffice 26.8** draws series lines, in a blue of its own, and no drop lines: `'libreoffice'` draws the first in the file's colour, and drops none of an area.
+- **Counted:** no corpus file with a chart has either.
+- **Docs:** `scope.md`. **Skills:** none names them.
+- **Checks:** `tests/chart-stock.test.ts` (4 more), `tests/xls-chart-format.test.ts`, `tests/chart-losses.test.ts`.
+
 ### 3-D bars, lines and areas in their depth — 2026-12-24, after reamkit 1.40.1
 
 - **Change:** a chart in perspective (§21.2.2.228 `c:view3D`, `c:rAngAx` 0) was drawn with right angles; "3-D Column" (§21.2.2.15 with `c:grouping`
@@ -7736,7 +7749,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
     `c:bubbleChart`, §21.2.2.126 `c:ofPieChart` ([MS-XLS] §2.4.272 Surf and §2.4.25 BopPop),
     alone in the plot or beside a kind that is drawn; trend lines (§21.2.2.211, §2.4.250
     SerAuxTrend) and error bars (§21.2.2.55, §2.4.249 SerAuxErrBar); a data table (§2.4.73
-    Dat); a stacked chart's series lines and an area chart's drop lines (§2.4.68 CrtLine);
+    Dat); a stacked chart's series lines and an area chart's drop lines (§2.4.68 CrtLine; drawn after 1.40.1);
     the shapes drawn over a chart, where their part anchors any (drawn since 1.40.0).
   - **Degraded:** an .xls bubble chart drawn as a scatter (§2.4.243 Scatter's fBubbles), a
     3-D line or area chart drawn flat, bars that are cylinders, cones or pyramids drawn as

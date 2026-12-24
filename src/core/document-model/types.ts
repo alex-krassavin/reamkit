@@ -2933,8 +2933,6 @@ export type ChartUndrawn =
   | 'surfacePart'
   | 'trendline'
   | 'errorBars'
-  | 'seriesLines'
-  | 'dropLines'
   | 'dataTable'
   | 'shapes'
   | 'pictureFill'
@@ -3289,8 +3287,10 @@ export interface ChartUpDownBars {
   readonly down: ChartSurface;
 }
 
-/** What a chart's line series on one pair of axes draw together, beside their own lines. */
+/** What a chart's series of one kind on one pair of axes draw together, beside their own shapes. */
 export interface ChartLineGroup {
+  /** The kind of those series; absent, lines. Areas have drop lines and bars series lines, no more. */
+  readonly of?: 'area' | 'bar';
   /** The group on the secondary axes; absent, on the primary ones. */
   readonly secondaryAxis?: true;
   /** §21.2.2.198 `c:stockChart` — the group is written as one again. */
@@ -3300,6 +3300,8 @@ export interface ChartLineGroup {
   /** §21.2.2.80 `c:hiLowLines` — from the highest value of each category to the lowest. */
   readonly highLowLine?: ChartLineStyle;
   readonly upDownBars?: ChartUpDownBars;
+  /** §21.2.2.176 `c:serLines` — from the end of each stacked bar to its series' in the next stack. */
+  readonly seriesLine?: ChartLineStyle;
 }
 
 /**

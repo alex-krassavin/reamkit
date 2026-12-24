@@ -3228,6 +3228,42 @@ function barOutline(series: ChartSeries, idx?: number): Partial<ChartRect> {
   };
 }
 
+/** Where a stacked bar ends: its two sides along the categories' axis, and its value's offset. */
+interface BarEnd {
+  readonly from: number;
+  readonly to: number;
+  readonly at: number;
+}
+
+/**
+ * §21.2.2.176 — a stack's series lines: from the far corner of each bar's end to the near
+ * one of the same series' in the next stack, as Excel for Mac prints our probe ch7b. A
+ * point without a value is passed over (inferred).
+ */
+function pushSeriesLines(
+  chart: LaidChart,
+  f: CartesianFrame,
+  ends: ReadonlyMap<number, ReadonlyArray<BarEnd>>,
+  horizontal: boolean,
+): void {
+  for (const [s, bars] of ends) {
+    const second = chart.series[s]!.secondaryAxis === true;
+    const own = chart.lineGroups?.find(
+      (g) => g.of === 'bar' && (g.secondaryAxis === true) === second,
+    );
+    const stroke = own?.seriesLine && groupStroke(own.seriesLine);
+    if (!stroke) continue;
+    const place = (along: number, at: number): readonly [number, number] =>
+      horizontal ? [f.x0 + at, along] : [along, f.y0 + at];
+    const inOrder = [...bars].sort((a, b) => a.from - b.from);
+    for (const [i, next] of inOrder.entries()) {
+      const bar = inOrder[i - 1];
+      if (!bar) continue;
+      f.polylines.push({ points: [place(bar.to, bar.at), place(next.from, next.at)], ...stroke });
+    }
+  }
+}
+
 export function buildBarScene(
   chart: LaidChart,
   wPt: number,
@@ -3309,6 +3345,8 @@ export function buildBarScene(
   const drop = f.depth ? { drop: LABEL_BASELINE_DROP_3D } : {};
   const labelled = labelsAnything(chart);
   const plots = chart.series.map((series) => pointPlots(chart, series));
+  // Where each series' bar ends in each stack, and the two sides of the bar there.
+  const ends = new Map<number, Array<BarEnd>>();
 
   if (stacked) {
     for (const c of f.inOrder) {
@@ -3329,6 +3367,10 @@ export function buildBarScene(
         const v = (series.values[c] ?? 0) / denom; // fraction when percent, else raw
         const base = v >= 0 ? cumPos : cumNeg;
         const top = base + v;
+        ends.set(s, [
+          ...(ends.get(s) ?? []),
+          { from: along, to: along + barW, at: f.valueOffset(top) },
+        ]);
         const o0 = f.valueOffset(base);
         const o1 = f.valueOffset(top);
         const lo = Math.min(o0, o1);
@@ -3445,6 +3487,7 @@ export function buildBarScene(
     ] as const;
     pushPointLabel(f, chart, point, { ...spot, at }, [wPt, hPt], measure);
   }
+  if (stacked) pushSeriesLines(chart, f, ends, horizontal);
   const { sink } = f;
   pushLineGroups(chart, f);
   pushComboLines(chart, f, lineIdx, sink, [wPt, hPt], measure);
@@ -3724,10 +3767,12 @@ function pushComboLines(
  * What a chart's line series draw together at each category, under their own
  * lines: drop lines, high-low lines, and over those the bars from the first
  * series' value to the last's, which hide the lines behind them where filled.
- * As the standard words them; none has been measured in Office.
+ * The drop lines are as Excel for Mac prints our probe ch7b; the others as the
+ * standard words them.
  */
 function pushLineGroups(chart: Chart, f: CartesianFrame): void {
   for (const group of chart.lineGroups ?? []) {
+    if (group.of) continue;
     const second = group.secondaryAxis === true;
     const own = chart.series.filter(
       (s) => (s.type ?? chart.type) === 'line' && (s.secondaryAxis === true) === second,
@@ -3863,7 +3908,7 @@ function areaRuns(
  * @returns The positioned scene primitives.
  */
 export function buildAreaScene(
-  chart: Chart,
+  chart: LaidChart,
   wPt: number,
   hPt: number,
   measure: MeasureText,
@@ -3876,6 +3921,14 @@ export function buildAreaScene(
   const xAt = (c: number): number => f.x0 + f.alongOf(c);
   const polygons: Array<ChartPolygon> = [];
   const every = f.inOrder;
+  // §21.2.2.53 — a drop line from the highest of the areas at each category, over them all, as
+  // Excel for Mac prints our probe ch7b. LibreOffice draws none.
+  const dropLine = chart.lineGroups?.find((group) => group.of === 'area')?.dropLine;
+  const drop = dropLine && !chart.byLibreOffice ? groupStroke(dropLine) : null;
+  const highest = new Map<number, number>();
+  const reach = (run: ReadonlyArray<number>, top: ReadonlyArray<number>): void => {
+    for (const c of run) highest.set(c, Math.max(highest.get(c) ?? 0, f.valueOffset(top[c] ?? 0)));
+  };
   // Excel for Mac prints an area's labels halfway up it, over their categories
   // (probe x9w).
   const labelBand = (
@@ -3907,6 +3960,7 @@ export function buildAreaScene(
         ...areaBand(every, top, base, f, xAt, areaPaint(chart, series, s), series.line),
       );
       labelBand(s, every, top, base);
+      reach(every, top);
       for (let c = 0; c < nCats; c++) cum[c] = top[c]!;
     }
   } else {
@@ -3920,7 +3974,21 @@ export function buildAreaScene(
       for (const run of areaRuns(chart, series, every)) {
         polygons.push(...areaBand(run, top, base, f, xAt, paint, series.line));
         labelBand(s, run, top, base);
+        reach(run, top);
       }
+    }
+  }
+  if (drop) {
+    for (const [c, at] of highest) {
+      if (Math.abs(at - f.zeroOffset) < 1e-6) continue;
+      const x = xAt(c);
+      f.polylines.push({
+        points: [
+          [x, f.y0 + f.zeroOffset],
+          [x, f.y0 + at],
+        ],
+        ...drop,
+      });
     }
   }
   return {

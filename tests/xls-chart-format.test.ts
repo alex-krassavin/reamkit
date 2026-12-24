@@ -194,7 +194,16 @@ describe('the formats of an .xls chart', () => {
       },
     ]);
     expect(chartOf({ kind: 'line' }).lineGroups).toBeUndefined();
+    // §2.4.68: drop lines are for line and area groups, series lines (id 2) for bars.
     expect(chartOf({ kind: 'bar', group }).lineGroups).toBeUndefined();
+    const all = [...group, ...crtLine(2, AUTO_LINE)];
+    const ruled = { colorHex: '000000', widthPt: 0.25 };
+    expect(chartOf({ kind: 'bar', group: all }).lineGroups).toEqual([
+      { of: 'bar', seriesLine: ruled },
+    ]);
+    expect(chartOf({ kind: 'area', group: all }).lineGroups).toEqual([
+      { of: 'area', dropLine: ruled },
+    ]);
   });
 
   it('reads a radar, its lines marked, and a filled one, its areas filled (§2.4.212, §2.4.213)', () => {

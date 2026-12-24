@@ -1,9 +1,11 @@
-// Stock charts, and what the series of a line group draw together: high-low lines
-// (§21.2.2.80), up and down bars (§21.2.2.218) and drop lines (§21.2.2.53). As the
-// standard words them: none has been measured in Office (our probe stk1).
+// Stock charts, and what the series of one group draw together: high-low lines
+// (§21.2.2.80) and up and down bars (§21.2.2.218), as the standard words them; drop
+// lines (§21.2.2.53) and a stack's series lines (§21.2.2.176), as Excel for Mac
+// prints them (our probe ch7b).
 
 import { describe, expect, it } from 'vitest';
 
+import { chartFaults } from './fixtures/chart-schema';
 import type { Chart, ChartLineGroup } from '@/core/document-model';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
@@ -155,6 +157,58 @@ describe('the lines and bars a line group’s series draw together', () => {
     ]);
   });
 
+  it('drops one line a category from the highest of the areas, over them', () => {
+    const areas: Chart = { ...LINES, type: 'area', lineGroups: [{ of: 'area', dropLine: RULE }] };
+    expect(uprights(areas, 'FF0000')).toEqual([
+      [0, 50],
+      [0, 40],
+      [0, 35],
+    ]);
+    expect(uprights({ ...areas, grouping: 'stacked' }, 'FF0000')).toEqual([
+      [0, 70],
+      [0, 50],
+      [0, 65],
+    ]);
+    // LibreOffice draws none.
+    const byLibreOffice = buildChartScene(areas, 325, 195, width, { byLibreOffice: true })!;
+    expect(byLibreOffice.polylines.some((p) => p.strokeHex === 'FF0000')).toBe(false);
+  });
+
+  it.each(['col', 'bar'] as const)(
+    'joins the ends of a stack’s series corner to corner (%s)',
+    (barDir) => {
+      const stack: Chart = {
+        ...LINES,
+        type: 'bar',
+        barDir,
+        grouping: 'stacked',
+        lineGroups: [{ of: 'bar', seriesLine: RULE }],
+      };
+      const { rects, polylines } = sceneOf(stack);
+      const joined = polylines.filter((p) => p.strokeHex === 'FF0000').map((p) => p.points);
+      const flat = (points: ReadonlyArray<ReadonlyArray<number>>) =>
+        points.map(([x, y]) => (barDir === 'col' ? [x!, y!] : [y!, x!]));
+      // The bars, a stack after the other, its first series first.
+      const ends = rects.map((r) =>
+        barDir === 'col' ? [r.x, r.x + r.w, r.y + r.h] : [r.y, r.y + r.h, r.x + r.w],
+      );
+      expect(ends).toHaveLength(6);
+      const between = (one: number, next: number) => [
+        [ends[one]![1], expect.closeTo(ends[one]![2]!, 6)],
+        [ends[next]![0], expect.closeTo(ends[next]![2]!, 6)],
+      ];
+      expect(joined.map(flat)).toEqual([
+        between(0, 2),
+        between(2, 4),
+        between(1, 3),
+        between(3, 5),
+      ]);
+      expect(sceneOf({ ...stack, grouping: 'clustered' }).polylines).not.toContainEqual(
+        expect.objectContaining({ strokeHex: 'FF0000' }),
+      );
+    },
+  );
+
   it('are those of their own axes', () => {
     const [first, second] = LINES.series;
     const chart: Chart = {
@@ -196,6 +250,24 @@ describe('a chart written with them', () => {
     const chart = { ...LINES, lineGroups: [FULL] };
     expect(read(chartSpaceXml(chart)).lineGroups).toEqual([FULL]);
     expect(chartSpaceXml(chart)).toContain('<c:lineChart>');
+  });
+
+  it('keeps an area’s drop lines and a stack’s series lines', () => {
+    for (const group of [
+      { of: 'area', dropLine: RULE },
+      { of: 'bar', seriesLine: RULE },
+    ] satisfies ReadonlyArray<ChartLineGroup>) {
+      const chart: Chart = {
+        ...LINES,
+        type: group.of,
+        grouping: 'stacked',
+        series: LINES.series.map(({ values }) => ({ name: 'S', values })),
+        lineGroups: [group],
+      };
+      const xml = chartSpaceXml(chart);
+      expect(chartFaults(xml)).toEqual([]);
+      expect(read(xml).lineGroups).toEqual([group]);
+    }
   });
 
   it('is a stock chart again, of three series or four', () => {
