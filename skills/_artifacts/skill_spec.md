@@ -1453,6 +1453,35 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### Filters, sorting, scenarios and all a table says go back — 2026-12-24, reamkit 1.40.1 (v1 after the charts)
+
+- **What was lost:** filters of a sheet (25 books of 654), the order of a range (6), scenarios (1), ranges summed up (2), errors not to be marked (3), 37 books in all, told of. And without a word, in 37 of the 66 books with
+  tables: what a table's last row sums up (12), the formula a column is filled with (14), its filters (12), the formats of its parts (24), its alternative text (4); its row stripes where it wears no style (5).
+- **Now** (`src/excel/writer/filters-xml.ts`, `sheet-ranges.ts`, `tables-xml.ts`, `table-totals.ts`): `autoFilter` and `sortState` (§18.3.2, §18.3.1.92), `scenarios`, `dataConsolidate`, `cellWatches`, `ignoredErrors` and the parts of tables (§18.5) go back from lists of elements
+  and attributes, by the conditions of the entry on what a written workbook gets back.
+- **When:** while the sheet is laid out as it was, all the tree holds of it but its cells (`originalSheet`, `original-sheet.ts`, reads the file once more to see). A table is found by its name, and goes back while it stands where it stood.
+- **Measured, 24 December 2026, Excel for Mac 16.118:** the user's Excel made ten changes to our `w7-ranges.xlsx`, saved as `excel/w7-by-excel.xlsx`; `w8`, our own idea of such changes, it offered to repair; `w10-by-ream.xlsx`, the ten changes by Ream under the
+  rules below, it opened without an alert and worked out (Table D6 29.5, Scenarios B4 22). What the rules have from it:
+  - **A table's last row** is what its cells say. A formula there is the column's function (`SUBTOTAL` of the column's own name) or `custom` with the formula, a text its label, an empty cell nothing. In the corpus 24 formulas are 15 sums, 7 averages, 2 of their own;
+    14 texts are the label to the letter; 30 empty cells have nothing. A number alone is in none. 19 typed over a sum Excel saves as the text `19` and the label `19`: so does Ream, with a loss. **Inferred:** the same for a number with a format (the text it shows), a truth value and an error.
+  - **The formula a column is filled with** stays when a number is typed over one of its cells. It goes, with a loss, when a changed cell held it and none has it now.
+  - **Scenarios** stay when a cell they set has another value. By our own rule on old content they go when one sets what the changed cell held. Excel keeps them then.
+  - **What filters pick** and the list a range was sorted by keep their words. Ours lose, by the same rule, each word that a changed cell held and no cell says any more; a column where a number changed loses what it picks, for a filter has a number as it was shown.
+    A word that no cell of the file says stays, whatever changes: no changed cell held it. Excel keeps every word, one that a changed cell held too: that is the one difference, on purpose.
+  - **A renamed column** is renamed in every formula, of cells and of tables, in single brackets (`Sales[Cost]`).
+- **More rules:** another header over a sheet's filter, and the filter is gone; what no row is hidden by any more takes `filterMode` along; a last row that is hidden (`totalsRowShown`) is remembered as the file has it; a table is called by its `name`, which formulas know, where the file has no other.
+- **Never:** `tableType`, `connectionId`, `queryTableFieldId`, `xmlColumnPr`: the table of a query and one mapped to XML become plain ones. A range of another workbook to sum up. A formula that asks for a program.
+- **Formats** (`dxfId`, cell styles by name) stand only beside the file's own styles part, whose numbers they are.
+- **LibreOffice** writes the dates a column is filtered by before its words, against the schema (tdf164417.xlsx); ours are the other way round.
+- **Excel repairs a table that is at odds with its cells.** `tests/fixtures/table-faults.ts` finds that in a written book, and every book the tests of tables write goes through it. In the 654 written books it finds nothing over 94 tables and 329 columns but the two
+  empty header cells that TableEmptyHeaders.xlsx has itself; with other headers and other last rows, no more than that.
+- **Cost:** 85 of 624 books are read a second time when they are written. Those take 3.9 to 4.5 s instead of 2.2 to 2.5, all of them 13.0 s instead of 10.2; reading and pages cost nothing.
+- **Counted:** 89 of the 654 written books are other than before: 93 parts of tables, 42 of sheets. LibreOffice prints all 89 as it printed the copies before, 60 of them as their originals. The schema has no new complaint. No old text stands in a part where none stood before, once every cell is changed.
+- **Eight books LibreOffice prints otherwise from any copy** (a comparison of 60, 24 December): FormatChoiceTests, 60509, tdf171828, DataValidationEvaluations, TableStyleTest, tdf144642, ref2-56737, formats and tdf139763 print as their originals once a copy's
+  `docProps/app.xml` names Excel, which Ream does not claim to be. WithChartSheet and pivottable_invalid_formats: it makes their pivot tables anew. tdf111980 and 45540_form_Footer: form controls. 14330-1.xls: its own reading of formulas that lead nowhere. customIndexedColors: the file's name in a header.
+- **Outputs:** the written `.xlsx` alone; both profiles the same. **Docs:** `scope.md`. **Skills:** none needed.
+- **Checks:** `tests/xlsx-writer-ranges.test.ts`, `tests/xlsx-writer-changed.test.ts`, `tests/xlsx-writer-sheet-settings.test.ts`.
+
 ### A chart nobody changed goes back as its file had it — 2026-12-24, reamkit 1.40.1 (v1 after the hidden zeros)
 
 - **Change:** a written .xlsx has a chart's own part again, by the conditions of the entry on what a written workbook gets back. It was
@@ -1636,7 +1665,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
 
 ### What a written workbook gets back of the file it was read from: the conditions — 2026-12-23, reamkit 1.40.0 (v1 after 69643dd)
 
-Decided on 2026-12-23, before the parts of sheets are given back; what is not built yet is marked "to come".
+Decided on 2026-12-23, before the parts of sheets were given back; built since, but for pivot tables, slicers and form controls, which stay losses.
 
 - **What it is about:** the tree says what a page needs, and a file holds more: the names of cell styles, what a sheet is protected against, how a
   table is filtered, a pivot table's cache. A workbook written from the tree alone lost that without a word. Now it is taken out of the file again
@@ -1650,11 +1679,9 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **1. An allow list.** What goes back is on a list: elements with their attributes, extensions by `uri`, parts by the kind of relationship that
   leads to them. What is not on it stays out and is a loss that names it, also what nobody has heard of yet. Lists: `WORDS`, `EXTENSIONS` in
   `writer/workbook-xml.ts`, `STYLE_WORDS`, `STYLE_EXTENSIONS` in `writer/styles-xml.ts`, `CARRIED`, `ABOUT_DATA` in `workbook-source.ts`.
-  - **Elements of a sheet, to come:** `sheetPr` (tab colour, outline, code name), `sheetViews`, `sheetCalcPr`, `scenarios`, `autoFilter`, `sortState`, `dataConsolidate`, `phoneticPr`, `cellWatches`, `ignoredErrors`, `picture`, `drawing`, `legacyDrawing`,
-    `legacyDrawingHF`, `tableParts`, and `controls` where they are form controls. What the tree has of a sheet (its columns, merges, breaks, page
-    setup, headers, rules, validations, links) is written from the tree, as now.
-  - **Parts of a sheet, to come:** drawings with their pictures and diagrams, comments, threaded comments with their persons, tables, pivot
-    tables with their caches, slicers, the settings of form controls and of printers.
+  - **Elements of a sheet:** `sheetPr` (tab colour, outline, code name), `sheetViews`, `sheetFormatPr`, `sheetCalcPr`, `phoneticPr` and the settings of its paper (the entry on what a written sheet says beside its cells); `scenarios`, `autoFilter`, `sortState`,
+    `dataConsolidate`, `cellWatches`, `ignoredErrors` (the entry on filters). What the tree has of a sheet (its columns, merges, breaks, page setup, headers, rules, validations, links) is written from the tree.
+  - **Parts of a sheet:** its tables, its charts, the picture behind it, the settings of its printer. Pictures, shapes, diagrams and comments are written from the tree. Pivot tables with their caches, slicers and form controls are not: losses, by name.
   - **Never:** macros and names of macros, ActiveX controls, embedded objects, links by DDE and OLE, connections and query tables, maps to XML. What
     leans on one of them goes with it or becomes plain: the table of a query becomes a table, a pivot table over a connection its cells.
   - **No XML that can reach outside:** a part with a document type, or in another encoding than UTF-8, in which one could be hidden, stays out.
@@ -1676,19 +1703,15 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   - **Tables:** the header cells are the names of the columns. In 94 tables of the corpus 323 of 325 names are the header cell's text to the letter, blanks
     at its end and line breaks (`_x000a_`) too; the two others are empty cells under `Column1` and `Column2`. So the names follow the cells, and the
     formulas that name a column follow the names (`writer/table-names.ts`). One column alone stands in the table's own brackets, `Sales[Cost]`, and
-    has a pair of its own only for a blank at an end, `T[[Field 4 ]]`: so in 592 of 593 references Excel wrote and in the one left. Until 2026-12-24
-    (1.40.0, 1.40.1) a renamed column was written `Sales[[Cost]]`. Our book w8, which has one, Excel offered to repair; it has other things that may
-    be the cause. `#All` is no column's name; one that is called so is spelled `'#All`. Where two header cells say the same, or one holds a number, the table is
+    has a pair of its own only for a blank at an end, `T[[Field 4 ]]`: so in 592 of 593 references Excel wrote and in the one left. `#All` is no column's name; one that is called so is spelled `'#All`. Where two header cells say the same, or one holds a number, the table is
     written without a header row and that is a loss. Inferred: that Excel offers to repair such a table; no book of ours has shown it yet.
-    To come, with the labels of a totals row: they go back only where the cells of that row still say them.
+    The labels of a totals row are the words of its cells (the entry on filters and tables).
   - **Another workbook's cells** (`sheetDataSet`, §18.14.12): only while a formula, a name, a rule, a validation, a sparkline or a chart of the tree
     reads that workbook (`writer/external-books.ts`). The link keeps its place, for formulas name it by its number. A loss; in the corpus only five
     books hold such values that nothing reads, all of them empty.
   - **Data of other programs** (`customXml`), and properties linked to a cell (`linkTarget`): only where every sheet still has its name and its
     cells, by a second reading of the file. Ream cannot tell what they repeat. Otherwise a loss.
-  - **Pivot tables, to come:** where a cell of the source range is no longer what the file had, or its sheet is gone, the records stay out and the
-    cache says `refreshOnLoad="1"`. Its `sharedItems` go back only if every value in them still stands in the source cells, else the pivot table stays
-    out with a loss. The same for slicers on such a cache.
+  - **Pivot tables** would repeat all of their source: their records and the values of their caches. They stay out, a loss.
 - **3. Numbers.** Cells are always written from the tree, with the tree's numbers of texts and styles. A part that names a format by its number (the
   `dxfId` of rules, tables, filters, pivot tables) or a cell style by its name goes back only together with the workbook's own style table; that
   one goes back only where it has as many formats as the tree, and gets the tree's own rule formats at its end. The numbers of sheets, tables and
@@ -2943,7 +2966,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Left out on purpose, in silence:** more than one selected tab (two books; what is typed into one goes into all), a view of a window the workbook has not, marks of a revision.
 - **Printer's settings** go back only while the paper and its direction are what they were. **Headers of first and even pages** go back only while the odd one is what it was.
 - **New losses, by name:** filters (25 books), the order a sheet was sorted in, scenarios, views saved by name, properties for other programs, errors that are not to be marked,
-  slicers of a sheet, what nobody has heard of. Filters, sorting and the rest of tables are to go back next.
+  slicers of a sheet, what nobody has heard of. Filters, sorting and the rest of tables go back since (the entry on them).
 - **Compared:** all 654 books written before and after: nothing read of a copy differs that did not before, no part fails a schema it did not fail before. No page changes.
 - **LibreOffice's prints** of 176 originals and their copies: 127 alike, 125 before; none is worse than before. Three files ran into the time limit, broken or very large ones.
 - **Both profiles:** the same. **Checks:** `tests/xlsx-writer-sheet-settings.test.ts` (13 cases, all failing on the code before), `tests/xlsx-writer-keeps.test.ts`.

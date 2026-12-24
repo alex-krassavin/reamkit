@@ -277,6 +277,31 @@ describe('a chart is written from the tree', () => {
     isAnew(themed);
   });
 
+  // A relationship can stand there with nothing in the chart that names it.
+  it.each([
+    ['a workbook of its own', 'package', '../embeddings/own.xlsx'],
+    ['shapes over it', 'chartUserShapes', '../drawings/drawing9.xml'],
+    ['a picture', 'image', '../media/image9.png'],
+    ['a program', 'oleObject', 'file:///c:/a.xls" TargetMode="External'],
+    ['nothing that is there', 'chartStyle', 'style9.xml'],
+  ])('where its relationships lead to %s, and leads there no more', (_, kind, target) => {
+    const type = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const doc = read(chartXml(), {
+      'xl/charts/_rels/chart1.xml.rels':
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        `<Relationship Id="rId1" Type="${type}/${kind}" Target="${target}"/></Relationships>`,
+      'xl/embeddings/own.xlsx': 'x',
+      'xl/drawings/drawing9.xml': '<x/>',
+      'xl/media/image9.png': 'x',
+    });
+    isAnew(doc);
+    const { names, withText } = written(doc);
+    expect(names.filter((name) => /^xl\/(?:charts\/_rels|embeddings|media)/.test(name))).toEqual(
+      [],
+    );
+    expect(withText(target.split('/').at(-1)!.split('"')[0]!)).toEqual([]);
+  });
+
   it.each([
     [
       'a pivot table',

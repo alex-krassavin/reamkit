@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 import { buildXlsx } from './fixtures/build-xlsx';
+import { tableFaults } from './fixtures/table-faults';
 import type { XlsxBuilderOptions } from './fixtures/build-xlsx';
 import type { SheetDoc } from '@/core/ir/sheet';
 import type { ExcelTable, WorksheetCell } from '@/core/spreadsheet-model';
@@ -43,6 +44,7 @@ function changed(doc: SheetDoc, texts: Readonly<Record<string, string | number>>
 
 function written(doc: SheetDoc) {
   const { bytes, losses } = writeXlsx(doc);
+  expect(tableFaults(bytes)).toEqual([]);
   const parts = Object.entries(unzipSync(bytes)).map(([name, data]) => [name, strFromU8(data)]);
   return {
     losses: losses.map(({ detail }) => detail),

@@ -70,3 +70,39 @@ export function escapeAttr(s: string): string {
 export function escapeCellText(s: string): string {
   return markup(s.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replaceAll('\r', '_x000D_'));
 }
+
+const NAMED: Readonly<Record<string, string>> = {
+  quot: '"',
+  apos: "'",
+  lt: '<',
+  gt: '>',
+  amp: '&',
+};
+
+/**
+ * The text that markup stands for, its predefined entities and its numbered characters.
+ *
+ * @param markup What stands between two tags, or in an attribute.
+ * @returns The text.
+ */
+export const plainText = (markup: string): string =>
+  markup.replace(
+    /&(?:(quot|apos|lt|gt|amp)|#(?:x([0-9a-f]{1,6})|(\d{1,7})));/gi,
+    (whole, name: string | undefined, hex: string | undefined, decimal: string) => {
+      if (name) return NAMED[name] ?? whole;
+      const code = hex ? Number.parseInt(hex, 16) : Number(decimal);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    },
+  );
+
+/**
+ * What a tag says of one of its attributes.
+ *
+ * @param tag  The tag, or an element that starts with it.
+ * @param name The attribute, without a prefix.
+ * @returns Its text; undefined where there is none.
+ */
+export function attributeOf(tag: string, name: string): string | undefined {
+  const found = new RegExp(`\\s${name}\\s{0,9}=\\s{0,9}(?:"([^"]*)"|'([^']*)')`).exec(tag);
+  return found ? plainText(found[1] ?? found[2] ?? '') : undefined;
+}

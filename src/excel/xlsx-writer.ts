@@ -18,9 +18,10 @@ import type { ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { WorkbookColors } from '@/excel/styles-parser';
 import type { RuleTables } from '@/excel/writer/rules-xml';
 import type { OwnSheet } from '@/excel/writer/sheet-settings';
+import type { SheetRanges } from '@/excel/writer/sheet-ranges';
 import type { Loss } from '@/core/ir';
 import type { OpcPart, Relationship } from '@/core/opc';
-import type { ExcelTable, ParsedWorksheet, WorksheetCell } from '@/core/spreadsheet-model';
+import type { Dxf, ParsedWorksheet, WorksheetCell } from '@/core/spreadsheet-model';
 
 import { FEATURES } from '@/core/ir';
 import { PartCollection, buildOpcPackage, leadTo, transitional } from '@/core/opc';
@@ -30,7 +31,11 @@ import { chartCellSource, workbookPrinter } from '@/excel/chart-cells';
 import { MediaParts } from '@/excel/writer/media';
 import { withoutPrograms } from '@/excel/writer/programs';
 import { SPILLS_XML, formulaXml, isSpelled } from '@/excel/writer/formulas-xml';
-import { spelledName, withHeaderNames } from '@/excel/writer/table-names';
+import { withHeaderNames } from '@/excel/writer/table-names';
+import { withLabelledTotals } from '@/excel/writer/table-totals';
+import { isFormulaIn, keepsNames, tableXml } from '@/excel/writer/tables-xml';
+import { originalSheet } from '@/excel/writer/original-sheet';
+import { sheetRanges } from '@/excel/writer/sheet-ranges';
 import { booksRead, externalBookPart } from '@/excel/writer/external-books';
 import { hyperlinksXml } from '@/excel/writer/links-xml';
 import { rulesXml, sparklinesXml } from '@/excel/writer/rules-xml';
@@ -129,9 +134,10 @@ const CT_TABLE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.ta
  *   frame whose data could not be resolved).
  */
 export function writeXlsx(given: SheetDoc): WriteResult {
-  const { doc: allowed, losses: programs } = withoutPrograms(given);
-  const { doc: sheet, losses: headers } = withHeaderNames(allowed);
-  const losses: Array<Loss> = [...programs, ...headers];
+  const { doc: allowed, losses: programs, isWritten } = withoutPrograms(given);
+  const { doc: headed, named, losses: headers } = withHeaderNames(allowed);
+  const { doc: sheet, losses: totals } = withLabelledTotals(headed);
+  const losses: Array<Loss> = [...programs, ...headers, ...totals];
   const file = sheet.source && workbookSource(sheet.source);
   let itself: SheetDoc | undefined;
   const asItWas = (): SheetDoc => (itself ??= readXlsxToSheetDoc(sheet.source!));
@@ -169,7 +175,10 @@ export function writeXlsx(given: SheetDoc): WriteResult {
   const stored = source?.styles;
   // By the theme too: the colours of the part, and of the charts, go by it.
   const hasItsTheme = sameTree(source?.theme, sheet.theme?.xml) && !theme === !sheet.theme;
-  const isStored = hasItsTheme && sameTree(stored?.read, sheet.styles);
+  const ownStyles = hasItsTheme && sameTree(stored?.read, sheet.styles) ? stored?.xml : undefined;
+  const inOwnStyles = (added: ReadonlyArray<Dxf>): string | undefined =>
+    ownStyles && storedStylesXml(ownStyles, sheet.styles, added, rules.formatId, colors);
+  const keepsStyles = inOwnStyles([]) !== undefined;
   const charts = new StoredCharts(
     (hasItsTheme && source?.charts) || new Map(),
     source?.isOf2007 === true,
@@ -186,6 +195,14 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       charts.some((c) => sheet.chartData?.has(c.chartPartPath) === true),
   );
   const own = sheet.sheets.map((_, i) => ownSheet(source, sheet.sheets, i, isChart[i]!));
+  const sheetNames = sheet.sheets.map(({ name }) => name);
+  const isNamedAsItWas =
+    (source?.sheets ?? []).every(({ name }) => sheetNames.includes(name)) &&
+    keepsNames(
+      allowed.sheets.flatMap(({ grid }) => grid.tables ?? []),
+      own.flatMap(({ tables }) => tables),
+    );
+  const left: Array<string> = [];
 
   const sheets = sheet.sheets.map((s, i): string => {
     const where = `sheet "${s.name}"`;
@@ -193,14 +210,35 @@ export function writeXlsx(given: SheetDoc): WriteResult {
     const wsPath = `xl/${chartOnly ? 'chartsheets' : 'worksheets'}/sheet${i + 1}.xml`;
     const wsRels: Array<Relationship> = [];
 
+    const original = originalSheet(given, given.sheets[i]!, asItWas, own[i]!.name);
+
     // §18.5 table parts (E-SHEET SD3b): one tableN.xml per table + a worksheet
     // relationship; the worksheet's <tableParts> references them by rId.
     const tableRelIds = (s.grid.tables ?? []).map((t) => {
       const id = ++tableCounter;
-      const place = parts.add('xl/tables/table1.xml', CT_TABLE, tableXml(t, id));
+      const table = tableXml(
+        t,
+        id,
+        own[i]!.tables.find(({ was }) => was.name === t.name),
+        {
+          changedIn: original.changedIn,
+          textsIn: original.textsIn,
+          isFormulaIn: (range, formula) => isFormulaIn(given.sheets[i]!, range, formula),
+          keepsStyles,
+          formulaNow: (formula) =>
+            isNamedAsItWas && isWritten(formula) ? named(formula) : undefined,
+          cellAt: (row, column) =>
+            s.grid.cells.find((cell) => cell.row === row && cell.column === column),
+          sharedStrings: sheet.sharedStrings,
+        },
+      );
+      left.push(...table.left);
+      const place = parts.add('xl/tables/table1.xml', CT_TABLE, table.xml);
       wsRels.push(leadTo(wsPath, `rIdTbl${id}`, REL_TABLE, place));
       return `rIdTbl${id}`;
     });
+    const ranges = sheetRanges(own[i]!, original, sheetNames, keepsStyles);
+    left.push(...ranges.left);
 
     // §20.5 — what lies over the cells: one drawing, and the parts it leads to.
     const drawing = writeSheetDrawing(s, sheet, {
@@ -256,7 +294,8 @@ export function writeXlsx(given: SheetDoc): WriteResult {
       own: own[i]!,
       isFront: i === front,
       windows,
-      keepsFonts: isStored,
+      keepsStyles,
+      ranges,
       printerRelId:
         printer && keepsPrinter(s.grid, own[i]!)
           ? lead('rIdPrinter', REL_PRINTER, parts.place(printer))
@@ -289,11 +328,8 @@ export function writeXlsx(given: SheetDoc): WriteResult {
   const texts = sharedStringsXml(sheet.sharedStrings, sheet.sharedStringRuns, sheet.sheets, colors);
   relate(REL_SHARED_STRINGS, parts.add('xl/sharedStrings.xml', CT_SHARED_STRINGS, texts));
   const { inline, formatId } = rules;
-  const ownStyles =
-    stored && isStored
-      ? storedStylesXml(stored.xml, sheet.styles, inline, formatId, colors)
-      : undefined;
-  const styles = ownStyles ?? stylesXml(sheet.styles, inline, formatId, colors);
+  const kept = inOwnStyles(inline);
+  const styles = kept ?? stylesXml(sheet.styles, inline, formatId, colors);
   if (styles !== undefined) relate(REL_STYLES, parts.add('xl/styles.xml', CT_STYLES, styles));
   if (theme) {
     const place = parts.add('xl/theme/theme1.xml', CT_THEME, theme);
@@ -322,21 +358,22 @@ export function writeXlsx(given: SheetDoc): WriteResult {
     );
     return relate(REL_EXTERNAL_LINK, place);
   });
-  const left = [
+  const lacks = [
     ...(sheet.unread ?? []),
     ...repeated,
     ...(books.some(({ leaves }) => leaves)
       ? ['values of another workbook that no formula reads']
       : []),
     ...(source ? leftOfWorkbook(source) : []),
-    ...(stored && ownStyles === undefined ? leftOfStyles(stored.xml) : []),
+    ...(stored && kept === undefined ? leftOfStyles(stored.xml) : []),
+    ...left,
     ...sheet.sheets.flatMap(({ grid }, i) => leftOfOwnSheet(grid, own[i]!)),
   ];
-  if (left.length > 0) {
+  if (lacks.length > 0) {
     losses.push({
       severity: 'dropped',
       feature: FEATURES.unread,
-      detail: `the workbook also has ${[...new Set(left)].join(', ')}; none of it is written`,
+      detail: `the workbook also has ${[...new Set(lacks)].join(', ')}; none of it is written`,
     });
   }
   writeCarriedData(source?.data ?? [], parts, relate);
@@ -404,8 +441,10 @@ interface SheetSettings {
   readonly isFront: boolean;
   /** How many windows the workbook has. */
   readonly windows: number;
-  /** Whether the fonts of the workbook have the numbers they had. */
-  readonly keepsFonts: boolean;
+  /** Whether the fonts and the formats of the workbook have the numbers they had. */
+  readonly keepsStyles: boolean;
+  /** What it says of ranges of its cells. */
+  readonly ranges: SheetRanges;
   readonly printerRelId: string | undefined;
   readonly backgroundRelId: string | undefined;
 }
@@ -415,7 +454,7 @@ function worksheetXml(
   sharedStrings: ReadonlyArray<string>,
   tables: RuleTables,
   { hyperlinks, drawingRelId, boxesRelId, tableRelIds }: SheetLinks,
-  { own, isFront, windows, keepsFonts, printerRelId, backgroundRelId }: SheetSettings,
+  { own, isFront, windows, keepsStyles, ranges, printerRelId, backgroundRelId }: SheetSettings,
 ): string {
   const dimension =
     grid.maxRow >= 0 && grid.maxColumn >= 0
@@ -489,7 +528,7 @@ function worksheetXml(
   return (
     XML_DECL +
     `<worksheet xmlns="${MAIN_NS}" xmlns:r="${R_NS}"${own.stored.namespaces}>` +
-    propertiesXml(grid, own) +
+    propertiesXml(grid, own, ranges.isFiltered) +
     dimension +
     viewsXml(grid, own, isFront, windows) +
     formatXml(grid, own) +
@@ -497,12 +536,14 @@ function worksheetXml(
     `<sheetData>${rowsXml}</sheetData>` +
     calculationXml(own) +
     protectionXml(grid) +
+    ranges.beforeMerges +
     mergesXml +
-    phoneticXml(own, keepsFonts) +
+    phoneticXml(own, keepsStyles) +
     rules.main +
     validationsXml(grid.dataValidations) +
     hyperlinks +
     pageXml(grid, own, printerRelId) +
+    ranges.afterBreaks +
     // §18.3.1.99 child order: the drawings, the tables, then extLst.
     (drawingRelId ? `<drawing r:id="${drawingRelId}"/>` : '') +
     (boxesRelId ? `<legacyDrawing r:id="${boxesRelId}"/>` : '') +
@@ -543,40 +584,6 @@ function chartSheetXml(
     (drawingRelId ? `<drawing r:id="${drawingRelId}"/>` : '') +
     (backgroundRelId ? `<picture r:id="${backgroundRelId}"/>` : '') +
     '</chartsheet>'
-  );
-}
-
-// §18.5.1.2 xl/tables/tableN.xml. Its columns keep their names — a structured
-// reference (`tblIncome[Amount]`) finds a column by nothing else; the resolved
-// header/band colours are NOT written — the reader re-derives them from the
-// style name + theme (E-SHEET SD3b).
-function tableXml(t: ExcelTable, id: number): string {
-  const ref = rangeRef(t.ref);
-  const name = t.name ?? `Table${id}`;
-  const ncols = t.ref.endColumn - t.ref.startColumn + 1;
-  const columns = Array.from(
-    { length: ncols },
-    (_, c) =>
-      `<tableColumn id="${c + 1}" name="${escapeAttr(spelledName(t.columns?.[c] ?? `Column${c + 1}`))}"/>`,
-  ).join('');
-  const styleInfo = t.styleName
-    ? `<tableStyleInfo name="${escapeAttr(t.styleName)}" showFirstColumn="${
-        t.showFirstColumn ? 1 : 0
-      }" showLastColumn="${t.showLastColumn ? 1 : 0}" showRowStripes="${
-        t.showRowStripes ? 1 : 0
-      }" showColumnStripes="${t.showColumnStripes ? 1 : 0}"/>`
-    : '';
-  return (
-    XML_DECL +
-    `<table xmlns="${MAIN_NS}" id="${id}" name="${escapeAttr(name)}" displayName="${escapeAttr(
-      name,
-    )}" ref="${ref}"${t.headerRowCount !== 1 ? ` headerRowCount="${t.headerRowCount}"` : ''}${
-      t.totalsRowCount ? ` totalsRowCount="${t.totalsRowCount}"` : ' totalsRowShown="0"'
-    }>` +
-    (t.autoFilter ? `<autoFilter ref="${ref}"/>` : '') +
-    `<tableColumns count="${ncols}">${columns}</tableColumns>` +
-    styleInfo +
-    '</table>'
   );
 }
 

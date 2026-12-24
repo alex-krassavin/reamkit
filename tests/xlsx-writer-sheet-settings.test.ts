@@ -279,12 +279,10 @@ describe('what a written sheet does not take over', () => {
   it('names what it leaves out, and what nobody has heard of', () => {
     const result = again({
       after:
-        '<customSheetViews><customSheetView guid="{0}"/></customSheetViews><cellWatches><cellWatch r="A1"/></cellWatches>' +
+        '<customSheetViews><customSheetView guid="{0}"/></customSheetViews>' +
         '<brandNew/><extLst><ext uri="{A8765BA9-456A-4dab-B4F3-ACF838C121DE}"><list/></ext><ext uri="{NEW}"><x/></ext><ext uri="{EMPTY}"/></extLst>',
     });
-    expect(lost(result)).toContain(
-      'views saved by name, cells that are watched, brandNew, slicers, {NEW}',
-    );
+    expect(lost(result)).toContain('views saved by name, brandNew, slicers, {NEW}');
     expect(lost(result)).not.toContain('{EMPTY}');
     expect(result.sheet).not.toContain('brandNew');
   });

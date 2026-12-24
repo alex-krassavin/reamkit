@@ -32,15 +32,19 @@ const READ = new Set([
   ...['externalLink', 'sheetMetadata', 'person', 'vbaProject', 'xlMacrosheet', 'xlIntlMacrosheet'],
 ]);
 
-/** §18.3.1.63 — how a printer is set up, in its driver's own way, and §18.3.1.67 — the picture behind a sheet. */
+/**
+ * What a sheet leads to that is kept with it: how a printer is set up, in its driver's own
+ * way (§18.3.1.63), the picture behind it (§18.3.1.67) and its tables (§18.5).
+ */
 const OF_A_SHEET: ReadonlyMap<string, RegExp> = new Map([
   ['printerSettings', /\.printerSettings$/],
   ['image', /^image\//],
+  ['table', /\.table\+xml$/],
 ]);
 
 /** What a sheet leads to that the tree has, or whose loss is told of where it stands. */
 const READ_OF_A_SHEET = new Set([
-  ...['drawing', 'vmlDrawing', 'comments', 'threadedComment', 'table', 'hyperlink'],
+  ...['drawing', 'vmlDrawing', 'comments', 'threadedComment', 'hyperlink'],
   ...['control', 'ctrlProp', 'activeXControl', 'oleObject', 'package'],
 ]);
 
@@ -55,7 +59,7 @@ export interface StoredSheet {
   readonly id: number;
   /** Its part; undefined for one that is not there or cannot be handed on unread. */
   readonly part?: Uint8Array;
-  /** Its printer's settings and the picture behind it. */
+  /** Its printer's settings, the picture behind it and its tables. */
   readonly leads: ReadonlyArray<StoredRelationship>;
 }
 

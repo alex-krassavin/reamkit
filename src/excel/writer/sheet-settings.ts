@@ -16,6 +16,7 @@ import type {
 } from '@/core/spreadsheet-model';
 import type { WorkbookSource } from '@/excel/workbook-source';
 import type { Vocabulary } from '@/excel/writer/stored-elements';
+import type { OwnTable } from '@/excel/writer/tables-xml';
 
 import { openElement } from '@/core/opc';
 import { sameTree } from '@/core/same-tree';
@@ -29,13 +30,14 @@ import {
   vocabulary,
   withAttributes,
 } from '@/excel/writer/stored-elements';
+import { ownTables } from '@/excel/writer/tables-xml';
 import { cellRef, escapeText } from '@/excel/writer/xml';
 
 /** §18.3.1.99 — the elements of a sheet of cells that go back, with their attributes. */
 const WORDS = vocabulary({
   sheetPr:
     'syncHorizontal syncVertical syncRef transitionEvaluation transitionEntry published codeName ' +
-    'enableFormatConditionsCalculation',
+    'filterMode enableFormatConditionsCalculation',
   tabColor: 'auto indexed rgb theme tint',
   outlinePr: 'applyStyles summaryBelow summaryRight showOutlineSymbols',
   pageSetUpPr: 'autoPageBreaks fitToPage',
@@ -81,11 +83,12 @@ const EXTENSIONS = new Set([
   'http://schemas.microsoft.com/office/mac/excel/2008/main',
 ]);
 
-/** The elements that are written from the tree, and those whose loss is told where it stands. */
+/** The elements that are written elsewhere, and those whose loss is told where it stands. */
 const FROM_TREE = new Set([
   ...['dimension', 'sheetViews', 'sheetData', 'sheetProtection', 'protectedRanges', 'mergeCells'],
   ...['conditionalFormatting', 'dataValidations', 'hyperlinks', 'pageMargins', 'picture'],
   ...['drawing', 'legacyDrawing', 'tableParts', 'extLst'],
+  ...['scenarios', 'autoFilter', 'sortState', 'dataConsolidate', 'cellWatches', 'ignoredErrors'],
   ...['oleObjects', 'controls', 'AlternateContent'],
 ]);
 
@@ -101,6 +104,8 @@ const OTHER_PAGES = new Set(['evenHeader', 'evenFooter', 'firstHeader', 'firstFo
 
 /** A sheet as its file had it: nothing at all for one that comes from no `.xlsx`. */
 export interface OwnSheet {
+  /** What it was called there; undefined where there was none. */
+  readonly name?: string;
   /** What of it can go back into the sheet that is written. */
   readonly words: Vocabulary;
   readonly stored: StoredElements;
@@ -110,6 +115,7 @@ export interface OwnSheet {
   readonly printer?: StoredPart;
   /** §18.3.1.67 — the picture behind it. */
   readonly background?: StoredPart;
+  readonly tables: ReadonlyArray<OwnTable>;
   /** What it had and cannot be found or read, in words. */
   readonly left?: string;
 }
@@ -149,7 +155,13 @@ export function ownSheet(
   const background = led('image', relIdOf(stored.element('picture')));
   return {
     words: isChart ? CHART_WORDS : WORDS,
+    ...(found ? { name: found.name } : {}),
     stored,
+    tables: ownTables(
+      (found?.leads ?? []).flatMap(({ type, target }) =>
+        type.endsWith('/table') && typeof target !== 'string' ? [target] : [],
+      ),
+    ),
     ...(xml === undefined
       ? {}
       : {
@@ -185,11 +197,12 @@ const flag = (value: boolean | undefined, usual = false): number | undefined =>
 /**
  * §18.3.1.82 `<sheetPr>` — the sheet's tab, its groups and whether its page is fitted.
  *
- * @param grid The sheet.
- * @param own  What its file had.
+ * @param grid       The sheet.
+ * @param own        What its file had.
+ * @param isFiltered Whether a filter over it hides some of its rows.
  * @returns The element; nothing where it would say nothing.
  */
-export function propertiesXml(grid: ParsedWorksheet, own: OwnSheet): string {
+export function propertiesXml(grid: ParsedWorksheet, own: OwnSheet, isFiltered = false): string {
   const stored = openElement(kept(own, 'sheetPr'));
   const childOf = (name: string): string =>
     stored?.children.find((child) => child.name === name)?.xml ?? '';
@@ -210,7 +223,9 @@ export function propertiesXml(grid: ParsedWorksheet, own: OwnSheet): string {
         fitToPage: grid.fitToPage ? 1 : undefined,
       }),
     );
-  const start = stored?.start ?? '<sheetPr>';
+  const start = withAttributes(stored?.start ?? '<sheetPr>', {
+    filterMode: isFiltered ? 1 : undefined,
+  });
   return children || start.includes('=') ? start + children + (stored?.end ?? '</sheetPr>') : '';
 }
 
@@ -530,14 +545,8 @@ const extensionsOf = ({ stored }: OwnSheet): ReadonlyArray<string> =>
 
 /** What the rest is, by its element or its extension. */
 const NAMES: Readonly<Record<string, string>> = {
-  autoFilter: 'filters',
-  sortState: 'the order its sheets were sorted in',
-  scenarios: 'scenarios',
-  dataConsolidate: 'the ranges its sheets are summed up from',
   customSheetViews: 'views saved by name',
   customProperties: 'properties its sheets have for other programs',
-  cellWatches: 'cells that are watched',
-  ignoredErrors: 'errors that are not to be marked',
   smartTags: 'smart tags',
   webPublishItems: 'web pages it publishes',
   legacyDrawingHF: 'pictures in headers and footers',

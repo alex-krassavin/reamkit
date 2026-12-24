@@ -9,14 +9,16 @@ export class StoredElements {
   /** The names its root binds, all but those every written part has. */
   readonly namespaces: string;
   private readonly elements = new Map<string, string>();
-  private readonly root: { readonly start: string; readonly end: string };
+  /** The start tag of its root; nothing for one that is not there. */
+  readonly start: string;
+  private readonly end: string;
 
   /** @param part The part; undefined for one that is not there, which has no pieces. */
   constructor(part: Uint8Array | undefined) {
     const root = part && openElement(transitional(new TextDecoder().decode(part)));
     const names = root && boundNames(root.start);
     this.namespaces = names ?? '';
-    this.root = root && names !== undefined ? root : { start: '', end: '' };
+    [this.start, this.end] = root && names !== undefined ? [root.start, root.end] : ['', ''];
     for (const { name, xml } of names === undefined ? [] : root!.children) {
       this.elements.set(name, (this.elements.get(name) ?? '') + xml);
     }
@@ -44,9 +46,9 @@ export class StoredElements {
    * @returns Its XML; undefined for a part that is not there.
    */
   without(names: ReadonlySet<string>): string | undefined {
-    if (this.root.start === '') return undefined;
+    if (this.start === '') return undefined;
     const rest = [...this.elements].filter(([name]) => !names.has(name)).map(([, xml]) => xml);
-    return this.root.start + rest.join('') + this.root.end;
+    return this.start + rest.join('') + this.end;
   }
 }
 
@@ -112,7 +114,7 @@ export function knownElement(xml: string, known: Vocabulary): string | undefined
 /**
  * Give an element attributes in place of those of the same names.
  *
- * @param xml    The element, whose attributes hold no `>`; may be missing.
+ * @param xml    The element; may be missing.
  * @param values The attributes; an undefined one is taken off.
  * @returns The element with them; nothing for one that is not there.
  */
@@ -121,7 +123,8 @@ export function withAttributes(
   values: Readonly<Record<string, string | number | undefined>>,
 ): string {
   if (xml === '') return '';
-  const end = xml.indexOf('>');
+  // A `>` may stand in an attribute as it is.
+  const end = /^<(?:[^"'>]|"[^"]*"|'[^']*')*/.exec(xml)?.[0].length ?? 0;
   const names = Object.keys(values).join('|');
   const stated = new RegExp(`\\s(?:${names})\\s{0,9}=\\s{0,9}(?:"[^"]*"|'[^']*')`, 'g');
   const said = Object.entries(values)

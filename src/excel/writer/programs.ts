@@ -23,6 +23,8 @@ import { keptHref } from '@/core/links';
 export interface Harmless {
   readonly doc: SheetDoc;
   readonly losses: ReadonlyArray<Loss>;
+  /** Whether a formula that the tree does not hold may be written with it. */
+  readonly isWritten: (formula: string) => boolean;
 }
 
 /** Why a formula is not written: it asks a program, or does what only a macro can. */
@@ -72,13 +74,15 @@ export function withoutPrograms(doc: SheetDoc): Harmless {
     ...(doc.macros ? [macroLoss('the workbook has macros, which are never written')] : []),
     ...lossesOf(links.size, left),
   ];
-  if (links.size + sum(left.program) + sum(left.macro) === 0) return { doc, losses };
+  const isWritten = (formula: string): boolean => grounds.of(formula) === undefined;
+  if (links.size + sum(left.program) + sum(left.macro) === 0) return { doc, losses, isWritten };
   const externalBooks = books.map((book, i) =>
     links.has(i + 1) ? { xml: new Uint8Array(), targets: [] } : book,
   );
   return {
     doc: { ...doc, sheets, definedNames, ...(books.length > 0 ? { externalBooks } : {}) },
     losses,
+    isWritten,
   };
 }
 

@@ -18,10 +18,12 @@ type Renamed = ReadonlyMap<string, string>;
  * a row of plain cells over it.
  *
  * @param doc The workbook.
- * @returns The workbook, itself where every header names its columns, and the losses.
+ * @returns The workbook, itself where every header names its columns; what a formula of
+ *          the file becomes by the new names; and the losses.
  */
 export function withHeaderNames(doc: SheetDoc): {
   readonly doc: SheetDoc;
+  readonly named: (formula: string) => string;
   readonly losses: ReadonlyArray<Loss>;
 } {
   const losses: Array<Loss> = [];
@@ -80,7 +82,8 @@ export function withHeaderNames(doc: SheetDoc): {
       ? sheet
       : { ...sheet, grid: { ...sheet.grid, tables: written } };
   });
-  if (sheets.every((sheet, i) => sheet === doc.sheets[i])) return { doc, losses };
+  const named = (formula: string): string => withNames(formula, renamed);
+  if (sheets.every((sheet, i) => sheet === doc.sheets[i])) return { doc, named, losses };
   return {
     doc: {
       ...doc,
@@ -93,6 +96,7 @@ export function withHeaderNames(doc: SheetDoc): {
         value: withNames(name.value, renamed),
       })),
     },
+    named,
     losses,
   };
 }
@@ -173,7 +177,7 @@ const spell = (name: string): string => name.replace(/['#@[\]]/g, "'$&");
  * @param name The column's name.
  * @returns The name as a formula has it.
  */
-const inTableBrackets = (name: string): string =>
+export const inTableBrackets = (name: string): string =>
   /^\s|\s$/.test(name) ? `[${spell(name)}]` : spell(name);
 
 /** One column's name, in brackets of its own or in the table's: an apostrophe spells the next character. */
