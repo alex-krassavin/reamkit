@@ -30,7 +30,7 @@ import type {
   SheetNoteBox,
 } from '@/core/ir/sheet';
 import type { DrawingBox } from '@/excel/column-bands';
-import type { HeaderFooterContext } from '@/excel/header-footer';
+import type { HeaderFooterContext, HeaderGap } from '@/excel/header-footer';
 
 import { langOfCharset } from '@/core/fonts/scripts';
 import { scaledChart, scaledShape } from '@/core/document-model/scaled-shape';
@@ -40,7 +40,7 @@ import { shapeLosses } from '@/core/drawingml/shape-losses';
 import { withLineSymbolsRead } from '@/core/drawingml/symbol-text';
 import { pt } from '@/core/ir';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
-import { buildHeaderFooterContent } from '@/excel/header-footer';
+import { buildHeaderFooterContent, headerGapLosses } from '@/excel/header-footer';
 import {
   cellPaintsSomething,
   defaultRowHeightPtFor,
@@ -233,6 +233,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
   // Every sheet's expanded header/footer band content (E-SHEET W4), keyed for
   // FlowDoc.headersFooters; the renderer paints it in the page margins.
   const headersFooters = new Map<string, ReadonlyArray<BodyElement>>();
+  const headerGaps = new Map<HeaderGap, Set<string>>();
 
   // Sheet name → grid, so a sparkline whose data range is sheet-qualified
   // (Sheet2!A1:C1) resolves against the right sheet (E-SHEET SC2 tail TC3).
@@ -356,6 +357,10 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
           fileName: options.fileName,
           themePalette: sheet.themePalette,
           now: options.now,
+          onGap: (gap) => {
+            const sheets = headerGaps.get(gap) ?? new Set();
+            headerGaps.set(gap, sheets.add(ws.name));
+          },
         });
     if (printed === 0) firstSheetSection = sheetSection;
     sheetSections.push(sheetSection);
@@ -713,7 +718,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // …and the text of its shapes stands on Excel's lines.
     typesetBy: 'excel',
   };
-  options.losses?.push(...shapeLosses(flow));
+  options.losses?.push(...headerGapLosses(headerGaps), ...shapeLosses(flow));
   return flow;
 }
 

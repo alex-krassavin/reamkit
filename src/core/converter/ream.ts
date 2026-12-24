@@ -131,16 +131,16 @@ export interface ReamConvertOptions extends Omit<
    * Reference date for spreadsheet conditional-format `timePeriod` rules and for
    * `TODAY()`/`NOW()` in `expression` rules (E-SHEET W9). Supplying it re-projects
    * a spreadsheet source so those clock-relative rules resolve against this date —
-   * an explicit input, never the wall clock. Omitted, they no-op and the output is
-   * unchanged. It is also the day told by a date of a .ppt that follows the day the
-   * presentation is opened, in US English text; omitted, that date is left empty and
-   * reported.
+   * an explicit input, never the wall clock. Omitted, they no-op and are reported.
+   * It is also the day and the time (UTC) a sheet's header or footer prints (`&D`, `&T`),
+   * and the day told by a date of a .ppt that follows the day the presentation is
+   * opened, in US English text; omitted, these are left out and reported.
    */
   readonly now?: Date;
   /**
    * §18.3.1.34 `&F` — the workbook's file name, for a spreadsheet whose header
    * or footer prints it. A byte-oriented reader cannot know it; supplied here,
-   * the code resolves, and omitted it is dropped exactly as before.
+   * the code resolves, and omitted it is dropped and reported.
    */
   readonly fileName?: string;
   /**

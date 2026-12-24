@@ -46,14 +46,15 @@ export interface ConvertOptions extends ConvertDocxOptions {
   readonly password?: string;
   /**
    * E-SHEET W9 — reference date for conditional-format `timePeriod` rules and
-   * TODAY()/NOW() in `expression` rules (spreadsheet input), and for a date of a
-   * .ppt that follows the day it is opened. An explicit input, never the wall
-   * clock; omitted ⇒ those rules no-op and that date is left empty and reported.
+   * TODAY()/NOW() in `expression` rules (spreadsheet input), for the date and the
+   * time (UTC) in a sheet's header or footer, and for a date of a .ppt that follows
+   * the day it is opened. An explicit input, never the wall clock; omitted ⇒ those
+   * rules no-op, those dates are left out, and both are reported.
    */
   readonly now?: Date;
   /**
    * §18.3.1.34 `&F` — the workbook's file name, for a spreadsheet whose header
-   * or footer prints it. Absent, the code is dropped.
+   * or footer prints it. Absent, the code is dropped and reported.
    */
   readonly fileName?: string;
   /**

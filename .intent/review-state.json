@@ -3,64 +3,64 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "08e3f9f306e774a10759c9b3b88703e0492d42bfb72efaa858a953ed962e51e2",
+      "fingerprint": "b38509635a0e14d096959fd42d0978029bf60e99020a6ebd65a97b219b02c17c",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
-        "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
-        "src/core/converter/ream.ts": "c041970198517efe1530ab444eeea350151c3fd05f3b03f95acb95e609669aff",
+        "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
+        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
         "src/core/crypto/offcrypto.ts": "83c831e466149e7ca1b6d0427fcfe1d654a423f7d6f7d3de2df8b324ebebc4db",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "dc7a967231883beda79856f6879f03e8150380d0",
+      "head": "029ba8c7ac9e9d27f368e41ff9b079808ba50a30",
       "outcome": "updated",
-      "reason": "Rebased over the pictures, the TIFFs and the worksheet rows in HTML: the entries of the five commits stand as they were",
+      "reason": "Rebased onto charts and HTML work; the guidance written with each commit stands",
+      "evidence": [
+        "Changed: skills/convert-documents/SKILL.md, src/core/converter/ream.ts"
+      ]
+    },
+    "skill:skills/documents-to-markdown/SKILL.md": {
+      "fingerprint": "0e28c4ccdddbb365f88b7fa484c85664f0fa1896c84f9c39e264b4dc32013400",
+      "snapshot": {
+        "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
+        "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
+        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
+        "src/markdown/markdown-writer.ts": "374026cfbec205899d0e2961f42f70a9f3dd3b469d2fe741adeebf98dcc25c89"
+      },
+      "head": "029ba8c7ac9e9d27f368e41ff9b079808ba50a30",
+      "outcome": "updated",
+      "reason": "Rebased onto charts and HTML work; the guidance written with each commit stands",
       "evidence": [
         "Changed: src/core/converter/ream.ts"
       ]
     },
-    "skill:skills/documents-to-markdown/SKILL.md": {
-      "fingerprint": "6a26b4f303ceeb5c8f615427c608ebe06f1e982c35b389f3e8c26cfe0f6620ff",
-      "snapshot": {
-        "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
-        "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
-        "src/core/converter/ream.ts": "c041970198517efe1530ab444eeea350151c3fd05f3b03f95acb95e609669aff",
-        "src/markdown/markdown-writer.ts": "374026cfbec205899d0e2961f42f70a9f3dd3b469d2fe741adeebf98dcc25c89"
-      },
-      "head": "f29102c98d242904bb3f8ada08242d9c736d327d",
-      "outcome": "updated",
-      "reason": "A slide's words take their insets, direction, turn and wrap from the layout and master, and a master's own text box shows the slide's number. Links in SVG, automatic numbers and nested lists as recorded before. No option changes.",
-      "evidence": [
-        "Changed: skills/documents-to-markdown/SKILL.md at f29102c98d242904bb3f8ada08242d9c736d327d"
-      ]
-    },
     "skill:skills/pdf-compliance/SKILL.md": {
-      "fingerprint": "da45733b22af6e92c511b15e4b2fb994b72e1e1abd4a70579e2f0f720e4c49ce",
+      "fingerprint": "c94d3a3586257eefa22d28509e7279186277e38b1de43087d39bafd6f4744dd1",
       "snapshot": {
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "skills/pdf-compliance/SKILL.md": "0a1c3d8fc750bf4565fd88299539ed75be42d2d510fe227ca0975648fb0560b8",
-        "src/core/converter/ream.ts": "c041970198517efe1530ab444eeea350151c3fd05f3b03f95acb95e609669aff",
+        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/pdf/encryption.ts": "d732f4bfd4168b89bd38de79d7aa6543b9c4f25b11c36e6645114946f34a54f6",
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "dc7a967231883beda79856f6879f03e8150380d0",
+      "head": "029ba8c7ac9e9d27f368e41ff9b079808ba50a30",
       "outcome": "updated",
-      "reason": "Rebased over the pictures, the TIFFs and the worksheet rows in HTML: the entries of the five commits stand as they were",
+      "reason": "Rebased onto charts and HTML work; the guidance written with each commit stands",
       "evidence": [
         "Changed: src/core/converter/ream.ts"
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "a0c5a707b6c6db7a8d4a60935cb411614adeb94d17349d9b7e5f31b895f4bd48",
+      "fingerprint": "24881e39a064f833072e969136f9e745bd43b26fba4d0d542138899e44d93afe",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "984312d0f7e7ad5d08fd45ca55d15a8a1b3420c6db8dbf788253924f6036c7c1",
-        "src/core/converter/facade.ts": "7ec7f50d227842712e9bc24bf3ef9245fdd2c8d387eabe10502a87b98e3ae319",
+        "src/core/converter/facade.ts": "0bf6fe3f4129e4662152aef1ae58beed548b3559dc76ad81261aee603efdff32",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
-        "src/core/converter/ream.ts": "c041970198517efe1530ab444eeea350151c3fd05f3b03f95acb95e609669aff",
+        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
         "src/core/fonts/remote-fonts.ts": "37fc736cda4f7047d76db15fb5546b636a3e66a90a95fb4ff78818dfc6a6a9db",
@@ -69,29 +69,29 @@
         "src/core/style-cascade/word-default-font.ts": "3a07597a3390862965d8237be169d220c34b27989c77a16f5abe66dc4b173ffd",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "3232487f49690c797a9b5215eab8cd07103d96ee",
+      "head": "029ba8c7ac9e9d27f368e41ff9b079808ba50a30",
       "outcome": "updated",
-      "reason": "Rebased onto v1; the spec entries of the two commits (.ppt words' direction, Corbel and Candara in Carlito) are as reviewed",
+      "reason": "Rebased onto charts and HTML work; the guidance written with each commit stands",
       "evidence": [
-        "Changed: skills/supply-fonts/SKILL.md at 3232487f49690c797a9b5215eab8cd07103d96ee"
+        "Changed: src/core/converter/facade.ts, src/core/converter/ream.ts"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "0367e769a5562e7b8356ad5f960a9200dc663270f23797cd1aec592667cfe1ca",
+      "fingerprint": "eed30d92775bffb2d3e6d770e6296b48c184e95f4984aaf2984bd07879c28047",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "7499e89683db7bd0c35c78f4aacb765d478044b2546eb359819909ea821acf62",
+        "skills/_artifacts/skill_spec.md": "2f8594a117452c7f08dd3448b1f141fb6b074dc1e67e00efe177e173c127532d",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
-        "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
+        "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
         "skills/pdf-compliance/SKILL.md": "0a1c3d8fc750bf4565fd88299539ed75be42d2d510fe227ca0975648fb0560b8",
         "skills/supply-fonts/SKILL.md": "984312d0f7e7ad5d08fd45ca55d15a8a1b3420c6db8dbf788253924f6036c7c1",
-        "src/core/converter/facade.ts": "7ec7f50d227842712e9bc24bf3ef9245fdd2c8d387eabe10502a87b98e3ae319",
+        "src/core/converter/facade.ts": "0bf6fe3f4129e4662152aef1ae58beed548b3559dc76ad81261aee603efdff32",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
-        "src/core/converter/ream.ts": "c041970198517efe1530ab444eeea350151c3fd05f3b03f95acb95e609669aff",
+        "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "83c831e466149e7ca1b6d0427fcfe1d654a423f7d6f7d3de2df8b324ebebc4db",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "a75015955a4f1e20f296ddf46ac5a606944833b5",
+      "head": "029ba8c7ac9e9d27f368e41ff9b079808ba50a30",
       "outcome": "updated",
       "reason": "Rebased onto charts and HTML work; the guidance written with each commit stands",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md"
+        "Changed: skills/_artifacts/skill_spec.md, skills/convert-documents/SKILL.md, src/core/converter/facade.ts, src/core/converter/ream.ts"
       ]
     }
   }

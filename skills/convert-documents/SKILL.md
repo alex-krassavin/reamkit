@@ -179,6 +179,16 @@ does not print, embedded objects the file holds no picture of, the parts of char
 that are not drawn. So `strict` refuses a workbook with a single cell note, though
 Excel prints none either.
 
+What a page prints that its bytes do not hold is yours to give. Ream never reads the
+clock. `now` is the day of `TODAY()` and of the rules about days, the date and the
+time (UTC) in a sheet's header or footer, and the date a `.ppt` sets to the day it is
+opened. `fileName` is the workbook's name in a header or footer. What is not given is
+left out and reported, and `strict` refuses it:
+
+```ts
+const printed = await Ream.parse(bytes).convert('pdf', { now: new Date(), fileName: 'report.xlsx' });
+```
+
 Use `strict` where any loss must stop the flow (legal, archival). Markdown
 reports everything it has no syntax for (a centred paragraph is enough), so
 `strict` rejects many ordinary documents there; read the report instead.

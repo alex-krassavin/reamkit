@@ -854,7 +854,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   And `timePeriod` (today / this-week / last-month … windows). Both stay deterministic:
   `timePeriod` and `TODAY()`/`NOW()` read an explicit reference date you pass as `now`
   (never the system clock); without one those clock-relative rules don't paint and are
-  reported, so `strict` refuses such a workbook until you pass `now`. Where
+  reported, so `strict` refuses such a workbook until you pass `now`. So it is with the
+  date and the time a header or footer prints (`&D`, `&T`, in UTC), and with the workbook's
+  name (`&F`), which is the `fileName` you pass. Where
   several rules hold for a cell their formats are put together, and what two of them name
   is the first one's; a rule that says "stop if true" keeps the later ones from the cell,
   as in Excel. A data bar or icon applies on top. Rules the 2009 extension carries in `<extLst>` (`x14:cfRule` —

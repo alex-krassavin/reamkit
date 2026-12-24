@@ -10,14 +10,18 @@
 // strike, `&nn` sets the point size, `&Krrggbb` the colour, and
 // `&"family,style"` the face, its weight and its slant; what names no face is in
 // the workbook's Normal font. `&F` and `&D`/`&T` are the caller's to supply (a
-// file name, a reference date) and are dropped without one; `&Z` paths and `&G`
-// pictures are dropped outright.
+// file name, a reference date) and are dropped without one; `&Z` paths, `&G`
+// pictures and the rarer looks of letters are dropped outright. What is dropped is
+// told (`headerGapLosses`).
 
 import type { Alignment, BodyElement, Run, RunProperties, TabStop } from '@/core/document-model';
+import type { Loss } from '@/core/ir/loss';
 import type { XlsxFont } from '@/core/spreadsheet-model';
 
 import { withLineSymbolsRead } from '@/core/drawingml/symbol-text';
 import { pt } from '@/core/ir';
+import { FEATURES } from '@/core/ir/features';
+import { NO_DAY } from '@/excel/formula';
 import { runPropsOfFont } from '@/excel/print-model';
 
 // §18.3.1.55 — the theme-colour order a header/footer's `&K` reference indexes,
@@ -84,7 +88,46 @@ export interface HeaderFooterContext {
    * absent, both are dropped.
    */
   readonly now?: Date | undefined;
+  /** Hears of each thing the string asks for and the page does not get. */
+  readonly onGap?: ((gap: HeaderGap) => void) | undefined;
 }
+
+/** The codes nothing is printed for, each with what goes with it and why. */
+const GAPS = {
+  D: `the date is left out ${NO_DAY}`,
+  T: `the time is left out ${NO_DAY}`,
+  F: "the workbook's name is left out without a name set as `fileName`",
+  Z: "the workbook's folder is left out: a reader of bytes has none",
+  G: 'a picture is left out',
+  E: 'a double underline is left out',
+  X: 'raised letters stand on the line',
+  Y: 'lowered letters stand on the line',
+  O: 'letters are not drawn as outlines',
+  H: 'the shadow of letters is left out',
+} as const;
+
+/** The code (§18.3.1.46) of something a header or footer asks for and does not get. */
+export type HeaderGap = keyof typeof GAPS;
+
+/**
+ * What the printed headers and footers of a workbook lack, each thing once however many
+ * sheets ask for it.
+ *
+ * @param gaps The sheets by the code of what they do not get.
+ * @returns A loss for each code.
+ */
+export const headerGapLosses = (
+  gaps: ReadonlyMap<HeaderGap, ReadonlySet<string>>,
+): ReadonlyArray<Loss> =>
+  [...gaps].map(([gap, sheets]) => {
+    const [first] = sheets;
+    return {
+      severity: 'dropped',
+      feature: FEATURES.headersFooters,
+      detail: `in a header or footer ${GAPS[gap]}${sheets.size > 1 ? ` (${sheets.size} sheets)` : ''}`,
+      ...(sheets.size === 1 ? { where: `sheet "${first}"` } : {}),
+    };
+  });
 
 /**
  * Expand a print header/footer `&`-code string (E-SHEET W4) into header/footer band
@@ -215,7 +258,7 @@ const isCalled = (style: string, names: ReadonlyArray<string>): boolean => {
 function parseHeaderFooterString(
   s: string,
   sheetName: string,
-  { scale = 1, normalFont, fileName, themePalette, now }: HeaderFooterContext,
+  { scale = 1, normalFont, fileName, themePalette, now, onGap }: HeaderFooterContext,
 ): Regions {
   const { fontFamily: normalFace, eastAsianLang } = normalFont ? runPropsOfFont(normalFont) : {};
   const regions: Regions = { left: [], center: [], right: [] };
@@ -402,10 +445,10 @@ function parseHeaderFooterString(
       continue;
     }
     // §18.3.1.34 `&F` — the workbook's file name. A byte-oriented API does not
-    // know it, so it arrives from the caller; without one the code drops as
-    // before. Five of the first forty POI workbooks head every page with it.
-    if (next === 'F') {
-      if (fileName !== undefined && fileName.length > 0) buf += fileName;
+    // know it, so it arrives from the caller; without one the code drops, and
+    // is told. Five of the first forty POI workbooks head every page with it.
+    if (next === 'F' && fileName !== undefined && fileName.length > 0) {
+      buf += fileName;
       i += 2;
       continue;
     }
@@ -418,13 +461,16 @@ function parseHeaderFooterString(
       i += 2;
       continue;
     }
-    // Any other single-letter code (&Z &G &E &X &Y &O &H …) is dropped as
-    // unsupported styling.
+    // Any other code of one letter prints nothing; one that would have is told.
+    if (isGap(next)) onGap?.(next);
     i += 2;
   }
   flush();
   return regions;
 }
+
+const isGap = (code: string | undefined): code is HeaderGap =>
+  code !== undefined && Object.hasOwn(GAPS, code);
 
 // §18.3.1.35 — `&D` prints the date in the system's short form, which for a
 // library has to be one fixed spelling; this is the one Excel and Calc write

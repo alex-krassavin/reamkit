@@ -1453,6 +1453,22 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### What a sheet's header or footer asks for and does not get is told — 2026-12-24, reamkit 1.40.1 (v1 after the settings of an .xls)
+
+- **What was wrong:** the date and the time (`&D`, `&T`) without a `now`, the workbook's name (`&F`) without a `fileName`, its folder (`&Z`), a picture (`&G`), and letters doubly underlined, raised,
+  lowered, outlined or with a shadow (`&E &X &Y &O &H`, §18.3.1.46) were left out of the page and nothing said so. `strict` passed such a workbook.
+- **Now** each of them is one loss (`headersFooters`) of the workbook, however many sheets ask for it, with the option that fills it: `headerGapLosses`, `src/excel/header-footer.ts`. Like the rules
+  about days, which have told theirs since 1.40.0 in the same words (`NO_DAY`). A sheet that does not print tells nothing, and neither does HTML, which has no headers.
+- **Not told by a written .xlsx:** the header goes back as it stood, with its codes.
+- **Corpus:** 637 of 654 workbooks are read. The date is missing in 10 (tdf167019, tdf171828_fail_to_import_file, tdf58243, 56644, CVLKRA-KYC_Download_File_Structure_V3.1, customIndexedColors,
+  12561-2.xls, 12843-1.xls, 15228.xls, 15375.xls), the time in 3 of them, the name in 11, the folder in 1 (tdf167019), the rest in none. `strict` refuses a PDF of 5 more without a `now`, and of 2 more
+  without a `fileName`. No page changes.
+- **Seen with `now` = the day of the print:** tdf170298.xlsx has the green cells LibreOffice gives it (`MONTH(EDATE(A$7,1))<MONTH(TODAY())`, January against December), customIndexedColors.xlsx
+  its line of date and time, test_conditional_formatting.xlsx its yellow word; each as LibreOffice prints it.
+- **Not changed:** what is drawn. The date and the time are UTC and in the form of the United States, as before.
+- **Skills, docs:** `convert-documents` names `now` and `fileName`; `scope.md`; the words on both in the options.
+- **Checks:** `tests/sheet-header-footer.test.ts`, four new cases; three fail on the code before.
+
 ### What an .xls says of its sheets beside their cells — 2026-12-24, reamkit 1.40.1 (v1 after the font of a header)
 
 - **What was wrong:** the colour of a tab, a sheet's zoom, the groups of its rows and columns and the side their sums stand on, and that the letters of the columns and

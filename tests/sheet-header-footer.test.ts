@@ -12,7 +12,11 @@ import { describe, expect, it } from 'vitest';
 
 import { buildXlsx } from './fixtures/build-xlsx';
 import type { BodyElement, Run } from '@/core/document-model';
+import type { Loss } from '@/core/ir/loss';
+import type { SheetDoc } from '@/core/ir/sheet';
 import { buildHeaderFooterContent } from '@/excel/header-footer';
+import { projectSheetDoc } from '@/excel/sheet-to-flow';
+import { readXlsxToSheetDoc } from '@/excel/xlsx-reader';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry } from '@/core/font';
@@ -225,5 +229,55 @@ describe('&D and &T print the caller\u2019s reference date', () => {
         .map((r) => r.text)
         .join(''),
     ).toBe(' - ');
+  });
+});
+
+describe('what a header or footer asks for and does not get is told', () => {
+  const bytesOf = (...headers: ReadonlyArray<string>): Uint8Array =>
+    buildXlsx({
+      sheets: headers.map((oddHeader, i) => ({
+        name: `S${i + 1}`,
+        rows: [['x']],
+        headerFooter: { oddHeader },
+      })),
+    });
+  const book = (...headers: ReadonlyArray<string>): SheetDoc =>
+    readXlsxToSheetDoc(bytesOf(...headers));
+  const told = (
+    doc: SheetDoc,
+    options: { now?: Date; fileName?: string; screen?: boolean } = {},
+  ): ReadonlyArray<string> => {
+    const losses: Array<Loss> = [];
+    projectSheetDoc(doc, { ...options, losses });
+    return losses.map(({ detail, where }) =>
+      where === undefined ? detail : `${detail}; ${where}`,
+    );
+  };
+
+  it('once for each thing, with the option that fills it', () => {
+    expect(told(book('&L&D&R&T', '&C&D &F &D'))).toEqual([
+      'in a header or footer the date is left out without a date set as `now` (2 sheets)',
+      'in a header or footer the time is left out without a date set as `now`; sheet "S1"',
+      'in a header or footer the workbook\'s name is left out without a name set as `fileName`; sheet "S2"',
+    ]);
+  });
+
+  it('not where the caller fills it, nor on a screen, which has no header', () => {
+    const doc = book('&L&D&C&F&R&T');
+    expect(told(doc, { now: new Date(0), fileName: 'a.xlsx' })).toEqual([]);
+    expect(told(doc, { screen: true })).toEqual([]);
+  });
+
+  it('for what no option fills', () => {
+    expect(told(book('&Z&G&E&X&Y&O&H'))).toHaveLength(7);
+    expect(told(book('&P&N&A&B&I&U&S&&D&K FF0000&14 &"-,Bold"T'))).toEqual([]);
+  });
+
+  it('and strict refuses a PDF of it until it is filled', async () => {
+    const parsed = Ream.parse(bytesOf('&C&D'));
+    const options = { strict: true, fonts: FONTS };
+    await expect(parsed.convert('pdf', options)).rejects.toThrow('`now`');
+    const bytes = await parsed.convert('pdf', { ...options, now: new Date(0) });
+    expect(bytes.length).toBeGreaterThan(0);
   });
 });
