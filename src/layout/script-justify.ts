@@ -1,5 +1,5 @@
-// How a justified line with East Asian letters is filled out to its measure: there are few
-// blanks in it, or none, so its letters part too.
+// How a justified line is filled out to its measure where its blanks are not to be let out
+// alike: they are of several widths, or its East Asian letters part too.
 
 import type { Line, TextToken, Token } from '@/layout/page-doc';
 import type { GapsBy } from '@/layout/script-gaps';
@@ -45,11 +45,12 @@ interface Spot {
 }
 
 /**
- * A justified line with East Asian letters, filled out to its measure, or pulled in to it
- * where the breaker counted on that. What it takes is put into the tokens themselves, into the space between the letters
+ * A justified line, filled out to its measure, or pulled in to it where the breaker counted
+ * on that. What it takes is put into the tokens themselves, into the space between the letters
  * and the one after a token.
  *
- * In Word (our probes asp33 and asp37) four things are let out in turn, each as
+ * In Word (our probes asp33 and asp37; kern1 for a Latin one, whose kerned blanks
+ * are of three widths) four things are let out in turn, each as
  * far as it goes: the blanks, by half of their width; the spaces beside East Asian letters,
  * by the whole of theirs; two East Asian letters, by a 64th of their size; and then all of
  * them alike. Within the first three each takes its share by its width or size. Punctuation
@@ -63,7 +64,7 @@ interface Spot {
  * @param line The line, as broken.
  * @param by   Who sets the page.
  * @param how  What the layout tells of its letters.
- * @returns The line; the same one where its blanks alone are let out.
+ * @returns The line; the same one where its blanks alone are let out, and all alike.
  */
 export function justifiedByLetters(line: Line, by: GapsBy, how: LetterSetting): Line {
   const { alignment } = line.resolved;
@@ -75,7 +76,10 @@ export function justifiedByLetters(line: Line, by: GapsBy, how: LetterSetting): 
   const tab = line.tokens.slice(0, end).map((t) => t.kind === 'text' && t.tab === true);
   const from = tab.lastIndexOf(true) + 1;
   const joints = jointsOf(line.tokens.slice(0, end), from, by, how);
-  if (!joints.some((j) => j.kind !== 'blank')) return line;
+  if (!joints.some((j) => j.kind !== 'blank')) {
+    const differ = joints.some((j) => Math.abs(j.widthPt - joints[0]!.widthPt) > 1e-6);
+    if (by !== 'word' || !differ || line.tokens.some(isTurned)) return line;
+  }
   const widthPt = line.tokens.slice(0, end).reduce((sum, t) => sum + t.widthPt, 0);
   const slackPt = line.availableWidthPt - widthPt;
   if (slackPt >= 0) {
@@ -99,6 +103,9 @@ export function justifiedByLetters(line: Line, by: GapsBy, how: LetterSetting): 
     isFilledOut: true,
   };
 }
+
+/** Whether a token runs from right to left. */
+const isTurned = (tok: Token): boolean => tok.kind === 'text' && tok.bidiLevel % 2 !== 0;
 
 /** A blank that is a letter to Word: the ideographic one, as wide as 漢 (asp37). */
 const isLetters = (tok: TextToken): boolean =>

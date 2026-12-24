@@ -91,6 +91,35 @@ const more = (runs: string, morePt: number, setting: Setting = {}): ReadonlyArra
 const EA = SIZE / 4;
 const ARIAL = (SIZE * 904) / 4096;
 
+describe('a justified line of Latin words in Word', () => {
+  // Two blanks, the first at twice the size of the second (our probe kern1).
+  const runs = run('AA ') + run('A ', '', SIZE / 2) + run('A');
+  const own = natural(runs);
+  const [wide, narrow] = [own[2]!, own[4]!];
+
+  it('has its blanks let out by half of their width, and then all alike', () => {
+    expect(wide).toBeCloseTo(2 * narrow, 1);
+    agree(more(runs, narrow), [0, 0, (narrow * 2) / 3, 0, narrow / 3].map(near));
+    const s = 5;
+    agree(
+      more(runs, (wide + narrow) / 2 + 2 * s),
+      [0, 0, wide / 2 + s, 0, narrow / 2 + s].map(near),
+    );
+  });
+
+  it('has them let out alike in LibreOffice', () => {
+    agree(more(runs, 2 * narrow, { profile: 'libreoffice' }), [0, 0, narrow, 0, narrow].map(near));
+  });
+
+  it('has them give way by their width where it is pulled in', () => {
+    const all = total(natural(runs + run('A'))) + SIZE;
+    const text = runs + run('A') + run(' ') + run('A');
+    const [line] = lines(text, all - (wide + narrow) / 8);
+    const at = steps(line!);
+    agree([at[2]!, at[4]!], [wide * 0.875, narrow * 0.875].map(near));
+  });
+});
+
 describe('a justified line with East Asian letters in Word', () => {
   it('has its letters part alike, but for the last', () => {
     agree(more(run('漢漢漢漢'), 9), [3, 3, 3]);

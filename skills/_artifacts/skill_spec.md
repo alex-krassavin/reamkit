@@ -7245,6 +7245,19 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### The blanks of a justified line by their width — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** in a justified line of a Word file whose blanks are of several widths (kerned, of two sizes or two faces) each is
+  let out by half of its own width first, and then all alike, as in Word. Ream let all out alike from the start.
+- **In Word** (our probe kern1, eight lines of kerned Times New Roman): our blanks stand within 0.05 pt of the print's; they
+  were up to 0.26 off. A line pulled in has them give way by their width.
+- **LibreOffice** lets them out alike, and so does its profile. A line with right-to-left words is let out alike too:
+  not measured in Word.
+- **How:** the first step of `justifiedByLetters`, which East Asian lines had already.
+- **Corpus:** 15 of 177 Word files with justified text change under `'word'` and `'ream'`, none its page count.
+- **Since:** every version up to 1.40.1. **Checks:** `tests/script-justify.test.ts`.
+- **Skills:** none; no option changes. **Docs:** none.
+
 ### Justified lines with East Asian letters — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** in a justified paragraph of a Word file (`both`, `distribute`) the letters of an East Asian line part until it
