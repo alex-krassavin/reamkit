@@ -277,6 +277,38 @@ describe('the labels of a chart are written as they were read', () => {
   });
 });
 
+describe('a data label is held inside its chart', () => {
+  const long = '<c:showLegendKey val="0"/>' + shows({ Val: 1, CatName: 1, SerName: 1 });
+  const line = (byLibreOffice: boolean): ChartScene =>
+    buildChartScene(
+      chartOf(group('lineChart', '', [{ name: 'A long name', values: [3, 41], labels: long }])),
+      ...SIZE,
+      width,
+      { byLibreOffice },
+    )!;
+  const text = 'A long name, C1, 41';
+  const end = (scene: ChartScene): number => find(scene, text).x + width(text);
+
+  it('its box and half a point from the edge, as Excel has the last label of our probe ch21', () => {
+    expect(SIZE[0] - end(line(false))).toBeCloseTo(3.5, 5);
+    // The first stands where it would.
+    expect(find(line(false), 'A long name, C0, 3').x).toBe(
+      find(line(true), 'A long name, C0, 3').x,
+    );
+  });
+
+  it('but in LibreOffice, which lets it out', () => {
+    expect(end(line(true))).toBeGreaterThan(SIZE[0]);
+  });
+
+  it('upwards too, where its axis ends at its value', () => {
+    const tall = `<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="3000"/></a:pPr></a:p></c:txPr>${VALUE}`;
+    const { y } = find(sceneOf(columns({ values: [40], labels: tall })), '40');
+    // The ascent of 30 pt: 0.9707 of it.
+    expect(y + 29.12).toBeLessThanOrEqual(SIZE[1] - 2 + 0.01);
+  });
+});
+
 describe('a data label is turned as its author has it', () => {
   const turned = (deg: number): string =>
     `<c:txPr><a:bodyPr rot="${deg * 60_000}" vert="horz"/><a:p><a:pPr><a:defRPr/></a:pPr></a:p></c:txPr>`;

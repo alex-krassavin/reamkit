@@ -8213,14 +8213,22 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Data labels are held inside their chart — 2026-12-24, after reamkit 1.40.1
+
+- **Was:** only a pie's were; any other that did not fit ran over the edge, onto what stands beside the chart.
+- **Now** (`heldInside`) one that would is moved in as far as it takes: its text ends 3.5 pt from the edge at its sides, 2 pt over and under it (the room of its box, 3 and 1.5, and half a point).
+- **Measured** in Excel for Mac 16.118's print of our probe `ch21` (`keysLine`): the label of the last point, 28.4 pt wide with its key and 9.6 from the point, would end 7.8 pt past the edge, and its text
+  ends 3.47 pt before it. **Inferred:** upwards and downwards alike, and for a label its author moved. LibreOffice 26.8 lets labels out (probe `ch26-turned`, `edge…`); its profile does.
+- **Counted:** 1 of the 71 corpus files: a label of tdf134553.xlsx.
+- **Docs, skills:** none. **Checks:** `tests/chart-labels.test.ts` (3 more).
+
 ### Data labels turned on their side — 2026-12-24, after reamkit 1.40.1
 
 - **Was:** drawn level, and not told of: `a:bodyPr@rot` (and `vert`) under `c:dLbls` and `c:dLbl`, and Text's `trot` (§2.4.324: up to 90 upward, 91 to 180 downward) in an .xls.
 - **Now** `ChartDataLabels.angleDeg`: a series', a point's own, and that of a label its author typed, which says it in its `c:rich`; written back, and a level label among turned ones says so in the
   copy. A label turns about the middle of its box, and the box it then takes stands off its point, column or slice as a level one's does; under LibreOffice's profile a pie leaves it that room, as it does.
 - **By LibreOffice 26.8's drawing** of our probe `ch26-turned` (30 charts; every kind, up, down, by 30 and 45 degrees, on two lines, one point's alone): ours stand as its do. **Inferred for Excel.**
-- **Open, for an Excel print of `ch26-turned`:** a label past the edge of its chart. Ours and LibreOffice's stand over the edge (it then draws the whole chart smaller); whether Excel holds it inside is
-  not known (its charts `edge…`). Letters one under another (`wordArtVert`, trot 255) stand level.
+- **Open:** letters one under another (`wordArtVert`, trot 255) stand level.
 - **Counted:** none of the 71 corpus files has a turned data label; no scene changes in either profile.
 - **Docs, skills:** none; `scope.md` says "in the text style of their series or their own". **Checks:** `tests/chart-labels.test.ts` (6 more), `tests/xls-chart-labels.test.ts` (1 more).
 

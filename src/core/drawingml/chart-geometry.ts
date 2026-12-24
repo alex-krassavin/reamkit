@@ -1171,6 +1171,8 @@ interface BoxPads {
 
 /** …the box of a data label, and any where LibreOffice is followed. */
 const LABEL_PADS: BoxPads = { ends: 1.35, over: 1.35 };
+/** What a data label keeps between its text and the chart's edge: its box's room and half a point. */
+const POINT_LABEL_PADS: BoxPads = { ends: LABEL_INSET_PT[0] + 0.5, over: LABEL_INSET_PT[1] + 0.5 };
 /** …the one drawn round a title: 3 and 1.5 pt (our probes ch10a and ch17). */
 const TITLE_PADS: BoxPads = { ends: TITLE_END_PT, over: TITLE_PAD_PT, ofTitle: true };
 /**
@@ -3186,7 +3188,7 @@ function pushPointLabel(
     readonly labels: Array<ChartLabel>;
     readonly polylines: Array<ChartPolyline>;
   },
-  chart: Chart,
+  chart: LaidChart,
   point: LabelledPoint,
   { at: [x, y], side, gap, drop = LABEL_BASELINE_DROP }: LabelSpot,
   [wPt, hPt]: readonly [number, number],
@@ -3218,11 +3220,13 @@ function pushPointLabel(
   const shown = labelsOf(chart, point.series, point.idx);
   const turned = turnedLabel(lines, shown?.angleDeg ?? 0, side, measure);
   const place = atPoint(point.series.pointLabelPlacements, point.idx);
+  const held = (own: ReadonlyArray<ChartLabel>): ReadonlyArray<ChartLabel> =>
+    chart.byLibreOffice ? own : heldInside(own, [wPt, hPt], measure);
   if (!place?.x && !place?.y) {
-    labels.push(...turned);
+    labels.push(...held(turned));
     return;
   }
-  const moved = movedText(turned, place, wPt, hPt, measure);
+  const moved = held(movedText(turned, place, wPt, hPt, measure));
   labels.push(...moved);
   if (!shown?.showLeaderLines) return;
   const box = textBox(moved, measure);
@@ -3233,6 +3237,23 @@ function pushPointLabel(
   // One that would be no longer than a label's own distance is not drawn.
   if (Math.hypot(to[0] - x, to[1] - y) <= across) return;
   polylines.push(...leaderLine(shown, {}, [[x, y], to]));
+}
+
+/**
+ * A label that would leave its chart, as far inside as its box takes: Excel for Mac
+ * prints the last one of `keysLine` in our probe ch21 so, 3.47 pt from the chart's edge.
+ * LibreOffice lets it out.
+ */
+function heldInside(
+  lines: ReadonlyArray<ChartLabel>,
+  [wPt, hPt]: readonly [number, number],
+  measure: MeasureText,
+): ReadonlyArray<ChartLabel> {
+  const { left, top, width, height } = textBox(lines, measure, POINT_LABEL_PADS);
+  const [right, foot] = [left + width, top - height];
+  const dx = left < 0 ? -left : Math.min(wPt - right, 0);
+  const dy = top > hPt ? hPt - top : Math.max(-foot, 0);
+  return dx === 0 && dy === 0 ? lines : lines.map((l) => ({ ...l, x: l.x + dx, y: l.y + dy }));
 }
 
 /** How wide and how high a box is that is turned. */
@@ -3364,7 +3385,7 @@ const positionOf = (
  */
 function pushPointLabels(
   into: { readonly labels: Array<ChartLabel>; readonly polylines: Array<ChartPolyline> },
-  chart: Chart,
+  chart: LaidChart,
   order: number,
   run: ReadonlyArray<number>,
   points: ReadonlyArray<readonly [number, number]>,
