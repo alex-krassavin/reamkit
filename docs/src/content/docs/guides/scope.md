@@ -438,7 +438,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   pair for the even and the odd pages, `w:evenAndOddHeaders`, and a first page
   of its own), **multi-column layout** (`w:cols`), and **lines that run down the
   sheet** (§17.6.20 `w:textDirection` `tbRl` / `btLr` — the text turned a
-  quarter, the header and footer left across the sheet, as Word sets them). A
+  quarter, the header and footer left across the sheet, as Word sets them; East
+  Asian letters, which Word stands upright there, as in such a cell or box, lie on
+  their side with the others, and that is reported as a loss). A
   continuous section goes on under the one before it, whose columns it evens
   out; up to compatibility mode 14 it starts a new page where that page holds a
   footnote, as in Word. The page they share has the header, footer and margins

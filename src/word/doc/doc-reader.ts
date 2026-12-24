@@ -106,6 +106,8 @@ import { lcidTag } from '@/word/doc/lcid';
 import { textPathBody, textPathPaint } from '@/word/word-art';
 import { HTML_AUTO_SPACING_PT } from '@/word/paragraph-properties';
 import { stBorderRule } from '@/word/st-border';
+import { tellOnce } from '@/core/drawingml/shape-losses';
+import { tellOfVerticalWords } from '@/word/vertical-words';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -664,13 +666,12 @@ export function readDoc(bytes: Uint8Array): ReadResult<FlowDoc> {
     floatsOverText: 'drawings',
   };
   if (content.encrypted) return { doc, losses: [DOC_ENCRYPTED_LOSS] };
-  return {
-    doc,
-    losses: [
-      content.word6 ? DOC_WORD6_LOSS : DOC_TEXT_LOSS,
-      ...(content.drawingsNotRead ? [drawingsLoss(content.drawingsNotRead)] : []),
-    ],
-  };
+  const losses: Array<Loss> = [
+    content.word6 ? DOC_WORD6_LOSS : DOC_TEXT_LOSS,
+    ...(content.drawingsNotRead ? [drawingsLoss(content.drawingsNotRead)] : []),
+  ];
+  tellOfVerticalWords(doc, tellOnce(losses));
+  return { doc, losses };
 }
 
 /**
@@ -1461,6 +1462,8 @@ function shapeBlock(s: DocShape, resources: ResourceStore, markers?: ListMarkers
           : text.flow === 1 || text.flow === 3 || text.flow === 5
             ? { vertical: 'vert' as const }
             : {}),
+        // [MS-ODRAW] msotxflTtoBA — the letters of an `@` face, upright in lines that run down.
+        ...(text.flow === 1 ? { uprightEastAsian: true as const } : {}),
         ...(text.noWrap ? { noWrap: true } : {}),
         frame: s.shapeType === TEXT_BOX ? 'box' : 'none',
         ...(text.chain

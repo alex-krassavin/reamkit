@@ -47,6 +47,7 @@ import { FEATURES, ResourceStore } from '@/core/ir';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
 import { chartLosses, unreadChartLoss } from '@/core/drawingml/chart-losses';
 import { shapeLosses, tellOnce } from '@/core/drawingml/shape-losses';
+import { tellOfVerticalWords } from '@/word/vertical-words';
 import { parseChartPart } from '@/core/drawingml/chart-part';
 import { parseChartShapes } from '@/excel/chart-shape-parser';
 import { bulletPictures } from '@/core/drawingml/picture-bullet';
@@ -431,6 +432,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // What its groups told while they were read is not told again.
   const tell = tellOnce(losses);
   for (const { severity, feature, detail } of shapeLosses(doc)) tell(severity, feature, detail);
+  tellOfVerticalWords(doc, tell);
   return { doc, losses };
 }
 

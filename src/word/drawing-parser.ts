@@ -67,6 +67,7 @@ import { isTurned, scaleOf } from '@/core/drawingml/group-turn';
 import { isHiddenObject, isHiddenVmlStyle, saysHidden } from '@/core/drawingml/hidden-object';
 import { mergeRunPartial } from '@/core/style-cascade';
 import { shapeEffects } from '@/core/drawingml/shape-effects';
+import { isUprightEastAsian } from '@/core/drawingml/undrawn';
 import { cropInFrame, statedCrop } from '@/core/drawingml/picture-frame';
 import { blackAndWhite } from '@/core/drawingml/picture-colors';
 import { textWarp } from '@/core/drawingml/text-warp';
@@ -1956,6 +1957,9 @@ function vmlTextBox(shape: PoNode, parseBody: ParseBody): ShapeTextBody | undefi
     content: blocks,
     upright: true,
     ...(vertical ? { vertical } : {}),
+    ...(vertical === 'vert' && styleValue(style, 'layout-flow') === 'vertical-ideographic'
+      ? { uprightEastAsian: true as const }
+      : {}),
     ...vmlInsets(poAttr(box, 'inset')),
     ...(anchor ? { anchor } : {}),
     ...(fits ? { autoFit: true } : {}),
@@ -3019,6 +3023,7 @@ function parseTextBox(wsp: PoNode, parseBody: ParseBody): ShapeTextBody | undefi
     ...(noWrap ? { noWrap: true } : {}),
     ...(chain ? { chain } : {}),
     ...(vertical ? { vertical } : {}),
+    ...(isUprightEastAsian(v) ? { uprightEastAsian: true as const } : {}),
     ...(upright ? { upright } : {}),
     ...(autoFit ? { autoFit: true } : {}),
     ...(lIns !== undefined ? { insetLeft: emuToPt(lIns) } : {}),

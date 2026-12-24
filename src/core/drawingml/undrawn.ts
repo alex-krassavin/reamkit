@@ -23,6 +23,16 @@ const childOf = (node: PoNode | undefined, ...tags: ReadonlyArray<string>): PoNo
 const STACKED_LETTERS: ReadonlySet<string> = new Set(['wordArtVert', 'wordArtVertRtl']);
 
 const UPRIGHT_LETTERS: ReadonlySet<string> = new Set(['eaVert', 'mongolianVert']);
+
+/**
+ * §20.1.10.83 — whether a direction of text leaves East Asian letters upright in
+ * lines that run down.
+ *
+ * @param vert The direction, as `a:bodyPr @vert` names it.
+ */
+export const isUprightEastAsian = (vert: string | undefined): boolean =>
+  UPRIGHT_LETTERS.has(vert ?? '');
+
 const EAST_ASIAN =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u;
 
@@ -38,13 +48,18 @@ export function tellOfDirection(vert: string | undefined, words: string, tell: T
   if (STACKED_LETTERS.has(vert ?? '')) {
     tell('degraded', FEATURES.text, 'letters that stand one under another are set in turned lines');
   }
-  if (UPRIGHT_LETTERS.has(vert ?? '') && EAST_ASIAN.test(words)) {
-    tell(
-      'degraded',
-      FEATURES.text,
-      'East Asian letters upright in vertical lines lie on their side',
-    );
-  }
+  if (isUprightEastAsian(vert)) tellOfUpright(words, tell);
+}
+
+/**
+ * Tells of East Asian letters that stand upright in lines that run down.
+ *
+ * @param words The words of such lines.
+ * @param tell  Told, if there are any.
+ */
+export function tellOfUpright(words: string, tell: TellUndrawn): void {
+  if (!EAST_ASIAN.test(words)) return;
+  tell('degraded', FEATURES.text, 'East Asian letters upright in vertical lines lie on their side');
 }
 
 /**

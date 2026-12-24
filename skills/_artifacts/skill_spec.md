@@ -6147,6 +6147,22 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/hidden-cell-marks.test.ts`.
 
+### The loss of East Asian letters in lines that run down, in Word files — 2026-12-24, reamkit 1.40.1 (v1 after ee6774d)
+
+- **Change:** in lines that run down Word stands Han, kana and Hangul upright and turns only the other letters; ours turn
+  them all. Decks told of that since 3843d4a; a `.docx` and a `.doc` do now, once a document, in the same words
+  (`tellOfVerticalWords`): for a cell set `tbRl` (§17.4.71), a frame (§17.3.1.41), a section (§17.6.20; `btLr` too, which
+  Word sets alike), a box with `eaVert` or `mongolianVert` (§20.1.10.83), a VML one with
+  `layout-flow:vertical-ideographic`, and a `.doc`'s box with text flow 1. The model keeps the last three as
+  `uprightEastAsian`, which nothing draws by yet.
+- **Which is which:** LibreOffice saves `eaVert` as text flow 1 in a `.doc`, and `vert` as none (our ea1.docx);
+  fdo74605.docx has `eaVert` with `vertical-ideographic` in its fallback. **INFERRED:** the letters of `vert`, of VML
+  `vertical` and of text flows 3 and 5 are all turned.
+- **Counted:** no `.docx` or `.doc` of the corpus holds such letters in such lines (one box and one cell, both with Latin words).
+- **Not done:** drawing them upright; a cell's and a section's direction in a `.doc`, which are not read (none of the 21 `.doc`
+  files states one); `w:eastAsianLayout` `w:vert` and `w:combine` (0 `.docx`).
+- **Skills, docs:** guides/scope.md says it; no skill speaks of it.
+
 ### The words of a turned box of a SmartArt upright — 2026-12-24, reamkit 1.40.1 (v1 after 780177d)
 
 - **Change:** a SmartArt whose drawing the file does not hold is laid out by our engine, and a box its layout turns

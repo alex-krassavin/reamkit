@@ -2676,6 +2676,12 @@ export interface ShapeTextBody {
    */
   readonly vertical?: 'vert' | 'vert270';
   /**
+   * §20.1.10.83 `eaVert` and `mongolianVert` — in lines that run down, the East
+   * Asian letters stand upright and only the others are turned. They are drawn
+   * turned like the others.
+   */
+  readonly uprightEastAsian?: true;
+  /**
    * §20.1.10.55 `a:bodyPr @upright` — the words stay level however far the
    * shape is turned. bnc762542.xlsx turns each legend label a quarter and asks
    * for this, and every reader draws those labels lying flat.
