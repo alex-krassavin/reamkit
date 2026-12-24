@@ -8104,12 +8104,26 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Values past the ends of an axis — 2026-12-24, after reamkit 1.40.1
+
+- **Was:** a value over a stated `c:max` or under a stated `c:min` (§21.2.2.157) was drawn where it would stand, past the plot, the chart and the charts beside it: columns, lines, areas,
+  points, up and down bars, high-low and drop lines. Only a radar's lines, bubbles, trend lines and error bars were cut.
+- **Now** all of it ends at the plot (`src/core/drawingml/chart-cuts.ts`): a bar or an area is as long as the axis holds of it, and none where that is nothing; a line is cut at the plot's
+  edge, a smoothed one as straight strokes, 24 between two points; a point past an end has neither marker nor label; the label of a cut bar stands by the end that is seen. In a 3-D box an
+  area or a ribbon is flat from where it reaches the end; its values were only lowered to it before.
+- **By LibreOffice 26.8's drawing** of our probe `ch24-outside` (16 charts, not sent to Excel), so in both profiles. **Inferred for Excel** until its print of `ch23-axes` (`scatterOutside`,
+  `lineOutside`, `columnsOutside`); that has no labels, and what Excel does with the label of a cut bar is not known. LibreOffice also names the part of a stack that only
+  touches the end; we do not.
+- **A smoothed line** whose values are all on the axis is left as it was where it bends past the plot.
+- **Counted:** 1 of the 71 corpus files with charts holds such a value, 5864.pptx: three columns of up to 1.015 on an axis up to 1 (slide 16). No other page changes in either profile.
+- **Docs, skills:** none. **Checks:** `tests/chart-cuts.test.ts` (11, seven of which fail on the code before); `tests/chart-negative-bars.test.ts` no longer expects a bar for a value under the axis.
+
 ### The side of a legend in an .xls LibreOffice wrote — 2026-12-24, after reamkit 1.40.1
 
 - **Change:** where a Legend ([MS-XLS] §2.4.152) has a rectangle of no size and no CrtLayout12 docks it, the byte after the rectangle is its side: 0 bottom,
   1 the corner, 2 top, 3 right, 4 left, as in §2.4.66's autolayouttype. We took the edge nearest to nothing at 0, 0: the legend lay over the value axis at the left
   while the plot left its room at the right. The standard calls the rectangle and the byte unused; LibreOffice 26.8 writes the side there (`ch7a` saved as an
-  .xls). What Excel does with such a file is **not known**.
+  .xls). It is taken only from a rectangle without a size, which no legend of 12843-1.xls, written by Excel, has. What Excel does with such a file is **not known**.
 - **Counted:** 12843-1.xls, the only .xls of the corpus with charts, draws the same: Excel wrote its rectangles. No other format is read here.
 - **Docs, skills:** none. **Checks:** one case more in `tests/xls-sheet-drawings.test.ts`.
 

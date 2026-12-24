@@ -41,6 +41,7 @@ import type { BoxPoint, SolidBar, SolidFace, SolidSight } from '@/core/drawingml
 import type { PlacedBox } from '@/core/drawingml/chart-placement';
 import type { SheetPoint } from '@/core/drawingml/chart-surface';
 import type { CurveArms } from '@/core/drawingml/chart-curves';
+import type { PlotSquare } from '@/core/drawingml/chart-cuts';
 import type {
   DataTableAsk,
   DataTablePlace,
@@ -55,6 +56,7 @@ import type {
   StoodSeries,
 } from '@/core/drawingml/chart-groups';
 import type { EquationPiece } from '@/core/drawingml/chart-trends';
+import { cutShape, cutToBox, heldOnAxis, isInBox, straightened } from '@/core/drawingml/chart-cuts';
 import { applyColorMods } from '@/core/drawingml/colors';
 import {
   AXIS_TITLE_MARGIN_PT,
@@ -3389,10 +3391,8 @@ function pushSeriesLines(
     for (const [i, next] of inOrder.entries()) {
       const bar = inOrder[i - 1];
       if (!bar) continue;
-      into.polylines.push({
-        points: [place(bar.to, bar.at), place(next.from, next.at)],
-        ...stroke,
-      });
+      const line = [place(bar.to, bar.at), place(next.from, next.at)];
+      for (const points of cutToBox(line, squareOf(f))) into.polylines.push({ points, ...stroke });
     }
   }
 }
@@ -3454,6 +3454,7 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
   const { horizontal } = f;
   const { stacked, members } = group;
   const run = runOf(f, group);
+  const lengthPt = horizontal ? f.plotW : f.plotH;
   const view = chart.bar3D;
   const { sinX, sinY } = view ? sinesOf(view) : { sinX: 0, sinY: 0 };
   // A day's bar on an axis of years would be too thin to see.
@@ -3496,9 +3497,11 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
       for (const { order: s, base, top } of stood) {
         if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
-        const o0 = run.at(base[c]!);
-        const o1 = run.at(top[c]!);
-        ends.set(s, [...(ends.get(s) ?? []), { from: along, to: along + barW, at: o1 }]);
+        const at = run.at(top[c]!);
+        ends.set(s, [...(ends.get(s) ?? []), { from: along, to: along + barW, at }]);
+        const held = heldOnAxis(run.at(base[c]!), at, lengthPt);
+        if (!held) continue;
+        const [o0, o1] = held;
         const lo = Math.min(o0, o1);
         const span = Math.abs(o1 - o0);
         const look = barLook(chart, series, s, c, run.stackTurnsUnder);
@@ -3532,18 +3535,21 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
       for (const [b, s] of members.entries()) {
         if (plots[s]!(c) !== 'value') continue;
         const series = chart.series[s]!;
-        const len = run.at(series.values[c] ?? 0) - run.zero; // signed from zero line
+        const own = run.at(series.values[c] ?? 0) - run.zero; // signed from zero line
+        const held = heldOnAxis(run.zero, run.zero + own, lengthPt);
+        if (!held) continue;
+        const len = held[1] - held[0];
         const look = barLook(chart, series, s, c, run.turnsUnder);
         const along = slotStart + turnIn(b) * pitch;
         if (horizontal) {
-          const bx = f.x0 + run.zero + Math.min(0, len);
-          put({ x: bx, y: along, w: Math.abs(len), h: barW, ...look }, s, 0, len, len);
+          const bx = f.x0 + Math.min(...held);
+          put({ x: bx, y: along, w: Math.abs(len), h: barW, ...look }, s, 0, len, own);
         } else {
-          const by = f.y0 + run.zero + Math.min(0, len);
-          put({ x: along, y: by, w: barW, h: Math.abs(len), ...look }, s, 0, len, len);
+          const by = f.y0 + Math.min(...held);
+          put({ x: along, y: by, w: barW, h: Math.abs(len), ...look }, s, 0, len, own);
         }
         if (!labelled) continue;
-        const base = (horizontal ? f.x0 : f.y0) + run.zero;
+        const base = (horizontal ? f.x0 : f.y0) + held[0];
         const bar = barAlong(horizontal, along + barW / 2, base, base + len);
         const spot = barLabelSpot(positionOf(chart, series, c), bar, { horizontal, stacked });
         // Past a 3-D bar's end a label stands halfway across its side.
@@ -3785,6 +3791,7 @@ export function drawsLines(chart: Chart, type: ChartType): boolean {
 function drawLines(drawing: Drawing, group: PlotGroup, into: Layer): void {
   const { chart, f, size, measure } = drawing;
   const run = runOf(f, group);
+  const square = squareOf(f);
   const stood = stoodSeries(chart, group, f.nCats);
   for (const { order: s, top } of stood) {
     const series = chart.series[s]!;
@@ -3798,17 +3805,20 @@ function drawLines(drawing: Drawing, group: PlotGroup, into: Layer): void {
           ? [f.x0 + run.at(top[c]!), f.y0 + f.alongOf(c)]
           : [f.x0 + f.alongOf(c), f.y0 + run.at(top[c]!)],
       );
+      const held = [...points.entries()].filter(([k]) => isInBox(pts[k]!, square));
       if (chart.lineMarkers && group.type === 'line') {
-        pts.forEach(([x, y], k) => {
-          pushMarker(into, chart, markedAt(series, points[k]!), s, x, y, color);
-        });
+        for (const [k, c] of held) {
+          const [x, y] = pts[k]!;
+          pushMarker(into, chart, markedAt(series, c), s, x, y, color);
+        }
       }
-      pushPointLabels(f, chart, s, points, pts, size, measure);
+      const labelled = [held.map(([, c]) => c), held.map(([k]) => pts[k]!)] as const;
+      pushPointLabels(f, chart, s, ...labelled, size, measure);
       // …joined, unless the series' own `a:ln` is `<a:noFill/>`.
       if (series.line?.none && !series.pointLines) continue;
       if (pts.length >= 2) {
-        into.polylines.push(...joinedPoints(chart, series, pts, points, color));
-      } else if (pts.length === 1 && runs.length === 1) {
+        into.polylines.push(...joinedPoints(chart, series, pts, points, color, square));
+      } else if (held.length === 1 && pts.length === 1 && runs.length === 1) {
         // A single data point: a small marker so it is visible.
         const [px, py] = pts[0]!;
         into.rects.push({ x: px - 1.5, y: py - 1.5, w: 3, h: 3, fillHex: color });
@@ -3848,6 +3858,8 @@ function pushLineGroup(
     const plotted = offsets.filter((o) => o !== undefined);
     if (plotted.length === 0) continue;
     const x = f.x0 + f.alongOf(c);
+    const held = (from: number, to: number): readonly [number, number] | undefined =>
+      heldOnAxis(from, to, f.plotH);
     const low = Math.min(...plotted);
     const high = Math.max(...plotted);
     const first = offsets[0];
@@ -3870,20 +3882,18 @@ function pushLineGroup(
           ]
         : [[from, to]];
       for (const [a, b] of parts) {
-        if (b! - a! < 1e-6) continue;
-        into.polylines.push({
-          points: [
-            [x, f.y0 + a!],
-            [x, f.y0 + b!],
-          ],
-          ...stroke,
-        });
+        const drawn = b! - a! < 1e-6 ? undefined : held(a!, b!);
+        if (!drawn) continue;
+        const points = drawn.map((up) => [x, f.y0 + up] as const);
+        into.polylines.push({ points, ...stroke });
       }
     };
     rule(dropLine, Math.min(run.zero, low), Math.max(run.zero, high));
     rule(highLowLine, low, high);
-    if (!bar) continue;
-    const { look, from, to } = bar;
+    const drawn = bar && held(bar.from, bar.to);
+    if (!drawn) continue;
+    const { look } = bar;
+    const [from, to] = drawn;
     const outline = look.line ? groupStroke(look.line) : null;
     const rect: ChartRect = {
       x: x - barW / 2,
@@ -3931,8 +3941,10 @@ function areaBand(
   // nothing there (our probe wc2a).
   if (run.length < 2 && !ruled) return [];
   const strokeHex = ruled ?? (paint.fill ? undefined : paint.fillHex);
+  const held = pts.every((p) => isInBox(p, squareOf(f))) ? pts : cutShape(pts, squareOf(f));
+  if (held.length === 0) return [];
   const band = {
-    points: ruled ? [...pts, pts[0]!] : pts,
+    points: ruled ? [...held, held[0]!] : held,
     ...paint,
     ...(strokeHex ? { strokeHex, widthPt: ruled ? (line?.widthPt ?? 0.75) : 1 } : {}),
   };
@@ -3981,9 +3993,11 @@ function drawAreas({ chart, f, size, measure }: Drawing, group: PlotGroup, into:
       for (const idx of points) {
         const end = run.at(top[idx] ?? 0);
         highest.set(idx, Math.max(highest.get(idx) ?? 0, end));
+        const held = heldOnAxis(end, run.at(base[idx] ?? 0), f.plotH);
+        if (!held || !isInBox([xAt(idx), f.y0 + end], squareOf(f))) continue;
         // Excel for Mac prints an area's labels halfway up it, over their categories
         // (probe x9w).
-        const middle = (end + run.at(base[idx] ?? 0)) / 2;
+        const middle = (held[0] + held[1]) / 2;
         const spot: LabelSpot = { at: [xAt(idx), f.y0 + middle], side: 'centre', gap: 0 };
         pushPointLabel(f, chart, { series, order, idx }, spot, size, measure);
       }
@@ -3991,15 +4005,10 @@ function drawAreas({ chart, f, size, measure }: Drawing, group: PlotGroup, into:
   }
   if (drop) {
     for (const [c, at] of highest) {
-      if (Math.abs(at - run.zero) < 1e-6) continue;
+      const held = Math.abs(at - run.zero) < 1e-6 ? undefined : heldOnAxis(run.zero, at, f.plotH);
+      if (!held) continue;
       const x = xAt(c);
-      into.polylines.push({
-        points: [
-          [x, f.y0 + run.zero],
-          [x, f.y0 + at],
-        ],
-        ...drop,
-      });
+      into.polylines.push({ points: held.map((up) => [x, f.y0 + up] as const), ...drop });
     }
   }
   for (const s of group.members) pushErrorBars({ chart, f }, group, s, into, f.alongOf);
@@ -4021,9 +4030,6 @@ const besideStroke = (
   line?.none
     ? undefined
     : ruleStroke({ colorHex: '000000', widthPt: chart.autoLinePt ?? 0.75, ...line });
-
-/** A plot's sides: left, foot, right and head. */
-type PlotSquare = Parameters<typeof cutToBox>[1];
 
 const squareOf = ({ x0, y0, plotW, plotH }: FrontPlane): PlotSquare => [
   x0,
@@ -4568,10 +4574,8 @@ function scatterScene(
       ]);
       if (radiusOf) {
         const drawn = [...run.entries()].flatMap(([k, i]) => {
-          const [x, y] = pts[k]!;
-          const isIn =
-            x >= x0 - 0.01 && x <= x0 + plotW + 0.01 && y >= y0 - 0.01 && y <= y0 + plotH + 0.01;
-          return isIn && radiusOf(series, i) > 0 ? [{ i, at: pts[k]! }] : [];
+          const at = pts[k]!;
+          return isInBox(at, square) && radiusOf(series, i) > 0 ? [{ i, at }] : [];
         });
         for (const { i, at } of drawn) {
           sink.wedges.push(
@@ -4593,14 +4597,17 @@ function scatterScene(
         );
         continue;
       }
+      const held = [...run.entries()].filter(([k]) => isInBox(pts[k]!, square));
       if (marks) {
-        pts.forEach(([px, py], k) => {
-          pushMarker(sink, chart, markedAt(series, run[k]!), s, px, py, color);
-        });
+        for (const [k, i] of held) {
+          const [px, py] = pts[k]!;
+          pushMarker(sink, chart, markedAt(series, i), s, px, py, color);
+        }
       }
-      pushPointLabels({ labels, polylines }, chart, s, run, pts, [wPt, hPt], measure);
+      const labelled = [held.map(([, i]) => i), held.map(([k]) => pts[k]!)] as const;
+      pushPointLabels({ labels, polylines }, chart, s, ...labelled, [wPt, hPt], measure);
       if (joinsPoints(chart, series) && pts.length >= 2) {
-        polylines.push(...joinedPoints(chart, series, pts, run, color));
+        polylines.push(...joinedPoints(chart, series, pts, run, color, square));
       }
     }
   }
@@ -4786,8 +4793,26 @@ export function markedAt(series: ChartSeries, idx: number): ChartSeries {
  *
  * @param points  Where the points stand.
  * @param indexes Which point of the series each is.
+ * @param square  The plot, at which the strokes to a point outside it are cut.
  */
 function joinedPoints(
+  chart: LaidChart,
+  series: ChartSeries,
+  points: ReadonlyArray<readonly [number, number]>,
+  indexes: ReadonlyArray<number>,
+  color: string,
+  square: PlotSquare,
+): Array<ChartPolyline> {
+  const strokes = strokesThrough(chart, series, points, indexes, color);
+  if (points.every((p) => isInBox(p, square))) return strokes;
+  return strokes.flatMap(({ curves, ...stroke }) => {
+    const line = curves ? straightened(stroke.points, curves) : stroke.points;
+    return cutToBox(line, square).map((kept) => ({ ...stroke, points: kept }));
+  });
+}
+
+/** …where nothing is cut. */
+function strokesThrough(
   chart: LaidChart,
   series: ChartSeries,
   points: ReadonlyArray<readonly [number, number]>,
@@ -5886,37 +5911,6 @@ const SPOKE_VALUE_GAP = 1.014;
 const RADAR_LABEL_REACH = 0.2;
 
 /**
- * What of a line lies inside a box: Excel for Mac runs a radar's line on to a
- * value past the axis' end, and cuts it at the square round the circle.
- */
-function cutToBox(
-  points: ReadonlyArray<readonly [number, number]>,
-  [x0, y0, x1, y1]: readonly [number, number, number, number],
-): Array<Array<readonly [number, number]>> {
-  const runs: Array<Array<readonly [number, number]>> = [];
-  for (let i = 1; i < points.length; i++) {
-    const [[ax, ay], [bx, by]] = [points[i - 1]!, points[i]!];
-    let [from, to] = [0, 1];
-    for (const [step, room] of [
-      [ax - bx, ax - x0],
-      [bx - ax, x1 - ax],
-      [ay - by, ay - y0],
-      [by - ay, y1 - ay],
-    ] as const) {
-      if (step === 0 ? room < 0 : false) to = -1;
-      else if (step < 0) from = Math.max(from, room / step);
-      else if (step > 0) to = Math.min(to, room / step);
-    }
-    if (from > to) continue;
-    const at = (t: number): readonly [number, number] => [ax + (bx - ax) * t, ay + (by - ay) * t];
-    const run = runs.at(-1);
-    if (from === 0 && run?.at(-1) === points[i - 1]) run!.push(to === 1 ? points[i]! : at(to));
-    else runs.push([from === 0 ? points[i - 1]! : at(from), to === 1 ? points[i]! : at(to)]);
-  }
-  return runs;
-}
-
-/**
  * §21.2.2.153 — lay out a radar {@link Chart} into a {@link ChartScene}: a spoke for each
  * category, the first of them upright and the rest clockwise, each series a line
  * round them through its values, or the area inside it, and the value axis'
@@ -6134,7 +6128,7 @@ export function buildRadarScene(
       if (series.line?.none && !series.pointLines) continue;
       if (points.length > 1) {
         const closed = missed < 0 && points.length > 2;
-        const pieces = joinedPoints(
+        const pieces = strokesThrough(
           chart,
           series,
           closed ? [...points, points[0]!] : points,
@@ -7963,14 +7957,16 @@ function buildSolidScene(
     if (stacked) for (const [c, to] of top.entries()) stood[c] = to;
     return runsOf(series).map((run) => ({
       of: s,
-      run: run
-        .map((c) => ({
-          c,
-          x: places.placeOf(c) ?? 0,
-          top: shareOf(top[c]!),
-          base: stacked && base[c] !== 0 ? shareOf(base[c]!) : zero,
-        }))
-        .sort((a, b) => a.x - b.x),
+      run: withinEnds(
+        run
+          .map((c) => ({
+            c,
+            x: places.placeOf(c) ?? 0,
+            top: frame.shareOf(top[c]!),
+            base: stacked && base[c] !== 0 ? frame.shareOf(base[c]!) : zero,
+          }))
+          .sort((a, b) => a.x - b.x),
+      ),
       z: depthOf(s),
     }));
   });
@@ -7990,13 +7986,15 @@ function buildSolidScene(
     if (chart.type === 'area') {
       for (const face of facesOfSlabs(row, sight)) pushFace(face, lookOf(face.of), true);
       for (const { run, z } of drop ? row : []) {
-        for (const { x, top } of run)
-          polygons.push({ points: [at(x, zero, nearOf(z)), at(x, top, nearOf(z))], ...drop! });
+        for (const { c, x, top } of run)
+          if (c !== undefined)
+            polygons.push({ points: [at(x, zero, nearOf(z)), at(x, top, nearOf(z))], ...drop! });
       }
     } else {
       for (const { of, run, z } of row) {
         const middle = middleOf(z);
-        for (const { x, top } of drop ? run : []) {
+        for (const { c, x, top } of drop ? run : []) {
+          if (c === undefined) continue;
           polygons.push({ points: [at(x, zero, middle), at(x, top, middle)], ...drop! });
         }
         const line = run.map(({ x, top }) => [x, top] as const);
@@ -8004,10 +8002,11 @@ function buildSolidScene(
       }
     }
     for (const { of, run, z } of row) {
-      const points = run.map(({ x, top, base }) =>
+      const held = run.flatMap((p) => (p.c === undefined || p.isOut ? [] : [{ ...p, c: p.c }]));
+      const points = held.map(({ x, top, base }) =>
         at(x, chart.type === 'area' ? (top + base) / 2 : top, middleOf(z)),
       );
-      const order = run.map(({ c }) => c);
+      const order = held.map(({ c }) => c);
       if (chart.type === 'line') {
         const gap = (): number => RIBBON_LABEL_GAP;
         pushPointLabels({ labels, polylines }, chart, of, order, points, size, measure, gap);
@@ -8021,6 +8020,45 @@ function buildSolidScene(
     }
   }
   return frame.finish(polygons);
+}
+
+/** A place on a line or an area in a 3-D box: of a category, or where it leaves the value axis' ends. */
+interface DeepPlace {
+  readonly c?: number;
+  readonly x: number;
+  readonly top: number;
+  readonly base: number;
+  /** Its value is past an end. */
+  readonly isOut?: boolean;
+}
+
+/** A line or an area in a 3-D box as far as the value axis runs: flat along its ends where the values are past them. */
+function withinEnds(run: ReadonlyArray<DeepPlace>): ReadonlyArray<DeepPlace> {
+  const held = (share: number): number => Math.min(1, Math.max(0, share));
+  return run.flatMap((to, i) => {
+    const from = run[i - 1];
+    const crossed = !from
+      ? []
+      : ([from.top, to.top, from.base, to.base] as const)
+          .flatMap((_, k, all) =>
+            k % 2 === 0 ? [0, 1].map((end) => (end - all[k]!) / (all[k + 1]! - all[k]!)) : [],
+          )
+          .filter((t) => t > 0 && t < 1)
+          .sort((a, b) => a - b)
+          .map((t): DeepPlace => {
+            const between = (a: number, b: number): number => a + (b - a) * t;
+            return {
+              x: between(from.x, to.x),
+              top: held(between(from.top, to.top)),
+              base: held(between(from.base, to.base)),
+            };
+          });
+    const isOut = to.top < -1e-9 || to.top > 1 + 1e-9;
+    return [
+      ...crossed,
+      { ...to, top: held(to.top), base: held(to.base), ...(isOut ? { isOut } : {}) },
+    ];
+  });
 }
 
 type BarRule = Pick<ChartRect, 'strokeHex' | 'strokeWidthPt' | 'strokeDash'>;

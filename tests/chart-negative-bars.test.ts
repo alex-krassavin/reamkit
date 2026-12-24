@@ -96,9 +96,9 @@ describe('the bars below zero of a series that inverts them', () => {
     expect(at(3.5)).toEqual(['FFFFFF', 'FFFFFF', '70AD47', 'FFFFFF']);
     expect(at(-3)).toEqual(['70AD47', 'FFFFFF', '70AD47', '70AD47']);
     expect(at(3.5, { grouping: 'stacked' })).toEqual(WHITE);
-    // An axis that begins over zero does not turn what ends below it.
+    // An axis that begins over zero turns none, and has none for a value under it.
     const over = { series: [{ ...chart.series[0]!, values: [3, 5, 1, 2] }], valAxisMin: 2 };
-    expect(at(undefined, over)).toEqual(new Array(4).fill('70AD47'));
+    expect(at(undefined, over)).toEqual(new Array(3).fill('70AD47'));
   });
 
   it('have a black rule of 0.75 pt where the series says nothing of one', () => {
