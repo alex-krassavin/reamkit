@@ -58,6 +58,7 @@ import {
 import { parseCellRef } from '@/excel/cell-reference';
 import { nameOnPage } from '@/excel/drawing-name';
 import { automaticMargins } from '@/excel/text-margins';
+import { drawnUnderline } from '@/excel/underline';
 
 // Synthetic relationship ids keying each sheet's header/footer band content in
 // FlowDoc.headersFooters (E-SHEET W4). The sheet's index is appended — the map
@@ -895,6 +896,7 @@ function noteParagraphs(
 function noteRunProps(r: SheetRichRun): RunProperties {
   const face = r.fontName ?? NOTE_FACE;
   const eastAsianLang = langOfCharset(r.charset);
+  const line = drawnUnderline(r);
   return {
     ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     fontFamily: { ascii: face, hAnsi: face, cs: face },
@@ -902,7 +904,7 @@ function noteRunProps(r: SheetRichRun): RunProperties {
     colorHex: r.colorHex ?? '000000',
     ...(r.bold ? { bold: true } : {}),
     ...(r.italic ? { italic: true } : {}),
-    ...(r.underline ? { underline: 'single' as const } : {}),
+    ...(line ? { underline: line } : {}),
     ...(r.strike ? { strike: true } : {}),
     ...(r.vertAlign ? { verticalAlign: r.vertAlign } : {}),
   };

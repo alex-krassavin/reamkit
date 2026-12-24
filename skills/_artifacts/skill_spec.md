@@ -1453,10 +1453,24 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### A cell's underline is the one its font names — 2026-12-25, reamkit 1.40.1 (v1 after the losses of a header)
+
+- **What was wrong:** of §18.18.82 ST_UnderlineValues (an .xls: `uls`, [MS-XLS] §2.4.122) only whether there is a line was read. A double one, as under a total, was drawn as one line, and a workbook written from the
+  tree (an .xls always, an .xlsx whose styles or texts have changed) had `<u/>`. Nothing said so.
+- **Now** (`src/excel/underline.ts`; `XlsxFont.underlineStyle`, `SheetRichRun.underlineStyle`): `double`, `singleAccounting` and `doubleAccounting` are read from styles, runs of text, notes and the formats of rules,
+  in both kinds of file, and written again. Two lines are drawn as two, on every output.
+- **Those of accounts** are drawn as a plain or a double line and told (`degraded`, once a sheet). The standard has them "under the descenders", and Excel's own help has them wider than the letters; how far down
+  and how wide is not measured. LibreOffice draws them as the others.
+- **A header or footer** draws two lines (`&E`), raised (`&X`) and lowered letters (`&Y`, §18.3.1.46), which the entry below lists as told. `&O` and `&H` are still told. Inferred: that `&U` and `&E`, and `&X` and `&Y`,
+  take each other's place, as the buttons of Excel's dialog do.
+- **Corpus:** one workbook has them, 48962.xlsx, 6 cells: two words "New" have two lines, as in LibreOffice's print. It has the loss above, so `strict` refuses it now.
+- **Skills, docs:** `scope.md`.
+- **Checks:** `tests/sheet-underlines.test.ts`, 8, of which 6 fail on the code before; the rule with `val="double"` in `tests/conditional-format-expression.test.ts` expected one line.
+
 ### What a sheet's header or footer asks for and does not get is told — 2026-12-24, reamkit 1.40.1 (v1 after the settings of an .xls)
 
 - **What was wrong:** the date and the time (`&D`, `&T`) without a `now`, the workbook's name (`&F`) without a `fileName`, its folder (`&Z`), a picture (`&G`), and letters doubly underlined, raised,
-  lowered, outlined or with a shadow (`&E &X &Y &O &H`, §18.3.1.46) were left out of the page and nothing said so. `strict` passed such a workbook.
+  lowered, outlined or with a shadow (`&E &X &Y &O &H`, §18.3.1.46; the first three are drawn since the entry above) were left out of the page and nothing said so. `strict` passed such a workbook.
 - **Now** each of them is one loss (`headersFooters`) of the workbook, however many sheets ask for it, with the option that fills it: `headerGapLosses`, `src/excel/header-footer.ts`. Like the rules
   about days, which have told theirs since 1.40.0 in the same words (`NO_DAY`). A sheet that does not print tells nothing, and neither does HTML, which has no headers.
 - **Not told by a written .xlsx:** the header goes back as it stood, with its codes.

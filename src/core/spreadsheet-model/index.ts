@@ -55,6 +55,7 @@ export type {
   FormControlRef,
   OleObjectRef,
   SheetRichRun,
+  SheetUnderlineStyle,
   SparklineKind,
   ParsedSparkline,
   ExcelTable,

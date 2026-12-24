@@ -8,6 +8,7 @@ import type { WorkbookColors } from '@/excel/styles-parser';
 import { piecesOf } from '@/excel/shared-strings-parser';
 import { fontColorXml } from '@/excel/writer/styles-xml';
 import { MAIN_NS, XML_DECL, escapeAttr, escapeCellText } from '@/excel/writer/xml';
+import { underlineXml } from '@/excel/underline';
 
 const textXml = (text: string): string => `<t xml:space="preserve">${escapeCellText(text)}</t>`;
 
@@ -48,13 +49,13 @@ export function richTextXml(
 
 // §18.4.7 — CT_Font by another name, and `rFont` for the face's.
 function runFontXml(font: Omit<SheetRichRun, 'text'>, colors: WorkbookColors): string {
-  const { bold, italic, strike, underline, vertAlign, sizePt, fontName } = font;
+  const { bold, italic, strike, vertAlign, sizePt, fontName } = font;
   const { family, charset, scheme } = font;
   return (
     (bold ? '<b/>' : '') +
     (italic ? '<i/>' : '') +
     (strike ? '<strike/>' : '') +
-    (underline ? '<u/>' : '') +
+    underlineXml(font) +
     (vertAlign ? `<vertAlign val="${vertAlign}"/>` : '') +
     (sizePt !== undefined ? `<sz val="${sizePt}"/>` : '') +
     fontColorXml(font, colors) +

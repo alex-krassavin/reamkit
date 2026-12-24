@@ -487,12 +487,17 @@ export interface ParsedSparkline {
 // reference a cellXf by index; fonts/fills/borders/numFmts are looked up from
 // it when the cell's properties are resolved.
 
+/** §18.18.82 ST_UnderlineValues, but for none and for the plain line under the letters. */
+export type SheetUnderlineStyle = 'double' | 'singleAccounting' | 'doubleAccounting';
+
 /** §18.8.22 `<font>` — one font record in the workbook style table. */
 export interface XlsxFont {
   readonly sizePt?: number;
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
+  /** Which line it is, where `underline` is not the plain one. */
+  readonly underlineStyle?: SheetUnderlineStyle;
   /** §18.8.37 `<strike/>` — the font is struck through. */
   readonly strike?: boolean;
   /** §18.4.14 `<vertAlign>` — the font's letters are small, above the line or below it. */
@@ -1115,6 +1120,8 @@ export interface SheetRichRun {
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
+  /** Which line it is, where `underline` is not the plain one. */
+  readonly underlineStyle?: SheetUnderlineStyle;
   /**
    * §18.8.37 `<strike/>` on the run — struck-through text inside a cell that is
    * otherwise not. 58315.xlsx crosses out the middle of "320-338 350", which is

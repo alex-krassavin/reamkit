@@ -269,8 +269,8 @@ describe('what a header or footer asks for and does not get is told', () => {
   });
 
   it('for what no option fills', () => {
-    expect(told(book('&Z&G&E&X&Y&O&H'))).toHaveLength(7);
-    expect(told(book('&P&N&A&B&I&U&S&&D&K FF0000&14 &"-,Bold"T'))).toEqual([]);
+    expect(told(book('&Z&G&O&H'))).toHaveLength(4);
+    expect(told(book('&P&N&A&B&I&U&E&X&Y&S&&D&K FF0000&14 &"-,Bold"T'))).toEqual([]);
   });
 
   it('and strict refuses a PDF of it until it is filled', async () => {

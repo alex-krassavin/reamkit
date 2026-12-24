@@ -29,11 +29,13 @@ import type {
   XlsxTableStyle,
   XlsxVerticalAlign,
 } from '@/core/spreadsheet-model';
+import type { Underlined } from '@/excel/underline';
 import { resolveAlternateContent } from '@/core/opc/alternate-content';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 
 import { INDEXED_COLORS } from '@/core/indexed-colors';
 import { applyTint } from '@/excel/tint';
+import { underlineNamed } from '@/excel/underline';
 
 export { INDEXED_COLORS };
 
@@ -211,7 +213,7 @@ export function parseDxf(item: unknown, colors: WorkbookColors): Dxf {
       if (hasChild(fontObj, 'b')) font.bold = childToggle(fontObj, 'b');
       if (hasChild(fontObj, 'i')) font.italic = childToggle(fontObj, 'i');
       if (hasChild(fontObj, 'strike')) font.strike = childToggle(fontObj, 'strike');
-      if (hasChild(fontObj, 'u')) font.underline = childUnderline(fontObj);
+      if (hasChild(fontObj, 'u')) Object.assign(font, childUnderline(fontObj));
       const colorHex = colorOf(asObject(fontObj['color']), colors);
       if (colorHex) font.colorHex = colorHex;
       if (Object.keys(font).length > 0) dxf.font = font;
@@ -370,7 +372,7 @@ function parseFonts(root: Record<string, unknown>, colors: WorkbookColors): Arra
     }
     if (hasChild(obj, 'b')) font.bold = childToggle(obj, 'b');
     if (hasChild(obj, 'i')) font.italic = childToggle(obj, 'i');
-    if (hasChild(obj, 'u')) font.underline = childUnderline(obj);
+    if (hasChild(obj, 'u')) Object.assign(font, childUnderline(obj));
     // §18.8.37 `<strike/>` — a CT_BooleanProperty beside `b` and `i`, and the
     // one of the three we never read. 48962.xlsx strikes a whole cancelled row
     // (its text, its status, its priority and its date) and we drew all four
@@ -538,14 +540,8 @@ function hasChild(obj: Record<string, unknown>, childName: string): boolean {
 // with no val at all means single. Read as a boolean, `val="none"` is neither
 // "false" nor "0" and so came out TRUE, which put a rule under every text cell
 // of 52348.xlsx: its two fonts both spell the default out as `<u val="none"/>`.
-function childUnderline(obj: Record<string, unknown>): boolean {
-  const child = obj['u'];
-  if (child === '' || child === null || child === undefined) return true;
-  if (typeof child !== 'object') return true;
-  const val = strAttr(child as Record<string, unknown>, 'val');
-  if (val === undefined) return true;
-  return !(val === 'none' || val === 'false' || val === '0');
-}
+const childUnderline = (obj: Record<string, unknown>): Underlined =>
+  underlineNamed(childValAttr(obj, 'u'));
 
 function childToggle(obj: Record<string, unknown>, childName: string): boolean {
   const child = obj[childName];

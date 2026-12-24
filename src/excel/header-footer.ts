@@ -99,9 +99,6 @@ const GAPS = {
   F: "the workbook's name is left out without a name set as `fileName`",
   Z: "the workbook's folder is left out: a reader of bytes has none",
   G: 'a picture is left out',
-  E: 'a double underline is left out',
-  X: 'raised letters stand on the line',
-  Y: 'lowered letters stand on the line',
   O: 'letters are not drawn as outlines',
   H: 'the shadow of letters is left out',
 } as const;
@@ -265,7 +262,8 @@ function parseHeaderFooterString(
   let current: Array<Run> = regions.center;
   let bold = false;
   let italic = false;
-  let underline = false;
+  let underline: 'single' | 'double' | undefined;
+  let verticalAlign: 'superscript' | 'subscript' | undefined;
   let strike = false;
   let sizePt: number | undefined;
   let colorHex: string | undefined;
@@ -277,7 +275,8 @@ function parseHeaderFooterString(
     return {
       ...(bold ? { bold: true } : {}),
       ...(italic ? { italic: true } : {}),
-      ...(underline ? { underline: 'single' as const } : {}),
+      ...(underline ? { underline } : {}),
+      ...(verticalAlign ? { verticalAlign } : {}),
       ...(strike ? { strike: true } : {}),
       // The print scale shrinks everything printed on the page, headers included:
       // a header left at its literal size over a grid at half scale is twice as
@@ -329,7 +328,8 @@ function parseHeaderFooterString(
       // then writes a plain "Seite &P" on the right.
       bold = false;
       italic = false;
-      underline = false;
+      underline = undefined;
+      verticalAlign = undefined;
       strike = false;
       sizePt = undefined;
       colorHex = undefined;
@@ -364,9 +364,19 @@ function parseHeaderFooterString(
       i += 2;
       continue;
     }
-    if (next === 'U') {
+    // §18.3.1.46 — each of the two lines takes the other's place, and so do letters
+    // raised and lowered; the code again takes it away.
+    if (next === 'U' || next === 'E') {
       flush();
-      underline = !underline;
+      const line = next === 'U' ? 'single' : 'double';
+      underline = underline === line ? undefined : line;
+      i += 2;
+      continue;
+    }
+    if (next === 'X' || next === 'Y') {
+      flush();
+      const place = next === 'X' ? 'superscript' : 'subscript';
+      verticalAlign = verticalAlign === place ? undefined : place;
       i += 2;
       continue;
     }

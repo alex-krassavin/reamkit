@@ -372,8 +372,8 @@ describe('conditional formatting — the line under a match', () => {
         return run?.properties.underline;
       });
     };
-    expect(lines(0)).toEqual(['single', 'none', 'none']);
-    expect(lines(1)).toEqual(['single', 'none', 'single']);
+    expect(lines(0)).toEqual(['double', 'none', 'none']);
+    expect(lines(1)).toEqual(['double', 'none', 'single']);
   });
 });
 

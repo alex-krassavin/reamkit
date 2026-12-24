@@ -35,6 +35,7 @@ import { THEME_SLOTS } from '@/excel/styles-parser';
 import { applyTint } from '@/excel/tint';
 import { biffFormulaText } from '@/excel/xls/biff-formula';
 import { isFormatRule } from '@/excel/conditional-format';
+import { underlineNumbered } from '@/excel/underline';
 import { numberFormatCode } from '@/core/number-format';
 
 const REC_CONDFMT = 0x01b0;
@@ -734,7 +735,7 @@ function readFont(c: Reader | undefined, book: RuleBook, ext: ExtColors): XlsxFo
     if ((noStyle & 0x80) === 0) font.strike = (style & 0x80) !== 0;
     // Excel states a weight with the posture, as its list of font styles has them.
     if (!noWeight && weight !== 0xffff && (weight >= 700 || posture)) font.bold = weight >= 700;
-    if (!noUnderline && underline !== 0xff) font.underline = underline !== 0;
+    if (!noUnderline && underline !== 0xff) Object.assign(font, underlineNumbered(underline));
     const hex = color <= 0x7fff ? book.color(color) : undefined;
     if (hex) font.colorHex = hex;
   }

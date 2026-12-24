@@ -92,6 +92,7 @@ import {
   wordsFromBeside,
 } from '@/excel/column-bands';
 import { buildConditionalFormatter, mirroredDataBar } from '@/excel/conditional-format';
+import { drawnUnderline, isForAccounts } from '@/excel/underline';
 
 /**
  * Excel "character width" → twips: the default font's Maximum Digit Width,
@@ -1680,6 +1681,7 @@ function gridBody(
   // Reported once, on the cell that first runs the budget dry — every later
   // cell would repeat the same fact.
   let textBudgetReported = false;
+  let accountsReported = false;
 
   // Cells sharing a cellXf reuse the SAME properties objects — not equal
   // copies. The style cascade memoizes by object identity, so on grid-shaped
@@ -2214,6 +2216,19 @@ function gridBody(
         ? styles.cellXfs[ws.styleIndex ?? 0]
         : defaultStyleAt(absR, absC, styles.cellXfs);
       let runProps = cellRunProps(xf);
+      const isRuled = [xf && styles.fonts[xf.fontId], ...(richRuns ?? [])].some(
+        (font) => font !== undefined && isForAccounts(font),
+      );
+      if (isRuled && text.length > 0 && !accountsReported) {
+        accountsReported = true;
+        print.losses?.push({
+          severity: 'degraded',
+          feature: FEATURES.cellFormatting,
+          detail:
+            'an underline of accounts is drawn as a plain one: close under the letters and no wider than they are',
+          ...(print.sheetName ? { where: `sheet "${print.sheetName}"` } : {}),
+        });
+      }
       // Whether the text keeps the colour its font names as Normal names it —
       // the one a table style may replace.
       let normalColored =
@@ -3198,7 +3213,8 @@ export function runPropsOfFont(font: XlsxFont): RunProperties {
   const props: { -readonly [K in keyof RunProperties]: RunProperties[K] } = {};
   if (font.bold) props.bold = true;
   if (font.italic) props.italic = true;
-  if (font.underline) props.underline = 'single';
+  const line = drawnUnderline(font);
+  if (line) props.underline = line;
   if (font.strike) props.strike = true;
   if (font.vertAlign) props.verticalAlign = font.vertAlign;
   if (font.sizePt !== undefined) props.fontSizePt = halfPtToPt(Math.round(font.sizePt * 2));
@@ -3328,7 +3344,8 @@ function richRunProps(base: RunProperties, rr: SheetRichRun, share: number): Run
   if (rr.bold !== undefined) out.bold = rr.bold;
   if (rr.italic !== undefined) out.italic = rr.italic;
   // `<u>` is stated or it is not, and a run with no `<rPr>` states nothing at all.
-  if (rr.underline) out.underline = 'single';
+  const line = drawnUnderline(rr);
+  if (line) out.underline = line;
   else if (rr.bold !== undefined) delete out.underline;
   if (rr.strike !== undefined) out.strike = rr.strike;
   if (rr.colorHex) out.colorHex = rr.colorHex;
@@ -3353,7 +3370,7 @@ function richRunProps(base: RunProperties, rr: SheetRichRun, share: number): Run
 // the properties it sets — font colour, bold, italic). Size is left untouched.
 function applyCfOverride(base: RunProperties, o: CfOverride): RunProperties {
   const { underline, ...rest } = base;
-  const line = o.underline === undefined ? underline : o.underline ? 'single' : undefined;
+  const line = o.underline === undefined ? underline : drawnUnderline(o);
   return {
     ...rest,
     ...(line !== undefined ? { underline: line } : {}),

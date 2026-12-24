@@ -22,6 +22,7 @@ import {
   vocabulary,
 } from '@/excel/writer/stored-elements';
 import { MAIN_NS, XML_DECL, escapeAttr } from '@/excel/writer/xml';
+import { underlineXml } from '@/excel/underline';
 
 /** §18.8.30 — the first number a format of the workbook's own may have. */
 const FIRST_OWN_FORMAT = 164;
@@ -276,13 +277,13 @@ function numFmtXml(id: number, code: string): string {
  * changes, so "not bold" is stated there; a cell's says it by saying nothing.
  */
 function fontXml(f: XlsxFont, colors: WorkbookColors, rule = false): string {
-  const toggle = (tag: string, on: boolean | undefined, off = ' val="0"'): string =>
-    on ? `<${tag}/>` : on === false && rule ? `<${tag}${off}/>` : '';
+  const toggle = (tag: string, on: boolean | undefined): string =>
+    on ? `<${tag}/>` : on === false && rule ? `<${tag} val="0"/>` : '';
   return (
     toggle('b', f.bold) +
     toggle('i', f.italic) +
     toggle('strike', f.strike) +
-    toggle('u', f.underline, ' val="none"') +
+    (f.underline === false && rule ? '<u val="none"/>' : underlineXml(f)) +
     (f.vertAlign ? `<vertAlign val="${f.vertAlign}"/>` : '') +
     (f.sizePt !== undefined ? `<sz val="${f.sizePt}"/>` : '') +
     fontColorXml(f, colors) +

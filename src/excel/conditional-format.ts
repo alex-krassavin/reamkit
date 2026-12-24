@@ -32,6 +32,7 @@ import type {
   Dxf,
   ExcelTable,
   MergedRange,
+  SheetUnderlineStyle,
   WorksheetCell,
   XlsxBorder,
   XlsxStyles,
@@ -108,6 +109,8 @@ export interface CfOverride {
   readonly strike?: boolean;
   /** §18.4.13 — the rule underlines the cell's text, or takes its line away. */
   readonly underline?: boolean;
+  /** Which line it is, where not the plain one. */
+  readonly underlineStyle?: SheetUnderlineStyle;
   /** An in-cell data bar: its fraction of the cell width, colour, and optional left offset. */
   readonly dataBar?: CellDataBar;
   readonly icon?: CellIcon;
@@ -766,6 +769,7 @@ function dxfToOverride(dxf: Dxf | undefined): CfOverride | undefined {
   if (dxf.font?.italic !== undefined) out.italic = dxf.font.italic;
   if (dxf.font?.strike !== undefined) out.strike = dxf.font.strike;
   if (dxf.font?.underline !== undefined) out.underline = dxf.font.underline;
+  if (dxf.font?.underlineStyle) out.underlineStyle = dxf.font.underlineStyle;
   if (dxf.border) out.border = dxf.border;
   if (dxf.numberFormat) out.numberFormat = dxf.numberFormat;
   return Object.keys(out).length > 0 ? out : undefined;

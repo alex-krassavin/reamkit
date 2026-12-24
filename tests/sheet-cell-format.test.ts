@@ -252,7 +252,7 @@ describe('§18.8.22 <u> names an underline, it does not toggle one', () => {
   it('still underlines when the element says so, or says nothing at all', () => {
     expect(runProps('<u/>')?.underline).toBe('single');
     expect(runProps('<u val="single"/>')?.underline).toBe('single');
-    expect(runProps('<u val="double"/>')?.underline).toBe('single');
+    expect(runProps('<u val="double"/>')?.underline).toBe('double');
   });
 });
 

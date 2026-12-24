@@ -10,6 +10,7 @@ import type { WorkbookColors } from '@/excel/styles-parser';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { decodeXstring } from '@/excel/escaped-text';
 import { DEFAULT_WORKBOOK_COLORS, workbookColorHex, workbookColorRef } from '@/excel/styles-parser';
+import { underlineNamed } from '@/excel/underline';
 
 const decoder = new TextDecoder('utf-8');
 
@@ -181,7 +182,8 @@ export function richRun(
   // …and §18.8.22's `<u>` says WHICH underline, not whether: `val="none"` is a
   // name in ST_UnderlineValues, so the boolean reader beside it takes it for a
   // switch nobody turned off.
-  if (has(p, 'u') && attrStr(p['u'], 'val') !== 'none') out.underline = true;
+  const line = 'u' in p ? underlineNamed(attrStr(p['u'], 'val')) : undefined;
+  if (line?.underline) Object.assign(out, line);
   // §18.8.37 `<strike/>` — the third of the boolean toggles, and the one this
   // reader skipped: 58315.xlsx crosses out "-338" in the middle of a cell that
   // reads "320-338 350", and we printed all three runs plain.
