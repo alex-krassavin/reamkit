@@ -6254,6 +6254,17 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/hidden-cell-marks.test.ts`.
 
+### Upright East Asian letters in a written .docx — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** `eaVert` and `mongolianVert` (§20.1.10.83) were written as `vert`, and Word laid Han, kana and Hangul on
+  their side in the copy. The slide reader now keeps `uprightEastAsian` as the Word readers do since a79ca20, and the
+  writer states `eaVert` for both: the model does not tell in which order a Mongolian text's columns run.
+- **Measured in Word (our ea1, Word for Mac):** in a box with `eaVert` 縦書き stands upright under the turned Latin letters; in
+  one with `vert` and one with `vert270` it lies with them.
+- **Counted:** the copies of two decks change (tdf169825_vertical_layouts, sample_pptx_grouping_issues), and one `.docx` has
+  such a box. Their words are Latin, and stand as before.
+- **Skills, docs:** none; no option changes.
+
 ### A bullet wider than its indent in a written .docx — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** on a slide the words begin right behind a bullet wider than the room its indent leaves it. In Word the tab

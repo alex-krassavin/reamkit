@@ -323,9 +323,11 @@ export function bodyPrXml(text: ShapeTextBody | undefined, tag: 'a:bodyPr' | 'wp
   const keeps = text.insetFromEdge === true && tag === 'wps:bodyPr';
   const wrap = text.noWrap === true && !keeps ? ' wrap="none"' : '';
   // §20.1.10.83 — the reader keeps 'vert270' and reads every other stacked
-  // mode as 'vert'; §20.1.10.55 upright text; §20.1.10.28 a box that grows to
-  // its text, which went back a box of its stated height.
-  const vert = text.vertical ? ` vert="${text.vertical}"` : '';
+  // mode as 'vert', with a mark on the two that leave East Asian letters
+  // standing; §20.1.10.55 upright text; §20.1.10.28 a box that grows to its
+  // text, which went back a box of its stated height.
+  const standing = text.uprightEastAsian === true && text.vertical === 'vert';
+  const vert = text.vertical ? ` vert="${standing ? 'eaVert' : text.vertical}"` : '';
   const upright = text.upright === true ? ' upright="1"' : '';
   const centred = text.anchorCtr === true ? ' anchorCtr="1"' : '';
   const turned = text.rotation60k !== undefined ? ` rot="${String(text.rotation60k)}"` : '';

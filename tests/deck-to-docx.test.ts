@@ -159,6 +159,19 @@ describe('a deck written as a Word document', () => {
     expect(await between(13)).not.toContain('<w:tab/>');
   });
 
+  it('keeps the direction in which Word stands East Asian letters upright', async () => {
+    const direction = async (vert: string): Promise<string | undefined> => {
+      const words = '<a:p><a:r><a:t>縦書き</a:t></a:r></a:p>';
+      const xml = await documentOf(box(words, '', ` vert="${vert}"`));
+      return / vert="([^"]*)"/u.exec(xml)?.[1];
+    };
+    expect(await direction('eaVert')).toBe('eaVert');
+    expect(await direction('mongolianVert')).toBe('eaVert');
+    expect(await direction('vert')).toBe('vert');
+    expect(await direction('vert270')).toBe('vert270');
+    expect(await direction('horz')).toBeUndefined();
+  });
+
   it('sets a character wider than its indent right before its words', async () => {
     // Word's tab would go on to the next stop, half an inch away.
     const between = async (

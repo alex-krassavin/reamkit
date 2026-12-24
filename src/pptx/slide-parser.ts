@@ -73,6 +73,7 @@ import { pictureBulletRuns } from '@/core/drawingml/picture-bullet';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { followsPath, textWarp } from '@/core/drawingml/text-warp';
 import {
+  isUprightEastAsian,
   tellOfBody,
   tellOfCell,
   tellOfDirection,
@@ -1479,6 +1480,7 @@ export function parseTxBody(
     ...(rotation60k !== 0 ? { rotation60k } : {}),
     ...(cameraTurn60k ? { cameraTurn60k } : {}),
     ...(vertical ? { vertical } : {}),
+    ...(isUprightEastAsian(v) ? { uprightEastAsian: true as const } : {}),
     ...(upright ? { upright } : {}),
     ...(wrap === 'none' ? { noWrap: true } : {}),
     ...(shrinkToFit !== undefined ? { shrinkToFit } : {}),
