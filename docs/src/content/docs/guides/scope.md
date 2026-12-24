@@ -1239,10 +1239,13 @@ yourself, or `{ images: 'drop' }` to omit them.
   between characters, a reference mark counting as one. On a slide every word wider
   than its line is cut so, and in a diagram none is: its text is set smaller. In a
   stand-in for a font Ream does not have, a word may first run a tenth past its line.
-- OpenType ligatures and kerning (GSUB/GPOS), mark positioning. A slide's text is
-  kerned where the deck asks for it (`a:rPr@kern`, stated or inherited) and from the
-  size it names; a `.ppt` never asks, and `layoutProfile: 'libreoffice'` kerns every
-  slide, as LibreOffice does. The HTML of a deck says the same to the browser. Each
+- OpenType ligatures and kerning (GSUB/GPOS), mark positioning. The text of a Word
+  document (`w:kern`, a `.doc`'s `sprmCHpsKern`) and of a slide (`a:rPr@kern`) is
+  kerned where the file asks for it, stated or inherited, and from the size it names,
+  over blanks and, in a Word document, over the border of two runs that differ in
+  colour or underline. A `.ppt` never asks. `layoutProfile: 'libreoffice'` kerns
+  what LibreOffice does: every slide, and a Word document's run whatever size it
+  names. The HTML says the same to the browser. Each
   glyph of a slide is as wide as PowerPoint sets it, a whole number of eighths of a
   point, so that lines break where its do; not in the HTML, which a browser sets, nor
   under `'libreoffice'`, which does not round.

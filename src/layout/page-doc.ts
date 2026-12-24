@@ -75,13 +75,15 @@ export interface FontResource {
    */
   readonly bidiMarks?: 'word' | 'libreoffice';
   /**
-   * On a slide, the face as a run is set in it that is kerned, and as one that
-   * is not: the same program under the same `resourceName`, each with a
-   * `measure` of its own (see `slideKerning`).
+   * On a slide and in a Word document, the face as a run is set in it that is
+   * kerned, and as one that is not: the same program under the same
+   * `resourceName`, each with a `measure` of its own (see `runKerning`).
    */
-  readonly onSlides?: { readonly kerned: FontResource; readonly plain: FontResource };
-  /** Set on the kerned of the two: a blank carries the pairs it makes. */
+  readonly byRun?: { readonly kerned: FontResource; readonly plain: FontResource };
+  /** Set on the kerned of the two on a slide: a blank carries the pairs it makes. */
   readonly kernsBlanks?: true;
+  /** …and in a Word document: a pair may stand across two tokens (see `withPairsAcross`). */
+  readonly kernsAcross?: true;
 }
 
 /**

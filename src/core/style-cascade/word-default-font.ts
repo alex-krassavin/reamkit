@@ -413,6 +413,11 @@ function makeFiller(
       const { fontSizeDefault: _default, ...stated } = out;
       out = { ...stated, fontSizePt: template?.run?.fontSizePt ?? WORD_DEFAULT_FONT_SIZE_PT };
     }
+    // …and it is kerned as the template says where no layer says anything of it.
+    const kerned = template?.run?.kerningMinPt;
+    if (kerned !== undefined && out.kerningMinPt === undefined) {
+      out = { ...out, kerningMinPt: kerned };
+    }
     // Upright, leaning; its italic stated off twice over, so that the cascade,
     // which sets such a run's italic by its w:iCs, finds it so again.
     if (out.rtl === true && out.italic === true && wordLeansItalic(out.bidiLang)) {

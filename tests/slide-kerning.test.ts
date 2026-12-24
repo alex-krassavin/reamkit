@@ -7,48 +7,18 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { buildDocxFromBody } from './fixtures/build-docx';
 import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
-import type { BuiltFace } from '@/core/font';
+import { PAIRS_FACE } from './fixtures/pairs-face';
 import type { LayoutProfile } from '@/layout/styled-layout';
 import type { Line, TextLineItem } from '@/layout/page-doc';
-import { FontRegistry, buildTrueType, createFontMeasure, parseTtf } from '@/core/font';
+import { FontRegistry, createFontMeasure, parseTtf } from '@/core/font';
 import { kerningScript, pairKerning } from '@/core/font/pair-kerning';
 import { Ream } from '@/core/converter/ream';
 import { flowRenderOptions } from '@/core/converter/project';
 import { PdfFile } from '@/pdf-reader/document';
 import { extractPageText } from '@/pdf-reader/text';
 import { layoutStyledDocument } from '@/layout/styled-layout';
-
-const BAR: BuiltFace['glyphs'][number]['outline'] = [
-  { op: 'move', x: 0.1, y: 0 },
-  { op: 'line', x: 0.5, y: 0 },
-  { op: 'line', x: 0.5, y: 0.7 },
-  { op: 'close' },
-];
-
-/** A and V 600 wide, 100 nearer each other side by side; a blank 40 nearer an A. */
-const PLAIN = buildTrueType({
-  family: 'Pairs',
-  bold: false,
-  italic: false,
-  postScriptName: 'Pairs',
-  glyphs: [
-    { codePoints: [0x20], outline: [], advance: 250 },
-    { codePoints: [0x41], outline: BAR, advance: 600 },
-    { codePoints: [0x56], outline: BAR, advance: 600 },
-  ],
-  kerning: [
-    { left: 0x41, right: 0x56, value: -100 },
-    { left: 0x56, right: 0x41, value: -100 },
-    { left: 0x56, right: 0x20, value: -30 },
-    { left: 0x20, right: 0x41, value: -40 },
-  ],
-  ascent: 800,
-  descent: -200,
-  fsType: 0,
-});
 
 /** The same face, its pairs behind an Extension lookup (GPOS LookupType 9), as Carlito's are. */
 function behindExtension(font: Uint8Array): Uint8Array {
@@ -73,7 +43,7 @@ function behindExtension(font: Uint8Array): Uint8Array {
     return out;
   }
 }
-const EXTENDED = behindExtension(PLAIN);
+const EXTENDED = behindExtension(PAIRS_FACE);
 
 const box = (rPr: string, words: string): string =>
   `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
@@ -86,7 +56,7 @@ const style = (attributes: string): string => `<a:lvl1pPr><a:defRPr ${attributes
 /** A document's first line of words. */
 function lineOf(
   document: Uint8Array,
-  face = PLAIN,
+  face = PAIRS_FACE,
   profile: { readonly layoutProfile?: LayoutProfile } = {},
 ): Line {
   const { flow } = Ream.parse(document);
@@ -166,13 +136,13 @@ describe('kerning on a slide', () => {
   it('is on whatever the deck says where LibreOffice’s layout is asked for', () => {
     const libreoffice = { layoutProfile: 'libreoffice' } as const;
     expect(lineWidth(deck('', 'AVA'), EXTENDED, libreoffice)).toBeCloseTo(32, 6);
-    expect(lineWidth(deck('kern="0"', 'V A'), PLAIN, libreoffice)).toBeCloseTo(27.6, 6);
+    expect(lineWidth(deck('kern="0"', 'V A'), PAIRS_FACE, libreoffice)).toBeCloseTo(27.6, 6);
   });
 
   it('stands in the SVG as it was measured', async () => {
     const svgOf = async (rPr: string): Promise<string> =>
       new TextDecoder().decode(
-        await Ream.parse(deck(rPr, 'AVA')).convert('svg', { fonts: { regular: PLAIN } }),
+        await Ream.parse(deck(rPr, 'AVA')).convert('svg', { fonts: { regular: PAIRS_FACE } }),
       );
     const places = (svg: string): Array<string> =>
       [...svg.matchAll(/<use href="#[^"]+"(?: x="([\d.]+)")?/g)].map((m) => m[1] ?? '0');
@@ -187,15 +157,13 @@ describe('kerning on a slide', () => {
     expect(plain).toContain('article{font-kerning:none}');
     expect(plain).not.toContain('font-kerning:normal');
     expect(await htmlOf(deck('kern="1200"', 'AVA'))).toMatch(/;font-kerning:normal">AVA</);
-    const letter = buildDocxFromBody('<w:p><w:r><w:t>AVA</w:t></w:r></w:p>');
-    expect(await htmlOf(letter)).not.toContain('font-kerning');
   });
 
   it('has the letter after a blank stand in the PDF where it was measured', async () => {
     // In 20 pt: V is 12 wide and the blank 5, less 0.6 and 0.8 for its two pairs.
     const after = async (rPr: string): Promise<number> => {
       const file = PdfFile.parse(
-        await Ream.parse(deck(rPr, 'V A')).convert('pdf', { fonts: { regular: PLAIN } }),
+        await Ream.parse(deck(rPr, 'V A')).convert('pdf', { fonts: { regular: PAIRS_FACE } }),
       );
       const runs = extractPageText(file, file.pages()[0]!);
       const at = (text: string): number => runs.find((r) => r.text.includes(text))!.x;
@@ -210,7 +178,7 @@ describe('kerning on a slide', () => {
         layoutMaster: {},
         defaultTextStyle: style('sz="2000"'),
       }),
-    ).convert('pdf', { fonts: { regular: PLAIN } });
+    ).convert('pdf', { fonts: { regular: PAIRS_FACE } });
     const file = PdfFile.parse(pdf);
     const words = extractPageText(file, file.pages()[0]!)
       .map((r) => r.text)
@@ -242,7 +210,7 @@ describe('the width of a glyph on a slide', () => {
       `<a:r><a:rPr lang="en" sz="1100"/><a:t>`;
     const slide = deck('sz="1100"', `AAAA AAAA AAAA ${runs}A`);
     const file = PdfFile.parse(
-      await Ream.parse(slide).convert('pdf', { fonts: { regular: PLAIN } }),
+      await Ream.parse(slide).convert('pdf', { fonts: { regular: PAIRS_FACE } }),
     );
     const shown = extractPageText(file, file.pages()[0]!);
     const at = (text: string): number => shown.find((r) => r.text.includes(text))!.x;
@@ -250,7 +218,7 @@ describe('the width of a glyph on a slide', () => {
     expect(at('V') - at('A')).toBeCloseTo(87.75, 2);
 
     const svg = new TextDecoder().decode(
-      await Ream.parse(deck('sz="1100"', 'AAA')).convert('svg', { fonts: { regular: PLAIN } }),
+      await Ream.parse(deck('sz="1100"', 'AAA')).convert('svg', { fonts: { regular: PAIRS_FACE } }),
     );
     const pens = [...svg.matchAll(/<use href="#g[^"]*"(?: x="([\d.]+)")?/g)].map(
       (m) => +(m[1] ?? 0),
@@ -265,7 +233,7 @@ describe('the width of a glyph on a slide', () => {
       `${words} </a:t></a:r><a:r><a:rPr lang="en" sz="1100" ${rPr}>${red}</a:rPr><a:t>V</a:t></a:r>` +
       `<a:r><a:rPr lang="en" sz="1100" ${rPr}/><a:t>${behind}`;
     const places = async (slide: Uint8Array): Promise<Array<{ text: string; x: number }>> => {
-      const pdf = await Ream.parse(slide).convert('pdf', { fonts: { regular: PLAIN } });
+      const pdf = await Ream.parse(slide).convert('pdf', { fonts: { regular: PAIRS_FACE } });
       const file = PdfFile.parse(pdf);
       return extractPageText(file, file.pages()[0]!);
     };
@@ -310,14 +278,17 @@ describe('the width of a glyph on a slide', () => {
 
   it('stays the face’s own where LibreOffice’s layout is asked for', () => {
     const libreoffice = { layoutProfile: 'libreoffice' } as const;
-    expect(lineWidth(deck('sz="1100"', 'AAA'), PLAIN, libreoffice)).toBeCloseTo(3 * 6.6, 9);
+    expect(lineWidth(deck('sz="1100"', 'AAA'), PAIRS_FACE, libreoffice)).toBeCloseTo(3 * 6.6, 9);
   });
 
   it('stays the face’s own where no slide is set', () => {
-    const measure = createFontMeasure(parseTtf(PLAIN), false);
+    const measure = createFontMeasure(parseTtf(PAIRS_FACE), false);
     expect(measure.textWidthPt('AVA', 11)).toBeCloseTo(19.8, 9);
     expect(
-      createFontMeasure(parseTtf(PLAIN), false, undefined, undefined, 1 / 8).textWidthPt('AVA', 11),
+      createFontMeasure(parseTtf(PAIRS_FACE), false, undefined, undefined, 1 / 8).textWidthPt(
+        'AVA',
+        11,
+      ),
     ).toBeCloseTo(19.875, 9);
   });
 });

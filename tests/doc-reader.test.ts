@@ -304,6 +304,20 @@ describe('doc reader (DOC-1)', () => {
     expect(h?.strike).toBeFalsy();
   });
 
+  it('reads the size a run is kerned from (sprmCHpsKern)', () => {
+    const doc = readDoc(
+      buildDoc([{ text: 'abc\r', compressed: false }], {
+        formatRuns: [{ length: 1, kernHalfPts: 32 }, { length: 1, kernHalfPts: 0 }, { length: 2 }],
+      }),
+    ).doc;
+    const runs = firstParagraphRuns(doc);
+    expect(runs.map((r) => [r.text, r.properties.kerningMinPt])).toEqual([
+      ['a', 16],
+      ['b', 0],
+      ['c', undefined],
+    ]);
+  });
+
   it('reads paragraph alignment from the PAPX', () => {
     const doc = readDoc(
       buildDoc([{ text: 'Centered\r', compressed: false }], {

@@ -7055,6 +7055,30 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### Kerning of Word documents — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** the text of a Word document is kerned where the file asks for it (`w:kern`, a `.doc`'s `sprmCHpsKern`), in
+  every profile. `'word'` kerned none, `'ream'` and `'libreoffice'` every run.
+- **In Word** (our probe kern1, 110 rows): a run is kerned if the size it STATES is at least what `w:kern` names; 0, or none
+  stated, is none. A raised letter and small caps go by the size stated, not by the one drawn. All pairs of the face's GPOS
+  count, those of Greek and Cyrillic too; `w:spacing` adds to a pair and `w:w` scales it.
+- **Over a blank** the pairs count (letter and blank, blank and letter), not at U+00A0, a tab or the end of a line.
+- **Over the border of two runs** they count where only colour, underline, a bookmark or hidden text differ, not where weight,
+  size or kerning do, nor between small caps and capitals (`src/layout/kern-across.ts`).
+- **LibreOffice** kerns under any `w:kern` but 0, whatever the size, and asks the run of the first letter alone (kern1).
+- **A package without `w:rPrDefault`** takes Word's template's under `'word'`: kerned from 1 pt up (kern2a). Under an empty
+  `w:rPrDefault` it is not (kern2b). 15 of 84 such files change.
+- **As before:** a document of the API, a PDF and a workbook, which say nothing of kerning, are kerned but under `'word'`.
+- **HTML:** `article{font-kerning:none}` for a Word document, `normal` on the runs that ask.
+- **Not kerned:** a face with a `kern` table and no GPOS pairs. **Open:** Word sets 、「 half an em nearer in kern1, which is its
+  compression of punctuation; hidden text between two letters is 1.8 pt off under `'libreoffice'`.
+- **Since:** every version up to 1.40.1.
+- **Reach:** of 1156 Word files 89 change under `'word'`, 255 under `'ream'` and 252 under `'libreoffice'`; the page count
+  of one (bug65649.docx, 178 to 180, `'ream'`). Against LibreOffice's pages under `'libreoffice'` 15 files are nearer, none
+  further, and 1035 words end a line elsewhere, 1084 before.
+- **Checks:** `tests/word-kerning.test.ts`, `tests/layout-profile.test.ts`, `tests/doc-reader.test.ts`.
+- **Skills:** none; no option changes. **Docs:** examples.md, Layout profiles; scope.md, Typography.
+
 ### The squeeze of a run in the PDF and the SVG — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** `Tz` is written to a thousandth of a percent instead of a tenth, and the SVG's letters are scaled to a

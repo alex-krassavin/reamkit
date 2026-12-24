@@ -8,7 +8,7 @@ exports[`byte gate: images and PDF/A emit paths > images.docx (PDF/A-2b: transpa
 
 exports[`byte gate: images and PDF/A emit paths > images.docx (plain: SMask kept) 1`] = `"0a2dd18ab5569b57bf98aecd0ae54eb0bed880fe9ac3df73d440ae309e278121"`;
 
-exports[`byte gate: static fixtures > header-footer.docx 1`] = `"4ac01c1da22d221691c6f5e827ab13693484365dff63f2a3e7346e6dfe141541"`;
+exports[`byte gate: static fixtures > header-footer.docx 1`] = `"df9a6a5fd6f7dc655318ab9240fbdb60ccc325df5859672ba8c4e982382c584d"`;
 
 exports[`byte gate: static fixtures > list-basic.docx 1`] = `"b1c2b8b3c05029334a932fadfd513f91ae916807e895166fd8e603b3de776aa4"`;
 
@@ -26,9 +26,9 @@ exports[`byte gate: static fixtures > sheet-row-breaks.xlsx 1`] = `"a26068223e2f
 
 exports[`byte gate: static fixtures > table-basic.docx 1`] = `"08e6f29c51c3c607253c55c5f70d87bf1164be9e1343c4cf6a58822c6d780a20"`;
 
-exports[`byte gate: static fixtures > text-basic.docx 1`] = `"33591dd2224fa1d7d531d2379f51429bfe8abc11d114577c7ac376061138bd33"`;
+exports[`byte gate: static fixtures > text-basic.docx 1`] = `"6f62d190e0ce493b7526623452ee535ba8181e855e984f5edfe7083d4df509a8"`;
 
-exports[`byte gate: static fixtures > text-justified.docx 1`] = `"86b6815ee063b80603b1615d3548a2d56ddb06b605a8473fe4afafb754dcbfea"`;
+exports[`byte gate: static fixtures > text-justified.docx 1`] = `"b1c9521e990d9c32d93f20da29bb99971095d2edc5730a7047cd0a29907290ed"`;
 
 exports[`byte gate: static fixtures > text-styled.docx 1`] = `"e2a54735e04e4c44802f22602da051c4c77ba61da923dfa95a4a1a256143cabc"`;
 

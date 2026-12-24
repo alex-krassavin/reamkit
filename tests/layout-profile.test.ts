@@ -221,14 +221,17 @@ describe('layoutProfile — greedy line breaking (E-PARITY FP3)', () => {
 const kernRich = Array.from({ length: 40 }, () => 'WAVE AVATAR Tomato Yawn Active Vote Wax').join(
   ' ',
 );
-const kernDocx = buildDocxFromBody(
-  `<w:p><w:r>${SZ_11}<w:t xml:space="preserve">${kernRich}</w:t></w:r></w:p>`,
-);
+const kernDocx = (kern: string): Uint8Array =>
+  buildDocxFromBody(
+    `<w:p><w:r><w:rPr>${kern}<w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">${kernRich}</w:t></w:r></w:p>`,
+    // Without run defaults Word would take those of its template, which kerns.
+    { stylesXml: '<w:docDefaults><w:rPrDefault/></w:docDefaults>' },
+  );
 
 // Total width of the word (non-space) tokens — independent of where lines break
 // (each word is measured once), so it isolates the kerning difference.
-function sumWordWidth(profile?: LayoutProfile): number {
-  const flow = Ream.parse(kernDocx).flow;
+function sumWordWidth(kern: string, profile?: LayoutProfile): number {
+  const flow = Ream.parse(kernDocx(kern)).flow;
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes(FONTS),
     ...flowRenderOptions(flow),
@@ -252,11 +255,14 @@ describe('layoutProfile — kerning (E-PARITY FP4)', () => {
     expect(createFontMeasure(p).textWidthPt('AVATAR', 100)).toBe(kerned); // default = kerned
   });
 
-  it("a kern-rich paragraph measures wider under 'word' than the kerned profiles", () => {
-    // 'word' drops kerning, so its word widths are larger; 'ream' and
-    // 'libreoffice' keep it and agree (breaking does not move word widths).
-    expect(sumWordWidth('word')).toBeGreaterThan(sumWordWidth('libreoffice'));
-    expect(sumWordWidth('libreoffice')).toBeCloseTo(sumWordWidth(), 6);
+  it('a Word document is kerned where it asks for it, in every profile', () => {
+    for (const profile of ['word', 'ream', 'libreoffice'] as const) {
+      const [plain, off, on] = ['', '<w:kern w:val="0"/>', '<w:kern w:val="2"/>'].map((kern) =>
+        sumWordWidth(kern, profile),
+      ) as [number, number, number];
+      expect(off).toBeCloseTo(plain, 6);
+      expect(on).toBeLessThan(plain - 1);
+    }
   });
 });
 

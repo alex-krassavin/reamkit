@@ -192,11 +192,13 @@ export function writeHtml(source: FlowDoc): WriteResult {
   const losses: Array<Loss> = [];
   const out: Array<string> = [];
   const notes = collectNoteNumbers(flow);
-  // §21.1.2.3.9 — a deck's text is kerned where the deck asks for it, and a
-  // browser kerns whatever it sets.
+  // §21.1.2.3.9, §17.3.2.19 — the text of a deck and of a Word document is
+  // kerned where the file asks for it, and a browser kerns whatever it sets.
   const slides = flow.typesetBy === 'powerpoint' || flow.markersStand === false;
+  const kernsByRun = slides || flow.typesetBy === 'word';
   const ctx: EmitCtx = {
     ...(slides ? { slides } : {}),
+    ...(kernsByRun ? { kernsByRun } : {}),
     ...(flow.typesetBy === 'word' ? { isWord: true } : {}),
     ...(flow.typesetBy === 'excel' ? { isExcel: true } : {}),
     typesetBy: flow.typesetBy,
@@ -259,8 +261,8 @@ export function writeHtml(source: FlowDoc): WriteResult {
   const css = [
     sheets && SHEETS_CSS,
     pieces && CELL_PIECES_CSS,
-    slides && SLIDES_CSS,
     ctx.uses.tabs && TABS_CSS,
+    kernsByRun && UNKERNED_CSS,
   ];
   out.splice(styleAt, 0, `<style>${BASE_CSS}${css.filter(Boolean).join('')}</style>`);
   return { bytes: new TextEncoder().encode(out.join('\n')), losses };
@@ -340,8 +342,8 @@ const SHEETS_CSS = [
   '.sheet table{overflow-wrap:break-word}',
 ].join('');
 
-/** A deck's text is not kerned but where a run asks for it (`asksForKerning`). */
-const SLIDES_CSS = 'article{font-kerning:none}';
+/** The text of a deck and of a Word document is not kerned but where a run asks for it. */
+const UNKERNED_CSS = 'article{font-kerning:none}';
 
 /**
  * §18.8.31 — what a spreadsheet number format lays out besides text, for the
@@ -468,8 +470,10 @@ interface EmitCtx {
   readonly chartFills: { count: number };
   /** What stands behind the next picture (ShapeBlock.behindPicture), taken by it. */
   readonly back: { of?: ShapeBlock | undefined };
-  /** The text is a deck's, kerned only where a run asks for it (SLIDES_CSS). */
+  /** The text is a deck's. */
   readonly slides?: true;
+  /** …or a Word document's: kerned only where a run asks for it (UNKERNED_CSS). */
+  readonly kernsByRun?: true;
   /**
    * A Word document: a row's height is without the margins of its cells, and an autofit
    * table's columns are what its cells ask for, not what its grid says.
@@ -1786,7 +1790,7 @@ function lettersHtml(
   const style = [
     ...(place ? [`vertical-align:${fmt(place.risePt)}pt`] : []),
     runCss(place ? { ...r, fontSizePt: pt(place.sizePt) } : r, ctx),
-    ...(ctx.slides && asksForKerning(r) ? ['font-kerning:normal'] : []),
+    ...(ctx.kernsByRun && asksForKerning(r) ? ['font-kerning:normal'] : []),
     ...(!place && takesNoRoom(r, ctx.letters) ? ['line-height:0'] : []),
   ].join(';');
   tellOfShadow(r.letterShadow, ctx);

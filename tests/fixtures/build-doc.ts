@@ -72,6 +72,7 @@ export interface DocFormatRun {
   readonly hpsPos?: number; // sprmCHpsPos — the text raised, in signed half-points
   readonly dxaSpaceTwips?: number; // sprmCDxaSpace — signed twips after each character
   readonly charScale?: number; // sprmCCharScale — percent of each character's width
+  readonly kernHalfPts?: number; // sprmCHpsKern — the least size kerned, 0 for none
 }
 
 // A paragraph's formatting, over its `length` characters (including the CR / cell
@@ -1157,6 +1158,7 @@ function buildChpxGrpprl(run: DocFormatRun): Uint8Array {
     sprm(0x8840, v & 0xff, v >> 8); // sprmCDxaSpace
   }
   if (run.charScale !== undefined) sprm(0x4852, run.charScale & 0xff, run.charScale >> 8); // sprmCCharScale
+  if (run.kernHalfPts !== undefined) sprm(0x484b, run.kernHalfPts & 0xff, run.kernHalfPts >> 8); // sprmCHpsKern
   if (run.underlineKul) sprm(0x2a3e, run.underlineKul & 0xff); // sprmCKul
   if (run.sizeHalfPts) sprm(0x4a43, run.sizeHalfPts & 0xff, (run.sizeHalfPts >> 8) & 0xff); // sprmCHps
   const ftc = (op: number, v: number | undefined): void => {

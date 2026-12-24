@@ -167,6 +167,7 @@ import type { PartOfFrame } from '@/core/drawingml/picture-frame';
 import type { PictureColors, PictureLook, PictureWash } from '@/core/drawingml/picture-colors';
 import type { ScriptPlace } from '@/core/fonts/letter-scripts';
 import { namedFamily } from '@/layout/letter-rules';
+import { withPairsAcross } from '@/layout/kern-across';
 import { letterShadows } from '@/layout/letter-shadows';
 import { withScriptGaps } from '@/layout/script-gaps';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
@@ -436,12 +437,16 @@ function parsePdfAProfile(pdfA: PdfALevel): PdfAProfile {
 /**
  * E-PARITY: renderer-compatibility profile — how lines are measured, broken
  * and stacked.
- *   `'ream'` (default) — kerned measuring, Knuth-Plass breaking, and the line
- *     height the document asks for (see {@link TypesetBy}).
- *   `'word'` — kern-free measuring, first-fit breaking, and lines as Word sets
- *     them whatever the document.
+ *   `'ream'` (default) — Knuth-Plass breaking, and the line height the document
+ *     asks for (see {@link TypesetBy}).
+ *   `'word'` — first-fit breaking, and lines as Word sets them whatever the
+ *     document.
  *   `'libreoffice'` — first-fit breaking, lines from the face in hand: hhea, or
  *     the OS/2 typo line when USE_TYPO_METRICS is set.
+ *
+ * A Word document and a slide are kerned where the file asks for it (see
+ * `runKerning`). Text that nothing tells of, a document's made through the API
+ * or a sheet's, is kerned but under `'word'`.
  *
  * Opt-in: a profile emulates that renderer for closer visual parity.
  */
@@ -13332,7 +13337,7 @@ function facedUnits(
  * @param primary       The run's own face.
  * @param faces         The face each character is drawn with ({@link runFaces}).
  * @param text          The run's text.
- * @param cut           The run's cut of a face (see {@link slideKerning}).
+ * @param cut           The run's cut of a face (see {@link runKerning}).
  * @returns A map from code point to face, or `undefined` when the run's own
  *          face draws all of it.
  */
@@ -13370,7 +13375,7 @@ function facesForRun(
  * @param fontResources The faces the document embeds, by key.
  * @param faces         The faces of the run ({@link runFaces}).
  * @param text          The run's text.
- * @param cut           The run's cut of a face (see {@link slideKerning}).
+ * @param cut           The run's cut of a face (see {@link runKerning}).
  * @returns A map from sequence to face, or `undefined` when the text holds no
  *          sequence a face draws whole.
  */
@@ -13416,11 +13421,16 @@ function setsSlides(options: StyledRenderOptions): boolean {
 }
 
 /**
- * §21.1.2.3.9 `kern` — the cut of a face a slide's run is set in: kerned from
- * the size it names up, plain below it and where neither it nor its styles name
- * one, or name 0.
+ * §21.1.2.3.9 `kern`, §17.3.2.19 `w:kern` — the cut of a face a run is set in,
+ * on a slide and in a Word document: kerned from the size it names up, plain
+ * below it and where neither it nor its styles name one, or name 0.
  *
- * Measured in PowerPoint for Mac, whose line widths tell the two apart to a
+ * Measured in Word for Mac (our probe kern1): Arial of 24 pt is kerned under
+ * `w:kern` 1, 2, 47 and 48 half-points and not under 0 or 49, whatever the size
+ * it is drawn in (small caps, raised letters). LibreOffice kerns a run of a Word
+ * document under any value but 0, whatever its size, and so does its profile.
+ *
+ * On a slide, measured in PowerPoint for Mac, whose line widths tell the two apart to a
  * hundredth of a point: 46 lines of decks that state no `kern` (probes i10a and
  * i10b) are as wide as the plain advances, and the five of decks that state no
  * styles, and so are written in PowerPoint's own with `kern="1200"` (i8d to
@@ -13429,19 +13439,21 @@ function setsSlides(options: StyledRenderOptions): boolean {
  * (layouts.pptx's "Default Text"). The standard has the attribute the other way
  * round, "omitted, kerning occurs for all font sizes". A .ppt has no such
  * property, and its boxes are as wide as their unkerned words. LibreOffice does
- * not follow the attribute: it kerns every slide, and so does its profile.
+ * not follow the attribute there: it kerns every slide.
  *
  * @param options  The render options.
  * @param resolved The run's resolved properties.
- * @returns What picks the cut of a face; the face itself off a slide.
+ * @returns What picks the cut of a face; the face itself where no run tells.
  */
-function slideKerning(
+function runKerning(
   options: StyledRenderOptions,
   resolved: ResolvedRunProperties,
 ): (font: FontResource) => FontResource {
-  if (!setsSlides(options)) return (font) => font;
-  const kerned = options.layoutProfile === 'libreoffice' || asksForKerning(resolved);
-  return (font) => (kerned ? font.onSlides?.kerned : font.onSlides?.plain) ?? font;
+  const byLibreOffice = options.layoutProfile === 'libreoffice';
+  const kerned =
+    asksForKerning(resolved) ||
+    (byLibreOffice && (setsSlides(options) || (resolved.kerningMinPt ?? 0) > 0));
+  return (font) => (kerned ? font.byRun?.kerned : font.byRun?.plain) ?? font;
 }
 
 // Tolerant lookup for placeholder fonts (inline-image / math outer run) whose
@@ -13826,8 +13838,10 @@ function collectFontResources(
 
   const out = new Map<string, FontResource>();
   let counter = 0;
-  // E-PARITY FP4: the 'word' profile measures kern-free (Word's default).
-  const kern = options.layoutProfile !== 'word';
+  // E-PARITY FP4: the 'word' profile measures kern-free, and so does every
+  // profile what is not a run's in a Word document (see `runKerning`).
+  const isWord = options.typesetBy === 'word' && !setsSlides(options);
+  const kern = options.layoutProfile !== 'word' && !isWord;
   // A missing glyph reads back as its character but under 'word' (see
   // `FontResource.missingAsText`).
   const missingAsText = options.layoutProfile !== 'word' ? { missingAsText: true as const } : {};
@@ -13838,6 +13852,11 @@ function collectFontResources(
       ? options.layoutProfile
       : 'drawn';
   const marks = bidiMarks === 'drawn' ? {} : { bidiMarks };
+  const kernedInWord = (face: FontResource, drawn: ParsedTtf): FontResource => ({
+    ...face,
+    measure: createFontMeasure(face.parsed, 'lookups', drawn, bidiMarks),
+    kernsAcross: true,
+  });
   for (const [variant, info] of used) {
     if (widened.has(variant)) continue;
     counter++;
@@ -13862,14 +13881,16 @@ function collectFontResources(
     out.set(
       variant,
       setsSlides(options)
-        ? { ...own, onSlides: { kerned: onSlide('lookups'), plain: onSlide(false) } }
-        : own,
+        ? { ...own, byRun: { kerned: onSlide('lookups'), plain: onSlide(false) } }
+        : isWord
+          ? { ...own, byRun: { kerned: kernedInWord(own, info.parsed), plain: own } }
+          : own,
     );
   }
   for (const [variant, key] of widened) {
     const parsed = used.get(variant)!.parsed;
     const own = out.get(key)!;
-    out.set(variant, {
+    const bold: FontResource = {
       resourceName: own.resourceName,
       parsed,
       measure: createFontMeasure(parsed, kern, own.parsed, bidiMarks),
@@ -13878,7 +13899,11 @@ function collectFontResources(
       ...(isBoxFace.has(parsed) ? { boxes: true as const } : {}),
       ...missingAsText,
       ...marks,
-    });
+    };
+    out.set(
+      variant,
+      isWord ? { ...bold, byRun: { kerned: kernedInWord(bold, own.parsed), plain: bold } } : bold,
+    );
   }
   return out;
 }
@@ -14310,9 +14335,10 @@ function layoutParagraphBlock(
     contentWidth,
     baseDir,
   );
+  const gaps = gapsOf(resolved, options);
   const set =
     options.typesetBy === 'word'
-      ? withScriptGaps(all, gapsOf(resolved, options), GAP_SETTING)
+      ? withScriptGaps(withPairsAcross(all, gaps.by, widened), gaps, GAP_SETTING)
       : all;
   const firstLineWidth = paragraphMaxWidth(resolved, contentWidth, true);
   const otherWidth = paragraphMaxWidth(resolved, contentWidth, false);
@@ -14782,7 +14808,14 @@ function displayCapsRuns(
           ? {
               ...plain,
               text: segment,
-              properties: { ...run.properties, fontSizePt: pt(smallPt) },
+              properties: {
+                ...run.properties,
+                fontSizePt: pt(smallPt),
+                // They are kerned as the run is, by the size it states (kern1).
+                ...(options.typesetBy === 'word' && asksForKerning(resolved)
+                  ? { kerningMinPt: pt(Math.min(resolved.kerningMinPt!, smallPt)) }
+                  : {}),
+              },
               ...(word ? { lineSizePt: resolved.fontSizePt } : {}),
               ...own,
             }
@@ -15304,7 +15337,7 @@ function tokenizeParagraph(
     // it; the PDF layout did neither, so a footnote marker and a cell's
     // "Salary⁽²⁾" came out full size, on the line (45540_classic_Header.xlsx).
     const script = resolvedRun.verticalAlign === 'baseline' ? undefined : resolvedRun.verticalAlign;
-    const cut = slideKerning(options, resolvedRun);
+    const cut = runKerning(options, resolvedRun);
     const own = cut(lookupFont(fontResources, fontKey));
     const family = resolvedRun.fontFamily.ascii;
     const placed =
@@ -16611,7 +16644,8 @@ function cutToken(tok: TextToken, at: number): readonly [TextToken, TextToken] {
 
 /** A token with this much space after it, to where the next one begins. */
 function widened(tok: TextToken, gapPt: number): TextToken {
-  const wide = { ...tok, gapAfterPt: gapPt, widthPt: tok.widthPt + gapPt };
+  const gapAfterPt = (tok.gapAfterPt ?? 0) + gapPt;
+  const wide = { ...tok, gapAfterPt, widthPt: tok.widthPt + gapPt };
   const soft = SOFT_HYPHENS.get(tok);
   if (soft) SOFT_HYPHENS.set(wide, soft);
   if (HELD_HYPHENS.has(tok)) HELD_HYPHENS.add(wide);
@@ -20097,11 +20131,15 @@ function paragraphContentWidths(
       run.listMarker === true,
       run.symbolsRead === true,
     );
+    // In the cut the run is drawn in, or a column is not as wide as its longest word.
+    const cut = runKerning(options, resolved);
+    const own = cut(lookupFont(fontResources, primary.fontKey));
+    const kerned = own.kernsAcross === true || own.kernsBlanks === true;
     const measure = (text: string): number => {
       let total = 0;
       for (const span of faceSpans(faces, text)) {
         total +=
-          lookupFont(fontResources, span.fontKey).measure.textWidthPt(
+          cut(lookupFont(fontResources, span.fontKey)).measure.textWidthPt(
             span.text,
             resolved.fontSizePt,
           ) * (span.synthetic?.widthScale ?? 1);
@@ -20110,7 +20148,13 @@ function paragraphContentWidths(
     };
     run.text.split('\n').forEach((part, k) => {
       if (k > 0) endLine();
-      tokenizeText(part).forEach((tok, t) => {
+      tokenizeText(part).forEach((tok, t, all) => {
+        // The pair a blank makes with the letter before it, or the one after.
+        const next = all[t + 1];
+        if (kerned && next && tok.isSpace !== next.isSpace && !tok.tab && !next.tab) {
+          const [a, b] = [[...tok.text].at(-1)!, [...next.text][0]!];
+          line += measure(a + b) - measure(a) - measure(b);
+        }
         if (tok.isSpace) {
           // A tab is at least a space wide; where it ends depends on the stops.
           line += measure(tok.tab ? ' ' : tok.text);
@@ -20369,6 +20413,7 @@ function measureSingleLine(
       resolved.italic,
     );
     // …and each character in the face that draws it (see {@link runFaces}).
+    const cut = runKerning(options, resolved);
     for (const span of faceSpans(
       runFaces(
         options,
@@ -20381,7 +20426,7 @@ function measureSingleLine(
       run.text,
     )) {
       total +=
-        lookupFont(fontResources, span.fontKey).measure.textWidthPt(
+        cut(lookupFont(fontResources, span.fontKey)).measure.textWidthPt(
           span.text,
           resolved.fontSizePt,
         ) *

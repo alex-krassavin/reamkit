@@ -702,9 +702,11 @@ const pdf = await doc.convert('pdf', { fonts, layoutProfile: 'libreoffice' });
 
 `'libreoffice'` breaks lines greedily (first-fit) and takes each line from the face in
 hand — its hhea line, or its OS/2 typo line where the face asks for that; `'word'`
-measures without kerning (Word's default), breaks first-fit and stands every line as
-Word sets it, whatever the document. The profile applies to flowing text (DOCX/PPTX);
-spreadsheet geometry follows Excel's row model regardless.
+breaks first-fit and stands every line as Word sets it, whatever the document. A Word
+document and a deck are kerned where the file asks for it, under every profile; a
+document made through the API, which says nothing of it, is kerned but under `'word'`.
+The profile applies to flowing text (DOCX/PPTX); spreadsheet geometry follows Excel's
+row model regardless.
 
 ## Strict mode (compliance flows)
 

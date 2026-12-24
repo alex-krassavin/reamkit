@@ -142,6 +142,7 @@ const SPRM_C_DXA_SPACE = 0x8840; // space added after each character (signed twi
 const SPRM_C_CHAR_SCALE = 0x4852; // each character at this percentage of its width
 const SPRM_C_KUL = 0x2a3e; // underline kind
 const SPRM_C_HPS = 0x4a43; // font size, half-points
+const SPRM_C_HPS_KERN = 0x484b; // the size its pairs are kerned from, half-points
 const SPRM_C_FSPEC = 0x0855; // fSpec — special character (e.g. a picture placeholder)
 const SPRM_C_FBIDI = 0x085a; // the run is right-to-left (w:rtl)
 const SPRM_C_FCOMPLEX_SCRIPTS = 0x0882; // the run is complex script whole (w:cs)
@@ -452,6 +453,8 @@ export interface DocCharProps {
   readonly spacingTwips?: number;
   /** `sprmCCharScale` — each character at this percentage of its own width. */
   readonly charScale?: number;
+  /** `sprmCHpsKern` — the size its pairs are kerned from, in half-points; 0 for not at all. */
+  readonly kernHalfPts?: number;
   /**
    * `sprmCShd` (or `sprmCShd80`) — what is painted behind the run's glyphs, the
    * pattern already blended over the fill: a 6-hex RGB, or `'none'`.
@@ -2969,6 +2972,7 @@ function decodeChpxGrpprl(
   let raiseHalfPts: number | undefined;
   let spacingTwips: number | undefined;
   let charScale: number | undefined;
+  let kernHalfPts: number | undefined;
   let underlineKul: number | undefined;
   let sizeHalfPts: number | undefined;
   let boldBi: boolean | undefined;
@@ -3044,6 +3048,9 @@ function decodeChpxGrpprl(
         if (v >= 1 && v <= 600) charScale = v;
         break;
       }
+      case SPRM_C_HPS_KERN:
+        kernHalfPts = u16(d, s.op);
+        break;
       case SPRM_C_KUL:
         underlineKul = d[s.op]!;
         break;
@@ -3148,6 +3155,7 @@ function decodeChpxGrpprl(
     ...(raiseHalfPts !== undefined ? { raiseHalfPts } : {}),
     ...(spacingTwips !== undefined ? { spacingTwips } : {}),
     ...(charScale !== undefined ? { charScale } : {}),
+    ...(kernHalfPts !== undefined ? { kernHalfPts } : {}),
     ...(underlineKul !== undefined ? { underlineKul } : {}),
     ...(sizeHalfPts !== undefined ? { sizeHalfPts } : {}),
     ...(boldBi !== undefined ? { boldBi } : {}),
@@ -4926,7 +4934,8 @@ function sameProps(a: DocCharProps, b: DocCharProps): boolean {
     // sprmCHpsPos 0 raises nothing: as no raise, it parts no runs.
     (a.raiseHalfPts ?? 0) === (b.raiseHalfPts ?? 0) &&
     a.spacingTwips === b.spacingTwips &&
-    a.charScale === b.charScale
+    a.charScale === b.charScale &&
+    a.kernHalfPts === b.kernHalfPts
   );
 }
 
