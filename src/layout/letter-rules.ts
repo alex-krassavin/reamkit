@@ -152,6 +152,17 @@ export function letterRules(
       through: through ? struck(strike) : [],
     };
   }
+  const { accountsUnderlinePt: deep } = run;
+  if (deep !== undefined && under) {
+    const topPt = accountsUnderlineTop(font.parsed, size);
+    return {
+      under: (style === 'double' ? [0, 2] : [0]).map((by) => ({
+        topPt: topPt + by * deep,
+        depthPt: deep,
+      })),
+      through: through ? struck(strike) : [],
+    };
+  }
   // Word sets a plain rule where the face's post table says.
   const plain =
     line.wordUnderlines === true ? wordPlainUnderline(style, font.parsed, size) : undefined;
@@ -167,6 +178,17 @@ export function letterRules(
     through: through ? struck(strike) : [],
   };
 }
+
+/**
+ * How far under the baseline the lines of a worksheet's accounts begin: where the letters
+ * that go down end. Excel for Mac has them at 2 pt under Arial and Times at 10 and 11 pt,
+ * 3 under Courier New at 11 and 4 under Arial at 20 (our probe s15): the descent, in the
+ * whole points it prints in.
+ */
+const accountsUnderlineTop = (
+  { descender, unitsPerEm }: TextToken['font']['parsed'],
+  sizePt: number,
+): number => (-descender * sizePt) / unitsPerEm;
 
 /** The pieces and the gaps of a broken line in a drawing, in depths of a plain one. */
 const DASHES: Partial<Record<UnderlineStyle, ReadonlyArray<number>>> = {

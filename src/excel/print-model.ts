@@ -63,6 +63,7 @@ import type { Loss } from '@/core/ir/loss';
 import type { Pt } from '@/core/ir';
 import type { DrawingBox, SeatedWords, WordsAcross } from '@/excel/column-bands';
 import type { FormattedValue, NumberFormatPart } from '@/core/number-format';
+import type { Underlined } from '@/excel/underline';
 import { piecesOf } from '@/excel/shared-strings-parser';
 import { FEATURES } from '@/core/ir/features';
 import { eighthPtToPt, halfPtToPt, pt, twipsToPt } from '@/core/ir';
@@ -1682,6 +1683,9 @@ function gridBody(
   // cell would repeat the same fact.
   let textBudgetReported = false;
   let accountsReported = false;
+  // A web page has the browser's own lines, close under the letters.
+  const drawsAccounts =
+    !print.byLibreOffice && !(print.screen && !print.image) && styles.fonts.some(isForAccounts);
 
   // Cells sharing a cellXf reuse the SAME properties objects — not equal
   // copies. The style cascade memoizes by object identity, so on grid-shaped
@@ -2037,6 +2041,19 @@ function gridBody(
     const cellColumns: Array<number> = [];
     const leftOverflow: Array<LeftOverflow> = [];
     const crossings: Array<{ index: number; overTwips: number; flow: Alignment }> = [];
+    // The words of a row with a line of accounts stand so much higher, all of them, and
+    // the row is so much taller where it states no height, with a cell of that font empty too.
+    const isAccounts =
+      drawsAccounts &&
+      cellMatrix[r]!.some((ws, c) => {
+        const font = ws && styles.fonts[styles.cellXfs[ws.styleIndex ?? 0]?.fontId ?? 0];
+        return font && isForAccounts(font) && !hiddenCols.has(c);
+      });
+    const underAccounts = isAccounts ? pt(ACCOUNTS_ROOM_PT * printScale) : undefined;
+    if (isAccounts && !statedRows.has(r)) {
+      const heightTwips = defaultRowTwips + ACCOUNTS_ROOM_PT * TWIPS_PER_POINT;
+      rowHeightMap.set(r, { heightTwips, heightRule: 'atLeast' });
+    }
     for (let c = 0; c < colCount; c++) {
       if (hiddenCols.has(c) || overflowed.has(c)) continue;
       const absC = c + colStart;
@@ -2216,19 +2233,7 @@ function gridBody(
         ? styles.cellXfs[ws.styleIndex ?? 0]
         : defaultStyleAt(absR, absC, styles.cellXfs);
       let runProps = cellRunProps(xf);
-      const isRuled = [xf && styles.fonts[xf.fontId], ...(richRuns ?? [])].some(
-        (font) => font !== undefined && isForAccounts(font),
-      );
-      if (isRuled && text.length > 0 && !accountsReported) {
-        accountsReported = true;
-        print.losses?.push({
-          severity: 'degraded',
-          feature: FEATURES.cellFormatting,
-          detail:
-            'an underline of accounts is drawn as a plain one: close under the letters and no wider than they are',
-          ...(print.sheetName ? { where: `sheet "${print.sheetName}"` } : {}),
-        });
-      }
+      let ruled = accountsOf(xf && styles.fonts[xf.fontId], richRuns);
       // Whether the text keeps the colour its font names as Normal names it —
       // the one a table style may replace.
       let normalColored =
@@ -2331,7 +2336,19 @@ function gridBody(
             borders = { ...borders, ...stated };
           }
           runProps = applyCfOverride(runProps, over);
+          if (over.underline !== undefined) ruled = accountsOf(over, undefined);
         }
+      }
+      const accounts = ruled !== 'some' && drawsAccounts && turn === undefined ? ruled : undefined;
+      if (ruled && !accounts && text.length > 0 && !accountsReported) {
+        accountsReported = true;
+        print.losses?.push({
+          severity: 'degraded',
+          feature: FEATURES.cellFormatting,
+          detail:
+            'an underline of accounts is drawn as a plain one: close under the letters and no wider than they are',
+          ...(print.sheetName ? { where: `sheet "${print.sheetName}"` } : {}),
+        });
       }
 
       // Columns this cell's text runs over, set by the overflow block below.
@@ -2553,6 +2570,8 @@ function gridBody(
                 : countedDigitTwips(xf, styles, charTwipsUnit),
               rotated ? turnedTwips! : boxTwips,
             )));
+      // The line of accounts goes across the cell under a text, and is no wider than a number.
+      const isAcross = accounts !== undefined && ws !== undefined && isText(ws) && !fill;
       const cut = merge ? cutOf(merge) : undefined;
       const merged = merge ? mergeRules(merge, r, { borders, stated }) : undefined;
       if (merged) borders = merged.borders;
@@ -2639,6 +2658,15 @@ function gridBody(
           ? { wholeNumber: true }
           : {}),
         ...(shown?.hashes === true ? { showHashes: true } : {}),
+        ...(isAcross && text.length > 0
+          ? {
+              accountsRule: {
+                double: accounts === 'double',
+                depthPt: pt(printScale),
+                colorHex: runProps.colorHex ?? '000000',
+              },
+            }
+          : {}),
         // §18.8.1 `<alignment vertical>` — a spreadsheet cell sits at the BOTTOM
         // of its box by default, which any row taller than its text shows. We
         // drew every cell against the top: on a sheet of 28.35pt rows the text
@@ -2713,7 +2741,10 @@ function gridBody(
           : text.length > 0
             ? [{ text, properties: runProps, ...(href ? { href } : {}) }]
             : [];
-      const shownRuns = cutsLetters && !wrapText ? firstLetters(cellRuns) : cellRuns;
+      const linedRuns = accounts
+        ? withAccountsLine(cellRuns, isAcross ? undefined : pt(printScale))
+        : cellRuns;
+      const shownRuns = cutsLetters && !wrapText ? firstLetters(linedRuns) : linedRuns;
       // A cell is a single paragraph of its runs, or one for each hard break.
       // An EMPTY cell contributes no content at all — not an empty paragraph.
       // A paragraph with no runs still lays out a line box the height of its
@@ -2731,15 +2762,21 @@ function gridBody(
           ? []
           : splitCellLines(shownRuns, wrapText)
               .map(withSheetSymbolsRead)
-              .map((runs) => ({
+              .map((runs, i, all) => ({
                 kind: 'paragraph' as const,
                 paragraph: {
                   // A line of blanks alone is as tall as the paragraph's mark,
                   // which is of the cell's font too: at the default size it made a
                   // row of a sheet printed small twice as tall as it is.
-                  properties: runs.every((run) => run.text.trim() === '')
-                    ? { ...paragraphProps, runProperties: runs.at(-1)?.properties ?? runProps }
-                    : paragraphProps,
+                  properties: {
+                    ...paragraphProps,
+                    ...(runs.every((run) => run.text.trim() === '')
+                      ? { runProperties: runs.at(-1)?.properties ?? runProps }
+                      : {}),
+                    ...(underAccounts !== undefined && i === all.length - 1
+                      ? { spacingAfter: underAccounts }
+                      : {}),
+                  },
                   runs,
                 },
               }));
@@ -3230,6 +3267,52 @@ export function runPropsOfFont(font: XlsxFont): RunProperties {
   const eastAsianLang = langOfCharset(font.charset);
   if (eastAsianLang !== undefined) props.eastAsianLang = eastAsianLang;
   return props;
+}
+
+// How much of a row the lines of accounts take under the letters, one or two of them, at
+// 10 pt and at 20 (our probe s15, Excel for Mac). All words of the row are on one baseline.
+const ACCOUNTS_ROOM_PT = 3;
+
+/**
+ * The line of accounts (§18.18.82) a cell's font has under its words, or under each part
+ * of them.
+ *
+ * @param font The cell's font.
+ * @param runs Its text's runs, where it has some of their own.
+ * @returns Which, `'some'` where it is under a part of them alone, or nothing.
+ */
+function accountsOf(
+  font: Underlined | undefined,
+  runs: ReadonlyArray<SheetRichRun> | undefined,
+): 'single' | 'double' | 'some' | undefined {
+  // A run that states no font is in the cell's.
+  const fonts = runs?.map((run) => (run.bold === undefined ? font : run)) ?? [font];
+  const lines = fonts.map((f) => (f && isForAccounts(f) ? drawnUnderline(f) : undefined));
+  const [first] = lines;
+  if (lines.every((line) => line === first))
+    return first === 'double' ? 'double' : first && 'single';
+  return lines.some((line) => line !== undefined) ? 'some' : undefined;
+}
+
+/**
+ * A cell's runs with the line of accounts under them, but for the blanks a number's
+ * format leaves at its ends, or without a line, where the cell has it.
+ *
+ * @param runs    The runs.
+ * @param depthPt How deep each of its lines is; nothing where the cell has them.
+ * @returns The runs.
+ */
+function withAccountsLine(runs: ReadonlyArray<Run>, depthPt: Pt | undefined): Array<Run> {
+  const isBlank = (run: Run): boolean => run.blankWidthOf !== undefined;
+  const first = runs.findIndex((run) => !isBlank(run));
+  const last = runs.map(isBlank).lastIndexOf(false);
+  return runs.map((run, i) => {
+    if (depthPt !== undefined && i >= first && i <= last) {
+      return { ...run, properties: { ...run.properties, accountsUnderlinePt: depthPt } };
+    }
+    const { underline: _, ...properties } = run.properties;
+    return { ...run, properties };
+  });
 }
 
 /**

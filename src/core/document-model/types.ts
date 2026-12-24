@@ -111,6 +111,11 @@ export interface RunProperties {
   readonly underline?: UnderlineStyle;
   /** §17.3.2.40 `w:u @w:color` — the underline's own colour, when it has one. */
   readonly underlineColorHex?: string;
+  /**
+   * §18.18.82 — the underline is one of a worksheet's accounts: below the letters that
+   * go down, not close under the others, and each of its lines this deep.
+   */
+  readonly accountsUnderlinePt?: Pt;
   readonly strike?: boolean;
   /**
    * §17.3.2.9 `w:dstrike`, §21.1.2.3.9 `strike="dblStrike"` — two lines through the
@@ -1911,6 +1916,16 @@ export interface CellProperties {
    * stands between them. {@link textRoom} counts from the last of them.
    */
   readonly textAcross?: number;
+  /**
+   * §18.18.82 — the line of accounts under a worksheet's text: under the last of its
+   * lines, as wide as the cell between its margins, whatever the words are and wherever
+   * they stand. One line `depthPt` deep, or two with as much between them.
+   */
+  readonly accountsRule?: {
+    readonly double: boolean;
+    readonly depthPt: Pt;
+    readonly colorHex: string;
+  };
   /**
    * The cell is a part of a sheet's box that the edge of a page, or of the print
    * area, cuts: its words are those of the whole box, set and aligned in all of

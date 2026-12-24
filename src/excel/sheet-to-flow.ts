@@ -358,6 +358,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
           fileName: options.fileName,
           themePalette: sheet.themePalette,
           themeFaces: options.byLibreOffice ? undefined : sheet.themeFaces,
+          byLibreOffice: options.byLibreOffice,
           now: options.now,
           onGap: (gap) => {
             const sheets = headerGaps.get(gap) ?? new Set();

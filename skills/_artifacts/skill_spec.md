@@ -1453,17 +1453,33 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### The lines of accounts stand under the descenders, and across the cell — 2026-12-25, reamkit 1.40.1 (v1 after the names of cell styles)
+
+- **What was wrong:** `singleAccounting` and `doubleAccounting` (§18.18.82) were drawn as the other two, close under the letters and as wide as they are, and told as a loss.
+- **Measured** in Excel for Mac's print of our probe s15 (`s15-lines.xlsx`, Arial 10 and 20, Times New Roman 11, Courier New 11):
+  - The first line begins where the letters that go down end: 2 pt under the baseline at 10 and 11 pt, 3 under Courier New 11, 4 under Arial 20. Each line is 1 pt deep at every size, two have 1 pt between them.
+  - Under a **text** they go from margin to margin of the cell, whatever the words are: centred, set in by two, or running on over the next cell. Under a merged cell across all of it. Of two lines of text only the last has them.
+  - Under a **number** they are as wide as the number. In the format of accounts from the `$` to the number, without the blanks at the ends.
+  - A row is 3 pt taller for them, one line or two, also where the cell is empty; and all words of the row stand on one baseline, 3 pt higher.
+- **Now** `CellProperties.accountsRule` (a text's, drawn by the layout under the cell's last line), `RunProperties.accountsUnderlinePt` (a number's, `letterRules`), and `ACCOUNTS_ROOM_PT` in `src/excel/print-model.ts`. PDF and
+  SVG have them. HTML, turned cells, a text of which only a part has such a line, and the `libreoffice` profile keep the plain line and the loss.
+- **Not the same:** under a negative in the format of accounts Excel ends the line before the closing bracket, and we end it after. A row with a stated height keeps it (inferred: its words go up by 3 pt too), and the depth goes down with the
+  print's scale (inferred).
+- **In a header or footer** `&U` takes away any line there is, and `&E` makes one line two and takes away only two: `&U&E` prints two lines, `&E&U` and `&U&E&E` none. Letters under `&X&Y` are lowered and under `&Y&X` raised. We had `&E&U` as one
+  line, which is LibreOffice's reading and stays in its profile.
+- **Corpus:** one workbook has them, 48962.xlsx: two of its cells on page 1 and two on page 2. No header of the corpus has these codes.
+- **Skills, docs:** none speaks of them.
+- **Checks:** `tests/sheet-underlines.test.ts`, 11, of which 5 fail on the code before.
+
 ### A cell's underline is the one its font names — 2026-12-25, reamkit 1.40.1 (v1 after the losses of a header)
 
 - **What was wrong:** of §18.18.82 ST_UnderlineValues (an .xls: `uls`, [MS-XLS] §2.4.122) only whether there is a line was read. A double one, as under a total, was drawn as one line, and a workbook written from the
   tree (an .xls always, an .xlsx whose styles or texts have changed) had `<u/>`. Nothing said so.
 - **Now** (`src/excel/underline.ts`; `XlsxFont.underlineStyle`, `SheetRichRun.underlineStyle`): `double`, `singleAccounting` and `doubleAccounting` are read from styles, runs of text, notes and the formats of rules,
   in both kinds of file, and written again. Two lines are drawn as two, on every output.
-- **Those of accounts** are drawn as a plain or a double line and told (`degraded`, once a sheet). The standard has them "under the descenders", and Excel's own help has them wider than the letters; how far down
-  and how wide is not measured. LibreOffice draws them as the others.
-- **A header or footer** draws two lines (`&E`), raised (`&X`) and lowered letters (`&Y`, §18.3.1.46), which the entry below lists as told. `&O` and `&H` are still told. Inferred: that `&U` and `&E`, and `&X` and `&Y`,
-  take each other's place, as the buttons of Excel's dialog do.
-- **Corpus:** one workbook has them, 48962.xlsx, 6 cells: two words "New" have two lines, as in LibreOffice's print. It has the loss above, so `strict` refuses it now.
+- **Those of accounts** were drawn as a plain or a double line and told until the entry above, which has Excel's own print. LibreOffice draws them as the others.
+- **A header or footer** draws two lines (`&E`), raised (`&X`) and lowered letters (`&Y`, §18.3.1.46), which the entry below lists as told. `&O` and `&H` are still told.
+- **Corpus:** one workbook has them, 48962.xlsx, 6 cells: two words "New" have two lines, as in LibreOffice's print.
 - **Skills, docs:** `scope.md`.
 - **Checks:** `tests/sheet-underlines.test.ts`, 8, of which 6 fail on the code before; the rule with `val="double"` in `tests/conditional-format-expression.test.ts` expected one line.
 

@@ -1784,6 +1784,8 @@ interface CellLayout {
    * being all of them together ({@link CellProperties.textAcross}).
    */
   readonly textAcross?: number;
+  /** The line under its last line of text ({@link CellProperties.accountsRule}). */
+  readonly accountsRule?: CellProperties['accountsRule'];
   /**
    * The cell is a part of the box its words are set in ({@link CellProperties.cut}):
    * {@link widthPt} is what of the box is here, and the lines are the whole box's.
@@ -20757,6 +20759,7 @@ function layoutTableRow(
       ...(paintWidthPt < widthPt && paintOffsetPt > 0 ? { paintOffsetPt } : {}),
       ...(textRoom ? { textRoom } : {}),
       ...(textAcross > 0 ? { textAcross } : {}),
+      ...(cell.properties.accountsRule ? { accountsRule: cell.properties.accountsRule } : {}),
     });
     colIdx += span;
   }
@@ -29560,6 +29563,15 @@ function emitRowChunk(
           if (band) out.push(band);
         }
         paragraphTop = undefined;
+      }
+      if (cell.accountsRule && lineIdx === cell.lines.length - 1) {
+        const { double, depthPt, colorHex } = cell.accountsRule;
+        const x0 = cellX + cell.padLeftPt;
+        const x1 = cellX + (cell.paintWidthPt ?? cell.widthPt) - cell.padRightPt;
+        const top = pageHeight - textY;
+        for (const y of double ? [top, top + 2 * depthPt] : [top]) {
+          out.push(rulePiece(x0, y, x1, y + depthPt, colorHex));
+        }
       }
       // A clipped cell's line may be wider than its box, and it is set the way
       // its alignment says all the same — centred over the box, or ending at

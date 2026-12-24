@@ -570,6 +570,9 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...((override.underlineColorHex ?? base.underlineColorHex)
       ? { underlineColorHex: override.underlineColorHex ?? base.underlineColorHex }
       : {}),
+    ...(override.accountsUnderlinePt !== undefined
+      ? { accountsUnderlinePt: override.accountsUnderlinePt }
+      : {}),
     strike: override.strike ?? (base.strike && !undone),
     ...(doubleStrike === true ? { doubleStrike } : {}),
     caps: override.caps ?? base.caps,

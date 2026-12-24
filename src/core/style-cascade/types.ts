@@ -36,6 +36,8 @@ export interface ResolvedRunProperties {
   readonly underline: UnderlineStyle;
   /** §17.3.2.40 `w:u @w:color` — the underline's own colour; absent means the text's. */
   readonly underlineColorHex?: string;
+  /** How deep each line of a worksheet's accounts is (see `RunProperties.accountsUnderlinePt`). */
+  readonly accountsUnderlinePt?: Pt;
   readonly strike: boolean;
   /** Two lines through the words (see `RunProperties.doubleStrike`). */
   readonly doubleStrike?: boolean;

@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "788f404c870e504f521ebdabb30b3c89918d7007a3bf168ca25abd5c494a2661",
+      "fingerprint": "60bf2103a7368d2cb5f23b76fdf0f30e97a7c13c9b1b764da8df66bbbd6502cd",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "557364b4487e77d66a090d994618ed768e769ea2dbefbcdbade27223d1148d2d",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "a3a4d686a43596a61e6120f241b670286fb675bd31757c0611a09f845d49982c",
+        "skills/_artifacts/skill_spec.md": "e6ed17d54d598f24fd1e7e3d7cfbbcaa30db6560ba16f7111f5fd487c4188670",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "51189bde820256ce293b36edfe91be0534293fdb",
+      "head": "a46d0a85f835f806ee153ee8e723bc8c3514c469",
       "outcome": "updated",
-      "reason": "Shadows of letters, the theme's line and fill, a sheet's shape without a fill, its outer spaces and sweeps in circles follow Office's prints; the spec has an entry for each",
+      "reason": "Rebased onto v1 after its twelve commits on HTML, slides and shapes; these two change how sheets are drawn, and no guidance speaks of that",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 51189bde820256ce293b36edfe91be0534293fdb"
+        "Changed: skills/_artifacts/skill_spec.md"
       ]
     }
   }

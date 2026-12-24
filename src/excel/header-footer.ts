@@ -84,6 +84,8 @@ export interface HeaderFooterContext {
   readonly fileName?: string | undefined;
   /** The workbook theme, resolving a `&K` theme reference. */
   readonly themePalette?: ReadonlyMap<string, string> | undefined;
+  /** Two codes of underlining one after the other are read as LibreOffice does. */
+  readonly byLibreOffice?: boolean | undefined;
   /** The faces of the workbook's theme; absent, `-` is the Normal font's, as LibreOffice has it. */
   readonly themeFaces?: SheetThemeFaces | undefined;
   /**
@@ -258,8 +260,9 @@ const isCalled = (style: string, names: ReadonlyArray<string>): boolean => {
 function parseHeaderFooterString(
   s: string,
   sheetName: string,
-  { scale = 1, normalFont, fileName, themePalette, themeFaces, now, onGap }: HeaderFooterContext,
+  context: HeaderFooterContext,
 ): Regions {
+  const { scale = 1, normalFont, fileName, themePalette, themeFaces, now, onGap } = context;
   const { fontFamily: normalFace, eastAsianLang } = normalFont ? runPropsOfFont(normalFont) : {};
   const regions: Regions = { left: [], center: [], right: [] };
   let current: Array<Run> = regions.center;
@@ -367,15 +370,19 @@ function parseHeaderFooterString(
       i += 2;
       continue;
     }
-    // §18.3.1.46 — each of the two lines takes the other's place, and so do letters
-    // raised and lowered; the code again takes it away.
+    // §18.3.1.46 — `&U` takes away any line there is, `&E` makes one of two and takes away
+    // only two: Excel for Mac prints a part under `&U&E` with two lines, one under `&E&U`
+    // or `&U&E&E` with none (our probe s15). LibreOffice puts either in the other's place.
     if (next === 'U' || next === 'E') {
       flush();
       const line = next === 'U' ? 'single' : 'double';
-      underline = underline === line ? undefined : line;
+      const isOff = underline === line || (next === 'U' && !context.byLibreOffice);
+      underline = isOff && underline ? undefined : line;
       i += 2;
       continue;
     }
+    // Letters raised and lowered take each other's place in both (s15); the code again
+    // takes it away.
     if (next === 'X' || next === 'Y') {
       flush();
       const place = next === 'X' ? 'superscript' : 'subscript';
