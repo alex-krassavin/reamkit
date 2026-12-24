@@ -1990,7 +1990,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Outputs:** HTML of 377 of 496 decks, 62 of 400 PDFs, 18 of 654 workbooks and 154 of 1133 Word files. No other output.
 - **Known:** a chain of Word boxes has all its words in the first, which is as high as they need (LinkedTextBoxes.docx).
 - **Open:** a box whose words the page shrinks to fit, though the file states no scale, has them at their full size
-  (smartart-autofit-sync.pptx); words that do not wrap (`a:bodyPr @wrap="none"`) wrap in HTML (tdf104722.pptx).
+  (smartart-autofit-sync.pptx).
 - **Skills, docs:** scope.md said it of Word boxes, and it was not so; now it is.
 - **Checks:** tests/html-box-words.test.ts, four, all fail on the code before; tests/text-columns.test.ts states the new rule.
 
@@ -4638,6 +4638,27 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   alike; no corpus file has one.
 - **Skills:** none. **Docs:** `scope.md`.
 - **Checks:** `tests/html-picture-turn.test.ts`, 9 cases, 8 fail on the code before.
+
+### Words that do not wrap, in HTML — 2026-12-24, reamkit 1.40.1 (v1 after a turned shape in HTML)
+
+- **Before:** words of a box that does not wrap them (`a:bodyPr @wrap="none"`, §21.1.2.1.1) were broken at the box's width.
+- **Now** they are as long as they are. A box in the flow grows with them, and its drawing stands in it at the side their first
+  paragraph is set against, so that they run out of it on the same sides as on the page, whatever turns them. A box on a sheet
+  or askew stays as large as it is, and they run past it (`unwrappedCss`).
+- **A Word box** is as wide as its longest line and as the column at most, where a line does break: the page's own rule
+  (`unwrappedShape`). In a locked canvas and in a chain of boxes the words wrap, as on the page.
+- **A box of blanks alone** stays as large as it is, on a slide and on a sheet.
+- **No level box is wider than the page**: in a window narrower than its line the line breaks there, for the reader would have to
+  scroll sideways for its end. In a window of 1400 px tdf104722.pptx's title is one line, in one of 900 px two. Lines that run down
+  or up make their box as high as they are.
+- **Open:** a preset's own text rectangle (§20.1.9.22) isn't known to HTML: words with a turn of their own in an arrow stand 9 pt off
+  the page's (last row of the probe), which turns them about the rectangle's middle.
+- **Counted:** 60 of 2283 corpus files and 3 of 400 PDFs have such boxes. In 26 words are longer than their box: the title of
+  tdf104722.pptx took four lines where the slide has one; in 3 Word files a box is as wide as its line now. All 29 looked at in
+  Chrome, old beside new: none worse.
+- **Checks:** `tests/html-turned-shapes.test.ts`, 6 cases, and one in `tests/html-box-words.test.ts`, 5 fail on the code before; a
+  probe of 56 boxes (`.git/wip-slides/probes/nw1.pptx`), every turn, way of the lines, anchor and alignment, beside our PDF.
+- **Skills:** none. **Docs:** `scope.md`.
 
 ### A turned shape in HTML — 2026-12-24, reamkit 1.40.1 (v1 after a slide's lines of blanks)
 

@@ -130,14 +130,16 @@ interface GrowingBox {
   readonly words: string;
 }
 
-/** What a Word box, whose drawing is as high as its words, does otherwise. */
+/** How a box follows its words. */
 interface BoxFit {
-  /** The drawing is as large as the box, however large that is. */
+  /** The drawing is as large as the box, however large that is: as in Word. */
   readonly isStretched: boolean;
   /** The box is as high as its words, and says no height of its own. */
   readonly isFitted: boolean;
   /** The inset at the foot is held free. */
   readonly hasFootRoom: boolean;
+  /** The words do not wrap, and the box is as long as they are. */
+  readonly isUnwrapped: boolean;
 }
 
 /** The quarters a shape's words are turned by in its room, or `undefined` where they stand askew in it. */
@@ -182,25 +184,80 @@ export function growingBox(shape: ShapeBlock, text: ShapeTextBody, fit: BoxFit):
   const padding = movedOn(insets, turns + (way >= 2 ? 2 : 0))
     .map((side) => `${fmt(side)}pt`)
     .join(' ');
-  const middle = isLevel
-    ? 'left:0;top:0;bottom:0;display:flex;align-items:center'
-    : 'left:0;right:0;top:0;display:flex;justify-content:center';
-  // At the foot a flex box, for a drawing in a line of text has the room of its descenders under it.
-  const ends = ['left:0;top:0', 'top:0;right:0', 'left:0;bottom:0;display:flex', 'left:0;top:0'];
-  const anchor = text.anchor ?? 't';
-  const side = anchor === 'ctr' ? middle : ends[(way + (anchor === 'b' ? 2 : 0)) % 4]!;
   return {
-    box:
-      'position:relative;display:grid;' +
-      (isLevel
-        ? `width:${w};${fit.isFitted ? '' : `min-height:${h};`}max-width:100%`
-        : `width:max-content;min-width:${w};height:${h}`),
-    drawing: `position:absolute;${fit.isStretched ? 'inset:0' : side}`,
+    box: `position:relative;display:grid;${roomCss(w, h, isLevel, fit)}`,
+    drawing: `position:absolute;${fit.isStretched ? 'inset:0' : placeOfDrawing(text, way, fit)}`,
     words: [
-      `position:relative;${isLevel ? 'min-width:0' : `box-sizing:border-box;height:${h}`}`,
+      `position:relative;${isLevel ? 'min-width:0' : 'box-sizing:border-box'}`,
+      ...(isLevel || (fit.isUnwrapped && fit.isStretched)
+        ? []
+        : [`${fit.isUnwrapped ? 'min-height' : 'height'}:${h}`]),
       `padding:${padding}`,
       ...(isLevel ? [] : [runningDown(text)]),
       ...(way >= 2 ? ['transform:rotate(180deg)'] : []),
+      ...(fit.isUnwrapped && !fit.isStretched && !isLevel ? ['white-space:nowrap'] : []),
     ].join(';'),
   };
+}
+
+/**
+ * How large a growing box is. Its lines are as long as the shape is wide, or high where they
+ * run down or up; it grows where they follow one another. One whose words do not wrap grows
+ * along them too, or, in Word, is as long as the longest line. No level one is wider than the
+ * page, where a line does break: the reader would have to scroll sideways for its end.
+ */
+function roomCss(w: string, h: string, isLevel: boolean, fit: BoxFit): string {
+  const { isUnwrapped, isStretched, isFitted } = fit;
+  const least = isFitted ? '' : `min-height:${h};`;
+  if (isLevel) {
+    if (!isUnwrapped) return `width:${w};${least}max-width:100%`;
+    const own = isStretched ? '' : `min-width:min(${w},100%);`;
+    return `width:max-content;${own}${least}max-width:100%`;
+  }
+  const across = `width:max-content;min-width:${w}`;
+  if (!isUnwrapped) return `${across};height:${h}`;
+  return isStretched ? across : `${across};min-height:${h}`;
+}
+
+/** Where the drawing of a growing box stands in it: as far from the words' ends as on the page. */
+function placeOfDrawing(text: ShapeTextBody, way: number, { isUnwrapped }: BoxFit): string {
+  const anchor = text.anchor ?? 't';
+  /** The side the first line is held against, clockwise from the top. */
+  const side = (way + (anchor === 'b' ? 2 : 0)) % 4;
+  if (isUnwrapped) {
+    const against = sideOfWords(text);
+    const begins = against === 'center' ? undefined : (way + (against === 'left' ? 3 : 1)) % 4;
+    const held = new Set([begins, anchor === 'ctr' ? undefined : side]);
+    const at = (from: number, to: number): string =>
+      held.has(from) ? 'flex-start' : held.has(to) ? 'flex-end' : 'center';
+    return `inset:0;display:flex;justify-content:${at(3, 1)};align-items:${at(0, 2)}`;
+  }
+  if (anchor === 'ctr') {
+    return way % 2 === 0
+      ? 'left:0;top:0;bottom:0;display:flex;align-items:center'
+      : 'left:0;right:0;top:0;display:flex;justify-content:center';
+  }
+  // At the foot a flex box, for a drawing in a line of text has the room of its descenders under it.
+  return ['left:0;top:0', 'top:0;right:0', 'left:0;bottom:0;display:flex', 'left:0;top:0'][side]!;
+}
+
+/** The side words that do not wrap are set against: that of their first paragraph. */
+function sideOfWords(text: ShapeTextBody): 'left' | 'center' | 'right' {
+  const first = text.content.find((el) => el.kind === 'paragraph');
+  const { alignment, bidi } = first?.kind === 'paragraph' ? first.paragraph.properties : {};
+  if (alignment === 'center') return 'center';
+  // §17.3.1.13 — "right" is the end of a line, and that of a `w:bidi` paragraph is on the left.
+  return (alignment === 'right') === (bidi === true) ? 'left' : 'right';
+}
+
+/**
+ * §21.1.2.1.1 `@wrap="none"` — words as long as they are in a box that does not grow: they
+ * run out of it on the side, or the sides, away from the one they are set against.
+ *
+ * @param text The words.
+ * @returns The look of a box round them.
+ */
+export function unwrappedCss(text: ShapeTextBody): string {
+  const side = { left: 'flex-start', center: 'center', right: 'flex-end' }[sideOfWords(text)];
+  return `align-self:${side};inline-size:max-content;min-inline-size:100%;white-space:nowrap`;
 }

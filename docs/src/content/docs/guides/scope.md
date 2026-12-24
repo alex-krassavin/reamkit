@@ -588,7 +588,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   and in a `.doc`. A picture that
   fills a shape stands in it in HTML too, stretched, cropped or repeated. A turned shape
   takes the room it reaches over in HTML, and its words turn with it, run down or up, or stay
-  upright, as the file says. What HTML and
+  upright, as the file says; words that do not wrap make their box as long as they are. What HTML and
   Markdown leave out is told of, once for each kind: in Markdown an EMF or WMF picture
   and one that fills a shape, one behind the pages, and one of a format no browser shows or whose
   bytes the file does not hold; so is a JPEG 2000, which they and SVG keep as it is. A TIFF

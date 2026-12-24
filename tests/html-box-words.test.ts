@@ -133,6 +133,22 @@ describe('the frame of a Word text box in HTML', () => {
     });
   });
 
+  it('is as wide as words that do not wrap, and no wider than the page', async () => {
+    const attrs = ' wrap="none"';
+    const { box, drawing, words: held } = await boxOf(wordBox({ attrs }));
+    expect(box).toBe(
+      'position:relative;display:grid;width:max-content;min-height:50pt;max-width:100%',
+    );
+    expect(drawing).toBe('position:absolute;inset:0');
+    expect(held).not.toContain('nowrap');
+    expect((await boxOf(wordBox({ attrs, fit: '<a:spAutoFit/>' }))).box).toBe(
+      'position:relative;display:grid;width:max-content;max-width:100%',
+    );
+    expect((await boxOf(wordBox({ attrs: `${attrs} vert="vert"` }))).box).toBe(
+      'position:relative;display:grid;width:max-content;min-width:200pt',
+    );
+  });
+
   it('has its words on their head where it is flipped, what gives way after them', async () => {
     const shape = rect.replace('<a:xfrm>', '<a:xfrm flipV="1">');
     const { drawing, words: held } = await boxOf(wordBox({ shape }));

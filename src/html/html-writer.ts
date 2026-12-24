@@ -110,6 +110,7 @@ import {
   isInItsRoom,
   reachOf,
   turnDegrees,
+  unwrappedCss,
   wordsBoxCss,
 } from '@/html/turned-shape';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
@@ -1007,7 +1008,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
   const grows =
     text !== undefined &&
     !isCut &&
-    text.columns === undefined &&
+    (text.columns === undefined || text.noWrap === true) &&
     !inPlace &&
     isInItsRoom(shape, text);
   // There the frame is as high as they are: words of a Word box never stand outside it.
@@ -1123,8 +1124,16 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
   // within the bodyPr insets, anchored and turned like the PDF path.
   const justify =
     text.anchor === 'ctr' ? 'center' : text.anchor === 'b' ? 'flex-end' : 'flex-start';
-  // §21.1.2.1.1 `@numCol` — columns fill one after another, so the text begins at the top.
-  const { columns } = text;
+  // §21.1.2.1.1 `@wrap="none"` — which Word knows nothing of in a drawing canvas and in a box
+  // whose words go on in the next. Elsewhere a box of blanks alone is as large as it is.
+  const isUnwrapped =
+    text.noWrap === true &&
+    (ctx.isWord === true
+      ? text.insetFromEdge !== true && text.chain === undefined
+      : !text.content.every(hasBlanksAlone));
+  // §21.1.2.1.1 `@numCol` — columns fill one after another, so the text begins at the top. Words
+  // that do not wrap have none.
+  const columns = isUnwrapped ? undefined : text.columns;
   const flow = columns
     ? `column-count:${String(columns.count)};column-gap:${fmt(columns.gap ?? 0)}pt;column-fill:auto`
     : `display:flex;flex-direction:column;justify-content:${justify}`;
@@ -1140,12 +1149,16 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
     words.unshift(`<div style="transform:rotate(${fmt(degrees)}deg)">`);
     words.push('</div>');
   }
+  if (isUnwrapped && !grows) {
+    words.unshift(`<div style="${unwrappedCss(text)}">`);
+    words.push('</div>');
+  }
   words.push(...below);
   // A link cannot stand in a link: where the words have their own, the shape is one without them.
   const isApart = words.some((html) => html.includes('<a href='));
   const drawn = isApart ? inLink(svg.join(''), shape.link, ctx) : svg.join('');
   const grown = grows
-    ? growingBox(shape, text, { isStretched, isFitted, hasFootRoom: !givesWay })
+    ? growingBox(shape, text, { isStretched, isFitted, isUnwrapped, hasFootRoom: !givesWay })
     : undefined;
   const open = grown
     ? `<div style="${grown.box}"><div style="${grown.drawing}">${inItsRoom(drawn, shape)}</div>` +
@@ -2132,6 +2145,11 @@ function standsApart(el: BodyElement): boolean {
 /** Whether a paragraph has nothing in it but its mark. */
 const isEmpty = (el: BodyElement): boolean =>
   el.kind === 'paragraph' && el.paragraph.runs.every(holdsNothing);
+
+/** Whether a paragraph has nothing in it but blanks. */
+const hasBlanksAlone = (el: BodyElement): boolean =>
+  el.kind === 'paragraph' &&
+  el.paragraph.runs.every((run) => holdsNothing({ ...run, text: run.text.trim() }));
 
 function emitCell(
   out: Array<string>,

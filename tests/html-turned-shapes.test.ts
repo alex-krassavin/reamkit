@@ -220,3 +220,87 @@ describe('a turned box that makes room for its words', () => {
     );
   });
 });
+
+describe('words that do not wrap, in HTML', () => {
+  const NONE = 'wrap="none"/>';
+  const said = (pPr: string, bodyPr = NONE): string =>
+    words(bodyPr).replace('<a:p>', `<a:p>${pPr}`);
+  /** The box of the words and the one round them. */
+  const boxOf = (html: string): string =>
+    /<div style="[^"]*display:flex;flex-direction[^>]*>\s*(?:<div[^>]*>)?/u.exec(html)![0];
+  const run = (side: string): string =>
+    `<div style="align-self:${side};inline-size:max-content;min-inline-size:100%;white-space:nowrap">`;
+
+  it('run out of a box on a sheet on the side they are not set against', async () => {
+    const at = async (pPr: string): Promise<string> => boxOf(await onSheet('', said(pPr)));
+    expect(await at('')).toContain(run('flex-start'));
+    expect(await at('<a:pPr algn="ctr"/>')).toContain(run('center'));
+    expect(await at('<a:pPr algn="r"/>')).toContain(run('flex-end'));
+    // The end of a line that is read from the right is on the left.
+    expect(await at('<a:pPr rtl="1" algn="r"/>')).toContain(run('flex-end'));
+    expect(await at('<a:pPr rtl="1" algn="l"/>')).toContain(run('flex-start'));
+  });
+
+  /** The box, its drawing and its words. */
+  const looksOf = async (attrs: string, pPr = '', bodyPr = NONE): Promise<Array<string>> =>
+    [
+      .../<figure><div style="([^"]*)"><div style="([^"]*)">[^]*?<\/svg>(?:<\/div>)+<div style="([^"]*?);display:flex/u.exec(
+        await onSlide(attrs, said(pPr, bodyPr)),
+      )!,
+    ].slice(1);
+
+  it('make the box as long as they are where it follows the one before', async () => {
+    const [box, , held] = await looksOf('');
+    expect(box).toBe(
+      'position:relative;display:grid;width:max-content;' +
+        'min-width:min(144pt,100%);min-height:72pt;max-width:100%',
+    );
+    expect(held).toBe('position:relative;min-width:0;padding:20pt 30pt 0pt 10pt');
+    // Running down, they make it higher.
+    const [tall, , down] = await looksOf(turn(90));
+    expect(tall).toBe(
+      'position:relative;display:grid;width:max-content;min-width:72pt;min-height:144pt',
+    );
+    expect(down).toContain('box-sizing:border-box;min-height:144pt;');
+    expect(down).toContain('white-space:nowrap');
+  });
+
+  it('leave a box of blanks alone as it is', async () => {
+    const blank = said('').replace(/<a:t>[^<]*/u, '<a:t> ');
+    const html = await onSlide('', blank);
+    expect(html).toContain('display:grid;width:144pt;min-height:72pt;max-width:100%');
+  });
+
+  it('have the drawing at the side they are set against', async () => {
+    const at = async (attrs: string, pPr: string, bodyPr = NONE): Promise<string> =>
+      (await looksOf(attrs, pPr, bodyPr))[1]!.replace(
+        'position:absolute;inset:0;display:flex;',
+        '',
+      );
+    const place = (across: string, down: string): string =>
+      `justify-content:${across};align-items:${down}`;
+    const [left, right] = ['', '<a:pPr algn="r"/>'];
+    const middle = '<a:pPr algn="ctr"/>';
+    expect(await at('', left)).toBe(place('flex-start', 'flex-start'));
+    expect(await at('', right)).toBe(place('flex-end', 'flex-start'));
+    expect(await at('', '<a:pPr rtl="1" algn="l"/>')).toBe(place('flex-start', 'flex-start'));
+    expect(await at('', middle, `anchor="b" ${NONE}`)).toBe(place('center', 'flex-end'));
+    expect(await at('', left, `anchor="ctr" ${NONE}`)).toBe(place('flex-start', 'center'));
+    // Their lines begin at the top, then on the right, then at the foot of the page's box.
+    expect(await at(turn(90), left)).toBe(place('flex-end', 'flex-start'));
+    expect(await at(turn(180), left)).toBe(place('flex-end', 'flex-end'));
+    expect(await at(turn(270), left)).toBe(place('flex-start', 'flex-end'));
+    expect(await at(turn(270), right)).toBe(place('flex-start', 'flex-start'));
+  });
+
+  it('are in no columns', async () => {
+    const three = 'numCol="3"/>';
+    expect(await onSlide('', said('', `wrap="none" ${three}`))).not.toContain('column-count');
+    expect(await onSlide('', said('', three))).toContain('column-count:3');
+  });
+
+  it('are broken into lines where they do wrap', async () => {
+    const wrapped = await onSlide('', said('', '/>'));
+    expect(wrapped).not.toContain('max-content');
+  });
+});
