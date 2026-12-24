@@ -129,6 +129,12 @@ import {
   placeRound,
   widestLabelLine,
 } from '@/core/drawingml/chart-pie-labels';
+import {
+  LABEL_BOX_PT,
+  LABEL_GAP_PT,
+  UNMARKED_PT,
+  labelRows,
+} from '@/core/drawingml/chart-label-box';
 import { labelKeyRoom } from '@/core/drawingml/chart-label-keys';
 import { moveOf, titleTurn } from '@/core/drawingml/chart-placement';
 import {
@@ -3244,24 +3250,87 @@ interface LabelSpot {
 }
 
 /**
- * How far a data label's box stands off the point of a line or a scatter, and off
- * the end of a column. In Excel for Mac's prints of our probes x9v and x9w, their
- * labels in 10 pt, the text begins 9.6 pt to the right of its point, and its line
- * ends 4.3 pt over its column, or under one below zero. In other sizes and on the
- * other sides the same is assumed, not measured. Beside a lying bar the text
- * begins 3 pt off, as it does beside a 3-D one: a flat one is not measured.
+ * How far a data label's box stands off the point of a line or a scatter, and off the
+ * end of a column, where LibreOffice is followed: Excel's go by {@link LABEL_GAP_PT}.
  */
 const POINT_LABEL_GAP = 6.6;
 const BAR_LABEL_GAP = 2.8;
-/** …past a ribbon's point, and how far left of the middle of a bar's front one stands in a 3-D box. */
-const RIBBON_LABEL_GAP = 2.3;
-const BAR_LABEL_LEFT_3D = 0.5;
-/** …and how far right, and down, from halfway across the end of one that lies. */
-const LYING_LABEL_OFF_3D = { right: 0.8, down: 0.3 } as const;
-/** How far under the middle of its bar a label's baseline lies, of its size: as there… */
+/** How much further left than so one stands from halfway across the end of a 3-D bar that lies. */
+const LYING_LABEL_LEFT_3D = 1.6;
+/** How far under the middle of its bar a label's baseline lies in LibreOffice, of its size… */
 const LABEL_BASELINE_DROP = 0.387;
 /** …and in 3-D. */
 const LABEL_BASELINE_DROP_3D = 0.35;
+
+/** Where a label's lines stand by a spot, and what turns about their middle. */
+interface SetLabel {
+  readonly lines: ReadonlyArray<ChartLabel>;
+  /** Where the words begin, a key before them. */
+  readonly wordsAt: number;
+  readonly box: PlacedBox;
+}
+
+/** The lines of a data label as Excel has them: see `chart-label-box.ts`. */
+function setInBox(
+  texts: ReadonlyArray<string>,
+  face: ReturnType<typeof labelFace>,
+  { at: [x, y], side, gap }: LabelSpot,
+  keyPt: number,
+  measure: MeasureText,
+): SetLabel {
+  const { rows, half, height } = labelRows(texts, face, (text) => widthIn(measure, text, face));
+  const [padX, padY] = LABEL_BOX_PT;
+  const [width, high] = [2 * half + keyPt + 2 * padX, height + 2 * padY];
+  const left = side === 'right' ? x + gap : side === 'left' ? x - gap - width : x - width / 2;
+  const top = side === 'above' ? y + gap + high : side === 'below' ? y - gap : y + high / 2;
+  const wordsAt = left + padX + keyPt;
+  const align = side === 'right' ? 'left' : side === 'left' ? 'right' : 'center';
+  const lines = rows.map((row): ChartLabel => {
+    const from = wordsAt + half + row.left;
+    // One line keeps to its point in a reader's own face; several keep their middle.
+    const kept = texts.length > 1 ? 'center' : align;
+    const over = kept === 'left' ? 0 : kept === 'right' ? row.width : row.width / 2;
+    return { text: row.text, x: from + over, y: top - high / 2 + row.base, ...face, align: kept };
+  });
+  return { lines, wordsAt, box: { left, top, width, height: high } };
+}
+
+/** …and as LibreOffice's profile has them. */
+function setPlainly(
+  texts: ReadonlyArray<string>,
+  face: ReturnType<typeof labelFace>,
+  { at: [x, y], side, gap, drop = LABEL_BASELINE_DROP }: LabelSpot,
+  keyPt: number,
+  measure: MeasureText,
+): SetLabel {
+  const pitch = lineHeight(face.sizePt);
+  const last = (texts.length - 1) * pitch;
+  const [across, up] = [gap + LABEL_INSET_PT[0], gap + LABEL_INSET_PT[1]];
+  const ascent = lineAscent(face.sizePt);
+  // Its key and its words stand where its words alone would.
+  const aside = side === 'left' ? 0 : side === 'right' ? keyPt : keyPt / 2;
+  const first =
+    side === 'above'
+      ? y + up + (pitch - ascent) + last
+      : side === 'below'
+        ? y - up - ascent
+        : y + last / 2 - drop * face.sizePt;
+  const lines = texts.map(
+    (text, k): ChartLabel => ({
+      text,
+      x: (side === 'right' ? x + across : side === 'left' ? x - across : x) + aside,
+      y: first - k * pitch,
+      ...face,
+      align: side === 'right' ? 'left' : side === 'left' ? 'right' : 'center',
+    }),
+  );
+  const widest = mostOf(lines, (l) => widthIn(measure, l.text, l));
+  return {
+    lines,
+    wordsAt: lines[0]!.x - (side === 'right' ? 0 : side === 'left' ? widest : widest / 2),
+    box: keyedBox(lines, measure, LABEL_PADS, keyPt),
+  };
+}
 
 /**
  * Print a point's label where the chart has it, or where its author moved it to;
@@ -3277,43 +3346,25 @@ function pushPointLabel(
   },
   chart: LaidChart,
   point: LabelledPoint,
-  { at: [x, y], side, gap, drop = LABEL_BASELINE_DROP }: LabelSpot,
+  spot: LabelSpot,
   [wPt, hPt]: readonly [number, number],
   measure: MeasureText,
 ): void {
   const text = pointLabelText(chart, point);
   if (!text) return;
   const face = labelFace(chart, point.series, point.idx);
-  const rows = text.split('\n');
-  const pitch = lineHeight(face.sizePt);
-  const last = (rows.length - 1) * pitch;
-  const [across, up] = [gap + LABEL_INSET_PT[0], gap + LABEL_INSET_PT[1]];
-  const ascent = lineAscent(face.sizePt);
   const shown = labelsOf(chart, point.series, point.idx);
   const key = shown?.showLegendKey ? labelKey(chart, point) : undefined;
-  const beside = side === 'right' || side === 'left';
-  const keyRoom = key && roomOfKey(chart, key, face, beside);
-  // Its key and its words stand where its words alone would.
-  const aside = side === 'left' || !keyRoom ? 0 : keyRoom.roomPt / (beside ? 1 : 2);
-  const first =
-    side === 'above'
-      ? y + up + (pitch - ascent) + last
-      : side === 'below'
-        ? y - up - ascent
-        : y + last / 2 - drop * face.sizePt;
-  const lines = rows.map(
-    (row, k): ChartLabel => ({
-      text: row,
-      x: (side === 'right' ? x + across : side === 'left' ? x - across : x) + aside,
-      y: first - k * pitch,
-      ...face,
-      align: side === 'right' ? 'left' : side === 'left' ? 'right' : 'center',
-    }),
+  const keyRoom = key && roomOfKey(chart, key, face);
+  const set = (chart.byLibreOffice ? setPlainly : setInBox)(
+    text.split('\n'),
+    face,
+    spot,
+    keyRoom?.roomPt ?? 0,
+    measure,
   );
-  const widest = keyRoom ? mostOf(lines, (l) => widthIn(measure, l.text, l)) : 0;
-  const wordsAt = lines[0]!.x - (side === 'right' ? 0 : side === 'left' ? widest : widest / 2);
-  const whole = key && keyRoom ? keyedLines(lines, key, keyRoom, wordsAt) : lines;
-  const turned = turnedLabel(whole, shown?.angleDeg ?? 0, side, measure, keyRoom?.roomPt);
+  const whole = key && keyRoom ? keyedLines(set.lines, key, keyRoom, set.wordsAt) : set.lines;
+  const turned = turnedLabel(whole, set.box, shown?.angleDeg ?? 0, spot.side);
   const place = atPoint(point.series.pointLabelPlacements, point.idx);
   const held = (own: ReadonlyArray<ChartLabel>): ReadonlyArray<ChartLabel> =>
     chart.byLibreOffice ? own : heldInside(own, [wPt, hPt], measure, keyRoom?.roomPt);
@@ -3331,12 +3382,13 @@ function pushPointLabel(
   labels.push(...moved);
   if (!shown?.showLeaderLines) return;
   const box = keyedBox(moved, measure, LABEL_PADS, keyRoom?.roomPt);
+  const [x, y] = spot.at;
   const to = [
     Math.min(Math.max(x, box.left), box.left + box.width),
     Math.min(Math.max(y, box.top - box.height), box.top),
   ] as const;
   // One that would be no longer than a label's own distance is not drawn.
-  if (Math.hypot(to[0] - x, to[1] - y) <= across) return;
+  if (Math.hypot(to[0] - x, to[1] - y) <= spot.gap + LABEL_INSET_PT[0]) return;
   polylines.push(...leaderLine(shown, {}, [[x, y], to]));
 }
 
@@ -3414,13 +3466,11 @@ const roomOfKey = (
   chart: LaidChart,
   key: Omit<LegendEntry, 'name'>,
   face: TextFace,
-  beside: boolean,
 ): LabelKeyRoom =>
   labelKeyRoom({
     sizePt: face.sizePt,
     linePt: lineOf(face),
     isLine: key.line !== undefined && !chart.bubbles,
-    beside,
     byLibreOffice: chart.byLibreOffice === true,
   });
 
@@ -3457,13 +3507,11 @@ function turnedAbout(
 /** A point's label turned: its box, as much higher or wider as it then is, stands off the point as before. */
 function turnedLabel(
   lines: ReadonlyArray<ChartLabel>,
+  box: PlacedBox,
   angleDeg: number,
   side: LabelSpot['side'],
-  measure: MeasureText,
-  keyPt?: number,
 ): ReadonlyArray<ChartLabel> {
   if (angleDeg === 0) return lines;
-  const box = keyedBox(lines, measure, LABEL_PADS, keyPt);
   const about = [box.left + box.width / 2, box.top - box.height / 2] as const;
   const { width, height } = turnedSize(box, angleDeg);
   const [wider, higher] = [(width - box.width) / 2, (height - box.height) / 2];
@@ -3511,15 +3559,21 @@ const barAlong = (horizontal: boolean, across: number, base: number, end: number
  * stack's, unless its own `c:dLblPos` or its series' has it inside the end, at
  * the base or in the middle.
  *
- * @param bar The bar: where along the chart it is, and where it starts and ends.
+ * @param bar      The bar: where along the chart it is, and where it starts and ends.
+ * @param of       What it is a bar of.
+ * @param of.plain Whether LibreOffice is followed.
  */
 function barLabelSpot(
   position: ChartLabelPosition | undefined,
   { base, end, forth }: LabelledBar,
-  { horizontal, stacked }: { readonly horizontal: boolean; readonly stacked: boolean },
+  {
+    horizontal,
+    stacked,
+    plain,
+  }: { readonly horizontal: boolean; readonly stacked: boolean; readonly plain: boolean },
 ): LabelSpot {
   const [out, back] = horizontal ? (['right', 'left'] as const) : (['above', 'below'] as const);
-  const gap = horizontal ? 0 : BAR_LABEL_GAP;
+  const gap = !plain ? LABEL_GAP_PT : horizontal ? 0 : BAR_LABEL_GAP;
   if (position === 'inEnd') return { at: end, side: forth ? back : out, gap };
   if (position === 'inBase') return { at: base, side: forth ? out : back, gap };
   if (position === 'ctr' || stacked) {
@@ -3550,7 +3604,7 @@ const positionOf = (
  * @param order  Which of the chart's series they are of.
  * @param run    Which of its points each is…
  * @param points …and where that stands.
- * @param reach  How far from there it is drawn, a bubble's radius: its label stands clear of it.
+ * @param gapOf  How far from there its label's box stands: clear of a bubble.
  */
 function pushPointLabels(
   into: { readonly labels: Array<ChartLabel>; readonly polylines: Array<ChartPolyline> },
@@ -3560,7 +3614,7 @@ function pushPointLabels(
   points: ReadonlyArray<readonly [number, number]>,
   size: readonly [number, number],
   measure: MeasureText,
-  reach?: (idx: number) => number,
+  gapOf: (idx: number) => number,
 ): void {
   const series = chart.series[order]!;
   for (const [k, at] of points.entries()) {
@@ -3571,12 +3625,22 @@ function pushPointLabels(
       into,
       chart,
       { series, order, idx },
-      { at, side, gap: reach ? reach(idx) : POINT_LABEL_GAP },
+      { at, side, gap: gapOf(idx) },
       size,
       measure,
     );
   }
 }
+
+/** How far the box of a line's or a scatter's label stands off its point: clear of its marker. */
+const pastMarker =
+  (chart: LaidChart, order: number, isMarked: boolean) =>
+  (idx: number): number => {
+    if (chart.byLibreOffice) return POINT_LABEL_GAP;
+    const series = markedAt(chart.series[order]!, idx);
+    const marker = isMarked ? drawnMarker(chart, series, order, '') : undefined;
+    return LABEL_GAP_PT + (marker?.sizePt ?? UNMARKED_PT) / 2;
+  };
 
 // ─── bar / column chart (clustered, stacked, percentStacked) ────────────────
 /**
@@ -3716,6 +3780,7 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
     readonly lift: readonly [number, number];
   }> = [];
   const drop = f.depth ? { drop: LABEL_BASELINE_DROP_3D } : {};
+  const plain = chart.byLibreOffice === true;
   const labelled = labelsAnything(chart);
   const plots = chart.series.map((series) => pointPlots(chart, series));
   // How far the bars of a cluster stand from each other; those of a stack are in one place.
@@ -3760,7 +3825,7 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
           values.push({
             point: { series, order: s, idx: c },
             spot: {
-              ...barLabelSpot(positionOf(chart, series, c), bar, { horizontal, stacked }),
+              ...barLabelSpot(positionOf(chart, series, c), bar, { horizontal, stacked, plain }),
               ...drop,
             },
             lift: [0, 0],
@@ -3790,7 +3855,8 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
         if (!labelled) continue;
         const base = (horizontal ? f.x0 : f.y0) + held[0];
         const bar = barAlong(horizontal, along + barW / 2, base, base + len);
-        const spot = barLabelSpot(positionOf(chart, series, c), bar, { horizontal, stacked });
+        const of = { horizontal, stacked, plain };
+        const spot = barLabelSpot(positionOf(chart, series, c), bar, of);
         // Past a 3-D bar's end a label stands halfway across its side.
         values.push({
           point: { series, order: s, idx: c },
@@ -3845,8 +3911,9 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
     }
   }
   for (const { point, spot, lift } of values) {
+    const back = plain || lift[0] === 0 ? 0 : LYING_LABEL_LEFT_3D;
     const at = [
-      spot.at[0] + shift.dx + lift[0] * own.dx,
+      spot.at[0] + shift.dx + lift[0] * own.dx - (f.depth ? back : 0),
       spot.at[1] + shift.dy + lift[1] * own.dy,
     ] as const;
     pushPointLabel(f, chart, point, { ...spot, at }, size, measure);
@@ -4052,7 +4119,8 @@ function drawLines(drawing: Drawing, group: PlotGroup, into: Layer): void {
         }
       }
       const labelled = [held.map(([, c]) => c), held.map(([k]) => pts[k]!)] as const;
-      pushPointLabels(f, chart, s, ...labelled, size, measure);
+      const past = pastMarker(chart, s, chart.lineMarkers === true && group.type === 'line');
+      pushPointLabels(f, chart, s, ...labelled, size, measure, past);
       // …joined, unless the series' own `a:ln` is `<a:noFill/>`.
       if (series.line?.none && !series.pointLines) continue;
       if (pts.length >= 2) {
@@ -4847,7 +4915,8 @@ function scatterScene(
         }
       }
       const labelled = [held.map(([, i]) => i), held.map(([k]) => pts[k]!)] as const;
-      pushPointLabels({ labels, polylines }, chart, s, ...labelled, [wPt, hPt], measure);
+      const past = pastMarker(chart, s, marks === true);
+      pushPointLabels({ labels, polylines }, chart, s, ...labelled, [wPt, hPt], measure, past);
       if (joinsPoints(chart, series) && pts.length >= 2) {
         polylines.push(...joinedPoints(chart, series, pts, run, color, square));
       }
@@ -5399,6 +5468,7 @@ function pushPieLabels(
   chart: LaidChart,
   series: ChartSeries,
   { labels, polylines }: { labels: Array<ChartLabel>; polylines: Array<ChartPolyline> },
+  measure: MeasureText,
   stand = false,
 ): void {
   // Labels set outside the pie that would run into each other are stacked
@@ -5471,25 +5541,20 @@ function pushPieLabels(
       labelTextOf(chart, series, box.index)?.colorHex
         ? face.colorHex
         : 'FFFFFF';
-    const { over, under } = faceLine(face);
-    const first = chart.byLibreOffice
-      ? by - face.sizePt / 3 + ((box.lines.length - 1) / 2) * face.sizePt * 1.2
-      : by + (box.lines.length * (over + under)) / 2 - over;
-    const pitch = chart.byLibreOffice ? face.sizePt * 1.2 : over + under;
-    const lines = box.lines.map(
-      (line, k): ChartLabel => ({
-        text: line,
-        x: bx + (box.key?.room.roomPt ?? 0) / 2,
-        y: first - k * pitch,
-        ...face,
-        colorHex,
-        align: 'center',
-      }),
-    );
     const { key } = box;
-    const whole = key
-      ? keyedLines(lines, key.entry, key.room, lines[0]!.x - key.wordsPt / 2)
-      : lines;
+    const middle = bx + (key?.room.roomPt ?? 0) / 2;
+    const look = { ...face, colorHex, align: 'center' } as const;
+    const plainFirst = by - face.sizePt / 3 + ((box.lines.length - 1) / 2) * face.sizePt * 1.2;
+    const set = labelRows(box.lines, face, (text) => widthIn(measure, text, face));
+    const lines = chart.byLibreOffice
+      ? box.lines.map((text, k): ChartLabel => {
+          return { text, x: middle, y: plainFirst - k * face.sizePt * 1.2, ...look };
+        })
+      : set.rows.map(({ text, left, width, base }): ChartLabel => {
+          return { text, x: middle + left + width / 2, y: by + base, ...look };
+        });
+    const half = chart.byLibreOffice ? (key?.wordsPt ?? 0) / 2 : set.half;
+    const whole = key ? keyedLines(lines, key.entry, key.room, middle - half) : lines;
     labels.push(...turnedAbout(whole, [bx, by], box.angleDeg));
   }
 }
@@ -5784,6 +5849,7 @@ export function buildPieScene(
     chart,
     series,
     { labels, polylines },
+    measure,
     !plain && !(crowded.length && !round),
   );
 
@@ -5886,7 +5952,7 @@ function ringsScene(
       const offAt = (at: number): boolean => Math.hypot(bx - cx, at - cy) >= fullR;
       return { box, bx, by, offAt, end: point(box.index, r) };
     });
-    pushPieLabels(placed, chart, series, { labels, polylines }, !plain);
+    pushPieLabels(placed, chart, series, { labels, polylines }, measure, !plain);
   });
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   legend.emit({ rects, labels, polylines, marks: [], wedges });
@@ -6147,7 +6213,7 @@ function ofPieScene(
     }
   }
 
-  pushPieLabels(at.placed, named, all, { labels, polylines });
+  pushPieLabels(at.placed, named, all, { labels, polylines }, measure);
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   legend.emit({ rects, labels, polylines, marks: [], wedges });
   return { rects, polylines, wedges, labels };
@@ -6612,7 +6678,7 @@ function pieLabelBoxes(
     const face = labelFace(chart, series, i);
     const angleDeg = shown?.angleDeg ?? 0;
     const entry = shown?.showLegendKey ? labelKey(chart, { series, order: 0, idx: i }) : undefined;
-    const key = entry && { entry, room: roomOfKey(chart, entry, face, false) };
+    const key = entry && { entry, room: roomOfKey(chart, entry, face) };
     const widest = (lines: ReadonlyArray<string>): number =>
       lines.reduce((m, l) => Math.max(m, widthIn(measure, l, face)), 0) + (key?.room.roomPt ?? 0);
     const placement = atPoint(series.pointLabelPlacements, i);
@@ -8189,24 +8255,20 @@ function buildSolidScene(
       const [middleX, middleY] = [(front.left + front.right) / 2, (front.top + front.foot) / 2];
       const place = (v: number): readonly [number, number] => {
         const isFar = v === along[1];
-        if (!lying) return [middleX - BAR_LABEL_LEFT_3D, isFar ? front.top : front.foot];
+        if (!lying) return [middleX, isFar ? front.top : front.foot];
         if (stacked || !forth || !isFar) return [isFar ? front.right : front.left, middleY];
-        const { right, down } = LYING_LABEL_OFF_3D;
-        return [at(v, middleOf(across), middleOf(z))[0] + right, middleY - down];
+        return [at(v, middleOf(across), middleOf(z))[0] - LYING_LABEL_LEFT_3D, middleY];
       };
       const spot = barLabelSpot(
         positionOf(chart, series, c),
         { base: place(base), end: place(end), forth },
-        { horizontal: lying, stacked },
+        { horizontal: lying, stacked, plain: false },
       );
       pushPointLabel(
         { labels, polylines },
         chart,
         { series, order: s, idx: c },
-        {
-          ...spot,
-          drop: LABEL_BASELINE_DROP_3D,
-        },
+        spot,
         size,
         measure,
       );
@@ -8292,7 +8354,7 @@ function buildSolidScene(
       );
       const order = held.map(({ c }) => c);
       if (chart.type === 'line') {
-        const gap = (): number => RIBBON_LABEL_GAP;
+        const gap = (): number => LABEL_GAP_PT;
         pushPointLabels({ labels, polylines }, chart, of, order, points, size, measure, gap);
         continue;
       }

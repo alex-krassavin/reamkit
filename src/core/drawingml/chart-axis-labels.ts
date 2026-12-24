@@ -78,6 +78,17 @@ export function faceLine({ family, sizePt }: { family?: string; sizePt: number }
   return { over: over * sizePt, under: under * sizePt };
 }
 
+/**
+ * How far the top of a line stands over its baseline where that is a whole number of points.
+ *
+ * @param face The face's name and size.
+ * @returns The distance, in points.
+ */
+export function wholeAscent(face: { family?: string; sizePt: number }): number {
+  const [over] = FACE_LINES.get(face.family?.toLowerCase() ?? '') ?? [WHOLE_ASCENT];
+  return Math.round(over * face.sizePt);
+}
+
 /** The gap over a line in the faces that have one, which a title keeps, in shares of the size. */
 const FACE_GAPS: ReadonlyMap<string, number> = new Map([
   ['arial', 0.0327],

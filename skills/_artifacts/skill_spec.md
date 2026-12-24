@@ -8380,6 +8380,26 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### The box of a data label — 2026-12-25, after reamkit 1.40.1
+
+- **Was:** distances read from two prints in 10 pt, and shares of the size for every other. In 14 pt a label stood 0.7 to 1 pt too low, beside a point 1.1 pt too far out, beside a lying bar 2.5 to 3.5 pt too near its end,
+  over a line's point 0.9 too high; a digit half a point right of the middle.
+- **Now** one box for bars, lines, scatters, areas, radars, rings and pies, and for 3-D bars, ribbons and areas:
+  - It is as high as its lines by their face, and 1.95 pt more over them and under them. The first baseline is a whole number of points under the top (10 in 10 pt, 13 in 14), and each further line a whole number under it (12).
+  - It is as wide as its letters, each a whole number of points, a word begun at the whole point nearest to where it would, the sum rounded up to an even number; and 3 pt more at either end. The words begin at its left: "3"
+    3 pt left of the middle, "Ann" 8, "Cid" 6, "Cid; 4" 12.
+  - It stands 2.5 pt off its bar on every side, turned or not; off a point as much and half of the marker's size (6 pt for an automatic one on a line of 1.5 pt, 7 where stated, 5 where the series has none).
+  - A legend key takes 3 pt more than its cell before the words, whatever the side; the rest of the entry on keys stands.
+- **Measured** in Excel for Mac 16.118's prints of `ch25` (31 charts of bars, lines, areas, scatters, a ring and a radar), `ch23` (6 with keys, 14 pt among them), `ch21` and `ch19` (3-D): every label is within 0.12 pt across and
+  0.2 pt in height of Excel's, but in perspective, 0.4 and 0.25.
+- **Not settled:** the entry on what a data label says has 9.6 pt beside a point from an older probe, whose lines of 2.25 pt give 9.0 by this rule. That print is gone.
+- **Inferred:** faces other than Calibri, whose own line is taken; several lines beside a point, set in the middle of each other as those over a column are; a bubble's label, as far off as before; a lying 3-D bar seen at right angles,
+  as the one in perspective.
+- **LibreOffice's** profile is unchanged.
+- **Open, next:** pie labels at the ends of their slices, up to 7 pt off; the series' name on an area, which Excel writes once; "Typed words", which Excel breaks at a column's width.
+- **Counted:** 12 of the 71 corpus files with charts, their labels moved by up to 1.6 pt. No page looks worse. **Docs, skills:** none. **Checks:** `tests/chart-labels.test.ts`, `tests/chart-label-keys.test.ts`,
+  `tests/chart-bar3d.test.ts` (15 changed or added).
+
 ### Which series are named along the depth of a 3-D chart — 2026-12-25, after reamkit 1.40.1
 
 - **Was:** of seven and nine series the last had no name, and of thirteen every third was named.
@@ -9350,6 +9370,7 @@ what was done:
   - All of it is written back. A field is written as the words it prints, and
     loses its link. A typed label whose switches are all off is written with its
     value on: with none it might not be drawn, which has not been tried.
+- **Since replaced** by "The box of a data label" (2026-12-25), measured in more sizes and on more sides.
 - **From Excel,** its prints of our probes x9v and x9w, labels in 10 pt: the text
   begins 9.6 pt to the right of a line's or a scatter's point, its baseline
   3.87 pt under it; a line's box ends 4.3 pt over a column and begins as far under

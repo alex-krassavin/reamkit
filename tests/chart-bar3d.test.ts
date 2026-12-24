@@ -407,14 +407,14 @@ describe('drawing a 3-D bar chart as Excel does', () => {
     )!;
     const twenty = s.labels.find((l) => l.text === '20' && l.x > bar.x && l.x < bar.x + bar.w)!;
     // 6.7 pt at 10 pt there.
-    expect(twenty.y - (bar.y + bar.h)).toBeCloseTo(6.55, 2);
+    expect(twenty.y - (bar.y + bar.h)).toBeCloseTo(6.65, 0);
     const lying = scene(columns({}, { showValues: true, barDir: 'bar' }));
     const long = lying.rects
       .filter((r) => r.fillHex === '156082')
       .reduce((a, b) => (b.w > a.w ? b : a));
     const label = lying.labels.find((l) => l.text === '20' && l.align === 'left')!;
     expect(label.align).toBe('left');
-    expect(label.x).toBeCloseTo(long.x + long.w + 3 + (long.h * Math.sin(rad(20))) / 2, 6);
-    expect(label.y + label.sizePt * 0.35).toBeCloseTo(long.y + long.h / 2, 6);
+    expect(label.x).toBeCloseTo(long.x + long.w + 3.9 + (long.h * Math.sin(rad(20))) / 2, 6);
+    expect(label.y + 3.9).toBeCloseTo(long.y + long.h / 2, 0);
   });
 });

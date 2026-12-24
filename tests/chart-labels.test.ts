@@ -1,6 +1,6 @@
 // §21.2.2.49 c:dLbls — what a data label says and where it stands, on every kind of
-// chart. The places in 10 pt are Excel for Mac's, from its prints of our probes x9v
-// and x9w; the other sides of a point are taken from them, not measured.
+// chart. The places are Excel for Mac's, from its prints of our probes ch21, ch23 and
+// ch25: Calibri in 10 and 14 pt.
 
 import { describe, expect, it } from 'vitest';
 
@@ -88,28 +88,71 @@ const VALUE = shows({ Val: 1 });
 const barsOf = (scene: ChartScene) => scene.rects.filter((r) => r.fillHex === '4472C4');
 
 describe('a data label stands where Excel sets it', () => {
-  it('ends 4.3 pt over its column, and begins 4.3 pt under one below zero', () => {
+  const sized = (pt: number): string =>
+    `<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="${pt * 100}"/></a:pPr></a:p></c:txPr>`;
+  /** What stands on a side of its point, of a line's or a scatter's. */
+  const beside = (pos: string, marker = '', kind = 'lineChart'): readonly [number, number] => {
+    const joined = kind === 'lineChart' ? '' : '<c:scatterStyle val="lineMarker"/>';
+    const labels = `<c:dLblPos val="${pos}"/>${VALUE}`;
+    const scene = sceneOf(chartOf(group(kind, joined + marker, [{ values: [3, 41, 17], labels }])));
+    const [x, y] = scene.polylines.find((p) => p.strokeHex === '4472C4')!.points[1]!;
+    const label = find(scene, '41');
+    return [startOf(label) - x, label.y - y];
+  };
+  const startOf = (l: ChartLabel): number => {
+    const w = width(l.text, l.sizePt);
+    return l.x - (l.align === 'center' ? w / 2 : l.align === 'right' ? w : 0);
+  };
+
+  it('has its baseline 6.7 pt over its column, 8.5 in 14 pt, and 14.5 under one below zero', () => {
     const scene = sceneOf(columns({ values: [41, -23], labels: VALUE }));
     const [up, down] = barsOf(scene);
     const over = find(scene, '41');
     expect(over.align).toBe('center');
     expect(over.x).toBeCloseTo(up!.x + up!.w / 2, 5);
-    // The descent of Carlito's line in 10 pt: 1.2207 less 0.9707 of the size.
-    expect(over.y - 2.5 - (up!.y + up!.h)).toBeCloseTo(4.3, 2);
-    const under = find(scene, '-23');
-    expect(down!.y - (under.y + 9.707)).toBeCloseTo(4.3, 2);
+    expect(over.y - (up!.y + up!.h)).toBeCloseTo(6.66, 2);
+    expect(down!.y - find(scene, '-23').y).toBeCloseTo(14.45, 2);
+    // Excel's of our probe ch25 (red14) is 8.57 over.
+    const large = sceneOf(columns({ values: [41, -23], labels: sized(14) + VALUE }));
+    const [high] = barsOf(large);
+    expect(find(large, '41').y - (high!.y + high!.h)).toBeCloseTo(8.54, 2);
   });
 
-  it('begins 9.6 pt to the right of the point of a line and of a scatter', () => {
-    for (const kind of ['lineChart', 'scatterChart']) {
-      const joined = kind === 'lineChart' ? '' : '<c:scatterStyle val="lineMarker"/>';
-      const scene = sceneOf(chartOf(group(kind, joined, [{ values: [3, 41], labels: VALUE }])));
-      const [x, y] = scene.polylines.find((p) => p.strokeHex === '4472C4')!.points[1]!;
-      const label = find(scene, '41');
-      expect([kind, label.align]).toEqual([kind, 'left']);
-      expect(label.x - x).toBeCloseTo(9.6, 5);
-      expect(y - label.y).toBeCloseTo(3.87, 5);
-    }
+  it('begins 5.5 pt past the end of a lying bar, and ends as far inside it', () => {
+    const LYING = '<c:barDir val="bar"/><c:grouping val="clustered"/>';
+    const end = (labels: string): number => {
+      const scene = sceneOf(chartOf(group('barChart', LYING, [{ values: [41, 23], labels }])));
+      const bar = scene.rects.find((r) => r.fillHex === '4472C4')!;
+      return startOf(find(scene, '41')) - (bar.x + bar.w);
+    };
+    expect(end(VALUE)).toBeCloseTo(5.5, 5);
+    expect(end(`<c:dLblPos val="inEnd"/>${VALUE}`)).toBeCloseTo(-5.5 - width('41'), 5);
+  });
+
+  it('is so far off its point as its marker reaches, and as one of 5 pt where it has none', () => {
+    const [right, drop] = beside('r');
+    expect(right).toBeCloseTo(8, 5);
+    expect(drop).toBeCloseTo(-3.9, 2);
+    expect(beside('l')[0]).toBeCloseTo(-8 - width('41'), 5);
+    expect(beside('t')[1]).toBeCloseTo(9.16, 2);
+    expect(beside('b')[1]).toBeCloseTo(-16.95, 2);
+    // An automatic one on a line of 1.5 pt is 6 pt wide: 8.5 off in our probe ch25.
+    expect(beside('r', '<c:marker val="1"/>')[0]).toBeCloseTo(8.5, 5);
+    expect(beside('r', '', 'scatterChart')[0]).toBeCloseTo(8.5, 5);
+  });
+
+  it('is as wide as its letters are in whole points, and begins at its left', () => {
+    // Letters of 5.07 pt, as Calibri's digits are in 10: a box of 6, the digit 3 off its middle.
+    const narrow = (t: string, pt = 10): number => t.length * pt * 0.507;
+    const chart = columns({ values: [4, 38], labels: VALUE });
+    const scene = buildChartScene(chart, ...SIZE, narrow)!;
+    const [one, two] = barsOf(scene);
+    const from = (text: string, bar: { x: number; w: number }): number => {
+      const l = scene.labels.filter((label) => label.text === text).at(-1)!;
+      return l.x - narrow(text) / 2 - (bar.x + bar.w / 2);
+    };
+    expect(from('4', one!)).toBeCloseTo(-3, 5);
+    expect(from('38', two!)).toBeCloseTo(-5, 5);
   });
 
   it('stands in the middle of a stacked column and of an area', () => {
@@ -119,16 +162,16 @@ describe('a data label stands where Excel sets it', () => {
       ),
     );
     const bar = stack.rects.find((r) => r.fillHex === 'ED7D31')!;
-    expect(find(stack, '31').y).toBeCloseTo(bar.y + bar.h / 2 - 3.87, 5);
+    expect(find(stack, '31').y).toBeCloseTo(bar.y + bar.h / 2 - 3.9, 2);
     // The first has none of its own.
     expect(stack.labels.filter((l) => l.text === '40' && l.align === 'center')).toEqual([]);
 
     const area = sceneOf(chartOf(group('areaChart', '', [{ values: [41, 41], labels: VALUE }])));
     const ys = area.polygons![0]!.points.map((p) => p[1]);
     const middle = (Math.min(...ys) + Math.max(...ys)) / 2;
-    expect(area.labels.filter((l) => l.text === '41').map((l) => l.y + 3.87)).toEqual([
-      expect.closeTo(middle, 5),
-      expect.closeTo(middle, 5),
+    expect(area.labels.filter((l) => l.text === '41').map((l) => l.y + 3.9)).toEqual([
+      expect.closeTo(middle, 2),
+      expect.closeTo(middle, 2),
     ]);
   });
 
@@ -144,7 +187,7 @@ describe('a data label stands where Excel sets it', () => {
     const bar = barsOf(sceneOf(columns({ values })))[0]!;
     expect(y('inEnd', values)).toBeLessThan(bar.y + bar.h);
     expect(y('inEnd', values)).toBeGreaterThan(y('ctr', values));
-    expect(y('ctr', values)).toBeCloseTo(bar.y + bar.h / 2 - 3.87, 5);
+    expect(y('ctr', values)).toBeCloseTo(bar.y + bar.h / 2 - 3.9, 2);
     expect(y('inBase', values)).toBeGreaterThan(bar.y);
     expect(y('inBase', values)).toBeLessThan(y('ctr', values));
     expect(y('t', values, 'lineChart')).toBeGreaterThan(y('r', values, 'lineChart'));
@@ -164,8 +207,10 @@ describe('a data label says what its author has it say', () => {
     const scene = sceneOf(chartOf(group('lineChart', '', [{ values: [3, 41], labels }])));
     const [one, two, three] = scene.labels.filter((l) => l.colorHex === 'C00000').slice(3);
     expect([one!.text, two!.text, three!.text]).toEqual(['One', 'C1', '41']);
-    expect(one!.y - two!.y).toBeCloseTo(12.207, 5);
-    expect(two!.y - three!.y).toBeCloseTo(12.207, 5);
+    // Each a whole number of points under the one before, in the middle of the widest.
+    expect(one!.y - two!.y).toBeCloseTo(12, 5);
+    expect(two!.y - three!.y).toBeCloseTo(12, 5);
+    expect(new Set([one!, two!, three!].map((l) => l.align))).toEqual(new Set(['center']));
   });
 
   it('fills in its fields, and takes the cells its series names for its labels', () => {
@@ -235,8 +280,8 @@ describe('a data label its author moved', () => {
     expect(still.y - label.y).toBeCloseTo(50, 5);
     const line = scene.polylines.find((p) => p.strokeHex === 'FF0000')!;
     expect(line.widthPt).toBeCloseTo(1.5, 5);
-    // From the point, which its label stood 9.6 pt off, to the label's near corner.
-    expect(line.points[0]![0]).toBeCloseTo(still.x - 9.6, 5);
+    // From the point, which its label stood 8 pt off, to the label's near corner.
+    expect(line.points[0]![0]).toBeCloseTo(still.x - 8, 5);
     expect(line.points[1]![0]).toBeCloseTo(label.x - 1.35, 0);
     // The others stand at their points and need none.
     expect(scene.polylines.filter((p) => p.strokeHex === 'FF0000')).toHaveLength(1);
@@ -293,9 +338,9 @@ describe('a data label is held inside its chart', () => {
   it('its box and half a point from the edge, as Excel has the last label of our probe ch21', () => {
     expect(SIZE[0] - end(line(false))).toBeCloseTo(3.5, 5);
     // The first stands where it would.
-    expect(find(line(false), 'A long name, C0, 3').x).toBe(
-      find(line(true), 'A long name, C0, 3').x,
-    );
+    const first = 'A long name, C0, 3';
+    const [x] = line(false).polylines.find((p) => p.strokeHex === '4472C4')!.points[0]!;
+    expect(find(line(false), first).x - x).toBeCloseTo(8, 5);
   });
 
   it('but in LibreOffice, which lets it out', () => {
@@ -314,20 +359,21 @@ describe('a data label is turned as its author has it', () => {
   const turned = (deg: number): string =>
     `<c:txPr><a:bodyPr rot="${deg * 60_000}" vert="horz"/><a:p><a:pPr><a:defRPr/></a:pPr></a:p></c:txPr>`;
   const UP = turned(-90) + VALUE;
-  // A line of 10 pt: 9.707 over its baseline and 2.5 under it, 1.35 more all round.
+  // A line of 10 pt: 10 over its baseline and 2.207 under it.
   const HALF_LINE = 12.207 / 2;
 
-  it('standing as far over its column as a level one, and in the middle of it', () => {
+  it('standing as far over its column as a level one beside its bar, and in the middle of it', () => {
     const scene = sceneOf(columns({ values: [41, -23], labels: UP }));
     const [up, down] = barsOf(scene);
     const over = find(scene, '41');
     expect(over.rotationDeg).toBe(90);
     // Read upward, it is centred on its baseline's own middle…
-    expect(over.y - width('41') / 2 - (up!.y + up!.h)).toBeCloseTo(4.3, 2);
+    expect(over.y - width('41') / 2 - (up!.y + up!.h)).toBeCloseTo(5.5, 2);
     // …and its line on the column's.
-    expect(over.x - 9.707 + HALF_LINE).toBeCloseTo(up!.x + up!.w / 2, 5);
+    expect(over.x - 10 + HALF_LINE).toBeCloseTo(up!.x + up!.w / 2, 5);
     const under = find(scene, '-23');
-    expect(down!.y - (under.y + width('-23') / 2)).toBeCloseTo(4.3, 2);
+    // Three letters of 5 pt have a box of 16, and begin at the lower end of it.
+    expect(down!.y - (under.y + width('-23') / 2)).toBeCloseTo(6.5, 2);
   });
 
   it('beside a point no further from it than a level one', () => {
@@ -335,8 +381,8 @@ describe('a data label is turned as its author has it', () => {
       find(sceneOf(chartOf(group('lineChart', '', [{ values: [3, 41], labels }]))), '41'),
     );
     expect(up!.rotationDeg).toBe(90);
-    // Its ascent is towards the point now, where a level one begins.
-    expect(up!.x - 9.707 - level!.x).toBeCloseTo(0, 5);
+    // The upper side of its line is towards the point now, and a point less is kept clear of it.
+    expect(up!.x - 10 - level!.x).toBeCloseTo(1.95 - 3, 5);
   });
 
   it('clockwise, and by any angle in between', () => {

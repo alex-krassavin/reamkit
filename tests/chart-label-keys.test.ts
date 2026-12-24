@@ -102,18 +102,18 @@ describe('the key of the legend beside a data label', () => {
       expect(startOf(l) - key.left).toBeCloseTo(10.04, 1);
       expect(key.rise).toBeCloseTo(3.9, 1);
     }
-    for (const shift of shiftOf({})) expect(shift).toBeCloseTo(13.07 / 2, 1);
+    for (const shift of shiftOf({})) expect(shift).toBeCloseTo(14.02 / 2, 1);
   });
 
-  it('is the line of a line, 19.2 pt long in words of 10, and begins where they would', () => {
+  it('is the line of a line, 19.2 pt long in words of 10, in a room of 27', () => {
     const parts: Parts = { kind: 'line', values: [3, 5, 4, 1] };
     const labels = labelsOf(chartOf(parts), VALUES);
     for (const l of labels) expect(lineOf(l).long).toBeCloseTo(19.2, 6);
-    for (const shift of shiftOf(parts)) expect(shift).toBeCloseTo(25.45, 1);
+    for (const shift of shiftOf(parts)) expect(shift).toBeCloseTo(27, 1);
     // Above its point, half of its room to either side.
     const above: Parts = { ...parts, labels: says({ head: '<c:dLblPos val="t"/>' }) };
     const [first] = labelsOf(chartOf(above), VALUES);
-    expect(startOf(first!) - lineOf(first!).left).toBeCloseTo(26.07 - 2.69, 1);
+    expect(startOf(first!) - lineOf(first!).left).toBeCloseTo(23.38, 1);
   });
 
   it('grows with the words', () => {
@@ -124,11 +124,11 @@ describe('the key of the legend beside a data label', () => {
     expect(lineOf(line!).long).toBeCloseTo(26.88, 6);
   });
 
-  it('stands 6.5 pt from where the words of a lying bar would begin', () => {
+  it('stands 4 pt from where the words of a lying bar would begin', () => {
     const parts: Parts = { lying: true };
-    for (const shift of shiftOf(parts)) expect(shift).toBeCloseTo(16.5, 1);
+    for (const shift of shiftOf(parts)) expect(shift).toBeCloseTo(14, 1);
     const [l] = labelsOf(chartOf(parts), VALUES);
-    expect(startOf(l!) - squareOf(l!).left).toBeCloseTo(16.5 - 6.48, 1);
+    expect(startOf(l!) - squareOf(l!).left).toBeCloseTo(14 - 3.98, 1);
   });
 
   it('is in the colour of its slice, or of its point', () => {

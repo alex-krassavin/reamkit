@@ -18,8 +18,9 @@ const SQUARE = 0.45;
 /** A line's length and its cell's, in the label's size. */
 const LINE = 1.92;
 const LINE_CELL = 2.4;
-/** The words begin so much after the key's cell. */
-const AFTER_CELL_PT = 1.8;
+/** …which stands so much nearer to the label's end than to its words, both a point or two off. */
+const KEY_ROOM_PT = 3;
+const KEY_LEFT_PT = 0.29;
 
 /** …and in LibreOffice: a square of three fifths of the size, or a line of 8 mm. */
 const PLAIN_SQUARE = 0.6;
@@ -35,7 +36,6 @@ const MILLIMETRE_PT = 72 / 25.4;
  * @param of.sizePt     The size of the label's words…
  * @param of.linePt     …and the height of their line.
  * @param of.isLine     Whether the series is drawn as a line, or as markers.
- * @param of.beside     Whether the label stands at the side of its point, not over, under or on it.
  * @param of.byLibreOffice Whether LibreOffice is followed.
  * @returns The room, in points.
  */
@@ -43,13 +43,11 @@ export function labelKeyRoom({
   sizePt,
   linePt,
   isLine,
-  beside,
   byLibreOffice,
 }: {
   readonly sizePt: number;
   readonly linePt: number;
   readonly isLine: boolean;
-  readonly beside: boolean;
   readonly byLibreOffice: boolean;
 }): LabelKeyRoom {
   if (byLibreOffice) {
@@ -60,13 +58,10 @@ export function labelKeyRoom({
   }
   const heightPt = linePt * SQUARE;
   const widthPt = isLine ? sizePt * LINE : heightPt;
-  const cell = isLine ? sizePt * LINE_CELL : 2 * widthPt;
-  // What Excel puts before the cell is another thing for each, and at the side of a point
-  // than on it: seen, not understood.
-  const before = isLine ? (beside ? -0.35 : 0.29) : beside ? 3.73 : 0.3;
+  const roomPt = (isLine ? sizePt * LINE_CELL : 2 * widthPt) + KEY_ROOM_PT;
   return {
-    roomPt: before + cell + AFTER_CELL_PT,
-    atPt: before + (cell - widthPt) / 2,
+    roomPt,
+    atPt: (roomPt - widthPt) / 2 - KEY_LEFT_PT,
     widthPt,
     heightPt,
     risePt: 0.18 * sizePt + 2.1,
