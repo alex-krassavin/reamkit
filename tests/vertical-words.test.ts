@@ -1,3 +1,4 @@
+import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
@@ -51,21 +52,21 @@ const oldBox = (flow: string, text: string): string =>
 describe('East Asian letters in lines that run down, in a Word document', () => {
   const holders: ReadonlyArray<{ what: string; body: (text: string) => string; sectPr?: string }> =
     [
-      { what: 'a cell', body: (text) => table(cell('tbRl', paragraph(text))) },
+      { what: 'a cell', body: (text) => table(cell('tbRlV', paragraph(text))) },
+      { what: 'a Mongolian cell', body: (text) => table(cell('tbLrV', paragraph(text))) },
       {
         what: 'a table in a cell',
-        body: (text) => table(cell('tbRl', table(cell('', paragraph(text))) + '<w:p/>')),
+        body: (text) => table(cell('tbRlV', table(cell('', paragraph(text))) + '<w:p/>')),
       },
       {
         what: 'a frame',
         body: (text) =>
-          paragraph(text, `<w:framePr w:w="600" w:h="2400" w:hRule="exact"/>${direction('tbRl')}`),
+          paragraph(text, `<w:framePr w:w="600" w:h="2400" w:hRule="exact"/>${direction('tbRlV')}`),
       },
       { what: 'a box', body: (text) => box('eaVert', text) },
       { what: 'a Mongolian one', body: (text) => box('mongolianVert', text) },
       { what: 'a VML box', body: (text) => oldBox('layout-flow:vertical-ideographic', text) },
       { what: 'a section', body: paragraph, sectPr: direction('tbRl') },
-      { what: 'a section Word sets the same way', body: paragraph, sectPr: direction('btLr') },
     ];
   it.each(holders)('are told of in $what, and other letters are not', ({ body, sectPr }) => {
     expect(isTold(document(body('縦書き'), sectPr))).toBe(true);
@@ -74,10 +75,16 @@ describe('East Asian letters in lines that run down, in a Word document', () => 
   });
 
   it.each([
+    // In a cell and a frame Word lays the letters of `tbRl` down (our ea1 and ea2).
+    ['a cell whose letters are all turned', table(cell('tbRl', paragraph('縦書き')))],
     ['a cell read upwards', table(cell('btLr', paragraph('縦書き')))],
     [
+      'a frame whose letters are all turned',
+      paragraph('縦書き', `<w:framePr w:w="600" w:h="2400" w:hRule="exact"/>${direction('tbRl')}`),
+    ],
+    [
       'a level cell beside a turned one',
-      table(cell('tbRl', paragraph('a')), cell('', paragraph('縦'))),
+      table(cell('tbRlV', paragraph('a')), cell('', paragraph('縦'))),
     ],
     ['a level frame', paragraph('縦書き', '<w:framePr w:w="600" w:h="2400" w:hRule="exact"/>')],
     ['a box whose letters are all turned', box('vert', '縦書き')],
@@ -89,6 +96,32 @@ describe('East Asian letters in lines that run down, in a Word document', () => 
     ['a level section', paragraph('縦書き')],
   ])('are not told of in %s', (_, body) => {
     expect(isTold(document(body))).toBe(false);
+  });
+
+  it('are not told of in a section whose letters are all turned', () => {
+    // Its lines run down as those of `tbRl` do (our ea3).
+    expect(isTold(document(paragraph('縦書き'), direction('btLr')))).toBe(false);
+  });
+
+  it('run down in a cell and a frame, and go back as they came', async () => {
+    const direct = async (val: string): Promise<ReadonlyArray<string | undefined>> => {
+      const cells = table(cell(val, paragraph('縦書き')));
+      const frame = paragraph(
+        '縦',
+        `<w:framePr w:w="600" w:h="2400" w:hRule="exact"/>${direction(val)}`,
+      );
+      const ream = Ream.parse(document(cells + frame));
+      const [first] = ream.flow.body;
+      const held = first?.kind === 'table' ? first.table.rows[0]?.cells[0]?.properties : undefined;
+      const xml = strFromU8(unzipSync(await ream.convert('docx'))['word/document.xml']!);
+      const written = [...xml.matchAll(/<w:textDirection w:val="([^"]*)"/gu)].map(([, v]) => v);
+      return [held?.textDirection, ...written];
+    };
+    expect(await direct('tbRlV')).toEqual(['vert', 'tbRlV', 'tbRlV']);
+    expect(await direct('tbRl')).toEqual(['vert', 'tbRl', 'tbRl']);
+    expect(await direct('btLr')).toEqual(['vert270', 'btLr', 'btLr']);
+    // Level lines, in which Word turns those letters alone: not drawn, not kept.
+    expect(await direct('lrTbV')).toEqual([undefined]);
   });
 
   it('counts a section by its own words', () => {

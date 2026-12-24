@@ -463,10 +463,11 @@ export interface ParagraphProperties {
   readonly frame?: FrameProperties;
   /**
    * §17.3.1.41 `w:textDirection` — which way the paragraph's lines run.
-   * `btLr` reads bottom-to-top, `tbRl` top-to-bottom; `lrTb` is the default
-   * and is not recorded.
+   * `btLr` reads bottom-to-top, `tbRl` top-to-bottom, and so does `tbRlV`, in
+   * which Word stands East Asian letters upright; `lrTb` is the default and is
+   * not recorded.
    */
-  readonly textDirection?: 'btLr' | 'tbRl';
+  readonly textDirection?: 'btLr' | 'tbRl' | 'tbRlV';
   /**
    * §17.3.1.32 `w:snapToGrid` — whether the paragraph's lines stand on the
    * section's document grid (§17.6.5). Absent ⇒ they do; Word's header and
@@ -1953,6 +1954,12 @@ export interface CellProperties {
    * its width, which is what makes a narrow header column readable.
    */
   readonly textDirection?: 'vert' | 'vert270';
+  /**
+   * §17.4.71 `tbRlV` and `tbLrV`, §21.1.3.17 `eaVert` and `mongolianVert` — the East
+   * Asian letters of a `vert` cell stand upright. They are drawn turned with the
+   * others, which is reported as a loss.
+   */
+  readonly uprightEastAsian?: true;
   /**
    * Where a turned cell's lines break. `'row'`: at the height of the cell's rows,
    * less the cell's top and bottom margins, a word too long for it broken inside —

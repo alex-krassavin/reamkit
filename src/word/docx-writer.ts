@@ -3851,7 +3851,9 @@ function tcPrXml(p: CellProperties): string {
   const margins = cellMarginsXml('w:tcMar', p.margins);
   if (margins) out.push(margins);
   if (p.textDirection) {
-    out.push(`<w:textDirection w:val="${CELL_TEXT_DIRECTION[p.textDirection]}"/>`);
+    const isUpright = p.uprightEastAsian === true && p.textDirection === 'vert';
+    const direction = isUpright ? 'tbRlV' : CELL_TEXT_DIRECTION[p.textDirection];
+    out.push(`<w:textDirection w:val="${direction}"/>`);
   }
   // §17.4.84 — where the content sits in a row taller than itself. Dropped,
   // tdf118668.xlsx's date and its bottom-aligned figures came back at the top

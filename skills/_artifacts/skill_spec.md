@@ -6318,6 +6318,27 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/hidden-cell-marks.test.ts`.
 
+### Which lines have East Asian letters upright in Word, measured — 2026-12-24, reamkit 1.40.1 (v1 after 783c516)
+
+- **Corrects** "The loss of East Asian letters in lines that run down" below, which had cells, frames and `btLr` sections wrong.
+- **Measured in Word for Mac, mode 15** (our ea2: six cells and three frames; ea3: five sections; 縦書き beside Latin letters):
+
+  | | `tbRl` | `tbRlV` | `btLr` | `tbLrV` | `lrTbV` |
+  | --- | --- | --- | --- | --- | --- |
+  | cell (§17.4.71) | down, all turned | down, upright | up, all turned | down, upright, lines from the left | level, those letters alone turned |
+  | frame (§17.3.1.41) | down, all turned | down, upright | up, all turned | – | – |
+  | section (§17.6.20) | down, upright | down, upright, lines from the LEFT | down, all turned | as `tbRlV` | level, those letters alone turned |
+
+- **Change:** a cell with `tbRlV` or `tbLrV` and a frame with `tbRlV` were drawn level, with no loss told; their lines run
+  down now, and the loss tells of East Asian letters in them (`CellProperties.uprightEastAsian`; a frame's paragraph keeps
+  `tbRlV`). `tbRl` cells and frames and `btLr` sections are drawn as Word has them, and no loss is told of them any more. A
+  written `.docx` keeps `tbRlV`, and a slide's cell with `eaVert` or `mongolianVert` goes back so.
+- **Not done:** drawing the letters upright; the lines of `tbLrV`, which run from the left; `tbRlV` and `tbLrV` sections, which
+  are read as level; `lrTbV`; a frame with `tbLrV` (not measured); the words of a `.doc`'s turned cells and sections, which
+  are drawn level with no loss told.
+- **Counted:** no `.docx` of the corpus states any of the `V` forms, and no page changes.
+- **Skills, docs:** none; no option changes.
+
 ### Upright East Asian letters in a written .docx — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** `eaVert` and `mongolianVert` (§20.1.10.83) were written as `vert`, and Word laid Han, kana and Hangul on
@@ -6364,8 +6385,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 
 - **Change:** in lines that run down Word stands Han, kana and Hangul upright and turns only the other letters; ours turn
   them all. Decks told of that since 3843d4a; a `.docx` and a `.doc` do now, once a document, in the same words
-  (`tellOfVerticalWords`): for a cell set `tbRl` (§17.4.71), a frame (§17.3.1.41), a section (§17.6.20; `btLr` too, which
-  Word sets alike), a box with `eaVert` or `mongolianVert` (§20.1.10.83), a VML one with
+  (`tellOfVerticalWords`): for a cell (§17.4.71), a frame (§17.3.1.41) and a section (§17.6.20) of the directions measured
+  since (the entry above), a box with `eaVert` or `mongolianVert` (§20.1.10.83), a VML one with
   `layout-flow:vertical-ideographic`, and a `.doc`'s box with text flow 1. The model keeps the last three as
   `uprightEastAsian`, which nothing draws by yet.
 - **Which is which:** LibreOffice saves `eaVert` as text flow 1 in a `.doc`, and `vert` as none (our ea1.docx);

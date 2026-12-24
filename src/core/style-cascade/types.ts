@@ -214,7 +214,7 @@ export interface ResolvedParagraphProperties {
   /** §17.3.1.11 — the paragraph floats as a text frame. */
   readonly frame?: FrameProperties;
   /** §17.3.1.41 — which way the paragraph's lines run (`lrTb` is not recorded). */
-  readonly textDirection?: 'btLr' | 'tbRl';
+  readonly textDirection?: 'btLr' | 'tbRl' | 'tbRlV';
   /** §17.3.1.32 — whether these lines stand on the section's grid. Absent ⇒ they do. */
   readonly snapToGrid?: boolean;
   /** §17.3.1.35 — the section's line numbers pass these lines over. Absent ⇒ they do not. */

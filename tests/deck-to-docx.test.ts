@@ -170,6 +170,14 @@ describe('a deck written as a Word document', () => {
     expect(await direction('vert')).toBe('vert');
     expect(await direction('vert270')).toBe('vert270');
     expect(await direction('horz')).toBeUndefined();
+    const cell = async (vert: string): Promise<string | undefined> => {
+      const words = '<a:p><a:r><a:t>縦書き</a:t></a:r></a:p>';
+      const xml = await documentOf(table([words], ` vert="${vert}"`));
+      return /<w:textDirection w:val="([^"]*)"/u.exec(xml)?.[1];
+    };
+    expect(await cell('eaVert')).toBe('tbRlV');
+    expect(await cell('vert')).toBe('tbRl');
+    expect(await cell('vert270')).toBe('btLr');
   });
 
   it('sets a character wider than its indent right before its words', async () => {

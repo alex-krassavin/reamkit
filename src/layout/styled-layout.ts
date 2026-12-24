@@ -7189,7 +7189,7 @@ function frameShape(
   const vertical =
     lead?.textDirection === 'btLr'
       ? 'vert270'
-      : lead?.textDirection === 'tbRl'
+      : lead?.textDirection === 'tbRl' || lead?.textDirection === 'tbRlV'
         ? 'vert'
         : undefined;
   const chrome = frameChrome(frame, lead);

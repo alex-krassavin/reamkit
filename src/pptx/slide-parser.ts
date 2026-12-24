@@ -2128,6 +2128,7 @@ function parseTableCell(
       // two lines in its 119 pt row, and breaks a word longer than a 100 pt
       // row inside the word (probe i6c).
       ...(textDirection ? { textDirection, turnedMeasure: 'row' as const } : {}),
+      ...(isUprightEastAsian(vert) ? { uprightEastAsian: true as const } : {}),
       // …and stacked, its characters upright one under another (probe i8v).
       ...(vert === 'wordArtVert' ? { stacked: true as const } : {}),
     },

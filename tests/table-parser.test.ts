@@ -409,11 +409,13 @@ describe('a table cell whose text is turned', () => {
   const direction = (el: BodyElement): string | undefined =>
     el.kind === 'table' ? el.table.rows[0]?.cells[0]?.properties.textDirection : undefined;
 
-  it('reads the two turns and leaves the upright spellings flat', () => {
+  it('reads the turns, whose upright spellings run down too, and leaves level lines level', () => {
     expect(direction(cell('<w:textDirection w:val="btLr"/>'))).toBe('vert270');
     expect(direction(cell('<w:textDirection w:val="tbRl"/>'))).toBe('vert');
-    // `tbRlV` stacks upright glyphs, which is not a quarter turn.
-    expect(direction(cell('<w:textDirection w:val="tbRlV"/>'))).toBeUndefined();
+    expect(direction(cell('<w:textDirection w:val="tbRlV"/>'))).toBe('vert');
+    expect(direction(cell('<w:textDirection w:val="tbLrV"/>'))).toBe('vert');
+    // Its lines are level; Word turns the East Asian letters alone.
+    expect(direction(cell('<w:textDirection w:val="lrTbV"/>'))).toBeUndefined();
     expect(direction(cell(''))).toBeUndefined();
   });
 

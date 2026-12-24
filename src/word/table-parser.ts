@@ -461,11 +461,13 @@ function parseCellProperties(tcPr: PoNode | undefined): {
   const vAlign = poVal(poFirstChild(tcPr, 'w:vAlign'));
   if (vAlign === 'center' || vAlign === 'bottom' || vAlign === 'top') out.verticalAlign = vAlign;
   // §17.4.71 `w:textDirection` — the cell's text turned a quarter. `btLr` reads
-  // up the cell, `tbRl` down it; the `*V` spellings stack upright glyphs, which
-  // is not a turn.
+  // up the cell, `tbRl` down it, and so do `tbRlV` and `tbLrV`, in which Word
+  // stands East Asian letters upright (`lrTbV` turns those alone, in level
+  // lines). The lines of `tbLrV` run from the left, ours from the right.
   const dir = poVal(poFirstChild(tcPr, 'w:textDirection'));
   if (dir === 'btLr' || dir === 'tbLr') out.textDirection = 'vert270';
-  else if (dir === 'tbRl') out.textDirection = 'vert';
+  else if (dir === 'tbRl' || dir === 'tbRlV' || dir === 'tbLrV') out.textDirection = 'vert';
+  if (dir === 'tbRlV' || dir === 'tbLrV') out.uprightEastAsian = true;
   // §17.4.20 `w:hideMark` — the end-of-cell mark does not count towards the
   // row's height. hidemark.docx's second row holds nothing but the marks, and
   // measured with them it stood a full line tall where Word and LibreOffice

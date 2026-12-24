@@ -20,7 +20,9 @@ const wordsOf = (elements: ReadonlyArray<BodyElement>): string =>
 /**
  * Tells of East Asian letters that Word stands upright in lines that run down and that
  * are drawn on their side like the others: in a box (§20.1.10.83 `eaVert`), a cell
- * (§17.4.71 `tbRl`), a frame (§17.3.1.41) or a whole section (§17.6.20).
+ * (§17.4.71 `tbRlV`, `tbLrV`), a frame (§17.3.1.41 `tbRlV`) or a whole section
+ * (§17.6.20 `tbRl`). In a cell and a frame `tbRl` lays them down in Word too, and in
+ * a section `btLr` does (our probes ea1 to ea3).
  *
  * @param flow The parsed document.
  * @param tell Told once.
@@ -28,17 +30,18 @@ const wordsOf = (elements: ReadonlyArray<BodyElement>): string =>
 export function tellOfVerticalWords(flow: FlowDoc, tell: TellUndrawn): void {
   let start = 0;
   for (const { properties, endIndex } of flow.sections) {
-    if (properties.textDirection) tellOfUpright(wordsOf(flow.body.slice(start, endIndex)), tell);
+    if (properties.textDirection === 'tbRl')
+      tellOfUpright(wordsOf(flow.body.slice(start, endIndex)), tell);
     start = endIndex;
   }
   forEachElementInFlow(flow, (element) => {
     if (element.kind === 'table') {
       for (const { properties, content } of element.table.rows.flatMap((row) => row.cells)) {
-        if (properties.textDirection === 'vert') tellOfUpright(wordsOf(content), tell);
+        if (properties.uprightEastAsian) tellOfUpright(wordsOf(content), tell);
       }
     } else if (element.kind === 'paragraph') {
       const { frame, textDirection } = element.paragraph.properties;
-      if (frame && textDirection === 'tbRl') tellOfUpright(wordsOf([element]), tell);
+      if (frame && textDirection === 'tbRlV') tellOfUpright(wordsOf([element]), tell);
     } else if (element.kind === 'shape' && element.shape.text?.uprightEastAsian) {
       tellOfUpright(wordsOf(element.shape.text.content), tell);
     }
