@@ -1748,6 +1748,23 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Low rows of a Word table stay low in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
+
+- **Change:** a cell that hides its end-of-cell mark (§17.4.20 `w:hideMark`) asks its row for no height in HTML, by the page's own
+  rule ("Cells that hide their end-of-cell mark" below), and neither does one in a row of an exact height (§17.4.81) that holds
+  nothing but empty lines. Each made its row as high as a line.
+- **How:** `emitCell` in src/html/html-writer.ts: such a paragraph stands in a box 0 pt high, so that a link still finds it.
+  `hiddenMarkAt`, `withFirstMark` and `holdsNothing` have moved from the layout to src/core/document-model/hidden-cell-mark.ts,
+  which both use. No PDF changes: five such files in both profiles are the same byte for byte.
+- **Measured** in Chrome against the page's rows, in the files that change: of 79 rows 14 are nearer in 7 files, none is farther.
+- **Outputs:** HTML of 12 of 1133 Word files (table-btlr-center.docx, tdf123104.docx, hidemark.docx…). No other output.
+- **Counted:** of the 94 rows of an exact height in the corpus 6 were higher in HTML than they say, in as many files. One held
+  nothing but empty lines, and is as low now.
+- **Known:** the other five are higher still. In one the page cuts the words (tdf104394_lostTextbox.docx), which HTML shows
+  whole, as in a box; in four a drawing anchored in the cell stands in the flow of its text in HTML (tdf129888dml.docx).
+- **Skills, docs:** none speaks of either.
+- **Checks:** tests/html-low-rows.test.ts, three, all fail on the code before; tests/hidden-cell-marks.test.ts holds the layout.
+
 ### What floats in a cell has no part in its column's width in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
 
 - **Change:** a drawing anchored in a table's cell (§20.4.2.3 `wp:anchor`) and a table that floats in one (§17.4.58 `w:tblpPr`) ask for no

@@ -90,6 +90,7 @@ import { pictureFilter } from '@/core/drawingml/picture-filter';
 import { pictureSvgDef, shadowSvg } from '@/core/drawingml/shadow-svg';
 import { languageTag } from '@/core/language-tag';
 import { chartShapesAt } from '@/core/document-model/chart-frame';
+import { hiddenMarkAt, holdsNothing, withFirstMark } from '@/core/document-model/hidden-cell-mark';
 import { leanedRow } from '@/core/document-model/leaned-row';
 import { chartFills } from '@/core/drawingml/chart-fill';
 import { chartShadowSvg } from '@/html/chart-shadows';
@@ -424,7 +425,8 @@ interface EmitCtx {
 /** A document's text, section by section: each has its own document grid (§17.6.5). */
 function emitSections(out: Array<string>, flow: FlowDoc, ctx: EmitCtx): void {
   let section = 0;
-  flow.body.forEach((el, i) => {
+  const body = ctx.isWord ? withFirstMark(flow.body) : flow.body;
+  body.forEach((el, i) => {
     while (section < flow.sections.length - 1 && i >= flow.sections[section]!.endIndex) section++;
     const rowPt = flow.sections[section]?.properties.gridLinePitchPt;
     emitBlock(out, el, ctx.isWord && rowPt !== undefined ? { ...ctx, rowPt } : ctx);
@@ -1746,6 +1748,7 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
         ...(leans.size > 0 && !lean ? { byLeaned: true } : {}),
         ...(flagInsetPt > 0 ? { flagInsetPt } : {}),
         ...(claimed && claimed.size > 0 ? { claimed } : {}),
+        ...(ctx.isWord && heightRule === 'exact' ? { isExact: true } : {}),
         isHeader: row.properties.isHeader === true,
         firstRow: ri === 0,
         lastRow: ri === table.rows.length - 1,
@@ -1952,6 +1955,8 @@ interface CellPos {
   readonly flagInsetPt?: number;
   /** Where its text may stand beyond its own sides. */
   readonly textBoxPt?: TextBoxPt;
+  /** It is in a row of a Word table whose height is an exact one. */
+  readonly isExact?: true;
 }
 
 /**
@@ -1965,6 +1970,10 @@ function standsApart(el: BodyElement): boolean {
   const block = el.kind === 'image' ? el.image : el.kind === 'chart' ? el.chart : el.shape;
   return block.float !== undefined;
 }
+
+/** Whether a paragraph has nothing in it but its mark. */
+const isEmpty = (el: BodyElement): boolean =>
+  el.kind === 'paragraph' && el.paragraph.runs.every(holdsNothing);
 
 function emitCell(
   out: Array<string>,
@@ -2108,12 +2117,17 @@ function emitCell(
     if (cutPt !== undefined) out.push(`<div class="cut" style="max-height:${fmt(cutPt)}pt">`);
     if (pos.textBoxPt) out.push(runningText(cell, pos.textBoxPt, padLeft, padRight));
     const inCell = linePt === undefined ? ctx : { ...ctx, linePt };
-    for (const child of cell.content) {
-      const isApart = standsApart(child);
-      if (isApart) out.push('<div style="width:0;min-width:100%">');
+    const hidden = hiddenMarkAt(cell);
+    // An empty line makes no row of an exact height higher (§17.4.81).
+    const isBare = pos.isExact === true && cell.content.every(isEmpty);
+    cell.content.forEach((child, i) => {
+      const box = standsApart(child)
+        ? 'width:0;min-width:100%'
+        : (i === hidden || isBare) && 'height:0;overflow:hidden';
+      if (box) out.push(`<div style="${box}">`);
       emitBlock(out, child, inCell);
-      if (isApart) out.push('</div>');
-    }
+      if (box) out.push('</div>');
+    });
     if (pos.textBoxPt) out.push('</div></div>');
     if (cutPt !== undefined) out.push('</div>');
   }

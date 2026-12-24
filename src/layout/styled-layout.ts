@@ -373,6 +373,7 @@ import { drawnColor, drawnLook, pictureLook } from '@/core/drawingml/picture-col
 import { StructTreeBuilder, createFigure } from '@/pdf/struct-tree';
 import { floatIntoFrame, turnAboutCorner, turnOntoSheet } from '@/layout/turned-section';
 import { cutOutline, leanOf, placeTurned, turnedHeight, turnedMeasure } from '@/layout/turned-cell';
+import { hiddenMarkAt, holdsNothing, withFirstMark } from '@/core/document-model/hidden-cell-mark';
 import { leanedRow } from '@/core/document-model/leaned-row';
 import {
   BAND_PAGE_INSET_PT,
@@ -3884,40 +3885,6 @@ function withTablesInFrames(parts: DocumentParts): DocumentParts {
 }
 
 /**
- * A Word document's body, the mark of its first cell counted though the cell hides it, where
- * that mark is the document's very first paragraph. In Word a document that opens with such a
- * table has its first row as high as that line, whatever the marks beside it (our probes trv15
- * and trx15). A mark under text goes without (trb16), as does the first row of a later table,
- * of a section, a page, a header, a footer or a nested table (trw15). LibreOffice knows no
- * such row.
- */
-function withFirstMark(
-  body: ReadonlyArray<BodyElement>,
-  options: StyledRenderOptions,
-): ReadonlyArray<BodyElement> {
-  const first = body[0];
-  if (options.typesetBy !== 'word' || options.layoutProfile === 'libreoffice') return body;
-  if (first?.kind !== 'table') return body;
-  const [row, ...rows] = first.table.rows;
-  const [cell, ...cells] = row?.cells ?? [];
-  if (row === undefined || cell === undefined || hiddenMarkAt(cell) !== 0) return body;
-  const opened = { ...cell, properties: { ...cell.properties, hideMark: false } };
-  const table = { ...first.table, rows: [{ ...row, cells: [opened, ...cells] }, ...rows] };
-  return [{ ...first, table }, ...body.slice(1)];
-}
-
-/**
- * Which paragraph of a cell is but its hidden end-of-cell mark (§17.4.20 `w:hideMark`) and asks
- * its row for no height: the last one, where nothing else is in it. An empty one before it
- * counts like any other (Word, our probe trz15). -1 for none.
- */
-function hiddenMarkAt(cell: TableCell): number {
-  const last = cell.content.at(-1);
-  if (cell.properties.hideMark !== true || last?.kind !== 'paragraph') return -1;
-  return last.paragraph.runs.every(holdsNothing) ? cell.content.length - 1 : -1;
-}
-
-/**
  * A row as LibreOffice takes it: it leaves the hidden marks out of a row of nothing else, and
  * counts every one of them where a cell of the row holds more (our probe trb16) or is merged
  * with one of another row (tra16).
@@ -3962,8 +3929,12 @@ function layoutOnce(
       ends: heldSections.map((s) => s.endIndex),
     },
   );
+  // LibreOffice knows no first row that counts a hidden mark.
+  const countsFirst =
+    heldOptions.typesetBy === 'word' && heldOptions.layoutProfile !== 'libreoffice';
+  const marked = countsFirst ? withFirstMark(noteAssigned.body) : noteAssigned.body;
   const held: DocumentParts = {
-    body: splitBreakMarks(withFirstMark(noteAssigned.body, heldOptions), heldOptions),
+    body: splitBreakMarks(marked, heldOptions),
     sections: heldSections,
     headersFooters: applyNumberingToHeadersFooters(
       heldOptions.headersFooters,
@@ -5614,24 +5585,6 @@ function splitBreakMarks(
     const mark: Run = { text: '\u200b', properties: properties.runProperties ?? {} };
     return { ...el, paragraph: { ...el.paragraph, runs: [...runs, mark] } };
   });
-}
-
-/** What a run may state and still hold nothing: its text's looks, its links, the comments over it. */
-const EMPTY_RUN_KEYS: ReadonlySet<string> = new Set<keyof Run>([
-  'native',
-  'text',
-  'properties',
-  'href',
-  'anchor',
-  'commentRangeRefs',
-]);
-
-/** Whether a run draws nothing and refers to nothing: Word drops it as it opens a document. */
-function holdsNothing(run: Run): boolean {
-  if (run.text !== '') return false;
-  return Object.entries(run).every(
-    ([key, value]) => value === undefined || EMPTY_RUN_KEYS.has(key),
-  );
 }
 
 /** Whether a body element is a drawing at an anchor of its own, out of the text's flow. */
