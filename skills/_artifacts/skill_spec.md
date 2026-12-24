@@ -4711,7 +4711,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
     `tri` 1/6, 1/6, 1/3, 1/6 and 1/6; a dash breaks all of them alike. See
     "Lines of several side by side".
   - A gradient of a line runs over the box of the shape and half the line's width on each side.
-  - A group with an effect casts one shadow, that of all its members, under all of them. A shadow of letters is a solid copy.
+  - A group with an effect casts one shadow, that of all its members, under all of them.
   - A shape before a camera turned by `rev` is turned anticlockwise with its words; Ream leaves it, and says so.
   - A picture on a sheet has the ground, line and shadow its `xdr:spPr` states; Ream draws them on slides only.
   - A line of nothing but raised letters is as high as one of letters that are not.
@@ -4820,6 +4820,31 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   alike; no corpus file has one.
 - **Skills:** none. **Docs:** `scope.md`.
 - **Checks:** `tests/html-picture-turn.test.ts`, 9 cases, 8 fail on the code before.
+
+### The shadow of letters — 2026-12-24, reamkit 1.40.1 (v1 after the lines of several)
+
+- **Change:** two shadows of words are drawn, in PDF, PDF/A-1, SVG and HTML:
+  - _One a run states for its own_ (`a:effectLst/a:outerShdw` in an `a:rPr` or an `a:defRPr`, §20.1.8.45), from its layout and its
+    master too. It was told as a loss.
+  - _That of a shape with no fill, no line, no picture and no members_, which its words cast. It was told as a loss as well.
+- **Measured** in Excel's prints: of letters it is a copy of them, as dark as the file says and off by as much as it says (dml1); of a bare
+  box it is that of its words (shd1). What is a shape's shadow in "What of a shape casts a shadow" is so of letters: softness,
+  the line round them and the ones under and through them cast with them, hollow and see-through ones as faint as they are.
+- **Inferred:** letters with a shadow of their own do not cast their shape's as well; all letters of a box with the same shadow cast one,
+  no darker where they meet, scaled and skewed about one point of them all (tdf114848.pptx); it turns with the shape by
+  `rotWithShape`, and is not mirrored with it, for words are not. Not asked of PowerPoint.
+- **LibreOffice 26.8** draws no shadow a run states, and does draw a bare shape's under its words. `layoutProfile: 'libreoffice'` does the same.
+- **HTML** has it as `text-shadow`, with a blur of two sigmas, stated in the frame the words are turned in (`shadowOfTurnedWords`), and as
+  `filter:drop-shadow` for letters with a gradient. One that is scaled or skewed is a loss there.
+- **A .docx** written from a deck has it as `w14:shadow`, and the words of a drawing as `a:effectLst`. **Not read:** Word's own `w14:shadow`.
+- **In the code** `RunProperties.letterShadow`; `src/layout/letter-shadows.ts` lays shapes of nothing but a shadow under the lines of a
+  box; `src/layout/placed-glyphs.ts` says where each letter stands, for it and for SVG, which had that to itself.
+- **Counted:** 14 of 2283 corpus files change in PDF, 13 to the eye, 12 of them decks; 16 in HTML. The ten that change most looked at beside the old page and
+  LibreOffice's: 45545_Comment.pptx and its two copies (yellow words over blue with a black shadow, as PowerPoint wrote it), keyframes,
+  aascu, customGeo, tdf114848, alterman_security, GeomLec1, bnc862510_5 (as LibreOffice's now), tdf143476 (as LibreOffice's now). All
+  pass veraPDF as PDF/A-1b and PDF/A-2b.
+- **Checks:** `tests/letter-shadows.test.ts` (new, 23 cases).
+- **Skills:** none. **Docs:** `scope.md`.
 
 ### The outer spaces of a box's words — 2026-12-24, reamkit 1.40.1 (v1 after words that do not wrap)
 
@@ -5342,7 +5367,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 ### What a deck asks for and does not get is a loss — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** each kind of thing the slide readers skip is told once a deck, with the first slide that has it: of words, a
-  shadow, glow, reflection, inner shadow, bevel or camera of their own, letters one under another (`wordArtVert`),
+  shadow (drawn since), glow, reflection, inner shadow, bevel or camera of their own, letters one under another (`wordArtVert`),
   `fontAlgn` other than the baseline where sizes differ, a fill of more than one colour, no fill, a line round the letters,
   a line through them and a wavy underline; of shapes, a hatch, a compound line (drawn since) and a line in a gradient or a hatch
   (drawn in the colour it comes to, where it was the theme's or black); of pictures, the recolourings, the fill behind,
@@ -5523,10 +5548,9 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   one it falls on, or cut into dots.
 - **HTML** gave the first gradient of every shape the name `grad0`: on a page with several, all but the first took its
   colours. Each has a name of its own.
-- **A loss** now, `shapes`, `dropped`: the shadow of the words of a shape with no fill and no line (27 shapes in 6 corpus
-  decks; LibreOffice draws it, softened).
-- **Open:** a shadow stated for letters themselves (`a:effectLst` in `a:rPr`, 280 runs in 12 decks) is not drawn, nor told.
-  Excel and Word round the
+- **The shadow of words**, a bare shape's (27 shapes in 6 corpus decks) and one stated for letters (280 runs in 12 decks): see "The
+  shadow of letters".
+- **Open:** Excel and Word round the
   corners of a line that states no join; Ream points them, in the shadow as in the line.
 - **Counted:** of 496 decks, 1133 Word files and 654 workbooks 31 change, 28 to the eye: 18 decks, 12 Word files and one
   workbook. Every one is nearer to LibreOffice's page, but for tdf114848.pptx, slide 3, whose skewed shadow

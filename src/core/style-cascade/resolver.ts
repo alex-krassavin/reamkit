@@ -547,6 +547,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
   const scriptType = override.scriptType ?? base.scriptType;
   const latinForm = override.latinForm ?? base.latinForm;
   const textOutline = override.textOutline ?? base.textOutline;
+  const letterShadow = override.letterShadow ?? base.letterShadow;
   // Two lines through the words that a layer takes away again leave none.
   const undone = override.doubleStrike === false && base.doubleStrike === true;
   const doubleStrike = override.doubleStrike ?? base.doubleStrike;
@@ -623,6 +624,7 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
       ? { highlightColorHex: override.highlightColorHex ?? base.highlightColorHex }
       : {}),
     ...(textOutline !== undefined && textOutline.widthPt > 0 ? { textOutline } : {}),
+    ...(letterShadow !== undefined ? { letterShadow } : {}),
     ...((override.letterSpacingPt ?? base.letterSpacingPt) !== undefined
       ? { letterSpacingPt: override.letterSpacingPt ?? base.letterSpacingPt }
       : {}),

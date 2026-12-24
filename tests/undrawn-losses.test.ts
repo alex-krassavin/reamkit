@@ -66,13 +66,6 @@ function lossesOf(slides: ReadonlyArray<string>): ReadonlyArray<string> {
 describe('what a slide asks for and does not get', () => {
   it.each([
     [
-      'a shadow under its words',
-      shape({
-        runs: run(effects('<a:outerShdw dist="38100"><a:srgbClr val="000000"/></a:outerShdw>')),
-      }),
-      'dropped: the shadow of a shape’s words',
-    ],
-    [
       'a glow round its words',
       shape({ runs: run(effects(glow(101600))) }),
       'dropped: the glow of a shape’s words',

@@ -201,23 +201,3 @@ describe('a shadow in an SVG and on a page of HTML', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
-
-describe('the shadow of a shape with neither a fill nor a line', () => {
-  const words = (props: string): Uint8Array =>
-    buildPptx([
-      shape(props).replace(
-        '</p:sp>',
-        '<p:txBody><a:bodyPr/><a:p><a:r><a:t>Hx</a:t></a:r></a:p></p:txBody></p:sp>',
-      ),
-    ]);
-  const lossesOf = async (deck: Uint8Array): Promise<Array<string>> =>
-    (await Ream.parse(deck).convertWithReport('pdf', { fonts: FONTS })).losses.map((l) => l.detail);
-
-  it('is that of its words, and is said to be left out', async () => {
-    const left = 'the shadow the words of a shape cast that has no fill and no line';
-    expect(await lossesOf(words(`<a:noFill/>${cast(0)}`))).toEqual([left]);
-    expect(await lossesOf(words(`<a:noFill/>${pen()}${cast(0)}`))).toEqual([]);
-    expect(await lossesOf(words(`${solid('0000FF')}${cast(0)}`))).toEqual([]);
-    expect(await lossesOf(buildPptx([shape(`<a:noFill/>${cast(0)}`)]))).toEqual([]);
-  });
-});

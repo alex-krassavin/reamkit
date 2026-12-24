@@ -72,10 +72,6 @@ export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
     for (const effect of shape.undrawnEffects ?? []) {
       tell('dropped', FEATURES.shapes, `the ${effect} of a shape`);
     }
-    if (wordsCastShadow(shape)) {
-      const words = 'the shadow the words of a shape cast that has no fill and no line';
-      tell('dropped', FEATURES.shapes, words);
-    }
     if (shape.fill.ofPattern) {
       tell('degraded', FEATURES.shapes, 'a hatch in a shape is drawn as the tint it comes to');
     }
@@ -129,14 +125,3 @@ export function tellUnwritten(
     tell('degraded', FEATURES.shapes, detail);
   }
 }
-
-// §20.1.8.45 — with nothing else of the shape to be seen, its words cast the shadow.
-function wordsCastShadow({ shadow, fill, line, text, children }: ShapeBlock): boolean {
-  if (!shadow || shadow.alpha <= 0 || children !== undefined) return false;
-  if (fill.kind !== 'none' || (line && buildStroke(line))) return false;
-  return text?.content.some(hasWords) === true;
-}
-
-const hasWords = (element: BodyElement): boolean =>
-  element.kind === 'paragraph' &&
-  element.paragraph.runs.some((run) => 'text' in run && String(run.text).trim() !== '');

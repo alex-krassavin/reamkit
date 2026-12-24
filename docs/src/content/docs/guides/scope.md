@@ -1038,7 +1038,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   drawn as the lines it is, but for a broken one, and in HTML round a picture only a double one. The arrowheads, diamonds and dots a line ends in
   are as large as Office draws them, here and in every other format.
 - **Shadows** — a shape's own, else the one its style names in the theme
-  (`a:effectRef`), else its layout or master shape's. A glow, a reflection, a
+  (`a:effectRef`), else its layout or master shape's; that of letters, and of the words of
+  a shape with neither a fill nor a line, but for one that is skewed in HTML. A glow, a reflection, a
   soft edge, an inner shadow, a bevel and a 3-D camera are not drawn: each is
   reported as a loss, in a `.docx` and an `.xlsx` as well. Only words that a camera
   turns without looking at them from the side (`a:scene3d` in `a:bodyPr`) are turned.
@@ -1048,7 +1049,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   PDF, SVG and HTML; a `.docx` has the colour at its middle. Under the `libreoffice`
   profile letters outside WordArt are of one colour, as LibreOffice draws them.
 - **What is drawn otherwise than the deck asks** is reported as a loss, once a kind
-  and with the first slide that has it: the shadow or glow of the words themselves,
+  and with the first slide that has it: the glow of the words themselves,
   letters one under another, a look from the side, letters of several sizes aligned
   by anything but their baseline, a line through them drawn twice, a hatch, a broken
   line of two or one in a gradient, another hue for a picture, a mirrored EMF or WMF and the

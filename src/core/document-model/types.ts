@@ -325,6 +325,8 @@ export interface RunProperties {
    * line shows the whole of it.
    */
   readonly textGradient?: ShapeGradient;
+  /** §20.1.8.45 `a:rPr/a:effectLst/a:outerShdw` — the shadow of the letters, whatever their shape casts. */
+  readonly letterShadow?: ShapeShadow;
   /** §21.1.2.3.9 `a:rPr/a:effectLst` — what is asked of the letters and not drawn; none, by an empty one. */
   readonly undrawnEffects?: ReadonlyArray<UndrawnEffect>;
 }

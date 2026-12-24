@@ -117,21 +117,26 @@ function isSeen(effect: PoNode, colors: ColorResolver): boolean {
   return alpha === undefined || alpha.val > 0;
 }
 
+/** What a run or a table asks of its letters: their shadow, and what else, none of which is drawn. */
+export interface EffectsOfWords {
+  readonly shadow?: ShapeShadow;
+  /** None where the list is empty. */
+  readonly undrawn: ReadonlyArray<UndrawnEffect>;
+}
+
 /**
- * What a run's `a:effectLst` asks of its letters, none of which is drawn.
+ * The effects an `a:effectLst` asks of words.
  *
- * @param rPr    The run's properties, `a:rPr` or a level's `a:defRPr`.
+ * @param holder The properties it stands in, a run's `a:rPr`, a level's `a:defRPr` or a table's.
  * @param colors The colours the names of a scheme stand for.
- * @returns The effects, none where the list is empty; `undefined` where there is no list.
+ * @returns The effects; `undefined` where there is no list.
  */
-export function effectsOfWords(
-  rPr: PoNode,
-  colors: ColorResolver,
-): ReadonlyArray<UndrawnEffect> | undefined {
-  const list = childOf(rPr, 'a:effectLst') ?? childOf(rPr, 'a:effectDag');
+export function effectsOfWords(holder: PoNode, colors: ColorResolver): EffectsOfWords | undefined {
+  const list = childOf(holder, 'a:effectLst') ?? childOf(holder, 'a:effectDag');
   if (!list) return undefined;
   const cast = childOf(list, 'a:outerShdw');
-  return [...(cast && isSeen(cast, colors) ? ['shadow' as const] : []), ...undrawnIn(list, colors)];
+  const shadow = cast && isSeen(cast, colors) ? shadowOf(cast, colors) : undefined;
+  return { ...(shadow ? { shadow } : {}), undrawn: undrawnIn(list, colors) };
 }
 
 const isAskew = (rot: PoNode | undefined): boolean =>

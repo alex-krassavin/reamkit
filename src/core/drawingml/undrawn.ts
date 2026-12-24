@@ -296,6 +296,8 @@ export function tellOfTable(
   const own =
     (tblPr && effectsOfWords(tblPr, colors)) ?? (stated && effectsOfWords(stated, colors));
   const named = shapeEffects(undefined, ground, colors, effects);
-  const lent = [...(named.shadow ? ['shadow'] : []), ...(named.undrawnEffects ?? [])];
-  for (const effect of own ?? lent) tell('dropped', FEATURES.tables, `the ${effect} of a table`);
+  const { shadow, undrawn = [] } = own ?? { ...named, undrawn: named.undrawnEffects };
+  for (const effect of [...(shadow ? ['shadow'] : []), ...undrawn]) {
+    tell('dropped', FEATURES.tables, `the ${effect} of a table`);
+  }
 }

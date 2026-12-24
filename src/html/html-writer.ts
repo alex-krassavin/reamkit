@@ -35,6 +35,7 @@ import type {
   Run,
   ShapeBlock,
   ShapeDash,
+  ShapeShadow,
   ShapeTextBody,
   ShapeTransform,
   Table,
@@ -88,7 +89,7 @@ import { metafileSvg } from '@/html/metafile-svg';
 import { BEHIND_THE_PAGES, webPicture } from '@/core/web-picture';
 import { gradientBoxOf, hasFadingStops, pathsBox } from '@/core/drawingml/gradient-axis';
 import { outerSpaces } from '@/core/drawingml/outer-spaces';
-import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
+import { castShadow, shadowParts, shadowSigma } from '@/core/drawingml/shape-shadow';
 import { pictureFilter } from '@/core/drawingml/picture-filter';
 import { pictureSvgDef, shadowSvg } from '@/core/drawingml/shadow-svg';
 import { languageTag } from '@/core/language-tag';
@@ -111,6 +112,8 @@ import {
   inItsRoom,
   isInItsRoom,
   reachOf,
+  shadowOfTurnedWords,
+  styleTurnOf,
   turnDegrees,
   unwrappedCss,
   wordsBoxCss,
@@ -439,6 +442,8 @@ interface EmitCtx {
   readonly isExcel?: true;
   /** The program whose rules set the text of the document. */
   readonly typesetBy: FlowDoc['typesetBy'];
+  /** In a shape: a shadow its words state, as a style sheet that turns them has to say it. */
+  readonly turnedShadow?: (shadow: ShapeShadow) => ShapeShadow;
 }
 
 /** A document's text, section by section: each has its own document grid (§17.6.5). */
@@ -1163,7 +1168,22 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
   // What is below its words gives way to them before the frame of any other Word box grows.
   const givesWay = isStretched && !isFitted && text.vertical === undefined;
   const roomPt = givesWay ? (text.insetBottom ?? DEFAULT_INSET_TB_PT) : undefined;
-  const { words, below } = boxWords(text, roomPt, ctx);
+  // §20.1.8.45 — with nothing else of the shape to be seen, its words cast its shadow.
+  const isBare = !isFilled && !strokeStyle && !shape.behindPicture;
+  const ofWords = shape.shadow && isBare ? shape.shadow : undefined;
+  tellOfShadow(ofWords, ctx);
+  const turnedShadow = (shadow: ShapeShadow, turn = shape.transform): ShapeShadow =>
+    shadowOfTurnedWords(shadow, turn ?? {}, styleTurnOf(shape, text, grows));
+  const castByWords = ofWords
+    ? shadowOfWordsCss(turnedShadow(ofWords), 'letters')
+        .map((css) => `;${css}`)
+        .join('')
+    : '';
+  const { words, below } = boxWords(text, roomPt, {
+    ...ctx,
+    // Words are not mirrored with their shape, so neither is a shadow of their own.
+    turnedShadow: (own) => turnedShadow(own, { rotation60k: shape.transform?.rotation60k ?? 0 }),
+  });
   if (text.cameraTurn60k) {
     // §20.1.5.5 — about the middle of the words themselves.
     const degrees = turnDegrees({ rotation60k: text.cameraTurn60k });
@@ -1183,10 +1203,10 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
     : undefined;
   const open = grown
     ? `<div style="${grown.box}"><div style="${grown.drawing}">${inItsRoom(drawn, shape)}</div>` +
-      `<div style="${grown.words};${flow}">`
+      `<div style="${grown.words};${flow}${castByWords}">`
     : `<div style="position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt;max-width:100%">` +
       `<div style="position:absolute;left:0;top:0">${drawn}</div>` +
-      `<div style="position:absolute;${wordsBoxCss(shape, text)};${flow}${isCut ? ';overflow:hidden' : ''}">`;
+      `<div style="position:absolute;${wordsBoxCss(shape, text)};${flow}${isCut ? ';overflow:hidden' : ''}${castByWords}">`;
   const whole = [open, ...words, '</div></div>'].join('\n');
   // The words of a shape that is a link look like any others.
   const look = 'color:inherit;text-decoration:none';
@@ -1626,7 +1646,7 @@ function runHtml(run: Run, p: Paragraph, ctx: EmitCtx): string {
   // §18.8.31 — a number format's fill and blanks (CELL_PIECES_CSS), in the
   // run's own font: that is what their width is measured in.
   if (run.fillChar !== undefined || run.blankWidthOf !== undefined) {
-    const css = runCss(resolveRunProperties(run.properties, p.properties, EMPTY_STYLE_SHEET));
+    const css = runCss(resolveRunProperties(run.properties, p.properties, EMPTY_STYLE_SHEET), ctx);
     const styleAttr = css ? ` style="${escapeAttr(css)}"` : '';
     if (run.fillChar !== undefined) {
       // A fill of spaces draws nothing: the room is all it takes.
@@ -1675,10 +1695,11 @@ function lettersHtml(
   const place = script && scriptPlaceOf(script, r, ctx);
   const style = [
     ...(place ? [`vertical-align:${fmt(place.risePt)}pt`] : []),
-    runCss(place ? { ...r, fontSizePt: pt(place.sizePt) } : r),
+    runCss(place ? { ...r, fontSizePt: pt(place.sizePt) } : r, ctx),
     ...(ctx.slides && asksForKerning(r) ? ['font-kerning:normal'] : []),
     ...(!place && takesNoRoom(r, ctx.letters) ? ['line-height:0'] : []),
   ].join(';');
+  tellOfShadow(r.letterShadow, ctx);
   const dir = r.rtl ? ' dir="rtl"' : '';
   const shown =
     r.smallCaps && !r.caps ? smallCapitalsHtml(text, r, place?.sizePt, ctx) : textHtml(text);
@@ -1784,7 +1805,7 @@ function faceCss(r: ResolvedRunProperties): Array<string> {
   return family ? [`font-family:${fontStack(family)}`, size] : [size];
 }
 
-function runCss(r: ResolvedRunProperties): string {
+function runCss(r: ResolvedRunProperties, ctx: Pick<EmitCtx, 'turnedShadow'>): string {
   const css = faceCss(r);
   if (r.bold) css.push('font-weight:700');
   if (r.italic) css.push('font-style:italic');
@@ -1816,10 +1837,40 @@ function runCss(r: ResolvedRunProperties): string {
   if (r.textOutline) {
     css.push(`-webkit-text-stroke:${fmt(r.textOutline.widthPt)}pt #${r.textOutline.colorHex}`);
   }
+  if (r.letterShadow) {
+    // A fill cut out of the run's ground lies under a shadow of its text.
+    const isSwept = r.textGradient !== undefined && alpha > 0 && behind === undefined;
+    const shadow = ctx.turnedShadow?.(r.letterShadow) ?? r.letterShadow;
+    css.push(...shadowOfWordsCss(shadow, isSwept ? 'ground' : 'letters', alpha / 255));
+  }
   // §17.3.2.32 / §17.3.2.15 — the run's own background, its shading or its
   // highlight, which the page draws and this did not.
   if (behind !== undefined) css.push(`background-color:#${behind}`);
   return css.join(';');
+}
+
+/**
+ * §20.1.8.45 — the shadow of letters. One that is scaled or skewed is none: a style
+ * sheet would have it as large as the letters, over them.
+ *
+ * @param shadow The shadow.
+ * @param by     What casts it: the letters, or a ground that is cut to them.
+ * @param seen   How opaque they are themselves, `0..1`.
+ */
+function shadowOfWordsCss(shadow: ShapeShadow, by: 'letters' | 'ground', seen = 1): Array<string> {
+  if (shadow.warp) return [];
+  // The blur of a style sheet is two of its Gaussian's sigmas.
+  const lengths = [shadow.dxPt, shadow.dyPt, 2 * shadowSigma(shadow.blurPt)];
+  const color = cssColor(shadow.colorHex, shadow.alpha * seen);
+  const cast = `${lengths.map((v) => `${fmt(v)}pt`).join(' ')} ${color}`;
+  return [by === 'letters' ? `text-shadow:${cast}` : `filter:drop-shadow(${cast})`];
+}
+
+/** Tells, once, of a shadow {@link shadowOfWordsCss} has none of. */
+function tellOfShadow(shadow: ShapeShadow | undefined, ctx: EmitCtx): void {
+  const detail = 'a shadow of letters that is scaled or skewed';
+  if (!shadow?.warp || ctx.losses.some((loss) => loss.detail === detail)) return;
+  ctx.losses.push({ severity: 'dropped', feature: FEATURES.text, detail });
 }
 
 const hexByte = (n: number): string => n.toString(16).padStart(2, '0');
@@ -2493,7 +2544,7 @@ function cellHashes(cell: TableCell): string {
   const run = para?.runs[0];
   const css =
     para && run
-      ? runCss(resolveRunProperties(run.properties, para.properties, EMPTY_STYLE_SHEET))
+      ? runCss(resolveRunProperties(run.properties, para.properties, EMPTY_STYLE_SHEET), {})
       : '';
   return (
     `<p><span class="nf-hashes"${css ? ` style="${escapeAttr(css)}"` : ''}` +

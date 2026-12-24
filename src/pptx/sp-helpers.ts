@@ -173,7 +173,7 @@ export function rPrToRunProps(
   const underlineColorHex = ruledIn && meanPaint(ruledIn, colors)?.colorHex;
   const underline = u === undefined ? undefined : drawingUnderline(u);
   const script = drawingScript(poAttr(rPr, 'baseline'));
-  const undrawnEffects = effectsOfWords(rPr, colors);
+  const effects = effectsOfWords(rPr, colors);
   const strike = poAttr(rPr, 'strike');
   return {
     ...(b !== undefined ? { bold: b } : {}),
@@ -199,7 +199,8 @@ export function rPrToRunProps(
       ? { strike: strike !== 'noStrike', doubleStrike: strike === 'dblStrike' }
       : {}),
     ...capsOf(poAttr(rPr, 'cap')),
-    ...(undrawnEffects ? { undrawnEffects } : {}),
+    ...(effects?.shadow ? { letterShadow: effects.shadow } : {}),
+    ...(effects ? { undrawnEffects: effects.undrawn } : {}),
   };
 }
 
@@ -241,7 +242,10 @@ export function layerRunProps(base: RunProperties, next: RunProperties): RunProp
   // The letters' fill is one property: what is under a stated one is gone whole.
   const { textAlpha: _alpha, textGradient: _sweep, ...unpainted } = base;
   const painted = next.colorHex !== undefined || next.textAlpha !== undefined;
-  const merged = { ...(painted ? unpainted : base), ...next };
+  const kept = painted ? unpainted : base;
+  // So are their effects: a list with no shadow in it takes away the one under it.
+  const { letterShadow: _shadow, ...unshaded } = kept;
+  const merged: RunProperties = { ...(next.undrawnEffects ? unshaded : kept), ...next };
   if (!base.fontFamily || !next.fontFamily) return merged;
   return { ...merged, fontFamily: { ...base.fontFamily, ...next.fontFamily } };
 }

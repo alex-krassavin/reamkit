@@ -1,13 +1,14 @@
 // §20.1.7.6 `a:xfrm` — a turned shape in HTML: the room it takes on the page, and how its words
 // stand in it. The sums are the page layout's own (`emitShapeText` in layout/styled-layout).
 
-import type { ShapeBlock, ShapeTextBody } from '@/core/document-model';
+import type { ShapeBlock, ShapeShadow, ShapeTextBody, ShapeTransform } from '@/core/document-model';
 import { fmt } from '@/html/css-number';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
   quarterTurns,
 } from '@/core/drawingml/shape-render';
+import { castShadow } from '@/core/drawingml/shape-shadow';
 
 /** A box's size, in points. */
 interface Size {
@@ -260,4 +261,40 @@ function sideOfWords(text: ShapeTextBody): 'left' | 'center' | 'right' {
 export function unwrappedCss(text: ShapeTextBody): string {
   const side = { left: 'flex-start', center: 'center', right: 'flex-end' }[sideOfWords(text)];
   return `align-self:${side};inline-size:max-content;min-inline-size:100%;white-space:nowrap`;
+}
+
+/** How far a style sheet turns the words of a shape, clockwise in degrees. */
+export function styleTurnOf(shape: ShapeBlock, text: ShapeTextBody, grows: boolean): number {
+  const turns = quartersInRoom(shape, text) ?? 0;
+  const byBox = grows
+    ? (turns + (text.vertical ? 1 : 0)) % 4 >= 2
+      ? 180
+      : 0
+    : turnOfWords(shape, text).degrees;
+  return byBox + turnDegrees({ rotation60k: text.cameraTurn60k ?? 0 });
+}
+
+/**
+ * §20.1.8.45 — the shadow of a shape's words as a style sheet has to state it. What turns the
+ * words there turns their shadow with them, which falls on the page as the file has it.
+ *
+ * @param shadow    The shadow as the file states it.
+ * @param turn      How what casts it is turned and mirrored.
+ * @param styleTurn How far the style sheet turns the words (see {@link styleTurnOf}).
+ * @returns The shadow in the frame of the words. One scaled or skewed is left as it is.
+ */
+export function shadowOfTurnedWords(
+  shadow: ShapeShadow,
+  turn: ShapeTransform,
+  styleTurn: number,
+): ShapeShadow {
+  if (shadow.warp) return shadow;
+  const { dxPt: x, dyPt: y } = castShadow(
+    shadow,
+    { paths: [], transform: [1, 0, 0, 1, 0, 0] },
+    turn,
+  );
+  const rad = (-styleTurn * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(rad), Math.sin(rad)];
+  return { ...shadow, dxPt: x * cos - y * sin, dyPt: x * sin + y * cos };
 }

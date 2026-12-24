@@ -85,7 +85,7 @@ import { framedChart } from '@/core/document-model/chart-frame';
 import { FEATURES, pt } from '@/core/ir';
 import { chartAtScale } from '@/core/drawingml/chart-scale';
 import { chartSpaceLosses, chartSpaceXml } from '@/core/drawingml/chart-serializer';
-import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
+import { gradFillXml, letterShadowXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { drawnGradient, mixesOnCurve } from '@/core/drawingml/office-shade';
 import { outerSpaces } from '@/core/drawingml/outer-spaces';
 import {
@@ -4309,6 +4309,7 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   if (lang) out.push(lang);
   // §17.3.2.36 — the style separator's mark, after the language.
   if (r.specVanish === true) out.push('<w:specVanish/>');
+  if (r.letterShadow) out.push(letterShadowXml(r.letterShadow));
   // [MS-DOCX] `w14:textOutline` — a line drawn round the glyphs themselves.
   if (r.textOutline?.widthPt === 0) {
     out.push('<w14:textOutline w14:w="0"><w14:noFill/></w14:textOutline>');

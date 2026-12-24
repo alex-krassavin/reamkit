@@ -11,7 +11,7 @@ import type {
   UnderlineStyle,
 } from '@/core/document-model';
 
-import { gradFillXml, srgbXml } from '@/core/drawingml/fill-xml';
+import { gradFillXml, shadowXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { EMU_PER_PT } from '@/core/drawingml/shape-render';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { escapeAttr, escapeXml } from '@/core/xml-escape';
@@ -305,6 +305,7 @@ function runPrXml(tag: 'a:rPr' | 'a:endParaRPr', r: RunProperties, symbolFont?: 
   const { ascii, eastAsia, cs } = r.fontFamily ?? {};
   const inner =
     letterPaint(r) +
+    shadowXml(r.letterShadow) +
     (r.highlightColorHex !== undefined
       ? `<a:highlight>${srgbXml(r.highlightColorHex, undefined)}</a:highlight>`
       : '') +

@@ -1,0 +1,319 @@
+import { readFileSync } from 'node:fs';
+
+import { strFromU8, unzipSync } from 'fflate';
+import { describe, expect, it } from 'vitest';
+
+import { buildPptx } from './fixtures/build-pptx';
+import { softShadow } from './fixtures/read-shadow';
+import type { RunProperties } from '@/core/document-model';
+import type { LayoutProfile } from '@/layout/styled-layout';
+import { Ream } from '@/core/converter/ream';
+import { drawnParagraphsXml } from '@/core/drawingml/text-xml';
+
+// §20.1.8.45 `a:outerShdw` in an `a:rPr`, and that of a shape with neither a fill
+// nor a line. In Excel's print of our probe dml1 the first is a copy of the letters,
+// 6 pt off at 45° as stated; in that of shd1 the second is one of the words.
+
+const FONTS = {
+  regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')),
+};
+const HARD = 'blurRad="0" dist="127000" dir="0"';
+const effects = (attrs: string, hex = 'FF00FF', mods = ''): string =>
+  `<a:effectLst><a:outerShdw ${attrs}><a:srgbClr val="${hex}">${mods}</a:srgbClr></a:outerShdw></a:effectLst>`;
+const GLOW = '<a:effectLst><a:glow rad="63500"><a:srgbClr val="FF0000"/></a:glow></a:effectLst>';
+const solid = (hex: string): string => `<a:solidFill><a:srgbClr val="${hex}"/></a:solidFill>`;
+
+interface Look {
+  readonly rPr?: string;
+  readonly attrs?: string;
+  readonly under?: string;
+  readonly spPr?: string;
+  readonly body?: string;
+  readonly xfrm?: string;
+  readonly text?: string;
+}
+const box = (look: Look = {}): string => {
+  const { rPr = '', attrs = '', under = '', spPr = '', body = '', xfrm = '', text = 'HI' } = look;
+  return (
+    '<p:sp><p:nvSpPr><p:cNvPr id="5" name="B"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>' +
+    `<a:xfrm ${xfrm}><a:off x="1270000" y="1270000"/><a:ext cx="2540000" cy="1270000"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${spPr}</p:spPr><p:txBody><a:bodyPr>${body}</a:bodyPr>` +
+    `<a:lstStyle><a:lvl1pPr><a:defRPr>${under}</a:defRPr></a:lvl1pPr></a:lstStyle>` +
+    text
+      .split('|')
+      .map((t) => `<a:p><a:r><a:rPr sz="4000" ${attrs}>${rPr}</a:rPr><a:t>${t}</a:t></a:r></a:p>`)
+      .join('') +
+    '</p:txBody></p:sp>'
+  );
+};
+const deckOf = (look: Look): Uint8Array => buildPptx([box(look)], { layoutMaster: {} });
+
+const wordsOf = (look: Look): RunProperties => {
+  const [shape] = Ream.parse(deckOf(look)).flow.body.filter((el) => el.kind === 'shape');
+  const [inner] = shape!.shape.text!.content;
+  if (inner?.kind !== 'paragraph') throw new Error('no words');
+  return inner.paragraph.runs[0]!.properties;
+};
+
+interface Box {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+type Matrix = ReadonlyArray<number>;
+
+/** The box of a path's points where a matrix takes them. */
+function boxOf(d: string, [a, b, c, e, f, g]: Matrix): Box {
+  const n = [...d.matchAll(/-?[\d.]+/g)].map((m) => Number(m[0]));
+  const xs: Array<number> = [];
+  const ys: Array<number> = [];
+  for (let i = 0; i + 1 < n.length; i += 2) {
+    xs.push(a! * n[i]! + c! * n[i + 1]! + f!);
+    ys.push(b! * n[i]! + e! * n[i + 1]! + g!);
+  }
+  return {
+    x0: Math.min(...xs),
+    y0: Math.min(...ys),
+    x1: Math.max(...xs),
+    y1: Math.max(...ys),
+  };
+}
+const joined = (boxes: ReadonlyArray<Box>): Box => ({
+  x0: Math.min(...boxes.map((b) => b.x0)),
+  y0: Math.min(...boxes.map((b) => b.y0)),
+  x1: Math.max(...boxes.map((b) => b.x1)),
+  y1: Math.max(...boxes.map((b) => b.y1)),
+});
+const numbers = (list: string): Array<number> => list.split(' ').map(Number);
+
+/** The letters of a page and the shadows under them, by their boxes; turned lines are left turned back. */
+async function drawn(
+  look: Look,
+  layoutProfile?: LayoutProfile,
+): Promise<{ letters: Box; shadows: Array<Box>; svg: string }> {
+  const svg = strFromU8(
+    await Ream.parse(deckOf(look)).convert('svg', {
+      fonts: FONTS,
+      ...(layoutProfile ? { layoutProfile } : {}),
+    }),
+  );
+  const glyphs = new Map(
+    [...svg.matchAll(/<path id="(g[^"]+)" d="([^"]+)"/g)].map((m) => [m[1]!, m[2]!]),
+  );
+  const letters = [
+    ...svg.matchAll(/<g transform="matrix\(([^)]+)\)" fill="[^"]+">((?:<use[^>]*>)+)<\/g>/g),
+  ].flatMap(([, matrix, uses]) =>
+    [...uses!.matchAll(/href="#([^"]+)"(?: x="([^"]+)")?/g)].map((use) => {
+      const [a, b, c, d, e, f] = numbers(matrix!) as [
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+      ];
+      const x = Number(use[2] ?? 0);
+      return boxOf(glyphs.get(use[1]!)!, [a, b, c, d, e + a * x, f + b * x]);
+    }),
+  );
+  const shadows = [
+    ...svg.matchAll(
+      /<g opacity="[\d.]+"[^>]*><path d="([^"]+)" fill="#[^>]*matrix\(([^)]+)\)"\/>/g,
+    ),
+  ].map((m) => boxOf(m[1]!, numbers(m[2]!)));
+  return { letters: joined(letters), shadows, svg };
+}
+const expectBox = (box: Box | undefined, want: Box, digits = 1): void => {
+  for (const side of ['x0', 'y0', 'x1', 'y1'] as const) {
+    expect(box?.[side], side).toBeCloseTo(want[side], digits);
+  }
+};
+const moved = (b: Box, dx: number, dy: number): Box => ({
+  x0: b.x0 + dx,
+  y0: b.y0 + dy,
+  x1: b.x1 + dx,
+  y1: b.y1 + dy,
+});
+
+describe('the shadow a run states for its letters', () => {
+  it('goes over the one of the level, whatever effects it states', () => {
+    const under = effects(HARD, '00FF00');
+    expect(wordsOf({ under }).letterShadow?.colorHex).toBe('00FF00');
+    expect(wordsOf({ under, rPr: effects(HARD) }).letterShadow?.colorHex).toBe('FF00FF');
+    expect(wordsOf({ under, rPr: '<a:effectLst/>' }).letterShadow).toBeUndefined();
+    expect(wordsOf({ under, rPr: GLOW }).letterShadow).toBeUndefined();
+    const clear = effects(HARD, '000000', '<a:alpha val="0"/>');
+    expect(wordsOf({ rPr: clear }).letterShadow).toBeUndefined();
+  });
+
+  it('is a copy of them where it says, one for all the lines of a box', async () => {
+    const { letters, shadows } = await drawn({ rPr: effects(HARD), text: 'HI|HI' });
+    expect(shadows).toHaveLength(1);
+    expectBox(shadows[0], moved(letters, 10, 0));
+  });
+
+  it('is a picture in greys where it is soft', async () => {
+    const soft = effects('blurRad="127000" dist="0"');
+    const { letters } = await drawn({ rPr: soft });
+    const pdf = await Ream.parse(deckOf({ rPr: soft })).convert('pdf', { fonts: FONTS });
+    const { x, width, values } = softShadow(pdf);
+    // As far out as the blur can be seen: three sigmas of 0.338 of its radius.
+    expect(x).toBeLessThan(letters.x0 - 8);
+    expect(x + width).toBeGreaterThan(letters.x1 + 8);
+    expect(Math.max(...values)).toBeGreaterThan(100);
+  });
+
+  it('falls off to the turned side with a turned box, unless it is held to the page', async () => {
+    const quarter = { xfrm: 'rot="5400000"' };
+    const at = async (attrs: string): Promise<Box> =>
+      (await drawn({ ...quarter, rPr: effects(attrs) })).shadows[0]!;
+    const still = await at('blurRad="0" dist="0"');
+    expectBox(await at(HARD), moved(still, 0, 10));
+    expectBox(await at(`${HARD} rotWithShape="0"`), moved(still, 10, 0));
+  });
+
+  it('has the lines under them and through them', async () => {
+    const plain = (await drawn({ rPr: effects(HARD) })).shadows;
+    const ruled = await drawn({ rPr: effects(HARD), attrs: 'u="sng"' });
+    expect(plain).toHaveLength(1);
+    expect(ruled.shadows).toHaveLength(1);
+    expect(ruled.shadows[0]!.y1).toBeGreaterThan(plain[0]!.y1 + 2);
+  });
+
+  it('is scaled about the point it names', async () => {
+    const half = `${HARD} sy="50000" algn="bl"`;
+    const { letters, shadows } = await drawn({ rPr: effects(half) });
+    const middle = (letters.y0 + letters.y1) / 2;
+    expectBox(shadows[0], moved({ ...letters, y0: middle }, 10, 0));
+  });
+
+  it('follows letters bent on a path', async () => {
+    const body = '<a:prstTxWarp prst="textWave1"><a:avLst/></a:prstTxWarp>';
+    const { letters, shadows } = await drawn({ rPr: effects(HARD), body });
+    expectBox(shadows[0], moved(letters, 10, 0));
+  });
+
+  it('is as faint as the letters', async () => {
+    const half = `<a:solidFill><a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr></a:solidFill>`;
+    const { svg } = await drawn({ rPr: half + effects(HARD) });
+    expect(svg).toMatch(/fill="#FF00FF" fill-opacity="0.5"/);
+  });
+
+  it('is none in LibreOffice, bent or level', async () => {
+    const body = '<a:prstTxWarp prst="textWave1"><a:avLst/></a:prstTxWarp>';
+    const rPr = effects(HARD);
+    expect((await drawn({ rPr }, 'libreoffice')).shadows).toEqual([]);
+    expect((await drawn({ rPr, body }, 'libreoffice')).shadows).toEqual([]);
+  });
+
+  it('is told no more, and the effects beside it are', () => {
+    const lossesOf = (look: Look): Array<string> =>
+      Ream.parse(deckOf(look)).losses.map((l) => l.detail);
+    expect(lossesOf({ rPr: effects(HARD) })).toEqual([]);
+    expect(lossesOf({ rPr: GLOW })).toEqual(['the glow of a shape’s words']);
+  });
+});
+
+describe('the shadow of a shape with neither a fill nor a line', () => {
+  const bare = `<a:noFill/>${effects(HARD)}`;
+
+  it.each(['word', 'libreoffice'] as const)('is one of its words under %s', async (profile) => {
+    const { letters, shadows } = await drawn({ spPr: bare }, profile);
+    expect(shadows).toHaveLength(1);
+    expectBox(shadows[0], moved(letters, 10, 0));
+  });
+
+  it('is of the shape alone where there is more of it to be seen', async () => {
+    const filled = await drawn({ spPr: solid('00FFFF') + effects(HARD) });
+    expect(filled.shadows).toHaveLength(1);
+    expect(filled.shadows[0]!.x1 - filled.shadows[0]!.x0).toBeCloseTo(200, 1);
+    const lined = await drawn({
+      spPr: `<a:noFill/><a:ln>${solid('00FFFF')}</a:ln>${effects(HARD)}`,
+    });
+    expect(lined.shadows).toHaveLength(0);
+    expect(lined.svg).toMatch(/<g opacity="1"><path d="[^"]+" fill="none" stroke="#FF00FF"/);
+  });
+
+  it('gives way to the one the letters state', async () => {
+    const { letters, shadows, svg } = await drawn({
+      spPr: bare,
+      rPr: effects('blurRad="0" dist="254000"', '00FF00'),
+    });
+    expect(shadows).toHaveLength(1);
+    expectBox(shadows[0], moved(letters, 20, 0));
+    expect(svg).not.toContain('FF00FF');
+  });
+});
+
+describe('a written copy', () => {
+  const html = async (look: Look): Promise<string> =>
+    strFromU8(await Ream.parse(deckOf(look)).convert('html', { fonts: FONTS }));
+
+  it('has it in HTML, of a run and of a shape', async () => {
+    const soft = effects('blurRad="127000" dist="127000" dir="5400000"', '112233');
+    const css = 'text-shadow:0pt 10pt 6.76pt #112233';
+    expect(await html({ rPr: soft })).toContain(css);
+    expect(await html({ spPr: `<a:noFill/>${soft}` })).toContain(`flex-start;${css}`);
+    expect(await html({ spPr: solid('00FFFF') + soft })).not.toContain('text-shadow');
+  });
+
+  it.each([
+    // The words run down by their writing mode, up by that and half a turn, and lean by a turn.
+    ['5400000', '0pt 10pt', '10pt 0pt'],
+    ['10800000', '10pt 0pt', '-10pt 0pt'],
+    ['16200000', '0pt 10pt', '-10pt 0pt'],
+    ['1800000', '10pt 0pt', '8.66pt -5pt'],
+  ])('falls in HTML as on the page in a box turned by %s', async (rot, turned, held) => {
+    const xfrm = `rot="${rot}"`;
+    const falls = async (attrs: string): Promise<Array<string>> => {
+      const look = effects(`${HARD}${attrs}`);
+      const pages = [
+        await html({ xfrm, rPr: look }),
+        await html({ xfrm, spPr: `<a:noFill/>${look}` }),
+      ];
+      return pages.map((page) => /text-shadow:(.*?) 0pt #/u.exec(page)![1]!);
+    };
+    expect(await falls('')).toEqual([turned, turned]);
+    expect(await falls(' rotWithShape="0"')).toEqual([held, held]);
+  });
+
+  it('casts it in HTML by the ground a sweep of colours is cut out of', async () => {
+    const sweep =
+      '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs>' +
+      '<a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>';
+    const page = await html({ rPr: sweep + effects(HARD) });
+    expect(page).toContain('filter:drop-shadow(10pt 0pt 0pt #FF00FF)');
+    expect(page).not.toContain('text-shadow');
+  });
+
+  it('has none in HTML that is skewed, and says so', async () => {
+    const look = { rPr: effects(`${HARD} kx="-1800000" sy="30000"`), text: 'HI|HI' };
+    const { losses, bytes } = await Ream.parse(deckOf(look)).convertWithReport('html', {
+      fonts: FONTS,
+    });
+    expect(strFromU8(bytes)).not.toContain('text-shadow');
+    expect(losses.map((l) => l.detail)).toEqual(['a shadow of letters that is scaled or skewed']);
+  });
+
+  it('has it in a .docx as Word writes it, before the line round the letters', async () => {
+    const rPr =
+      `<a:ln w="12700">${solid('FF0000')}</a:ln>` +
+      effects('blurRad="50800" dist="38100" dir="2700000"', '000000', '<a:alpha val="40000"/>');
+    const docx = await Ream.parse(deckOf({ rPr })).convert('docx');
+    expect(strFromU8(unzipSync(docx)['word/document.xml']!)).toContain(
+      '<w14:shadow w14:blurRad="50800" w14:dist="38100" w14:dir="2700000" w14:sx="100000" ' +
+        'w14:sy="100000" w14:kx="0" w14:ky="0" w14:algn="tl"><w14:srgbClr w14:val="000000">' +
+        '<w14:alpha w14:val="60000"/></w14:srgbClr></w14:shadow><w14:textOutline ',
+    );
+  });
+
+  it('has it in the words of a drawing', () => {
+    const properties = wordsOf({ rPr: effects(HARD) });
+    const paragraph = { properties: {}, runs: [{ text: 'HI', properties }] };
+    const xml = drawnParagraphsXml([{ kind: 'paragraph', paragraph }], () => undefined);
+    expect(xml).toContain(
+      '<a:effectLst><a:outerShdw blurRad="0" dist="127000" dir="0" rotWithShape="1">',
+    );
+  });
+});

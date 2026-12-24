@@ -14,6 +14,7 @@ import type {
   PlainColor,
   RunProperties,
   ScriptType,
+  ShapeShadow,
   SpacingInLines,
   TabStop,
   TextOutline,
@@ -132,6 +133,8 @@ export interface ResolvedRunProperties {
   readonly textAlpha?: number;
   /** §20.1.8.33 — the sweep of colours the letters are filled with, on each line the whole of it. */
   readonly textGradient?: ShapeGradient;
+  /** §20.1.8.45 — the shadow of the letters. */
+  readonly letterShadow?: ShapeShadow;
 }
 
 /**

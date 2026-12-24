@@ -49,18 +49,44 @@ const EMU_PER_PT = 12700;
  */
 export function shadowXml(s: ShapeShadow | undefined): string {
   if (!s) return '';
-  const deg = ((Math.atan2(s.dyPt, s.dxPt) * 180) / Math.PI + 360) % 360;
-  const { warp } = s;
-  const scaled = warp
-    ? ` sx="${String(Math.round(warp.scaleX * 100000))}" sy="${String(Math.round(warp.scaleY * 100000))}"` +
-      ` kx="${String(Math.round(warp.skewXDeg * 60000))}" ky="${String(Math.round(warp.skewYDeg * 60000))}"` +
-      ` algn="${warp.align}"`
-    : '';
+  const { blurRad, dist, dir, ...scaled } = shadowMeasures(s);
   return (
-    `<a:effectLst><a:outerShdw blurRad="${String(Math.round(s.blurPt * EMU_PER_PT))}"` +
-    ` dist="${String(Math.round(Math.hypot(s.dxPt, s.dyPt) * EMU_PER_PT))}"` +
-    ` dir="${String(Math.round(deg * 60000) % 21600000)}"${scaled}` +
+    `<a:effectLst><a:outerShdw${attrsXml('', { blurRad, dist, dir, ...(s.warp ? scaled : {}) })}` +
     ` rotWithShape="${s.turnsWithShape ? '1' : '0'}">` +
     `${srgbXml(s.colorHex, s.alpha)}</a:outerShdw></a:effectLst>`
   );
+}
+
+/**
+ * [MS-DOCX] §2.6.1 `w14:shadow` — the same of the letters of a Word document, every
+ * measure stated, as Word writes it. `w14:alpha` says how much shows through.
+ */
+export function letterShadowXml(s: ShapeShadow): string {
+  const through = Math.round((1 - s.alpha) * 100000);
+  return (
+    `<w14:shadow${attrsXml('w14:', shadowMeasures(s))}><w14:srgbClr w14:val="${s.colorHex}">` +
+    `${through > 0 ? `<w14:alpha w14:val="${String(through)}"/>` : ''}</w14:srgbClr></w14:shadow>`
+  );
+}
+
+const attrsXml = (prefix: string, attrs: Record<string, string | number>): string =>
+  Object.entries(attrs)
+    .map(([name, value]) => ` ${prefix}${name}="${String(value)}"`)
+    .join('');
+
+/** The measures of a shadow in the units of a file, one not scaled about its top left. */
+function shadowMeasures({ dxPt, dyPt, blurPt, warp }: ShapeShadow) {
+  const deg = ((Math.atan2(dyPt, dxPt) * 180) / Math.PI + 360) % 360;
+  const share = (v: number): number => Math.round(v * 100000);
+  const angle = (v: number): number => Math.round(v * 60000);
+  return {
+    blurRad: Math.round(blurPt * EMU_PER_PT),
+    dist: Math.round(Math.hypot(dxPt, dyPt) * EMU_PER_PT),
+    dir: angle(deg) % 21600000,
+    sx: share(warp?.scaleX ?? 1),
+    sy: share(warp?.scaleY ?? 1),
+    kx: angle(warp?.skewXDeg ?? 0),
+    ky: angle(warp?.skewYDeg ?? 0),
+    algn: warp?.align ?? 'tl',
+  };
 }

@@ -167,6 +167,7 @@ import type { PartOfFrame } from '@/core/drawingml/picture-frame';
 import type { PictureColors, PictureLook, PictureWash } from '@/core/drawingml/picture-colors';
 import type { ScriptPlace } from '@/core/fonts/letter-scripts';
 import { namedFamily } from '@/layout/letter-rules';
+import { letterShadows } from '@/layout/letter-shadows';
 import { withScriptGaps } from '@/layout/script-gaps';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { scaledShape } from '@/core/document-model/scaled-shape';
@@ -11323,7 +11324,14 @@ function emitShapeParts(
       ...frameChromeItems(sh.frameChrome, x, bottomYUp, sh.widthPt, sh.heightPt, pageHeight),
     );
   }
+  const from = sink.length;
   emitShapeText(sh, x, bottomYUp, sink, pageHeight, figId);
+  // §20.1.8.45 — with nothing else of the shape to be seen, its words cast its shadow.
+  const isFilled = sh.fillColorHex ?? sh.fillGradient ?? sh.fillImageResourceName ?? sh.isBack;
+  const { shadow: _ofShape, ...turned } = sh;
+  const casting = (isFilled ?? sh.stroke ?? sh.children) === undefined ? sh : turned;
+  const cast = letterShadows(sink.slice(from), casting);
+  if (cast.length > 0) sink.splice(from, 0, ...cast);
 }
 
 /**
