@@ -54,6 +54,9 @@ export interface FontMeasure {
    * cluster rather than each glyph: give it the size it is set at and that
    * spacing, and leave the text state's `Tc` at 0 for it.
    *
+   * On a slide each glyph is moved on by the whole steps {@link textWidthPt}
+   * counts for it at `fontSizePt`; without a size, by the face's own advance.
+   *
    * For such text, `before` puts an operator of the writer's own — a colour,
    * say — before a glyph, keyed by the glyph's index in {@link glyphRun}'s
    * order: the show is cut there, its pen moves and rise kept.
@@ -78,7 +81,11 @@ export interface FontMeasure {
    * shows its mirror under in its own name (see `embedTtfFont`'s `mirrored`),
    * so the text layer still reads the character written.
    */
-  readonly showTextRtl: (text: string, aliases?: ReadonlyMap<number, number>) => string;
+  readonly showTextRtl: (
+    text: string,
+    aliases?: ReadonlyMap<number, number>,
+    fontSizePt?: number,
+  ) => string;
   /**
    * The font units {@link showText} expects the text state's character
    * spacing (`Tc`, ISO 32000-1 §9.3.2) to add after each glyph, on top of the
@@ -92,11 +99,14 @@ export interface FontMeasure {
   /**
    * The glyphs `text` is drawn with and the advance each one takes, in font
    * units — exactly what {@link showText} shows, kerning and ligatures
-   * included — for a writer that places each glyph itself. For text the Indic
-   * shaper set, each glyph's offset off its pen position, and which glyphs end
-   * a cluster.
+   * included, and at `fontSizePt` the whole steps of a slide — for a writer that
+   * places each glyph itself. For text the Indic shaper set, each glyph's offset
+   * off its pen position, and which glyphs end a cluster.
    */
-  readonly glyphRun: (text: string) => {
+  readonly glyphRun: (
+    text: string,
+    fontSizePt?: number,
+  ) => {
     readonly gids: ReadonlyArray<number>;
     readonly advances: ReadonlyArray<number>;
     readonly xOffsets?: ReadonlyArray<number>;
@@ -138,6 +148,13 @@ interface Shaped {
    * written backwards are no sequence at all.
    */
   readonly logical?: true;
+  /**
+   * The advances are whole steps of a slide (see `gridPt`). A writer moves the
+   * pen for nearly every glyph then, and does so from the width the file states,
+   * a whole thousandth of an em: over a line of forty letters the rounding of
+   * those adds up to a third of a point.
+   */
+  readonly inSteps?: true;
 }
 
 /**
@@ -613,17 +630,36 @@ export function createFontMeasure(
     }
     return out ?? text;
   };
+  // The advance the face gives a glyph of a shaped text. A mark that takes no
+  // room, and a glyph a shaper placed, are as given.
+  const ownAdvance = (shaped: Shaped, i: number): number =>
+    shaped.advances[i] === 0 ? 0 : (parsed.advanceWidths[shaped.gids[i]!] ?? 0);
   const widthOnGrid = (shaped: Shaped, fontSize: number, step: number): number => {
     const size = fontSize / parsed.unitsPerEm;
     let steps = 0;
     let moved = 0;
     shaped.advances.forEach((advance, i) => {
-      // A mark that takes no room, and a glyph a shaper placed, are as given.
-      const own = advance === 0 ? 0 : (parsed.advanceWidths[shaped.gids[i]!] ?? 0);
+      const own = ownAdvance(shaped, i);
       steps += Math.floor((own * size) / step + 0.5);
       moved += advance - own;
     });
     return steps * step + moved * size;
+  };
+  // …and the same text for a writer to draw: each glyph moved on as far as it
+  // was counted there, or the words of a line drift from where they were laid out.
+  const onGrid = (shaped: Shaped, fontSize: number | undefined): Shaped => {
+    if (gridPt === undefined || fontSize === undefined || fontSize <= 0) return shaped;
+    const size = fontSize / parsed.unitsPerEm;
+    const advances = shaped.advances.map((advance, i) => {
+      const own = ownAdvance(shaped, i);
+      return (Math.floor((own * size) / gridPt + 0.5) * gridPt) / size + advance - own;
+    });
+    return {
+      ...shaped,
+      advances,
+      inSteps: true,
+      ...(shaped.indic ? { indic: { ...shaped.indic, advances } } : {}),
+    };
   };
   const textWidthPt = (text: string, fontSize: number, rtl = false): number => {
     const shaped = shape(rtl ? mirrorRtl(text) : text);
@@ -632,6 +668,9 @@ export function createFontMeasure(
     for (const a of shaped.advances) totalEm += a;
     return (totalEm * fontSize) / parsed.unitsPerEm;
   };
+  // How far a reader of the PDF moves the pen for a glyph on its own.
+  const movedBy = (gid: number, inSteps: boolean | undefined): number =>
+    inSteps ? (widths[gid] ?? 1000) / scale : (drawn.advanceWidths[gid] ?? 0);
   const encodeTextAsCidHex = (text: string): string => {
     const shaped = shape(text);
     let out = '';
@@ -655,8 +694,11 @@ export function createFontMeasure(
     clusterSpacingPt?: number,
     before?: ReadonlyMap<number, string>,
   ): string => {
-    const shaped = shape(text);
-    if (shaped.indic) return showPlaced(shaped.indic, fontSizePt, clusterSpacingPt ?? 0, before);
+    const shaped = onGrid(shape(text), fontSizePt);
+    if (shaped.indic) {
+      const spacingPt = clusterSpacingPt ?? 0;
+      return showPlaced(shaped.indic, fontSizePt, spacingPt, before, shaped.inSteps);
+    }
     return showShaped(shaped);
   };
   // A right-to-left word, shaped as written and drawn from its end. Shaped
@@ -697,9 +739,13 @@ export function createFontMeasure(
     };
     return { gids: indic.gids, advances: indic.advances, indic };
   };
-  const showTextRtl = (text: string, aliases?: ReadonlyMap<number, number>): string => {
-    const shaped = shapeRtl(text);
-    if (shaped.indic) return showPlaced(shaped.indic, undefined, 0, undefined);
+  const showTextRtl = (
+    text: string,
+    aliases?: ReadonlyMap<number, number>,
+    fontSizePt?: number,
+  ): string => {
+    const shaped = onGrid(shapeRtl(text), fontSizePt);
+    if (shaped.indic) return showPlaced(shaped.indic, undefined, 0, undefined, shaped.inSteps);
     return showShaped(
       shaped,
       aliases && aliases.size > 0 ? aliasCodes(text, shaped, aliases) : undefined,
@@ -739,7 +785,7 @@ export function createFontMeasure(
       // The shaped advance less the glyph's own: whatever pair kerning added,
       // and whatever widening the face drawn has over the program it is drawn
       // from (see `drawn`) that `Tc` does not add.
-      const delta = (shaped.advances[i] ?? 0) - (drawn.advanceWidths[gid] ?? 0) - spacingUnits;
+      const delta = (shaped.advances[i] ?? 0) - movedBy(gid, shaped.inSteps) - spacingUnits;
       if (Math.abs(delta) < UNIT_EPSILON) continue;
       // §9.4.3 subtracts the number, in thousandths of text space, from the
       // displacement — so a tightening (negative) kern becomes a positive one.
@@ -766,6 +812,7 @@ export function createFontMeasure(
     fontSizePt: number | undefined,
     spacingPt: number,
     before: ReadonlyMap<number, string> | undefined,
+    inSteps: boolean | undefined,
   ): string => {
     const upem = parsed.unitsPerEm;
     const ops: Array<string> = [];
@@ -810,7 +857,7 @@ export function createFontMeasure(
       move(dx);
       flushShift();
       hex += gid.toString(16).padStart(4, '0').toUpperCase();
-      move((run.advances[i] ?? 0) - (drawn.advanceWidths[gid] ?? 0) - dx);
+      move((run.advances[i] ?? 0) - movedBy(gid, inSteps) - dx);
       const endsCluster = run.clusters[i + 1] !== run.clusters[i];
       if (endsCluster && spacingPt !== 0 && fontSizePt) {
         shift -= (spacingPt * 1000) / fontSizePt;
@@ -826,6 +873,7 @@ export function createFontMeasure(
 
   const glyphRun = (
     text: string,
+    fontSizePt?: number,
   ): {
     gids: ReadonlyArray<number>;
     advances: ReadonlyArray<number>;
@@ -833,7 +881,7 @@ export function createFontMeasure(
     yOffsets?: ReadonlyArray<number>;
     clusterEnds?: ReadonlyArray<boolean>;
   } => {
-    const shaped = shape(text);
+    const shaped = onGrid(shape(text), fontSizePt);
     const run = shaped.indic;
     if (!run) return { gids: shaped.gids, advances: shaped.advances };
     return {
@@ -846,8 +894,9 @@ export function createFontMeasure(
   };
   const glyphRunRtl = (
     text: string,
+    fontSizePt?: number,
   ): { gids: ReadonlyArray<number>; advances: ReadonlyArray<number> } => {
-    const shaped = shapeRtl(text);
+    const shaped = onGrid(shapeRtl(text), fontSizePt);
     return { gids: shaped.gids, advances: shaped.advances };
   };
   const clustered = (text: string): boolean => shape(text).indic !== undefined;

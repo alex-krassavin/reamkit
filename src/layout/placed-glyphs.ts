@@ -98,8 +98,8 @@ export function flatGlyphs(tok: TextToken, x: number, baseline: number): GlyphGr
   // PDF draws it (see `showTextRtl`).
   const run =
     tok.bidiLevel % 2 === 1 && !measure.clustered(text)
-      ? measure.glyphRunRtl(tok.text)
-      : measure.glyphRun(text);
+      ? measure.glyphRunRtl(tok.text, size)
+      : measure.glyphRun(text, size);
   const upem = parsed.unitsPerEm;
   const spacingEm = (tok.resolvedRun.letterSpacingPt ?? 0) / (size * scale);
   let pen = 0;

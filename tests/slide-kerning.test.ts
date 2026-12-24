@@ -3,6 +3,8 @@
  * under it, names, and not at all where none is named. Every pair of the face
  * counts, wherever its GPOS keeps it, one with a blank included.
  */
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
@@ -231,6 +233,43 @@ describe('the width of a glyph on a slide', () => {
     expect(lineWidth(deck('sz="1100"', 'V A'))).toBeCloseTo(2 * 6.625 + 2.75, 9);
     // 12 pt: 7.2 is 7.25, and the pair’s 1.2 comes off as it stands.
     expect(lineWidth(deck('sz="1200" kern="1200"', 'AV'))).toBeCloseTo(2 * 7.25 - 1.2, 9);
+  });
+
+  it('is the one it is drawn at, so that no word drifts from where it was laid out', async () => {
+    const red = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
+    const runs =
+      `</a:t></a:r><a:r><a:rPr lang="en" sz="1100">${red}</a:rPr><a:t>V</a:t></a:r>` +
+      `<a:r><a:rPr lang="en" sz="1100"/><a:t>`;
+    const slide = deck('sz="1100"', `AAAA AAAA AAAA ${runs}A`);
+    const file = PdfFile.parse(
+      await Ream.parse(slide).convert('pdf', { fonts: { regular: PLAIN } }),
+    );
+    const shown = extractPageText(file, file.pages()[0]!);
+    const at = (text: string): number => shown.find((r) => r.text.includes(text))!.x;
+    // Twelve letters of 6.625 and three blanks of 2.75; by the face’s own widths it was 87.45.
+    expect(at('V') - at('A')).toBeCloseTo(87.75, 2);
+
+    const svg = new TextDecoder().decode(
+      await Ream.parse(deck('sz="1100"', 'AAA')).convert('svg', { fonts: { regular: PLAIN } }),
+    );
+    const pens = [...svg.matchAll(/<use href="#g[^"]*"(?: x="([\d.]+)")?/g)].map(
+      (m) => +(m[1] ?? 0),
+    );
+    expect(pens.map((x) => Math.round(x * 11 * 1000) / 1000)).toEqual([0, 6.625, 13.25]);
+  });
+
+  it('is drawn whole where the file states a rounded width for the letter', async () => {
+    // Roboto’s O is 1408 of 2048 units wide, 687.5 thousandths, which a PDF states as 688.
+    const regular = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf'));
+    const red = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
+    const slide = deck(
+      'sz="4400"',
+      `OOOOOOOOOOOO</a:t></a:r><a:r><a:rPr lang="en" sz="4400">${red}</a:rPr><a:t>V`,
+    );
+    const file = PdfFile.parse(await Ream.parse(slide).convert('pdf', { fonts: { regular } }));
+    const shown = extractPageText(file, file.pages()[0]!);
+    const at = (text: string): number => shown.find((r) => r.text.includes(text))!.x;
+    expect(at('V') - at('O')).toBeCloseTo(12 * 30.25, 2);
   });
 
   it('stays the face’s own where LibreOffice’s layout is asked for', () => {

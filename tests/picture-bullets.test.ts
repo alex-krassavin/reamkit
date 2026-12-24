@@ -10,16 +10,15 @@ import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildXlsx } from './fixtures/build-xlsx';
 import { sheetDrawings } from './fixtures/sheet-drawings';
+import { joinedPageText } from './fixtures/page-text';
 import type { BuildPptxLayoutMaster } from './fixtures/build-pptx';
 import type { BuildPptOptions, PptProps9, PptSlideInput } from './fixtures/build-ppt';
 import type { BodyElement, Paragraph } from '@/core/document-model';
 import type { ResourceStore } from '@/core/ir';
 import type { PdfImage } from '@/pdf-reader/images';
-
 import { Ream } from '@/core/converter/ream';
 import { PdfFile } from '@/pdf-reader/document';
 import { collectPageImages } from '@/pdf-reader/images';
-import { extractPageText } from '@/pdf-reader/text';
 import { readPpt } from '@/pptx/ppt/ppt-reader';
 import { readPptx } from '@/pptx/pptx-reader';
 
@@ -173,7 +172,7 @@ describe('a picture bullet on the page', () => {
     const [first] = file.pages();
     return {
       images: collectPageImages(file, first!).images,
-      words: extractPageText(file, first!).filter((w) => w.text !== '\u200B'),
+      words: joinedPageText(file, first!).filter((w) => w.text !== '\u200B'),
     };
   };
 

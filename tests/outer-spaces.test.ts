@@ -7,12 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildXlsx } from './fixtures/build-xlsx';
+import { joinedPageText } from './fixtures/page-text';
 import type { BuildPptxLayoutMaster } from './fixtures/build-pptx';
 
 import type { ReamConvertOptions } from '@/core/converter/ream';
 import { Ream } from '@/core/converter/ream';
 import { PdfFile } from '@/pdf-reader/document';
-import { extractPageText } from '@/pdf-reader/text';
 
 const FONTS = { regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')) };
 const KEPT = 'spcFirstLastPara="1"';
@@ -42,7 +42,7 @@ const linesOf = async (
 ): Promise<Array<number>> => {
   const pdf = await Ream.parse(deckBytes).convert('pdf', { fonts: FONTS, ...look });
   const file = PdfFile.parse(pdf);
-  const words = extractPageText(file, file.pages()[0]!);
+  const words = joinedPageText(file, file.pages()[0]!);
   return ['First', 'Last'].map((word) => words.find(({ text }) => text === word)!.y);
 };
 /** …and how much higher they stand where the box asks for its outer spaces. */

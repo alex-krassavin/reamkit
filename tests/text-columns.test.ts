@@ -8,11 +8,10 @@ import { strFromU8, unzipSync } from 'fflate';
 import { sheetDrawings } from './fixtures/sheet-drawings';
 import { buildPptx } from './fixtures/build-pptx';
 import { buildXlsx } from './fixtures/build-xlsx';
+import { joinedPageText } from './fixtures/page-text';
 import type { BuildPptxLayoutMaster } from './fixtures/build-pptx';
-
 import { Ream } from '@/core/converter/ream';
 import { PdfFile } from '@/pdf-reader/document';
-import { extractPageText } from '@/pdf-reader/text';
 import { writeDocx } from '@/word/docx-writer';
 
 const FONTS = { regular: new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf')) };
@@ -53,7 +52,7 @@ const columns = async (
   const pdf = await Ream.parse(deck(...args)).convert('pdf', { fonts: FONTS });
   const file = PdfFile.parse(pdf);
   const page = file.pages()[0]!;
-  const words = extractPageText(file, page).filter((w) => /^L\d+$/u.test(w.text));
+  const words = joinedPageText(file, page).filter((w) => /^L\d+$/u.test(w.text));
   const out = new Map<number, { x: number; y: number; lines: string }>();
   for (const { x, y, text } of words) {
     const at = Math.round(x);
@@ -84,7 +83,7 @@ it('takes the autofit’s reduction off the spacing of the lines, as LibreOffice
       layoutProfile,
     });
     const file = PdfFile.parse(pdf);
-    const words = extractPageText(file, file.pages()[0]!).filter((w) => /^L\d+$/u.test(w.text));
+    const words = joinedPageText(file, file.pages()[0]!).filter((w) => /^L\d+$/u.test(w.text));
     return words[0]!.y - words[1]!.y;
   };
   const cut = '<a:normAutofit lnSpcReduction="20000"/>';
@@ -120,7 +119,7 @@ describe('the text of a shape in columns', () => {
     );
     const pdf = await Ream.parse(buildPptx([words])).convert('pdf', { fonts: FONTS });
     const file = PdfFile.parse(pdf);
-    const runs = extractPageText(file, file.pages()[0]!).filter((r) => /\w/u.test(r.text));
+    const runs = joinedPageText(file, file.pages()[0]!).filter((r) => /\w/u.test(r.text));
     expect(new Set(runs.map((r) => Math.round(r.y))).size).toBeGreaterThan(1);
     expect(Math.max(...runs.map((r) => r.x))).toBeLessThan(LEFT + 150);
   });
@@ -154,14 +153,14 @@ describe('the text of a shape in columns', () => {
       { fonts: FONTS },
     );
     const file = PdfFile.parse(pdf);
-    const words = extractPageText(file, file.pages()[0]!).filter((w) => /^L\d+$/u.test(w.text));
+    const words = joinedPageText(file, file.pages()[0]!).filter((w) => /^L\d+$/u.test(w.text));
     expect(new Set(words.map((w) => Math.round(540 - w.y)))).toEqual(new Set([TOP]));
     const tall = await Ream.parse(deck(40, { body: 'vert="vert" numCol="2"', tall: 200 })).convert(
       'pdf',
       { fonts: FONTS },
     );
     const again = PdfFile.parse(tall);
-    const many = extractPageText(again, again.pages()[0]!).filter((w) => /^L\d+$/u.test(w.text));
+    const many = joinedPageText(again, again.pages()[0]!).filter((w) => /^L\d+$/u.test(w.text));
     expect(new Set(many.map((w) => Math.round(540 - w.y)))).toEqual(new Set([TOP, TOP + 100]));
   });
 

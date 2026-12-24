@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildPptx } from './fixtures/build-pptx';
 import { buildIndexedPng, buildTinyPng } from './fixtures/build-png';
+import { joinedPageText } from './fixtures/page-text';
 import type { Paragraph, ShapeFill, ShapeLine } from '@/core/document-model';
 import { FontRegistry } from '@/core/font';
 import { parseTtf } from '@/core/font/ttf-parser';
@@ -18,7 +19,6 @@ import { layoutStyledDocument } from '@/layout/styled-layout';
 import { flowRenderOptions } from '@/core/converter/project';
 import { Ream } from '@/core/converter/ream';
 import { PdfFile } from '@/pdf-reader/document';
-import { extractPageText } from '@/pdf-reader/text';
 
 const latin1 = new TextDecoder('latin1');
 const IMAGE_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
@@ -109,7 +109,7 @@ describe('pptx slide text (E-PPTX PX1)', () => {
       ]);
     const tops = async (bullet: string): Promise<Array<number>> => {
       const file = PdfFile.parse(await Ream.parse(deck(bullet)).convert('pdf', { fonts: FONTS }));
-      return extractPageText(file, file.pages()[0]!)
+      return joinedPageText(file, file.pages()[0]!)
         .filter((r) => /First|Second|Third/.test(r.text))
         .map((r) => r.y);
     };
@@ -274,7 +274,7 @@ describe('pptx slide text (E-PPTX PX1)', () => {
           `<a:p>${inner}</a:p></p:txBody></p:sp>`,
       ]);
       const pdf = PdfFile.parse(await Ream.parse(deck).convert('pdf', { fonts: FONTS }));
-      return extractPageText(pdf, pdf.pages()[0]!).find((r) => /Last/.test(r.text))!.y;
+      return joinedPageText(pdf, pdf.pages()[0]!).find((r) => /Last/.test(r.text))!.y;
     };
     const alone = await top(word('Last'));
     // 1.2 of 10 pt for the words, of the breaks' own size for each empty line.
@@ -317,7 +317,7 @@ describe('pptx slide text (E-PPTX PX1)', () => {
         ]),
       ).convert('pdf', { fonts: FONTS });
       const file = PdfFile.parse(pdf);
-      return extractPageText(file, file.pages()[0]!)
+      return joinedPageText(file, file.pages()[0]!)
         .filter((r) => /First|Last/.test(r.text))
         .map((r) => r.y);
     };
@@ -337,7 +337,7 @@ describe('pptx slide text (E-PPTX PX1)', () => {
   // "•A" starts where it starts after "•", after "AB" and "A•" where both
   // end (probes i9f, i9i, i9j), where we led every item with all of "••".
   it('draws a bullet that begins with a known bullet as that one character', async () => {
-    const page = async (char: string): Promise<ReturnType<typeof extractPageText>> => {
+    const page = async (char: string): Promise<ReturnType<typeof joinedPageText>> => {
       const deck = buildPptx([
         '<p:sp><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="5486400" cy="1828800"/></a:xfrm>' +
           '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/>' +
@@ -345,14 +345,14 @@ describe('pptx slide text (E-PPTX PX1)', () => {
           '<a:r><a:rPr sz="1800"/><a:t>Item</a:t></a:r></a:p></p:txBody></p:sp>',
       ]);
       const file = PdfFile.parse(await Ream.parse(deck).convert('pdf', { fonts: FONTS }));
-      return extractPageText(file, file.pages()[0]!);
+      return joinedPageText(file, file.pages()[0]!);
     };
-    const text = (runs: ReturnType<typeof extractPageText>): string =>
+    const text = (runs: ReturnType<typeof joinedPageText>): string =>
       runs
         .map((r) => r.text)
         .join('')
         .replace(/[\s\u200b]+/g, '');
-    const itemX = (runs: ReturnType<typeof extractPageText>): number | undefined =>
+    const itemX = (runs: ReturnType<typeof joinedPageText>): number | undefined =>
       runs.find((r) => r.text.includes('Item'))?.x;
     const one = await page('\u2022');
     expect(text(one)).toBe('\u2022Item');
@@ -440,7 +440,7 @@ describe('pptx slide text (E-PPTX PX1)', () => {
     const pptx = buildPptx([textShape({ text: 'Positioned', x: 1828800, y: 1371600, sz: 2400 })]);
     const pdf = await Ream.parse(pptx).convert('pdf', { fonts: FONTS });
     const file = PdfFile.parse(pdf);
-    const runs = extractPageText(file, file.pages()[0]!);
+    const runs = joinedPageText(file, file.pages()[0]!);
     // §9.4.3 — the writer kerns, so the word arrives as several pieces; the
     // first of them is where the box put it.
     expect(
@@ -519,7 +519,7 @@ describe('pptx placeholder cascade (E-PPTX PX2)', () => {
     // Positioned at the layout's xfrm: x = 838200 EMU = 66 pt from the left.
     // (Multi-word text breaks into per-word runs, so match the first word.)
     const file = PdfFile.parse(await Ream.parse(pptx).convert('pdf', { fonts: FONTS }));
-    const run = extractPageText(file, file.pages()[0]!).find((r) =>
+    const run = joinedPageText(file, file.pages()[0]!).find((r) =>
       r.text.replace(/\s/g, '').includes('Inherited'),
     );
     expect(run).toBeDefined();
@@ -825,7 +825,7 @@ describe('pptx placeholder cascade (E-PPTX PX2)', () => {
     // …and the font a document is RENDERED with may have no such glyph, which
     // prints a box. The dot every text font carries says the same thing.
     const file = PdfFile.parse(await Ream.parse(pptx).convert('pdf', { fonts: FONTS }));
-    const drawn = extractPageText(file, file.pages()[0]!)
+    const drawn = joinedPageText(file, file.pages()[0]!)
       .map((r) => r.text)
       .join('');
     expect(drawn).toContain('•');
@@ -849,7 +849,7 @@ describe('pptx placeholder cascade (E-PPTX PX2)', () => {
       `</a:p></p:txBody></p:sp>`;
     const pptx = buildPptx([slide], { layoutMaster: { txStyles: body } });
     const file = PdfFile.parse(await Ream.parse(pptx).convert('pdf', { fonts: FONTS }));
-    const runs = extractPageText(file, file.pages()[0]!);
+    const runs = joinedPageText(file, file.pages()[0]!);
     const word = runs.find((r) => r.text.replace(/\s/gu, '').includes('Indented'));
     // marL 914400 EMU = 72 pt from the box's left edge (which is the page's).
     expect(word?.x).toBeGreaterThan(66);
@@ -3068,7 +3068,7 @@ describe("pptx inherited shapes — the deck's own decoration (E-PPTX PX5d)", ()
       `<a:t>This text comes from the Master Slide</a:t></a:r></a:p></p:txBody></p:sp>`;
     const pptx = buildPptx([''], { layoutMaster: { masterSpTree: caption } });
     const file = PdfFile.parse(await Ream.parse(pptx).convert('pdf', { fonts: FONTS }));
-    const text = extractPageText(file, file.pages()[0]!)
+    const text = joinedPageText(file, file.pages()[0]!)
       .map((r) => r.text)
       .join(' ')
       .replace(/\s+/gu, ' ');
@@ -4166,7 +4166,7 @@ describe('SmartArt diagrams (E-SMARTART SA0)', () => {
 
   it('flows the diagram text through to PDF', async () => {
     const file = PdfFile.parse(await Ream.parse(smartArtDeck()).convert('pdf', { fonts: FONTS }));
-    const text = extractPageText(file, file.pages()[0]!)
+    const text = joinedPageText(file, file.pages()[0]!)
       .map((r) => r.text)
       .join('')
       .replace(/\s/g, '');

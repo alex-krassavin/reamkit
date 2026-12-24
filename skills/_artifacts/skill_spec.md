@@ -7055,6 +7055,20 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### Words of a slide in the PDF stand where they were laid out — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** a slide's line in one text matrix moves its pen by the steps the layout counted (whole eighths of a point a
+  glyph). The layout rounded them and the PDF did not, so a line's last words stood up to 3.5 pt from their place.
+- **Since:** the steps of a slide's glyphs (1a49e11, v1, 23.12.2026). No release has the fault.
+- **How:** one function rounds for both (`onGrid` in `src/core/font/measure.ts`), at the size a token is set in; the PDF's
+  `TJ` numbers and the SVG's `x` come from it. They are reckoned from the widths the file states in `/W`, whole
+  thousandths of an em, not from the face's own: over forty letters that rounding alone made a third of a point.
+- **Reach** (485 decks): no page count and no word read by pdftotext changes; a word moves by over 0.05 pt in 155 decks,
+  over 0.5 in 50, over 2 in 5. The PDFs grow by 3.5 % together, half of them by less than 0.3 %.
+- **Checks:** `tests/slide-kerning.test.ts` reads the place of a letter back from the PDF; over the corpus every word but
+  those of squeezed runs (next entry) stands within 0.1 pt of the SVG's.
+- **Skills, docs:** none; no option changes.
+
 ### Kerned blanks of a slide in the PDF — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** in a PDF the words after a kerned blank stand where the page was laid out. The layout counted the pairs a

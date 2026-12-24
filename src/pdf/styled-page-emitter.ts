@@ -1517,7 +1517,7 @@ function emitPageContent(
     colours: ReadonlyArray<string> | undefined = tok.charColorsHex,
   ): string => {
     const measure = tok.font.measure;
-    if (!measure.clustered(text)) return shown(tok.font, measure.showText(text));
+    if (!measure.clustered(text)) return shown(tok.font, measure.showText(text, tok.fontSizePt));
     const sources = colours ? measure.glyphSources(text) : undefined;
     if (!colours || !sources) {
       return shown(tok.font, measure.showText(text, tok.fontSizePt, spacingOf(tok)));
@@ -2050,7 +2050,7 @@ function emitPageContent(
       const reversed = reverseByCodePoint(tok.text);
       if (!tok.font.measure.clustered(reversed)) {
         const mirrored = ownCodes?.get(tok.font.resourceName)?.mirrored;
-        return shown(tok.font, tok.font.measure.showTextRtl(tok.text, mirrored));
+        return shown(tok.font, tok.font.measure.showTextRtl(tok.text, mirrored, tok.fontSizePt));
       }
       return showTextOf(tok, reversed, tok.charColorsHex?.slice().reverse());
     };

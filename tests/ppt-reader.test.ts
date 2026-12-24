@@ -13,12 +13,12 @@ import { describe, expect, it } from 'vitest';
 import { gradientWay } from './fixtures/gradient-way';
 import { buildPpt } from './fixtures/build-ppt';
 import { buildCfb } from './fixtures/build-cfb';
+import { joinedPageText } from './fixtures/page-text';
 import type { PptBoxInput, PptParaProps, PptParaStyleRun, PptStyleRun } from './fixtures/build-ppt';
 import type { ShapeBlock } from '@/core/document-model';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { ShapeGradient } from '@/core/vector';
 import type { PptRun } from '@/pptx/ppt/ppt-text';
-
 import { extractPptContent, paragraphText } from '@/pptx/ppt/ppt-text';
 import { pptReader, readPpt } from '@/pptx/ppt/ppt-reader';
 import { buildShapePaths } from '@/core/drawingml/shape-render';
@@ -28,7 +28,6 @@ import { Ream } from '@/core/converter/ream';
 import { createConverter } from '@/core/converter/facade';
 import { pt } from '@/core/ir/units';
 import { PdfFile } from '@/pdf-reader/document';
-import { extractPageText } from '@/pdf-reader/text';
 
 const ZERO_WIDTH_SPACE = '​';
 
@@ -1554,7 +1553,7 @@ describe('ppt bullets (PPT-18)', () => {
         },
       ]);
       const file = PdfFile.parse(await Ream.parse(deck).convert('pdf', { fonts }));
-      return extractPageText(file, file.pages()[0]!)
+      return joinedPageText(file, file.pages()[0]!)
         .filter((r) => /First|Second|Third/.test(r.text))
         .map((r) => r.y);
     };
@@ -2441,10 +2440,10 @@ describe('ppt shape types, flips and turns', () => {
     const file = PdfFile.parse(
       await Ream.parse(buildPpt([{ boxes: [box] }])).convert('pdf', { fonts }),
     );
-    const runs = extractPageText(file, file.pages()[0]!).filter(
+    const runs = joinedPageText(file, file.pages()[0]!).filter(
       (r) => r.text.replace(/[\s\u200b]/g, '').length > 0,
     );
-    expect(runs.map((r) => r.text.trim()).join('')).toBe('London(1990)');
+    expect(runs.map((r) => r.text.trim()).join('')).toBe('London (1990)');
     expect(new Set(runs.map((r) => Math.round(r.y))).size).toBe(1);
     expect(Math.min(...runs.map((r) => r.x))).toBeCloseTo(100, 0);
   });
@@ -2495,7 +2494,7 @@ describe('ppt shape types, flips and turns', () => {
       const file = PdfFile.parse(
         await Ream.parse(buildPpt([{ boxes: [box(anchorText)] }])).convert('pdf', { fonts }),
       );
-      const runs = extractPageText(file, file.pages()[0]!).filter(
+      const runs = joinedPageText(file, file.pages()[0]!).filter(
         (r) => r.text.replace(/[\s\u200b]/g, '').length > 0,
       );
       return [Math.min(...runs.map((r) => r.x)), Math.max(...runs.map((r) => r.endX))];
