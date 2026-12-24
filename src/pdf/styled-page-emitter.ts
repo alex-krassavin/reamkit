@@ -1323,8 +1323,11 @@ function borderPathOps(b: BorderItem, H: number): Array<string> {
  * when some of them stand IN FRONT of its text (PageItemBase.over) — those,
  * painted again pass by pass over what the first layer left, their own text
  * last; and each group seen through a window of its own (PageItemBase.window)
- * inside a clip to it. Each layer is a balanced stream of its own, so they
- * simply follow one another.
+ * inside a clip to it. Each layer is a balanced stream of its own, and one that
+ * another follows is a graphics state of its own as well: `ET` leaves the text
+ * state as it is (ISO 32000-1 §9.3.1), and the next layer takes it for the
+ * default. After a footer in Arial Narrow the boxes over a sheet's cells were
+ * squeezed as it was.
  */
 function emitPageLayers(
   page: LaidOutPage,
@@ -1334,17 +1337,18 @@ function emitPageLayers(
   if (layers.length === 1 && !layers[0]!.window) return emitPageContent(page, ...rest);
   const parts: Array<Uint8Array> = [];
   const links: Array<LinkRegion> = [];
-  for (const layer of layers) {
+  for (const [i, layer] of layers.entries()) {
     const emitted = emitPageContent({ ...page, commands: layer.items }, ...rest);
     links.push(...emitted.links);
+    if (emitted.content.length === 0) continue;
     const w = layer.window;
-    if (!w) {
+    if (w === undefined && i === layers.length - 1) {
       parts.push(emitted.content);
       continue;
     }
-    if (emitted.content.length === 0) continue;
-    const rect = [w.x, page.height - w.y - w.height, w.width, w.height].map(formatNumber);
-    parts.push(encoder.encode(`q ${rect.join(' ')} re W n`), emitted.content, encoder.encode('Q'));
+    const rect = w && [w.x, page.height - w.y - w.height, w.width, w.height].map(formatNumber);
+    const start = rect ? `q ${rect.join(' ')} re W n` : 'q';
+    parts.push(encoder.encode(start), emitted.content, encoder.encode('Q'));
   }
   const content = new Uint8Array(
     parts.reduce((sum, p) => sum + p.length, 0) + Math.max(0, parts.length - 1),

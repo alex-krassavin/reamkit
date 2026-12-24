@@ -1453,6 +1453,20 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### What stands over a page's words is not squeezed, stroked or spaced as they are — 2026-12-24, reamkit 1.40.1 (v1 after the filters and tables)
+
+- **What was wrong:** the items in front of a page's text, and those seen through a window (a sheet's boxes over its cells), are layers written
+  one after another, each from the default text state. The state outlives `ET` (ISO 32000-1 §9.3.1): after a last line that was
+  squeezed (`Tz`), stroked for a faked bold (`Tr`) or spaced out (`Tc`) the words of the next layer were too. Seen on 15228.xls:
+  its boxes in Tahoma were squeezed to 82 % as soon as its footer was in the Arial Narrow it names.
+- **Now:** a layer that another follows stands between `q` and `Q`, as one with a window does.
+- **Corpus:** 2279 documents of all kinds converted with a watch on the state each layer ends in: 6 have a layer that ends in another than the default,
+  one of them with words after it (activex_option_button_group.docx), and its page looks as it did. With headers in their own fonts two more would show it:
+  15228.xls and 45540_form_Footer.xlsx.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/page-layer-text-state.test.ts`: a box in front of the text after a faked bold line, a narrowed and a spaced one. All fail
+  on the code before.
+
 ### Filters, sorting, scenarios and all a table says go back — 2026-12-24, reamkit 1.40.1 (v1 after the charts)
 
 - **What was lost:** filters of a sheet (25 books of 654), the order of a range (6), scenarios (1), ranges summed up (2), errors not to be marked (3), 37 books in all, told of. And without a word, in 37 of the 66 books with
