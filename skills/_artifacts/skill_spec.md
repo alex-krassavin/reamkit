@@ -6664,6 +6664,21 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### The boxes of a SmartArt list keep the proportions its layout states — 2026-12-24, reamkit 1.40.1 (v1 after 855437c)
+
+- **Change:** the boxes of a list we lay out ourselves filled the frame, whatever proportions the layout states. The basic
+  block list's (`default`) are 0.6 as tall as wide with a tenth of the width between them both ways, and the chevrons' and
+  arrows' own `<dgm:constr type="h" refType="w" fact="0.4"/>`, as a limit or an equality, makes a row's boxes 0.4 as tall
+  (`statedShape`). They stand amid what they leave free. A layout that states neither fills its frame as before.
+- **Columns:** a list that wraps has as many as leave its boxes largest; it had the count that came nearest to the
+  proportions in a cell that filled the frame. INFERRED from `snake` scaling its shapes down until they fit; no corpus deck
+  tells the two apart (they part in frames twice as wide as tall, or square ones).
+- **Checked:** by PowerPoint's thumbnails: five boxes in a frame of 3 by 2 are 0.33 of its width there and here, two chevrons
+  0.53 of it wide and 0.4 of that tall.
+- **Counted:** seven of the 23 decks laid out here, none its page count: smartart-background, -bullet-list, -chevron, -font-size,
+  -maxdepth, -rightoleftblockdiagram and smartart1.
+- **Skills, docs:** none; no option changes.
+
 ### The size a SmartArt layout states for a kind of point — 2026-12-24, reamkit 1.40.1 (v1 after 9290c16)
 
 - **Change:** a layout may name no box for the size of its words but the kind of point it is laid out by:

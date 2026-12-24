@@ -63,6 +63,22 @@ const BLOCK_LIST = layoutXml(
    </dgm:forEach>`,
 );
 
+// The Basic Chevron Process where no point has points of its own: a row, each 0.4 as tall as wide.
+const CHEVRONS = layoutXml(
+  `<dgm:alg type="lin"/>
+   <dgm:constrLst>
+     <dgm:constr type="w" for="ch" forName="parTxOnly" refType="w"/>
+     <dgm:constr type="h" for="des" forName="parTxOnly" op="equ"/>
+     <dgm:constr type="primFontSz" for="des" forName="parTxOnly" op="equ" val="65"/>
+     <dgm:constr type="w" for="ch" forName="space" refType="w" refFor="ch" refForName="parTxOnly" fact="-0.1"/>
+   </dgm:constrLst>
+   <dgm:forEach name="each" axis="ch" ptType="node">
+     <dgm:layoutNode name="parTxOnly"><dgm:alg type="tx"/><dgm:shape type="chevron"/>
+       <dgm:constrLst><dgm:constr type="h" refType="w" op="equ" fact="0.4"/></dgm:constrLst>
+     </dgm:layoutNode>
+   </dgm:forEach>`,
+);
+
 // The Vertical Block List: a column of rows, each row the node's label at 36%
 // of the width beside its children's text at 64%.
 const VERTICAL_BLOCK_LIST = layoutXml(
@@ -263,15 +279,32 @@ describe('a SmartArt layout with no cached drawing', () => {
     );
     expect(boxes.map(label)).toEqual(['a', 'b', 'c']);
     expect(boxes.every((b) => b.shapeType === 'rect')).toBe(true);
-    // Two across in a 2:1 frame is the count that leaves each cell closest to
-    // the 0.6 the constraints ask for; the two cells and the tenth-of-a-cell
-    // gap between them fill the width exactly.
-    const w = CX / 2.1;
+    // Two across in a 2:1 frame is the count that leaves the largest boxes: two rows of
+    // 0.6 of their width and the tenth between them fill the height, and the sides are free.
+    const w = CY / 1.3;
     expect(boxes[0]?.cx).toBeCloseTo(w, 3);
+    expect(boxes[0]?.cy).toBeCloseTo(w * 0.6, 3);
+    expect(boxes[0]?.x).toBeCloseTo((CX - 2.1 * w) / 2, 3);
     expect((boxes[1]?.x ?? 0) - (boxes[0]?.x ?? 0)).toBeCloseTo(w * 1.1, 3);
     // The third wraps to a second row, and a short last row is centred.
     expect(boxes[2]?.y ?? 0).toBeGreaterThan(boxes[0]?.y ?? 0);
     expect(boxes[2]?.x).toBeCloseTo((CX - w) / 2, 3);
+  });
+
+  it('stands a row of boxes amid the height they leave free', () => {
+    const boxes = run(
+      CHEVRONS,
+      dataXml([
+        ['a', []],
+        ['b', []],
+      ]),
+    );
+    const w = CX / 1.9;
+    expect(boxes[0]?.cx).toBeCloseTo(w, 3);
+    expect(boxes[0]?.cy).toBeCloseTo(w * 0.4, 3);
+    expect(boxes[0]?.y).toBeCloseTo((CY - w * 0.4) / 2, 3);
+    // The second's notch takes the first's point.
+    expect(boxes[1]?.x).toBeCloseTo(w * 0.9, 3);
   });
 
   it('splits a row into the label and its children beside it', () => {

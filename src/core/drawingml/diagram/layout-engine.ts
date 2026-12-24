@@ -905,13 +905,9 @@ function listLayout(
   if (nodes.length === 0) return [];
 
   // The child layoutNode's own name is what the constraints refer to.
-  const childName = firstNodeName(parsed.children) ?? 'node';
+  const childName = firstNode(parsed.children)?.name ?? 'node';
   const c = resolve(parsed.constrs, childName);
 
-  // The number of columns is the one that leaves each cell closest to the shape
-  // the constraints ask for (`h` stated against `w`), which is what "fill the
-  // frame" means: five nodes in a 4:3 frame come out two across and three down,
-  // as every reader draws them.
   const shapeType = childShapeType(parsed.children) ?? 'rect';
   const vertical = isVertical(parsed);
   // The boxes the forEach lays out per point. One is the usual case; several
@@ -921,7 +917,8 @@ function listLayout(
   const trans = transitionBox(parsed);
   const n = nodes.length;
   // A column list is one box wide however much room there is beside it, and a
-  // row that does not snake is one box tall: only a snake across chooses.
+  // row that does not snake is one box tall: only a snake across chooses, and
+  // five boxes in a 4:3 frame come out two across and three down.
   const cols = vertical
     ? 1
     : parsed.alg === 'snake'
@@ -930,10 +927,20 @@ function listLayout(
   const rows = Math.ceil(n / cols);
 
   // Each track is a cell plus the gap that follows it, the last gap trimmed.
-  const cellW = box.cx / (cols + Math.max(0, cols - 1) * c.gap);
+  const room = {
+    cx: box.cx / (cols + Math.max(0, cols - 1) * c.gap),
+    cy: box.cy / (rows + Math.max(0, rows - 1) * c.gap),
+  };
+  // Boxes with proportions of their own keep them, and stand amid what they leave free.
+  const shape = body.length > 1 || vertical ? undefined : statedShape(parsed, childName);
+  const cellW =
+    shape?.fits === 'grid'
+      ? Math.min(room.cx, box.cy / (rows * shape.aspect + (rows - 1) * c.gap))
+      : room.cx;
   const gapW = cellW * c.gap;
-  const cellH = box.cy / (rows + Math.max(0, rows - 1) * c.gap);
-  const gapH = cellH * c.gap;
+  const cellH = shape === undefined ? room.cy : Math.min(room.cy, cellW * shape.aspect);
+  const gapH = shape?.fits === 'grid' ? gapW : cellH * c.gap;
+  const top = shape === undefined ? 0 : (box.cy - rows * cellH - (rows - 1) * gapH) / 2;
 
   const out: Array<LaidNode> = [];
   nodes.forEach((point, i) => {
@@ -946,7 +953,7 @@ function listLayout(
     const left = vertical ? 0 : (box.cx - rowWidth) / 2;
     const cell = {
       x: box.x + left + col * (cellW + gapW),
-      y: box.y + row * (cellH + gapH),
+      y: box.y + top + row * (cellH + gapH),
       cx: cellW,
       cy: cellH,
     };
@@ -1332,21 +1339,14 @@ function gatheredText(parent: DiagramPoint, kids: ReadonlyArray<DiagramPoint>): 
   return { id: `${parent.id}/des`, type: 'node', text: { 'dgm:t': paragraphs } };
 }
 
-// How many columns a snake takes: the count whose cell comes closest to the
-// aspect the constraints state for a node.
+/** How many columns a snake takes: the count that leaves its boxes, in their proportions, largest. */
 function bestColumns(n: number, cx: number, cy: number, aspect: number, gap: number): number {
-  if (n <= 1) return 1;
-  let best = n;
-  let bestErr = Infinity;
+  let best = 1;
+  let widest = 0;
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols);
-    const w = cx / (cols + Math.max(0, cols - 1) * gap);
-    const h = cy / (rows + Math.max(0, rows - 1) * gap);
-    const err = Math.abs(Math.log(h / w / (aspect || 1)));
-    if (err < bestErr - 1e-9) {
-      bestErr = err;
-      best = cols;
-    }
+    const w = Math.min(cx / (cols + (cols - 1) * gap), cy / (rows * aspect + (rows - 1) * gap));
+    if (w > widest * (1 + 1e-9)) [best, widest] = [cols, w];
   }
   return best;
 }
@@ -1436,6 +1436,28 @@ function heightCap(
   return undefined;
 }
 
+/**
+ * The height of a list's boxes against their width, where the layout states one. The basic
+ * block list's are 0.6 as tall as wide, with a tenth of the width between them either way:
+ * five in a frame of 3 by 2 fill its height and leave its sides free. A row's boxes that state
+ * it themselves, as the chevrons do at 0.4, are as wide as the row lets them be.
+ */
+function statedShape(
+  list: { kind: 'node' } & LayoutNode,
+  childName: string,
+): { aspect: number; fits: 'grid' | 'row' } | undefined {
+  if (list.alg !== 'snake') {
+    const own = firstNode(list.children)?.constrs.find(
+      (k) => k.type === 'h' && k.for === undefined && k.forName === undefined && k.refType === 'w',
+    );
+    return own && { aspect: own.fact, fits: 'row' };
+  }
+  const stated = list.constrs.find(
+    (k) => k.type === 'h' && k.forName === childName && k.refType === 'w' && k.op === undefined,
+  );
+  return stated && { aspect: stated.fact, fits: 'grid' };
+}
+
 // A height the nested node does not state itself is stated for it further up,
 // against a font size: `parTx` at 0.8 of it and `desTx` at 1.22 are a ratio
 // between the two, which is all a split of the cell needs.
@@ -1473,10 +1495,10 @@ function isVertical(node: LayoutNode): boolean {
   return dir === 'fromT' || dir === 'fromB';
 }
 
-function firstNodeName(items: ReadonlyArray<LayoutItem>): string | undefined {
+function firstNode(items: ReadonlyArray<LayoutItem>): ({ kind: 'node' } & LayoutNode) | undefined {
   for (const item of items) {
-    if (item.kind === 'node') return item.name;
-    const inner = firstNodeName(item.children);
+    if (item.kind === 'node') return item;
+    const inner = firstNode(item.children);
     if (inner !== undefined) return inner;
   }
   return undefined;
