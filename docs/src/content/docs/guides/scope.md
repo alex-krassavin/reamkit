@@ -1249,7 +1249,11 @@ yourself, or `{ images: 'drop' }` to omit them.
   names. A Word document's ligatures are drawn where a run asks for the standard ones
   (`w14:ligatures`) and the document is one of Word 2013 or later, as in Word, and under `'libreoffice'` always, as there; those that
   Arabic, Thai or a script of India is written with are drawn in any case, and other
-  documents have their faces' as before. The HTML says the same to the browser. Each
+  documents have their faces' as before. The HTML says the same to the browser. The other
+  forms a run may ask its font for (old-style or proportional figures, stylistic sets,
+  contextual alternates: `w14:numForm`, `w14:numSpacing`, `w14:stylisticSets`,
+  `w14:cntxtAlts`) are not drawn: a written `.docx` keeps them, and a loss tells of them
+  where a font Word comes with would draw a character of the text otherwise. Each
   glyph of a slide is as wide as PowerPoint sets it, a whole number of eighths of a
   point, so that lines break where its do; not in the HTML, which a browser sets, nor
   under `'libreoffice'`, which does not round.

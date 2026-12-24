@@ -44,6 +44,22 @@ export type UnderlineStyle =
 export type VerticalAlign = 'baseline' | 'superscript' | 'subscript';
 
 /**
+ * [MS-DOCX] `w14:numForm`, `w14:numSpacing`, `w14:stylisticSets` and
+ * `w14:cntxtAlts` — the other forms of its letters and figures a run asks its
+ * face for. None is drawn; they are kept for a written copy, and told of.
+ */
+export interface LetterForms {
+  /** Figures of one height, or some going up and down (`lnum`, `onum`). */
+  readonly figures?: 'default' | 'lining' | 'oldStyle';
+  /** Figures each of its own width, or all of one (`pnum`, `tnum`). */
+  readonly figureWidths?: 'default' | 'proportional' | 'tabular';
+  /** The stylistic sets turned on, by number (`ss01` to `ss20`). */
+  readonly sets?: ReadonlyArray<number>;
+  /** Letters that vary with their neighbours (`calt`). */
+  readonly contextual?: boolean;
+}
+
+/**
  * [MS-DOCX] ST_Ligatures — which of a face's OpenType ligatures a run is set
  * with (`w14:ligatures`): the standard ones (`liga`), the contextual (`clig`),
  * the historical (`hlig`) and the discretionary (`dlig`), alone or together.
@@ -312,6 +328,8 @@ export interface RunProperties {
    * Word forms none at all in a document it opens in compatibility mode.
    */
   readonly ligatures?: Ligatures;
+  /** [MS-DOCX] `w14:numForm` and its like — the forms the run asks its face for. */
+  readonly letterForms?: LetterForms;
   /**
    * §21.1.2.3.9 `a:rPr/a:ln` — a line drawn round the glyphs themselves, which
    * DrawingML puts on a run and ISO 32000-1 §9.3.6 calls a text rendering mode

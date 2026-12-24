@@ -7245,6 +7245,20 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### Figure forms and stylistic sets are told of and kept — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** `w14:numForm`, `w14:numSpacing`, `w14:stylisticSets` and `w14:cntxtAlts` of a Word run are read
+  (`RunProperties.letterForms`, inherited setting by setting). A written .docx states them again; it dropped them.
+- **Not drawn,** and told of (`degraded`, `text`), each kind once: figures, letters of a set, letters that vary with their
+  neighbours. Only where the run holds a character that the face it names draws otherwise for the setting: a "1" in Calibri
+  asked for old-style, not one in Candara, whose figures are old-style unasked. The table is `FACES` in
+  `src/word/letter-forms.ts`, read from the fonts Word for Mac comes with; of any other face nothing is told.
+- **Not told of:** a list's own numbers, whose text a reader does not have yet.
+- **Corpus:** of 1156 Word files 11 state one, 3 now tell of it (SdtContent.docx, Bug54771a.docx,
+  TextEffects_Props3d_Ligatures_NumForm_NumSpacing.docx), 9 copies keep them. No page changes.
+- **Since:** every version up to 1.40.1. **Checks:** `tests/letter-forms.test.ts`.
+- **Skills:** none; no option changes. **Docs:** the ligatures paragraph of `scope.md`.
+
 ### A justified line squeezed as LibreOffice does — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** under `'libreoffice'` a justified line of a Word 2013+ document (compatibility mode 15) takes one word more where

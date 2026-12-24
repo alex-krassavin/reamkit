@@ -126,6 +126,7 @@ export type {
   LatinForm,
   PlainColor,
   TextOutline,
+  LetterForms,
   Ligatures,
   RowConditionalFormat,
   RowProperties,

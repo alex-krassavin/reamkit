@@ -9,6 +9,7 @@ import type {
   FontFamilyMap,
   FrameProperties,
   LatinForm,
+  LetterForms,
   Ligatures,
   NumberingReference,
   PlainColor,
@@ -129,6 +130,8 @@ export interface ResolvedRunProperties {
   readonly kerningMinPt?: Pt;
   /** [MS-DOCX] `w14:ligatures` — the face's ligatures the run is set with. */
   readonly ligatures?: Ligatures;
+  /** [MS-DOCX] `w14:numForm` and its like — the forms the run asks its face for. */
+  readonly letterForms?: LetterForms;
   /** §21.1.2.3.9 — a line drawn round the glyphs themselves. */
   readonly textOutline?: TextOutline;
   /** How opaque the letters' own fill is, `0..1`: 0 leaves their outline alone. */

@@ -661,6 +661,9 @@ function mergeRun(base: ResolvedRunProperties, override: RunProperties): Resolve
     ...((override.ligatures ?? base.ligatures) !== undefined
       ? { ligatures: override.ligatures ?? base.ligatures }
       : {}),
+    ...(override.letterForms || base.letterForms
+      ? { letterForms: { ...base.letterForms, ...override.letterForms } }
+      : {}),
   };
 }
 

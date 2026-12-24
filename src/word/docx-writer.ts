@@ -116,6 +116,7 @@ import { CUSTOM_FORMATS } from '@/word/numbering-parser';
 import { REL_CORE_PROPERTIES, buildOpcPackage, corePropertiesXml } from '@/core/opc';
 import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
+import { letterFormsXml } from '@/word/letter-forms';
 import { stBorderName, stBorderSz } from '@/word/st-border';
 import { WORD_THEME_MINOR_FACE } from '@/word/styles-parser';
 import { SLIDE_LINE, slideBaseline, spacedDescent } from '@/core/fonts/slide-face-lines';
@@ -1280,8 +1281,8 @@ function lineNumberStyleXml(flow: FlowDoc): string {
     .map((p) => p?.lineNumbering?.runProperties)
     .find((r) => r !== undefined);
   if (!run) return '';
-  // (`w14:ligatures` is not of this part's namespaces, nor of a digit's.)
-  const { ligatures: _ligatures, ...plain } = run;
+  // (`w14:ligatures` and its like are not of this part's namespaces.)
+  const { ligatures: _ligatures, letterForms: _forms, ...plain } = run;
   return (
     '<w:style w:type="character" w:styleId="LineNumber"><w:name w:val="line number"/>' +
     `${rawRunPrXml(plain)}</w:style>`
@@ -4337,6 +4338,7 @@ function rPrXml(r: ResolvedRunProperties, state?: WriteState): string {
   if (r.ligatures !== undefined && states('ligatures')) {
     out.push(`<w14:ligatures w14:val="${r.ligatures}"/>`);
   }
+  if (r.letterForms) out.push(letterFormsXml(r.letterForms));
   return out.length > 0 ? `<w:rPr>${out.join('')}</w:rPr>` : '';
 }
 
@@ -4965,6 +4967,7 @@ function rawRunPrXml(r: RunProperties): string {
   if (lang) out.push(lang);
   if (r.specVanish !== undefined) out.push(toggle('w:specVanish', r.specVanish));
   if (r.ligatures !== undefined) out.push(`<w14:ligatures w14:val="${r.ligatures}"/>`);
+  if (r.letterForms) out.push(letterFormsXml(r.letterForms));
   return out.length > 0 ? `<w:rPr>${out.join('')}</w:rPr>` : '';
 }
 

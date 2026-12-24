@@ -20,6 +20,7 @@ import {
   parseToggle,
 } from '@/word/xml-helpers';
 import { readShadowEdge, readTextFill, readTextOutline } from '@/word/text-effects';
+import { readLetterForms } from '@/word/letter-forms';
 import { rFontsSlotFont } from '@/word/theme-fonts';
 import { shadingFillHex } from '@/word/shading';
 
@@ -298,6 +299,8 @@ export function parseRunProperties(rPr: unknown, themeFonts?: WordThemeFonts): R
     const v = asElement(el['w14:ligatures'])?.['@_w14:val'];
     if (typeof v === 'string' && LIGATURES.has(v as Ligatures)) out.ligatures = v as Ligatures;
   }
+  const letterForms = readLetterForms(el);
+  if (letterForms) out.letterForms = letterForms;
 
   // §17.3.2.32 — the run's own background. Unlike a paragraph's, this one is
   // usually a PATTERN over a fill (`pct15` of black on white is Word's "light
