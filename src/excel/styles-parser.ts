@@ -21,6 +21,7 @@ import type {
   XlsxBorderEdge,
   XlsxBorderStyleName,
   XlsxCellAlignment,
+  XlsxCellStyle,
   XlsxCellXf,
   XlsxFill,
   XlsxFont,
@@ -36,6 +37,7 @@ import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { INDEXED_COLORS } from '@/core/indexed-colors';
 import { applyTint } from '@/excel/tint';
 import { underlineNamed } from '@/excel/underline';
+import { decodeXstring } from '@/excel/escaped-text';
 
 export { INDEXED_COLORS };
 
@@ -129,7 +131,7 @@ export function parseXlsxStyles(data: Uint8Array, theme?: ThemePalette): XlsxSty
     fonts: parseFonts(root, colors),
     fills: parseFills(root, colors),
     borders: parseBorders(root, colors),
-    cellXfs: parseCellXfs(root),
+    ...parseCellFormats(root),
     ...(dxfs.length > 0 ? { dxfs } : {}),
     ...(tableStyles.size > 0 ? { tableStyles } : {}),
     ...(colors.indexed === INDEXED_COLORS ? {} : { palette: colors.indexed }),
@@ -433,8 +435,48 @@ function parseFills(root: Record<string, unknown>, colors: WorkbookColors): Arra
   return out;
 }
 
-function parseCellXfs(root: Record<string, unknown>): Array<XlsxCellXf> {
-  const node = asObject(root['cellXfs']);
+/**
+ * §18.8.10 `<cellXfs>` with §18.8.8 `<cellStyles>`: the formats of the cells, each with
+ * the style it is in, and the styles that have a name.
+ */
+function parseCellFormats(
+  root: Record<string, unknown>,
+): Pick<XlsxStyles, 'cellXfs' | 'cellStyles'> {
+  const cellXfs = parseXfs(root['cellXfs']);
+  const formats = parseXfs(root['cellStyleXfs']);
+  const cellStyles: Array<XlsxCellStyle> = [];
+  const byFormat = new Map<number, number>();
+  for (const item of asArray(asObject(root['cellStyles'])?.['cellStyle'])) {
+    const obj = asObject(item);
+    const name = obj ? strAttr(obj, 'name') : undefined;
+    const xfId = obj ? numAttr(obj, 'xfId') : undefined;
+    const xf = xfId === undefined ? undefined : formats[xfId];
+    if (!obj || !name || xfId === undefined || !xf) continue;
+    const builtinId = numAttr(obj, 'builtinId');
+    const outlineLevel = numAttr(obj, 'iLevel');
+    if (builtinId !== 0 && !byFormat.has(xfId)) byFormat.set(xfId, cellStyles.length);
+    cellStyles.push({
+      name: decodeXstring(name),
+      xf,
+      ...(builtinId === undefined ? {} : { builtinId }),
+      ...(outlineLevel === undefined ? {} : { outlineLevel }),
+      ...(boolAttr(obj, 'hidden') ? { hidden: true as const } : {}),
+      ...(boolAttr(obj, 'customBuiltin') ? { customBuiltin: true as const } : {}),
+    });
+  }
+  if (cellStyles.length === 0) return { cellXfs };
+  const items = asArray(asObject(root['cellXfs'])?.['xf']);
+  const inStyle = cellXfs.map((xf, i): XlsxCellXf => {
+    const obj = asObject(items[i]);
+    const cellStyle = byFormat.get(obj ? (numAttr(obj, 'xfId') ?? 0) : 0);
+    return cellStyle === undefined ? xf : { ...xf, cellStyle };
+  });
+  return { cellXfs: inStyle, cellStyles };
+}
+
+/** The formats of a list, whichever: `<cellXfs>` or `<cellStyleXfs>`. */
+function parseXfs(list: unknown): Array<XlsxCellXf> {
+  const node = asObject(list);
   if (!node) return [];
   const out: Array<XlsxCellXf> = [];
   for (const item of asArray(node['xf'])) {

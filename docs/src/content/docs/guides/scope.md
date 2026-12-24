@@ -279,7 +279,7 @@ its result, a defined name leads nowhere, a conditional format or a validation i
 out, and all of it is reported. Functions that read the web when Excel works them out
 (`WEBSERVICE`, `IMAGE`) and links (`HYPERLINK`) are the author's own and stay.
 An `.xlsx` that is written again opens on the sheet it opened on, keeps its very hidden
-sheets, its cell styles by name, its own properties and the data it carries for other
+sheets, its cell styles by name (an `.xls` too), its own properties and the data it carries for other
 programs. A cell that was changed does not live on elsewhere in the file: charts, the
 column names of tables and the texts follow the cells, and what Ream cannot read goes
 back only while every cell is what it was. Filters, the order a range was sorted in, scenarios

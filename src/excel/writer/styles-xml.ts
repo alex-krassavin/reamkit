@@ -5,6 +5,7 @@ import type {
   Dxf,
   XlsxBorder,
   XlsxBorderEdge,
+  XlsxCellStyle,
   XlsxCellXf,
   XlsxFill,
   XlsxFont,
@@ -21,6 +22,7 @@ import {
   knownElement,
   vocabulary,
 } from '@/excel/writer/stored-elements';
+import { spelledName } from '@/excel/writer/table-names';
 import { MAIN_NS, XML_DECL, escapeAttr } from '@/excel/writer/xml';
 import { underlineXml } from '@/excel/underline';
 
@@ -82,6 +84,10 @@ export function stylesXml(
   const dxfs = [...(styles.dxfs ?? []), ...inline].map((d) => dxfXml(d, formatId, colors));
   const list = (tag: string, items: ReadonlyArray<string>): string =>
     `<${tag} count="${items.length}">${items.join('')}</${tag}>`;
+  const { named, xfIdOf } = namedOf(styles);
+  const formats = named
+    .map(({ xf }, i) => ({ xf, xfId: xfIdOf(i) }))
+    .sort((a, b) => a.xfId - b.xfId);
   return (
     XML_DECL +
     `<styleSheet xmlns="${MAIN_NS}">` +
@@ -107,10 +113,21 @@ export function stylesXml(
       'borders',
       orPlain(styles.borders, {}).map((b) => borderXml(b)),
     ) +
-    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    list('cellXfs', orPlain(styles.cellXfs, PLAIN).map(cellXfXml)) +
-    // §18.8.7 — the style of a cell that has no other, which those above are of.
-    '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+    list(
+      'cellStyleXfs',
+      formats.map(({ xf }) => xfXml(xf)),
+    ) +
+    list(
+      'cellXfs',
+      orPlain(styles.cellXfs, PLAIN).map((xf) => {
+        const xfId = xfIdOf(xf.cellStyle);
+        return xfXml(xf, xfId, named.length > 1 ? formats[xfId]!.xf : undefined);
+      }),
+    ) +
+    list(
+      'cellStyles',
+      named.map((style, i) => cellStyleXml(style, xfIdOf(i))),
+    ) +
     (dxfs.length > 0 ? list('dxfs', dxfs) : '') +
     tableStylesXml(styles.tableStyles) +
     paletteXml(styles.palette) +
@@ -252,9 +269,7 @@ export function storedStylesXml(
 export function leftOfStyles(part: Uint8Array): ReadonlyArray<string> {
   const stored = new StoredElements(part);
   const has = (table: string, what: RegExp): boolean => what.test(stored.element(table));
-  const named = openElement(stored.element('cellStyles'))?.children.length ?? 0;
   return [
-    ...(named > 1 ? ['the names of its cell styles'] : []),
     ...(has('fills', /<(?:[\w.-]+:)?gradientFill[\s/>]/) ? ['fills of more than one colour'] : []),
   ];
 }
@@ -346,9 +361,55 @@ function edgeXml(name: string, edge: XlsxBorderEdge | undefined): string {
   return `<${name} style="${edge.style}">${color}</${name}>`;
 }
 
-function cellXfXml(xf: XlsxCellXf): string {
+/** §18.8.7 — the style of a cell that has no other. */
+const NORMAL: XlsxCellStyle = { name: 'Normal', xf: PLAIN, builtinId: 0 };
+
+/**
+ * The styles of a workbook that have a name, and the place the format of each has among
+ * theirs. Normal is one of them always, and its format is the first, as in every file of
+ * Excel's. (Its files repeat a name at times, dozens of `Followed Hyperlink`.)
+ */
+function namedOf({ cellStyles = [] }: XlsxStyles): {
+  readonly named: ReadonlyArray<XlsxCellStyle>;
+  /** §18.8.9 `xfId` of the style at an index; Normal's for none and for one there is not. */
+  readonly xfIdOf: (style: number | undefined) => number;
+} {
+  const isNormal = ({ builtinId, name }: XlsxCellStyle): boolean =>
+    (builtinId ?? (name.toLowerCase() === 'normal' ? 0 : undefined)) === 0;
+  const at = cellStyles.findIndex(isNormal);
+  const normal = at < 0 ? cellStyles.length : at;
+  const named = at < 0 ? [...cellStyles, NORMAL] : cellStyles;
+  const xfIdOf = (style = normal): number =>
+    style === normal || !named[style] ? 0 : style < normal ? style + 1 : style;
+  return { named, xfIdOf };
+}
+
+function cellStyleXml(style: XlsxCellStyle, xfId: number): string {
+  const { name, builtinId, outlineLevel, hidden, customBuiltin } = style;
+  return (
+    `<cellStyle name="${escapeAttr(spelledName(name))}" xfId="${xfId}"` +
+    (builtinId === undefined ? '' : ` builtinId="${builtinId}"`) +
+    (outlineLevel === undefined ? '' : ` iLevel="${outlineLevel}"`) +
+    (hidden ? ' hidden="1"' : '') +
+    (customBuiltin ? ' customBuiltin="1"' : '') +
+    '/>'
+  );
+}
+
+/**
+ * A format of a cell or, without the last two, of a style.
+ *
+ * @param xf   The format.
+ * @param xfId The place of the format of the style a cell is in.
+ * @param of   That format. What is not as there is marked as the cell's own, for Excel
+ *             changes the rest with the style.
+ * @returns The element.
+ */
+function xfXml(xf: XlsxCellXf, xfId?: number, of?: XlsxCellXf): string {
   const apply = (name: string, value: boolean | undefined): string =>
     value !== undefined ? ` ${name}="${value ? '1' : '0'}"` : '';
+  const differs = (stated: boolean | undefined, is: unknown, was: unknown): boolean | undefined =>
+    stated ?? (of && JSON.stringify(is) !== JSON.stringify(was) ? true : undefined);
   const a = xf.alignment;
   const stated = (name: string, value: string | number | undefined): string =>
     value !== undefined ? ` ${name}="${value}"` : '';
@@ -369,13 +430,14 @@ function cellXfXml(xf: XlsxCellXf): string {
       ? `<protection${locked === false ? ' locked="0"' : ''}${hidden ? ' hidden="1"' : ''}/>`
       : '';
   return (
-    `<xf numFmtId="${xf.numFmtId}" fontId="${xf.fontId}" fillId="${xf.fillId}" borderId="${xf.borderId}" xfId="0"` +
-    apply('applyNumberFormat', xf.applyNumberFormat) +
-    apply('applyFont', xf.applyFont) +
-    apply('applyFill', xf.applyFill) +
-    apply('applyBorder', xf.applyBorder) +
-    apply('applyAlignment', xf.applyAlignment) +
-    apply('applyProtection', xf.applyProtection) +
+    `<xf numFmtId="${xf.numFmtId}" fontId="${xf.fontId}" fillId="${xf.fillId}" borderId="${xf.borderId}"` +
+    (xfId === undefined ? '' : ` xfId="${xfId}"`) +
+    apply('applyNumberFormat', differs(xf.applyNumberFormat, xf.numFmtId, of?.numFmtId)) +
+    apply('applyFont', differs(xf.applyFont, xf.fontId, of?.fontId)) +
+    apply('applyFill', differs(xf.applyFill, xf.fillId, of?.fillId)) +
+    apply('applyBorder', differs(xf.applyBorder, xf.borderId, of?.borderId)) +
+    apply('applyAlignment', differs(xf.applyAlignment, xf.alignment, of?.alignment)) +
+    apply('applyProtection', differs(xf.applyProtection, xf.protection, of?.protection)) +
     `>${alignment}${protection}</xf>`
   );
 }

@@ -262,7 +262,7 @@ const FORMATS =
   '<cellStyles count="2"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Input of ours" xfId="1"/></cellStyles>';
 const RULE_FORMAT =
   '<dxfs count="1"><dxf><fill><patternFill><bgColor rgb="FF00FF00"/></patternFill></fill></dxf></dxfs>';
-const NAMED = 'the names of its cell styles, fills of more than one colour';
+const LEFT = 'fills of more than one colour';
 
 describe('the style table of a written workbook (§18.8.39)', () => {
   const styled = (stylesXml: string, more: XlsxBuilderOptions = {}): SheetDoc =>
@@ -284,10 +284,33 @@ describe('the style table of a written workbook (§18.8.39)', () => {
     const cellXfs = [...first.styles.cellXfs, { ...first.styles.cellXfs[0]!, fontId: 1 }];
     const { second, part, losses } = written({ ...first, styles: { ...first.styles, cellXfs } });
     expect(second.styles.cellXfs).toHaveLength(3);
-    expect(part('xl/styles.xml')).toContain('<cellStyle name="Normal" xfId="0" builtinId="0"/>');
+    expect(part('xl/styles.xml')).toContain(
+      '<cellStyles count="2"><cellStyle name="Normal" xfId="0" builtinId="0"/>' +
+        '<cellStyle name="Input of ours" xfId="1"/></cellStyles>',
+    );
+    expect(second.styles.cellXfs.map((xf) => xf.cellStyle)).toEqual([undefined, 1, undefined]);
     expect(losses.map((l) => l.detail)).toEqual([
-      `the workbook also has ${NAMED}; none of it is written`,
+      `the workbook also has ${LEFT}; none of it is written`,
     ]);
+  });
+
+  it('has a Normal of its own where the styles of the tree have none', () => {
+    const first = styled(NUMBERS + FORMATS);
+    const xf = { numFmtId: 0, fontId: 1, fillId: 0, borderId: 0 };
+    const [plain] = first.styles.cellXfs;
+    const cellStyles = ['Ours', 'Ours', 'A_x000D_"<'].map((name) => ({ name, xf }));
+    const cellXfs = [{ ...plain!, cellStyle: 1 }, { ...plain!, cellStyle: 7 }, plain!];
+    const { part, second } = written({
+      ...first,
+      styles: { ...first.styles, cellStyles, cellXfs },
+    });
+    expect(part('xl/styles.xml')).toContain(
+      '<cellStyle name="Ours" xfId="1"/><cellStyle name="Ours" xfId="2"/>' +
+        '<cellStyle name="A_x005f_x000D_&quot;&lt;" xfId="3"/>' +
+        '<cellStyle name="Normal" xfId="0" builtinId="0"/>',
+    );
+    expect(second.styles.cellStyles?.[2]?.name).toBe('A_x000D_"<');
+    expect(second.styles.cellXfs.map((one) => one.cellStyle)).toEqual([1, undefined, undefined]);
   });
 
   it('is the tree’s where that was changed in its place', () => {

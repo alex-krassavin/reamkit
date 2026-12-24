@@ -21,6 +21,7 @@ export type {
   XlsxHorizontalAlign,
   XlsxVerticalAlign,
   XlsxCellAlignment,
+  XlsxCellStyle,
   XlsxCellXf,
   XlsxStyles,
   DefinedName,

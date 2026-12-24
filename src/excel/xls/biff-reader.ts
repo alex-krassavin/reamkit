@@ -74,7 +74,7 @@ import {
   withoutSavedViews,
 } from '@/excel/xls/biff-sheet-settings';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
-import { buildBiffPalette, hasNamedStyles, parseBiffStyles } from '@/excel/xls/biff-styles';
+import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
 import { readSst, richTexts, textCutter } from '@/excel/xls/shared-strings';
 import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
 import {
@@ -358,10 +358,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     (severity, feature, detail) =>
       onLoss?.({ severity, feature, detail, where: `sheet "${name}"` });
   // What a written workbook lacks of this one, and no page would show.
-  const unread = [
-    ...writeProtections(globals),
-    ...(hasNamedStyles(globals) ? ['the names of its cell styles'] : []),
-  ];
+  const unread = [...writeProtections(globals)];
   const protectionOf = (
     records: ReadonlyArray<BiffRecord>,
   ): Pick<ParsedWorksheet, 'protection' | 'protectedRanges'> => {

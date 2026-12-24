@@ -11,6 +11,7 @@ import type {
   XlsxBorder,
   XlsxBorderStyleName,
   XlsxCellAlignment,
+  XlsxCellStyle,
   XlsxCellXf,
   XlsxFill,
   XlsxFont,
@@ -31,6 +32,7 @@ const REC_FORMAT = 0x041e;
 const REC_XF = 0x00e0;
 const REC_PALETTE = 0x0092;
 const REC_STYLE = 0x0293;
+const REC_STYLE_EXT = 0x0892;
 
 /**
  * §2.5.178 fls fill patterns → ST_PatternType names (the order matches, and the
@@ -178,20 +180,93 @@ export function buildBiffPalette(
   };
 }
 
+/** §18.8.7 — what Excel's own styles are called, by the numbers a Style record has. */
+const BUILT_IN_NAMES = [
+  'Normal',
+  'RowLevel_',
+  'ColLevel_',
+  'Comma',
+  'Currency',
+  'Percent',
+  'Comma [0]',
+  'Currency [0]',
+  'Hyperlink',
+  'Followed Hyperlink',
+];
+
+/** [MS-XLS] §2.4.353 — a bit of an XF record's flags: the format is a style's. */
+const IS_STYLE = 0x04;
+
 /**
- * Whether cells are in a style by name other than Normal (§2.4.353 XF, ixfParent), or the
- * workbook has a style of its own (§2.4.269 Style): the tree has the formats of the cells
- * and no names.
+ * The styles that have a name (§2.4.269 Style, §2.4.270 StyleExt), and the formats of the
+ * cells with the one each is in (§2.4.353 XF, ixfParent).
  *
  * @param records The workbook-globals record stream.
- * @returns Whether a name goes.
+ * @param formats The formats of all XF records, in their order.
+ * @returns Both; no styles where no record names one.
  */
-export const hasNamedStyles = (records: ReadonlyArray<BiffRec>): boolean =>
-  records.some(({ type, data }) =>
-    type === REC_XF
-      ? data.length >= 6 && (u16(data, 4) & 0x04) === 0 && u16(data, 4) >> 4 !== 0
-      : type === REC_STYLE && data.length >= 2 && (u16(data, 0) & 0x8000) === 0,
-  );
+function namedStyles(
+  records: ReadonlyArray<BiffRec>,
+  formats: ReadonlyArray<XlsxCellXf>,
+): Pick<XlsxStyles, 'cellXfs' | 'cellStyles'> {
+  const xfs = records.filter(({ type }) => type === REC_XF).map(({ data }) => data);
+  const cellStyles: Array<XlsxCellStyle> = [];
+  const byFormat = new Map<number, number>();
+  records.forEach(({ type, data }, i) => {
+    if (type !== REC_STYLE || data.length < 4) return;
+    const at = u16(data, 0) & 0x0fff;
+    const flags = xfs[at];
+    if (!flags || (u16(flags, 4) & IS_STYLE) === 0) return;
+    const after = records[i + 1];
+    const more = after?.type === REC_STYLE_EXT && after.data.length >= 18 ? after.data : undefined;
+    // Excel 2007 calls its new styles its own in the second record alone.
+    const own = more ? more[12]! & 1 : u16(data, 0) >> 15;
+    const [id = 0, depth = 0xff] = own ? (more?.subarray(14, 16) ?? data.subarray(2, 4)) : [];
+    const isLevel = own === 1 && (id === 1 || id === 2) && depth < 7;
+    const name =
+      (more ? decodeChars(more, 18, u16(more, 16), true) : '') ||
+      (own ? `${BUILT_IN_NAMES[id] ?? ''}${isLevel ? depth + 1 : ''}` : readXlUnicode(data, 2));
+    if (name === '') return;
+    if (!(own && id === 0) && !byFormat.has(at)) byFormat.set(at, cellStyles.length);
+    cellStyles.push({
+      name,
+      xf: ofStyle(formats[at]!, flags[9] ?? 0),
+      ...(own ? { builtinId: id } : {}),
+      ...(isLevel ? { outlineLevel: depth } : {}),
+      ...((more?.[12] ?? 0) & 2 ? { hidden: true as const } : {}),
+      ...((more?.[12] ?? 0) & 4 ? { customBuiltin: true as const } : {}),
+    });
+  });
+  if (cellStyles.length === 0) return { cellXfs: formats };
+  const cellXfs = formats.map((xf, i): XlsxCellXf => {
+    const flags = u16(xfs[i]!, 4);
+    const cellStyle = (flags & IS_STYLE) === 0 ? byFormat.get(flags >> 4) : undefined;
+    return cellStyle === undefined ? xf : { ...xf, cellStyle };
+  });
+  return { cellXfs, cellStyles };
+}
+
+/**
+ * A style's own format with the parts it leaves alone named. The specification calls the
+ * byte unused (§2.5.249); in the files Excel wrote its Comma has all bits but the number
+ * format's, and a user's style of everything has none.
+ */
+function ofStyle(xf: XlsxCellXf, leaves: number): XlsxCellXf {
+  const parts = [
+    [0x04, 'applyNumberFormat'],
+    [0x08, 'applyFont'],
+    [0x10, 'applyAlignment'],
+    [0x20, 'applyBorder'],
+    [0x40, 'applyFill'],
+    [0x80, 'applyProtection'],
+  ] as const;
+  const stated: { -readonly [K in keyof XlsxCellXf]: XlsxCellXf[K] } = { ...xf };
+  for (const [bit, name] of parts) {
+    if (leaves & bit) stated[name] = false;
+    else delete stated[name];
+  }
+  return stated;
+}
 
 /**
  * Read a `.xls` workbook globals' FONT / FORMAT / PALETTE / XF records (XLS-4)
@@ -258,7 +333,7 @@ export function parseBiffStyles(records: ReadonlyArray<BiffRec>): XlsxStyles {
     }
   }
 
-  return { numFmts, fonts, fills, borders, cellXfs };
+  return { numFmts, fonts, fills, borders, ...namedStyles(records, cellXfs) };
 }
 
 function parseFont(d: Uint8Array, color: (icv: number) => string | undefined): XlsxFont {

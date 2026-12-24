@@ -638,6 +638,26 @@ export interface XlsxCellXf {
    * which is to lock it and to show its formula.
    */
   readonly protection?: { readonly locked?: false; readonly hidden?: true };
+  /** Which of {@link XlsxStyles.cellStyles} the cell is in; absent for Normal. */
+  readonly cellStyle?: number;
+}
+
+/**
+ * §18.8.7 `<cellStyle>` — a style of cells that has a name, and the format it stands for.
+ * A cell in it has a whole format of its own beside, which is what it looks like.
+ */
+export interface XlsxCellStyle {
+  readonly name: string;
+  /** §18.8.9 — the format; an `apply…` of false names a part the style leaves alone. */
+  readonly xf: XlsxCellXf;
+  /** Which of Excel's own it is: 0 is Normal, 3 Comma. */
+  readonly builtinId?: number;
+  /** The depth of an outline's row or column (built-in 1 and 2), from 0. */
+  readonly outlineLevel?: number;
+  /** Excel does not list it. */
+  readonly hidden?: true;
+  /** One of Excel's own that somebody changed. */
+  readonly customBuiltin?: true;
 }
 
 /**
@@ -716,6 +736,8 @@ export interface XlsxStyles {
   readonly fills: ReadonlyArray<XlsxFill>;
   readonly borders: ReadonlyArray<XlsxBorder>;
   readonly cellXfs: ReadonlyArray<XlsxCellXf>;
+  /** §18.8.8 `<cellStyles>` — the styles that have names, Normal among them. */
+  readonly cellStyles?: ReadonlyArray<XlsxCellStyle>;
   /**
    * §18.8.10 `<dxfs>` — differential formats referenced by conditional-format
    * rules (E-SHEET SC1); only the properties a dxf sets override the base.

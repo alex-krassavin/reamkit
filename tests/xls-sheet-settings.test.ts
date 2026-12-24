@@ -235,24 +235,86 @@ describe('scenarios of an .xls', () => {
 });
 
 describe('the names of the cell styles of an .xls', () => {
-  const told = (...styleRecords: ReadonlyArray<Uint8Array>): boolean =>
-    lacks(
-      readXlsToSheetDoc(buildXls({ sheets: [{ name: 'S', records: [one] }], styleRecords })),
-    ).some((detail) => detail.includes('the names of its cell styles'));
-  /** A cell's format under the style at an index, 0 being Normal. */
-  const under = (style: number): Uint8Array => {
-    const out = xfRec({}).slice();
-    out[8] = (out[8]! & 0x0f) | (style << 4);
+  /** An XF record: a cell's under the style at an index, or a style's own. */
+  const format = (parent: number | 'style', leaves = 0, more = {}): Uint8Array => {
+    const out = xfRec(more).slice();
+    new DataView(out.buffer).setUint16(8, parent === 'style' ? 0xfff4 : parent << 4, true);
+    out[13] = leaves;
     return out;
   };
+  const styleOf = (at: number, id: number, level = 0xff): Uint8Array =>
+    rec(0x293, words(0x8000 | at, id | (level << 8)));
+  const chars = (name: string): Array<number> =>
+    [...name].flatMap((c) => [c.charCodeAt(0) & 0xff, c.charCodeAt(0) >> 8]);
+  const named = (at: number, name: string): Uint8Array =>
+    rec(0x293, Uint8Array.of(at, 0, name.length, 0, 1, ...chars(name)));
+  /** §2.4.270 StyleExt, as Excel 2007 puts one behind each. */
+  const more = (flags: number, id: number, name: string): Uint8Array => {
+    const head = [0x92, 8, ...new Array<number>(10).fill(0)];
+    return rec(0x892, Uint8Array.of(...head, flags, 1, id, 0xff, name.length, 0, ...chars(name)));
+  };
+  const doc = readXlsToSheetDoc(
+    buildXls({
+      sheets: [{ name: 'S', records: [one] }],
+      styleRecords: [
+        format('style'),
+        format('style', 0xf8, { numFmtId: 43 }),
+        format('style', 0, { fill: { pattern: 1, fg: 10 } }),
+        format('style', 0xf8, { numFmtId: 9 }),
+        format(0),
+        format(1, 0, { numFmtId: 43 }),
+        format(2, 0, { fill: { pattern: 1, fg: 10 }, numFmtId: 9 }),
+        format(3, 0, { numFmtId: 9 }),
+        styleOf(1, 3),
+        styleOf(0, 0),
+        named(2, 'Mine & Ω'),
+        named(3, 'Good'),
+        more(3, 26, 'Good'),
+        styleOf(3, 1, 2),
+      ],
+    }),
+  );
 
-  it('are told where a cell is in one that is not Normal', () => {
-    expect([told(under(0)), told(under(0), under(3))]).toEqual([false, true]);
+  it('are read, with the format of each and the one a cell is in', () => {
+    const { cellStyles = [], cellXfs } = doc.styles;
+    expect(cellStyles.map(({ xf: _, ...style }) => style)).toEqual([
+      { name: 'Comma', builtinId: 3 },
+      { name: 'Normal', builtinId: 0 },
+      { name: 'Mine & Ω' },
+      { name: 'Good', builtinId: 26, hidden: true },
+      { name: 'RowLevel_3', builtinId: 1, outlineLevel: 2 },
+    ]);
+    const [comma, , mine] = cellStyles;
+    expect(comma!.xf).toMatchObject({ numFmtId: 43, applyFont: false, applyFill: false });
+    expect(comma!.xf).not.toHaveProperty('applyNumberFormat');
+    expect(mine!.xf).toMatchObject({ fillId: 2 });
+    expect(mine!.xf).not.toHaveProperty('applyFill');
+    expect(cellXfs.map((xf) => xf.cellStyle)).toEqual([
+      ...new Array<undefined>(5).fill(undefined),
+      0,
+      2,
+      3,
+    ]);
+    expect(lacks(doc)).toEqual([]);
   });
 
-  it("are told where the workbook has one of its own, not for Excel's", () => {
-    const builtIn = rec(0x293, words(0x8001, 0xff03));
-    const own = rec(0x293, Uint8Array.of(1, 0, 2, 0, 0, 0x4d, 0x79));
-    expect([told(builtIn), told(builtIn, own)]).toEqual([false, true]);
+  it('are those of a workbook written from it', () => {
+    const again = readXlsxToSheetDoc(writeXlsx(doc).bytes);
+    const plain = (styles: typeof doc.styles) =>
+      styles.cellStyles?.map(({ xf: { alignment: _, ...xf }, ...style }) => ({ ...style, xf }));
+    expect(plain(again.styles)).toEqual(plain(doc.styles));
+    expect(again.styles.cellXfs.map((xf) => xf.cellStyle)).toEqual(
+      doc.styles.cellXfs.map((xf) => xf.cellStyle),
+    );
+    // What a cell has of its own stays when its style is changed.
+    expect(again.styles.cellXfs[6]).toMatchObject({ numFmtId: 9, applyNumberFormat: true });
+  });
+
+  it('are none where nothing names one', () => {
+    const none = readXlsToSheetDoc(
+      buildXls({ sheets: [{ name: 'S', records: [one] }], styleRecords: [format(0), format(3)] }),
+    );
+    expect(none.styles.cellStyles).toBeUndefined();
+    expect(none.styles.cellXfs[1]!.cellStyle).toBeUndefined();
   });
 });

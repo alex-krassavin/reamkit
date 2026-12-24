@@ -1494,8 +1494,7 @@ the leaning italic (cs1). The builder that repeats a row by language is
   The records from UserSViewBegin (§2.4.334) to its end are left out. A sheet shown with its page breaks or page by page has the zoom of its usual view (`wScaleNormal`).
 - **Two places where the standard's text is wrong:** PrintRowCol says "not printed" for 0 and for 1, and fColSumsRight has its table the wrong way round. LibreOffice reads 1 as printed, and
   every one of the 65 sheets of cells in the corpus has both bits of the sums, which is how Excel's own new sheet is. An .xls that prints its headings is not in the corpus.
-- **Told now by a written .xlsx:** the names of the cell styles, where a cell is in another than Normal or the workbook has one of its own (4 of 12 files; an .xlsx had this loss already),
-  views saved by name, scenarios, sheets shown as their pages.
+- **Told now by a written .xlsx:** the names of the cell styles (written since 2026-12-25, their own entry), views saved by name, scenarios, sheets shown as their pages.
 - **Left out in silence:** where a window is scrolled to and its cursor; Sort (15228.xls), which is what the Sort dialog was last given, without its range; the code names of sheets,
   which are the macros' and go with them; Pls, a printer's settings of Windows.
 - **Corpus, 12 .xls:** no page of any PDF changes. Written as .xlsx, 6 have something of this: a zoom (5), panes (12843-1.xls, whose HTML has them too), a tab (14460.xls). LibreOffice's own .xlsx of these 6
@@ -3139,6 +3138,23 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Compared:** all 654 books written before and after: nothing read of a copy differs that did not before, no part fails a schema it did not fail before. No page changes.
 - **LibreOffice's prints** of 176 originals and their copies: 127 alike, 125 before; none is worse than before. Three files ran into the time limit, broken or very large ones.
 - **Both profiles:** the same. **Checks:** `tests/xlsx-writer-sheet-settings.test.ts` (13 cases, all failing on the code before), `tests/xlsx-writer-keeps.test.ts`.
+
+### The styles of cells keep their names in a workbook written from the tree — 2026-12-25, reamkit 1.40.1 (v1 after the first days of 1900)
+
+- **Change:** `XlsxStyles.cellStyles` holds the styles that have a name (§18.8.7), each with the format it stands for (§18.8.9), and a cell's format says which it is in (`XlsxCellXf.cellStyle`, `xfId` in the file).
+  Both readers fill them and a written .xlsx has them. It had Normal alone for an .xls, and for an .xlsx whose formats a caller had changed, and told "the names of its cell styles" as lost.
+- **An .xls:** Style (§2.4.269), StyleExt (§2.4.270) and ixfParent of XF (§2.4.353). Where Excel 2007 calls a style its own in the second record alone, that record counts: its name, its
+  number, whether it is listed and whether somebody changed it. The numbers 0 to 9 have their names from §18.8.7, `RowLevel_3` with its depth.
+- **What a style leaves alone** (`applyFont="0"`) is in the byte of a style's XF that §2.5.249 calls unused. LibreOffice reads it, and Excel's files have it right: Comma, Currency and Percent of all twelve
+  corpus files leave all but the number format (F8), Hyperlink all but the font (F4), a user's own style nothing (00).
+- **A cell's own:** what differs from its style is marked as the cell's (`applyFill="1"`) where the file did not say, or Excel would change it with the style.
+- **Normal's format is written first,** wherever the tree has the style, as in every file of Excel's. Styles without a Normal get one, and a cell in a style that is not there is in it. A name may come twice: Excel for Mac
+  leaves dozens of hidden `Followed Hyperlink` in its files (commentTest.xlsx).
+- **Drawn as before:** a cell has its whole format and always had; the style is only its name. No page changes.
+- **Corpus:** 4 of the 12 .xls have cells in a style other than Normal (12843-1, 14460, 15375, and 15228 with one of its own). The style tables of all 633 workbooks that have one, written
+  from the tree, fit the schema, and names and cells read back the same but for picture.xlsx, which gets the Normal it lacked, and tdf76115.xlsx, whose cells in no style are now in its "normal".
+- **Skills, docs:** `scope.md` said it of an .xlsx; now of an .xls too.
+- **Checks:** `tests/xls-sheet-settings.test.ts`, three in place of two; `tests/xlsx-writer-settings.test.ts`, one more and one made stricter.
 
 ### The first days of 1900 are Excel's, and a date before them is a row of # — 2026-12-25, reamkit 1.40.1 (v1 after Symbol's letters)
 
