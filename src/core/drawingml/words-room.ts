@@ -4,6 +4,7 @@
 
 import type { Paragraph, RunProperties, ShapeTextBody } from '@/core/document-model';
 import { textBodySized } from '@/core/drawingml/text-body-sized';
+import { isCjkWide } from '@/core/line-breaker/cjk';
 import { standardFace, standardWidth } from '@/pdf-reader/standard-widths';
 
 /** How wide a run's letters are, each in shares of its size. */
@@ -168,6 +169,55 @@ export function nearlyAsWideLetter(run: RunProperties): (char: string) => number
 export function usuallyWideLetter(run: RunProperties): (char: string) => number {
   const ofCalibri = run.bold ? 0.92 : 0.99;
   return atMostWideLetter(run, isCalibri(run.fontFamily?.ascii) ? ofCalibri : 1);
+}
+
+/**
+ * How wide faces set words and section numbers, in shares of Helvetica's widths, regular and
+ * bold: the middle of the two medians over 9 000 words of our own guides and 1 000 numbers.
+ */
+const FACE_SHARES: ReadonlyMap<string, readonly [number, number]> = new Map([
+  ['calibri', [0.93, 0.9]],
+  ['carlito', [0.93, 0.9]],
+  ['cambria', [0.87, 0.93]],
+  ['verdana', [1.16, 1.23]],
+  ['tahoma', [1, 1.1]],
+  ['georgia', [0.98, 1.1]],
+  ['trebuchet ms', [1.02, 1.05]],
+  ['lucida sans unicode', [1.12, 1.12]],
+  ['century gothic', [1.06, 1.02]],
+  ['book antiqua', [0.96, 0.93]],
+  ['bookman old style', [1.12, 1.15]],
+  ['century schoolbook', [1.03, 1.07]],
+  ['candara', [0.93, 0.88]],
+  ['corbel', [0.92, 0.93]],
+  ['constantia', [0.93, 0.95]],
+  ['gill sans mt', [0.9, 0.98]],
+  ['arial black', [1.23, 1.13]],
+]);
+
+/**
+ * About how wide a letter is in a run's face, in shares of the size: neither at the most nor
+ * at the least, to tell where words end that nothing is cut for.
+ *
+ * @param run The run's properties.
+ * @returns The width of a letter.
+ */
+export function aboutWideLetter({ fontFamily, bold }: RunProperties): (char: string) => number {
+  const family = (fontFamily?.ascii ?? '').trim();
+  const shares = FACE_SHARES.get(family.toLowerCase());
+  const own = shares ? undefined : standardFace(bold ? `${family} Bold` : family);
+  const face = own ?? (bold ? 'Helvetica-Bold' : 'Helvetica');
+  const share = (shares?.[bold ? 1 : 0] ?? 1) / 1000;
+  const widthOf = (char: string): number | undefined => standardWidth(face, -1, char);
+  return (char) => {
+    if (/[\p{M}\p{Cf}]/u.test(char)) return 0;
+    // What the standard faces lack is a full cell in East Asia. Elsewhere it is nearly as wide
+    // as their n and N: Russian words, by how often each letter comes, 0.96 to 0.99 of the n
+    // and 0.95 to 1.01 of the N in Liberation Serif and Sans, plain and bold.
+    if (isCjkWide(char.codePointAt(0)!)) return 1;
+    const known = widthOf(char) ?? 0.975 * (widthOf(/\p{Lu}/u.test(char) ? 'N' : 'n') ?? 513);
+    return known * share;
+  };
 }
 
 /** How wide a letter is at the most in a run's face, in shares of the size. */

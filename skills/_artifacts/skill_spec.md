@@ -1961,6 +1961,35 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Tabs go to their stops in HTML — 2026-12-25, reamkit 1.40.1 (v1 after 24eb311)
+
+- **Change:** words after a tab begin in HTML where the page has them: at the paragraph's own stops (§17.3.1.37 `w:tab`), at the
+  hanging indent of a list (§17.3.1.12), on the document's automatic grid (§17.15.1.25), or, in a slide, the indent's length from
+  where the bullet begins. A right stop ends its words there, a centre or decimal one sets them about it, and a leader or a line
+  under the tab fills the way: a table of contents has its dots again. Every tab was a gap of 18 pt.
+- **One rule for both:** `nextTabStop` of `src/core/document-model/tab-stops.ts`, taken out of the layout's `tabAdvance`
+  unchanged: the PDFs of the 238 Word files and decks below are the same bytes.
+- **How:** a page of HTML has no stops, so what stands before a tab goes into a box as wide as the way to its stop
+  (`tabPieces` of `src/html/tab-boxes.ts`). What follows begins there in whatever face the reader has; how wide the words are
+  told to be decides only which stop is the next one, and where a centred or decimal text begins. A way that is filled is a
+  row of three: the words, the filling, and what ends at the stop.
+- **The widths** (`aboutWideLetter` of `src/core/drawingml/words-room.ts`) are the standard faces' own, and one share of
+  Helvetica's a cut for 17 others: the middle of the two medians over 9 000 words of our guides and 1 000 section numbers. No
+  letter's width of a face that is not free is in the repository.
+- **A narrow window:** a way of more than 144 pt is no longer than the window is wide.
+- **Kept as they were:** a tab in a cell of a worksheet, and one at the start of a line that no stop is left for.
+- **Past the line's end:** a tab no stop is left for goes to the next line and there to its first stop, as on the page: its
+  box finds no room and wraps.
+- **Measured:** where the words after each tab begin in Chrome beside the page, over those files: 3454 of 3557 within a point,
+  3494 within four. Paragraphs set in the middle or from the right (85) were looked at only.
+- **Known:** the page draws Verdana in a narrower face, so a heading of 53379.doc goes one stop farther in HTML, as it would in
+  Word; long text before a tab, broken over several lines, is only about right; a column other than the first section's is
+  taken to be as wide as that one, as the page of HTML is; in a cell of a table the column's width is not known, and a stop past
+  it is not drawn in.
+- **Outputs:** HTML of 150 of 1133 Word files, 88 of 496 decks, one of 50 workbooks with text boxes and 24 of 400 PDFs. No other output.
+- **Skills, docs:** none names tabs.
+- **Checks:** `tests/html-tab-stops.test.ts` (10, nine of them fail without the change).
+
 ### Lines without words in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 436ba7d)
 
 - **Change:** a paragraph of ordinary blanks alone, and the line a break leaves at a paragraph's end, are as high in HTML as on

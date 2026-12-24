@@ -393,6 +393,7 @@ import { outOfSight } from '@/layout/out-of-sight';
 import { clearOfPlaced } from '@/layout/placed-boxes';
 import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
 import { isSmallCapital, smallCapitalPt } from '@/core/document-model/small-capitals';
+import { TAB_LEADER_CHARS, nextTabStop } from '@/core/document-model/tab-stops';
 import { textBodySized } from '@/core/drawingml/text-body-sized';
 import { cropDrawing, cutToBox } from '@/layout/box-cut';
 import { coveredLosses, offPaperLosses } from '@/layout/covered-words';
@@ -13581,7 +13582,7 @@ function collectFontResources(
     // .docx drew its dot leader as a row of missing-glyph boxes.
     if (run.text.includes('\t')) {
       for (const stop of resolveParagraphProperties(para.properties, options.styles).tabs) {
-        const ch = stop.leader === undefined ? undefined : TAB_LEADER_CHARS.get(stop.leader);
+        const ch = stop.leader === undefined ? undefined : TAB_LEADER_CHARS[stop.leader];
         if (ch !== undefined) bucket.gids.add(parsed.glyphForCodepoint(ch.codePointAt(0)!));
       }
     }
@@ -17140,20 +17141,6 @@ function paragraphItemStream(
 }
 
 /**
- * The automatic tab stops' interval when a document names none: §17.15.1.25
- * reads an absent `w:defaultTabStop` as 720 twips, half an inch. A document
- * that names one is laid on its own (see {@link ResolvedParagraphProperties.defaultTabStopPt}).
- */
-const DEFAULT_TAB_STOP_PT = 36;
-
-const TAB_LEADER_CHARS: ReadonlyMap<string, string> = new Map([
-  ['dot', '.'],
-  ['hyphen', '-'],
-  ['underscore', '_'],
-  ['middleDot', '\u00b7'],
-]);
-
-/**
  * Give each tab on a line the width that carries it to its stop, and the
  * leader that fills the way there.
  *
@@ -17223,7 +17210,7 @@ function resolveTabs(
       decimalAt,
       origin,
     );
-    const leaderChar = stop?.leader === undefined ? undefined : TAB_LEADER_CHARS.get(stop.leader);
+    const leaderChar = stop?.leader === undefined ? undefined : TAB_LEADER_CHARS[stop.leader];
     const text = leaderChar === undefined ? '' : fillLeader(tok, leaderChar, widthPt);
     tokens[i] = { ...tok, widthPt, text };
     x += widthPt;
@@ -17261,41 +17248,20 @@ function tabAdvance(
   decimalAt: number | undefined,
   origin?: TabOrigin,
 ): { widthPt: number; stop: TabStop | undefined; reaches: boolean; runsToPt: number } {
-  const stopAt = (sp: TabStop): number => tabStopAt(sp, availableWidthPt);
-  const stop = resolved.tabs.find((sp) => stopAt(sp) > x + 0.01);
-  // A hanging indent is itself a tab stop (§17.3.1.12): the first line starts
-  // out at the negative offset and the tab after the marker brings the text
-  // back to the body indent. dont-add-new-styles.docx numbers three levels
-  // that way — `w:ind w:left="360" w:hanging="360"` and no stop of its own —
-  // and sending the tab to the default half-inch grid instead put every
-  // caption 18pt past where Word and LibreOffice place it.
   const { startPt, endPt } = lineIndents(resolved);
-  const bodyAt = startPt - (origin?.fromPt ?? 0);
-  const hangingStop =
-    isFirst && resolved.indentFirstLine < 0 && bodyAt > x + 0.01 ? bodyAt : undefined;
-  const explicitAt = stop ? stopAt(stop) : undefined;
-  // §17.15.1.25 — past every stop of its own, a tab falls to the document's
-  // automatic grid, counted from the text margin, not the indent. Word lays
-  // a 708-twip grid at 35.4pt steps (ten tabs end at 354pt where a 720-twip
-  // one ends at 360), and twelve tabs and 42pt of Courier fit a 468pt line
-  // on it where at 36pt they wrap; LibreOffice agrees. A grid of zero is no
-  // grid: there both give a tab no width at all. A hair short of a stop of the
-  // grid is at it, as at one of the paragraph's own: "Boeing: " on a slide of
-  // 42474-2.ppt ends 0.009pt before one, and its two tabs reached no further
-  // than the first of the rows' above it.
-  const grid = resolved.defaultTabStopPt ?? DEFAULT_TAB_STOP_PT;
-  const gridAt = grid > 0 ? (Math.floor((x + 0.01) / grid) + 1) * grid : x;
-  const position =
-    explicitAt !== undefined && (hangingStop === undefined || explicitAt <= hangingStop)
-      ? explicitAt
-      : (hangingStop ?? gridAt);
+  const hangingAt =
+    isFirst && resolved.indentFirstLine < 0 ? startPt - (origin?.fromPt ?? 0) : undefined;
+  const {
+    positionPt: position,
+    stop,
+    isOwn: own,
+  } = nextTabStop(resolved, x, hangingAt, availableWidthPt);
   const alignment = stop?.alignment ?? 'left';
   const lineEnd =
     startPt + (isFirst ? resolved.indentFirstLine : 0) + (origin?.shiftPt ?? 0) + availableWidthPt;
   // Where the column ends: the end indent keeps the line short of it, and a
   // stop of the paragraph's own may still be set beyond the indent.
   const columnEnd = lineEnd + Math.max(0, endPt);
-  const own = stop !== undefined && position === explicitAt;
   // Where a stop lies past the end of the line, as Word for Mac sets it. One
   // of the paragraph's own that still lies within the column is a position
   // like any other: tdf156078.docx and n793998.docx set a right stop past a
@@ -17333,21 +17299,6 @@ function tabAdvance(
     else target = position - (decimalAt ?? ink);
   }
   return { widthPt: Math.max(0, target - x), stop, reaches: true, runsToPt };
-}
-
-/**
- * Where a tab stop stands, from the text margin. §17.3.3.23 — an absolute
- * position tab has no distance of its own: it reaches for the middle or the
- * far side of the column, wherever those fall.
- *
- * @param sp               The stop.
- * @param availableWidthPt The line's width.
- * @returns Its position, in points.
- */
-function tabStopAt(sp: TabStop, availableWidthPt: number): number {
-  if (sp.relativeTo === 'center') return availableWidthPt / 2;
-  if (sp.relativeTo === 'right') return availableWidthPt;
-  return sp.positionPt;
 }
 
 /**

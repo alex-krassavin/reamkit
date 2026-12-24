@@ -43,9 +43,13 @@ describe('html writer (FlowDoc adapter)', () => {
       `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>${t}</w:t></w:r></w:p>`;
     const docx = buildDocxFromBody(li('first') + li('second'), { numberingXml });
     const html = decode(await Ream.parse(docx).convert('html'));
-    // applyNumbering prepends "1.\t" / "2.\t"; the tab renders as a .tab gap.
-    expect(html).toContain('1.<span class="tab"></span>');
-    expect(html).toContain('2.<span class="tab"></span>');
+    // applyNumbering prepends "1.\t" / "2.\t"; each is a box that reaches to the next stop.
+    expect(html).toMatch(
+      /<span class="tab" style="min-inline-size:36pt"><span[^>]*>1\.<\/span><\/span>/u,
+    );
+    expect(html).toMatch(
+      /<span class="tab" style="min-inline-size:36pt"><span[^>]*>2\.<\/span><\/span>/u,
+    );
     expect(html).toContain('second');
   });
 

@@ -59,7 +59,7 @@ import type { ShapePicture } from '@/html/shape-picture';
 import type { CellLean } from '@/core/document-model/leaned-row';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { NoteLabels } from '@/core/numbering';
-import type { Loss, ResourceId, ResourceStore } from '@/core/ir';
+import type { Loss, Pt, ResourceId, ResourceStore } from '@/core/ir';
 import type { PictureColors } from '@/core/drawingml/picture-colors';
 import type { PictureLoss } from '@/core/web-picture';
 import type { SvgKit } from '@/html/metafile-svg';
@@ -120,6 +120,7 @@ import {
 } from '@/html/turned-shape';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { shapePicture } from '@/html/shape-picture';
+import { tabPieces } from '@/html/tab-boxes';
 import { shareThatFits, usuallyWideLetter } from '@/core/drawingml/words-room';
 import { textBodySized } from '@/core/drawingml/text-body-sized';
 import { flatScriptPlace, wordScriptOf } from '@/core/fonts/letter-scripts';
@@ -208,6 +209,9 @@ export function writeHtml(source: FlowDoc): WriteResult {
     back: {},
     metafiles: new Map(),
     chartFills: { count: 0 },
+    columnPt: contentWidthPt(flow),
+    ...(flow.defaultTabStopPt === undefined ? {} : { tabGridPt: flow.defaultTabStopPt }),
+    uses: {},
     ...(flow.charts ? { charts: flow.charts } : {}),
   };
 
@@ -223,8 +227,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
   // where a cell has them: every other page stays as it was.
   const pieces = usesCellPieces(flow.body);
   const sheets = flow.sections.some((s) => s.sheet !== undefined);
-  const css = [sheets && SHEETS_CSS, pieces && CELL_PIECES_CSS, slides && SLIDES_CSS];
-  out.push(`<style>${BASE_CSS}${css.filter(Boolean).join('')}</style>`);
+  const styleAt = out.length;
   out.push('</head>');
   out.push('<body>');
   // A document-shaped column: the first section's content width, like the
@@ -253,6 +256,13 @@ export function writeHtml(source: FlowDoc): WriteResult {
   out.push('</article>');
   out.push('</body>');
   out.push('</html>');
+  const css = [
+    sheets && SHEETS_CSS,
+    pieces && CELL_PIECES_CSS,
+    slides && SLIDES_CSS,
+    ctx.uses.tabs && TABS_CSS,
+  ];
+  out.splice(styleAt, 0, `<style>${BASE_CSS}${css.filter(Boolean).join('')}</style>`);
   return { bytes: new TextEncoder().encode(out.join('\n')), losses };
 }
 
@@ -364,6 +374,27 @@ const CELL_PIECES_CSS = [
 ].join('');
 
 /**
+ * What stands before a tab, as wide as the way to its stop (tabPieces). Where the way is
+ * filled, with a leader or a line, it is a row: the words, the gap, and what ends at the stop.
+ */
+const TABS_CSS = [
+  '.tab,.mark{display:inline-block;box-sizing:border-box;text-indent:0;text-align:start}',
+  // Words a little longer than tabPieces told still end short of the next ones.
+  '.tab{padding-inline-end:.2em}',
+  '.tab.way{padding:0;display:inline-flex;align-items:flex-end;align-items:last baseline}',
+  // From the right: the dots of one line stand under those of another.
+  '.gap{flex:1 1 0;inline-size:0;min-inline-size:0;overflow:hidden;white-space:nowrap;direction:rtl}',
+  '.gap::before{content:attr(data-fill)}',
+  '.end{flex:none}',
+].join('');
+
+/** How far a tab may go, in points, on a page as wide as a telephone. */
+const SHORT_WAY_PT = 144;
+
+/** How many characters the way to a tab stop is filled with at the most. */
+const LONGEST_FILL = 600;
+
+/**
  * How many times a fill's character is written out: enough to cross any cell
  * a sheet is likely to hold, at the narrowest character a fill repeats.
  */
@@ -425,6 +456,12 @@ interface EmitCtx {
   readonly gridInCells?: true;
   /** The letters the lines of the paragraph being written are as high as (lineLetters). */
   readonly letters?: Letters;
+  /** How wide the column is that the text stands in, where that is known: not in a cell. */
+  readonly columnPt?: number | undefined;
+  /** §17.15.1.25 `w:defaultTabStop` — how far apart the automatic stops of the document are. */
+  readonly tabGridPt?: Pt;
+  /** What the page has that needs rules of its own. */
+  readonly uses: { tabs?: true };
   /** The metafiles drawn so far: one that comes again is shown again, not written again. */
   readonly metafiles: Map<string, DrawnMetafile>;
   /** Where the chart fills of the page are counted: an id is the whole page's. */
@@ -1168,6 +1205,9 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
   // What is below its words gives way to them before the frame of any other Word box grows.
   const givesWay = isStretched && !isFitted && text.vertical === undefined;
   const roomPt = givesWay ? (text.insetBottom ?? DEFAULT_INSET_TB_PT) : undefined;
+  const { insetLeft = DEFAULT_INSET_LR_PT, insetRight = DEFAULT_INSET_LR_PT } = text;
+  const isOneColumn = !isUnwrapped && columns === undefined && text.vertical === undefined;
+  const columnPt = isOneColumn ? w - insetLeft - insetRight : undefined;
   // §20.1.8.45 — with nothing else of the shape to be seen, its words cast its shadow.
   const isBare = !isFilled && !strokeStyle && !shape.behindPicture;
   const ofWords = shape.shadow && isBare ? shape.shadow : undefined;
@@ -1181,6 +1221,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
     : '';
   const { words, below } = boxWords(text, roomPt, {
     ...ctx,
+    columnPt,
     // Words are not mirrored with their shape, so neither is a shadow of their own.
     turnedShadow: (own) => turnedShadow(own, { rotation60k: shape.transform?.rotation60k ?? 0 }),
   });
@@ -1356,12 +1397,16 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   const parts: Array<string> = [];
   const within: EmitCtx = letters ? { ...ctx, letters } : ctx;
   // What a break at the end leaves in a worksheet's text is Excel's business, as on the page.
-  if (end && end.above.length > 0 && (ctx.isWord || ctx.slides)) {
-    for (const run of end.above) parts.push(runHtml(run, p, within));
-    parts.push(lineAfterBreak(p, resolved, end.last, ctx));
+  const last = end && end.above.length > 0 && (ctx.isWord || ctx.slides) ? end : undefined;
+  const runs = last?.above ?? p.runs;
+  const isTabbed = (run: Run): boolean =>
+    run.text.includes('\t') || run.listMarkerIndentPt !== undefined;
+  if (!ctx.surface && runs.some(isTabbed)) {
+    parts.push(...tabbedRuns(runs, p, resolved, within));
   } else {
-    for (const run of p.runs) parts.push(runHtml(run, p, within));
+    for (const run of runs) parts.push(runHtml(run, p, within));
   }
+  if (last) parts.push(lineAfterBreak(p, resolved, last.last, ctx));
   // An empty paragraph still occupies a line, like in the source document.
   out.push(`${open}${parts.join('') || '&nbsp;'}</${tag}>`);
 }
@@ -1397,6 +1442,51 @@ const isDrawn = (run: Run): boolean =>
   run.inlineImage !== undefined ||
   run.fillChar !== undefined ||
   run.blankWidthOf !== undefined;
+
+/** The runs of a paragraph with tabs, each tab the way to its stop (tabPieces). */
+function tabbedRuns(
+  runs: ReadonlyArray<Run>,
+  p: Paragraph,
+  resolved: ResolvedParagraphProperties,
+  ctx: EmitCtx,
+): Array<string> {
+  const lookOf = (run: Run): ResolvedRunProperties => {
+    const look = resolveRunProperties(run.properties, p.properties, EMPTY_STYLE_SHEET);
+    if (look.verticalAlign === 'baseline') return look;
+    return { ...look, fontSizePt: pt(scriptPlaceOf(look.verticalAlign, look, ctx).sizePt) };
+  };
+  const written = (some: ReadonlyArray<Run>): string =>
+    some.map((run) => runHtml(run, p, ctx)).join('');
+  ctx.uses.tabs = true;
+  const { columnPt, tabGridPt: gridPt, isWord: inWord = false } = ctx;
+  const room = { lookOf, columnPt, gridPt, inWord };
+  return tabPieces({ runs }, resolved, room).map((piece) => {
+    if (!piece.box) return written(piece.runs);
+    const { tab, leader, after, fromPt, widePt } = piece.box;
+    const before = written(piece.box.runs);
+    if (widePt === undefined) return `${before}<span class="tab"></span>`;
+    if (widePt <= 0 && !after && tab.listMarkerIndentPt === undefined) return before;
+    const look = lookOf(tab);
+    const { highlightColorHex, shadingColorHex } = look;
+    const ruled = (look.underline !== 'none' && look.underline !== 'words') || look.strike;
+    // A long way ends at the edge of a window narrower than the page.
+    const farthest = `100%${fromPt === 0 ? '' : ` ${fromPt > 0 ? '-' : '+'} ${fmt(Math.abs(fromPt))}pt`}`;
+    const way = `${fmt(Math.max(0, widePt))}pt`;
+    const wide = `min-inline-size:${widePt > SHORT_WAY_PT ? `min(${way},${farthest})` : way}`;
+    if (!leader && !after && !ruled && !highlightColorHex && !shadingColorHex) {
+      // A slide's words stand right behind a bullet as wide as its room.
+      const name = tab.listMarkerIndentPt === undefined ? 'tab' : 'mark';
+      return `<span class="${name}" style="${wide}">${before}</span>`;
+    }
+    // A blank is no wider than a fifth of its size in any face, nor is a dot.
+    const fill = (leader ?? '\u00a0').repeat(
+      leader || ruled ? Math.min(LONGEST_FILL, Math.ceil(widePt / (look.fontSizePt / 5))) : 1,
+    );
+    const gap = `<span class="gap" aria-hidden="true" style="${escapeAttr(runCss(look, ctx))}" data-fill="${fill}"></span>`;
+    const end = after ? `<span class="end">${written(after)}</span>` : '';
+    return `<span class="tab way" style="${wide}"><span>${before}</span>${gap}${end}</span>`;
+  });
+}
 
 /** The line a break at the end of a paragraph leaves, as high as the paragraph's mark. */
 function lineAfterBreak(
@@ -1973,8 +2063,8 @@ function textHtml(text: string): string {
 // ---------------------------------------------------------------------------
 
 function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
-  const { rowPt: _off, ...offGrid } = ctx;
-  const inCells: EmitCtx = ctx.gridInCells ? ctx : offGrid;
+  const { rowPt, ...offGrid } = { ...ctx, columnPt: undefined };
+  const inCells: EmitCtx = ctx.gridInCells && rowPt !== undefined ? { ...offGrid, rowPt } : offGrid;
   const css: Array<string> = [];
   const fixed = table.properties.layout === 'fixed';
   const columns = ctx.isWord ? askedColumns(table) : table.grid.map((widthPt) => ({ widthPt }));
