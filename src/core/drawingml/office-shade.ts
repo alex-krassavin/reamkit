@@ -11,6 +11,7 @@
 // colours and not each channel.
 
 import type { GradientStop, ShapeGradient } from '@/core/vector';
+import type { ShapeFill, ShapeGeometry } from '@/core/document-model';
 import { toSrgb } from '@/core/drawingml/colors';
 import { meanOfStops } from '@/core/drawingml/flat-fill';
 
@@ -157,7 +158,7 @@ export function drawnGradient(gradient: ShapeGradient, libreOffice = false): Sha
   const { mix, ...plain } = gradient;
   if (libreOffice) {
     const { scaled: _scaled, ...level } = plain;
-    return level;
+    return plain.kind === 'radial' ? { ...level, aboutFocus: true } : level;
   }
   if (mix === undefined) return plain;
   const [first, ...rest] = plain.stops;
@@ -169,6 +170,20 @@ export function drawnGradient(gradient: ShapeGradient, libreOffice = false): Sha
     from = to;
   }
   return { ...plain, stops };
+}
+
+/**
+ * The fill of a shape whose sweep goes by the shape (§20.1.8.46 `path="shape"`): in an ellipse
+ * it is one of ellipses, as Excel for Mac prints it (our probe dml1).
+ *
+ * @param fill     The fill.
+ * @param geometry The shape.
+ * @returns The fill, its sweep the shape's.
+ */
+export function fillByShape(fill: ShapeFill, geometry: ShapeGeometry): ShapeFill {
+  const { gradient } = fill;
+  if (!gradient?.byShape || geometry.preset !== 'ellipse') return fill;
+  return { ...fill, gradient: { ...gradient, sweep: 'oval' } };
 }
 
 /** The stops after one up to the next, along the curve between their colours. */

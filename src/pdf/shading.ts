@@ -12,9 +12,11 @@ import type { GradientAxis } from '@/core/drawingml/gradient-axis';
 import type { PathBox, ShapeGradient, VectorShape } from '@/core/vector';
 import type { PdfDict, PdfRef, PdfValue } from '@/pdf/objects';
 import type { PdfDocument } from '@/pdf/writer';
+import type { SweepCircles } from '@/core/drawingml/sweep-circles';
 
 import { gradientAxis } from '@/core/drawingml/gradient-axis';
 import { dict, name, ref, stream } from '@/pdf/objects';
+import { sweepCircles } from '@/core/drawingml/sweep-circles';
 
 /**
  * Build the PatternType-2 shading pattern object (axial or radial) for a
@@ -38,7 +40,7 @@ export function buildGradientPattern(
     gradient.kind === 'radial' && (gradient.sweep === 'rect' || gradient.sweep === 'oval')
       ? boxShading(doc, bbox, gradient.sweep, gradient.stops, gradient.center)
       : gradient.kind === 'radial'
-        ? radialShading(bbox, doc.add(buildRamp(gradient.stops)), gradient.center)
+        ? radialShading(sweepCircles(gradient, bbox), doc.add(buildRamp(gradient.stops)))
         : axialShading(gradientAxis(gradient, bbox, placed), doc.add(buildRamp(gradient.stops)));
   return doc.add(
     dict({ Type: name('Pattern'), PatternType: 2, Shading: shading, Matrix: [...ctm] }),
@@ -56,26 +58,12 @@ function axialShading({ from, to }: GradientAxis, fnRef: PdfRef, cs = 'DeviceRGB
   });
 }
 
-// §8.7.4.5.4 radial shading: a point at the centre (r=0) growing to a circle at
-// half the bbox diagonal. Param 0 (first stop) is the centre, matching a:path.
-function radialShading(
-  b: PathBox,
-  fnRef: PdfRef,
-  center?: { readonly x: number; readonly y: number },
-  cs = 'DeviceRGB',
-): PdfDict {
-  // The centre is given in the box's own fractions, y DOWN (a `0,0` centre is
-  // the top-left corner); this frame is y-up.
-  const cx = center ? b.minX + center.x * (b.maxX - b.minX) : (b.minX + b.maxX) / 2;
-  const cy = center ? b.maxY - center.y * (b.maxY - b.minY) : (b.minY + b.maxY) / 2;
-  // Half the diagonal, wherever the centre sits: the sweep out of a corner
-  // reaches the middle of the box and the last stop holds the rest, which is
-  // what both references draw for fill.docx.
-  const r = Math.hypot(b.maxX - b.minX, b.maxY - b.minY) / 2;
+// §8.7.4.5.4 radial shading: from a point, where the first stop is, to a circle.
+function radialShading({ focus, outer }: SweepCircles, fnRef: PdfRef, cs = 'DeviceRGB'): PdfDict {
   return dict({
     ShadingType: 3,
     ColorSpace: name(cs),
-    Coords: [cx, cy, 0, cx, cy, r],
+    Coords: [focus.x, focus.y, 0, outer.x, outer.y, outer.r],
     Function: ref(fnRef.id),
     Extend: [true, true],
   });
@@ -225,7 +213,7 @@ export function buildGradientAlphaMask(
   const fn = doc.add(buildAlphaRamp(gradient.stops));
   const shading =
     gradient.kind === 'radial'
-      ? radialShading(bbox, fn, gradient.center, 'DeviceGray')
+      ? radialShading(sweepCircles(gradient, bbox), fn, 'DeviceGray')
       : axialShading(gradientAxis(gradient, bbox, placed), fn, 'DeviceGray');
   return doc.add(
     stream(

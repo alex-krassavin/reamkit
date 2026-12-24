@@ -70,7 +70,7 @@ import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
 import { toBase64 } from '@/core/bytes';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { endedLine } from '@/core/drawingml/line-ends';
-import { drawnGradient } from '@/core/drawingml/office-shade';
+import { drawnGradient, fillByShape } from '@/core/drawingml/office-shade';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
@@ -1108,7 +1108,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
   );
   const gradient =
     shape.fill.kind === 'gradient' && shape.fill.gradient
-      ? drawnGradient(shape.fill.gradient)
+      ? drawnGradient(fillByShape(shape.fill, shape.geometry).gradient ?? shape.fill.gradient)
       : undefined;
   const solid = shape.fill.kind === 'solid' ? shape.fill.colorHex : undefined;
   const strokeStyle = buildStroke(shape.line);

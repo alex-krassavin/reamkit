@@ -8,6 +8,7 @@ import type { PathBox, ShapeGradient, VectorPath, VectorShadow } from '@/core/ve
 import { gradientAxis, gradientBoxOf } from '@/core/drawingml/gradient-axis';
 import { clipBounds, pageItemBounds } from '@/layout/page-doc';
 import { isSolidShadow, shadowOutset } from '@/core/drawingml/shape-shadow';
+import { placeInSweep, sweepCircles } from '@/core/drawingml/sweep-circles';
 
 /** Red, green and blue, 0…255. */
 export type Rgb = readonly [number, number, number];
@@ -183,7 +184,6 @@ function gradientPlace(
   placed: ShapeItem['shape']['transform'],
 ): (x: number, y: number) => number {
   const { minX, minY, maxX, maxY } = box;
-  const [halfW, halfH] = [(maxX - minX) / 2, (maxY - minY) / 2];
   const clamp = (t: number): number => Math.max(0, Math.min(1, t));
   if (gradient.kind === 'radial') {
     const centre = gradient.center ?? { x: 0.5, y: 0.5 };
@@ -198,8 +198,8 @@ function gradientPlace(
       const across = gradient.sweep === 'rect' ? Math.max : Math.hypot;
       return (x, y) => clamp(across(along(x, cx, minX, maxX), along(y, cy, minY, maxY)));
     }
-    const r = Math.hypot(halfW, halfH);
-    return (x, y) => clamp(Math.hypot(x - cx, y - cy) / r);
+    const along = placeInSweep(sweepCircles(gradient, box));
+    return (x, y) => clamp(along(x, y));
   }
   const { from, to } = gradientAxis(gradient, box, placed);
   const [dx, dy] = [to.x - from.x, to.y - from.y];

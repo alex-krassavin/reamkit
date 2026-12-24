@@ -4890,8 +4890,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   numbers of Aptos Display, which no machine here has, are Aptos's; that a bullet has no part in a gradient's box; blanks at
   the start of a line, which are left out of it.
 - **Measured, and drawn otherwise by Ream; open, each a change of its own:**
-  - A gradient `path="shape"` in an ellipse goes by the ellipse, not by its box; a circle with `a:fillToRect` at a corner runs
-    from that corner to a circle about the middle of the box, 1.024 of half its diagonal; Ream has a circle about the corner.
+  - A gradient by a path: drawn so since, see "Sweeps in circles and by the shape".
   - A shape's line with `algn="in"` lies wholly inside its edge; Ream centres it.
   - A join that is not stated is round, of shapes, lines and letters; Ream has a mitre in shapes.
   - `cmpd`: `dbl` is 1/3, 1/3 and 1/3 of the width, `thickThin` 60, 20 and 20 % from outside in, `thinThick` 20, 20 and 60 %,
@@ -5078,6 +5077,37 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   pass veraPDF as PDF/A-1b and PDF/A-2b.
 - **Checks:** `tests/letter-shadows.test.ts` (new, 23 cases).
 - **Skills:** none. **Docs:** `scope.md`.
+
+### Sweeps in circles and by the shape — 2026-12-25, reamkit 1.40.1 (v1 after the space after a sheet box's last paragraph)
+
+- **Before:** a gradient `path="circle"` (`a:path`, §20.1.8.46) was one of circles about its focus, the last of them half the box's diagonal wide:
+  one out of a corner had come to its last colour in the middle of the shape.
+- **Now** the circles grow from the focus into the one round the box the gradient is laid in, whose middle is that box's. The box
+  is the shape's, or the one `a:tileRect` (§20.1.8.59) makes of it, which was read nowhere.
+- **Measured in PowerPoint's own pictures**, the thumbnails (`docProps/thumbnail.jpeg`) of three decks, by how far the tones of one
+  ring lie apart, of 255:
+  - tdf94238.pptx (focus at 150 % of the height, no `a:tileRect`): 1.6; circles about the focus 22. With both left free the best fit
+    is a focus 1.0 to 1.05 heights below the middle, as stated, and a radius of 1.12 to 1.15, half the diagonal being 1.118.
+  - tdf114848.pptx and minimal-gradient-fill-issue.pptx (PowerPoint's own "from the corner", an `a:tileRect` twice as large as the
+    shape with its middle in that corner): 0.8 and 2.7, the last circle as wide as the shape's diagonal. Round the shape's box 6.9 and 7.6.
+- **Measured in Excel's print** (dml1): from the middle, the circle through the corners; out of a corner with no `a:tileRect` one of 1.0235
+  half diagonals, for the focus has to lie inside of it.
+- **A focus outside the box** stays there; it was moved to the edge. Every Office theme since 2007 has one, 80 % above it.
+- **Microsoft's word on it** (Microsoft Q&A 2248059) has the last circle as here, and the focus counted in that circle's bounds: neither print
+  nor thumbnail has it so. It says too that Office draws other tile boxes with bugs, which are not followed.
+- **`path="shape"`** in an ellipse is a sweep of ellipses, as in Excel's print (dml1); in anything else one of rectangles.
+- **Inferred:** a focus further out than the circle, which grows to 1.0235 times as far; a focus that is a rectangle, not a point,
+  is taken for its middle.
+- **`layoutProfile: 'libreoffice'`** has circles about the focus, moved into the box, half the diagonal wide, as LibreOffice.
+- **Not done:** `a:tileRect` of a sweep by rectangles or along a line (no corpus file states one that isn't empty); the letters and the table
+  cells of HTML, whose style sheet knows circles about the focus alone.
+- **In the code** `sweepCircles` (`src/core/drawingml/sweep-circles.ts`), for PDF, PDF/A-1, SVG and HTML. A .docx or an .xlsx keeps both rectangles.
+- **Counted:** 5 of 2283 corpus files change in PDF, 4 in HTML; tdf114848, tdf94238 and minimal-gradient-fill-issue looked at beside PowerPoint's thumbnails. The largest is
+  the ground of GeomLec1.pptx (its light out of the upper right reaches the whole slide, not half of it); LibreOffice keeps it to half.
+- **Seen, not followed:** the thumbnail of minimal-gradient-fill-issue.pptx fades from two stops at 50 % to the end; the file states a hard edge there, and has
+  a hard one at 0 % and at 100 %. One picture, perhaps older than the file.
+- **Checks:** `tests/sweep-circles.test.ts`, 9 cases, all fail on the code before.
+- **Skills:** none. **Docs:** none.
 
 ### The space after a sheet box's last paragraph — 2026-12-25, reamkit 1.40.1 (v1 after a shape of a sheet with no fill)
 

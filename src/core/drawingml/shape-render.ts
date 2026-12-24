@@ -21,6 +21,7 @@ import { formulaPaths, formulaTextRect } from '@/core/drawingml/shape-formulas';
 import { gradientAxis, pathsBox } from '@/core/drawingml/gradient-axis';
 import { castShadow, shadowParts } from '@/core/drawingml/shape-shadow';
 import { presetPaths, presetTextRect, rectPath } from '@/core/drawingml/preset-geometry';
+import { sweepCircles } from '@/core/drawingml/sweep-circles';
 
 /** EMU per point: 1 inch = 914400 EMU = 72 pt, so 1 pt = 12700 EMU. */
 export const EMU_PER_PT = 12700;
@@ -309,9 +310,11 @@ export function gradientSvgDef(
     return `<radialGradient id="${id}" ${units} gradientTransform="${stretch}" ${at}>${stops}</radialGradient>`;
   }
   if (g.kind === 'radial') {
-    const at = `cx="${n(box.minX + c.x * width)}" cy="${n(box.maxY - c.y * height)}"`;
-    const r = `r="${n(Math.hypot(width, height) / 2)}"`;
-    return `<radialGradient id="${id}" ${units} ${at} ${r}>${stops}</radialGradient>`;
+    const { focus, outer } = sweepCircles(g, box);
+    const at = `cx="${n(outer.x)}" cy="${n(outer.y)}" r="${n(outer.r)}"`;
+    const isMidway = focus.x === outer.x && focus.y === outer.y;
+    const from = isMidway ? '' : ` fx="${n(focus.x)}" fy="${n(focus.y)}"`;
+    return `<radialGradient id="${id}" ${units} ${at}${from}>${stops}</radialGradient>`;
   }
   const { from, to } = gradientAxis(g, box, placed);
   return (

@@ -188,9 +188,20 @@ export interface ShapeGradient {
    * Radial only: where the first stop sits inside the box, as fractions of it
    * (`{x: 0, y: 0}` is the top-left corner). Absent means the middle, which is
    * where DrawingML's own `a:path` puts it; VML's `@focusposition` is a corner
-   * unless it says otherwise, and fill.docx's page sweep starts in one.
+   * unless it says otherwise, and fill.docx's page sweep starts in one. That of
+   * a sweep in circles may lie outside of the box.
    */
   readonly center?: { readonly x: number; readonly y: number };
+  /**
+   * Radial only, §20.1.8.59 `a:tileRect`: the box whose corners a sweep in circles runs out
+   * to, as how far in from each side of the shape's own it lies, in shares of that.
+   */
+  readonly tile?: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
   /**
    * Radial only: the shape of the sweep's contours. Circles by default, which
    * is what DrawingML's `a:path path="circle"` draws, out to the box's corners;
@@ -200,6 +211,10 @@ export interface ShapeGradient {
    * every side, however near to one of them they start.
    */
   readonly sweep?: 'circle' | 'rect' | 'oval';
+  /** Radial only: §20.1.8.46 `path="shape"` — in an ellipse the sweep is one of ellipses, not of {@link sweep}. */
+  readonly byShape?: true;
+  /** Radial only: every circle of the sweep has {@link center} in its middle, as LibreOffice draws them. */
+  readonly aboutFocus?: true;
   /**
    * How the colours between two stops are mixed: evenly, channel by channel,
    * where nothing is said, and `'office'` along the curve Word, Excel and

@@ -359,7 +359,7 @@ import { rectPath } from '@/core/drawingml/preset-geometry';
 import { carriedByGroup, isTurned, turnedMembers } from '@/core/drawingml/group-turn';
 import { followsPath, textWarpBands, warpPaths } from '@/core/drawingml/text-warp';
 import { endedLine } from '@/core/drawingml/line-ends';
-import { drawnGradient } from '@/core/drawingml/office-shade';
+import { drawnGradient, fillByShape } from '@/core/drawingml/office-shade';
 import {
   DEFAULT_INSET_LR_PT,
   DEFAULT_INSET_TB_PT,
@@ -8218,7 +8218,8 @@ function layoutShapeBlock(
     heightPt = maxHeight;
   }
 
-  const fill = laidFill(shape.fill, imageResources, options.layoutProfile === 'libreoffice');
+  const stated = byLibreOffice ? shape.fill : fillByShape(shape.fill, shape.geometry);
+  const fill = laidFill(stated, imageResources, byLibreOffice);
   // LibreOffice draws a line of several (§20.1.10.15 `@cmpd`) as one.
   const { compound, ...asOne } = shape.line ?? {};
   const stroke = buildStroke(byLibreOffice && compound ? asOne : shape.line);

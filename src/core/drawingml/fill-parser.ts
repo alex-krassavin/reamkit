@@ -470,22 +470,17 @@ export function parseGradient(
   // fdo78957.docx's cover.
   const path = poChildren(grad).find((c) => poIs(c, 'a:path'));
   if (path) {
-    const rect = poChildren(path).find((c) => poIs(c, 'a:fillToRect'));
-    const side = (name: string): number | undefined => {
-      const v = rect ? poPercentAttr(rect, name, 1000) : undefined;
-      return v === undefined ? undefined : v / 100000;
+    const focus = sidesOf(poChildren(path).find((c) => poIs(c, 'a:fillToRect')));
+    const inCircles = poAttr(path, 'path') !== 'rect' && poAttr(path, 'path') !== 'shape';
+    // One in circles may start outside of the box, as those of most themes do.
+    const within = inCircles ? (v: number): number => v : clampUnit;
+    const center = focus && {
+      x: within((focus.left + 1 - focus.right) / 2),
+      y: within((focus.top + 1 - focus.bottom) / 2),
     };
-    const l = side('l');
-    const r = side('r');
-    const t = side('t');
-    const b = side('b');
-    const center =
-      l !== undefined || r !== undefined || t !== undefined || b !== undefined
-        ? {
-            x: clampUnit(((l ?? 0) + 1 - (r ?? 0)) / 2),
-            y: clampUnit(((t ?? 0) + 1 - (b ?? 0)) / 2),
-          }
-        : undefined;
+    const tile = inCircles
+      ? sidesOf(poChildren(grad).find((c) => poIs(c, 'a:tileRect')))
+      : undefined;
     return {
       kind: 'radial',
       ...manner,
@@ -496,16 +491,26 @@ export function parseGradient(
       // instead, the contours run out to the corners at a different rate than
       // to the sides: tdf114848's centred glow came out as a band across the
       // middle of the slide.
-      ...(poAttr(path, 'path') === 'rect' || poAttr(path, 'path') === 'shape'
-        ? { sweep: 'rect' as const }
-        : {}),
+      ...(inCircles ? {} : { sweep: 'rect' as const }),
+      ...(poAttr(path, 'path') === 'shape' ? { byShape: true as const } : {}),
       ...(center ? { center } : {}),
+      ...(tile ? { tile } : {}),
     };
   }
   const lin = poChildren(grad).find((c) => poIs(c, 'a:lin'));
   const ang = lin ? poIntAttr(lin, 'ang') : undefined;
   const angle = ang !== undefined ? (ang / 60000) % 360 : 0;
   return { kind: 'linear', angle, ...(lin ? scaledOf(lin) : {}), ...manner, stops };
+}
+
+/** The sides of an `a:fillToRect` or an `a:tileRect`, in shares of the box; `undefined` where it states none. */
+function sidesOf(rect: PoNode | undefined): ShapeGradient['tile'] {
+  const [left, top, right, bottom] = ['l', 't', 'r', 'b'].map((name) =>
+    poPercentAttr(rect, name, 1000),
+  );
+  if ([left, top, right, bottom].every((v) => v === undefined)) return undefined;
+  const share = (v = 0): number => v / 100000;
+  return { left: share(left), top: share(top), right: share(right), bottom: share(bottom) };
 }
 
 /** §20.1.8.41 `a:lin/@scaled` — whether the angle goes by the proportions of the shape. */

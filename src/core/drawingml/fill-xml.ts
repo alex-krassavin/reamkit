@@ -29,7 +29,7 @@ export function gradFillXml(g: ShapeGradient, alpha?: number): string {
     .join('');
   // §20.1.8.46 — a sweep's shape, and `a:fillToRect`, the point it starts from.
   const pct = (v: number): string => String(Math.round(v * 100000));
-  const { center: c } = g;
+  const { center: c, tile } = g;
   const from = c
     ? `<a:fillToRect l="${pct(c.x)}" t="${pct(c.y)}" r="${pct(1 - c.x)}" b="${pct(1 - c.y)}"/>`
     : '';
@@ -37,7 +37,11 @@ export function gradFillXml(g: ShapeGradient, alpha?: number): string {
     g.kind === 'radial'
       ? `<a:path path="${g.sweep === 'rect' ? 'rect' : 'circle'}">${from}</a:path>`
       : `<a:lin ang="${Math.round(((((g.angle ?? 0) % 360) + 360) % 360) * 60000)}" scaled="${g.scaled ? '1' : '0'}"/>`;
-  return `<a:gradFill${g.heldToPage ? ' rotWithShape="0"' : ''}><a:gsLst>${stops}</a:gsLst>${dir}</a:gradFill>`;
+  // §20.1.8.59 — the box it runs out to.
+  const out = tile
+    ? `<a:tileRect l="${pct(tile.left)}" t="${pct(tile.top)}" r="${pct(tile.right)}" b="${pct(tile.bottom)}"/>`
+    : '';
+  return `<a:gradFill${g.heldToPage ? ' rotWithShape="0"' : ''}><a:gsLst>${stops}</a:gsLst>${dir}${out}</a:gradFill>`;
 }
 
 const EMU_PER_PT = 12700;
