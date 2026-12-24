@@ -119,6 +119,7 @@ import {
   wordsBoxCss,
 } from '@/html/turned-shape';
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
+import { withPageSpaces, withoutSpace } from '@/html/block-spaces';
 import { shapePicture } from '@/html/shape-picture';
 import { tabPieces } from '@/html/tab-boxes';
 import { shareThatFits, usuallyWideLetter } from '@/core/drawingml/words-room';
@@ -490,7 +491,7 @@ interface EmitCtx {
 /** A document's text, section by section: each has its own document grid (§17.6.5). */
 function emitSections(out: Array<string>, flow: FlowDoc, ctx: EmitCtx): void {
   let section = 0;
-  const body = ctx.isWord ? withFirstMark(flow.body) : flow.body;
+  const body = ctx.isWord ? withPageSpaces(withFirstMark(flow.body), 'document') : flow.body;
   body.forEach((el, i) => {
     while (section < flow.sections.length - 1 && i >= flow.sections[section]!.endIndex) section++;
     const rowPt = flow.sections[section]?.properties.gridLinePitchPt;
@@ -654,7 +655,8 @@ function emitNotesSection(
     const body = content.get(id);
     out.push(`<li id="${prefix}-${n}">`);
     if (body) {
-      for (const el of substituteNoteNumber(body, labels.get(id) ?? '')) emitBlock(out, el, ctx);
+      const note = substituteNoteNumber(body, labels.get(id) ?? '');
+      for (const el of withPageSpaces(note, 'other')) emitBlock(out, el, ctx);
     }
     out.push(`<a href="#${prefix}ref-${n}">\u21a9</a></li>`);
   }
@@ -1329,11 +1331,9 @@ function boxWords(
 function withoutFirstSpace(content: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
   const [first, ...rest] = content;
   if (first?.kind !== 'paragraph') return content;
-  const { paragraph } = first;
-  const { spacingBefore } = resolveParagraphProperties(paragraph.properties, EMPTY_STYLE_SHEET);
-  if (spacingBefore === 0) return content;
-  const properties = { ...paragraph.properties, spacingBefore: pt(0) };
-  return [{ ...first, paragraph: { ...paragraph, properties } }, ...rest];
+  const { properties } = first.paragraph;
+  const { spacingBefore } = resolveParagraphProperties(properties, EMPTY_STYLE_SHEET);
+  return spacingBefore === 0 ? content : [withoutSpace(first, 'before'), ...rest];
 }
 
 /** The space after the last of these blocks, where that is a paragraph, in points. */
@@ -1346,9 +1346,7 @@ function lastSpacePt(content: ReadonlyArray<BodyElement>): number {
 function withoutLastSpace(content: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
   const last = content.at(-1);
   if (last?.kind !== 'paragraph' || lastSpacePt(content) === 0) return content;
-  const { paragraph } = last;
-  const properties = { ...paragraph.properties, spacingAfter: pt(0) };
-  return [...content.slice(0, -1), { ...last, paragraph: { ...paragraph, properties } }];
+  return [...content.slice(0, -1), withoutSpace(last, 'after')];
 }
 
 /** The picture a shape is filled with, where the page can show it; what it cannot is told. */
@@ -2587,7 +2585,8 @@ function emitCell(
     const hidden = hiddenMarkAt(cell);
     // An empty line makes no row of an exact height higher (§17.4.81).
     const isBare = pos.isExact === true && cell.content.every(isEmpty);
-    cell.content.forEach((child, i) => {
+    const content = ctx.isWord ? withPageSpaces(cell.content, 'cell') : cell.content;
+    content.forEach((child, i) => {
       const box = standsApart(child)
         ? 'width:0;min-width:100%'
         : (i === hidden || isBare) && 'height:0;overflow:hidden';

@@ -1978,6 +1978,21 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Automatic spaces HTML leaves out — 2026-12-25, reamkit 1.40.1 (v1 after 559358c)
+
+- **Change:** the automatic space (§17.3.1.1 `w:afterAutospacing`, §17.3.1.3 `w:beforeAutospacing`) is left out in HTML where
+  the page leaves it out: over the first paragraph of the document and of a cell, under a cell's last one unless that is a list's
+  item, and between two items of one list. It was 14 pt each time, and rows of a table up to 28 pt too high.
+- **One rule for both:** `droppedAutoSpaces` of `src/core/style-cascade/paragraph-spaces.ts`, taken out of the layout with
+  `droppedSpaces` unchanged; the edges are in `withPageSpaces` of `src/html/block-spaces.ts`. The PDFs of the 46 Word files with
+  such spaces are the same bytes.
+- **Measured** in Chrome beside the page's rows, seven files: their mean distance went from 18.8 pt to 8.1. What is left are
+  pictures in a cell that stand in HTML's flow (drawing.docx), and a list with picture bullets (lvlPicBulletId.docx).
+- **Also:** a box's first and last space are gone in HTML where they are automatic or stated in lines too.
+- **Outputs:** HTML of 27 of 1133 Word files. No other output.
+- **Skills, docs:** none names them.
+- **Checks:** `tests/html-block-spaces.test.ts`.
+
 ### Tabs go to their stops in HTML — 2026-12-25, reamkit 1.40.1 (v1 after 24eb311)
 
 - **Change:** words after a tab begin in HTML where the page has them: at the paragraph's own stops (§17.3.1.37 `w:tab`), at the
