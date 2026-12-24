@@ -9051,8 +9051,11 @@ what was done:
   legends lie over and under the plot, where Excel keeps more room than Ream.
   The `.xls` ones differ where their labels are not 9 pt, a size Ream does not
   read yet.
-- **Not measured closer:** a lying axis takes between 3 and 3.6 of its labels'
-  size, whatever they say; 3.3 is drawn. No probe's lying axis has long labels.
+- **A lying axis** takes between 3.55 and 3.6 of its labels' size, whatever they say, and 3.58 is
+  drawn since 24.12: 0 to 12 by 2 at 35.5 pt apart is refused at 10 pt for 0 to 15 by 5 (`errBar`
+  of `ch7a`), as 0 to 6 by 1 at 35.1 is (`errXY`). In a 3-D box Excel takes 3.52 (`behindLying` of
+  `ch19`), and 3.3 stays there, not measured closer, and in the `'libreoffice'` profile. 0 of the
+  71 corpus files with charts change. No probe's lying axis has long labels.
 - **Skills:** none says how a chart's axis is laid out. No change.
 - **Checks:** three cases of `tests/chart-geometry.test.ts`, which fail without
   it. Corpus' 82 files with a chart: bar-chart.pptx, scatter-chart.pptx and

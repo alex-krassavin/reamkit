@@ -4702,8 +4702,9 @@ const standPast = (
  * How many intervals an axis `axisPt` long has room to label: ten, Excel's own
  * most, unless its labels would run into each other first. Up an upright one
  * each takes 1.1 lines: Excel's PDFs of our probes stand them 1.345 of their size
- * apart and never 1.333. Along a lying one they stand 3.6 of it apart and never
- * 3, whatever they say; what is drawn lies between, not measured closer. A logarithmic
+ * apart and never 1.333. Along a lying one they stand 3.6 of it apart and never 3.55
+ * (`errXY` and `errBar` of our probe ch7a), whatever they say, but 3.52 in a 3-D box
+ * (`behindLying` of ch19), where what is drawn is not measured closer. A logarithmic
  * axis is labelled at more than ten: the twelve powers of our probe ch15a, 15.4 pt apart,
  * though not by LibreOffice. An upright one of less than two labels' height has one interval
  * (`perspTilt75` of our probe ch21), and two there.
@@ -4713,9 +4714,11 @@ const intervalsThatFit = (
   sizePt: number,
   lies: boolean,
   { valAxisLogBase, byLibreOffice }: Pick<AxisEnds, 'valAxisLogBase' | 'byLibreOffice'>,
+  inBox = false,
 ): number => {
   const least = lies || byLibreOffice ? 2 : 1;
-  const linePt = lies ? 3.3 * sizePt : 1.1 * lineHeight(sizePt);
+  const apart = byLibreOffice || inBox ? 3.3 : 3.58;
+  const linePt = lies ? apart * sizePt : 1.1 * lineHeight(sizePt);
   const fit = Math.max(least, Math.floor(axisPt / linePt));
   return valAxisLogBase === undefined || byLibreOffice ? Math.min(10, fit) : fit;
 };
@@ -7816,7 +7819,7 @@ function buildSolidScene(
         : { thick: isBars ? barShare * (1 + gapDepth / 100) : 1 }),
       crossing: (scale) => crossedAt(chart, scale),
       scaleOver: (axisPt) =>
-        valueScale(chart, data, true, intervalsThatFit(axisPt, valPt, lying, chart)),
+        valueScale(chart, data, true, intervalsThatFit(axisPt, valPt, lying, chart, true)),
       formatValue: valueWriter(data, chart.numberFormat),
       legendOf: () => buildLegendBlock(chart, wPt, hPt, measure),
     },

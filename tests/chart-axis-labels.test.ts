@@ -144,6 +144,24 @@ describe('where a plot and its labels stand', () => {
     expect(p.foot).toBeCloseTo(25.05, 1);
   });
 
+  it('labels values that lie no closer than 3.58 of their size', () => {
+    // As in `errBar` of our probe ch7a, where 0 to 12 by 2 would stand 3.55 of it apart: here 3.5.
+    const bars: Chart = {
+      type: 'bar',
+      barDir: 'bar',
+      categories: ['a', 'b', 'c', 'd', 'e'],
+      series: [{ values: [3, 5, 4, 8, 10.2] }],
+      hasLegend: false,
+    };
+    const valuesAt = (w: number, byLibreOffice = false): ReadonlyArray<string> =>
+      buildChartScene(bars, w, 220, width, { byLibreOffice })!
+        .labels.map((l) => l.text)
+        .filter((t) => /^\d+$/.test(t));
+    expect(valuesAt(224)).toEqual(['0', '5', '10', '15']);
+    expect(valuesAt(233)).toEqual(['0', '2', '4', '6', '8', '10', '12']);
+    expect(valuesAt(224, true)).toEqual(['0', '2', '4', '6', '8', '10', '12']);
+  });
+
   it('sets a name its own size and more under the axis, not on it', () => {
     const chart = columns(['North', 'South']);
     expect(plotOf(chart).foot - label(chart, 'North').y).toBeCloseTo(16.3, 1);
