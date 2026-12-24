@@ -55,6 +55,15 @@ describe('a run set at a share of its width (§17.3.2.43)', () => {
     expect(spaceWidth(words({ widthScale: 0.5 }))).toBeCloseTo(spaceWidth(words({})) / 2, 6);
   });
 
+  it('is drawn as narrow as it was laid out, to the thousandth of a percent', () => {
+    // Two shares over one another, `w:w` and a stand-in's (see `tokenStretch`), end in any fraction.
+    const pdf = renderStyledPdf(words({ widthScale: 0.67 * 0.894 }), {
+      registry: FontRegistry.fromBytes(FONTS),
+      styles: EMPTY_STYLE_SHEET,
+    });
+    expect(new TextDecoder('latin1').decode(pdf)).toContain('59.898 Tz');
+  });
+
   it('is drawn through the horizontal scaling, and the next run at its own width', () => {
     const pdf = renderStyledPdf(words({ widthScale: 0.5 }), {
       registry: FontRegistry.fromBytes(FONTS),

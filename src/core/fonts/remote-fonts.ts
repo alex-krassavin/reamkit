@@ -203,9 +203,8 @@ export interface Companion {
 // letters over Noto Serif's, measured on running Russian and Turkic text
 // (Cyrillic) and Greek text, so that a line holds about as much as Word's.
 //
-// Each factor is kept to a tenth of a percent, the step the PDF writer sets
-// horizontal scaling (`Tz`) in: a factor between two steps is measured at one
-// width and drawn at another.
+// Each factor is kept to a tenth of a percent; the PDF writer sets horizontal
+// scaling (`Tz`) to a thousandth of one, so it draws what was measured.
 const CAMBRIA_CYRILLIC: Readonly<Record<FontVariant, number>> = {
   regular: 0.894,
   bold: 0.918,
@@ -264,8 +263,8 @@ export function companionScale(
 // 8 % wider (17.12). Each cut is the width of Word's face over the twin's,
 // summed over running Hebrew (the strings of the system's and Word's Hebrew
 // localisations, 559 715 letters; each half of it within 0.2 % of the whole,
-// `.git/wip-wsym/ratio-he.mts`), kept to the tenth of a percent the PDF
-// writer scales by. Arial's italics draw the upright Hebrew, as Arimo's do;
+// `.git/wip-wsym/ratio-he.mts`), kept to a tenth of a
+// percent. Arial's italics draw the upright Hebrew, as Arimo's do;
 // Courier New's Hebrew is Cousine's, 1229 of 2048 units a letter.
 const HEBREW_BLOCKS: ReadonlyArray<readonly [number, number]> = [
   [0x0590, 0x05ff],

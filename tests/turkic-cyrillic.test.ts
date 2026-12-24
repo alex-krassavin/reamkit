@@ -135,7 +135,7 @@ describe("Cambria's Cyrillic, which its twin does not draw", () => {
     expect(squeeze).toBeLessThan(0.9);
   });
 
-  it('is drawn at the squeeze it was measured at, to a tenth of a percent', async () => {
+  it('is drawn at the squeeze it was measured at', async () => {
     // Horizontal scaling was written in whole percent: the regular face's
     // 0.894 was drawn at 89 % and the bold's 0.918 at 92 %, so a bold line of
     // the Cambria probe ran 0.9pt, and a bold italic one 2.2pt, past the

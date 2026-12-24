@@ -335,7 +335,7 @@ function emitTextToken(
       ? ` stroke="#${outline?.colorHex ?? tok.resolvedRun.colorHex}" stroke-width="${fmtEm(strokeWidth / size)}"`
       : '';
   const group =
-    `<g transform="matrix(${matrix.map(fmt).join(' ')})"${fillOf(tok)}${stroke}>` +
+    `<g transform="matrix(${matrix.map((n, i) => (i < 4 ? fmtEm(n) : fmt(n))).join(' ')})"${fillOf(tok)}${stroke}>` +
     `${uses.join('')}</g>`;
   out.push(group);
 }

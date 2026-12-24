@@ -1458,9 +1458,14 @@ function emitPageContent(
       return `<${codes.map((code) => (code === '0000' ? codeHex(missing) : code)).join('')}>`;
     });
   };
+  /**
+   * How wide a run's letters are drawn, in percent (`Tz`, §9.3.3), to a thousandth: to a tenth,
+   * as it was, the last letters of a long squeezed line stood a third of a point off.
+   */
+  const squeezeOf = (tok: TextToken): number => Math.round(tokenStretch(tok) * 1e5) / 1e3;
   /** A run's letter spacing, in the text space `Tz` scales (§9.4.4). */
   const spacingOf = (tok: TextToken): number => {
-    const tz = Math.round(tokenStretch(tok) * 1000) / 10;
+    const tz = squeezeOf(tok);
     return (tok.resolvedRun.letterSpacingPt ?? 0) / (tz > 0 ? tz / 100 : 1);
   };
   /**
@@ -1583,10 +1588,7 @@ function emitPageContent(
     // drawn when the substitute has no condensed cut, and how a run the
     // document sets narrower than its face (§17.3.2.43) is drawn. Layout
     // measured through the same fraction, so the glyphs and the line agree.
-    const scale = tokenStretch(tok);
-    // To a tenth of a percent, not a whole one: Cambria's Cyrillic is borrowed
-    // squeezed to 89.4 %, and drawn at 89 % it ran past what was measured.
-    const tz = Math.round(scale * 1000) / 10;
+    const tz = squeezeOf(tok);
     if (tz !== lastTz) {
       out.push(`${formatNumber(tz)} Tz`);
       lastTz = tz;

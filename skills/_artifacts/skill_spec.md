@@ -7055,6 +7055,15 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### The squeeze of a run in the PDF and the SVG — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** `Tz` is written to a thousandth of a percent instead of a tenth, and the SVG's letters are scaled to a
+  ten-thousandth of a point instead of a hundredth. A long line in a squeezed stand-in ended up to 0.3 pt from where it
+  was laid out.
+- **Since:** a run could be squeezed at all; every release with it has the rounding.
+- **Checks:** `tests/run-width-scale.test.ts`.
+- **Skills, docs:** none; no option changes.
+
 ### Words of a slide in the PDF stand where they were laid out — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** a slide's line in one text matrix moves its pen by the steps the layout counted (whole eighths of a point a

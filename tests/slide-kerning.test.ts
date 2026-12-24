@@ -258,6 +258,42 @@ describe('the width of a glyph on a slide', () => {
     expect(pens.map((x) => Math.round(x * 11 * 1000) / 1000)).toEqual([0, 6.625, 13.25]);
   });
 
+  it('is the one spaced, raised and justified words are drawn at too', async () => {
+    const red = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
+    // Words of one kind, a red V as the last of the line, and what stands behind it.
+    const runs = (rPr: string, words: string, behind = ''): string =>
+      `${words} </a:t></a:r><a:r><a:rPr lang="en" sz="1100" ${rPr}>${red}</a:rPr><a:t>V</a:t></a:r>` +
+      `<a:r><a:rPr lang="en" sz="1100" ${rPr}/><a:t>${behind}`;
+    const places = async (slide: Uint8Array): Promise<Array<{ text: string; x: number }>> => {
+      const pdf = await Ream.parse(slide).convert('pdf', { fonts: { regular: PLAIN } });
+      const file = PdfFile.parse(pdf);
+      return extractPageText(file, file.pages()[0]!);
+    };
+    const words = Array.from({ length: 12 }, () => 'AAA').join(' ');
+    for (const rPr of ['spc="100"', 'spc="-37"', 'baseline="30000"', 'baseline="-25000"']) {
+      const slide = deck(`sz="1100" ${rPr}`, runs(rPr, words, 'A'));
+      const { tokens } = lineOf(slide);
+      const last = tokens.findIndex((t) => t.kind === 'text' && t.text === 'V');
+      const laid = tokens.slice(0, last).reduce((sum, t) => sum + t.widthPt, 0);
+      const shown = await places(slide);
+      const at = (text: string): number => shown.find((r) => r.text.includes(text))!.x;
+      expect(at('V') - at('A'), rPr).toBeCloseTo(laid, 2);
+    }
+    // A justified line ends at the box's edge: 576 wide, 7.2 of it on each side.
+    const line = Array.from({ length: 18 }, () => 'AAAA').join(' ');
+    const slide = buildPptx(
+      [
+        box('sz="1100"', runs('', line, ` ${'A'.repeat(12)}`)).replace(
+          '<a:p>',
+          '<a:p><a:pPr algn="just"/>',
+        ),
+      ],
+      { layoutMaster: {}, defaultTextStyle: style('sz="1100"') },
+    );
+    const last = (await places(slide)).find((r) => r.text.includes('V'))!;
+    expect(last.x).toBeCloseTo(576 - 7.2 - 6.625, 2);
+  });
+
   it('is drawn whole where the file states a rounded width for the letter', async () => {
     // Roboto’s O is 1408 of 2048 units wide, 687.5 thousandths, which a PDF states as 688.
     const regular = new Uint8Array(readFileSync('tests/fixtures/fonts/Roboto-Regular.ttf'));

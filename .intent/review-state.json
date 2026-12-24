@@ -55,7 +55,7 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "24881e39a064f833072e969136f9e745bd43b26fba4d0d542138899e44d93afe",
+      "fingerprint": "61c6594918e18e616c25eebe34138bba80cc1dee5c10eb9937b2268c9319dd9e",
       "snapshot": {
         "skills/supply-fonts/SKILL.md": "984312d0f7e7ad5d08fd45ca55d15a8a1b3420c6db8dbf788253924f6036c7c1",
         "src/core/converter/facade.ts": "0bf6fe3f4129e4662152aef1ae58beed548b3559dc76ad81261aee603efdff32",
@@ -63,27 +63,27 @@
         "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "37fc736cda4f7047d76db15fb5546b636a3e66a90a95fb4ff78818dfc6a6a9db",
+        "src/core/fonts/remote-fonts.ts": "9a49b559c5d0806e84c5794d3f1354dd2ac46570741fee6b21b62531bbdf2083",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/style-cascade/word-default-font.ts": "3a07597a3390862965d8237be169d220c34b27989c77a16f5abe66dc4b173ffd",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "029ba8c7ac9e9d27f368e41ff9b079808ba50a30",
+      "head": "ccae6b3a5c91ca9de53629d068d9b47c56507417",
       "outcome": "updated",
-      "reason": "Rebased onto charts and HTML work; the guidance written with each commit stands",
+      "reason": "rebased onto v1 after its chart and workbook commits: they touch no source of these skills' parts",
       "evidence": [
-        "Changed: src/core/converter/facade.ts, src/core/converter/ream.ts"
+        "Changed: src/core/fonts/remote-fonts.ts at ccae6b3a5c91ca9de53629d068d9b47c56507417"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "8a1890dd169ae27f7788622f0f726204a12810ec220f2af1bbd0b5f8de7a6794",
+      "fingerprint": "2448c6ccfa2bf3b91e354941550d98c611d33d870c690deddb8aeef81c4bf341",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "194e91a15d30f4770d4f7ea50583cc9074b2939eee957a7e810d61b632b2c57d",
+        "skills/_artifacts/skill_spec.md": "569e241c66da4e2fe61a52fc399b19ecbcc5f3ceadbd06f004b71af7a8ba4706",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -96,7 +96,7 @@
         "src/core/crypto/offcrypto.ts": "83c831e466149e7ca1b6d0427fcfe1d654a423f7d6f7d3de2df8b324ebebc4db",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "37fc736cda4f7047d76db15fb5546b636a3e66a90a95fb4ff78818dfc6a6a9db",
+        "src/core/fonts/remote-fonts.ts": "9a49b559c5d0806e84c5794d3f1354dd2ac46570741fee6b21b62531bbdf2083",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "73e8e2428f2227196ff203ab71b98a17b77543a5",
+      "head": "ccae6b3a5c91ca9de53629d068d9b47c56507417",
       "outcome": "updated",
       "reason": "rebased onto v1 after its chart and workbook commits: they touch no source of these skills' parts",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 73e8e2428f2227196ff203ab71b98a17b77543a5"
+        "Changed: skills/_artifacts/skill_spec.md, src/core/fonts/remote-fonts.ts at ccae6b3a5c91ca9de53629d068d9b47c56507417"
       ]
     }
   }
