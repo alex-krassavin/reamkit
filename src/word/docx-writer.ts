@@ -107,7 +107,7 @@ import { OBFUSCATED_FONT_CONTENT_TYPE, embedFaces } from '@/word/font-embed';
 import { HIGHLIGHT_COLORS } from '@/word/run-properties';
 import { stBorderName, stBorderSz } from '@/word/st-border';
 import { WORD_THEME_MINOR_FACE } from '@/word/styles-parser';
-import { SLIDE_LINE } from '@/core/fonts/slide-face-lines';
+import { SLIDE_LINE, slideBaseline, spacedDescent } from '@/core/fonts/slide-face-lines';
 import { wordLineOf } from '@/core/fonts/word-face-lines';
 import { wordFaceLacksSymbol, wordSymbolFallbackOf } from '@/core/fonts/word-symbol-fallback';
 import { REL_THEME, THEME_CONTENT_TYPE, THEME_PART, themeXml } from '@/word/theme-writer';
@@ -3087,15 +3087,31 @@ function txbxXml(
  */
 function boxContentOf(text: ShapeTextBody, state: WriteState): ReadonlyArray<BodyElement> {
   if (!setByDrawingEngine(text, state)) return text.content;
-  const blocks = [...spacesAddedUp(slideBlocks(text.content, state))];
+  // Text on its side that does not start its box gives nothing back (see boxTextOf).
+  const across = text.vertical !== undefined && (text.anchor ?? 't') !== 't';
+  const stated = slideBlocks(text.content, state);
+  const lines = across ? stated.map((block) => ({ ...block, lower: 0 })) : stated;
+  const blocks = [...spacesAddedUp(lines)];
   const first = blocks[0];
-  if (first?.kind === 'paragraph') blocks[0] = respaced(first, { spacingBefore: pt(0) });
+  if (first?.kind === 'paragraph') {
+    const { lower, raised } = lines[0]!;
+    blocks[0] = respaced(first, { spacingBefore: pt(Math.max(0, lower - raised)) });
+  }
   const last = blocks.at(-1);
   const leftOut = text.insetFromEdge === true || state.typesetByPowerPoint;
   if (last?.kind === 'paragraph' && leftOut) {
     blocks[blocks.length - 1] = respaced(last, { spacingAfter: pt(0) });
   }
   return blocks;
+}
+
+/** A block as Word is to be told of it, and what its spaces have to make up for. */
+interface StatedBlock {
+  readonly el: BodyElement;
+  /** How much lower than in Word, in points, the words stand in their lines on the slide. */
+  readonly lower: number;
+  /** How much higher its first line is in Word than on the slide. */
+  readonly raised: number;
 }
 
 /**
@@ -3108,10 +3124,9 @@ function boxContentOf(text: ShapeTextBody, state: WriteState): ReadonlyArray<Bod
 function slideBlocks(
   blocks: ReadonlyArray<BodyElement>,
   state: WriteState,
-): ReadonlyArray<BodyElement> {
-  if (!state.onSlides) return blocks;
+): ReadonlyArray<StatedBlock> {
   return blocks.map((el) => {
-    if (el.kind !== 'paragraph') return el;
+    if (!state.onSlides || el.kind !== 'paragraph') return { el, lower: 0, raised: 0 };
     const { paragraph } = el;
     const runs = paragraph.runs.map((run, i) => {
       const room = run.listMarker === true ? run.listMarkerIndentPt : undefined;
@@ -3120,7 +3135,8 @@ function slideBlocks(
         ? { ...run, text: run.text.trimEnd() }
         : run;
     });
-    return { ...el, paragraph: { ...paragraph, properties: slideLine(paragraph), runs } };
+    const { properties, lower, raised } = slideLine(paragraph);
+    return { el: { ...el, paragraph: { ...paragraph, properties, runs } }, lower, raised };
   });
 }
 
@@ -3133,15 +3149,22 @@ function slideBlocks(
  * line is not known of keeps the share.
  *
  * The bullet counts for nothing on a slide. In Word it makes its line higher
- * where it is larger or of a taller face, as a ➤ is that Arial lacks: that much
- * is taken off the space above.
+ * where it is larger or of a taller face, as a ➤ is that Arial lacks: `raised` is
+ * by how much.
+ *
+ * Word puts all that a multiple adds under the words, and scales the line whole where it
+ * is under 100 %. A slide's line leaves a quarter under them: they are `lower` in it.
  */
-function slideLine({ properties, runs }: Paragraph): Paragraph['properties'] {
-  if (properties.spacingLineRule !== 'auto') return properties;
+function slideLine({ properties, runs }: Paragraph): {
+  readonly properties: Paragraph['properties'];
+  readonly lower: number;
+  readonly raised: number;
+} {
+  if (properties.spacingLineRule !== 'auto') return { properties, lower: 0, raised: 0 };
   const bullets = runs.filter((run) => run.listMarker === true);
   const words = runs.filter((run) => run.listMarker !== true).map((run) => run.properties);
   const line = singleLineInWord(words.length > 0 ? words : [properties.runProperties]);
-  if (!line) return properties;
+  if (!line) return { properties, lower: 0, raised: 0 };
   const share = properties.spacingLine ?? DEFAULT_PARA.spacingLine;
   const multiple = (share * SLIDE_LINE * line.size) / (line.above + line.below);
   let [above, below, picture] = [line.above, line.below, 0];
@@ -3153,16 +3176,29 @@ function slideLine({ properties, runs }: Paragraph): Paragraph['properties'] {
     above = Math.max(above, bullet?.above ?? 0);
     below = Math.max(below, bullet?.below ?? 0);
   }
+  const times = multiple / DEFAULT_PARA.spacingLine;
   // More lines than one are more lines of the text, not of a picture in it.
-  const added =
-    (multiple / DEFAULT_PARA.spacingLine) * (above + below - line.above - line.below) +
-    Math.max(0, picture - above);
+  const raised = times * (above + below - line.above - line.below) + Math.max(0, picture - above);
+  const inWord = Math.min(1, times) * line.above;
+  const single = SLIDE_LINE * line.size;
+  const onSlide = Math.max(
+    ...(words.length > 0 ? words : [properties.runProperties]).map((own) =>
+      slideBaseline(
+        {
+          family: own?.fontFamily?.ascii ?? '',
+          bold: own?.bold === true,
+          italic: own?.italic === true,
+        },
+        own?.fontSizePt ?? 0,
+      ),
+    ),
+  );
+  const height = (share / DEFAULT_PARA.spacingLine) * single;
+  const lower = height - spacedDescent(single - onSlide, single, height) - inWord;
   return {
-    ...properties,
-    spacingLine: pt(multiple),
-    ...(properties.spacingBefore !== undefined && {
-      spacingBefore: pt(Math.max(0, properties.spacingBefore - added)),
-    }),
+    properties: { ...properties, spacingLine: pt(multiple) },
+    lower: Math.max(0, lower),
+    raised,
   };
 }
 
@@ -3202,20 +3238,40 @@ function singleLineInWord(
 /**
  * Blocks whose spaces add up, stated for Word, which takes the larger of the
  * space after a paragraph and the one before the next: the first of the two
- * paragraphs is given both.
+ * paragraphs is given both, and what brings the lines of the second to where
+ * the slide has them. The first line of all is its caller's.
  */
-function spacesAddedUp(blocks: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
-  const out = [...blocks];
+function spacesAddedUp(blocks: ReadonlyArray<StatedBlock>): ReadonlyArray<BodyElement> {
+  const out = blocks.map(({ el }) => el);
   for (let i = 1; i < out.length; i++) {
     const [above, below] = [out[i - 1]!, out[i]!];
     if (above.kind !== 'paragraph' || below.kind !== 'paragraph') continue;
     const after = above.paragraph.properties.spacingAfter ?? 0;
     const before = below.paragraph.properties.spacingBefore ?? 0;
-    if (after <= 0 || before <= 0) continue;
-    out[i - 1] = respaced(above, { spacingAfter: pt(after + before) });
+    const moved = blocks[i]!.lower - blocks[i]!.raised - blocks[i - 1]!.lower;
+    if (moved === 0 && (after <= 0 || before <= 0)) continue;
+    out[i - 1] = respaced(above, { spacingAfter: pt(Math.max(0, after + before + moved)) });
     out[i] = respaced(below, { spacingBefore: pt(0) });
   }
   return out;
+}
+
+/**
+ * The blocks of a cell of a slide's or a sheet's table. Their lines stay where
+ * Word has them: what brought them lower would make the row higher.
+ */
+function cellBlocks(
+  content: ReadonlyArray<BodyElement>,
+  state: WriteState,
+): ReadonlyArray<BodyElement> {
+  const stated = slideBlocks(content, state).map((block) => ({ ...block, lower: 0 }));
+  const blocks = [...spacesAddedUp(stated)];
+  const first = blocks[0];
+  const before = first?.kind === 'paragraph' && first.paragraph.properties.spacingBefore;
+  if (first?.kind === 'paragraph' && before) {
+    blocks[0] = respaced(first, { spacingBefore: pt(Math.max(0, before - stated[0]!.raised)) });
+  }
+  return blocks;
 }
 
 function respaced(
@@ -3361,19 +3417,27 @@ function boxTextOf(shape: ShapeBlock, state: WriteState): ShapeTextBody | undefi
     const { vertical: _vertical, upright: _upright, ...level } = text;
     return level;
   }
-  if (!setByDrawingEngine(text, state) || text.autoFit === true) return text;
+  if (!setByDrawingEngine(text, state)) return text;
+  const lower = slideBlocks(text.content, state).at(-1)?.lower ?? 0;
+  if (text.autoFit === true) return lower > 0 ? withLessUnder(text, lower) : text;
   // Text the drawing engine sets is not cut at its insets, and Word cuts a text
   // box's: the copy keeps only as much of them as gives the text its place. Down
   // the box, that is; text on its side has its lines' ends there.
   if (text.vertical !== undefined) return text;
   const top = text.insetTop ?? DEFAULT_INSET_TB_PT;
   const bottom = text.insetBottom ?? DEFAULT_INSET_TB_PT;
-  const both = text.anchor === 'ctr' ? Math.min(top, bottom) : undefined;
-  return {
-    ...text,
-    insetTop: pt(both !== undefined ? top - both : text.anchor === 'b' ? 0 : top),
-    insetBottom: pt(both !== undefined ? bottom - both : text.anchor === 'b' ? bottom : 0),
-  };
+  // What brought the words of the last line down in it stands over the text,
+  // and would lift one that ends at the foot of its box, or half of it a centred one.
+  if (text.anchor === 'b') return withLessUnder({ ...text, insetTop: pt(0) }, lower);
+  if (text.anchor !== 'ctr') return { ...text, insetTop: pt(top), insetBottom: pt(0) };
+  const over = top - bottom + lower;
+  return { ...text, insetTop: pt(Math.max(0, over)), insetBottom: pt(Math.max(0, -over)) };
+}
+
+/** A box's text with so much less room under it, as far as there is any. */
+function withLessUnder(text: ShapeTextBody, less: number): ShapeTextBody {
+  const under = text.insetBottom ?? DEFAULT_INSET_TB_PT;
+  return { ...text, insetBottom: pt(Math.max(0, under - less)) };
 }
 
 /**
@@ -3919,7 +3983,7 @@ function cellXml(
   const content: Array<string> = [];
   const { columnPt } = scope;
   scope.columnPt = undefined;
-  const blocks = state.drawnText ? spacesAddedUp(slideBlocks(cell.content, state)) : cell.content;
+  const blocks = state.drawnText ? cellBlocks(cell.content, state) : cell.content;
   emitBlocks(content, blocks, losses, state, scope);
   scope.columnPt = columnPt;
   endInParagraph(content);

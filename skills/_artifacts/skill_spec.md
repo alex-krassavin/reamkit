@@ -3020,6 +3020,28 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/deck-to-docx.test.ts`.
 
+### Where the words stand in a slide's lines in a written `.docx` — 2026-12-24, reamkit 1.40.1 (v1 after ec92849)
+
+- **Change:** a `.docx` written from a deck has the words of each line where the slide has them, not at Word's place in a
+  line of the same height. Word puts all that a multiple adds under the words, a slide leaves a quarter of the line there,
+  so at 150% the words of a text of 20 pt stood 8 pt too high, and at 100% 0.7 pt. Under 100% Word scales the line whole, and
+  they are as low as the slide's or up to 1 pt lower: nothing is added.
+  - What the words stand lower on the slide goes over the paragraph, as its space before, less what the paragraph above has
+    of it. Over the first one too; over text at the foot it comes off the box's bottom inset, and centred text has it
+    over it (`slideLine`, `spacesAddedUp` and `boxTextOf` in `docx-writer.ts`).
+- **Measured** on a deck of our own (`dkt7`), its copy printed by Word: our page of that copy has all 72 words within 0.21 pt of
+  Word's. By our page, the words of the copy are 1.81 pt from the slide's in the mean, 3.31 before, and 37 of 75 within 0.5 pt, 10
+  before.
+- **Counted:** 127 of 485 copies change, none its page count. A word of theirs stands 2.19 pt from the slide's place in
+  the mean, 2.38 before. 53 copies are nearer by more than 0.1 pt, 3 further, by 0.4 at the most: two whose boxes are
+  lower than their words or lie upside down, and one in Japanese. Words out of place (12 pt): 1701 before, 1691 after, of
+  32875. The boxes cut 92 lines, as before.
+- **Not possible with a space before:** a paragraph under one spaced wider stands too low, as there is no space to take
+  off (100% under 150%, of 20 pt: 8 pt), and one at the foot too high where the inset is smaller than what it lacks.
+- **Not done:** the baseline of East Asian words, for which the Latin face is asked (0.2 pt); lines in points, a twentieth of their height lower in Word; the words of a table's cells.
+- **Skills, docs:** none speaks of it.
+- **Checks:** `tests/deck-to-docx.test.ts`, "gives the words of a line the place in it a slide gives them".
+
 ### A slide's table in a written `.docx` — 2026-12-23, reamkit 1.40.0 (v1 after 8d5e07c)
 
 - **Change:** a table of a deck (or of a `.ppt`) is written so that Word draws it on its slide:
