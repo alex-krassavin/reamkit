@@ -131,7 +131,8 @@ export interface TextToken {
   readonly footnoteRef?: string;
   /**
    * §17.11.14, §17.11.7 — the token is the number a footnote or endnote
-   * reference draws: one character to the line breaker, never cut inside.
+   * reference draws, or the one the note itself begins with: one character to
+   * the line breaker, never cut inside.
    */
   readonly noteMark?: true;
   /**
@@ -210,6 +211,11 @@ export interface TextToken {
    * it at either end and never stretches it.
    */
   readonly gap?: true;
+  /**
+   * How much of `widthPt` is the space Word puts between this token's last letter and the
+   * next token's first (see `withScriptGaps`). The end of a line has none.
+   */
+  readonly gapAfterPt?: number;
   /**
    * §18.8.31 `*x` — the token fills what its spreadsheet cell has left with
    * this character (Run.fillChar). It is empty and takes no room until the cell

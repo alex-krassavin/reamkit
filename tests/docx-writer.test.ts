@@ -1464,6 +1464,8 @@ describe('what a reader can actually draw', () => {
         'w:pBdr',
         'w:shd',
         'w:tabs',
+        'w:autoSpaceDE',
+        'w:autoSpaceDN',
         'w:bidi',
         'w:spacing',
         'w:ind',

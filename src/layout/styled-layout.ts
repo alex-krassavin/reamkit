@@ -162,10 +162,12 @@ import type {
   WrapOutline,
 } from '@/layout/wrap-outline';
 import type { PathLine, PathSetter } from '@/core/drawingml/text-warp';
+import type { GapSetting, ScriptGaps } from '@/layout/script-gaps';
 import type { PartOfFrame } from '@/core/drawingml/picture-frame';
 import type { PictureColors, PictureLook, PictureWash } from '@/core/drawingml/picture-colors';
 import type { ScriptPlace } from '@/core/fonts/letter-scripts';
 import { namedFamily } from '@/layout/letter-rules';
+import { withScriptGaps } from '@/layout/script-gaps';
 import { chartShapesAt, shapeAtSize } from '@/core/document-model/chart-frame';
 import { scaledShape } from '@/core/document-model/scaled-shape';
 import { scaledText } from '@/core/metafile/text-size';
@@ -14303,10 +14305,14 @@ function layoutParagraphBlock(
     contentWidth,
     baseDir,
   );
+  const set =
+    options.typesetBy === 'word'
+      ? withScriptGaps(all, gapsOf(resolved, options), GAP_SETTING)
+      : all;
   const firstLineWidth = paragraphMaxWidth(resolved, contentWidth, true);
   const otherWidth = paragraphMaxWidth(resolved, contentWidth, false);
   const tokens = ownFormulaLines(
-    pageFlow ? all : all.filter((t) => !(t.kind === 'text' && t.pageBreak)),
+    pageFlow ? set : set.filter((t) => !(t.kind === 'text' && t.pageBreak)),
     otherWidth,
     options.typesetBy === 'powerpoint',
   );
@@ -15075,13 +15081,14 @@ function writtenOf(
  * colours.
  */
 function tokenPiece(tok: TextToken, text: string, from: number, widthPt: number): TextToken {
-  const { charColorsHex, writtenAs, ...rest } = tok;
-  if (!charColorsHex && writtenAs === undefined) return { ...tok, text, widthPt, isPiece: true };
+  const { charColorsHex, writtenAs, gapAfterPt, ...rest } = tok;
   const to = from + [...text].length;
+  const gap = gapAfterPt !== undefined && to === [...tok.text].length ? gapAfterPt : 0;
   return {
     ...rest,
     text,
-    widthPt,
+    widthPt: widthPt + gap,
+    ...(gap > 0 ? { gapAfterPt: gap } : {}),
     isPiece: true,
     ...charColoursOf(charColorsHex, tok.resolvedRun.colorHex, from, to),
     ...writtenOf(writtenAs === undefined ? undefined : [...writtenAs], text, from, to),
@@ -15635,10 +15642,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
           ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
           ...(plan.run.placeId !== undefined ? { placeId: plan.run.placeId } : {}),
-          ...((plan.run.footnoteRef !== undefined || plan.run.endnoteRef !== undefined) &&
-          plan.run.customMark !== true
-            ? { noteMark: true as const }
-            : {}),
+          ...(isWordNoteMark(plan.run) ? { noteMark: true as const } : {}),
           ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
           ...(plan.run.listMarker ? { listMarker: true } : {}),
           ...(plan.run.columnBreak ? { columnBreak: true as const } : {}),
@@ -16044,10 +16048,7 @@ function tokenizePlansBidi(
         ...(plan.run.href !== undefined ? { href: plan.run.href } : {}),
         ...(plan.run.footnoteRef !== undefined ? { footnoteRef: plan.run.footnoteRef } : {}),
         ...(plan.run.placeId !== undefined ? { placeId: plan.run.placeId } : {}),
-        ...((plan.run.footnoteRef !== undefined || plan.run.endnoteRef !== undefined) &&
-        plan.run.customMark !== true
-          ? { noteMark: true as const }
-          : {}),
+        ...(isWordNoteMark(plan.run) ? { noteMark: true as const } : {}),
         ...(plan.run.anchor !== undefined ? { anchor: plan.run.anchor } : {}),
         ...(plan.run.listMarker ? { listMarker: true } : {}),
         ...(plan.run.columnBreak ? { columnBreak: true as const } : {}),
@@ -16570,6 +16571,54 @@ function wordSoftHyphenBreak(word: TextToken, paragraphRtl: boolean): StreamEntr
   return { item, token: null, hyphenWidthPt: tokenTextWidth(word, '-'), hyphenIfRoom: true };
 }
 
+/** The spaces a paragraph of a Word document has beside its East Asian letters. */
+function gapsOf(p: ResolvedParagraphProperties, options: StyledRenderOptions): ScriptGaps {
+  // LibreOffice reads neither switch (our probe asp32).
+  if (options.layoutProfile === 'libreoffice') {
+    return { by: 'libreoffice', besideLatin: true, besideDigits: true };
+  }
+  return {
+    by: 'word',
+    besideLatin: p.spaceBesideLatin !== false,
+    besideDigits: p.spaceBesideDigits !== false,
+  };
+}
+
+/** What parting East Asian letters from those beside them does with a token. */
+const GAP_SETTING: GapSetting = {
+  cut: cutToken,
+  widen: widened,
+  isMoved: ({ resolvedRun, listMarker }, cp) =>
+    resolvedRun.fontHint === 'eastAsia' && wordSlotOf(resolvedRun, cp, false, listMarker).moved,
+};
+
+/** A token cut in two before one of its characters, each with its share of the soft hyphens. */
+function cutToken(tok: TextToken, at: number): readonly [TextToken, TextToken] {
+  const chars = [...tok.text];
+  const soft = SOFT_HYPHENS.get(tok);
+  const held = HELD_HYPHENS.has(tok);
+  const piece = (from: number, to: number): TextToken => {
+    const text = chars.slice(from, to).join('');
+    const { isPiece: _cut, ...own } = tokenPiece(tok, text, from, tokenTextWidth(tok, text));
+    const part: TextToken = { ...own, ...(tok.isPiece ? { isPiece: true as const } : {}) };
+    const inside = (soft?.inside ?? []).filter((s) => s > from && s < to).map((s) => s - from);
+    const before = from === 0 ? soft?.before === true : soft?.inside.includes(from) === true;
+    if (inside.length > 0 || before) SOFT_HYPHENS.set(part, { inside, before });
+    if (held && to === chars.length) HELD_HYPHENS.add(part);
+    return part;
+  };
+  return [piece(0, at), piece(at, chars.length)];
+}
+
+/** A token with this much space after it, to where the next one begins. */
+function widened(tok: TextToken, gapPt: number): TextToken {
+  const wide = { ...tok, gapAfterPt: gapPt, widthPt: tok.widthPt + gapPt };
+  const soft = SOFT_HYPHENS.get(tok);
+  if (soft) SOFT_HYPHENS.set(wide, soft);
+  if (HELD_HYPHENS.has(tok)) HELD_HYPHENS.add(wide);
+  return wide;
+}
+
 /**
  * Text measured as a token's own is (see `measureRunText`): in its face, at the
  * face's squeeze and the run's `w:w`, with the run's character spacing.
@@ -17037,8 +17086,11 @@ function paragraphItemStream(
     const startCp = tok.text.codePointAt(0) ?? 0;
     // …and AFTER one, for the same reason.
     if (prevWasImage || (prevBoxEndCp !== null && cjkBreakBetween(prevBoxEndCp, startCp))) {
+      const before = entries[entries.length - 1]?.token;
+      // Broken here, the line ends without the space between the two scripts.
+      const gapPt = (before?.kind === 'text' && before.gapAfterPt) || 0;
       entries.push({
-        item: { type: 'penalty', width: 0, penalty: 0, flagged: false },
+        item: { type: 'penalty', width: gapPt === 0 ? 0 : -gapPt, penalty: 0, flagged: false },
         token: null,
       });
     } else if (prevBoxEndCp !== null && hyphenBreakBetween(prevBoxEndCp, startCp)) {
@@ -17600,6 +17652,11 @@ function lineFromRange(
   if (st >= et && !allowEmpty) return null;
 
   const lineTokens = rejoinHyphenPieces(rejoinLetters(entries.slice(st, et)));
+  const atEnd = lineTokens[lineTokens.length - 1];
+  if (atEnd?.kind === 'text' && atEnd.gapAfterPt !== undefined) {
+    const { gapAfterPt, ...own } = atEnd;
+    lineTokens[lineTokens.length - 1] = { ...own, widthPt: own.widthPt - gapAfterPt };
+  }
 
   resolveTabs(lineTokens, resolved, isFirst, availableWidthPt, tabs);
 

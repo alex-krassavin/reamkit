@@ -6664,6 +6664,35 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### The space beside East Asian letters in Word files — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** Word parts East Asian letters from the Latin letters and digits beside them (`w:autoSpaceDE`, `w:autoSpaceDN`,
+  both on unless switched off). Ream set 漢ABC漢 without the space, so every such line was too short and later lines broke
+  elsewhere.
+- **How wide, in Word** (our probes asp31 and asp32, 48 cases, 47 within 0.01 pt): after an East Asian letter a quarter of
+  its size; after any other half the average width of the letters of its face, by the face the text names
+  (`xAvgCharWidth`, one number per face and cut, `src/core/fonts/letter-widths.ts`; for a face not in that table the
+  number of the face in hand). `w:w` stretches the space, and `w:spacing` adds a quarter of itself.
+- **Which letters** (asp34, 106 rows): by block, not by script. It is there at ㄅ ㍿ ㎡ 豈 ｰ, Hangul and the Han of the
+  supplementary planes, not at ㇰ ㈠ ㊀ 々 〇 ･ or Extension A. On the other side Latin, Greek, Cyrillic, Armenian, Thai and
+  Coptic letters and some digits have it; Hebrew, Arabic, Georgian, Ⅳ, ʰ and signs do not. A letter that `w:hint` sets in the
+  East Asian face is neither side's.
+- **Where not:** at the end of a line, nor counted in what one holds (asp33); in the label of a list, between it and the
+  text, and on either side of a note's number, in the text and in the note (asp36).
+- **LibreOffice** has a fifth of the size of the letter before it on either side, whatever the switches say, at more
+  letters (々 ー, fullwidth ones, Hebrew too), none in or after a label, and looks past a note's number to the letter before
+  it. `layoutProfile: 'libreoffice'` does so.
+- **Files:** `sprmPFAutoSpaceDE` and `-DN` of a `.doc` are read, and a written `.docx` states what is off. One made of slides
+  switches both off.
+- **How:** `withScriptGaps` cuts the paragraph's tokens where letters part, and the token before has the space in its
+  width (`TextToken.gapAfterPt`), so that every painter finds it.
+- **Inferred:** which of the two switches digits of Thai, Khmer and Devanagari follow; 〲 to 〵, ゝ and ゞ, as their
+  neighbours.
+- **Untouched:** slides and sheets (nothing measured), HTML and Markdown.
+- **Open:** beside letters a fallback face draws, Word takes that face's average width (Thai 2.95 pt at 20 pt), Ream the named
+  one's. A raised East Asian letter has 3.62 pt after it in Word, 3.88 here. Justified lines stretch none of these spaces.
+- **Skills, docs:** none; no option changes.
+
 ### The boxes of a SmartArt that share the size of their words — 2026-12-24, reamkit 1.40.1 (v1 after 855437c)
 
 - **Change:** `op="equ"` on the size a layout states makes the words of all the boxes it is for as large as the smallest of

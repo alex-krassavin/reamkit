@@ -475,6 +475,13 @@ export interface ParagraphProperties {
    */
   readonly snapToGrid?: boolean;
   /**
+   * `w:autoSpaceDE` — whether an East Asian letter and a Latin one beside it stand
+   * apart (see `withScriptGaps`). Absent ⇒ they do.
+   */
+  readonly spaceBesideLatin?: boolean;
+  /** `w:autoSpaceDN` — whether an East Asian letter and a digit do. Absent ⇒ they do. */
+  readonly spaceBesideDigits?: boolean;
+  /**
    * §17.3.1.35 `w:suppressLineNumbers` — the paragraph's lines are passed over
    * where the section numbers its lines (§17.6.8): they carry no number and are
    * not counted.

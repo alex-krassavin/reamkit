@@ -217,6 +217,10 @@ export interface ResolvedParagraphProperties {
   readonly textDirection?: 'btLr' | 'tbRl' | 'tbRlV';
   /** §17.3.1.32 — whether these lines stand on the section's grid. Absent ⇒ they do. */
   readonly snapToGrid?: boolean;
+  /** Whether East Asian letters stand apart from Latin ones beside them. Absent ⇒ they do. */
+  readonly spaceBesideLatin?: boolean;
+  /** Whether they stand apart from digits. Absent ⇒ they do. */
+  readonly spaceBesideDigits?: boolean;
   /** §17.3.1.35 — the section's line numbers pass these lines over. Absent ⇒ they do not. */
   readonly suppressLineNumbers?: boolean;
   /**

@@ -197,6 +197,10 @@ const SPRM_P_F_DYA_BEFORE_AUTO = 0x245b;
 const SPRM_P_F_DYA_AFTER_AUTO = 0x245c;
 const SPRM_P_F_NO_LINE_NUMB = 0x240c; // no numbers beside its lines (w:suppressLineNumbers)
 const SPRM_P_F_CONTEXTUAL_SPACING = 0x246d; // no space between two of one style (w:contextualSpacing)
+// Whether its East Asian letters stand apart from Latin ones (w:autoSpaceDE) and from
+// digits (w:autoSpaceDN). They do where nothing is said.
+const SPRM_P_F_AUTO_SPACE_DE = 0x2437;
+const SPRM_P_F_AUTO_SPACE_DN = 0x2438;
 const SPRM_P_DYA_LINE = 0x6412; // line spacing (LSPD)
 const SPRM_P_F_IN_TABLE = 0x2416; // paragraph is in a table
 const SPRM_P_F_TTP = 0x2417; // table terminating paragraph (end of row)
@@ -728,6 +732,10 @@ export interface DocParaProps {
   readonly spaceAfterAuto?: boolean;
   /** No space stands between it and one of its own style — `sprmPFContextualSpacing`. */
   readonly contextualSpacing?: boolean;
+  /** East Asian letters stand apart from Latin ones beside them — `sprmPFAutoSpaceDE`. */
+  readonly spaceBesideLatin?: boolean;
+  /** …and from digits — `sprmPFAutoSpaceDN`. */
+  readonly spaceBesideDigits?: boolean;
   /** The numbers beside the section's lines pass it over — `sprmPFNoLineNumb`. */
   readonly noLineNumbers?: boolean;
   /**
@@ -3174,6 +3182,8 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
   let spaceBeforeAuto: boolean | undefined;
   let spaceAfterAuto: boolean | undefined;
   let contextualSpacing: boolean | undefined;
+  let spaceBesideLatin: boolean | undefined;
+  let spaceBesideDigits: boolean | undefined;
   let noLineNumbers: boolean | undefined;
   let lineSpacing: { dyaLine: number; multiple: boolean } | undefined;
   let inTable: boolean | undefined;
@@ -3285,6 +3295,12 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
         break;
       case SPRM_P_F_CONTEXTUAL_SPACING:
         contextualSpacing = d[s.op] !== 0;
+        break;
+      case SPRM_P_F_AUTO_SPACE_DE:
+        spaceBesideLatin = d[s.op] !== 0;
+        break;
+      case SPRM_P_F_AUTO_SPACE_DN:
+        spaceBesideDigits = d[s.op] !== 0;
         break;
       case SPRM_P_DYA_LINE:
         lineSpacing = { dyaLine: i16(d, s.op), multiple: i16(d, s.op + 2) === 1 };
@@ -3489,6 +3505,8 @@ function decodePapxGrpprl(d: Uint8Array): DocParaProps {
     ...(spaceBeforeAuto !== undefined ? { spaceBeforeAuto } : {}),
     ...(spaceAfterAuto !== undefined ? { spaceAfterAuto } : {}),
     ...(contextualSpacing !== undefined ? { contextualSpacing } : {}),
+    ...(spaceBesideLatin !== undefined ? { spaceBesideLatin } : {}),
+    ...(spaceBesideDigits !== undefined ? { spaceBesideDigits } : {}),
     ...(noLineNumbers !== undefined ? { noLineNumbers } : {}),
     ...(spaceAfterTwips !== undefined ? { spaceAfterTwips } : {}),
     ...(lineSpacing ? { lineSpacing } : {}),

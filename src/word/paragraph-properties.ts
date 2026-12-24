@@ -227,6 +227,16 @@ export function parseParagraphProperties(
     if (v !== undefined) out.snapToGrid = v;
   }
 
+  // The space Word puts between East Asian letters and Latin ones, and digits.
+  if ('w:autoSpaceDE' in el) {
+    const v = parseToggle(el['w:autoSpaceDE']);
+    if (v !== undefined) out.spaceBesideLatin = v;
+  }
+  if ('w:autoSpaceDN' in el) {
+    const v = parseToggle(el['w:autoSpaceDN']);
+    if (v !== undefined) out.spaceBesideDigits = v;
+  }
+
   // §17.3.1.35 — the section's line numbers pass the paragraph over.
   if ('w:suppressLineNumbers' in el) {
     const v = parseToggle(el['w:suppressLineNumbers']);

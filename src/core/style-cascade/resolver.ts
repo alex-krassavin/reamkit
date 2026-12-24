@@ -691,6 +691,8 @@ function mergePar(
   const sectionBreak = override.sectionBreak ?? base.sectionBreak;
   const textDirection = override.textDirection ?? base.textDirection;
   const snapToGrid = override.snapToGrid ?? base.snapToGrid;
+  const spaceBesideLatin = override.spaceBesideLatin ?? base.spaceBesideLatin;
+  const spaceBesideDigits = override.spaceBesideDigits ?? base.spaceBesideDigits;
   const suppressLineNumbers = override.suppressLineNumbers ?? base.suppressLineNumbers;
   const defaultTabStopPt = override.defaultTabStopPt ?? base.defaultTabStopPt;
   // §17.3.1.33 — the automatic space before (after) and the stated one beside it
@@ -749,6 +751,8 @@ function mergePar(
     ...(sectionBreak !== undefined ? { sectionBreak } : {}),
     ...(textDirection !== undefined ? { textDirection } : {}),
     ...(snapToGrid !== undefined ? { snapToGrid } : {}),
+    ...(spaceBesideLatin !== undefined ? { spaceBesideLatin } : {}),
+    ...(spaceBesideDigits !== undefined ? { spaceBesideDigits } : {}),
     ...(suppressLineNumbers !== undefined ? { suppressLineNumbers } : {}),
     ...(defaultTabStopPt !== undefined ? { defaultTabStopPt } : {}),
     ...(beforeAuto !== undefined ? { spacingBeforeAuto: beforeAuto } : {}),

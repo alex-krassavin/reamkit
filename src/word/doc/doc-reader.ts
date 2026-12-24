@@ -1754,6 +1754,8 @@ function toParaProperties(p: DocParaProps): ParagraphProperties {
     ...(p.spaceBeforeAuto !== undefined ? { spacingBeforeAuto: autoSpace(p.spaceBeforeAuto) } : {}),
     ...(p.spaceAfterAuto !== undefined ? { spacingAfterAuto: autoSpace(p.spaceAfterAuto) } : {}),
     ...(p.contextualSpacing !== undefined ? { contextualSpacing: p.contextualSpacing } : {}),
+    ...(p.spaceBesideLatin !== undefined ? { spaceBesideLatin: p.spaceBesideLatin } : {}),
+    ...(p.spaceBesideDigits !== undefined ? { spaceBesideDigits: p.spaceBesideDigits } : {}),
     ...(p.noLineNumbers !== undefined ? { suppressLineNumbers: p.noLineNumbers } : {}),
     ...(p.lineSpacing ? lineSpacingOf(p.lineSpacing) : {}),
     ...(p.widowControl !== undefined ? { widowControl: p.widowControl } : {}),

@@ -2017,11 +2017,16 @@ function emitPageContent(
     // cursor, which loses that distance entirely — a numbered list printed
     // "1.First item". Position such a line token by token instead; the space
     // after a list marker (§17.9.29) is a distance of its own the same way, and
-    // so are a number format's blanks and fill in a spreadsheet cell (§18.8.31).
+    // so are a number format's blanks and fill in a spreadsheet cell (§18.8.31), and
+    // the space Word puts between a letter of one script and one of another.
     const hasTab = line.tokens.some(
       (t) =>
         t.kind === 'text' &&
-        (t.tab === true || t.listMarkerSpace === true || t.gap === true || t.fill !== undefined),
+        (t.tab === true ||
+          t.listMarkerSpace === true ||
+          t.gap === true ||
+          t.gapAfterPt !== undefined ||
+          t.fill !== undefined),
     );
     // A token with nothing to show (a tab with no leader, the space after a
     // marker) in a face nothing on the page draws from: such a face is not

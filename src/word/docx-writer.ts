@@ -993,6 +993,14 @@ function someWithin(flow: FlowDoc, test: (v: object) => boolean): boolean {
   return [flow.body, flow.headersFooters, flow.footnotes, flow.endnotes, flow.comments].some(visit);
 }
 
+/** Whether a document's words have an East Asian letter in them. */
+function holdsEastAsian(flow: FlowDoc): boolean {
+  const letter = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+  return someWithin(flow, ({ text }: { text?: unknown }) => {
+    return typeof text === 'string' && letter.test(text);
+  });
+}
+
 /**
  * The paragraph styles the package names, each by its own name and with
  * nothing in it: what a style says is on the paragraphs (see the note at the
@@ -1199,9 +1207,15 @@ function stylesXml(
     `<w:spacing w:before="${twips(DEFAULT_PARA.spacingBefore)}"` +
     ` w:after="${twips(DEFAULT_PARA.spacingAfter)}"` +
     ` w:line="${twips(DEFAULT_PARA.spacingLine)}" w:lineRule="${DEFAULT_PARA.spacingLineRule}"/>`;
+  // A slide, a sheet and a PDF have no space between an East Asian letter and a Latin one
+  // but what is written there. Word puts one in, and its lines came out longer.
+  const apart =
+    flow.typesetBy !== 'word' && holdsEastAsian(flow)
+      ? '<w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/>'
+      : '';
   const pPrDefault = state.template.paragraph
     ? ''
-    : `<w:pPrDefault><w:pPr>${widowControl}${spacing}</w:pPr></w:pPrDefault>`;
+    : `<w:pPrDefault><w:pPr>${widowControl}${apart}${spacing}</w:pPr></w:pPrDefault>`;
   const named = [...state.styles.values()]
     .filter((style) => style.id !== 'Normal')
     .map(
@@ -4402,8 +4416,8 @@ function pPrBody(
   // §17.3.1.26 CT_PPrBase is a SEQUENCE, and Word enforces it: a child out of
   // order is a file it refuses or a property it drops on the floor. The order
   // below is the schema's — pStyle, keepNext, keepLines, pageBreakBefore,
-  // framePr, widowControl, numPr, suppressLineNumbers, pBdr, shd, tabs, bidi, snapToGrid, spacing,
-  // ind, contextualSpacing, jc, textDirection, outlineLvl — and it is not
+  // framePr, widowControl, numPr, suppressLineNumbers, pBdr, shd, tabs, autoSpaceDE,
+  // autoSpaceDN, bidi, snapToGrid, spacing, ind, contextualSpacing, jc, textDirection, outlineLvl — and it is not
   // the order these were written in until now: `w:pBdr` and `w:tabs` were
   // appended after `w:jc`, which LibreOffice reads anyway and Word does not.
   const out: Array<string> = [];
@@ -4440,6 +4454,10 @@ function pPrBody(
   // ones, so the field the type promises may not be there.
   const tabs = tabsXml(withAutomaticStops(p), level?.tabs, columnPt);
   if (tabs) out.push(tabs);
+  // On is what a paragraph is that does not say, in a document Word sets; in any other
+  // the defaults switch them off (see `stylesXml`).
+  if (p.spaceBesideLatin === false) out.push('<w:autoSpaceDE w:val="0"/>');
+  if (p.spaceBesideDigits === false) out.push('<w:autoSpaceDN w:val="0"/>');
   // A drawing's carrier and a band's lines come with RAW properties, where a
   // direction nobody stated is absent — not the opposite of the default.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition

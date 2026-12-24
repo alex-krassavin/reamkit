@@ -94,6 +94,11 @@ export interface ParsedTtf {
    * Absent where the face has no OS/2 table or states no depth.
    */
   readonly strikeout?: { readonly position: number; readonly thickness: number };
+  /**
+   * OS/2 xAvgCharWidth (font units): how wide the face says that its letters are on the
+   * average. Absent where it has no OS/2 table or states none.
+   */
+  readonly averageWidth?: number;
   readonly stemV: number;
   readonly flags: number;
   readonly numGlyphs: number;
@@ -250,11 +255,12 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
   let useTypoMetrics = false;
   let scripts: ParsedTtf['scripts'];
   let strikeout: ParsedTtf['strikeout'];
+  let averageWidth = 0;
   const os2 = tables.get('OS/2');
   if (os2) {
     r.seek(os2.offset);
     const os2Version = r.u16();
-    r.skip(2);
+    averageWidth = r.i16();
     usWeightClass = r.u16();
 
     // ySubscriptYSize (12), ySubscriptYOffset (16), ySuperscriptYSize (20),
@@ -327,6 +333,7 @@ export function parseTtf(raw: Uint8Array): ParsedTtf {
     vmetrics: { typoAscent, typoDescent, typoLineGap, winAscent, winDescent, useTypoMetrics },
     ...(scripts ? { scripts } : {}),
     ...(strikeout ? { strikeout } : {}),
+    ...(averageWidth > 0 ? { averageWidth } : {}),
     italicAngle,
     ...(underline ? { underline } : {}),
     stemV,
