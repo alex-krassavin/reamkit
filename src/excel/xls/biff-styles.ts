@@ -28,6 +28,7 @@ const REC_FONT = 0x0031;
 const REC_FORMAT = 0x041e;
 const REC_XF = 0x00e0;
 const REC_PALETTE = 0x0092;
+const REC_STYLE = 0x0293;
 
 /**
  * §2.5.178 fls fill patterns → ST_PatternType names (the order matches, and the
@@ -174,6 +175,21 @@ export function buildBiffPalette(
     return palette[icv];
   };
 }
+
+/**
+ * Whether cells are in a style by name other than Normal (§2.4.353 XF, ixfParent), or the
+ * workbook has a style of its own (§2.4.269 Style): the tree has the formats of the cells
+ * and no names.
+ *
+ * @param records The workbook-globals record stream.
+ * @returns Whether a name goes.
+ */
+export const hasNamedStyles = (records: ReadonlyArray<BiffRec>): boolean =>
+  records.some(({ type, data }) =>
+    type === REC_XF
+      ? data.length >= 6 && (u16(data, 4) & 0x04) === 0 && u16(data, 4) >> 4 !== 0
+      : type === REC_STYLE && data.length >= 2 && (u16(data, 0) & 0x8000) === 0,
+  );
 
 /**
  * Read a `.xls` workbook globals' FONT / FORMAT / PALETTE / XF records (XLS-4)

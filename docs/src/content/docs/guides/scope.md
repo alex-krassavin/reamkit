@@ -764,7 +764,8 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Legacy `.xls`** (BIFF8, Excel 97–2003) — the binary `Workbook` stream inside the
   OLE2/CFB container is read into the same grid model, so an old `.xls` renders to
   PDF/SVG/HTML and even re-writes to `.xlsx`. Cell values, structure (sheets, shared
-  strings, merges, column widths, custom row heights, frozen panes, the 1904 flag),
+  strings, merges, column widths, custom row heights, frozen panes, groups of rows and
+  columns, a tab's colour, the zoom, the 1904 flag),
   **styling** — fonts, fills,
   borders, number formats and alignment from the FONT/FORMAT/XF records, with colours
   resolved through the BIFF colour palette, those of a cell that holds nothing and of

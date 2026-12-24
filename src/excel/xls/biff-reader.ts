@@ -37,7 +37,6 @@ import type {
   ParsedWorksheet,
   RowHeight,
   RowStyle,
-  SheetPane,
   WorksheetCell,
   XlsxFont,
   XlsxPageMargins,
@@ -67,8 +66,15 @@ import {
 import { biffFormulaText, columnLetters } from '@/excel/xls/biff-formula';
 import { parseBiffChart } from '@/excel/xls/biff-chart';
 import { parseSheetRules } from '@/excel/xls/biff-rules';
+import {
+  readChartSheetSettings,
+  readSheetSettings,
+  readSheetWindow,
+  unreadSettings,
+  withoutSavedViews,
+} from '@/excel/xls/biff-sheet-settings';
 import { parseBiffTheme } from '@/excel/xls/biff-theme';
-import { buildBiffPalette, parseBiffStyles } from '@/excel/xls/biff-styles';
+import { buildBiffPalette, hasNamedStyles, parseBiffStyles } from '@/excel/xls/biff-styles';
 import { readSst, richTexts, textCutter } from '@/excel/xls/shared-strings';
 import { cellsUnder, makeColWidthPt, makeRowHeightPt } from '@/excel/sheet-drawing';
 import {
@@ -121,8 +127,6 @@ const REC = {
   DEFAULTROWHEIGHT: 0x0225, // §2.4.87 the height of a row that has no record
   ROW: 0x0208, // per-row record — carries the custom row height (XLS-VIEW)
   WINDOW1: 0x003d, // the workbook's window: which sheet is in front (itabCur)
-  WINDOW2: 0x023e, // sheet window options — the frozen-pane flag (XLS-VIEW)
-  PANE: 0x0041, // pane split / freeze position (XLS-VIEW)
   MSODRAWINGGROUP: 0x00eb, // workbook-globals Escher BLIP store
   MSODRAWING: 0x00ec, // per-sheet Escher shapes
   TXO: 0x01b6, // text object (text-box content)
@@ -138,6 +142,7 @@ const REC = {
   // Print model (all sheet-scoped) — XLS-9.
   SETUP: 0x00a1, // page setup (paper/scale/orientation/fit/header+footer margin)
   WSBOOL: 0x0081, // sheet flags — fFitToPage at 0x0100 (NOT 0x0085 = BoundSheet8)
+  PRINTROWCOL: 0x002a, // §2.4.203 the letters of the columns and the numbers of the rows
   PRINTGRIDLINES: 0x002b,
   HCENTER: 0x0083,
   VCENTER: 0x0084,
@@ -353,7 +358,10 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
     (severity, feature, detail) =>
       onLoss?.({ severity, feature, detail, where: `sheet "${name}"` });
   // What a written workbook lacks of this one, and no page would show.
-  const unread = [...writeProtections(globals)];
+  const unread = [
+    ...writeProtections(globals),
+    ...(hasNamedStyles(globals) ? ['the names of its cell styles'] : []),
+  ];
   const protectionOf = (
     records: ReadonlyArray<BiffRecord>,
   ): Pick<ParsedWorksheet, 'protection' | 'protectedRanges'> => {
@@ -377,6 +385,7 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   for (const [tab, sheet] of read) {
     const bs = boundSheets[tab]!;
     const { hyperlinks } = sheet;
+    unread.push(...sheet.unread);
     const grid = { ...sheet.grid, ...protectionOf(sheet.records) };
     const { images, charts, shapes, shapeOrder, shapeAnchors, comments, hidesSome } = readDrawings(
       sheet,
@@ -403,7 +412,11 @@ export function readXlsToSheetDoc(xls: Uint8Array, onLoss?: (loss: Loss) => void
   // nothing else, and reads its series from the sheets its ranges name.
   for (const [tab, bs] of boundSheets.entries()) {
     if (bs.type !== SHEET_CHART || bs.offset + 4 > wb.length) continue;
-    const sheet = readChartSheet(wb, view, bs, drawings, loseOn(bs.name), protectionOf);
+    const settingsOf = (records: ReadonlyArray<BiffRecord>): Partial<ParsedWorksheet> => ({
+      ...protectionOf(records),
+      ...readChartSheetSettings(records, rules),
+    });
+    const sheet = readChartSheet(wb, view, bs, drawings, loseOn(bs.name), settingsOf);
     if (sheet) placed.push({ tab, sheet });
   }
   placed.sort((a, b) => a.tab - b.tab);
@@ -633,10 +646,10 @@ function readChartSheet(
   bs: ReturnType<typeof parseBoundSheet>,
   context: DrawingContext,
   lose: SheetLoss,
-  protectionOf: (records: ReadonlyArray<BiffRecord>) => Partial<ParsedWorksheet>,
+  settingsOf: (records: ReadonlyArray<BiffRecord>) => Partial<ParsedWorksheet>,
 ): Sheet | undefined {
   const { sharedStrings, chartData, chartHost } = context;
-  const records = readSubstream(wb, view, bs.offset);
+  const { own: records } = withoutSavedViews(readSubstream(wb, view, bs.offset));
   const chart = parseBiffChart(records, { cells: [] }, sharedStrings, chartHost);
   if (!chart) {
     lose('dropped', FEATURES.charts, 'a chart sheet without a series that can be read is left out');
@@ -664,7 +677,7 @@ function readChartSheet(
       merges: [],
       rowHeights: [],
       ...print,
-      ...protectionOf(records),
+      ...settingsOf(records),
       pageSetup: { orientation: 'landscape', ...print.pageSetup },
       chartSheet: true,
     },
@@ -705,6 +718,8 @@ interface ReadSheet {
   readonly grid: ParsedWorksheet;
   readonly hyperlinks: Array<SheetHyperlink>;
   readonly notes: ReadonlyArray<ReadNote>;
+  /** What of it the tree has no place for, in words. */
+  readonly unread: ReadonlyArray<string>;
 }
 
 // A worksheet substream → its grid. Only value-bearing records are read; the
@@ -721,7 +736,8 @@ function readSheet(
   // chart's records describe the chart, and read as the sheet's its SETUP set
   // our probe x8f's sheet at 18 % on tabloid paper and its cached values
   // became cells.
-  const { own: records, nested } = splitNested(readSubstream(wb, view, start));
+  const { own, nested } = splitNested(readSubstream(wb, view, start));
+  const { own: records, hasViews } = withoutSavedViews(own);
   const cells: Array<WorksheetCell> = [];
   const merges: Array<MergedRange> = [];
   const columns: Array<ColumnWidth> = [];
@@ -729,11 +745,6 @@ function readSheet(
   const rowHeights: Array<RowHeight> = [];
   const columnStyles: Array<ColumnStyle> = [];
   const rowStyles: Array<RowStyle> = [];
-  let frozen = false; // Window2 freeze flag — Pane x/y are counts only when set.
-  let showGrid = true; // Window2 fDspGrid — the window draws the gridlines.
-  let showZeros = true; // Window2 fDspZerosRt — a cell of nought shows it.
-  let rightToLeft = false; // Window2 fRightToLeft — column A at the right.
-  let paneSplit: { cols: number; rows: number } | undefined;
   const defaults: { -readonly [K in keyof SheetDefaults]: SheetDefaults[K] } = {};
   let maxRow = -1;
   let maxColumn = -1;
@@ -888,23 +899,6 @@ function readSheet(
         }
         break;
       }
-      case REC.WINDOW2:
-        // §2.4.348 Window2: option-flag bit 0x08 (fFrozen) — the Pane x/y are pane
-        // counts (not split positions) only when it is set.
-        // Bit 0x02 (fDspGrid) is whether the window draws the gridlines, 0x10
-        // (fDspZerosRt) whether it shows noughts, and 0x40 (fRightToLeft)
-        // whether the sheet reads from the right.
-        if (d.length >= 2) {
-          frozen = (readU16(d, 0) & 0x08) !== 0;
-          showGrid = (readU16(d, 0) & 0x02) !== 0;
-          showZeros = (readU16(d, 0) & 0x10) !== 0;
-          rightToLeft = (readU16(d, 0) & 0x40) !== 0;
-        }
-        break;
-      case REC.PANE:
-        // §2.4.184 Pane: x = columns, y = rows to the left/above the split.
-        if (d.length >= 4) paneSplit = { cols: readU16(d, 0), rows: readU16(d, 2) };
-        break;
       case REC.HLINK: {
         const link = parseHlink(d);
         if (link) hyperlinks.push(link);
@@ -923,11 +917,6 @@ function readSheet(
       `${unread.length} conditional format rule(s) are not read: ${[...new Set(unread)].join('; ')}`,
     );
   }
-  // A frozen pane only when Window2 set fFrozen and the Pane split is non-zero.
-  const pane: SheetPane | undefined =
-    frozen && paneSplit && (paneSplit.rows > 0 || paneSplit.cols > 0)
-      ? { frozenRows: paneSplit.rows, frozenCols: paneSplit.cols }
-      : undefined;
   const grid: ParsedWorksheet = {
     cells,
     maxRow,
@@ -941,12 +930,17 @@ function readSheet(
     ...parsePrintModel(records),
     ...(dataValidations.length > 0 ? { dataValidations } : {}),
     ...(conditionalFormats.length > 0 ? { conditionalFormats } : {}),
-    ...(pane ? { pane } : {}),
-    ...(showGrid ? {} : { showGridLines: false }),
-    ...(showZeros ? {} : { showZeros: false }),
-    ...(rightToLeft ? { rightToLeft: true } : {}),
+    ...readSheetWindow(records),
+    ...readSheetSettings(records, book),
   };
-  return { records, nested, grid, hyperlinks, notes: parseNotes(records) };
+  return {
+    records,
+    nested,
+    grid,
+    hyperlinks,
+    notes: parseNotes(records),
+    unread: unreadSettings(records, hasViews),
+  };
 }
 
 /** What the drawings of every sheet are read with, and into. */
@@ -1393,6 +1387,7 @@ function parsePrintModel(records: ReadonlyArray<BiffRecord>): {
   let cellComments: XlsxPageSetup['cellComments'];
   let fitToPage: boolean | undefined;
   let gridLines: boolean | undefined;
+  let headings: boolean | undefined;
   let horizontalCentered: boolean | undefined;
   let verticalCentered: boolean | undefined;
   let left: number | undefined;
@@ -1434,6 +1429,9 @@ function parsePrintModel(records: ReadonlyArray<BiffRecord>): {
       }
       case REC.WSBOOL:
         if (d.length >= 2) fitToPage = (readU16(d, 0) & 0x0100) !== 0; // fFitToPage
+        break;
+      case REC.PRINTROWCOL:
+        if (d.length >= 2 && readU16(d, 0) !== 0) headings = true;
         break;
       case REC.PRINTGRIDLINES:
         if (d.length >= 2) gridLines = (readU16(d, 0) & 0x0001) !== 0;
@@ -1485,6 +1483,7 @@ function parsePrintModel(records: ReadonlyArray<BiffRecord>): {
   };
   const printOptions: XlsxPrintOptions = {
     ...(gridLines !== undefined ? { gridLines } : {}),
+    ...(headings !== undefined ? { headings } : {}),
     ...(horizontalCentered !== undefined ? { horizontalCentered } : {}),
     ...(verticalCentered !== undefined ? { verticalCentered } : {}),
   };

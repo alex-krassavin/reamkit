@@ -525,12 +525,24 @@ const COLOR_RGB = 2;
 const COLOR_THEME = 3;
 
 // CFColor — its kind (4), its value (4), its tint, a fraction (8).
-function readCfColor(c: Reader, book: RuleBook): string | undefined {
+function readCfColor(c: Reader, book: Pick<RuleBook, 'color' | 'theme'>): string | undefined {
   const kind = c.u32();
   const value = c.u32();
   const tint = c.f64();
   return resolved(kind, value, tint, book);
 }
+
+/**
+ * A colour as Excel 2007 adds it to a record of an .xls: a CFColor on its own.
+ *
+ * @param data Its sixteen bytes.
+ * @param book The workbook's palette and theme.
+ * @returns The colour, 6-hex; undefined for "by itself" and for one that says none.
+ */
+export const cfColorHex = (
+  data: Uint8Array,
+  book: Pick<RuleBook, 'color' | 'theme'>,
+): string | undefined => readCfColor(new Reader(data), book);
 
 // FullColorExt — its kind (2), its tint in 32767ths (2), its value (4),
 // eight bytes of nothing.
@@ -541,7 +553,12 @@ function readFullColor(c: Reader, book: RuleBook): string | undefined {
   return resolved(kind, value, tint / 0x7fff, book);
 }
 
-function resolved(kind: number, value: number, tint: number, book: RuleBook): string | undefined {
+function resolved(
+  kind: number,
+  value: number,
+  tint: number,
+  book: Pick<RuleBook, 'color' | 'theme'>,
+): string | undefined {
   let hex: string | undefined;
   if (kind === COLOR_INDEXED) hex = book.color(value);
   else if (kind === COLOR_RGB) {

@@ -1453,6 +1453,26 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### What an .xls says of its sheets beside their cells — 2026-12-24, reamkit 1.40.1 (v1 after the font of a header)
+
+- **What was wrong:** the colour of a tab, a sheet's zoom, the groups of its rows and columns and the side their sums stand on, and that the letters of the columns and
+  the numbers of the rows are printed, were not read, and nothing said so. A workbook shown in two windows has the records of a window twice for each sheet, and the last ones
+  counted: 12843-1.xls lost the panes of 12 sheets. A view saved by name (Custom Views) repeats the page setup, the breaks, the header and the footer as they are in
+  that view, and those counted for the sheet.
+- **Now** (`src/excel/xls/biff-sheet-settings.ts`): SheetExt (§2.4.259, and the colour itself where Excel 2007 adds it, while both palette indices are the same, §2.5.238), Scl
+  (§2.4.247), Row and ColInfo (§2.4.221, §2.4.53), WsBool (§2.4.351), PrintRowCol (§2.4.203). The first window counts, as in an .xlsx (whose reader took the first already; no corpus .xlsx has two).
+  The records from UserSViewBegin (§2.4.334) to its end are left out. A sheet shown with its page breaks or page by page has the zoom of its usual view (`wScaleNormal`).
+- **Two places where the standard's text is wrong:** PrintRowCol says "not printed" for 0 and for 1, and fColSumsRight has its table the wrong way round. LibreOffice reads 1 as printed, and
+  every one of the 65 sheets of cells in the corpus has both bits of the sums, which is how Excel's own new sheet is. An .xls that prints its headings is not in the corpus.
+- **Told now by a written .xlsx:** the names of the cell styles, where a cell is in another than Normal or the workbook has one of its own (4 of 12 files; an .xlsx had this loss already),
+  views saved by name, scenarios, sheets shown as their pages.
+- **Left out in silence:** where a window is scrolled to and its cursor; Sort (15228.xls), which is what the Sort dialog was last given, without its range; the code names of sheets,
+  which are the macros' and go with them; Pls, a printer's settings of Windows.
+- **Corpus, 12 .xls:** no page of any PDF changes. Written as .xlsx, 6 have something of this: a zoom (5), panes (12843-1.xls, whose HTML has them too), a tab (14460.xls). LibreOffice's own .xlsx of these 6
+  has the same panes, tab and zooms, but for the sheet in front, whose zoom it does not write.
+- **Skills, docs:** `scope.md`, legacy .xls.
+- **Checks:** `tests/xls-sheet-settings.test.ts`, 17, of which 15 fail on the code before.
+
 ### A sheet's header and footer are in the font they name, else in the workbook's Normal one — 2026-12-24, reamkit 1.40.1 (v1 after the filters and tables)
 
 - **What was wrong:** `&"Times New Roman,Regular"` in a header or footer was read for its style alone; every header was in the default
@@ -3047,7 +3067,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Now** (`src/excel/writer/sheet-settings.ts`) they go back as the file had them, by the conditions of the entry on what a written workbook gets back: from a list of elements
   and attributes, one for sheets of cells (§18.3.1.99), one for chart sheets (§18.3.1.12). Each piece is held against what is read of the part again. Where the tree still says
   what the file did the element goes back; where it does not the tree's words stand in it.
-- **In the tree, for both kinds of file to fill:** `tabColor`, `zoomPercent`, `rowOutlines`, `columnOutlines`, `summaryAbove`, `summaryLeft`. The `.xls` reader does not fill them yet.
+- **In the tree, for both kinds of file to fill:** `tabColor`, `zoomPercent`, `rowOutlines`, `columnOutlines`, `summaryAbove`, `summaryLeft`. The `.xls` reader fills them too, by its own entry.
 - **A renamed sheet** is found by its place while there are as many sheets as there were; else a loss says that the settings of one that had another name are gone.
 - **Left out on purpose, in silence:** more than one selected tab (two books; what is typed into one goes into all), a view of a window the workbook has not, marks of a revision.
 - **Printer's settings** go back only while the paper and its direction are what they were. **Headers of first and even pages** go back only while the odd one is what it was.
