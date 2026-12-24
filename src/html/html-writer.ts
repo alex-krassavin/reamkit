@@ -121,6 +121,7 @@ import {
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { withPageSpaces, withoutSpace } from '@/html/block-spaces';
 import { withKeptBlanks } from '@/html/kept-blanks';
+import { staysWhole } from '@/html/whole-words';
 import { shapePicture } from '@/html/shape-picture';
 import { tabPieces } from '@/html/tab-boxes';
 import { shareThatFits, usuallyWideLetter } from '@/core/drawingml/words-room';
@@ -301,7 +302,8 @@ export const htmlWriter: DocumentWriter<FlowDoc> = {
  * blue and underlined where its letters are.
  */
 const BASE_CSS = [
-  'body{margin:24pt;color:#000;background:#fff}',
+  // A word wider than its line goes on in the next, as on the page, and does not run out of it.
+  'body{margin:24pt;color:#000;background:#fff;overflow-wrap:break-word}',
   'article{margin:0 auto}',
   'p,h1,h2,h3,h4,h5,h6,figure{margin:0}',
   'h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}',
@@ -311,7 +313,8 @@ const BASE_CSS = [
   'sup,sub{vertical-align:baseline}',
   'sup span,sub span{line-height:0}',
   'table{border-collapse:collapse}',
-  'td,th{vertical-align:top}',
+  // …but not in a cell, where the browser has half of each rule in the room of the words.
+  'td,th{vertical-align:top;overflow-wrap:normal}',
   'th{text-align:inherit;font-weight:inherit}',
   '.tab{display:inline-block;min-width:18pt}',
   'img{vertical-align:baseline}',
@@ -1388,7 +1391,8 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   const words = last?.above ?? p.runs;
   const kept = isBlankAlone ? undefined : keptBlanks(words, p, resolved);
   const keeps = isBlankAlone ? ';white-space:pre-wrap' : kept ? `;${KEEPS_BLANKS}` : '';
-  const style = `${css}${keeps}`.replace(/^;/u, '');
+  const whole = hasWholeWords(p, resolved, ctx) ? ';overflow-wrap:normal' : '';
+  const style = `${css}${keeps}${whole}`.replace(/^;/u, '');
   const dir = resolved.bidi ? ' dir="rtl"' : '';
   // §17.13.6.2 — a referenced bookmark anchors here. The first name becomes
   // the element id; additional ones ride as empty anchor spans.
@@ -1416,6 +1420,20 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   if (last) parts.push(lineAfterBreak(p, resolved, last.last, ctx));
   // An empty paragraph still occupies a line, like in the source document.
   out.push(`${open}${parts.join('') || '&nbsp;'}</${tag}>`);
+}
+
+/** Whether a word of a paragraph is not broken where its line has no room for it (staysWhole). */
+function hasWholeWords(
+  { runs, properties }: Paragraph,
+  { indentLeft, indentRight, indentFirstLine }: ResolvedParagraphProperties,
+  { columnPt }: EmitCtx,
+): boolean {
+  if (columnPt === undefined) return false;
+  const indentsPt = indentLeft + indentRight;
+  const linePt = columnPt - indentsPt;
+  return staysWhole(runs, { linePt, firstPt: linePt - indentFirstLine, indentsPt }, (run) =>
+    resolveRunProperties(run.properties, properties, EMPTY_STYLE_SHEET),
+  );
 }
 
 /** Several blanks in a row are kept, whether the lines wrap or not. */

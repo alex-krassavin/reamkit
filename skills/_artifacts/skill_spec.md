@@ -1978,6 +1978,24 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Words wider than their line in HTML — 2026-12-25, reamkit 1.40.1 (v1 after 559358c)
+
+- **Change:** a word wider than its line goes on in the next one in HTML, as on the page. It ran out of the page: a form's line of
+  300 underscores, a long address, the names of a table of contents without blanks.
+- **How:** `overflow-wrap:break-word` once, on the body, for all that inherits it. A word a hair wider than its line stays whole:
+  - in the cells of a table (`td,th{overflow-wrap:normal}`): a browser takes half of each rule from the room of the words
+    (CSS 2.1 §17.6.2) and the page does not, so words that fill a cell on the page lost their last letter;
+  - in a paragraph whose widest word is told to be between 0.95 and 1.15 of its line (`staysWhole` of
+    `src/html/whole-words.ts`, the widths of `aboutWideLetter`), whose first line has no room for a letter, or whose indents take
+    more than its lines.
+- **Measured** in Chrome over 1113 Word files, 485 decks, 50 workbooks with text boxes and 399 PDFs: with the declaration alone
+  111 words in 26 files were broken that a browser leaves whole, at least 36 of them
+  whole on the page. With the rule 49 in 11 files are.
+- **Known:** a word much wider than its cell runs out of it, as before.
+- **Outputs:** the style sheet of every HTML; paragraphs of 48 files say that their words stay whole. No other output.
+- **Skills, docs:** none names it.
+- **Checks:** `tests/html-long-words.test.ts`.
+
 ### Blanks in a row in HTML — 2026-12-25, reamkit 1.40.1 (v1 after 559358c)
 
 - **Change:** several blanks in a row, those a line begins with, and those at a line's end with a line under them are shown in
