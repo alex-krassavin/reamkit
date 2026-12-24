@@ -198,6 +198,24 @@ describe('a series’ curve in its chart', () => {
     expect(texts(drawn(chart, true))).not.toContain('12');
   });
 
+  it('is written out no higher than Excel has it, however high it ends', () => {
+    // The first baseline of trendPower, trendXYexp and trendLying of our probe ch23, of two
+    // lines, and of icept of ch7a, of one: 28.6 pt under the head of the chart, 17.5 of the plot.
+    const firstLine = (kind: string, said: string): number => {
+      const { labels } = drawn(read(chartXml(trend(kind, said))));
+      return 220 - labels.find((l) => l.text.startsWith('y ='))!.y;
+    };
+    const words = (rSquared: 0 | 1): string =>
+      `<c:dispRSqr val="${rSquared}"/><c:dispEq val="1"/><c:trendlineLbl/>`;
+    for (const base of [
+      firstLine('power', `<c:forward val="1"/>${words(1)}`),
+      firstLine('linear', `<c:intercept val="0"/>${words(0)}`),
+    ])
+      expect(Math.abs(base - 28.6), `${base}`).toBeLessThan(0.15);
+    // A curve that ends lower has them as high as its end.
+    expect(firstLine('linear', words(1))).toBeGreaterThan(30);
+  });
+
   it('is written out before its end, and in LibreOffice at its upper left', () => {
     const chart = read(
       chartXml(trend('linear', '<c:dispRSqr val="1"/><c:dispEq val="1"/><c:trendlineLbl/>')),

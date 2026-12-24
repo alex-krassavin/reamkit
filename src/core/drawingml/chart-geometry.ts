@@ -4341,7 +4341,7 @@ function pushTrend(
   const kept = cutToBox(points, square);
   if (stroke) into.polylines.push(...kept.map((run) => ({ points: run, ...stroke })));
   const end = kept.at(-1)?.at(-1);
-  if (end) pushTrendWords(into.labels, chart, drawn, kept.flat(), end, sheet, measure);
+  if (end) pushTrendWords(into.labels, chart, drawn, kept.flat(), [end, square], sheet, measure);
 }
 
 /** What stands beside a curve: its equation, or its author's words for it, and its R². */
@@ -4378,8 +4378,9 @@ function trendWords(
 
 /** How large a raised exponent is, and how far over the line it stands, in shares of its size. */
 const RAISED = { size: 0.7, up: 0.3 };
-/** How far before the end of a curve its words end. */
+/** How far before the end of a curve its words end, and under the plot's top they begin at the least. */
 const WORDS_TO_END_PT = 9.5;
+const WORDS_TO_TOP_PT = 7.5;
 /**
  * Where LibreOffice begins them: so far from the left and the top of the box the curve takes,
  * and no nearer to the chart's right side; from one baseline to the next, in shares of their size.
@@ -4387,8 +4388,9 @@ const WORDS_TO_END_PT = 9.5;
 const PLAIN_WORDS = { left: 7, top: 2.2, right: 6.9, over: 0.952, pitch: 0.972 };
 
 /**
- * The words beside a curve, each line in the middle of them: before its end and as high, as
- * Excel for Mac prints our probe ch7a, and within the chart; or where their author put them.
+ * The words beside a curve, each line in the middle of them: before its end and as high, but
+ * no nearer to the plot's top than {@link WORDS_TO_TOP_PT}, as Excel for Mac prints our probes
+ * ch7a and ch23, and within the chart; or where their author put them.
  * LibreOffice has them in the upper left corner of the box the curve takes.
  */
 function pushTrendWords(
@@ -4396,7 +4398,7 @@ function pushTrendWords(
   chart: LaidChart,
   drawn: DrawnTrend,
   curve: ReadonlyArray<readonly [number, number]>,
-  end: readonly [number, number],
+  [end, [, , , plotTop]]: readonly [readonly [number, number], PlotSquare],
   [wPt, hPt]: readonly [number, number],
   measure: MeasureText,
 ): void {
@@ -4428,7 +4430,8 @@ function pushTrendWords(
   function beforeEnd() {
     const { over, under } = titleLine(face);
     const pitch = over + under;
-    const first = end[1] + (words.length * pitch) / 2 - over;
+    const top = Math.min(end[1] + (words.length * pitch) / 2, plotTop - WORDS_TO_TOP_PT);
+    const first = top - over;
     return { left: end[0] - WORDS_TO_END_PT - most, first, pitch, isCentred: true };
   }
   function inCorner() {

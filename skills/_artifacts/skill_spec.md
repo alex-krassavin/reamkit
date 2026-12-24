@@ -8380,6 +8380,16 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### How high the words beside a trend line may stand — 2026-12-25, after reamkit 1.40.1
+
+- **Was:** as high as the curve ends, however high that is: over the plot's upper edge, up to 6.6 pt over Excel's.
+- **Now** their first line begins no nearer than 7.5 pt under the plot's top.
+- **Measured** in Excel for Mac 16.118's prints of `ch23` (`trendPower`, `trendLying`, `trendXYexp`, two lines) and `ch7a` (`icept`, one line): the first baseline is at 28.60 in all four, whose curves end at different heights, 17.5 under the
+  plot's top. The other sixteen labels of both prints end lower and stand by their curves. All twenty are within 0.35 pt of Excel's in height.
+- **Inferred:** that it goes by the plot and not by the chart: every plot of the prints begins at 11.1. A trend line that ends high in a chart with a title would tell. That the 7.5 are the same at other sizes than 10 pt.
+- **Open:** Excel sets the letters of an exponent of 7 pt a tenth wider apart than ours.
+- **Counted:** no corpus file has a trend line. **Docs, skills:** none. **Checks:** `tests/chart-trends.test.ts` (1 more).
+
 ### R² of an exponential and a power curve — 2026-12-25, after reamkit 1.40.1
 
 - **Was:** that of the straight line through the logarithms the curve is fitted by. LibreOffice 26.8 prints that, and its profile keeps it.
@@ -8577,7 +8587,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   - **The legend** lists the groups in the order of the file: a line before the area it is painted over, columns before an area. We listed areas first.
     Peltier says areas, columns, lines, points: the order Excel writes a file in, so both hold. That it is not `c:order` that counts is **inferred** from his word.
   - **Up and down bars** go over the lines of their group, the high-low lines too, and drop lines over the line they hang from. We painted the bars behind the lines. Whether
-    the bars hide markers as well is **inferred**: no chart of the print has both.
+    the bars hide markers as well is **inferred**: no chart of the print has both, and in `ch23`, where two do, Excel prints no markers in any plot (as on a radar, below).
 - **Not settled:** the side of the second value axis where the categories run backwards. No chart of the print has both; it stays as LibreOffice has it.
 - **.xls:** the groups are listed as the file has them, the primary axes' first. The one file of ours with two groups to a chart (12843-1.xls, 17 charts)
   has them so in its drawing order too (§2.4.48 ChartFormat's icrt); which of the two would count is open.
