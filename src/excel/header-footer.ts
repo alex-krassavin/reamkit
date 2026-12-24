@@ -78,7 +78,15 @@ interface Regions {
   readonly left: Array<Run>;
   readonly center: Array<Run>;
   readonly right: Array<Run>;
+  /**
+   * How many lines of a region end with the last that something was left out of: a date
+   * nobody gave has its line all the same.
+   */
+  readonly heldLines: Map<ReadonlyArray<Run>, number>;
 }
+
+/** The three parts of a header or footer. */
+type RegionName = 'left' | 'center' | 'right';
 
 /** What a header or footer is printed with beside its own words. */
 export interface HeaderFooterContext {
@@ -221,14 +229,28 @@ interface PartLine {
 }
 
 /** The words of the parts on one line. */
-type PartRuns = Partial<Readonly<Record<keyof Regions, ReadonlyArray<Run>>>>;
+type PartRuns = Partial<Readonly<Record<RegionName, ReadonlyArray<Run>>>>;
 
 /** How high a line of the band is and how far down in it the baseline stands, in its letters' size. */
 const LINE_EM = 1.2;
 const BASELINE_EM = 1;
 
-/** The lines of a part, the empty ones between them and before them too. */
-function linesOfPart(runs: ReadonlyArray<Run>): Array<PartLine> {
+/** A line on which nothing is seen; the number of a page is, and so are underlined blanks. */
+const isBlank = ({ runs }: Pick<PartLine, 'runs'>): boolean =>
+  runs.every(
+    ({ text, field, properties }) =>
+      field === undefined && text.trim() === '' && properties.underline === undefined,
+  );
+
+/**
+ * The lines of a part, the empty ones between them and before them too. Those at its end
+ * have no height in Excel, neither empty ones nor ones of blanks: in its print of our probe
+ * s16 the last words of a footer stand at its foot whatever comes after them.
+ *
+ * @param runs The part.
+ * @param held How many of its lines have a height whatever is on them.
+ */
+function linesOfPart(runs: ReadonlyArray<Run>, held: number): Array<PartLine> {
   let last: RunProperties = runs[0]?.properties ?? {};
   const lines = splitLines(runs).map((line): PartLine => {
     const looks = line.length > 0 ? line.map(({ properties }) => properties) : [last];
@@ -240,7 +262,8 @@ function linesOfPart(runs: ReadonlyArray<Run>): Array<PartLine> {
     });
     return { runs: line, sizePt: Math.max(...sizes), descentPt: Math.max(...descents) };
   });
-  return lines.some(({ runs: words }) => words.length > 0) ? lines : [];
+  while (lines.length > held && isBlank(lines.at(-1)!)) lines.pop();
+  return lines.every(isBlank) ? [] : lines;
 }
 
 /**
@@ -269,7 +292,11 @@ function stackedParts(
   byLibreOffice: boolean,
 ): Array<BodyElement> {
   const names = ['left', 'center', 'right'] as const;
-  const parts = names.map((name) => ({ name, lines: linesOfPart(regions[name]) }));
+  const parts = names.map((name) => {
+    const runs = regions[name];
+    const held = byLibreOffice ? Infinity : (regions.heldLines.get(runs) ?? 0);
+    return { name, lines: linesOfPart(runs, held) };
+  });
   const heightOf = (lines: ReadonlyArray<PartLine>): number =>
     lines.reduce((sum, { sizePt }) => sum + LINE_EM * sizePt, 0);
   const whole = Math.max(...parts.map(({ lines }) => heightOf(lines)));
@@ -283,9 +310,10 @@ function stackedParts(
       last.descentPt + (lines.length === 1 ? 1 : 0) - (LINE_EM - BASELINE_EM) * last.sizePt;
     let footPt = band === 'header' ? 0 : spare - Math.max(0, over);
     if (byLibreOffice) footPt = spare / 2;
-    for (const { runs, sizePt } of lines) {
+    for (const line of lines) {
+      const { runs, sizePt } = line;
       footPt += LINE_EM * sizePt;
-      if (runs.length === 0) continue;
+      if (isBlank(line)) continue;
       const key = `${footPt.toFixed(2)} ${sizePt}`;
       const row = rows.get(key) ?? { footPt, sizePt, runs: {} };
       rows.set(key, { ...row, runs: { ...row.runs, [name]: runs } });
@@ -381,7 +409,7 @@ function parseHeaderFooterString(
 ): Regions {
   const { scale = 1, normalFont, fileName, themePalette, themeFaces, now, onGap } = context;
   const { fontFamily: normalFace, eastAsianLang } = normalFont ? runPropsOfFont(normalFont) : {};
-  const regions: Regions = { left: [], center: [], right: [] };
+  const regions: Regions = { left: [], center: [], right: [], heldLines: new Map() };
   let current: Array<Run> = regions.center;
   let bold = false;
   let italic = false;
@@ -601,7 +629,11 @@ function parseHeaderFooterString(
       continue;
     }
     // Any other code of one letter prints nothing; one that would have is told.
-    if (isGap(next)) onGap?.(next);
+    if (isGap(next)) {
+      onGap?.(next);
+      flush();
+      regions.heldLines.set(current, splitLines(current).length);
+    }
     i += 2;
   }
   flush();

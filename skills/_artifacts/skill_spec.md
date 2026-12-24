@@ -1485,12 +1485,16 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Where a header starts** is as it was: on `header`. Excel for Mac has an upright page 20 pt lower, by its printer's margin, not by the file (see the fonts of a header).
 - **LibreOffice** sets the three parts in the middle of the band that the highest needs, and `libreoffice` does so now: within 2.6 pt on s15, within 1.5 on s16. Where a footer is higher than
   its margin LibreOffice begins it at the top of the margin and lets it run out below; Ream lets it grow upwards (tdf124525.xlsx, 18 pt between them).
-- **Inferred:** an empty line at the start or the end of a part has its height, as in LibreOffice (probe s16); they were left out where a part stood alone. Probe s16 asks Excel.
+- **Empty lines, measured** in Excel for Mac's print of our probe s16 (`s16-empty.xlsx`): before the words and between them each has its height, in a header and a footer. **After** them it has none, whether it is empty or holds blanks: the last words of a
+  footer stand at its foot, "after" with two empty lines under it on the line of "plain", and with one line of words left the part is one of one line (a point higher). LibreOffice gives every one its height, and `libreoffice` does. Ours had it too until
+  the commit after this one. Inferred: blanks with a line under them count, being seen, and so does a line whose date, file name or picture we leave out with a loss, since Excel has something there (15228.xls: its first line stands where it does with a date given).
+- **A line of blanks** is room and no paragraph: as one it was 11 pt high whatever its letters were.
 - **Word documents** keep the shared lines with tab stops: a header there has no other way.
 - **Corpus:** 70 of 654 workbooks change, no page count does. 67 move by 1 to 2 pt, nearly all footers of one line going up; tdf171828_fail_to_import_file.xlsx by 19 (its title stands beside the name at the left, as in
-  LibreOffice, not under it), tdf124525.xlsx by 14 (two lines with an empty one before and after) and tdf58243.xlsx by 2.
+  LibreOffice, not under it), tdf124525.xlsx by 14 (two lines with an empty one before and after) and tdf58243.xlsx by 2. The end of empty lines then changes two: tdf124525.xlsx, 13.2 pt lower and within 1 pt of LibreOffice's, and 15228.xls, 7.9 pt
+  lower on the eleven pages printed small.
 - **Skills, docs:** none speaks of the lines of a header's parts.
-- **Checks:** `tests/sheet-header-parts.test.ts`, five; four of them fail on the code before.
+- **Checks:** `tests/sheet-header-parts.test.ts`, six; four of them fail on the code before, and the sixth on the code before the end of empty lines.
 
 ### The lines of accounts stand under the descenders, and across the cell — 2026-12-25, reamkit 1.40.1 (v1 after the names of cell styles)
 

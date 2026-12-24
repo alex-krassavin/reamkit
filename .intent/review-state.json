@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "b4ffcc946c8c18e2933c57b7566a481f71cf879b846f5042ef81a83a0d592619",
+      "fingerprint": "cb2c33a67bde723abc26eb63624efb00e9706a45bd951dcbbfdf86845a143c4a",
       "snapshot": {
         "README.md": "814ac35f40b4c3923caf05788469691c6c69db4a4958bdff3bfc609b491a29d7",
         "docs/src/content/docs/guides/examples.md": "69c88b9fea9a7aa8ad41adba7a3fa7ad9586b44e22926638bd4666f51b213007",
         "docs/src/content/docs/guides/getting-started.md": "635b09387a664f617ae5ef01c73090594ec1c20d503f75b8a7535c7035fd6984",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "166030c9c648e39ba917f8fd4c434c0322318e32aaad557c206b7ccf210d49cd",
+        "skills/_artifacts/skill_spec.md": "b6acb5b72df9199593cf0648caeed021ab41528d76ad1a83302ae431b794f817",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "dfea7e4142e4e83efdb04619c2687dc54ae87f1ddbc33c229f9db19795183bf7",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "fdfee4630f24b15d4e3e38fdebcc701907b43e39",
+      "head": "1de3a64b4c80113ce3cfbe3d8af1886e0971c826",
       "outcome": "updated",
       "reason": "Password-protected .xls, .doc and .ppt, the place of empty last lines of a footer, which password is tried first, and tests without the network: convert-documents says what opens and without which password; the rest is in the spec",
       "evidence": [
-        "Changed: README.md, docs/src/content/docs/guides/examples.md, docs/src/content/docs/guides/getting-started.md, skills/_artifacts/skill_spec.md, skills/convert-documents/SKILL.md, src/core/converter/facade.ts, src/core/converter/ream.ts, src/core/crypto/offcrypto.ts"
+        "Changed: skills/_artifacts/skill_spec.md"
       ]
     }
   }

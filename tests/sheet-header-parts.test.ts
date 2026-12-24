@@ -76,6 +76,22 @@ describe('the parts of a header or footer', () => {
     expect(footer).toEqual({ a: 794.2, b: 818.2 });
   });
 
+  it('have no empty lines after their words, nor lines of blanks', () => {
+    // Excel (probe s16): "after" and an empty line stand where "plain" does, 12 pt lower
+    // than its line would have them; so do two empty lines, and one of blanks.
+    const ends = ['', '\n', '\n\n', '\n  \n '].map(
+      (end) => placesOf(`&L${ARIAL}&10plain&C&10after${end}`).footer,
+    );
+    expect(ends).toEqual(ends.map(() => ({ plain: 817.2, after: 817.2 })));
+    // The number of a page is no blank, and an empty line before the words is one of two.
+    expect(placesOf(`&C${ARIAL}&10a\n&P`).footer).toEqual({ a: 806.2, 1: 818.2 });
+    expect(placesOf(`&C${ARIAL}&10\nalone\n`).footer).toEqual({ alone: 818.2 });
+    // A line that holds a date has it in Excel; that nobody gave us one does not move the rest.
+    expect(placesOf(`&C${ARIAL}&10a\n&D &T\n`).footer).toEqual({ a: 806.2 });
+    // LibreOffice: each has its height.
+    expect(placesOf(`&C${ARIAL}&10a\n`, true).footer).toEqual({ a: 806.3 });
+  });
+
   it('are in the middle of the band in LibreOffice', () => {
     const { header, footer } = placesOf(`&L${ARIAL}&10ten&C&20twenty&R${COURIER}&8eight`, true);
     // LibreOffice, each line 1.15 of its letters: 36.3, 39.7 and 34.9; 812.6, 816 and 811.2.
