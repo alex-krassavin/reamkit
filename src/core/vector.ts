@@ -86,6 +86,11 @@ export interface StrokeStyle {
    * a see-through line is painted solid (PDF/A-1) and comes out in two.
    */
   readonly insideHex?: string;
+  /**
+   * The lines side by side that it is within its width, from the outside in: only until
+   * `paintedParts` has made a stroke of each.
+   */
+  readonly compound?: 'dbl' | 'thickThin' | 'thinThick' | 'tri';
 }
 
 /**

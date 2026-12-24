@@ -1034,7 +1034,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   horizontal or vertical line with them; an outline that states only its width
   takes its colour from the layout or master shape that states one, and with
   none to take draws nothing. The line its style names in the theme gives its width, its
-  caps and its kind. The arrowheads, diamonds and dots a line ends in
+  caps and its kind. A double line, or one of a thick and a thin or of three (`@cmpd`), is
+  drawn as the lines it is, but for a broken one, and in HTML round a picture only a double one. The arrowheads, diamonds and dots a line ends in
   are as large as Office draws them, here and in every other format.
 - **Shadows** — a shape's own, else the one its style names in the theme
   (`a:effectRef`), else its layout or master shape's. A glow, a reflection, a
@@ -1049,8 +1050,8 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **What is drawn otherwise than the deck asks** is reported as a loss, once a kind
   and with the first slide that has it: the shadow or glow of the words themselves,
   letters one under another, a look from the side, letters of several sizes aligned
-  by anything but their baseline, a line through them drawn twice, a hatch, a line
-  of two or in a gradient, another hue for a picture, a mirrored EMF or WMF and the
+  by anything but their baseline, a line through them drawn twice, a hatch, a broken
+  line of two or one in a gradient, another hue for a picture, a mirrored EMF or WMF and the
   shadow of one, a picture repeated in its frame, a picture the
   deck only links to, a picture, a bevel or a diagonal in a cell, and a graphic of a kind
   Ream does not know, such as a sunburst or a map chart. What changes nothing on the

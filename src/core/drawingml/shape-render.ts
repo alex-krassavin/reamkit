@@ -14,6 +14,7 @@ import type {
 } from '@/core/vector';
 
 import type { TextRectInsets } from '@/core/drawingml/preset-geometry';
+import { compoundLines } from '@/core/drawingml/compound-line';
 import { filledPaths, flipTransform, strokedPaths } from '@/core/vector';
 import { customPaths } from '@/core/drawingml/custom-paths';
 import { formulaPaths, formulaTextRect } from '@/core/drawingml/shape-formulas';
@@ -97,6 +98,11 @@ export function paintedParts(shape: VectorShape): ReadonlyArray<VectorShape> {
   const inParts = paths.some(
     (p) => p.apart === true || p.fillMode !== undefined || p.unstroked === true,
   );
+  if (!inParts && stroke?.compound !== undefined) {
+    const { compound, ...pen } = stroke;
+    const filledOnce = isFilled ? [{ ...fill, paths, transform }] : [];
+    return [...shadows, ...filledOnce, ...compoundLines(paths, pen, compound, transform)];
+  }
   if (!inParts) {
     if (!shadow) return [shape];
     const { shadow: _stated, ...plain } = shape;
@@ -131,7 +137,14 @@ export function paintedParts(shape: VectorShape): ReadonlyArray<VectorShape> {
   }
   if (stroke) {
     const lines = outlines(strokedPaths(paths));
-    out.push(...lines.map((outline) => ({ paths: outline, transform, stroke })));
+    const { compound, ...pen } = stroke;
+    out.push(
+      ...lines.flatMap((outline) =>
+        compound
+          ? compoundLines(outline, pen, compound, transform)
+          : [{ paths: outline, transform, stroke: pen }],
+      ),
+    );
   }
   return out;
 }
@@ -325,12 +338,15 @@ export function buildStroke(line: ShapeLine | undefined): StrokeStyle | undefine
     custom ?? (line.dash && line.dash !== 'solid' ? dashPattern(line.dash, widthPt) : undefined);
   // DrawingML 'flat' cap is PDF butt; round/square map straight through.
   const cap: StrokeStyle['cap'] | undefined = line.cap === 'flat' ? 'butt' : line.cap;
+  // A broken line of several is drawn as one, and told of (see shape-losses).
+  const compound = dash || line.compound === 'sng' ? undefined : line.compound;
   return {
     colorHex: line.colorHex ?? '000000',
     widthPt,
     ...(line.alpha !== undefined && line.alpha < 1 ? { alpha: Math.max(0, line.alpha) } : {}),
     ...(dash ? { dash } : {}),
     ...(cap ? { cap } : {}),
+    ...(compound ? { compound } : {}),
   };
 }
 

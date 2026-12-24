@@ -152,9 +152,9 @@ describe('what a slide asks for and does not get', () => {
   it.each([
     ['a hatch', shape({ spPr: HATCH }), 'a hatch in a shape is drawn as the tint it comes to'],
     [
-      'a line of two',
-      shape({ spPr: `<a:ln w="50800" cmpd="dbl">${RED}</a:ln>` }),
-      'a line of several side by side is drawn as one',
+      'a broken line of two',
+      shape({ spPr: `<a:ln w="50800" cmpd="dbl">${RED}<a:prstDash val="dash"/></a:ln>` }),
+      'a broken line of several side by side is drawn as one',
     ],
     [
       'a line that is a sweep',

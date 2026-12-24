@@ -2780,7 +2780,9 @@ function backCss(back: ShapeBlock, turn: PictureTurn | undefined): Array<string>
   if (ground && fill.kind !== 'none') css.push(`background:${cssColor(ground, fill.alpha)}`);
   const pen = buildStroke(line);
   if (pen) {
-    const style = pen.dash?.length ? 'dashed' : 'solid';
+    // A border of two lines is in thirds, as §20.1.10.15 `dbl` is; it knows no other of several.
+    const whole = pen.compound === 'dbl' ? 'double' : 'solid';
+    const style = pen.dash?.length ? 'dashed' : whole;
     css.push(`border:${fmt(pen.widthPt)}pt ${style} ${cssColor(pen.colorHex, pen.alpha)}`);
   }
   // §20.1.8.55 — where the frame reaches past its picture.
@@ -2887,6 +2889,11 @@ function pictureHtml(
 ): string {
   const turn = pictureTurn(image);
   const look = back ? backCss(back, turn) : [];
+  const { compound = 'dbl' } = buildStroke(back?.line) ?? {};
+  if (compound !== 'dbl') {
+    const detail = 'a line of several round a picture is drawn as one';
+    losePicture(ctx, { severity: 'degraded', detail });
+  }
   const setAs = (how: ReadonlyArray<string>): string => framedHtml(image, ctx, look, how);
   return turn ? turnedHtml(turn, image, inPlace, setAs) : setAs([]);
 }

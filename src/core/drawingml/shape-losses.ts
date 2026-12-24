@@ -80,13 +80,14 @@ export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
       tell('degraded', FEATURES.shapes, 'a hatch in a shape is drawn as the tint it comes to');
     }
     const { line } = shape;
-    if (!line || line.alpha === 0 || !buildStroke(line)) return;
+    const stroke = buildStroke(line);
+    if (!line || line.alpha === 0 || !stroke) return;
     if (line.painted) {
       const detail = `a line painted with a ${line.painted} is drawn in one colour`;
       tell('degraded', FEATURES.shapes, detail);
     }
-    if (line.compound && line.compound !== 'sng') {
-      tell('degraded', FEATURES.shapes, 'a line of several side by side is drawn as one');
+    if (line.compound && line.compound !== 'sng' && !stroke.compound) {
+      tell('degraded', FEATURES.shapes, 'a broken line of several side by side is drawn as one');
     }
   };
   forEachElementInFlow(flow, seen);

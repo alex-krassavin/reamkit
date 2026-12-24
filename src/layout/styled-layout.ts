@@ -8253,7 +8253,9 @@ function layoutShapeBlock(
   }
 
   const fill = laidFill(shape.fill, imageResources, options.layoutProfile === 'libreoffice');
-  const stroke = buildStroke(shape.line);
+  // LibreOffice draws a line of several (§20.1.10.15 `@cmpd`) as one.
+  const { compound, ...asOne } = shape.line ?? {};
+  const stroke = buildStroke(byLibreOffice && compound ? asOne : shape.line);
   const t = shape.transform;
   const pp = shape.paragraphProperties;
 

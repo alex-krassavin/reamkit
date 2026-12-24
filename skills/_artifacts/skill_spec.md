@@ -4633,6 +4633,26 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### Lines of several side by side — 2026-12-24, reamkit 1.40.1 (v1 after a theme's lines)
+
+- **Change:** a line with `@cmpd` (§20.1.10.15) `dbl`, `thickThin`, `thinThick` or `tri` is drawn as the two or three lines it is, in PDF, SVG and
+  HTML, round a shape, a picture and a line's own way alike. It was one line of the whole width, told as a loss.
+- **Measured** in Excel's print of our probe dml1 (page 2): each is what lies between two parallels of the outline. In shares of the width,
+  from the outside in: `dbl` 1/3, a gap of 1/3, 1/3; `thickThin` 60, 20 and 20 %; `thinThick` 20, 20 and 60 %; `tri` 1/6, 1/6, 1/3, 1/6, 1/6.
+- **In the code** `compoundLines` (`src/core/drawingml/compound-line.ts`) makes a stroke of each along a parallel of the path (`parallelTo`: curves
+  cut into pieces that bend little, corners sharp as those of a single line, a round corner narrower than the parallel is off made
+  sharp, as in the print), and `paintedParts` hands them to every writer.
+- **The outside** is what the largest closed outline does not enclose, whichever way it is drawn. **Inferred:** that a line which is not
+  closed has it on its left, so the thick line of `thickThin` over one that runs to the right.
+- **Still one line, and told of:** a broken one (Excel breaks all its lines alike; no corpus file has one), one round letters, and in HTML the frame of a
+  picture other than `dbl`, which a border of CSS cannot be. The shadow is that of one line of the whole width.
+- **`layoutProfile: 'libreoffice'`** has one line: LibreOffice 26.8 draws no other.
+- **Counted:** 5 of 2283 corpus files change in PDF and in HTML: fdo74605.docx (21 boxes), GeomLec1 slide 9 (8), aascu slide 14 (5 circles),
+  ShapeLineProperties.pptx (whose own words say "double line style"), HowWeRefactor slide 1 (the frames of 3 portraits). Each looked at
+  beside LibreOffice's, which has one line in all of them. A table's cell had its double line before (`lineBorder`); no other kind is stated by one.
+- **Checks:** `tests/compound-line.test.ts`, 13 cases: 4 of whole files, which fail on the code before, and 9 of the parallels and the shares.
+- **Skills:** none. **Docs:** `scope.md`.
+
 ### A line of the theme is taken whole — 2026-12-24, reamkit 1.40.1 (v1 after 24a26f2)
 
 - **Change:** of the line a shape's style names (`a:lnRef`, §20.1.4.2.19, into `a:lnStyleLst`, §20.1.4.1.21) Ream took the width alone. How its
@@ -4688,7 +4708,8 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   - A shape's line with `algn="in"` lies wholly inside its edge; Ream centres it.
   - A join that is not stated is round, of shapes, lines and letters; Ream has a mitre in shapes.
   - `cmpd`: `dbl` is 1/3, 1/3 and 1/3 of the width, `thickThin` 60, 20 and 20 % from outside in, `thinThick` 20, 20 and 60 %,
-    `tri` 1/6, 1/6, 1/3, 1/6 and 1/6; a dash breaks all of them alike. Ream has one line, and says so.
+    `tri` 1/6, 1/6, 1/3, 1/6 and 1/6; a dash breaks all of them alike. See
+    "Lines of several side by side".
   - A gradient of a line runs over the box of the shape and half the line's width on each side.
   - A group with an effect casts one shadow, that of all its members, under all of them. A shadow of letters is a solid copy.
   - A shape before a camera turned by `rev` is turned anticlockwise with its words; Ream leaves it, and says so.
@@ -5262,8 +5283,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   on a photograph (JPEG).
 - **In the code** `src/pptx/picture-back.ts` makes the shape behind a picture (`ShapeBlock.behindPicture`),
   `src/core/drawingml/picture-frame.ts` says where in its frame a picture stands, `picture-colors.ts` recolours a metafile.
-- **Open:** a compound line round a picture is
-  drawn single. LibreOffice lays some panels over the pictures of a .docx made from 23884_defense.ppt (slides 2 and 18),
+- **Open:** LibreOffice lays some panels over the pictures of a .docx made from 23884_defense.ppt (slides 2 and 18),
   as it did before.
 - **Checks:** `tests/slide-pictures.test.ts` (new, 25 tests, 23 of which fail before).
 
@@ -5324,7 +5344,7 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Change:** each kind of thing the slide readers skip is told once a deck, with the first slide that has it: of words, a
   shadow, glow, reflection, inner shadow, bevel or camera of their own, letters one under another (`wordArtVert`),
   `fontAlgn` other than the baseline where sizes differ, a fill of more than one colour, no fill, a line round the letters,
-  a line through them and a wavy underline; of shapes, a hatch, a compound line and a line in a gradient or a hatch
+  a line through them and a wavy underline; of shapes, a hatch, a compound line (drawn since) and a line in a gradient or a hatch
   (drawn in the colour it comes to, where it was the theme's or black); of pictures, the recolourings, the fill behind,
   the line round, the effects, a negative crop, and one the file only links to or lacks; of tables, a cell's gradient,
   hatch or picture, its diagonals and bevel, and the table's effects; and a graphic of a kind Ream does not know.
