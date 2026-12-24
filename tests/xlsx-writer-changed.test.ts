@@ -155,7 +155,8 @@ describe('the names of a table’s columns (§18.5.1.3)', () => {
   });
 
   it.each([
-    ['SUM(People[Salary])', 'SUM(People[[Net pay]])'],
+    ['SUM(People[Salary])', 'SUM(People[Net pay])'],
+    ['SUM(People[[Salary]])', 'SUM(People[Net pay])'],
     ['SUM(people[[#This Row],[salary]])', 'SUM(people[[#This Row],[Net pay]])'],
     ['SUM(People[[Name]:[Salary]])', 'SUM(People[[Name]:[Net pay]])'],
     ['SUM(Others[Salary])&"People[Salary]"', 'SUM(Others[Salary])&"People[Salary]"'],
@@ -177,7 +178,7 @@ describe('the names of a table’s columns (§18.5.1.3)', () => {
       "SUM(People[[Pay '[net']]])",
     );
     const { doc } = written(changed(given, { '0 1': "Pay #1 '26" }));
-    expect(doc.sheets[0]!.grid.cells.at(-1)?.formula?.text).toBe("SUM(People[[Pay '#1 ''26]])");
+    expect(doc.sheets[0]!.grid.cells.at(-1)?.formula?.text).toBe("SUM(People[Pay '#1 ''26])");
   });
 
   it('end in a blank where the cell does, as in books of the corpus', () => {
@@ -190,7 +191,23 @@ describe('the names of a table’s columns (§18.5.1.3)', () => {
     const { part, doc } = written(given);
     expect(columns(part(TABLE))).toEqual(['Name ', 'Two_x000a_lines']);
     expect(doc.sheets[0]!.grid.tables?.[0]?.columns).toEqual(['Name ', 'Two\nlines']);
-    expect(written(changed(given, { '0 0': 'Who' })).withText('People[[Who]]')).toHaveLength(1);
+    expect(written(changed(given, { '0 0': 'Who' })).withText('People[Who]')).toHaveLength(1);
+    expect(written(changed(given, { '0 0': 'Who ' })).withText('People[[Who ]]')).toHaveLength(1);
+  });
+
+  it('are not taken for the parts of a table', () => {
+    const rows = [
+      ['#All', 'Salary'],
+      ['Alice', 1],
+      ['Bob', 2],
+    ];
+    const formula = "COUNTA(People[#All])+COUNTA(People['#All])";
+    const { doc } = written(
+      changed(withTable({ rows }, { columns: ['#All', 'Salary'] }, formula), { '0 0': 'Who' }),
+    );
+    expect(doc.sheets[0]!.grid.cells.at(-1)?.formula?.text).toBe(
+      'COUNTA(People[#All])+COUNTA(People[Who])',
+    );
   });
 
   it('spell a line break', () => {
@@ -208,7 +225,7 @@ describe('the names of a table’s columns (§18.5.1.3)', () => {
     expect(part(TABLE)).not.toContain('autoFilter');
     expect(columns(part(TABLE))).toEqual(['Column1', 'Column2']);
     expect(withText('Salary')).toEqual([]);
-    expect(doc.sheets[0]!.grid.cells.at(-1)?.formula?.text).toBe('SUM(People[[Column2]])');
+    expect(doc.sheets[0]!.grid.cells.at(-1)?.formula?.text).toBe('SUM(People[Column2])');
     expect(losses).toEqual([
       'the header of table "People" does not name each of its columns; the table is written without it',
     ]);

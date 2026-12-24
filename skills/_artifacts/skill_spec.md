@@ -1569,7 +1569,10 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
     of its table, a list typed in.
   - **Tables:** the header cells are the names of the columns. In 94 tables of the corpus 323 of 325 names are the header cell's text to the letter, blanks
     at its end and line breaks (`_x000a_`) too; the two others are empty cells under `Column1` and `Column2`. So the names follow the cells, and the
-    formulas that name a column follow the names (`writer/table-names.ts`). Where two header cells say the same, or one holds a number, the table is
+    formulas that name a column follow the names (`writer/table-names.ts`). One column alone stands in the table's own brackets, `Sales[Cost]`, and
+    has a pair of its own only for a blank at an end, `T[[Field 4 ]]`: so in 592 of 593 references Excel wrote and in the one left. Until 2026-12-24
+    (1.40.0, 1.40.1) a renamed column was written `Sales[[Cost]]`. Our book w8, which has one, Excel offered to repair; it has other things that may
+    be the cause. `#All` is no column's name; one that is called so is spelled `'#All`. Where two header cells say the same, or one holds a number, the table is
     written without a header row and that is a loss. Inferred: that Excel offers to repair such a table; no book of ours has shown it yet.
     To come, with the labels of a totals row: they go back only where the cells of that row still say them.
   - **Another workbook's cells** (`sheetDataSet`, §18.14.12): only while a formula, a name, a rule, a validation, a sparkline or a chart of the tree

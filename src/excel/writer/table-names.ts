@@ -163,21 +163,41 @@ function closing(formula: string, start: number): number | undefined {
   return undefined;
 }
 
+const spell = (name: string): string => name.replace(/['#@[\]]/g, "'$&");
+
+/**
+ * §18.17 — what stands in a table's brackets for one whole column: its name alone, as in
+ * 592 of 593 references of Excel's own; in brackets of its own where a blank is at an
+ * end of it, as in the other, `[[Field 4 ]]` of table-sample.xlsx.
+ *
+ * @param name The column's name.
+ * @returns The name as a formula has it.
+ */
+const inTableBrackets = (name: string): string =>
+  /^\s|\s$/.test(name) ? `[${spell(name)}]` : spell(name);
+
+/** One column's name, in brackets of its own or in the table's: an apostrophe spells the next character. */
+const ALONE = /^(?:\[((?:'.|[^'[\]])+)\]|((?:'.|[^'[\]])+))$/su;
+
 /** What stands in a table's brackets: one column's name, or items in brackets of their own. */
 function inBrackets(items: string, names: Renamed): string {
   const nameOf = (spelled: string): string | undefined => {
+    // `#All` is a part of the table; a column of that name is spelled `'#All`.
+    if (spelled.startsWith('#')) return undefined;
     const name = spelled.replace(/'(.)/gsu, '$1').toLowerCase();
     return names.get(name) ?? names.get(name.trim());
   };
-  const spell = (name: string): string => name.replace(/['#@[\]]/g, "'$&");
+  const alone = ALONE.exec(items);
+  if (alone) {
+    const name = nameOf(alone[1] ?? alone[2]!);
+    return name === undefined ? items : inTableBrackets(name);
+  }
   let out = '';
-  let hasItems = false;
   for (let i = 0; i < items.length; i++) {
     if (items[i] === '[') {
       const end = closing(items, i + 1) ?? items.length;
       const name = nameOf(items.slice(i + 1, end));
       out += name === undefined ? items.slice(i, end + 1) : `[${spell(name)}]`;
-      hasItems = true;
       i = end;
     } else if (items[i] === "'") {
       out += items.slice(i, ++i + 1);
@@ -185,7 +205,5 @@ function inBrackets(items: string, names: Renamed): string {
       out += items[i]!;
     }
   }
-  if (hasItems) return out;
-  const name = nameOf(items);
-  return name === undefined ? items : `[${spell(name)}]`;
+  return out;
 }
