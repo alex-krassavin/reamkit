@@ -1453,6 +1453,26 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### Words of a sheet in a symbol font are what the font draws — 2026-12-24, reamkit 1.40.1 (v1 after the raised cell fonts)
+
+- **Change:** a cell, a note or an .xls text box set in Wingdings, Wingdings 2 or 3, Webdings or Symbol shows what the font draws:
+  a Wingdings `ü` is a tick, a Wingdings 3 `p` an arrowhead, Symbol's `a` is α. PDF, SVG, HTML and Markdown said `ü`, `p` and `a`,
+  and the code U+F0FC was an empty box, told of. So do a number, a formula's text and one piece of a text in several fonts.
+- **How:** `withLineSymbolsRead` (src/core/drawingml/symbol-text.ts), the rule of a slide's words, line by line after the text was
+  broken and cut, so that a run's `writtenAs` holds the codes of its own letters.
+- **Written .xlsx:** cells and notes come from the tree and had the font's codes all along. A shape's words, read since b0e8ab3 on
+  sheets as on slides, were written as what they show (`✓` with Wingdings as its font, and with `a:sym` lost); they have the
+  codes again, and `a:sym` where the font stood beside the run's own. Words a caller changed are written as words.
+- **LibreOffice:** the same signs, seen on a probe of 9 rows, where the font states `<charset val="2"/>` as Excel writes it.
+  Webdings and Wingdings 3's triangles are blank there. Without the character set it prints the letters.
+- **Corpus:** no workbook, .xlsx or .xls, has a cell, a note, a header or a drawing in one of these fonts; none changes.
+- **Inferred:** that Excel reads no further than Latin-1, as Word does for a font a document names: `€` and the other signs of
+  80 to 9F in code page 1252 stay as written, though the fonts have pictures there.
+- **Open:** a header or footer never uses the face it names (`&"Times New Roman,Regular"`, 54 corpus workbooks name one), so a tick
+  there is a `ü` still. A `#` that stands for a number too wide is not in the symbol font, and the room for digits is that of digits.
+- **Skills, docs:** `scope.md`, cell formatting. supply-fonts speaks of Word's documents only and holds.
+- **Checks:** `tests/sheet-symbol-fonts.test.ts`, nine, seven failing on the code before.
+
 ### A cell whose own font is raised or lowered is drawn so — 2026-12-24, reamkit 1.40.1 (v1 after c988578)
 
 - **Change:** `vertAlign` of a font in styles.xml (§18.4.14) and `sss` of a Font record ([MS-XLS] §2.4.122) are read into
@@ -6885,7 +6905,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   Word files and 654 workbooks.
 - **Checks:** `tests/drawing-symbols.test.ts`; nine of its ten cases fail without the change, the
   tenth holds that a code with no known font stays.
-- **Found on the way, not done:** a cell set in Wingdings shows the letter (`ü`) and not the tick.
+- **Found on the way:** a cell set in Wingdings showed the letter (`ü`) and not the tick; done on 2026-12-24.
 
 ### The previews of a sheet's embedded objects — 2026-12-22, reamkit 1.39.0 (v1 after 81fc5a8)
 

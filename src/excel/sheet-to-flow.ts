@@ -36,6 +36,7 @@ import { scaledChart, scaledShape } from '@/core/document-model/scaled-shape';
 import { quarterTurns } from '@/core/drawingml/shape-render';
 import { chartLosses } from '@/core/drawingml/chart-losses';
 import { shapeLosses } from '@/core/drawingml/shape-losses';
+import { withLineSymbolsRead } from '@/core/drawingml/symbol-text';
 import { pt } from '@/core/ir';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildHeaderFooterContent } from '@/excel/header-footer';
@@ -885,7 +886,7 @@ function noteParagraphs(
   while (lines.length > 1 && lines[lines.length - 1]!.length === 0) lines.pop();
   return lines.map((line) => ({
     kind: 'paragraph' as const,
-    paragraph: { properties: align ? { alignment: align } : {}, runs: line },
+    paragraph: { properties: align ? { alignment: align } : {}, runs: withLineSymbolsRead(line) },
   }));
 }
 

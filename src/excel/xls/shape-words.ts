@@ -3,6 +3,7 @@ import type { XlsxFont } from '@/core/spreadsheet-model';
 import type { EscherTextBox } from '@/excel/xls/escher';
 import { pt } from '@/core/ir';
 import { firstStrongDirection } from '@/core/bidi';
+import { withLineSymbolsRead } from '@/core/drawingml/symbol-text';
 import { runPropsOfFont } from '@/excel/print-model';
 import { automaticMargins } from '@/excel/text-margins';
 
@@ -100,10 +101,12 @@ function paragraphOf(
     kind: 'paragraph',
     paragraph: {
       properties: { ...(alignment ? { alignment } : {}), bidi: rtl },
-      runs: starts.map((at, i) => ({
-        text: text.slice(at, starts[i + 1] ?? to),
-        properties: propsAt(at),
-      })),
+      runs: withLineSymbolsRead(
+        starts.map((at, i) => ({
+          text: text.slice(at, starts[i + 1] ?? to),
+          properties: propsAt(at),
+        })),
+      ),
     },
   };
 }

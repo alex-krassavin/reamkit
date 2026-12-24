@@ -1,4 +1,4 @@
-// The text of a slide or of a sheet's shape that a symbol font draws.
+// The text of a slide or of a sheet that a symbol font draws.
 //
 // PowerPoint keeps such a character as the font's own code, U+F020 to U+F0FF,
 // in a run of ordinary words, and names the font beside the run's others:
@@ -50,4 +50,16 @@ export function withSymbolsRead(run: Run, symbolFace: string | undefined): Array
       ? { ...run, text }
       : { ...run, text, symbolsRead: true as const, writtenAs: written, symbolFont: font },
   );
+}
+
+/**
+ * A line of a sheet's cell, note or header with what its symbol fonts draw, read
+ * ({@link withSymbolsRead}): Excel names a font as the text's own, never one beside
+ * it. A field (`&P`) stays, as what it says is not known yet.
+ *
+ * @param runs The line's runs.
+ * @returns The runs that stand for them.
+ */
+export function withLineSymbolsRead(runs: ReadonlyArray<Run>): Array<Run> {
+  return runs.flatMap((run) => (run.field === undefined ? withSymbolsRead(run, undefined) : [run]));
 }

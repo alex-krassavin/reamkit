@@ -13,6 +13,7 @@ import type {
 
 import { gradFillXml, srgbXml } from '@/core/drawingml/fill-xml';
 import { EMU_PER_PT } from '@/core/drawingml/shape-render';
+import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { escapeAttr, escapeXml } from '@/core/xml-escape';
 
 /** What such text cannot hold, in the words a loss reports it by. */
@@ -256,15 +257,32 @@ function runXml(run: Run, lose: TellLoss): string {
   if (run.field !== undefined) lose('a field');
   if (run.href !== undefined || run.anchor !== undefined) lose('a link');
   if (run.footnoteRef !== undefined || run.endnoteRef !== undefined) lose('a note');
-  const rPr = runPrXml('a:rPr', run.properties);
-  return run.text
+  const { text, besides } = codesOf(run);
+  const rPr = runPrXml('a:rPr', run.properties, besides);
+  return text
     .split('\n')
     .map((line) => (line === '' ? '' : `<a:r>${rPr}<a:t>${escapeXml(line)}</a:t></a:r>`))
     .join(`<a:br>${rPr}</a:br>`);
 }
 
-/** §21.1.2.3.9 `a:rPr` — how a run looks, as far as it says so. */
-function runPrXml(tag: 'a:rPr' | 'a:endParaRPr', r: RunProperties): string {
+// What a symbol font drew was read as what it shows, and stands in the file as the font's own
+// codes: a tick as the `ü` of Wingdings, which the run names as its font or beside it (`a:sym`,
+// §21.1.2.3.10). Words that are no longer those the codes were read as are words.
+function codesOf(run: Run): { readonly text: string; readonly besides?: string } {
+  const { text, writtenAs, symbolFont } = run;
+  if (writtenAs === undefined || symbolFont === undefined) return { text };
+  const [read, ...more] = withSymbolsRead(
+    { text: writtenAs, properties: run.properties },
+    symbolFont,
+  );
+  if (more.length > 0 || read?.text !== text) return { text };
+  return symbolFont === run.properties.fontFamily?.ascii
+    ? { text: writtenAs }
+    : { text: writtenAs, besides: symbolFont };
+}
+
+/** §21.1.2.3.9 `a:rPr` — how a run looks, as far as it says so, and the font of its symbols. */
+function runPrXml(tag: 'a:rPr' | 'a:endParaRPr', r: RunProperties, symbolFont?: string): string {
   const lang = r.lang ?? r.eastAsianLang;
   const hundredths = (name: string, v: number | undefined): string =>
     v === undefined ? '' : ` ${name}="${String(Math.round(v * 100))}"`;
@@ -295,7 +313,8 @@ function runPrXml(tag: 'a:rPr' | 'a:endParaRPr', r: RunProperties): string {
       : '') +
     face('latin', ascii) +
     face('ea', eastAsia) +
-    face('cs', cs);
+    face('cs', cs) +
+    face('sym', symbolFont);
   return inner === '' ? `<${tag}${attrs}/>` : `<${tag}${attrs}>${inner}</${tag}>`;
 }
 

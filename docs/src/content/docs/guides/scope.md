@@ -915,9 +915,11 @@ yourself, or `{ images: 'drop' }` to omit them.
 - **Header/footer text** (`<headerFooter>`) — Excel's `&`-code mini-language (`&L`/`&C`/
   `&R` regions, `&P`/`&N` page-number fields resolved per page, `&A` sheet name,
   `&B`/`&I` bold/italic) renders in the page margins.
-- **Cell formatting details** — **in-cell rich text** (a shared string built from
-  several `<r>` runs renders one document-model run per run, each with its own
-  bold / italic / underline / colour / size / super- or sub-script); **wrapped
+- **Cell formatting details** — **in-cell rich text** (a text built from several
+  `<r>` runs renders one document-model run per run, each with its own
+  bold / italic / underline / colour / size / super- or sub-script); **text in a
+  symbol font** (a Wingdings `ü` is the tick it draws, and Symbol's `a` is α, in
+  every output); **wrapped
   text** (`wrapText` cells keep their full text and wrap to the cell, growing the
   row); **indent** (`indent` — three spaces of the Normal font a level, from the side
   the cell is aligned to); **non-solid pattern fills** (gray / hatch

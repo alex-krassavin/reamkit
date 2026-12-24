@@ -66,6 +66,7 @@ import type { FormattedValue, NumberFormatPart } from '@/core/number-format';
 import { FEATURES } from '@/core/ir/features';
 import { eighthPtToPt, halfPtToPt, pt, twipsToPt } from '@/core/ir';
 import { firstStrongDirection } from '@/core/bidi';
+import { withLineSymbolsRead } from '@/core/drawingml/symbol-text';
 import { langOfCharset } from '@/core/fonts/scripts';
 import {
   applyTextFormat,
@@ -2711,18 +2712,20 @@ function gridBody(
       const content: Array<BodyElement> =
         shownRuns.length === 0
           ? []
-          : splitCellLines(shownRuns, wrapText).map((runs) => ({
-              kind: 'paragraph' as const,
-              paragraph: {
-                // A line of blanks alone is as tall as the paragraph's mark,
-                // which is of the cell's font too: at the default size it made a
-                // row of a sheet printed small twice as tall as it is.
-                properties: runs.every((run) => run.text.trim() === '')
-                  ? { ...paragraphProps, runProperties: runs.at(-1)?.properties ?? runProps }
-                  : paragraphProps,
-                runs,
-              },
-            }));
+          : splitCellLines(shownRuns, wrapText)
+              .map(withLineSymbolsRead)
+              .map((runs) => ({
+                kind: 'paragraph' as const,
+                paragraph: {
+                  // A line of blanks alone is as tall as the paragraph's mark,
+                  // which is of the cell's font too: at the default size it made a
+                  // row of a sheet printed small twice as tall as it is.
+                  properties: runs.every((run) => run.text.trim() === '')
+                    ? { ...paragraphProps, runProperties: runs.at(-1)?.properties ?? runProps }
+                    : paragraphProps,
+                  runs,
+                },
+              }));
       // A right-aligned cell overflows the other way — leftwards — and the
       // widest label in a form column is routinely wider than the column it
       // sits in. Without it the text is drawn from the cell's own left edge and
