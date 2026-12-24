@@ -124,6 +124,33 @@ describe('the rings of a doughnut', () => {
     for (const far of farOf(4)) expect(Math.abs(far - 0.875)).toBeLessThan(0.05);
   });
 
+  // Excel for Mac's prints of our probes ch15b (ringsLabels) and ch23 (keysRing): 85.25
+  // of 99 pt in a chart of 220, as a pie with labels.
+  it('is as much smaller with labels as a pie is, though they stand in the rings', () => {
+    const base = chartOf([FALLING, RISING], 50);
+    const radius = (chart: Chart, plain = false): number =>
+      Math.max(...buildChartScene(chart, 250, 220, measure, { byLibreOffice: plain })!.wedges.map((w) => w.r)); // prettier-ignore
+    const labelled = { ...base, dataLabels: { showVal: true } };
+    expect(radius(base)).toBeCloseTo(99, 6);
+    expect(radius(labelled)).toBeCloseTo(85.25, 6);
+    expect(radius(labelled, true)).toBeCloseTo(radius(base, true), 6);
+    const placed = { ...labelled, plotBox: { x: 0, y: 0, w: 1, h: 1 } };
+    expect(radius(placed)).toBeCloseTo(110, 6);
+  });
+
+  // …and of ch15b's ringOneMoved: 99 pt, the slice moved out over the chart's margin.
+  it('is as large where one slice alone is moved out', () => {
+    const base = chartOf([FALLING, RISING], 50);
+    const [inner, outer] = base.series as [ChartSeries, ChartSeries];
+    const one = { ...outer, pointExplosions: [{ idx: 1, percent: 25 }] };
+    const wedges = wedgesOf({ ...base, series: [inner, one] });
+    const { cx, cy, r } = wedgesOf(base)[4]!;
+    expect(wedges[4]!.r).toBeCloseTo(r, 6);
+    expect(Math.hypot(wedges[5]!.cx - cx, wedges[5]!.cy - cy)).toBeCloseTo(r / 4, 6);
+    const plain = wedgesOf({ ...base, series: [inner, one] }, true);
+    expect(plain[4]!.r).toBeCloseTo(wedgesOf(base, true)[4]!.r / 1.25, 6);
+  });
+
   it('moves the outer ring’s slices out by their explosion, and shrinks to hold them', () => {
     const base = chartOf([FALLING, RISING], 50);
     const [inner, outer] = base.series as [ChartSeries, ChartSeries];

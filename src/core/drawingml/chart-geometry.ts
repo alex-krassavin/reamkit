@@ -5750,16 +5750,34 @@ function ringsScene(
   const polylines: Array<ChartPolyline> = [];
   const wedges: Array<ChartWedge> = [];
   const labels: Array<ChartLabel> = [];
-  const { title, legend, availW, availH, cx, cy } = pieFrame(chart, first, wPt, hPt, measure);
+  const { title, legend, availW, availH, cx, cy, margin } = pieFrame(
+    chart,
+    first,
+    wPt,
+    hPt,
+    measure,
+  );
   const plain = chart.byLibreOffice === true;
   const count = chart.series.length;
   const outer = chart.series[count - 1]!;
   const outOf = (i: number): number =>
     (atPoint(outer.pointExplosions, i)?.percent ?? outer.explosion ?? 0) / 100;
-  const maxOut = Math.max(0, ...outer.values.flatMap((v, i) => (v === 0 ? [] : [outOf(i)])));
+  // Excel makes room for a series that is moved out, not for a slice of it that is by
+  // itself; and as much for labels as in a pie, though these stand in the rings.
+  const maxOut = plain
+    ? Math.max(0, ...outer.values.flatMap((v, i) => (v === 0 ? [] : [outOf(i)])))
+    : (outer.explosion ?? 0) / 100;
+  const isLabelled = chart.series.some(
+    (series, order) =>
+    series.values.some((v, idx) => v !== 0 && pointLabelText(chart, { series, order, idx, percentage: '%' })), // prettier-ignore
+  );
+  const [roomW, roomH] =
+    isLabelled && !plain && !chart.plotBox
+      ? [labelledSide(availW, margin), labelledSide(availH, margin)]
+      : [availW, availH];
   const fullR = Math.max(
     1,
-    (Math.min(availW, availH) / 2 / (1 + maxOut)) * (plain && !chart.plotBox ? 0.95 : 1),
+    (Math.min(roomW, roomH) / 2 / (1 + maxOut)) * (plain && !chart.plotBox ? 0.95 : 1),
   );
   const hole = plain ? 1 / (count + 1) : (chart.holePercent ?? 50) / 100;
   chart.series.forEach((series, k) => {

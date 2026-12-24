@@ -8213,6 +8213,16 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### The size of a doughnut with labels, or with a slice moved out — 2026-12-24, after reamkit 1.40.1
+
+- **Was:** a ring filled its room whatever stood in it, and one slice moved out made it as much smaller as a whole series that is.
+- **Now** with labels it is as much smaller as a pie with labels (7/8 of the chart, its margins included), though they stand in the rings; a slice moved out by itself leaves it as it is and goes over the margin.
+- **Measured** in Excel for Mac 16.118's prints of `ch15b` (`ringsLabels`, `ringOneMoved`, `ringsMoved`) and `ch23` (`keysRing`): 85.25 and 99 pt in a chart of 220. The labels of `ringsLabels` stood up to 11.7 pt off and are
+  within 0.5 now. A plot its author sized is as it was (inferred). LibreOffice 26.8's rings do not change with labels; its profile neither.
+- **Open:** the slice moved out by 25 % in `ringOneMoved` stands 21.8 pt out in Excel and 24.75 in ours (a series moved out by as much: a quarter of its radius in both).
+- **Counted:** none of the 71 corpus files has a ring with labels; no scene changes in either profile.
+- **Docs, skills:** none. **Checks:** `tests/chart-rings.test.ts` (2 more).
+
 ### The keys of the legend beside data labels — 2026-12-24, after reamkit 1.40.1
 
 - **Was:** left out, a loss (`labelKeys`): `c:showLegendKey` (§21.2.2.184), a file of today that says nothing of it, and Text's fShowKey (§2.4.324) in an .xls.
@@ -8222,7 +8232,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   twice as wide, a line 1.92 s long in one of 2.4 s, with 1.8 pt after the cell and 0.3 before it; at the side of a point 3.73 before a square (seen at 10 pt alone) and −0.35 before a line; the key's
   middle 0.18 s + 2.1 over the baseline. Ours of 10 pt stand within 0.1 pt of Excel's, sideways and up, those of 14 pt sideways.
 - **LibreOffice 26.8** (print of `ch27-keys`, 7 to 18 pt): a square of 0.6 s, a line of 8 mm at any size, the words 0.22 s after it and no less than a millimetre, its middle 0.2 s + 0.1 over the baseline.
-- **Open:** words of 14 pt stand 0.9 pt lower than Excel's, with a key or without; a ring with labels is smaller in Excel, so its labels and keys stand 10 pt nearer the middle.
+- **Open:** words of 14 pt stand 0.9 pt lower than Excel's, with a key or without.
 - **Counted:** none of the 71 corpus files has such a key; no scene changes in either profile.
 - **Docs, skills:** `scope.md`. **Checks:** `tests/chart-label-keys.test.ts` (13), `tests/chart-unsaid.test.ts` and `tests/xls-chart-labels.test.ts` changed: they expected the loss.
 

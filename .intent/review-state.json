@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "ff8911c8f98468e7fa43f847f686e9a33d997a760121934925349b0e0fb5ba8f",
+      "fingerprint": "a4589f0abd5674701a5cc3b96748ed188cadc6482126e92543fff51a7c14711a",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "cee8620f5e9519a5e8255c59ca7b4d0618148288b85c213432d08611623e5f28",
+        "skills/_artifacts/skill_spec.md": "a8ff8e8e5f9d67f8fa034178a12ae89a29a797841bc0e1a87b1b65549e8ce58b",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "6b8975119dcaf4819997fac91ea6e5d8d896d34c",
+      "head": "2529576bec8a5daa7372655aa681f0c611053cef",
       "outcome": "updated",
-      "reason": "Put on top of 24eb311 as reviewed in e243e06; its spec entry is unchanged and no skill guidance is affected.",
+      "reason": "Put on top of 24eb311 as reviewed in 31cfe61; its spec entry is unchanged and no skill guidance is affected.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 6b8975119dcaf4819997fac91ea6e5d8d896d34c"
+        "Changed: skills/_artifacts/skill_spec.md at 2529576bec8a5daa7372655aa681f0c611053cef"
       ]
     }
   }
