@@ -182,6 +182,79 @@ describe('the words of a box in a written document', () => {
     expect(/<a:bodyPr[^>]*>/u.exec(within)![0]).toContain('wrap="none"');
   });
 
+  it('are written as large as fits a diagram’s box, which nobody has fitted', () => {
+    const label = (text: string, face: string): BodyElement => {
+      const own = { fontSizePt: pt(65), fontFamily: { ascii: face, hAnsi: face } };
+      const { fontSizeDefault: _default, ...bare } = resolveRunProperties(
+        {},
+        {},
+        EMPTY_STYLE_SHEET,
+      );
+      const properties = { ...bare, ...own };
+      const base = resolveParagraphProperties({}, EMPTY_STYLE_SHEET);
+      return {
+        kind: 'paragraph',
+        paragraph: {
+          properties: { ...base, spacingAfter: pt(0), runProperties: properties },
+          runs: [{ text, properties }],
+        },
+      };
+    };
+    /** The sizes in points the words of a box have, and its paragraphs' marks. */
+    const sizes = (
+      words: ReadonlyArray<string>,
+      {
+        face = 'Arial',
+        height = 60,
+        ...text
+      }: { face?: string; height?: number } & Partial<ShapeTextBody> = {},
+    ): ReadonlyArray<number> => {
+      const content = words.map((each) => label(each, face));
+      const body = { content, shrinkToFit: true, insetFromEdge: true, ...text };
+      const xml = written([shape({ height: pt(height), text: body })]);
+      const inner = /<w:txbxContent>.*?<\/w:txbxContent>/u.exec(xml)![0];
+      const all = [...inner.matchAll(/<w:sz w:val="(\d+)"\/>/gu)].map(
+        ([, half]) => Number(half) / 2,
+      );
+      expect(all.length).toBeGreaterThanOrEqual(2 * words.length);
+      return [...new Set(all)];
+    };
+    const near = (seen: ReadonlyArray<number>, most: number): void => {
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!).toBeLessThanOrEqual(most);
+      expect(seen[0]!).toBeGreaterThan(most - 1);
+    };
+    // "center" is 2.779 ems wide in Helvetica, and the box is 100 less 14.4 pt across.
+    near(sizes(['center']), 85.6 / (2.779 * 1.02));
+    near(sizes(['center'], { face: 'Calibri' }), 85.6 / (2.779 * 1.07));
+    near(sizes(['center'], { face: 'Unheard Of' }), 85.6 / (2.779 * 1.25));
+    near(sizes(['center'], { insetLeft: pt(20), insetRight: pt(30) }), 50 / (2.779 * 1.02));
+    // Three lines of Arial, 1.1494 of their size each, in 60 less 7.2 pt.
+    near(sizes(['a', 'b', 'c']), 52.8 / 3 / 1.1494);
+    near(sizes(['a', 'b', 'c'], { insetTop: pt(0), insetBottom: pt(10) }), 50 / 3 / 1.1494);
+    // One that holds its words keeps their size, and so does text that is fitted or never was.
+    expect(sizes(['a'], { height: 90 })).toEqual([65]);
+    expect(sizes(['center'], { shrinkToFit: 'in stand-in' })).toEqual([65]);
+    expect(sizes(['center'], { shrinkToFit: false })).toEqual([65]);
+    // A size of 20.45 that fits is 20 in half points, never 20.5.
+    const [insetLeft, insetRight] = [pt(20), pt(80 - 20.45 * 2.779 * 1.02)];
+    expect(sizes(['center'], { insetLeft, insetRight })).toEqual([20]);
+    // A box among the others of a group.
+    const label65 = { content: [label('center', 'Arial')], shrinkToFit: true, insetFromEdge: true };
+    const member = shape({ height: pt(60), text: label65 }) as { shape: ShapeBlock };
+    const group = shape({ children: [{ shape: member.shape, xPt: pt(0), yPt: pt(0) }] });
+    expect(written([group])).toContain('<wpg:');
+    expect(written([group])).not.toContain('<w:sz w:val="130"/>');
+    // Words that state no size have one when they are fitted.
+    const unsized = { content: [paragraph()], shrinkToFit: true, insetFromEdge: true };
+    const sized = (height: number): string =>
+      written([shape({ height: pt(height), text: unsized })]);
+    expect(sized(40)).not.toContain('<w:sz ');
+    expect(sized(16)).toContain('<w:sz ');
+    // One with no room at all has the smallest there is.
+    expect(sizes(['center'], { height: 5 })[0]!).toBeLessThan(4);
+  });
+
   it('keep their outer spaces, but for a diagram’s', () => {
     const spaced = { spacingBefore: pt(9), spacingAfter: pt(6) };
     const spaces = (text: Partial<ShapeTextBody>): string => {

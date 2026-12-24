@@ -98,6 +98,7 @@ import {
 } from '@/core/drawingml/shape-xml';
 import { shapeTextRect } from '@/core/drawingml/shape-render';
 import { standardFace, standardWidth } from '@/pdf-reader/standard-widths';
+import { textBodySized } from '@/core/drawingml/text-body-sized';
 import { detectImageFormat } from '@/core/images';
 import { keptHref } from '@/core/links';
 import { effectiveAbstract } from '@/core/numbering/state';
@@ -2535,7 +2536,9 @@ function shapeDrawingXml(
   state: WriteState,
   scope: PartScope,
 ): string {
-  const shape = scope.inTextBox ? stated : withRoomForLines(withRoomForWords(stated, state), state);
+  const shape = scope.inTextBox
+    ? stated
+    : withRoomForLines(withRoomForWords(withWordsFitted(stated), state), state);
   const cx = Math.round(shape.width * EMU_PER_PT);
   const cy = Math.round(shape.height * EMU_PER_PT);
   const id = ++state.drawingSeq;
@@ -2707,7 +2710,7 @@ function memberXml(
   state: WriteState,
   scope: PartScope,
 ): string {
-  const s = scope.inTextBox ? member.shape : withRoomForWords(member.shape, state);
+  const s = scope.inTextBox ? member.shape : withRoomForWords(withWordsFitted(member.shape), state);
   const x = Math.round(member.xPt * EMU_PER_PT);
   const y = Math.round(member.yPt * EMU_PER_PT);
   const cx = Math.round(s.width * EMU_PER_PT);
@@ -3289,7 +3292,7 @@ function withRoomForLines(shape: ShapeBlock, state: WriteState): ShapeBlock {
   const across = (text.insetLeft ?? DEFAULT_INSET_LR_PT) + (text.insetRight ?? DEFAULT_INSET_LR_PT);
   const wide = text.noWrap === true ? Infinity : width - across;
   const heights = boxContentOf(text, state).map((el) =>
-    el.kind === 'paragraph' ? atMostHigh(el.paragraph, wide) : 0,
+    el.kind === 'paragraph' ? atMostHigh(el.paragraph, wide).high : 0,
   );
   const stated = boxTextOf(shape, state) ?? text;
   const down =
@@ -3303,6 +3306,42 @@ function withRoomForLines(shape: ShapeBlock, state: WriteState): ShapeBlock {
     float: { ...float!, posV: { ...float!.posV!, offsetPt: pt(offset - over) } },
   };
 }
+
+/**
+ * A box whose words nobody has fitted, which a diagram laid out from its layout part has
+ * (see `ShapeTextBody.shrinkToFit`), with the largest that fit it: a layout asks for 65 pt
+ * and leaves the shrinking (§20.1.10.42 `a:normAutofit`) to who draws the box, and Word
+ * shrinks no text but cuts it. No word is broken for it. The writer has no face to measure
+ * with, so the words may come a little smaller than they could be.
+ */
+function withWordsFitted(shape: ShapeBlock): ShapeBlock {
+  const { text } = shape;
+  if (text?.shrinkToFit !== true || text.vertical || text.warp) return shape;
+  const { insetLeft = DEFAULT_INSET_LR_PT, insetRight = DEFAULT_INSET_LR_PT } = text;
+  const { insetTop = DEFAULT_INSET_TB_PT, insetBottom = DEFAULT_INSET_TB_PT } = text;
+  const wide = shape.width - insetLeft - insetRight;
+  const high = shape.height - insetTop - insetBottom;
+  const fits = ({ content }: ShapeTextBody): boolean => {
+    const needed = content.flatMap((el) =>
+      el.kind === 'paragraph' ? [atMostHigh(el.paragraph, wide, nearlyAsWideLetter)] : [],
+    );
+    return !needed.some((p) => p.isCut) && needed.reduce((sum, p) => sum + p.high, 0) <= high;
+  };
+  // §17.3.2.38 `w:sz` counts half points.
+  const at = (share: number): ShapeTextBody =>
+    textBodySized(text, (size) => Math.max(1, Math.floor(size * share * 2) / 2));
+  if (fits(text)) return shape;
+  let [low, up] = [LEAST_FITTED, 1];
+  while (up - low > 0.001) {
+    const middle = (low + up) / 2;
+    if (fits(at(middle))) low = middle;
+    else up = middle;
+  }
+  return { ...shape, text: at(low) };
+}
+
+/** The smallest share of its size that words are fitted at. */
+const LEAST_FITTED = 0.05;
 
 /** Whether a drawing stands level and shows nothing but the words in it. */
 function showsWordsAlone({
@@ -3363,19 +3402,24 @@ function atMostWide({ properties, runs }: Paragraph): number {
 
 /**
  * A height in points that a slide's paragraph stays within in lines so wide, its
- * spaces included: its lines broken by the widths {@link atMostWide} goes by.
+ * spaces included: its lines broken by the widths {@link atMostWide} goes by. A word
+ * wider than a line is cut into as many as it fills.
  */
-function atMostHigh({ properties, runs }: Paragraph, widePt: number): number {
+function atMostHigh(
+  { properties, runs }: Paragraph,
+  widePt: number,
+  letterOf: (properties: RunProperties) => (char: string) => number = atMostWideLetter,
+): { readonly high: number; readonly isCut: boolean } {
   const { indentLeft = 0, indentRight = 0, indentFirstLine = 0, spacingLineRule } = properties;
   const room = Math.max(1, widePt - Math.max(0, indentLeft) - Math.max(0, indentRight));
-  let [lines, line, word] = [1, Math.max(0, indentFirstLine), 0];
+  let [lines, line, word, isCut] = [1, Math.max(0, indentFirstLine), 0, false];
   const put = (width: number): void => {
     word += width;
     if (line + word <= room) return;
     // The word goes to the next line, and over as many as it is long.
     if (line > 0) lines++;
     line = 0;
-    while (word > room) [lines, word] = [lines + 1, word - room];
+    while (word > room) [lines, word, isCut] = [lines + 1, word - room, true];
   };
   const endWord = (blank = 0): void => {
     [line, word] = [line + word + blank, 0];
@@ -3384,7 +3428,7 @@ function atMostHigh({ properties, runs }: Paragraph, widePt: number): number {
     // The bullet hangs in the indent.
     if (listMarker === true) continue;
     const size = own.fontSizePt ?? DEFAULT_SLIDE_SIZE_PT;
-    const letter = atMostWideLetter(own);
+    const letter = letterOf(own);
     const spaced = Math.max(0, own.letterSpacingPt ?? 0);
     for (const char of own.caps || own.smallCaps ? text.toUpperCase() : text) {
       if (char === '\n') [lines, line, word] = [lines + 1, 0, 0];
@@ -3406,11 +3450,8 @@ function atMostHigh({ properties, runs }: Paragraph, widePt: number): number {
       ? spacingLine
       : (spacingLine / DEFAULT_PARA.spacingLine) *
         (inWord ? inWord.above + inWord.below : TALLEST_LINE * size);
-  return (
-    lines * each +
-    Math.max(0, properties.spacingBefore ?? 0) +
-    Math.max(0, properties.spacingAfter ?? 0)
-  );
+  const { spacingBefore = 0, spacingAfter = 0 } = properties;
+  return { high: lines * each + Math.max(0, spacingBefore) + Math.max(0, spacingAfter), isCut };
 }
 
 /** How high a line of any face is at the most, in shares of its size. */
@@ -3422,15 +3463,28 @@ const FARTHEST_TAB_PT = 72;
 /** §21.1.2.3.9 `@sz` — a slide's words where nothing states their size. */
 const DEFAULT_SLIDE_SIZE_PT = 18;
 
+/**
+ * How wide a letter is in a run's face, in shares of the size, where a word a little wider
+ * than that does no harm: Calibri's go by a figure of their own, which 99 of 100 words of
+ * English stay within in Carlito, the open face of its widths.
+ */
+function nearlyAsWideLetter(run: RunProperties): (char: string) => number {
+  const isCalibri = /^\s*(?:calibri|carlito)\b/iu.test(run.fontFamily?.ascii ?? '');
+  return atMostWideLetter(run, isCalibri ? 1.07 : undefined);
+}
+
 /** How wide a letter is at the most in a run's face, in shares of the size. */
-function atMostWideLetter({ fontFamily, bold }: RunProperties): (char: string) => number {
+function atMostWideLetter(
+  { fontFamily, bold }: RunProperties,
+  ofHelvetica = 1.25,
+): (char: string) => number {
   const family = (fontFamily?.ascii ?? '').trim();
   const measured = /^(?:arial|helvetica|times new roman|times|courier new|courier)$/iu.test(family);
   const even = !measured && /mono|consol|menlo|monaco|code|typewriter|courier/iu.test(family);
   const face = (measured && standardFace(bold ? `${family} Bold` : family)) || undefined;
   const standard = face ?? (bold ? 'Helvetica-Bold' : 'Helvetica');
   // A fiftieth for the face that stands in for a measured one.
-  const share = (measured ? 1.02 : 1.25) / 1000;
+  const share = (measured ? 1.02 : ofHelvetica) / 1000;
   return (char) => {
     const width = standardWidth(standard, -1, char);
     return width === undefined ? 1.2 : even ? 0.62 : width * share;

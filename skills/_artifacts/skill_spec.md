@@ -6254,6 +6254,24 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/hidden-cell-marks.test.ts`.
 
+### A diagram's words in a written .docx at the size that fits — 2026-12-24, reamkit 1.40.1 (v1 after a79ca20)
+
+- **Change:** the words of a SmartArt our engine laid out ask for up to 65 pt and leave the shrinking to who draws the box
+  (`shrinkToFit: true`). The layout shrinks them; the written copy kept the size asked for, and Word cut them. The writer
+  now states the largest size that fits (`withWordsFitted`): by the widths and heights it estimates boxes with already
+  (`atMostHigh`), in half points (§17.3.2.38), with no word broken. The writer has no fonts, by its contract, so a word may
+  come out a little smaller than on the slide. Words that state no size are given one where they are fitted.
+- **One figure of its own:** Calibri's letters are counted 1.07 times Helvetica's here; 99 of 100 English words stay within
+  that in Carlito, the open face of its widths. A face not known stays at 1.25.
+- **Not changed:** a slide's own `a:normAutofit`. With a `fontScale` the copy has the scaled size; without one PowerPoint
+  found the words to fit (see "A slide's text at the size PowerPoint settled on"), and the copy keeps the size stated.
+- **Measured in Word (our nfit15, Word for Mac, mode 15):** 40 pt words that do not fit stay 40 pt and are cut, with
+  `a:normAutofit` and with `fontScale="50000"` alike: Word shrinks nothing, and reads no scale.
+- **Counted:** 11 of the 39 corpus files with such a diagram change to the eye in their copy, none its page count. In 94 words compared
+  the size is 0.976 of the slide's on average, 0.78 at the least, 1.04 at the most; none is cut or broken, where words were
+  in ten of them. The pages of the 39 files, and of 13 other decks with `a:normAutofit`, are the same to the byte.
+- **Skills, docs:** none; no option changes.
+
 ### The loss of East Asian letters in lines that run down, in Word files — 2026-12-24, reamkit 1.40.1 (v1 after ee6774d)
 
 - **Change:** in lines that run down Word stands Han, kana and Hangul upright and turns only the other letters; ours turn

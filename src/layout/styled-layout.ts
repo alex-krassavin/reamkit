@@ -385,6 +385,7 @@ import { blockOf, bodyInLines, drawingsInLines, lineDrawingOf } from '@/layout/l
 import { outOfSight } from '@/layout/out-of-sight';
 import { clearOfPlaced } from '@/layout/placed-boxes';
 import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
+import { textBodySized } from '@/core/drawingml/text-body-sized';
 import { cropDrawing, cutToBox } from '@/layout/box-cut';
 import { coveredLosses, offPaperLosses } from '@/layout/covered-words';
 import { tableContentWidths, wordColumnWidths } from '@/layout/word-table-columns';
@@ -7137,42 +7138,6 @@ function asTwips(v: number): number {
 // How many times the WordArt fit may re-measure before it is taken as settled.
 const MAX_FIT_PASSES = 4;
 
-// A text body with every run's size multiplied by `k`. The fit flag stays: the
-// next pass measures the scaled text, which may no longer wrap.
-function scaleTextBody(text: ShapeTextBody, k: number): ShapeTextBody {
-  // The paragraph's mark shrinks with its runs: an empty paragraph is as tall
-  // as its mark, and left at full size the blank lines between a slide's
-  // bullets took the room the shrink was making, so the words went on
-  // shrinking under them.
-  const scaleMark = (properties: Paragraph['properties']): Paragraph['properties'] => {
-    const mark = properties.runProperties;
-    return mark?.fontSizePt === undefined
-      ? properties
-      : { ...properties, runProperties: { ...mark, fontSizePt: pt(mark.fontSizePt * k) } };
-  };
-  return {
-    ...text,
-    content: text.content.map((el: BodyElement) =>
-      el.kind === 'paragraph'
-        ? {
-            ...el,
-            paragraph: {
-              ...el.paragraph,
-              properties: scaleMark(el.paragraph.properties),
-              runs: el.paragraph.runs.map((run: Run) => ({
-                ...run,
-                properties: {
-                  ...run.properties,
-                  fontSizePt: pt((run.properties.fontSizePt ?? 11) * k),
-                },
-              })),
-            },
-          }
-        : el,
-    ),
-  };
-}
-
 /**
  * A slide's text with the spacing of its lines as LibreOffice reduces it, by a
  * share of itself where PowerPoint takes that share of a line off it (see
@@ -8808,7 +8773,7 @@ function layoutShapeBlock(
       const { shrinkToFit: _done, ...settled } = text;
       const at = (scale: number): ShapeBlockLaidOut =>
         layoutShapeBlock(
-          { ...shape, text: scaleTextBody(settled, scale) },
+          { ...shape, text: textBodySized(settled, (size) => size * scale) },
           options,
           fontResources,
           imageResources,
