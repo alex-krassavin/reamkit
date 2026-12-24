@@ -926,6 +926,44 @@ describe('SmartArt: the run states its own size where it has one', () => {
     const xml = diagramDrawingXml(run(SIZED, dataXml([['P1', []]])), { cx: CX, cy: CY });
     expect(xml).toContain('sz="6500"');
   });
+
+  // Office's cycles, arrows and org charts name no box but the kind of point it is laid out
+  // by: in PowerPoint's own thumbnail of smartart-multidirectional.pptx (cycle7) the letters
+  // fill their boxes, where they were 11 pt.
+  describe('a size stated for a kind of point', () => {
+    const boxes = (stated: string, own = ''): ReadonlyArray<number | undefined> =>
+      run(
+        layoutXml(
+          `<dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg>
+           <dgm:constrLst>
+             <dgm:constr type="w" for="ch" forName="node" refType="w"/>${stated}
+           </dgm:constrLst>
+           <dgm:forEach name="each" axis="ch" ptType="node">
+             <dgm:layoutNode name="node"><dgm:alg type="tx"/><dgm:shape type="rect"/>
+               <dgm:constrLst>${own}</dgm:constrLst></dgm:layoutNode>
+           </dgm:forEach>`,
+        ),
+        dataXml([
+          ['P1', []],
+          ['P2', []],
+        ]),
+      ).map(({ fontSizePt }) => fontSizePt);
+    const size = (more: string): string => `<dgm:constr type="primFontSz" ${more}/>`;
+
+    it('is that of its boxes, children or further down', () => {
+      expect(boxes(size('for="ch" ptType="node" op="equ" val="65"'))).toEqual([65, 65]);
+      expect(boxes(size('for="des" ptType="node" op="equ" val="40"'))).toEqual([40, 40]);
+    });
+
+    it('is not that of boxes of another kind, nor of the one that states it', () => {
+      expect(boxes(size('for="ch" ptType="sibTrans" val="55"'))).toEqual([undefined, undefined]);
+    });
+
+    it('gives way to a size the box states itself', () => {
+      const own = size('val="30"');
+      expect(boxes(size('for="ch" ptType="node" val="65"'), own)).toEqual([30, 30]);
+    });
+  });
 });
 
 // §21.4.3.1/§21.4.3.2 — a composite places its children but takes their heights
@@ -1034,6 +1072,7 @@ describe('SmartArt: the hierarchy family', () => {
            <dgm:alg type="composite"/>
            <dgm:layoutNode name="rootText" styleLbl="node0">
              <dgm:alg type="tx"/><dgm:shape type="rect"/>
+             <dgm:constrLst><dgm:constr type="primFontSz" val="65"/></dgm:constrLst>
            </dgm:layoutNode>
          </dgm:layoutNode>
          <dgm:layoutNode name="hierChild2"><dgm:alg type="hierChild"/></dgm:layoutNode>
@@ -1069,6 +1108,8 @@ describe('SmartArt: the hierarchy family', () => {
     const rows = [...new Set(nodes.map((n) => Math.round(n.y)))].sort((a, b) => a - b);
     expect(rows).toHaveLength(3);
     expect(nodes.map((n) => n.styleLbl)).toEqual(['node0', 'node1', 'node2', 'node2', 'node1']);
+    // The words begin at the size the box that holds them states, and are fitted from there.
+    expect(new Set(nodes.map((n) => n.fontSizePt))).toEqual(new Set([65]));
   });
 
   it('centres a box over its subtree and keeps the boxes a level apart', () => {

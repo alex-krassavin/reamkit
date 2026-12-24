@@ -71,6 +71,8 @@ interface Constraint {
   readonly type: string;
   readonly for?: string;
   readonly forName?: string;
+  /** `@ptType` — which kind of point the boxes it is for are laid out by. */
+  readonly ptType?: string;
   /** `@op` — `lte`/`gte` make the constraint a BOUND rather than a value. */
   readonly op?: string;
   readonly refType?: string;
@@ -150,7 +152,11 @@ export function layoutDiagram(
   const root = findChild(layout, 'dgm:layoutDef');
   const top = root ? findChild(poChildren(root), 'dgm:layoutNode') : undefined;
   if (!top || !data.root) return [];
-  const parsed = parseNode(top, { maxDepth: data.depth, data, root: data.root });
+  const parsed = withSizesOfPoints(
+    parseNode(top, { maxDepth: data.depth, data, root: data.root }),
+    'doc',
+    [],
+  );
   // Only the algorithms below are run; anything else is left to the caller's
   // graceful loss rather than laid out wrongly.
   if (
@@ -163,6 +169,57 @@ export function layoutDiagram(
     return [];
   }
   return inDrawingOrder(layoutIn(parsed, data.root, { x: 0, y: 0, cx, cy }, data, 0));
+}
+
+/** The constraints that are the size of words. */
+const SIZES: ReadonlySet<string> = new Set(['primFontSz', 'secFontSz']);
+
+/** A size a layout node states for the boxes of one kind of point below it. */
+interface SizeOfPoints {
+  readonly ptType: string;
+  /** For its children alone (`for="ch"`), or for all below it (`for="des"`). */
+  readonly children: boolean;
+  readonly type: string;
+  readonly val: number;
+}
+
+/**
+ * A layout with the size of the words on each box it is for. Half of Office's layouts name
+ * no box for it, but a kind of point: `<constr type="primFontSz" for="des" ptType="node"
+ * val="65"/>` is every box laid out by a node of the data. Read as the size of the node that
+ * states it, those boxes had none, and their words the 11 pt nothing else says.
+ *
+ * @param node  The layout node.
+ * @param point The kind of point it is laid out by.
+ * @param above The sizes stated for kinds of points above it, the nearest last.
+ */
+function withSizesOfPoints(
+  node: { kind: 'node' } & LayoutNode,
+  point: string,
+  above: ReadonlyArray<SizeOfPoints>,
+): { kind: 'node' } & LayoutNode {
+  const forPoints = (k: Constraint): boolean =>
+    SIZES.has(k.type) && k.ptType !== undefined && k.for !== undefined && k.forName === undefined;
+  const own = node.constrs.filter((k) => !forPoints(k));
+  const states = (type: string): boolean =>
+    own.some((k) => k.type === type && k.for === undefined && k.forName === undefined);
+  const given = above.filter((s) => s.ptType === point && !states(s.type));
+  const below = [
+    ...above.filter((s) => !s.children),
+    ...node.constrs.flatMap((k): Array<SizeOfPoints> => {
+      if (!forPoints(k) || k.val === undefined) return [];
+      return [{ ptType: k.ptType!, children: k.for === 'ch', type: k.type, val: k.val }];
+    }),
+  ];
+  const handed = (item: LayoutItem, kind: string): LayoutItem =>
+    item.kind === 'node'
+      ? withSizesOfPoints(item, kind, below)
+      : { ...item, children: item.children.map((c) => handed(c, item.ptType || kind)) };
+  return {
+    ...node,
+    constrs: [...given.reverse().map(({ type, val }) => ({ type, val, fact: 1 })), ...own],
+    children: node.children.map((item) => handed(item, point)),
+  };
 }
 
 // §21.4.3.5 `zOrderOff` — how many places a box is moved from where the walk put
@@ -317,7 +374,12 @@ function hierarchyLayout(
       styleLbl: `node${Math.min(depth, 4)}`,
       ...(face === undefined
         ? {}
-        : { ...textPlacing(face), ...turnOf(face), ...boxPaint(face, t.point, data) }),
+        : {
+            ...opt('fontSizePt', fontSize(face.constrs, undefined, 'primFontSz')),
+            ...textPlacing(face),
+            ...turnOf(face),
+            ...boxPaint(face, t.point, data),
+          }),
       index: depth,
       // The box is centred over everything below it.
       x: left + (t.units * w - w) / 2,
@@ -1605,13 +1667,17 @@ function parseConstraints(list: PoNode | undefined): Array<Constraint> {
     const type = poAttr(k, 'type');
     if (type === undefined) continue;
     const forName = poAttr(k, 'forName');
+    const to = poAttr(k, 'for');
+    const ptType = poAttr(k, 'ptType');
     const op = poAttr(k, 'op');
     const refType = poAttr(k, 'refType');
     const refForName = poAttr(k, 'refForName');
     const val = poAttr(k, 'val');
     out.push({
       type,
+      ...(to !== undefined && to !== 'self' ? { for: to } : {}),
       ...(forName !== undefined ? { forName } : {}),
+      ...(ptType !== undefined ? { ptType } : {}),
       ...(op !== undefined ? { op } : {}),
       ...(refType !== undefined ? { refType } : {}),
       ...(refForName !== undefined ? { refForName } : {}),

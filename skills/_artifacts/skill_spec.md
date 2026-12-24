@@ -6664,6 +6664,21 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### The size a SmartArt layout states for a kind of point — 2026-12-24, reamkit 1.40.1 (v1 after 9290c16)
+
+- **Change:** a layout may name no box for the size of its words but the kind of point it is laid out by:
+  `<dgm:constr type="primFontSz" for="des" ptType="node" op="equ" val="65"/>` (arrow5, cycle2, cycle7, orgChart1 and others of
+  Office's). `withSizesOfPoints` hands such a size down to the boxes it is for, unless they state their own; `for="ch"` goes
+  one layout node down and `for="des"` all the way. A tree's boxes begin at the size of the box that holds the words. Those
+  labels were 11 pt, the size nothing else says, which no program draws them at.
+- **Checked:** by PowerPoint's own thumbnails in the decks, not by LibreOffice, which sets them at 18 pt, its default.
+- **Counted:** only a diagram without the drawing PowerPoint caches is laid out here: 23 decks and one `.docx` of the 81
+  corpus files with SmartArt. Seven decks change, none its page count: smartart-autoTxRot, -cycle, -data-follow,
+  -multidirectional, -org-chart2, -recursion and -rotation.
+- **Seen in the thumbnails and still open:** the boxes of one kind share the smallest size that fits (`op="equ"`); an org
+  chart's lines and hanging branches; the second level of hierarchy4; arrow5's arrows turned to the middle; `dir="rev"`.
+- **Skills, docs:** none; no option changes.
+
 ### Which lines have East Asian letters upright in Word, measured — 2026-12-24, reamkit 1.40.1 (v1 after 783c516)
 
 - **Corrects** "The loss of East Asian letters in lines that run down" below, which had cells, frames and `btLr` sections wrong.
