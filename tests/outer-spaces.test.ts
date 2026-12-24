@@ -117,8 +117,15 @@ describe('the space before a box’s first paragraph and after its last', () => 
         sheets: [{ name: 'S', rows: [['a']] }],
         sheetImage: { pngBytes: new Uint8Array(), anchorsAfter: shape(bodyPr) },
       });
-    const [plain, kept] = [await linesOf(book('')), await linesOf(book(KEPT))];
-    expect(plain.map((y, i) => Math.round(y - kept[i]!))).toEqual([20, 20]);
+    const lowerBy = async (anchor: string): Promise<Array<number>> => {
+      const plain = await linesOf(book(anchor));
+      const kept = await linesOf(book(`${anchor} ${KEPT}`));
+      return plain.map((y, i) => Math.round(y - kept[i]!));
+    };
+    expect(await lowerBy('')).toEqual([20, 20]);
+    // Excel's print of our probe dml2: without it neither counts, at the foot of a box or in its middle.
+    expect(await lowerBy('anchor="b"')).toEqual([-30, -30]);
+    expect(await lowerBy('anchor="ctr"')).toEqual([-5, -5]);
     const written = unzipSync(await Ream.parse(book(KEPT)).convert('xlsx'));
     expect(strFromU8(written['xl/drawings/drawing1.xml']!)).toContain(` ${KEPT}`);
   });

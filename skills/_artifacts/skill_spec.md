@@ -5079,18 +5079,30 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Checks:** `tests/letter-shadows.test.ts` (new, 23 cases).
 - **Skills:** none. **Docs:** `scope.md`.
 
+### The space after a sheet box's last paragraph — 2026-12-25, reamkit 1.40.1 (v1 after a shape of a sheet with no fill)
+
+- **Before:** words set at the foot or in the middle of a box on a sheet, or of a .ppt, stood higher by the space after their last paragraph, or half of it.
+- **Now** it is left out as on a slide unless `spcFirstLastPara="1"` asks for it. Only Word's own text box, which is laid out by Word, keeps it.
+- **Measured** in Excel's print of our probe dml2 (pages 2 and 3; every anchor with "1", "0" and no word): with neither it leaves out the first space and
+  the last alike; with "1" it counts both, and stands where Ream does to 0.3 pt. Spaces in per cent count the face's own line there, 13.8 pt
+  at 12 pt of Arial, where Ream has 14.4, 1.2 times the size: 0.5 pt, left.
+- **A .ppt** follows a .pptx here (probes i8i and i9e, read back from PowerPoint, 21.12).
+- **Counted:** none of 2283 corpus files changes in PDF: one workbook, 57826.xlsx, states a space after a paragraph in a shape, of nought, and
+  no .pptx is touched, for the rule was that already. In HTML 1 of 12 .ppt decks, 41246-1, has 14 pt less under the words of two boxes, which nothing shows.
+- **Checks:** `tests/outer-spaces.test.ts`, a case with two more anchors, fails on the code before.
+- **Skills:** none. **Docs:** none.
+
 ### The outer spaces of a box's words — 2026-12-24, reamkit 1.40.1 (v1 after words that do not wrap)
 
 - **`spcFirstLastPara="1"`** (`a:bodyPr`, §21.1.2.1.1) is read, a placeholder's from its layout and its master too: the space before a
-  box's first paragraph counts, and on a slide, in a diagram and in a canvas the one after its last. Without it neither does, but
-  for the last on a sheet, as before. It is written back to a .docx's and an .xlsx's `a:bodyPr`, and a deck's words in Word, whose
+  box's first paragraph counts, and the one after its last. Without it neither does. It is written back to a .docx's and an .xlsx's `a:bodyPr`, and a deck's words in Word, whose
   box knows no such word, get the spaces as `w:spacing` of their own.
 - **HTML had the space before a slide's first paragraph** though the page has none, and the one after its last: words stood up to
   39.6 pt low, and since 2af48aa their box grew by as much. Both go now, in a diagram and in a .ppt too.
   A diagram's words, which HTML shrinks to their box since 436ba7d, are fitted without them, as on the page.
 - **In the code** `outerSpaces` (`src/core/drawingml/outer-spaces.ts`) says which of the two count, for the page, HTML and .docx.
-- **By the standard's words, not by a print:** Office wasn't asked how it counts them (the probe is `.git/wip-slides/probes/spc1.pptx`, 18
-  boxes, every anchor with "0", unset and "1"). LibreOffice 26.8 does not read the attribute: its three columns are one, and so is
+- **Measured** in Excel's print of our probe dml2 the day after (see "The space after a sheet box's last paragraph"); PowerPoint wasn't asked (the probe
+  is `.git/wip-slides/probes/spc1.pptx`). LibreOffice 26.8 does not read the attribute: its three columns are one, and so is
   Ream's under `layoutProfile: 'libreoffice'`; where it is not stated the two stand alike to 0.1 pt.
 - **A chart's `spcFirstLastPara`** (31 files) is not read.
 - **Counted, PDF:** four decks state "1", their spaces are nought, no page changes. **HTML:** 168 decks of 2283 corpus files, nothing

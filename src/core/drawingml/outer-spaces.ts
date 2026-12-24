@@ -14,8 +14,8 @@ export interface OuterSpaces {
  *
  * Word counts both in a text box of its own, in vertical text and in the height a box is fitted
  * to (our probes tcj 1–14); LibreOffice the first alone (fdo65295.docx). The drawing engine, which sets the text of
- * a deck, of a sheet's shapes, of a diagram and of a locked canvas, leaves out the first and, but
- * on a sheet, the last (dgn; i8i, i9e), unless the box asks for them.
+ * a deck, of a sheet's shapes, of a diagram and of a locked canvas, leaves out both (dgn; i8i, i9e;
+ * Excel's print of dml2), unless the box asks for them.
  *
  * @param text          The words.
  * @param typesetBy     The program whose rules set them.
@@ -30,9 +30,6 @@ export function outerSpaces(
 ): OuterSpaces {
   if (text.keepsOuterSpace === true && !byLibreOffice)
     return { before: text.warp === undefined, after: true };
-  const isDrawn = text.insetFromEdge === true;
-  return {
-    before: typesetBy === 'word' && !isDrawn && text.warp === undefined,
-    after: typesetBy !== 'powerpoint' && !isDrawn && !byLibreOffice,
-  };
+  const isWordBox = typesetBy === 'word' && text.insetFromEdge !== true;
+  return { before: isWordBox && text.warp === undefined, after: isWordBox && !byLibreOffice };
 }
