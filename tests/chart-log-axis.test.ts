@@ -114,13 +114,23 @@ describe('a logarithmic axis', () => {
     for (const bar of foot.rects) expect(shareOf(foot, bar.y)).toBeCloseTo(0, 6);
   });
 
-  it('begins at 1 for data above it, and ends there for data below it, unless they lie close together', () => {
+  it('begins at 1 for data above it, and ends there for data below it', () => {
     expect(labelsOf([[20, 60, 900]])).toEqual(['1', '10', '100', '1000']);
     expect(labelsOf([[8, 9, 12]])).toEqual(['1', '10', '100']);
     expect(labelsOf([[5]])).toEqual(['1', '10']);
     expect(labelsOf([[100, 1000]])).toEqual(['1', '10', '100', '1000']);
     expect(labelsOf([[0.001, 0.05]])).toEqual(['0.001', '0.01', '0.1', '1']);
-    expect(labelsOf([[1000000, 1300000]])).toEqual(['100000', '1000000', '10000000']);
+  });
+
+  it('holds 1 however close together its bars or areas end, but not where they are lines', () => {
+    const near = [[1000000, 1300000]];
+    const all = ['1', '10', '100', '1000', '10000', '100000', '1000000', '10000000'];
+    expect(labelsOf(near)).toEqual(all);
+    expect(labelsOf(near, { kind: 'area' })).toEqual(all);
+    expect(labelsOf([[0.001, 0.0012]])).toEqual(['0.001', '0.01', '0.1', '1']);
+    // Lines begin half a power below them.
+    expect(labelsOf(near, { kind: 'line' })).toEqual(['316227.77', '3162277.7']);
+    expect(labelsOf(near, {}, true)).toEqual(['100000', '1000000', '10000000']);
   });
 
   it('keeps the ends its author fixed, and is labelled at as many powers as its major unit is of', () => {
@@ -132,7 +142,10 @@ describe('a logarithmic axis', () => {
     expect(labelsOf([[1, 900000]], hundreds)).toEqual(['1', '100', '10000', '1000000']);
     // Every power as long as they are a line apart, and more than the ten of a plain axis…
     expect(labelsOf([[1, 1e12]])).toHaveLength(13);
-    // …but every second in LibreOffice.
+    // …or as many of them as are: every third of thirty.
+    const thirds = ['1', '1000', '1000000', '1E+09', '1E+12', '1E+15', '1E+18', '1E+21'];
+    expect(labelsOf([[1, 1e30]])).toEqual([...thirds, '1E+24', '1E+27', '1E+30']);
+    // LibreOffice labels every second.
     expect(labelsOf([[1, 1e12]], {}, true)).toEqual([
       '1',
       '100',

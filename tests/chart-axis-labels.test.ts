@@ -196,8 +196,15 @@ describe('the baselines Excel for Mac prints, a whole number of points under the
     expect(Math.abs(sideDrop(sizePt) - beside)).toBeLessThan(0.05);
   });
 
+  it('of names over an axis: 10.13 to 10.23 pt at 10 pt, nearer to a 3-D box’s', () => {
+    // Excel’s prints of our probes ch15a (`back`), ch21 (`colBack`, `crossMax`, `colBackNeg`) and ch19.
+    expect(Math.abs(baselineOffset(10, true) - 10.18)).toBeLessThan(0.1);
+    expect(baselineOffset(10, true, { inBox: true })).toBeCloseTo(8.507, 5);
+  });
+
   it('are left as they were where LibreOffice is followed', () => {
-    expect(-baselineOffset(10, false, true)).toBeCloseTo(16.007, 5);
+    expect(baselineOffset(10, true, { plain: true })).toBeCloseTo(8.8, 5);
+    expect(-baselineOffset(10, false, { plain: true })).toBeCloseTo(16.007, 5);
     expect(sideDrop(18, { plain: true })).toBe(6);
   });
 });

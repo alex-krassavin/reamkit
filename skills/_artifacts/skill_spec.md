@@ -7900,6 +7900,21 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Logarithmic axes of near values, bars under the crossing, names over an axis — 2026-12-24, after reamkit 1.40.1
+
+- **Measured** in Excel for Mac 16.118's print of our probe `ch21`, ten logarithmic charts and nine with names over their axis; 18 of the 19 have every word within 0.15 pt now:
+  - **A logarithmic axis of bars holds 1**, however close together they end: 2.0 to 2.4 million run from 1 to 10000000, 0.0010 to 0.0012 from 0.001 to 1. We began at the power below them.
+    One of **lines** need not: 1.0 to 1.3 million run from 10^5.5 to 10^7 (`ch15a`), which is drawn so now. **Inferred** from the two: areas go with the bars, and other near lines begin at the half power below too.
+  - **Too many powers** for the axis are labelled every second, third and so on, as many as there is room for: every third of thirty. We had every fifth.
+  - **White bars** (§21.2.2.86) are those below where the category axis is said to cross, on a plain axis too: crossed at 5, a bar of 3 is white; standing on the least value, one of -5 is not.
+    Of a stack it stays those below zero, **inferred**. An axis that begins over zero turns nothing: **inferred**.
+  - **Names over a flat axis** stand 1.6 pt higher than we had them: 10.13 to 10.23 pt over it at 10 pt. As a share of the size elsewhere: **inferred**. Over a 3-D box they stay (`behindValBack` of `ch19`).
+- **By decision** labels wider than the last (100000000 below 1E+10) have their room, where Excel cuts them off at the chart's edge: the plot of `logBillion` begins 20 pt further in.
+- **LibreOffice's profile** is untouched: it begins at the power below the data, labels every second or fifth, turns no bar white.
+- **Counted:** 1 of the 71 corpus files with charts changes by default (dataValidationTableRange.xlsx: the values over its lying bars; the chart is on no printed page), none with `'libreoffice'`.
+- **Docs, skills:** none.
+- **Checks:** `tests/chart-log-axis.test.ts` (1 more, one turned round), `tests/chart-negative-bars.test.ts` (1 more), `tests/chart-axis-labels.test.ts` (1 more).
+
 ### The order of painting and of the legend by Excel's print — 2026-12-24, after reamkit 1.40.1
 
 - **Measured** in Excel for Mac 16.118's print of our probe `ch21` (75 charts of 250 by 220 pt), which puts right what "Several groups of series in one plot" below took as published:
@@ -7963,13 +7978,11 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   - **Minor marks** go by the major unit: between 1 and 100 of a unit of 100 at 10, 20 … 90, not at 2 … 9 as well. LibreOffice 26.8 has them there too.
   - **White bars** are those below the crossing, wherever it is (10, or the foot), not those below 1.
   - **The names of the categories** stand under their axis, inside the plot and over the bars, where it is the top of the plot since every value
-    is below the crossing. They stood over the plot. The same of a **plain axis** with every value below zero, as LibreOffice prints our probe `ch21`
-    (Excel's print of it is to come). Only `c:crosses` `max` has them past the plot.
+    is below the crossing. They stood over the plot. The same of a **plain axis** with every value below zero (`allBelow` of `ch21`, in Excel and LibreOffice). Only `c:crosses` `max` has them past the plot.
   - **Shares of a whole** stand from the foot, but their axis is crossed at 1, its top.
   - **Room** is kept for the label of the end (700, though 80 is the last one) and of a major unit over the foot (10.01 over 0.01); wider labels
     between them, 100000000 below 1E+12, Excel cuts off at the chart's edge. **By decision** they have their room here.
   - Every word of 17 of the 20 charts stands within 0.4 pt. Of the others `decades12` is moved by that room and `back` runs backwards (its own entry).
-- **Open:** data of 1.0 to 1.3 million run from 10^5.5 to 10^7, labelled 316227.77 and 3162277.7; here from 100000 to 10000000. `ch21-combo.xlsx` asks ten more of such.
 - **LibreOffice's profile** keeps its labels at every second power. It has the names under the axis at the top as well.
 - **Counted:** none of the 71 corpus files with charts changes, in either profile.
 - **Docs, skills:** none.

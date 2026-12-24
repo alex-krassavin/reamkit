@@ -615,11 +615,11 @@ function powersIn(from: number, to: number, base: number): number {
   return Math.abs(powers - whole) < 1e-9 ? whole : powers;
 }
 
-/** A whole power of a base, within what a double holds. */
+/** A power of a base, within what a double holds. */
 const powerOf = (base: number, n: number): number =>
   Math.min(
     Number.MAX_VALUE,
-    Math.max(Number.MIN_VALUE, base === 10 ? Number(`1e${n}`) : base ** n),
+    Math.max(Number.MIN_VALUE, base === 10 && Number.isInteger(n) ? Number(`1e${n}`) : base ** n),
   );
 
 /** The value `n` powers above the foot of a logarithmic scale. */
@@ -629,15 +629,16 @@ function raised({ min, base = 10 }: Scale, n: number): number {
 }
 
 /**
- * The whole powers a logarithmic axis runs between over data from the power `lo`
- * to `hi`. Excel's are its own rule for plain numbers ({@link paddedEnds}) put to
- * the powers, without the padding: from 1 for data above it, and to 1 for data
- * under it, unless they lie closer together than a sixth of the farther. 1…50000
- * runs 1…100000 and 0.01…90 runs 0.01…100 (our probe ch7b), 8…12 runs 1…100.
+ * The powers a logarithmic axis runs between over data from the power `lo` to `hi`.
+ * Excel's are its own rule for plain numbers ({@link paddedEnds}) put to the powers,
+ * without the padding: from 1 for data above it, and to 1 for data under it, unless
+ * they lie closer together than a sixth of the farther. 1…50000 runs 1…100000 and
+ * 0.01…90 runs 0.01…100 (our probe ch7b), 8…12 runs 1…100. A line from 1.0 to 1.3
+ * million runs from half a power, 10^5.5, to 10^7 (our probe ch15a).
  */
 function powersOverData(lo: number, hi: number): readonly [number, number] {
   const near = hi > lo && hi - lo < Math.max(hi, -lo) / 6;
-  if (lo >= 0) return [near ? Math.floor(lo - (hi - lo) / 2) : 0, Math.ceil(hi)];
+  if (lo >= 0) return [near ? below(lo - (hi - lo) / 2, 0.5) : 0, Math.ceil(hi)];
   if (hi <= 0) return [Math.floor(lo), near ? Math.ceil(hi + (hi - lo) / 2) : 0];
   return [Math.floor(lo), Math.ceil(hi)];
 }
@@ -650,9 +651,10 @@ function powersByLibreOffice(lo: number, hi: number): readonly [number, number] 
 
 /**
  * A logarithmic axis' {@link Scale} (§21.2.2.98): the author's ends where they fixed
- * them above zero, whole powers of its base elsewhere, labelled every power, or as
- * many as its major unit is the power of: 100 is two of 10. Too many for the axis
- * are labelled every second, fifth or tenth, which no print of Excel's has shown.
+ * them above zero, powers of its base elsewhere, labelled every power, or as many as
+ * its major unit is the power of: 100 is two of 10. Too many for the axis are labelled
+ * every second, third and so on, as many as it has room for: every third of thirty in
+ * Excel's print of our probe ch21. LibreOffice has every second, fifth or tenth.
  */
 function logScale(axis: AxisEnds, base: number, lo: number, hi: number, most: number): Scale {
   const powers = axis.byLibreOffice ? powersByLibreOffice : powersOverData;
@@ -667,8 +669,9 @@ function logScale(axis: AxisEnds, base: number, lo: number, hi: number, most: nu
     else min = max / base;
   }
   const unit = axis.valAxisMajorUnit ?? 0;
-  const step =
-    unit > 1 ? Math.round(powersIn(1, unit, base)) : stepFor(0, powersIn(min, max, base), most);
+  const span = powersIn(min, max, base);
+  const everyFew = axis.byLibreOffice ? stepFor(0, span, most) : Math.ceil(span / most);
+  const step = unit > 1 ? Math.round(powersIn(1, unit, base)) : everyFew;
   return { min, max, step: Math.max(1, step), base };
 }
 
@@ -886,8 +889,10 @@ interface ValueRun {
   readonly at: (v: number) => number;
   /** That of what bars and areas grow from: where the category axis crosses. */
   readonly zero: number;
-  /** The value under which a bar is turned round: zero or, on a logarithmic axis, where it is crossed. */
+  /** The value under which a bar is turned round ({@link turningPoint}). */
   readonly turnsUnder: number;
+  /** …and one of a stack: zero, but on a logarithmic axis. */
+  readonly stackTurnsUnder: number;
 }
 
 interface CartesianFrame {
@@ -1510,7 +1515,7 @@ function pushLyingLabels(
     labels.push({
       text,
       x: x + offsets[i]!,
-      y: y + baselineOffset(face.sizePt, atEnd, plain),
+      y: y + baselineOffset(face.sizePt, atEnd, { plain }),
       ...face,
       align: 'center',
     });
@@ -1904,6 +1909,16 @@ function crossedAt(
   if (at === 'max') return max;
   const unsaid = chart.valAxisLogBase === undefined ? 0 : 1;
   return Math.min(Math.max(at ?? unsaid, min), max);
+}
+
+/**
+ * The value under which a bar is turned round (§21.2.2.86): where the category axis is said
+ * to cross, on a plain axis as on a logarithmic one, so that a bar of -2 that stands on -6 is
+ * not and one of 3 that hangs from 5 is (Excel's print of our probe ch21); unsaid zero, or 1.
+ */
+function turningPoint(chart: Parameters<typeof crossedAt>[0], scale: Scale): number {
+  const at = chart.catAxisCrosses ?? (chart.valAxisLogBase === undefined ? 0 : 1);
+  return typeof at === 'number' ? at : crossedAt(chart, scale);
 }
 
 /** §21.2.2.145 — the plot rectangle's own fill and rule; undefined where it has neither. */
@@ -2429,7 +2444,8 @@ function buildFrame(
   }
   for (const { index, lines } of names?.shown ?? []) {
     lines.forEach((text, at) => {
-      const anchor = placeName(names!, catFace.sizePt, namesPast, { at, of: lines.length }, plain);
+      const line = { at, of: lines.length };
+      const anchor = placeName(names!, catFace.sizePt, namesPast, line, { plain });
       labels.push({
         text,
         x: x0 + places.shareOf(index) * catLength + anchor.x,
@@ -2519,13 +2535,19 @@ function buildFrame(
     inOrder: places.inOrder,
     alongOf: (c) => (places.placeOf(c) ?? 0) * catLength,
     horizontal,
-    first: { at: valueOffset, zero: zeroOffset, turnsUnder: logged ? nothing : 0 },
+    first: {
+      at: valueOffset,
+      zero: zeroOffset,
+      turnsUnder: turningPoint(chart, scale),
+      stackTurnsUnder: logged ? nothing : 0,
+    },
     ...(scale2
       ? {
           second: {
             at: at2,
             zero: at2(cross2!),
-            turnsUnder: ends2.valAxisLogBase === undefined ? 0 : nothing2!,
+            turnsUnder: turningPoint(ends2, scale2),
+            stackTurnsUnder: ends2.valAxisLogBase === undefined ? 0 : nothing2!,
           },
         }
       : {}),
@@ -3407,7 +3429,7 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
         ends.set(s, [...(ends.get(s) ?? []), { from: along, to: along + barW, at: o1 }]);
         const lo = Math.min(o0, o1);
         const span = Math.abs(o1 - o0);
-        const look = barLook(chart, series, s, c, run.turnsUnder);
+        const look = barLook(chart, series, s, c, run.stackTurnsUnder);
         const whole = run.at((series.values[c] ?? 0) >= 0 ? high : low) - zero;
         const rect = horizontal
           ? { x: f.x0 + lo, y: along, w: span, h: barW }
@@ -7273,7 +7295,8 @@ function pushNamesUnder(
   for (const { index, lines } of fitted.shown) {
     const [x, y] = edge.at(places.shareOf(index));
     lines.forEach((text, line) => {
-      const anchor = placeName(fitted, face.sizePt, above, { at: line, of: lines.length });
+      const placed = { at: line, of: lines.length };
+      const anchor = placeName(fitted, face.sizePt, above, placed, { inBox: true });
       labels.push({
         text,
         x: x + anchor.x,
@@ -7441,7 +7464,8 @@ function buildSolidScene(
   const shareOf = (v: number): number => Math.min(1, Math.max(0, frame.shareOf(v)));
   const crossing = crossedAt(chart, scale);
   const zero = shareOf(crossing);
-  const turnsUnder = chart.valAxisLogBase === undefined || data.percent ? 0 : crossing;
+  const isPlainStack = stacked && chart.valAxisLogBase === undefined;
+  const turnsUnder = isPlainStack || data.percent ? 0 : turningPoint(chart, scale);
   const polygons: Array<ChartPolygon> = [];
   const half = 0.5 / rows / (1 + gapDepth / 100);
   const depthOf = (s: number): readonly [number, number] => {

@@ -13,6 +13,8 @@ const ASCENT = 0.9707;
 const WHOLE_ASCENT = 0.952;
 /** From an axis that lies to the nearest corner of the labels along it. */
 const GAP = 0.63;
+/** …and to the foot of a line of them that stands over it in a flat plot, at 10 pt (our probes ch15a and ch21). */
+const GAP_OVER = 0.79;
 /** From an axis that stands to the labels beside it. */
 const SIDE_GAP = 0.93;
 /** How much higher than the middle of its place a label beside a flat plot stands, in points. */
@@ -120,18 +122,31 @@ export const lineDepth = (sizePt: number): number => (GAP + LINE) * sizePt;
 const labelAscent = (sizePt: number, plain: boolean): number =>
   plain ? ASCENT * sizePt : Math.round(WHOLE_ASCENT * sizePt);
 
+/** What an axis is that the distances of its labels go by. */
+export interface LabelledAxis {
+  /** One of a 3-D box. */
+  readonly inBox?: boolean;
+  /** One drawn as LibreOffice draws it. */
+  readonly plain?: boolean;
+}
+
 /**
  * Where the baseline of a lying label stands against its axis.
  *
  * @param sizePt The label's size.
  * @param above  Whether it stands over the axis rather than under it.
- * @param plain  Whether LibreOffice is followed.
+ * @param by     Whether the axis is that of a 3-D box, and whether LibreOffice is followed.
  * @returns The distance up from the axis; negative, below it.
  */
-export const baselineOffset = (sizePt: number, above: boolean, plain = false): number => {
+export function baselineOffset(
+  sizePt: number,
+  above: boolean,
+  { inBox = false, plain = false }: LabelledAxis = {},
+): number {
   const ascent = labelAscent(sizePt, plain);
-  return above ? (GAP + LINE) * sizePt - ascent : -GAP * sizePt - ascent;
-};
+  if (!above) return -GAP * sizePt - ascent;
+  return ((plain || inBox ? GAP : GAP_OVER) + LINE) * sizePt - ascent;
+}
 
 /**
  * How far under its place the baseline of a label beside an upright axis lies.
@@ -142,7 +157,7 @@ export const baselineOffset = (sizePt: number, above: boolean, plain = false): n
  */
 export function sideDrop(
   sizePt: number,
-  { inBox = false, plain = false }: { readonly inBox?: boolean; readonly plain?: boolean } = {},
+  { inBox = false, plain = false }: LabelledAxis = {},
 ): number {
   if (plain) return sizePt / 3;
   return labelAscent(sizePt, plain) - (LINE / 2) * sizePt - (inBox ? 0 : SIDE_LIFT_PT);
@@ -312,6 +327,7 @@ export interface PlacedName {
  * @param sizePt Their size.
  * @param above  Whether they stand over the axis rather than under it.
  * @param line   Which line of the name it is, and of how many.
+ * @param by     Whether the axis is that of a 3-D box, and whether LibreOffice is followed.
  * @returns Its anchor, from the axis under the middle of its category.
  */
 export function placeName(
@@ -319,13 +335,13 @@ export function placeName(
   sizePt: number,
   above: boolean,
   line: { readonly at: number; readonly of: number } = { at: 0, of: 1 },
-  plain = false,
+  by: LabelledAxis = {},
 ): PlacedName {
   if (angleDeg === 0) {
     const down = above ? line.at - (line.of - 1) : line.at;
     return {
       x: 0,
-      y: baselineOffset(sizePt, above, plain) - down * LINE * sizePt,
+      y: baselineOffset(sizePt, above, by) - down * LINE * sizePt,
       align: 'center',
     };
   }

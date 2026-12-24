@@ -119,6 +119,9 @@ const leastOf = (values: ReadonlyArray<number>): number =>
 /** The kinds that share a plot, as Excel paints them, the last in front. */
 const KINDS: ReadonlyArray<ChartType> = ['area', 'bar', 'line', 'scatter'];
 
+/** Those that fill the plot from where the category axis crosses. */
+const FILLED: ReadonlyArray<ChartType> = ['area', 'bar'];
+
 /** Whether a chart's series stand along categories, whose plot several kinds may share. */
 export const sharesItsPlot = (chart: Chart): boolean =>
   chart.type === 'area' || chart.type === 'bar' || chart.type === 'line';
@@ -310,10 +313,15 @@ export function axisData(
         : plottedValues(chart, chart.series[s]!),
     );
   });
+  // A logarithmic axis of bars holds 1, which they stand on, however close together they end
+  // (Excel's print of our probe ch21); one of lines need not (ch15a). Areas go with the bars.
+  const onOne =
+    !chart.byLibreOffice &&
+    own.some((g) => FILLED.includes(g.type) && logBaseOf(chart, chart.series[g.members[0]!]!));
   return {
     low: reach[0],
-    high: reach[1],
-    least: leastOf(sized),
+    high: onOne ? Math.max(reach[1], 1) : reach[1],
+    least: onOne ? Math.min(leastOf(sized), 1) : leastOf(sized),
     percent: own.some((g) => g.percent),
   };
 }
