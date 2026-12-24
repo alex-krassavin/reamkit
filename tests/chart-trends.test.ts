@@ -107,7 +107,27 @@ describe('a curve through points', () => {
   });
 
   it('accounts for as much of their spread as Excel says', () => {
-    expect(trendThrough({ kind: 'linear' }, POINTS)!.rSquared).toBeCloseTo(0.8396, 4);
+    const of = (kind: 'linear' | 'exp' | 'power' | 'log', points = POINTS, plain = false) =>
+      trendThrough({ kind }, points, plain)!.rSquared;
+    expect(of('linear')).toBeCloseTo(0.8396, 4);
+    // How the values go with the curve's own (our probe ch23), not with a line through logarithms.
+    expect(of('exp')).toBeCloseTo(0.8628, 4);
+    expect(of('power')).toBeCloseTo(0.8135, 4);
+    expect(of('log')).toBeCloseTo(0.742, 4);
+    const spread = [1, 2, 4, 7, 9].map((x, i) => [x, POINTS[i]![1]] as const);
+    expect(of('exp', spread)).toBeCloseTo(0.8862, 4);
+    // LibreOffice 26.8 prints that of the logarithms.
+    expect(of('exp', POINTS, true)).toBeCloseTo(0.830931469207681, 12);
+    expect(of('power', POINTS, true)).toBeCloseTo(0.785559171767304, 12);
+    expect(of('exp', spread, true)).toBeCloseTo(0.835780993394849, 12);
+  });
+
+  it('accounts for none of it where the curve is level, and for nothing where they do not spread', () => {
+    const level = [1.1, 2.3, 1.1].map((y, i) => [i + 1, y] as const);
+    expect(trendThrough({ kind: 'exp' }, level)!.rSquared).toBe(0);
+    const alike = [0.1, 0.1, 0.1].map((y, i) => [i + 1, y] as const);
+    expect(trendThrough({ kind: 'exp' }, alike)!.rSquared).toBeUndefined();
+    expect(trendThrough({ kind: 'power' }, alike)!.rSquared).toBeUndefined();
   });
 
   it('moves with the last points where it is an average of them', () => {

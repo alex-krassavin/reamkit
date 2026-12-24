@@ -8380,6 +8380,15 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### R² of an exponential and a power curve — 2026-12-25, after reamkit 1.40.1
+
+- **Was:** that of the straight line through the logarithms the curve is fitted by. LibreOffice 26.8 prints that, and its profile keeps it.
+- **Now** the square of the correlation of the points' values with the curve's own at the same places.
+- **Measured** in Excel for Mac 16.118's print of `ch23`: `trendExp` 0.8628, `trendPower` 0.8135, `trendXYexp` 0.8862, all three to the digit. None of five others gives them: of the logarithms (0.8309, 0.7856, 0.8358), the share of the
+  spread told (0.8614, 0.7999, 0.8853), the curve's spread over the values' or over it and what is left, the correlation with x. Those of a line, a polynomial and a logarithm are as they were, and right.
+- **Inferred:** the same where the author states where an exponential crosses the axis; 0 for a level curve.
+- **Counted:** no corpus file has a trend line. **Docs, skills:** none. **Checks:** `tests/chart-trends.test.ts` (2 changed or added).
+
 ### The far axes of 3-D bars seen at right angles — 2026-12-25, after reamkit 1.40.1
 
 - **Was:** values on the right and an axis over the plot (categories or values that run backwards, or an axis crossing at the maximum) stood along the front of the box, with their labels up to 13 pt from Excel's.

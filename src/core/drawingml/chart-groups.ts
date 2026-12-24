@@ -434,6 +434,7 @@ export function drawnTrends(chart: LaidChart): ReadonlyArray<DrawnTrend> {
       const trend = trendThrough(
         { ...line, forward: forward * unit, backward: backward * unit },
         points,
+        chart.byLibreOffice,
       );
       return trend ? [{ order, nth: from + i, line, trend }] : [];
     });

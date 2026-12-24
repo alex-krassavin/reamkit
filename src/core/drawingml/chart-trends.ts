@@ -139,6 +139,24 @@ function polynomialFit(
   };
 }
 
+/**
+ * The square of how a curve's values go with those it is drawn through: 1 where they are all on
+ * it, 0 where it is level, and none where the values are all alike.
+ */
+function goTogether(ys: ReadonlyArray<number>, told: ReadonlyArray<number>): number | undefined {
+  // In shares of the greatest, or the squares of large values are none.
+  const apart = (row: ReadonlyArray<number>): ReadonlyArray<number> => {
+    const most = Math.max(...row.map(Math.abs)) || 1;
+    const mean = row.reduce((sum, v) => sum + v / most, 0) / row.length;
+    return row.map((v) => v / most - mean);
+  };
+  const [p, q] = [apart(ys), apart(told)];
+  if (!(dot(p, p) > 0)) return undefined;
+  // What a level curve's values differ by is rounding, which may go with anything.
+  if (q.every((v) => Math.abs(v) < NOISE)) return 0;
+  return dot(p, q) ** 2 / (dot(p, p) * dot(q, q));
+}
+
 /** The mean of the last few points at each that has so many up to it. */
 function movingAverage(points: ReadonlyArray<Point>, period: number): Trend | undefined {
   const means = points.flatMap(([x], i): ReadonlyArray<Point> => {
@@ -152,16 +170,19 @@ function movingAverage(points: ReadonlyArray<Point>, period: number): Trend | un
 /**
  * The curve a trend line draws through points, as Microsoft words its kinds: by the least
  * squares; an exponential, a power and a logarithm by those of the logarithms they are
- * straight in, and so their R².
+ * straight in. The R² of the first two is not of those logarithms: Excel for Mac prints how
+ * the values go with the curve's own at the same places, squared (our probe ch23).
  *
- * @param line   What the file says of it.
- * @param points The series' points, in their order; those that do not plot left out.
+ * @param line          What the file says of it.
+ * @param points        The series' points, in their order; those that do not plot left out.
+ * @param byLibreOffice Whether its R² is LibreOffice's, that of the logarithms.
  * @returns The curve, or `undefined` where there is none: too few points, some whose
  *          logarithm it needs and which have none, or numbers too great to square.
  */
 export function trendThrough(
   line: ChartTrendline,
   points: ReadonlyArray<Point>,
+  byLibreOffice = false,
 ): Trend | undefined {
   if (line.kind === 'movingAvg') return movingAverage(points, Math.max(2, line.period ?? 2));
   const xs = points.map(([x]) => x);
@@ -203,10 +224,17 @@ export function trendThrough(
     return byLogY ? Math.exp(told) : told;
   };
   if (!Number.isFinite(at(low)) || !Number.isFinite(at(high))) return undefined;
+  const r2 =
+    byLogY && !byLibreOffice
+      ? goTogether(
+          points.map(([, y]) => y),
+          xs.map(at),
+        )
+      : fit.r2;
   return {
     points: over(at, CURVE_STEPS),
     terms: { of: kind, c, b },
-    ...(fit.r2 === undefined ? {} : { rSquared: fit.r2 }),
+    ...(r2 === undefined ? {} : { rSquared: r2 }),
   };
 }
 
