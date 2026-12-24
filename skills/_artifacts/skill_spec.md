@@ -7245,6 +7245,24 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### A justified line squeezed as LibreOffice does — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** under `'libreoffice'` a justified line of a Word 2013+ document (compatibility mode 15) takes one word more where
+  its blanks can give up a quarter of their width for it. Ream did so under `'word'` alone.
+- **In LibreOffice 26.8** (its pages of the probes shrink14, shrink15, qA, qC, qD and our lsq1; its source agrees, portxt.cxx):
+  - the bound is Word's, a quarter, to a twip; `both` and `distribute` alike, the last line of a paragraph too, mode 14 never;
+  - a narrow word is weighed otherwise: with s the share each blank gives up and e the share each blank of the shorter line
+    would gain, it stays where e ≥ 1.7·s/(1 − s). Word asks e ≥ 2s. 36 sets, each limit within 0.12 pt;
+  - a line with a tab among its words is not squeezed, one after a list's label is;
+  - nor is a line that has no blank left without the word.
+- **Not followed:** the width of a blank is that of the run the line breaks in (seen only where blanks differ in size), and a
+  narrow word in a run of its own is kept by no rule we could name (kept to 4.3 pt over, not from 4.5 to 6.3, kept to 7.5).
+- **`'ream'`** keeps its own total fit, whose blanks give up as much as 30 % in every mode.
+- **Corpus:** 5 of 177 files with justified text. tdf130088.docx: 48 of LibreOffice's 48 lines (16 before) and its one page (two
+  before); F17-justified-text.docx: 50 of 50 (1) and its one page (two); bug65649.docx 23.96 → 16.98 pt; none further.
+- **Since:** every version up to 1.40.1. **Checks:** `tests/word-justify-squeeze.test.ts`.
+- **Skills:** none; no option changes. **Docs:** none.
+
 ### The blanks of a justified line by their width — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** in a justified line of a Word file whose blanks are of several widths (kerned, of two sizes or two faces) each is

@@ -28,9 +28,11 @@ import { FORBIDDEN_BREAK, FORCED_BREAK } from '@/core/line-breaker/knuth-plass';
  * @param options    `shrink`: a line fits when its natural width, less what
  *                   its glue and boxes may shrink, is within the target, and squeezing
  *                   it is the better fit than stretching the line one break
- *                   shorter — how Word 2013 and later fill a justified line
- *                   (see `WORD_SPACE_SHRINK` and {@link squeezeBeatsStretch}).
- *                   Off, the glue's shrink is not looked at. `measure`: the
+ *                   shorter — how Word 2013 and later fill a justified line, and
+ *                   LibreOffice one of theirs, each by a weighing of its own
+ *                   (see `WORD_SPACE_SHRINK` and {@link SQUEEZE_BEATS}).
+ *                   Off, the glue's shrink is not looked at. `mayShrink`: whether
+ *                   the line from `start` to a break is one that shrinks. `measure`: the
  *                   natural width of a line its items' sum does not give
  *                   ({@link LineMeasure}). `passes`: whether an opportunity is
  *                   none on the line begun at `start`, as one inside a word the
@@ -46,7 +48,8 @@ export function greedyBreakLines(
   items: ReadonlyArray<Item>,
   lineWidths: number | ReadonlyArray<number>,
   options: {
-    readonly shrink?: boolean;
+    readonly shrink?: SqueezedBy;
+    readonly mayShrink?: (start: number, breakAt: number) => boolean;
     readonly measure?: LineMeasure;
     readonly passes?: (start: number, breakAt: number, line: number) => boolean;
     readonly sides?: ReadonlySet<number>;
@@ -71,7 +74,7 @@ export function greedyBreakLines(
     const it = items[i]!;
     widthBefore[i + 1] = widthBefore[i]! + (it.type === 'penalty' ? 0 : it.width);
     shrinkBefore[i + 1] =
-      shrinkBefore[i]! + (options.shrink === true && it.type !== 'penalty' ? (it.shrink ?? 0) : 0);
+      shrinkBefore[i]! + (options.shrink && it.type !== 'penalty' ? (it.shrink ?? 0) : 0);
   }
 
   // Natural width of the line [start, b): a penalty at b adds its own width
@@ -86,9 +89,10 @@ export function greedyBreakLines(
   };
   // How much the line [start, b) may shrink, without the space that goes at its end.
   const shrinkOf = (start: number, b: number): number => {
+    if (options.mayShrink?.(start, b) === false) return 0;
     const [last, item] = [items[b - 1], items[b]!];
     const cut = item.type === 'penalty' && item.width < 0 && last?.type === 'box';
-    const dropped = cut && options.shrink === true ? (last.shrink ?? 0) : 0;
+    const dropped = cut && options.shrink ? (last.shrink ?? 0) : 0;
     return shrinkBefore[b]! - shrinkBefore[start]! - dropped;
   };
   // Whether the line [start, b) fits the target, as tight as it may be set; one
@@ -103,7 +107,12 @@ export function greedyBreakLines(
     if (natural <= target || before < 0) return true;
     const shorter = naturalWidth(start, before, line);
     if (shorter >= natural) return true;
-    return squeezeBeatsStretch(natural - target, shrink, target - shorter, shrinkOf(start, before));
+    return SQUEEZE_BEATS[options.shrink ?? 'word'](
+      natural - target,
+      shrink,
+      target - shorter,
+      shrinkOf(start, before),
+    );
   };
 
   // Same feasibility convention as Knuth-Plass: a non-forbidden penalty, or a
@@ -210,3 +219,35 @@ function squeezeBeatsStretch(
 ): boolean {
   return 2 * over * shortShrink <= room * shrink;
 }
+
+/**
+ * The same choice as LibreOffice 26.8 makes it in a document of Word 2013 and
+ * later: the stretch counts 1.7 times less than the squeeze. With a space of
+ * the longer line giving up the share s of itself, and one of the shorter line
+ * having the share e more, the word stays where 1 + e/1.7 is at least 1/(1 − s).
+ * The same two probes, 22 sets, each within 0.1 pt. A line whose shorter part
+ * has no space is not squeezed (our probe lsq1).
+ *
+ * @param over       How far the longer line's natural width is past the target.
+ * @param shrink     How much its spaces may shrink, a quarter of their width.
+ * @param room       How far the shorter line's natural width is short of it.
+ * @param shortShrink How much the shorter line's spaces may shrink.
+ * @returns True to keep the word on the line, squeezed.
+ */
+function squeezeBeatsWeighedStretch(
+  over: number,
+  shrink: number,
+  room: number,
+  shortShrink: number,
+): boolean {
+  const share = over / (4 * shrink);
+  return shortShrink > 0 && room * (1 - share) >= 1.7 * 4 * share * shortShrink;
+}
+
+/** Whose weighing decides on a line that fits only squeezed. */
+export type SqueezedBy = 'word' | 'libreoffice';
+
+const SQUEEZE_BEATS: Readonly<Record<SqueezedBy, typeof squeezeBeatsStretch>> = {
+  word: squeezeBeatsStretch,
+  libreoffice: squeezeBeatsWeighedStretch,
+};

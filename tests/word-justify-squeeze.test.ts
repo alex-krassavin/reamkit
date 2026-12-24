@@ -14,6 +14,9 @@
 // of the shorter line would need (probes qA, qC, qD, ~/Pictures/ream-probe/fn-sq,
 // Word for Mac, 2026-12-16: Arial at 8, 11 and 22 pt, 5 to 20 spaces, words of
 // 1.8 to 37 pt, each threshold to a twip).
+// LibreOffice squeezes by the same quarter in such a document, and weighs the
+// stretch 1.7 times less than the squeeze (its pages of the same probes, and of
+// lsq1 for tabs, lists and lines of one space; 26.8, 2026-12-25).
 
 import { readFileSync } from 'node:fs';
 
@@ -21,8 +24,9 @@ import { describe, expect, it } from 'vitest';
 
 import { buildDoc } from './fixtures/build-doc';
 import { buildDocxFromBody } from './fixtures/build-docx';
+import type { LayoutProfile } from '@/layout/styled-layout';
 import type { Line } from '@/layout/page-doc';
-import type { Item } from '@/core/line-breaker';
+import type { Item, SqueezedBy } from '@/core/line-breaker';
 import { Ream } from '@/core/converter/ream';
 import { FontRegistry, createFontMeasure, parseTtf } from '@/core/font';
 import { flowRenderOptions } from '@/core/converter/project';
@@ -40,15 +44,19 @@ const measure = (text: string): number => face.textWidthPt(text, SIZE);
 const settings = (mode: number): string =>
   `<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${mode}"/></w:compat>`;
 
-/** Every line of the document (a .docx body, or a .doc), laid out under the 'word' profile. */
-function lines(body: string | Uint8Array, mode = 15): Array<Line> {
+/** Every line of the document (a .docx body, or a .doc), laid out under a profile. */
+function lines(
+  body: string | Uint8Array,
+  mode = 15,
+  layoutProfile: LayoutProfile = 'word',
+): Array<Line> {
   const flow = Ream.parse(
     typeof body === 'string' ? buildDocxFromBody(body, { settingsXml: settings(mode) }) : body,
   ).flow;
   const laid = layoutStyledDocument(flow.body, {
     registry,
     ...flowRenderOptions(flow),
-    layoutProfile: 'word',
+    layoutProfile,
   });
   return laid.pages.flatMap((page) =>
     page.commands
@@ -103,8 +111,8 @@ function docParagraph(short: number): Uint8Array {
 }
 
 /** How many words the paragraph's first line holds. */
-const firstLineWords = (body: string | Uint8Array, mode = 15): number =>
-  text(lines(body, mode)[0]!).split(' ').length;
+const firstLineWords = (body: string | Uint8Array, mode = 15, profile?: LayoutProfile): number =>
+  text(lines(body, mode, profile)[0]!).split(' ').length;
 
 describe('greedy breaking that counts the shrink of its glue', () => {
   const box = (width: number): Item => ({ type: 'box', width });
@@ -122,8 +130,8 @@ describe('greedy breaking that counts the shrink of its glue', () => {
   const items = [box(10), glue(4, 1), box(10), glue(4, 1), box(10), ...end];
 
   it('keeps a word a squeeze makes room for', () => {
-    expect(greedyBreakLines(items, 36, { shrink: true })).toHaveLength(1);
-    expect(greedyBreakLines(items, 35.9, { shrink: true })).toHaveLength(2);
+    expect(greedyBreakLines(items, 36, { shrink: 'word' })).toHaveLength(1);
+    expect(greedyBreakLines(items, 35.9, { shrink: 'word' })).toHaveLength(2);
   });
 
   it('breaks at the natural width without it', () => {
@@ -152,11 +160,18 @@ describe('a squeeze weighed against breaking before the word (6b)', () => {
    * `base` words of `filler`, the kept word and (unless it ends the paragraph)
    * a tail, on a line `over` points narrower than the line keeping the word.
    */
-  function keeps(base: number, filler: number, kept: number, over: number, tail = true): boolean {
+  function keeps(
+    base: number,
+    filler: number,
+    kept: number,
+    over: number,
+    tail = true,
+    shrink: SqueezedBy = 'word',
+  ): boolean {
     const words = [...Array.from({ length: base }, () => filler), kept, ...(tail ? [2 * N] : [])];
     const items = words.flatMap((w, i) => (i === 0 ? [box(w)] : [space, box(w)]));
     const width = base * filler + kept + base * SP - over;
-    const breaks = greedyBreakLines([...items, ...end], width, { shrink: true });
+    const breaks = greedyBreakLines([...items, ...end], width, { shrink });
     // The first line ends at the glue after the kept word, or before it.
     return breaks[0] === 2 * base + 1 || (!tail && breaks.length === 1);
   }
@@ -185,6 +200,23 @@ describe('a squeeze weighed against breaking before the word (6b)', () => {
   it('weighs the paragraph’s last word the same way (qD)', () => {
     expect(keeps(11, 4 * N, 2 * N, 5.381, false)).toBe(true);
     expect(keeps(11, 4 * N, 2 * N, 5.431, false)).toBe(false);
+  });
+
+  it('is weighed by LibreOffice in a way of its own', () => {
+    const kept = (...line: readonly [number, number, number, number]): boolean =>
+      keeps(...line, true, 'libreoffice');
+    // It keeps a narrow word longer than Word does, and a wide one less long.
+    expect(kept(11, 4 * N, I, 2.06)).toBe(true);
+    expect(kept(11, 4 * N, I, 2.14)).toBe(false);
+    expect(kept(11, 4 * N, 3 * N, 7.2)).toBe(true);
+    expect(kept(11, 4 * N, 3 * N, 7.3)).toBe(false);
+    expect(kept(5, 4 * N, 2 * I, 2.93)).toBe(true);
+    expect(kept(5, 4 * N, 2 * I, 3.02)).toBe(false);
+    expect(kept(11, 4 * N, 6 * N, 8.401)).toBe(true);
+    expect(kept(11, 4 * N, 6 * N, 8.501)).toBe(false);
+    // The line left without it has no space to stretch.
+    expect(kept(1, 4 * N, 4 * N, 0.1)).toBe(false);
+    expect(keeps(1, 4 * N, 4 * N, 0.1)).toBe(true);
   });
 
   it('sets a docx paragraph’s narrow last word down where the squeeze would not beat breaking', () => {
@@ -228,6 +260,22 @@ describe("a justified line under the 'word' profile (PT-1753)", () => {
     expect(firstLineWords(docParagraph(spaces * 0.2))).toBe(K - 1);
     // Given its room, the line keeps all K words.
     expect(firstLineWords(docParagraph(-0.5))).toBe(K);
+  });
+
+  it('is squeezed under the libreoffice profile too, but for one with a tab in it', () => {
+    const kept = (body: string, mode = 15): number => firstLineWords(body, mode, 'libreoffice');
+    expect(kept(paragraph('both', spaces * 0.2))).toBe(K);
+    expect(kept(paragraph('distribute', spaces * 0.2))).toBe(K);
+    expect(kept(paragraph('both', spaces * 0.28))).toBe(K - 1);
+    expect(kept(paragraph('both', spaces * 0.2), 14)).toBe(K - 1);
+    expect(kept(paragraph('left', spaces * 0.2))).toBe(K - 1);
+    // A tab of 36pt before the words, and as much more room for them.
+    const right = Math.round((451.3 - 36 - (natural - spaces * 0.2)) * 20);
+    const tabbed = paragraph('both', 0)
+      .replace(/w:right="-?\d+"\/>/, `w:right="${right}"/>`)
+      .replace('<w:r>', '<w:r><w:tab/></w:r><w:r>');
+    expect(kept(tabbed)).toBe(K - 1);
+    expect(firstLineWords(tabbed)).toBe(K);
   });
 
   it('is drawn pulled in to the measure, no further than Word squeezes', () => {

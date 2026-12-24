@@ -238,10 +238,10 @@ describe('the shrink of a box', () => {
   ];
 
   it('counts where the line may shrink, but not that of the space its end takes away', () => {
-    expect(greedyBreakLines(words(0), 16, { shrink: true })).toEqual([3, 5]);
+    expect(greedyBreakLines(words(0), 16, { shrink: 'word' })).toEqual([3, 5]);
     expect(greedyBreakLines(words(0), 17)).toEqual([1, 3, 5]);
     // The last box's space goes with the break: 10 + 9, and the first may give up 2.
-    expect(greedyBreakLines(words(-1), 17, { shrink: true })).toEqual([3, 5]);
-    expect(greedyBreakLines(words(-1), 16.5, { shrink: true })).toEqual([1, 3, 5]);
+    expect(greedyBreakLines(words(-1), 17, { shrink: 'word' })).toEqual([3, 5]);
+    expect(greedyBreakLines(words(-1), 16.5, { shrink: 'word' })).toEqual([1, 3, 5]);
   });
 });

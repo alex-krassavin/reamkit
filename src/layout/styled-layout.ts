@@ -78,7 +78,7 @@ import type { SlideFace } from '@/core/fonts/slide-face-lines';
 import type { WordFontEntry } from '@/core/fonts/word-substitute';
 import type { Hyphenator } from '@/core/hyphenation';
 import type { PreparedImage } from '@/core/images';
-import type { Item, LineMeasure } from '@/core/line-breaker';
+import type { Item, LineMeasure, SqueezedBy } from '@/core/line-breaker';
 import type { Loss, Pt, ResourceId } from '@/core/ir';
 import type {
   ResolvedParagraphProperties,
@@ -586,9 +586,10 @@ interface WordBreaking {
   readonly standsIn?: (word: Token) => boolean;
   /**
    * [MS-DOCX] `compatibilityMode` 15 — a justified line takes one more word
-   * when squeezing its spaces by up to {@link WORD_SPACE_SHRINK} makes it fit.
+   * when squeezing its spaces by up to {@link WORD_SPACE_SHRINK} makes it fit:
+   * by whose weighing, where it does.
    */
-  readonly shrinkJustified: boolean;
+  readonly squeezedBy?: SqueezedBy;
   /**
    * §17.3.3.29 — a soft hyphen in a word that runs against its paragraph (a
    * `w:rtl` run in a left-to-right one, a run without it in a `w:bidi` one,
@@ -603,7 +604,6 @@ interface WordBreaking {
 const NO_WORD_BREAKING: WordBreaking = {
   cutAnyWord: false,
   headroom: 0.1,
-  shrinkJustified: false,
   softHyphenByDirection: false,
 };
 
@@ -720,12 +720,20 @@ function wordBreakingOf(
         word.kind === 'text' && !measuredAsItself(options, word.resolvedRun.fontFamily.ascii),
     };
   }
+  const squeezes = options.typesetBy === 'word' && (options.compatibilityMode ?? 0) >= 15;
+  if (
+    options.layoutProfile === 'libreoffice' &&
+    squeezes &&
+    (inShape ?? 'text box') === 'text box'
+  ) {
+    return { ...NO_WORD_BREAKING, squeezedBy: 'libreoffice' };
+  }
   if (options.layoutProfile !== 'word' || options.typesetBy !== 'word') return NO_WORD_BREAKING;
   const cutAnyWord = inShape !== 'drawing' && inShape !== 'fitted';
   return {
     cutAnyWord,
     headroom: cutAnyWord ? 0 : NO_WORD_BREAKING.headroom,
-    shrinkJustified: (options.compatibilityMode ?? 0) >= 15,
+    ...(squeezes ? { squeezedBy: 'word' as const } : {}),
     softHyphenByDirection: true,
   };
 }
@@ -16669,6 +16677,16 @@ function withGapShrink(entries: ReadonlyArray<StreamEntry>): (item: Item, i: num
   };
 }
 
+/** Whether the words of a line have no tab among them; one after a list's label is not. */
+function holdsNoTab(entries: ReadonlyArray<StreamEntry>): (start: number, end: number) => boolean {
+  const tabsBefore = [0];
+  for (const { token } of entries) {
+    const tab = token?.kind === 'text' && token.tab === true && token.listMarker !== true;
+    tabsBefore.push(tabsBefore.at(-1)! + (tab ? 1 : 0));
+  }
+  return (start, end) => tabsBefore[start] === tabsBefore[end];
+}
+
 /** A token with this much space after it, to where the next one begins. */
 function widened(tok: TextToken, gapPt: number): TextToken {
   const gapAfterPt = (tok.gapAfterPt ?? 0) + gapPt;
@@ -17127,7 +17145,7 @@ function paragraphItemStream(
               shrink:
                 !squeeze || rigid
                   ? 0
-                  : breaking.shrinkJustified
+                  : breaking.squeezedBy
                     ? tok.widthPt * WORD_SPACE_SHRINK
                     : tok.widthPt * GLUE_SHRINK_RATIO,
             }
@@ -18291,14 +18309,15 @@ function wrap(
   // when squeezing its spaces makes it fit (see WORD_SPACE_SHRINK). Breaking
   // at the natural width, F17-justified-text.docx set each of its sixteen
   // items in four lines where Word sets three, and took two pages for one.
-  const squeezed = breaking.shrinkJustified && justified;
+  const squeezed = justified ? breaking.squeezedBy : undefined;
   // The sides the first-fit pass left blank, and the width of their word.
   const skipped = lineWidths?.refused ?? new Map<number, number>();
   const breaks =
     total !== undefined && !total.ratios.includes(Infinity)
       ? total.breaks
-      : greedyBreakLines(squeezed ? items.map(withGapShrink(entries)) : items, widths, {
-          shrink: squeezed,
+      : greedyBreakLines(squeezed === 'word' ? items.map(withGapShrink(entries)) : items, widths, {
+          ...(squeezed ? { shrink: squeezed } : {}),
+          ...(squeezed === 'libreoffice' ? { mayShrink: holdsNoTab(entries) } : {}),
           ...(measure ? { measure } : {}),
           passes: insideUnit(entries, sides),
           ...(sides ? { sides: new Set(sides.keys()), skipped } : {}),
