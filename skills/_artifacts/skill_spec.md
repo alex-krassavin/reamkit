@@ -1748,6 +1748,19 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Lines on Word's document grid stand on it in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
+
+- **Change:** where a section has a grid of lines (§17.6.5 `w:docGrid`), a line in HTML is as many of its rows high as the letters
+  need, or what the paragraph's spacing makes of one row where that is more, as on the page (`onGridRows` of the layout). Not where
+  the paragraph is off it (§17.3.1.32 `w:snapToGrid`) or states a height exactly, and in a table only where the document says so
+  (§17.15.3 `w:adjustLineHeightInTable`).
+- **How:** `emitSections` and `gridLinePt` in src/html/html-writer.ts.
+- **Measured** in Chrome as in the entries below: 150 such paragraphs in 14 files, 4.78 pt off in the mean and now 0.00.
+- **Outputs:** HTML of 15 of 1133 Word files. No other output.
+- **Known:** notes stand at the end of an HTML page and on no grid, where on the page they stand on their section's.
+- **Skills, docs:** none names the grid.
+- **Checks:** tests/html-grid-lines.test.ts, four, three of which fail on the code before.
+
 ### A line stated "at least" so high grows with its letters in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
 
 - **Change:** `w:lineRule="atLeast"` (§17.3.1.33) is the larger of the height it states and the letters' own line in HTML. It was

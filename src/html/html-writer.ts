@@ -178,6 +178,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
     ...(slides ? { slides } : {}),
     ...(flow.typesetBy === 'word' ? { isWord: true } : {}),
     ...(flow.typesetBy === 'excel' ? { isExcel: true } : {}),
+    ...(flow.adjustLineHeightInTable ? { gridInCells: true } : {}),
     resources: flow.resources,
     losses,
     notes,
@@ -222,7 +223,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
   if (flow.pageBackgroundFill?.kind === 'picture') losePicture(ctx, BEHIND_THE_PAGES);
 
   if (sheets) emitSheets(out, flow, ctx);
-  else for (const el of flow.body) emitBlock(out, el, ctx);
+  else emitSections(out, flow, ctx);
 
   emitNotesSection(out, flow.footnotes, ctx.notes.footnotes, ctx.notes.labels.footnote, 'fn', ctx);
   emitNotesSection(out, flow.endnotes, ctx.notes.endnotes, ctx.notes.labels.endnote, 'en', ctx);
@@ -397,6 +398,10 @@ interface EmitCtx {
   readonly isPlaced?: true;
   /** The height of a worksheet cell's one line, where its letters are taller than the row. */
   readonly linePt?: number;
+  /** How far apart the rows of the document grid are, where the text stands on one (§17.6.5). */
+  readonly rowPt?: number;
+  /** The cells of a table stand on it too (§17.15.3 `w:adjustLineHeightInTable`). */
+  readonly gridInCells?: true;
   /** The letters the lines of the paragraph being written are as high as (lineLetters). */
   readonly letters?: Letters;
   /** The metafiles drawn so far: one that comes again is shown again, not written again. */
@@ -414,6 +419,16 @@ interface EmitCtx {
   readonly isWord?: true;
   /** …and a workbook's. */
   readonly isExcel?: true;
+}
+
+/** A document's text, section by section: each has its own document grid (§17.6.5). */
+function emitSections(out: Array<string>, flow: FlowDoc, ctx: EmitCtx): void {
+  let section = 0;
+  flow.body.forEach((el, i) => {
+    while (section < flow.sections.length - 1 && i >= flow.sections[section]!.endIndex) section++;
+    const rowPt = flow.sections[section]?.properties.gridLinePitchPt;
+    emitBlock(out, el, ctx.isWord && rowPt !== undefined ? { ...ctx, rowPt } : ctx);
+  });
 }
 
 /**
@@ -1123,7 +1138,9 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
 
   // A line of a worksheet's cell is as high as its row leaves it (linePt).
   const letters = ctx.surface ? undefined : lineLetters(p, ctx);
-  const style = paragraphCss(resolved, ctx.linePt, letters);
+  const onGrid = letters && resolved.snapToGrid !== false && ctx.rowPt;
+  const linePt = onGrid ? gridLinePt(resolved, letters, onGrid) : ctx.linePt;
+  const style = paragraphCss(resolved, linePt, letters);
   const dir = resolved.bidi ? ' dir="rtl"' : '';
   // §17.13.6.2 — a referenced bookmark anchors here. The first name becomes
   // the element id; additional ones ride as empty anchor spans.
@@ -1209,6 +1226,23 @@ function lineLetters(p: Paragraph, ctx: EmitCtx): Letters {
     tallestPt,
     line: Math.max(...heights) / tallestPt,
   };
+}
+
+/**
+ * How high a line on the document grid is: as many of its rows as the letters need at
+ * single spacing, or what the paragraph's spacing makes of one row where that is more, as
+ * the page has it (§17.6.5, `onGridRows` of the layout).
+ *
+ * @returns Its height in points, or `undefined` where the paragraph states one exactly.
+ */
+function gridLinePt(
+  { spacingLine, spacingLineRule }: ResolvedParagraphProperties,
+  { line, tallestPt }: Letters,
+  rowPt: number,
+): number | undefined {
+  if (spacingLineRule === 'exact') return undefined;
+  const rows = Math.ceil((line * tallestPt) / rowPt - 1e-6) * rowPt;
+  return Math.max(rows, spacingLineRule === 'auto' ? (spacingLine / 12) * rowPt : spacingLine);
 }
 
 const isNoteMark = (r: Run): boolean =>
@@ -1569,6 +1603,8 @@ function textHtml(text: string): string {
 // ---------------------------------------------------------------------------
 
 function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
+  const { rowPt: _off, ...offGrid } = ctx;
+  const inCells: EmitCtx = ctx.gridInCells ? ctx : offGrid;
   const css: Array<string> = [];
   const fixed = table.properties.layout === 'fixed';
   const columns = ctx.isWord ? askedColumns(table) : table.grid.map((widthPt) => ({ widthPt }));
@@ -1683,7 +1719,7 @@ function emitTable(out: Array<string>, table: Table, ctx: EmitCtx): void {
       // Its text goes over its neighbours' grounds as well, on either side.
       const runsOver =
         (room !== undefined || textAcross > 0) && frozen !== undefined && ri < frozen.rows;
-      emitCell(out, cell, table, ctx, {
+      emitCell(out, cell, table, inCells, {
         ...(lean ? { lean } : {}),
         ...(cell.properties.turnedText
           ? {
