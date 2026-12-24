@@ -67,6 +67,7 @@ import {
 import { cropInFrame, pictureInFrame } from '@/core/drawingml/picture-frame';
 import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
+import { wordlessLineProps } from '@/pptx/blank-line';
 import { inPaintOrder } from '@/pptx/paint-order';
 import { behindPicture } from '@/pptx/picture-back';
 import { DEFAULT_TAB_PT } from '@/pptx/placeholder-cascade';
@@ -328,10 +329,7 @@ function flowParagraph(para: PptParagraph, pictures: BulletReader): BodyElement 
   const text = paragraphText(para);
   // The mark has a line to itself in an empty paragraph, which draws no bullet,
   // and after a line break at the end: a line as tall as the mark.
-  const mark =
-    para.mark && (text.length === 0 || text.endsWith('\n'))
-      ? toRun(para.mark).properties
-      : undefined;
+  const mark = wordlessLineProps(para.runs.map(toRun), para.mark && toRun(para.mark).properties);
   return {
     kind: 'paragraph',
     paragraph: {

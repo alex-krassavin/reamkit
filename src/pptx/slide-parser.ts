@@ -108,6 +108,7 @@ import {
   withStatedDirection,
 } from '@/word/drawing-parser';
 import { drawingFormulas, formulaSide } from '@/pptx/drawing-formula';
+import { wordlessLineProps } from '@/pptx/blank-line';
 import { behindPicture } from '@/pptx/picture-back';
 import {
   DEFAULT_TAB_PT,
@@ -1666,6 +1667,12 @@ function parseSlideParagraph(
     : (runs[runs.length - 1]?.properties ?? marks.previous ?? defaults);
   marks.previous = mark;
   const empty = runs.length === 0;
+  // The mark's properties belong to the PARAGRAPH (§17.3.1.31 `w:pPr/w:rPr`
+  // is the same idea): an empty run carries no token, so a blank line took the
+  // layout's 12pt default rather than the size its level gives it — and a deck
+  // that spaces its bullets with blank lines set them a third too close
+  // (GeomLec1). So did a line of blanks alone, whose size is theirs.
+  const markProps = wordlessLineProps(runs, mark);
   if (refs?.undrawn) tellOfParagraph(pPr, runs, refs.undrawn);
 
   // §21.1.2.2.7 — marL is the text's left margin, @indent the first-line/hang.
@@ -1726,14 +1733,6 @@ function parseSlideParagraph(
     });
   }
 
-  // The mark's properties belong to the PARAGRAPH (§17.3.1.31 `w:pPr/w:rPr`
-  // is the same idea): an empty run carries no token, so a blank line took the
-  // layout's 12pt default rather than the size its level gives it — and a deck
-  // that spaces its bullets with blank lines set them a third too close
-  // (GeomLec1).
-  // …and so does the line a break at the paragraph's end leaves to the mark.
-  const markProps: RunProperties | undefined =
-    empty || runs[runs.length - 1]!.text.endsWith('\n') ? mark : undefined;
   // The size of the paragraph's TEXT, not its bullet's: a bullet three times
   // the size of its 18 pt text took 20 % before as 12.96 pt where PowerPoint
   // leaves 4.32, with the bullet or without (probe i8m).

@@ -5358,6 +5358,21 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Open:** two upright cells that share an edge at equal weight: Excel draws the earlier one's rule, Ream the
   later one's.
 
+### A line of blanks alone on a slide — 2026-12-24, reamkit 1.40.1 (v1 after Corbel and Candara)
+
+- **Before:** the line was 13.2 pt tall, 11 pt type's, whatever the size of its blanks: the layout measures a line with no word on it by
+  the paragraph's mark, and the deck reader gave it a mark only for an empty paragraph or after a break at the end.
+- **Now** it is as tall as its tallest blank (`wordlessLineProps` in `src/pptx/blank-line.ts`), whatever `a:endParaRPr` (§21.1.2.2.3)
+  says, and so is one after a paragraph's last break; tabs and no-break spaces count as blanks. With nothing on it the line is as
+  tall as the mark, as before. The same in a `.ppt` and in a shape of a sheet.
+- **From LibreOffice:** ten boxes (`.git/wip-slides/probes/blank1.pptx`) step as its do, within 0.1 pt. PowerPoint wasn't asked.
+- **Counted:** 21 of 2283 corpus files have such a line in DrawingML; with the `.ppt` decks 19 files change, none its page count, and
+  words move on 8 pages of 6 decks (42474-2.ppt, HowWeRefactor, 2411-Performance_Up, testPPT, GeomLec1, aascu 5864), each to where
+  LibreOffice has them.
+- **Open:** in HTML a paragraph of plain blanks takes no height in a browser.
+- **Skills, docs:** none; the size of a blank line is spoken of in neither.
+- **Checks:** `tests/slide-blank-lines.test.ts`, 5 cases, 4 fail on the code before.
+
 ### Corbel and Candara in Carlito — 2026-12-24, reamkit 1.40.1 (v1 after the words of a .ppt shape)
 
 - **Before:** both went by class, in Arimo. Over the words of the corpus' decks Arimo is wider than their four cuts by 4, 11, 7
