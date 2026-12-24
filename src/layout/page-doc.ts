@@ -212,8 +212,10 @@ export interface TextToken {
    */
   readonly gap?: true;
   /**
-   * How much of `widthPt` is the space Word puts between this token's last letter and the
-   * next token's first (see `withScriptGaps`). The end of a line has none.
+   * How much of `widthPt` stands between this token's last letter and the next token's
+   * first, and is not in the face's own widths: the space Word puts between two scripts (see
+   * `withScriptGaps`), and what the pairs of a kerned blank take away. The end of a line has
+   * none.
    */
   readonly gapAfterPt?: number;
   /**

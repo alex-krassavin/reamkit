@@ -6664,6 +6664,16 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### Kerned blanks of a slide in the PDF — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** in a PDF the words after a kerned blank stand where the page was laid out. The layout counted the pairs a
+  blank makes with the letters beside it (Arial's blank and A, 0.055 em), but a line set in one text matrix was drawn by
+  the face's own widths, so each such blank pushed the rest of its line to the right. SVG and pictures were right.
+- **Since:** the kerning of slides (v1, 23.12.2026). No release has the fault.
+- **How:** the pairs are the blank's `gapAfterPt`, which every writer places token by token already.
+- **Checks:** `tests/slide-kerning.test.ts` reads the place of the letter back from the PDF.
+- **Skills, docs:** none; no option changes.
+
 ### The space beside East Asian letters in Word files — 2026-12-24, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** Word parts East Asian letters from the Latin letters and digits beside them (`w:autoSpaceDE`, `w:autoSpaceDN`,

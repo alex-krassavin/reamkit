@@ -15088,7 +15088,7 @@ function tokenPiece(tok: TextToken, text: string, from: number, widthPt: number)
     ...rest,
     text,
     widthPt: widthPt + gap,
-    ...(gap > 0 ? { gapAfterPt: gap } : {}),
+    ...(gap !== 0 ? { gapAfterPt: gap } : {}),
     isPiece: true,
     ...charColoursOf(charColorsHex, tok.resolvedRun.colorHex, from, to),
     ...writtenOf(writtenAs === undefined ? undefined : [...writtenAs], text, from, to),
@@ -15632,6 +15632,7 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
         if (plan.charColorsHex || plan.writtenAs) at += t.tab ? 1 : [...piece.text].length;
         const start = offset;
         offset += piece.text.length;
+        const pairsPt = t.isSpace ? blankPairsPt(plan, start, text, piece.face) : 0;
         const token: TextToken = {
           kind: 'text',
           text,
@@ -15656,9 +15657,8 @@ function tokenizePlansLtr(plans: ReadonlyArray<RunPlan>): Array<Token> {
           ...(plan.risePt !== undefined ? { risePt: plan.risePt } : {}),
           ...(plan.raisePt !== undefined ? { raisePt: plan.raisePt } : {}),
           ...(plan.lineSizePt !== undefined ? { lineSizePt: plan.lineSizePt } : {}),
-          widthPt:
-            measureRunText(plan, text, piece.face) +
-            (t.isSpace ? blankPairsPt(plan, start, text, piece.face) : 0),
+          widthPt: measureRunText(plan, text, piece.face) + pairsPt,
+          ...(pairsPt !== 0 ? { gapAfterPt: pairsPt } : {}),
           bidiLevel: 0,
         };
         tokens.push(token);
@@ -15923,7 +15923,9 @@ function blankPairsPt(plan: RunPlan, at: number, text: string, face: RunFace): n
   const [before, after] = [beside(at - 1), beside(at + text.length)];
   if (before === '' && after === '') return 0;
   const width = (s: string): number => measureRunText(plan, s, face);
-  return width(before + text + after) - width(before) - width(text) - width(after);
+  const pairs = width(before + text + after) - width(before) - width(text) - width(after);
+  // Three sums and a fourth of the same advances differ in their last bits.
+  return Math.abs(pairs) < 1e-6 ? 0 : pairs;
 }
 
 // BiDi-aware tokenization — splits each run on whitespace boundaries AND on

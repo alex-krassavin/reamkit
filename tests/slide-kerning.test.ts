@@ -10,7 +10,7 @@ import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
 import type { BuiltFace } from '@/core/font';
 import type { LayoutProfile } from '@/layout/styled-layout';
-import type { TextLineItem } from '@/layout/page-doc';
+import type { Line, TextLineItem } from '@/layout/page-doc';
 import { FontRegistry, buildTrueType, createFontMeasure, parseTtf } from '@/core/font';
 import { kerningScript, pairKerning } from '@/core/font/pair-kerning';
 import { Ream } from '@/core/converter/ream';
@@ -81,26 +81,29 @@ const box = (rPr: string, words: string): string =>
   `</p:txBody></p:sp>`;
 const style = (attributes: string): string => `<a:lvl1pPr><a:defRPr ${attributes}/></a:lvl1pPr>`;
 
-/** How wide a document's first line comes out, its blanks included. */
-function lineWidth(
+/** A document's first line of words. */
+function lineOf(
   document: Uint8Array,
   face = PLAIN,
   profile: { readonly layoutProfile?: LayoutProfile } = {},
-): number {
+): Line {
   const { flow } = Ream.parse(document);
   const laid = layoutStyledDocument(flow.body, {
     registry: FontRegistry.fromBytes({ regular: face }),
     ...flowRenderOptions(flow),
     ...profile,
   });
-  const line = laid.pages
+  return laid.pages
     .flatMap((p) => p.commands)
     .find(
       (c): c is TextLineItem =>
         c.type === 'line' && c.line.tokens.some((t) => t.kind === 'text' && /[AV]/.test(t.text)),
     )!.line;
-  return line.tokens.reduce((sum, t) => sum + t.widthPt, 0);
 }
+
+/** How wide it comes out, its blanks included. */
+const lineWidth = (...document: Parameters<typeof lineOf>): number =>
+  lineOf(...document).tokens.reduce((sum, t) => sum + t.widthPt, 0);
 const deck = (rPr: string, words: string, defaultTextStyle = style('sz="2000"')): Uint8Array =>
   buildPptx([box(rPr, words)], { layoutMaster: {}, defaultTextStyle });
 
@@ -133,6 +136,21 @@ describe('kerning on a slide', () => {
     // V, blank, A: 600 + 250 + 600 less 30 and 40.
     expect(lineWidth(deck('kern="1200"', 'V A'))).toBeCloseTo(27.6, 6);
     expect(lineWidth(deck('', 'V A'))).toBeCloseTo(29, 6);
+  });
+
+  it('leaves a blank without pairs as wide as it is, to the last bit', () => {
+    const tokens = lineOf(deck('kern="1200" spc="-1"', 'A A A')).tokens;
+    expect(tokens.map((t) => (t.kind === 'text' ? t.gapAfterPt : 0))).toEqual([
+      undefined,
+      expect.closeTo(-0.8, 6),
+      undefined,
+      expect.closeTo(-0.8, 6),
+      undefined,
+    ]);
+    const plain = lineOf(deck('kern="1200" spc="-1"', 'V V V')).tokens;
+    expect(plain.filter((t) => t.kind === 'text' && t.gapAfterPt !== undefined)).toHaveLength(2);
+    const none = lineOf(deck('kern="1200" spc="-1"', 'A V A')).tokens;
+    expect(none.filter((t) => t.kind === 'text' && t.gapAfterPt !== undefined)).toHaveLength(1);
   });
 
   it('is unknown to a .ppt', () => {
@@ -169,6 +187,19 @@ describe('kerning on a slide', () => {
     expect(await htmlOf(deck('kern="1200"', 'AVA'))).toMatch(/;font-kerning:normal">AVA</);
     const letter = buildDocxFromBody('<w:p><w:r><w:t>AVA</w:t></w:r></w:p>');
     expect(await htmlOf(letter)).not.toContain('font-kerning');
+  });
+
+  it('has the letter after a blank stand in the PDF where it was measured', async () => {
+    // In 20 pt: V is 12 wide and the blank 5, less 0.6 and 0.8 for its two pairs.
+    const after = async (rPr: string): Promise<number> => {
+      const file = PdfFile.parse(
+        await Ream.parse(deck(rPr, 'V A')).convert('pdf', { fonts: { regular: PLAIN } }),
+      );
+      const runs = extractPageText(file, file.pages()[0]!);
+      const at = (text: string): number => runs.find((r) => r.text.includes(text))!.x;
+      return at('A') - at('V');
+    };
+    expect(await after('kern="1200"')).toBeCloseTo(15.6, 2);
   });
 
   it('draws both kinds of run from one face in the file', async () => {
