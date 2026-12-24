@@ -57,6 +57,23 @@ const STRIPS = 32;
  */
 const SLOPE = { least: 0.465, lit: 0.368, squarely: (38 * Math.PI) / 180 } as const;
 const UNDERSIDE = 0.4;
+/** A front or a back that is turned from the light. */
+const TURNED_AWAY = 0.4;
+
+/**
+ * Where the light comes from in a box that is turned: over the end of the categories or their
+ * beginning, and on to the fronts of its bodies or their backs. A box turned by just 90, 180
+ * or 270 degrees is lit as before it passes them (our probe ch21); at right angles it shows
+ * its fronts however it is turned.
+ */
+function lightOn(view: ChartView3D): { readonly end: boolean; readonly front: boolean } {
+  const { sinY, cosY } = sinesOf(view);
+  return { end: sinY > -1e-5, front: view.rightAngles === true || cosY > -1e-5 };
+}
+
+/** How bright the front of a body is, or its back. */
+const frontLight = (view: ChartView3D, side: 'front' | 'back'): number =>
+  lightOn(view).front === (side === 'front') ? FACES.front : TURNED_AWAY;
 
 const middleOf = ([from, to]: Span): number => (from + to) / 2;
 /** How far off a span is that the eye looks at from outside it. */
@@ -120,9 +137,9 @@ export function facesOfBar(bar: SolidBar, sight: SolidSight): Array<SolidFace> {
       at(1, ...b),
       at(1, ...a),
     ];
-    const front = FACES.front + LEANING_LIGHT * lean;
-    add(side([-1, -1], [1, -1]), front);
-    add(side([1, 1], [-1, 1]), front);
+    const leaning = LEANING_LIGHT * lean;
+    add(side([-1, -1], [1, -1]), frontLight(sight.view, 'front') + leaning);
+    add(side([1, 1], [-1, 1]), frontLight(sight.view, 'back') + leaning);
     add(side([-1, 1], [-1, -1]), lying ? FACES.beneath : left);
     add(side([1, -1], [1, 1]), lying ? FACES.top : FACES.side);
   }
@@ -279,7 +296,7 @@ export function facesOfSlabs<T>(
       ...places.map(({ x, top }): BoxPoint => [x, top, near]),
       ...[...places].reverse().map(({ x, base }): BoxPoint => [x, base, near]),
     ];
-    fronts.push({ points, share: FACES.front, of });
+    fronts.push({ points, share: frontLight(sight.view, near === z[0] ? 'front' : 'back'), of });
   }
   return [
     ...behind
@@ -335,8 +352,11 @@ function isAbove(eye: SeenBox['eye'], [a, b]: ReadonlyArray<BoxPoint>): boolean 
 
 function topLight([a, b]: ReadonlyArray<BoxPoint>, { view, shape }: SolidSight): number {
   const falls = Math.atan2((a![1] - b![1]) * shape.height, b![0] - a![0]);
-  const toTheRight = sinesOf(view).sinY < 0 ? -falls : falls;
-  return SLOPE.least + SLOPE.lit * Math.max(0, Math.cos(toTheRight - SLOPE.squarely));
+  const { end } = lightOn(view);
+  // At right angles the light stays where it is, and what is turned from it is as dark as a bar's left side.
+  if (view.rightAngles && !end && falls < 0) return FACES.squareLeft;
+  const toTheLight = end || view.rightAngles ? falls : -falls;
+  return SLOPE.least + SLOPE.lit * Math.max(0, Math.cos(toTheLight - SLOPE.squarely));
 }
 
 /** A run with a place more wherever its top passes through its base, so that no piece of it is twisted. */

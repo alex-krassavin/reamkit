@@ -1768,6 +1768,20 @@ function pushBoxWalls(
   pushWall(walls, floor, chart.floor, chart.floor ? chart.floor.line : FLOOR_RULE, light(floor));
 }
 
+/** How much further than to a square a box is taken to be turned, in degrees. */
+const HAIR = 1e-4;
+
+/**
+ * A view turned by just 90, 180 or 270 degrees as Excel prints it (our probe ch21): as if by a
+ * hair more, so that the wall at the side stands on the left and the names along the depth on
+ * the right. LibreOffice has it so at 180 only.
+ */
+function turnedPast(view: ChartView3D, { byLibreOffice }: LaidChart): ChartView3D {
+  const { rotX, rotY, rightAngles } = view;
+  const isSquare = byLibreOffice ? rotY === 180 : rotY > 0 && rotY < 360 && rotY % 90 === 0;
+  return isSquare && !rightAngles && Math.abs(rotX) < 90 ? { ...view, rotY: rotY + HAIR } : view;
+}
+
 /** How bright the wall beside a 3-D box or its floor is, of its fill: as a bar's side or top is that is turned the same way. */
 const wallLight = (
   chart: LaidChart,
@@ -4387,7 +4401,8 @@ const standPast = (
  * apart and never 1.333. Along a lying one they stand 3.6 of it apart and never
  * 3, whatever they say; what is drawn lies between, not measured closer. A logarithmic
  * axis is labelled at more than ten: the twelve powers of our probe ch15a, 15.4 pt apart,
- * though not by LibreOffice.
+ * though not by LibreOffice. An upright one of less than two labels' height has one interval
+ * (`perspTilt75` of our probe ch21), and two there.
  */
 const intervalsThatFit = (
   axisPt: number,
@@ -4395,7 +4410,9 @@ const intervalsThatFit = (
   lies: boolean,
   { valAxisLogBase, byLibreOffice }: Pick<AxisEnds, 'valAxisLogBase' | 'byLibreOffice'>,
 ): number => {
-  const fit = Math.max(2, Math.floor(axisPt / (lies ? 3.3 * sizePt : 1.1 * lineHeight(sizePt))));
+  const least = lies || byLibreOffice ? 2 : 1;
+  const linePt = lies ? 3.3 * sizePt : 1.1 * lineHeight(sizePt);
+  const fit = Math.max(least, Math.floor(axisPt / linePt));
   return valAxisLogBase === undefined || byLibreOffice ? Math.min(10, fit) : fit;
 };
 
@@ -6731,9 +6748,9 @@ const OFF_SLANT = { least: 0.5, line: 0.11, slant: 0.42, on: 0.8 } as const;
 /** An edge that rises more steeply stands upright; names of series stand closer to it than others. */
 const UPRIGHT_SLANT = 10;
 const SERIES_OFF_UPRIGHT = 0.61;
-/** How high the line of a series' name is, of its size: as many are named as whole ones stand along their axis. */
+/** How high the line of a name beside a slanting edge is, of its size. */
 const SERIES_LINE = 1.28;
-/** …on the left of a box, where two charts of ours have one name fewer. */
+/** …on the left of a box, where three charts of ours have one name fewer. */
 const SERIES_LINE_LEFT = 1.35;
 /** How far the names of the series reach past a box at its side, over their own width, in shares of their size. */
 const SERIES_GAP = 0.573;
@@ -6859,6 +6876,7 @@ function layBox(
         catFace,
       )
     : 0;
+  let rowsWidth = rowNames ? widestOf(rowNames, serFace) : 0;
   const widestValue = valNamed ? widestOf(values.map(plan.formatValue), valFace) : 0;
 
   // How the edges along the box's width and into its depth lie on the page, seen from afar.
@@ -6936,8 +6954,7 @@ function layBox(
       most.push(uprightLabels.width + sideGap(uprightLabels.face.sizePt));
     if (footLabels && footSide === side)
       most.push(footLabels.width + sideGap(footLabels.face.sizePt));
-    if (rowNames && deepSide === side)
-      most.push(widestOf(rowNames, serFace) + SERIES_GAP * serFace.sizePt);
+    if (rowNames && deepSide === side) most.push(rowsWidth + SERIES_GAP * serFace.sizePt);
     return Math.max(...most);
   };
   const titlesAt = (side: 1 | -1): number =>
@@ -7016,19 +7033,38 @@ function layBox(
       box = laid();
     }
   }
+  const deepEdge = (): BoxEdge => ({
+    at: (share) => box.at(deepAt.x, deepAt.up, share),
+    ...(deepSide ? { side: deepSide } : {}),
+  });
+  const namesOfRows: NamesBeside = {
+    step: seriesAxis?.labelStep,
+    linePt: (deepSide === -1 ? SERIES_LINE_LEFT : SERIES_LINE) * serFace.sizePt,
+    offUpright: SERIES_OFF_UPRIGHT,
+  };
+  // Only the names that are shown need room: S9 of ten, not S10 (our probe ch21).
+  if (rows && rowNames && deepSide && !own && !chart.byLibreOffice) {
+    const shown = namedBeside(deepEdge(), rows.places, serFace.sizePt, namesOfRows);
+    const width = widestOf(
+      shown.map((place) => rowNames[place] ?? ''),
+      serFace,
+    );
+    if (width < rowsWidth) {
+      rowsWidth = width;
+      box = laid();
+    }
+  }
   const { at, shape } = box;
-  // Of the two upright edges on its side the one further out.
+  // Of the two upright edges on its side the one further out, as if seen from afar: at 180° the
+  // one at the back, though it is the nearer to the middle of the page (our probe ch21).
   const uprightEdge = (x: number, side: 1 | -1): BoxEdge => {
-    const [front, back] = [at(x, 0.5, near.z)[0], at(x, 0.5, far.z)[0]];
-    const z = (back - front) * side > 1e-6 ? far.z : near.z;
+    const isBackOut = (far.z - near.z) * into![0] * side > 0;
+    const z = isBackOut ? far.z : near.z;
     return { at: (share) => at(x, share, z), side };
   };
   const upright = uprightEdge(uprightX, uprightSide);
   const foot = fromBelow ? undefined : footEdge(lying ? 0 : crossing);
-  const deep: BoxEdge | undefined =
-    rows && !fromBelow
-      ? { at: (share) => at(deepAt.x, deepAt.up, share), ...(deepSide ? { side: deepSide } : {}) }
-      : undefined;
+  const deep = rows && !fromBelow ? deepEdge() : undefined;
   const [valueEdge, categoryEdge] = lying ? [foot, upright] : [upright, foot];
   const besideBox = uprightEdge(namedX, namedSide);
   const [valueNames, categoryNames] = lying
@@ -7136,20 +7172,20 @@ function layBox(
   else if (categoryNames && catNamed)
     pushNamesBeside(labels, categoryNames, { places: categories, text: catText }, catFace, {
       step: chart.catLabelStep,
+      ...(chart.byLibreOffice
+        ? {}
+        : {
+            linePt: (categoryNames.side === -1 ? SERIES_LINE_LEFT : SERIES_LINE) * catFace.sizePt,
+          }),
     });
   if (deep && rowNames && rows) {
     const { places } = rows;
     const text = (place: number): string => rowNames[place] ?? '';
-    const step = seriesAxis?.labelStep;
-    const beside = {
-      step,
-      linePt: (deep.side === -1 ? SERIES_LINE_LEFT : SERIES_LINE) * serFace.sizePt,
-      offUpright: SERIES_OFF_UPRIGHT,
-    };
-    if (deep.side) pushNamesBeside(labels, deep, { places, text }, serFace, beside);
+    if (deep.side) pushNamesBeside(labels, deep, { places, text }, serFace, namesOfRows);
     else {
       const width = (t: string): number => widthIn(measure, t, serFace);
       const slot = lengthOf(deep) * places.slot;
+      const { step } = namesOfRows;
       const fit = { text, count: places.count, sizePt: serFace.sizePt, width, slot, step };
       const shown = fitAxisNames({
         ...fit,
@@ -7167,7 +7203,7 @@ function layBox(
     const places = { count: values.length, shareOf: (i: number) => shareOf(values[i]!) };
     if (valueNames.side)
       for (const [i] of values.entries())
-        labels.push(nameBeside(valueNames, places.shareOf(i), text(i), valFace));
+        labels.push(nameBeside(valueNames, places.shareOf(i), text(i), valFace, sideGap(1), true));
     else {
       const shown = values.map((_, index) => ({ index, lines: [text(index)] }));
       pushNamesUnder(labels, valueNames, places, { angleDeg: 0, shown }, valFace);
@@ -7313,6 +7349,8 @@ function pushNamesUnder(
  * A name beside an edge of a box: clear of the edge, which may run on past it where it slants.
  *
  * @param offUpright How far it stands off an edge that stands upright, in shares of its size.
+ * @param isValue    Whether it is one of the value axis, which stands so far off however the
+ *                   edge slants (`perspTilt75` and `perspBelow60` of our probe ch21).
  */
 function nameBeside(
   edge: BoxEdge,
@@ -7320,6 +7358,7 @@ function nameBeside(
   text: string,
   face: TextFace,
   offUpright = sideGap(1),
+  isValue = false,
 ): ChartLabel {
   const [x, y] = edge.at(share);
   const side = edge.side ?? 1;
@@ -7328,7 +7367,7 @@ function nameBeside(
   const runsOn = Math.max(0, ...ends.map(([end]) => (end - x) * side)) / face.sizePt;
   const { least, line, slant: flat, on } = OFF_SLANT;
   const off =
-    slant > UPRIGHT_SLANT || lengthOf(edge) < 1
+    isValue || slant > UPRIGHT_SLANT || lengthOf(edge) < 1
       ? offUpright
       : least + Math.min(line + flat / slant, on * runsOn);
   return {
@@ -7340,41 +7379,62 @@ function nameBeside(
   };
 }
 
+/** How the names beside an edge of a box are thinned out. */
+interface NamesBeside {
+  /** The step their author gave them. */
+  readonly step: number | undefined;
+  /** The line each takes along an edge that slants, in points; absent, its own whatever the edge. */
+  readonly linePt?: number;
+  readonly offUpright?: number;
+}
+
 /**
- * Names beside an edge of a box, as many as there are lines for.
- *
- * @param options The step their author gave them, and whether a name is left out whose steps
- *                do not all lie within the axis: with one of two series a line, S1 alone of three.
+ * The places named beside an edge of a box. Along one that slants each while they stand a line
+ * apart, or else every second, and further apart where three lines would stand on one: Excel
+ * names every second of 6, 8, 10 and 12 series (our probes ch19 and ch21). The last goes where
+ * not all of its places are on the axis, unless each of the names has a line: with two or three
+ * series on two lines S1 stands alone.
  */
+function namedBeside(
+  edge: BoxEdge,
+  { count, slot, steps, edges }: CategoryPlaces,
+  sizePt: number,
+  { step, linePt }: NamesBeside,
+): ReadonlyArray<number> {
+  const [from, to] = [edge.at(0), edge.at(1)];
+  const rise = Math.abs(to[1] - from[1]);
+  const line = lineHeight(sizePt);
+  const every = (apart: number): Array<number> =>
+    Array.from({ length: Math.ceil(count / apart) }, (_, i) => i * apart);
+  if (steps) return (steps.find((s) => s.apart * rise * slot >= line) ?? steps.at(-1)!).at;
+  if (step !== undefined) return every(step);
+  // Seen from straight above the axis stands upright, and its names are taken as any other's.
+  if (linePt === undefined || Math.abs(to[0] - from[0]) <= 0.5)
+    return every(Math.max(1, Math.ceil(line / Math.max(1e-3, rise * slot) - 1e-6)));
+  const evenRise =
+    10 * Math.min(...[0, 0.9].map((s) => Math.abs(edge.at(s + 0.1)[1] - edge.at(s)[1])));
+  const lines = linePt / Math.max(1e-3, evenRise * slot);
+  const apart = lines > 1 ? Math.max(2, Math.floor(lines)) : 1;
+  const named = every(apart);
+  const isLastWhole = named.length * apart <= (edges ? count - 1 : count);
+  if (named.length > 1 && !isLastWhole && named.length * linePt > rise) named.pop();
+  return named;
+}
+
+/** Names beside an edge of a box, those of {@link namedBeside}. */
 function pushNamesBeside(
   labels: Array<ChartLabel>,
   edge: BoxEdge,
   { places, text }: { readonly places: CategoryPlaces; readonly text: (place: number) => string },
   face: TextFace,
-  {
-    step,
-    linePt,
-    offUpright,
-  }: { readonly step: number | undefined; readonly linePt?: number; readonly offUpright?: number },
+  beside: NamesBeside,
 ): void {
-  const [from, to] = [edge.at(0), edge.at(1)];
-  const rise = Math.abs(to[1] - from[1]);
-  const slot = Math.max(1e-3, rise * places.slot);
-  const line = lineHeight(face.sizePt);
-  const { count, steps } = places;
-  const dated = steps?.find((s) => s.apart * slot >= line) ?? steps?.at(-1);
-  // Seen from straight above the axis stands upright, and its names are taken as any other's.
-  const slants = Math.abs(to[0] - from[0]) > 0.5;
-  const fitting =
-    linePt && slants
-      ? Math.ceil(count / Math.max(1, Math.floor(rise / linePt)))
-      : Math.max(1, Math.ceil(line / slot - 1e-6));
-  const apart = step ?? fitting;
-  const every = Array.from({ length: Math.ceil(count / apart) }, (_, i) => i * apart);
-  for (const place of dated?.at ?? every) {
-    const name = text(places.fromEnd ? count - 1 - place : place);
-    const share = places.shareOf(places.fromEnd ? count - 1 - place : place);
-    if (name !== '') labels.push(nameBeside(edge, share, name, face, offUpright));
+  const { count, fromEnd } = places;
+  for (const named of namedBeside(edge, places, face.sizePt, beside)) {
+    const place = fromEnd ? count - 1 - named : named;
+    const name = text(place);
+    if (name !== '')
+      labels.push(nameBeside(edge, places.shareOf(place), name, face, beside.offUpright));
   }
 }
 
@@ -7411,7 +7471,7 @@ function buildSolidScene(
   const view: ChartView3D =
     perspective === undefined
       ? { ...angles, rightAngles: true, perspective: 0 }
-      : { ...angles, perspective };
+      : turnedPast({ ...angles, perspective }, chart);
   const isBars = chart.type === 'bar';
   const behind = standsBehind(chart);
   const stacked = !behind && (chart.grouping === 'stacked' || chart.grouping === 'percentStacked');
@@ -7750,7 +7810,7 @@ function buildSurfaceScene(
 
   const size = [wPt, hPt] as const;
   const plan: BoxPlan = {
-    view: seen,
+    view: turnedPast(seen, chart),
     categories: placesOf(columns, true, chart.catAxisReversed),
     rows: { places: placesOf(series.length, true), names },
     scaleOver,

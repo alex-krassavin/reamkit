@@ -7921,6 +7921,26 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### 3-D boxes turned to a square, and the names along their depth — 2026-12-24, after reamkit 1.40.1
+
+- **Measured** in Excel for Mac 16.118's print of our probe `ch21`, eighteen 3-D charts, beside those of `ch3`, `ch7b`, `ch13`, `ch18` and `ch19`:
+  - **Turned by just 90, 180 or 270 degrees** in perspective a box is drawn as if by a hair more: the wall at the side on the left, the names along the depth on the right,
+    at 180 the values at the right back corner. We drew the mirror image of the wall and the names. LibreOffice has it so at 180 and as we had it at 90 and 270;
+    its profile follows that.
+  - **The light** is still that of before the square there: at 90 and 270 the backs of slabs and bars are 0.4 of their colour, their fronts 1. At right angles past 180 degrees
+    what rises on an area's top is 0.4, as a bar's left side is. Between 70 and 110 degrees and between 250 and 290, where a back can be seen: **inferred**.
+  - **The upright axis** stands at the edge that would be further out seen from afar. We compared the two in perspective, which differs at 180 only among our probes; near 0 and 180: **inferred**.
+  - **Names along the depth:** all while each has a line of 1.28 of its size (1.35 on the left), else every second, of 6, 8, 10 and 12 series alike, though the lines overlap by a third.
+    We named every third. More than three lines on one: every third and so on, **inferred**. The last goes where its places run past the axis, unless every name has a line, as before.
+    Categories along the depth go by the same: a, c, e of five. LibreOffice names every second of 6 to 12 too, and all five categories; so its profile does.
+  - **Room** is kept for the names that are shown: S9 of ten series, not S10 (`rows10`, 4 pt).
+  - **The values** stand 0.93 of their size off their axis however it slants (`perspTilt75`, `perspBelow60`: we had them 4 pt nearer), and an axis shorter than two labels has one interval, not two.
+    That goes for every upright axis: in a flat chart so low **inferred**; no corpus file has one.
+- **Open:** `area8x4` of `ch18` has all eight names over each other in a box that is `rows8`'s but for its four categories. At 270 degrees Excel shades the end of a slab into the slope behind it.
+- **Counted:** 0 of the 71 corpus files with charts change in either profile.
+- **Docs, skills:** none.
+- **Checks:** `tests/chart-solids.test.ts` (7 more).
+
 ### Logarithmic axes of near values, bars under the crossing, names over an axis — 2026-12-24, after reamkit 1.40.1
 
 - **Measured** in Excel for Mac 16.118's print of our probe `ch21`, ten logarithmic charts and nine with names over their axis; 18 of the 19 have every word within 0.15 pt now:
@@ -8075,12 +8095,10 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   the entry on backward axes above.
 - **A chart with a data table, grouped categories, or series of another kind or on other axes** is drawn as before, plain; the loss says it.
 - **Open:**
-  - Eight series on an axis 50 pt high are all named by Excel (`area8x4`) and every second on one 37 pt high (`behind8Names`), where the lines that
-    fit are 3 and 2: we name every third. On the left one print of an axis 26.9 pt high has one name: a line is taken as 1.35 em there.
+  - On the left one print of an axis 26.9 pt high has one name: a line is taken as 1.35 em there. More names than have a line: in the entry on boxes turned to a square, above.
   - From straight above (`perspOver`) Excel piles the values' names up on one spot; ours are left out. In a chart 18 pt letters stand on (`rightLongNames`)
     the box is up to 1.3 pt too large.
-  - **Angles never met:** turns of just 90, 180 and 270 and those between 110 and 160 and past 340; tilts between 60 and 90 and under 15 below; right
-    angles with anything but 15 up and 20 or 340 round, or none.
+  - **Angles met since** (`ch21`): turns of 90, 135, 180, 270 and 350, tilts of 75 and of 60 below, right angles at 30/40, 45/10, 60/60, 15/90 and 15/200: all within 1.7 pt now.
 - **Counted:** 5 of 71 corpus files with charts change: 5864.pptx, whose labels stood in their columns; it, chart-dupe.docx and
   LIBRE_OFFICE-100610-0.pptx, whose authors set the inner rectangle of the plot, by up to 5 pt; the other two by tenths of a point. Under `'libreoffice'`
   two: 5864.pptx, whose labels stand over its columns there too, and tdf128207.docx by a tenth of a point. No corpus file has a chart in perspective, a "3-D Column", a ribbon or a slab, so these are proven on the probes alone.

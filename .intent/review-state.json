@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "5c8cfec921ca7593bf98c79be1fa080d25fcb010d9fecf89e9480b626f2a21f3",
+      "fingerprint": "ef76a0fae10844c50fade89efcc3588d02c3450cdf98678d6439034fd5c887da",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "12f71e99df9eda960af0bd459d8223c13c392ede1c80fe54d4e6fd9a29725bb5",
+        "skills/_artifacts/skill_spec.md": "4cbbe9a1c036962f74c265c16c94453e69c6fe813464d0167e12e37d79a71864",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "36780307c5bcb43b3794e6798fedfaa6b61df1b7",
+      "head": "cc2ee41b58386b7a637642a8792cfd868b2a651f",
       "outcome": "updated",
-      "reason": "the size of a diagram's words in HTML; no skill or guide names it",
+      "reason": "Put on top of 436ba7d as reviewed in 5abcb20; its spec entry is unchanged and no skill guidance is affected.",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 36780307c5bcb43b3794e6798fedfaa6b61df1b7"
+        "Changed: skills/_artifacts/skill_spec.md at cc2ee41b58386b7a637642a8792cfd868b2a651f"
       ]
     }
   }

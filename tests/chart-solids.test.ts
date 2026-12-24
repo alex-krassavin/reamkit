@@ -66,7 +66,7 @@ const xmlOf = ({
   const series = rows.map(
     (values, s) =>
       `<c:ser><c:idx val="${s}"/><c:order val="${s}"/><c:tx><c:v>S${s + 1}</c:v></c:tx>` +
-      `<c:spPr><a:solidFill><a:srgbClr val="${COLORS[s]}"/></a:solidFill></c:spPr>` +
+      `<c:spPr><a:solidFill><a:srgbClr val="${COLORS[s % COLORS.length]}"/></a:solidFill></c:spPr>` +
       `<c:cat><c:strLit>${listed(['a', 'b', 'c', 'd', 'e'])}</c:strLit></c:cat>` +
       `<c:val><c:numLit>${listed(values)}</c:numLit></c:val></c:ser>`,
   );
@@ -313,6 +313,66 @@ describe('the box of a 3-D chart, where Excel prints it', () => {
     expect(named(chartOf({ view: turned(340) }))).toEqual(['S1']);
   });
 
+  /** The values of our probe ch21, in so many rows of five. */
+  const rowsOf = (count: number): ReadonlyArray<ReadonlyArray<number>> =>
+    Array.from({ length: count }, (_, i) => [0, 1, 2, 3, 4].map((k) => ((i * 3 + k * 5) % 9) + 1));
+  const SEEN = '<c:rotX val="15"/><c:rotY val="20"/><c:rAngAx val="0"/><c:perspective val="30"/>';
+  const seenAt = (rotY: number): string => SEEN.replace('"20"', `"${rotY}"`);
+  const tilted = (rotX: number): string => SEEN.replace('"15"', `"${rotX}"`);
+  const freely = (parts: Parts, byLibreOffice = false): ChartScene => {
+    const xml = xmlOf({ tag: 'area', ...parts }).replace(/<c:majorUnit[^>]*>/, '');
+    return sceneOf(read(xml), byLibreOffice);
+  };
+  const namesIn = (scene: ChartScene, which: RegExp): ReadonlyArray<string> =>
+    scene.labels.flatMap(({ text }) => (which.test(text) ? [text] : []));
+
+  it('names every second of six to twelve series, and has room for those alone', () => {
+    const named = (rows: number, tag: Parts['tag'] = 'area'): ReadonlyArray<string> =>
+      namesIn(freely({ rows: rowsOf(rows), tag }), /^S\d+$/);
+    expect(named(6)).toEqual(['S1', 'S3', 'S5']);
+    expect(named(8)).toEqual(['S1', 'S3', 'S5', 'S7']);
+    expect(named(10)).toEqual(['S1', 'S3', 'S5', 'S7', 'S9']);
+    expect(named(12, 'bar')).toEqual(['S1', 'S3', 'S5', 'S7', 'S9', 'S11']);
+    // S9 ends 28 pt from the edge of the chart, as S7 would: no room is kept for S10.
+    const [x, y] = labelAt(freely({ rows: rowsOf(10) }), 'S9');
+    expect(Math.abs(x - 211.75)).toBeLessThan(1);
+    expect(Math.abs(y - 152.68)).toBeLessThan(1);
+  });
+
+  it.each([
+    [90, { S1: [70.62, 208.36], '10': [181.63, 17.32], a: [178.71, 136.84], e: [190.96, 188.2] }],
+    [180, { S3: [224.51, 175.48], '10': [218.12, 29.56], a: [196.82, 194.92], e: [37.06, 194.92] }],
+    [270, { S1: [161.91, 208.6], '9': [42.76, 47.56], a: [193.46, 188.44], e: [182.03, 138.52] }],
+  ] as const)('is turned by a hair more than %i degrees', (rotY, printed) => {
+    const scene = freely({ rows: rowsOf(3), view: seenAt(rotY) });
+    for (const [text, [x, y]] of Object.entries(printed)) {
+      const at = labelAt(scene, text);
+      expect(Math.abs(at[0] - x), text).toBeLessThan(1);
+      expect(Math.abs(at[1] - y), text).toBeLessThan(1);
+    }
+    // What runs into the depth has every second name there.
+    const along = rotY === 180 ? ['S1', 'S3'] : ['a', 'c', 'e'];
+    expect(namesIn(scene, rotY === 180 ? /^S/ : /^[a-e]$/)).toEqual(along);
+  });
+
+  it('is turned by just that in LibreOffice, but for the half of a turn', () => {
+    const sideOf = (rotY: number, text: string): number =>
+      labelAt(freely({ rows: rowsOf(3), view: seenAt(rotY) }, true), text)[0];
+    expect(sideOf(90, 'c')).toBeLessThan(125);
+    expect(sideOf(180, 'S1')).toBeGreaterThan(125);
+    expect(sideOf(270, 'c')).toBeLessThan(125);
+  });
+
+  it('has its values as far off their axis however it slants, two of them on a short one', () => {
+    const above = freely({ rows: rowsOf(3), view: tilted(75) });
+    expect(namesIn(above, /^\d+$/)).toEqual(['0', '10']);
+    expect(namesIn(freely({ rows: rowsOf(3), view: tilted(75) }, true), /^\d+$/)).toHaveLength(3);
+    const below = freely({ rows: rowsOf(3), view: tilted(-60) });
+    const ends = [labelAt(above, '10')[0], labelAt(above, '0')[0], labelAt(below, '0')[0]];
+    for (const [i, x] of [9.51, 29.06, 16.7].entries())
+      expect(Math.abs(ends[i]! - x)).toBeLessThan(0.6);
+  });
+
   it('has the first series at the back where their axis runs backwards, still named', () => {
     const [ahead, back] = [chartOf({}), chartOf({ backwards: 'ser' })].map((c) => sceneOf(c));
     const paintedLast = (scene: ChartScene): number => seriesOf(facesOf(scene).at(-1)!.fillHex);
@@ -377,6 +437,37 @@ describe('what stands in the box', () => {
     for (const [i, light] of sorted(right).entries())
       expect(light).toBeCloseTo(sorted(left)[i]!, 1);
     expect(right).not.toEqual(left);
+  });
+
+  it('is lit from the front and the end of the categories until it is turned past a square', () => {
+    // Each face of a slab by its series and how bright it is, of a chart one of whose sides shows.
+    const lit = (view: string): ReadonlyArray<string> => {
+      const scene = sceneOf(
+        chartOf({
+          tag: 'area',
+          view,
+          rows: [
+            [1, 9, 1],
+            [1, 9, 1],
+            [1, 9, 1],
+          ],
+        }),
+      );
+      const faces = facesOf(scene).map(
+        ({ fillHex }) => [seriesOf(fillHex), luma(fillHex!)] as const,
+      );
+      return [...new Set(faces.map(([of, light]) => `${of} ${light.toFixed(1)}`))].sort();
+    };
+    const at = (rotY: number): string => PERSPECTIVE.replace('"20"', `"${rotY}"`);
+    // Of 90 and 270 the first series shows its back and the last its front.
+    for (const rotY of [90, 270]) {
+      expect(lit(at(rotY))).toContain('0 0.4');
+      expect(lit(at(rotY))).not.toContain('0 1.0');
+      expect(lit(at(rotY))).toContain('2 1.0');
+    }
+    for (const rotY of [20, 135, 180, 200]) expect(lit(at(rotY))).toContain('0 1.0');
+    // At right angles what rises is as dark as a bar's left side where the box is turned to the left.
+    expect(lit(turned(200))).toEqual(expect.arrayContaining(['0 0.4', '0 1.0']));
   });
 
   it('is labelled over the front of a column and past the end of a bar that lies', () => {
