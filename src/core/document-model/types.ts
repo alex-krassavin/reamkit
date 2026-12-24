@@ -3709,11 +3709,13 @@ export interface Chart {
    * §21.2.2.134 `c:catAx/c:scaling/c:orientation` = `maxMin` — the category
    * axis runs the other way. A ranked bar chart is written this way so its
    * first row reads at the TOP (dataValidationTableRange.xlsx ranks 38 counties
-   * and we printed the ranking upside down).
+   * and we printed the ranking upside down). A scatter's lying axis runs from right to left.
    */
   readonly catAxisReversed?: boolean;
-  /** The same of the value axis: a radar's largest value stands at its centre, and the columns of a 3-D box hang from its top. */
+  /** The same of the value axis: columns hang from the top of the plot, and a radar's largest value stands at its centre. */
   readonly valAxisReversed?: boolean;
+  /** …and of the secondary one. */
+  readonly secondaryValAxisReversed?: boolean;
   /**
    * §21.2.2.33/§21.2.2.34 `c:catAx/c:crosses`, `c:crossesAt` — where along the
    * value axis the category axis lies, and so where bars grow from: at the

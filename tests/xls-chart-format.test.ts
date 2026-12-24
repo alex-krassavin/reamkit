@@ -590,6 +590,20 @@ describe('the groups and axes of an .xls chart', () => {
     ]);
   });
 
+  it('reads which way the axes of a scatter and of the second axis group run', () => {
+    const back = [valueRange([0, 0, 0, 0, 0], 0x015f)];
+    const scatter = chartOf({ kind: 'scatter', axes: [...axis(0, back), ...axis(1, [])] });
+    expect(scatter).toMatchObject({ catAxisReversed: true });
+    expect(scatter).not.toHaveProperty('valAxisReversed');
+    const second = chartOf({
+      kind: 'line',
+      series: [[inGroup(0)], [inGroup(1)]],
+      after: axisParent(1, ...axis(1, back), ...group(1, TYPES.line, [0, 0])),
+    });
+    expect(second).toMatchObject({ secondaryValAxisReversed: true });
+    expect(second).not.toHaveProperty('valAxisReversed');
+  });
+
   it('leaves out the trendlines and error bars, which are series too', () => {
     const chart = chartOf({
       series: [[], [rec(0x104b, new Uint8Array(28))], [rec(0x105b, new Uint8Array(14))]],

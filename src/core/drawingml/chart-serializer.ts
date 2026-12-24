@@ -998,6 +998,7 @@ function axesXml(chart: Copied, secondary: boolean): string {
       max: chart.secondaryValAxisMax,
       step: chart.secondaryValAxisMajorUnit,
       logBase: chart.secondaryValAxisLogBase,
+      reversed: chart.secondaryValAxisReversed,
       deleted: chart.secondaryValAxisDeleted,
       title: chart.secondaryValAxisTitle,
       titlePart: partOf(chart, 'secondaryValAxisTitle'),

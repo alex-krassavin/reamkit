@@ -1648,7 +1648,7 @@ function axesOf(
     ...(cat && type !== 'scatter' && cat.labelStep !== undefined
       ? { catLabelStep: cat.labelStep }
       : {}),
-    ...(cat?.categories?.reversed ? { catAxisReversed: true } : {}),
+    ...(cat?.categories?.reversed || xEnds?.reversed ? { catAxisReversed: true } : {}),
     ...(cat?.categories?.crossedAtMax ? { valAxisCrosses: 'max' } : {}),
     ...(cat ? { catAxisLine: cat.line } : {}),
     ...(cat?.deleted ? { catAxisDeleted: true } : {}),
@@ -1672,7 +1672,7 @@ function secondaryAxisOf(
   if (!val) return {};
   const title = titleOf(axisGroup, TITLE_OF_VALUES);
   const format = val.ifmt === undefined ? formats.secondary : formats.formatCode(val.ifmt);
-  const { min, max, majorUnit, logBase } = val.values ?? {};
+  const { min, max, majorUnit, logBase, reversed } = val.values ?? {};
   return {
     secondaryValAxisLine: val.line,
     ...(val.marks ? { secondaryValAxisMarks: val.marks } : {}),
@@ -1682,6 +1682,7 @@ function secondaryAxisOf(
     ...(max !== undefined ? { secondaryValAxisMax: max } : {}),
     ...(majorUnit !== undefined ? { secondaryValAxisMajorUnit: majorUnit } : {}),
     ...(logBase !== undefined ? { secondaryValAxisLogBase: logBase } : {}),
+    ...(reversed ? { secondaryValAxisReversed: true } : {}),
     ...(format ? { secondaryNumberFormat: format } : {}),
   };
 }

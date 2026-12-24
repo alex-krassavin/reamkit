@@ -633,7 +633,7 @@ export function parseChart(
     : undefined;
   // §21.2.2.134 — the category axis may run the other way, which is how a
   // ranked bar chart puts its first row at the top.
-  const catAxisReversed = !isScatter && axisOrientation(catRoleAx) === 'maxMin';
+  const catAxisReversed = axisOrientation(catRoleAx) === 'maxMin';
   // §21.2.2.33/§21.2.2.34/§21.2.2.207 — where the category axis crosses the
   // value axis, and where its labels stand.
   const catAxisCrosses = axisCrossing(catRoleAx);
@@ -904,6 +904,9 @@ export function parseChart(
     ...(secondaryValAxisMax !== undefined ? { secondaryValAxisMax } : {}),
     ...(secondaryValAxisMajorUnit !== undefined ? { secondaryValAxisMajorUnit } : {}),
     ...(secondaryValAxisLogBase !== undefined ? { secondaryValAxisLogBase } : {}),
+    ...(secondaryValAx && axisOrientation(secondaryValAx) === 'maxMin'
+      ? { secondaryValAxisReversed: true }
+      : {}),
     ...(secondaryNumberFormat ? { secondaryNumberFormat } : {}),
     ...(secondaryDeleted ? { secondaryValAxisDeleted: true } : {}),
     ...(xAxisMin !== undefined ? { xAxisMin } : {}),

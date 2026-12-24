@@ -7894,6 +7894,25 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### Value axes that run backwards in flat charts — 2026-12-24, after reamkit 1.40.1
+
+- **Change:** §21.2.2.130 `c:orientation` `maxMin` of a value axis was drawn by a radar and by a chart in a 3-D box only; every other chart ran forwards. Now
+  columns, lines and areas hang from the top of the plot, lying bars grow from its right, and a scatter's two axes each run as they say.
+  The least value, and with it what "low" and "autoZero" mean, is at the other end; names at a crossing stand on that side of their axis, and
+  "high" or a crossing at the greatest value has them at the foot. The secondary axis has a direction of its own (`Chart.secondaryValAxisReversed`), as a chart
+  of rain over a river's flow has. All three are read from an `.xls` as well (§2.4.341 ValueRange fReversed) and kept in a copy.
+- **A cluster** turns round with its category axis: the first series stands on the right, or at the top of lying bars. **Published** of Excel
+  ([Peltier](https://peltiertech.com/excel-plotted-my-bar-chart-upside-down/)) and drawn so by LibreOffice; clusters in a 3-D box **inferred** from it.
+- **Measured** in Excel's print of `back` (our probe `ch15a`, a logarithmic axis at 10 pt): the plot begins 25.1 pt under the chart's top and ends 11.1 pt over its
+  foot, as here. The names stand 1.29 pt higher over their axis than ours, though those over a 3-D box (`ch19`, `behindValBack`) stand where ours do to 0.25 pt:
+  **open** until `ch21-combo.xlsx`, which has ten such charts, is printed.
+- **Seen in LibreOffice** 26.8's print of `ch21` and drawn alike: `colBack`, `barBack`, `lineBack`, `areaBack`, `colBackNeg`, `colBothBack`, `colBackLabels`,
+  `scatterBackX`, `scatterBackY`, `scatterBackBoth`.
+- **Open:** whether the title of a category axis goes to the top with its names (left at the foot).
+- **Counted:** none of the 71 corpus files with charts changes, in either profile.
+- **Docs:** `scope.md`. **Skills:** none.
+- **Checks:** `tests/chart-backward-axes.test.ts` (14), `tests/xls-chart-format.test.ts` (1 more); all fail on the code before.
+
 ### Logarithmic axes by Excel's print, and names under an axis at the top — 2026-12-24, after reamkit 1.40.1
 
 - **Measured** in Excel for Mac 16.118's print of our probe `ch15a` (20 charts of 250 by 220 pt); what "Logarithmic axes" below inferred is put right by it:
@@ -7977,7 +7996,8 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   - **Titles of axes** stand beside their axis, wherever the box is in its room; the title of a series axis lies level unless it says `rot`.
   - **Drop lines** of ribbons and slabs are drawn, one a point.
 - **.xls:** §2.4.46 Chart3d gives a line and an area group their depth as well; bars that are not `fClustered` stand one behind another, lying ones too.
-- **Read for every chart:** a value axis that runs backwards (`maxMin`) is kept in the model and in a copy. Only a radar and a chart in this box draw it.
+- **Read for every chart:** a value axis that runs backwards (`maxMin`) is kept in the model and in a copy. Only a radar and a chart in this box drew it; the others do since
+  the entry on backward axes above.
 - **A chart with a data table, grouped categories, or series of another kind or on other axes** is drawn as before, plain; the loss says it.
 - **Open:**
   - Eight series on an axis 50 pt high are all named by Excel (`area8x4`) and every second on one 37 pt high (`behind8Names`), where the lines that
@@ -8231,7 +8251,7 @@ what was done:
 - **Not measured:** minor tick marks on a radar; a filled area past a stated end, held
   at the circle here; names of more than 24 categories, thinned here where they would
   run into each other. Word and PowerPoint are taken to draw as Excel does. The
-  reversed value axis of any other chart is still read as if it were not.
+  reversed value axis of the other charts has an entry of its own above.
 - **Skills:** none speaks of radars. `scope.md` says what rules their spokes.
 - **Checks:** `tests/chart-radar.test.ts`, 46 cases with Excel's own figures, and one in
   `tests/xls-chart-format.test.ts`.
@@ -8771,7 +8791,7 @@ what was done:
   - Corpus (some 380 files): 26 look different, all by their marks, most of
     them written by programs that leave the elements out. 64450.xlsx states its
     minor gridlines in a colour of no opacity: a chart's line in one is none.
-- **Open:** a scatter's reversed axes are not modelled; a secondary axis'
+- **Open:** a secondary axis'
   `c:tickLblPos` is not read. (The front plane of a 3-D chart, up to 8 pt from
   Excel's then, was measured on 2026-12-24.)
 

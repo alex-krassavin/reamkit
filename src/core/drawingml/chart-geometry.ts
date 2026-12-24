@@ -543,6 +543,10 @@ function fractionOf(v: number, s: Scale): number {
     : (v / 2 - s.min / 2) / (s.max / 2 - s.min / 2);
 }
 
+/** …and how far along the axis it stands, whose least value is at its far end where it runs backwards. */
+const placeOf = (v: number, s: Scale, back: boolean | undefined): number =>
+  back ? 1 - fractionOf(v, s) : fractionOf(v, s);
+
 /**
  * The most intervals Excel cuts a value axis into. A finer step than that is
  * widened to a 500th of the axis: its own PDF ran 0…26.25 by 0.0525 for steps
@@ -1956,6 +1960,10 @@ function buildFrame(
   const fromBelow = (opts.depth?.view.rotX ?? 0) < 0;
   // The head of a table under upright columns names them in the axis' place.
   const table = chart.dataTable && planTable(chart, nCats, horizontal, measure, wPt);
+  // §21.2.2.130 — a value axis that runs backwards has its least end over, or right of,
+  // the plot, and the names on that side of the axis they stand at (our probe ch15a).
+  const back = chart.valAxisReversed === true;
+  const [atLeast, atMost] = back ? (['end', 'start'] as const) : (['start', 'end'] as const);
   const labelsAt: 'start' | 'cross' | 'end' | 'none' =
     chart.catAxisDeleted === true ||
     chart.catTickLabelPos === 'none' ||
@@ -1963,14 +1971,15 @@ function buildFrame(
     (table && !horizontal)
       ? 'none'
       : chart.catTickLabelPos === 'low'
-        ? 'start'
+        ? atLeast
         : chart.catTickLabelPos === 'high'
-          ? 'end'
+          ? atMost
           : crossValue <= scale.min
-            ? 'start'
+            ? atLeast
             : chart.catAxisCrosses === 'max'
-              ? 'end'
+              ? atMost
               : 'cross';
+  const namesPast = labelsAt === 'end' || (labelsAt === 'cross' && back);
   // No <c:cat> means the categories are the point indices, which is what
   // Excel and Calc both label the axis with — an unlabelled category axis
   // leaves the bars standing on nothing.
@@ -2030,7 +2039,10 @@ function buildFrame(
   // kept for it inside the frame, or "80" is cut in two by the frame's edge.
   const tickHalf = (v: number | undefined): number =>
     horizontal && valLabelled && v !== undefined ? widthIn(measure, fmtVal(v), valFace) / 2 : 0;
-  const lastTickHalf = tickHalf(tickVals[tickVals.length - 1]);
+  const [firstTick, lastTick] = back
+    ? [tickVals.at(-1), tickVals[0]]
+    : [tickVals[0], tickVals.at(-1)];
+  const lastTickHalf = tickHalf(lastTick);
   const catLabelW = Math.min(wPt * 0.4, widestCat + sideGap(catFace.sizePt));
   const tickLabelW = valLabelled
     ? Math.max(0, ...roomed(scale).map((v) => widthIn(measure, fmtVal(v), valFace))) +
@@ -2065,7 +2077,7 @@ function buildFrame(
   const leftTitlePt = outer ? 0 : leftTitleBand;
   const tableEdge = tableMargins(chart, horizontal);
   const leftMargin = (bandPt: number, titlePt: number): number => {
-    const firstHalf = horizontal && labelsAt !== 'start' ? tickHalf(tickVals[0]) : 0;
+    const firstHalf = horizontal && labelsAt !== 'start' ? tickHalf(firstTick) : 0;
     const labelsPt = horizontal
       ? labelsAt === 'start'
         ? catLabelW
@@ -2096,7 +2108,6 @@ function buildFrame(
   // §21.2.2.25 — the names along a column chart's foot, fitted to its columns;
   // and its columns to them, where the first of them, turned, would run out of
   // the chart: the plot begins further in.
-  const catsAbove = labelsAt === 'end';
   const fitNames = (width: number): FittedNames =>
     fitAxisNames({
       text: catText,
@@ -2141,7 +2152,7 @@ function buildFrame(
         names,
         (t) => widthIn(measure, t, catFace),
         catFace.sizePt,
-        catsAbove,
+        namesPast,
         places.shareOf,
         [nameX0, nameX1],
         [
@@ -2165,8 +2176,8 @@ function buildFrame(
       bandPt,
       horizontal
         ? Math.max(far2 ? tick2H : 0, valLabelsAtEnd ? valDepth : 0)
-        : catsAbove
-          ? nameDepth
+        : labelsAt === 'end'
+          ? nameDepth + groupLevels.length * lineHeight(catFace.sizePt)
           : 0,
       upLeast,
       titlePt,
@@ -2226,7 +2237,7 @@ function buildFrame(
     SIDE_BASELINE_DROP +
     (depth && !chart.byLibreOffice ? lowerInBox('beside', sizePt) / sizePt : 0);
 
-  const alongAxis = (v: number): number => fractionOf(v, scale) * (horizontal ? plotW : plotH);
+  const alongAxis = (v: number): number => placeOf(v, scale, back) * (horizontal ? plotW : plotH);
   // What stands on nothing begins, on a logarithmic axis, where the other axis crosses it, or
   // as a share of a whole at the foot (our probe ch15a).
   const nothing = data.percent ? scale.min : crossValue;
@@ -2330,8 +2341,11 @@ function buildFrame(
   const cross2 = scale2 && crossedAt(ends2, scale2);
   const nothing2 = opts.second?.percent ? scale2?.min : cross2;
   const at2 = (v: number): number =>
-    fractionOf(ends2.valAxisLogBase !== undefined && v <= 0 ? nothing2! : v, scale2!) *
-    (horizontal ? plotW : plotH);
+    placeOf(
+      ends2.valAxisLogBase !== undefined && v <= 0 ? nothing2! : v,
+      scale2!,
+      chart.secondaryValAxisReversed,
+    ) * (horizontal ? plotW : plotH);
   if (scale2 && has2) {
     const units = valueUnits(scale2, chart.secondaryValAxisMarks, at2);
     const place = horizontal
@@ -2376,20 +2390,20 @@ function buildFrame(
       const gap = sideGap(catFace.sizePt);
       labels.push({
         text: cat,
-        x: x0 + across + (labelsAt === 'end' ? gap : -gap) + upright.dx,
+        x: x0 + across + (namesPast ? gap : -gap) + upright.dx,
         y:
           y0 +
           places.shareOf(c) * catLength -
           sideDrop(catFace.sizePt) * catFace.sizePt +
           upright.dy,
         ...catFace,
-        align: labelsAt === 'end' ? 'left' : 'right',
+        align: namesPast ? 'left' : 'right',
       });
     }
   }
   for (const { index, lines } of names?.shown ?? []) {
     lines.forEach((text, at) => {
-      const anchor = placeName(names!, catFace.sizePt, catsAbove, { at, of: lines.length });
+      const anchor = placeName(names!, catFace.sizePt, namesPast, { at, of: lines.length });
       labels.push({
         text,
         x: x0 + places.shareOf(index) * catLength + anchor.x,
@@ -2401,10 +2415,12 @@ function buildFrame(
     });
   }
   // Each outer level's groups, centred under the categories they span, a
-  // rule between one group and the next running down through the rows.
-  if (labelsAt !== 'none' && labelsAt !== 'end') {
+  // rule between one group and the next running through the rows.
+  if (labelsAt !== 'none') {
     groupLevels.forEach((groups, level) => {
-      const rowY = y0 + across - nameDepth - (level + 0.8) * lineHeight(catFace.sizePt);
+      const out = nameDepth + (level + (namesPast ? 0.2 : 0.8)) * lineHeight(catFace.sizePt);
+      const rowY = y0 + across + (namesPast ? out : -out);
+      const ruleY = rowY + catFace.sizePt * (namesPast ? 1 : -0.4);
       groups.forEach((group, i) => {
         const end = Math.min(nCats, groups[i + 1]?.start ?? nCats);
         if (end <= group.start) return;
@@ -2419,7 +2435,7 @@ function buildFrame(
           polylines.push({
             points: [
               [x0 + places.shareOf(group.start - 0.5) * catLength, y0 + across],
-              [x0 + places.shareOf(group.start - 0.5) * catLength, rowY - catFace.sizePt * 0.4],
+              [x0 + places.shareOf(group.start - 0.5) * catLength, ruleY],
             ],
             strokeHex: GRID_COLOR,
             widthPt: 0.75,
@@ -2450,7 +2466,7 @@ function buildFrame(
     lengthPt: catSpan,
     upright: horizontal,
     labels:
-      labelsAt === 'end' || (chart.catTickLabelPos === 'none' && chart.catAxisCrosses === 'max')
+      namesPast || (chart.catTickLabelPos === 'none' && (chart.catAxisCrosses === 'max') !== back)
         ? 1
         : -1,
     line: chart.catAxisLine,
@@ -3398,7 +3414,8 @@ function drawBars({ chart, f, size, measure }: Drawing, group: PlotGroup, into: 
         const series = chart.series[s]!;
         const len = run.at(series.values[c] ?? 0) - run.zero; // signed from zero line
         const look = barLook(chart, series, s, c, run.turnsUnder);
-        const along = slotStart + b * pitch;
+        // An axis that runs backwards turns the bars of a cluster round with their categories.
+        const along = slotStart + (chart.runsBack ? members.length - 1 - b : b) * pitch;
         if (horizontal) {
           const bx = f.x0 + run.zero + Math.min(0, len);
           put({ x: bx, y: along, w: Math.abs(len), h: barW, ...look }, s, 0, len, len);
@@ -3712,7 +3729,7 @@ function pushLineGroup(
     const bar =
       upDownBars && stood.length > 1 && first !== undefined && last !== undefined
         ? {
-            look: last >= first ? upDownBars.up : upDownBars.down,
+            look: stood.at(-1)!.top[c]! >= stood[0]!.top[c]! ? upDownBars.up : upDownBars.down,
             from: Math.min(first, last),
             to: Math.max(first, last),
           }
@@ -4031,15 +4048,20 @@ function scatterScene(
   // the file says elsewhere, and its labels beside it there, or at the plot's
   // edge (§21.2.2.207): Excel's PDF of our probe x9i. What the plot holds of
   // them asks for no room outside it.
-  const xCross = crossingShare(chart.catAxisCrosses, yScale);
-  const yCross = crossingShare(chart.valAxisCrosses, xScale);
-  const xLabelsAt = labelShare(chart.catTickLabelPos, xCross);
-  const yLabelsAt = labelShare(chart.valTickLabelPos, yCross);
+  const { catAxisReversed: xBack, valAxisReversed: yBack } = chart;
+  const xCross = crossingShare(chart.catAxisCrosses, yScale, yBack);
+  const yCross = crossingShare(chart.valAxisCrosses, xScale, xBack);
+  const xLabelsAt = labelShare(chart.catTickLabelPos, xCross, yBack);
+  const yLabelsAt = labelShare(chart.valTickLabelPos, yCross, xBack);
+  // …on the side of the other axis' least value, or past the plot where it is told to
+  // cross at the greatest.
+  const xPast = standPast(chart.catTickLabelPos, chart.catAxisCrosses, yBack);
+  const yPast = standPast(chart.valTickLabelPos, chart.valAxisCrosses, xBack);
   const outside = (labelsPt: number, share: number, reachPt: number): number =>
     share >= 1 ? 0 : Math.max(0, (labelsPt - share * reachPt) / (1 - share));
   const halfOf = (v: number | undefined): number =>
     xLabelled && v !== undefined ? widthIn(measure, fmtX(v), xFace) / 2 : 0;
-  const lastXHalf = halfOf(xTicks[xTicks.length - 1]);
+  const [firstX, lastX] = xBack ? [xTicks.at(-1), xTicks[0]] : [xTicks[0], xTicks.at(-1)];
   const own = innerPlot(chart, wPt, hPt);
   const outer = outerSides(chart, wPt, hPt);
   const margin = outer ? sideMargin : marginOf(chart);
@@ -4055,27 +4077,24 @@ function scatterScene(
   const footTitleBand = axisTitleBand(chart, 'catAxisTitle', false, measure);
   const [leftTitlePt, footTitlePt] = outer ? [0, 0] : [leftTitleBand, footTitleBand];
   const xDepth = xLabelled ? lineDepth(xFace.sizePt) : 0;
-  const lastHalf = yLabelsAt >= 1 ? 0 : lastXHalf;
-  const right =
-    wPt -
-    margin(sides.right, yLabelsAt >= 1 ? yLabelW : 0, lastHalf > 0 ? PLOT_MARGIN_PT : barePt) -
-    lastHalf;
-  const top = hPt - margin(sides.top, xLabelsAt >= 1 ? xDepth : 0, upLeast);
+  const clearOf = {
+    left: margin(sides.left, 0, LABEL_MARGIN_PT, leftTitlePt),
+    right: wPt - margin(sides.right, 0, LABEL_MARGIN_PT),
+    foot: margin(sides.foot, 0, LABEL_MARGIN_PT, footTitlePt),
+    top: hPt - margin(sides.top, 0, LABEL_MARGIN_PT),
+  };
+  const yOver = yPast ? outside(yLabelW, 1 - yLabelsAt, clearOf.right - clearOf.left) : 0;
+  const xOver = xPast ? outside(xDepth, 1 - xLabelsAt, clearOf.top - clearOf.foot) : 0;
+  const lastHalf = yOver > 0 ? 0 : halfOf(lastX);
+  const right = wPt - margin(sides.right, yOver, lastHalf > 0 ? PLOT_MARGIN_PT : barePt) - lastHalf;
+  const top = hPt - margin(sides.top, xOver, upLeast);
   // A side without the y labels keeps room for half of the x label there.
-  const yOutside = outside(
-    yLabelW,
-    yLabelsAt,
-    right - margin(sides.left, 0, LABEL_MARGIN_PT, leftTitlePt),
-  );
-  const firstHalf = yOutside > 0 ? 0 : halfOf(xTicks[0]);
+  const yOutside = yPast ? 0 : outside(yLabelW, yLabelsAt, right - clearOf.left);
+  const firstHalf = yOutside > 0 ? 0 : halfOf(firstX);
   const leftMargin = (bandPt: number, titlePt: number): number =>
     margin(bandPt, yOutside, firstHalf > 0 ? PLOT_MARGIN_PT : barePt, titlePt) + firstHalf;
   const x0 = own?.x0 ?? leftMargin(sides.left, leftTitlePt);
-  const xOutside = outside(
-    xDepth,
-    xLabelsAt,
-    top - margin(sides.foot, 0, LABEL_MARGIN_PT, footTitlePt),
-  );
+  const xOutside = xPast ? 0 : outside(xDepth, xLabelsAt, top - clearOf.foot);
   const footMargin = (bandPt: number, titlePt: number): number =>
     margin(bandPt, xOutside, upLeast, titlePt);
   const y0 = own?.y0 ?? footMargin(sides.foot, footTitlePt);
@@ -4094,8 +4113,10 @@ function scatterScene(
     if (x.step !== xScale.step || y.step !== yScale.step)
       return scatterScene(chart, wPt, hPt, measure, [plotW, upPt]);
   }
-  const xAt = (v: number): number => x0 + fractionOf(v, xScale) * plotW;
-  const yAt = (v: number): number => y0 + fractionOf(v, yScale) * plotH;
+  const alongX = (v: number): number => placeOf(v, xScale, xBack) * plotW;
+  const alongY = (v: number): number => placeOf(v, yScale, yBack) * plotH;
+  const xAt = (v: number): number => x0 + alongX(v);
+  const yAt = (v: number): number => y0 + alongY(v);
 
   pushChartTitle(labels, title, wPt, hPt, chart, measure);
   const sheet = [wPt, hPt] as const;
@@ -4113,8 +4134,8 @@ function scatterScene(
     pushAxisTitle(labels, chart, role, { side: room.side, beside, ...axis }, sheet, measure);
   }
   const plot: FrontPlane = { x0, y0, plotW, plotH };
-  const xUnits = valueUnits(xScale, chart.catAxisMarks, (v) => fractionOf(v, xScale) * plotW);
-  const yUnits = valueUnits(yScale, chart.valAxisMarks, (v) => fractionOf(v, yScale) * plotH);
+  const xUnits = valueUnits(xScale, chart.catAxisMarks, alongX);
+  const yUnits = valueUnits(yScale, chart.valAxisMarks, alongY);
   const minorRules = [
     ['y', chart.valAxisMarks?.minorGridLine, yUnits],
     ['x', chart.catAxisMarks?.minorGridLine, xUnits],
@@ -4134,20 +4155,20 @@ function scatterScene(
     pushUprightLabels(labels, yTicks.map(fmtY), yUnits.major, yFace, {
       x: x0 + yLabelsAt * plotW,
       y: y0,
-      atEnd: yLabelsAt >= 1,
+      atEnd: yPast,
     });
   if (xLabelled)
     pushLyingLabels(labels, xTicks.map(fmtX), xUnits.major, xFace, {
       x: x0,
       y: y0 + xLabelsAt * plotH,
-      atEnd: xLabelsAt >= 1,
+      atEnd: xPast,
     });
   pushAxis(polylines, {
     x: x0 + yCross * plotW,
     y: y0,
     lengthPt: plotH,
     upright: true,
-    labels: yLabelsAt >= 1 ? 1 : -1,
+    labels: yPast ? 1 : -1,
     line: chart.valAxisLine,
     marks: chart.valAxisMarks,
     units: yUnits,
@@ -4158,7 +4179,7 @@ function scatterScene(
     y: y0 + xCross * plotH,
     lengthPt: plotW,
     upright: false,
-    labels: xLabelsAt >= 1 ? 1 : -1,
+    labels: xPast ? 1 : -1,
     line: chart.catAxisLine,
     marks: chart.catAxisMarks,
     units: xUnits,
@@ -4284,15 +4305,31 @@ function cutTo([wPt, hPt]: readonly [number, number], disc: ChartWedge): ChartWe
   return fits ? disc : { ...disc, cut: true };
 }
 
-/** How far up a value axis' scale another axis crosses it: at zero, or its end nearest it. */
-function crossingShare(at: 'min' | 'max' | number | undefined, scale: Scale): number {
-  if (at === 'min' || at === 'max') return at === 'min' ? 0 : 1;
-  return Math.min(1, Math.max(0, fractionOf(at ?? (scale.base ? 1 : 0), scale)));
+/** How far along a value axis another axis crosses it: at zero, or its end nearest it. */
+function crossingShare(
+  at: 'min' | 'max' | number | undefined,
+  scale: Scale,
+  back: boolean | undefined,
+): number {
+  const value = at === 'min' ? scale.min : at === 'max' ? scale.max : (at ?? (scale.base ? 1 : 0));
+  return Math.min(1, Math.max(0, placeOf(value, scale, back)));
 }
 
 /** …and where along it the other's labels stand. */
-const labelShare = (pos: 'low' | 'high' | 'none' | undefined, crossing: number): number =>
-  pos === 'low' ? 0 : pos === 'high' ? 1 : crossing;
+const labelShare = (
+  pos: 'low' | 'high' | 'none' | undefined,
+  crossing: number,
+  back: boolean | undefined,
+): number =>
+  pos === 'low' || pos === 'high' ? Number((pos === 'high') !== (back === true)) : crossing;
+
+/** …and whether they stand past it, over or right of it, and not under or left of it. */
+const standPast = (
+  pos: 'low' | 'high' | 'none' | undefined,
+  crosses: 'min' | 'max' | number | undefined,
+  back: boolean | undefined,
+): boolean =>
+  (pos === 'low' || pos === 'high' ? pos === 'high' : crosses === 'max') !== (back === true);
 
 /**
  * How many intervals an axis `axisPt` long has room to label: ten, Excel's own
@@ -7435,7 +7472,8 @@ function buildSolidScene(
     const most = Math.max(...spans.map(({ own }) => Math.abs(own - zero)), 0);
     for (const { s, c, base, end, own } of spans) {
       const middle = places.placeOf(c) ?? 0;
-      const start = middle + (behind || stacked ? 0 : (s - (count - 1) / 2) * pitch) - width / 2;
+      const aside = (s - (count - 1) / 2) * (chart.runsBack ? -pitch : pitch);
+      const start = middle + (behind || stacked ? 0 : aside) - width / 2;
       const across = [start, start + width] as const;
       const along = [Math.min(base, end), Math.max(base, end)] as const;
       const widths = along.map((v) => widthAt(shapes[s]!, v - zero, own - zero, most));
@@ -7763,9 +7801,9 @@ export function buildChartScene(
   if (chart.type === 'unknown') return null;
   // With no value to plot, every cell of them hidden or the cells out of reach,
   // Excel for Mac prints the frame alone (our probe x9x): no axis, no category.
-  // A radar's run round it, and it turns them the other way itself.
+  // A radar's run round it, and it turns them the other way itself; a scatter has none.
   const tabled = chart.dataTable ? overItsTable(chart, byLibreOffice) : chart;
-  const reversed = chart.catAxisReversed && chart.type !== 'radar';
+  const reversed = chart.catAxisReversed && chart.type !== 'radar' && chart.type !== 'scatter';
   const ordered = reversed ? withReversedCategories(tabled) : tabled;
   const plotted = byLibreOffice ? asLibreOfficeReads(ordered) : ordered;
   const scene = chart.series.some((s) => s.values.length > 0)

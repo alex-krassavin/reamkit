@@ -1165,7 +1165,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   drop lines and the series lines between a stacked chart's bars; areas, bars, lines and points in one
   plot are each drawn as what they are, over the axes they name, stacked and spaced as their own group says; a smoothed line
   bends as Excel bends it; no step cuts the value axis into more than 500 intervals, and its labels are
-  General in nine characters, as Excel writes them; a logarithmic axis (`c:logBase`) runs between whole powers, crossed at 1; categories on several
+  General in nine characters, as Excel writes them; a logarithmic axis (`c:logBase`) runs between whole powers, crossed at 1; an axis whose values stand in reverse order runs backwards; categories on several
   levels (`c:multiLvlStrCache`) are labelled in rows; a long title wraps; system
   colours (`sysClr`) are read and transformed. The parts of a chart — its frame, plot and
   walls, its bars, areas, slices, bubbles and markers, and their keys in the legend — are
