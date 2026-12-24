@@ -230,31 +230,53 @@ describe('a group over the secondary axes', () => {
     expect(bars(scene, GREEN)[0]!.w / bars(scene, BLUE)[0]!.w).toBeCloseTo(3.5 / 2.5, 6);
   });
 
-  it('is painted over the whole of the primary one, lines and all', () => {
-    const lineFirst = plot(
-      { type: 'line' },
-      of(BLUE, [3, 5, 4]),
-      of(RED, [30, 10, 50], { type: 'area', ...SECOND }),
-    );
-    const { over = [], ...base } = sceneOf(lineFirst);
-    expect(line(base, BLUE)).toHaveLength(3);
-    expect(base.polygons).toBeUndefined();
-    expect(over).toHaveLength(1);
-    expect(over[0]!.polygons).toHaveLength(1);
-    // LibreOffice paints the areas first, whichever axes they stand over.
-    const plain = sceneOf(lineFirst, true);
-    expect(plain.over).toBeUndefined();
-    expect(plain.polygons).toHaveLength(1);
-  });
-
-  it('keeps what is painted over it when the scene is drawn smaller', () => {
-    const scene = sceneOf(
-      plot(
+  it('is painted by its kind, under a line over the primary ones', () => {
+    for (const type of ['area', 'bar'] as const) {
+      const chart = plot(
         { type: 'line' },
         of(BLUE, [3, 5, 4]),
-        of(RED, [30, 10, 50], { type: 'bar', ...SECOND }),
+        of(RED, [30, 10, 50], { type, ...SECOND }),
+      );
+      for (const byLibreOffice of [false, true]) {
+        const scene = sceneOf(chart, byLibreOffice);
+        expect(scene.over).toBeUndefined();
+        expect(line(scene, BLUE)).toHaveLength(3);
+        expect([...(scene.polygons ?? []), ...scene.rects].map((s) => s.fillHex)).toContain(RED);
+      }
+    }
+  });
+
+  it('is painted over one of its own kind over the primary ones, but an area in LibreOffice', () => {
+    const paint = (type: 'area' | 'bar', byLibreOffice: boolean): ReadonlyArray<unknown> => {
+      const scene = sceneOf(
+        plot({ type }, of(BLUE, [3, 5, 4]), of(RED, [30, 10, 50], SECOND)),
+        byLibreOffice,
+      );
+      const hexes = [...(scene.polygons ?? []), ...scene.rects].map((s) => s.fillHex);
+      return [...new Set(hexes.filter((hex) => hex === BLUE || hex === RED))];
+    };
+    expect(paint('area', false)).toEqual([BLUE, RED]);
+    expect(paint('bar', false)).toEqual([BLUE, RED]);
+    expect(paint('area', true)).toEqual([RED, BLUE]);
+    expect(paint('bar', true)).toEqual([BLUE, RED]);
+  });
+
+  it('is painted over the bars between the lines of the primary ones', () => {
+    const scene = sceneOf(
+      plot(
+        {
+          type: 'line',
+          lineGroups: [{ upDownBars: { up: { fillHex: GOLD }, down: { fillHex: GOLD } } }],
+        },
+        of(BLUE, [3, 5, 4]),
+        of(GREEN, [6, 2, 3]),
+        of(RED, [30, 10, 50], SECOND),
       ),
     );
+    expect(line(scene, BLUE)).toHaveLength(3);
+    expect(scene.over).toHaveLength(1);
+    expect(scene.over![0]!.rects.map((r) => r.fillHex)).toEqual([GOLD, GOLD, GOLD]);
+    expect(scene.over![0]!.polylines.map((p) => p.strokeHex)).toEqual([RED]);
     const half = sceneAtScale(scene, 0.5);
     expect(half.over![0]!.rects.map((r) => r.w)).toEqual(scene.over![0]!.rects.map((r) => r.w / 2));
   });
@@ -307,7 +329,7 @@ describe('the legend of a plot of several kinds', () => {
   const bar = { type: 'bar' } as const;
   const lineOf = { type: 'line' } as const;
 
-  it('lists areas, bars and lines, of a kind the primary axis’ first', () => {
+  it('lists its groups as the file has them; LibreOffice areas, bars and lines in turn', () => {
     const chart = plot(
       { type: 'line' },
       of(BLUE, [1, 2, 3]),
@@ -315,18 +337,20 @@ describe('the legend of a plot of several kinds', () => {
       of(GREEN, [1, 2, 3], bar),
       of(GOLD, [1, 2, 3], { type: 'area' }),
     );
-    expect(named(chart)).toEqual([GOLD, GREEN, RED, BLUE]);
-    expect(named({ ...chart, legendPos: 'b' })).toEqual([GOLD, GREEN, RED, BLUE]);
+    expect(named(chart)).toEqual([BLUE, RED, GREEN, GOLD]);
+    expect(named({ ...chart, legendPos: 'b' })).toEqual([BLUE, RED, GREEN, GOLD]);
+    expect(named(chart, true)).toEqual([GOLD, GREEN, RED, BLUE]);
   });
 
-  it('counts the entries a file leaves out by the series, not as it lists them', () => {
+  it('counts the entries a file leaves out by the series', () => {
     const chart = plot(
       { type: 'line', legendEntries: [{ idx: 0, deleted: true }] },
       of(BLUE, [1, 2, 3]),
       of(RED, [1, 2, 3], bar),
       of(GREEN, [1, 2, 3]),
     );
-    expect(named(chart)).toEqual([RED, GREEN]);
+    // The two lines are one group, listed where the first of them stands.
+    expect(named(chart)).toEqual([GREEN, RED]);
   });
 
   it('turns every group round beside a stack that it lists first, and LibreOffice the stack alone', () => {
@@ -411,12 +435,12 @@ describe('the groups of a chart part', () => {
       `<a:srgbClr val="${hex}"/></a:solidFill></a:ln></c:spPr>`;
     const painted = (k: number, hex: string): string =>
       ser(k).replace('<c:val>', `${paint(hex)}<c:marker><c:symbol val="none"/></c:marker><c:val>`);
-    // A line over the primary axes, and columns over the secondary ones, which go over it.
+    // Two lines, and the bars from one to the other, which go over them.
     const text =
       `<c:chartSpace ${NS}><c:chart><c:plotArea><c:lineChart><c:grouping val="standard"/>` +
-      `${painted(0, BLUE)}${painted(1, GOLD)}${ids(1, 2)}</c:lineChart><c:barChart>` +
-      `<c:barDir val="col"/><c:grouping val="clustered"/>${painted(2, RED).replace(/<c:marker>.*?<\/c:marker>/, '')}` +
-      `${ids(3, 4)}</c:barChart>${axes(1, 2)}${axes(3, 4)}</c:plotArea></c:chart></c:chartSpace>`;
+      `${painted(0, BLUE)}${painted(1, GOLD)}<c:upDownBars><c:upBars>${paint(RED)}</c:upBars>` +
+      `<c:downBars>${paint(RED)}</c:downBars></c:upDownBars>${ids(1, 2)}</c:lineChart>${axes(1, 2)}` +
+      `</c:plotArea></c:chart></c:chartSpace>`;
     const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
     const C = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
     const deck = buildPptx(

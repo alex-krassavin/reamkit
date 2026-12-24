@@ -260,7 +260,7 @@ export interface ChartScene {
    * over the plot's own fill and under its gridlines.
    */
   readonly walls?: ReadonlyArray<ChartPolygon>;
-  /** What is painted over all of these, one after another: series over the secondary axes. */
+  /** What is painted over all of these, one after another: up and down bars, and the lines over them. */
   readonly over?: ReadonlyArray<ScenePieces>;
   /**
    * Major gridlines, drawn UNDER the plotted data. Kept apart from the other
@@ -3329,6 +3329,8 @@ interface Drawing {
   readonly f: CartesianFrame;
   readonly size: readonly [number, number];
   readonly measure: MeasureText;
+  /** A layer of its own over all that is drawn so far, and under what is drawn after. */
+  readonly layerOver: () => Layer;
 }
 
 /**
@@ -3685,10 +3687,10 @@ export function drawsLines(chart: Chart, type: ChartType): boolean {
  * whether its series stamp their points: WithChart.xlsx turns it on and we drew two
  * bare lines. Over lying bars they run up the plot, as LibreOffice draws them.
  */
-function drawLines({ chart, f, size, measure }: Drawing, group: PlotGroup, into: Layer): void {
+function drawLines(drawing: Drawing, group: PlotGroup, into: Layer): void {
+  const { chart, f, size, measure } = drawing;
   const run = runOf(f, group);
   const stood = stoodSeries(chart, group, f.nCats);
-  pushLineGroup(chart, f, into, group, stood);
   for (const { order: s, top } of stood) {
     const series = chart.series[s]!;
     const color = seriesColor(chart, series, s);
@@ -3716,27 +3718,28 @@ function drawLines({ chart, f, size, measure }: Drawing, group: PlotGroup, into:
       }
     }
   }
+  pushLineGroup(drawing, group, stood, into);
 }
 
 /**
- * What the series of a group of lines draw together at each category, under their own
- * lines: drop lines, high-low lines, and over those the bars from the first
- * series' value to the last's, which hide the lines behind them where filled.
- * The drop lines are as Excel for Mac prints our probe ch7b; the others as the
- * standard words them.
+ * What the series of a group of lines draw together at each category, over their own
+ * lines: drop lines, high-low lines, and over those the bars from the first series'
+ * value to the last's, which hide what is behind them where filled. So Excel for Mac
+ * prints our probe ch21; whether its bars hide the lines' markers no print shows.
+ * LibreOffice has the bars behind the lines.
  */
 function pushLineGroup(
-  chart: LaidChart,
-  f: CartesianFrame,
-  into: Layer,
+  { chart, f, layerOver }: Drawing,
   group: PlotGroup,
   stood: ReadonlyArray<StoodSeries>,
+  into: Layer,
 ): void {
   const together = group.type === 'line' && !f.horizontal && drawnTogether(chart, group);
   if (!together) return;
   const run = runOf(f, group);
   const plots = stood.map(({ order }) => pointPlots(chart, chart.series[order]!));
   const { dropLine, highLowLine, upDownBars } = together;
+  const { rects } = upDownBars && !chart.byLibreOffice ? layerOver() : into;
   const barW = Math.max(
     f.slot / (1 + (upDownBars?.gapPercent ?? 150) / 100),
     chart.dateAxis ? LEAST_BAR_PT : 0,
@@ -3800,7 +3803,7 @@ function pushLineGroup(
           }
         : {}),
     };
-    into.rects.push(cutToPlot(rect, f));
+    rects.push(cutToPlot(rect, f));
   }
 }
 
@@ -3906,9 +3909,6 @@ const DRAWERS: Partial<Record<ChartType, typeof drawBars>> = {
   scatter: drawLines,
 };
 
-/** In which of a layer's lists the shapes of a kind lie, by the order those are painted in. */
-const DEPTH_OF_KIND: Partial<Record<ChartType, number>> = { area: 0, bar: 1, line: 2, scatter: 2 };
-
 /**
  * Lay out a {@link Chart} whose series stand along categories — bars or columns, lines,
  * areas, or several of them in one plot — into a {@link ChartScene}: one frame, and each
@@ -3953,14 +3953,13 @@ export function buildCategoryScene(
   const layers: Array<Layer> = [
     { polygons: [], rects: f.rects, polylines: f.polylines, ...f.sink },
   ];
-  let depth = 0;
-  for (const group of groups) {
-    // What is to be painted over lines and is none itself takes a layer of its own.
-    const own = DEPTH_OF_KIND[group.type] ?? 0;
-    if (own < depth) layers.push({ polygons: [], rects: [], polylines: [], marks: [], wedges: [] });
-    depth = own;
-    DRAWERS[group.type]?.({ chart, f, size: [wPt, hPt], measure }, group, layers.at(-1)!);
-  }
+  const layerOver = (): Layer => {
+    layers.push({ polygons: [], rects: [], polylines: [], marks: [], wedges: [] });
+    return layers.at(-1)!;
+  };
+  const drawing: Drawing = { chart, f, size: [wPt, hPt], measure, layerOver };
+  // A layer paints areas, bars, lines and points in turn, as the groups come.
+  for (const group of groups) DRAWERS[group.type]?.(drawing, group, layers.at(-1)!);
   const [first, ...over] = layers;
   const { polygons, ...pieces } = first!;
   return {

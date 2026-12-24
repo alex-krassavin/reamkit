@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { chartFaults } from './fixtures/chart-schema';
 import type { Chart, ChartLineGroup } from '@/core/document-model';
+import type { ChartRect, ChartScene } from '@/core/drawingml/chart-geometry';
 import { buildChartScene } from '@/core/drawingml/chart-geometry';
 import { chartSpaceXml } from '@/core/drawingml/chart-serializer';
 import { defaultColorResolver } from '@/core/drawingml/colors';
@@ -42,7 +43,8 @@ const stock = (names: ReadonlyArray<keyof typeof DAYS>, lines: string): Chart =>
 const ALL = ['Open', 'High', 'Low', 'Close'] as const;
 const BARS = '<c:upDownBars><c:upBars/><c:downBars/></c:upDownBars>';
 
-const sceneOf = (chart: Chart) => buildChartScene(chart, 325, 195, width)!;
+const sceneOf = (chart: Chart, byLibreOffice = false): ChartScene =>
+  buildChartScene(chart, 325, 195, width, { byLibreOffice })!;
 /** Points on the page as values of the chart's own axis, read off its labels. */
 const valuesOf = (chart: Chart): ((y: number) => number) => {
   const { labels } = sceneOf(chart);
@@ -61,6 +63,11 @@ const uprights = (chart: Chart, hex: string): Array<ReadonlyArray<number>> => {
   return sceneOf(chart)
     .polylines.filter((p) => p.strokeHex === hex && p.points[0]![0] === p.points[1]![0])
     .map((p) => p.points.map(([, y]) => Math.round(value(y) * 10) / 10));
+};
+/** The bars from the first series to the last, over the lines, or behind them in LibreOffice. */
+const barsOf = (chart: Chart, byLibreOffice = false): ReadonlyArray<ChartRect> => {
+  const scene = sceneOf(chart, byLibreOffice);
+  return byLibreOffice ? scene.rects : scene.over!.flatMap(({ rects }) => rects);
 };
 const RED =
   '<c:spPr><a:ln w="12700"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr>';
@@ -85,7 +92,7 @@ describe('a stock chart', () => {
   it('has a bar from each day’s opening to its close, over the line behind it', () => {
     const chart = stock(ALL, HIGH_LOW + BARS);
     const value = valuesOf(chart);
-    const { rects } = sceneOf(chart);
+    const rects = barsOf(chart);
     expect(rects.map((r) => [r.fillHex, value(r.y), value(r.y + r.h)])).toEqual([
       ['F9F9F9', expect.closeTo(30, 5), expect.closeTo(42, 5)],
       ['3F3F3F', expect.closeTo(28, 5), expect.closeTo(45, 5)],
@@ -102,6 +109,27 @@ describe('a stock chart', () => {
     ]);
   });
 
+  it('has them over the series’ own lines, and behind those in LibreOffice', () => {
+    const chart = stock(ALL, BARS);
+    const [first, ...others] = chart.series;
+    const shown: Chart = {
+      ...chart,
+      series: [{ ...first!, colorHex: '00FF00', line: { widthPt: 2 } }, ...others],
+    };
+    const isLine = (p: { strokeHex: string }): boolean => p.strokeHex === '00FF00';
+    const office = sceneOf(shown);
+    expect(office.polylines.some(isLine)).toBe(true);
+    expect(office.rects).toEqual([]);
+    expect(office.over).toHaveLength(1);
+    expect(office.over![0]!.polylines).toEqual([]);
+    expect(barsOf(shown)).toHaveLength(3);
+    // A scene paints its rectangles first, and its lines over them.
+    const plain = sceneOf(shown, true);
+    expect(plain.over).toBeUndefined();
+    expect(plain.polylines.some(isLine)).toBe(true);
+    expect(barsOf(shown, true)).toHaveLength(3);
+  });
+
   it('shows the line through a bar that has no fill, and none of its own where so stated', () => {
     const none = '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>';
     const chart = stock(
@@ -110,12 +138,12 @@ describe('a stock chart', () => {
     );
     expect(chart.lineGroups![0]!.upDownBars!.up).toEqual({ line: { none: true } });
     expect(uprights(chart, 'FF0000')[0]).toEqual([11, 55]);
-    expect(sceneOf(chart).rects[0]!.strokeHex).toBeUndefined();
+    expect(barsOf(chart)[0]!.strokeHex).toBeUndefined();
   });
 
   it('sets its bars apart by their gap', () => {
     const widthOf = (gap: string): number =>
-      sceneOf(stock(ALL, `<c:upDownBars>${gap}</c:upDownBars>`)).rects[0]!.w;
+      barsOf(stock(ALL, `<c:upDownBars>${gap}</c:upDownBars>`))[0]!.w;
     const slot = widthOf('<c:gapWidth val="0"/>');
     expect(widthOf('')).toBeCloseTo(slot / 2.5, 5);
     expect(widthOf('<c:gapWidth val="50"/>')).toBeCloseTo(slot / 1.5, 5);
@@ -129,7 +157,7 @@ describe('a stock chart', () => {
       dispBlanksAs: 'gap',
       series: [{ ...open!, blanks: [0] }, high!, low!, { ...close!, notAvailable: [1] }],
     };
-    expect(sceneOf(lacking).rects).toHaveLength(1);
+    expect(barsOf(lacking)).toHaveLength(1);
     expect(uprights(lacking, 'FF0000').slice(0, 2)).toEqual([
       [11, 55],
       [22, 57],

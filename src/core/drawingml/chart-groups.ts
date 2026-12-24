@@ -116,7 +116,7 @@ const leastOf = (values: ReadonlyArray<number>): number =>
 
 // ── groups ─────────────────────────────────────────────────────────────────
 
-/** The kinds that share a plot, as Excel paints them, the last in front, and lists them. */
+/** The kinds that share a plot, as Excel paints them, the last in front. */
 const KINDS: ReadonlyArray<ChartType> = ['area', 'bar', 'line', 'scatter'];
 
 /** Whether a chart's series stand along categories, whose plot several kinds may share. */
@@ -140,12 +140,11 @@ export function groupingOf(chart: Chart, type: ChartType, second: boolean): Part
 }
 
 /**
- * The groups of a plot along categories, in the order they are painted: over the primary
- * axes areas, bars and lines, then the same over the secondary ones (published; our probe
- * ch21 is to show it). LibreOffice paints the kinds one after another, whichever axes they
- * stand over, and the areas of the primary axes over the others'. There all bars stand as
- * the first group's do, and shares of a whole beside another group on their axes are
- * stacked as they are.
+ * The groups of a plot along categories, in the order they are painted: areas, bars, lines
+ * and points, whichever axes they stand over and wherever the file has them, and of one kind
+ * those over the secondary axes in front (Excel's print of our probe ch21). LibreOffice has
+ * the areas of the primary axes in front. There all bars stand as the first group's do, and
+ * shares of a whole beside another group on their axes are stacked as they are.
  */
 export function plotGroups(chart: LaidChart): ReadonlyArray<PlotGroup> {
   const members = new Map<string, { type: ChartType; second: boolean; of: Array<number> }>();
@@ -158,11 +157,11 @@ export function plotGroups(chart: LaidChart): ReadonlyArray<PlotGroup> {
     group.of.push(order);
   }
   const all = [...members.values()];
-  const rank = ({ type, second }: (typeof all)[number]): number => {
-    const kind = KINDS.indexOf(type) * 2;
-    if (!chart.byLibreOffice) return kind + (second ? KINDS.length * 2 : 0);
-    return kind + (second === (type === 'area') ? 0 : 1);
-  };
+  // LibreOffice has an area over the secondary axes behind one over the primary ones.
+  const isAbove = ({ type, second }: (typeof all)[number]): boolean =>
+    chart.byLibreOffice && type === 'area' ? !second : second;
+  const rank = (group: (typeof all)[number]): number =>
+    KINDS.indexOf(group.type) * 2 + Number(isAbove(group));
   const firstBars = groupingOf(chart, 'bar', !all.some((g) => g.type === 'bar' && !g.second));
   return all
     .sort((a, b) => rank(a) - rank(b))
@@ -190,21 +189,24 @@ export function plotGroups(chart: LaidChart): ReadonlyArray<PlotGroup> {
 }
 
 /**
- * Which of a chart's series its legend lists, one after another: areas, bars, lines and
- * points, of each kind those over the primary axes first. In a legend that is a column a
- * stack is listed as it stands, the last on top: so Excel prints our probe x9l's stacked
- * columns and areas, and x9l's clustered ones in order. Beside another kind it goes by the
- * group it lists first, whether every group is turned round (published of Excel 2003).
- * LibreOffice turns each stack round by itself, and in any legend bars that lie side by
- * side, the first of which is the lowest (our probe ch22).
+ * Which of a chart's series its legend lists, one after another: group by group as the file
+ * has them, a line before the area that is painted under it (our probe ch21). In a legend
+ * that is a column a stack is listed as it stands, the last on top: so Excel prints our
+ * probe x9l's stacked columns and areas, and x9l's clustered ones in order. Beside another
+ * kind it goes by the group it lists first, whether every group is turned round (published
+ * of Excel 2003). LibreOffice lists areas, bars, lines and points, of each kind those over
+ * the primary axes first; it turns each stack round by itself, and in any legend bars that
+ * lie side by side, the first of which is the lowest (our probe ch22).
  *
  * @param chart    The chart.
  * @param inColumn Whether its legend lists them one above another.
  */
 export function listedOrder(chart: LaidChart, inColumn: boolean): ReadonlyArray<number> {
   if (!sharesItsPlot(chart)) return [...chart.series.keys()];
-  const groups = [...plotGroups(chart)].sort(
-    (a, b) => KINDS.indexOf(a.type) - KINDS.indexOf(b.type) || Number(a.second) - Number(b.second),
+  const groups = [...plotGroups(chart)].sort((a, b) =>
+    chart.byLibreOffice
+      ? KINDS.indexOf(a.type) - KINDS.indexOf(b.type) || Number(a.second) - Number(b.second)
+      : a.members[0]! - b.members[0]!,
   );
   const isLying = (group: PlotGroup): boolean => group.type === 'bar' && chart.barDir === 'bar';
   const isPile = (group: PlotGroup): boolean => inColumn && group.stacked && !isLying(group);

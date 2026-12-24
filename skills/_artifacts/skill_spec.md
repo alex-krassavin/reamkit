@@ -7900,6 +7900,24 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### The order of painting and of the legend by Excel's print — 2026-12-24, after reamkit 1.40.1
+
+- **Measured** in Excel for Mac 16.118's print of our probe `ch21` (75 charts of 250 by 220 pt), which puts right what "Several groups of series in one plot" below took as published:
+  - **Painting** goes by the kind of chart: areas, bars, lines, whichever axes they stand over and wherever the file has them; of one kind those over
+    the secondary axes are in front. A line over the primary axes is seen over the secondary areas or columns; we painted it under them. Peltier has it so
+    ([2019](https://peltiertech.com/order-series-legend-entries-excel-charts/)). That points come last is his word, not printed.
+  - **The legend** lists the groups in the order of the file: a line before the area it is painted over, columns before an area. We listed areas first.
+    Peltier says areas, columns, lines, points: the order Excel writes a file in, so both hold. That it is not `c:order` that counts is **inferred** from his word.
+  - **Up and down bars** go over the lines of their group, the high-low lines too, and drop lines over the line they hang from. We painted the bars behind the lines. Whether
+    the bars hide markers as well is **inferred**: no chart of the print has both.
+- **Not settled:** the side of the second value axis where the categories run backwards. No chart of the print has both; it stays as LibreOffice has it.
+- **.xls:** the groups are listed as the file has them, the primary axes' first. The one file of ours with two groups to a chart (12843-1.xls, 17 charts)
+  has them so in its drawing order too (§2.4.48 ChartFormat's icrt); which of the two would count is open.
+- **LibreOffice's profile** draws and lists what it did: kinds in turn, a secondary area behind the primary one, bars behind the lines.
+- **Counted:** none of the 71 corpus files with charts changes, in either profile, nor does 12843-1.xls.
+- **Docs, skills:** none.
+- **Checks:** `tests/chart-groups.test.ts` (3 more, three turned round), `tests/chart-stock.test.ts` (1 more).
+
 ### The baselines of titles and axis labels — 2026-12-24, after reamkit 1.40.1
 
 - **Measured** in Excel for Mac 16.118's prints of our probes `ch6`, `ch10a`, `ch11`, `ch13`, `ch17`, `ch19` and those with labels of 10 pt: a line of text has its baseline a **whole number of points**
@@ -7964,9 +7982,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   lines were not stacked; a stack's whole took in the lines and the secondary series beside it. `src/core/drawingml/chart-groups.ts` says which
   groups there are, how each stands and what its axis holds; `buildCategoryScene` draws them for every kind. `Chart.groups` keeps what each group but the
   first says of its stacking, its gap and its overlap, and a copy writes it; an `.xls` too (§2.4.15 Bar, §2.4.155 Line, §2.4.2 Area).
-- **Order of painting:** areas, bars, lines, points over the primary axes, then the same over the secondary ones: **published**, not measured. A
-  scene has what goes over the whole of the first in `over`.
-- **Order of the legend:** by kind (areas, bars, lines, points), of one kind the primary axes' first; in a legend that is a column every group is turned
+- **Order of painting and of the legend:** put right by Excel's print, in the entry above. In a legend that is a column every group is turned
   round where the first it lists is a stack that is no lying bars: **published of Excel 2003** ([Peltier](https://peltiertech.com/order-of-legend-entries-in-excel-charts/)),
   who says that later versions were seen to differ. Of a single stack of columns or areas it is measured (`x9l`). The entries a file leaves out
   (`c:legendEntry`) are counted by the series as before, **inferred** where several kinds are listed.
@@ -7978,7 +7994,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
   their sign; in a legend each stack is turned round by itself, and lying bars that are no stack are listed from the last, at the foot too.
 - **Counted:** 71 corpus files with charts: by default none changes. With `'libreoffice'` the legend of lying bars does in 2: 61745.docx and
   LIBRE_OFFICE-100610-0.pptx.
-- **Open**, until `ch21-combo.xlsx` is printed: both orders above; a line beside lying bars (published: its categories run along the foot; drawn up the
+- **Open:** a line beside lying bars (published: its categories run along the foot; drawn up the
   plot, as LibreOffice does); points beside categories, which are drawn at their middles; a plain line on an axis of shares.
 - **Docs:** `scope.md`. **Skills:** none names them.
 - **Checks:** `tests/chart-groups.test.ts` (21), `tests/xls-chart-format.test.ts` (1 more).
