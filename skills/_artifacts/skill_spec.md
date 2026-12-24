@@ -1748,6 +1748,25 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Words that do not fit their box are not cut in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
+
+- **Change:** the words of a shape are no longer cut at its box in HTML: the box grows with them, and its drawing stands beside them
+  where the page has it, by the anchor. On a sheet, whose boxes stand in their places, they run past the box; they are cut there
+  only where the file says so (§21.1.2.1.1 `@vertOverflow`).
+- **Why:** every box had `overflow:hidden`, though PowerPoint lets the words run on. A browser's letters are often wider than those
+  the box was drawn for, and one more line was lost, or, by a middle anchor, half a line above and half below. Word does cut its
+  boxes, but the words it has no room for are to stand whole in HTML, as scope.md says of them.
+- **How:** `emitShapeBlock` in src/html/html-writer.ts: `grows` is a grid of the box's least height with the words in its flow.
+  The words of the next box do not run into them, since the next block follows.
+- **Measured** in Chrome: of 7392 boxes in 377 decks 892 were cut by over 2 pt, in 55 decks, 12,457 pt of text in all; none is.
+  In Word files 123 of 489 were, in 29 files, 1,317 pt; none is. The table of tdf119800.docx, in a frame, was not to be seen at all.
+- **Outputs:** HTML of 377 of 496 decks, 62 of 400 PDFs, 18 of 654 workbooks and 154 of 1133 Word files. No other output.
+- **Known:** a chain of Word boxes has all its words in the first, which is as high as they need (LinkedTextBoxes.docx).
+- **Open:** a box whose words the page shrinks to fit, though the file states no scale, has them at their full size
+  (smartart-autofit-sync.pptx); words that do not wrap (`a:bodyPr @wrap="none"`) wrap in HTML (tdf104722.pptx).
+- **Skills, docs:** scope.md said it of Word boxes, and it was not so; now it is.
+- **Checks:** tests/html-box-words.test.ts, four, all fail on the code before; tests/text-columns.test.ts states the new rule.
+
 ### A line of a table in HTML is as high as its letters make it — 2026-12-24, reamkit 1.40.1 (v1 after 5baf65c)
 
 - **Change:** in a table, not one of a worksheet, a paragraph has the face and the size of its smallest letters, and its spacing

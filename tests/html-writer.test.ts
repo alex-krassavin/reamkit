@@ -563,7 +563,7 @@ describe('html writer (FlowDoc adapter)', () => {
       '<wps:bodyPr anchor="ctr"/>',
     );
     const html = decode(await Ream.parse(buildDocxFromBody(withAnchor)).convert('html'));
-    expect(html).toContain('position:relative;width:144pt;height:72pt');
+    expect(html).toContain('width:144pt;min-height:72pt');
     expect(html).toContain('justify-content:center');
     expect(html).toContain('boxed text');
   });

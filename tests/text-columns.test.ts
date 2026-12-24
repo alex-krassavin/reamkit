@@ -192,7 +192,7 @@ describe('the text of a shape in columns', () => {
   it('is written to HTML, and to Word with a loss', async () => {
     const parsed = Ream.parse(deck(12, { body: 'numCol="2" spcCol="304800"' }));
     expect(strFromU8(await parsed.convert('html'))).toContain(
-      'column-count:2;column-gap:24pt;column-fill:auto;overflow:hidden',
+      'column-count:2;column-gap:24pt;column-fill:auto"',
     );
     const { bytes, losses } = writeDocx(parsed.flow);
     expect(strFromU8(unzipSync(bytes)['word/document.xml']!)).toContain(

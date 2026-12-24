@@ -1058,16 +1058,27 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const flow = columns
     ? `column-count:${String(columns.count)};column-gap:${fmt(columns.gap ?? 0)}pt;column-fill:auto`
     : `display:flex;flex-direction:column;justify-content:${justify}`;
+  // Words that do not fit are cut only in a box on a sheet that says so. Elsewhere they run
+  // past the box, as far on every side as on the page, and where the next block follows it,
+  // it makes room for them. In a Word box too, which the page cuts: a browser's letters may
+  // need more room than Word's, and what the page has no room for is still to be read.
+  const isCut = text.overflowClip !== undefined;
+  const grows = !isCut && !columns && ctx.isPlaced !== true;
   const words: Array<string> = [];
   for (const child of text.content) emitBlock(words, child, ctx);
   // A link cannot stand in a link: where the words have their own, the shape is one without them.
   const isApart = words.some((html) => html.includes('<a href='));
   const drawn = isApart ? inLink(svg.join(''), shape.link, ctx) : svg.join('');
-  const open =
-    `<div style="position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt;max-width:100%">` +
-    `<div style="position:absolute;left:0;top:0">${drawn}</div>` +
-    `<div style="position:absolute;left:${fmt(il)}pt;right:${fmt(ir)}pt;top:${fmt(it)}pt;bottom:${fmt(ib)}pt;` +
-    `${flow};overflow:hidden">`;
+  const middle = 'left:0;top:0;bottom:0;display:flex;align-items:center';
+  const beside = { ctr: middle, b: 'left:0;bottom:0', t: 'left:0;top:0' }[text.anchor ?? 't'];
+  const open = grows
+    ? `<div style="position:relative;display:grid;width:${fmt(w)}pt;min-height:${fmt(h)}pt;max-width:100%">` +
+      `<div style="position:absolute;${beside}">${drawn}</div>` +
+      `<div style="position:relative;min-width:0;padding:${[it, ir, ib, il].map((side) => `${fmt(side)}pt`).join(' ')};${flow}">`
+    : `<div style="position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt;max-width:100%">` +
+      `<div style="position:absolute;left:0;top:0">${drawn}</div>` +
+      `<div style="position:absolute;left:${fmt(il)}pt;right:${fmt(ir)}pt;top:${fmt(it)}pt;bottom:${fmt(ib)}pt;` +
+      `${flow}${isCut ? ';overflow:hidden' : ''}">`;
   const close = '</div></div>';
   if (!shape.link || isApart) {
     out.push(`<figure${figureCss}>${open}`, ...words, `${close}</figure>`);
