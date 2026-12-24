@@ -937,8 +937,8 @@ yourself, or `{ images: 'drop' }` to omit them.
   to the cell's corner. It shows the lines its box has room for, and the first always; the
   rest are in the text of a PDF alone. A window always shows them; paper follows the page setup's
   `cellComments` — nothing by default (reported as a loss), the shown notes in place
-  under `asDisplayed`, and under `atEnd` a "Comments" section after the grid, one
-  line per comment: `<cell> — <author>: <text>`.
+  under `asDisplayed`, and under `atEnd` all of them on a page of their own after the
+  sheet, as Excel lists them: `Cell:` with the reference, `Comment:` with the text.
 - **Form controls** — checkboxes, option buttons, spinners, scroll bars, list /
   drop-downs and buttons (the worksheet's `<controls>`, each resolved to its
   `ctrlProp` part for type + state) are drawn in place, where their anchor or their

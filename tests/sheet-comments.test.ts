@@ -175,14 +175,16 @@ describe('shown notes (E-SHEET W7)', () => {
     // From the box's near edge to B2's top-right corner, the arrowhead there:
     // the line starts on the right, so it runs flipped.
     expect(line!.geometry.preset).toBe('line');
-    expect(line!.float?.posH?.offsetPt).toBeCloseTo(96);
-    expect(line!.width).toBeCloseTo(15 * 0.75);
-    expect(line!.float?.posV?.offsetPt).toBeCloseTo(15);
+    // As Excel prints our probe w6: from 4 pt under the box's top to 2 pt inside the corner.
+    expect(line!.float?.posH?.offsetPt).toBeCloseTo(98);
+    expect(line!.width).toBeCloseTo(15 * 0.75 - 2);
+    expect(line!.float?.posV?.offsetPt).toBeCloseTo(7.5 + 4);
+    expect(line!.height).toBeCloseTo(15 + 2 - 11.5);
     expect(line!.line?.tailEnd?.type).toBe('triangle');
     expect(line!.transform?.flipH).toBe(true);
     // A window shows nothing of the hidden one — and says so.
     expect(losses.map((l) => l.detail).join('\n')).toContain('1 cell note(s) not shown');
-    expect(paragraphTexts(flow.body)).not.toContain('Comments');
+    expect(paragraphTexts(flow.body)).not.toContain('\tCell:\tA1');
   });
 
   it('prints it where it stands when the sheet prints notes as displayed, and lists none', () => {
@@ -190,7 +192,7 @@ describe('shown notes (E-SHEET W7)', () => {
       readXlsxToSheetDoc(book({ pageSetup: { cellComments: 'asDisplayed' } })),
     );
     expect(shapesOf(flow.body).some((s) => s.fill.colorHex === 'FFFFE1')).toBe(true);
-    expect(paragraphTexts(flow.body)).not.toContain('Comments');
+    expect(paragraphTexts(flow.body)).not.toContain('\tCell:\tA1');
   });
 
   it('lists every note at the end instead, and draws none, when the sheet asks for that', () => {
@@ -198,8 +200,27 @@ describe('shown notes (E-SHEET W7)', () => {
       readXlsxToSheetDoc(book({ pageSetup: { cellComments: 'atEnd' } })),
     );
     expect(shapesOf(flow.body)).toHaveLength(0);
-    expect(paragraphTexts(flow.body)).toContain('B2 — Ada: shown');
-    expect(paragraphTexts(flow.body)).toContain('A1 — Bo: hidden');
+    const texts = paragraphTexts(flow.body).filter(Boolean);
+    expect(texts.slice(-4)).toEqual([
+      ...['\tCell:\tA1', '\tComment:\thidden'],
+      ...['\tCell:\tB2', '\tComment:\tshown'],
+    ]);
+  });
+
+  it('is held and listed as LibreOffice does it under its profile', () => {
+    const at = (cellComments: 'asDisplayed' | 'atEnd') =>
+      projectSheetDoc(readXlsxToSheetDoc(book({ pageSetup: { cellComments } })), {
+        byLibreOffice: true,
+      });
+    // Its line ends at the corner itself, and leaves the box where that is nearest.
+    const [line] = shapesOf(at('asDisplayed').body);
+    expect(line!.float?.posH?.offsetPt).toBeCloseTo(96);
+    expect(line!.float?.posV?.offsetPt).toBeCloseTo(15);
+    // The cell stands beside the words.
+    expect(paragraphTexts(at('atEnd').body).filter(Boolean).slice(-2)).toEqual([
+      'A1:\thidden',
+      'B2:\tshown',
+    ]);
   });
 
   it('mirrors it on a sheet that reads from the right, its line turned round', () => {
@@ -231,28 +252,39 @@ describe('shown notes (E-SHEET W7)', () => {
     // B2's corner is its LEFT one now, to the right of the box: the line runs
     // from the box's right edge to it, unflipped.
     expect(line!.float?.posH?.offsetPt).toBeCloseTo(width - 107.25);
+    expect(line!.width).toBeCloseTo(9.25);
     expect(line!.transform?.flipH).toBeUndefined();
   });
 });
 
 describe('cell comments — end to end (E-SHEET W7)', () => {
-  it('lists legacy notes in a Comments section after the grid', () => {
+  it('lists legacy notes on a page of their own after the sheet', () => {
     // §18.3.1.63 `cellComments="atEnd"` — Excel's "print comments at end of
     // sheet". Without it a note is an editing annotation and stays off the page.
+    // Set as Excel prints our probes old1 and w6: labels that end at one edge, the
+    // words after it line by line, no author but in the words, an empty line between.
     const flow = Ream.parse(
       buildXlsx({
         rows: [['data']],
         comments: [
-          { ref: 'A1', author: 'Ada', text: 'the first note' },
+          { ref: 'A1', author: 'Ada', text: 'the first note\nin two lines' },
           { ref: 'B2', author: 'Bo', text: 'a second note' },
         ],
         pageSetup: { cellComments: 'atEnd' },
       }),
     ).flow;
     const texts = paragraphTexts(flow.body);
-    expect(texts).toContain('Comments');
-    expect(texts).toContain('A1 — Ada: the first note');
-    expect(texts).toContain('B2 — Bo: a second note');
+    expect(texts.slice(texts.indexOf('\tCell:\tA1'))).toEqual([
+      ...['\tCell:\tA1', '\tComment:\tthe first note', 'in two lines', ''],
+      ...['\tCell:\tB2', '\tComment:\ta second note'],
+    ]);
+    const cell = flow.body.find((el) => el.kind === 'paragraph' && el.paragraph.runs.length > 0);
+    if (cell?.kind !== 'paragraph') throw new Error('no note');
+    expect(cell.paragraph.properties.pageBreakBefore).toBe(true);
+    expect(cell.paragraph.properties.tabs?.map(({ alignment }) => alignment)).toEqual([
+      'right',
+      'left',
+    ]);
   });
 
   it('prints no notes unless the sheet asks for them, and says it dropped them', () => {
@@ -270,7 +302,7 @@ describe('cell comments — end to end (E-SHEET W7)', () => {
         }),
       );
       const flow = projectSheetDoc(doc, { losses });
-      expect(paragraphTexts(flow.body)).not.toContain('Comments');
+      expect(paragraphTexts(flow.body)).not.toContain('\tCell:\tA1');
       // Not printed is not the same as unnoticed.
       expect(losses.map((l) => l.detail).join('\n')).toContain('cell note(s) not printed');
     }
@@ -292,13 +324,14 @@ describe('cell comments — end to end (E-SHEET W7)', () => {
       }),
     ).flow;
     const texts = paragraphTexts(flow.body);
-    expect(texts).toContain('A1 — Ada: question?');
-    expect(texts).toContain('A1 — Bo: answer.');
+    // A conversation's words name no one, so its author stands before them.
+    expect(texts).toContain('\tComment:\tAda: question?');
+    expect(texts).toContain('\tComment:\tBo: answer.');
   });
 
   it('adds no Comments section to a sheet without comments (byte-zero)', () => {
     const flow = Ream.parse(buildXlsx({ rows: [['data']] })).flow;
-    expect(paragraphTexts(flow.body)).not.toContain('Comments');
+    expect(paragraphTexts(flow.body)).not.toContain('\tCell:\tA1');
   });
 
   it('renders a commented sheet to a valid PDF', () => {

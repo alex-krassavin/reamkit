@@ -86,12 +86,12 @@ describe('a note of an .xls that is shown', () => {
       shadow: { dxPt: 2, dyPt: 2 },
       float: { posH: { offsetPt: 144 }, posV: { offsetPt: 60 } },
     });
-    // From the corner of B3 to the box.
+    // From 2 pt inside the corner of B3, 96 and 30, to 4 pt under the box's top.
     expect(line).toMatchObject({
       geometry: { preset: 'line' },
-      float: { posH: { offsetPt: 96 }, posV: { offsetPt: 30 } },
-      width: 48,
-      height: 30,
+      float: { posH: { offsetPt: 98 }, posV: { offsetPt: 32 } },
+      width: 46,
+      height: 32,
       line: { tailEnd: { type: 'triangle' } },
     });
     expect(lost(book({ notes: 'asDisplayed' }))).toEqual([]);

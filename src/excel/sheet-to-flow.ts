@@ -16,7 +16,7 @@ import type {
   SectionProperties,
   ShapeBlock,
 } from '@/core/document-model';
-import type { ParsedWorksheet, SheetRichRun, XlsxStyles } from '@/core/spreadsheet-model';
+import type { ParsedWorksheet, SheetRichRun, XlsxFont, XlsxStyles } from '@/core/spreadsheet-model';
 import type { Pt } from '@/core/ir';
 import type { FlowDoc } from '@/core/ir/flow';
 import type { Loss } from '@/core/ir/loss';
@@ -41,12 +41,14 @@ import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildHeaderFooterContent } from '@/excel/header-footer';
 import {
   cellPaintsSomething,
+  defaultRowHeightPtFor,
   noteKey,
   printableHeightPt,
   printableWidthPt,
   resolvePrintArea,
   resolvePrintTitleColumns,
   resolvePrintTitleRows,
+  runPropsOfFont,
   sectionFromWorksheet,
   slicerTable,
   worksheetToBody,
@@ -287,7 +289,9 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // grid instead (formControlBlocks / activeXBlocks below).
     const controlBlocks = controlShapeBlocks(ws.formControls, ws.activeXControls);
     const noteBlocks = notesShown
-      ? (ws.comments ?? []).flatMap((comment) => noteShapes(comment, ws.grid.rightToLeft === true))
+      ? (ws.comments ?? []).flatMap((comment) =>
+          noteShapes(comment, ws.grid.rightToLeft === true, options.byLibreOffice === true),
+        )
       : [];
     // A print area and the titles repeated on every page are what PRINTS; the
     // window shows the whole sheet, once.
@@ -601,8 +605,8 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
       body.push({ kind: 'table', table: slicerTable(slicer) });
     }
 
-    // W7: cell comments / notes are listed in a "Comments" section after the
-    // grid — but only when the sheet asks for it. §18.3.1.63 `cellComments`
+    // W7: cell comments / notes are listed on a page of their own after the
+    // sheet — but only when the sheet asks for it. §18.3.1.63 `cellComments`
     // defaults to `none`, which is the print dialog's own default: a note is an
     // editing annotation, and neither Excel nor LibreOffice puts one on paper
     // unless told to.
@@ -619,8 +623,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // window shows its notes in place and never lists them.
     const listComments = !screen && ws.grid.pageSetup?.cellComments === 'atEnd';
     if (ws.comments && ws.comments.length > 0) {
-      if (listComments) body.push(...commentBlocks(ws.comments));
-      else if (!notesShown)
+      if (!listComments && !notesShown)
         options.losses?.push({
           severity: 'dropped',
           feature: 'comments',
@@ -629,7 +632,7 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
             `<pageSetup cellComments> is "${ws.grid.pageSetup?.cellComments ?? 'none'}"`,
           where: `sheet "${ws.name}"`,
         });
-      else {
+      else if (!listComments) {
         const hidden = ws.comments.filter((c) => c.shown === undefined).length;
         if (hidden > 0)
           options.losses?.push({
@@ -653,6 +656,11 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
     // controls (type-appropriate affordance + the property bag's visible state).
     if (ws.activeXControls && ws.activeXControls.length > 0) {
       body.push(...activeXBlocks(ws.activeXControls));
+    }
+    if (listComments && ws.comments && ws.comments.length > 0) {
+      body.push(
+        ...commentBlocks(ws.comments, sheet.styles.fonts[0], options.byLibreOffice === true),
+      );
     }
     sheetEnds.push(body.length);
     printed++;
@@ -750,6 +758,9 @@ function noteFlagsOf(comments: ReadonlyArray<SheetComment>): Map<string, CellNot
 // The hard shadow of a note falls VML's own default distance down and to the right.
 const NOTE_SHADOW_PT = 2;
 const NOTE_LINE_PT = 0.75;
+// How far past the cell's corner its line ends, and under the box's top it begins.
+const NOTE_LINE_FROM_CORNER_PT = 2;
+const NOTE_LINE_FROM_TOP_PT = 4;
 // What a note's runs fall back to: the face and size Excel writes its notes in.
 const NOTE_FACE = 'Tahoma';
 const NOTE_SIZE_PT = 9;
@@ -770,7 +781,11 @@ const NOTE_SIZE_PT = 9;
  * @param rtl     Whether the sheet reads from the right.
  * @returns The line then the box (the box over the line), or nothing.
  */
-function noteShapes(comment: SheetComment, rtl: boolean): Array<ShapeBlock> {
+function noteShapes(
+  comment: SheetComment,
+  rtl: boolean,
+  byLibreOffice: boolean,
+): Array<ShapeBlock> {
   const box = comment.shown;
   if (!box) return [];
   const frame: ShapeBlock = {
@@ -787,12 +802,18 @@ function noteShapes(comment: SheetComment, rtl: boolean): Array<ShapeBlock> {
         }
       : {}),
   };
-  // The line leaves the box at its point nearest the corner; a corner the box
-  // covers needs none.
-  const cx = box.cornerXPt;
-  const cy = box.cornerYPt;
+  // Excel ends the line a little past the corner, and has it leave a box beside the
+  // cell near its top (probe w6); one over or under the cell is left at the nearest
+  // point, as every box is under LibreOffice's profile, whose line ends at the corner.
+  // A corner the box covers needs none.
+  const past = byLibreOffice ? 0 : NOTE_LINE_FROM_CORNER_PT;
+  const cx = box.cornerXPt + past;
+  const cy = box.cornerYPt + past;
   const sx = Math.min(Math.max(cx, box.xPt), box.xPt + box.widthPt);
-  const sy = Math.min(Math.max(cy, box.yPt), box.yPt + box.heightPt);
+  const sy =
+    sx === cx || byLibreOffice
+      ? Math.min(Math.max(cy, box.yPt), box.yPt + box.heightPt)
+      : box.yPt + Math.min(NOTE_LINE_FROM_TOP_PT, box.heightPt / 2);
   if (sx === cx && sy === cy) return [frame];
   // A preset line runs from its frame's top-left to its bottom-right; the
   // flips make it run from the box to the corner instead.
@@ -884,31 +905,69 @@ function noteRunProps(r: SheetRichRun): RunProperties {
   };
 }
 
-// Cell comments / notes (W7) as a "Comments" section after the grid: a bold
-// heading then one paragraph per comment — "<ref> — <author>: <text>". Multi-line
-// note text is collapsed to a single line so the listing stays compact.
-function commentBlocks(comments: ReadonlyArray<SheetComment>): Array<BodyElement> {
-  const out: Array<BodyElement> = [
-    {
-      kind: 'paragraph',
-      paragraph: { properties: {}, runs: [{ text: 'Comments', properties: { bold: true } }] },
-    },
-  ];
-  for (const c of comments) {
-    const body = c.text.replace(/\s+/g, ' ').trim();
-    const label = c.author ? `${c.ref} — ${c.author}: ` : `${c.ref}: `;
-    out.push({
-      kind: 'paragraph',
-      paragraph: {
-        properties: {},
-        runs: [
-          { text: label, properties: { bold: true } },
-          ...(body.length > 0 ? [{ text: body, properties: {} }] : []),
+/** What Excel puts before the cell of a note and before its words. */
+const NOTE_LABELS = { cell: 'Cell:', text: 'Comment:' } as const;
+/** How wide the longer of the two is, in sizes of the font: in Calibri as measured, and room for wider faces. */
+const LABEL_EMS = { calibri: 4.285, other: 5.4 } as const;
+const AFTER_LABEL_PT = 3;
+/** Where LibreOffice has the words of a note, after the reference of its cell. */
+const LIBREOFFICE_WORDS_PT = 47.5;
+
+/**
+ * The notes of a sheet that prints them at its end (§18.3.1.63 `atEnd`), as Excel sets
+ * them: on a page of their own, in the workbook's Normal font, row by row, each with the
+ * cell it is of and under it its words, an empty line between two. The labels end at one
+ * edge, and what they are of begins after it, each of its lines. Excel names no author
+ * but in the words themselves; a conversation's do not, so there the author comes before
+ * them. LibreOffice puts the cell beside the words and has no labels.
+ */
+function commentBlocks(
+  comments: ReadonlyArray<SheetComment>,
+  font: XlsxFont | undefined,
+  byLibreOffice: boolean,
+): Array<BodyElement> {
+  const properties = font ? runPropsOfFont(font) : {};
+  const sizePt = font?.sizePt ?? 11;
+  const isCalibri = font?.name === undefined || /^(?:calibri|carlito)$/i.test(font.name);
+  const edgePt = LABEL_EMS[isCalibri ? 'calibri' : 'other'] * sizePt;
+  const wordsPt = byLibreOffice ? LIBREOFFICE_WORDS_PT : edgePt + AFTER_LABEL_PT;
+  const line = {
+    spacingLine: pt(defaultRowHeightPtFor(font?.sizePt)),
+    spacingLineRule: 'exact',
+    indentLeft: pt(wordsPt),
+  } as const;
+  const labelled = (label: string, words: string, startsPage: boolean): BodyElement => ({
+    kind: 'paragraph',
+    paragraph: {
+      properties: {
+        ...line,
+        indentFirstLine: pt(-wordsPt),
+        tabs: [
+          ...(byLibreOffice ? [] : [{ positionPt: pt(edgePt), alignment: 'right' as const }]),
+          { positionPt: pt(wordsPt), alignment: 'left' },
         ],
+        ...(startsPage ? { pageBreakBefore: true } : {}),
       },
-    });
-  }
-  return out;
+      runs: [{ text: `${byLibreOffice ? '' : '\t'}${label}\t${words}`, properties }],
+    },
+  });
+  const unlabelled = (words: string): BodyElement => ({
+    kind: 'paragraph',
+    paragraph: { properties: line, runs: words ? [{ text: words, properties }] : [] },
+  });
+  const placed = comments.map((comment) => ({ comment, at: parseCellRef(comment.ref) }));
+  placed.sort((a, b) => a.at.row - b.at.row || a.at.column - b.at.column);
+  return placed.flatMap(({ comment: { ref, author, text, threaded } }, i) => {
+    const said = threaded && author ? `${author}: ${text}` : text;
+    const [first = '', ...rest] = said.replace(/\s+$/, '').split(/\r\n|\r|\n/);
+    return [
+      ...(i > 0 ? [unlabelled('')] : []),
+      ...(byLibreOffice
+        ? [labelled(`${ref}:`, first, i === 0)]
+        : [labelled(NOTE_LABELS.cell, ref, i === 0), labelled(NOTE_LABELS.text, first, false)]),
+      ...rest.map(unlabelled),
+    ];
+  });
 }
 
 // Excel's Forms widgets, in points, measured off the reference render: the

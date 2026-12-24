@@ -2324,6 +2324,28 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   table styles. Of the 654 corpus workbooks five change, each by the colour of some rules
   (tdf58243, 56274, totalsRowShown, xf_default_values, pivottable_invalid_formats).
 
+### Notes at the end of a sheet have a page of their own — 2026-12-24, reamkit 1.40.1 (v1 after ba7d00b)
+
+- **Measured** in Excel for Mac's prints of our probes old1.xls (31 notes) and w6-drawings.xlsx: where the page setup says `atEnd`
+  (§18.3.1.63) the notes stand on pages after the sheet's, at the sheet's margins and never scaled, in the Normal font. For each `Cell:` and the
+  reference, under it `Comment:` and the words, then an empty line. Both labels end at one edge, 47.1 pt from the margin in Calibri 11, and
+  what follows begins 3 pt after it, every line of the note. The author is named only where the words do it.
+- **Change:** ours are so (`commentBlocks`, `src/excel/sheet-to-flow.ts`), row by row. They were a list "Comments" under the grid, a line for each.
+  A threaded comment's words name nobody, so its author stands before them; no print of one was made.
+- **Measured** in w6's print: the line of a shown note ends 2 pt to the right of its cell's upper right corner (of the merged cells') and 2 pt under it,
+  and leaves its box 4 pt under the top, where the box is beside the cell. Ours left it at the point nearest the corner. The box
+  stands over the line. Excel for Mac has no arrowhead; ours stays, as Excel for Windows and LibreOffice have one (8ef2944).
+- **Inferred:** that a box over or under its cell is left at the point nearest the corner; the edge of the labels in a Normal font
+  that is not Calibri (5.4 of its sizes, room for wider letters); the order by rows.
+- **Known difference:** our lines are as high as a row of the Normal font, 15 pt in Calibri 11; Excel for Mac has 14.
+- **Settled by w6 too:** notes with a box that is shown or hidden, of two authors, on merged cells, in three fonts, and eight pictures (cropped, turned,
+  mirrored, linked) written by Ream open in Excel without a repair and look as in ours. **Still not asked:** a note visible by its style alone, without `x:Visible`.
+- **Profiles:** under `libreoffice` the line ends at the corner and the list has the reference beside the words, 47.5 pt before them,
+  as in LibreOffice's print of w6. **Outputs:** the line in PDF, SVG and HTML; the page in PDF, SVG and .docx.
+- **Docs:** `scope.md`. **Skills:** none needed.
+- **Checks:** `tests/sheet-comments.test.ts`, one new case, three changed; `tests/xls-notes.test.ts`, one changed. No corpus workbook prints its notes at the end; 15228.xls
+  prints them in place. The line moves by some points in seven workbooks, in the PDF of 15228.xls alone, on four of its 39 pages.
+
 ### The notes of an .xls print where the sheet asks for them — 2026-12-23, reamkit 1.40.0 (v1 after 722dd1e)
 
 - **Change:** a shown note of an .xls went onto paper whether or not its sheet prints notes, as a shape among the others, while the
@@ -2331,11 +2353,8 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   object the Note record names. It prints where the sheet's Setup record has `fNotes` (`cellComments`: `asDisplayed`,
   or `atEnd` with `fEndNotes` too). A window shows it as before. The report counts what is left out.
 - It has the line to its cell's corner and the shadow of its shape, as an .xlsx's has; both were missing.
-- **Notes after the sheet, measured** in Excel for Mac's print of our old1.xls (31 notes) and not built, as no corpus file
-  asks for them: on pages of their own, 19 to an A4 page. For each `Cell:` and the reference, under it `Comment:` and the
-  text, both labels right-aligned to one edge with the texts 3 pt after it, then an empty line; Calibri 11, lines 14 pt
-  apart. We print our own section "Comments" under the grid.
-- **Assumed:** the line and the shadow, from the .xlsx's print; that a note lies over every other drawing.
+- **Notes after the sheet, measured** in Excel for Mac's print of our old1.xls (31 notes): the entry of 2026-12-24 on the notes' page.
+- **Assumed:** that a note lies over every other drawing; the line and the shadow go by the .xlsx's print.
 - **Open:** a sheet with nothing but notes that do not print still makes an empty page.
 - **Outputs:** PDF, and .docx from a workbook; the line and the shadow in HTML and SVG too.
 - **Skills, docs:** `scope.md`: Excel, legacy .xls.
