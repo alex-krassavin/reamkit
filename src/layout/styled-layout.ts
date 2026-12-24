@@ -390,6 +390,7 @@ import { blockOf, bodyInLines, drawingsInLines, lineDrawingOf } from '@/layout/l
 import { outOfSight } from '@/layout/out-of-sight';
 import { clearOfPlaced } from '@/layout/placed-boxes';
 import { cutAwayLosses, undrawnLoss } from '@/layout/undrawn';
+import { isSmallCapital, smallCapitalPt } from '@/core/document-model/small-capitals';
 import { textBodySized } from '@/core/drawingml/text-body-sized';
 import { cropDrawing, cutToBox } from '@/layout/box-cut';
 import { coveredLosses, offPaperLosses } from '@/layout/covered-words';
@@ -14753,23 +14754,15 @@ function displayCapsRuns(
       });
       continue;
     }
-    // Small capitals: one segment per stretch that was, or was not, lower case.
-    // LibreOffice sets the former at four fifths of the size. Word for Mac sets
-    // them at four fifths rounded to the nearest half point, 9.5 at 12 pt and
-    // 9 at 11, with every space of the run, U+0020 and U+3000, between
-    // capitals too, its "ß" a small "ß", and the line they stand on as the
-    // run's own size makes it (our probes sc1 to sc3, 20.12).
+    // Small capitals: one segment per stretch that was, or was not, lower case
+    // (isSmallCapital), as LibreOffice and Word for Mac each size them. Word sets
+    // "ß" as a small "ß", and the line they stand on is as the run's own size
+    // makes it (our probes sc1 to sc3, 20.12).
     let start = 0;
-    const wasLower = (i: number): boolean => {
-      const ch = run.text[i]!;
-      if (word && (ch === ' ' || ch === IDEOGRAPHIC_SPACE)) return true;
-      return ch.toLowerCase() === ch && ch.toUpperCase() !== ch;
-    };
+    const wasLower = (i: number): boolean => isSmallCapital(run.text[i]!, word);
     const capitals = (text: string): string =>
       word ? text.replace(/[^\u00df]+/g, (part) => part.toUpperCase()) : text.toUpperCase();
-    const smallPt = word
-      ? Math.round(resolved.fontSizePt * 0.8 * 2) / 2
-      : resolved.fontSizePt * 0.8;
+    const smallPt = smallCapitalPt(resolved.fontSizePt, word);
     for (let i = 1; i <= run.text.length; i++) {
       if (i < run.text.length && wasLower(i) === wasLower(start)) continue;
       const segment = capitals(run.text.slice(start, i));
@@ -16728,8 +16721,6 @@ function rejoinLetters(entries: ReadonlyArray<StreamEntry>): Array<Token> {
 
 /** §17.3.3.29 — the optional hyphen, printed only where a line breaks on it. */
 const SOFT_HYPHEN = '\u00AD';
-// U+3000, the ideographic space: one of the spaces Word sets small in small capitals.
-const IDEOGRAPHIC_SPACE = '\u3000';
 
 function tokenizeText(
   text: string,

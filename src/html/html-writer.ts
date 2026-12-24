@@ -94,6 +94,7 @@ import { languageTag } from '@/core/language-tag';
 import { chartShapesAt } from '@/core/document-model/chart-frame';
 import { hiddenMarkAt, holdsNothing, withFirstMark } from '@/core/document-model/hidden-cell-mark';
 import { leanedRow } from '@/core/document-model/leaned-row';
+import { isSmallCapital, smallCapitalPt } from '@/core/document-model/small-capitals';
 import { chartFills } from '@/core/drawingml/chart-fill';
 import { chartShadowSvg } from '@/html/chart-shadows';
 import {
@@ -1591,7 +1592,9 @@ function lettersHtml(
     ...(!place && takesNoRoom(r, ctx.letters) ? ['line-height:0'] : []),
   ].join(';');
   const dir = r.rtl ? ' dir="rtl"' : '';
-  const html = within(`<span${dir} style="${escapeAttr(style)}">${textHtml(text)}</span>`);
+  const shown =
+    r.smallCaps && !r.caps ? smallCapitalsHtml(text, r, place?.sizePt, ctx) : textHtml(text);
+  const html = within(`<span${dir} style="${escapeAttr(style)}">${shown}</span>`);
   if (!place) return html;
   const tag = script === 'superscript' ? 'sup' : 'sub';
   const family = r.fontFamily.ascii;
@@ -1600,6 +1603,39 @@ function lettersHtml(
     (takesNoRoom(r, ctx.letters) ? ';line-height:0' : '');
   const named = className === undefined ? '' : ` class="${className}"`;
   return `<${tag}${named} style="${escapeAttr(own)}">${html}</${tag}>`;
+}
+
+/**
+ * The text of a run in small capitals (§17.3.2.33), as the page sets it: the letters that are
+ * lower case smaller, in the capitals of the run's own face and not in what a face may have
+ * for small ones, which neither Word nor PowerPoint shows. The run's own tag has its size,
+ * which the line is as high as.
+ *
+ * @param scriptPt The size raised or lowered letters have, if they are.
+ */
+function smallCapitalsHtml(
+  text: string,
+  r: ResolvedRunProperties,
+  scriptPt: number | undefined,
+  ctx: EmitCtx,
+): string {
+  const inWord = ctx.isWord === true;
+  const share = (scriptPt ?? r.fontSizePt) / r.fontSizePt;
+  const css = `font-size:${fmt(smallCapitalPt(r.fontSizePt, inWord) * share)}pt`;
+  /** How a character is set: small, small but as it is, which Word sets "ß", or in full. */
+  const kindAt = (i: number): 'small' | 'kept' | 'full' =>
+    !isSmallCapital(text[i]!, inWord) ? 'full' : inWord && text[i] === '\u00df' ? 'kept' : 'small';
+  const out: Array<string> = [];
+  let from = 0;
+  for (let i = 1; i <= text.length; i++) {
+    const kind = kindAt(from);
+    if (i < text.length && kindAt(i) === kind) continue;
+    const part = textHtml(text.slice(from, i));
+    const style = kind === 'small' ? `${css};text-transform:uppercase` : css;
+    out.push(kind === 'full' ? part : `<span style="${style}">${part}</span>`);
+    from = i;
+  }
+  return out.join('');
 }
 
 /**
@@ -1660,6 +1696,8 @@ function runCss(r: ResolvedRunProperties): string {
   css.push(`font-size:${fmt(r.fontSizePt)}pt`);
   if (r.bold) css.push('font-weight:700');
   if (r.italic) css.push('font-style:italic');
+  // §17.3.2.5 `w:caps` — the text stays as it is stored, to be found and copied.
+  if (r.caps) css.push('text-transform:uppercase');
   const deco: Array<string> = [];
   const underlined = r.underline !== 'none';
   if (underlined) deco.push('underline');

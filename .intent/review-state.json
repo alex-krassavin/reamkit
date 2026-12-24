@@ -77,13 +77,13 @@
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "0cf338dc1c86fde69d28712cbc721726638fb3d93badbe39d46b7ea07dadfe76",
+      "fingerprint": "37fa5ac8dc249c7b6c5c004f22fa98c0e248a25cfc60b8d95011b9bb4bababad",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "d622d1b00547667ba6965aa1b1c6e0a60844bd6961a8017576d7ef577ee1e1db",
+        "skills/_artifacts/skill_spec.md": "6f98995f99ae253cbb52dfd37216831edeacea117e7a013aafd1babd4ec5568b",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "e72e49bba0d967d21c2b3a926f2f16edde9842a6",
+      "head": "a04204b948e492f589d40dde469bc035a49017c8",
       "outcome": "updated",
-      "reason": "Tables, layers of a PDF, the right part and the font of a sheet's header; replayed onto the charts of 950f7f6, which touch none of it",
+      "reason": "capitals and small capitals in HTML; no skill or guide names them",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md"
+        "Changed: skills/_artifacts/skill_spec.md at a04204b948e492f589d40dde469bc035a49017c8"
       ]
     }
   }

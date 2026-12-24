@@ -1925,6 +1925,23 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### Capitals and small capitals in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 0103694)
+
+- **Change:** letters shown in capitals (§17.3.2.5 `w:caps`, §21.1.2.3.9 `cap="all"`) and in small ones (§17.3.2.33
+  `w:smallCaps`, `cap="small"`) are in HTML as on the page. They stood as the file stores them, and nothing told of it.
+- **How:** `text-transform: uppercase`, so that the text itself stays as it is stored. Small capitals are the capitals of the
+  run's own face in a smaller size, in tags of their own round the letters that are lower case, and in Word round its spaces:
+  `font-variant-caps` would take a face's own small capitals, which neither Word nor PowerPoint shows, or seven tenths of the
+  size in Chrome. Which letters are small, and how small, the layout and HTML ask the same two functions
+  (src/core/document-model/small-capitals.ts, "Small capitals as Word sets them" below). The run's own tag keeps its size, and
+  with it the line its height.
+- **Outputs:** HTML of 38 of 1133 Word files and 8 of 496 decks is written otherwise; in 32 and 8 of them letters that were
+  shown in lower case are capitals now. No other output.
+- **Known:** a browser goes by the language of the page for "i" in Turkish, where the page of a PDF does not; a soft hyphen in
+  capitals, which Word shows ("A line breaks at a soft hyphen" below), stays optional in HTML. Markdown keeps the letters as they are stored.
+- **Skills, docs:** none names capitals in HTML.
+- **Checks:** tests/html-capitals.test.ts, four, all fail on the code before; tests/word-small-caps.test.ts holds the page.
+
 ### Words that nobody has fitted to their box are shrunk to it in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 0103694)
 
 - **Change:** the words of a diagram laid out from its layout part, which asks for up to 65 pt and leaves the shrinking to who
