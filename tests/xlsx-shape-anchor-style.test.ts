@@ -40,6 +40,12 @@ describe('a gallery-styled sheet shape', () => {
     expect(shape?.fill.kind).toBe('solid');
     expect(shape?.line?.fill).not.toBe('none');
   });
+
+  it('has no fill where it says so, whatever its style names', () => {
+    const rawShapeXml = SP.replace('</xdr:spPr>', '<a:noFill/></xdr:spPr>');
+    expect(rawShapeXml).not.toBe(SP);
+    expect(shapeOf({ rawShapeXml })?.fill).toEqual({ kind: 'none' });
+  });
 });
 
 describe('absoluteAnchor (§20.5.2.1)', () => {

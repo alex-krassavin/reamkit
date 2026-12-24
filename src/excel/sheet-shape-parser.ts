@@ -162,7 +162,10 @@ export function buildShape(
   const { xPt, yPt, widthPt, heightPt } = within === 'anchor' ? unanchored(box, own) : box;
   const spFill: ShapeFill = spPr ? parseFill(spPr, colors, resolveImage) : { kind: 'none' };
   const lentFill = styleFill(sp, ns, colors, themeFillStyles);
-  const fill = spFill.kind === 'none' ? lentFill : withLentDirection(spFill, spPr, lentFill);
+  // `a:noFill` is a statement too: what Excel's own "No Fill" writes beside the style's fill.
+  const isEmpty = spPr !== undefined && poChildren(spPr).some((c) => poIs(c, 'a:noFill'));
+  const fill =
+    spFill.kind === 'none' && !isEmpty ? lentFill : withLentDirection(spFill, spPr, lentFill);
   // §20.1.4.2.19 `<xdr:style><a:lnRef>` is where a shape drawn from a gallery
   // style keeps its outline — spPr then carries no `a:ln` at all, and read
   // alone it says the shape has no border. shape-macro-ext-ref.xlsx's macro

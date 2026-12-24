@@ -4831,6 +4831,14 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Checks:** `tests/theme-lines.test.ts`, 4 cases more, 3 fail on the code before.
 - **Skills:** none. **Docs:** `scope.md`.
 
+### A shape of a sheet with no fill — 2026-12-25, reamkit 1.40.1 (v1 after the theme's line and fill)
+
+- **Before:** a shape of a sheet that says `a:noFill` (§20.1.8.44) and whose style names a fill was painted in the style's. Excel writes just that for
+  a shape set to "No Fill". **Now** it has none, as on a slide and in a Word document.
+- **Counted:** none of 642 corpus workbooks has such a shape; found while the style's direction was read.
+- **Checks:** 1 case in `tests/xlsx-shape-anchor-style.test.ts`, fails on the code before.
+- **Skills:** none. **Docs:** none.
+
 ### A line of the theme is taken whole — 2026-12-24, reamkit 1.40.1 (v1 after 24a26f2)
 
 - **Change:** of the line a shape's style names (`a:lnRef`, §20.1.4.2.19, into `a:lnStyleLst`, §20.1.4.1.21) Ream took the width alone. How its
