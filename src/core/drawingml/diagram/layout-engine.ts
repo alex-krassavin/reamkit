@@ -49,6 +49,8 @@ export interface LaidNode {
    * out of one quarter-wedge stated four times at 0°, 90°, 180° and 270°.
    */
   readonly rotation60k?: number;
+  /** `autoTxRot` `none` (`ST_AutoTextRotation`) — the words turn with the box; else they stand upright. */
+  readonly wordsTurn?: true;
   /** §21.4.3.5 `dgm:shape@zOrderOff` — places the box moves up the drawing order. */
   readonly zOrderOff?: number;
   /** What the author set on this box alone (see {@link DiagramData.boxOf}). */
@@ -313,7 +315,9 @@ function hierarchyLayout(
       shapeType: face?.shapeType ?? 'rect',
       // §21.4.5 — a hierarchy's colours part names one label per level.
       styleLbl: `node${Math.min(depth, 4)}`,
-      ...(face === undefined ? {} : { ...textPlacing(face), ...boxPaint(face, t.point, data) }),
+      ...(face === undefined
+        ? {}
+        : { ...textPlacing(face), ...turnOf(face), ...boxPaint(face, t.point, data) }),
       index: depth,
       // The box is centred over everything below it.
       x: left + (t.units * w - w) / 2,
@@ -406,6 +410,7 @@ function styleOf(node: { kind: 'node' } & LayoutNode): {
   anchor?: string;
   align?: string;
   rotation60k?: number;
+  wordsTurn?: true;
   zOrderOff?: number;
 } {
   const sz = fontSize(node.constrs, undefined, 'primFontSz');
@@ -418,8 +423,18 @@ function styleOf(node: { kind: 'node' } & LayoutNode): {
     ...(node.hideGeom === true ? { hideGeom: true as const } : {}),
     ...(anchor !== undefined && anchor !== '' ? { anchor } : {}),
     ...(align !== undefined && align !== '' ? { align } : {}),
-    ...(node.shapeRotation !== undefined ? { rotation60k: node.shapeRotation * 60000 } : {}),
+    ...turnOf(node),
     ...opt('zOrderOff', node.zOrderOff),
+  };
+}
+
+/** How a box is turned, and whether its words are with it. */
+function turnOf(node: LayoutNode): { rotation60k?: number; wordsTurn?: true } {
+  if (node.shapeRotation === undefined) return {};
+  const wordsTurn = node.algParams.get('autoTxRot') === 'none';
+  return {
+    rotation60k: node.shapeRotation * 60000,
+    ...(wordsTurn ? { wordsTurn: true as const } : {}),
   };
 }
 
@@ -1114,7 +1129,9 @@ function splitCell(
       ...opt('fontSizePt', size(face, 'primFontSz')),
       ...(face !== undefined && bulleted(face) ? { bulleted: true } : {}),
       ...(face?.hideGeom === true ? { hideGeom: true as const } : {}),
-      ...(face === undefined ? {} : { ...textPlacing(face), ...boxPaint(face, point, data) }),
+      ...(face === undefined
+        ? {}
+        : { ...textPlacing(face), ...turnOf(face), ...boxPaint(face, point, data) }),
       index,
       ...cell,
     },
@@ -1218,6 +1235,7 @@ function splitCell(
         ...(bulleted(box) ? { bulleted: true } : {}),
         ...(box.hideGeom === true ? { hideGeom: true } : {}),
         ...textPlacing(box),
+        ...turnOf(box),
         ...boxPaint(box, point, data),
         index,
         x: across ? at : cell.x,

@@ -9,6 +9,7 @@ import type { LaidNode } from '@/core/drawingml/diagram/layout-engine';
 import type { PoNode } from '@/core/po-helpers';
 import { poAttr, poAttrs, poChildren, poIs, poTag, poText } from '@/core/po-helpers';
 import { pointPaint } from '@/core/drawingml/diagram/colors';
+import { presetTextRect } from '@/core/drawingml/preset-geometry';
 import { EMU_PER_PT } from '@/core/drawingml/shape-render';
 
 /**
@@ -17,6 +18,8 @@ import { EMU_PER_PT } from '@/core/drawingml/shape-render';
  * PowerPoint settled on.
  */
 export const UNFITTED = 'unfitted';
+
+const EMPTY_PARAGRAPH = '<a:p/>';
 
 const NS =
   'xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" ' +
@@ -51,7 +54,7 @@ export function diagramDrawingXml(
         `<dsp:txBody><a:bodyPr/><a:lstStyle/><a:p/></dsp:txBody></dsp:sp>`;
   const shapes = nodes
     .map((n) => {
-      const off = `<a:off x="${r(n.x)}" y="${r(n.y)}"/><a:ext cx="${r(n.cx)}" cy="${r(n.cy)}"/>`;
+      const { xfrm, label } = framesOf(n);
       // §21.4.5 — the colours part names a RUN of accents per style label, so
       // sibling boxes differ; only a file without one falls back to a single
       // accent for the lot.
@@ -79,12 +82,13 @@ export function diagramDrawingXml(
             // boxes it is the whole of them: `conFgAcc1` is `lt1` at 90% inside
             // an `accent1` line, so unlined it is white on white.
             (box.line ?? own.line ?? colors?.line(n.styleLbl, n.index) ?? '');
-      const text = colors?.textFill(n.styleLbl, n.index);
+      const body = bodyXml(n, colors?.textFill(n.styleLbl, n.index));
+      const isWordless = body.endsWith(EMPTY_PARAGRAPH);
       return (
-        `<dsp:sp><dsp:spPr><a:xfrm${n.rotation60k !== undefined ? ` rot="${r(n.rotation60k)}"` : ''}>${off}</a:xfrm>` +
+        `<dsp:sp><dsp:spPr>${xfrm}` +
         `<a:prstGeom prst="${esc(n.shapeType)}"><a:avLst/></a:prstGeom>${paint}</dsp:spPr>` +
         `<dsp:style><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style>` +
-        `<dsp:txBody>${bodyXml(n, text)}</dsp:txBody></dsp:sp>`
+        `<dsp:txBody>${body}</dsp:txBody>${isWordless ? '' : label}</dsp:sp>`
       );
     })
     .join('');
@@ -98,6 +102,42 @@ export function diagramDrawingXml(
     `<a:chOff x="0" y="0"/><a:chExt cx="${r(frame.cx)}" cy="${r(frame.cy)}"/></a:xfrm></dsp:grpSpPr>`;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <dsp:drawing ${NS}><dsp:spTree>${grp}${panel}${shapes}</dsp:spTree></dsp:drawing>`;
+}
+
+/**
+ * The frame of a box and that of its words, as PowerPoint stores them: of 317 boxes with words
+ * in the corpus's drawings, 273 have their `dsp:txXfrm` on their preset's text area
+ * (§20.1.9.22), and the rest are of layouts that give the words a node of their own.
+ *
+ * §21.4.3.5 `dgm:shape@rot` — a turned shape fills the room the layout gives it when it is
+ * turned, so at a quarter turn its own frame has its sides exchanged (tdf145528_SmartArt_Matrix,
+ * n862510_2); its words stand upright in the area the turned shape then has, their frame undoing
+ * the turn, unless the layout says that they turn with it.
+ */
+function framesOf(n: LaidNode): { readonly xfrm: string; readonly label: string } {
+  const at = (midX: number, midY: number, cx: number, cy: number): string =>
+    `<a:off x="${r(midX - cx / 2)}" y="${r(midY - cy / 2)}"/><a:ext cx="${r(cx)}" cy="${r(cy)}"/>`;
+  const rot = (turn: number): string => (turn === 0 ? '' : ` rot="${r(turn)}"`);
+  const turn = n.rotation60k ?? 0;
+  const radians = (turn / 60000 / 180) * Math.PI;
+  const [sin, cos] = [Math.sin(radians), Math.cos(radians)];
+  const lies = Math.abs(sin) > Math.SQRT1_2;
+  const [cx, cy] = lies ? [n.cy, n.cx] : [n.cx, n.cy];
+  const [midX, midY] = [n.x + n.cx / 2, n.y + n.cy / 2];
+  const xfrm = `<a:xfrm${rot(turn)}>${at(midX, midY, cx, cy)}</a:xfrm>`;
+
+  const area = presetTextRect(n.shapeType, cx / EMU_PER_PT, cy / EMU_PER_PT, new Map());
+  if (!area && turn === 0) return { xfrm, label: '' };
+  const { left, top, right, bottom } = area ?? { left: 0, top: 0, right: 0, bottom: 0 };
+  const wide = cx - (left + right) * EMU_PER_PT;
+  const high = cy - (top + bottom) * EMU_PER_PT;
+  // The middle of the area, from the shape's own, turned with the shape.
+  const dx = ((left - right) / 2) * EMU_PER_PT;
+  const dy = ((top - bottom) / 2) * EMU_PER_PT;
+  const turned = n.wordsTurn === true;
+  const [w, h] = lies && !turned ? [high, wide] : [wide, high];
+  const words = at(midX + dx * cos - dy * sin, midY + dx * sin + dy * cos, w, h);
+  return { xfrm, label: `<dsp:txXfrm${rot(turned ? 0 : -turn)}>${words}</dsp:txXfrm>` };
 }
 
 /**
@@ -200,7 +240,7 @@ function bodyXml(node: LaidNode, textFill?: string): string {
   const body =
     `<a:bodyPr anchor="${anchor}"${node.bulleted === true ? ' anchorCtr="0"' : ''}${insets}>` +
     `<a:normAutofit ${UNFITTED}="1"/></a:bodyPr><a:lstStyle/>`;
-  return paragraphs.length > 0 ? body + paragraphs.join('') : `${body}<a:p/>`;
+  return body + (paragraphs.length > 0 ? paragraphs.join('') : EMPTY_PARAGRAPH);
 }
 
 /**

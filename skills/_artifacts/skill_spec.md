@@ -6147,6 +6147,26 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills, docs:** none speaks of it.
 - **Checks:** `tests/hidden-cell-marks.test.ts`.
 
+### The words of a turned box of a SmartArt upright — 2026-12-24, reamkit 1.40.1 (v1 after 780177d)
+
+- **Change:** a SmartArt whose drawing the file does not hold is laid out by our engine, and a box its layout turns
+  (§21.4.3.5 `dgm:shape@rot`) had its words turned with it: upside down at 180°. The engine now writes the frame of a box's
+  words (`dsp:txXfrm`) as PowerPoint stores it: the preset's text area (§20.1.9.22) of the shape as it is turned, its turn
+  undone. A box turned a quarter has its own frame's sides exchanged, so that it fills its room when it is turned. The box of
+  a cell that the engine divides itself is turned as well (the panel of a Vertical Block List: round corners at the right).
+  A layout's `autoTxRot` `none` (`ST_AutoTextRotation`) leaves the words turned with the box.
+- **Evidence:** the drawings PowerPoint stored in the corpus. Of 317 boxes with words, 273 have their words' frame on our
+  text area within 0.1 pt, turned or not (roundRect 197 of 207, round2SameRect turned a quarter 9 of 9, gears, ellipses);
+  the rest are of layouts that give the words a node of their own. A home plate turned by 180° keeps its whole box (4 of 4,
+  one deck): not followed, no layout run here has one.
+- **Counted:** our engine lays out a diagram in 37 of 496 decks and 2 of 1156 Word files. 17 decks change, none its page
+  count: in four the words or the boxes were turned wrongly (smartart-missing-bullet, smartart-autofit-sync,
+  smartart-cycle-matrix, smartart-vertical-block-list), in the others the words move into the area of their shape, as in
+  LibreOffice (smartart-maxdepth: "second" was cut by the notch of its arrow). The written `.docx` have the same; Markdown
+  is as it was.
+- **Not done:** the words of such a diagram stand in a written `.docx` at the size the layout states, not at the one that fits.
+- **Skills, docs:** none speaks of it.
+
 ### Lines spaced under 100 % — 2026-12-24, reamkit 1.40.1 (v1 after 301c1c5)
 
 - **Change:** a line of a Word document whose `w:spacing` asks for less than single (§17.3.1.33, `w:lineRule="auto"` under 240)

@@ -1132,6 +1132,62 @@ describe('what the data part says about one point (§21.4.2)', () => {
     expect(diagramDrawingXml(nodes, { cx: CX, cy: CY })).toContain('<a:xfrm rot="5400000">');
   });
 
+  it('keeps the words of a turned box upright, in the text area it then has', () => {
+    // A box of 3000000 by 1000000 at 500000, 200000. Its two round corners take 0.29289 of
+    // their radius, a sixth of the short side, from the text at the sides and at their end.
+    const round = 0.29289 * 0.16667 * 1_000_000;
+    const box = { x: 500_000, y: 200_000, cx: 3_000_000, cy: 1_000_000 };
+    const [node] = run(PICKED, DATA);
+    const frames = (degrees: number, more = {}): ReadonlyArray<ReadonlyArray<number>> => {
+      const turned = { ...node!, ...box, shapeType: 'round2SameRect', ...more };
+      const xml = diagramDrawingXml([{ ...turned, rotation60k: degrees * 60000 }], {
+        cx: CX,
+        cy: CY,
+      });
+      const last = xml.slice(xml.lastIndexOf('<dsp:sp>'));
+      return [...last.matchAll(/<(?:a:xfrm|dsp:txXfrm)(?: rot="(-?\d+)")?>(.*?)xfrm>/giu)].map(
+        ([, rot = '0', inner = '']) => [
+          Number(rot) / 60000,
+          ...[...inner.matchAll(/ (?:x|y|cx|cy)="(-?\d+)"/gu)].map((m) => Number(m[1])),
+        ],
+      );
+    };
+    const near = (seen: ReadonlyArray<number> | undefined, wanted: ReadonlyArray<number>): void => {
+      expect(seen).toHaveLength(wanted.length);
+      for (const [i, v] of wanted.entries()) expect(Math.abs(seen![i]! - v)).toBeLessThan(20);
+    };
+    const [upside, words] = frames(180);
+    near(upside, [180, 500_000, 200_000, 3_000_000, 1_000_000]);
+    near(words, [-180, 500_000 + round, 200_000, 3_000_000 - 2 * round, 1_000_000 - round]);
+    // At a quarter turn the shape's own frame has its sides exchanged, about one middle.
+    const [side, across] = frames(90);
+    near(side, [90, 1_500_000, -800_000, 1_000_000, 3_000_000]);
+    near(across, [-90, 500_000, 200_000 + round, 3_000_000 - round, 1_000_000 - 2 * round]);
+    // One that is not turned has its area where the corners are.
+    const [, level] = frames(0);
+    near(level, [0, 500_000 + round, 200_000 + round, 3_000_000 - 2 * round, 1_000_000 - round]);
+    // `autoTxRot` `none` turns the words with the box: their frame has no turn of its own.
+    const [, turned] = frames(90, { wordsTurn: true });
+    const [w, h] = [1_000_000 - 2 * round, 3_000_000 - round];
+    near(turned, [0, 2_000_000 - round / 2 - w / 2, 700_000 - h / 2, w, h]);
+    // A plain rectangle's area is its box, which needs no frame; nor does a box without words.
+    expect(frames(0, { shapeType: 'rect' })).toHaveLength(1);
+    expect(frames(90, { point: { id: 'none', type: 'node' } })).toHaveLength(1);
+  });
+
+  it('turns the box of a cell that is divided as well', () => {
+    // The panel beside the label of a Vertical Block List, its round corners at the right.
+    const turned = VERTICAL_BLOCK_LIST.replaceAll('type="rect"', 'rot="90" type="round2SameRect"');
+    const level = '<dgm:param type="stBulletLvl" val="1"/>';
+    const none = turned.replaceAll(level, level + '<dgm:param type="autoTxRot" val="none"/>');
+    const list = dataXml([['a', ['b', 'c']]]);
+    const turns = (layout: string): ReadonlyArray<unknown> =>
+      run(layout, list).map((n) => [n.shapeType, n.rotation60k, n.wordsTurn]);
+    const label = ['roundRect', undefined, undefined];
+    expect(turns(turned)).toEqual([label, ['round2SameRect', 90 * 60000, undefined]]);
+    expect(turns(none)).toEqual([label, ['round2SameRect', 90 * 60000, true]]);
+  });
+
   it('fits the cell to the ratio the algorithm asks for', () => {
     // §21.4.3.4 `ar` — measured against the width it was given, a cycle-matrix
     // on a wide placeholder drew its disc half again too big and its four
