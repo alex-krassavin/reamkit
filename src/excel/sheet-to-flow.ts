@@ -30,6 +30,7 @@ import type {
   SheetNoteBox,
 } from '@/core/ir/sheet';
 import type { DrawingBox } from '@/excel/column-bands';
+import type { HeaderFooterContext } from '@/excel/header-footer';
 
 import { langOfCharset } from '@/core/fonts/scripts';
 import { scaledChart, scaledShape } from '@/core/document-model/scaled-shape';
@@ -349,17 +350,13 @@ export function projectSheetDoc(sheet: SheetDoc, options: ProjectSheetOptions = 
       ? options.wholeSheetPages === true
         ? WHOLE_SHEET_SECTION
         : sectionFromWorksheet(ws.grid)
-      : withHeaderFooter(
-          sectionFromWorksheet(ws.grid),
-          ws,
-          headersFooters,
-          scaleSink.value,
-          sheet.styles.fonts[0]?.sizePt,
-          printed,
-          options.fileName,
-          sheet.themePalette,
-          options.now,
-        );
+      : withHeaderFooter(sectionFromWorksheet(ws.grid), ws, headersFooters, printed, {
+          scale: scaleSink.value,
+          normalFont: sheet.styles.fonts[0],
+          fileName: options.fileName,
+          themePalette: sheet.themePalette,
+          now: options.now,
+        });
     if (printed === 0) firstSheetSection = sheetSection;
     sheetSections.push(sheetSection);
     sheetNames.push(ws.name);
@@ -1938,12 +1935,8 @@ function withHeaderFooter(
   section: SectionProperties,
   ws: SheetDoc['sheets'][number],
   headersFooters: Map<string, ReadonlyArray<BodyElement>>,
-  scale: number,
-  basePt: number | undefined,
   sheetIdx: number,
-  fileName?: string,
-  themePalette?: ReadonlyMap<string, string>,
-  now?: Date,
+  context: HeaderFooterContext,
 ): SectionProperties {
   const headerRel = `${HEADER_REL}${sheetIdx}`;
   const footerRel = `${FOOTER_REL}${sheetIdx}`;
@@ -1952,30 +1945,14 @@ function withHeaderFooter(
   const headers: Array<HeaderFooterReference> = [];
   const footers: Array<HeaderFooterReference> = [];
   if (hf.oddHeader) {
-    const content = buildHeaderFooterContent(
-      hf.oddHeader,
-      ws.name,
-      scale,
-      basePt,
-      fileName,
-      themePalette,
-      now,
-    );
+    const content = buildHeaderFooterContent(hf.oddHeader, ws.name, context);
     if (content.length > 0) {
       headersFooters.set(headerRel, resolveBodyStyles(content, EMPTY_STYLE_SHEET));
       headers.push({ type: 'default', relationshipId: headerRel });
     }
   }
   if (hf.oddFooter) {
-    const content = buildHeaderFooterContent(
-      hf.oddFooter,
-      ws.name,
-      scale,
-      basePt,
-      fileName,
-      themePalette,
-      now,
-    );
+    const content = buildHeaderFooterContent(hf.oddFooter, ws.name, context);
     if (content.length > 0) {
       headersFooters.set(footerRel, resolveBodyStyles(content, EMPTY_STYLE_SHEET));
       footers.push({ type: 'default', relationshipId: footerRel });

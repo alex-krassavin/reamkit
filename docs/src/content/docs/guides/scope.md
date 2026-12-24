@@ -920,7 +920,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   covered cell becomes a clickable link (PDF `/Link` annotation, an `<a>` in HTML and SVG).
 - **Header/footer text** (`<headerFooter>`) — Excel's `&`-code mini-language (`&L`/`&C`/
   `&R` regions, `&P`/`&N` page-number fields resolved per page, `&A` sheet name,
-  `&B`/`&I` bold/italic) renders in the page margins.
+  `&B`/`&I` bold/italic, `&"Font,Style"` the face, its style named in any language of
+  Excel's) renders in the page margins; what names no font is in the workbook's Normal
+  one.
 - **Cell formatting details** — **in-cell rich text** (a text built from several
   `<r>` runs renders one document-model run per run, each with its own
   bold / italic / underline / colour / size / super- or sub-script); **text in a

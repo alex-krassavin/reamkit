@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { buildDocxFromBody } from './fixtures/build-docx';
-import { convertDocxToPdfSync } from '@/core/converter';
+import { buildXlsx } from './fixtures/build-xlsx';
+import { convertDocxToPdfSync, convertXlsxToPdfSync } from '@/core/converter';
 
 // ISO 32000-1 §9.3.1 — the text state (`Tr`, `Tz`, `Tc`) outlives `ET`. A page whose
 // drawings stand over its words is written in layers, and each took the state for the
@@ -60,6 +61,21 @@ describe('the words of a drawing over a page’s own', () => {
   ])('are plain in a document whose last ones are %s', (_, rPr, own) => {
     const drawn = over(rPr);
     expect(drawn[0]).toMatch(own);
+    expect(drawn.at(-1)).toBe(PLAIN);
+  });
+
+  it('are plain over a sheet whose footer is in Arial Narrow', () => {
+    const drawn = states(
+      convertXlsxToPdfSync(
+        buildXlsx({
+          rows: [['Cell']],
+          sheetShape: { text: 'Boxed', anchor: { from: [1, 1], to: [4, 6] } },
+          headerFooter: { oddFooter: '&L&"Arial Narrow,Regular"Narrow' },
+        }),
+        { fonts: FONTS },
+      ),
+    );
+    expect(drawn).toContain('0 82 0');
     expect(drawn.at(-1)).toBe(PLAIN);
   });
 });

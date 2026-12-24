@@ -210,15 +210,7 @@ describe('&D and &T print the caller\u2019s reference date', () => {
     // customIndexedColors.xlsx heads every page with `&F - &A - &P`, then
     // `&D - &A - &T`. LibreOffice prints "07/31/2026 - - 17:41:36" there.
     const when = new Date(Date.UTC(2026, 6, 31, 17, 41, 36));
-    const content = buildHeaderFooterContent(
-      '&C&D - &T',
-      'Sheet1',
-      1,
-      11,
-      undefined,
-      undefined,
-      when,
-    );
+    const content = buildHeaderFooterContent('&C&D - &T', 'Sheet1', { now: when });
     expect(
       paraRuns(content, 'center')
         .map((r) => r.text)

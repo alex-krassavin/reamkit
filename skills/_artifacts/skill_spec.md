@@ -1453,6 +1453,28 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### A sheet's header and footer are in the font they name, else in the workbook's Normal one — 2026-12-24, reamkit 1.40.1 (v1 after the filters and tables)
+
+- **What was wrong:** `&"Times New Roman,Regular"` in a header or footer was read for its style alone; every header was in the default
+  sans, and so were those that name none.
+- **Now (§18.3.1.46):** the text is in the face it names, from there to the next name or region. What names none, and what names `-`,
+  is in the workbook's Normal font, with its size, as cells are. A symbol font there draws what it draws in a cell.
+- **Excel for Mac** printed our probe s3-styles.xlsx (Normal is Calibri 11, `&L&A&Rpage &P of &N`, `&C&"Calibri,Bold"&12the foot`): the header
+  in Calibri 11 with `page 1 of 1` from 743 to 790.6 pt, the foot in Calibri Bold. Ours now: 742.0 to 791.5, in Carlito.
+- **Styles have names in the language of the Excel that wrote them:** `&"Arial,Gras"` is bold. Excel for Mac's own strings
+  (`strman_003c.strings`) hold the four names of its header fonts in the 27 languages it speaks, and the English ones beside them,
+  so an Excel reads its own language and English. Ream reads all of them, as whoever wrote the file saw it, and the names Arial has for its
+  styles in its `name` table. The corpus has Gras, Félkövér, Dőlt, Normál, Normalny, obyčejné, Обычный, Standard and 標準. LibreOffice knows
+  the English and German ones only and prints tdf58243's Gras and tdf134826's Félkövér regular.
+- **Inferred:** `-` as the Normal font (LibreOffice has it so; the standard says "none specified"); a missing face as in a cell. In the next
+  book for Excel.
+- **Corpus:** 105 of 654 workbooks have headers, 53 name a real face. 66 of the 105 are drawn otherwise, 170 pages, no page count is another. Of the 60
+  whose header words can be paired with LibreOffice's 54 come nearer, by the place of the words, and 3 go farther: two are in 宋体, whose Latin letters are half an em
+  wide and which LibreOffice had not, and the third (15228.xls) in Arial Narrow by half a point.
+- **Skills, docs:** `scope.md`, header/footer text.
+- **Checks:** `tests/sheet-header-font.test.ts` (eleven, with every name of a style in those tables), one in
+  `tests/page-layer-text-state.test.ts`. They fail on the code before.
+
 ### The right part of a sheet's header stands at the right edge with nothing in the middle too — 2026-12-24, reamkit 1.40.1 (v1 after the filters and tables)
 
 - **What was wrong:** `&LLeft&RRight` had its right part in the MIDDLE of the page: the one tab before it went to the first stop, and that is the
@@ -1582,8 +1604,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** no workbook, .xlsx or .xls, has a cell, a note, a header or a drawing in one of these fonts; none changes.
 - **Inferred:** that Excel reads no further than Latin-1, as Word does for a font a document names: `€` and the other signs of
   80 to 9F in code page 1252 stay as written, though the fonts have pictures there.
-- **Open:** a header or footer never uses the face it names (`&"Times New Roman,Regular"`, 54 corpus workbooks name one), so a tick
-  there is a `ü` still. A `#` that stands for a number too wide is not in the symbol font, and the room for digits is that of digits.
+- **Open:** a `#` that stands for a number too wide is not in the symbol font, and the room for digits is that of digits. Headers and footers
+  draw these fonts' signs since they use the face they name (their own entry).
 - **Skills, docs:** `scope.md`, cell formatting. supply-fonts speaks of Word's documents only and holds.
 - **Checks:** `tests/sheet-symbol-fonts.test.ts`, nine, seven failing on the code before.
 

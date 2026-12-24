@@ -7,14 +7,18 @@
 // line, separated by tab stops at the middle and the far edge of the band — the
 // way Excel draws them and the way Word writes the same header; a single region
 // is a line of its own, aligned. `&B`/`&I`/`&U`/`&S` toggle bold/italic/underline/
-// strike, `&nn` sets the point size, `&Krrggbb` the colour, and the style
-// suffix of `&"family,style"` acts as another bold/italic toggle (the family
-// itself is dropped — the renderer has one font set). `&F` and `&D`/`&T` are
-// the caller's to supply (a file name, a reference date) and are dropped
-// without one; `&Z` paths and `&G` pictures are dropped outright.
+// strike, `&nn` sets the point size, `&Krrggbb` the colour, and
+// `&"family,style"` the face, its weight and its slant; what names no face is in
+// the workbook's Normal font. `&F` and `&D`/`&T` are the caller's to supply (a
+// file name, a reference date) and are dropped without one; `&Z` paths and `&G`
+// pictures are dropped outright.
 
 import type { Alignment, BodyElement, Run, RunProperties, TabStop } from '@/core/document-model';
+import type { XlsxFont } from '@/core/spreadsheet-model';
+
+import { withLineSymbolsRead } from '@/core/drawingml/symbol-text';
 import { pt } from '@/core/ir';
+import { runPropsOfFont } from '@/excel/print-model';
 
 // §18.3.1.55 — the theme-colour order a header/footer's `&K` reference indexes,
 // which is the workbook's own (§18.8.3): background first, then text.
@@ -62,6 +66,26 @@ interface Regions {
   readonly right: Array<Run>;
 }
 
+/** What a header or footer is printed with beside its own words. */
+export interface HeaderFooterContext {
+  /** The sheet's print scale; 1 where it is not given. */
+  readonly scale?: number;
+  /** The workbook's Normal font, which every region starts in. */
+  readonly normalFont?: XlsxFont | undefined;
+  /**
+   * The workbook's file name, substituted for `&F`. A byte-oriented API does not
+   * know it, so the caller supplies it; absent, `&F` is dropped.
+   */
+  readonly fileName?: string | undefined;
+  /** The workbook theme, resolving a `&K` theme reference. */
+  readonly themePalette?: ReadonlyMap<string, string> | undefined;
+  /**
+   * The reference date `&D`/`&T` print. An explicit input, never the wall clock;
+   * absent, both are dropped.
+   */
+  readonly now?: Date | undefined;
+}
+
 /**
  * Expand a print header/footer `&`-code string (E-SHEET W4) into header/footer band
  * content — one aligned paragraph per non-empty left/centre/right region — or `[]`
@@ -70,33 +94,14 @@ interface Regions {
  *
  * @param formatString The raw `&`-code format string.
  * @param sheetName    The worksheet tab name, substituted for `&A`.
- * @param scale        The sheet's print scale.
- * @param basePt       The default header font size.
- * @param fileName     The workbook's file name, substituted for `&F`. A
- *                     byte-oriented API does not know it, so the caller supplies
- *                     it; absent, `&F` is dropped as before.
- * @param themePalette The workbook theme, resolving a `&K` theme reference.
- * @param now          The reference date `&D`/`&T` print. An explicit input,
- *                     never the wall clock; absent, both are dropped as before.
+ * @param context      What it is printed with.
  */
 export function buildHeaderFooterContent(
   formatString: string,
   sheetName: string,
-  scale = 1,
-  basePt = DEFAULT_HEADER_PT,
-  fileName?: string,
-  themePalette?: ReadonlyMap<string, string>,
-  now?: Date,
+  context: HeaderFooterContext = {},
 ): Array<BodyElement> {
-  const regions = parseHeaderFooterString(
-    formatString,
-    sheetName,
-    scale,
-    basePt,
-    fileName,
-    themePalette,
-    now,
-  );
+  const regions = parseHeaderFooterString(formatString, sheetName, context);
   const out: Array<BodyElement> = [];
   const lines = {
     left: splitLines(regions.left),
@@ -180,23 +185,39 @@ function splitLines(runs: ReadonlyArray<Run>): Array<Array<Run>> {
       if (text.length > 0) lines[lines.length - 1]!.push({ ...run, text });
     }
   }
-  return lines;
+  return lines.map(withLineSymbolsRead);
 }
 
 // Single-pass scan of the &-code string. The default region (before any &L/&C/&R)
 // is the centre, matching Excel.
-/** The point size a header run takes when it names none — the layout's own. */
+/** The point size a header run takes when neither it nor the workbook names one — the layout's own. */
 const DEFAULT_HEADER_PT = 11;
+
+// §18.3.1.46 — a style may be named in the language of the Excel that wrote the header:
+// `&"Arial,Gras"` is bold. These are the beginnings of what Excel for Mac calls bold and
+// italic in the languages it speaks, and Arial in its own `name` table; a blank stands
+// before one that may be a part of another word.
+const BOLD_NAMES =
+  'bold| fed| fet|félkövér| gras|halvfet|kalın|krepko|lihavoi| lodi|negre|negri|pogrubion|tebal|tučn| vet|đậm|έντον|полужирн|מודגש|غامق|หนา|粗|太字|ボールド|굵|볼드'.split(
+    '|',
+  );
+const ITALIC_NAMES =
+  'itali|itáli|talik|obli| cors| curs|dőlt|etzan| kurs| kurz|miring|nghiêng|poševno|πλάγια|курсив|הטה|נטוי|مائل|เอียง|斜|イタリック|기울|이탤릭'.split(
+    '|',
+  );
+
+/** Whether a font's style has one of these names in it. */
+const isCalled = (style: string, names: ReadonlyArray<string>): boolean => {
+  const words = ` ${style.toLowerCase()}`;
+  return names.some((name) => words.includes(name));
+};
 
 function parseHeaderFooterString(
   s: string,
   sheetName: string,
-  scale: number,
-  basePt: number,
-  fileName?: string,
-  themePalette?: ReadonlyMap<string, string>,
-  now?: Date,
+  { scale = 1, normalFont, fileName, themePalette, now }: HeaderFooterContext,
 ): Regions {
+  const { fontFamily: normalFace, eastAsianLang } = normalFont ? runPropsOfFont(normalFont) : {};
   const regions: Regions = { left: [], center: [], right: [] };
   let current: Array<Run> = regions.center;
   let bold = false;
@@ -205,10 +226,11 @@ function parseHeaderFooterString(
   let strike = false;
   let sizePt: number | undefined;
   let colorHex: string | undefined;
+  let face = normalFace;
   let buf = '';
 
   const runProps = (): RunProperties => {
-    const effectivePt = (sizePt ?? basePt) * scale;
+    const effectivePt = (sizePt ?? normalFont?.sizePt ?? DEFAULT_HEADER_PT) * scale;
     return {
       ...(bold ? { bold: true } : {}),
       ...(italic ? { italic: true } : {}),
@@ -221,6 +243,8 @@ function parseHeaderFooterString(
       // a whole third page. A run that names no size takes the sheet's own.
       ...(effectivePt !== DEFAULT_HEADER_PT ? { fontSizePt: pt(effectivePt) } : {}),
       ...(colorHex !== undefined ? { colorHex } : {}),
+      ...(face !== undefined ? { fontFamily: face } : {}),
+      ...(eastAsianLang !== undefined ? { eastAsianLang } : {}),
     };
   };
   const flush = (): void => {
@@ -266,6 +290,7 @@ function parseHeaderFooterString(
       strike = false;
       sizePt = undefined;
       colorHex = undefined;
+      face = normalFace;
       i += 2;
       continue;
     }
@@ -339,9 +364,8 @@ function parseHeaderFooterString(
       continue;
     }
     if (next === '"') {
-      // &"font,style" — the family is dropped (the renderer has one font set),
-      // but the style suffix is a bold/italic toggle like &B and &I are, and
-      // dropping it silently unstyles a whole header region.
+      // §18.3.1.46 `&"font,style"` — the face and its style. A hyphen for the face
+      // names none: the Normal font's, as LibreOffice has it too.
       i += 2;
       let spec = '';
       while (i < s.length && s[i] !== '"') {
@@ -349,11 +373,15 @@ function parseHeaderFooterString(
         i++;
       }
       if (i < s.length) i++; // closing quote
-      const style = (spec.split(',')[1] ?? '').toLowerCase();
+      const comma = spec.indexOf(',');
+      const name = (comma < 0 ? spec : spec.slice(0, comma)).trim();
+      const style = comma < 0 ? '' : spec.slice(comma + 1);
+      flush();
+      if (name === '-') face = normalFace;
+      else if (name.length > 0) face = { ascii: name };
       if (style.length > 0) {
-        flush();
-        bold = style.includes('bold');
-        italic = style.includes('italic') || style.includes('oblique');
+        bold = isCalled(style, BOLD_NAMES);
+        italic = isCalled(style, ITALIC_NAMES);
       }
       continue;
     }

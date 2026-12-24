@@ -140,16 +140,18 @@ describe('&F — the workbook file name (§18.3.1.34)', () => {
     // A byte-oriented reader cannot know the name, so it is an explicit input
     // like `now`. Five of the first forty POI workbooks head every page with it,
     // and dropped it silently.
-    const named = buildHeaderFooterContent('&L&F', 'Sheet1', 1, 10, 'report.xlsx');
+    const named = buildHeaderFooterContent('&L&F', 'Sheet1', { fileName: 'report.xlsx' });
     const text = (body: ReadonlyArray<BodyElement>): string =>
       body
         .flatMap((el) => (el.kind === 'paragraph' ? el.paragraph.runs.map((r) => r.text) : []))
         .join('');
     expect(text(named)).toBe('report.xlsx');
     // Without a name the code drops and the region is empty — as before.
-    expect(buildHeaderFooterContent('&L&F', 'Sheet1', 1, 10)).toEqual([]);
+    expect(buildHeaderFooterContent('&L&F', 'Sheet1')).toEqual([]);
     // …and it composes with the other codes.
-    expect(text(buildHeaderFooterContent('&Cx&F', 'Sheet1', 1, 10, 'a.xlsx'))).toBe('xa.xlsx');
+    expect(text(buildHeaderFooterContent('&Cx&F', 'Sheet1', { fileName: 'a.xlsx' }))).toBe(
+      'xa.xlsx',
+    );
   });
 });
 
