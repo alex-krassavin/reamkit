@@ -55,40 +55,40 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "19b32ae55f9cd1c9049d2e95be758b55ba214566845f9258a8e752f3acf4d979",
+      "fingerprint": "a0c5a707b6c6db7a8d4a60935cb411614adeb94d17349d9b7e5f31b895f4bd48",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "866e56976c98e72d19fbc0ab324620badfd1a2ebe1ba4c7879b219abcc9c472e",
+        "skills/supply-fonts/SKILL.md": "984312d0f7e7ad5d08fd45ca55d15a8a1b3420c6db8dbf788253924f6036c7c1",
         "src/core/converter/facade.ts": "7ec7f50d227842712e9bc24bf3ef9245fdd2c8d387eabe10502a87b98e3ae319",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
         "src/core/converter/ream.ts": "c041970198517efe1530ab444eeea350151c3fd05f3b03f95acb95e609669aff",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "478ab882c0be4f80d299232f558bf65b25f3f5e7faff3aa2833101f9f6ab85d5",
+        "src/core/fonts/remote-fonts.ts": "37fc736cda4f7047d76db15fb5546b636a3e66a90a95fb4ff78818dfc6a6a9db",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/style-cascade/word-default-font.ts": "3a07597a3390862965d8237be169d220c34b27989c77a16f5abe66dc4b173ffd",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "dc7a967231883beda79856f6879f03e8150380d0",
+      "head": "3232487f49690c797a9b5215eab8cd07103d96ee",
       "outcome": "updated",
-      "reason": "Rebased over the pictures, the TIFFs and the worksheet rows in HTML: the entries of the five commits stand as they were",
+      "reason": "Rebased onto v1; the spec entries of the two commits (.ppt words' direction, Corbel and Candara in Carlito) are as reviewed",
       "evidence": [
-        "Changed: src/core/converter/ream.ts"
+        "Changed: skills/supply-fonts/SKILL.md at 3232487f49690c797a9b5215eab8cd07103d96ee"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "409609732dd135cd6c07cba97913e04084f911bac5db56e50f9ad018a2630428",
+      "fingerprint": "d2f866cc7d8595e1abd31753c99f32ca1c86182c9b3557e84a5f89fbf2944139",
       "snapshot": {
         "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
         "docs/src/content/docs/guides/examples.md": "f379efcd7143d9d26158f8e64d7ed96399b3cbb85d2d218b145bcab46769bff6",
         "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "1b3eb9571e389d32f34c52b5801331be46a70af9da5b4e21dd9e5c59b1ef7f41",
+        "skills/_artifacts/skill_spec.md": "7e53d4cea59b6971042cd21ff9f2db797fda2f909185e399965668a70192ffd3",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "07de55fc954526e43d05b07ce097dd001bb9d8c60748f9d8cd46b870bf1b9a0d",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
         "skills/pdf-compliance/SKILL.md": "0a1c3d8fc750bf4565fd88299539ed75be42d2d510fe227ca0975648fb0560b8",
-        "skills/supply-fonts/SKILL.md": "866e56976c98e72d19fbc0ab324620badfd1a2ebe1ba4c7879b219abcc9c472e",
+        "skills/supply-fonts/SKILL.md": "984312d0f7e7ad5d08fd45ca55d15a8a1b3420c6db8dbf788253924f6036c7c1",
         "src/core/converter/facade.ts": "7ec7f50d227842712e9bc24bf3ef9245fdd2c8d387eabe10502a87b98e3ae319",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
         "src/core/converter/ream.ts": "c041970198517efe1530ab444eeea350151c3fd05f3b03f95acb95e609669aff",
@@ -96,7 +96,7 @@
         "src/core/crypto/offcrypto.ts": "83c831e466149e7ca1b6d0427fcfe1d654a423f7d6f7d3de2df8b324ebebc4db",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
         "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "478ab882c0be4f80d299232f558bf65b25f3f5e7faff3aa2833101f9f6ab85d5",
+        "src/core/fonts/remote-fonts.ts": "37fc736cda4f7047d76db15fb5546b636a3e66a90a95fb4ff78818dfc6a6a9db",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "96a1e0c6418bc594c7961a13bc84224ada399250",
+      "head": "3232487f49690c797a9b5215eab8cd07103d96ee",
       "outcome": "updated",
-      "reason": "Put on top of 9290c16 as reviewed in 73bc2a518fc6178789611dad7ae27338f43bd5f8; its spec entry is unchanged and no skill guidance is affected.",
+      "reason": "Rebased onto v1; the spec entries of the two commits (.ppt words' direction, Corbel and Candara in Carlito) are as reviewed",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 96a1e0c6418bc594c7961a13bc84224ada399250"
+        "Changed: skills/_artifacts/skill_spec.md at 3232487f49690c797a9b5215eab8cd07103d96ee"
       ]
     }
   }

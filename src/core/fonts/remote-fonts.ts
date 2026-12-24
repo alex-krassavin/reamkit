@@ -622,8 +622,10 @@ const STEMS: ReadonlyArray<readonly [string, FamilyKey]> = [
   ['ptsans', 'arimo'],
   ['firasans', 'arimo'],
   ['montserrat', 'arimo'],
-  ['candara', 'arimo'],
-  ['corbel', 'arimo'],
+  // Humanist sans faces as narrow as Calibri. Over the words of the corpus' decks Arimo is
+  // 4 to 14 % wider than their cuts and Carlito within 3 % of each.
+  ['candara', 'carlito'],
+  ['corbel', 'carlito'],
   ['lucidagrande', 'arimo'],
   ['mssansserif', 'arimo'],
   ['microsoftsansserif', 'arimo'],

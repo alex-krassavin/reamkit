@@ -5262,6 +5262,21 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Open:** two upright cells that share an edge at equal weight: Excel draws the earlier one's rule, Ream the
   later one's.
 
+### Corbel and Candara in Carlito — 2026-12-24, reamkit 1.40.1 (v1 after the words of a .ppt shape)
+
+- **Before:** both went by class, in Arimo. Over the words of the corpus' decks Arimo is wider than their four cuts by 4, 11, 7
+  and 14 % (Candara) and by 6, 9, 10 and 12 % (Corbel) in the median (`.git/wip-fn-band/standin.mts` against Word for Mac's
+  `DFonts`), so lines broke early: the title of keyframes.pptx took three lines for two and ran under an ellipse.
+- **Now** in Carlito, Calibri's twin, which is 2, 1, 0 and -1 % narrower (Candara) and 0, 2, -3 and 0 % (Corbel).
+- **Counted:** 2 decks and 4 Word files name one of them, no sheet, `.doc`, `.xls`, `.ppt` or PDF. Four change: keyframes.pptx (its lines
+  break where LibreOffice breaks them), themes.pptx, LinkedTextBoxes.docx and tdf130814.docx; no page count.
+- **Other stand-ins that are off by over 5 %** in some cut, by corpus files that name them: Verdana (71; 14 to 19 % too
+  narrow), Tahoma's bold (9 %, 24 decks), Trebuchet MS (16; 5 %), Aptos Narrow (16; 7 to 11 %), Century Gothic (12; 5 to 11 %),
+  Georgia (12; 11 to 22 %), Garamond's italic (12; 16 % too wide), Yu Gothic (11; 6 %), Book Antiqua (6; 12 %).
+  `OWN_WIDTH_SCALES` widens the Lucida faces for this; none of these has a factor.
+- **Skills:** `supply-fonts`. **Docs:** none names the two.
+- **Checks:** `tests/remote-fonts.test.ts`, one case, fails on the code before.
+
 ### A word too wide in a stand-in for its font, on a slide — 2026-12-23, reamkit 1.39.0 (v1 after da54a4f)
 
 - **Change:** a word on a slide that is set in a stand-in for its font may stand up to a tenth past its line
@@ -5274,7 +5289,7 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
   decks against the 462 faces of a Mac with Office that have no metric twin (`.git/wip-fn-band` has the script,
   `standin.mts`). Half of the faces come out wider in ours, 81 % by no more than a tenth. In the text faces the
   decks name, 95 % of the words are wider by at most 7 % (Aptos, Tahoma), 9 % (Trebuchet MS, Segoe UI Symbol),
-  11 % (Franklin Gothic Book), 13 % (Corbel, Candara) and 19 % (Gill Sans MT).
+  11 % (Franklin Gothic Book), 13 % (Corbel, Candara, set in Carlito since) and 19 % (Gill Sans MT).
 - **Cost:** in a font wider than its stand-in (Verdana's words are 13 % wider than Arimo's) a word may stand past
   its line that PowerPoint cuts, as it did before the entry below.
 - **Skills, docs:** `scope.md`, typography.

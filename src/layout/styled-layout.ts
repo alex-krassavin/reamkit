@@ -674,8 +674,8 @@ type TextSetting = 'text box' | 'drawing' | 'fitted' | 'turned cell';
  * against the 462 faces of a Mac with Office that have no metric twin: half the
  * faces come out wider in ours, four in five by no more than a tenth, and in the
  * text faces those decks name 95 % of the words by at most 7 % (Aptos, Tahoma),
- * 9 % (Trebuchet MS, Segoe UI's symbol cut), 11 % (Franklin Gothic Book) and
- * 13 % (Corbel, Candara). PowerPoint's own limit is its line.
+ * 9 % (Trebuchet MS, Segoe UI's symbol cut) and 11 % (Franklin Gothic Book).
+ * PowerPoint's own limit is its line.
  */
 const STAND_IN_HEADROOM = 0.1;
 

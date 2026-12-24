@@ -45,6 +45,7 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
    Calibri → Carlito, Cambria → Caladea (with Noto Serif for its Cyrillic and
    Greek), Arial → Arimo, Times New Roman → Tinos, Courier New → Cousine. Any
    other family goes by class: serif → Tinos, monospace → Cousine, else Arimo.
+   Corbel and Candara are set in Carlito, within 3 % of their widths.
    An East Asian Mincho, Myeongjo, Ming or Song face (Hiragino Mincho, Batang,
    PMingLiU) sets its Latin in Tinos, and one whose Latin is half-width
    (MS Mincho, SimSun, MingLiU, and the Gothics MS Gothic, SimHei, GulimChe)

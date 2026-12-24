@@ -53,6 +53,10 @@ describe('resolveFamilyKey (font substitution)', () => {
     expect(resolveFamilyKey('Consolas')).toBe('cousine'); // generic mono
     expect(resolveFamilyKey('Verdana')).toBe('arimo'); // generic sans
   });
+  it('sets Corbel and Candara, narrow as Calibri, in its twin and not in Arimo', () => {
+    for (const name of ['Corbel', 'Candara', 'Corbel Light', 'Candara-BoldItalic'])
+      expect(resolveFamilyKey(name)).toBe('carlito');
+  });
   it('defaults unknown / unnamed families to sans (Arimo)', () => {
     expect(resolveFamilyKey(undefined)).toBe('arimo');
     expect(resolveFamilyKey('Totally Unknown Font')).toBe('arimo');
