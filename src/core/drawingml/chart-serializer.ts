@@ -38,6 +38,7 @@ import type {
 } from '@/core/document-model';
 import type { ChartCell, ChartCellColumn, ChartCellSource } from '@/core/drawingml/chart-caches';
 import type { Loss } from '@/core/ir';
+import { standsBehind } from '@/core/drawingml/chart-box';
 import { categoryLevels } from '@/core/drawingml/chart-caches';
 import {
   AXIS_RULE,
@@ -338,10 +339,19 @@ function groupXml(
       `${axIds}<c:axId val="${SERIES_AXIS}"/></${tag}>`
     );
   }
+  // Series side by side or on each other have no axis of their own, which Excel's files call 0.
+  const thirdAxId = `<c:axId val="${standsBehind(chart) ? SERIES_AXIS : 0}"/>`;
   // What the first group says of its stacking is the chart's; the others stand unstacked.
   const stated = first ? chart.grouping : undefined;
   if (type === 'line' || type === 'area') {
     const grouping = `<c:grouping val="${stated && stated !== 'clustered' ? stated : 'standard'}"/>`;
+    if (first && chart.layers3D) {
+      const depth = `<c:gapDepth val="${whole(chart.layers3D.gapDepth, 0, 500)}"/>`;
+      const tag = type === 'area' ? 'c:area3DChart' : 'c:line3DChart';
+      const drop = chart.lineGroups?.find((g) => !g.secondaryAxis)?.dropLine;
+      const lines = drop ? groupLinesXml({ dropLine: drop }) : '';
+      return `<${tag}>${grouping}${varied}${series}${labels}${lines}${depth}${axIds}${thirdAxId}</${tag}>`;
+    }
     if (type === 'area') {
       return `<c:areaChart>${grouping}${varied}${series}${labels}${axIds}</c:areaChart>`;
     }
@@ -361,7 +371,7 @@ function groupXml(
     `<c:gapWidth val="${whole(chart.gapPercent ?? 150, 0, 500)}"/>`;
   if (first && chart.bar3D) {
     const depth = `<c:gapDepth val="${whole(chart.bar3D.gapDepth, 0, 500)}"/>`;
-    return `<c:bar3DChart>${head}${depth}<c:shape val="${chart.bar3D.shape ?? 'box'}"/>${axIds}<c:axId val="0"/></c:bar3DChart>`;
+    return `<c:bar3DChart>${head}${depth}<c:shape val="${chart.bar3D.shape ?? 'box'}"/>${axIds}${thirdAxId}</c:bar3DChart>`;
   }
   // Stacked bars lie in one column only where they overlap whole.
   const overlap = whole(chart.overlapPercent ?? (stacked ? 100 : 0), -100, 100);
@@ -662,9 +672,10 @@ function categoriesXml(
  * the labels stand where the application sets them.
  */
 function labelPositions(chart: Chart, type: ChartType): ReadonlyArray<ChartLabelPosition> {
+  if (chart.bar3D ?? chart.layers3D) return [];
   if (type === 'line' || type === 'scatter') return ['t', 'b', 'l', 'r', 'ctr'];
   if (type === 'pie') return chart.doughnut ? [] : ['bestFit', 'ctr', 'inEnd', 'outEnd'];
-  if (type !== 'bar' || chart.bar3D) return [];
+  if (type !== 'bar') return [];
   const stacked = chart.grouping === 'stacked' || chart.grouping === 'percentStacked';
   return stacked ? ['ctr', 'inBase', 'inEnd'] : ['ctr', 'inBase', 'inEnd', 'outEnd'];
 }
@@ -944,8 +955,8 @@ function axesXml(chart: Copied, secondary: boolean): string {
     crossing: chart.valAxisCrosses,
     between,
   });
-  if (chart.type === 'surface') {
-    const { seriesAxis = {} } = chart.surface ?? {};
+  if (chart.type === 'surface' || standsBehind(chart)) {
+    const { seriesAxis = {} } = chart;
     return (
       cat +
       val +
@@ -1023,23 +1034,31 @@ function layoutXml({ plotBox }: Chart): string {
 }
 
 /** A 3-D chart's view, floor and walls. */
-function viewXml({ pie3D, bar3D, surface: sheet, floor, sideWall, backWall }: Chart): string {
+function viewXml({
+  pie3D,
+  bar3D,
+  layers3D,
+  surface: sheet,
+  floor,
+  sideWall,
+  backWall,
+}: Chart): string {
   // A map of a surface is its box seen square from above, and Office writes that view.
-  const angles = pie3D ?? bar3D ?? sheet?.view ?? (sheet && { rotX: 90, rotY: 0 });
+  const solids = bar3D ?? layers3D;
+  const angles = pie3D ?? solids ?? sheet?.view ?? (sheet && { rotX: 90, rotY: 0 });
   if (!angles) return '';
   const view = sheet?.view;
-  const deep = bar3D ?? view;
+  const deep = solids ?? view;
   const height =
     deep?.heightPercent === undefined
       ? ''
       : `<c:hPercent val="${whole(deep.heightPercent, 5, 500)}"/>`;
   const depth = deep ? `<c:depthPercent val="${whole(deep.depthPercent, 20, 2000)}"/>` : '';
-  const square = bar3D !== undefined || view?.rightAngles === true;
-  const perspective = sheet
-    ? `<c:perspective val="${whole(view?.perspective ?? 0, 0, 240)}"/>`
-    : '';
+  const angle = solids ? solids.perspective : sheet && (view?.perspective ?? 0);
+  const square = solids ? angle === undefined : view?.rightAngles === true;
+  const perspective = angle === undefined ? '' : `<c:perspective val="${whole(angle, 0, 240)}"/>`;
   const surface = (tag: string, s: ChartSurface | undefined): string =>
-    (bar3D ?? sheet) && s
+    (solids ?? sheet) && s
       ? `<c:${tag}><c:thickness val="0"/>${shapeXml(s.fillHex, s.line, true, s.fill)}</c:${tag}>`
       : '';
   return (

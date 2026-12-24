@@ -16,6 +16,7 @@ import type {
   ChartBubbles,
   ChartDataPoint,
   ChartDateAxis,
+  ChartDepthView,
   ChartLegendEntry,
   ChartLineGroup,
   ChartLineStyle,
@@ -169,8 +170,10 @@ const BUBBLES_IN_3D = 2;
 const REC_CHART3D = 0x103a;
 const REC_CHART3DBARSHAPE = 0x105f;
 // MS-XLS §2.4.46 Chart3d's fPerspective, the axes are seen in one and not square
-// to each other, and f3DScaling, the height is left to the application.
+// to each other; fCluster, its bars stand side by side and not one series behind
+// another; and f3DScaling, the height is left to the application.
 const SEEN_IN_PERSPECTIVE = 1;
+const IS_CLUSTERED = 2;
 const HEIGHT_IS_AUTOMATIC = 4;
 const REC_SURF = 0x103f;
 // MS-XLS Surf's fFillSurface: its bands are filled, and not its lines alone.
@@ -436,9 +439,10 @@ export function parseBiffChart(
       ...(name ? { name } : {}),
       ...(varied === (groupType === 'pie') ? {} : { varyColors: varied }),
       ...(barShape ? { barShape } : {}),
+      // The ribbons of a 3-D line chart are painted as areas are.
       ...paintOf(
         formatOf(index, group),
-        groupType,
+        groupType === 'line' && isInSpace(group) ? 'area' : groupType,
         !sized && group?.typeRecord?.type !== REC_RADARAREA,
         varied ? values.length : 0,
         formats,
@@ -467,7 +471,9 @@ export function parseBiffChart(
     if (cell) return cell.formatCode === 'General' ? undefined : cell.formatCode;
     return formatCode(ai ? u16(ai.data, 4) : undefined);
   };
-  const lineGroups = groups.flatMap((g) => (g.type === 'line' ? lineGroupOf(g, formats) : []));
+  const lineGroups = groups.flatMap((g) =>
+    g.type === 'line' || (g.type === 'area' && isInSpace(g)) ? lineGroupOf(g, formats) : [],
+  );
   const linked = { primary: sourceFormat(false), secondary: sourceFormat(true), formatCode };
   const undrawn = undrawnIn(chart, [...primary, ...(secondary ?? [])], groups, seriesNodes);
   const bubbles = type === 'scatter' ? bubblesOf(main?.typeRecord) : undefined;
@@ -607,9 +613,9 @@ function chartGroups(
 }
 
 /**
- * What of a chart nothing draws, by the records that say it: the depth of a 3-D line
- * or area, the colours of a line's points where they vary, series lines and an area's
- * drop lines, trendlines and error bars.
+ * What of a chart nothing draws, by the records that say it: the colours of a line's
+ * points where they vary, series lines and an area's drop lines, trendlines and error
+ * bars.
  */
 function undrawnIn(
   chart: ReadonlyArray<ChartNode>,
@@ -618,19 +624,18 @@ function undrawnIn(
   seriesNodes: ReadonlyArray<ReadonlyArray<ChartNode>>,
 ): ReadonlyArray<ChartUndrawn> {
   const found = new Set<ChartUndrawn>();
-  for (const { kids, type, typeRecord, varied } of groups) {
+  for (const group of groups) {
+    const { kids, type, typeRecord, varied } = group;
     const isSolid = (n: ChartNode): boolean =>
       n.type === REC_SERFMT && (u16(n.data, 0) & BUBBLES_IN_3D) !== 0;
     if (bubblesOf(typeRecord) && [...kids, ...seriesNodes.flat()].some((n) => n.kids.some(isSolid)))
       found.add('flatBubbles');
-    const deep = kids.some((n) => n.type === REC_CHART3D);
-    if (deep && (type === 'line' || type === 'area')) found.add('flat');
     const isLine = type === 'line' || type === 'scatter' || typeRecord?.type === REC_RADAR;
     const isOne = groups.length === 1 && seriesNodes.length === 1;
     if (isLine && isOne && varied && !bubblesOf(typeRecord)) found.add('oneColorLine');
     const lines = kids.filter((n) => n.type === REC_CRTLINE).map((n) => u16(n.data, 0));
     if (type === 'bar' && lines.includes(LINE_SERIES)) found.add('seriesLines');
-    if (type === 'area' && lines.includes(LINE_DROP)) found.add('dropLines');
+    if (type === 'area' && lines.includes(LINE_DROP) && !isInSpace(group)) found.add('dropLines');
   }
   for (const { type } of seriesNodes.flat()) {
     if (type === REC_SERAUXTREND) found.add('trendline');
@@ -717,10 +722,24 @@ function surfaceSheet(
   kids: ReadonlyArray<ChartNode>,
   axes: ReadonlyArray<ChartNode>,
   host: FormatHost,
-): Pick<Chart, 'surface' | 'seriesColorCycle'> {
+): Pick<Chart, 'surface' | 'seriesColorCycle' | 'seriesAxis'> {
   const view = surfaceOf(kids);
   const flags = kids.find((n) => n.type === REC_SURF)?.data;
   const filled = flags !== undefined && (u16(flags, 0) & SURFACE_IS_FILLED) !== 0;
+  return {
+    // The bands take the colours an automatic fill does, in turn, and Excel
+    // rules a filled surface's lines in black where it is left to it.
+    seriesColorCycle: Array.from({ length: 56 }, (_, band) => autoFillColor(band, host)),
+    surface: {
+      ...(view ? { view } : {}),
+      ...(filled ? { meshLine: AUTO_BAR_OUTLINE.old } : { wireframe: true }),
+    },
+    ...seriesAxisOf(axes, host),
+  };
+}
+
+/** The axis the series of a 3-D chart stand along, one behind another. */
+function seriesAxisOf(axes: ReadonlyArray<ChartNode>, host: FormatHost): Pick<Chart, 'seriesAxis'> {
   const axis = axisOf(axes, AXIS_SERIES, host);
   const title = titleOf(axes, TITLE_OF_SERIES_AXIS);
   const seriesAxis: ChartSeriesAxis = {
@@ -733,16 +752,7 @@ function surfaceSheet(
     ...(axis?.marks?.major ? { majorMark: axis.marks.major } : {}),
     ...(axis && !axis.grid.none ? { gridLine: axis.grid } : {}),
   };
-  return {
-    // The bands take the colours an automatic fill does, in turn, and Excel
-    // rules a filled surface's lines in black where it is left to it.
-    seriesColorCycle: Array.from({ length: 56 }, (_, band) => autoFillColor(band, host)),
-    surface: {
-      ...(view ? { view } : {}),
-      ...(filled ? { meshLine: AUTO_BAR_OUTLINE.old } : { wireframe: true }),
-      ...(Object.keys(seriesAxis).length > 0 ? { seriesAxis } : {}),
-    },
-  };
+  return Object.keys(seriesAxis).length > 0 ? { seriesAxis } : {};
 }
 
 /** The Legend record that a data table's text and rules hang from (Dat, [MS-XLS] §2.4.73). */
@@ -773,7 +783,7 @@ function dataTableOf(
 
 const TABLED: ReadonlySet<ChartType> = new Set(['bar', 'line', 'area', 'surface']);
 
-/** §2.4.46 Chart3d — how the bars or the pie of a group stand in space, and the walls round the bars. */
+/** §2.4.46 Chart3d — how the bars, the lines, the areas or the pie of a group stand in space, and the walls round them. */
 function solidOf(
   group: ChartGroup | undefined,
   axes: ReadonlyArray<ChartNode>,
@@ -784,19 +794,27 @@ function solidOf(
   const rotX = Math.min(90, Math.max(-90, (u16(data, 2) << 16) >> 16));
   const rotY = u16(data, 0) % 360;
   if (group.type === 'pie') return { pie3D: { rotX, rotY } };
-  if (group.type !== 'bar') return {};
+  if (group.type !== 'bar' && group.type !== 'line' && group.type !== 'area') return {};
   const shape = barShapeOf(group.kids);
+  const flags = u16(data, 12);
+  const { grouping } = arrangementOf(group.typeRecord);
+  const isBehind = group.type === 'bar' && !grouping && (flags & IS_CLUSTERED) === 0;
+  const view: ChartDepthView = {
+    rotX,
+    rotY,
+    ...heightOf(data),
+    depthPercent: Math.min(2000, Math.max(20, u16(data, 8))),
+    gapDepth: Math.min(500, u16(data, 10)),
+    ...((flags & SEEN_IN_PERSPECTIVE) !== 0 ? { perspective: Math.min(200, u16(data, 4)) } : {}),
+  };
   const walls = wallOf(axes, AXIS_CATEGORY, host);
   const floor = wallOf(axes, AXIS_VALUE, host);
   return {
-    bar3D: {
-      rotX,
-      rotY,
-      ...heightOf(data),
-      depthPercent: Math.min(2000, Math.max(20, u16(data, 8))),
-      gapDepth: Math.min(500, u16(data, 10)),
-      ...(shape && shape !== 'box' ? { shape } : {}),
-    },
+    ...(group.type === 'bar'
+      ? { bar3D: { ...view, ...(shape && shape !== 'box' ? { shape } : {}) } }
+      : { layers3D: view }),
+    ...(isBehind ? { grouping: 'standard' } : {}),
+    ...(isBehind || group.type !== 'bar' ? seriesAxisOf(axes, host) : {}),
     ...(walls ? { backWall: walls, sideWall: walls } : {}),
     ...(floor ? { floor } : {}),
   };
@@ -858,6 +876,10 @@ function plottedSeries(
     })
     .sort((a, b) => a.place - b.place || a.iss - b.iss || a.index - b.index);
 }
+
+/** Whether a group is drawn in space: §2.4.46 Chart3d. */
+const isInSpace = (group: ChartGroup | undefined): boolean =>
+  group?.kids.some((n) => n.type === REC_CHART3D) === true;
 
 /**
  * The lines and bars a line group's series draw together: §2.4.68 CrtLine, its
@@ -1620,7 +1642,7 @@ function axesOf(
     ...(val ? { valAxisLine: val.line, gridLine: val.grid } : {}),
     ...(val?.deleted ? { valAxisDeleted: true } : {}),
     ...(type === 'radar' && (val?.coloured || cat?.gridded) ? { radarSpokes: true } : {}),
-    ...(type === 'radar' && ends?.reversed ? { valAxisReversed: true } : {}),
+    ...(ends?.reversed ? { valAxisReversed: true } : {}),
   };
 }
 

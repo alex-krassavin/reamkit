@@ -1167,10 +1167,13 @@ yourself, or `{ images: 'drop' }` to omit them.
   filled as shapes are: with a gradient, a picture stretched or tiled, a colour one sees
   through, or nothing.
 - **3-D charts in three dimensions.** A 3-D bar or column chart stands as boxes, cylinders, cones or pyramids in a
-  box of walls and a floor, seen as its view (`c:view3D`) turns and tilts it: each
-  bar `depthPercent` of its width deep, its top and side shaded as Excel shades
-  them, the gridlines round the walls, the walls and floor filled and ruled as the
-  chart says. A 3-D pie is a tilted disc, its slices standing out by their
+  box of walls and a floor, seen as its view (`c:view3D`) turns and tilts it, at right
+  angles or in perspective: each bar `depthPercent` of its width deep, its top and side shaded
+  as Excel shades them, the gridlines round the walls, the walls and floor filled and ruled as the
+  chart says. A 3-D line chart's series are ribbons and an area chart's are slabs; they and the
+  columns of a "3-D Column" chart stand one behind another, the series named along an axis of
+  their own. One with a data table or with grouped categories is drawn without that depth,
+  and the loss report says so. A 3-D pie is a tilted disc, its slices standing out by their
   `c:explosion`. Each rule was measured on Excel's own PDF. A doughnut has a ring for
   each of its series, round a hole as large as `c:holeSize` says.
 - **A chart's data table** (`c:dTable`, and an `.xls` chart's) stands under its plot, its
@@ -1333,8 +1336,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   caption and value).
 - **Parts of charts.** Trend lines, error bars, a data table under a surface and a stacked
   chart's series lines are left out, and so are the legend keys beside data labels; shapes drawn over a chart are drawn, but not written
-  back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs, and a 3-D line or area
-  chart flat. A pattern that fills a part of a chart is its even tone, and so is a gradient along
+  back into a `.docx` or an `.xlsx`; 3-D bubbles are drawn as discs. A pattern that fills a part of a chart is its even tone, and so is a gradient along
   a line or over a band of a surface; a picture is not stacked up a bar nor put on the sides of a
   3-D one, and is left out of a chart written back. The shadows of a chart's frame, plot, series,
   points and markers are drawn; those of its words, its axes, a 3-D chart's parts and an `.xls`

@@ -103,8 +103,8 @@ describe('what a chart leaves unsaid', () => {
         series: `<c:serAx><c:axId val="3"/>${axis}<c:axPos val="b"/><c:crossAx val="1"/></c:serAx>`,
       });
     const [today, in2007] = surface('');
-    expect(today.surface?.seriesAxis?.deleted).toBe(true);
-    expect(in2007.surface?.seriesAxis?.deleted).toBeUndefined();
+    expect(today.seriesAxis?.deleted).toBe(true);
+    expect(in2007.seriesAxis?.deleted).toBeUndefined();
     expect(sceneOf(today, true)).toEqual(sceneOf(surface('<c:delete val="0"/>')[0], true));
   });
 

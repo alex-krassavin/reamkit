@@ -446,18 +446,6 @@ describe("a 3-D chart's box", () => {
       }
     }
   });
-
-  it('fills a rectangle its author gave the plot', () => {
-    for (const seen of [
-      view({ rotX: 15, rotY: 20, rightAngles: true }),
-      view({ perspective: 30 }),
-    ]) {
-      const { at } = boxInRoom(seen, ROOM, { height: 0.5, depth: 0.5 }, true);
-      const { left, right } = outlineOf(at);
-      expect(left).toBeCloseTo(0, 1);
-      expect(right).toBeCloseTo(100, 1);
-    }
-  });
 });
 
 describe('the light on a surface', () => {

@@ -7546,7 +7546,7 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **LibreOffice 26.8** draws the same shapes but none cut off (`coneToMax` is a cone); its profile follows it.
 - **.xls:** a bar or pie group with §2.4.46 Chart3d is drawn in space: its turn, height of the eye, depth and gap; its walls and floor from §2.4.12 AxisLine's id 3, its shapes from §2.4.47 Chart3DBarShape. Both were drawn flat, and nothing said so.
   No .xls, .doc or .ppt of the corpus holds a Chart3d record; checked on LibreOffice's .xls of `ch7b`. An automatic wall is left unfilled: inferred.
-- **Open:** a chart seen in perspective (`c:rAngAx` 0) is drawn with right angles.
+- **Perspective** (`c:rAngAx` 0) was drawn with right angles; done since, see "3-D bars, lines and areas in their depth".
 - **Counted** in the 71 corpus files with charts: chart-prop.docx changes, in both profiles: its boxes are cylinders, as in LibreOffice's.
 - **Skills:** none. `scope.md` says it now.
 - **Checks:** `tests/chart-bar-shapes.test.ts` (10), two in `tests/xls-chart-format.test.ts`, two of `tests/chart-losses.test.ts` turned round.
@@ -7642,6 +7642,46 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### 3-D bars, lines and areas in their depth — 2026-12-24, after reamkit 1.40.1
+
+- **Change:** a chart in perspective (§21.2.2.228 `c:view3D`, `c:rAngAx` 0) was drawn with right angles; "3-D Column" (§21.2.2.15 with `c:grouping`
+  `standard`, columns or bars) had its series side by side; `c:line3DChart` and `c:area3DChart` were drawn flat, as a loss. They stand in the box
+  of the entry below now, in both profiles: LibreOffice 26.8 draws each of them so. `src/core/drawingml/chart-solids.ts` has the faces of bars,
+  ribbons and slabs, their light and their order from the back; `buildSolidScene` puts them in the box.
+- **Measured** on Excel for Mac 16.118's prints of our probes ch18 (27 pages) and ch19 (52 charts, printed after the law was written down; only
+  the margin at right angles was set again by them). Of ch19 every word of 42 charts stands within 0.5 pt of Excel's and of 6 more within 0.95; the
+  other four are `behind8Names` and `perspOver` (below) and two whose names are turned, within 1.3.
+  - **Order in the depth:** the first series in front, or at the back where `c:serAx` runs backwards; each a row, its bar 1 / (1 + `c:gapDepth`) of it.
+  - **Light, of the front's colour:** right side 0.64, top 0.76, underside 0.4, left side 0.64 in perspective and 0.4 at right angles. A slope is lit
+    by its fall to the side the view shows. In perspective the side wall and the floor are in that light too, the back wall is not; at right
+    angles no print has a filled wall: **inferred** the same.
+  - **The box:** categories from one end to the other (`c:crossBetween` `midCat`) make it one category narrower, and half the last name is kept past it
+    where no series are named there. The last value of a bar chart keeps no room beside the series' names. The shift off the room's middle
+    turns with the view. A plot whose inner rectangle the author gave is filled no further than any other room.
+  - **Values below zero:** the axes of the categories and of the series are ruled at the crossing and along the foot; the series are named at the foot.
+  - **Categories backwards** (at right angles): the values stand up the back at the right, and the series axis runs along the top at the left.
+    **Values backwards:** the columns hang from the top, the categories are named over the back of the box, and its front's top is ruled as well.
+  - **Labels:** over the rectangle round a column's front, 2.8 pt off as in a flat chart, half a point left of its middle; past a bar that lies from halfway
+    across its end; in the middle of a slab's depth; 5 pt right of a ribbon's point. A 3-D column's label at right angles stood on the far edge
+    of its top, half in it (5864.pptx): the old print says over the front too, and so does LibreOffice.
+  - **Titles of axes** stand beside their axis, wherever the box is in its room; the title of a series axis lies level unless it says `rot`.
+  - **Drop lines** of ribbons and slabs are drawn, one a point.
+- **.xls:** §2.4.46 Chart3d gives a line and an area group their depth as well; bars that are not `fClustered` stand one behind another, lying ones too.
+- **Read for every chart:** a value axis that runs backwards (`maxMin`) is kept in the model and in a copy. Only a radar and a chart in this box draw it.
+- **A chart with a data table, grouped categories, or series of another kind or on other axes** is drawn as before, plain; the loss says it.
+- **Open:**
+  - Eight series on an axis 50 pt high are all named by Excel (`area8x4`) and every second on one 37 pt high (`behind8Names`), where the lines that
+    fit are 3 and 2: we name every third. On the left one print of an axis 26.9 pt high has one name: a line is taken as 1.35 em there.
+  - From straight above (`perspOver`) Excel piles the values' names up on one spot; ours are left out. In a chart 18 pt letters stand on (`rightLongNames`)
+    the box is up to 1.3 pt too large.
+  - **Angles never met:** turns of just 90, 180 and 270 and those between 110 and 160 and past 340; tilts between 60 and 90 and under 15 below; right
+    angles with anything but 15 up and 20 or 340 round, or none.
+- **Counted:** 5 of 71 corpus files with charts change: 5864.pptx, whose labels stood in their columns; it, chart-dupe.docx and
+  LIBRE_OFFICE-100610-0.pptx, whose authors set the inner rectangle of the plot, by up to 5 pt; the other two by tenths of a point. Under `'libreoffice'`
+  two: 5864.pptx, whose labels stand over its columns there too, and tdf128207.docx by a tenth of a point. No corpus file has a chart in perspective, a "3-D Column", a ribbon or a slab, so these are proven on the probes alone.
+- **Docs:** `scope.md` says what stands in depth and no longer calls 3-D lines and areas flat. **Skills:** none speaks of 3-D charts.
+- **Checks:** `tests/chart-solids.test.ts` (23: ten boxes where Excel prints them, light, order, labels, copies, .xls), `tests/chart-losses.test.ts`.
+
 ### The box of a 3-D chart, and surfaces in it — 2026-12-24, after reamkit 1.40.1
 
 - **Measured:** 47 charts that Excel for Mac 16.118 printed of our probes ch3 (surfaces), ch7b, ch13 and ch18 (mostly 15 up and 20 round;
@@ -7653,16 +7693,15 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Its shape:** as high to its width as the room is, or as `c:hPercent` says (§21.2.2.228); where the series stand one behind another, that
   times half the sum of series and categories, rounded down, over the categories. As deep as the series would be wide as categories, or as one
   bar and its `c:gapDepth` are, times `c:depthPercent`.
-- **At right angles** each point of depth moves by the sine of the turn across and by the sine of the tilt up; the outline fills 0.978 of the
-  room's width or 0.986 of its height, 0.55 pt left of and 0.5 pt under its middle.
+- **At right angles** each point of depth moves by the sine of the turn across and by the sine of the tilt up; the outline leaves 4.8 pt of the
+  room's width or 2.7 of its height, 0.7 pt left of and 0.4 pt under its middle (as shares, 0.978 and 0.986, a small room was filled too far).
 - **In perspective** the eye is as far off as makes the room's height (times 0.985) fill half of `c:perspective`; the outline fills 0.972 of the
   room one way, and the box's own middle stands where it would if the outline filled it both ways.
 - **How near:** in 41 of the 47 every end of every axis is within 1.0 pt of Excel's. Further off are `box160` (a perspective of 160, 1.7 pt),
-  `surface0`, `surfaceSquare` and `surface` (1.4 to 1.5), `areaTall` (1.4) and `turn110` (1.4), in charts of 250 by 220 pt. **Angles not met:**
-  turns of just 90, 180 and 270 and those between 110 and 200 and past 300, tilts over 60 and under 15 below, and right angles with anything
-  but 15 up and 20 round; the probe ch19 holds some of them.
+  `surface0`, `surfaceSquare` and `surface` (1.4 to 1.5), `areaTall` (1.4) and `turn110` (1.4), in charts of 250 by 220 pt. The probe ch19, which
+  the law was not fitted to, bears it out; the entry above has its numbers and the angles never met.
 - **Its names:** under a level edge as under a flat plot; an edge steeper than 30 degrees on the page has them beside it, 0.5 em off and more the
-  flatter it runs; of the series every second is named where a line has no room for each. In ch3 every word stands within 0.5 pt of Excel's but
+  flatter it runs; as many of the series are named as lines of 1.28 em fit along the height of their axis. In ch3 every word stands within 0.5 pt of Excel's but
   the series of `surfaceSteep`, 1.4 pt too high (its edge falls away steeply; one chart only).
 - **Surfaces:** both forms stand in that box. A map is the box seen from right above, so it no longer fills the plot: 5 categories and 4 series
   are 5 to 4. It keeps the room of its value axis. **By decision** the numbers of that axis are left out, which Excel prints

@@ -1,9 +1,9 @@
 // The box a 3-D chart stands in: how large it is in the room its labels leave it, how
 // far off the eye that sees it stands, and where each of its points is on the page. As
-// Excel for Mac 16.118 prints 48 charts of our probes ch3, ch7b, ch13 and ch18: the ends
-// of their axes stand within 1.8 pt of these rules, most within 0.4.
+// Excel for Mac 16.118 prints 99 charts of our probes ch3, ch7b, ch13, ch18 and ch19: the
+// ends of their axes stand within 1.8 pt of these rules, most within 0.4.
 
-import type { ChartView3D } from '@/core/document-model';
+import type { Chart, ChartView3D } from '@/core/document-model';
 
 /** A rectangle in a chart, y up. */
 export interface PlotRoom {
@@ -31,10 +31,8 @@ export interface SeenBox {
 
 /** How much of the room the outline of a box fills that is seen in perspective. */
 const FILLED = 0.972;
-/** One whose axes stay square: how much of the room's width, or of its height, and how far off its middle, in points. */
-const SQUARE = { across: 0.978, up: 0.986, dx: -0.55, dy: -0.5 } as const;
-/** One in a rectangle its author gave the plot: all of it. */
-const GIVEN = { across: 1, up: 1, dx: 0, dy: 0 } as const;
+/** What one whose axes stay square leaves of the room's width and of its height, and how far off its middle it stands, against the way its depth runs, in points. */
+const SQUARE = { across: 4.8, up: 2.7, dx: -0.7, dy: -0.4 } as const;
 /** How much of the room's height the eye takes in, at a quarter of `c:perspective` over the middle and under it. */
 const SIGHT = 0.985;
 /** How far off an eye without a perspective stands. */
@@ -51,14 +49,8 @@ const FITTINGS = 60;
  * @param view  §21.2.2.228 — its angles, and whether its axes stay square.
  * @param room  What the chart leaves it.
  * @param shape Its height and depth.
- * @param given Whether that room is the plot's own rectangle, as its author gave it.
  */
-export function boxInRoom(
-  view: ChartView3D,
-  room: PlotRoom,
-  shape: BoxShape,
-  given = false,
-): SeenBox {
+export function boxInRoom(view: ChartView3D, room: PlotRoom, shape: BoxShape): SeenBox {
   const { sinX, cosX, sinY, cosY } = sinesOf(view);
   const [roomW, roomH] = [Math.max(1, room.right - room.left), Math.max(1, room.top - room.foot)];
   const middle = [(room.left + room.right) / 2, (room.foot + room.top) / 2] as const;
@@ -74,11 +66,11 @@ export function boxInRoom(
       (y - 0.5) * h + (z - 0.5) * d * sinX,
     ];
     const seen = outlineOf(flat);
-    const { across, up, ...off } = given ? GIVEN : SQUARE;
-    const [dx, dy] = sinX === 0 && sinY === 0 ? [0, 0] : [off.dx, off.dy];
+    const { across, up, ...off } = SQUARE;
+    const [dx, dy] = [off.dx * Math.sign(sinY), off.dy * Math.sign(sinX)];
     const scale = Math.min(
-      (roomW * across) / (seen.right - seen.left),
-      (roomH * up) / (seen.top - seen.foot),
+      Math.max(1, roomW - across) / (seen.right - seen.left),
+      Math.max(1, roomH - up) / (seen.top - seen.foot),
     );
     return {
       at: (x, y, z) => {
@@ -88,7 +80,6 @@ export function boxInRoom(
       eye: eyeAt(FAR_OFF * sinY, FAR_OFF * sinX, -FAR_OFF),
     };
   }
-  const filled = given ? 1 : FILLED;
   const quarter = Math.tan((view.perspective * Math.PI) / 720);
   const lawful = quarter > 0 ? (roomH * SIGHT) / 2 / quarter : Infinity;
   // Turned and tilted, and how far behind its middle each point then is.
@@ -113,8 +104,8 @@ export function boxInRoom(
     away = Math.max(lawful, (nearest * scale) / (1 - LEAST_WAY));
     const seen = outlineOf(placed());
     const by = Math.min(
-      (roomW * filled) / (seen.right - seen.left),
-      (roomH * filled) / (seen.top - seen.foot),
+      (roomW * FILLED) / (seen.right - seen.left),
+      (roomH * FILLED) / (seen.top - seen.foot),
     );
     const [offX, offY] = [
       middle[0] - (seen.left + seen.right) / 2,
@@ -131,8 +122,8 @@ export function boxInRoom(
   const fitted = placed();
   const seen = outlineOf(fitted);
   const own = fitted(0.5, 0.5, 0.5);
-  const moreX = roomW / (seen.right - seen.left) - 1 / filled;
-  const moreY = roomH / (seen.top - seen.foot) - 1 / filled;
+  const moreX = roomW / (seen.right - seen.left) - 1 / FILLED;
+  const moreY = roomH / (seen.top - seen.foot) - 1 / FILLED;
   const [offX, offY] = [(own[0] - middle[0]) * moreX, (own[1] - middle[1]) * moreY];
   // The eye, which sees straight ahead the point of the page it was moved over, turned back.
   const [px, py, ahead] = [-dx / scale, -dy / scale, -Math.min(FAR_OFF, away / scale)];
@@ -195,6 +186,7 @@ export function boundsOf(points: ReadonlyArray<readonly [number, number]>): Plot
  * @param view    §21.2.2.228 — its height and its depth, in percent.
  * @param room    What the chart leaves it.
  * @param columns How many categories it has.
+ * @param slots   How many of their widths it is wide: one less where the first and the last stand on its ends.
  * @param rows    How many series stand one behind another; absent, they share one row.
  * @param thick   How deep that one row is, as a share of a category's width.
  * @param lying   Whether the categories run up the box, their bars lying in it.
@@ -204,15 +196,22 @@ export function boxShape(
   room: PlotRoom,
   {
     columns,
+    slots = columns,
     rows,
     thick = 1,
     lying = false,
-  }: { columns: number; rows?: number | undefined; thick?: number; lying?: boolean },
+  }: {
+    columns: number;
+    slots?: number;
+    rows?: number | undefined;
+    thick?: number;
+    lying?: boolean;
+  },
 ): BoxShape {
   const cats = Math.max(1, columns);
   const ratio = Math.max(1, room.top - room.foot) / Math.max(1, room.right - room.left);
   const stated = view.heightPercent === undefined ? ratio : view.heightPercent / 100;
-  const lower = rows === undefined ? 1 : Math.max(1, Math.floor((rows + cats) / 2)) / cats;
+  const lower = (rows === undefined ? slots : Math.max(1, Math.floor((rows + slots) / 2))) / cats;
   const height = stated * lower;
   const deep = ((rows ?? thick) / cats) * (view.depthPercent / 100) * (lying ? height : 1);
   return { height, depth: Math.min(50, Math.max(0.001, deep)) };
@@ -260,4 +259,30 @@ export function lightOn(view: ChartView3D, points: ReadonlyArray<Vector>): numbe
     Math.max(0, seen[0] * to[0] + seen[1] * to[1] + seen[2] * to[2]);
   const { unlit, lit, highlight, sharpness } = SHINE;
   return unlit + lit * along(LIGHT) + highlight * along(HALFWAY) ** sharpness;
+}
+
+type Stacking = Pick<Chart, 'type' | 'bar3D' | 'layers3D' | 'grouping'>;
+
+/** Whether the series of a chart of bars, lines or areas in space stand one behind another. */
+export function standsBehind({ type, bar3D, layers3D, grouping }: Stacking): boolean {
+  if (layers3D) return type === 'line' || (grouping !== 'stacked' && grouping !== 'percentStacked');
+  return bar3D !== undefined && grouping === 'standard';
+}
+
+/**
+ * How a chart of bars, lines or areas in space is drawn: `deep`, as its view shows it, or, with
+ * a table under it, categories in groups or series of other kinds or on other axes, `plain`,
+ * its bars at right angles and side by side, its lines and areas flat; absent, it is one of
+ * bars that stand so anyway, or no such chart.
+ */
+export function depthDrawn(
+  chart: Stacking & Pick<Chart, 'dataTable' | 'categoryGroups' | 'series'>,
+): 'deep' | 'plain' | undefined {
+  if (!chart.layers3D && chart.bar3D?.perspective === undefined && !standsBehind(chart))
+    return undefined;
+  const alone =
+    !chart.dataTable &&
+    !chart.categoryGroups?.length &&
+    chart.series.every((s) => (s.type ?? chart.type) === chart.type && !s.secondaryAxis);
+  return alone ? 'deep' : 'plain';
 }

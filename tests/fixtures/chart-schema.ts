@@ -14,7 +14,7 @@ const LABEL =
 const AXIS =
   'axId scaling delete? axPos majorGridlines? minorGridlines? title? numFmt? majorTickMark? minorTickMark? tickLblPos? spPr? txPr? crossAx (crosses|crossesAt)?';
 const GROUPS =
-  'areaChart|lineChart|scatterChart|bubbleChart|pieChart|ofPieChart|pie3DChart|doughnutChart|barChart|bar3DChart|surfaceChart|surface3DChart';
+  'areaChart|area3DChart|lineChart|line3DChart|scatterChart|bubbleChart|pieChart|ofPieChart|pie3DChart|doughnutChart|barChart|bar3DChart|surfaceChart|surface3DChart';
 
 /** Each element's children as a pattern over their names; one not listed is not looked into. */
 const MODELS: Readonly<Record<string, string>> = {
@@ -35,6 +35,8 @@ const MODELS: Readonly<Record<string, string>> = {
   lineChart:
     'grouping varyColors? ser* dLbls? dropLines? hiLowLines? upDownBars? marker? smooth? axId axId',
   areaChart: 'grouping? varyColors? ser* dLbls? dropLines? axId axId',
+  line3DChart: 'grouping varyColors? ser* dLbls? dropLines? gapDepth? axId axId axId',
+  area3DChart: 'grouping? varyColors? ser* dLbls? dropLines? gapDepth? axId axId axId?',
   pieChart: 'varyColors? ser* dLbls? firstSliceAng?',
   pie3DChart: 'varyColors? ser* dLbls?',
   doughnutChart: 'varyColors? ser* dLbls? firstSliceAng? holeSize?',
@@ -44,6 +46,8 @@ const MODELS: Readonly<Record<string, string>> = {
   'barChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape? extLst?`,
   'bar3DChart/ser': `${SER} invertIfNegative? pictureOptions? dPt* dLbls? trendline* errBars? cat? val? shape? extLst?`,
   'lineChart/ser': `${SER} marker? dPt* dLbls? trendline* errBars? cat? val? smooth?`,
+  'line3DChart/ser': `${SER} marker? dPt* dLbls? trendline* errBars? cat? val? smooth?`,
+  'area3DChart/ser': `${SER} pictureOptions? dPt* dLbls? trendline* errBars* cat? val?`,
   'areaChart/ser': `${SER} pictureOptions? dPt* dLbls? trendline* errBars* cat? val?`,
   ofPieChart:
     'ofPieType varyColors? ser* dLbls? gapWidth? splitType? splitPos? custSplit? secondPieSize? serLines*',
@@ -137,8 +141,8 @@ export function chartFaults(xml: string): Array<string> {
   }
   for (const group of poChildren(plot).filter((c) => /Chart$/.test(local(c)))) {
     for (const id of vals(group, 'axId')) {
-      // Excel's own 3-D bars name a third axis, 0, which no chart has.
-      if (!ids.includes(id) && !(id === '0' && local(group) === 'bar3DChart')) {
+      // Excel's own 3-D bars and areas name a third axis, 0, which no chart has.
+      if (!ids.includes(id) && !(id === '0' && /^(bar|area)3DChart$/.test(local(group)))) {
         faults.push(`${local(group)}: axis ${id} is not there`);
       }
     }

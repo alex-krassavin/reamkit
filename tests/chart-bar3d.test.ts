@@ -244,7 +244,8 @@ describe('drawing a 3-D bar chart as Excel does', () => {
     );
     expect((filled.walls ?? []).map((w) => [w.fillHex, w.strokeHex])).toEqual([
       [undefined, '7F7F7F'],
-      ['EEEEEE', undefined],
+      // The floor lies in the light a bar's top is in.
+      ['B4B4B4', undefined],
     ]);
   });
 
@@ -305,16 +306,16 @@ describe('drawing a 3-D bar chart as Excel does', () => {
     expect(left).toEqual([...left].sort((a, b) => b - a));
   });
 
-  it("labels a column over its top's far edge and a bar past its end", () => {
-    // Excel's PDF centres a column's value on the far edge of its top, over
-    // its front, and starts a bar's halfway along its side, level with its front.
+  it("labels a column over its front's upper edge and a bar past its end", () => {
+    // Excel's PDF of our probe ch19 has a column's value as far over its front as over a
+    // flat one, and starts a bar's halfway along its side, level with its front.
     const s = scene(columns({}, { showValues: true }));
     const bar = fronts(s).find(
       (r) => Math.abs(r.h - Math.max(...fronts(s).map((f) => f.h))) < 1e-9,
     )!;
     const twenty = s.labels.find((l) => l.text === '20' && l.x > bar.x && l.x < bar.x + bar.w)!;
-    const rise = bar.w * Math.sin(rad(15));
-    expect(twenty.y + twenty.sizePt * 0.35).toBeCloseTo(bar.y + bar.h + rise, 6);
+    // 6.7 pt at 10 pt there.
+    expect(twenty.y - (bar.y + bar.h)).toBeCloseTo(6.55, 2);
     const lying = scene(columns({}, { showValues: true, barDir: 'bar' }));
     const long = lying.rects
       .filter((r) => r.fillHex === '156082')

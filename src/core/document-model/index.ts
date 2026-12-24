@@ -39,6 +39,7 @@ export type {
   ChartDataPoint,
   ChartDataTable,
   ChartDateAxis,
+  ChartDepthView,
   ChartLabelField,
   ChartLabelPosition,
   ChartLegendEntry,

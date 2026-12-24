@@ -182,7 +182,7 @@ function roundFaces(solid: BarSolid): Array<BarFace> {
 }
 
 /** The least outline without a dent round all of `points`. */
-function hullOf(points: ReadonlyArray<Point>): Array<Point> {
+export function hullOf(points: ReadonlyArray<Point>): Array<Point> {
   const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const turnsLeft = (a: Point, b: Point, c: Point): boolean =>
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 1e-12;

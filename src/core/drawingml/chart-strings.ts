@@ -113,12 +113,12 @@ export function forEachChartText(
       say('catAxis', ...level.map((group) => group.label));
     }
   }
-  if (chart.surface) {
+  if (chart.surface ?? chart.bar3D ?? chart.layers3D) {
     say('seriesAxis', ...names);
-    say('seriesAxisTitle', chart.surface.seriesAxis?.title);
-    // Its legend names the bands of its values.
-    if (chart.hasLegend) format('legend', chart.numberFormat);
+    say('seriesAxisTitle', chart.seriesAxis?.title);
   }
+  // The legend of a surface names the bands of its values.
+  if (chart.surface && chart.hasLegend) format('legend', chart.numberFormat);
   // …and so does one whose points vary their colours, or their x values.
   const keysPoints = isPie || chart.series[0]?.varyColors === true;
   if (chart.hasLegend) say('legend', ...(keysPoints ? chart.categories : []), NUMERALS);

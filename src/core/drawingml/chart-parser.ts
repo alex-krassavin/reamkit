@@ -286,7 +286,11 @@ export function parseChart(
     const isVariedUnsaid = !by2007 && variesPoints(g) && !saysVaried(g);
     // §21.2.2.86 — unsaid, a bar below zero is turned round, but in a chart of Office 2007.
     const invertsUnsaid = !by2007 && (groupType === 'bar' || poIs(g, 'c:bubbleChart'));
-    const isFilled = !['line', 'scatter', 'radar'].includes(groupType) || poIs(g, 'c:bubbleChart');
+    // The ribbons of a 3-D line chart are painted as areas are.
+    const isFilled =
+      !['line', 'scatter', 'radar'].includes(groupType) ||
+      poIs(g, 'c:bubbleChart') ||
+      poIs(g, 'c:line3DChart');
     const isBent = ['c:lineChart', 'c:scatterChart', 'c:stockChart'].includes(poTag(g) ?? '');
     for (const s of sers) {
       serNodes.push(s);
@@ -406,7 +410,7 @@ export function parseChart(
   const saysAngle = (tag: string): boolean => Number.isFinite(viewAngle(tag, NaN));
   const isDeepPlot =
     group !== undefined &&
-    ['c:pie3DChart', 'c:bar3DChart', 'c:surface3DChart'].some((tag) => poIs(group, tag));
+    ['c:pie3DChart', 'c:surface3DChart', ...DEEP_GROUPS].some((tag) => poIs(group, tag));
   const unsaidView: NonNullable<ChartAutomatic['viewByLibreOffice']> =
     isDeepPlot && view3D && !by2007
       ? {
@@ -422,40 +426,52 @@ export function parseChart(
   // the view's (§21.2.2.41, a percentage of a bar's width, 100 unsaid) and the
   // room before and behind them the group's (§21.2.2.74, 150 unsaid).
   const gapDepthRaw =
-    group && poIs(group, 'c:bar3DChart')
-      ? (poPercentAttr(
-          poChildren(group).find((c) => poIs(c, 'c:gapDepth')),
-          'val',
-          1,
-        ) ?? NaN)
-      : NaN;
+    poPercentAttr(group && poChildren(group).find((c) => poIs(c, 'c:gapDepth')), 'val', 1) ?? NaN;
   const groupShape = group ? barShapeOf(group) : undefined;
-  const bar3D =
-    group && poIs(group, 'c:bar3DChart')
+  const view = {
+    rotX: Math.min(90, Math.max(-90, viewAngle('c:rotX', plainRotX))),
+    rotY: ((viewAngle('c:rotY', plainRotY) % 360) + 360) % 360,
+    ...heightOf(viewPercent('c:hPercent', NaN)),
+    depthPercent: Math.min(2000, Math.max(20, viewPercent('c:depthPercent', 100))),
+  };
+  const perspective = Math.min(240, Math.max(0, viewPercent('c:perspective', 30)));
+  // §21.2.2.228 `c:rAngAx`, unsaid, is a yes in a view of a chart of today.
+  const isSquare =
+    poToggle(view3D && poChildren(view3D).find((c) => poIs(c, 'c:rAngAx'))) ??
+    (!by2007 && view3D !== undefined);
+  const deepView =
+    group && DEEP_GROUPS.has(poTag(group) ?? '')
       ? {
-          rotX: Math.min(90, Math.max(-90, viewAngle('c:rotX', plainRotX))),
-          rotY: ((viewAngle('c:rotY', plainRotY) % 360) + 360) % 360,
-          ...heightOf(viewPercent('c:hPercent', NaN)),
-          depthPercent: Math.min(2000, Math.max(20, viewPercent('c:depthPercent', 100))),
+          ...view,
           gapDepth: Number.isFinite(gapDepthRaw) ? Math.min(500, Math.max(0, gapDepthRaw)) : 150,
-          ...(groupShape && groupShape !== 'box' ? { shape: groupShape } : {}),
+          ...(isSquare ? {} : { perspective }),
         }
       : undefined;
-  const serAxNode =
-    type === 'surface' ? poChildren(plotArea).find((c) => poIs(c, 'c:serAx')) : undefined;
+  const bar3D =
+    deepView && type === 'bar'
+      ? { ...deepView, ...(groupShape && groupShape !== 'box' ? { shape: groupShape } : {}) }
+      : undefined;
+  const layers3D = type === 'bar' ? undefined : deepView;
   const surface =
     group && type === 'surface'
       ? surfaceSheetOf(
           group,
-          view3D,
-          seriesAxisOf(serAxNode, resolveColor, autoRules?.axis, by2007, !isGone(serAxNode)),
+          { ...view, ...(isSquare ? { rightAngles: true as const } : {}), perspective },
           resolveColor,
-          { rotX: plainRotX, rotY: plainRotY, rightAngles: !by2007 && view3D !== undefined },
         )
       : undefined;
+  const serAxNode =
+    (deepView ?? surface) ? poChildren(plotArea).find((c) => poIs(c, 'c:serAx')) : undefined;
+  const seriesAxis = seriesAxisOf(
+    serAxNode,
+    resolveColor,
+    autoRules?.axis,
+    by2007,
+    !isGone(serAxNode),
+  );
   // §21.2.2.69/§21.2.2.11/§21.2.2.191 — its floor and walls, as they are filled
   // and ruled; tdf128207.docx and LIBRE_OFFICE-100610-0.pptx clear them all.
-  const walled = bar3D ?? surface;
+  const walled = deepView ?? surface;
   const floor = walled
     ? surfaceOf(
         poChildren(chart).find((c) => poIs(c, 'c:floor')),
@@ -755,7 +771,7 @@ export function parseChart(
     ...withPlace('catAxisTitle', titlePlacementOf(titleOf(catRoleAx), upright === 'cat')),
     ...withPlace('valAxisTitle', titlePlacementOf(titleOf(valRoleAx), upright === 'val')),
     ...withPlace('secondaryValAxisTitle', titlePlacementOf(secondaryTitleNode, true)),
-    ...withPlace('seriesAxisTitle', titlePlacementOf(titleOf(serAxNode), true)),
+    ...withPlace('seriesAxisTitle', titlePlacementOf(titleOf(serAxNode), false)),
   };
   // §21.2.2.75 — the gap between category slots, as a percentage of the bar
   // width. Unread, every bar took 0.63 of its slot; 57362.xlsx asks for 219 and
@@ -852,12 +868,12 @@ export function parseChart(
     ...(dataTable ? { dataTable } : {}),
     ...(radarStyle ? { radarStyle } : {}),
     ...(radarSpokes ? { radarSpokes } : {}),
-    ...(type === 'radar' && axisOrientation(valRoleAx) === 'maxMin'
-      ? { valAxisReversed: true }
-      : {}),
+    ...(axisOrientation(valRoleAx) === 'maxMin' ? { valAxisReversed: true } : {}),
     ...(pie3D ? { pie3D } : {}),
     ...(bar3D ? { bar3D } : {}),
+    ...(layers3D ? { layers3D } : {}),
     ...(surface ? { surface } : {}),
+    ...(seriesAxis ? { seriesAxis } : {}),
     ...(floor ? { floor } : {}),
     ...(backWall ? { backWall } : {}),
     ...(sideWall ? { sideWall } : {}),
@@ -975,11 +991,12 @@ function chartStyle(tree: ReadonlyArray<PoNode>): number {
   return poIs(first, 'c14:style') ? val - 100 : val;
 }
 
-/** The chart groups drawn without their depth. */
-const UNDRAWN_GROUPS: Readonly<Record<string, ChartUndrawn>> = {
-  'c:line3DChart': 'flat',
-  'c:area3DChart': 'flat',
-};
+/** The chart groups whose series are as deep as they say. */
+const DEEP_GROUPS: ReadonlySet<string> = new Set([
+  'c:bar3DChart',
+  'c:line3DChart',
+  'c:area3DChart',
+]);
 
 /**
  * What of a plot area nothing draws: the look of its 3-D groups, and in every
@@ -997,8 +1014,6 @@ function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndraw
     const tag = poTag(part) ?? '';
     // A sheet over its floor has none of ours under it.
     if (tag === 'c:dTable' && hasSheet) found.add('dataTable');
-    const group = UNDRAWN_GROUPS[tag];
-    if (group && !(TYPE_OF_TAG[tag] === 'surface' && beside)) found.add(group);
     if (TYPE_OF_TAG[tag] === 'surface' && beside) found.add('surfacePart');
     if (!(tag in TYPE_OF_TAG)) continue;
     const sers = poChildren(part).filter((c) => poIs(c, 'c:ser'));
@@ -1007,7 +1022,7 @@ function undrawnIn(plotArea: PoNode, by2007: boolean): ReadonlyArray<ChartUndraw
       found.add('oneColorLine');
     for (const own of poChildren(part)) {
       if (poIs(own, 'c:serLines') && tag !== 'c:ofPieChart') found.add('seriesLines');
-      if (poIs(own, 'c:dropLines') && TYPE_OF_TAG[tag] === 'area') found.add('dropLines');
+      if (poIs(own, 'c:dropLines') && tag === 'c:areaChart') found.add('dropLines');
       if (isSolidBubble(own)) found.add('flatBubbles');
       if (showsKey(own, by2007)) found.add('labelKeys');
       if (!poIs(own, 'c:ser')) continue;
@@ -1120,7 +1135,8 @@ function lineGroupOf(
   resolveImage?: ChartImageResolver,
 ): ChartLineGroup | undefined {
   const stock = poIs(group, 'c:stockChart');
-  if (!stock && !poIs(group, 'c:lineChart')) return undefined;
+  const has = ['c:lineChart', 'c:line3DChart', 'c:area3DChart'].some((tag) => poIs(group, tag));
+  if (!stock && !has) return undefined;
   const part = (tag: string, of = group): PoNode | undefined =>
     poChildren(of).find((c) => poIs(c, tag));
   const ruled = (node: PoNode | undefined): ChartLineStyle => {
@@ -2037,17 +2053,11 @@ function legendEntriesOf(
 /** §21.2.2.204, §21.2.2.203 — what a surface chart says beyond its series. */
 function surfaceSheetOf(
   group: PoNode,
-  view3D: PoNode | undefined,
-  seriesAxis: ChartSeriesAxis | undefined,
+  view: ChartView3D,
   resolveColor: ColorResolver,
-  unsaid: { readonly rotX: number; readonly rotY: number; readonly rightAngles: boolean },
 ): ChartSurfaceSheet {
   const own = (owner: PoNode | undefined, tag: string): PoNode | undefined =>
     owner && poChildren(owner).find((c) => poIs(c, tag));
-  const number = (tag: string, fallback: number): number => {
-    const v = poPercentAttr(own(view3D, tag), 'val', 1) ?? NaN;
-    return Number.isFinite(v) ? v : fallback;
-  };
   const bands = poChildren(own(group, 'c:bandFmts'))
     .filter((c) => poIs(c, 'c:bandFmt'))
     .flatMap((node): Array<ChartBand> => {
@@ -2060,23 +2070,10 @@ function surfaceSheetOf(
     });
   // The contour form is seen from above, square on and from afar, which is the
   // view Office writes with it: whatever a view says there is not looked at.
-  const view: ChartView3D | undefined = poIs(group, 'c:surface3DChart')
-    ? {
-        rotX: Math.min(90, Math.max(-90, number('c:rotX', unsaid.rotX))),
-        rotY: ((number('c:rotY', unsaid.rotY) % 360) + 360) % 360,
-        ...heightOf(number('c:hPercent', NaN)),
-        depthPercent: Math.min(2000, Math.max(20, number('c:depthPercent', 100))),
-        ...((poToggle(own(view3D, 'c:rAngAx')) ?? unsaid.rightAngles)
-          ? { rightAngles: true as const }
-          : {}),
-        perspective: Math.min(240, Math.max(0, number('c:perspective', 30))),
-      }
-    : undefined;
   return {
-    ...(view ? { view } : {}),
+    ...(poIs(group, 'c:surface3DChart') ? { view } : {}),
     ...(poToggle(own(group, 'c:wireframe')) === true ? { wireframe: true as const } : {}),
     ...(bands.length > 0 ? { bands } : {}),
-    ...(seriesAxis ? { seriesAxis } : {}),
   };
 }
 

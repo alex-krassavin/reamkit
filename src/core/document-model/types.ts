@@ -2926,7 +2926,7 @@ export type ChartType =
 
 /**
  * What a chart holds and nothing draws: a part of one, a chart of another kind
- * beside it (`surfacePart`), or a look it is drawn without (`flatBubbles`, `flat`,
+ * beside it (`surfacePart`), or a look it is drawn without (`flatBubbles`,
  * `evenTone`, `stretchedPicture`).
  */
 export type ChartUndrawn =
@@ -2943,7 +2943,6 @@ export type ChartUndrawn =
   | 'flatBubbles'
   | 'oneColorLine'
   | 'effects'
-  | 'flat'
   | 'labelKeys';
 
 /** A per-point colour override (`c:dPt`) at series index `idx`. */
@@ -3245,8 +3244,22 @@ export interface ChartSurfaceSheet {
   readonly bands?: ReadonlyArray<ChartBand>;
   /** The rule of the sheet's own lines where they are drawn over its colours; absent, none. */
   readonly meshLine?: ChartLineStyle;
-  /** §21.2.2.175 `c:serAx` — the axis the series stand along. */
-  readonly seriesAxis?: ChartSeriesAxis;
+}
+
+/** How a chart whose bars, lines or areas stand in space is seen, and how deep they are in it. */
+export interface ChartDepthView {
+  /** `c:rotX` — how far the eye is over the floor, in degrees, −90…90. */
+  readonly rotX: number;
+  /** `c:rotY` — how far the chart is turned under it, 0…360. */
+  readonly rotY: number;
+  /** `c:hPercent` — its height in percent of its width; absent, as the room is. */
+  readonly heightPercent?: number;
+  /** `c:depthPercent` — its depth: a bar's in percent of its width, or a series' of a category's. */
+  readonly depthPercent: number;
+  /** `c:gapDepth` — the room before and behind a bar or a series, in percent of its depth. */
+  readonly gapDepth: number;
+  /** `c:perspective` — twice the angle it fills in the eye, in degrees; absent, its axes stand square. */
+  readonly perspective?: number;
 }
 
 /** §21.2.2.175 `c:serAx` — what a chart says of the axis its series stand along. */
@@ -3609,21 +3622,20 @@ export interface Chart {
   readonly pie3D?: { readonly rotX: number; readonly rotY: number };
   /**
    * §21.2.2.15 `c:bar3DChart` with §21.2.2.228 `c:view3D` — bars drawn as
-   * boxes standing in a box of walls and a floor, seen at an angle with the
-   * axes kept square: `rotX` the elevation and `rotY` the turn in degrees,
-   * `heightPercent` the box's height as a percentage of its width (absent, as
-   * the room is), `depthPercent` a bar's depth as a percentage of its width,
-   * `gapDepth` the room before and behind it as a percentage of its depth.
+   * boxes standing in a box of walls and a floor; those of a chart whose
+   * grouping is `standard` have each series behind the one before.
    */
-  readonly bar3D?: {
-    readonly rotX: number;
-    readonly rotY: number;
-    readonly heightPercent?: number;
-    readonly depthPercent: number;
-    readonly gapDepth: number;
+  readonly bar3D?: ChartDepthView & {
     /** §21.2.2.177 `c:shape` — what its bars are, where they are no boxes. */
     readonly shape?: ChartBarShape;
   };
+  /**
+   * `c:line3DChart` and `c:area3DChart` — each series a ribbon or a slab, one
+   * behind the other or, stacked, one on the other.
+   */
+  readonly layers3D?: ChartDepthView;
+  /** §21.2.2.175 `c:serAx` — the axis along which the series of a 3-D chart stand one behind another. */
+  readonly seriesAxis?: ChartSeriesAxis;
   /** §21.2.2.204 — what a surface chart says beyond its series. */
   readonly surface?: ChartSurfaceSheet;
   /**
@@ -3680,7 +3692,7 @@ export interface Chart {
    * and we printed the ranking upside down).
    */
   readonly catAxisReversed?: boolean;
-  /** The same of a radar's value axis: its largest value stands at the centre. */
+  /** The same of the value axis: a radar's largest value stands at its centre, and the columns of a 3-D box hang from its top. */
   readonly valAxisReversed?: boolean;
   /**
    * §21.2.2.33/§21.2.2.34 `c:catAx/c:crosses`, `c:crossesAt` — where along the

@@ -59,14 +59,19 @@ const said = (losses: ReadonlyArray<Loss>): Array<string> =>
   losses.filter((l) => l.feature === 'charts').map((l) => `${l.severity}: ${l.detail}`);
 const inPlot = (plot: string): Array<string> => said(Ream.parse(FILES.docx(chartXml(plot))).losses);
 
+/** Areas in space over a table: drawn flat. */
+const TABLED = `${group('area3DChart')}<c:dTable/>`;
+const FLATTENED =
+  'a 3-D chart with a data table or grouped categories is drawn without its depth or its perspective';
+
 describe('a chart drawn without a part of its look', () => {
   for (const [format, build] of Object.entries(FILES)) {
     it(`is reported in a .${format}`, () => {
-      expect(Ream.parse(build(chartXml(group('line3DChart')))).losses).toEqual([
+      expect(Ream.parse(build(chartXml(TABLED))).losses).toEqual([
         {
           severity: 'degraded',
           feature: 'charts',
-          detail: 'a 3-D line or area chart is drawn flat',
+          detail: FLATTENED,
           ...(format === 'docx' ? {} : { where: WHERE[format as keyof typeof WHERE] }),
         },
       ]);
@@ -75,7 +80,8 @@ describe('a chart drawn without a part of its look', () => {
     it(`stops a strict conversion of a .${format}`, async () => {
       const strict = (plot: string) =>
         Ream.parse(build(chartXml(plot))).convert('html', { strict: true });
-      await expect(strict(group('line3DChart'))).rejects.toThrow(ConversionLossError);
+      await expect(strict(TABLED)).rejects.toThrow(ConversionLossError);
+      await expect(strict(group('line3DChart'))).resolves.toBeInstanceOf(Uint8Array);
       await expect(strict(group('surfaceChart'))).resolves.toBeInstanceOf(Uint8Array);
       await expect(strict(group('barChart'))).resolves.toBeInstanceOf(Uint8Array);
     });
@@ -85,7 +91,9 @@ describe('a chart drawn without a part of its look', () => {
     const [bof, , ...rest] = chartRecords({ values: { r0: 0, r1: 1, c0: 0, c1: 0 } });
     // Chart3d, turned as Excel turns a new 3-D chart: by 20 and by 15 degrees.
     const view = rec(0x103a, Uint8Array.of(20, 0, 15, 0, 30, 0, 100, 0, 100, 0, 150, 0, 1, 0));
-    const book = (kind: number, ...more: ReadonlyArray<Uint8Array>) =>
+    // …and a bar chart whose bars cast a shadow.
+    const shadow = Uint8Array.of(0, 0, 0, 0, 8, 0);
+    const book = (kind: number, more: ReadonlyArray<Uint8Array> = [], data?: Uint8Array) =>
       buildXls({
         sheets: [
           {
@@ -94,22 +102,21 @@ describe('a chart drawn without a part of its look', () => {
               numberRec(0, 0, 1),
               numberRec(1, 0, 2),
               bof!,
-              rec(kind, new Uint8Array(22)),
+              rec(kind, data ?? new Uint8Array(22)),
               ...more,
               ...rest,
             ],
           },
         ],
       });
-    const detail = (kind: number, ...more: ReadonlyArray<Uint8Array>): Array<string> =>
-      said(Ream.parse(book(kind, ...more)).losses);
-    // Of what has depth a line alone is drawn without it.
-    expect(detail(0x1018, view)).toEqual(['degraded: a 3-D line or area chart is drawn flat']);
-    expect(detail(0x103f, view)).toEqual([]);
+    const detail = (...of: Parameters<typeof book>): Array<string> =>
+      said(Ream.parse(book(...of)).losses);
+    expect(detail(0x1017, [], shadow)).toEqual([expect.stringMatching(/^dropped: an effect/)]);
+    for (const kind of [0x1017, 0x1018, 0x101a, 0x103f]) expect(detail(kind, [view])).toEqual([]);
     expect(detail(0x103f)).toEqual([]);
     expect(detail(0x1061)).toEqual([]);
     expect(detail(0x1017)).toEqual([]);
-    expect(Ream.parse(book(0x1018, view)).losses.at(-1)?.where).toBe('sheet "S"');
+    expect(Ream.parse(book(0x1017, [], shadow)).losses.at(-1)?.where).toBe('sheet "S"');
   });
 
   it('is a surface left out beside another kind', () => {
@@ -147,9 +154,9 @@ describe('what is drawn over a chart, or how', () => {
     const scale =
       '<c:valAx><c:scaling><c:logBase val="10"/></c:scaling><c:delete val="0"/></c:valAx>';
     expect(inPlot(group('barChart') + scale)).toEqual([]);
-    expect(inPlot(group('line3DChart'))).toEqual([
-      'degraded: a 3-D line or area chart is drawn flat',
-    ]);
+    expect(inPlot(group('line3DChart'))).toEqual([]);
+    expect(inPlot(group('area3DChart', `${ser()}<c:dropLines/>`))).toEqual([]);
+    expect(inPlot(TABLED)).toEqual([`degraded: ${FLATTENED}`]);
     const shaped = (shape: string) => inPlot(group('bar3DChart', `${ser()}${shape}`));
     // Cylinders, cones and pyramids are drawn.
     expect(shaped('<c:shape val="cone"/>')).toEqual([]);
@@ -225,7 +232,8 @@ describe('what is drawn over a chart, or how', () => {
     expect(undrawn({ group: [line(2)] })).toEqual(['seriesLines']);
     expect(undrawn({ kind: 0x101a, group: [line(0)] })).toEqual(['dropLines']);
     expect(undrawn({ kind: 0x1018, group: [line(0)] })).toBeUndefined();
-    expect(undrawn({ kind: 0x1018, group: [chart3d] })).toEqual(['flat']);
+    expect(undrawn({ kind: 0x1018, group: [chart3d] })).toBeUndefined();
+    expect(undrawn({ kind: 0x101a, group: [line(0), chart3d] })).toBeUndefined();
     // Cylinders, cones and pyramids are drawn.
     expect(undrawn({ group: [chart3d, ...bars(1, 0)] })).toBeUndefined();
     const table = [rec(0x1063, new Uint8Array(2))];

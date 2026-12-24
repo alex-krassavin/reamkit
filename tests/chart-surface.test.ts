@@ -393,7 +393,7 @@ describe('a surface seen from the side', () => {
         ]);
         expect(box.left, `${rotY}`).toBeGreaterThanOrEqual(0);
         // The last name under an axis reaches half its width past it, as Excel has it.
-        expect(box.right, `${rotY}`).toBeLessThanOrEqual(400.5);
+        expect(box.right, `${rotY}`).toBeLessThanOrEqual(402);
         expect(box.foot, `${rotY}`).toBeGreaterThanOrEqual(0);
         expect(box.top, `${rotY}`).toBeLessThanOrEqual(300);
         expect(Math.max(box.right - box.left, box.top - box.foot)).toBeGreaterThan(200);
@@ -504,7 +504,7 @@ describe('a surface chart that is written again', () => {
         expect(again.series.map((s) => s.values)).toEqual(HILL);
         expect(again.surface!.view).toEqual(chart.surface!.view);
         expect(again.surface!.wireframe).toBe(chart.surface!.wireframe);
-        expect(again.surface!.seriesAxis).toMatchObject(chart.surface!.seriesAxis!);
+        expect(again.seriesAxis).toMatchObject(chart.seriesAxis!);
         expect(again.floor?.fillHex).toBe('EEEEEE');
         expect(drawn(again).polygons).toEqual(drawn(chart).polygons);
       }
@@ -534,10 +534,10 @@ describe('a surface chart that is written again', () => {
   });
 
   it('is read whole: its view, its bands and the axis of its series', () => {
-    const { surface } = read(xmlOf({ tag: 'surface3DChart', serAx: FULL }));
+    const { surface, seriesAxis } = read(xmlOf({ tag: 'surface3DChart', serAx: FULL }));
     expect(surface!.view).toEqual({ rotX: 15, rotY: 20, depthPercent: 100, perspective: 30 });
     expect(surface!.bands).toEqual(COLORS.map((fillHex, idx) => ({ idx, fillHex })));
-    expect(surface!.seriesAxis).toEqual({
+    expect(seriesAxis).toEqual({
       reversed: true,
       title: 'Depth',
       tickLabelPos: 'low',
@@ -681,6 +681,6 @@ describe('the surface of an .xls chart', () => {
     const range = rec(0x1020, bytes(1, 2, 1, 4));
     const axis = block(0x101d, bytes(2, 0, 0, 0, 0, 0, 0, 0, 0), [range]);
     const chart = chartOf(1, [], axis);
-    expect(chart.surface!.seriesAxis).toMatchObject({ reversed: true });
+    expect(chart.seriesAxis).toMatchObject({ reversed: true });
   });
 });

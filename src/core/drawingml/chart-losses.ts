@@ -3,6 +3,7 @@
 
 import type { Chart, ChartUndrawn } from '@/core/document-model';
 import type { Loss } from '@/core/ir';
+import { depthDrawn } from '@/core/drawingml/chart-box';
 import { FEATURES } from '@/core/ir';
 
 type Said = Pick<Loss, 'severity' | 'detail'>;
@@ -54,11 +55,16 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
       'an effect of a part of a chart is left out: a glow, a bevel or the like, or the shadow ' +
       'of its words, of an axis, of a 3-D part or of any part of an .xls chart',
   },
-  flat: { severity: 'degraded', detail: 'a 3-D line or area chart is drawn flat' },
   labelKeys: {
     severity: 'dropped',
     detail: 'the keys of the legend beside the data labels of a chart are left out',
   },
+};
+
+const PLAIN: Said = {
+  severity: 'degraded',
+  detail:
+    'a 3-D chart with a data table or grouped categories is drawn without its depth or its perspective',
 };
 
 /**
@@ -70,8 +76,10 @@ const SAID: Readonly<Record<ChartUndrawn, Said>> = {
  * @returns One loss for each; none for a chart that is drawn whole.
  */
 export function chartLosses(chart: Chart, where?: string): ReadonlyArray<Loss> {
-  return (chart.undrawn ?? []).map((undrawn) => ({
-    ...SAID[undrawn],
+  const said = (chart.undrawn ?? []).map((undrawn) => SAID[undrawn]);
+  if (depthDrawn(chart) === 'plain') said.push(PLAIN);
+  return said.map((loss) => ({
+    ...loss,
     feature: FEATURES.charts,
     ...(where ? { where } : {}),
   }));
