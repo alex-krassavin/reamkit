@@ -1748,6 +1748,15 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A line stated "at least" so high grows with its letters in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
+
+- **Change:** `w:lineRule="atLeast"` (§17.3.1.33) is the larger of the height it states and the letters' own line in HTML. It was
+  written as that height alone, and lines of larger letters stood into each other: Bug51170.docx states 1.15 pt and could not be read.
+- **Measured** in Chrome as in the entry below: 2571 such paragraphs, 1.25 pt off in the mean and now 0.01; 1232 nearer, none farther.
+- **Outputs:** HTML of 19 of 1133 Word files. No other output.
+- **Skills, docs:** none names it.
+- **Checks:** tests/html-table-lines.test.ts, one more, which fails on the code before.
+
 ### Every line of text in HTML is as high as its letters make it — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
 
 - **Change:** what a table's lines have had since 3bbc7f0 all text has: body, text boxes, slides, notes, and the shapes on a sheet, by

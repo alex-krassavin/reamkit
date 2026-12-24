@@ -1252,8 +1252,11 @@ function paragraphCss(r: ResolvedParagraphProperties, linePt?: number, letters?:
   else if (r.spacingLine > 0) {
     // §17.3.1.33 w:spacing — rule 'auto' means a multiple of single spacing
     // (240 twips = 12pt = 1.0); exact/atLeast are absolute.
+    const own = letters?.line ?? 1;
     if (r.spacingLineRule === 'auto') {
-      css.push(`line-height:${fmt((r.spacingLine / 12) * (letters?.line ?? 1))}`);
+      css.push(`line-height:${fmt((r.spacingLine / 12) * own)}`);
+    } else if (r.spacingLineRule === 'atLeast' && own * (letters?.tallestPt ?? 0) > r.spacingLine) {
+      css.push(`line-height:${fmt(own)}`);
     } else css.push(`line-height:${fmt(r.spacingLine)}pt`);
   }
   if (r.pageBreakBefore) css.push('break-before:page');

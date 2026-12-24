@@ -56,6 +56,16 @@ describe('a line of a Word table in HTML is as high as its letters make it', () 
     );
   });
 
+  it('or as high as it says at least, where its letters are lower', async () => {
+    const least = spaced(300, 'atLeast');
+    expect(await paragraphIn(wordCell(least, letters('Calibri', 22)))).toMatch(
+      /line-height:15pt$/u,
+    );
+    expect(await paragraphIn(wordCell(least, letters('Calibri', 48)))).toMatch(
+      /line-height:1.22$/u,
+    );
+  });
+
   it('and as high as it says, where it says so in points', async () => {
     expect(await paragraphIn(wordCell(spaced(300, 'exact'), letters('Calibri', 16)))).toMatch(
       /font-size:8pt;line-height:15pt$/u,
