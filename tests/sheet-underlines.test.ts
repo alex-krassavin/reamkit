@@ -186,6 +186,42 @@ describe('the lines of accounts on a page', () => {
     expect(rule).toEqual([(base as number) + 2, 1]);
   });
 
+  it('share the properties of their cells, and take none from the cells of other rows', () => {
+    // The style cascade remembers by the object: a copy for each cell, equal or not, made
+    // bug62181.xlsx with its 400,000 cells too large for 512 MB.
+    const styled = (styleIndex: number): Array<{ value: string | number; styleIndex: number }> => [
+      { value: 'x', styleIndex },
+      { value: 7, styleIndex },
+    ];
+    const doc = readXlsxToSheetDoc(
+      buildXlsx({
+        rows: [styled(0), styled(0), styled(1), styled(1)],
+        stylesXml:
+          '<fonts count="2"><font><sz val="11"/></font><font><u val="singleAccounting"/><sz val="11"/></font></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="2"><xf fontId="0"/><xf fontId="1" applyFont="1"/></cellXfs>',
+      }),
+    );
+    const rows = projectSheetDoc(doc).body.flatMap((block) =>
+      block.kind === 'table' ? block.table.rows : [],
+    );
+    const looks = rows.map((row) =>
+      row.cells.map(({ content: [block] }) => {
+        const { properties, runs } = block?.kind === 'paragraph' ? block.paragraph : { runs: [] };
+        return [properties, runs[0]?.properties];
+      }),
+    );
+    for (const [one, other] of [
+      [0, 1],
+      [2, 3],
+    ] as const) {
+      for (const cell of [0, 1]) {
+        expect(looks[one]![cell]![0]).toBeDefined();
+        expect(looks[one]![cell]![0]).toBe(looks[other]![cell]![0]);
+        expect(looks[one]![cell]![1]).toBe(looks[other]![cell]![1]);
+      }
+    }
+    expect(looks[2]![0]![0]).toEqual({ ...looks[0]![0]![0], spacingAfter: 3 });
+  });
+
   it('make their row three points taller, and its words stand on one baseline', () => {
     const rows = (style: number): NonNullable<XlsxBuilderOptions['rows']> => [
       [

@@ -1727,6 +1727,21 @@ function gridBody(
     return props;
   };
 
+  // …and so do the lines of accounts and the last lines of the cells in their row, which
+  // leave room for them.
+  const overAccounts = shared(
+    (props: ParagraphProperties): ParagraphProperties => ({
+      ...props,
+      spacingAfter: pt(ACCOUNTS_ROOM_PT * printScale),
+    }),
+  );
+  const overLine = shared(
+    (props: RunProperties): RunProperties => ({
+      ...props,
+      accountsUnderlinePt: pt(printScale),
+    }),
+  );
+
   // §18.3.1.18 conditional formatting (E-SHEET SC1): a per-cell fill/font
   // override evaluated from the sheet's rules. undefined when the sheet has none
   // — the cell loop then takes the byte-identical base-format path.
@@ -2049,7 +2064,6 @@ function gridBody(
         const font = ws && styles.fonts[styles.cellXfs[ws.styleIndex ?? 0]?.fontId ?? 0];
         return font && isForAccounts(font) && !hiddenCols.has(c);
       });
-    const underAccounts = isAccounts ? pt(ACCOUNTS_ROOM_PT * printScale) : undefined;
     if (isAccounts && !statedRows.has(r)) {
       const heightTwips = defaultRowTwips + ACCOUNTS_ROOM_PT * TWIPS_PER_POINT;
       rowHeightMap.set(r, { heightTwips, heightRule: 'atLeast' });
@@ -2742,9 +2756,18 @@ function gridBody(
             ? [{ text, properties: runProps, ...(href ? { href } : {}) }]
             : [];
       const linedRuns = accounts
-        ? withAccountsLine(cellRuns, isAcross ? undefined : pt(printScale))
+        ? withAccountsLine(cellRuns, isAcross ? unlined : overLine)
         : cellRuns;
       const shownRuns = cutsLetters && !wrapText ? firstLetters(linedRuns) : linedRuns;
+      const lineProps = (line: ReadonlyArray<Run>, isLast: boolean): ParagraphProperties => {
+        const props = isAccounts && isLast ? overAccounts(paragraphProps) : paragraphProps;
+        // A line of blanks alone is as tall as the paragraph's mark, which is of the
+        // cell's font too: at the default size it made a row of a sheet printed small
+        // twice as tall as it is.
+        return line.every((run) => run.text.trim() === '')
+          ? { ...props, runProperties: line.at(-1)?.properties ?? runProps }
+          : props;
+      };
       // A cell is a single paragraph of its runs, or one for each hard break.
       // An EMPTY cell contributes no content at all — not an empty paragraph.
       // A paragraph with no runs still lays out a line box the height of its
@@ -2765,18 +2788,7 @@ function gridBody(
               .map((runs, i, all) => ({
                 kind: 'paragraph' as const,
                 paragraph: {
-                  // A line of blanks alone is as tall as the paragraph's mark,
-                  // which is of the cell's font too: at the default size it made a
-                  // row of a sheet printed small twice as tall as it is.
-                  properties: {
-                    ...paragraphProps,
-                    ...(runs.every((run) => run.text.trim() === '')
-                      ? { runProperties: runs.at(-1)?.properties ?? runProps }
-                      : {}),
-                    ...(underAccounts !== undefined && i === all.length - 1
-                      ? { spacingAfter: underAccounts }
-                      : {}),
-                  },
+                  properties: lineProps(runs, i === all.length - 1),
                   runs,
                 },
               }));
@@ -3298,22 +3310,45 @@ function accountsOf(
  * A cell's runs with the line of accounts under them, but for the blanks a number's
  * format leaves at its ends, or without a line, where the cell has it.
  *
- * @param runs    The runs.
- * @param depthPt How deep each of its lines is; nothing where the cell has them.
+ * @param runs  The runs.
+ * @param lined What becomes of the properties of those it is under.
  * @returns The runs.
  */
-function withAccountsLine(runs: ReadonlyArray<Run>, depthPt: Pt | undefined): Array<Run> {
+function withAccountsLine(
+  runs: ReadonlyArray<Run>,
+  lined: (properties: RunProperties) => RunProperties,
+): Array<Run> {
   const isBlank = (run: Run): boolean => run.blankWidthOf !== undefined;
   const first = runs.findIndex((run) => !isBlank(run));
   const last = runs.map(isBlank).lastIndexOf(false);
-  return runs.map((run, i) => {
-    if (depthPt !== undefined && i >= first && i <= last) {
-      return { ...run, properties: { ...run.properties, accountsUnderlinePt: depthPt } };
-    }
-    const { underline: _, ...properties } = run.properties;
-    return { ...run, properties };
-  });
+  return runs.map((run, i) => ({
+    ...run,
+    properties: (i >= first && i <= last ? lined : unlined)(run.properties),
+  }));
 }
+
+/**
+ * A change of properties that gives one object for one, whatever number of cells ask for it:
+ * the style cascade remembers by the object, and a copy for each cell is resolved for each.
+ *
+ * @param change What the properties become.
+ * @returns The same, made once for each object.
+ */
+function shared<T extends object>(change: (properties: T) => T): (properties: T) => T {
+  const made = new WeakMap<T, T>();
+  return (properties) => {
+    const known = made.get(properties);
+    if (known) return known;
+    const changed = change(properties);
+    made.set(properties, changed);
+    return changed;
+  };
+}
+
+/** Without a line under the letters. */
+const unlined = shared(
+  ({ underline: _, ...properties }: RunProperties): RunProperties => properties,
+);
 
 /**
  * §18.8.1 `textRotation` as an angle: 1 to 90 is so many degrees

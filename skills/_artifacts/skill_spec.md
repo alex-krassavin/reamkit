@@ -1480,6 +1480,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   - A row is 3 pt taller for them, one line or two, also where the cell is empty; and all words of the row stand on one baseline, 3 pt higher.
 - **Now** `CellProperties.accountsRule` (a text's, drawn by the layout under the cell's last line), `RunProperties.accountsUnderlinePt` (a number's, `letterRules`), and `ACCOUNTS_ROOM_PT` in `src/excel/print-model.ts`. PDF and
   SVG have them. HTML, turned cells, a text of which only a part has such a line, and the `libreoffice` profile keep the plain line and the loss.
+- **One object for many cells** (`shared`, `src/excel/print-model.ts`): the first version gave every cell of every sheet a copy of its paragraph's properties, and the style cascade, which remembers by the object, kept one resolved for each. bug62181.xlsx,
+  0.4 million cells, then ran out of 512 MB (`npm run corpus:xlsx:invariants`). A cell without anything added keeps the shared object, and those with the line or in its row share theirs; `tests/sheet-underlines.test.ts` asks for the same object.
 - **Not the same:** under a negative in the format of accounts Excel ends the line before the closing bracket, and we end it after. A row with a stated height keeps it (inferred: its words go up by 3 pt too), and the depth goes down with the
   print's scale (inferred).
 - **In a header or footer** `&U` takes away any line there is, and `&E` makes one line two and takes away only two: `&U&E` prints two lines, `&E&U` and `&U&E&E` none. Letters under `&X&Y` are lowered and under `&Y&X` raised. We had `&E&U` as one
