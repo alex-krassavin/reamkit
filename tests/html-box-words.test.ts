@@ -37,14 +37,25 @@ const sheet = (bodyPr = ''): Uint8Array =>
     },
   });
 
-const wordBox = (fit: string): Uint8Array =>
+interface WordBox {
+  readonly fit?: string;
+  readonly shape?: string;
+  readonly content?: string;
+}
+
+const wordBox = ({ fit = '<a:noAutofit/>', shape = rect, content }: WordBox = {}): Uint8Array =>
   buildDocxFromBody(
     '<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
       `<wp:extent cx="${200 * EMU}" cy="${50 * EMU}"/><wp:docPr id="1" name="b"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
       '<a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
-      `<wps:cNvSpPr txBox="1"/><wps:spPr>${rect}</wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>words</w:t></w:r></w:p></w:txbxContent></wps:txbx>` +
+      `<wps:cNvSpPr txBox="1"/><wps:spPr>${shape}</wps:spPr><wps:txbx><w:txbxContent>${content ?? line('words')}</w:txbxContent></wps:txbx>` +
       `<wps:bodyPr>${fit}</wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
   );
+
+/** A paragraph of 10 pt letters on lines of 12 pt, this much space after it. */
+const line = (text = '', afterPt = 0): string =>
+  `<w:p><w:pPr><w:spacing w:after="${afterPt * 20}" w:line="240" w:lineRule="exact"/></w:pPr>` +
+  `${text && `<w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>${text}</w:t></w:r>`}</w:p>`;
 
 describe('words that do not fit their box in HTML', () => {
   it('make a box on a slide higher, the insets kept (§21.1.2.1.1)', async () => {
@@ -70,12 +81,49 @@ describe('words that do not fit their box in HTML', () => {
     expect(held).not.toContain('overflow');
     expect((await boxOf(sheet(' vertOverflow="clip"'))).words).toMatch(/;overflow:hidden$/u);
   });
+});
 
-  it('make a Word text box higher too, whatever height it has', async () => {
-    for (const fit of ['<a:noAutofit/>', '<a:spAutoFit/>']) {
-      const { box, words: held } = await boxOf(wordBox(fit));
-      expect(box).toContain('min-height:50pt');
-      expect(held).not.toContain('overflow');
-    }
+describe('the frame of a Word text box in HTML', () => {
+  const STRETCHED = 'preserveAspectRatio="none" style="display:block;width:100%;height:100%"';
+
+  it('is as high as the words where the box follows them (§20.1.10.28)', async () => {
+    const { box, drawing, words: held } = await boxOf(wordBox({ fit: '<a:spAutoFit/>' }));
+    expect(box).toBe('position:relative;display:grid;width:200pt;max-width:100%');
+    expect(drawing).toBe('position:absolute;inset:0');
+    expect(held).toContain('padding:3.6pt 7.2pt 3.6pt 7.2pt');
+    expect(await htmlOf(wordBox({ fit: '<a:spAutoFit/>' }))).toContain(STRETCHED);
+  });
+
+  it('is higher in any other box only where they do not fit without the room below', async () => {
+    const roomOf = async (content: string): Promise<string | undefined> =>
+      /<div style="flex:1 0 0;max-height:([\d.]+)pt;overflow:hidden">/u.exec(
+        await htmlOf(wordBox({ content })),
+      )?.[1];
+    const { box, drawing, words: held } = await boxOf(wordBox());
+    expect(box).toContain(';min-height:50pt;');
+    expect(drawing).toBe('position:absolute;inset:0');
+    expect(held).toContain('padding:3.6pt 7.2pt 0pt 7.2pt');
+    // The inset, then the space after the last words, then the empty lines and theirs.
+    expect(await roomOf(line('words'))).toBe('3.6');
+    expect(await roomOf(line('words', 10))).toBe('13.6');
+    expect(await roomOf(line('words', 10) + line('', 5) + line())).toBe('42.6');
+    expect(await roomOf(line('', 5) + line('words'))).toBe('3.6');
+  });
+
+  it('has a line as wide however high it is', async () => {
+    const dashed = '<a:ln w="25400"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
+    const html = await htmlOf(
+      wordBox({ shape: `${rect}${dashed}<a:prstDash val="dash"/></a:ln>` }),
+    );
+    expect(html).toMatch(
+      / stroke="#FF0000" stroke-width="2pt" vector-effect="non-scaling-stroke" stroke-dasharray="[\d.]+pt [\d.]+pt"/u,
+    );
+  });
+
+  it('stays as it is drawn where it is turned', async () => {
+    const shape = rect.replace('<a:xfrm>', '<a:xfrm rot="2700000">');
+    const { box, drawing } = await boxOf(wordBox({ shape, fit: '<a:spAutoFit/>' }));
+    expect(box).toContain(';min-height:50pt;');
+    expect(drawing).toBe('position:absolute;left:0;top:0');
   });
 });

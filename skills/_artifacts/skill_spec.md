@@ -1748,6 +1748,29 @@ Decided on 2026-12-23, before the parts of sheets are given back; what is not bu
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### The frame of a Word text box is as high as its words in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 7541d09)
+
+- **Change:** a text box of a Word document that follows its text (§20.1.10.28 `a:spAutoFit`, `mso-fit-shape-to-text`) states no
+  height in HTML and is as high as its words, lower than the file says too, as on the page. The frame of any other grows where
+  they do not fit it: HTML shows them whole ("Words that do not fit their box" below) and they stood outside a frame of its
+  stated height.
+- **How:** the browser does it. The drawing fills the box and stretches with it (`preserveAspectRatio="none"`); its lines are
+  given in points and stay as wide (`vector-effect`). In a box that does not follow its text the bottom inset, the space after
+  the last words and the empty lines at the end stand in one flexible room, `emitBoxWords`: it gives way before the box grows,
+  and words in the middle or at the foot stand where the page has them while it is there.
+- **With it:** DrawingML text (`insetFromEdge`) leaves out the space after its last paragraph, as on the page; a frame under
+  words at the foot of a box no longer stands 3 pt too high, nor one lower than a line of text too low.
+- **Measured** in Chrome against the height the page gives each box: 118 boxes that follow their text were 14.08 pt off in the
+  mean and are 0.92, 27 were over 2 pt off and 8 are. Of the 341 others 9 are nearer and 10 farther by over 1 pt, all ten for
+  words that do not fit: fdo68607.docx, tdf104354.docx, LinkedTextBoxes.docx (a chain, whole in its first box).
+- **Outputs:** HTML of 154 of 1133 Word files is written otherwise, 65 look different. No other output, no deck, PDF or sheet.
+- **Known:** a box with text running up or down keeps its stated height (its words are written level); so does the drawing of a
+  turned one, but for half a turn. The corners of a rounded box stretch with it, where the page keeps them round. The insets of
+  a Word box begin at the inner edge of its outline on the page and at the box's edge in HTML, 0.75 pt for the usual line. On a
+  slide the frame stays as it is stated, as on the page, which lets words run past it.
+- **Skills, docs:** none speaks of the height of a box in HTML.
+- **Checks:** tests/html-box-words.test.ts, four new of the frame; three fail on the code before, the fourth holds the turned box.
+
 ### Low rows of a Word table stay low in HTML — 2026-12-24, reamkit 1.40.1 (v1 after 76539a3)
 
 - **Change:** a cell that hides its end-of-cell mark (§17.4.20 `w:hideMark`) asks its row for no height in HTML, by the page's own

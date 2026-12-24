@@ -35,6 +35,7 @@ import type {
   Run,
   ShapeBlock,
   ShapeDash,
+  ShapeTextBody,
   ShapeTransform,
   Table,
   TableCell,
@@ -707,7 +708,18 @@ const blockFigureCss = (pp: ParagraphProperties): string => {
 // way, and the element moved back by as much, so the line lands where it was.
 const LINE_PAD_PT = 0.5;
 
-const svgOpen = (w: number, h: number, label: string | undefined): string => {
+/** Half a turn in sixty-thousandths of a degree: a box turned by it is as wide and as high. */
+const HALF_TURN_60K = 10_800_000;
+
+const svgOpen = (w: number, h: number, label: string | undefined, isStretched = false): string => {
+  const named = `role="img"${label ? ` aria-label="${escapeAttr(label)}"` : ''}>`;
+  if (isStretched) {
+    return (
+      `<svg viewBox="0 0 ${fmt(w)} ${fmt(h)}" preserveAspectRatio="none" ` +
+      'style="display:block;width:100%;height:100%" overflow="visible" ' +
+      `xmlns="http://www.w3.org/2000/svg" ${named}`
+    );
+  }
   const padX = w < 2 * LINE_PAD_PT ? LINE_PAD_PT : 0;
   const padY = h < 2 * LINE_PAD_PT ? LINE_PAD_PT : 0;
   const style =
@@ -717,17 +729,19 @@ const svgOpen = (w: number, h: number, label: string | undefined): string => {
   return (
     `<svg viewBox="${fmt(-padX)} ${fmt(-padY)} ${fmt(w + 2 * padX)} ${fmt(h + 2 * padY)}" ` +
     `width="${fmt(w + 2 * padX)}pt" height="${fmt(h + 2 * padY)}pt" ` +
-    `style="${style}" overflow="visible" xmlns="http://www.w3.org/2000/svg" ` +
-    `role="img"${label ? ` aria-label="${escapeAttr(label)}"` : ''}>`
+    `style="${style}" overflow="visible" xmlns="http://www.w3.org/2000/svg" ${named}`
   );
 };
 
-const strokeAttrs = (stroke: StrokeStyle | undefined): string => {
+/** A line's looks. In a drawing that stretches it stays as wide, and says so in points. */
+const strokeAttrs = (stroke: StrokeStyle | undefined, isStretched = false): string => {
   if (!stroke) return '';
-  let out = ` stroke="#${stroke.colorHex}" stroke-width="${fmt(stroke.widthPt)}"`;
+  const size = (n: number): string => (isStretched ? `${fmt(n)}pt` : fmt(n));
+  let out = ` stroke="#${stroke.colorHex}" stroke-width="${size(stroke.widthPt)}"`;
+  if (isStretched) out += ' vector-effect="non-scaling-stroke"';
   if (stroke.alpha !== undefined) out += ` stroke-opacity="${fmt(stroke.alpha)}"`;
   if (stroke.dash && stroke.dash.length > 0) {
-    out += ` stroke-dasharray="${stroke.dash.map(fmt).join(' ')}"`;
+    out += ` stroke-dasharray="${stroke.dash.map(size).join(' ')}"`;
   }
   if (stroke.cap && stroke.cap !== 'butt') out += ` stroke-linecap="${stroke.cap}"`;
   if (stroke.join) out += ` stroke-linejoin="${stroke.join}"`;
@@ -966,10 +980,23 @@ function emitShapeBlock(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): vo
 }
 
 function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void {
+  const { text, transform: t } = shape;
+  // Words that do not fit their box are cut only in a box on a sheet that says so. Elsewhere
+  // they run past the box, as far on every side as on the page, and where the next block
+  // follows it, it makes room for them. In a Word box too, which the page cuts: a browser's
+  // letters may need more room than Word's, and what the page has no room for is still to be read.
+  const isCut = text?.overflowClip !== undefined;
+  const grows = !isCut && text?.columns === undefined && ctx.isPlaced !== true;
+  // There the frame is as high as they are: words of a Word box never stand outside it.
+  const isStretched =
+    ctx.isWord === true &&
+    grows &&
+    text !== undefined &&
+    text.content.length > 0 &&
+    (t?.rotation60k ?? 0) % HALF_TURN_60K === 0;
   const w = shape.width;
-  const h = shape.height;
+  const h = isStretched ? Math.max(shape.height, 1) : shape.height;
   const paths = buildShapePaths(shape.geometry, w, h);
-  const t = shape.transform;
   // Paths are y-up; the same local→page matrix the PDF layout builds (rotation
   // about the center, flips), flipped into the y-down viewport.
   const m = flipTransform(
@@ -1012,7 +1039,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
     alpha !== undefined && alpha < 1 ? ` fill-opacity="${fmt(alpha)}"` : '';
   const fillAlpha = isFilled && !hasFadingStops(gradient) ? opacity(shape.fill.alpha) : '';
   const transform = ` transform="matrix(${m.map(fmt).join(' ')})"`;
-  const svg: Array<string> = [svgOpen(w, h, shape.altText)];
+  const svg: Array<string> = [svgOpen(w, h, shape.altText, isStretched)];
   if (gradient) svg.push(`<defs>${gradDefs.join('')}</defs>`);
   // §20.1.8.45 — the drop shadow, under all of it.
   if (shape.shadow) {
@@ -1049,7 +1076,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
     for (const path of part.paths) {
       const rule = path.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : '';
       svg.push(
-        `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${fill === 'none' ? '' : fillAlpha}${rule}${strokeAttrs(part.stroke)}${transform}/>`,
+        `<path d="${svgPathData(path.segments, fmt)}" fill="${fill}"${fill === 'none' ? '' : fillAlpha}${rule}${strokeAttrs(part.stroke, isStretched)}${transform}/>`,
       );
     }
   });
@@ -1061,7 +1088,6 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   svg.push('</svg>');
 
   const figureCss = blockFigureCss(shape.paragraphProperties);
-  const text = shape.text;
   if (!text || text.content.length === 0) {
     out.push(`<figure${figureCss}>${inLink(svg.join(''), shape.link, ctx)}</figure>`);
     return;
@@ -1080,23 +1106,25 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const flow = columns
     ? `column-count:${String(columns.count)};column-gap:${fmt(columns.gap ?? 0)}pt;column-fill:auto`
     : `display:flex;flex-direction:column;justify-content:${justify}`;
-  // Words that do not fit are cut only in a box on a sheet that says so. Elsewhere they run
-  // past the box, as far on every side as on the page, and where the next block follows it,
-  // it makes room for them. In a Word box too, which the page cuts: a browser's letters may
-  // need more room than Word's, and what the page has no room for is still to be read.
-  const isCut = text.overflowClip !== undefined;
-  const grows = !isCut && !columns && ctx.isPlaced !== true;
+  // §20.1.10.28 `a:spAutoFit` — a box that is as high as its words says no height.
+  const isFitted = isStretched && text.autoFit === true && text.vertical === undefined;
+  // What is below its words gives way to them before the frame of any other Word box grows.
+  const givesWay = isStretched && !isFitted;
   const words: Array<string> = [];
-  for (const child of text.content) emitBlock(words, child, ctx);
+  emitBoxWords(words, text, givesWay ? ib : undefined, ctx);
   // A link cannot stand in a link: where the words have their own, the shape is one without them.
   const isApart = words.some((html) => html.includes('<a href='));
   const drawn = isApart ? inLink(svg.join(''), shape.link, ctx) : svg.join('');
   const middle = 'left:0;top:0;bottom:0;display:flex;align-items:center';
-  const beside = { ctr: middle, b: 'left:0;bottom:0', t: 'left:0;top:0' }[text.anchor ?? 't'];
+  const beside = isStretched
+    ? 'inset:0'
+    : { ctr: middle, b: 'left:0;bottom:0', t: 'left:0;top:0' }[text.anchor ?? 't'];
+  const least = isFitted ? '' : `min-height:${fmt(shape.height)}pt;`;
+  const insets = [it, ir, givesWay ? 0 : ib, il].map((side) => `${fmt(side)}pt`).join(' ');
   const open = grows
-    ? `<div style="position:relative;display:grid;width:${fmt(w)}pt;min-height:${fmt(h)}pt;max-width:100%">` +
+    ? `<div style="position:relative;display:grid;width:${fmt(w)}pt;${least}max-width:100%">` +
       `<div style="position:absolute;${beside}">${drawn}</div>` +
-      `<div style="position:relative;min-width:0;padding:${[it, ir, ib, il].map((side) => `${fmt(side)}pt`).join(' ')};${flow}">`
+      `<div style="position:relative;min-width:0;padding:${insets};${flow}">`
     : `<div style="position:relative;width:${fmt(w)}pt;height:${fmt(h)}pt;max-width:100%">` +
       `<div style="position:absolute;left:0;top:0">${drawn}</div>` +
       `<div style="position:absolute;left:${fmt(il)}pt;right:${fmt(ir)}pt;top:${fmt(it)}pt;bottom:${fmt(ib)}pt;` +
@@ -1110,6 +1138,55 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx): void
   const look = 'color:inherit;text-decoration:none';
   const whole = inLink([open, ...words, close].join('\n'), shape.link, ctx, look);
   out.push(`<figure${figureCss}>${whole}</figure>`);
+}
+
+/**
+ * The words of a text box. DrawingML text in a Word document leaves out the space after its
+ * last paragraph, as the page does.
+ *
+ * @param roomPt Room below them that gives way to them, and with it the last space and the
+ *               empty lines at their end: only where they do not fit without it is their box
+ *               higher than it says. Left out, nothing gives way.
+ */
+function emitBoxWords(
+  out: Array<string>,
+  text: ShapeTextBody,
+  roomPt: number | undefined,
+  ctx: EmitCtx,
+): void {
+  const isShort = ctx.isWord === true && text.insetFromEdge === true;
+  const content = isShort ? withoutLastSpace(text.content) : text.content;
+  if (roomPt === undefined) {
+    for (const child of content) emitBlock(out, child, ctx);
+    return;
+  }
+  let end = content.length;
+  while (end > 0 && isEmpty(content[end - 1]!)) end--;
+  const words = content.slice(0, end);
+  for (const child of withoutLastSpace(words)) emitBlock(out, child, ctx);
+  let belowPt = roomPt + lastSpacePt(words);
+  const rest: Array<string> = [];
+  for (const child of content.slice(end)) {
+    if (child.kind === 'paragraph') belowPt += emptyLinePt(child.paragraph, ctx);
+    emitBlock(rest, child, ctx);
+  }
+  const css = `flex:1 0 0;max-height:${fmt(belowPt)}pt;overflow:hidden`;
+  out.push(`<div style="${css}">`, ...rest, '</div>');
+}
+
+/** The space after the last of these blocks, where that is a paragraph, in points. */
+function lastSpacePt(content: ReadonlyArray<BodyElement>): number {
+  const last = content.at(-1);
+  if (last?.kind !== 'paragraph') return 0;
+  return resolveParagraphProperties(last.paragraph.properties, EMPTY_STYLE_SHEET).spacingAfter;
+}
+
+function withoutLastSpace(content: ReadonlyArray<BodyElement>): ReadonlyArray<BodyElement> {
+  const last = content.at(-1);
+  if (last?.kind !== 'paragraph' || lastSpacePt(content) === 0) return content;
+  const { paragraph } = last;
+  const properties = { ...paragraph.properties, spacingAfter: pt(0) };
+  return [...content.slice(0, -1), { ...last, paragraph: { ...paragraph, properties } }];
 }
 
 /** The picture a shape is filled with, where the page can show it; what it cannot is told. */
@@ -1140,8 +1217,7 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
 
   // A line of a worksheet's cell is as high as its row leaves it (linePt).
   const letters = ctx.surface ? undefined : lineLetters(p, ctx);
-  const onGrid = letters && resolved.snapToGrid !== false && ctx.rowPt;
-  const linePt = onGrid ? gridLinePt(resolved, letters, onGrid) : ctx.linePt;
+  const linePt = heldLinePt(resolved, letters, ctx);
   const style = paragraphCss(resolved, linePt, letters);
   const dir = resolved.bidi ? ' dir="rtl"' : '';
   // §17.13.6.2 — a referenced bookmark anchors here. The first name becomes
@@ -1162,6 +1238,16 @@ function emitParagraph(out: Array<string>, p: Paragraph, ctx: EmitCtx): void {
   for (const run of p.runs) parts.push(runHtml(run, p, within));
   // An empty paragraph still occupies a line, like in the source document.
   out.push(`${open}${parts.join('') || '&nbsp;'}</${tag}>`);
+}
+
+/** The height the lines of a paragraph have from without: the document grid, or a sheet's row. */
+function heldLinePt(
+  r: ResolvedParagraphProperties,
+  letters: Letters | undefined,
+  ctx: EmitCtx,
+): number | undefined {
+  const onGrid = letters && r.snapToGrid !== false && ctx.rowPt;
+  return onGrid ? gridLinePt(r, letters, onGrid) : ctx.linePt;
 }
 
 /**
@@ -1255,6 +1341,36 @@ const isBlank = (text: string, ctx: EmitCtx): boolean =>
   /^\s*$/u.test(text) &&
   !(ctx.isWord && [...text].some((ch) => WORD_LINE_BLANKS.has(ch.codePointAt(0)!)));
 
+/** How high the lines of a paragraph are: so many points, or so many times its letters. */
+type LineHeight =
+  | { readonly pt: number }
+  | { readonly times: number; readonly pt?: undefined }
+  | undefined;
+
+function lineHeight(
+  r: ResolvedParagraphProperties,
+  linePt: number | undefined,
+  letters: Letters | undefined,
+): LineHeight {
+  if (linePt !== undefined) return { pt: linePt };
+  if (r.spacingLine <= 0) return undefined;
+  // §17.3.1.33 w:spacing — rule 'auto' means a multiple of single spacing
+  // (240 twips = 12pt = 1.0); exact/atLeast are absolute.
+  const own = letters?.line ?? 1;
+  if (r.spacingLineRule === 'auto') return { times: (r.spacingLine / 12) * own };
+  const isHigher = own * (letters?.tallestPt ?? 0) > r.spacingLine;
+  return r.spacingLineRule === 'atLeast' && isHigher ? { times: own } : { pt: r.spacingLine };
+}
+
+/** How high an empty paragraph is with the space round it, in points. */
+function emptyLinePt(p: Paragraph, ctx: EmitCtx): number {
+  const r = resolveParagraphProperties(p.properties, EMPTY_STYLE_SHEET);
+  const letters = lineLetters(p, ctx);
+  const line = lineHeight(r, heldLinePt(r, letters, ctx), letters);
+  const linePt = line?.pt ?? (line?.times ?? letters.line) * letters.tallestPt;
+  return r.spacingBefore + linePt + r.spacingAfter;
+}
+
 function paragraphCss(r: ResolvedParagraphProperties, linePt?: number, letters?: Letters): string {
   const css: Array<string> = [];
   // §17.3.1.13 / §17.3.1.12 — in a `w:bidi` paragraph "left" and "right" are
@@ -1284,17 +1400,9 @@ function paragraphCss(r: ResolvedParagraphProperties, linePt?: number, letters?:
     if (ascii) css.push(`font-family:${fontStack(ascii)}`);
     css.push(`font-size:${fmt(letters.least.fontSizePt)}pt`);
   }
-  if (linePt !== undefined) css.push(`line-height:${fmt(linePt)}pt`);
-  else if (r.spacingLine > 0) {
-    // §17.3.1.33 w:spacing — rule 'auto' means a multiple of single spacing
-    // (240 twips = 12pt = 1.0); exact/atLeast are absolute.
-    const own = letters?.line ?? 1;
-    if (r.spacingLineRule === 'auto') {
-      css.push(`line-height:${fmt((r.spacingLine / 12) * own)}`);
-    } else if (r.spacingLineRule === 'atLeast' && own * (letters?.tallestPt ?? 0) > r.spacingLine) {
-      css.push(`line-height:${fmt(own)}`);
-    } else css.push(`line-height:${fmt(r.spacingLine)}pt`);
-  }
+  const line = lineHeight(r, linePt, letters);
+  if (line)
+    css.push(`line-height:${line.pt === undefined ? fmt(line.times) : `${fmt(line.pt)}pt`}`);
   if (r.pageBreakBefore) css.push('break-before:page');
   // §17.3.1.31 — the band behind the paragraph, which the page draws and this
   // did not; text whose colour is automatic is judged against it.
