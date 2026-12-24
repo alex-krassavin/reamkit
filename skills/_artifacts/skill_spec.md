@@ -8104,6 +8104,15 @@ Excel for Mac 16.118 printed our probe `ch6-legend`, among it twelve pies of 250
 - **Docs:** `scope.md`: Excel, .xls. **Skills:** none.
 - **Checks:** four cases in `tests/xls-drawing-places.test.ts`; all fail on the code before.
 
+### The side of a legend in an .xls LibreOffice wrote — 2026-12-24, after reamkit 1.40.1
+
+- **Change:** where a Legend ([MS-XLS] §2.4.152) has a rectangle of no size and no CrtLayout12 docks it, the byte after the rectangle is its side: 0 bottom,
+  1 the corner, 2 top, 3 right, 4 left, as in §2.4.66's autolayouttype. We took the edge nearest to nothing at 0, 0: the legend lay over the value axis at the left
+  while the plot left its room at the right. The standard calls the rectangle and the byte unused; LibreOffice 26.8 writes the side there (`ch7a` saved as an
+  .xls). What Excel does with such a file is **not known**.
+- **Counted:** 12843-1.xls, the only .xls of the corpus with charts, draws the same: Excel wrote its rectangles. No other format is read here.
+- **Docs, skills:** none. **Checks:** one case more in `tests/xls-sheet-drawings.test.ts`.
+
 ### Trend lines and error bars — 2026-12-24, after reamkit 1.40.1
 
 - **Read** of a DrawingML chart (§21.2.2.211 `c:trendline`, §21.2.2.212 `c:trendlineLbl`, §21.2.2.55 `c:errBars`) and of an .xls one ([MS-XLS] §2.4.250

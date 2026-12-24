@@ -1859,7 +1859,8 @@ function secondaryAxisOf(
 /**
  * The side a legend stands on: the one its CrtLayout12 docks it to (§2.4.66),
  * or, in a file from before Excel 2007, the edge of the chart its rectangle
- * stands nearest (§2.4.152: in 4000ths of the chart).
+ * stands nearest (§2.4.152: in 4000ths of the chart). LibreOffice writes one of no
+ * size and the side into the byte after it, numbered alike, where it reads it too.
  */
 function legendSide(legend: ChartNode): NonNullable<Chart['legendPos']> {
   const layout = legend.kids.find((n) => n.type === REC_CRTLAYOUT12 && n.data.length >= 18);
@@ -1871,6 +1872,7 @@ function legendSide(legend: ChartNode): NonNullable<Chart['legendPos']> {
     number,
     number,
   ];
+  if (w === 0 && h === 0) return LEGEND_SIDES[legend.data[16] ?? 0] ?? 'r';
   const room = { r: 4000 - x - w, b: 4000 - y - h, l: x, t: y };
   const sides = ['r', 'b', 'l', 't'] as const;
   return sides.reduce((near, side) => (room[side] < room[near] ? side : near));

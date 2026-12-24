@@ -227,10 +227,10 @@ describe('a chart’s series, legend and gridlines as it writes them', () => {
     expect(pos(3)).toBe('r');
     expect([pos(0), pos(2), pos(4)]).toEqual(['b', 't', 'l']);
     // No side named: the edge its rectangle, in 4000ths of the chart, stands nearest.
-    const legend = (x: number, y: number, w: number, h: number) =>
+    const legend = (x: number, y: number, w: number, h: number, side = 7) =>
       rec(
         0x1015,
-        Uint8Array.of(...[x, y, w, h].flatMap((v) => [v & 0xff, v >> 8, 0, 0]), 7, 1, 0x12, 0),
+        Uint8Array.of(...[x, y, w, h].flatMap((v) => [v & 0xff, v >> 8, 0, 0]), side, 1, 0x12, 0),
       );
     const at = (...box: readonly [number, number, number, number]) =>
       chartOf([...values, ...chartWith([legend(...box)])])?.legendPos;
@@ -238,6 +238,11 @@ describe('a chart’s series, legend and gridlines as it writes them', () => {
     expect(at(1522, 3562, 931, 338)).toBe('b');
     expect(at(25, 1612, 327, 697)).toBe('l');
     expect(at(1673, 40, 616, 338)).toBe('t');
+    // No size either, as LibreOffice writes it: the byte after its rectangle.
+    const bySide = [0, 1, 2, 3, 4, 7].map(
+      (side) => chartOf([...values, ...chartWith([legend(0, 0, 0, 0, side)])])?.legendPos,
+    );
+    expect(bySide).toEqual(['b', 'tr', 't', 'r', 'l', 'r']);
   });
 
   // A FRAME's or a series' AreaFormat: rgbFore, rgbBack, fls, flags (fAuto in
