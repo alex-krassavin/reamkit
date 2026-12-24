@@ -333,7 +333,7 @@ import {
 } from '@/core/style-cascade';
 import { PathBuilder, filledPaths, flipTransform } from '@/core/vector';
 import { buildSparkline } from '@/core/drawingml/sparkline-geometry';
-import { cellIconPrims } from '@/core/drawingml/cell-icon';
+import { cellIconPrims, cellIconSide } from '@/core/drawingml/cell-icon';
 import { chartPictures } from '@/core/drawingml/chart-fill';
 import { withShadow } from '@/core/drawingml/chart-effects';
 import { sceneAtScale } from '@/core/drawingml/chart-scale';
@@ -1633,7 +1633,7 @@ interface CellLayout {
   /** The sweep of colours the cell shows in place of that one. */
   readonly shadingSweep?: CellSweep;
   readonly dataBar?: CellDataBar;
-  readonly icon?: CellIcon;
+  readonly icon?: DrawnIcon;
   readonly sparkline?: CellSparkline;
   // A data-validation `list` cell paints a dropdown button at the right edge.
   readonly dropdown?: boolean;
@@ -9564,13 +9564,28 @@ function rectAtPath(x: number, y: number, w: number, h: number): VectorPath {
 }
 
 // --- Conditional-format icons (E-SHEET SC1c) -------------------------------
-// A glyph drawn in the cell's left gutter (CF_ICON_GUTTER_PT wide), sized to
-// CF_ICON_SIZE_PT and vertically centred in the row. Built in a local y-up
-// [0,size]² frame (cell-icon.ts); emitRowChunk composes the page-flip transform.
-const CF_ICON_SIZE_PT = 9;
-/** How far inside its cell Excel keeps a data bar, on every side — 2px. */
+// A glyph drawn in a gutter at the cell's left, as high as the cell's letters are
+// aligned. Built in a local y-up [0,size]² frame (cell-icon.ts); emitRowChunk composes
+// the page-flip transform.
+/** How far inside its cell Excel keeps a data bar, on every side, and an icon — 2px. */
 const DATA_BAR_INSET_PT = 1.5;
-const CF_ICON_GUTTER_PT = 12;
+/** …and an icon over the cell's foot — 1px. */
+const ICON_FOOT_PT = 0.75;
+
+/** An icon of a laid-out cell. */
+interface DrawnIcon {
+  readonly glyph: CellIcon;
+  readonly sidePt: number;
+}
+
+/**
+ * An icon by the letters of its cell: Excel prints it 12 pt high beside letters of 11,
+ * LibreOffice as high as they are.
+ */
+const drawnIcon = (glyph: CellIcon, byLibreOffice: boolean): DrawnIcon => ({
+  glyph,
+  sidePt: byLibreOffice ? (glyph.lettersPt ?? 11) : cellIconSide(glyph),
+});
 
 /** The dashes of the line at a data bar's axis, on and off. */
 const DATA_BAR_AXIS_DASH: ReadonlyArray<number> = [2.25, 1.5];
@@ -21278,7 +21293,10 @@ function layoutTableCell(
   );
   // A conditional-format icon (E-SHEET SC1c) reserves a left gutter; the cell's
   // text is inset past it so the glyph and the value never overlap.
-  const padLeftPt = padLeftBase + (cell.properties.icon ? CF_ICON_GUTTER_PT : 0);
+  const icon =
+    cell.properties.icon &&
+    drawnIcon(cell.properties.icon, options.layoutProfile === 'libreoffice');
+  const padLeftPt = padLeftBase + (icon ? icon.sidePt + 2 * DATA_BAR_INSET_PT : 0);
   // A data-validation dropdown is NOT laid out. The arrow is a selection
   // affordance: it appears when a cell is selected and neither Excel nor
   // LibreOffice ever prints it. Drawing it put a grey button inside printed
@@ -21758,7 +21776,7 @@ function layoutTableCell(
     ...(cell.properties.dataBar
       ? { dataBar: drawnDataBar(cell.properties.dataBar, options.layoutProfile === 'libreoffice') }
       : {}),
-    ...(cell.properties.icon ? { icon: cell.properties.icon } : {}),
+    ...(icon ? { icon } : {}),
     ...(cell.properties.sparkline ? { sparkline: cell.properties.sparkline } : {}),
     ...(cell.properties.noteFlag ? { noteFlag: cell.properties.noteFlag } : {}),
     lines,
@@ -29067,16 +29085,27 @@ function emitRowChunk(
         out.push({ type: 'shape', shape: { ...shape, transform } });
       }
     }
-    // Conditional-format icon (E-SHEET SC1c): a vector glyph in the left gutter,
-    // vertically centred in the row. Painted in the shapes pass (over fills,
-    // under text); its local y-up frame is flipped onto the page.
+    // Conditional-format icon (E-SHEET SC1c): a vector glyph in the left gutter, at
+    // the height of the cell's text. Painted in the shapes pass (over fills, under
+    // text); its local y-up frame is flipped onto the page.
     if (cell.icon && cell.mergeRole !== 'middle' && cell.mergeRole !== 'end') {
-      const iconSize = Math.min(CF_ICON_SIZE_PT, Math.max(0, row.heightPt - 1));
+      const boxHeightPt = Math.max(row.heightPt, mergedHeights?.[i] ?? row.heightPt);
+      const iconSize = Math.min(cell.icon.sidePt, boxHeightPt);
       if (iconSize > 0) {
-        const iconX = cellX + (CF_ICON_GUTTER_PT - iconSize) / 2;
-        const iconBottomYUp = rowBottom + (row.heightPt - iconSize) / 2;
-        const iconTransform = flipTransform([1, 0, 0, 1, iconX, iconBottomYUp], pageHeight);
-        for (const prim of cellIconPrims(cell.icon, iconSize)) {
+        const room = boxHeightPt - iconSize;
+        const foot = Math.min(ICON_FOOT_PT, room / 2);
+        const above =
+          cell.verticalAlign === 'center'
+            ? room / 2
+            : cell.verticalAlign === 'bottom'
+              ? foot
+              : room - foot;
+        const iconBottomYUp = rowBottom + row.heightPt - boxHeightPt + above;
+        const iconTransform = flipTransform(
+          [1, 0, 0, 1, cellX + DATA_BAR_INSET_PT, iconBottomYUp],
+          pageHeight,
+        );
+        for (const prim of cellIconPrims(cell.icon.glyph, iconSize)) {
           out.push({
             type: 'shape',
             shape: {

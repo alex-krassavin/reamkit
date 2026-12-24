@@ -80,7 +80,7 @@ import {
   paintedParts,
 } from '@/core/drawingml/shape-render';
 import { filledPaths, flipTransform, svgPathData } from '@/core/vector';
-import { cellIconPrims } from '@/core/drawingml/cell-icon';
+import { cellIconPrims, cellIconSide } from '@/core/drawingml/cell-icon';
 import { isUnplayed, metafileOf } from '@/core/metafile/read';
 import { metafileSvg } from '@/html/metafile-svg';
 import { BEHIND_THE_PAGES, webPicture } from '@/core/web-picture';
@@ -2133,7 +2133,7 @@ function dataBarCss(bar: CellDataBar): ReadonlyArray<string> {
 
 /** A conditional format's icon, as the page draws it, at the left of its cell. */
 function cellIconSvg(icon: CellIcon): string {
-  const size = 10;
+  const size = cellIconSide(icon);
   const parts = cellIconPrims(icon, size).map((prim) => {
     const d = prim.paths.map((p) => svgPathData(p.segments, fmt)).join(' ');
     return prim.stroke
@@ -2141,9 +2141,9 @@ function cellIconSvg(icon: CellIcon): string {
       : `<path d="${d}" fill="#${prim.fillColorHex}"/>`;
   });
   return (
-    `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" ` +
-    `style="float:left;margin:2px 3px 0 0">` +
-    `<g transform="matrix(1 0 0 -1 0 ${size})">${parts.join('')}</g></svg>`
+    `<svg width="${fmt(size)}pt" height="${fmt(size)}pt" viewBox="0 0 ${fmt(size)} ${fmt(size)}" ` +
+    `style="float:left;margin-right:1.5pt">` +
+    `<g transform="matrix(1 0 0 -1 0 ${fmt(size)})">${parts.join('')}</g></svg>`
   );
 }
 

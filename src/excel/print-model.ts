@@ -2291,7 +2291,10 @@ function gridBody(
             text = '';
             shown = undefined;
           }
-          if (over.icon) icon = over.icon;
+          if (over.icon) {
+            const lettersPt = runProps.fontSizePt ?? DEFAULT_FONT_PT;
+            icon = lettersPt === DEFAULT_FONT_PT ? over.icon : { ...over.icon, lettersPt };
+          }
           // §18.8.9 — a rule's edges win over the cell's own, edge by edge; a
           // border-only dxf is a whole rule that does nothing else.
           if (over.border) {

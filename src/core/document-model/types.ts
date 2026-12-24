@@ -1727,7 +1727,8 @@ export type CellIconShape =
   | 'square'
   | 'diamond'
   | 'triangleUp'
-  | 'triangleDown'
+  | 'flatTriangleUp'
+  | 'flatTriangleDown'
   | 'triangleRight'
   // The middle one of 3Triangles.
   | 'dash'
@@ -1759,6 +1760,8 @@ export interface CellIcon {
    * `colorHex`; the rest are drawn in a neutral grey. Absent for single glyphs.
    */
   readonly fill?: { readonly filled: number; readonly levels: number };
+  /** The size of the letters in its cell, which its own goes by. Absent: 11. */
+  readonly lettersPt?: number;
 }
 
 /**

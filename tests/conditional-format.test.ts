@@ -861,6 +861,43 @@ describe('conditional formatting — iconSet (E-SHEET SC1c)', () => {
     expect(iconAt(flow, 2)?.shape).toBe('arrowUp'); // highest bucket
   });
 
+  it('is as large as the letters of its cell ask, and stands as high as they do', () => {
+    // Excel prints an icon of 12 pt by letters of 11, 2px inside its cell and 1px over
+    // its foot (probe w6); LibreOffice one as high as the letters are.
+    const cf = `<conditionalFormatting sqref="A1:A4">${iconSet('3TrafficLights1', ['percent:0', 'percent:33', 'percent:67'])}</conditionalFormatting>`;
+    const font = (size: number): string => `<font><sz val="${size}"/><name val="Calibri"/></font>`;
+    const xf = (fontId: number, vertical = 'bottom'): string =>
+      `<xf numFmtId="0" fontId="${fontId}" fillId="0" borderId="0" applyFont="1" applyAlignment="1"><alignment vertical="${vertical}"/></xf>`;
+    const xlsx = buildXlsx({
+      rows: [0, 1, 2, 3].map((styleIndex) => [{ value: styleIndex, styleIndex }]),
+      rowHeights: [0, 1, 2, 3].map((row) => ({ row, heightPt: 40, customHeight: true })),
+      stylesXml:
+        `<fonts count="2">${font(11)}${font(22)}</fonts>` +
+        '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>' +
+        '<borders count="1"><border/></borders>' +
+        `<cellXfs count="4">${xf(0)}${xf(1)}${xf(0, 'center')}${xf(0, 'top')}</cellXfs>`,
+      conditionalFormattingXml: cf,
+    });
+    // The discs, each .84 of its square and in the middle of it: side, left and foot in their cells.
+    const placed = (profile?: 'libreoffice'): Array<Array<number>> =>
+      shapesOnPage(xlsx, profile).map(({ paths, transform }, row) => {
+        const xs = paths.flatMap((path) => path.segments.flatMap((c) => ('x' in c ? [c.x] : [])));
+        const side = (Math.max(...xs) - Math.min(...xs)) / 0.84;
+        const [, , , , x, y] = transform;
+        const pageTop = 0.75 * 72;
+        return [side, x - 0.7 * 72, pageTop + 40 * (row + 1) - y].map(
+          (v) => Math.round(v * 100) / 100,
+        );
+      });
+    expect(placed()).toEqual([
+      [12, 1.5, 0.75],
+      [24, 1.5, 0.75],
+      [12, 1.5, 14],
+      [12, 1.5, 27.25],
+    ]);
+    expect(placed('libreoffice').map(([side]) => side)).toEqual([11, 22, 11, 11]);
+  });
+
   it('reverse flips the icon order (low value → top icon)', () => {
     const cf = `<conditionalFormatting sqref="A1:A2">${iconSet('3TrafficLights1', ['percent:0', 'percent:33', 'percent:67'], true)}</conditionalFormatting>`;
     const flow = Ream.parse(
@@ -924,9 +961,9 @@ describe('conditional formatting — iconSet (E-SHEET SC1c)', () => {
       ['star', 2],
     ]);
     expect(shapes('3Triangles')).toEqual([
-      ['triangleDown', undefined],
+      ['flatTriangleDown', undefined],
       ['dash', undefined],
-      ['triangleUp', undefined],
+      ['flatTriangleUp', undefined],
     ]);
     const five = `<x14:iconSet iconSet="5Boxes">${stops2010('0', '2', '3', '4', '5')}</x14:iconSet>`;
     expect(iconsOf([1, 2, 3, 4, 5], five).map((icon) => icon?.fill)).toEqual(
@@ -1097,7 +1134,8 @@ describe('conditional formatting — render smoke (E-SHEET SC1c)', () => {
     const html = new TextDecoder().decode(await Ream.parse(xlsx).convert('html'));
     expect(html).toContain('#595959'); // meter colour (bars + pie)
     expect(html).toContain('#BFBFBF'); // unfilled bars / base circle
-    expect(html).toContain('M 5 5 L 5 9.6 C'); // a slice of the pie
+    expect(html).toContain('M 6 6 L 6 11.52 C'); // a slice of the pie
+    expect(html).toContain('<svg width="12pt" height="12pt"'); // as large as Excel's by letters of 11
   });
 
   it('draws a data bar in HTML with its border and its axis', async () => {

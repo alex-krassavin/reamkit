@@ -1436,8 +1436,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Change:** where several rules hold for a cell their formats are put together, and of what two of them name the first one's
   stands (`addFormat`, `src/excel/conditional-format.ts`). A rule with a number format alone hid the fill of the next; a colour scale
   no longer keeps another rule's weight or text colour away, nor the other way round. Microsoft's page on the precedence of rules says
-  so ("When rules don't conflict": bold of one and red of another). **Inferred** that each property, and each edge, counts by itself:
-  a DXFN of an .xls has a bit for each edge and each half of a ground (`glLeftNinch`, `icvFNinch`); Excel was not asked.
+  so ("When rules don't conflict": bold of one and red of another). Each property, and each edge, counts by itself (**measured**, probe w6):
+  a DXFN of an .xls has a bit for each edge and each half of a ground (`glLeftNinch`, `icvFNinch`); Excel prints the red left edge of one rule and the blue foot of another on one cell.
 - **Change:** `stopIfTrue` (§18.3.1.10) is read, kept and written, and no rule after it is asked where it holds; a rule without a
   format is kept too, which was dropped without a word. The two together hide the icons of the good values in
   ConditionalFormattingSamples.xlsx, whose own text explains it.
@@ -1453,6 +1453,24 @@ the leaning italic (cs1). The builder that repeats a row by language is
 - **Corpus:** 2 of 74 workbooks with rules change (ConditionalFormattingSamples.xlsx p. 20 and 24, dataValidationTableRange.xlsx p. 1), looked
   at beside LibreOffice's; none of the 74 under `libreoffice`.
 
+### The icons of a rule are as large as Excel's — 2026-12-24, reamkit 1.40.1 (v1 after ba7d00b)
+
+- **Measured** in Excel for Mac's print of our probe w6 (`.git/wip-excel-data/probes/w6-drawings.xlsx`, printed 24.12): beside letters of
+  11 pt an icon is 12 pt high and wide, 2 px from its cell's left edge and 1 px over its foot; on a sheet printed at 88 % all of it is 88 %.
+  The 61 icons of an older print (cfx1) are 12 times their sheet's scale too. Ours were 9 pt, in the middle of the row.
+- **Change:** an icon goes by the letters of its cell (`CellIcon.lettersPt`, `cellIconSide`), 12 pt for 11, and stands where the cell's words
+  are aligned: at the foot, in the middle or at the top, over the whole height of merged cells (`drawnIcon`, `src/layout/styled-layout.ts`).
+- **Change:** the triangles of 3Triangles are half as high as the yellow one of 3Signs, .84 by .44 of the square, as in both programs' prints.
+- **Inferred:** 12/11 at other sizes of letters, and that the icon follows the vertical alignment. LibreOffice does both: in our book
+  of seven sizes (6 to 20 pt) its icon is as high as the letters and stands beside them.
+- **Known difference:** Excel's icons are shaded pictures. Ream draws its own flat ones.
+- **Not built:** a bar's 2 px inside its cell shrink with a scaled sheet in Excel; ours stay 1.5 pt.
+- **Profiles:** under `libreoffice` an icon is as high as the letters (11 by 11). **Outputs:** PDF, SVG, HTML.
+- **Skills, docs:** none needed.
+- **Checks:** `tests/conditional-format.test.ts`, one new case and two changed. Four of 654 corpus workbooks have icons, on
+  twelve pages that change, none in its number of pages. Seven were looked at, five of them beside LibreOffice's: each is nearer to it
+  than before, in size and in place.
+
 ### The data bars and icon sets of Office 2010 — 2026-12-23, reamkit 1.40.1 (v1 after a09e8cf)
 
 - **What the specification says** ([MS-XLSX] CT_DataBar, CT_Cfvo, CT_CfRule, CT_IconSet, CT_CfIcon, ST_CfvoType,
@@ -1466,8 +1484,8 @@ the leaning italic (cs1). The builder that repeats a row by language is
   (`dataBarOf`, `src/excel/conditional-format.ts`). With all values below zero the bars hang from the end of the cell. A value
   beyond a stop no longer makes a bar longer than its side of the cell.
 - **Change:** a bar with no half in the extension is one of Office 2007 and has no axis: the least value has the shortest bar,
-  also below zero, in the bar's own colour. It had an axis and red bars. **Inferred** from §18.3.1.28, which knows neither an axis
-  nor a second colour; Excel was not asked. 5 of the corpus's 25 bars are such, all in ConditionalFormattingSamples.xlsx, none
+  also below zero, in the bar's own colour. It had an axis and red bars. §18.3.1.28 knows neither an axis nor a second colour,
+  and Excel prints it so (**measured**, probe w6). 5 of the corpus's 25 bars are such, all in ConditionalFormattingSamples.xlsx, none
   over a value below zero.
 - **Change:** each of the twenty sets has its own shapes (`src/core/drawingml/cell-icon.ts`, for pages and HTML): arrows in
   five directions, flags, stars, boxes, signs on a disc (3Symbols) and lights in a frame (3TrafficLights2). Arrows were triangles

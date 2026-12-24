@@ -24,6 +24,14 @@ const DARK_HEX = '404040';
 const WHITE_HEX = 'FFFFFF';
 
 /**
+ * How large an icon is beside its cell's letters: Excel prints one of 12 pt by letters of 11.
+ *
+ * @param icon The icon.
+ * @returns The side of its square, in points.
+ */
+export const cellIconSide = ({ lettersPt = 11 }: CellIcon): number => (lettersPt * 12) / 11;
+
+/**
  * Draw an icon.
  *
  * @param icon The icon.
@@ -67,8 +75,10 @@ function glyphPrims(icon: CellIcon, s: number): ReadonlyArray<CellIconPrim> {
       return [filled(TRIANGLE)];
     case 'triangleRight':
       return [filled(turned(TRIANGLE, 90))];
-    case 'triangleDown':
-      return [filled(turned(TRIANGLE, 180))];
+    case 'flatTriangleUp':
+      return [filled(FLAT_TRIANGLE)];
+    case 'flatTriangleDown':
+      return [filled(turned(FLAT_TRIANGLE, 180))];
     case 'arrowUp':
       return [filled(ARROW)];
     case 'arrowUpRight':
@@ -119,6 +129,12 @@ const TRIANGLE: ReadonlyArray<Point> = [
   [0.5, 0.9],
   [0.1, 0.12],
   [0.9, 0.12],
+];
+/** The triangles of the set `3Triangles`, half as high as the one of `3Signs` (probe w6). */
+const FLAT_TRIANGLE: ReadonlyArray<Point> = [
+  [0.5, 0.74],
+  [0.08, 0.3],
+  [0.92, 0.3],
 ];
 const ARROW: ReadonlyArray<Point> = [
   [0.5, 0.94],

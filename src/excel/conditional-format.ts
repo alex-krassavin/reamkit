@@ -1159,7 +1159,7 @@ const ICON_SETS: ReadonlyMap<string, ReadonlyArray<CellIcon>> = new Map([
   ['5Rating', meters('bars', METER_HEX, 4)],
   ['5Quarters', meters('pie', METER_HEX, 4)],
   ['3Stars', meters('star', YELLOW, 2)],
-  ['3Triangles', icons(['triangleDown', 'dash', 'triangleUp'], [RED, YELLOW, GREEN])],
+  ['3Triangles', icons(['flatTriangleDown', 'dash', 'flatTriangleUp'], [RED, YELLOW, GREEN])],
   ['5Boxes', meters('boxes', BOX_HEX, 4)],
 ]);
 
