@@ -302,7 +302,7 @@ export function lineXml(l: ShapeLine): string {
       ? `<${tag} type="${e.type}"${e.width ? ` w="${e.width}"` : ''}${e.length ? ` len="${e.length}"` : ''}/>`
       : '';
   inner.push(end('a:headEnd', l.headEnd), end('a:tailEnd', l.tailEnd));
-  const cmpd = l.compound ? ` cmpd="${l.compound}"` : '';
+  const cmpd = l.compound && l.compound !== 'sng' ? ` cmpd="${l.compound}"` : '';
   return `<a:ln${w}${cap}${cmpd}>${inner.join('')}</a:ln>`;
 }
 

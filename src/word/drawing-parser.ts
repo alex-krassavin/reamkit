@@ -41,6 +41,8 @@ import type { PictureLook } from '@/core/drawingml/picture-colors';
 import type { PoNode } from '@/core/po-helpers';
 import type { Pt, ResourceId } from '@/core/ir';
 import type { GradientStop, ShapeGradient } from '@/core/vector';
+import type { ThemeLine } from '@/core/drawingml/theme-line';
+import { lineLook, lineOfTheme, lineOver } from '@/core/drawingml/theme-line';
 import {
   blipLook,
   containerAlpha,
@@ -183,7 +185,7 @@ interface MemberReading {
   readonly parseBody: ParseBody | undefined;
   readonly resolveImage: ((relId: string) => ResourceId | undefined) | undefined;
   readonly resolveChartPart: ((relId: string) => string | undefined) | undefined;
-  readonly themeLineWidths: ReadonlyArray<number> | undefined;
+  readonly themeLines: ReadonlyArray<ThemeLine> | undefined;
   readonly themeStyles: ThemeStyles | undefined;
   readonly parseDrawingText: ParseDrawingText | undefined;
 }
@@ -544,8 +546,8 @@ export function parseDrawing(
   // §21.2 a chart's r:id → its part path, the key the reader files charts
   // under; rel ids alone collide between the body and a header/footer.
   resolveChartPart?: (relId: string) => string | undefined,
-  // §20.1.4.2.19 — `a:lnStyleLst` widths, indexed by a gallery style's `a:lnRef`.
-  themeLineWidths?: ReadonlyArray<number>,
+  // §20.1.4.2.19 — the theme's lines, indexed by a gallery style's `a:lnRef`.
+  themeLines?: ReadonlyArray<ThemeLine>,
   themeStyles?: ThemeStyles,
   // §21.1.2 — the DrawingML text reader, for a shape that carries an `a:txBody`.
   parseDrawingText?: ParseDrawingText,
@@ -612,7 +614,7 @@ export function parseDrawing(
         resolveColor,
         parseBody,
         resolveImage,
-        themeLineWidths,
+        themeLines,
         themeStyles,
         parseDrawingText,
       ),
@@ -624,7 +626,7 @@ export function parseDrawing(
     parseBody,
     resolveImage,
     resolveChartPart,
-    themeLineWidths,
+    themeLines,
     themeStyles,
     parseDrawingText,
   };
@@ -2478,7 +2480,7 @@ function parseMember(
     reading.resolveColor,
     reading.parseBody,
     reading.resolveImage,
-    reading.themeLineWidths,
+    reading.themeLines,
     reading.themeStyles,
     reading.parseDrawingText,
   );
@@ -2625,7 +2627,7 @@ function parseWsp(
   resolveColor: ColorResolver,
   parseBody?: ParseBody,
   resolveImage?: (relId: string) => ResourceId | undefined,
-  themeLineWidths?: ReadonlyArray<number>,
+  themeLines?: ReadonlyArray<ThemeLine>,
   themeStyles?: ThemeStyles,
   parseDrawingText?: ParseDrawingText,
 ): ShapeData | null {
@@ -2640,7 +2642,7 @@ function parseWsp(
     resolveColor,
     parseBody,
     resolveImage,
-    themeLineWidths,
+    themeLines,
     themeStyles,
   );
 }
@@ -2654,7 +2656,7 @@ function parseWspNode(
   resolveColor: ColorResolver,
   parseBody?: ParseBody,
   resolveImage?: (relId: string) => ResourceId | undefined,
-  themeLineWidths?: ReadonlyArray<number>,
+  themeLines?: ReadonlyArray<ThemeLine>,
   themeStyles?: ThemeStyles,
   parseDrawingText?: ParseDrawingText,
 ): ShapeData | null {
@@ -2716,16 +2718,8 @@ function parseWspNode(
   // §20.1.4.2.19 — a shape may state a WIDTH or a dash of its own and take its
   // COLOUR from the gallery style: dashed_line_custdash_percentage.docx rules a
   // 4.5pt accent-blue line that way and we drew a black hairline.
-  const styleLine = style ? styleRefLine(style, resolveColor, themeLineWidths) : undefined;
-  if (styleLine) {
-    const own = line;
-    line = own
-      ? {
-          ...styleLine,
-          ...Object.fromEntries(Object.entries(own).filter(([, v]) => v !== undefined)),
-        }
-      : styleLine;
-  }
+  const styleLine = style ? styleRefLine(style, resolveColor, themeLines) : undefined;
+  if (styleLine) line = line ? lineOver(styleLine, line) : styleLine;
   // §20.1.4.2.14 `<a:fontRef>` carries the colour the shape's text takes when
   // its own runs name none — on a gallery-drawn shape that is where the colour
   // IS. LineStyle_DashType.docx asks for `lt1` on seven blue rectangles and we
@@ -2896,26 +2890,20 @@ export function styleRefFill(
   return colorHex === undefined ? { kind: 'none' } : { kind: 'solid', colorHex };
 }
 
-// §20.1.4.2.19 `<a:lnRef>` — the outline a gallery style names. Its width lives
-// in the theme's `a:lnStyleLst`, which is not reachable from here; the hairline
-// below is what a shape with no stated width already draws.
+// §20.1.4.2.19 `<a:lnRef>` — the outline a gallery style names: a line of the theme's
+// `a:lnStyleLst`, in the colour the reference gives it.
 export function styleRefLine(
   style: PoNode,
   resolveColor: ColorResolver,
-  themeLineWidths?: ReadonlyArray<number>,
+  themeLines?: ReadonlyArray<ThemeLine>,
 ): ShapeLine | undefined {
   const ref = poChildren(style).find((c) => poIs(c, 'a:lnRef'));
   if (!ref || poAttr(ref, 'idx') === '0') return undefined;
   const child = firstElementChild(ref);
   const colorHex = child ? resolveColorNode(child, resolveColor) : undefined;
   if (colorHex === undefined) return undefined;
-  // §20.1.4.2.19 — `@idx` is a 1-based index into the theme's `a:lnStyleLst`,
-  // which is where the WIDTH lives; the reference itself carries only the
-  // colour. fdo66929.docx asks for the second style — 2pt in the standard
-  // theme — and we drew every gallery outline as a 0.75pt hairline.
-  const idx = poIntAttr(ref, 'idx');
-  const width = idx !== undefined && idx > 0 ? themeLineWidths?.[idx - 1] : undefined;
-  return { fill: 'solid', colorHex, width: pt(width ?? 0.75) };
+  // fdo66929.docx asks for the second style, 2pt in the standard theme.
+  return { fill: 'solid', ...lineOfTheme(ref, colorHex, themeLines) };
 }
 
 /**
@@ -3215,18 +3203,7 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
   const ln = poChildren(spPr).find((c) => poIs(c, 'a:ln'));
   if (!ln) return undefined;
   const widthEmu = poIntAttr(ln, 'w');
-  const cmpd = poAttr(ln, 'cmpd');
-  const compound = COMPOUND_LINES.find((name) => name === cmpd);
-  // a:ln @cap: flat | rnd | sq (§20.1.10.31).
-  const capRaw = poAttr(ln, 'cap');
-  const cap: ShapeLine['cap'] | undefined =
-    capRaw === 'rnd'
-      ? 'round'
-      : capRaw === 'sq'
-        ? 'square'
-        : capRaw === 'flat'
-          ? 'flat'
-          : undefined;
+  const { cap, compound } = lineLook(ln);
   let noFill = false;
   let colorHex: string | undefined;
   let alpha: number | undefined;
@@ -3266,8 +3243,6 @@ export function parseLine(spPr: PoNode, resolveColor: ColorResolver): ShapeLine 
     ...(tailEnd ? { tailEnd } : {}),
   };
 }
-
-const COMPOUND_LINES = ['dbl', 'thickThin', 'thinThick', 'tri'] as const;
 
 /**
  * The one colour a fill comes to, for what cannot itself be painted with a

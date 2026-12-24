@@ -4633,6 +4633,21 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
   files. In every one the heads are LibreOffice's now; one of fdo74605.docx pointed sideways.
 - **Checks:** `tests/line-ends.test.ts` (new, twelve tests).
 
+### A line of the theme is taken whole — 2026-12-24, reamkit 1.40.1 (v1 after 24a26f2)
+
+- **Change:** of the line a shape's style names (`a:lnRef`, §20.1.4.2.19, into `a:lnStyleLst`, §20.1.4.1.21) Ream took the width alone. How its
+  ends are cut (`@cap`, §20.1.10.31) and how many lines lie in its width (`@cmpd`, §20.1.10.15) are read now, on slides, on sheets
+  and in Word documents, each unless the shape states its own: `cmpd="sng"` or `cap="flat"` beside the reference is one.
+- **In the code** `src/core/drawingml/theme-line.ts` reads a theme's line and says what a shape's own does to it (`lineOver`), for the four
+  readers that each had it; `parseThemeLines` gives the list, `parseThemeLineWidths` its widths, which is all charts take.
+- **Not read:** the dashes, the join and the `@algn` of a theme's line, and a gradient or hatch in it. No theme of the 1783 files
+  states a dash, a gradient or `algn="in"` for a line that is used; joins come with those shapes state.
+- **A shape drawn over a chart** has the width of its style's line only.
+- **Counted:** a round cap of the theme's reaches a shape in 9 decks, `thickThin` in 2 (aascu, slide 14; GeomLec1, slide 9); no Word file
+  and no workbook. All 9 have it round closed outlines, which show no cap, and look the same; the 2 are drawn since the next commit.
+- **Checks:** `tests/theme-lines.test.ts`, 5 cases, 4 fail on the code before.
+- **Skills:** none. **Docs:** `scope.md`.
+
 ### What Excel prints of shapes and of their letters — 2026-12-24, reamkit 1.40.1 (v1 after a79ca20)
 
 - **The probe** is dml1.xlsx, printed by Excel for Mac on 24.12 (12 pages, vector; `.git/wip-slides/excel/dml1.pdf`, with what

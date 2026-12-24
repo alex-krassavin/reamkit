@@ -2593,8 +2593,8 @@ export interface ShapeLine {
   readonly customDash?: ReadonlyArray<number>;
   readonly cap?: 'flat' | 'round' | 'square'; // a:ln @cap (flat=butt)
   readonly fill?: 'solid' | 'none'; // a:ln/a:noFill ⇒ no visible stroke
-  /** §20.1.10.15 `a:ln @cmpd` — lines side by side in its width, of which one of that width is drawn. */
-  readonly compound?: 'dbl' | 'thickThin' | 'thinThick' | 'tri';
+  /** §20.1.10.15 `a:ln @cmpd` — lines side by side in its width, of which one of that width is drawn; `sng` is one. */
+  readonly compound?: 'sng' | 'dbl' | 'thickThin' | 'thinThick' | 'tri';
   /** `a:ln/a:gradFill`, `a:ln/a:pattFill` — what it is painted with, {@link colorHex} being the mean. */
   readonly painted?: 'gradient' | 'pattern';
   /** §20.1.2.3.1 `a:alpha` on the line's colour — how opaque the stroke is, `0..1`. */

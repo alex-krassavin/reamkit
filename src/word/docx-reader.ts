@@ -58,7 +58,7 @@ import {
   parseThemeEffectStyles,
   parseThemeFillStyles,
   parseThemeFonts,
-  parseThemeLineWidths,
+  parseThemeLines,
 } from '@/core/drawingml/theme-parser';
 import { OpcPackage, isOoxmlRel, parseCoreProperties } from '@/core/opc';
 import { firstTagMatch } from '@/core/opc/tag-scan';
@@ -125,10 +125,10 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // Theme-backed colour resolver (schemeClr → hex); falls back to the built-in
   // Office palette when there is no theme part.
   const resolveColor = buildColorResolver(pkg, main.path);
-  // §20.1.4.2.19 — the theme's own line weights, which a gallery-styled shape
+  // §20.1.4.2.19 — the theme's own lines, which a gallery-styled shape
   // indexes by `a:lnRef idx` for its outline.
   const themeData = loadTheme(pkg, main.path);
-  const themeLineWidths = themeData ? parseThemeLineWidths(themeData) : undefined;
+  const themeLines = themeData ? parseThemeLines(themeData) : undefined;
   const settingsData = pkg.getPart(SETTINGS_PART);
   const settings = settingsData ? parseSettings(settingsData) : EMPTY_SETTINGS;
   // §20.1.4.1.16 — the two typefaces the theme names. A document points at them
@@ -192,7 +192,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     resolveColor,
     isHiddenRun,
     isListItem,
-    ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeLines && themeLines.length > 0 ? { themeLines } : {}),
     ...(themeStyles ? { themeStyles } : {}),
     ...(themeFonts ? { themeFonts } : {}),
     ...partPictures(pkg, resources, main.path, onLoss),
@@ -224,7 +224,7 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
     isHiddenRun,
     isListItem,
     ...(themeFonts ? { themeFonts } : {}),
-    ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeLines && themeLines.length > 0 ? { themeLines } : {}),
     ...(themeStyles ? { themeStyles } : {}),
     ...partPictures(pkg, resources, part, onLoss),
     resolveHyperlink: makeHyperlinkResolver(pkg, part),
@@ -314,7 +314,11 @@ export function readDocx(docx: Uint8Array): ReadResult<FlowDoc> {
   // A header's and a footer's tables are of the document's table styles, the
   // default one too: Word's stand by it as the body's do (our probes cwh 17, cwj 2).
   for (const content of headersFooters.values()) resolveTableStyles(content, styles);
-  const chartHost = chartHostOf(pkg, themeLineWidths, styles.defaultRunProperties.eastAsianLang);
+  const chartHost = chartHostOf(
+    pkg,
+    themeLines?.map((line) => line.widthPt),
+    styles.defaultRunProperties.eastAsianLang,
+  );
   // The text a chart leaves unsaid is in the theme's minor font, as Excel's
   // is; a document without a theme has Office 2023's (our probe wc2b).
   const chartText: ChartTextDefaults = {
@@ -887,7 +891,7 @@ function loadHeadersFootersForSections(
       // Built without it, the page-sized backdrop in fdo78957.docx's header
       // took the bare colour of its `a:fillRef` (white) instead of the
       // background fill style that reference names.
-      ...(ctx.themeLineWidths ? { themeLineWidths: ctx.themeLineWidths } : {}),
+      ...(ctx.themeLines ? { themeLines: ctx.themeLines } : {}),
       ...(ctx.themeStyles ? { themeStyles: ctx.themeStyles } : {}),
     };
     out.set(rel.id, parseHeaderFooter(resolved.data, hfCtx));

@@ -42,6 +42,7 @@ import type {
   VmlShapeTypes,
 } from '@/word/drawing-parser';
 import type { PageFieldCode } from '@/core/numbering/page-fields';
+import type { ThemeLine } from '@/core/drawingml/theme-line';
 import { pictureLook } from '@/core/drawingml/picture-colors';
 import { resolveInternalEntities } from '@/core/opc/xml-entities';
 import { emuToPt, pt, twipsToPt } from '@/core/ir';
@@ -242,10 +243,10 @@ export interface ParseContext {
    */
   readonly resolveChartPart?: (relId: string) => string | undefined;
   /**
-   * §20.1.4.2.19 — the theme's `a:lnStyleLst` widths in points, which a
-   * gallery-styled shape's `a:lnRef idx` indexes for its outline weight.
+   * §20.1.4.1.21 — the theme's `a:lnStyleLst`, which a gallery-styled shape's
+   * `a:lnRef idx` indexes for its outline.
    */
-  readonly themeLineWidths?: ReadonlyArray<number>;
+  readonly themeLines?: ReadonlyArray<ThemeLine>;
   /**
    * §20.1.4.1.14/§20.1.4.1.15 — the theme's format scheme: the fill, background
    * fill and effect styles a `<wps:style>` reference indexes for the fill and
@@ -1016,7 +1017,7 @@ function drawingOf(node: PoNode, parseBody: ParseBody, ctx: ParseContext): Drawi
     parseBody,
     ctx.resolveImage,
     ctx.resolveChartPart,
-    ctx.themeLineWidths,
+    ctx.themeLines,
     ctx.themeStyles,
     drawingTextParser(ctx),
   );

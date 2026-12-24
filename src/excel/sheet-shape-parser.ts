@@ -25,6 +25,8 @@ import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { ParsedWorksheet } from '@/core/spreadsheet-model';
 import type { PoNode } from '@/core/po-helpers';
 import type { SheetBox } from '@/excel/drawing-group';
+import type { ThemeLine } from '@/core/drawingml/theme-line';
+import { lineOfTheme, lineOver } from '@/core/drawingml/theme-line';
 
 import { emuToPt, pt } from '@/core/ir';
 import { placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
@@ -99,7 +101,7 @@ const ANCHOR_KINDS = ['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnc
  *               its own frame (`a:xfrm`) then.
  * @param ns     Which namespace its own children carry.
  * @param colors The theme colour resolver.
- * @param themeLineWidths   `a:lnStyleLst` widths, indexed by `<a:lnRef idx>`.
+ * @param themeLines        The theme's `a:lnStyleLst`, indexed by `<a:lnRef idx>`.
  * @param themeFillStyles   `a:fillStyleLst` nodes, indexed by `<a:fillRef idx>`.
  * @param themeEffectStyles `a:effectStyleLst` nodes, indexed by `<a:effectRef idx>`.
  * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
@@ -114,7 +116,7 @@ export function buildShape(
   within: ShapeTransform | 'anchor',
   ns: ShapeNs,
   colors: ColorResolver,
-  themeLineWidths: ReadonlyArray<number>,
+  themeLines: ReadonlyArray<ThemeLine>,
   themeFillStyles: ReadonlyArray<PoNode>,
   themeEffectStyles: ReadonlyArray<PoNode>,
   themeFonts?: ThemeFonts,
@@ -173,10 +175,9 @@ export function buildShape(
   // arrow drawn in Excel states its head there and leaves its colour and its
   // width to the `a:lnRef`.
   const directLine = spPr ? parseLine(spPr, colors) : undefined;
-  const stated = Object.entries(directLine ?? {}).filter(([, v]) => v !== undefined);
-  const lent = styleLine(sp, ns, colors, themeLineWidths);
-  const line: ShapeLine | undefined =
-    stated.length > 0 ? { ...lent, ...Object.fromEntries(stated) } : lent;
+  const states = Object.values(directLine ?? {}).some((v) => v !== undefined && v !== 'sng');
+  const lent = styleLine(sp, ns, colors, themeLines);
+  const line = directLine && states ? lineOver(lent, directLine) : lent;
 
   // §20.1.4.2.14 `<xdr:style><a:fontRef>` carries the colour the shape's text
   // takes when its runs name none — for anything drawn from a gallery style
@@ -239,7 +240,7 @@ export function buildShape(
  *                   preserveOrder tree the shape readers expect).
  * @param worksheet  The host worksheet, for the column/row track geometry.
  * @param colors     The theme colour resolver threaded into fill/line parsing.
- * @param themeLineWidths The theme's `a:lnStyleLst` widths in points, which an
+ * @param themeLines The theme's `a:lnStyleLst`, which an
  *                   `<a:lnRef idx>` indexes for a gallery-styled outline.
  * @param themeFillStyles The theme's `a:fillStyleLst` nodes, which an
  *                   `<a:fillRef idx>` indexes for a gallery-styled fill.
@@ -259,7 +260,7 @@ export function parseSheetShapes(
   drawingXml: Uint8Array,
   worksheet: ParsedWorksheet,
   colors: ColorResolver,
-  themeLineWidths: ReadonlyArray<number> = [],
+  themeLines: ReadonlyArray<ThemeLine> = [],
   themeFillStyles: ReadonlyArray<PoNode> = [],
   themeEffectStyles: ReadonlyArray<PoNode> = [],
   colUnitTwips?: number,
@@ -311,7 +312,7 @@ export function parseSheetShapes(
         within,
         'xdr',
         colors,
-        themeLineWidths,
+        themeLines,
         themeFillStyles,
         themeEffectStyles,
         themeFonts,
@@ -388,7 +389,7 @@ export function parseDiagramFrames(
  * @param diagramXml The `dsp:drawing` part bytes.
  * @param frame      The box the graphic frame occupies on the page.
  * @param colors     The theme colour resolver.
- * @param themeLineWidths   `a:lnStyleLst` widths, indexed by `<a:lnRef idx>`.
+ * @param themeLines        The theme's `a:lnStyleLst`, indexed by `<a:lnRef idx>`.
  * @param themeFillStyles   `a:fillStyleLst` nodes, indexed by `<a:fillRef idx>`.
  * @param themeEffectStyles `a:effectStyleLst` nodes, indexed by `<a:effectRef idx>`.
  * @param themeFonts        The theme's two faces, which `<a:fontRef idx>` names.
@@ -402,7 +403,7 @@ export function parseDiagramShapes(
   diagramXml: Uint8Array,
   frame: AnchorBox,
   colors: ColorResolver,
-  themeLineWidths: ReadonlyArray<number> = [],
+  themeLines: ReadonlyArray<ThemeLine> = [],
   themeFillStyles: ReadonlyArray<PoNode> = [],
   themeEffectStyles: ReadonlyArray<PoNode> = [],
   themeFonts?: ThemeFonts,
@@ -425,7 +426,7 @@ export function parseDiagramShapes(
       {},
       'dsp',
       colors,
-      themeLineWidths,
+      themeLines,
       themeFillStyles,
       themeEffectStyles,
       themeFonts,
@@ -504,25 +505,22 @@ function diagramBox(sp: PoNode, frame: AnchorBox): AnchorBox | undefined {
 /**
  * The outline `<xdr:style><a:lnRef>` names, if it names one.
  *
- * §20.1.4.2.19: the reference's `idx` is a 1-based index into the theme's
- * `a:lnStyleLst`, which is where the WIDTH lives — the reference itself carries
- * only the colour. Assuming a hairline drew 50299.xlsx's `idx="2"` rectangle in
- * 0.75pt where its theme asks for 2pt.
+ * §20.1.4.2.19: the reference itself carries only the colour, the rest is the
+ * theme's. Assuming a hairline drew 50299.xlsx's `idx="2"` rectangle in 0.75pt
+ * where its theme asks for 2pt.
  */
 function styleLine(
   sp: PoNode,
   ns: ShapeNs,
   colors: ColorResolver,
-  themeLineWidths: ReadonlyArray<number>,
+  themeLines: ReadonlyArray<ThemeLine>,
 ): ShapeLine | undefined {
   const style = poChildren(sp).find((c) => poIs(c, `${ns}:style`));
   const lnRef = style ? poChildren(style).find((c) => poIs(c, 'a:lnRef')) : undefined;
   const child = poFirstElement(lnRef);
   const colorHex = child ? resolveColorNode(child, colors) : undefined;
   if (colorHex === undefined) return undefined;
-  const idx = Number(poAttr(lnRef, 'idx') ?? '');
-  const width = Number.isFinite(idx) ? themeLineWidths[idx - 1] : undefined;
-  return { colorHex, width: pt(width ?? 0.75) };
+  return lineOfTheme(lnRef, colorHex, themeLines);
 }
 
 /**

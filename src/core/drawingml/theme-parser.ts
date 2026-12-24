@@ -7,7 +7,9 @@
 
 import { XMLParser } from 'fast-xml-parser';
 
+import type { ThemeLine } from '@/core/drawingml/theme-line';
 import type { PoNode } from '@/core/po-helpers';
+import { themeLine } from '@/core/drawingml/theme-line';
 import { poAttr, poChildren, poFindByPath, poIs, poTag } from '@/core/po-helpers';
 
 const decoder = new TextDecoder('utf-8');
@@ -219,28 +221,34 @@ export function parseTheme(themeXml: Uint8Array): Map<string, string> {
 }
 
 /**
- * Parse a theme's line-style widths (ECMA-376 §20.1.4.1.21 `a:lnStyleLst`).
+ * Parse a theme's line styles (ECMA-376 §20.1.4.1.21 `a:lnStyleLst`).
  *
  * A shape drawn from the gallery keeps its outline as `<a:lnRef idx="N">`,
  * which is a 1-based index into this list — the reference names the colour and
- * the list holds the width. The standard Office theme is 0.75pt / 2pt / 3pt.
+ * the list holds the rest. The standard Office theme is 0.75pt / 2pt / 3pt.
  *
  * @param themeXml The raw theme part bytes, UTF-8.
- * @returns The widths in points, in list order; empty when the theme declares
- *          no `a:fmtScheme`.
+ * @returns The lines in list order; empty when the theme declares no `a:fmtScheme`.
  */
-export function parseThemeLineWidths(themeXml: Uint8Array): Array<number> {
+export function parseThemeLines(themeXml: Uint8Array): Array<ThemeLine> {
   const tree = parser.parse(decoder.decode(themeXml)) as Array<PoNode>;
   const list = styleList(tree, 'a:lnStyleLst');
-  if (!list) return [];
-  const out: Array<number> = [];
-  for (const ln of poChildren(list)) {
-    if (!poIs(ln, 'a:ln')) continue;
-    const w = Number(poAttr(ln, 'w') ?? '');
-    // §20.1.2.1 ST_LineWidth is EMU; a width the theme omits is a hairline.
-    out.push(Number.isFinite(w) && w > 0 ? w / EMU_PER_POINT : 0.75);
-  }
-  return out;
+  return list
+    ? poChildren(list)
+        .filter((ln) => poIs(ln, 'a:ln'))
+        .map(themeLine)
+    : [];
+}
+
+/**
+ * The widths of a theme's line styles, for what takes no more of them (see
+ * {@link parseThemeLines}).
+ *
+ * @param themeXml The raw theme part bytes, UTF-8.
+ * @returns The widths in points, in list order.
+ */
+export function parseThemeLineWidths(themeXml: Uint8Array): Array<number> {
+  return parseThemeLines(themeXml).map((line) => line.widthPt);
 }
 
 /**

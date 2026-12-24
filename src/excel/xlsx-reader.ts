@@ -46,6 +46,7 @@ import type { ProjectSheetOptions } from '@/excel/sheet-to-flow';
 import type { ChartHost } from '@/core/drawingml/chart-parser';
 import type { BulletPictures } from '@/core/drawingml/picture-bullet';
 import type { TellUndrawn } from '@/core/drawingml/shape-losses';
+import type { ThemeLine } from '@/core/drawingml/theme-line';
 import { FEATURES, ResourceStore } from '@/core/ir';
 import { detectImageFormat } from '@/core/images';
 import { metafileOf } from '@/core/metafile/read';
@@ -75,7 +76,7 @@ import {
   parseThemeEffectStyles,
   parseThemeFillStyles,
   parseThemeFonts,
-  parseThemeLineWidths,
+  parseThemeLines,
 } from '@/core/drawingml/theme-parser';
 import {
   anchorBox,
@@ -238,11 +239,12 @@ export function readXlsxToSheetDoc(
   const palette = buildThemePalette(pkg, workbookRels);
   const resolveColor = makeColorResolver(palette);
   // §20.1.4.2.19 `<a:lnRef idx>` indexes the theme's line styles for its width.
-  const themeLineWidths = buildThemeLineWidths(pkg, workbookRels);
+  const themeLines = buildThemeLines(pkg, workbookRels);
   // §18.4.1 — the Normal font's character set says the book's language.
   const bookLang = langOfCharset(styles.fonts[0]?.charset);
   const chartHost: ChartHost = {
-    themeLineWidths: themeLineWidths.length > 0 ? themeLineWidths : OFFICE_2023_LINE_WIDTHS,
+    themeLineWidths:
+      themeLines.length > 0 ? themeLines.map((line) => line.widthPt) : OFFICE_2023_LINE_WIDTHS,
     ...(bookLang !== undefined ? { eastAsianLang: bookLang } : {}),
     // A book that says nothing of it is 2007's by its application's version (our probe ch12).
     office2007: office2007 || isOfOffice2007(pkg),
@@ -367,7 +369,7 @@ export function readXlsxToSheetDoc(
             drawing.data,
             worksheet,
             resolveColor,
-            themeLineWidths,
+            themeLines,
             themeFillStyles,
             themeEffectStyles,
             colUnit,
@@ -401,7 +403,7 @@ export function readXlsxToSheetDoc(
               part.data,
               frame,
               resolveColor,
-              themeLineWidths,
+              themeLines,
               themeFillStyles,
               themeEffectStyles,
               themeFonts,
@@ -1248,14 +1250,14 @@ const OFFICE_2023_LINE_WIDTHS: ReadonlyArray<number> = [1, 1.5, 2];
 /** The last `defaultThemeVersion` of the Office 2007 theme; Office 2013's is 153222. */
 const OFFICE_2010_THEME_VERSION = 124226;
 
-function buildThemeLineWidths(
+function buildThemeLines(
   pkg: OpcPackage,
   workbookRels: ReadonlyArray<Relationship>,
-): Array<number> {
+): Array<ThemeLine> {
   for (const rel of workbookRels) {
     if (!isOoxmlRel(rel.type, 'theme')) continue;
     const resolved = pkg.resolveRelatedPart(WORKBOOK_PART, rel);
-    if (resolved) return parseThemeLineWidths(resolved.data);
+    if (resolved) return parseThemeLines(resolved.data);
   }
   return [];
 }

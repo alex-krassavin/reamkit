@@ -49,6 +49,8 @@ import type { LinkResolver } from '@/pptx/slide-places';
 import type { PlaceholderRef, ShapeBoxEmu } from '@/pptx/sp-helpers';
 
 import type { TableStyleTheme } from '@/pptx/table-style';
+import type { ThemeLine } from '@/core/drawingml/theme-line';
+import { lineOver } from '@/core/drawingml/theme-line';
 import { defaultColorResolver, placeholderColors, resolveColorNode } from '@/core/drawingml/colors';
 import {
   blipLook,
@@ -167,8 +169,8 @@ export interface SlideContext {
    * own by TOKEN (`+mn-lt`) more often than by name.
    */
   readonly themeFonts?: ThemeFonts;
-  /** §20.1.4.1.21 `a:lnStyleLst` — the widths an `a:lnRef` indexes, in points. */
-  readonly themeLineWidths?: ReadonlyArray<number>;
+  /** §20.1.4.1.21 `a:lnStyleLst` — the lines an `a:lnRef` indexes. */
+  readonly themeLines?: ReadonlyArray<ThemeLine>;
   /** §20.1.4.1.15 `a:effectStyleLst` — the effects an `a:effectRef` indexes. */
   readonly themeEffects?: ReadonlyArray<PoNode>;
   /**
@@ -416,11 +418,6 @@ function statesLineFill(spPr: PoNode): boolean {
   );
 }
 
-/** A line's stated properties, ready to spread over the ones it inherits. */
-function definedProps(line: ShapeLine): Partial<ShapeLine> {
-  return Object.fromEntries(Object.entries(line).filter(([, v]) => v !== undefined));
-}
-
 /**
  * Whether a shape is a placeholder — `p:ph` in its OWN non-visual properties.
  * Read as "anywhere below", a group holding one would take the whole group
@@ -589,18 +586,18 @@ function parseSp(
   // Its line comes the way its fill does: what the shape states, then its style's,
   // then the prototypes'. customGeo's titles name a white one and the master none.
   const statesLine = (n: PoNode): boolean => poChildren(n).some((c) => poIs(c, 'a:ln'));
-  const fromStyle = style ? styleRefLine(style, colors, ctx.themeLineWidths) : undefined;
+  const fromStyle = style ? styleRefLine(style, colors, ctx.themeLines) : undefined;
   const lineFrom = stated(statesLine) ?? (fromStyle ? undefined : lent(statesLine));
   let line = lineFrom ? parseLine(lineFrom, colors) : undefined;
   if (fromStyle) {
-    line = line ? { ...fromStyle, ...definedProps(line) } : fromStyle;
+    line = line ? lineOver(fromStyle, line) : fromStyle;
   } else if (line && lineFrom && !statesLineFill(lineFrom)) {
     // §20.1.2.2.24 — an `a:ln` with no fill of its own, such as a bare width, says
     // nothing about the colour. It comes from further up, and with nothing up
     // there the shape has no outline: drawn anyway, it came out black.
     const lentLine = protos.find(statesLineFill);
     const lentProps = lentLine ? parseLine(lentLine, colors) : undefined;
-    line = lentProps ? { ...lentProps, ...definedProps(line) } : undefined;
+    line = lentProps ? lineOver(lentProps, line) : undefined;
   }
   // Its effects come the way its fill does: tdf104015's title casts the master's
   // shadow.
@@ -695,7 +692,7 @@ function parseGraphicFrame(
       ctx.resolveTableStyle,
       {
         ...(ctx.themeFills ? { fills: ctx.themeFills.fills } : {}),
-        ...(ctx.themeLineWidths ? { lineWidths: ctx.themeLineWidths } : {}),
+        ...(ctx.themeLines ? { lines: ctx.themeLines } : {}),
         ...(ctx.themeFonts ? { fonts: ctx.themeFonts } : {}),
         ...(ctx.themeEffects ? { effects: ctx.themeEffects } : {}),
       },

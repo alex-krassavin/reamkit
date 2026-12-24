@@ -24,6 +24,8 @@ import type { ColorResolver } from '@/core/drawingml/colors';
 import type { ThemeFonts } from '@/core/drawingml/theme-parser';
 import type { PoNode } from '@/core/po-helpers';
 import type { ShapeGradient } from '@/core/vector';
+import type { ThemeLine } from '@/core/drawingml/theme-line';
+import { lineOfTheme } from '@/core/drawingml/theme-line';
 
 import { pt } from '@/core/ir';
 import { placeholderColors, readColorMods, resolveColorNode } from '@/core/drawingml/colors';
@@ -103,8 +105,8 @@ export function tableStyleId(tblPr: PoNode | undefined): string | undefined {
 export interface TableStyleTheme {
   /** §20.1.4.1.14 `a:fillStyleLst` — the fills an `a:fillRef` indexes. */
   readonly fills?: ReadonlyArray<PoNode>;
-  /** §20.1.4.2.19 `a:lnStyleLst` — the widths an `a:lnRef` indexes, in points. */
-  readonly lineWidths?: ReadonlyArray<number>;
+  /** §20.1.4.1.21 `a:lnStyleLst` — the lines an `a:lnRef` indexes. */
+  readonly lines?: ReadonlyArray<ThemeLine>;
   /** The theme's two faces, which a part's `a:fontRef` names by `major`/`minor`. */
   readonly fonts?: ThemeFonts;
   /** The effects an `a:effectRef` indexes. */
@@ -526,9 +528,8 @@ function refBorder(
   if (!ref || poAttr(ref, 'idx') === '0') return undefined;
   const colorHex = colorOf(ref, colors);
   if (colorHex === undefined) return undefined;
-  const idx = poIntAttr(ref, 'idx');
-  const width = idx !== undefined && idx > 0 ? theme?.lineWidths?.[idx - 1] : undefined;
-  return { style: 'single', colorHex, width: pt(width ?? 0.75) };
+  const { width } = lineOfTheme(ref, colorHex, theme?.lines);
+  return { style: 'single', colorHex, width };
 }
 
 /**

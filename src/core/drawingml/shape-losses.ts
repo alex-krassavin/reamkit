@@ -85,7 +85,7 @@ export function shapeLosses(flow: FlowDoc): ReadonlyArray<Loss> {
       const detail = `a line painted with a ${line.painted} is drawn in one colour`;
       tell('degraded', FEATURES.shapes, detail);
     }
-    if (line.compound) {
+    if (line.compound && line.compound !== 'sng') {
       tell('degraded', FEATURES.shapes, 'a line of several side by side is drawn as one');
     }
   };

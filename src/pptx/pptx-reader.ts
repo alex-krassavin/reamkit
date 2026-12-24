@@ -33,6 +33,7 @@ import type { ColorResolver, SchemeAliases } from '@/core/drawingml/colors';
 
 import type { FontRegistry } from '@/core/font';
 import type { TextStyleTag } from '@/pptx/powerpoint-text-styles';
+import type { ThemeLine } from '@/core/drawingml/theme-line';
 import { packageHasPart } from '@/core/bytes';
 import { cachedDiagramTree, laidOutDiagramTree } from '@/core/drawingml/diagram/run';
 import { chartHostOf } from '@/core/drawingml/chart-parser';
@@ -53,7 +54,7 @@ import {
   parseThemeEffectStyles,
   parseThemeFillStyles,
   parseThemeFonts,
-  parseThemeLineWidths,
+  parseThemeLines,
 } from '@/core/drawingml/theme-parser';
 import { FEATURES, ResourceStore, pt } from '@/core/ir';
 import { OpcPackage } from '@/core/opc';
@@ -269,7 +270,7 @@ export function readPptx(bytes: Uint8Array): ReadResult<FlowDoc> {
         slideSize: { widthPt: pageW, heightPt: pageH },
         ...(styles.themeFonts ? { themeFonts: styles.themeFonts } : {}),
         ...(styles.themeFills ? { themeFills: styles.themeFills } : {}),
-        ...(styles.themeLineWidths ? { themeLineWidths: styles.themeLineWidths } : {}),
+        ...(styles.themeLines ? { themeLines: styles.themeLines } : {}),
         ...(styles.themeEffects ? { themeEffects: styles.themeEffects } : {}),
         ...partPictures(pkg, part.path, resources, onLoss),
         resolveChart: makeSlideChartResolver(
@@ -594,17 +595,20 @@ function makeSlideChartResolver(
   charts: Map<string, Chart>,
   colors: ColorResolver,
   resources: ResourceStore,
-  theme: Pick<SlideContext, 'themeFonts' | 'themeLineWidths' | 'themeFills' | 'themeEffects'>,
+  theme: Pick<SlideContext, 'themeFonts' | 'themeLines' | 'themeFills' | 'themeEffects'>,
   onLoss: (loss: Loss) => void,
 ): (relId: string) => string | undefined {
-  const { themeFonts, themeFills, themeEffects } = theme;
+  const { themeFonts, themeFills, themeEffects, themeLines } = theme;
   const around: ChartSurroundings = {
     resolveColor: colors,
     textDefaults: {
       ...(themeFonts ? { themeFonts } : {}),
       ...(themeFonts?.minor.latin ? { family: themeFonts.minor.latin } : {}),
     },
-    host: chartHostOf(pkg, theme.themeLineWidths),
+    host: chartHostOf(
+      pkg,
+      themeLines?.map((line) => line.widthPt),
+    ),
     ...(themeFills ? { styles: { fills: themeFills.fills, effects: themeEffects ?? [] } } : {}),
     readShapes: parseChartShapes,
   };
@@ -754,8 +758,8 @@ interface SlideStyles {
   readonly themeFills?: ThemeFillStyles;
   /** §20.1.4.1.16 — the two typefaces a `+mn-lt`/`+mj-lt` token stands for. */
   readonly themeFonts?: ThemeFonts;
-  /** §20.1.4.1.21 — the widths an `a:lnRef` indexes, in points. */
-  readonly themeLineWidths?: ReadonlyArray<number>;
+  /** §20.1.4.1.21 — the lines an `a:lnRef` indexes. */
+  readonly themeLines?: ReadonlyArray<ThemeLine>;
   /** §20.1.4.1.15 — the effects an `a:effectRef` indexes. */
   readonly themeEffects?: ReadonlyArray<PoNode>;
   // The inherited background fill (layout, else master) for slides that have no
@@ -816,7 +820,7 @@ function slideStylesFor(
         resolveImage: makeSlideImageResolver(pkg, theme.path, resources),
       }
     : undefined;
-  const themeLineWidths = theme ? parseThemeLineWidths(theme.data) : undefined;
+  const themeLines = theme ? parseThemeLines(theme.data) : undefined;
   const themeEffects = theme ? parseThemeEffectStyles(theme.data) : undefined;
   // §20.1.4.1.16 — the two typefaces the deck names once; a slide refers to
   // them by token (`+mn-lt`), which is what most of its runs actually say.
@@ -866,7 +870,7 @@ function slideStylesFor(
     // on a slide, in the colours the master itself is drawn with.
     cascade: inheritedColors === colors ? cascade : cascadeIn(inheritedColors),
     ...(themeFills ? { themeFills } : {}),
-    ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeLines && themeLines.length > 0 ? { themeLines } : {}),
     ...(themeEffects ? { themeEffects } : {}),
     ...(themeFonts ? { themeFonts } : {}),
     ...(background ? { background } : {}),
@@ -900,7 +904,7 @@ function slideStylesFor(
     colors,
     ...(themeFonts ? { themeFonts } : {}),
     ...(themeFills ? { themeFills } : {}),
-    ...(themeLineWidths && themeLineWidths.length > 0 ? { themeLineWidths } : {}),
+    ...(themeLines && themeLines.length > 0 ? { themeLines } : {}),
     ...(themeEffects ? { themeEffects } : {}),
     ...(background ? { background } : {}),
     inheritedBy: (slide) =>
@@ -932,7 +936,7 @@ function partShapes(
     colors: deps.colors,
     ...(deps.themeFonts ? { themeFonts: deps.themeFonts } : {}),
     ...(deps.themeFills ? { themeFills: deps.themeFills } : {}),
-    ...(deps.themeLineWidths ? { themeLineWidths: deps.themeLineWidths } : {}),
+    ...(deps.themeLines ? { themeLines: deps.themeLines } : {}),
     ...(deps.themeEffects ? { themeEffects: deps.themeEffects } : {}),
     ...(deps.background ? { backgroundFill: deps.background } : {}),
     slideSize: deps.slideSize,
@@ -961,7 +965,7 @@ interface PartDeps {
   /** What their words inherit: a plain box takes the deck's default text style. */
   readonly cascade: PlaceholderCascade;
   readonly themeFills?: ThemeFillStyles;
-  readonly themeLineWidths?: ReadonlyArray<number>;
+  readonly themeLines?: ReadonlyArray<ThemeLine>;
   readonly themeEffects?: ReadonlyArray<PoNode>;
   /** The theme's typefaces, for their words and the text of their charts. */
   readonly themeFonts?: ThemeFonts;

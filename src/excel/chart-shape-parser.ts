@@ -66,7 +66,7 @@ export function parseChartShapes(source: ChartShapesSource): ChartShapesRead {
         within,
         'cdr',
         source.resolveColor,
-        source.lineWidths,
+        source.lineWidths.map((widthPt) => ({ widthPt })),
         source.fills,
         source.effects,
         source.themeFonts,
