@@ -1282,9 +1282,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   at the widths of the faces the substitutes stand in for, and read back as
   written: where a face draws two letters with one glyph (the Latin and the
   Cyrillic schwa), `/ToUnicode` names it after the one the page drew. Caladea,
-  Cambria's substitute, has no Cyrillic and no Greek; a Cambria run borrows them
-  from Noto Serif, squeezed in each style to Cambria's widths, fetched only when the
-  document holds such a letter.
+  Cambria's substitute, and Gelasio, Georgia's, have no Cyrillic and no Greek; a run in
+  Cambria or Georgia borrows them from Noto Serif, set in each style to the width of the
+  font it names, fetched only when the document holds such a letter.
 - **Combining marks.** A letter and a mark written apart — a decomposed й, ӑ or ӧ —
   are drawn as the composed letter where the face has it; a mark with none, the
   stress on а́, is set on its letter by the face's own anchors, in the face that
@@ -1308,7 +1308,7 @@ yourself, or `{ images: 'drop' }` to omit them.
   its own is given a synthetic one, as a substitute is.
 - **Renderer-compatibility `layoutProfile`** (`'word'` / `'libreoffice'`) — matches how a
   target renderer measures text, breaks it into lines and stacks the lines; with the
-  metric-compatible open substitutes (Carlito / Caladea / Arimo / Tinos / Cousine) this
+  metric-compatible open substitutes (Carlito / Caladea / Gelasio / Comic Relief / Arimo / Tinos / Cousine) this
   tracks the target closely **without its private font metrics**. Under the default
   profile a document Word sets — a `.docx` or a `.doc` — stands its lines as Word
   does, from a table of the line Word gives each family it is known for; `'word'`

@@ -7245,6 +7245,26 @@ and Ream at 14 (`noDefault.docx`), another number of lines (`NoFillAttrInImageda
 - **Counted:** none of the corpus's `.doc` files states a direction, and no `.docx` section a `V` form.
 - **Skills, docs:** `guides/scope.md`; no option changes.
 
+### Georgia and Comic Sans MS in faces of their widths — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
+
+- **Change:** the curated families (`remoteFontProvider`) gain Gelasio for Georgia and Comic Relief for Comic Sans MS, both
+  under the OFL. Every Latin letter, figure and ASCII sign has the width of the face it stands for, in every cut. Georgia was
+  set in Tinos, 8 % narrower (11 % in italics, 16 % in bold, 21 % in bold italics), Comic Sans MS in Arimo, 3–4 % narrower.
+- **Gelasio has no Cyrillic and 19 of Georgia's 74 Greek letters:** both come from Noto Serif, by one factor a cut
+  (`GEORGIA_CYRILLIC`, `GEORGIA_GREEK`), 1.4–3.1 % off by letter; Tinos is 3.4–5.3 % off. Fetched only where such a letter
+  stands, as for Cambria. Comic Relief has both writing systems and no italic, as Comic Sans MS has none on the Mac: its
+  upright is slanted, and no italic file is asked for (`uprightOnly`).
+- **Lines** stay those of the faces named. Under `'libreoffice'` they are Georgia's and Comic Sans MS's own (1878/449 and
+  2257/597 of 2048), where they were Tinos's and Arimo's.
+- **Corpus:** 22 files name one of the two, 8 change (7 of 1156 Word files under 'word' and 'ream', 8 under 'libreoffice',
+  one workbook, no deck), none its page count. Under 'libreoffice' four come nearer to LibreOffice's pages, which it sets in
+  the real faces, and none moves away: ColorOverwritten.docx 1.05 to 0.01 pt.
+- **Seen, not changed:** a document that names Carlito, Caladea, Tinos or Cousine itself is set in Arimo ('word': in the face
+  Word takes for it). Two corpus files name Carlito.
+- **Since:** every version up to 1.40.1. **Checks:** `tests/remote-fonts.test.ts`, `tests/layout-profile.test.ts`,
+  `tests/turkic-cyrillic.test.ts`, `tests/word-font-substitute.test.ts`.
+- **Skills:** `supply-fonts` names both. **Docs:** README, concepts, getting-started, `scope.md`.
+
 ### Figure forms and stylistic sets are told of and kept — 2026-12-25, reamkit 1.40.1 (v1 after the entry below)
 
 - **Change:** `w14:numForm`, `w14:numSpacing`, `w14:stylisticSets` and `w14:cntxtAlts` of a Word run are read

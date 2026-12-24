@@ -2,7 +2,7 @@
 // needs a face for.
 //
 // The curated substitutes are Latin families. Greek and Cyrillic ride along in
-// all but Caladea, which borrows them (see `companionsInFlow`); Hebrew in the
+// all but Caladea and Gelasio, which borrow them (see `companionsInFlow`); Hebrew in the
 // Croscore three. Han, Kana, Hangul, Arabic, Thai, the scripts of India, the
 // geometric symbols and most of mathematics do not, and 2145 characters of the
 // corpus are exactly those — a notdef box every one. A face for them is fetched only when a
@@ -825,9 +825,10 @@ export function companionsInFlow(flow: FlowDoc, families: Iterable<FamilyKey>): 
     return companion ? [companion] : [];
   });
   const out = new Set<FamilyKey>();
-  if (wanted.length === 0) return out;
+  const count = new Set(wanted.map(({ family }) => family)).size;
+  if (count === 0) return out;
   forEachTextInFlow(flow, (text) => {
-    if (out.size === wanted.length) return;
+    if (out.size === count) return;
     for (const ch of text) {
       const cp = ch.codePointAt(0) ?? 0;
       if (cp < 0x0370) continue;

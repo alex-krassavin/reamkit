@@ -128,12 +128,19 @@ describe('the line of a face in LibreOffice', () => {
     expect(baselines('No Such Face', 'libreoffice', gapped)).toEqual([ascender, ascender + step]);
   });
 
-  it('is Calibri’s and Cambria’s own, whatever face stands in', () => {
+  it('is the named face’s own where that is known, whatever face stands in', () => {
     for (const name of ['Calibri', 'Calibri Light', 'Carlito']) {
       expect(baselines(name, 'libreoffice')).toEqual([1536, 1536 + 2500]);
     }
     for (const name of ['Cambria', 'Caladea']) {
       expect(baselines(name, 'libreoffice')).toEqual([1946, 1946 + 2401]);
+    }
+    // Theirs, not those of the twins, which stand on others of their own.
+    for (const name of ['Georgia', 'Gelasio']) {
+      expect(baselines(name, 'libreoffice')).toEqual([1878, 1878 + 2327]);
+    }
+    for (const name of ['Comic Sans MS', 'Comic Relief']) {
+      expect(baselines(name, 'libreoffice')).toEqual([2257, 2257 + 2854]);
     }
     // Word has the same height parted otherwise.
     expect(baselines('Calibri', 'word')).toEqual([1950, 1950 + 2500]);

@@ -3,22 +3,22 @@
   "baseline": "6ae139be20cc1b7abaca0409d4f860052460d21a",
   "items": {
     "skill:skills/convert-documents/SKILL.md": {
-      "fingerprint": "3097346f30c034a2a3481968498cfc3eec18347b292dfc697505a6dbb3a54cd7",
+      "fingerprint": "c10e45a94ce7ebfef1b8f0106a09c69226e5f1e3eaf785f3ace897abee3fca9d",
       "snapshot": {
-        "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
+        "README.md": "901c06c8071b8a0dec67f1906e76013fcb64fc2ed7809a9c490d1a3207186c3d",
         "docs/src/content/docs/guides/examples.md": "557364b4487e77d66a090d994618ed768e769ea2dbefbcdbade27223d1148d2d",
-        "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
+        "docs/src/content/docs/guides/getting-started.md": "3cffad77f5b30d5598f9719e9e9a0bd685beb156eaf7593ba606720fc085a9e4",
         "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
         "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
         "src/core/crypto/offcrypto.ts": "83c831e466149e7ca1b6d0427fcfe1d654a423f7d6f7d3de2df8b324ebebc4db",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
         "src/index.ts": "8733d746f0f6fcfd1575f5aac51720c7c1e1b8d50dce08311ecc51224c9ff9d7"
       },
-      "head": "b670580f99a4fabf4963b05eb583091ac49e3034",
+      "head": "fb99750713ab494087259588f1c865c80b3542ee",
       "outcome": "updated",
-      "reason": "rebased onto v1 after its chart and workbook commits: they touch no source of these skills' parts",
+      "reason": "Rebased onto v1; every commit's guidance stands in its own entry",
       "evidence": [
-        "Changed: docs/src/content/docs/guides/examples.md at b670580f99a4fabf4963b05eb583091ac49e3034"
+        "Changed: README.md, docs/src/content/docs/guides/getting-started.md at fb99750713ab494087259588f1c865c80b3542ee"
       ]
     },
     "skill:skills/documents-to-markdown/SKILL.md": {
@@ -55,48 +55,48 @@
       ]
     },
     "skill:skills/supply-fonts/SKILL.md": {
-      "fingerprint": "d7c3b5cbd5a0415cad154c588bee65454495c95bc8faac1b212105dd1d3ae120",
+      "fingerprint": "814de5c726562595236f332457780fa22ca9462819fcfc4144289f4b43e809a9",
       "snapshot": {
-        "skills/supply-fonts/SKILL.md": "984312d0f7e7ad5d08fd45ca55d15a8a1b3420c6db8dbf788253924f6036c7c1",
+        "skills/supply-fonts/SKILL.md": "7d6f9f8e0a8e5e1bbbeed956b2e7530d152d01e791957906f1daad97e2091485",
         "src/core/converter/facade.ts": "0bf6fe3f4129e4662152aef1ae58beed548b3559dc76ad81261aee603efdff32",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
         "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
-        "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "9a49b559c5d0806e84c5794d3f1354dd2ac46570741fee6b21b62531bbdf2083",
+        "src/core/fonts/provider.ts": "d39ed0a9529bc652b089757dce44fc03182ec32f387087d2ce7e6a84cd374174",
+        "src/core/fonts/remote-fonts.ts": "d77cfde5776c5a15b2c573eb2041770adb681e5972cb5ff48ab85b0a35ebd711",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/style-cascade/word-default-font.ts": "ce14d28f463e20a3e758a90cf7317f87cbcd9a0c7c01a010ea755e8c2927f9e7",
         "src/layout/undrawn.ts": "2593159f9991d087d379b0b3711d381d414f34a9566818d73a2aec3d140f903c"
       },
-      "head": "3da2536a7a5ecd3c60db529e8481d7d5eb24b924",
+      "head": "fb99750713ab494087259588f1c865c80b3542ee",
       "outcome": "updated",
       "reason": "Rebased onto v1; every commit's guidance stands in its own entry",
       "evidence": [
-        "Changed: src/core/style-cascade/word-default-font.ts at 3da2536a7a5ecd3c60db529e8481d7d5eb24b924"
+        "Changed: skills/supply-fonts/SKILL.md, src/core/fonts/provider.ts, src/core/fonts/remote-fonts.ts at fb99750713ab494087259588f1c865c80b3542ee"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "6f5a042fccc653b2ad1ec11af369a3638f2770a5f86dbb02b1fc62d06411ed8d",
+      "fingerprint": "d2cc33a6b13f1aed60774dda132cab9c9e0dcc65e1b557210718ce3e081da8f0",
       "snapshot": {
-        "README.md": "f8fc128beea3e39ef1a5ac2bb5690cb2d9beec15f7abd7ba027817521142cf1e",
+        "README.md": "901c06c8071b8a0dec67f1906e76013fcb64fc2ed7809a9c490d1a3207186c3d",
         "docs/src/content/docs/guides/examples.md": "557364b4487e77d66a090d994618ed768e769ea2dbefbcdbade27223d1148d2d",
-        "docs/src/content/docs/guides/getting-started.md": "d122d2ac6835a45e89d432ed56284ecad1fb03506c6c6a5f486a30babb31726a",
+        "docs/src/content/docs/guides/getting-started.md": "3cffad77f5b30d5598f9719e9e9a0bd685beb156eaf7593ba606720fc085a9e4",
         "skills/_artifacts/domain_map.yaml": "9ab9a55756ef38bacbe02336c0fec732d464c6d776766d686915cc8b820b181a",
-        "skills/_artifacts/skill_spec.md": "c951c8e88519cb305ce45523c3ea87b7b7f2d350827730116df01d4f3bf36851",
+        "skills/_artifacts/skill_spec.md": "2f094b52442badf553821464ef499867f4e7355221f5ffb20fe72ed0ba51ddb6",
         "skills/_artifacts/skill_tree.yaml": "5e39d942f3e49e5a812ebc1002db9c82ce26c0d2048e89fb6b391072cbc6965b",
         "skills/convert-documents/SKILL.md": "57612ebf2064c7563495e0c304c9de3d1df475bc4088da16b5cc1cc0a559d9e8",
         "skills/documents-to-markdown/SKILL.md": "b32583bdbd08e4dfad4ca19a248cdf40f6add3bda2e04cb7aac815327d8efb64",
         "skills/pdf-compliance/SKILL.md": "0a1c3d8fc750bf4565fd88299539ed75be42d2d510fe227ca0975648fb0560b8",
-        "skills/supply-fonts/SKILL.md": "984312d0f7e7ad5d08fd45ca55d15a8a1b3420c6db8dbf788253924f6036c7c1",
+        "skills/supply-fonts/SKILL.md": "7d6f9f8e0a8e5e1bbbeed956b2e7530d152d01e791957906f1daad97e2091485",
         "src/core/converter/facade.ts": "0bf6fe3f4129e4662152aef1ae58beed548b3559dc76ad81261aee603efdff32",
         "src/core/converter/project.ts": "176b339561be797aa1791bd716d7de887efa60ac7b99c1c4eeb457eeae51a9a5",
         "src/core/converter/ream.ts": "d650f8e8fabc2c7db7e08bfdfb383f5495509803a6e7d75d68a02497b43a6f3b",
         "src/core/crypto/cms.ts": "e7b75a92c7bcd57d33c2d2570cfe231ab84bd36120fd9499e669b70df4241fc8",
         "src/core/crypto/offcrypto.ts": "83c831e466149e7ca1b6d0427fcfe1d654a423f7d6f7d3de2df8b324ebebc4db",
         "src/core/fonts/chain-faces.ts": "b59dfb5a4a82aea27bd16326beee62ae5d88b0e895fe661b9e65ce54e5aeb7ef",
-        "src/core/fonts/provider.ts": "f198a3a47f0437a44f1287c894a3262d06e14b4f9a4989aa8eee7e6ba3658324",
-        "src/core/fonts/remote-fonts.ts": "9a49b559c5d0806e84c5794d3f1354dd2ac46570741fee6b21b62531bbdf2083",
+        "src/core/fonts/provider.ts": "d39ed0a9529bc652b089757dce44fc03182ec32f387087d2ce7e6a84cd374174",
+        "src/core/fonts/remote-fonts.ts": "d77cfde5776c5a15b2c573eb2041770adb681e5972cb5ff48ab85b0a35ebd711",
         "src/core/fonts/word-mac-fonts.ts": "a1e2060f5210cf901b089e22d732b09f4db175a73e0068d29440e111175aa34e",
         "src/core/fonts/word-substitute.ts": "653dc6614b50e2929a047ba2f1785c9639e76973f8e85e32b4c822ca63c8863f",
         "src/core/ir/loss.ts": "4fa0758b08d44426c1ed59806b20b2c3936a9de696759c6bf4f51d298ff36e25",
@@ -108,11 +108,11 @@
         "src/pdf/signature.ts": "34ffc2779ffa950cd8364140dcdd3fb8b22ed5dcaf2ac9c424f6b9f4b183bce0",
         "src/pdf/styled-page-renderer.ts": "e7c5e0b482d4e26aa6ca7696491a21d3a1b74401bd24ca589bd1e86a468d479e"
       },
-      "head": "0e719fa108713a52e3acfdf5080793c917811687",
+      "head": "fb99750713ab494087259588f1c865c80b3542ee",
       "outcome": "updated",
       "reason": "Rebased onto v1; every commit's guidance stands in its own entry",
       "evidence": [
-        "Changed: skills/_artifacts/skill_spec.md at 0e719fa108713a52e3acfdf5080793c917811687"
+        "Changed: README.md, docs/src/content/docs/guides/getting-started.md, skills/_artifacts/skill_spec.md, skills/supply-fonts/SKILL.md, src/core/fonts/provider.ts, src/core/fonts/remote-fonts.ts at fb99750713ab494087259588f1c865c80b3542ee"
       ]
     }
   }

@@ -74,7 +74,7 @@ const fontFetch: FetchLike = (url) => {
   const regular = /_400Regular\.ttf$/u.test(url);
   const bytes = !regular
     ? undefined
-    : url.includes('/caladea/')
+    : /\/(?:caladea|gelasio)\//u.test(url)
       ? CALADEA
       : url.includes('/noto-serif/')
         ? NOTO_SERIF
@@ -133,6 +133,22 @@ describe("Cambria's Cyrillic, which its twin does not draw", () => {
     const squeeze = (run.endX - run.x) / ((natural / noto.unitsPerEm) * 11);
     expect(squeeze).toBeGreaterThan(0.88);
     expect(squeeze).toBeLessThan(0.9);
+  });
+
+  it('is Georgia’s too, by factors of its own', async () => {
+    const docx = buildDocxFromBody(
+      runIn('Georgia', 'Georgia адамдар') + runIn('Cambria', 'Cambria адамдар'),
+    );
+    const { bytes, losses } = await Ream.parse(docx).convertWithReport('pdf', { fontFetch });
+    expect(losses).toEqual([]);
+    const file = PdfFile.parse(bytes);
+    const runs = extractPageText(file, file.pages()[0]!);
+    // (The file served for Gelasio is Caladea's, which has no Cyrillic either.)
+    expect(runs.find((r) => r.text.includes('Georgia'))?.fontName).toMatch(/^caladea/u);
+    const words = runs.filter((r) => r.text.includes('адамдар'));
+    expect(words.map((r) => r.fontName)).toEqual(['notoserif-regular', 'notoserif-regular']);
+    const [georgia, cambria] = words.map((r) => r.endX - r.x);
+    expect(georgia! / cambria!).toBeCloseTo(0.918 / 0.894, 2);
   });
 
   it('is drawn at the squeeze it was measured at', async () => {

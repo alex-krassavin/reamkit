@@ -2112,6 +2112,8 @@ const FALLBACKS: Readonly<Record<FamilyKey, ReadonlyArray<string>>> = {
   // lacks from the next family in the stack, and Noto Serif is the one the
   // PDF borrows them from (see `companionOf`).
   caladea: ['Caladea', 'Noto Serif', 'serif'],
+  gelasio: ['Gelasio', 'Noto Serif', 'serif'],
+  comicrelief: ['Comic Relief', 'sans-serif'],
   arimo: ['sans-serif'],
   tinos: ['serif'],
   cousine: ['monospace'],

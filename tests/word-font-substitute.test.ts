@@ -400,6 +400,7 @@ const STAND_INS = {
   caladea: font('Caladea-subset'),
   tinos: font('Roboto-Italic'),
   cousine: font('Roboto-BoldItalic'),
+  gelasio: font('Roboto-Regular'),
 } as const;
 const REGISTRIES = new Map<FamilyKey, FontRegistry>(
   (Object.keys(STAND_INS) as Array<keyof typeof STAND_INS>).map((k) => [
@@ -473,7 +474,7 @@ describe("under 'word', a font neither Ream nor Word has is set in Word's substi
       ['Plain', 'carlito'],
       ['words', 'caladea'],
       ['drawn', 'caladea'],
-      ['rain', 'tinos'],
+      ['rain', 'gelasio'],
       ['lions', 'arimo'],
     ]);
     for (const profile of [undefined, 'libreoffice'] as const)
@@ -588,6 +589,7 @@ describe("under 'word', a font neither Ream nor Word has is set in Word's substi
       'arimo',
       'caladea',
       'carlito',
+      'gelasio',
       'tinos',
     ]);
     expect([...familiesInFlow(flowAsTypeset(flow, undefined))]).toEqual(['arimo']);
@@ -595,7 +597,7 @@ describe("under 'word', a font neither Ream nor Word has is set in Word's substi
       'arimo',
       'caladea',
       'carlito',
-      'tinos',
+      'gelasio',
     ]);
     expect([...detectDocxFamilyKeys(bytes)]).toEqual(['arimo']);
   });

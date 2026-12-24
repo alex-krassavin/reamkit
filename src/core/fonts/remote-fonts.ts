@@ -14,7 +14,8 @@
 //     same points and visual parity is much closer:
 //       Calibri → Carlito   Cambria → Caladea
 //       Arial   → Arimo     Times New Roman → Tinos   Courier New → Cousine
-//     (the Croscore + Carlito/Caladea set LibreOffice bundles for this purpose).
+//     (the Croscore + Carlito/Caladea set LibreOffice bundles for this purpose)
+//       Georgia → Gelasio   Comic Sans MS → Comic Relief
 //   • Class fallback — for families without a known twin, a reasonable style
 //     match (serif → Tinos, mono → Cousine, else → Arimo). Widths are only
 //     approximate here; the twins above are width-exact.
@@ -35,14 +36,22 @@ const VARIANT_SUFFIX: Record<FontVariant, string> = {
 
 /**
  * A curated open substitute family (the Croscore + Carlito/Caladea set, like
- * LibreOffice), or the family a twin borrows the letters it lacks from (see
- * {@link companionOf}).
+ * LibreOffice, and the twins of Georgia and Comic Sans MS), or the family a twin
+ * borrows the letters it lacks from (see {@link companionOf}).
  */
-export type FamilyKey = 'arimo' | 'tinos' | 'cousine' | 'carlito' | 'caladea' | 'notoserif';
+export type FamilyKey =
+  | 'arimo'
+  | 'tinos'
+  | 'cousine'
+  | 'carlito'
+  | 'caladea'
+  | 'gelasio'
+  | 'comicrelief'
+  | 'notoserif';
 
 /**
- * A WRITING SYSTEM the curated five cannot draw at all. They are Latin families
- * — Greek, Cyrillic and Hebrew ride along, everything else is a notdef box —
+ * A WRITING SYSTEM the curated families cannot draw at all. They are Latin
+ * (Greek, Cyrillic and Hebrew ride along, everything else is a notdef box),
  * and 2145 characters of the corpus fall outside them: Han, Kana, Hangul,
  * Arabic, the geometric symbols a form's checkbox is made of. The scripts of
  * India are outside them too, and a line of Hindi, Tamil or Bengali came out
@@ -151,6 +160,8 @@ interface CuratedFamily {
   // Newer @expo-google-fonts packages nest each variant in its own folder
   // (`/400Regular/Carlito_400Regular.ttf`) rather than flat at the package root.
   readonly nested?: boolean;
+  /** The family has no italic: none is asked for, and its uprights are slanted. */
+  readonly uprightOnly?: boolean;
 }
 
 const FAMILIES: Record<FamilyKey, CuratedFamily> = {
@@ -159,6 +170,8 @@ const FAMILIES: Record<FamilyKey, CuratedFamily> = {
   cousine: { pkg: 'cousine', file: 'Cousine' },
   carlito: { pkg: 'carlito', file: 'Carlito', nested: true },
   caladea: { pkg: 'caladea', file: 'Caladea' },
+  gelasio: { pkg: 'gelasio', file: 'Gelasio', nested: true },
+  comicrelief: { pkg: 'comic-relief', file: 'ComicRelief', nested: true, uprightOnly: true },
   notoserif: { pkg: 'noto-serif', file: 'NotoSerif', nested: true },
 };
 
@@ -218,6 +231,25 @@ const CAMBRIA_GREEK: Readonly<Record<FontVariant, number>> = {
   boldItalic: 0.938,
 };
 
+// Gelasio, Georgia's twin, has every Latin letter, figure and sign of Georgia at Georgia's
+// width in all four cuts, but no Cyrillic, and of Greek only the letters used as signs.
+// Noto Serif is the nearest here too: with the one factor of each cut taken out its Russian
+// and Turkic letters are 1.8 to 3.1 % off Georgia's, letter by letter, and Tinos' 3.4 to
+// 5.3 %. Measured as Cambria's were, on 165 000 letters of a Russian contract, a line of
+// each Turkic language and a paragraph of Greek.
+const GEORGIA_CYRILLIC: Readonly<Record<FontVariant, number>> = {
+  regular: 0.918,
+  bold: 1.024,
+  italic: 0.969,
+  boldItalic: 1.055,
+};
+const GEORGIA_GREEK: Readonly<Record<FontVariant, number>> = {
+  regular: 0.951,
+  bold: 1.011,
+  italic: 0.95,
+  boldItalic: 1.012,
+};
+
 const COMPANIONS: Partial<Record<FamilyKey, Companion>> = {
   caladea: {
     family: 'notoserif',
@@ -225,6 +257,14 @@ const COMPANIONS: Partial<Record<FamilyKey, Companion>> = {
       [0x0370, 0x03ff, CAMBRIA_GREEK],
       [0x0400, 0x052f, CAMBRIA_CYRILLIC],
       [0x1f00, 0x1fff, CAMBRIA_GREEK],
+    ],
+  },
+  gelasio: {
+    family: 'notoserif',
+    ranges: [
+      [0x0370, 0x03ff, GEORGIA_GREEK],
+      [0x0400, 0x052f, GEORGIA_CYRILLIC],
+      [0x1f00, 0x1fff, GEORGIA_GREEK],
     ],
   },
 };
@@ -367,6 +407,11 @@ const EXACT: Record<string, FamilyKey> = {
   // went to the generic sans and set every heading in Arial's widths.
   'calibri light': 'carlito',
   cambria: 'caladea',
+  georgia: 'gelasio',
+  gelasio: 'gelasio',
+  'comic sans ms': 'comicrelief',
+  'comic sans': 'comicrelief',
+  'comic relief': 'comicrelief',
   arial: 'arimo',
   helvetica: 'arimo',
   'liberation sans': 'arimo',
@@ -381,7 +426,6 @@ const EXACT: Record<string, FamilyKey> = {
 // Class fallback for families without an exact twin — a style match only
 // (widths approximate). Anything not serif/mono falls through to sans (Arimo).
 const SERIF = new Set([
-  'georgia',
   'garamond',
   'book antiqua',
   'palatino',
@@ -625,6 +669,8 @@ const STEMS: ReadonlyArray<readonly [string, FamilyKey]> = [
   // 4 to 14 % wider than their cuts and Carlito within 3 % of each.
   ['candara', 'carlito'],
   ['corbel', 'carlito'],
+  // PostScript's `ComicSansMS`.
+  ['comicsans', 'comicrelief'],
   ['lucidagrande', 'arimo'],
   ['mssansserif', 'arimo'],
   ['microsoftsansserif', 'arimo'],
@@ -975,11 +1021,13 @@ export async function fetchFontSet(options: FetchFontSetOptions = {}): Promise<F
   const family = FAMILIES[key];
 
   const regular = await fetchTtf(fontUrl(family, 'regular'), fetchImpl, true);
-  const [bold, italic, boldItalic] = await Promise.all([
-    fetchTtf(fontUrl(family, 'bold'), fetchImpl, false),
-    fetchTtf(fontUrl(family, 'italic'), fetchImpl, false),
-    fetchTtf(fontUrl(family, 'boldItalic'), fetchImpl, false),
-  ]);
+  const [bold, italic, boldItalic] = await Promise.all(
+    (['bold', 'italic', 'boldItalic'] as const).map((variant) =>
+      variant === 'bold' || family.uprightOnly !== true
+        ? fetchTtf(fontUrl(family, variant), fetchImpl, false)
+        : undefined,
+    ),
+  );
 
   return {
     regular: regular!,
@@ -987,6 +1035,18 @@ export async function fetchFontSet(options: FetchFontSetOptions = {}): Promise<F
     ...(italic ? { italic } : {}),
     ...(boldItalic ? { boldItalic } : {}),
   };
+}
+
+/**
+ * Whether a downloaded set has every face its family has.
+ *
+ * @param key   The family.
+ * @param fonts Its faces, as {@link fetchFontSet} gave them.
+ */
+export function isWholeFontSet(key: FamilyKey, fonts: FontBytesByVariant): boolean {
+  const { bold, italic, boldItalic } = fonts;
+  if (bold === undefined) return false;
+  return FAMILIES[key].uprightOnly === true || (italic !== undefined && boldItalic !== undefined);
 }
 
 /** Test / diagnostic helper: clear the in-memory font-download cache. */

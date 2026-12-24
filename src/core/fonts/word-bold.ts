@@ -80,7 +80,7 @@ function wordLatinClass(name: string | undefined): 'mono' | 'sans' | 'roman' {
   const standIn = resolveFamilyKey(name);
   return standIn === 'cousine'
     ? 'mono'
-    : standIn === 'arimo' || standIn === 'carlito'
+    : standIn === 'arimo' || standIn === 'carlito' || standIn === 'comicrelief'
       ? 'sans'
       : 'roman';
 }

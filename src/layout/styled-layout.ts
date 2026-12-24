@@ -18803,7 +18803,9 @@ function fontLeadingPt(
  * the gap, in 2048ths of the size: those faces' own `hhea` lines, which Carlito and Caladea
  * have as LibreOffice brings them. Google's edition of Carlito has the same height parted
  * otherwise, 1950 and 550, and stands 2.4 pt lower at 12 pt; its Caladea is 1.15 of its size
- * high and not 1.172. Symbol's is of Apple's face: a bullet of it as large as the words
+ * high and not 1.172. Georgia's and Comic Sans MS's are of the faces LibreOffice finds in
+ * the system; Gelasio stands a tenth higher than Georgia, and Comic Relief as high as Comic
+ * Sans MS, parted otherwise. Symbol's is of Apple's face: a bullet of it as large as the words
  * beside it raises no line of Calibri or Times New Roman, which our stand-in's 1854 above
  * the baseline did by 1.7 pt at 11 pt (Numbering.docx).
  */
@@ -18817,6 +18819,14 @@ const LIBREOFFICE_FACE_LINES: ReadonlyMap<string, readonly [number, number]> = n
       [
         ['cambria', 'caladea'],
         [1946, 455],
+      ],
+      [
+        ['georgia', 'gelasio'],
+        [1878, 449],
+      ],
+      [
+        ['comic sans ms', 'comic relief'],
+        [2257, 597],
       ],
       [['symbol'], [1436, 612]],
     ] as const

@@ -8,7 +8,13 @@ import { buildDocxFromBody } from './fixtures/build-docx';
 import type { FetchLike } from '@/core/fonts/remote-fonts';
 import { convertDocxToPdf } from '@/core/converter';
 import { Ream } from '@/core/converter/ream';
-import { clearFontCache, fetchFontSet, resolveFamilyKey } from '@/core/fonts/remote-fonts';
+import {
+  clearFontCache,
+  fetchFontSet,
+  hasMetricTwin,
+  isWholeFontSet,
+  resolveFamilyKey,
+} from '@/core/fonts/remote-fonts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROBOTO = new Uint8Array(readFileSync(resolve(here, 'fixtures/fonts/Roboto-Regular.ttf')));
@@ -48,8 +54,15 @@ describe('resolveFamilyKey (font substitution)', () => {
     // The heading font of a default Word theme is Calibri's light weight.
     expect(resolveFamilyKey('Calibri Light')).toBe('carlito');
   });
+  it('sets Georgia and Comic Sans MS in the faces drawn to their widths', () => {
+    for (const name of ['Georgia', 'Georgia-Bold', 'Gelasio'])
+      expect(resolveFamilyKey(name)).toBe('gelasio');
+    for (const name of ['Comic Sans MS', 'ComicSansMS-Bold', 'Comic Sans', 'Comic Relief'])
+      expect(resolveFamilyKey(name)).toBe('comicrelief');
+    for (const name of ['Georgia', 'Comic Sans MS']) expect(hasMetricTwin(name)).toBe(true);
+  });
   it('falls back by class for families without an exact twin', () => {
-    expect(resolveFamilyKey('Georgia')).toBe('tinos'); // generic serif
+    expect(resolveFamilyKey('Garamond')).toBe('tinos'); // generic serif
     expect(resolveFamilyKey('Consolas')).toBe('cousine'); // generic mono
     expect(resolveFamilyKey('Verdana')).toBe('arimo'); // generic sans
   });
@@ -84,6 +97,26 @@ describe('fetchFontSet (injected fetch — no network)', () => {
     expect(urls.every((u) => u.includes('/carlito/'))).toBe(true);
     // …whose @expo-google-fonts package nests each variant in a suffix folder.
     expect(urls.some((u) => u.includes('/carlito/400Regular/Carlito_400Regular.ttf'))).toBe(true);
+  });
+
+  it('asks for the faces a family has, no italic of Comic Relief', async () => {
+    clearFontCache();
+    const urls: Array<string> = [];
+    const comic = await fetchFontSet({ family: 'Comic Sans MS', fetch: fakeFetch(urls) });
+    expect(
+      urls.map((url) => url.split('/fonts/').pop()?.split('@expo-google-fonts/').pop()),
+    ).toEqual([
+      'comic-relief/400Regular/ComicRelief_400Regular.ttf',
+      'comic-relief/700Bold/ComicRelief_700Bold.ttf',
+    ]);
+    expect(isWholeFontSet('comicrelief', comic)).toBe(true);
+    expect(isWholeFontSet('comicrelief', { regular: comic.regular })).toBe(false);
+    urls.length = 0;
+    const georgia = await fetchFontSet({ family: 'Georgia', fetch: fakeFetch(urls) });
+    expect(urls).toHaveLength(4);
+    expect(urls[2]).toMatch(/\/gelasio\/400Regular_Italic\/Gelasio_400Regular_Italic\.ttf$/u);
+    expect(isWholeFontSet('gelasio', georgia)).toBe(true);
+    expect(isWholeFontSet('gelasio', comic)).toBe(false);
   });
 
   it('still resolves when optional variants 404 (regular only)', async () => {

@@ -1570,7 +1570,7 @@ function genericOf(family: string, flags: number): FaceFamily['generic'] {
   }
   const key = resolveFamilyStyle(family).key;
   if (key === 'cousine') return 'modern';
-  return key === 'tinos' || key === 'caladea' ? 'roman' : 'swiss';
+  return key === 'tinos' || key === 'caladea' || key === 'gelasio' ? 'roman' : 'swiss';
 }
 
 /** §9.8.2 `/Flags` — bit 1 is FixedPitch, bit 2 Serif (bits numbered from 1). */

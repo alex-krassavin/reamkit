@@ -19,6 +19,7 @@ import {
   fetchFontSet,
   fetchScriptFont,
   isFamilyKey,
+  isWholeFontSet,
   resolveFamilyKey,
 } from '@/core/fonts/remote-fonts';
 
@@ -132,9 +133,9 @@ export function embeddedDocFontProvider(embedded: ReadonlyMap<string, FontRegist
 }
 
 /**
- * Open CDN substitutes (Arimo / Tinos / Cousine / Carlito / Caladea — the
- * LibreOffice metric-compatible mapping), and the Noto face of a writing
- * system they cannot draw.
+ * Open CDN substitutes (Arimo / Tinos / Cousine / Carlito / Caladea, the
+ * LibreOffice metric-compatible mapping, Gelasio and Comic Relief), and the Noto
+ * face of a writing system they cannot draw.
  * Always answers a family request; the chain reports it as a substitution. A
  * family that is a curated key itself (`'notoserif'`) is that substitute. A
  * `script` request is answered with that writing system's regular face, or
@@ -194,9 +195,7 @@ export function remoteFontProvider(options: { readonly fetch?: FetchLike } = {})
       // already stands in its place. The next request assembles the set anew
       // from the download cache, which asks the network again only for a lost
       // face: one the CDN answered with an error, it remembers as missing.
-      const partial =
-        fonts.bold === undefined || fonts.italic === undefined || fonts.boldItalic === undefined;
-      if (partial && cache.get(family) === set) cache.delete(family);
+      if (!isWholeFontSet(family, fonts) && cache.get(family) === set) cache.delete(family);
       // The shared cascade restores boldItalic→bold/italic degradation here —
       // fetchFontSet is best-effort, so a face can legitimately be missing.
       const picked = pickVariant((x) => fonts[x] !== undefined, req.bold, req.italic) ?? 'regular';

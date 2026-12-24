@@ -42,8 +42,10 @@ With none of `fonts`, `fontBytes` or `fontProviders` passed:
 1. A font the document embeds (a `.docx` `w:embed` font, a deck's embedded
    font, a PDF's own font programs) is used for its own runs, by exact name.
 2. Each family the document names gets an open metric-compatible substitute:
-   Calibri → Carlito, Cambria → Caladea (with Noto Serif for its Cyrillic and
-   Greek), Arial → Arimo, Times New Roman → Tinos, Courier New → Cousine. Any
+   Calibri → Carlito, Cambria → Caladea and Georgia → Gelasio (both with Noto
+   Serif for their Cyrillic and Greek), Comic Sans MS → Comic Relief (no italic:
+   its upright, slanted), Arial → Arimo, Times New Roman → Tinos, Courier New →
+   Cousine. Any
    other family goes by class: serif → Tinos, monospace → Cousine, else Arimo.
    Corbel and Candara are set in Carlito, within 3 % of their widths.
    An East Asian Mincho, Myeongjo, Ming or Song face (Hiragino Mincho, Batang,
