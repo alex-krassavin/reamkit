@@ -2042,6 +2042,22 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A word wider than its line in a shape on a sheet — 2026-12-25, reamkit 1.40.1 (v1 after places on a slide)
+
+- **Change:** in a shape on a sheet a word wider than its line is cut after the last character that fits, as on a slide. It
+  stood up to a tenth past its line, and a short one any distance.
+- **Measured** in Excel for Mac 16.118 (probe w14-shapes, 24.12): "two" in 11 pt Calibri, 17.3 pt wide, in a diamond of 60 pt,
+  whose text has 15.6, stands as "tw" and "o". Ours now stand within 0.6 pt of them.
+- **How:** `wordBreakingOf` (src/layout/styled-layout.ts) gives a sheet's shapes the rules of a slide's, with the same room for
+  a face we stand in for, and leaves words whole while a size is looked for at which they fit.
+- **Assumed:** one word in one print; that the rest of PowerPoint's rule holds (a word after another moves to a line of its own
+  first), and that LibreOffice cuts here as it does on a slide.
+- **Unchanged:** the text of cells, and HTML, which has broken such words since 93ba771 but gives a diamond's text its whole
+  width.
+- **Corpus:** none of 83 workbooks that have shapes with text and can be read.
+- **Skills, docs:** none names it.
+- **Checks:** `tests/sheet-long-words.test.ts`.
+
 ### What stands on a coloured slide stands as far from its left in HTML — 2026-12-25, reamkit 1.40.1 (v1 after a slide's ground)
 
 - **Change:** on a slide whose ground is drawn, or of a colour other than white, a drawing, a box, a table or a chart begins as
@@ -2692,6 +2708,10 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 
 - All of them are `floor(0.93 × px + 0.15)`, px being the height at 96 to the inch:
   some 1.24 times the file's. A row without a height of its own is 14.0.
+- **Only of Calibri 11** (added 2026-12-25): all those books have it for their Normal font. In probe w14-shapes,
+  whose Normal font is Arial 8, a row of 18 is 24.0 high, a third more, and drawings anchored by their place
+  alone keep their size. Whether the font does it isn't measured: no other print of ours states heights under
+  another font. A row without a height is 13.0 under Arial 10 and Courier New 10.
 - **Why not followed:** it is what Excel for Mac does with a Mac's pixels, as with its
   columns (6 pt to a digit of Calibri 11). The file is in points, and Excel for
   Windows prints those; that part is not measured.

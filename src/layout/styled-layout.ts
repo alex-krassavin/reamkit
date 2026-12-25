@@ -710,7 +710,8 @@ function wordBreakingOf(
   inShape: TextSetting | undefined,
 ): WordBreaking {
   if (inShape === 'turned cell') return TURNED_BREAKING;
-  if (setsSlides(options)) {
+  // Excel draws the shapes of a sheet with PowerPoint's engine.
+  if (setsSlides(options) || (options.excelShapeText === true && inShape !== undefined)) {
     if (inShape === 'fitted') return FITTED_BREAKING;
     // LibreOffice cuts a diagram's words as it does any other, and a word by the
     // face it has itself.
@@ -8390,7 +8391,8 @@ function layoutShapeBlock(
         ? Number.MAX_SAFE_INTEGER
         : (columnWidthPt ?? alongPt);
     const setting: TextSetting =
-      setsSlides(options) && (sized || shrinks)
+      (setsSlides(options) || options.excelShapeText === true) &&
+      (shrinks || (sized && fitPass > 0))
         ? 'fitted'
         : text.insetFromEdge === true
           ? 'drawing'
