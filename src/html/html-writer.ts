@@ -126,7 +126,7 @@ import {
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { withPageSpaces, withoutSpace } from '@/html/block-spaces';
 import { withKeptBlanks } from '@/html/kept-blanks';
-import { groundCss, slidesOf } from '@/html/slide-ground';
+import { groundCss, leftShare, slidesOf, standsOut } from '@/html/slide-ground';
 import { staysWhole } from '@/html/whole-words';
 import { shapePicture } from '@/html/shape-picture';
 import { tabPieces } from '@/html/tab-boxes';
@@ -534,14 +534,21 @@ function emitSections(out: Array<string>, flow: FlowDoc, ctx: EmitCtx): void {
 function emitSlides(out: Array<string>, flow: FlowDoc, ctx: EmitCtx): void {
   const draw = (shape: ShapeBlock): string =>
     drawnShape(shape, shape.height, true, { ...ctx, ids: { n: 0 } }).svg;
+  const slidePt = slideWidthPt(flow);
   for (const { ground, content } of slidesOf(flow.body)) {
     const css = ground ? groundCss(ground, draw) : '';
+    const keepsPlaces = standsOut(ground);
     if (css.includes('url(')) {
       const name = ctx.grounds.get(css) ?? `ground${String(ctx.grounds.size + 1)}`;
       ctx.grounds.set(css, name);
       out.push(`<section class="slide ${name}">`);
     } else out.push(`<section class="slide"${css && ` style="${css}"`}>`);
-    for (const el of content) emitBlock(out, el, ctx);
+    for (const el of content) {
+      const left = keepsPlaces ? leftShare(el, slidePt) : 0;
+      if (left > 0) out.push(`<div style="margin-left:${fmt(left * 100)}%">`);
+      emitBlock(out, el, ctx);
+      if (left > 0) out.push('</div>');
+    }
     out.push('</section>');
   }
 }

@@ -51,3 +51,56 @@ export function groundCss(ground: ShapeBlock, draw: (shape: ShapeBlock) => strin
   const slide = `${String(ground.width)}/${String(ground.height)}`;
   return `background:url('data:image/svg+xml,${drawn}') 0 0/100% 100%;aspect-ratio:${slide}`;
 }
+
+/**
+ * Whether a ground can be told from a white page: what stands on such a slide keeps its
+ * distance from the left, clear of what the ground has there. On a white one all begins at
+ * the edge, and reads as text does.
+ */
+export function standsOut(ground: ShapeBlock | undefined): boolean {
+  if (!ground || ground.fill.kind === 'none') return false;
+  return ground.fill.kind !== 'solid' || (ground.fill.colorHex ?? 'FFFFFF') !== 'FFFFFF';
+}
+
+/**
+ * How far from the left of its slide a block stands, as a share of the slide's width: no
+ * farther than leaves it room on the right.
+ */
+export function leftShare(el: BodyElement, slidePt: number): number {
+  if (el.kind === 'paragraph') return 0;
+  const at = acrossOf(el);
+  if (at.fromPt === undefined || slidePt <= 0) return 0;
+  const angle = ((at.turn60k ?? 0) / 60_000) * (Math.PI / 180);
+  // A turned one reaches over another width than its own, about the same middle.
+  const reachPt =
+    Math.abs(at.widePt * Math.cos(angle)) + Math.abs((at.highPt ?? 0) * Math.sin(angle));
+  const leftPt = Math.min(at.fromPt + (at.widePt - reachPt) / 2, slidePt - reachPt);
+  return Math.max(0, leftPt / slidePt);
+}
+
+interface Across {
+  readonly fromPt: number | undefined;
+  readonly widePt: number;
+  readonly highPt?: number;
+  readonly turn60k?: number | undefined;
+}
+
+function acrossOf(el: Exclude<BodyElement, { readonly kind: 'paragraph' }>): Across {
+  switch (el.kind) {
+    case 'table': {
+      const { properties, grid } = el.table;
+      return {
+        fromPt: properties.float?.posH?.offsetPt,
+        widePt: grid.reduce<number>((sum, w) => sum + w, 0),
+      };
+    }
+    case 'chart':
+      return { fromPt: el.chart.float?.posH?.offsetPt, widePt: el.chart.width };
+    default: {
+      const block = el.kind === 'image' ? el.image : el.shape;
+      const turn60k = el.kind === 'image' ? el.image.rotation60k : el.shape.transform?.rotation60k;
+      const fromPt = block.float?.posH?.offsetPt;
+      return { fromPt, widePt: block.width, highPt: block.height, turn60k };
+    }
+  }
+}

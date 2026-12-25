@@ -2042,6 +2042,21 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### What stands on a coloured slide stands as far from its left in HTML — 2026-12-25, reamkit 1.40.1 (v1 after a slide's ground)
+
+- **Change:** on a slide whose ground is drawn, or of a colour other than white, a drawing, a box, a table or a chart begins as
+  far from the left as on the slide, as a share of the slide's width. All stood at the left edge: with the ground behind them,
+  words lay over the band it has there.
+- **White slides** (a white ground, or none) stay as they were, all at the left edge: there HTML reads as text. A decision of
+  2026-12-25; put to the user, and to be changed if they say so.
+- **How:** `standsOut` and `leftShare` (src/html/slide-ground.ts), a `margin-left` in percent on a `<div>` round the block, so
+  that it holds on a narrow screen too. A block that would run out on the right moves in as far as it needs; one that begins
+  left of the slide begins at its edge. A turned one is counted from where it is seen to begin.
+- **Down** the page nothing changes: blocks follow one another in the file's order, as before.
+- **Corpus:** 44 of 485 decks, 6,284 blocks. Eleven of them were read beside their pages.
+- **Skills, docs:** none describes it.
+- **Checks:** `tests/html-slide-places.test.ts`.
+
 ### A slide is a section on its ground in HTML — 2026-12-25, reamkit 1.40.1 (v1 after the rows a drawing reaches)
 
 - **Change:** each slide of a deck is a `<section class="slide">` in HTML, with its ground (§19.3.1.1 `p:bg`) behind what is on
