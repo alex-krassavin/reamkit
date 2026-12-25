@@ -126,6 +126,7 @@ import {
 import { leanHtml, turnedCellHtml } from '@/html/turned-cell';
 import { withPageSpaces, withoutSpace } from '@/html/block-spaces';
 import { withKeptBlanks } from '@/html/kept-blanks';
+import { groundCss, slidesOf } from '@/html/slide-ground';
 import { staysWhole } from '@/html/whole-words';
 import { shapePicture } from '@/html/shape-picture';
 import { tabPieces } from '@/html/tab-boxes';
@@ -204,6 +205,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
   // §21.1.2.3.9, §17.3.2.19 — the text of a deck and of a Word document is
   // kerned where the file asks for it, and a browser kerns whatever it sets.
   const slides = flow.typesetBy === 'powerpoint' || flow.markersStand === false;
+  const widthPt = slides ? slideWidthPt(flow) : contentWidthPt(flow);
   const kernsByRun = slides || flow.typesetBy === 'word';
   const ctx: EmitCtx = {
     ...(slides ? { slides } : {}),
@@ -221,9 +223,10 @@ export function writeHtml(source: FlowDoc): WriteResult {
     back: {},
     metafiles: new Map(),
     chartFills: { count: 0 },
-    columnPt: contentWidthPt(flow),
+    columnPt: widthPt,
     ...(flow.defaultTabStopPt === undefined ? {} : { tabGridPt: flow.defaultTabStopPt }),
     uses: {},
+    grounds: new Map(),
     ...(flow.charts ? { charts: flow.charts } : {}),
   };
 
@@ -246,7 +249,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
   // page the source was authored for (A4 + 1" margins when unspecified —
   // the same fallback the layout engine uses). A workbook laid out for the
   // screen has no page: a sheet is as wide as its columns.
-  out.push(sheets ? '<article>' : `<article style="max-width: ${fmt(contentWidthPt(flow))}pt">`);
+  out.push(sheets ? '<article>' : `<article style="max-width: ${fmt(widthPt)}pt">`);
 
   if (flow.headersFooters && flow.headersFooters.size > 0) {
     losses.push({
@@ -259,6 +262,7 @@ export function writeHtml(source: FlowDoc): WriteResult {
   if (flow.pageBackgroundFill?.kind === 'picture') losePicture(ctx, BEHIND_THE_PAGES);
 
   if (sheets) emitSheets(out, flow, ctx);
+  else if (slides) emitSlides(out, flow, ctx);
   else emitSections(out, flow, ctx);
 
   emitNotesSection(out, flow.footnotes, ctx.notes.footnotes, ctx.notes.labels.footnote, 'fn', ctx);
@@ -274,6 +278,8 @@ export function writeHtml(source: FlowDoc): WriteResult {
     ctx.uses.tabs && TABS_CSS,
     kernsByRun && UNKERNED_CSS,
     flow.typesetBy === 'word' && UNJOINED_CSS,
+    slides && SLIDES_CSS,
+    ...[...ctx.grounds].map(([css, name]) => `.${name}{${css}}`),
   ];
   out.splice(styleAt, 0, `<style>${BASE_CSS}${css.filter(Boolean).join('')}</style>`);
   return { bytes: new TextEncoder().encode(out.join('\n')), losses };
@@ -354,6 +360,10 @@ const SHEETS_CSS = [
   '.sheet .cut{overflow:hidden;overflow:visible clip}',
   '.sheet table{overflow-wrap:break-word}',
 ].join('');
+
+/** A slide's ground goes as far as what is on it, spaces included, and on paper too. */
+const SLIDES_CSS =
+  '.slide{display:flow-root;margin:0 0 12pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}';
 
 /** The text of a deck and of a Word document is not kerned but where a run asks for it. */
 const UNKERNED_CSS = 'article{font-kerning:none}';
@@ -478,6 +488,8 @@ interface EmitCtx {
   readonly columnPt?: number | undefined;
   /** §17.15.1.25 `w:defaultTabStop` — how far apart the automatic stops of the document are. */
   readonly tabGridPt?: Pt;
+  /** The drawn grounds of the slides so far, by their rules, and the class of each. */
+  readonly grounds: Map<string, string>;
   /** What the page has that needs rules of its own. */
   readonly uses: { tabs?: true };
   /** The metafiles drawn so far: one that comes again is shown again, not written again. */
@@ -516,6 +528,22 @@ function emitSections(out: Array<string>, flow: FlowDoc, ctx: EmitCtx): void {
     const rowPt = flow.sections[section]?.properties.gridLinePitchPt;
     emitBlock(out, el, ctx.isWord && rowPt !== undefined ? { ...ctx, rowPt } : ctx);
   });
+}
+
+/** A deck: each slide a section of its own, on its ground. A drawn ground is written once for all that have it. */
+function emitSlides(out: Array<string>, flow: FlowDoc, ctx: EmitCtx): void {
+  const draw = (shape: ShapeBlock): string =>
+    drawnShape(shape, shape.height, true, { ...ctx, ids: { n: 0 } }).svg;
+  for (const { ground, content } of slidesOf(flow.body)) {
+    const css = ground ? groundCss(ground, draw) : '';
+    if (css.includes('url(')) {
+      const name = ctx.grounds.get(css) ?? `ground${String(ctx.grounds.size + 1)}`;
+      ctx.grounds.set(css, name);
+      out.push(`<section class="slide ${name}">`);
+    } else out.push(`<section class="slide"${css && ` style="${css}"`}>`);
+    for (const el of content) emitBlock(out, el, ctx);
+    out.push('</section>');
+  }
 }
 
 /**
@@ -1085,28 +1113,19 @@ function emitShapeBlock(
   for (const child of children) emitShapeBlock(out, child.shape, ctx, inPlace);
 }
 
-function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPlace: boolean): void {
-  const { transform: t } = shape;
-  const text = shownWords(shape, ctx);
-  // Words that do not fit their box are cut only in a box on a sheet that says so. Elsewhere
-  // they run past the box, as far on every side as on the page, and where the next block
-  // follows it, it makes room for them. In a Word box too, which the page cuts: a browser's
-  // letters may need more room than Word's, and what the page has no room for is still to be read.
-  const isCut = text?.overflowClip !== undefined;
-  const grows =
-    text !== undefined &&
-    !isCut &&
-    (text.columns === undefined || text.noWrap === true) &&
-    !inPlace &&
-    isInItsRoom(shape, text);
-  // There the frame is as high as they are: words of a Word box never stand outside it.
-  const isStretched =
-    ctx.isWord === true &&
-    grows &&
-    text.content.length > 0 &&
-    (t?.rotation60k ?? 0) % HALF_TURN_60K === 0;
-  const w = shape.width;
-  const h = isStretched ? Math.max(shape.height, 1) : shape.height;
+/**
+ * A shape without its words as an `<svg>`.
+ *
+ * @param h           How high it is drawn.
+ * @param isStretched Whether it is as high as its frame turns out in the browser.
+ */
+function drawnShape(
+  shape: ShapeBlock,
+  h: number,
+  isStretched: boolean,
+  ctx: EmitCtx,
+): { readonly svg: string; readonly isFilled: boolean } {
+  const { transform: t, width: w } = shape;
   const paths = buildShapePaths(shape.geometry, w, h);
   // Paths are y-up; the same local→page matrix the PDF layout builds (rotation
   // about the center, flips), flipped into the y-down viewport.
@@ -1197,6 +1216,32 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
     );
   }
   svg.push('</svg>');
+  return { svg: svg.join(''), isFilled };
+}
+
+function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPlace: boolean): void {
+  const { transform: t } = shape;
+  const text = shownWords(shape, ctx);
+  // Words that do not fit their box are cut only in a box on a sheet that says so. Elsewhere
+  // they run past the box, as far on every side as on the page, and where the next block
+  // follows it, it makes room for them. In a Word box too, which the page cuts: a browser's
+  // letters may need more room than Word's, and what the page has no room for is still to be read.
+  const isCut = text?.overflowClip !== undefined;
+  const grows =
+    text !== undefined &&
+    !isCut &&
+    (text.columns === undefined || text.noWrap === true) &&
+    !inPlace &&
+    isInItsRoom(shape, text);
+  // There the frame is as high as they are: words of a Word box never stand outside it.
+  const isStretched =
+    ctx.isWord === true &&
+    grows &&
+    text.content.length > 0 &&
+    (t?.rotation60k ?? 0) % HALF_TURN_60K === 0;
+  const w = shape.width;
+  const h = isStretched ? Math.max(shape.height, 1) : shape.height;
+  const { svg, isFilled } = drawnShape(shape, h, isStretched, ctx);
 
   const figureCss = blockFigureCss(shape.paragraphProperties);
   const inRoom = (html: string, look?: string): string =>
@@ -1205,7 +1250,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
     out.push(`<figure${figureCss}>${html}</figure>`);
   };
   if (!text || text.content.length === 0) {
-    put(inRoom(inLink(svg.join(''), shape.link, ctx), 'display:inline-block;'));
+    put(inRoom(inLink(svg, shape.link, ctx), 'display:inline-block;'));
     return;
   }
   // A text box: the geometry as a positioned backdrop, the content overlaid
@@ -1260,7 +1305,7 @@ function emitOneShape(out: Array<string>, shape: ShapeBlock, ctx: EmitCtx, inPla
   words.push(...below);
   // A link cannot stand in a link: where the words have their own, the shape is one without them.
   const isApart = words.some((html) => html.includes('<a href='));
-  const drawn = isApart ? inLink(svg.join(''), shape.link, ctx) : svg.join('');
+  const drawn = isApart ? inLink(svg, shape.link, ctx) : svg;
   const grown = grows
     ? growingBox(shape, text, { isStretched, isFitted, isUnwrapped, hasFootRoom: !givesWay })
     : undefined;
@@ -3246,6 +3291,12 @@ function losePicture(ctx: EmitCtx, { severity, detail }: PictureLoss): void {
 // ---------------------------------------------------------------------------
 // Plumbing
 // ---------------------------------------------------------------------------
+
+/** How wide a deck's slides are: what stands on them has no margins to keep to. */
+function slideWidthPt(flow: FlowDoc): number {
+  const { pageSize } = flow.sections[0]?.properties ?? flow.section ?? {};
+  return pageSize?.width ?? contentWidthPt(flow);
+}
 
 // First section's content width — the column the document was authored for.
 // Falls back to the layout engine's A4 + 1" margins.

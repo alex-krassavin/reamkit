@@ -1131,33 +1131,6 @@ export function parseBackgroundFill(
   return hex === undefined ? undefined : { kind: 'solid', colorHex: hex };
 }
 
-/**
- * A full-slide backdrop element for a background fill: a rectangle covering the
- * page, anchored behind the content (PX5b).
- *
- * @param fill     The resolved background fill.
- * @param widthPt  The page width in points.
- * @param heightPt The page height in points.
- */
-export function backdropElement(fill: ShapeFill, widthPt: Pt, heightPt: Pt): BodyElement {
-  return {
-    kind: 'shape',
-    shape: {
-      float: {
-        wrap: 'none',
-        behind: true,
-        posH: { relativeFrom: 'page', offsetPt: emuToPt(0) },
-        posV: { relativeFrom: 'page', offsetPt: emuToPt(0) },
-      },
-      width: widthPt,
-      height: heightPt,
-      geometry: RECT_GEOMETRY,
-      fill,
-      paragraphProperties: {},
-    },
-  };
-}
-
 // §19.3.1.43 — a shape that wears the slide's background wears the PIECE of it
 // that lies under the shape, not a copy squeezed into its box. A picture
 // background is stretched over the whole slide, so the destination rect is the

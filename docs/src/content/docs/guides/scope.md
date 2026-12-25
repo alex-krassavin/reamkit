@@ -1025,7 +1025,9 @@ yourself, or `{ images: 'drop' }` to omit them.
   (`@showMasterSp`).
 - **Backgrounds** (`p:bg`) — a solid fill, a gradient, a picture, or a theme
   reference (`p:bgRef` into `a:bgFillStyleLst`); a shape marked `useBgFill` is
-  painted with the piece of the background that lies under it.
+  painted with the piece of the background that lies under it. In HTML
+  each slide, of a `.ppt` too, is a `<section class="slide">` with its background behind
+  its words, as far down as they go.
 - Pictures (`p:pic`) with the recolouring the file asks for (`a:duotone`, `a:biLevel`,
   `a:grayscl`, `a:lum`, `a:clrChange`, `a:alphaModFix`), the fill behind them, the line
   round them, their shadow and the outline they are cut to, their own or their layout's.

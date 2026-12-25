@@ -2941,6 +2941,8 @@ export interface ShapeBlock {
    * round it: its ground, that line, and the shadow the three of them cast.
    */
   readonly behindPicture?: BehindPicture;
+  /** §19.3.1.1 `p:bg` — the shape is the ground of its slide: as large as it, and under all that is on it. */
+  readonly isSlideGround?: true;
   /** What else it asks for that is not drawn, each of which is a loss. */
   readonly undrawnEffects?: ReadonlyArray<UndrawnEffect>;
   /** §20.4.2.6 `wp:effectExtent` — the space its line keeps round it (see {@link InlineImage}); an anchored one's is its anchor's. */

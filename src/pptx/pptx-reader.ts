@@ -69,12 +69,8 @@ import { parsePh } from '@/pptx/sp-helpers';
 import { EMPTY_STYLE_SHEET, resolveBodyStyles } from '@/core/style-cascade';
 import { buildPlaceholderCascade, parseLevelStyles } from '@/pptx/placeholder-cascade';
 import { normalizeSpid, parseVmlImageRels } from '@/pptx/ole-preview';
-import {
-  asBackdrop,
-  backdropElement,
-  parseBackgroundFill,
-  parseSlideShapes,
-} from '@/pptx/slide-parser';
+import { asBackdrop, parseBackgroundFill, parseSlideShapes } from '@/pptx/slide-parser';
+import { backdropElement } from '@/pptx/slide-backdrop';
 
 const EMU_PER_PT = 12700;
 // §19.2.1.39 sldSz default — a 4:3 deck (10" × 7.5"); real decks always declare it.

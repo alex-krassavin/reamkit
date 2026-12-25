@@ -71,6 +71,7 @@ import { withSymbolsRead } from '@/core/drawingml/symbol-text';
 import { knockOutColor } from '@/core/images';
 import { wordlessLineProps } from '@/pptx/blank-line';
 import { inPaintOrder } from '@/pptx/paint-order';
+import { backdropElement } from '@/pptx/slide-backdrop';
 import { behindPicture } from '@/pptx/picture-back';
 import { DEFAULT_TAB_PT } from '@/pptx/placeholder-cascade';
 import { textScript } from '@/pptx/sp-helpers';
@@ -423,23 +424,7 @@ function slideBackdrop(
   pageH: Pt,
 ): BodyElement | undefined {
   const fill = backdropFill(bg, resources);
-  if (!fill) return undefined;
-  return {
-    kind: 'shape',
-    shape: {
-      float: {
-        wrap: 'none',
-        behind: true,
-        posH: { relativeFrom: 'page', offsetPt: pt(0) },
-        posV: { relativeFrom: 'page', offsetPt: pt(0) },
-      },
-      width: pageW,
-      height: pageH,
-      geometry: { kind: 'preset', preset: 'rect', adjust: new Map() },
-      fill,
-      paragraphProperties: {},
-    },
-  };
+  return fill && backdropElement(fill, pageW, pageH);
 }
 
 function backdropFill(bg: PptBackground, resources: ResourceStore): ShapeFill | undefined {

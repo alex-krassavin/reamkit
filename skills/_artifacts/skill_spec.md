@@ -2042,6 +2042,22 @@ Decided on 2026-12-23, before the parts of sheets were given back; built since, 
 - **Skills:** `convert-documents` read anew, says nothing of what is kept. **Docs:** `scope.md`.
 - **Checks:** `tests/xlsx-writer-keeps.test.ts`, 25 cases, 21 failing on the code before.
 
+### A slide is a section on its ground in HTML — 2026-12-25, reamkit 1.40.1 (v1 after the rows a drawing reaches)
+
+- **Change:** each slide of a deck is a `<section class="slide">` in HTML, with its ground (§19.3.1.1 `p:bg`) behind what is on
+  it. The ground was a drawing of its own, as high as the slide, above the words: white titles stood on white under it.
+- **How:** the readers mark the shape (`ShapeBlock.isSlideGround`), `slidesOf` (src/html/slide-ground.ts) parts the body at the
+  paragraphs that begin a page. A colour is the section's `background-color`. A shade, a picture or a tile is drawn as before, as
+  an `<svg>` in a rule of the style sheet, once for all the slides that have the same.
+- **A drawn ground** is seen whole. Its section is at least as high as the slide; one that is higher has it stretched down, so
+  that a band at the side stays beside the words. `cover` cut the sides off (0424 of the decks, a red band at the left).
+- **Width:** the article of a deck is as wide as the slide. That of a .ppt was 72 pt narrower, by margins a slide hasn't.
+- **Not a page:** on a plain ground a slide is only as high as what is on it, and its drawings still follow one another. A picture
+  a master lays over the whole slide is no ground, and stays among them.
+- **Corpus:** all 485 decks have sections; 30 have a ground that is drawn, 23 one of a colour other than white. PDFs are the same.
+- **Skills, docs:** the guide's scope page says it at "Backgrounds"; no skill describes the HTML of a slide.
+- **Checks:** `tests/html-slide-ground.test.ts`.
+
 ### Rows a sheet's drawing reaches, however far — 2026-12-25, reamkit 1.40.1 (v1 after 93ba771)
 
 - **Change:** the print range of a sheet, and its window in HTML and SVG, follow a drawing down as far as it stands. They stopped
