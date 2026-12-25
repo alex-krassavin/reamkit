@@ -11380,10 +11380,13 @@ what was done:
     map.
   - The corpus lists, every part of each file, parsed: none of the 1295
     files holds a character of the table, so none fetches the face.
-  - No test can download it: every test runs behind
-    `tests/setup/no-emoji-download.ts`, which answers a request for the
-    face through the global `fetch` with a 403 and fails the test that
-    made it; the tests that render a 😀 pass their own fonts.
+  - No test can download it, nor any other face: every test runs behind
+    `tests/setup/no-downloads.ts`, which answers a request through the
+    global `fetch` with a 403 and fails the test that made it; the tests
+    that render a 😀 pass their own fonts, and one that lays out a page
+    passes `ARIMO` (`tests/fixtures/arimo.ts`) or another of the fixtures.
+    Eighteen tests asked for Arimo until then, and failed without a
+    connection.
   - The corpus, 1156 documents under `'word'`, `'ream'` and
     `'libreoffice'` and 139 decks and sheets under `'word'` and `'ream'`,
     before and after: no page changes, and no face fetched.

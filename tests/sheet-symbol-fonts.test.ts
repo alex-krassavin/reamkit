@@ -12,6 +12,7 @@ import {
   txoRecs,
   xfRec,
 } from './fixtures/build-xls';
+import { ARIMO } from './fixtures/arimo';
 import { buildXlsx } from './fixtures/build-xlsx';
 import type { Run } from '@/core/document-model';
 import type { SheetDoc } from '@/core/ir/sheet';
@@ -92,8 +93,11 @@ describe('a cell in a symbol font', () => {
 
   it('says so in a PDF and in Markdown', async () => {
     const source = Ream.parse(book);
-    const { losses } = await source.convertWithReport('pdf');
-    expect(losses).toEqual([]);
+    const { losses } = await source.convertWithReport('pdf', { fonts: ARIMO });
+    // Arimo has no ticks: it is asked for the characters, not for the font's own codes.
+    expect(losses.map(({ detail }) => detail)).toEqual([
+      expect.stringContaining('has a glyph for U+2713, U+1F5F6, U+2714, U+1F5F8, U+1F5C1;'),
+    ]);
     const text = strFromU8(await source.convert('md'));
     expect(text).toContain('✓🗶 ●✓');
   });

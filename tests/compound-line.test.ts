@@ -1,6 +1,7 @@
 import { strFromU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
+import { ARIMO } from './fixtures/arimo';
 import { buildTinyPng } from './fixtures/build-png';
 import { buildPptx } from './fixtures/build-pptx';
 import type { PathSegment, VectorPath } from '@/core/vector';
@@ -116,7 +117,7 @@ describe('a line of several in a deck', () => {
 
   it('is drawn in SVG and HTML, with no loss told', async () => {
     for (const format of ['svg', 'html'] as const) {
-      const { bytes, losses } = await Ream.parse(deck).convertWithReport(format);
+      const { bytes, losses } = await Ream.parse(deck).convertWithReport(format, { fonts: ARIMO });
       const widths = [...strFromU8(bytes).matchAll(/stroke-width="([\d.]+)"/gu)];
       expect(widths.map((m) => m[1])).toEqual(['2', '4', '2']);
       expect(losses).toEqual([]);
@@ -124,7 +125,9 @@ describe('a line of several in a deck', () => {
   });
 
   it('is one line where LibreOffice’s look is asked for', async () => {
-    const svg = strFromU8(await Ream.parse(deck).convert('svg', { layoutProfile: 'libreoffice' }));
+    const svg = strFromU8(
+      await Ream.parse(deck).convert('svg', { layoutProfile: 'libreoffice', fonts: ARIMO }),
+    );
     expect(svg.match(/stroke-width="[\d.]+"/gu)).toEqual(['stroke-width="12"']);
   });
 

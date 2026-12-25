@@ -7,6 +7,7 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
+import { ARIMO } from './fixtures/arimo';
 import { buildTinyPng } from './fixtures/build-png';
 import { buildXls, msoDrawingShapesRec, rec, txoRecs } from './fixtures/build-xls';
 import { buildXlsx } from './fixtures/build-xlsx';
@@ -180,7 +181,7 @@ describe('a shape of a written sheet', () => {
     });
     expect(drawingsOf(again(doc).sheet)).toEqual(drawingsOf(doc.sheets[0]!));
     const pages = async (to: 'html' | 'pdf' | 'svg'): Promise<string> =>
-      strFromU8((await createConverter().convert(bytes, { to })).bytes, true);
+      strFromU8((await createConverter().convert(bytes, { to, fonts: ARIMO })).bytes, true);
     expect(await pages('pdf')).toContain('/URI (https://example.org/)');
     expect(await pages('html')).toMatch(/href="https:\/\/example\.org\/"/);
     expect(await pages('svg')).toMatch(
@@ -197,7 +198,9 @@ describe('a shape of a written sheet', () => {
         anchored(sp(RECT + GOLD, body('<a:p><a:r><a:t>Run it</a:t></a:r></a:p>'), name)),
         `<Relationship Id="rIdL" Type="${OFFICE_REL}/hyperlink" Target="file:///C:/run.exe" TargetMode="External"/>`,
       );
-      const { bytes: page, losses } = await Ream.parse(bytes).convertWithReport(to);
+      const { bytes: page, losses } = await Ream.parse(bytes).convertWithReport(to, {
+        fonts: ARIMO,
+      });
       expect(strFromU8(page, true)).not.toContain('run.exe');
       expect(losses.filter(({ feature }) => feature === 'hyperlinks')).toHaveLength(1);
     },

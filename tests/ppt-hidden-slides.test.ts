@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { ARIMO } from './fixtures/arimo';
 import { buildPpt } from './fixtures/build-ppt';
 import type { PptSlideInput } from './fixtures/build-ppt';
 import { Ream, createConverter } from '@/index';
@@ -33,7 +34,7 @@ describe('a hidden slide of a .ppt', () => {
   it('is told of', async () => {
     const { losses } = await createConverter().convert(
       buildPpt([slide('a*'), slide('b*', HIDDEN), slide('c*', HIDDEN)]),
-      { to: 'pdf' },
+      { to: 'pdf', fonts: ARIMO },
     );
     expect(losses).toContainEqual(expect.objectContaining({ detail: '2 hidden slide(s) omitted' }));
   });

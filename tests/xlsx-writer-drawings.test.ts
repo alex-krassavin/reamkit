@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
+import { ARIMO } from './fixtures/arimo';
 import { buildTinyPng } from './fixtures/build-png';
 import { buildXls, rec } from './fixtures/build-xls';
 import { buildXlsx } from './fixtures/build-xlsx';
@@ -260,7 +261,10 @@ describe('the pictures of a written sheet', () => {
     );
     const html = strFromU8((await createConverter().convert(bytes, { to: 'html' })).bytes);
     expect(html).toMatch(/<a [^>]*href="https:\/\/example\.org\/"[^>]*>\s*<img[^>]* alt="A box"/);
-    const pdf = strFromU8((await createConverter().convert(bytes, { to: 'pdf' })).bytes, true);
+    const pdf = strFromU8(
+      (await createConverter().convert(bytes, { to: 'pdf', fonts: ARIMO })).bytes,
+      true,
+    );
     expect(pdf).toContain('/URI (https://example.org/)');
   });
 });
@@ -295,9 +299,11 @@ describe('the charts of a written sheet', () => {
     expect(html).toMatch(
       /<a href="https:\/\/example\.org\/"><svg[^>]* aria-label="Sales &amp; costs"/,
     );
-    const { bytes } = await createConverter().convert(said(outside), { to: 'pdf' });
+    const { bytes } = await createConverter().convert(said(outside), { to: 'pdf', fonts: ARIMO });
     expect(strFromU8(bytes, true)).toContain('/URI (https://example.org/)');
-    const svg = strFromU8((await createConverter().convert(said(outside), { to: 'svg' })).bytes);
+    const svg = strFromU8(
+      (await createConverter().convert(said(outside), { to: 'svg', fonts: ARIMO })).bytes,
+    );
     expect(svg).toMatch(/<a href="https:\/\/example\.org\/" aria-label="Sales &amp; costs"/);
     const inside = said('Target="#Sheet1!A1"');
     const page = strFromU8((await createConverter().convert(inside, { to: 'html' })).bytes);
@@ -310,7 +316,7 @@ describe('a picture with a link that a page break parts', () => {
     const outside = 'Target="https://example.org/" TargetMode="External"';
     const rows = Array.from({ length: 8 }, (_, i) => [i]);
     const book = withPicture(linkPicture, outside, { rows, rowBreaks: [4] });
-    const { bytes } = await createConverter().convert(book, { to: 'pdf' });
+    const { bytes } = await createConverter().convert(book, { to: 'pdf', fonts: ARIMO });
     const rects = [...strFromU8(bytes, true).matchAll(/\/Rect \[([^\]]+)\]/g)].map((m) =>
       m[1]!.trim().split(/\s+/).map(Number),
     );
@@ -511,7 +517,7 @@ describe('what a written sheet lacks', () => {
     const bytes = buildXlsx({ rows: [['a']], sheetShape: { rawShapeXml } });
     const refused = createConverter().convert(bytes, { to: 'xlsx', strict: true });
     await expect(refused).rejects.toBeInstanceOf(ConversionLossError);
-    const page = await createConverter().convert(bytes, { to: 'pdf', strict: true });
+    const page = await createConverter().convert(bytes, { to: 'pdf', strict: true, fonts: ARIMO });
     expect(page.losses).toEqual([]);
   });
 });

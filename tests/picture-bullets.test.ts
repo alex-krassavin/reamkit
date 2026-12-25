@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { ARIMO } from './fixtures/arimo';
 import { buildTinyPng } from './fixtures/build-png';
 import { buildPpt } from './fixtures/build-ppt';
 import { buildPptx } from './fixtures/build-pptx';
@@ -168,7 +169,7 @@ describe('a picture bullet on the page', () => {
     readonly words: ReadonlyArray<{ x: number; y: number; text: string }>;
   }
   const page = async (bytes: Uint8Array): Promise<Page> => {
-    const file = PdfFile.parse(await Ream.parse(bytes).convert('pdf'));
+    const file = PdfFile.parse(await Ream.parse(bytes).convert('pdf', { fonts: ARIMO }));
     const [first] = file.pages();
     return {
       images: collectPageImages(file, first!).images,

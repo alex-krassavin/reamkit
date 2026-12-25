@@ -1,6 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
+import { ARIMO } from './fixtures/arimo';
 import { buildPptx } from './fixtures/build-pptx';
 import { Ream } from '@/core/converter/ream';
 import { placeInSweep, sweepCircles } from '@/core/drawingml/sweep-circles';
@@ -21,10 +22,10 @@ const shape = (preset: string, path: string): string =>
 const CORNER = '<a:path path="circle"><a:fillToRect r="100000" b="100000"/></a:path>';
 const svgOf = async (file: string, libreOffice = false): Promise<string> =>
   strFromU8(
-    await Ream.parse(buildPptx([file])).convert(
-      'svg',
-      libreOffice ? { layoutProfile: 'libreoffice' } : {},
-    ),
+    await Ream.parse(buildPptx([file])).convert('svg', {
+      fonts: ARIMO,
+      ...(libreOffice ? { layoutProfile: 'libreoffice' } : {}),
+    }),
   );
 /** What the definition of the sweep says, its numbers to a hundredth. */
 const sweepIn = (svg: string): Record<string, number> =>
@@ -107,7 +108,7 @@ describe('a sweep in circles', () => {
 
   it('is the same in the PDF', async () => {
     const pdf = strFromU8(
-      await Ream.parse(buildPptx([shape('rect', CORNER)])).convert('pdf'),
+      await Ream.parse(buildPptx([shape('rect', CORNER)])).convert('pdf', { fonts: ARIMO }),
       true,
     );
     const coords = /\/ShadingType 3.*?\/Coords \[([^\]]*)\]/su.exec(pdf)?.[1]?.trim().split(/\s+/u);
@@ -123,7 +124,10 @@ describe('a sweep by the shape', () => {
 
   it('is one of ellipses in an ellipse, and of rectangles in a box', async () => {
     const pdf = async (preset: string): Promise<string> =>
-      strFromU8(await Ream.parse(buildPptx([shape(preset, BY_SHAPE)])).convert('pdf'), true);
+      strFromU8(
+        await Ream.parse(buildPptx([shape(preset, BY_SHAPE)])).convert('pdf', { fonts: ARIMO }),
+        true,
+      );
     expect(await pdf('ellipse')).toContain('dup mul exch dup mul add sqrt');
     expect(await pdf('rect')).toContain('2 copy lt { exch } if pop');
   });
